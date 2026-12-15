@@ -105,11 +105,12 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	if (verbose){
 		cat("bartMachine vars checked...\n")
 	}	
-	#we are about to construct a bartMachine object. First, let R garbage collect
-	#to clean up previous bartMachine objects that are no longer in use. This is important
-	#because R's garbage collection system does not "see" the size of Java objects. Thus,
-	#you are at risk of running out of memory without this invocation. 
-	gc() #Delete at your own risk!	
+	#we are about to construct a bartMachine object. Previous bartMachine objects that are no longer in use keep
+	#their (large) Java objects alive until R garbage collects their handles, and R's garbage collector does not
+	#"see" the size of Java objects, so e.g. building models in a loop can run Java out of memory. Thus we let R
+	#garbage collect here -- but only when the Java heap is filling up, as a full R gc() costs a noticeable fraction
+	#of a small fit. Delete at your own risk!
+	free_unused_java_objects_if_heap_filling()
 
 	#now take care of classification or regression
 	y_levels = levels(y)
@@ -503,7 +504,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		in_sample_posterior_mean = .jcall(bart_machine$java_bart_machine, "[D", "getInSamplePosteriorMean")
 		if (length(in_sample_posterior_mean) != nrow(model_matrix_training_data)){
 			in_sample_posterior_mean = rowMeans(
-				bart_java_call(.jcall(bart_machine$java_bart_machine, "[[D", "getGibbsSamplesForPrediction", .jarray(model_matrix_training_data, dispatch = TRUE), as.integer(num_cores), simplify = TRUE), "predicting the training data")
+				bart_java_matrix(bart_java_call(.jcall(bart_machine$java_bart_machine, "[D", "getGibbsSamplesForPredictionColumnMajor", .jarray(model_matrix_training_data, dispatch = TRUE), as.integer(num_cores)), "predicting the training data"), nrow = nrow(model_matrix_training_data))
 			)
 		}
 		if (pred_type == "regression"){
@@ -796,4 +797,25 @@ imputeMatrixByXbarjContinuousOrModalForBinary = function(X_with_missing, X_for_c
 		X_with_missing = X_with_missing[, !bad_cols, drop = FALSE]
 	}
 	X_with_missing
+}
+
+##R's gc() releases the Java objects of bartMachine objects R no longer references (their jobjRef finalizers
+##drop the Java references) so that Java's garbage collector can reclaim them. A full R gc() takes ~0.1s (more
+##with a large R heap), so build_bart_machine only does it when the Java heap is at least
+##getOption("bartMachine.gc_java_heap_fraction", 0.5) full (set the option to 0 to collect before every build).
+##"Used" here counts garbage Java has not collected yet, so it overstates the live heap and errs towards
+##collecting. After R's gc() we also ask Java to collect so that the next check sees the freed memory and does
+##not trigger again right away.
+free_unused_java_objects_if_heap_filling = function(){
+	threshold = getOption("bartMachine.gc_java_heap_fraction", 0.5)
+	heap_filling = tryCatch({
+		runtime = .jcall("java/lang/Runtime", "Ljava/lang/Runtime;", "getRuntime")
+		used = .jcall(runtime, "J", "totalMemory") - .jcall(runtime, "J", "freeMemory")
+		used >= threshold * .jcall(runtime, "J", "maxMemory")
+	}, error = function(e){TRUE}) #if we cannot tell, play it safe
+	if (heap_filling){
+		gc()
+		tryCatch(.jcall("java/lang/System", "V", "gc"), error = function(e){NULL})
+	}
+	invisible(heap_filling)
 }

@@ -22,6 +22,9 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 	/** the types of steps in the Metropolis-Hastings tree search */
 	public enum Steps {GROW, PRUNE, CHANGE};
 	
+	/** the node of the current proposal tree whose daughters' index arrays are still in the partition scratch buffers (see {@link bartMachineTreeNode#propagateDataToLeafDaughtersDeferred}) */
+	private transient bartMachineTreeNode node_with_deferred_daughters;
+	
 	/**
 	 * Performs one Metropolis-Hastings step for one tree
 	 * 
@@ -62,6 +65,11 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 			}
 			//mark it was accepted
 			accept_reject_mh[gibbs_sample_num][tree_num] = true;
+			//the proposal tree is kept so its new daughters need their own index arrays
+			if (node_with_deferred_daughters != null){
+				node_with_deferred_daughters.materializeDeferredDaughterIndices();
+				node_with_deferred_daughters = null;
+			}
 			return T_star;
 		}		
 		//reject proposal
@@ -69,6 +77,8 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 			System.out.println("proposal REJECTED\n\n");
 		}
 		accept_reject_mh[gibbs_sample_num][tree_num] = false;
+		//the proposal tree is discarded (the original tree's data was never modified)
+		node_with_deferred_daughters = null;
 		return T_i;
 	}
 
@@ -101,7 +111,8 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 		grow_node.isLeaf = false;
 		grow_node.left = new bartMachineTreeNode(grow_node);
 		grow_node.right = new bartMachineTreeNode(grow_node);
-		grow_node.propagateDataByChangedRule();
+		grow_node.propagateDataToLeafDaughtersDeferred();
+		node_with_deferred_daughters = grow_node;
 
 		if (grow_node.left.n_eta <= 0 || grow_node.right.n_eta <= 0){
 			if (DEBUG_MH){
@@ -315,7 +326,8 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 			return Double.NEGATIVE_INFINITY;					
 		}
 		
-		eta_star.propagateDataByChangedRule();
+		eta_star.propagateDataToLeafDaughtersDeferred();
+		node_with_deferred_daughters = eta_star;
 		//the children no longer have the right data!
 		eta_star.left.clearRulesAndSplitCache();
 		eta_star.right.clearRulesAndSplitCache();
@@ -360,6 +372,7 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 		
 		//couple checks
 		if (n_1_star == 0 || n_2_star == 0){
+			eta_star.materializeDeferredDaughterIndices(); //the debug info prints the daughters' indices
 			eta.printNodeDebugInfo("PARENT BEFORE");
 			eta_star.printNodeDebugInfo("PARENT AFTER");
 			eta.left.printNodeDebugInfo("LEFT BEFORE");

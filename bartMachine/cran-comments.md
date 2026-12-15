@@ -27,6 +27,7 @@ bartMachine itself only needs bartMachineJARs (>= 1.2.2): 1.2.2 ships byte-ident
   * Windows: R-devel, release
   * Ubuntu, R release, with only hard dependencies installed (no Suggests)
   * Ubuntu, R release, with CRAN incoming feasibility checks enabled
+* win-builder: R-devel (2026-12-14 r91093 ucrt)
 
 ## R CMD check results
 
@@ -37,4 +38,21 @@ bartMachine itself only needs bartMachineJARs (>= 1.2.2): 1.2.2 ships byte-ident
 bartMachine has 7 reverse dependencies on CRAN: bartMan, bartXViz, condvis2, evalITR, MachineShop, SuperLearner and
 vivid. Each was checked with `R CMD check` against both bartMachine 1.4.2 (current CRAN) and this release.
 
-RESULTS PENDING: fill in before submitting.
+No package is broken by this release: every check gives the same status with both versions.
+
+| Package | bartMachine 1.4.2 | bartMachine 1.4.4 |
+|---|---|---|
+| bartMan 0.2.1 | OK | OK |
+| bartXViz 1.0.11 | OK | OK |
+| condvis2 0.1.2 | OK | OK |
+| evalITR 1.1.0 | OK | OK |
+| MachineShop 3.9.4 | OK | OK |
+| SuperLearner 2.0-43 | OK | OK |
+| vivid 0.3.0 | OK | OK |
+
+Most of these packages' own checks do not run bartMachine (its examples are in `\dontrun`, or the tests are gated or
+commented out), so every function in them that calls bartMachine was also run directly under both versions,
+including bartMan's tree extraction, bartXViz's Shapley explanations, SuperLearner's `SL.bartMachine`,
+MachineShop's `BARTMachineModel` and condvis2's `CVpredict.bartMachine`. All ran under both versions with
+identical structure; predictions on new data agree to about 1e-13, and the only differences are the documented
+in-sample ones. No maintainer action is needed.

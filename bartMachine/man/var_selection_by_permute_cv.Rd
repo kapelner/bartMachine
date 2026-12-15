@@ -42,13 +42,13 @@ Returns a list with the following components:
   \item{important_vars_cv}{The variables chosen by the \code{best_method} above.}
 }
 \description{
-Performs variable selection by cross-validating over the three threshold-based procedures outlined in Bleich et al. (2013) and selecting the single procedure that returns the lowest cross-validation RMSE.
+Performs variable selection by cross-validating over the three threshold-based procedures outlined in Bleich et al. (2013) and selecting the single procedure that returns the lowest cross-validation error. For regression the error is the out-of-fold squared error (i.e. lowest RMSE); for classification it is the number of out-of-fold misclassifications.
 }
 \details{
 See Bleich et al. (2013) for a complete description of the procedures outlined above as well as the corresponding vignette for a brief summary with examples.
 }
 \note{
-This function can have substantial run-time.
+This function can have substantial run-time. Both regression and classification models are supported.
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
 }
 \examples{

@@ -332,15 +332,15 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = TRUE){
 	prepared_data = prepare_prediction_data(bart_machine, new_data)
 	new_data = prepared_data$data
 	
-	y_hat_posterior_samples = 
+	#the n_star x num_samples_after_burn_in matrix comes from Java as one column-major vector (much faster than a double[][])
+	y_hat_posterior_samples = bart_java_matrix(
 		bart_java_call(.jcall(
 			bart_machine$java_bart_machine,
-			"[[D",
-			"getGibbsSamplesForPrediction",
+			"[D",
+			"getGibbsSamplesForPredictionColumnMajor",
 			prepared_data$array,
-			as.integer(bart_machine_num_cores()),
-			simplify = TRUE
-		), "predicting")
+			as.integer(bart_machine_num_cores())
+		), "predicting"), nrow = nrow(new_data))
 	
 	#to get y_hat.. just take straight mean of posterior samples, alternatively, we can let java do it if we want more bells and whistles
 	y_hat = rowMeans(y_hat_posterior_samples)
@@ -398,15 +398,14 @@ calc_credible_intervals = function(bart_machine, new_data, ci_conf = 0.95){
 	check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
 	prepared_data = prepare_prediction_data(bart_machine, new_data)
 
-	bart_java_call(.jcall(
+	bart_java_matrix(bart_java_call(.jcall(
 		bart_machine$java_bart_machine,
-		"[[D",
-		"getCredibleIntervalsForPrediction",
+		"[D",
+		"getCredibleIntervalsForPredictionColumnMajor",
 		prepared_data$array,
 		as.double(ci_conf),
-		as.integer(bart_machine_num_cores()),
-		simplify = TRUE
-	), "predicting")
+		as.integer(bart_machine_num_cores())
+	), "predicting"), nrow = nrow(prepared_data$data))
 }
 
 ##compute prediction intervals
@@ -475,14 +474,13 @@ calc_prediction_intervals = function(bart_machine, new_data, pi_conf = 0.95, num
 	}
   
 	prepared_data = prepare_prediction_data(bart_machine, new_data)
-	.jcall(
+	bart_java_matrix(bart_java_call(.jcall(
 		bart_machine$java_bart_machine,
-		"[[D",
-		"getPredictionIntervalsForPrediction",
+		"[D",
+		"getPredictionIntervalsForPredictionColumnMajor",
 		prepared_data$array,
 		as.double(pi_conf),
 		as.integer(num_samples_per_data_point),
-		as.integer(bart_machine_num_cores()),
-		simplify = TRUE
-	)
+		as.integer(bart_machine_num_cores())
+	), "predicting"), nrow = nrow(prepared_data$data))
 }

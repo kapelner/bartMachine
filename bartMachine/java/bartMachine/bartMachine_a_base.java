@@ -71,6 +71,44 @@ public abstract class bartMachine_a_base extends Classifier implements Serializa
 		}
 		return node_responses_scratch;
 	}
+	
+	/** reusable buffers of length n into which a node's records are partitioned among its daughters (see {@link bartMachineTreeNode#propagateDataToLeafDaughtersDeferred}) */
+	private transient int[] partition_scratch_indices_left;
+	private transient int[] partition_scratch_indices_right;
+	private transient double[] partition_scratch_responses_left;
+	private transient double[] partition_scratch_responses_right;
+	
+	/** @return	A reusable buffer of length at least n for the indices of a left daughter */
+	protected int[] getPartitionScratchIndicesLeft() {
+		if (partition_scratch_indices_left == null || partition_scratch_indices_left.length < n){
+			partition_scratch_indices_left = new int[n];
+		}
+		return partition_scratch_indices_left;
+	}
+	
+	/** @return	A reusable buffer of length at least n for the indices of a right daughter */
+	protected int[] getPartitionScratchIndicesRight() {
+		if (partition_scratch_indices_right == null || partition_scratch_indices_right.length < n){
+			partition_scratch_indices_right = new int[n];
+		}
+		return partition_scratch_indices_right;
+	}
+	
+	/** @return	A reusable buffer of length at least n for the responses of a left daughter */
+	protected double[] getPartitionScratchResponsesLeft() {
+		if (partition_scratch_responses_left == null || partition_scratch_responses_left.length < n){
+			partition_scratch_responses_left = new double[n];
+		}
+		return partition_scratch_responses_left;
+	}
+	
+	/** @return	A reusable buffer of length at least n for the responses of a right daughter */
+	protected double[] getPartitionScratchResponsesRight() {
+		if (partition_scratch_responses_right == null || partition_scratch_responses_right.length < n){
+			partition_scratch_responses_right = new double[n];
+		}
+		return partition_scratch_responses_right;
+	}
 
 
 	/** Remove unnecessary data from the Gibbs chain to conserve RAM */

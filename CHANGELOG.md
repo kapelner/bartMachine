@@ -20,6 +20,22 @@ with the JARs in bartMachineJARs.
   - Allocation removed from the Gibbs inner loop (`bartMachineTreeNode`, `bartMachine_a_base`, `Tools`,
     `bartMachine_i_prior_cov_spec`).
   - Split candidates from per-column ranks (new `SplitValueRanks`), replacing per-node `TDoubleHashSetAndArray` caches; that class (adapted from GNU Trove) is removed.
+- A second round, also bit-identical (fixed seed, 1 and 4 cores, regression, classification, missing data, ties,
+  both cache settings, interaction constraints, covariate priors), after profiling against dbarts:
+  - Node response sums computed once and shared through a box between a tree and its proposal clone; leaf means
+    computed once in `calcLeafPosteriorMean`; one-pass node partitioning into per-chain scratch buffers, with index
+    arrays materialised only for accepted proposals (`bartMachineTreeNode`, `bartMachine_g_mh`,
+    `bartMachine_f_gibbs_internal`, `bartMachine_a_base`). About 15-28% faster fits, 40-65% less allocation.
+  - Per-tree O(n) passes merged in `bartMachine_e_gibbs_base.SampleTree` / `updateYHatsWithPrediction`, and
+    split-value tabulations cached per node and attribute while the node's rows are unchanged (a bounded
+    direct-mapped cache of counts only, at most 192 bytes per node). 9-25% faster on 4 cores at p = 10 and on
+    n = 1000, p = 200; little change on 1 core at p = 10.
+  - Java-to-R matrices returned flat in column-major order (`...ColumnMajor` methods in
+    `bartMachineRegressionMultThread`, R helper `bart_java_matrix()`), avoiding rJava's per-row boxing.
+  - The unconditional `gc()` in `build_bart_machine()` runs only when the Java heap is at least
+    `getOption("bartMachine.gc_java_heap_fraction", 0.5)` full (`free_unused_java_objects_if_heap_filling()`). Tested
+    with 300 builds, 60 k-fold CVs and 25 `bartMachineCV` calls in a loop under a 512 MB heap: removing the `gc()`
+    outright runs out of memory there, the conditional version completes.
 
 ### Bug fixes
 - `calc_prediction_intervals()` returned intervals that were too narrow and shifted up by about one posterior

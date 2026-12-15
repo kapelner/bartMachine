@@ -119,7 +119,7 @@ get_var_counts_over_chain = function(bart_machine, type = "splits"){
 	if (!(type %in% c("trees", "splits"))){
 		stop("type must be \"trees\" or \"splits\"")
 	}
-	C = .jcall(bart_machine$java_bart_machine, "[[I", "getCountsForAllAttribute", type, simplify = TRUE)
+	C = bart_java_matrix(.jcall(bart_machine$java_bart_machine, "[I", "getCountsForAllAttributeColumnMajor", type), ncol = bart_machine$p)
 	colnames(C) = colnames(bart_machine$model_matrix_training_data)[1 : bart_machine$p]
 	C
 }

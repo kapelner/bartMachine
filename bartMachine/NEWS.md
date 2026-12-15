@@ -6,7 +6,8 @@
     - Add a pkgdown site deployed through GitHub Pages Actions.
     - Reconcile third-party Java dependency notices with the JARs distributed by bartMachineJARs.
 * Faster fitting with much less memory, with results unchanged: for a fixed seed on one core every posterior quantity
-  is bit-identical to 1.4.3. In our measurements (approximate; timed on a loaded machine) a regression fit is about
+  is bit-identical to 1.4.3, apart from the in-sample fit, which changes because training data now reach Java exactly
+  (see below). In our measurements (approximate; timed on a loaded machine) a regression fit is about
   1.5-2x faster and allocates about 85-90% less memory, and wide data no longer runs out of memory (n = 5000, p = 200 now
   fits in a 4 GB heap, with a peak of about 0.3 GB instead of about 5.5 GB). Specifically:
     - The in-sample fit (`y_hat_train`, `p_hat_train`) is accumulated during sampling instead of re-predicting the
@@ -17,6 +18,18 @@
       hardware-accelerated on AVX2 machines.
     - Candidate split values are found from per-column ranks computed once per chain instead of per-node hash sets,
       and the remaining split caches are released when the build finishes.
+    - Each tree node's response sum is computed once and shared between the current tree and the proposed tree, so a
+      rejected proposal reuses it; each leaf's mean is computed once instead of twice; and splitting a node is one pass
+      into reusable buffers, so rejected proposals allocate nothing (about 15-28% faster fits, 40-65% less memory
+      allocated).
+    - The per-tree passes over the data in the Gibbs sampler are merged, and split-value tabulations are cached per
+      node while the node's data are unchanged (up to about 20-25% faster fits, mostly on several cores).
+    - Posterior draws, credible and prediction intervals, projection weights and variable-inclusion counts are passed
+      from Java to R as flat arrays instead of row by row (`bart_machine_get_posterior()` about 30% faster).
+    - Building a model no longer always runs R's garbage collector first (about 0.1-0.15 seconds per fit). It runs it
+      only when the Java heap is at least half full, which still frees the Java memory of models that are no longer used,
+      for example when models are built in a loop. The new option `bartMachine.gc_java_heap_fraction` (default 0.5) sets
+      that threshold; `options(bartMachine.gc_java_heap_fraction = 0)` restores collecting before every build.
 * Fix `calc_prediction_intervals()` on a model saved with `serialize = TRUE` and loaded into a fresh R session
   (#63). The normal draws came from a lookup table that is only filled while a model is built, so before any model
   was built in that session every draw was 1: the intervals collapsed to the width of the credible intervals and

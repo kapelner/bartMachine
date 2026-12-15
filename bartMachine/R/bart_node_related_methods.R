@@ -138,9 +138,10 @@ get_projection_weights = function(bart_machine, new_data = NULL, regression_klud
 	}
 	if (is.null(new_data)){
 		double_vec_null = .jcast(.jnull(), new.class = "[[D", check = FALSE, convert.array = FALSE)
-		weights = .jcall(bart_machine$java_bart_machine, "[[D", "getProjectionWeights", double_vec_null, simplify = TRUE)
+		weights = bart_java_matrix(.jcall(bart_machine$java_bart_machine, "[D", "getProjectionWeightsColumnMajor", double_vec_null), nrow = bart_machine$n)
 	} else {
-		weights = .jcall(bart_machine$java_bart_machine, "[[D", "getProjectionWeights", prepare_prediction_data(bart_machine, new_data)$array, simplify = TRUE)
+		prepared_data = prepare_prediction_data(bart_machine, new_data)
+		weights = bart_java_matrix(.jcall(bart_machine$java_bart_machine, "[D", "getProjectionWeightsColumnMajor", prepared_data$array), nrow = nrow(prepared_data$data))
 	}	
 	if (regression_kludge){
 		yhat_star_projection = as.numeric(weights %*% bart_machine$y)

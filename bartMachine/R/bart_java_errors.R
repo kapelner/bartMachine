@@ -76,3 +76,21 @@ bart_java_error_message = function(jobj, raw_msg, action){
 	}
 	msg
 }
+
+##turn a flat column-major vector returned by one of the Java "...ColumnMajor" methods into the matrix that
+##.jcall(..., "[[D", ..., simplify = TRUE) used to return for the corresponding row-major Java matrix.
+##Getting one primitive array and setting its dimensions avoids rJava's reflective per-row conversion of a
+##double[][] (which boxes every entry). Give exactly one of nrow or ncol; like rJava, no rows gives a 0 x 0 matrix.
+bart_java_matrix = function(flat, nrow = NULL, ncol = NULL){
+	if (is.null(nrow)){
+		nrow = if (ncol == 0) 0L else length(flat) %/% ncol
+	}
+	if (nrow == 0){
+		return(matrix(flat[0], nrow = 0, ncol = 0))
+	}
+	if (length(flat) %% nrow != 0){
+		stop("bartMachine internal error: a matrix returned from Java has ", length(flat), " entries which is not a multiple of its ", nrow, " rows.", call. = FALSE)
+	}
+	dim(flat) = c(as.integer(nrow), length(flat) %/% as.integer(nrow))
+	flat
+}

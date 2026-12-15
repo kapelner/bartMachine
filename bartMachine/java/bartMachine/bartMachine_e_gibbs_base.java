@@ -94,17 +94,51 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 	 * See Section 3.1 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
 	 */
 	protected void SampleMusWrapper(int sample_num, int t) {
-		bartMachineTreeNode previous_tree = gibbs_samples_of_bart_trees[sample_num - 1][t];
-		//subtract out previous tree's yhats
-		subtractInPlace(sum_resids_vec, previous_tree.yhats);
+		//The previous tree's yhats were already subtracted from sum_resids_vec in the pass of SampleTree that built R_j.
+		//The leaf assignment below writes the new yhats and adds each leaf's prediction into sum_resids_vec at that
+		//leaf's records (the leaves partition the records so each entry gets exactly one addition). Per entry this is 
+		//the same arithmetic in the same order as subtracting the previous yhats and adding the new yhats in two 
+		//separate passes, so sum_resids_vec is unchanged bit for bit.
+		//If this sample's sum of trees is needed (see needSumOfTrees), the leaf assignment also adds the leaf predictions
+		//into sum_of_trees_vec which starts at zero, tree by tree in tree order: exactly the sum that adding up the
+		//trees' yhats afterwards gives
+		if (t == 0){
+			sum_of_trees_sample = -1;
+			sum_of_trees_target = null;
+			if (needSumOfTrees(sample_num)){
+				if (sum_of_trees_vec == null || sum_of_trees_vec.length != n){
+					sum_of_trees_vec = new double[n];
+				}
+				Arrays.fill(sum_of_trees_vec, 0.0);
+				sum_of_trees_target = sum_of_trees_vec;
+			}
+		}
 		bartMachineTreeNode tree = gibbs_samples_of_bart_trees[sample_num][t];
 
 		double current_sigsq = gibbs_samples_of_sigsq[sample_num - 1];
 		assignLeafValsBySamplingFromPosteriorMeanAndSigsqAndUpdateYhats(tree, current_sigsq);
 		
-		//after mus are sampled, we need to update the sum_resids_vec
-		//add in current tree's yhats		
-		addInPlace(sum_resids_vec, tree.yhats);
+		if (t == num_trees - 1 && sum_of_trees_target != null){
+			sum_of_trees_sample = sample_num;
+			sum_of_trees_target = null;
+		}
+	}
+	
+	/** the sum of the trees' yhats of one Gibbs sample accumulated during its leaf assignments (see SampleMusWrapper) */
+	protected transient double[] sum_of_trees_vec;
+	/** the Gibbs sample whose complete sum of trees is in <code>sum_of_trees_vec</code> (or -1 if none) */
+	protected transient int sum_of_trees_sample = -1;
+	/** while a sum of trees is accumulated, <code>sum_of_trees_vec</code>, which the leaf assignment adds the leaf predictions into (otherwise null) */
+	protected transient double[] sum_of_trees_target;
+	
+	/**
+	 * Should the sum of trees of this Gibbs sample be accumulated during the leaf assignments?
+	 * 
+	 * @param sample_num	The current sample number of the Gibbs sampler
+	 * @return				True if it is used by {@link #AccumulateInSampleEstimates(int)}
+	 */
+	protected boolean needSumOfTrees(int sample_num) {
+		return inSampleWillAccumulate(sample_num);
 	}
 
 	/** deletes from memory tree Gibbs samples in the burn-in portion of the chain */
@@ -164,17 +198,25 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 			R_j_buffer = new double[n];
 		}
 		double[] R_j = R_j_buffer;
+		//in the same pass, subtract the previous tree's yhats out of sum_resids_vec (formerly a separate pass in
+		//SampleMusWrapper): nothing reads sum_resids_vec until the new mus are added back in SampleMusWrapper and 
+		//the old tree's yhats (the array the clone shares) are not overwritten before then
+		final double[] old_yhats = copy_of_old_jth_tree.yhats;
 		var species = DoubleVector.SPECIES_PREFERRED;
 		int i = 0;
 		int upperBound = species.loopBound(n);
 		for (; i < upperBound; i += species.length()) {
 			var v_y = DoubleVector.fromArray(species, y_trans, i);
 			var v_sum = DoubleVector.fromArray(species, sum_resids_vec, i);
-			var v_yhat = DoubleVector.fromArray(species, copy_of_old_jth_tree.yhats, i);
+			var v_yhat = DoubleVector.fromArray(species, old_yhats, i);
 			v_y.sub(v_sum).add(v_yhat).intoArray(R_j, i);
+			v_sum.sub(v_yhat).intoArray(sum_resids_vec, i);
 		}
 		for (; i < n; i++){
-			R_j[i] = y_trans[i] - sum_resids_vec[i] + copy_of_old_jth_tree.yhats[i];
+			double sum_i = sum_resids_vec[i];
+			double old_yhat_i = old_yhats[i];
+			R_j[i] = y_trans[i] - sum_i + old_yhat_i;
+			sum_resids_vec[i] = sum_i - old_yhat_i;
 		}
 		
 		//now, (important!) set the R_j's as this tree's data.
@@ -243,11 +285,7 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 	 * @param sample_num	The index of the Gibbs sample
 	 */
 	protected void AccumulateInSampleEstimates(int sample_num) {
-		if (!in_sample_requested || in_sample_failed){
-			return;
-		}
-		//the post burn-in samples are those with indices num_gibbs_burn_in, ..., num_gibbs_total_iterations - 1 (see bartMachineRegressionMultThread#ConstructBurnedChainForTreesAndOtherInformation)
-		if (sample_num < num_gibbs_burn_in || sample_num >= num_gibbs_total_iterations || sample_num - num_gibbs_burn_in >= in_sample_num_samples_to_accumulate){
+		if (!inSampleWillAccumulate(sample_num)){
 			return;
 		}
 		bartMachineTreeNode[] trees = gibbs_samples_of_bart_trees[sample_num];
@@ -256,7 +294,14 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 			return;
 		}
 		double[] yt = in_sample_yt;
-		Arrays.fill(yt, 0.0);
+		//the sum of trees accumulated during this sample's leaf assignments is the same sum computed here otherwise
+		boolean summed = sum_of_trees_sample == sample_num;
+		if (summed){
+			System.arraycopy(sum_of_trees_vec, 0, yt, 0, n);
+		}
+		else {
+			Arrays.fill(yt, 0.0);
+		}
 		for (int t = 0; t < num_trees; t++){
 			bartMachineTreeNode tree = trees[t];
 			if (tree == null || tree.yhats == null || tree.yhats.length != n){
@@ -264,7 +309,9 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 				return;
 			}
 			//the yhats are the tree's leaf predictions for the training records
-			addInPlace(yt, tree.yhats);
+			if (!summed){
+				addInPlace(yt, tree.yhats);
+			}
 		}
 		transformInSampleSumOfTrees(yt);
 		for (int i = 0; i < n; i++){
@@ -273,6 +320,20 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 			in_sample_sum_hi[i] = s;
 		}
 		in_sample_num_samples_accumulated++;
+	}
+	
+	/**
+	 * Will this Gibbs sample be added to the in-sample sums by {@link #AccumulateInSampleEstimates(int)}?
+	 * 
+	 * @param sample_num	The index of the Gibbs sample
+	 * @return				True if it is a post burn-in sample that is part of the pooled posterior and the in-sample sums are wanted
+	 */
+	protected boolean inSampleWillAccumulate(int sample_num) {
+		if (!in_sample_requested || in_sample_failed){
+			return false;
+		}
+		//the post burn-in samples are those with indices num_gibbs_burn_in, ..., num_gibbs_total_iterations - 1 (see bartMachineRegressionMultThread#ConstructBurnedChainForTreesAndOtherInformation)
+		return !(sample_num < num_gibbs_burn_in || sample_num >= num_gibbs_total_iterations || sample_num - num_gibbs_burn_in >= in_sample_num_samples_to_accumulate);
 	}
 	
 	/**
@@ -342,18 +403,5 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 			target[i] += addend[i];
 		}
 	}
-	
-	private static void subtractInPlace(double[] target, double[] subtrahend) {
-		var species = DoubleVector.SPECIES_PREFERRED;
-		int i = 0;
-		int upperBound = species.loopBound(target.length);
-		for (; i < upperBound; i += species.length()) {
-			var v_target = DoubleVector.fromArray(species, target, i);
-			var v_sub = DoubleVector.fromArray(species, subtrahend, i);
-			v_target.sub(v_sub).intoArray(target, i);
-		}
-		for (; i < target.length; i++){
-			target[i] -= subtrahend[i];
-		}
-	}
+
 }

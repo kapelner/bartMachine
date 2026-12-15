@@ -491,6 +491,108 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		return y_hats;
 	}
 
+	/** rows per block when transposing a row-major matrix into a column-major vector (keeps the source reads cache friendly) */
+	private static final int COLUMN_MAJOR_BLOCK = 64;
+
+	/**
+	 * Copy a rectangular row-major matrix into a flat column-major vector (R's matrix storage order), so that R can
+	 * receive it as one primitive array and set its dimensions instead of having rJava convert every row reflectively.
+	 * Element <code>[i][j]</code> lands at <code>i + j * nrow</code>. The rows of <code>matrix</code> are released while
+	 * copying to keep the peak memory down, so pass only a matrix the caller owns and will not use again.
+	 *
+	 * @param matrix	a rectangular matrix (all rows the same length); consumed by this call
+	 * @return			the entries in column-major order (empty if there are no rows)
+	 */
+	protected static double[] toColumnMajorAndRelease(double[][] matrix){
+		final int nrow = matrix.length;
+		if (nrow == 0){
+			return new double[0];
+		}
+		final int ncol = matrix[0].length;
+		final long size = (long)nrow * ncol;
+		if (size > Integer.MAX_VALUE - 8){
+			throw new IllegalArgumentException("the result matrix (" + nrow + " x " + ncol + ") has too many entries to return to R; predict on fewer rows at a time");
+		}
+		final double[] flat = new double[(int)size];
+		for (int i0 = 0; i0 < nrow; i0 += COLUMN_MAJOR_BLOCK){
+			final int i1 = Math.min(nrow, i0 + COLUMN_MAJOR_BLOCK);
+			for (int i = i0; i < i1; i++){
+				if (matrix[i].length != ncol){
+					throw new IllegalArgumentException("the result matrix is not rectangular");
+				}
+			}
+			for (int j = 0; j < ncol; j++){
+				final int base = j * nrow;
+				for (int i = i0; i < i1; i++){
+					flat[base + i] = matrix[i][j];
+				}
+			}
+			for (int i = i0; i < i1; i++){
+				matrix[i] = null;
+			}
+		}
+		return flat;
+	}
+
+	/** The <code>int</code> version of {@link #toColumnMajorAndRelease(double[][])} */
+	protected static int[] toColumnMajorAndRelease(int[][] matrix){
+		final int nrow = matrix.length;
+		if (nrow == 0){
+			return new int[0];
+		}
+		final int ncol = matrix[0].length;
+		final long size = (long)nrow * ncol;
+		if (size > Integer.MAX_VALUE - 8){
+			throw new IllegalArgumentException("the result matrix (" + nrow + " x " + ncol + ") has too many entries to return to R");
+		}
+		final int[] flat = new int[(int)size];
+		for (int i = 0; i < nrow; i++){
+			final int[] row = matrix[i];
+			if (row.length != ncol){
+				throw new IllegalArgumentException("the result matrix is not rectangular");
+			}
+			for (int j = 0; j < ncol; j++){
+				flat[i + j * nrow] = row[j];
+			}
+			matrix[i] = null;
+		}
+		return flat;
+	}
+
+	/**
+	 * {@link #getGibbsSamplesForPrediction} as one column-major vector for R: entry <code>i + g * n_star</code> is the
+	 * prediction for record <code>i</code> at burned-in Gibbs sample <code>g</code> (R sets the dimensions to
+	 * <code>n_star x num_samples_after_burn_in</code>). The values are exactly those of {@link #getGibbsSamplesForPrediction},
+	 * including the GPU path and the classification override (probabilities).
+	 *
+	 * @param records				the observations / records for which to return predictions
+	 * @param num_cores_evaluate	The number of CPU cores to use during evaluation
+	 * @return						Predictions for all records and Gibbs samples in column-major order
+	 */
+	public double[] getGibbsSamplesForPredictionColumnMajor(final double[][] records, final int num_cores_evaluate){
+		return toColumnMajorAndRelease(getGibbsSamplesForPrediction(records, num_cores_evaluate));
+	}
+
+	/** {@link #getCredibleIntervalsForPrediction} in column-major order (lower bounds of all records, then the upper bounds) */
+	public double[] getCredibleIntervalsForPredictionColumnMajor(double[][] records, double coverage, int num_cores_evaluate){
+		return toColumnMajorAndRelease(getCredibleIntervalsForPrediction(records, coverage, num_cores_evaluate));
+	}
+
+	/** {@link #getPredictionIntervalsForPrediction} in column-major order (lower bounds of all records, then the upper bounds) */
+	public double[] getPredictionIntervalsForPredictionColumnMajor(double[][] records, double coverage, int num_samples_per_data_point, int num_cores_evaluate){
+		return toColumnMajorAndRelease(getPredictionIntervalsForPrediction(records, coverage, num_samples_per_data_point, num_cores_evaluate));
+	}
+
+	/** {@link #getProjectionWeights} in column-major order (<code>n_star x n</code>) */
+	public double[] getProjectionWeightsColumnMajor(double[][] records){
+		return toColumnMajorAndRelease(getProjectionWeights(records));
+	}
+
+	/** {@link #getCountsForAllAttribute} in column-major order (<code>num_samples_after_burn_in x p</code>) */
+	public int[] getCountsForAllAttributeColumnMajor(final String type){
+		return toColumnMajorAndRelease(getCountsForAllAttribute(type));
+	}
+
 	/**
 	 * Return posterior mean predictions for each record without storing all Gibbs samples.
 	 *

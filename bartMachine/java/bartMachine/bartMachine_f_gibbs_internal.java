@@ -34,8 +34,8 @@ public abstract class bartMachine_f_gibbs_internal extends bartMachine_e_gibbs_b
 				node.y_pred = 0.0; //this could happen on an empty node
 				System.err.println("ERROR assignLeafFINAL " + node.y_pred + " (sigsq = " + sigsq + ")");
 			}
-			//now update yhats
-			node.updateYHatsWithPrediction();
+			//now update yhats and add this leaf's prediction into the running sums (see SampleMusWrapper)
+			node.updateYHatsWithPrediction(sum_resids_vec, sum_of_trees_target);
 		}
 		else {
 			assignLeafValsBySamplingFromPosteriorMeanAndSigsqAndUpdateYhats(node.left, sigsq);
@@ -53,9 +53,10 @@ public abstract class bartMachine_f_gibbs_internal extends bartMachine_e_gibbs_b
 	 */
 	protected double calcLeafPosteriorMean(bartMachineTreeNode node, double sigsq, double posterior_var) {
 //		System.out.println("      node.responses " + Tools.StringJoin(node.responses));
-		node.y_avg = node.avgResponse();
+		//the sum of the responses is computed at most once per node and tree update (it is cached and often already known from the Metropolis-Hastings step)
+		node.y_avg = node.sumResponses() / (double)node.n_eta;
 //		System.out.println("    node.y_avg " + node.y_avg);
-		return (hyper_mu_mu / hyper_sigsq_mu + node.n_eta / sigsq * node.avgResponse()) * posterior_var;
+		return (hyper_mu_mu / hyper_sigsq_mu + node.n_eta / sigsq * node.y_avg) * posterior_var;
 	}
 
 	/**

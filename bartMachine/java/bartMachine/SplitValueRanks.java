@@ -18,6 +18,14 @@ import java.util.Arrays;
  * One instance belongs to one BART model (one Gibbs chain) and its scratch space
  * is not safe to share between threads.
  *
+ * When <code>mem_cache_for_speed</code> is on, a node keeps a compact {@link NodeSplitStats}
+ * holding, for the attributes recently tabulated at it, only the number of distinct candidate values
+ * and the position of the largest in candidate order (three ints per slot, at most 16 slots, no value
+ * lists, so its size does not grow with the number of attributes). Given
+ * them a split value is drawn without tabulating again: the same single uniform draw is made and
+ * the drawn candidate is found by a scan that stops at it, or directly by position when all the
+ * node's values are distinct and non-missing (the usual case for a continuous attribute).
+ *
  * @author Adam Kapelner and Justin Bleich
  */
 public class SplitValueRanks {
@@ -105,15 +113,40 @@ public class SplitValueRanks {
 	 * @return			The number of candidate split values
 	 */
 	public int numSplitValues(int[] indicies, int n_eta, int j) {
+		return numSplitValues(indicies, n_eta, j, null);
+	}
+
+	/**
+	 * Count the candidate split values at a node for an attribute using and filling the node's cache
+	 *
+	 * @param indicies	The indices of the records in the node
+	 * @param n_eta		The number of records in the node
+	 * @param j			The attribute
+	 * @param stats		The node's cache (for these records) or <code>null</code> if none
+	 * @return			The number of candidate split values
+	 */
+	public int numSplitValues(int[] indicies, int n_eta, int j, NodeSplitStats stats) {
+		if (stats != null && stats.isKnown(j)){
+			return stats.numSplitValues(j);
+		}
 		int[] ranks = ranks_by_col[j];
 		nextMark();
 		int num_unique = 0;
+		int max_k = -1;
+		int max_pos = -1;
 		for (int i = n_eta - 1; i >= 0; i--){
 			int k = ranks[indicies[i]];
 			if (k >= 0 && marks[k] != mark){
 				marks[k] = mark;
+				if (k > max_k){
+					max_k = k;
+					max_pos = num_unique;
+				}
 				num_unique++;
 			}
+		}
+		if (stats != null){
+			stats.set(j, num_unique, max_pos);
 		}
 		return num_unique == 0 ? 0 : num_unique - 1; //the max is never a split value
 	}
@@ -128,6 +161,20 @@ public class SplitValueRanks {
 	 * @return			The number of candidate split values
 	 */
 	public int tabulateSplitValues(int[] indicies, int n_eta, int j) {
+		return tabulateSplitValues(indicies, n_eta, j, null);
+	}
+
+	/**
+	 * Tabulate the candidate split values at a node for an attribute in candidate order and record their count 
+	 * in the node's cache. They can then be read with {@link #tabulatedSplitValue(int, int)} until the next tabulation.
+	 *
+	 * @param indicies	The indices of the records in the node
+	 * @param n_eta		The number of records in the node
+	 * @param j			The attribute
+	 * @param stats		The node's cache (for these records) or <code>null</code> if none
+	 * @return			The number of candidate split values
+	 */
+	public int tabulateSplitValues(int[] indicies, int n_eta, int j, NodeSplitStats stats) {
 		int[] ranks = ranks_by_col[j];
 		nextMark();
 		int num_unique = 0;
@@ -143,6 +190,9 @@ public class SplitValueRanks {
 				}
 				tabulated_ranks[num_unique++] = k;
 			}
+		}
+		if (stats != null){
+			stats.set(j, num_unique, max_pos);
 		}
 		if (num_unique == 0){
 			return 0;
@@ -161,5 +211,109 @@ public class SplitValueRanks {
 	 */
 	public double tabulatedSplitValue(int j, int index) {
 		return unique_vals_by_col[j][tabulated_ranks[index]];
+	}
+
+	/**
+	 * Get a candidate split value at a node whose count for this attribute is cached, without tabulating. 
+	 * This is the value {@link #tabulatedSplitValue(int, int)} returns after tabulating the node: the candidates
+	 * are the distinct values in order of first appearance (scanning the records from last to first) with the
+	 * largest, at distinct position <code>max_pos</code>, removed, so candidate <code>index</code> is distinct 
+	 * value number <code>index</code> if <code>index &lt; max_pos</code> and number <code>index + 1</code> otherwise.
+	 *
+	 * @param indicies	The indices of the records in the node (the ones the cache was built for)
+	 * @param n_eta		The number of records in the node
+	 * @param j			The attribute
+	 * @param stats		The node's cache holding the count for attribute <code>j</code>
+	 * @param index		The index of the split value in candidate order (less than the number of candidates)
+	 * @return			The split value
+	 */
+	public double cachedSplitValue(int[] indicies, int n_eta, int j, NodeSplitStats stats, int index) {
+		int max_pos = stats.maxPos(j);
+		int target = index < max_pos ? index : index + 1;
+		int[] ranks = ranks_by_col[j];
+		if (stats.numUnique(j) == n_eta){
+			//every record has a distinct, non-missing value so distinct value number d is the d-th record from the end
+			return unique_vals_by_col[j][ranks[indicies[n_eta - 1 - target]]];
+		}
+		nextMark();
+		int d = 0;
+		for (int i = n_eta - 1; i >= 0; i--){
+			int k = ranks[indicies[i]];
+			if (k >= 0 && marks[k] != mark){
+				if (d == target){
+					return unique_vals_by_col[j][k];
+				}
+				marks[k] = mark;
+				d++;
+			}
+		}
+		throw new IllegalStateException("split value cache does not match the node's records");
+	}
+
+	/**
+	 * The cached candidate split value counts at one node: for an attribute, the number of distinct non-missing
+	 * values of the node's records and the position of the largest value in candidate order. It is tied to the
+	 * node's record index array. Attribute j is kept in slot j mod the number of slots (a direct-mapped cache with
+	 * at most {@link #MAX_SLOTS} slots, so there is one slot per attribute when there are no more attributes than
+	 * that); a newer attribute in the same slot evicts the older one, which is then simply tabulated again.
+	 */
+	public static final class NodeSplitStats {
+		/** nodes with fewer records than this are cheaper to tabulate than to cache */
+		public static final int MIN_RECORDS = 32;
+		/** the maximum number of attributes cached at one node */
+		public static final int MAX_SLOTS = 16;
+		/** the index array of the node's records the stats were built for */
+		private final int[] indicies;
+		/** the number of the node's records */
+		private final int n_eta;
+		/** the number of slots */
+		private final int num_slots;
+		/** for slot s: entry 3s is one more than the attribute held (0 if empty), entry 3s + 1 one more than its number of distinct values and entry 3s + 2 the position of the largest */
+		private final int[] stats;
+
+		public NodeSplitStats(int[] indicies, int n_eta, int p) {
+			this.indicies = indicies;
+			this.n_eta = n_eta;
+			this.num_slots = Math.max(1, Math.min(p, MAX_SLOTS));
+			this.stats = new int[3 * num_slots];
+		}
+
+		/** The index in <code>stats</code> of the slot for attribute j */
+		private int slot(int j) {
+			return 3 * (j % num_slots);
+		}
+
+		/** Were these stats built for these records? */
+		public boolean isFor(int[] indicies, int n_eta) {
+			return this.indicies == indicies && this.n_eta == n_eta;
+		}
+
+		/** Is the count for attribute j known? */
+		public boolean isKnown(int j) {
+			return stats[slot(j)] == j + 1;
+		}
+
+		/** The number of distinct non-missing values for attribute j (which must be known) */
+		public int numUnique(int j) {
+			return stats[slot(j) + 1] - 1;
+		}
+
+		/** The number of candidate split values for attribute j (the max is never a split value) */
+		public int numSplitValues(int j) {
+			int num_unique = numUnique(j);
+			return num_unique == 0 ? 0 : num_unique - 1;
+		}
+
+		/** The position in candidate order of the largest value for attribute j (which must be known) */
+		public int maxPos(int j) {
+			return stats[slot(j) + 2];
+		}
+
+		void set(int j, int num_unique, int max_pos) {
+			int s = slot(j);
+			stats[s] = j + 1;
+			stats[s + 1] = num_unique + 1;
+			stats[s + 2] = max_pos;
+		}
 	}
 }

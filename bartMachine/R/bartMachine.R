@@ -94,6 +94,13 @@
 #' independent MCMC chain of size \cr
 #' \code{num_burn_in} \eqn{+} \code{num_iterations_after_burn_in / bart_machine_num_cores}.
 #'
+#' Each model's Java objects are freed only after R garbage collects the model object, and R's garbage collector does
+#' not see Java's memory. So that building many models (for instance in a loop) does not run Java out of memory, R's
+#' garbage collector is run before a model is built whenever the Java heap is at least half full. The option
+#' \code{bartMachine.gc_java_heap_fraction} (default \code{0.5}) sets that fraction; use
+#' \code{options(bartMachine.gc_java_heap_fraction = 0)} to garbage collect before every model is built, as
+#' versions before 1.4.4 did, or \code{1} to never do it.
+#'
 #' @examples
 #' \dontrun{
 #' ##regression example

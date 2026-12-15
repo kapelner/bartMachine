@@ -66,16 +66,26 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	 * the responses for every node of every tree in every Gibbs sample.
 	 */
 	protected transient double[] responses_all;
-	/** the square of the sum of the responses, y */
-	private transient double sum_responses_qty_sqd = Double.NaN;
-	/** the sum of the responses, y */
-	private transient double sum_responses_qty = Double.NaN;	
+	/** 
+	 * A one-element box caching the sum of the responses, y, in this node (NaN if not yet computed). The box is shared by reference
+	 * with this node's clones (they have the same <code>responses_all</code>, <code>indicies</code> and <code>n_eta</code>) so a sum 
+	 * computed during a Metropolis-Hastings proposal on the proposal tree is reused by the original tree if the proposal is rejected 
+	 * and by the leaf value sampling afterwards. Whenever a node's data changes it gets a new box (see {@link #updateWithNewResponsesRecursively}, 
+	 * {@link #propagateDataByChangedRule} and {@link #setStumpData}); a box is never reset in place as that would affect the clones.
+	 */
+	private transient double[] sum_responses_box;
 	/** this caches the possible split variables populated only if the <code>mem_cache_for_speed</code> feature is set to on */
 	private transient IntArrayList possible_rule_variables;
 	/** this caches the number of possible split values for the attribute <code>n_adj_attr</code> populated only if the <code>mem_cache_for_speed</code> feature is set to on */
 	private transient int n_adj = BAD_FLAG_int;
 	/** the attribute whose number of possible split values is cached in <code>n_adj</code> */
 	private transient int n_adj_attr = BAD_FLAG_int;
+	/** 
+	 * the counts of the candidate split values of this node's records for recently tabulated attributes (and the position of the 
+	 * largest value) populated only if the <code>mem_cache_for_speed</code> feature is set to on. It is shared by
+	 * the clones of this node (they have the same records) and dropped whenever the other split caches are.
+	 */
+	private transient SplitValueRanks.NodeSplitStats split_stats;
 	/** this number of possible split variables at this node */
 	protected transient int padj = -1;
 	/** a tabulation of the counts of attributes being used in split points in this tree */
@@ -138,11 +148,13 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 		copy.sendMissingDataRight = sendMissingDataRight;
 		copy.n_adj = n_adj;
 		copy.n_adj_attr = n_adj_attr;
+		copy.split_stats = split_stats;
 		copy.depth = depth;
 		copy.responses_all = responses_all;
 		copy.indicies = indicies;
 		copy.n_eta = n_eta;
 		copy.yhats = yhats;
+		copy.sum_responses_box = sum_responses_box; //same data, so the sum of the responses can be shared
 		
 		if (left != null){ //we need to clone the child and mark parent correctly
 			copy.left = left.clone();
@@ -398,43 +410,81 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 			}
 			return;
 		}
-		
+		partitionDataIntoDaughters();
+		materializeDeferredDaughterIndices();
+		//recursively propagate to children
+		left.propagateDataByChangedRule();
+		right.propagateDataByChangedRule();
+	}
+	
+	/**
+	 * Propagates the records to the two daughter nodes (which must be leaves) after a change in split rule like
+	 * {@link #propagateDataByChangedRule} but the daughters' index arrays are not allocated: the daughters get their
+	 * <code>n_eta</code>, responses and sums of responses but their <code>indicies</code> are left <code>null</code> 
+	 * and the partitioned indices are kept in the BART model's scratch buffers. This is for a Metropolis-Hastings 
+	 * proposal which only needs the daughters' counts and sums to compute the acceptance ratio: if the proposal is accepted, 
+	 * {@link #materializeDeferredDaughterIndices} must be called before the scratch buffers are used again (i.e. before the next 
+	 * proposal); if it is rejected, the proposal tree is discarded so nothing needs to be done. The data of this node
+	 * (and therefore of the original tree, whose nodes share the index arrays with the proposal tree) is never modified.
+	 */
+	public void propagateDataToLeafDaughtersDeferred() {
+		if (!left.isLeaf || !right.isLeaf){
+			propagateDataByChangedRule(); //the general case: allocate right away and recurse
+			return;
+		}
+		partitionDataIntoDaughters();
+	}
+	
+	/**
+	 * Splits this node's records among its daughters in one pass. Each daughter's records keep the order they have in this 
+	 * node (so each daughter's indices are identical to what they would be by filtering this node's indices), and 
+	 * the daughter's responses are gathered in that same order and summed with {@link Tools#sum_array(double[], int)}, 
+	 * i.e. the same operations as {@link #sumResponsesUncached} on the daughter. The daughters' indices are left in 
+	 * the BART model's partition scratch buffers (see {@link #materializeDeferredDaughterIndices}).
+	 */
+	private void partitionDataIntoDaughters() {
 		// Optimization: Use column-major access for the split attribute
 		double[] splitAttributeCol = bart.X_y_by_col.get(splitAttributeM);
-		
-		//split the data correctly: first count how many records go left so the daughters' index
-		//arrays can be allocated at their exact sizes (no growable lists and no trimming copies)
-		int n_left = 0;
-		for (int i = 0; i < n_eta; i++){
-			if (sendsRecordLeft(splitAttributeCol[indicies[i]])){
-				n_left++;
-			}
-		}
-		//now fill the daughters' indices preserving the original order of the records
-		int[] left_indices = new int[n_left];
-		int[] right_indices = new int[n_eta - n_left];
+		int[] left_indices = bart.getPartitionScratchIndicesLeft();
+		int[] right_indices = bart.getPartitionScratchIndicesRight();
+		double[] left_responses = bart.getPartitionScratchResponsesLeft();
+		double[] right_responses = bart.getPartitionScratchResponsesRight();
 		int l = 0;
 		int r = 0;
 		for (int i = 0; i < n_eta; i++){
 			int index = indicies[i];
 			if (sendsRecordLeft(splitAttributeCol[index])){
-				left_indices[l++] = index;
+				left_indices[l] = index;
+				left_responses[l++] = responses_all[index];
 			}
 			else {
-				right_indices[r++] = index;
+				right_indices[r] = index;
+				right_responses[r++] = responses_all[index];
 			}
 		}
 		//populate the left daughter (the responses vector is shared, the daughter's y's are defined by its indices)
-		left.n_eta = n_left;
+		left.n_eta = l;
 		left.responses_all = responses_all;
-		left.indicies = left_indices;
+		left.indicies = null;
+		left.sum_responses_box = new double[]{Tools.sum_array(left_responses, l)};
 		//populate the right daughter
-		right.n_eta = n_eta - n_left;
+		right.n_eta = r;
 		right.responses_all = responses_all;
-		right.indicies = right_indices;
-		//recursively propagate to children
-		left.propagateDataByChangedRule();
-		right.propagateDataByChangedRule();
+		right.indicies = null;
+		right.sum_responses_box = new double[]{Tools.sum_array(right_responses, r)};
+	}
+	
+	/**
+	 * Gives the daughters of this node their own index arrays copied from the BART model's partition scratch buffers
+	 * after {@link #propagateDataToLeafDaughtersDeferred}. This does nothing if the daughters already have them.
+	 */
+	public void materializeDeferredDaughterIndices() {
+		if (left.indicies == null){
+			left.indicies = Arrays.copyOf(bart.getPartitionScratchIndicesLeft(), left.n_eta);
+		}
+		if (right.indicies == null){
+			right.indicies = Arrays.copyOf(bart.getPartitionScratchIndicesRight(), right.n_eta);
+		}
 	}
 	
 	/**
@@ -461,8 +511,8 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 		//new_responses[indicies[i]], gathered only when a sum is needed, so new_responses must not be modified
 		//while this tree's node sums can still be computed)
 		responses_all = new_responses;
-		sum_responses_qty_sqd = Double.NaN;
-		sum_responses_qty = Double.NaN;
+		//a new box (the old one may be shared with clones holding the old responses), created now so the proposal tree cloned from this tree shares it
+		sum_responses_box = new double[]{Double.NaN};
 		if (DEBUG_NODES){
 			System.out.println("new_responses: (size " + new_responses.length + ") [" + Tools.StringJoin(bart.un_transform_y_and_round(new_responses)) + "]");
 			printNodeDebugInfo("updateWithNewResponsesRecursively");
@@ -543,11 +593,8 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	 * @return	The squared quantity of the sum of responses
 	 */
 	public double sumResponsesQuantitySqd() {
-		if (Double.isNaN(sum_responses_qty_sqd)){
-			double sum = sumResponses();
-			sum_responses_qty_sqd = sum * sum;
-		}
-		return sum_responses_qty_sqd;
+		double sum = sumResponses();
+		return sum * sum;
 	}
 
 	/**
@@ -556,10 +603,15 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	 * @return	The sum
 	 */
 	public double sumResponses() {
-		if (Double.isNaN(sum_responses_qty)){
-			sum_responses_qty = sumResponsesUncached();
+		if (sum_responses_box == null){
+			sum_responses_box = new double[]{Double.NaN};
 		}
-		return sum_responses_qty;
+		double sum = sum_responses_box[0];
+		if (Double.isNaN(sum)){
+			sum = sumResponsesUncached();
+			sum_responses_box[0] = sum;
+		}
+		return sum;
 	}
 	
 	/**
@@ -647,7 +699,25 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 		if (bart.mem_cache_for_speed && n_adj_attr == splitAttributeM){
 			return n_adj;
 		}
-		return cacheNAdj(bart.getSplitValueRanks().numSplitValues(indicies, n_eta, splitAttributeM));
+		return cacheNAdj(bart.getSplitValueRanks().numSplitValues(indicies, n_eta, splitAttributeM, splitStats()));
+	}
+	
+	/**
+	 * The cache of the per-attribute candidate split value counts of this node's records, or <code>null</code> if
+	 * <code>mem_cache_for_speed</code> is off or the node is too small for caching to pay. The cache is valid as long
+	 * as the node's records are: whenever a node gets new records (the daughters after a grow or change step) it is
+	 * a new node or its split caches are cleared, and the cache also checks the index array it was built for.
+	 * 
+	 * @return	The cache or <code>null</code>
+	 */
+	private SplitValueRanks.NodeSplitStats splitStats() {
+		if (!bart.mem_cache_for_speed || n_eta < SplitValueRanks.NodeSplitStats.MIN_RECORDS){
+			return null;
+		}
+		if (split_stats == null || !split_stats.isFor(indicies, n_eta)){
+			split_stats = new SplitValueRanks.NodeSplitStats(indicies, n_eta, bart.p);
+		}
+		return split_stats;
 	}
 	
 	/**
@@ -675,12 +745,15 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	 */
 	public double pickRandomSplitValue() {	
 		SplitValueRanks split_value_ranks = bart.getSplitValueRanks();
-		int num_split_values = cacheNAdj(split_value_ranks.tabulateSplitValues(indicies, n_eta, splitAttributeM));
+		SplitValueRanks.NodeSplitStats stats = splitStats();
+		//with a cached count the drawn value is found without tabulating (see SplitValueRanks#cachedSplitValue)
+		boolean cached = stats != null && stats.isKnown(splitAttributeM);
+		int num_split_values = cacheNAdj(cached ? stats.numSplitValues(splitAttributeM) : split_value_ranks.tabulateSplitValues(indicies, n_eta, splitAttributeM, stats));
 		if (num_split_values == 0){
 			return bartMachineTreeNode.BAD_FLAG_double;
 		}
 		int rand_index = (int) Math.floor(StatToolbox.rand() * num_split_values);
-		return split_value_ranks.tabulatedSplitValue(splitAttributeM, rand_index);
+		return cached ? split_value_ranks.cachedSplitValue(indicies, n_eta, splitAttributeM, stats, rand_index) : split_value_ranks.tabulatedSplitValue(splitAttributeM, rand_index);
 	}
 	
 	/**
@@ -726,6 +799,7 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 
 		//initialize the yhats
 		yhats = new double[n_eta];
+		sum_responses_box = null;
 		//initialize sendMissing
 		sendMissingDataRight = pickRandomDirectionForMissingData();
 		
@@ -740,6 +814,35 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 		//on AVX2 hardware and falls back to slow, allocating per-lane code
 		for (int i = 0; i < indicies.length; i++){
 			yhats[indicies[i]] = y_pred;
+		}
+		if (DEBUG_NODES){
+			printNodeDebugInfo("updateYHatsWithPrediction");
+		}
+	}
+	
+	/** 
+	 * Given new yhat predictions, update them for this node and add the prediction to one or two running sums at this
+	 * node's records in the same pass (each entry of a running sum gets the single addition <code>sum[i] + y_pred</code>)
+	 * 
+	 * @param running_sum	The vector (of length n) to add this node's prediction into at this node's records
+	 * @param running_sum_2	Another such vector or <code>null</code> if none
+	 */
+	public void updateYHatsWithPrediction(double[] running_sum, double[] running_sum_2) {
+		final double pred = y_pred;
+		if (running_sum_2 == null){
+			for (int i = 0; i < indicies.length; i++){
+				int index = indicies[i];
+				yhats[index] = pred;
+				running_sum[index] += pred;
+			}
+		}
+		else {
+			for (int i = 0; i < indicies.length; i++){
+				int index = indicies[i];
+				yhats[index] = pred;
+				running_sum[index] += pred;
+				running_sum_2[index] += pred;
+			}
 		}
 		if (DEBUG_NODES){
 			printNodeDebugInfo("updateYHatsWithPrediction");
@@ -813,6 +916,7 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 		possible_rule_variables = null;
 		n_adj = BAD_FLAG_int;
 		n_adj_attr = BAD_FLAG_int;
+		split_stats = null;
 	}
 	
 	/** Reset the caches for valid predictors and valid split values for this node and its children recursively */

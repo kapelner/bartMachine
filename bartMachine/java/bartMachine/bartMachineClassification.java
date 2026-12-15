@@ -57,12 +57,20 @@ public class bartMachineClassification extends bartMachineRegression implements 
 	 */
 	private boolean SampleZs() {
 		bartMachineTreeNode[] trees = gibbs_samples_of_bart_trees[gibbs_sample_num - 1];
-		if (g_x == null || g_x.length != n){
-			g_x = new double[n];
+		final double[] g_x;
+		if (sum_of_trees_sample == gibbs_sample_num - 1){
+			//the same sum accumulated tree by tree during the previous sample's leaf assignments (see SampleMusWrapper)
+			g_x = sum_of_trees_vec;
 		}
-		Arrays.fill(g_x, 0.0);
-		for (int t = 0; t < num_trees; t++){
-			addInPlace(g_x, trees[t].yhats);
+		else {
+			if (this.g_x == null || this.g_x.length != n){
+				this.g_x = new double[n];
+			}
+			g_x = this.g_x;
+			Arrays.fill(g_x, 0.0);
+			for (int t = 0; t < num_trees; t++){
+				addInPlace(g_x, trees[t].yhats);
+			}
 		}
 		//a non-finite tree prediction makes the sum non-finite so we only need to check the trees for records with non-finite sums
 		int first_bad_record = n;
@@ -107,6 +115,12 @@ public class bartMachineClassification extends bartMachineRegression implements 
 		System.err.println("SampleZi RESPONSE NOT ZERO / ONE");
 		System.exit(0);
 		return -1;
+	}
+
+	/** The latent variables need the sum of trees of every Gibbs sample */
+	@Override
+	protected boolean needSumOfTrees(int sample_num) {
+		return true;
 	}
 
 	/** A dummy value for the unused sigsq's in binary classification BART */
