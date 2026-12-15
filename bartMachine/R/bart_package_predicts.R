@@ -148,14 +148,14 @@ bart_machine_get_posterior_mean = function(bart_machine, new_data, verbose = TRU
 	prepared_data = prepare_prediction_data(bart_machine, new_data)
 	new_data = prepared_data$data
 		
-	y_hat = .jcall(
+	y_hat = bart_java_call(.jcall(
 		bart_machine$java_bart_machine,
 		"[D",
 		"getPosteriorMeanForPrediction",
 		prepared_data$array,
 		as.integer(bart_machine_num_cores()),
 		simplify = TRUE
-	)
+	), "predicting")
 	list(y_hat = y_hat, X = new_data)
 }
 
@@ -333,14 +333,14 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = TRUE){
 	new_data = prepared_data$data
 	
 	y_hat_posterior_samples = 
-		.jcall(
+		bart_java_call(.jcall(
 			bart_machine$java_bart_machine,
 			"[[D",
 			"getGibbsSamplesForPrediction",
 			prepared_data$array,
 			as.integer(bart_machine_num_cores()),
 			simplify = TRUE
-		)
+		), "predicting")
 	
 	#to get y_hat.. just take straight mean of posterior samples, alternatively, we can let java do it if we want more bells and whistles
 	y_hat = rowMeans(y_hat_posterior_samples)
@@ -398,7 +398,7 @@ calc_credible_intervals = function(bart_machine, new_data, ci_conf = 0.95){
 	check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
 	prepared_data = prepare_prediction_data(bart_machine, new_data)
 
-	.jcall(
+	bart_java_call(.jcall(
 		bart_machine$java_bart_machine,
 		"[[D",
 		"getCredibleIntervalsForPrediction",
@@ -406,7 +406,7 @@ calc_credible_intervals = function(bart_machine, new_data, ci_conf = 0.95){
 		as.double(ci_conf),
 		as.integer(bart_machine_num_cores()),
 		simplify = TRUE
-	)
+	), "predicting")
 }
 
 ##compute prediction intervals

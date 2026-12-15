@@ -50,7 +50,8 @@ node_prediction_training_data_indices = function(bart_machine, new_data = NULL){
 		double_vec_null = .jcast(.jnull(), new.class = "[[D", check = FALSE, convert.array = FALSE)
 		call_java(double_vec_null)
 	} else {
-		call_java(.jarray(new_data, dispatch = TRUE))
+		#java needs the numeric design matrix the model was trained on (dummies, missing-data columns), not the raw data frame
+		call_java(prepare_prediction_data(bart_machine, new_data)$array)
 	}	
 }
 
@@ -139,7 +140,7 @@ get_projection_weights = function(bart_machine, new_data = NULL, regression_klud
 		double_vec_null = .jcast(.jnull(), new.class = "[[D", check = FALSE, convert.array = FALSE)
 		weights = .jcall(bart_machine$java_bart_machine, "[[D", "getProjectionWeights", double_vec_null, simplify = TRUE)
 	} else {
-		weights = .jcall(bart_machine$java_bart_machine, "[[D", "getProjectionWeights", .jarray(as.matrix(new_data), dispatch = TRUE), simplify = TRUE)
+		weights = .jcall(bart_machine$java_bart_machine, "[[D", "getProjectionWeights", prepare_prediction_data(bart_machine, new_data)$array, simplify = TRUE)
 	}	
 	if (regression_kludge){
 		yhat_star_projection = as.numeric(weights %*% bart_machine$y)

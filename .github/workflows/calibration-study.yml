@@ -1,0 +1,137 @@
+# Scheduled calibration study (tier 2 of 2; tier 1 is bartMachine/tests/testthat/test-calibration.R, which
+# runs in R-CMD-check on every push). Scripts: calibration/run_study.R and calibration/analyze_study.R.
+#
+# Measures, on simulated data with a known truth and on the repository's real benchmark datasets:
+#   - point accuracy: RMSE against the true f, and relative to lm, randomForest and ranger
+#   - uncertainty calibration: empirical coverage of 95% credible intervals for f(x) and 95% prediction
+#     intervals for y
+#   - simulation-based calibration (approximate): rank uniformity of the true f(x*) among posterior draws
+#     when f is drawn from the BART tree prior
+#   - classification: Brier score, log loss, expected calibration error against the true probabilities
+#   - misspecification: heteroskedastic and heavy-tailed noise, correlated and high-dimensional predictors,
+#     imbalanced classes, missing data
+#   - the standard OpenML-CTR23 regression suite and PMLB binary classification datasets, downloaded at run time
+#   - comparison with the other CRAN packages fitting the same BART model (BART, dbarts, BayesTree, stochtree,
+#     flexBART): accuracy, interval coverage and speed, reported only
+#
+# Never a required check: it runs monthly and by hand, not on pushes or pull requests, so it cannot block
+# a merge. The run goes red only when prediction-interval coverage is significantly below 95% in the well-specified
+# simulations ("Calibration gate"), or when a fit on a repository dataset or simulation errors, e.g. out of memory
+# ("Calibration fit failed"); see analyze_study.R for the exact rules. The report is on the run's
+# summary page and kept as the calibration-report artifact.
+on:
+  schedule:
+    # 1st of each month, 03:07 UTC
+    - cron: '7 3 1 * *'
+  workflow_dispatch:
+    inputs:
+      reps:
+        description: 'Replicates per simulated setting (and prior draws for SBC)'
+        default: '100'
+        type: string
+
+name: calibration-study
+
+permissions:
+  contents: read
+
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    name: study (${{ matrix.component }})
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        component:
+          # simulations: well specified, then misspecified
+          - sim-friedman
+          - sim-linear
+          - sim-step
+          - sim-sparse
+          - sim-correlated
+          - sim-highdim
+          - sim-hetero
+          - sim-heavytail
+          - sbc
+          # repository datasets
+          - bench-small
+          - bench-large
+          - bench-highdim
+          - bench-missing
+          - bench-letters
+          # downloaded collections: OpenML-CTR23 and PMLB, 4 shards each
+          - bench-ctr23-1
+          - bench-ctr23-2
+          - bench-ctr23-3
+          - bench-ctr23-4
+          - bench-pmlb-1
+          - bench-pmlb-2
+          - bench-pmlb-3
+          - bench-pmlb-4
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      BART_STUDY_JAVA_XMX: 5g
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - name: Configure Java for R
+        run: sudo R CMD javareconf
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          # the other BART packages compared in calibration/competitors.R; public RSPM serves Ubuntu binaries, pak
+          # installs any system libraries they need, and the library is cached between runs
+          extra-packages: >-
+            local::../bartMachineJARs, local::., any::ranger, any::jsonlite, any::foreign,
+            any::BART, any::dbarts, any::BayesTree, any::stochtree, any::flexBART
+          dependencies: '"hard"'
+
+      - name: Run ${{ matrix.component }}
+        run: |
+          Rscript calibration/run_study.R \
+            --component "${{ matrix.component }}" \
+            --reps "${{ inputs.reps || '100' }}" \
+            --cores "$(nproc)" \
+            --out "calibration-${{ matrix.component }}.csv"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: calibration-${{ matrix.component }}
+          path: calibration-${{ matrix.component }}.csv
+
+  analyze:
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: calibration-*
+          path: results
+
+      - name: Report and gate
+        run: Rscript calibration/analyze_study.R --in results --report calibration-report.md
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: calibration-report
+          path: |
+            calibration-report.md
+            results/

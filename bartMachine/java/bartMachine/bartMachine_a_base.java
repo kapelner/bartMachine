@@ -52,6 +52,26 @@ public abstract class bartMachine_a_base extends Classifier implements Serializa
 	/** whether or not to use the Xoshiro256PlusPlus random number generator */
 	protected boolean use_xoshiro;
 
+	/** the training data pre-ranked for tabulating the valid split values at nodes (only needed while building) */
+	private transient SplitValueRanks split_value_ranks;
+	
+	/** a reusable buffer of length n that the tree nodes gather their responses into to compute sums (avoids per-node allocation) */
+	private transient double[] node_responses_scratch;
+	/** a reusable buffer of length n for the responses each tree sees (R_j) during the Gibbs sampler (avoids allocation per tree per sample) */
+	protected transient double[] R_j_buffer;
+	
+	/**
+	 * Gets the reusable scratch buffer the tree nodes use to gather their responses
+	 * 
+	 * @return	A buffer of length at least n (its contents are arbitrary)
+	 */
+	protected double[] getNodeResponsesScratch() {
+		if (node_responses_scratch == null || node_responses_scratch.length < n){
+			node_responses_scratch = new double[n];
+		}
+		return node_responses_scratch;
+	}
+
 
 	/** Remove unnecessary data from the Gibbs chain to conserve RAM */
 	protected void FlushData() {
@@ -66,6 +86,32 @@ public abstract class bartMachine_a_base extends Classifier implements Serializa
 			tree.flushNodeData();
 		}
 	}	
+
+	/**
+	 * The training data pre-ranked for tabulating the valid split values at nodes. It is built
+	 * on first use and released at the end of model building.
+	 * 
+	 * @return	The pre-ranked training data
+	 */
+	protected SplitValueRanks getSplitValueRanks() {
+		if (split_value_ranks == null){
+			split_value_ranks = new SplitValueRanks(X_y_by_col, n, p);
+		}
+		return split_value_ranks;
+	}
+	
+	/** Release the split rule caches of the final Gibbs sample (earlier samples were flushed during sampling) and the pre-ranked training data */
+	protected void FlushSplitCachesAfterBuild() {
+		bartMachineTreeNode[] bart_trees = gibbs_samples_of_bart_trees[gibbs_samples_of_bart_trees.length - 1];
+		if (bart_trees != null){
+			for (bartMachineTreeNode tree : bart_trees){
+				if (tree != null){
+					tree.clearRulesAndSplitCacheRecursively();
+				}
+			}
+		}
+		split_value_ranks = null;
+	}
 
 	/** Must be implemented, but does nothing */
 	public void StopBuilding(){}	

@@ -64,38 +64,48 @@ public abstract class Classifier implements Serializable{
 	public Classifier(){}
 		
 	/**
-	 * Adds an observation / record to the training data array. The
-	 * observation is converted to doubles and the entries that are 
-	 * unrecognized are converted to {@link #MISSING_VALUE}'s.
+	 * Sets the training data from one column-major array of doubles (e.g. an R matrix of
+	 * <code>num_rows</code> records whose last of <code>num_cols</code> columns is the response)
+	 * and then {@link #setData(ArrayList) sets the data}. The values are used exactly as given (so they
+	 * agree bit for bit with the records later passed for prediction). Missing values are any NaN (R's NA and NaN).
 	 * 
-	 * @param x_i	The observation / record to be added as a String array.
+	 * @param X_y_col_major		The training data in column-major order (length <code>num_rows * num_cols</code>)
+	 * @param num_rows			The number of records
+	 * @param num_cols			The number of columns (the number of predictors plus one for the response)
 	 */
-	public void addTrainingDataRow(String[] x_i){
-		//initialize data matrix if it hasn't been initialized already
-		if (X_y == null){
-			X_y = new ArrayList<double[]>();
+	public void setTrainingData(double[] X_y_col_major, int num_rows, int num_cols){
+		if (X_y_col_major == null || num_rows < 1 || num_cols < 2 || X_y_col_major.length != (long) num_rows * num_cols){
+			throw new IllegalArgumentException("the training data must have at least one record and the length of the array must be num_rows * num_cols");
 		}
-		
-		//now add the new record
-		final double[] record = new double[x_i.length];
-		for (int i = 0; i < x_i.length; i++){
-			try {
-				record[i] = Double.parseDouble(x_i[i]);
+		ArrayList<double[]> X_y = new ArrayList<double[]>(num_rows);
+		for (int i = 0; i < num_rows; i++){
+			final double[] record = new double[num_cols];
+			for (int j = 0; j < num_cols; j++){
+				record[j] = X_y_col_major[i + j * num_rows];
 			}
-			catch (NumberFormatException e){
-				record[i] = MISSING_VALUE;
-//				System.out.println("missing value at record #" + X_y.size() + " attribute #" + i);
-			}
-		}				
-		X_y.add(record);		
+			X_y.add(record);
+		}
+		setData(X_y);
 	}
 	
 	/**
-	 * This method finalizes the training data after all
-	 * records have been added via the method {@link #addTrainingDataRow}.	
+	 * The training data as it is held for building, in column-major order (the response is the last column)
+	 * 
+	 * @return	The <code>n</code> times <code>p + 1</code> training data or an empty array if there is none
 	 */
-	public void finalizeTrainingData(){
-		setData(X_y);
+	public double[] getTrainingDataColMajor(){
+		if (X_y == null){
+			return new double[0];
+		}
+		int num_rows = X_y.size();
+		double[] X_y_col_major = new double[num_rows * (p + 1)];
+		for (int i = 0; i < num_rows; i++){
+			double[] record = X_y.get(i);
+			for (int j = 0; j <= p; j++){
+				X_y_col_major[i + j * num_rows] = record[j];
+			}
+		}
+		return X_y_col_major;
 	}
 	
 	/**
@@ -287,8 +297,9 @@ public abstract class Classifier implements Serializable{
 			out = new PrintWriter(new BufferedWriter(new FileWriter("data_out" + (optional_title == null ? "" : optional_title) + ".csv")));
 		} catch (IOException e) {
 			System.out.println("cannot be edited in CSV appending");
+			return; //there is no file to write to
 		}
-		
+
 		//print fileheader
 		for (int j = 0; j < p; j++){
 			out.print("," + j);

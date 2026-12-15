@@ -1,8 +1,60 @@
-# bartMachine 1.4.3
-* Modernize package metadata and declare the MIT license consistently.
-* Add R-universe, CRAN, GitHub Actions, and license badges and current installation instructions.
-* Add a pkgdown site deployed through GitHub Pages Actions.
-* Reconcile third-party Java dependency notices with the JARs distributed by bartMachineJARs.
+# bartMachine 1.4.4
+* 1.4.3 was released on GitHub and R-universe only, so this is the first CRAN release since 1.4.2 and also
+  includes its changes:
+    - Modernize package metadata and declare the MIT license consistently.
+    - Add R-universe, CRAN, GitHub Actions, and license badges and current installation instructions.
+    - Add a pkgdown site deployed through GitHub Pages Actions.
+    - Reconcile third-party Java dependency notices with the JARs distributed by bartMachineJARs.
+* Faster fitting with much less memory, with results unchanged: for a fixed seed on one core every posterior quantity
+  is bit-identical to 1.4.3. In our measurements (approximate; timed on a loaded machine) a regression fit is about
+  1.5-2x faster and allocates about 85-90% less memory, and wide data no longer runs out of memory (n = 5000, p = 200 now
+  fits in a 4 GB heap, with a peak of about 0.3 GB instead of about 5.5 GB). Specifically:
+    - The in-sample fit (`y_hat_train`, `p_hat_train`) is accumulated during sampling instead of re-predicting the
+      training data for every posterior sample afterwards, and classification's latent-variable step reuses the
+      trees' stored predictions instead of re-evaluating every tree.
+    - The Gibbs sampler no longer allocates a copy of the responses at every tree node in every iteration, partitions
+      nodes without temporary lists, reuses its residual buffer, and avoids a Vector API scatter that is not
+      hardware-accelerated on AVX2 machines.
+    - Candidate split values are found from per-column ranks computed once per chain instead of per-node hash sets,
+      and the remaining split caches are released when the build finishes.
+* Fix `calc_prediction_intervals()` on a model saved with `serialize = TRUE` and loaded into a fresh R session
+  (#63). The normal draws came from a lookup table that is only filled while a model is built, so before any model
+  was built in that session every draw was 1: the intervals collapsed to the width of the credible intervals and
+  shifted up by about one posterior standard deviation. The Java sampler now draws directly when the table is empty.
+* Fix `print_tree_illustrations = TRUE` failing with `invalid class "jobjRef" object ... got class "NULL"` when no
+  display is reachable (e.g. `DISPLAY` set under WSL or SSH, or unset on servers). The tree images are drawn
+  off-screen, so AWT now runs headless unless `java.awt.headless` is set explicitly.
+* Fix four bugs found while raising test coverage:
+    - `var_selection_by_permute_cv()` failed with `object 'n' not found` whenever `folds_vec` was supplied.
+    - `var_selection_by_permute_cv()` failed on classification models. The cross-validation loss is now the number of
+      out-of-fold misclassifications (squared error is still used for regression).
+    - `var_selection_by_permute()` failed with a missing-value error when a predictor had zero permutation variance
+      (e.g. a constant column). Such columns no longer enter the global SE cutoff, and a constant column is never selected.
+    - `node_prediction_training_data_indices()` failed when `new_data` was a data frame, and
+      `get_projection_weights()` mishandled factor predictors in `new_data`. Both now preprocess `new_data` the same
+      way `predict()` does.
+* Training data is now sent to the Java engine as exact numbers in one transfer, instead of row by row as 15-digit
+  text. Models therefore train on exactly the data you supply, and the in-sample fit (`y_hat_train`, residuals,
+  training RMSE / pseudo-R^2, and `predict()` on the training rows) now matches the trees the model was trained
+  with: before, hundreds of training rows could be evaluated in a different leaf than the one they were trained in.
+  For a given seed, in-sample results therefore change compared with 1.4.3, while predictions on new data change
+  only negligibly (on the order of 1e-13). Predictor values that differ only beyond 15 significant digits are no
+  longer merged, infinite predictor values are kept as infinite during training (they were treated as missing,
+  unlike at prediction), and fitting is faster with many predictors (about 2 seconds saved at n = 5000, p = 200).
+* If one of the parallel Gibbs chains (or a parallel prediction, cross-validation or permutation task) fails inside
+  Java, for example by running out of memory, bartMachine now stops with a clear error naming the failing chain and
+  the original Java error, with a hint on raising `-Xmx` when memory ran out, and stops the other chains right away.
+  Before, the failure was printed to the Java console and lost, and R later failed with a misleading
+  `invalid class "jobjRef" object ... got class "NULL"` or NullPointerException error. Results of successful runs
+  are unchanged.
+* The testthat suite now runs under `R CMD check` when `NOT_CRAN=true` (previously `tests/testthat.R` ran no tests);
+  CRAN checks still skip it. `BART_TEST_JAVA_XMX` sets the test JVM heap and `BART_TEST_JAVA_OPTS` adds JVM flags.
+* New tests: a regression test for #63 that reloads a serialized model in a fresh R session, and fast statistical
+  calibration tests (RMSE against the truth, prediction- and credible-interval coverage, Brier score, log loss and
+  expected calibration error) on simulated data.
+* Many more tests (R test coverage rose from about 72% to about 98%): verbose output, argument validation, classification
+  branches, every plot option, prediction helpers, summaries and the start-up messages, plus regression tests for the
+  four fixes above.
 
 # bartMachine 1.4.2
 * GPU Acceleration via TornadoVM (Quadro T2000, PTX backend — benchmark results at N_TEST=50K, 12 CPU cores):

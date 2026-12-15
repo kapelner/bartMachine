@@ -98,6 +98,10 @@ public class StatToolbox {
 			Object random = R.get();
 			if (random instanceof java.util.random.RandomGenerator rg) {
 				std_norm_realization = rg.nextGaussian();
+			} else if (bartMachine_b_hyperparams.samps_std_normal_length == 0) {
+				//the static lookup table is only filled by setNormSamples during model building, so it is
+				//empty when a serialized model is used in a fresh JVM (issue #63): draw directly instead
+				std_norm_realization = ((MersenneTwisterFast) random).nextGaussian();
 			} else {
 				std_norm_realization = bartMachine_b_hyperparams.samps_std_normal[(int)Math.floor(rand() * bartMachine_b_hyperparams.samps_std_normal_length)];
 			}

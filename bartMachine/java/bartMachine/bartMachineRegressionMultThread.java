@@ -5,9 +5,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import OpenSourceExtensions.UnorderedPair;
@@ -79,6 +78,10 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	protected boolean use_xoshiro;
 	/** whether to attempt GPU-accelerated prediction (requires GpuForestPredictor.GPU_AVAILABLE) */
 	protected boolean use_gpu = true;
+	/** whether the in-sample posterior mean is to be computed during the Gibbs sampling */
+	private transient boolean compute_in_sample_posterior_mean;
+	/** the posterior mean of the predictions at the training records computed during the Gibbs sampling */
+	private transient double[] in_sample_posterior_mean;
 
 	
 	/** the default constructor sets the number of total iterations each Gibbs chain is charged with sampling */
@@ -158,6 +161,12 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		//once the params are set, now you can set the data
 		bart.setData(X_y);
 		bart.tree_illust = tree_illust;
+		//have the chain accumulate its share of the in-sample posterior predictions (see ConstructBurnedChainForTreesAndOtherInformation)
+		if (compute_in_sample_posterior_mean){
+			int num_samples_per_chain = total_iterations_multithreaded - num_gibbs_burn_in;
+			int num_samples_to_accumulate = Math.max(0, Math.min(num_samples_per_chain, numSamplesAfterBurning() - t * num_samples_per_chain));
+			bart.setInSampleAccumulation(num_samples_to_accumulate);
+		}
 		bart_gibbs_chain_threads[t] = bart;
 	}
 	
@@ -196,7 +205,71 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		}
 		//once it's done, now put together the chains
 		ConstructBurnedChainForTreesAndOtherInformation();
+		if (compute_in_sample_posterior_mean){
+			PoolInSamplePosteriorMeans();
+		}
 	}	
+	
+	/**
+	 * Requests that the posterior mean of the predictions at the training records be computed during the Gibbs sampling. 
+	 * This must be called after the training data is set and before {@link #Build}. After the build, 
+	 * {@link #getInSamplePosteriorMean} returns the row means of {@link #getGibbsSamplesForPrediction} at the training 
+	 * records without evaluating the forest again.
+	 * 
+	 * @param compute	Whether to compute the in-sample posterior mean during the Gibbs sampling
+	 */
+	public void setComputeInSamplePosteriorMean(boolean compute) {
+		in_sample_posterior_mean = null;
+		compute_in_sample_posterior_mean = compute && X_y != null;
+	}
+	
+	/**
+	 * After {@link #Build}, the posterior mean of the predictions at the training records (if requested via
+	 * {@link #setComputeInSamplePosteriorMean}) pooled 
+	 * over all chains. This agrees with the row means of {@link #getGibbsSamplesForPrediction} at those records up to the
+	 * rounding of the final average as the sums are carried in double-double precision. 
+	 * 
+	 * @return	The posterior means or an empty array if they were not computed
+	 */
+	public double[] getInSamplePosteriorMean() {
+		return in_sample_posterior_mean == null ? new double[0] : in_sample_posterior_mean;
+	}
+	
+	/** Pool the in-sample sums of all chains in the order of the post burn-in chain and average them */
+	private void PoolInSamplePosteriorMeans() {
+		in_sample_posterior_mean = null;
+		int num_samples_after_burn_in = numSamplesAfterBurning();
+		double[] sum_hi = new double[n];
+		double[] sum_lo = new double[n];
+		int num_samples_accumulated = 0;
+		boolean failed = false;
+		for (int t = 0; t < num_cores; t++){
+			bartMachineRegression bart = bart_gibbs_chain_threads[t];
+			double[] chain_sum_hi = bart.getInSampleSumHi();
+			double[] chain_sum_lo = bart.getInSampleSumLo();
+			if (chain_sum_hi == null || chain_sum_lo == null){
+				failed = true;
+			}
+			else {
+				for (int i = 0; i < n; i++){
+					double s = sum_hi[i] + chain_sum_hi[i];
+					sum_lo[i] += bartMachine_e_gibbs_base.twoSumError(sum_hi[i], chain_sum_hi[i], s) + chain_sum_lo[i];
+					sum_hi[i] = s;
+				}
+				num_samples_accumulated += bart.getInSampleNumSamplesAccumulated();
+			}
+			bart.flushInSampleData();
+		}
+		compute_in_sample_posterior_mean = false;
+		if (failed || num_samples_after_burn_in <= 0 || num_samples_accumulated != num_samples_after_burn_in){
+			return;
+		}
+		double[] posterior_mean = new double[n];
+		for (int i = 0; i < n; i++){
+			posterior_mean[i] = bartMachine_e_gibbs_base.doubleDoubleDivide(sum_hi[i], sum_lo[i], num_samples_after_burn_in);
+		}
+		in_sample_posterior_mean = posterior_mean;
+	}
 	
 	/** Create a post burn-in chain for ease of manipulation later */
 	protected void ConstructBurnedChainForTreesAndOtherInformation() {
@@ -222,18 +295,56 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		}
 	}
 
-	/** This is the core of BART's parallelization for model creation: build one BART model on each CPU core in parallel */
+	/**
+	 * Test/debug-only hook: if this system property is set to "k" (or "k:oom"), Gibbs chain k (1-based) throws
+	 * an IllegalStateException (or an OutOfMemoryError) at its start so the error reporting of {@link #Build}
+	 * can be tested. The property is read once per build, so this costs nothing when it is not set.
+	 */
+	public static final String DEBUG_FAIL_CHAIN_PROPERTY = "bartMachine.debug.failChain";
+
+	/**
+	 * This is the core of BART's parallelization for model creation: build one BART model on each CPU core in parallel.
+	 * If a chain fails, the other chains are cancelled and a {@link ParallelTasks.TaskFailedException} naming the chain
+	 * is thrown here on the calling thread (see {@link ParallelTasks#invokeAll}). The chains are then released as the model
+	 * is unusable, which also frees their memory e.g. after an OutOfMemoryError.
+	 */
 	private void BuildOnAllThreads(){
-		try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-			for (int t = 0; t < num_cores; t++){
-				final int tf = t;
-		    	executor.execute(() -> {
-					bart_gibbs_chain_threads[tf].Build();
-				});
-			}
-		} catch (Exception e) {
-			throw new RuntimeException(e);
-		}		
+		final String debug_fail_chain = System.getProperty(DEBUG_FAIL_CHAIN_PROPERTY);
+		ArrayList<Callable<Void>> chains = new ArrayList<>(num_cores);
+		for (int t = 0; t < num_cores; t++){
+			final int tf = t;
+			chains.add(() -> {
+				if (debug_fail_chain != null){
+					debugFailChain(debug_fail_chain, tf + 1);
+				}
+				bart_gibbs_chain_threads[tf].Build();
+				return null;
+			});
+		}
+		try {
+			ParallelTasks.invokeAll(Executors.newVirtualThreadPerTaskExecutor(), chains, "Gibbs chain");
+		} catch (RuntimeException e) {
+			Arrays.fill(bart_gibbs_chain_threads, null);
+			throw e;
+		}
+	}
+
+	/** See {@link #DEBUG_FAIL_CHAIN_PROPERTY} */
+	private static void debugFailChain(String spec, int chain_num) {
+		String[] parts = spec.trim().split(":");
+		int k;
+		try {
+			k = Integer.parseInt(parts[0].trim());
+		} catch (NumberFormatException e) {
+			return;
+		}
+		if (k != chain_num){
+			return;
+		}
+		if (parts.length > 1 && parts[1].trim().equalsIgnoreCase("oom")){
+			throw new OutOfMemoryError("Java heap space (forced by " + DEBUG_FAIL_CHAIN_PROPERTY + " debug hook)");
+		}
+		throw new IllegalStateException("failure forced by " + DEBUG_FAIL_CHAIN_PROPERTY + " debug hook");
 	}
 
 	protected boolean[][][][] getNodePredictionTrainingIndicies(double[][] records){
@@ -354,34 +465,28 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 			}
 		} else {
 			int chunk = Math.max(1, num_samples_after_burn_in / num_cores_evaluate);
-			ArrayList<Future<?>> futures = new ArrayList<>();
-			try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-				for (int g_start = 0; g_start < num_samples_after_burn_in; g_start += chunk){
-					final int start = g_start;
-					final int end = Math.min(num_samples_after_burn_in, g_start + chunk);
-					futures.add(executor.submit(() -> {
-						double[] yt_g = new double[n_star];
-						for (int g = start; g < end; g++) {
-							Arrays.fill(yt_g, 0.0);
-							int[] localIndices = allIndices.clone();
-							bartMachineTreeNode[] trees = gibbs_samples_of_bart_trees_after_burn_in[g];
-							for (int m = 0; m < num_trees; m++){ 
-								trees[m].evaluateBatch(records, localIndices, yt_g);
-							}
-							first_bart.un_transform_y_batch(yt_g, yt_g);
-							for (int i = 0; i < n_star; i++) {
-								y_hats[i][g] = yt_g[i];
-							}
+			ArrayList<Callable<Void>> tasks = new ArrayList<>();
+			for (int g_start = 0; g_start < num_samples_after_burn_in; g_start += chunk){
+				final int start = g_start;
+				final int end = Math.min(num_samples_after_burn_in, g_start + chunk);
+				tasks.add(() -> {
+					double[] yt_g = new double[n_star];
+					for (int g = start; g < end; g++) {
+						Arrays.fill(yt_g, 0.0);
+						int[] localIndices = allIndices.clone();
+						bartMachineTreeNode[] trees = gibbs_samples_of_bart_trees_after_burn_in[g];
+						for (int m = 0; m < num_trees; m++){ 
+							trees[m].evaluateBatch(records, localIndices, yt_g);
 						}
-						return null;
-					}));
-				}
-				for (Future<?> future : futures){
-					future.get();
-				}
-			} catch (Exception e) {
-				throw new RuntimeException(e);
+						first_bart.un_transform_y_batch(yt_g, yt_g);
+						for (int i = 0; i < n_star; i++) {
+							y_hats[i][g] = yt_g[i];
+						}
+					}
+					return null;
+				});
 			}
+			ParallelTasks.invokeAll(Executors.newVirtualThreadPerTaskExecutor(), tasks, "prediction task");
 		}
 		return y_hats;
 	}
@@ -434,33 +539,29 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		}
 		else {
 			int chunk = Math.max(1, num_samples_after_burn_in / num_cores_evaluate);
-			ArrayList<Future<double[]>> futures = new ArrayList<>();
-			try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-				for (int g_start = 0; g_start < num_samples_after_burn_in; g_start += chunk){
-					final int start = g_start;
-					final int end = Math.min(num_samples_after_burn_in, g_start + chunk);
-					futures.add(executor.submit(() -> {
-						double[] localSum = new double[n_star];
-						double[] yt_g = new double[n_star];
-						for (int g = start; g < end; g++){
-							Arrays.fill(yt_g, 0.0);
-							int[] localIndices = allIndices.clone();
-							bartMachineTreeNode[] trees = gibbs_samples_of_bart_trees_after_burn_in[g];
-							for (int m = 0; m < num_trees; m++){
-								trees[m].evaluateBatch(records, localIndices, yt_g);
-							}
-							first_bart.un_transform_y_batch(yt_g, yt_g);
-							addInPlace(localSum, yt_g);
+			ArrayList<Callable<double[]>> tasks = new ArrayList<>();
+			for (int g_start = 0; g_start < num_samples_after_burn_in; g_start += chunk){
+				final int start = g_start;
+				final int end = Math.min(num_samples_after_burn_in, g_start + chunk);
+				tasks.add(() -> {
+					double[] localSum = new double[n_star];
+					double[] yt_g = new double[n_star];
+					for (int g = start; g < end; g++){
+						Arrays.fill(yt_g, 0.0);
+						int[] localIndices = allIndices.clone();
+						bartMachineTreeNode[] trees = gibbs_samples_of_bart_trees_after_burn_in[g];
+						for (int m = 0; m < num_trees; m++){
+							trees[m].evaluateBatch(records, localIndices, yt_g);
 						}
-						return localSum;
-					}));
-				}
-				for (Future<double[]> future : futures){
-					double[] local = future.get();
-					addInPlace(y_hat_sum, local);
-				}
-			} catch (Exception e) {
-				throw new RuntimeException(e);
+						first_bart.un_transform_y_batch(yt_g, yt_g);
+						addInPlace(localSum, yt_g);
+					}
+					return localSum;
+				});
+			}
+			//combine the chunks in submission order so the sum is the same as before
+			for (double[] local : ParallelTasks.invokeAll(Executors.newVirtualThreadPerTaskExecutor(), tasks, "prediction task")){
+				addInPlace(y_hat_sum, local);
 			}
 		}
 		
@@ -895,8 +996,8 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		double[][] data = new double[1][record.length];
 		data[0] = record;
 		double[][] gibbs_samples = getGibbsSamplesForPrediction(data, num_cores_evaluate);
-		return StatToolbox.sample_average(gibbs_samples[0]);
-	}	
+		return StatToolbox.sample_median(gibbs_samples[0]);
+	}
 
 	@Override
 	public double[] Evaluate(double[][] records, int num_cores_evaluate) {
@@ -1167,29 +1268,25 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		final double[] yOrig = extractYOrig();
 
 		int poolSize = Runtime.getRuntime().availableProcessors();
-		try (ExecutorService pool = Executors.newFixedThreadPool(poolSize)) {
-			ArrayList<Future<?>> futures = new ArrayList<>(nBuilds);
-			for (int b = 0; b < nBuilds; b++) {
-				final int bi = b;
-				futures.add(pool.submit(() -> {
-					ArrayList<double[]> data;
-					if (bi < numRepsForAvg) {
-						data = new ArrayList<>(X_y);
-					} else {
-						double[] yPerm = yOrig.clone();
-						shuffleArray(yPerm);
-						data = buildPermutedXy(yPerm);
-					}
-					bartMachineRegressionMultThread bart =
-							buildPermuteBartMachine(data, numTreesForPermute, burnIn, total);
-					results[bi] = bart.getAttributeProps(type);
-					return null;
-				}));
-			}
-			for (Future<?> f : futures) f.get();
-		} catch (Exception e) {
-			throw new RuntimeException(e);
+		ArrayList<Callable<Void>> tasks = new ArrayList<>(nBuilds);
+		for (int b = 0; b < nBuilds; b++) {
+			final int bi = b;
+			tasks.add(() -> {
+				ArrayList<double[]> data;
+				if (bi < numRepsForAvg) {
+					data = new ArrayList<>(X_y);
+				} else {
+					double[] yPerm = yOrig.clone();
+					shuffleArray(yPerm);
+					data = buildPermutedXy(yPerm);
+				}
+				bartMachineRegressionMultThread bart =
+						buildPermuteBartMachine(data, numTreesForPermute, burnIn, total);
+				results[bi] = bart.getAttributeProps(type);
+				return null;
+			});
 		}
+		ParallelTasks.invokeAll(Executors.newFixedThreadPool(poolSize), tasks, "variable importance build");
 
 		// Average the first numRepsForAvg rows into row 0 of output
 		double[][] out = new double[numPermuteSamples + 1][p];
@@ -1222,29 +1319,25 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		final boolean permuteY = (colsToPermute.length == 0);
 
 		int poolSize = Runtime.getRuntime().availableProcessors();
-		try (ExecutorService pool = Executors.newFixedThreadPool(poolSize)) {
-			ArrayList<Future<?>> futures = new ArrayList<>(numSamples);
-			for (int s = 0; s < numSamples; s++) {
-				final int si = s;
-				futures.add(pool.submit(() -> {
-					ArrayList<double[]> data;
-					if (permuteY) {
-						double[] yPerm = yOrig.clone();
-						shuffleArray(yPerm);
-						data = buildPermutedXy(yPerm);
-					} else {
-						data = permuteXColumns(colsToPermute);
-					}
-					bartMachineRegressionMultThread bart =
-							buildPermuteBartMachine(data, num_trees, burnIn, total);
-					rsqs[si] = computePseudoRsq(bart, yOrig);
-					return null;
-				}));
-			}
-			for (Future<?> f : futures) f.get();
-		} catch (Exception e) {
-			throw new RuntimeException(e);
+		ArrayList<Callable<Void>> tasks = new ArrayList<>(numSamples);
+		for (int s = 0; s < numSamples; s++) {
+			final int si = s;
+			tasks.add(() -> {
+				ArrayList<double[]> data;
+				if (permuteY) {
+					double[] yPerm = yOrig.clone();
+					shuffleArray(yPerm);
+					data = buildPermutedXy(yPerm);
+				} else {
+					data = permuteXColumns(colsToPermute);
+				}
+				bartMachineRegressionMultThread bart =
+						buildPermuteBartMachine(data, num_trees, burnIn, total);
+				rsqs[si] = computePseudoRsq(bart, yOrig);
+				return null;
+			});
 		}
+		ParallelTasks.invokeAll(Executors.newFixedThreadPool(poolSize), tasks, "covariate importance permutation build");
 		return rsqs;
 	}
 
@@ -1262,39 +1355,35 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		final double[] yhatCV = new double[n];
 
 		int poolSize = Math.min(kFolds, Runtime.getRuntime().availableProcessors());
-		try (ExecutorService pool = Executors.newFixedThreadPool(poolSize)) {
-			ArrayList<Future<?>> futures = new ArrayList<>(kFolds);
-			for (int fold = 1; fold <= kFolds; fold++) {
-				final int foldId = fold;
-				futures.add(pool.submit(() -> {
-					ArrayList<double[]> trainData = new ArrayList<>();
-					ArrayList<Integer> testIdx = new ArrayList<>();
-					for (int i = 0; i < n; i++) {
-						if (foldAssignments[i] == foldId) {
-							testIdx.add(i);
-						} else {
-							double[] orig = X_y.get(i);
-							trainData.add(Arrays.copyOf(orig, p + 1));
-						}
+		ArrayList<Callable<Void>> tasks = new ArrayList<>(kFolds);
+		for (int fold = 1; fold <= kFolds; fold++) {
+			final int foldId = fold;
+			tasks.add(() -> {
+				ArrayList<double[]> trainData = new ArrayList<>();
+				ArrayList<Integer> testIdx = new ArrayList<>();
+				for (int i = 0; i < n; i++) {
+					if (foldAssignments[i] == foldId) {
+						testIdx.add(i);
+					} else {
+						double[] orig = X_y.get(i);
+						trainData.add(Arrays.copyOf(orig, p + 1));
 					}
-					bartMachineRegressionMultThread bart =
-							buildPermuteBartMachine(trainData, num_trees,
-									num_gibbs_burn_in, num_gibbs_total_iterations);
-					double[][] testRecords = new double[testIdx.size()][p];
-					for (int k = 0; k < testIdx.size(); k++) {
-						System.arraycopy(X_y.get(testIdx.get(k)), 0, testRecords[k], 0, p);
-					}
-					double[] preds = bart.getPosteriorMeanForPrediction(testRecords, 1);
-					for (int k = 0; k < testIdx.size(); k++) {
-						yhatCV[testIdx.get(k)] = preds[k];
-					}
-					return null;
-				}));
-			}
-			for (Future<?> f : futures) f.get();
-		} catch (Exception e) {
-			throw new RuntimeException(e);
+				}
+				bartMachineRegressionMultThread bart =
+						buildPermuteBartMachine(trainData, num_trees,
+								num_gibbs_burn_in, num_gibbs_total_iterations);
+				double[][] testRecords = new double[testIdx.size()][p];
+				for (int k = 0; k < testIdx.size(); k++) {
+					System.arraycopy(X_y.get(testIdx.get(k)), 0, testRecords[k], 0, p);
+				}
+				double[] preds = bart.getPosteriorMeanForPrediction(testRecords, 1);
+				for (int k = 0; k < testIdx.size(); k++) {
+					yhatCV[testIdx.get(k)] = preds[k];
+				}
+				return null;
+			});
 		}
+		ParallelTasks.invokeAll(Executors.newFixedThreadPool(poolSize), tasks, "cross-validation fold");
 		return yhatCV;
 	}
 }

@@ -41,14 +41,18 @@ import(missForest)
 import(randomForest)
 import(stats)
 importFrom(grDevices,rgb)
-importFrom(rJava,.jarray)
-importFrom(rJava,.jcache)
-importFrom(rJava,.jcall)
-importFrom(rJava,.jcast)
-importFrom(rJava,.jevalArray)
-importFrom(rJava,.jnew)
-importFrom(rJava,.jnull)
-importFrom(rJava,.jpackage)
-importFrom(rJava,is.jnull)
-importFrom(utils,packageVersion)
-importFrom(utils,tail)
+importFrom(rJava,
+  .jarray,
+  .jcache,
+  .jcall,
+  .jcast,
+  .jevalArray,
+  .jnew,
+  .jnull,
+  .jpackage,
+  is.jnull
+)
+importFrom(utils,
+  packageVersion,
+  tail
+)

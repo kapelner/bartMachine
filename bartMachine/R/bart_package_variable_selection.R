@@ -83,9 +83,9 @@ var_selection_by_permute = function(bart_machine, num_reps_for_avg = 10, num_per
 
 	if (bart_machine$pred_type == "regression") {
 		# Java path: builds all numRepsForAvg + numPermuteSamples models in parallel
-		raw_mat = .jcall(bart_machine$java_bart_machine, "[[D", "runVarImportancePermutations",
+		raw_mat = bart_java_call(.jcall(bart_machine$java_bart_machine, "[[D", "runVarImportancePermutations",
 				as.integer(num_reps_for_avg), as.integer(num_permute_samples),
-				as.integer(num_trees_for_permute), "splits", simplify = TRUE)
+				as.integer(num_trees_for_permute), "splits", simplify = TRUE), "running the variable selection permutations")
 		# raw_mat is (num_permute_samples+1) x p; row 1 = avg props, rows 2..end = permutations
 		var_true_props_avg = raw_mat[1, ]
 		names(var_true_props_avg) = bart_machine$training_data_features_with_missing_features
@@ -267,7 +267,15 @@ bisectK = function(tol, coverage, permute_mat, x_left, x_right, countLimit, perm
 	# which is equivalent to max((permute_mat[s,] - perm_mean) / perm_se) <= guess
 	
 	# Precompute row-wise maximums of the standardized differences
-	row_max_std_diffs = apply(sweep(sweep(permute_mat, 2, perm_mean, "-"), 2, perm_se, "/"), 1, max)
+	# A column with zero permutation sd (e.g. a constant covariate or one that is never split on) has no spread to
+	# standardize by (0/0 = NaN), so it cannot constrain the simultaneous band and is left out of the maximum.
+	positive_se = which(is.finite(perm_se) & perm_se > 0)
+	if (length(positive_se) == 0){
+		row_max_std_diffs = rep(-Inf, nrow(permute_mat))
+	} else {
+		std_diffs = sweep(sweep(permute_mat[, positive_se, drop = FALSE], 2, perm_mean[positive_se], "-"), 2, perm_se[positive_se], "/")
+		row_max_std_diffs = apply(std_diffs, 1, max)
+	}
 	
 	while ((x_right - x_left) / 2 >= tol & count < countLimit){
 		empirical_coverage = mean(row_max_std_diffs <= guess)
@@ -288,7 +296,7 @@ bisectK = function(tol, coverage, permute_mat, x_left, x_right, countLimit, perm
 #' Perform Variable Selection Using Cross-validation Procedure
 #'
 #' @description
-#' Performs variable selection by cross-validating over the three threshold-based procedures outlined in Bleich et al. (2013) and selecting the single procedure that returns the lowest cross-validation RMSE.
+#' Performs variable selection by cross-validating over the three threshold-based procedures outlined in Bleich et al. (2013) and selecting the single procedure that returns the lowest cross-validation error. For regression the error is the out-of-fold squared error (i.e. lowest RMSE); for classification it is the number of out-of-fold misclassifications.
 #'
 #' @details
 #' See Bleich et al. (2013) for a complete description of the procedures outlined above as well as the corresponding vignette for a brief summary with examples.
@@ -323,7 +331,7 @@ bisectK = function(tol, coverage, permute_mat, x_left, x_right, countLimit, perm
 #' Adam Kapelner and Justin Bleich
 #'
 #' @note
-#' This function can have substantial run-time.
+#' This function can have substantial run-time. Both regression and classification models are supported.
 #' This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
 #'
 #' @examples
@@ -357,24 +365,16 @@ var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NU
 
 	check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
 	
-	if (k_folds <= 1 || k_folds > bart_machine$n){
-		stop("The number of folds must be at least 2 and less than or equal to n, use \"Inf\" for leave one out")
-	}	
-	
+	n = bart_machine$n
 	if (k_folds == Inf){ #leave-one-out
-		k_folds = bart_machine$n
-	}	
+		k_folds = n
+	}
 	if (!is.null(folds_vec) & !inherits(folds_vec, "integer")){
 		stop("folds_vec must be an a vector of integers specifying the indexes of each folds.")  
 	}
 	
 	#set up k folds
 	if (is.null(folds_vec)){ ##if folds were not pre-set:
-		n = nrow(bart_machine$X)
-		if (k_folds == Inf){ #leave-one-out
-			k_folds = n
-		}
-		
 		if (k_folds <= 1 || k_folds > n){
 			stop("The number of folds must be at least 2 and less than or equal to n, use \"Inf\" for leave one out")
 		}
@@ -387,6 +387,8 @@ var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NU
 		k_folds = length(unique(folds_vec)) ##otherwise we know the folds, so just get k
 	}
 	
+	#out-of-fold loss: squared error for regression, number of misclassifications for classification (lower is better in both cases)
+	is_classification = bart_machine$pred_type == "classification"
 	L2_err_mat = matrix(NA, nrow = k_folds, ncol = 3)
 	colnames(L2_err_mat) = c("important_vars_local_names", "important_vars_global_max_names", "important_vars_global_se_names")
 	
@@ -429,10 +431,16 @@ var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NU
 			vars_selected_by_method = bart_variables_select_obj_k[[method]]
   
 			if (length(vars_selected_by_method) == 0){
-				#we just predict ybar
-				ybar_est = mean(training_y_k)
-				#and we take L2 error against ybar
-				L2_err_mat[k, method] = sum((test_y_k - ybar_est)^2)
+				if (is_classification){
+					#we just predict the majority class of the training fold and count the mistakes
+					majority_class = names(which.max(table(training_y_k)))
+					L2_err_mat[k, method] = sum(as.character(test_y_k) != majority_class)
+				} else {
+					#we just predict ybar
+					ybar_est = mean(training_y_k)
+					#and we take L2 error against ybar
+					L2_err_mat[k, method] = sum((test_y_k - ybar_est)^2)
+				}
 			} else {
 				#now build the bart machine based on reduced model
 			  training_X_k_red_by_vars_picked_by_method = data.frame(training_X_k[, vars_selected_by_method])
@@ -456,7 +464,11 @@ var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NU
 					verbose = verbose
 				)
 				#now record it
-				L2_err_mat[k, method] = predict_obj$L2_err
+				if (is_classification){
+					L2_err_mat[k, method] = sum(as.character(predict_obj$y_hat) != as.character(test_y_k))
+				} else {
+					L2_err_mat[k, method] = predict_obj$L2_err
+				}
 			}
 		}
 		if (verbose){

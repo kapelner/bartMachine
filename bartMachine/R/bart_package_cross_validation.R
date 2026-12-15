@@ -126,8 +126,8 @@ k_fold_cv = function(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...){
 				y = as.numeric(y),
 				run_in_sample = FALSE,
 				verbose = FALSE), args))
-		yhat_cv = .jcall(bart_machine_template$java_bart_machine, "[D", "runKFoldCV",
-				.jarray(as.integer(folds_vec)), as.integer(k_folds))
+		yhat_cv = bart_java_call(.jcall(bart_machine_template$java_bart_machine, "[D", "runKFoldCV",
+				.jarray(as.integer(folds_vec)), as.integer(k_folds)), "running the cross-validation")
 		y_num = as.numeric(y)
 		L1_err = sum(abs(y_num - yhat_cv))
 		L2_err = sum((y_num - yhat_cv)^2)

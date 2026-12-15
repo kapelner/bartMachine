@@ -32,18 +32,3 @@ Project: https://fastutil.di.unimi.it/
 Source: https://github.com/vigna/fastutil/tree/8.5.18
 License text: licenses/Apache-2.0.txt
 Official license: https://www.apache.org/licenses/LICENSE-2.0
-
-GNU Trove
----------
-
-Bundled file: java/trove-3.0.3.jar
-Version: 3.0.3
-Artifact: net.sf.trove4j:trove4j:3.0.3
-License: GNU Lesser General Public License 2.1
-Copyright: Copyright (c) 1999 CERN; Copyright (c) 2001-2002 Eric D.
-Friedman; Copyright (c) 2008-2011 Robert D. (Rob) Eden; Copyright (c) 2009
-Jeff Randall; Copyright (c) 2011 Johan Parent
-Project: https://trove4j.sourceforge.net/
-Source: https://repo1.maven.org/maven2/net/sf/trove4j/trove4j/3.0.3/trove4j-3.0.3-sources.jar
-License text: licenses/LGPL-2.1.txt
-Official license: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html

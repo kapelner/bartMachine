@@ -1,5 +1,13 @@
 
-options(java.parameters = c("-Xmx20g", "--add-modules=jdk.incubator.vector", "-XX:+UseZGC"))
+if (is.null(getOption("java.parameters"))) {
+  options(java.parameters = c(
+    paste0("-Xmx", Sys.getenv("BART_TEST_JAVA_XMX", "20g")),
+    "--add-modules=jdk.incubator.vector",
+    "-XX:+UseZGC",
+    # extra JVM flags, e.g. the JaCoCo agent in test-coverage.yaml
+    strsplit(Sys.getenv("BART_TEST_JAVA_OPTS"), " +")[[1]]
+  ))
+}
 options(warn = 2)
 
 library(bartMachine)
@@ -139,4 +147,15 @@ build_classification_model <- function() {
     flush_indices_to_save_RAM = FALSE,
     verbose = BART_TESTS$verbose
   )
+}
+
+# When the JaCoCo agent is attached (test-coverage.yaml), make it write its coverage data before R exits.
+# JaCoCo normally writes from a JVM shutdown hook, but R ends the process without shutting the embedded JVM
+# down, so that hook never runs and the data file stays empty.
+if (grepl("jacocoagent", Sys.getenv("BART_TEST_JAVA_OPTS"), fixed = TRUE) && !exists(".bart_jacoco_dump_registered")) {
+  .bart_jacoco_dump_registered <- TRUE
+  reg.finalizer(environment(), function(e) {
+    agent <- rJava::.jcall("org/jacoco/agent/rt/RT", "Lorg/jacoco/agent/rt/IAgent;", "getAgent")
+    rJava::.jcall(agent, "V", "dump", FALSE)
+  }, onexit = TRUE)
 }

@@ -122,3 +122,20 @@ shared_models.RData
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
+
+# Empty placeholder files that Claude Code's sandbox creates at the repository root
+/.bash_profile
+/.bashrc
+/.claude/
+/.gitconfig
+/.gitmodules
+/.idea
+/.mcp.json
+/.profile
+/.ripgreprc
+/.vscode
+/.zprofile
+/.zshrc
+# ...and in subdirectories where a sandboxed command ran
+/datasets/.claude/
+/datasets/.mcp.json

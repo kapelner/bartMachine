@@ -1,8 +1,8 @@
 Package: bartMachine
 Type: Package
 Title: Bayesian Additive Regression Trees
-Version: 1.4.3
-Date: 2026-09-01
+Version: 1.4.4
+Date: 2026-12-15
 Maintainer: Adam Kapelner <kapelner@qc.cuny.edu>
 Authors@R: c(person(given = "Adam",
                   family = "Kapelner",
@@ -31,5 +31,5 @@ X-schema.org-keywords: Bayesian additive regression trees, BART, Bayesian
     learning, decision trees, regression, classification, posterior inference,
     MCMC, variable selection, uncertainty quantification, interpretable machine
     learning, partial dependence, cross-validation, GPU acceleration
-RoxygenNote: 7.3.3
 Config/testthat/edition: 3
+Config/roxygen2/version: 8.0.0.9000

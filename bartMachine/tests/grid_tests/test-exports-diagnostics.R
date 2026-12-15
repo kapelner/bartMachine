@@ -29,7 +29,9 @@ test_that("posterior and interval helpers return expected structures", {
   pred <- calc_prediction_intervals(
     reg_model,
     reg_model$X[idx, , drop = FALSE],
-    num_samples_per_data_point = BART_TESTS$prediction_samples_per_point
+    # enough draws that the interval's 2.5% / 97.5% quantiles are stable: with 20 draws they are nearly the
+    # sample min / max and fall inside the credible interval by chance, failing the containment checks below
+    num_samples_per_data_point = max(BART_TESTS$prediction_samples_per_point, 1000)
   )
   expect_true(is.matrix(pred))
   expect_equal(nrow(pred), BART_TESTS$posterior_subset_n)

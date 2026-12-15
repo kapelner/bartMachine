@@ -246,16 +246,28 @@ public class Tools {
      * @return		The sum of those values
      */
     public static double sum_array(double[] arr){
+    	return sum_array(arr, arr.length);
+    }
+    
+    /**
+     * Sums the first <code>length</code> entries of an array of doubles. The summation order is
+     * identical to {@link #sum_array(double[])} on an array of exactly that length.
+     * 
+     * @param arr		The values of interest
+     * @param length	The number of entries (starting at index 0) to sum
+     * @return			The sum of those values
+     */
+    public static double sum_array(double[] arr, int length){
     	var species = DoubleVector.SPECIES_PREFERRED;
     	var sumVec = DoubleVector.zero(species);
     	int i = 0;
-    	int upperBound = species.loopBound(arr.length);
+    	int upperBound = species.loopBound(length);
     	for (; i < upperBound; i += species.length()) {
     		var v = DoubleVector.fromArray(species, arr, i);
     		sumVec = sumVec.add(v);
     	}
     	double sum = sumVec.reduceLanes(VectorOperators.ADD);
-    	for (; i < arr.length; i++){
+    	for (; i < length; i++){
     		sum += arr[i];
     	}
     	return sum;

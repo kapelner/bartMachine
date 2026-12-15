@@ -1,0 +1,89 @@
+# Changelog
+
+Changes to this repository by release. Changes to the R package itself are also listed in
+[`bartMachine/NEWS.md`](bartMachine/NEWS.md), which CRAN and the pkgdown site show.
+
+## 1.4.4 (2026-12-15)
+
+First CRAN release since 1.4.2. It also includes 1.4.3, which was released on GitHub and R-universe only:
+modernized package metadata with the MIT license declared consistently, README badges and installation
+instructions, a pkgdown site deployed through GitHub Pages, and third-party Java dependency notices reconciled
+with the JARs in bartMachineJARs.
+
+### Performance
+- Faster, leaner model fitting with bit-identical results for a fixed seed on one core, verified against 1.4.3 across
+  regression, classification, missing data, heavy ties, both `mem_cache_for_speed` settings and 1-4 cores. Roughly
+  1.5-2x faster regression fits, 85-90% less allocation, and n = 5000, p = 200 now fits in a 4 GB heap (it ran out of
+  memory before). Three changes, in `bartMachine/java/`:
+  - In-sample posterior means accumulated during sampling (`bartMachine_e_gibbs_base`, `bartMachineRegressionMultThread`,
+    `R/bart_package_builders.R`), and `bartMachineClassification.SampleZs` summing stored tree predictions.
+  - Allocation removed from the Gibbs inner loop (`bartMachineTreeNode`, `bartMachine_a_base`, `Tools`,
+    `bartMachine_i_prior_cov_spec`).
+  - Split candidates from per-column ranks (new `SplitValueRanks`), replacing per-node `TDoubleHashSetAndArray` caches; that class (adapted from GNU Trove) is removed.
+
+### Bug fixes
+- `calc_prediction_intervals()` returned intervals that were too narrow and shifted up by about one posterior
+  standard deviation on models deserialized into a fresh R session, because the Java normal-sample lookup table was
+  empty there ([#63](https://github.com/kapelner/bartMachine/issues/63)). `StatToolbox.sample_from_norm_dist` now
+  draws from the thread's random generator when the table is empty.
+- `print_tree_illustrations = TRUE` killed the Gibbs sampler threads with an AWT error when no display was
+  reachable, which surfaced in R as an unrelated `jobjRef` NULL error. `TreeIllustration` now forces headless AWT
+  unless `java.awt.headless` is set.
+- `var_selection_by_permute_cv()` failed with `object 'n' not found` when `folds_vec` was supplied (`n` was only
+  defined when folds were generated internally); it also failed on classification models because classification
+  predictions have no `L2_err`. The fold loss is now the out-of-fold misclassification count for classification.
+  (`R/bart_package_variable_selection.R`)
+- `var_selection_by_permute()` died with a missing-value error in `bisectK()` when a predictor had zero permutation
+  variance, such as a constant column. Zero-variance columns are now excluded from the global SE cutoff.
+  (`R/bart_package_variable_selection.R`)
+- `node_prediction_training_data_indices(new_data = <data.frame>)` failed because a data frame was handed to
+  `.jarray()`, and `get_projection_weights(new_data = ...)` mishandled factor predictors via `as.matrix()`. Both now
+  use the same preprocessing as `predict()`. (`R/bart_node_related_methods.R`)
+- Training data was sent to Java row by row through `as.character`, keeping 15 significant digits, so Java trained
+  on rounded values while prediction used exact ones (about 94% of training values changed; hundreds of training
+  rows landed in a different leaf at prediction). It is now one exact `double[]` transfer (`Classifier.setTrainingData`,
+  replacing `addTrainingDataRow` / `finalizeTrainingData`), which also lets the in-sample posterior mean come straight
+  from the trees' stored predictions (the `InSampleRecordDiscrepancies` workaround is removed). Inf predictors are
+  now kept as Inf in training, matching prediction.
+- Exceptions in chain threads were lost: `BuildOnAllThreads` used `execute()`, and rJava's `.jcall(..., "V", ...)`
+  does not check for pending Java exceptions. A new `ParallelTasks.invokeAll` (cancels the other tasks, rethrows the
+  first failure with its chain number) replaces it in building, prediction, cross-validation and the permutation
+  tests, and the new R helper `bart_java_call()` (`R/bart_java_errors.R`) reports Java failures clearly, with a memory
+  hint for `OutOfMemoryError`.
+
+### Testing
+- `tests/testthat.R` now runs the testthat suite when `NOT_CRAN=true`; CRAN checks still skip it. Test JVM options
+  can be adjusted with `BART_TEST_JAVA_XMX` and `BART_TEST_JAVA_OPTS`.
+- Regression test for #63 (save, reload in a fresh R session, check prediction-interval width and centring).
+- R test coverage raised from about 72% to about 98% (`covr`) with `test-coverage-*.R` and the shared
+  `helper-coverage-models.R`, covering verbose output, argument validation, classification branches, plot options,
+  prediction helpers, summaries and start-up messages; `test-regression-fixes.R` pins the four bug fixes above.
+- Tier-1 calibration tests (`test-calibration.R`): accuracy, interval coverage and classification calibration on
+  simulated Friedman #1 data, with deliberately loose bounds.
+- The tree-illustration test writes its PNGs to a temporary directory instead of `tests/testthat/`.
+- `test-java-errors.R` forces a chain failure (through the debug-only `bartMachine.debug.failChain` system property)
+  and checks that R reports it clearly, including the out-of-memory hint and nested cross-validation failures.
+- The grid test that checks credible intervals lie inside prediction intervals uses 1000 prediction draws per point
+  instead of 20, which made it fail at random.
+
+### Continuous integration
+- `R-CMD-check.yaml`: `--as-cran` on macOS release, Windows release and devel, Ubuntu devel, release and oldrel-1;
+  a weekly R-devel leg with development versions of the main Imports; a no-Suggests check; a CRAN incoming check;
+  and R-hub's no-long-double (`nold`) check weekly.
+- `test-coverage.yaml`: R coverage with covr and Java coverage with JaCoCo, uploaded to Codecov as separate flags.
+- `jar-freshness.yaml`: fails when `bartMachine/java/` changes without rebuilding `bart_java.jar`.
+- `calibration-study.yml` with `calibration/`: a monthly (and manual) calibration study covering point accuracy
+  against `lm`, `randomForest` and `ranger`, coverage of credible and prediction intervals, an approximate
+  simulation-based-calibration check with f drawn from the BART tree prior, classification calibration, and
+  cross-validation on the repository's benchmark datasets. It also compares bartMachine's accuracy, interval coverage
+  and speed with the other CRAN packages that fit the same BART model (BART, dbarts, BayesTree, stochtree and
+  flexBART; reported only, never gated). It goes red only when
+  prediction-interval coverage is significantly below 95%, and never blocks merges.
+
+### bartMachineJARs 1.2.4
+- Removed the unused GNU Trove JAR and its LGPL-2.1 license text; the remaining bundled JARs (commons-math,
+  fastutil) are Apache-2.0.
+
+### Repository
+- README badges for R-CMD-check, R and Java Codecov, the calibration study, platforms, last commit and the JSS DOI.
+- `.gitignore` entries for editor and tool files at the repository root.

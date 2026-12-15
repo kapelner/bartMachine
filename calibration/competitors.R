@@ -1,0 +1,256 @@
+# Other general-purpose BART implementations on CRAN, compared with bartMachine in the calibration study.
+# Sourced by run_study.R; also usable on its own (the settings below default to the study's when they are unset).
+#
+# One adapter per package, all with the signature
+#   fit_predict_<pkg>(X, y, X_test, seed, type = c("regression", "classification"), cores)
+# X and X_test are numeric data frames (factors already dummy-coded, see numeric_design()); y is numeric for
+# regression and 0/1 integer for classification. Each returns a list with
+#   regression:     pred (posterior mean of f(X_test)); and, when the package gives posterior draws,
+#                   f_draws (n_test x S matrix of draws of f(X_test)) and sigma (length-S vector of the matching draws
+#                   of the error sd), or ci / pi (n_test x 2 matrices) when the package only returns the intervals
+#   classification: prob (posterior mean of P(y = 1 | X_test))
+# A 95% prediction interval is then the 2.5% and 97.5% quantiles of f_draws[, s] + sigma[s] * N(0, 1).
+#
+# Settings matched to bartMachine where the package exposes them (50 trees, 250 burn-in, 1000 kept draws, the seed);
+# everything else is left at the package's default. dbarts, which runs parallel chains in threads, splits the 1000
+# draws over `cores` chains, each with its own 250 burn-in, as bartMachine does; stochtree uses `cores` threads in one
+# chain; the rest run one single-threaded chain.
+#
+# Only packages that fit the same model as bartMachine are compared (Chipman, George and McCulloch's BART: hard axis-
+# aligned splits, constant leaves, the same tree and leaf priors), so differences are implementation differences.
+# Packages that fit a different model class were tried and removed: bartisan (soft decision rules; on smooth f its
+# RMSE was about 40% lower in every one of 40 paired replicates, a modelling difference), ridgeBART (ridge-function
+# leaves), stan4bart (requires an added linear part) and AddiVortes (Voronoi tessellations instead of trees).
+#   BART       wbart / pbart: ntree 50, nskip 250, ndpost 1000, one chain (single-threaded), set.seed. Not mc.wbart: its
+#              forked chains deadlocked inside the study's process (a fork of a process running a JVM and OpenMP threads)
+#   dbarts     bart(): ntree 50, nskip 250, nchain = cores chains of ceiling(1000 / cores) draws, nthread = cores, seed
+#   BayesTree  bart(): ntree 50, nskip 250, ndpost 1000, one chain (single-threaded), set.seed
+#   stochtree  bart(): num_trees 50, its default 5 grow-from-root warm-start sweeps, then num_burnin 250 and num_mcmc 1000
+#              MCMC draws (only the MCMC draws are kept), num_threads = cores, random_seed
+#   flexBART   flexBART(y ~ bart(.)): M_vec 50, burn 250, nd 1000, n.chains 1 (default 4), set.seed; sparse = FALSE
+#              (uniform splitting, as bartMachine): its default Dirichlet (DART) prior had not settled after 250
+#              burn-in at p = 300 (sigma about 4.9 against a true 1, RMSE 2.5x the others)
+
+if (!exists("NUM_TREES")) NUM_TREES <- 50
+if (!exists("BURN_IN")) BURN_IN <- 250
+if (!exists("ITER")) ITER <- 1000
+
+COMPETITORS <- c("BART", "dbarts", "BayesTree", "stochtree", "flexBART")
+
+# Runs expr with its printed output, messages and warnings swallowed (several packages print progress unconditionally)
+quietly <- function(expr) {
+  out <- NULL
+  utils::capture.output(out <- suppressWarnings(suppressMessages(expr)), type = "output")
+  out
+}
+
+# Dummy-codes factors over train and test together, drops training-constant columns, and returns double-valued data
+# frames with syntactic names
+numeric_design <- function(X, X_test) {
+  all <- rbind(X, X_test)
+  if (any(!vapply(all, is.numeric, logical(1)))) {
+    old <- options(na.action = "na.pass"); on.exit(options(old))
+    all <- as.data.frame(model.matrix(~ ., data = all))[, -1, drop = FALSE]
+  }
+  all[] <- lapply(all, as.numeric)  # several packages refuse integer columns
+  idx <- seq_len(nrow(X))
+  # drop columns constant in the training rows (no information; flexBART refuses them)
+  varies <- vapply(all[idx, , drop = FALSE], function(col) length(unique(col[!is.na(col)])) > 1, logical(1))
+  all <- all[, varies, drop = FALSE]
+  names(all) <- make.names(paste0("x", seq_along(all)), unique = TRUE)
+  list(train = all[idx, , drop = FALSE], test = all[-idx, , drop = FALSE])
+}
+
+# dbarts and BayesTree calibrate the sigma prior from lm's residual sd, which is NaN when p >= n; there they get
+# sd(y), the fallback BART::wbart uses itself (NA = the package's own estimate)
+sigest_for <- function(X, y, type) if (type == "regression" && ncol(X) >= nrow(X)) sd(y) else NA
+
+chains_for <- function(cores) max(1L, as.integer(cores))
+
+# ---- adapters ------------------------------------------------------------------------------------------------
+fit_predict_BART <- function(X, y, X_test, seed, type, cores) {
+  # wbart / pbart, one chain: mc.wbart's forked chains deadlocked in the study's R process (forking a process that
+  # runs a JVM and OpenMP threads), leaving children at 0% CPU for good
+  X <- as.matrix(X); X_test <- as.matrix(X_test)
+  set.seed(seed)
+  if (type == "regression") {
+    fit <- quietly(BART::wbart(X, y, X_test, ntree = NUM_TREES, nskip = BURN_IN, ndpost = ITER))
+    # yhat.test: ndpost x n_test; sigma: nskip + ndpost draws, burn-in first
+    list(pred = fit$yhat.test.mean, f_draws = t(fit$yhat.test), sigma = utils::tail(as.vector(fit$sigma), ITER))
+  } else {
+    fit <- quietly(BART::pbart(X, y, X_test, ntree = NUM_TREES, nskip = BURN_IN, ndpost = ITER))
+    list(prob = fit$prob.test.mean)
+  }
+}
+
+fit_predict_dbarts <- function(X, y, X_test, seed, type, cores) {
+  ch <- chains_for(cores)
+  fit <- quietly(dbarts::bart(as.matrix(X), if (type == "regression") y else factor(y, levels = 0:1),
+    as.matrix(X_test), sigest = sigest_for(X, y, type), ntree = NUM_TREES, nskip = BURN_IN, ndpost = ceiling(ITER / ch),
+    nchain = ch, nthread = ch,
+    combinechains = TRUE, keeptrees = FALSE, verbose = FALSE, seed = seed))
+  if (type == "regression") {
+    list(pred = colMeans(fit$yhat.test), f_draws = t(fit$yhat.test), sigma = as.vector(fit$sigma))
+  } else {
+    list(prob = colMeans(pnorm(fit$yhat.test)))  # yhat.test is on the probit scale
+  }
+}
+
+fit_predict_BayesTree <- function(X, y, X_test, seed, type, cores) {
+  set.seed(seed)
+  fit <- quietly(BayesTree::bart(as.matrix(X), if (type == "regression") y else factor(y, levels = 0:1),
+    as.matrix(X_test), sigest = sigest_for(X, y, type), ntree = NUM_TREES, nskip = BURN_IN, ndpost = ITER,
+    verbose = FALSE))
+  if (type == "regression") {
+    list(pred = colMeans(fit$yhat.test), f_draws = t(fit$yhat.test), sigma = as.vector(fit$sigma))
+  } else {
+    list(prob = colMeans(pnorm(fit$yhat.test)))  # probit scale
+  }
+}
+
+fit_predict_stochtree <- function(X, y, X_test, seed, type, cores) {
+  gp <- list(random_seed = seed, num_threads = as.integer(cores), verbose = FALSE)
+  if (type == "classification") gp$outcome_model <- stochtree::OutcomeModel(outcome = "binary", link = "probit")
+  fit <- quietly(stochtree::bart(X_train = as.matrix(X), y_train = y, X_test = as.matrix(X_test),
+    num_gfr = 5, num_burnin = BURN_IN, num_mcmc = ITER, general_params = gp,
+    mean_forest_params = list(num_trees = NUM_TREES)))
+  if (type == "regression") {
+    list(pred = rowMeans(fit$y_hat_test), f_draws = fit$y_hat_test, sigma = sqrt(fit$sigma2_global_samples))
+  } else {
+    list(prob = rowMeans(pnorm(fit$y_hat_test)))  # probit scale
+  }
+}
+
+fit_predict_flexBART <- function(X, y, X_test, seed, type, cores) {
+  set.seed(seed)
+  train <- data.frame(X, y = y)
+  test <- data.frame(X_test, y = 0)
+  args <- list(y ~ bart(.), train_data = train, test_data = test, M_vec = NUM_TREES, n.chains = 1, nd = ITER,
+    burn = BURN_IN, sparse = FALSE, verbose = FALSE, save_trees = FALSE)
+  if (type == "classification") args$family <- binomial(link = "probit")
+  fit <- quietly(do.call(flexBART::flexBART, args))
+  if (type == "regression") {
+    draws <- t(fit$yhat.test)  # yhat.test: nd x n_test
+    list(pred = rowMeans(draws), f_draws = draws, sigma = as.vector(fit$sigma))
+  } else {
+    list(prob = as.vector(fit$prob.test.mean))
+  }
+}
+
+# ---- running them --------------------------------------------------------------------------------------------
+competitor_available <- function(pkg) requireNamespace(pkg, quietly = TRUE)
+
+# Wall-clock limit for one competitor fit (fit + predict), so a hung package costs one fit and not the CI shard's whole
+# job (which would lose all of the shard's results). The slowest legitimate fits measured were ~1 min (stochtree on
+# r_compactiv), so the default leaves wide margin. setTimeLimit() is checked only when R regains control or compiled
+# code polls for interrupts (R_CheckUserInterrupt, as Rcpp loops typically do), so a package stuck in compiled code
+# that never polls can still overrun it; the job's own timeout-minutes remains the backstop for that case.
+COMPETITOR_TIMEOUT_SECS <- as.numeric(Sys.getenv("BART_STUDY_COMPETITOR_TIMEOUT", "600"))
+
+# Calls one adapter under the time limit, timing it; returns list(result, secs) or list(error = message, timed_out)
+run_competitor <- function(pkg, X, y, X_test, seed, type, cores) {
+  t0 <- proc.time()[["elapsed"]]
+  res <- tryCatch({
+    setTimeLimit(elapsed = COMPETITOR_TIMEOUT_SECS, transient = TRUE)
+    on.exit(setTimeLimit(elapsed = Inf), add = TRUE)
+    get(paste0("fit_predict_", pkg))(X, y, X_test, seed, type, cores)
+  }, error = function(e) e)
+  setTimeLimit(elapsed = Inf)
+  secs <- proc.time()[["elapsed"]] - t0
+  if (inherits(res, "error")) {
+    # R's message is "reached elapsed time limit" (translated in non-English locales, hence also the elapsed check)
+    timed_out <- grepl("elapsed time limit", conditionMessage(res), fixed = TRUE) || secs >= COMPETITOR_TIMEOUT_SECS
+    message(sprintf("competitor %s (%s) %s after %.0f s: %s", pkg, type, if (timed_out) "timed out" else "failed",
+      secs, conditionMessage(res)))
+    return(list(error = conditionMessage(res), timed_out = timed_out))
+  }
+  list(result = res, secs = secs)
+}
+
+# The metrics recorded for a failed fit: error_<key> always, and timeout_<key> when it hit the time limit
+competitor_failure <- function(r, key) {
+  out <- list()
+  out[[paste0("error_", key)]] <- 1
+  if (isTRUE(r$timed_out)) out[[paste0("timeout_", key)]] <- 1
+  out
+}
+
+intervals_from <- function(res, seed) {
+  if (!is.null(res$f_draws)) {
+    q <- function(M) t(apply(M, 1, quantile, probs = c(0.025, 0.975), names = FALSE))
+    ci <- q(res$f_draws)
+    pi <- NULL
+    if (!is.null(res$sigma) && length(res$sigma) == ncol(res$f_draws)) {
+      set.seed(seed)
+      noise <- matrix(rnorm(length(res$f_draws)), nrow(res$f_draws)) * rep(res$sigma, each = nrow(res$f_draws))
+      pi <- q(res$f_draws + noise)
+    }
+    list(ci = ci, pi = pi)
+  } else list(ci = res$ci, pi = res$pi)
+}
+
+# Regression metrics for every installed competitor (names suffixed _<pkg>, lower case).
+# truth: f(X_test) in simulations (rmse_f_*, cov_ci_f_*), NULL on real data (rmse_*, no credible-interval coverage).
+# rmse_bart_machine: bartMachine's RMSE on the same split, for rel_rmse_<pkg> = bartMachine / package.
+competitor_regression <- function(X, y, X_test, y_test, seed, cores, rmse_bart_machine, truth = NULL,
+                                  packages = COMPETITORS) {
+  d <- numeric_design(X, X_test)
+  y <- as.numeric(y)  # BayesTree refuses an integer response
+  target <- if (is.null(truth)) y_test else truth
+  out <- list()
+  for (pkg in packages) {
+    if (!competitor_available(pkg)) next
+    key <- tolower(pkg)
+    r <- run_competitor(pkg, d$train, y, d$test, seed, "regression", cores)
+    if (!is.null(r$error)) { out <- c(out, competitor_failure(r, key)); next }
+    res <- r$result
+    rmse <- sqrt(mean((res$pred - target)^2))
+    out[[paste0(if (is.null(truth)) "rmse_" else "rmse_f_", key)]] <- rmse
+    out[[paste0("rel_rmse_", key)]] <- rmse_bart_machine / rmse
+    iv <- intervals_from(res, seed)
+    if (!is.null(truth) && !is.null(iv$ci)) out[[paste0("cov_ci_f_", key)]] <- mean(truth >= iv$ci[, 1] & truth <= iv$ci[, 2])
+    if (!is.null(iv$pi)) {
+      out[[paste0("cov_pi_y_", key)]] <- mean(y_test >= iv$pi[, 1] & y_test <= iv$pi[, 2])
+      out[[paste0("width_pi_", key)]] <- mean(iv$pi[, 2] - iv$pi[, 1])
+    }
+    out[[paste0("secs_", key)]] <- r$secs
+  }
+  out
+}
+
+# Classification metrics (brier_*, log_loss_*, ece_*, secs_*) for every installed competitor; y01 0/1 integer
+competitor_classification <- function(X, y01, X_test, y_test01, seed, cores, packages = COMPETITORS) {
+  d <- numeric_design(X, X_test)
+  clip <- function(p) pmin(pmax(p, 1e-6), 1 - 1e-6)
+  out <- list()
+  for (pkg in packages) {
+    if (!competitor_available(pkg)) next
+    key <- tolower(pkg)
+    r <- run_competitor(pkg, d$train, as.integer(as.character(y01)), d$test, seed, "classification", cores)
+    if (!is.null(r$error)) { out <- c(out, competitor_failure(r, key)); next }
+    p <- as.vector(r$result$prob)
+    bins <- cut(p, seq(0, 1, by = 0.1), include.lowest = TRUE)
+    out[[paste0("brier_", key)]] <- mean((p - y_test01)^2)
+    out[[paste0("log_loss_", key)]] <- -mean(y_test01 * log(clip(p)) + (1 - y_test01) * log(1 - clip(p)))
+    out[[paste0("ece_", key)]] <- sum(tapply(seq_along(y_test01), bins,
+      function(i) length(i) * abs(mean(y_test01[i]) - mean(p[i]))), na.rm = TRUE) / length(y_test01)
+    out[[paste0("secs_", key)]] <- r$secs
+  }
+  out
+}
+
+# Which competitors run in a given study component. Not in sbc or the downloaded collections (bench-ctr23-*,
+# bench-pmlb-*: 70+ datasets x 10 folds would multiply those shards' time several-fold). Combinations measured to be
+# prohibitively slow on a 4-core CI runner can be left out in COMPETITOR_EXCLUDED (none currently are).
+COMPETITOR_COMPONENTS <- c("sim-friedman", "sim-linear", "sim-step", "sim-sparse", "sim-correlated", "sim-highdim",
+  "sim-hetero", "sim-heavytail", "bench-small", "bench-large", "bench-highdim", "bench-missing", "bench-letters")
+COMPETITOR_EXCLUDED <- list()  # component = character vector of packages to skip there
+# Cross-validation folds (of 10) the competitors run on, per component; all folds unless listed
+COMPETITOR_MAX_FOLDS <- c("bench-small" = 5L, "bench-large" = 3L, "bench-letters" = 5L)
+competitor_folds_for <- function(component) {
+  if (component %in% names(COMPETITOR_MAX_FOLDS)) COMPETITOR_MAX_FOLDS[[component]] else .Machine$integer.max
+}
+competitors_for <- function(component, packages = COMPETITORS) {
+  if (!component %in% COMPETITOR_COMPONENTS) return(character())
+  setdiff(packages, COMPETITOR_EXCLUDED[[component]])
+}

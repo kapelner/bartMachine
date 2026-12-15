@@ -409,13 +409,10 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		}
 	}
 	
-	#now load the training data into BART
-	for (i in 1 : nrow(model_matrix_training_data)){
-		row_as_char = as.character(model_matrix_training_data[i, ])
-		row_as_char = replace(row_as_char, is.na(row_as_char), "NA") #this seems to be necessary for some R-rJava-linux distro-Java combinations
-		.jcall(java_bart_machine, "V", "addTrainingDataRow", row_as_char)
-	}
-	.jcall(java_bart_machine, "V", "finalizeTrainingData")
+	#now load the training data into BART: the whole matrix (response in the last column) is sent at once as 
+	#exact doubles in column-major order so Java trains on exactly the values prediction later sees (NA / NaN are missing)
+	.jcall(java_bart_machine, "V", "setTrainingData", as.double(model_matrix_training_data), 
+			as.integer(nrow(model_matrix_training_data)), as.integer(ncol(model_matrix_training_data)))
 	if (verbose){
 		cat("bartMachine training data finalized...\n")
 	}
@@ -441,7 +438,12 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		}
 		cat("\n")
 	}
-	.jcall(java_bart_machine, "V", "Build")
+	#if the user wants in-sample statistics, have Java average the in-sample predictions during the Gibbs sampling
+	#so the forest need not be evaluated on the training data again afterwards
+	if (run_in_sample){
+		.jcall(java_bart_machine, "V", "setComputeInSamplePosteriorMean", TRUE)
+	}
+	bart_java_call(.jcall(java_bart_machine, "V", "Build"), "building the model")
 	
 	#now once it's done, let's extract things that are related to diagnosing the build of the BART model
 	
@@ -497,12 +499,16 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		if (verbose){
 			cat("evaluating in sample data...")
 		}
+		#the posterior mean of the in-sample predictions (computed during the Gibbs sampling, otherwise from all posterior samples)
+		in_sample_posterior_mean = .jcall(bart_machine$java_bart_machine, "[D", "getInSamplePosteriorMean")
+		if (length(in_sample_posterior_mean) != nrow(model_matrix_training_data)){
+			in_sample_posterior_mean = rowMeans(
+				bart_java_call(.jcall(bart_machine$java_bart_machine, "[[D", "getGibbsSamplesForPrediction", .jarray(model_matrix_training_data, dispatch = TRUE), as.integer(num_cores), simplify = TRUE), "predicting the training data")
+			)
+		}
 		if (pred_type == "regression"){
-			y_hat_posterior_samples = 
-				.jcall(bart_machine$java_bart_machine, "[[D", "getGibbsSamplesForPrediction", .jarray(model_matrix_training_data, dispatch = TRUE), as.integer(num_cores), simplify = TRUE)
-			
 			#to get y_hat.. just take straight mean of posterior samples
-			y_hat_train = rowMeans(y_hat_posterior_samples)
+			y_hat_train = in_sample_posterior_mean
 			#return a bunch more stuff
 			bart_machine$y_hat_train = y_hat_train
 			bart_machine$residuals = y_remaining - bart_machine$y_hat_train
@@ -511,11 +517,8 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			bart_machine$PseudoRsq = 1 - bart_machine$L2_err_train / sum((y_remaining - mean(y_remaining))^2) #pseudo R^2 acc'd to our dicussion with Ed and Shane
 			bart_machine$rmse_train = sqrt(bart_machine$L2_err_train / bart_machine$n)
 		} else if (pred_type == "classification"){
-			p_hat_posterior_samples = 
-				.jcall(bart_machine$java_bart_machine, "[[D", "getGibbsSamplesForPrediction", .jarray(model_matrix_training_data, dispatch = TRUE), as.integer(num_cores), simplify = TRUE)
-			
 			#to get y_hat.. just take straight mean of posterior samples
-			p_hat_train = rowMeans(p_hat_posterior_samples)
+			p_hat_train = in_sample_posterior_mean
 			y_hat_train = labels_to_y_levels(bart_machine, p_hat_train > prob_rule_class)
 			#return a bunch more stuff
 			bart_machine$p_hat_train = p_hat_train

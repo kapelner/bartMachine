@@ -6,12 +6,9 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 
-import OpenSourceExtensions.TDoubleHashSetAndArray;
 import OpenSourceExtensions.UnorderedPair;
-import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
-import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 
 /**
  * The class that stores all the information in one node of the BART trees
@@ -63,16 +60,22 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 
 	/** the indices in {0, 1, ..., n-1} of the data records in this node */
 	protected int[] indicies; //not transient... so indices will be saved upon serialization
-	/** the y's in this node */
-	protected transient double[] responses;
+	/** 
+	 * the y's for ALL n records (shared by reference, never copied, across every node of a tree); the y's in this node are
+	 * <code>responses_all[indicies[i]]</code> for i = 0, ..., n_eta - 1. This avoids allocating a per-node copy of
+	 * the responses for every node of every tree in every Gibbs sample.
+	 */
+	protected transient double[] responses_all;
 	/** the square of the sum of the responses, y */
 	private transient double sum_responses_qty_sqd = Double.NaN;
 	/** the sum of the responses, y */
 	private transient double sum_responses_qty = Double.NaN;	
 	/** this caches the possible split variables populated only if the <code>mem_cache_for_speed</code> feature is set to on */
 	private transient IntArrayList possible_rule_variables;
-	/** this caches the possible split values BY variable populated only if the <code>mem_cache_for_speed</code> feature is set to on */
-	private transient Int2ObjectOpenHashMap<TDoubleHashSetAndArray> possible_split_vals_by_attr;
+	/** this caches the number of possible split values for the attribute <code>n_adj_attr</code> populated only if the <code>mem_cache_for_speed</code> feature is set to on */
+	private transient int n_adj = BAD_FLAG_int;
+	/** the attribute whose number of possible split values is cached in <code>n_adj</code> */
+	private transient int n_adj_attr = BAD_FLAG_int;
 	/** this number of possible split variables at this node */
 	protected transient int padj = -1;
 	/** a tabulation of the counts of attributes being used in split points in this tree */
@@ -133,9 +136,10 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 		copy.splitValue = splitValue;
 		copy.possible_rule_variables = possible_rule_variables;
 		copy.sendMissingDataRight = sendMissingDataRight;
-		copy.possible_split_vals_by_attr = possible_split_vals_by_attr;
+		copy.n_adj = n_adj;
+		copy.n_adj_attr = n_adj_attr;
 		copy.depth = depth;
-		copy.responses = responses;
+		copy.responses_all = responses_all;
 		copy.indicies = indicies;
 		copy.n_eta = n_eta;
 		copy.yhats = yhats;
@@ -157,7 +161,20 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	 * @return	The sample average value
 	 */
 	public double avgResponse(){
-		return StatToolbox.sample_average(responses);
+		return sumResponsesUncached() / (double)n_eta;
+	}
+	
+	/**
+	 * Gathers the y's in this node into a new array (for debugging and illustration purposes only)
+	 * 
+	 * @return	The y's in this node in the order of <code>indicies</code>
+	 */
+	public double[] responses(){
+		double[] responses = new double[n_eta];
+		for (int i = 0; i < n_eta; i++){
+			responses[i] = responses_all[indicies[i]];
+		}
+		return responses;
 	}
 	
 	/**
@@ -364,9 +381,8 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 		if (bart.flush_indices_to_save_ram) {
 			indicies = null;	
 		}
-		responses = null;
-		possible_rule_variables = null;
-		possible_split_vals_by_attr = null;
+		responses_all = null;
+		clearRulesAndSplitCache();
 		
 		if (this.left != null)
 			this.left.flushNodeData();
@@ -383,51 +399,56 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 			return;
 		}
 		
-		//split the data correctly
-		IntArrayList left_indices = new IntArrayList(n_eta);
-		IntArrayList right_indices = new IntArrayList(n_eta);
-		DoubleArrayList left_responses = new DoubleArrayList(n_eta);
-		DoubleArrayList right_responses = new DoubleArrayList(n_eta);
-		
 		// Optimization: Use column-major access for the split attribute
 		double[] splitAttributeCol = bart.X_y_by_col.get(splitAttributeM);
 		
+		//split the data correctly: first count how many records go left so the daughters' index
+		//arrays can be allocated at their exact sizes (no growable lists and no trimming copies)
+		int n_left = 0;
 		for (int i = 0; i < n_eta; i++){
-			int index = indicies[i];
-			double val = splitAttributeCol[index];
-			double resp = responses[i];
-			
-			//handle missing data first
-			if (Classifier.isMissing(val)){
-				if (sendMissingDataRight){
-					right_indices.add(index);
-					right_responses.add(resp);
-				} 
-				else {
-					left_indices.add(index);
-					left_responses.add(resp);					
-				}
-			}
-			else if (val <= splitValue){
-				left_indices.add(index);
-				left_responses.add(resp);
-			}
-			else {
-				right_indices.add(index);
-				right_responses.add(resp);
+			if (sendsRecordLeft(splitAttributeCol[indicies[i]])){
+				n_left++;
 			}
 		}
-		//populate the left daughter
-		left.n_eta = left_responses.size();
-		left.responses = left_responses.toDoubleArray();
-		left.indicies = left_indices.toIntArray();
+		//now fill the daughters' indices preserving the original order of the records
+		int[] left_indices = new int[n_left];
+		int[] right_indices = new int[n_eta - n_left];
+		int l = 0;
+		int r = 0;
+		for (int i = 0; i < n_eta; i++){
+			int index = indicies[i];
+			if (sendsRecordLeft(splitAttributeCol[index])){
+				left_indices[l++] = index;
+			}
+			else {
+				right_indices[r++] = index;
+			}
+		}
+		//populate the left daughter (the responses vector is shared, the daughter's y's are defined by its indices)
+		left.n_eta = n_left;
+		left.responses_all = responses_all;
+		left.indicies = left_indices;
 		//populate the right daughter
-		right.n_eta = right_responses.size();
-		right.responses = right_responses.toDoubleArray();
-		right.indicies = right_indices.toIntArray();
+		right.n_eta = n_eta - n_left;
+		right.responses_all = responses_all;
+		right.indicies = right_indices;
 		//recursively propagate to children
 		left.propagateDataByChangedRule();
 		right.propagateDataByChangedRule();
+	}
+	
+	/**
+	 * Does the split rule at this node send a record with this value of the split attribute to the left daughter?
+	 * All split rules are less than or equals (this is merely a convention) and missing data is handled first.
+	 * 
+	 * @param val	The value of the split attribute for the record
+	 * @return		True if the record goes left
+	 */
+	private boolean sendsRecordLeft(double val) {
+		if (Classifier.isMissing(val)){
+			return !sendMissingDataRight;
+		}
+		return val <= splitValue;
 	}
 	
 	/**
@@ -436,15 +457,12 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	 * @param new_responses		The new responses
 	 */
 	public void updateWithNewResponsesRecursively(double[] new_responses) {
-		//nuke previous responses and sums
-		responses = new double[n_eta]; //ensure correct dimension
+		//nuke previous sums and point to the new responses (they are not copied: the y's in this node are
+		//new_responses[indicies[i]], gathered only when a sum is needed, so new_responses must not be modified
+		//while this tree's node sums can still be computed)
+		responses_all = new_responses;
 		sum_responses_qty_sqd = Double.NaN;
 		sum_responses_qty = Double.NaN;
-		//copy all the new data in appropriately
-		for (int i = 0; i < n_eta; i++){
-			double y_new = new_responses[indicies[i]];
-			responses[i] = y_new;
-		}
 		if (DEBUG_NODES){
 			System.out.println("new_responses: (size " + new_responses.length + ") [" + Tools.StringJoin(bart.un_transform_y_and_round(new_responses)) + "]");
 			printNodeDebugInfo("updateWithNewResponsesRecursively");
@@ -539,10 +557,25 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	 */
 	public double sumResponses() {
 		if (Double.isNaN(sum_responses_qty)){
-			sum_responses_qty = Tools.sum_array(responses);
+			sum_responses_qty = sumResponsesUncached();
 		}
 		return sum_responses_qty;
-	}	
+	}
+	
+	/**
+	 * Computes the sum of the responses in this node without using the cache. The y's are gathered 
+	 * (in the order of <code>indicies</code>) into a scratch buffer owned by the BART model and then summed 
+	 * with exactly the same summation as {@link Tools#sum_array(double[])} on a node-sized array.
+	 * 
+	 * @return	The sum
+	 */
+	private double sumResponsesUncached() {
+		double[] scratch = bart.getNodeResponsesScratch();
+		for (int i = 0; i < n_eta; i++){
+			scratch[i] = responses_all[indicies[i]];
+		}
+		return Tools.sum_array(scratch, n_eta);
+	}
 	
 	/**
 	 * A wrapper to find a list of predictors that are valid for splitting at this node. 
@@ -604,76 +637,50 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 
 	/**
 	 * Gets the total number of valid split points that can be used for rules at this juncture
-	 * for the selected split rule predictor (it will be different for each predictor)
+	 * for the selected split rule predictor (it will be different for each predictor).
+	 * If <code>mem_cache_for_speed</code> is turned on in the construction of the BART model, 
+	 * this number gets cached.
 	 * 
 	 * @return		The number of valid split points  
 	 */
 	public int nAdj(){
-		return possibleSplitValuesGivenAttribute().size();
-	}	
-	
-	/**
-	 * A wrapper to find a list of split values that are valid for splitting at this node. 
-	 * If <code>mem_cache_for_speed</code> is turned on in the construction of the BART model, 
-	 * this list gets cached.
-	 * 
-	 * @return		The list of split values
-	 */
-	protected TDoubleHashSetAndArray possibleSplitValuesGivenAttribute() {
-		if (bart.mem_cache_for_speed){
-			if (possible_split_vals_by_attr == null){
-				possible_split_vals_by_attr = new Int2ObjectOpenHashMap<TDoubleHashSetAndArray>();
-			}
-			if (possible_split_vals_by_attr.get(splitAttributeM) == null){
-				possible_split_vals_by_attr.put(splitAttributeM, tabulatePossibleSplitValuesGivenAttribute());
-			}
-			return possible_split_vals_by_attr.get(splitAttributeM);
-		} 
-		else {
-			return tabulatePossibleSplitValuesGivenAttribute();
+		if (bart.mem_cache_for_speed && n_adj_attr == splitAttributeM){
+			return n_adj;
 		}
+		return cacheNAdj(bart.getSplitValueRanks().numSplitValues(indicies, n_eta, splitAttributeM));
 	}
 	
 	/**
-	 * Finds a list of split values that are valid for splitting at this node.
+	 * Caches the number of valid split points for the selected split rule predictor if 
+	 * <code>mem_cache_for_speed</code> is turned on in the construction of the BART model
 	 * 
-	 * @return		The list of split values
+	 * @param n_adj	The number of valid split points
+	 * @return		The number of valid split points
 	 */
-	private TDoubleHashSetAndArray tabulatePossibleSplitValuesGivenAttribute() {
-		double[] x_dot_j = bart.X_y_by_col.get(splitAttributeM);
-		double[] x_dot_j_node = new double[n_eta];
-		double max = BAD_FLAG_double;
-		for (int i = 0; i < n_eta; i++){
-			double val = x_dot_j[indicies[i]];
-			if (Classifier.isMissing(val)){
-				x_dot_j_node[i] = BAD_FLAG_double;
-			}
-			else {
-				x_dot_j_node[i] = val;
-				if (val > max) {
-					max = val;
-				}
-			}
-		}		
-		
-		TDoubleHashSetAndArray unique_x_dot_j_node = new TDoubleHashSetAndArray(x_dot_j_node);
-		unique_x_dot_j_node.remove(BAD_FLAG_double); //kill all missings immediately
-		unique_x_dot_j_node.remove(max); //kill the max
-		return unique_x_dot_j_node;
+	private int cacheNAdj(int n_adj) {
+		if (bart.mem_cache_for_speed){
+			this.n_adj = n_adj;
+			this.n_adj_attr = splitAttributeM;
+		}
+		return n_adj;
 	}
 
 	/**
-	 * Of the valid split values to split at for this split rule at this node, pick one at random
+	 * Of the valid split values to split at for this split rule at this node, pick one at random.
+	 * The valid split values are the unique non-missing values of this node's records for the 
+	 * split rule predictor less the maximum, ordered by first appearance scanning the records 
+	 * from last to first (see {@link SplitValueRanks}).
 	 * 
 	 * @return		The randomly selected split value
 	 */
 	public double pickRandomSplitValue() {	
-		TDoubleHashSetAndArray split_values = possibleSplitValuesGivenAttribute();
-		if (split_values.size() == 0){
+		SplitValueRanks split_value_ranks = bart.getSplitValueRanks();
+		int num_split_values = cacheNAdj(split_value_ranks.tabulateSplitValues(indicies, n_eta, splitAttributeM));
+		if (num_split_values == 0){
 			return bartMachineTreeNode.BAD_FLAG_double;
 		}
-		int rand_index = (int) Math.floor(StatToolbox.rand() * split_values.size());
-		return split_values.getAtIndex(rand_index);
+		int rand_index = (int) Math.floor(StatToolbox.rand() * num_split_values);
+		return split_value_ranks.tabulatedSplitValue(splitAttributeM, rand_index);
 	}
 	
 	/**
@@ -706,7 +713,7 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 		//pull out X data, set y's, and indices appropriately
 		n_eta = X_y.size();
 		
-		responses = new double[n_eta];
+		responses_all = new double[n_eta];
 		indicies = new int[n_eta];
 		
 		
@@ -714,7 +721,7 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 			indicies[i] = i;
 		}
 		for (int i = 0; i < n_eta; i++){
-			responses[i] = y_trans[i];
+			responses_all[i] = y_trans[i];
 		}	
 
 		//initialize the yhats
@@ -729,14 +736,9 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 
 	/** Given new yhat predictions, update them for this node */
 	public void updateYHatsWithPrediction() {		
-		var species = jdk.incubator.vector.DoubleVector.SPECIES_PREFERRED;
-		var v_y_pred = jdk.incubator.vector.DoubleVector.broadcast(species, y_pred);
-		int i = 0;
-		int loopBound = species.loopBound(indicies.length);
-		for (; i < loopBound; i += species.length()) {
-			v_y_pred.intoArray(yhats, 0, indicies, i);
-		}
-		for (; i < indicies.length; i++){
+		//a plain scalar loop: the Vector API scatter (intoArray with an index map) is not intrinsified
+		//on AVX2 hardware and falls back to slow, allocating per-lane code
+		for (int i = 0; i < indicies.length; i++){
 			yhats[indicies[i]] = y_pred;
 		}
 		if (DEBUG_NODES){
@@ -809,7 +811,17 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	/** When <code>mem_cache_for_speed</code> is set in the BART model, running this function will reset the caches for this node's valid predictors and valid split values */
 	public void clearRulesAndSplitCache() {
 		possible_rule_variables = null;
-		possible_split_vals_by_attr = null;
+		n_adj = BAD_FLAG_int;
+		n_adj_attr = BAD_FLAG_int;
+	}
+	
+	/** Reset the caches for valid predictors and valid split values for this node and its children recursively */
+	public void clearRulesAndSplitCacheRecursively() {
+		clearRulesAndSplitCache();
+		if (this.left != null)
+			this.left.clearRulesAndSplitCacheRecursively();
+		if (this.right != null)
+			this.right.clearRulesAndSplitCacheRecursively();
 	}
 	
 	/**
@@ -887,20 +899,10 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 		
 		if (bart.mem_cache_for_speed){
 			System.out.println("possible_rule_variables: [" + Tools.StringJoin(possible_rule_variables, ", ") + "]");
-			System.out.println("possible_split_vals_by_attr: {");
-			if (possible_split_vals_by_attr != null){
-				for (int key : possible_split_vals_by_attr.keySet()){
-					double[] array = possible_split_vals_by_attr.get(key).toDoubleArray();
-					Arrays.sort(array);
-					System.out.println("  " + key + " -> [" + Tools.StringJoin(array) + "],");
-				}
-				System.out.print(" }\n");
-			}
-			else {
-				System.out.println(" NULL MAP\n}");
-			}
+			System.out.println("n_adj: " + (n_adj_attr == BAD_FLAG_int ? "NOT CACHED" : n_adj + " for X_" + n_adj_attr));
 		}
 		
+		double[] responses = responses();
 		System.out.println("responses: (size " + responses.length + ") [" + Tools.StringJoin(bart.un_transform_y_and_round(responses)) + "]");
 		System.out.println("indicies: (size " + indicies.length + ") [" + Tools.StringJoin(indicies) + "]");
 		if (Arrays.equals(yhats, new double[yhats.length])){

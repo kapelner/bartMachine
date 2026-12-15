@@ -2,8 +2,6 @@ package bartMachine;
 
 import java.io.Serializable;
 
-import jdk.incubator.vector.DoubleVector;
-
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 
 /**
@@ -79,15 +77,9 @@ public class bartMachine_i_prior_cov_spec extends bartMachine_h_eval implements 
 	 */
 	private double[] getWeightedCovSplitPriorSubset(IntArrayList predictors) {
 		double[] weighted_cov_split_prior_subset = new double[predictors.size()];
-		var species = DoubleVector.SPECIES_PREFERRED;
 		int[] predIndices = predictors.elements();
-		int i = 0;
-		int loopBound = species.loopBound(predictors.size());
-		for (; i < loopBound; i += species.length()) {
-			DoubleVector.fromArray(species, cov_split_prior, 0, predIndices, i)
-					.intoArray(weighted_cov_split_prior_subset, i);
-		}
-		for (; i < predictors.size(); i++){
+		//a plain scalar loop: the Vector API gather (fromArray with an index map) is not reliably intrinsified
+		for (int i = 0; i < predictors.size(); i++){
 			weighted_cov_split_prior_subset[i] = cov_split_prior[predIndices[i]];
 		}
 		Tools.normalize_array(weighted_cov_split_prior_subset);

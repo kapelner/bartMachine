@@ -1,0 +1,341 @@
+#!/usr/bin/env Rscript
+# Pools the CSVs written by run_study.R into a Markdown report and applies the study's gate.
+#
+# Usage: Rscript calibration/analyze_study.R --in <dir with *.csv> [--report calibration-report.md]
+#
+# Gate: in the well-specified simulations (setting "regression": the data really have constant-variance Gaussian
+# noise, so a correct sampler must give 95% prediction intervals that cover 95% of new y), coverage must not be
+# significantly low. The unit is one replicate's coverage, so points sharing a posterior are not treated as
+# independent. A cell fails when a one-sided t-test of mean coverage < 0.95 is significant at Bonferroni level
+# 0.01 / (number of gated cells) AND the mean is below 0.93 (a practical margin).
+# Not gated, reported only: misspecified simulations and real data (heteroskedastic or heavy-tailed noise is a real
+# limitation of BART's single sigma, not a bug), credible-interval coverage of f (known to under-cover somewhat),
+# classification calibration, and the approximate SBC ranks.
+# A fit that errored (metric "error") in a repository dataset or simulation also fails the run, since it usually
+# means a crash or out-of-memory regression; errors in the downloaded collections (ctr23, pmlb) are reported only,
+# since they can be network failures. Exits with status 1 when the run fails.
+
+args <- commandArgs(trailingOnly = TRUE)
+arg <- function(name, default) {
+  i <- match(paste0("--", name), args)
+  if (is.na(i)) default else args[i + 1]
+}
+in_dir <- arg("in", ".")
+report <- arg("report", "calibration-report.md")
+
+files <- list.files(in_dir, pattern = "\\.csv$", full.names = TRUE, recursive = TRUE)
+if (!length(files)) stop("no CSV files in ", in_dir)
+d <- do.call(rbind, lapply(files, read.csv, stringsAsFactors = FALSE))
+d <- d[!is.na(d$value) | d$metric == "error", ]
+
+lines <- character()
+emit <- function(...) lines <<- c(lines, paste0(...))
+fmt <- function(x, digits = 3) ifelse(is.na(x), "NA", formatC(as.numeric(x), format = "f", digits = digits))
+mean_se <- function(v) {
+  v <- v[is.finite(v)]
+  if (!length(v)) return("")
+  if (length(v) == 1) return(fmt(v))
+  sprintf("%s ± %s", fmt(mean(v)), fmt(sd(v) / sqrt(length(v))))
+}
+
+table_of <- function(sub, metrics, by = c("component", "setting", "n")) {
+  sub <- sub[sub$metric %in% metrics, ]
+  if (!nrow(sub)) return(invisible())
+  metrics <- metrics[metrics %in% sub$metric]
+  keys <- unique(sub[, by, drop = FALSE])
+  keys <- keys[do.call(order, unname(as.list(keys))), , drop = FALSE]
+  emit("| ", paste(c(by, metrics, "reps"), collapse = " | "), " |")
+  emit("|", strrep("---|", length(by) + length(metrics) + 1))
+  for (i in seq_len(nrow(keys))) {
+    cell <- merge(sub, keys[i, , drop = FALSE])
+    vals <- vapply(metrics, function(m) mean_se(cell$value[cell$metric == m]), character(1))
+    emit("| ", paste(c(unlist(keys[i, , drop = FALSE]), vals, length(unique(cell$rep))), collapse = " | "), " |")
+  }
+  emit("")
+}
+
+# For a collection: in how many datasets bartMachine beats each baseline, and the median ratio
+collection_summary <- function(sub, metrics) {
+  sub <- sub[sub$metric %in% metrics & is.finite(sub$value), ]
+  if (!nrow(sub)) return(invisible())
+  per_dataset <- aggregate(value ~ setting + metric, data = sub, FUN = mean)
+  emit("| ratio | datasets | median | bartMachine better (ratio < 1) |")
+  emit("|---|---|---|---|")
+  for (m in metrics) {
+    v <- per_dataset$value[per_dataset$metric == m]
+    if (!length(v)) next
+    emit("| ", m, " | ", length(v), " | ", fmt(median(v)), " | ", sum(v < 1), " of ", length(v), " |")
+  }
+  emit("")
+}
+
+emit("# bartMachine calibration study")
+emit("")
+emit("Commit `", Sys.getenv("GITHUB_SHA", "local"), "`, ", format(Sys.time(), "%Y-%m-%d %H:%M UTC", tz = "UTC"),
+  ". Cells show mean ± standard error over replicates (simulations) or folds (real data). `rel_rmse_*` is",
+  " bartMachine's RMSE divided by `lm`'s / `randomForest`'s / `ranger`'s: below 1 means bartMachine is more accurate.")
+emit("")
+
+sims <- d[startsWith(d$component, "sim-"), ]
+reg_metrics <- c("rmse_f", "rel_rmse_lm", "rel_rmse_rf", "rel_rmse_ranger")
+cov_metrics <- c("cov_pi_y", "cov_ci_f", "width_pi", "width_ci")
+cls_metrics <- c("brier", "brier_const", "brier_ranger", "log_loss", "log_loss_const", "log_loss_ranger", "ece", "mae_p")
+
+emit("## Simulations: point accuracy (true f known)")
+emit("")
+table_of(sims[sims$setting %in% c("regression", "regression-misspecified"), ], reg_metrics)
+
+emit("## Simulations: uncertainty calibration, well specified (gated)")
+emit("")
+emit("Constant-variance Gaussian noise, as BART assumes. Nominal coverage 0.95 for both intervals.")
+emit("")
+table_of(sims[sims$setting == "regression", ], cov_metrics)
+
+emit("## Simulations: uncertainty calibration, misspecified (reported only)")
+emit("")
+emit("`sim-hetero`: noise sd rises with x1, so one sigma should over-cover where the noise is low and under-cover",
+  " where it is high, whatever the pooled coverage. `sim-heavytail`: t(3) noise.")
+emit("")
+table_of(sims[sims$setting == "regression-misspecified", ], c(cov_metrics, "cov_pi_y_low", "cov_pi_y_mid", "cov_pi_y_high"))
+
+emit("## Simulations: classification calibration (true P(y = 1 | x) known)")
+emit("")
+table_of(sims[sims$setting == "classification", ], cls_metrics)
+emit("Imbalanced (about 7% positives):")
+emit("")
+table_of(sims[sims$setting == "classification-imbalanced", ], cls_metrics)
+
+sbc <- d[d$component == "sbc" & d$metric == "rank_f", ]
+if (nrow(sbc)) {
+  emit("## Simulation-based calibration (approximate; f drawn from the BART tree prior)")
+  emit("")
+  L <- 99
+  counts <- table(cut(sbc$value, breaks = seq(-0.5, L + 0.5, length.out = 11)))
+  chi <- suppressWarnings(chisq.test(as.numeric(counts)))
+  emit("Ranks of the true f(x*) among ", L, " thinned posterior draws, ", nrow(sbc), " points from ",
+    length(unique(sbc$rep)), " prior draws, in 10 bins. A calibrated posterior gives a flat histogram; a U shape means",
+    " intervals that are too narrow, a hump too wide. Chi-square uniformity p = ", fmt(chi$p.value, 4),
+    " (reported only: points from one fit are not independent, and the fitted prior only approximates the simulated one).")
+  emit("")
+  emit("```")
+  for (b in seq_along(counts)) {
+    emit(sprintf("%-14s %5d %s", names(counts)[b], counts[b], strrep("#", round(60 * counts[b] / max(counts)))))
+  }
+  emit("```")
+  emit("")
+}
+
+is_downloaded <- function(comp) startsWith(comp, "bench-ctr23-") | startsWith(comp, "bench-pmlb-")
+real_sections <- list(
+  list(title = "Repository datasets", match = function(comp) comp %in% c("bench-small", "bench-large", "bench-highdim", "bench-missing", "bench-letters")),
+  list(title = "OpenML-CTR23 (35 curated regression tasks)", match = function(comp) startsWith(comp, "bench-ctr23-")),
+  list(title = "PMLB binary classification", match = function(comp) startsWith(comp, "bench-pmlb-"))
+)
+for (section in real_sections) {
+  sub <- d[section$match(d$component) & d$metric != "error", ]
+  if (!nrow(sub)) next
+  emit("## Real data: ", section$title, " (10-fold cross-validation)")
+  emit("")
+  collection_summary(sub, c("rel_rmse_lm", "rel_rmse_rf", "rel_rmse_ranger"))
+  cls <- sub[sub$metric %in% c("brier", "brier_ranger"), ]
+  if (nrow(cls)) {
+    wide <- reshape(aggregate(value ~ setting + metric, cls, mean), idvar = "setting", timevar = "metric", direction = "wide")
+    r <- wide$value.brier / wide$value.brier_ranger
+    emit("Brier score ratio bartMachine / ranger over ", length(r), " datasets: median ", fmt(median(r)),
+      ", bartMachine better in ", sum(r < 1), ".")
+    emit("")
+  }
+  table_of(sub, c("rel_rmse_lm", "rel_rmse_rf", "rel_rmse_ranger", "cov_pi_y"), by = c("setting", "n"))
+  table_of(sub, c("brier", "brier_const", "brier_ranger", "log_loss", "log_loss_const", "log_loss_ranger", "ece"), by = c("setting", "n"))
+}
+
+# ---- other BART packages (competitors.R): reported only, never gated ----
+# Competitor metrics are <metric>_<pkg>; secs_<pkg> marks every package that ran, secs_bartmachine is bartMachine's own
+comp_keys <- setdiff(sub("^secs_", "", unique(d$metric[startsWith(d$metric, "secs_")])), "bartmachine")
+comp_keys <- comp_keys[order(match(comp_keys, c("bart", "dbarts", "bayestree", "stochtree", "flexbart")))]
+comp_label <- c(bart = "BART", dbarts = "dbarts", bayestree = "BayesTree", stochtree = "stochtree", flexbart = "flexBART",
+  bartmachine = "bartMachine")
+label_of <- function(k) ifelse(is.na(comp_label[k]), k, comp_label[k])
+
+# Wide table: one row per cell (by), one column per package, cells = mean of metric_<pkg> (metric name for bartMachine
+# in bm_metric, NULL to omit it). bartMachine is averaged over the same replicates the competitors ran on.
+comp_table <- function(sub, metric, bm_metric = NULL, by = c("component", "n"), digits = 3) {
+  present <- comp_keys[paste0(metric, "_", comp_keys) %in% sub$metric]  # packages with this metric here
+  if (!length(present)) return(invisible())
+  cols <- paste0(metric, "_", present)
+  sub <- sub[sub$metric %in% c(cols, bm_metric, paste0("secs_", comp_keys)), ]
+  keys <- unique(sub[sub$metric %in% cols, by, drop = FALSE])
+  keys <- keys[do.call(order, unname(as.list(keys))), , drop = FALSE]
+  heads <- c(if (!is.null(bm_metric)) "bartMachine", label_of(present))
+  emit("| ", paste(c(by, heads, "reps"), collapse = " | "), " |")
+  emit("|", strrep("---|", length(by) + length(heads) + 1))
+  for (i in seq_len(nrow(keys))) {
+    cell <- merge(sub, keys[i, , drop = FALSE])
+    comp_reps <- unique(cell$rep[cell$metric %in% paste0("secs_", comp_keys)])
+    avg <- function(m) { v <- cell$value[cell$metric == m & cell$rep %in% comp_reps]; v <- v[is.finite(v)]
+      if (length(v)) fmt(mean(v), digits) else "" }
+    vals <- c(if (!is.null(bm_metric)) avg(bm_metric), vapply(cols, avg, character(1)))
+    emit("| ", paste(c(unlist(keys[i, , drop = FALSE]), vals, length(comp_reps)), collapse = " | "), " |")
+  }
+  emit("")
+}
+
+# Per dataset collection: for each package, the median over datasets of bartMachine's metric / the package's
+# (ratio_metric is already that ratio, e.g. rel_rmse_<pkg>; or computed from metric_<pkg> and bm_metric)
+comp_collection <- function(sub, what) {
+  # only the folds the competitors ran on, so bartMachine's side of each ratio uses the same folds
+  ran <- unique(paste(sub$setting, sub$rep)[sub$metric %in% paste0("secs_", comp_keys)])
+  sub <- sub[paste(sub$setting, sub$rep) %in% ran, ]
+  per <-aggregate(value ~ setting + metric, data = sub[is.finite(sub$value), ], FUN = mean)
+  get <- function(m) setNames(per$value[per$metric == m], per$setting[per$metric == m])
+  show_cov <- is.null(what$metric)  # regression: also the median prediction-interval coverage
+  emit("| package | datasets | median ", what$label, " | bartMachine better (ratio < 1) |",
+    if (show_cov) " median PI coverage |", " median seconds per fit (bartMachine) |")
+  emit("|---|---|---|---|", if (show_cov) "---|", "---|")
+  bm_secs <- get("secs_bartmachine")
+  for (k in comp_keys) {
+    ratio <- if (!is.null(what$ratio)) get(paste0(what$ratio, "_", k)) else {
+      pk <- get(paste0(what$metric, "_", k)); bm <- get(what$bm)[names(pk)]; bm / pk }
+    ratio <- ratio[is.finite(ratio)]
+    if (!length(ratio)) next
+    cov <- get(paste0("cov_pi_y_", k))[names(ratio)]
+    secs <- get(paste0("secs_", k))[names(ratio)]
+    emit("| ", label_of(k), " | ", length(ratio), " | ", fmt(median(ratio)), " | ", sum(ratio < 1), " of ", length(ratio),
+      " | ", if (show_cov) paste0(if (any(is.finite(cov))) fmt(median(cov, na.rm = TRUE)) else "", " | "),
+      fmt(median(secs, na.rm = TRUE), 1),
+      " (", fmt(median(bm_secs[names(ratio)], na.rm = TRUE), 1), ") |")
+  }
+  emit("")
+}
+
+if (length(comp_keys)) {
+  emit("## Other BART packages (reported only, never gated)")
+  emit("")
+  emit("The other general-purpose BART implementations on CRAN, fit by `calibration/competitors.R` on the same data",
+    " (see that file for the settings matched to bartMachine's 50 trees, 250 burn-in and 1000 draws). In the",
+    " simulations they run on the first replicates only (`--competitor-reps`), and on some real datasets on the first",
+    " folds only; bartMachine's column is averaged over those same replicates or folds. RMSE ratio is bartMachine's RMSE divided by the package's: below 1 means bartMachine",
+    " is more accurate. Seconds are wall time for one fit plus prediction (and intervals), on the CI runner's cores.",
+    " An empty cell means the package does not provide that quantity or was not run there.")
+  emit("")
+  for (st in c("regression", "regression-misspecified")) {
+    s <- sims[sims$setting == st, ]
+    if (!any(s$metric %in% paste0("secs_", comp_keys))) next
+    emit("### Simulations (", st, "): RMSE ratio bartMachine / package (true f)")
+    emit("")
+    comp_table(s, "rel_rmse")
+    emit("### Simulations (", st, "): 95% prediction-interval coverage of new y")
+    emit("")
+    comp_table(s, "cov_pi_y", "cov_pi_y")
+    emit("### Simulations (", st, "): 95% credible-interval coverage of f")
+    emit("")
+    comp_table(s, "cov_ci_f", "cov_ci_f")
+    emit("### Simulations (", st, "): mean prediction-interval width")
+    emit("")
+    comp_table(s, "width_pi", "width_pi")
+    emit("### Simulations (", st, "): seconds per fit")
+    emit("")
+    comp_table(s, "secs", "secs_bartmachine", digits = 1)
+  }
+  for (st in c("classification", "classification-imbalanced")) {
+    s <- sims[sims$setting == st, ]
+    if (!any(s$metric %in% paste0("secs_", comp_keys))) next
+    emit("### Simulations (", st, "): Brier score")
+    emit("")
+    comp_table(s, "brier", "brier", digits = 4)
+    emit("### Simulations (", st, "): seconds per fit")
+    emit("")
+    comp_table(s, "secs", "secs_bartmachine", digits = 1)
+  }
+  for (section in real_sections) {
+    sub <- d[section$match(d$component) & !startsWith(d$metric, "error"), ]
+    if (!any(sub$metric %in% paste0("secs_", comp_keys))) next
+    emit("### Real data: ", section$title)
+    emit("")
+    reg <- sub[sub$setting %in% unique(sub$setting[startsWith(sub$metric, "rel_rmse_")]), ]
+    if (any(reg$metric %in% paste0("rel_rmse_", comp_keys))) {
+      emit("Regression:")
+      emit("")
+      comp_collection(reg, list(label = "RMSE ratio bartMachine / package", ratio = "rel_rmse"))
+      comp_table(reg, "rel_rmse", by = "setting")
+    }
+    cls <- sub[sub$setting %in% unique(sub$setting[sub$metric == "brier"]), ]
+    if (any(cls$metric %in% paste0("brier_", comp_keys))) {
+      emit("Classification:")
+      emit("")
+      comp_collection(cls, list(label = "Brier ratio bartMachine / package", metric = "brier", bm = "brier"))
+      comp_table(cls, "brier", "brier", by = "setting", digits = 4)
+    }
+  }
+  # Per package: fits attempted, succeeded (a secs_<pkg> row), timed out (timeout_<pkg>), other failures
+  comp_keys <- unique(sub("^(secs|error)_", "", d$metric[grepl("^(secs|error)_", d$metric) & d$metric != "secs_bartmachine"]))
+  if (length(comp_keys)) {
+    n_ok <- vapply(comp_keys, function(k) sum(d$metric == paste0("secs_", k)), numeric(1))
+    n_err <- vapply(comp_keys, function(k) sum(d$metric == paste0("error_", k)), numeric(1))
+    n_to <- vapply(comp_keys, function(k) sum(d$metric == paste0("timeout_", k)), numeric(1))
+    emit("Competitor fits: ", sum(n_ok + n_err), " attempted, ", sum(n_ok), " succeeded, **", sum(n_to), " timed out** (limit ",
+      Sys.getenv("BART_STUDY_COMPETITOR_TIMEOUT", "600"), " s per fit), ", sum(n_err - n_to), " failed otherwise.")
+    emit("")
+    emit("| package | attempted | succeeded | timed out | other failures |")
+    emit("|---|---|---|---|---|")
+    for (k in comp_keys[order(-n_to, -n_err, comp_keys)]) {
+      emit("| ", label_of(k), " | ", n_ok[[k]] + n_err[[k]], " | ", n_ok[[k]], " | ", n_to[[k]], " | ", n_err[[k]] - n_to[[k]], " |")
+    }
+    emit("")
+  }
+  comp_errors <- unique(d[startsWith(d$metric, "error_"), c("component", "setting", "metric")])
+  if (nrow(comp_errors)) {
+    emit("Competitor fits that failed (reported only):")
+    emit("")
+    for (m in unique(comp_errors$metric)) {
+      cells <- comp_errors[comp_errors$metric == m, ]
+      key <- sub("^error_", "", m)
+      timed <- unique(d[d$metric == paste0("timeout_", key), c("component", "setting")])
+      tag <- function(st, comp) ifelse(paste(st, comp) %in% paste(timed$setting, timed$component), " [timed out]", "")
+      emit("- ", label_of(key), ": ", paste(unique(paste0(cells$setting, " (", cells$component, ")", tag(cells$setting, cells$component))), collapse = ", "))
+    }
+    emit("")
+  }
+}
+
+# ---- failed fits ----
+errors <- unique(d[d$metric == "error", c("component", "setting")])
+hard_errors <- errors[!is_downloaded(errors$component), , drop = FALSE]
+if (nrow(errors)) {
+  emit("## Failed fits")
+  emit("")
+  for (i in seq_len(nrow(errors))) {
+    emit("- ", errors$setting[i], " (", errors$component[i], ")",
+      if (is_downloaded(errors$component[i])) " (downloaded collection; reported only)" else " **fails the run**")
+  }
+  emit("")
+}
+
+# ---- gate ----
+gated <- d[d$metric == "cov_pi_y" & d$setting == "regression", ]
+cells <- unique(gated[, c("component", "n")])
+alpha <- 0.01 / max(1, nrow(cells))
+failures <- character()
+emit("## Gate: prediction-interval coverage in the well-specified simulations")
+emit("")
+emit("| cell | mean coverage | one-sided p | verdict |")
+emit("|---|---|---|---|")
+for (i in seq_len(nrow(cells))) {
+  v <- merge(gated, cells[i, ])$value
+  p <- if (length(v) > 1 && sd(v) > 0) t.test(v, mu = 0.95, alternative = "less")$p.value else NA
+  fail <- !is.na(p) && p < alpha && mean(v) < 0.93
+  label <- paste(cells$component[i], paste0("n=", cells$n[i]))
+  if (fail) failures <- c(failures, label)
+  emit("| ", label, " | ", fmt(mean(v)), " | ", fmt(p, 4), " | ", if (fail) "**FAIL**" else "ok", " |")
+}
+emit("")
+emit(if (length(failures)) paste0("**Gate failed** (Bonferroni alpha ", signif(alpha, 3), "): ", paste(failures, collapse = "; "))
+  else paste0("Gate passed (Bonferroni alpha ", signif(alpha, 3), ")."))
+
+writeLines(lines, report)
+summary_file <- Sys.getenv("GITHUB_STEP_SUMMARY")
+if (nzchar(summary_file)) cat(lines, file = summary_file, sep = "\n", append = TRUE)
+cat(lines, sep = "\n")
+for (f in failures) cat(sprintf("::error title=Calibration gate::prediction-interval under-coverage in %s\n", f))
+for (i in seq_len(nrow(hard_errors))) cat(sprintf("::error title=Calibration fit failed::%s (%s)\n", hard_errors$setting[i], hard_errors$component[i]))
+if (length(failures) || nrow(hard_errors)) quit(status = 1)

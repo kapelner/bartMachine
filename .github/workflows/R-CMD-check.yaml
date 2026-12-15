@@ -1,0 +1,254 @@
+# CRAN-style check matrix for bartMachine, modelled on the EDI package's R-CMD-check workflow.
+#
+# Jobs (each one covers something CRAN checks that a single --as-cran run on one machine would miss):
+#   - R-CMD-check:             --as-cran on CRAN's platforms: macOS release, Windows release and devel,
+#                              Ubuntu devel, release and oldrel-1. A weekly/dispatch-only devdeps leg adds
+#                              the development versions of the main Imports; it never turns the run red.
+#   - R-CMD-check-no-suggests: only hard dependencies installed, to catch an unguarded use of a Suggests
+#                              package.
+#   - R-CMD-check-incoming:    CRAN's incoming feasibility checks left on (URLs, spelling, DESCRIPTION policy).
+#   - R-CMD-check-nold:        R-hub's R built without long doubles, like CRAN's noLD check flavor.
+#                              Weekly and on dispatch.
+#
+# EDI's sanitizer, valgrind, rchk, lto and compile-only compiler flavors are deliberately not copied:
+# bartMachine has no src/ directory, so there is no compiled code for them to check, and running a JVM
+# under valgrind or ASAN only produces noise.
+#
+# All jobs run the full testthat suite (NOT_CRAN=true) with a heap that fits GitHub's runners.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  # Weekly full run (adds the devdeps leg and the nold job): Saturday 04:07 UTC.
+  schedule:
+    - cron: '7 4 * * 6'
+  workflow_dispatch:
+
+name: R-CMD-check
+
+permissions:
+  contents: read
+
+# A newer push or PR commit cancels the older run on the same ref; scheduled and manual runs never cancel.
+concurrency:
+  group: ${{ github.workflow }}-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+env:
+  GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+  R_KEEP_PKG_SOURCE: yes
+  # Run the full testthat suite (tests/testthat.R and skip_on_cran() honour this)
+  NOT_CRAN: true
+  # GitHub runners have 7-16 GB of RAM; the suite defaults to a 20 GB heap
+  BART_TEST_JAVA_XMX: 3g
+  # Log the time of every check step in 00check.log
+  _R_CHECK_TIMINGS_: '0'
+
+jobs:
+  R-CMD-check:
+    runs-on: ${{ matrix.config.os }}
+    name: ${{ matrix.config.os }} (${{ matrix.config.r }}${{ matrix.config.variant && format(', {0}', matrix.config.variant) || '' }})
+    timeout-minutes: 120
+    # A red devdeps leg can be an upstream bug, so it never fails the run; it still shows on the leg.
+    continue-on-error: ${{ matrix.config.variant == 'devdeps' }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - {os: macos-latest,   r: 'release'}
+          - {os: windows-latest, r: 'release'}
+          - {os: windows-latest, r: 'devel'}
+          - {os: ubuntu-latest,  r: 'devel', http-user-agent: 'release'}
+          - {os: ubuntu-latest,  r: 'release'}
+          - {os: ubuntu-latest,  r: 'oldrel-1'}
+          # R-devel plus development versions of the main Imports, so upstream breakage shows up here
+          # before CRAN reports it. Weekly and dispatch only.
+          - {os: ubuntu-latest,  r: 'devel', variant: 'devdeps', http-user-agent: 'release'}
+        exclude: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[]' || '[{"config":{"os":"ubuntu-latest","r":"devel","variant":"devdeps","http-user-agent":"release"}}]') }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.config.r }}
+          http-user-agent: ${{ matrix.config.http-user-agent }}
+          use-public-rspm: true
+
+      - name: Configure Java for R
+        if: runner.os != 'Windows'
+        run: sudo R CMD javareconf
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          extra-packages: |
+            any::rcmdcheck
+            local::../bartMachineJARs
+            ${{ matrix.config.variant == 'devdeps' && 'github::s-u/rJava' || '' }}
+            ${{ matrix.config.variant == 'devdeps' && 'github::mllg/checkmate' || '' }}
+            ${{ matrix.config.variant == 'devdeps' && 'github::tidyverse/ggplot2' || '' }}
+            ${{ matrix.config.variant == 'devdeps' && 'github::HenrikBengtsson/matrixStats@develop' || '' }}
+          needs: check
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          working-directory: bartMachine
+          upload-snapshots: true
+          args: 'c("--no-manual", "--as-cran")'
+          build_args: 'c("--no-manual", "--compact-vignettes=gs+qpdf")'
+          error-on: '"warning"'
+
+  # CRAN also checks that the package works with only Depends/Imports installed. The matrix above always
+  # has every Suggests package, so it cannot see an unguarded use of one. testthat is installed anyway so
+  # the tests still run; every other Suggests package (withr) is absent.
+  R-CMD-check-no-suggests:
+    runs-on: ubuntu-latest
+    name: ubuntu-latest (release, no Suggests)
+    timeout-minutes: 120
+    env:
+      _R_CHECK_SUGGESTS_ONLY_: true
+      # Without this a missing Suggests package is a hard "Packages suggested but not available" ERROR.
+      _R_CHECK_FORCE_SUGGESTS_: false
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - name: Configure Java for R
+        run: sudo R CMD javareconf
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          extra-packages: |
+            any::rcmdcheck
+            any::testthat
+            local::../bartMachineJARs
+          dependencies: 'NA'
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          working-directory: bartMachine
+          args: 'c("--no-manual", "--as-cran")'
+          build_args: 'c("--no-manual", "--compact-vignettes=gs+qpdf")'
+          error-on: '"warning"'
+
+  # Every other job runs with check-r-package's default _R_CHECK_CRAN_INCOMING_=false. This one leaves
+  # CRAN's incoming feasibility checks on: DESCRIPTION policy, spelling, URL validity, license text.
+  # Metadata-only, so one Linux job is enough.
+  R-CMD-check-incoming:
+    runs-on: ubuntu-latest
+    name: ubuntu-latest (release, CRAN incoming checks)
+    timeout-minutes: 120
+    env:
+      _R_CHECK_CRAN_INCOMING_: true
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - name: Configure Java for R
+        run: sudo R CMD javareconf
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          extra-packages: any::rcmdcheck, local::../bartMachineJARs
+          needs: check
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          working-directory: bartMachine
+          args: 'c("--no-manual", "--as-cran")'
+          build_args: 'c("--no-manual", "--compact-vignettes=gs+qpdf")'
+          error-on: '"warning"'
+
+  # CRAN's noLD flavor: R built without long doubles, where R-level numerics (quantiles, sums, the data
+  # preparation before the Java call) can round differently. R-hub's nold container. Weekly and dispatch.
+  R-CMD-check-nold:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    name: CRAN extra check (nold)
+    timeout-minutes: 180
+    container:
+      image: ghcr.io/r-hub/containers/nold:latest
+    env:
+      JOB_CONFIG: '{"name":"nold","label":"nold"}'
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+
+      # R-hub's actions expect the package at the workspace root.
+      - name: Put the package at the workspace root
+        shell: bash
+        run: |
+          cp -a repo/bartMachine/. .
+          cp -a repo/bartMachineJARs /tmp/bartMachineJARs
+          rm -rf repo
+          test -f DESCRIPTION
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Configure this leg
+        shell: bash
+        run: |
+          R CMD javareconf
+          {
+            echo '_R_CHECK_FORCE_SUGGESTS_=false'
+            echo '_R_CHECK_CRAN_INCOMING_=false'
+            echo 'BUILD_ARGS=--no-build-vignettes'
+            echo 'CHECK_ARGS=--no-manual --no-build-vignettes --ignore-vignettes'
+            echo "R_LIBS_USER=${HOME}/R/rhub-nold-library"
+          } >> "$GITHUB_ENV"
+
+      - uses: r-hub/actions/platform-info@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          job-config: ${{ env.JOB_CONFIG }}
+
+      - uses: r-hub/actions/setup-deps@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          job-config: ${{ env.JOB_CONFIG }}
+          extra-packages: any::rcmdcheck, any::testthat, local::/tmp/bartMachineJARs
+
+      - uses: r-hub/actions/run-check@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          job-config: ${{ env.JOB_CONFIG }}

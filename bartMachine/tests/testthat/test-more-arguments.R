@@ -164,7 +164,13 @@ test_that("bartMachine runs with print_tree_illustrations", {
   set.seed(BART_TESTS$seed)
   X <- data.frame(matrix(runif(BART_TESTS$small_data_n * 2), ncol = 2))
   y <- X[, 1] + rnorm(BART_TESTS$small_data_n, sd = 0.1)
-  
+
+  # The illustrations are written as PNGs to the working directory, so keep them out of tests/testthat/
+  png_dir <- tempfile("tree_illustrations")
+  dir.create(png_dir)
+  old_wd <- setwd(png_dir)
+  on.exit({ setwd(old_wd); unlink(png_dir, recursive = TRUE) }, add = TRUE)
+
   # Capturing output because it prints to stdout
   capture.output({
     model <- bartMachine(

@@ -1,0 +1,110 @@
+# Test coverage of both halves of bartMachine while the testthat suite runs once:
+#   - R code:    covr (instruments the R functions), uploaded to Codecov with flag "r"
+#   - Java code: JaCoCo agent attached to the JVM that rJava starts (via BART_TEST_JAVA_OPTS, which
+#                tests/testthat.R and the test helper append to java.parameters), reported against the
+#                exact classes in the installed bart_java.jar, uploaded with flag "java"
+# Codecov needs the repository secret CODECOV_TOKEN.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+name: test-coverage
+
+permissions:
+  contents: read
+
+env:
+  JACOCO_VERSION: 0.8.12
+
+jobs:
+  test-coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      NOT_CRAN: true
+      BART_TEST_JAVA_XMX: 3g
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - name: Configure Java for R
+        run: sudo R CMD javareconf
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          extra-packages: any::covr, any::xml2, local::../bartMachineJARs
+          needs: coverage
+
+      - name: Download JaCoCo
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/jacoco.zip" \
+            "https://repo1.maven.org/maven2/org/jacoco/jacoco/${JACOCO_VERSION}/jacoco-${JACOCO_VERSION}.zip"
+          unzip -q "$RUNNER_TEMP/jacoco.zip" -d "$RUNNER_TEMP/jacoco"
+          echo "BART_TEST_JAVA_OPTS=-javaagent:$RUNNER_TEMP/jacoco/lib/jacocoagent.jar=destfile=$RUNNER_TEMP/jacoco.exec,append=true" >> "$GITHUB_ENV"
+
+      - name: Test coverage
+        run: |
+          cov <- covr::package_coverage(
+            path = "bartMachine",
+            quiet = FALSE,
+            clean = FALSE,
+            install_path = file.path(normalizePath(Sys.getenv("RUNNER_TEMP"), winslash = "/"), "package")
+          )
+          print(cov)
+          covr::to_cobertura(cov, filename = "r-coverage.xml")
+        shell: Rscript {0}
+
+      - name: Java coverage report
+        run: |
+          test -s "$RUNNER_TEMP/jacoco.exec" || { echo "::error::JaCoCo wrote no execution data"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/classes"
+          unzip -q "$RUNNER_TEMP/package/bartMachine/java/bart_java.jar" -d "$RUNNER_TEMP/classes"
+          java -jar "$RUNNER_TEMP/jacoco/lib/jacococli.jar" report "$RUNNER_TEMP/jacoco.exec" \
+            --classfiles "$RUNNER_TEMP/classes" \
+            --sourcefiles bartMachine/java \
+            --xml java-coverage.xml \
+            --html "$RUNNER_TEMP/java-coverage-html"
+
+      - name: Upload R coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          files: r-coverage.xml
+          flags: r
+          disable_search: true
+          fail_ci_if_error: ${{ github.event_name != 'pull_request' }}
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+      - name: Upload Java coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          files: java-coverage.xml
+          flags: java
+          disable_search: true
+          fail_ci_if_error: ${{ github.event_name != 'pull_request' }}
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+      - name: Keep the Java HTML report
+        uses: actions/upload-artifact@v7
+        with:
+          name: java-coverage-html
+          path: ${{ runner.temp }}/java-coverage-html
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-test-failures
+          path: ${{ runner.temp }}/package

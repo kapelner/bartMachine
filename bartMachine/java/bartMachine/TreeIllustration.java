@@ -20,6 +20,15 @@ import javax.imageio.ImageIO;
  */
 public class TreeIllustration {
 
+	//we only draw on off-screen images, so never require a display. This must run before
+	//java.awt.Color is loaded (it caches GraphicsEnvironment.isHeadless()); otherwise AWT
+	//throws when DISPLAY is unset or unreachable and the Gibbs chain thread silently dies
+	static {
+		if (System.getProperty("java.awt.headless") == null){
+			System.setProperty("java.awt.headless", "true");
+		}
+	}
+
 	private static final Color line_color = Color.WHITE;
 	private static final int font_size = 12;
 	private static final String font_family = "Arial";

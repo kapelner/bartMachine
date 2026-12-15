@@ -3,7 +3,8 @@ package bartMachine;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.concurrent.Future;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
 
 import OpenSourceExtensions.StatUtil;
 
@@ -81,36 +82,32 @@ public class bartMachineClassificationMultThread extends bartMachineRegressionMu
 			}
 		} else {
 			int chunk = Math.max(1, num_samples_after_burn_in / num_cores_evaluate);
-			ArrayList<Future<double[]>> futures = new ArrayList<>();
-			try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-				for (int g_start = 0; g_start < num_samples_after_burn_in; g_start += chunk){
-					final int start = g_start;
-					final int end = Math.min(num_samples_after_burn_in, g_start + chunk);
-					futures.add(executor.submit(() -> {
-						double[] localSum = new double[n_star];
-						double[] yt_g = new double[n_star];
-						for (int g = start; g < end; g++){
-							Arrays.fill(yt_g, 0.0);
-							int[] localIndices = allIndices.clone();
-							bartMachineTreeNode[] trees = gibbs_samples_of_bart_trees_after_burn_in[g];
-							for (int m = 0; m < num_trees; m++){
-								trees[m].evaluateBatch(records, localIndices, yt_g);
-							}
-							for (int i = 0; i < n_star; i++){
-								localSum[i] += StatUtil.normal_cdf(yt_g[i]);
-							}
+			ArrayList<Callable<double[]>> tasks = new ArrayList<>();
+			for (int g_start = 0; g_start < num_samples_after_burn_in; g_start += chunk){
+				final int start = g_start;
+				final int end = Math.min(num_samples_after_burn_in, g_start + chunk);
+				tasks.add(() -> {
+					double[] localSum = new double[n_star];
+					double[] yt_g = new double[n_star];
+					for (int g = start; g < end; g++){
+						Arrays.fill(yt_g, 0.0);
+						int[] localIndices = allIndices.clone();
+						bartMachineTreeNode[] trees = gibbs_samples_of_bart_trees_after_burn_in[g];
+						for (int m = 0; m < num_trees; m++){
+							trees[m].evaluateBatch(records, localIndices, yt_g);
 						}
-						return localSum;
-					}));
-				}
-				for (Future<double[]> future : futures){
-					double[] local = future.get();
-					for (int i = 0; i < n_star; i++){
-						p_hat_sum[i] += local[i];
+						for (int i = 0; i < n_star; i++){
+							localSum[i] += StatUtil.normal_cdf(yt_g[i]);
+						}
 					}
+					return localSum;
+				});
+			}
+			//combine the chunks in submission order so the sum is the same as before
+			for (double[] local : ParallelTasks.invokeAll(Executors.newVirtualThreadPerTaskExecutor(), tasks, "prediction task")){
+				for (int i = 0; i < n_star; i++){
+					p_hat_sum[i] += local[i];
 				}
-			} catch (Exception e) {
-				throw new RuntimeException(e);
 			}
 		}
 
@@ -169,33 +166,27 @@ public class bartMachineClassificationMultThread extends bartMachineRegressionMu
 			}
 		} else {
 			int chunk = Math.max(1, num_samples_after_burn_in / num_cores_evaluate);
-			ArrayList<Future<?>> futures = new ArrayList<>();
-			try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-				for (int g_start = 0; g_start < num_samples_after_burn_in; g_start += chunk){
-					final int start = g_start;
-					final int end = Math.min(num_samples_after_burn_in, g_start + chunk);
-					futures.add(executor.submit(() -> {
-						double[] yt_g = new double[n_star];
-						for (int g = start; g < end; g++){
-							Arrays.fill(yt_g, 0.0);
-							int[] localIndices = allIndices.clone();
-							bartMachineTreeNode[] trees = gibbs_samples_of_bart_trees_after_burn_in[g];
-							for (int m = 0; m < num_trees; m++){
-								trees[m].evaluateBatch(data, localIndices, yt_g);
-							}
-							for (int i = 0; i < n_star; i++){
-								y_gibbs_samples_probs[i][g] = StatUtil.normal_cdf(yt_g[i]);
-							}
+			ArrayList<Callable<Void>> tasks = new ArrayList<>();
+			for (int g_start = 0; g_start < num_samples_after_burn_in; g_start += chunk){
+				final int start = g_start;
+				final int end = Math.min(num_samples_after_burn_in, g_start + chunk);
+				tasks.add(() -> {
+					double[] yt_g = new double[n_star];
+					for (int g = start; g < end; g++){
+						Arrays.fill(yt_g, 0.0);
+						int[] localIndices = allIndices.clone();
+						bartMachineTreeNode[] trees = gibbs_samples_of_bart_trees_after_burn_in[g];
+						for (int m = 0; m < num_trees; m++){
+							trees[m].evaluateBatch(data, localIndices, yt_g);
 						}
-						return null;
-					}));
-				}
-				for (Future<?> future : futures){
-					future.get();
-				}
-			} catch (Exception e) {
-				throw new RuntimeException(e);
+						for (int i = 0; i < n_star; i++){
+							y_gibbs_samples_probs[i][g] = StatUtil.normal_cdf(yt_g[i]);
+						}
+					}
+					return null;
+				});
 			}
+			ParallelTasks.invokeAll(Executors.newVirtualThreadPerTaskExecutor(), tasks, "prediction task");
 		}
 		return y_gibbs_samples_probs;
 	}

@@ -5,21 +5,27 @@
 \alias{bartMachine-package}
 \title{bartMachine: Bayesian Additive Regression Trees}
 \description{
-An advanced implementation of Bayesian Additive Regression Trees with expanded features for data analysis and visualization.
+\if{html}{\figure{logo.png}{options: style='float: right' alt='logo' width='120'}}
+
+Fits Bayesian additive regression trees (BART), a Bayesian nonparametric machine-learning method, for regression and classification. Provides posterior inference, credible and prediction intervals, variable selection, interaction analysis, partial-dependence plots, cross-validation, and optional graphics processing unit (GPU) acceleration through TornadoVM.
 }
 \seealso{
 Useful links:
 \itemize{
+  \item \url{https://kapelner.github.io/bartMachine/}
+  \item \url{https://kapelner.r-universe.dev/bartMachine}
+  \item \url{https://github.com/kapelner/bartMachine}
   \item Report bugs at \url{https://github.com/kapelner/bartMachine/issues}
 }
 
 }
 \author{
-\strong{Maintainer}: Adam Kapelner \email{kapelner@qc.cuny.edu} (\href{https://orcid.org/0000-0001-5985-6792}{ORCID})
+\strong{Maintainer}: Adam Kapelner \email{kapelner@qc.cuny.edu} (\href{https://orcid.org/0000-0001-5985-6792}{ORCID}) [copyright holder]
 
 Authors:
 \itemize{
-  \item Justin Bleich
+  \item Adam Kapelner \email{kapelner@qc.cuny.edu} (\href{https://orcid.org/0000-0001-5985-6792}{ORCID}) [copyright holder]
+  \item Justin Bleich [copyright holder]
 }
 
 }
