@@ -90,11 +90,16 @@ jobs:
         run: sudo R CMD javareconf
 
       # The vignette (vignettes/bartMachine.Rnw, the JSS paper) is pure LaTeX; R CMD build compiles it to PDF.
-      # R ships jss.cls, jss.bst and Sweave.sty; these are the TeX Live packages they and the vignette load.
+      # R ships jss.cls, jss.bst and Sweave.sty. The packages below are every TeX Live package the build reads, taken
+      # from a pdflatex -recorder run of the vignette and mapped to packages through TeX Live's package database.
       - uses: r-lib/actions/setup-tinytex@v2
 
       - name: Install LaTeX packages for the vignette
-        run: tlmgr install amsmath amsfonts tools caption thumbpdf lm fancyvrb hyperref natbib upquote xcolor graphics iftex inconsolata
+        run: >-
+          tlmgr install amsfonts amsmath bigintcalc bitset caption cm ec epstopdf-pkg etoolbox fancyvrb gettitlestring
+          graphics graphics-cfg graphics-def grfext hycolor hyperref iftex infwarerr intcalc kvdefinekeys kvoptions
+          kvsetkeys l3kernel latex latexconfig lm ltxcmds nameref natbib pdfescape pdftexcmds refcount rerunfilecheck
+          stringenc thumbpdf tools uniquecounter upquote url xcolor
 
       # --compact-vignettes=gs+qpdf needs Ghostscript and qpdf
       - name: Install Ghostscript and qpdf (Linux)
@@ -155,11 +160,16 @@ jobs:
         run: sudo R CMD javareconf
 
       # The vignette (vignettes/bartMachine.Rnw, the JSS paper) is pure LaTeX; R CMD build compiles it to PDF.
-      # R ships jss.cls, jss.bst and Sweave.sty; these are the TeX Live packages they and the vignette load.
+      # R ships jss.cls, jss.bst and Sweave.sty. The packages below are every TeX Live package the build reads, taken
+      # from a pdflatex -recorder run of the vignette and mapped to packages through TeX Live's package database.
       - uses: r-lib/actions/setup-tinytex@v2
 
       - name: Install LaTeX packages for the vignette
-        run: tlmgr install amsmath amsfonts tools caption thumbpdf lm fancyvrb hyperref natbib upquote xcolor graphics iftex inconsolata
+        run: >-
+          tlmgr install amsfonts amsmath bigintcalc bitset caption cm ec epstopdf-pkg etoolbox fancyvrb gettitlestring
+          graphics graphics-cfg graphics-def grfext hycolor hyperref iftex infwarerr intcalc kvdefinekeys kvoptions
+          kvsetkeys l3kernel latex latexconfig lm ltxcmds nameref natbib pdfescape pdftexcmds refcount rerunfilecheck
+          stringenc thumbpdf tools uniquecounter upquote url xcolor
 
       # --compact-vignettes=gs+qpdf needs Ghostscript and qpdf
       - name: Install Ghostscript and qpdf (Linux)
@@ -214,11 +224,16 @@ jobs:
         run: sudo R CMD javareconf
 
       # The vignette (vignettes/bartMachine.Rnw, the JSS paper) is pure LaTeX; R CMD build compiles it to PDF.
-      # R ships jss.cls, jss.bst and Sweave.sty; these are the TeX Live packages they and the vignette load.
+      # R ships jss.cls, jss.bst and Sweave.sty. The packages below are every TeX Live package the build reads, taken
+      # from a pdflatex -recorder run of the vignette and mapped to packages through TeX Live's package database.
       - uses: r-lib/actions/setup-tinytex@v2
 
       - name: Install LaTeX packages for the vignette
-        run: tlmgr install amsmath amsfonts tools caption thumbpdf lm fancyvrb hyperref natbib upquote xcolor graphics iftex inconsolata
+        run: >-
+          tlmgr install amsfonts amsmath bigintcalc bitset caption cm ec epstopdf-pkg etoolbox fancyvrb gettitlestring
+          graphics graphics-cfg graphics-def grfext hycolor hyperref iftex infwarerr intcalc kvdefinekeys kvoptions
+          kvsetkeys l3kernel latex latexconfig lm ltxcmds nameref natbib pdfescape pdftexcmds refcount rerunfilecheck
+          stringenc thumbpdf tools uniquecounter upquote url xcolor
 
       # --compact-vignettes=gs+qpdf needs Ghostscript and qpdf
       - name: Install Ghostscript and qpdf (Linux)

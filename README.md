@@ -13,7 +13,7 @@ IMPORTANT
 [![R-universe checks](https://kapelner.r-universe.dev/bartMachine/badges/checks)](https://kapelner.r-universe.dev/bartMachine)
 [![R-CMD-check](https://github.com/kapelner/bartMachine/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/kapelner/bartMachine/actions/workflows/R-CMD-check.yaml)
 [![R codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=r&label=R%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/r)
-[![Java codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=java&label=Java%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/java)
+<!-- [![Java codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=java&label=Java%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/java) -->
 [![Calibration study](https://github.com/kapelner/bartMachine/actions/workflows/calibration-study.yml/badge.svg)](https://github.com/kapelner/bartMachine/actions/workflows/calibration-study.yml)
 [![GitHub Actions pkgdown](https://github.com/kapelner/bartMachine/actions/workflows/pkgdown.yaml/badge.svg)](https://github.com/kapelner/bartMachine/actions/workflows/pkgdown.yaml)\
 ![Platforms](https://img.shields.io/badge/platform-linux%20%7C%20macOS%20%7C%20windows-lightgrey)
