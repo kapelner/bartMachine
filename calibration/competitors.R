@@ -12,22 +12,34 @@
 # A 95% prediction interval is then the 2.5% and 97.5% quantiles of f_draws[, s] + sigma[s] * N(0, 1).
 #
 # Settings matched to bartMachine where the package exposes them (50 trees, 250 burn-in, 1000 kept draws, the seed);
-# everything else is left at the package's default. dbarts, which runs parallel chains in threads, splits the 1000
-# draws over `cores` chains, each with its own 250 burn-in, as bartMachine does; stochtree uses `cores` threads in one
-# chain; the rest run one single-threaded chain.
+# everything else is left at the package's default. Every package runs the same chain design as bartMachine, which runs
+# one chain per core: `cores` chains (4 on the CI runners), each with its own 250 burn-in iterations, sharing the 1000
+# kept draws (250 per chain on 4 cores). dbarts, flexBART and stochtree run their chains natively; BART and BayesTree,
+# which have no usable multi-chain option here, run the chains one after another with different seeds and pool the
+# draws. stochtree's grow-from-root warm-start sweeps are turned off (num_gfr = 0) so that its burn-in matches too.
+# With a single short chain, the packages that ran one chain under-covered and were less accurate in the first full
+# study, a mixing artefact rather than an implementation difference.
+#
+# Timing is like for like: every package is timed on the fit plus one set of test-set posterior draws (secs_<pkg>;
+# bartMachine's secs_bartmachine likewise excludes its later predict / interval calls). All compute the in-sample
+# fit during sampling (bartMachine, BART, dbarts, BayesTree and stochtree by default) and keep the fitted trees, as
+# bartMachine must to predict new data (dbarts keeptrees = TRUE, flexBART save_trees = TRUE; BART and stochtree keep
+# them by default). BayesTree has no option to keep trees, so it is the one package that does slightly less work.
 #
 # Only packages that fit the same model as bartMachine are compared (Chipman, George and McCulloch's BART: hard axis-
 # aligned splits, constant leaves, the same tree and leaf priors), so differences are implementation differences.
 # Packages that fit a different model class were tried and removed: bartisan (soft decision rules; on smooth f its
 # RMSE was about 40% lower in every one of 40 paired replicates, a modelling difference), ridgeBART (ridge-function
 # leaves), stan4bart (requires an added linear part) and AddiVortes (Voronoi tessellations instead of trees).
-#   BART       wbart / pbart: ntree 50, nskip 250, ndpost 1000, one chain (single-threaded), set.seed. Not mc.wbart: its
-#              forked chains deadlocked inside the study's process (a fork of a process running a JVM and OpenMP threads)
+#   BART       wbart / pbart: ntree 50, nskip 250, ndpost 1000 / chains, `cores` chains run sequentially (seed + chain).
+#              Not mc.wbart: its forked chains deadlocked inside the study's process (a fork of a process running a JVM
+#              and OpenMP threads)
 #   dbarts     bart(): ntree 50, nskip 250, nchain = cores chains of ceiling(1000 / cores) draws, nthread = cores, seed
-#   BayesTree  bart(): ntree 50, nskip 250, ndpost 1000, one chain (single-threaded), set.seed
-#   stochtree  bart(): num_trees 50, its default 5 grow-from-root warm-start sweeps, then num_burnin 250 and num_mcmc 1000
-#              MCMC draws (only the MCMC draws are kept), num_threads = cores, random_seed
-#   flexBART   flexBART(y ~ bart(.)): M_vec 50, burn 250, nd 1000, n.chains 1 (default 4), set.seed; sparse = FALSE
+#   BayesTree  bart(): ntree 50, nskip 250, ndpost 1000 / chains, `cores` chains run sequentially (seed + chain)
+#   stochtree  bart(): num_trees 50, num_gfr 0 (no warm start), num_burnin 250 and num_mcmc 1000 / chains per chain,
+#              num_chains = cores, num_threads = cores, random_seed
+#   flexBART   flexBART(y ~ bart(.)): M_vec 50, burn 250 and nd 1000 / chains per chain, n.chains = cores, set.seed;
+#              sparse = FALSE
 #              (uniform splitting, as bartMachine): its default Dirichlet (DART) prior had not settled after 250
 #              burn-in at p = 300 (sigma about 4.9 against a true 1, RMSE 2.5x the others)
 
@@ -72,14 +84,19 @@ fit_predict_BART <- function(X, y, X_test, seed, type, cores) {
   # wbart / pbart, one chain: mc.wbart's forked chains deadlocked in the study's R process (forking a process that
   # runs a JVM and OpenMP threads), leaving children at 0% CPU for good
   X <- as.matrix(X); X_test <- as.matrix(X_test)
-  set.seed(seed)
+  ch <- chains_for(cores); per_chain <- ceiling(ITER / ch)
+  fits <- lapply(seq_len(ch), function(k) {
+    set.seed(seed + k - 1L)
+    if (type == "regression") quietly(BART::wbart(X, y, X_test, ntree = NUM_TREES, nskip = BURN_IN, ndpost = per_chain))
+    else quietly(BART::pbart(X, y, X_test, ntree = NUM_TREES, nskip = BURN_IN, ndpost = per_chain))
+  })
   if (type == "regression") {
-    fit <- quietly(BART::wbart(X, y, X_test, ntree = NUM_TREES, nskip = BURN_IN, ndpost = ITER))
     # yhat.test: ndpost x n_test; sigma: nskip + ndpost draws, burn-in first
-    list(pred = fit$yhat.test.mean, f_draws = t(fit$yhat.test), sigma = utils::tail(as.vector(fit$sigma), ITER))
+    draws <- t(do.call(rbind, lapply(fits, `[[`, "yhat.test")))
+    list(pred = rowMeans(draws), f_draws = draws,
+      sigma = unlist(lapply(fits, function(f) utils::tail(as.vector(f$sigma), per_chain))))
   } else {
-    fit <- quietly(BART::pbart(X, y, X_test, ntree = NUM_TREES, nskip = BURN_IN, ndpost = ITER))
-    list(prob = fit$prob.test.mean)
+    list(prob = colMeans(do.call(rbind, lapply(fits, `[[`, "prob.test"))))
   }
 }
 
@@ -88,7 +105,7 @@ fit_predict_dbarts <- function(X, y, X_test, seed, type, cores) {
   fit <- quietly(dbarts::bart(as.matrix(X), if (type == "regression") y else factor(y, levels = 0:1),
     as.matrix(X_test), sigest = sigest_for(X, y, type), ntree = NUM_TREES, nskip = BURN_IN, ndpost = ceiling(ITER / ch),
     nchain = ch, nthread = ch,
-    combinechains = TRUE, keeptrees = FALSE, verbose = FALSE, seed = seed))
+    combinechains = TRUE, keeptrees = TRUE, verbose = FALSE, seed = seed))
   if (type == "regression") {
     list(pred = colMeans(fit$yhat.test), f_draws = t(fit$yhat.test), sigma = as.vector(fit$sigma))
   } else {
@@ -97,22 +114,27 @@ fit_predict_dbarts <- function(X, y, X_test, seed, type, cores) {
 }
 
 fit_predict_BayesTree <- function(X, y, X_test, seed, type, cores) {
-  set.seed(seed)
-  fit <- quietly(BayesTree::bart(as.matrix(X), if (type == "regression") y else factor(y, levels = 0:1),
-    as.matrix(X_test), sigest = sigest_for(X, y, type), ntree = NUM_TREES, nskip = BURN_IN, ndpost = ITER,
-    verbose = FALSE))
+  ch <- chains_for(cores); per_chain <- ceiling(ITER / ch)
+  fits <- lapply(seq_len(ch), function(k) {
+    set.seed(seed + k - 1L)
+    quietly(BayesTree::bart(as.matrix(X), if (type == "regression") y else factor(y, levels = 0:1),
+      as.matrix(X_test), sigest = sigest_for(X, y, type), ntree = NUM_TREES, nskip = BURN_IN, ndpost = per_chain,
+      verbose = FALSE))
+  })
+  yhat <- do.call(rbind, lapply(fits, `[[`, "yhat.test"))  # (chains x ndpost) x n_test
   if (type == "regression") {
-    list(pred = colMeans(fit$yhat.test), f_draws = t(fit$yhat.test), sigma = as.vector(fit$sigma))
+    list(pred = colMeans(yhat), f_draws = t(yhat), sigma = unlist(lapply(fits, function(f) as.vector(f$sigma))))
   } else {
-    list(prob = colMeans(pnorm(fit$yhat.test)))  # probit scale
+    list(prob = colMeans(pnorm(yhat)))  # probit scale
   }
 }
 
 fit_predict_stochtree <- function(X, y, X_test, seed, type, cores) {
-  gp <- list(random_seed = seed, num_threads = as.integer(cores), verbose = FALSE)
+  ch <- chains_for(cores)
+  gp <- list(random_seed = seed, num_threads = as.integer(cores), num_chains = ch, verbose = FALSE)
   if (type == "classification") gp$outcome_model <- stochtree::OutcomeModel(outcome = "binary", link = "probit")
   fit <- quietly(stochtree::bart(X_train = as.matrix(X), y_train = y, X_test = as.matrix(X_test),
-    num_gfr = 5, num_burnin = BURN_IN, num_mcmc = ITER, general_params = gp,
+    num_gfr = 0, num_burnin = BURN_IN, num_mcmc = ceiling(ITER / ch), general_params = gp,
     mean_forest_params = list(num_trees = NUM_TREES)))
   if (type == "regression") {
     list(pred = rowMeans(fit$y_hat_test), f_draws = fit$y_hat_test, sigma = sqrt(fit$sigma2_global_samples))
@@ -125,8 +147,9 @@ fit_predict_flexBART <- function(X, y, X_test, seed, type, cores) {
   set.seed(seed)
   train <- data.frame(X, y = y)
   test <- data.frame(X_test, y = 0)
-  args <- list(y ~ bart(.), train_data = train, test_data = test, M_vec = NUM_TREES, n.chains = 1, nd = ITER,
-    burn = BURN_IN, sparse = FALSE, verbose = FALSE, save_trees = FALSE)
+  ch <- chains_for(cores)
+  args <- list(y ~ bart(.), train_data = train, test_data = test, M_vec = NUM_TREES, n.chains = ch,
+    nd = ceiling(ITER / ch), burn = BURN_IN, sparse = FALSE, verbose = FALSE, save_trees = TRUE)
   if (type == "classification") args$family <- binomial(link = "probit")
   fit <- quietly(do.call(flexBART::flexBART, args))
   if (type == "regression") {

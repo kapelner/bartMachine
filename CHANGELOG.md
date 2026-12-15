@@ -50,6 +50,17 @@ with the JARs in bartMachineJARs.
   first failure with its chain number) replaces it in building, prediction, cross-validation and the permutation
   tests, and the new R helper `bart_java_call()` (`R/bart_java_errors.R`) reports Java failures clearly, with a memory
   hint for `OutOfMemoryError`.
+- `bartMachineRegressionMultThread.EvaluateViaSampMed` returned `sample_average` instead of `sample_median` of
+  the posterior draws, and `Classifier.dumpDataToFile` carried on with a null writer (NullPointerException) when the
+  CSV could not be opened. Neither is called from R; both are covered by `test-coverage-java.R`.
+
+### Removed
+- Dead code in `bartMachine_h_eval`: `EvaluateViaSampAvg`, `EvaluateViaSampMed`, the single-record
+  `getGibbsSamplesForPrediction` and `getPostPredictiveIntervalForPrediction` / `get95PctPostPredictiveIntervalForPrediction`.
+  They only served the single-chain models (`bartMachineRegression`, `bartMachineClassification`), whose trees are
+  dropped once `bartMachineRegressionMultThread` pools them, so nothing could call them; no R function used them.
+  `Evaluate(double[], int)` stays because `Classifier` declares it abstract, and still throws a
+  NullPointerException on a built chain; `test-coverage-java.R` pins that.
 
 ### Testing
 - `tests/testthat.R` now runs the testthat suite when `NOT_CRAN=true`; CRAN checks still skip it. Test JVM options
@@ -58,6 +69,10 @@ with the JARs in bartMachineJARs.
 - R test coverage raised from about 72% to about 98% (`covr`) with `test-coverage-*.R` and the shared
   `helper-coverage-models.R`, covering verbose output, argument validation, classification branches, plot options,
   prediction helpers, summaries and start-up messages; `test-regression-fixes.R` pins the four bug fixes above.
+- `test-coverage-java.R` tests the Java engine directly through rJava: `Tools` and `StatToolbox` against base R, `Evaluate`
+  and the in-sample losses against the R-side fit, the column-major training-data round trip and its validation, the
+  two Java bug fixes above, and the single-chain NullPointerException. JaCoCo line coverage of `Tools`, `StatToolbox`,
+  `Classifier` and `bartMachineClassificationMultThread` is above 90% (the rest of the latter is GPU-only code).
 - Tier-1 calibration tests (`test-calibration.R`): accuracy, interval coverage and classification calibration on
   simulated Friedman #1 data, with deliberately loose bounds.
 - The tree-illustration test writes its PNGs to a temporary directory instead of `tests/testthat/`.

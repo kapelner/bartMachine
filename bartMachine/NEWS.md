@@ -47,6 +47,15 @@
   Before, the failure was printed to the Java console and lost, and R later failed with a misleading
   `invalid class "jobjRef" object ... got class "NULL"` or NullPointerException error. Results of successful runs
   are unchanged.
+* Two fixes in the Java engine's public methods, which bartMachine's R functions do not call (they matter only to
+  code that calls the Java object directly through rJava): `EvaluateViaSampMed()` returned the posterior mean
+  instead of the posterior median, and the debugging method `dumpDataToFile()` crashed with a
+  NullPointerException when it could not create its output file instead of returning.
+* Remove dead code from the Java engine: `bartMachine_h_eval` no longer has `EvaluateViaSampAvg()`, `EvaluateViaSampMed()`,
+  the single-record `getGibbsSamplesForPrediction()` and the two posterior-predictive-interval methods. They belonged to the
+  single-chain models, which cannot predict once built (the multithreaded models pool the chains' trees and predict on
+  their own), so nothing could reach them. The pooled models' own `EvaluateViaSampAvg()` and `EvaluateViaSampMed()` and
+  all R functions are unchanged.
 * The testthat suite now runs under `R CMD check` when `NOT_CRAN=true` (previously `tests/testthat.R` ran no tests);
   CRAN checks still skip it. `BART_TEST_JAVA_XMX` sets the test JVM heap and `BART_TEST_JAVA_OPTS` adds JVM flags.
 * New tests: a regression test for #63 that reloads a serialized model in a fresh R session, and fast statistical
@@ -55,6 +64,9 @@
 * Many more tests (R test coverage rose from about 72% to about 98%): verbose output, argument validation, classification
   branches, every plot option, prediction helpers, summaries and the start-up messages, plus regression tests for the
   four fixes above.
+* Direct tests of the Java engine (`test-coverage-java.R`): array and statistics helpers against base R, evaluation and
+  in-sample loss against the R-side fit, the training-data round trip, error cases, and the fact that a built single
+  chain cannot evaluate.
 
 # bartMachine 1.4.2
 * GPU Acceleration via TornadoVM (Quadro T2000, PTX backend — benchmark results at N_TEST=50K, 12 CPU cores):
