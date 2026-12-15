@@ -406,6 +406,18 @@ download_to_temp <- function(url, ext) {
   f
 }
 
+# foreign::read.arff knows numeric, real, string, date and nominal but not the ARFF type "integer" (it stops with
+# "Invalid type specification", e.g. CTR23's Moneyball), so read integer attributes as numeric.
+read_arff <- function(path) {
+  lines <- readLines(path, warn = FALSE)
+  header <- seq_len(grep("^[[:space:]]*@(?i)data", lines, perl = TRUE)[1L])
+  attr_lines <- header[grepl("^[[:space:]]*@(?i)attribute", lines[header], perl = TRUE)]
+  lines[attr_lines] <- sub("(?i)[[:space:]]+integer[[:space:]]*$", " NUMERIC", lines[attr_lines], perl = TRUE)
+  con <- textConnection(lines)
+  on.exit(close(con))
+  foreign::read.arff(con)
+}
+
 clean_external <- function(X, y, seed) {
   keep <- !is.na(y)
   X <- X[keep, , drop = FALSE]; y <- y[keep]
@@ -450,7 +462,7 @@ bench_ctr23 <- function() {
       source <- task$input$data_set[task$input$name == "source_data", , drop = FALSE]
       desc <- jsonlite::fromJSON(sprintf("https://www.openml.org/api/v1/json/data/%s", source$data_set_id))$data_set_description
       name <- paste0("ctr23_", desc$name)
-      d <- foreign::read.arff(download_to_temp(desc$url, ".arff"))
+      d <- read_arff(download_to_temp(desc$url, ".arff"))
       target <- source$target_feature
       if (!is.null(desc$ignore_attribute)) d <- d[, setdiff(names(d), desc$ignore_attribute), drop = FALSE]
       if (!is.null(desc$row_id_attribute)) d <- d[, setdiff(names(d), desc$row_id_attribute), drop = FALSE]

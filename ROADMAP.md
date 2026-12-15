@@ -126,6 +126,77 @@ loss on a step function and well-calibrated intervals. It was also 3-6x slower.
 - [ ] Before committing to a full implementation, prototype on regression only and compare with bartisan in the
       calibration study (accuracy, coverage, time per fit).
 
+## TODO: investigate datasets where bartMachine is slower or less accurate
+
+From the calibration study on commit 50ebf78 (run 49591614553, 2026-12-15). The settings were like for like: 50
+trees, 4 chains, 250 burn-in and 1000 draws for every BART package. Ratios are bartMachine divided by the other
+package, so above 1 means bartMachine is worse. Real-data numbers are means over 10-fold cross-validation, and the
+competitors ran on the first folds only, so differences under about 3% are within noise. Each item should first
+check whether the gap is real (more folds or replicates), then whether it comes from a default (number of trees,
+prior, burn-in) or from the engine.
+
+### Speed
+
+- [ ] **Classification is about 2x dbarts** on every real classification dataset: c_letter_*_vs_rest 0.84-1.07 s vs
+      0.42-0.49 s, c_breastcancer 0.37 vs 0.18 s, c_ionosphere 0.24 vs 0.13 s. The simulations at n = 1000 show the
+      same gap, worst for sim-highdim and sim-sparse (0.7-0.8 s vs 0.4-0.5 s, imbalanced classes included).
+      Profile the latent-variable step (`bartMachineClassification.SampleZs`, truncated-normal draws) and the
+      probability path in `bart_machine_get_posterior` against dbarts, the way the regression profile was done.
+- [ ] **Small regression datasets are about 2x dbarts** (r_friedman_hd 0.26 vs 0.10 s, r_boston 0.42 vs 0.21 s,
+      r_boston_MCAR 0.39 vs 0.20 s). At this size, fixed costs dominate: thread start-up per chain, the R-to-Java
+      data transfer, model building in R, posterior extraction. Measure the time at n = 100-500 before any Gibbs
+      iteration starts. From about n = 1000 the two packages are level (r_wine_red, r_compactiv, r_concretedata
+      within 0-15%).
+- [ ] **r_treemodel_high_p** is 1.38x dbarts (0.66 vs 0.48 s); check whether the high p makes split proposals or
+      `SplitValueRanks` cost more.
+
+### Accuracy against the other BART packages
+
+- [ ] **stochtree on the letter-recognition tasks:** stochtree's Brier score is 7-18% lower on all four
+      one-vs-rest tasks (e.g. c_letter_Z_vs_rest 0.0098 vs 0.0083), and ranger's is 10-25% lower. These have about
+      4% positives. Compare the classification priors (the probit offset, k, the leaf scale) and try more trees.
+- [ ] **c_ionosphere:** worse than BART, dbarts, BayesTree and stochtree (0.065 vs 0.056-0.062) and than ranger by
+      20%; only flexBART is worse. pmlb_ionosphere agrees (1.17 against ranger).
+- [ ] **stochtree on sim-linear (RMSE 10-13% higher) and sim-correlated (4-7%)**, and on sim-heavytail n = 1000
+      (7%). Check whether stochtree's default leaf-scale or sigma^2 prior is what helps on smooth signals.
+- [ ] **dbarts and BayesTree on sim-highdim (p = 300; 4-7%) and r_treemodel_high_p (14-20%)**, while bartMachine
+      beats stochtree and flexBART there. Compare how split variables and split values are proposed when p is large.
+- [ ] **r_cpu** (n = 209): 2.4x dbarts' RMSE and about 1.5x BayesTree's and flexBART's, yet 0.74x BART's. Probably
+      noise: about 21 test points per fold, a heavy-tailed response, every package's RMSE varying up to 10x
+      across folds, and the competitors run on 5 folds only. Rerun with repeated cross-validation, and on log(y),
+      before reading anything into it.
+- [ ] Smaller gaps to confirm or dismiss: sim-friedman n = 250 vs BART and stochtree (5%), sim-step n = 250 vs
+      BayesTree (6%) and n = 1000 vs flexBART (5%), r_triazine, r_baseballsalary, r_compactiv and r_friedman_hd vs
+      stochtree (2-3%).
+
+### Accuracy against random forests (ranger / randomForest)
+
+- [ ] **Larger regression datasets with many interactions:** ctr23_white_wine and ctr23_red_wine (9-10%),
+      r_wine_red (10%), ctr23_physiochemical_protein (8%), ctr23_superconductivity (7-8%), ctr23_brazilian_houses
+      (3-7%), ctr23_QSAR_fish_toxicity (4%). First try `num_trees = 200`; 50 trees may underfit at n = 3000.
+- [ ] **ctr23_forest_fires** (34-41% worse): the response is burned area, mostly zeros with a heavy right tail.
+      Compare against a log(1 + y) fit; also check its prediction-interval coverage.
+- [ ] **r_pole** (randomForest 40% better, ranger 22%): predictors take only a few discrete values. Check whether
+      split-value proposals are the cause.
+- [ ] **r_treemodel_high_p:** randomForest is 3.3x better while ranger is 0.66x worse than bartMachine. First find
+      out why the two forests disagree so much (mtry, or how the data are passed), since that undermines the
+      comparison.
+- [ ] **Small PMLB classification datasets:** analcatdata_creditscore (n = 100, Brier 1.58x ranger),
+      analcatdata_lawsuit (1.44x), spectf (1.38x), glass2 and prnn_crabs (1.18x), monk2, dis, hypothyroid
+      (1.06-1.09x). In 19 of 57 PMLB tasks ranger has the lower Brier score. Look for a pattern: small n, many
+      binary or discrete predictors, strong class imbalance.
+
+### Calibration
+
+- [ ] **sim-highdim (p = 300):** prediction intervals over-cover (0.98) while credible intervals for f
+      under-cover at n = 1000 (0.895). Every package does the same, so the cause is likely the prior's sigma^2 or
+      the burn-in at p = 300, not bartMachine's engine. Test a longer burn-in and the DART item above.
+- [ ] **Simulation-based calibration:** the rank histogram is mildly U-shaped (edge bins 570 and 589 against
+      about 500), i.e. slightly too-narrow posterior intervals in the tails. Separate the approximation in the
+      test (the fitted prior only approximates the simulated one) from real overconfidence.
+- [ ] **ctr23 Moneyball** never ran because `foreign::read.arff` does not accept the ARFF `INTEGER` type. Fixed in
+      `calibration/run_study.R` (`read_arff`); check its results in the next study.
+
 ## Not planned
 
 ### Models
