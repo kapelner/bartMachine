@@ -11,7 +11,8 @@
 #   classification: prob (posterior mean of P(y = 1 | X_test))
 # A 95% prediction interval is then the 2.5% and 97.5% quantiles of f_draws[, s] + sigma[s] * N(0, 1).
 #
-# Settings matched to bartMachine where the package exposes them (50 trees, 250 burn-in, 1000 kept draws, the seed);
+# Settings matched to bartMachine where the package exposes them (NUM_TREES = 200 trees, 250 burn-in, 1000 kept draws,
+# the seed);
 # everything else is left at the package's default. Every package runs the same chain design as bartMachine, which runs
 # one chain per core: `cores` chains (4 on the CI runners), each with its own 250 burn-in iterations, sharing the 1000
 # kept draws (250 per chain on 4 cores). dbarts, flexBART and stochtree run their chains natively; BART and BayesTree,
@@ -31,19 +32,26 @@
 # Packages that fit a different model class were tried and removed: bartisan (soft decision rules; on smooth f its
 # RMSE was about 40% lower in every one of 40 paired replicates, a modelling difference), ridgeBART (ridge-function
 # leaves), stan4bart (requires an added linear part) and AddiVortes (Voronoi tessellations instead of trees).
-#   BART       wbart / pbart: ntree 50, nskip 250, ndpost 1000 / chains, `cores` chains run sequentially (seed + chain).
+#   BART       wbart / pbart: ntree 200, nskip 250, ndpost 1000 / chains, `cores` chains run sequentially (seed + chain).
 #              Not mc.wbart: its forked chains deadlocked inside the study's process (a fork of a process running a JVM
 #              and OpenMP threads)
-#   dbarts     bart(): ntree 50, nskip 250, nchain = cores chains of ceiling(1000 / cores) draws, nthread = cores, seed
-#   BayesTree  bart(): ntree 50, nskip 250, ndpost 1000 / chains, `cores` chains run sequentially (seed + chain)
-#   stochtree  bart(): num_trees 50, num_gfr 0 (no warm start), num_burnin 250 and num_mcmc 1000 / chains per chain,
+#   dbarts     bart(): ntree 200, nskip 250, nchain = cores chains of ceiling(1000 / cores) draws, nthread = cores, seed
+#   BayesTree  bart(): ntree 200, nskip 250, ndpost 1000 / chains, `cores` chains run sequentially (seed + chain)
+#   stochtree  bart(): num_trees 200, num_gfr 0 (no warm start), num_burnin 250 and num_mcmc 1000 / chains per chain,
 #              num_chains = cores, num_threads = cores, random_seed
-#   flexBART   flexBART(y ~ bart(.)): M_vec 50, burn 250 and nd 1000 / chains per chain, n.chains = cores, set.seed;
+#   flexBART   flexBART(y ~ bart(.)): M_vec 200, burn 250 and nd 1000 / chains per chain, n.chains = cores, set.seed;
 #              sparse = FALSE
 #              (uniform splitting, as bartMachine): its default Dirichlet (DART) prior had not settled after 250
 #              burn-in at p = 300 (sigma about 4.9 against a true 1, RMSE 2.5x the others)
+#
+# bartMachineCV, bartMachine with its hyperparameters chosen by 5-fold cross-validation on the training data only, is
+# fit through the same interface so that it lands in the same tables, but only in the separate <component>-cv shards
+# (run_study.R): bartMachineCV(num_tree_cvs = 200, the default grid of k in 2, 3, 5 and, for regression, (nu, q) in
+# (3, 0.9), (3, 0.99), (10, 0.75)), 250 burn-in, 1000 draws, the seed. Unlike the packages above it is tuned, so it
+# answers whether a tuned bartMachine beats the others at their defaults, not an implementation comparison. Its 45
+# (regression) or 15 (classification) cross-validation fits are inside its timed wall-clock.
 
-if (!exists("NUM_TREES")) NUM_TREES <- 50
+if (!exists("NUM_TREES")) NUM_TREES <- 200
 if (!exists("BURN_IN")) BURN_IN <- 250
 if (!exists("ITER")) ITER <- 1000
 
@@ -160,15 +168,31 @@ fit_predict_flexBART <- function(X, y, X_test, seed, type, cores) {
   }
 }
 
+fit_predict_bartMachineCV <- function(X, y, X_test, seed, type, cores) {
+  set.seed(seed)  # bartMachineCV draws its cross-validation folds from R's generator
+  yy <- if (type == "regression") y else factor(y, levels = 0:1)
+  fit <- quietly(bartMachine::bartMachineCV(X, yy, num_tree_cvs = NUM_TREES, num_burn_in = BURN_IN,
+    num_iterations_after_burn_in = ITER, seed = seed, verbose = FALSE))
+  if (type == "regression") {
+    # the same interval calls run_study.R uses for bartMachine itself
+    list(pred = predict(fit, X_test, verbose = FALSE),
+      ci = bartMachine::calc_credible_intervals(fit, X_test),
+      pi = bartMachine::calc_prediction_intervals(fit, X_test))
+  } else {
+    p_first <- predict(fit, X_test, type = "prob", verbose = FALSE)
+    list(prob = if (fit$y_levels[1] == "1") p_first else 1 - p_first)
+  }
+}
+
 # ---- running them --------------------------------------------------------------------------------------------
-competitor_available <- function(pkg) requireNamespace(pkg, quietly = TRUE)
+competitor_available <- function(pkg) pkg == "bartMachineCV" || requireNamespace(pkg, quietly = TRUE)
 
 # Wall-clock limit for one competitor fit (fit + predict), so a hung package costs one fit and not the CI shard's whole
-# job (which would lose all of the shard's results). The slowest legitimate fits measured were ~1 min (stochtree on
-# r_compactiv), so the default leaves wide margin. setTimeLimit() is checked only when R regains control or compiled
-# code polls for interrupts (R_CheckUserInterrupt, as Rcpp loops typically do), so a package stuck in compiled code
-# that never polls can still overrun it; the job's own timeout-minutes remains the backstop for that case.
-COMPETITOR_TIMEOUT_SECS <- as.numeric(Sys.getenv("BART_STUDY_COMPETITOR_TIMEOUT", "600"))
+# job (which would lose all of the shard's results). The slowest legitimate fits measured were 22 s (stochtree on
+# r_compactiv) and 167 s (BayesTree on r_compactiv) at 50 trees, so about 11 min at 200 trees; the default leaves margin.
+# setTimeLimit() is checked only when R regains control or compiled code polls for interrupts (R_CheckUserInterrupt,
+# as Rcpp loops typically do), so a package stuck in compiled code that never polls can still overrun it; the job's own timeout-minutes remains the backstop for that case.
+COMPETITOR_TIMEOUT_SECS <- as.numeric(Sys.getenv("BART_STUDY_COMPETITOR_TIMEOUT", "1200"))
 
 # Calls one adapter under the time limit, timing it; returns list(result, secs) or list(error = message, timed_out)
 run_competitor <- function(pkg, X, y, X_test, seed, type, cores) {

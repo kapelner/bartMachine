@@ -12,7 +12,8 @@
 #     imbalanced classes, missing data
 #   - the standard OpenML-CTR23 regression suite and PMLB binary classification datasets, downloaded at run time
 #   - comparison with the other CRAN packages fitting the same BART model (BART, dbarts, BayesTree, stochtree,
-#     flexBART): accuracy, interval coverage and speed, reported only
+#     flexBART), all at 200 trees, and with bartMachineCV (bartMachine tuned by cross-validation, the *-cv shards):
+#     accuracy, interval coverage and speed, reported only
 #
 # Never a required check: it runs monthly and by hand, not on pushes or pull requests, so it cannot block
 # a merge. The run goes red only when prediction-interval coverage is significantly below 95% in the well-specified
@@ -39,7 +40,7 @@ jobs:
   shard:
     runs-on: ubuntu-latest
     name: study (${{ matrix.component }})
-    timeout-minutes: 300
+    timeout-minutes: 360  # GitHub's maximum for hosted runners
     strategy:
       fail-fast: false
       matrix:
@@ -50,7 +51,9 @@ jobs:
           - sim-step
           - sim-sparse
           - sim-correlated
-          - sim-highdim
+          # sim-highdim in two halves: one shard would outlast the 6-hour job limit at 200 trees
+          - sim-highdim-regression
+          - sim-highdim-classification
           - sim-hetero
           - sim-heavytail
           - sbc
@@ -69,6 +72,20 @@ jobs:
           - bench-pmlb-2
           - bench-pmlb-3
           - bench-pmlb-4
+          # bartMachineCV (tuned by cross-validation) on the replicates / folds the other BART packages run on
+          - sim-friedman-cv
+          - sim-linear-cv
+          - sim-step-cv
+          - sim-sparse-cv
+          - sim-correlated-cv
+          - sim-highdim-cv
+          - sim-hetero-cv
+          - sim-heavytail-cv
+          - bench-small-cv
+          - bench-large-cv
+          - bench-highdim-cv
+          - bench-missing-cv
+          - bench-letters-cv
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       BART_STUDY_JAVA_XMX: 5g
@@ -115,6 +132,10 @@ jobs:
     needs: shard
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    # only this job writes: it opens or updates the pull request carrying calibration/REPORT.md
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v7
 
@@ -126,6 +147,7 @@ jobs:
           path: results
 
       - name: Report and gate
+        id: report
         run: Rscript calibration/analyze_study.R --in results --report calibration-report.md
 
       - uses: actions/upload-artifact@v7
@@ -135,3 +157,28 @@ jobs:
           path: |
             calibration-report.md
             results/
+
+      - name: Copy the report into the repository
+        if: ${{ always() && hashFiles('calibration-report.md') != '' }}
+        run: cp calibration-report.md calibration/REPORT.md
+
+      # One open pull request at a time, on a fixed branch: later runs update it until it is merged, and the next run
+      # after a merge opens a new one. It is updated even when the gate fails (the run itself still goes red). Needs
+      # the repository setting Settings > Actions > General > "Allow GitHub Actions to create and approve pull
+      # requests". Pull requests opened with GITHUB_TOKEN don't trigger other workflows, so no checks run on it.
+      - name: Open or update the report pull request
+        if: ${{ always() && hashFiles('calibration-report.md') != '' }}
+        uses: peter-evans/create-pull-request@v8
+        with:
+          add-paths: calibration/REPORT.md
+          branch: calibration-report
+          delete-branch: true
+          commit-message: "Calibration report for ${{ github.sha }}"
+          title: "Calibration report (${{ steps.report.outcome == 'success' && 'gate passed' || 'gate FAILED or fits failed' }})"
+          body: |
+            Calibration study report from [run ${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) on commit ${{ github.sha }}.
+
+            Gate and fit check: **${{ steps.report.outcome == 'success' && 'passed' || 'failed (see the run log and the report)' }}**.
+
+            The report replaces `calibration/REPORT.md`; the per-shard CSVs are in the run's `calibration-report` artifact.
+            Opened automatically by the calibration-study workflow; merging it only updates that file.

@@ -149,12 +149,25 @@ for (section in real_sections) {
   table_of(sub, c("brier", "brier_const", "brier_ranger", "log_loss", "log_loss_const", "log_loss_ranger", "ece"), by = c("setting", "n"))
 }
 
+# bartMachine's missing-data handling, reported apart from the comparisons (which all use mean-imputed data in
+# bench-missing, since no other method handles missing values)
+mh <- d[d$metric %in% c("rel_rmse_missing_handling", "cov_pi_y_missing_handling"), ]
+if (nrow(mh)) {
+  emit("## bartMachine's missing-data handling")
+  emit("")
+  emit("bartMachine with `use_missing_data = TRUE` on the data with missing values, against bartMachine on the",
+    " mean-imputed data that every comparison in bench-missing uses. `rel_rmse_missing_handling` below 1 means the",
+    " handling is more accurate than imputation; `cov_pi_y_missing_handling` is its 95% prediction-interval coverage.")
+  emit("")
+  table_of(mh, c("rel_rmse_missing_handling", "cov_pi_y_missing_handling"), by = c("setting", "n"))
+}
+
 # ---- other BART packages (competitors.R): reported only, never gated ----
 # Competitor metrics are <metric>_<pkg>; secs_<pkg> marks every package that ran, secs_bartmachine is bartMachine's own
 comp_keys <- setdiff(sub("^secs_", "", unique(d$metric[startsWith(d$metric, "secs_")])), "bartmachine")
-comp_keys <- comp_keys[order(match(comp_keys, c("bart", "dbarts", "bayestree", "stochtree", "flexbart")))]
+comp_keys <- comp_keys[order(match(comp_keys, c("bart", "dbarts", "bayestree", "stochtree", "flexbart", "bartmachinecv")))]
 comp_label <- c(bart = "BART", dbarts = "dbarts", bayestree = "BayesTree", stochtree = "stochtree", flexbart = "flexBART",
-  bartmachine = "bartMachine")
+  bartmachinecv = "bartMachineCV", bartmachine = "bartMachine")
 label_of <- function(k) ifelse(is.na(comp_label[k]), k, comp_label[k])
 
 # Wide table: one row per cell (by), one column per package, cells = mean of metric_<pkg> (metric name for bartMachine
@@ -212,7 +225,8 @@ if (length(comp_keys)) {
   emit("## Other BART packages (reported only, never gated)")
   emit("")
   emit("The other general-purpose BART implementations on CRAN, fit by `calibration/competitors.R` on the same data",
-    " (see that file for the settings matched to bartMachine's 50 trees, 250 burn-in and 1000 draws). In the",
+    " (see that file for the settings matched to bartMachine's 200 trees, 250 burn-in and 1000 draws), plus",
+    " bartMachineCV (bartMachine tuned by cross-validation on the training data, from the -cv shards). In the",
     " simulations they run on the first replicates only (`--competitor-reps`), and on some real datasets on the first",
     " folds only; bartMachine's column is averaged over those same replicates or folds. RMSE ratio is bartMachine's RMSE divided by the package's: below 1 means bartMachine",
     " is more accurate. Seconds are wall time for one fit plus prediction (and intervals), on the CI runner's cores.",
@@ -267,6 +281,45 @@ if (length(comp_keys)) {
       comp_table(cls, "brier", "brier", by = "setting", digits = 4)
     }
   }
+  # bartMachineCV against every other fit on the same replicate / fold: its error divided by theirs, below 1 = CV better
+  if ("bartmachinecv" %in% comp_keys) {
+    others <- setdiff(comp_keys, "bartmachinecv")
+    is_sim <- startsWith(d$component, "sim-")
+    groups <- list(
+      list(title = "Simulations, regression: RMSE against the true f", rows = is_sim, m = "rmse_f", reg = TRUE),
+      list(title = "Simulations, classification: Brier score", rows = is_sim, m = "brier", reg = FALSE),
+      list(title = "Real data, regression: RMSE", rows = !is_sim, m = "rmse", reg = TRUE),
+      list(title = "Real data, classification: Brier score", rows = !is_sim, m = "brier", reg = FALSE))
+    emit("### bartMachineCV against each package")
+    emit("")
+    emit("bartMachineCV's error divided by the other fit's on the same replicate or fold, averaged per cell (simulation",
+      " setting and n, or dataset); below 1 means bartMachineCV is more accurate. \"bartMachine\" is the untuned fit",
+      " at the same 200 trees. A tuned model against untuned ones: this asks whether tuning bartMachine beats every",
+      " package at its defaults, not which implementation is better.")
+    emit("")
+    for (g in groups) {
+      w <- d[g$rows, ]
+      w$key <- paste(w$component, w$setting, w$n, w$rep)
+      by_key <- function(metric) { x <- w[w$metric == metric & is.finite(w$value), ]; setNames(x$value, x$key) }
+      cv <- by_key(paste0(g$m, "_bartmachinecv"))
+      if (!length(cv)) next
+      against <- lapply(setNames(others, others), function(k) { v <- by_key(paste0(g$m, "_", k)); ks <- intersect(names(cv), names(v)); cv[ks] / v[ks] })
+      against$bartmachine <- if (g$reg) 1 / by_key("rel_rmse_bartmachinecv") else {
+        v <- by_key("brier"); ks <- intersect(names(cv), names(v)); cv[ks] / v[ks] }
+      emit("#### ", g$title)
+      emit("")
+      emit("| package | cells | median ratio bartMachineCV / package | worst cell | bartMachineCV better (cell ratio < 1) |")
+      emit("|---|---|---|---|---|")
+      for (k in names(against)) {
+        r <- against[[k]]
+        if (!length(r)) next
+        cell <- tapply(r, sub(" [^ ]+$", "", names(r)), mean)
+        emit("| ", label_of(k), " | ", length(cell), " | ", fmt(median(cell)), " | ", fmt(max(cell)), " (",
+          names(cell)[which.max(cell)], ") | ", sum(cell < 1), " of ", length(cell), " |")
+      }
+      emit("")
+    }
+  }
   # Per package: fits attempted, succeeded (a secs_<pkg> row), timed out (timeout_<pkg>), other failures
   comp_keys <- unique(sub("^(secs|error)_", "", d$metric[grepl("^(secs|error)_", d$metric) & d$metric != "secs_bartmachine"]))
   if (length(comp_keys)) {
@@ -274,7 +327,7 @@ if (length(comp_keys)) {
     n_err <- vapply(comp_keys, function(k) sum(d$metric == paste0("error_", k)), numeric(1))
     n_to <- vapply(comp_keys, function(k) sum(d$metric == paste0("timeout_", k)), numeric(1))
     emit("Competitor fits: ", sum(n_ok + n_err), " attempted, ", sum(n_ok), " succeeded, **", sum(n_to), " timed out** (limit ",
-      Sys.getenv("BART_STUDY_COMPETITOR_TIMEOUT", "600"), " s per fit), ", sum(n_err - n_to), " failed otherwise.")
+      Sys.getenv("BART_STUDY_COMPETITOR_TIMEOUT", "1200"), " s per fit), ", sum(n_err - n_to), " failed otherwise.")
     emit("")
     emit("| package | attempted | succeeded | timed out | other failures |")
     emit("|---|---|---|---|---|")
