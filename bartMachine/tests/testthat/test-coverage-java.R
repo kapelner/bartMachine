@@ -206,13 +206,39 @@ test_that("Classifier counts the same misclassifications as the R-side confusion
   expect_equal(wrong, mc$confusion_matrix[1, 2] + mc$confusion_matrix[2, 1])
 })
 
+test_that("training data round-trips bit for bit through the column-major accessors", {
+  m <- cov_reg_model()
+  held <- rJava::.jcall(m$java_bart_machine, "[D", "getTrainingDataColMajor")
+  expect_identical(held, as.numeric(m$model_matrix_training_data)) # same doubles, predictors first and the response last
+
+  fresh <- rJava::.jnew("bartMachine/bartMachineRegressionMultThread")
+  expect_length(rJava::.jcall(fresh, "[D", "getTrainingDataColMajor"), 0)
+  rJava::.jcall(fresh, "V", "setTrainingData", rJava::.jarray(held), as.integer(m$n), as.integer(m$p + 1L))
+  expect_identical(rJava::.jcall(fresh, "[D", "getTrainingDataColMajor"), held)
+  expect_equal(rJava::.jcall(fresh, "I", "getN"), m$n)
+  expect_equal(rJava::.jcall(fresh, "I", "getP"), m$p)
+})
+
+test_that("setTrainingData rejects data that does not fit its declared shape", {
+  fresh <- rJava::.jnew("bartMachine/bartMachineRegressionMultThread")
+  set_data <- function(values, rows, cols) {
+    rJava::.jcall(fresh, "V", "setTrainingData", values, as.integer(rows), as.integer(cols))
+    rJava::.jcheck(silent = FALSE) # rJava reports a void call's exception only at the next call unless it is checked
+  }
+  msg <- "at least one record"
+  expect_error(set_data(rJava::.jarray(c(1, 2, 3, 4)), 0, 2), msg)
+  expect_error(set_data(rJava::.jarray(c(1, 2, 3, 4)), 4, 1), msg) # needs a predictor and a response
+  expect_error(set_data(rJava::.jarray(c(1, 2, 3)), 2, 2), msg) # length is not rows * cols
+})
+
 test_that("Classifier reports an unwritable dump path instead of crashing", {
   m <- cov_reg_model()
   withr::local_dir(withr::local_tempdir())
   # "data_out" + title + ".csv" names a directory that does not exist, so the file cannot be opened
-  expect_no_error(
+  expect_no_error({
     rJava::.jcall(m$java_bart_machine, "V", "dumpDataToFile", "/no/such/directory/for/coverage_test")
-  )
+    rJava::.jcheck(silent = FALSE) # surface a Java exception now instead of at the next call
+  })
   expect_length(list.files(".", recursive = TRUE, all.files = TRUE), 0)
 })
 
@@ -226,6 +252,58 @@ test_that("Classifier can dump its training data to a csv", {
   lines <- readLines(csv)
   expect_length(lines, m$n + 1)
   expect_match(lines[1], ",y$")
+})
+
+# ---- the single-chain models behind the multi-thread ones -------------------------------------------------------
+
+# A stand-alone chain (what the multi-thread models run once per core), built the way SetupBartModel builds one.
+legacy_chain <- function(cls, response) {
+  n <- length(response)
+  X <- matrix(rnorm(n * 3), n, 3)
+  chain <- rJava::.jnew(cls)
+  rJava::.jcall(chain, "V", "setNumTrees", 5L)
+  rJava::.jcall(chain, "V", "setNumGibbsBurnIn", 10L)
+  rJava::.jcall(chain, "V", "setNumGibbsTotalIterations", 30L)
+  rJava::.jcall(chain, "V", "setTrainingData", rJava::.jarray(as.numeric(cbind(X, response))), as.integer(n), 4L)
+  rJava::.jcall(chain, "V", "setSeed", 1L)
+  rJava::.jcall(chain, "V", "Build")
+  rJava::.jcheck(silent = FALSE)
+  list(chain = chain, record = rJava::.jarray(as.numeric(X[1, ])))
+}
+
+# The multi-thread models pool the chains' trees and predict on their own, so a chain no longer holds trees once it is
+# built and cannot evaluate a record. These tests pin that: if a chain ever starts predicting, the pooled models need
+# a second look (and this should become a real feature test).
+test_that("a built single-chain regression model cannot evaluate: its trees are gone", {
+  set.seed(BART_TESTS$seed)
+  built <- legacy_chain("bartMachine/bartMachineRegression", rnorm(60))
+  err <- tryCatch(rJava::.jcall(built$chain, "D", "Evaluate", built$record, 1L), error = identity)
+  expect_s3_class(err, "NullPointerException")
+  expect_match(conditionMessage(err), "\"tree\" is null", fixed = TRUE)
+  # ... while the sampler itself ran to completion
+  expect_equal(rJava::.jcall(built$chain, "I", "numSamplesAfterBurningAndThinning"), 20L)
+})
+
+test_that("a built single-chain classification model cannot evaluate either", {
+  set.seed(BART_TESTS$seed)
+  built <- legacy_chain("bartMachine/bartMachineClassification", rep(0:1, length.out = 60))
+  err <- tryCatch(rJava::.jcall(built$chain, "D", "Evaluate", built$record, 1L), error = identity)
+  expect_s3_class(err, "NullPointerException")
+  expect_match(conditionMessage(err), "\"tree\" is null", fixed = TRUE)
+})
+
+test_that("the single-chain models only offer Evaluate, the pooled models carry the other evaluators", {
+  method_names <- function(cls) {
+    # the class is taken from an instance because Class.forName cannot see these classes through rJava's class loader
+    methods <- rJava::.jcall(rJava::.jcall(rJava::.jnew(cls), "Ljava/lang/Class;", "getClass"),
+                             "[Ljava/lang/reflect/Method;", "getMethods")
+    unique(vapply(methods, function(m) rJava::.jcall(m, "S", "getName"), ""))
+  }
+  chain_methods <- method_names("bartMachine/bartMachineRegression")
+  expect_true("Evaluate" %in% chain_methods)
+  expect_false(any(c("EvaluateViaSampAvg", "EvaluateViaSampMed") %in% chain_methods))
+  expect_true(all(c("Evaluate", "EvaluateViaSampAvg", "EvaluateViaSampMed") %in%
+                    method_names("bartMachine/bartMachineRegressionMultThread")))
 })
 
 # ---- bartMachineClassificationMultThread -----------------------------------------------------------------------

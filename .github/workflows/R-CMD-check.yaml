@@ -89,6 +89,22 @@ jobs:
         if: runner.os != 'Windows'
         run: sudo R CMD javareconf
 
+      # The vignette (vignettes/bartMachine.Rnw, the JSS paper) is pure LaTeX; R CMD build compiles it to PDF.
+      # R ships jss.cls, jss.bst and Sweave.sty; these are the TeX Live packages they and the vignette load.
+      - uses: r-lib/actions/setup-tinytex@v2
+
+      - name: Install LaTeX packages for the vignette
+        run: tlmgr install amsmath amsfonts tools caption thumbpdf lm fancyvrb hyperref natbib upquote xcolor graphics iftex inconsolata
+
+      # --compact-vignettes=gs+qpdf needs Ghostscript and qpdf
+      - name: Install Ghostscript and qpdf (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ghostscript qpdf
+
+      - name: Install Ghostscript and qpdf (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ghostscript qpdf
+
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           working-directory: bartMachine
@@ -138,6 +154,22 @@ jobs:
       - name: Configure Java for R
         run: sudo R CMD javareconf
 
+      # The vignette (vignettes/bartMachine.Rnw, the JSS paper) is pure LaTeX; R CMD build compiles it to PDF.
+      # R ships jss.cls, jss.bst and Sweave.sty; these are the TeX Live packages they and the vignette load.
+      - uses: r-lib/actions/setup-tinytex@v2
+
+      - name: Install LaTeX packages for the vignette
+        run: tlmgr install amsmath amsfonts tools caption thumbpdf lm fancyvrb hyperref natbib upquote xcolor graphics iftex inconsolata
+
+      # --compact-vignettes=gs+qpdf needs Ghostscript and qpdf
+      - name: Install Ghostscript and qpdf (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ghostscript qpdf
+
+      - name: Install Ghostscript and qpdf (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ghostscript qpdf
+
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           working-directory: bartMachine
@@ -180,6 +212,22 @@ jobs:
 
       - name: Configure Java for R
         run: sudo R CMD javareconf
+
+      # The vignette (vignettes/bartMachine.Rnw, the JSS paper) is pure LaTeX; R CMD build compiles it to PDF.
+      # R ships jss.cls, jss.bst and Sweave.sty; these are the TeX Live packages they and the vignette load.
+      - uses: r-lib/actions/setup-tinytex@v2
+
+      - name: Install LaTeX packages for the vignette
+        run: tlmgr install amsmath amsfonts tools caption thumbpdf lm fancyvrb hyperref natbib upquote xcolor graphics iftex inconsolata
+
+      # --compact-vignettes=gs+qpdf needs Ghostscript and qpdf
+      - name: Install Ghostscript and qpdf (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ghostscript qpdf
+
+      - name: Install Ghostscript and qpdf (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ghostscript qpdf
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:

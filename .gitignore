@@ -95,6 +95,7 @@ bartMachine/inst/scripts/bartmachine_ggplot_tests.pdf
 bartMachine/tests/testthat/Rplots.pdf
 inst/benchmarks/results/*
 bartMachine/tests/testthat/*.png
+bartMachine/tests/testthat/_problems/*
 TestSetBehavior.java
 bartMachine_old/
 benchmark_fastutil.R
