@@ -43,6 +43,9 @@ With \code{after_burn_in = FALSE}, the vector is the whole record: the first cha
 burn-in draws, its \eqn{m} kept draws and one final draw (whose trees are not kept), followed by the \eqn{m} post burn-in
 draws of each other chain (their burn-in draws are not included). Its length is
 \code{1 + num_burn_in + num_chains * m}. With one chain, the kept draws are entries \code{num_burn_in + 1 + 1:m}.
+With thinning (\code{thin = k} in \code{\link{bartMachine}}) every sweep is recorded, so \eqn{m} is replaced by \eqn{km}
+in this record (also in its length), and within each chain's \eqn{km} post burn-in draws the kept ones are the last of
+every \eqn{k}, entries \eqn{k, 2k, \ldots, km}.
 (Before version 1.4.5, \code{after_burn_in = TRUE} returned the last \code{num_iterations_after_burn_in} entries of this
 record, which included the first chain's final draw and, when \code{num_iterations_after_burn_in} is not a multiple of
 \code{num_chains}, did not line up with the kept trees.)

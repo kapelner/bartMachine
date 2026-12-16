@@ -44,6 +44,7 @@ test_that("verbose classification builds name the target level", {
 
 test_that("verbose builds describe the missing-data options and rf imputation", {
   skip_if_not_installed("randomForest")
+  skip_if_not_installed("missForest")
   set.seed(BART_TESTS$seed)
   X <- data.frame(matrix(runif(40 * 2), ncol = 2))
   X[1:5, 1] <- NA
@@ -187,6 +188,7 @@ test_that("missing predictors need an explicit strategy", {
 
 test_that("rf imputation with nothing to impute warns", {
   skip_if_not_installed("randomForest")
+  skip_if_not_installed("missForest")
   d <- cov_data()
   expect_warning(
     m <- cov_fit(d$X, d$y, impute_missingness_with_rf_impute = TRUE),
@@ -211,10 +213,6 @@ test_that("covariate prior vectors of the wrong length are repaired with a warni
 
 test_that("interaction constraints are validated", {
   d <- cov_data()
-  expect_error(
-    cov_fit(d$X, d$y, interaction_constraints = list(c(1, 2)), mem_cache_for_speed = FALSE),
-    "mem_cache_for_speed"
-  )
   expect_error(cov_fit(d$X, d$y, interaction_constraints = list()), "cannot be empty")
   expect_error(
     cov_fit(d$X, d$y, interaction_constraints = list(c("X1", "not_a_column"))),
@@ -411,4 +409,19 @@ test_that("build_bart_machine_cv searches nu/q jointly for regression and logs i
   )
   expect_equal(nrow(m$cv_stats), 2)
   expect_match(paste(out, collapse = "\n"), "nu, q:")
+})
+
+test_that("the default k grid of bartMachineCV is c(2, 3, 5) for regression and c(0.5, 1, 2) for classification", {
+  grid_ks <- function(d, ...) {
+    folds <- rep(1:2, length.out = nrow(d$X))
+    m <- bartMachineCV(d$X, d$y, num_tree_cvs = 5, folds_vec = folds, num_burn_in = 5,
+      num_iterations_after_burn_in = 10, seed = 2, verbose = FALSE, ...)
+    sort(unique(unname(m$cv_stats[, "k"])))
+  }
+  expect_equal(grid_ks(cov_data()), c(2, 3, 5))
+  expect_equal(grid_ks(cov_data(classification = TRUE)), c(0.5, 1, 2))
+  #a grid the user gives is used as given, for either response type
+  expect_equal(grid_ks(cov_data(classification = TRUE), k_cvs = c(3, 5)), c(3, 5))
+  expect_equal(grid_ks(cov_data(), k_cvs = 1), 1)
+  expect_error(grid_ks(cov_data(), k_cvs = -1), "k_cvs")
 })

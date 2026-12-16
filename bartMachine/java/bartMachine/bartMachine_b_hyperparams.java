@@ -62,7 +62,7 @@ public abstract class bartMachine_b_hyperparams extends bartMachine_a_base imple
 	/** Cached log(sigsq) */
 	protected transient double log_sigsq;
 	
-	/** A cached table of log(i) for i = 0 to max(N, P) */
+	/** A cached table of log(i) for i = 0 to max(N, P, the number of trees, the number of cuts of the split point grid) */
 	protected transient double[] log_table;
 	/** A cached table of the depth-dependent part of the tree prior log-ratio */
 	protected transient double[] depth_prior_log_ratio_table;
@@ -76,7 +76,8 @@ public abstract class bartMachine_b_hyperparams extends bartMachine_a_base imple
 	
 	/** Initializes the global log tables */
 	private void initializeGlobalLogTables() {
-		int max_val = Math.max(n, Math.max(p, num_trees));
+		//the number of split values at a node is at most n, or at most num_cuts with the split point grid (see setNumCuts)
+		int max_val = Math.max(Math.max(n, num_cuts), Math.max(p, num_trees));
 		log_table = new double[max_val + 1];
 		log_table[0] = Double.NEGATIVE_INFINITY;
 		for (int i = 1; i <= max_val; i++) {
@@ -114,17 +115,46 @@ public abstract class bartMachine_b_hyperparams extends bartMachine_a_base imple
 		}
 
 		//calculate lambda from q
-		double ten_pctile_chisq_df_hyper_nu = 0;		
-		ChiSquaredDistributionImpl chi_sq_dist = new ChiSquaredDistributionImpl(hyper_nu);
-		try {
-			ten_pctile_chisq_df_hyper_nu = chi_sq_dist.inverseCumulativeProbability(1 - hyper_q);
-		} catch (MathException e) {
-			System.err.println("Could not calculate inverse cum prob density for chi sq df = " + hyper_nu + " with q = " + hyper_q);
-			System.exit(0);
+		double ten_pctile_chisq_df_hyper_nu = sigsqPriorChisqQuantile(hyper_nu, 1 - hyper_q);
+		//for a tiny nu (about 0.001) or q extremely close to 1 the quantile underflows to (nearly) zero, which makes
+		//hyper_lambda zero and the sigsq prior degenerate, and the Gibbs sampler would later fail with an obscure error
+		if (Double.isNaN(ten_pctile_chisq_df_hyper_nu) || Double.isInfinite(ten_pctile_chisq_df_hyper_nu) || ten_pctile_chisq_df_hyper_nu < Double.MIN_NORMAL){
+			throw new IllegalArgumentException(sigsqPriorFailureMessage());
 		}
 
 		hyper_lambda = ten_pctile_chisq_df_hyper_nu / hyper_nu * sample_var_y;
 	}	
+	
+	/**
+	 * The <code>p</code> quantile of the chi-squared distribution with <code>nu</code> degrees of freedom, used for
+	 * <code>hyper_lambda</code>. The quantile comes from {@link ChiSquaredQuantile#qchisq}, which agrees with R's
+	 * <code>qchisq</code> to about 1e-14 relative error for every <code>nu</code>. commons-math 2.1's
+	 * <code>inverseCumulativeProbability</code>, used up to bartMachine 1.4.4, is off by up to several-fold for
+	 * <code>nu</code> below about 0.5 (and its solver stops at about 1e-9 relative accuracy elsewhere), but where it
+	 * agrees with the accurate value to 1e-10 relative (among others the default nu = 3, q = 0.9 and every (nu, q) in
+	 * the default <code>bartMachineCV</code> grid) its value is kept, so that models built with a fixed seed stay
+	 * bit-identical to 1.4.4 (the two differ there only in the last few bits; at the default the
+	 * legacy value is in fact 1 ulp from the exact quantile and the new one 2 ulp).
+	 */
+	public static double sigsqPriorChisqQuantile(double nu, double p) {
+		double accurate = ChiSquaredQuantile.qchisq(p, nu);
+		try {
+			double legacy = new ChiSquaredDistributionImpl(nu).inverseCumulativeProbability(p);
+			if (Math.abs(legacy - accurate) <= 1e-10 * accurate){
+				return legacy;
+			}
+		} catch (MathException e) {
+			//the legacy solver failed: use the accurate value
+		}
+		return accurate;
+	}
+	
+	/** The message when the sigsq prior's lambda cannot be computed from <code>hyper_nu</code> and <code>hyper_q</code> */
+	private String sigsqPriorFailureMessage() {
+		return "cannot compute the sigsq prior from nu = " + hyper_nu + " and q = " + hyper_q + 
+			": the " + (1 - hyper_q) + " quantile of the chi-squared distribution with nu degrees of freedom could not be computed or is numerically zero. " + 
+			"Use a larger nu or a smaller q.";
+	}
 	
 	/** Computes the transformed y variable using the procedure outlined in the following paper:
 	 *  

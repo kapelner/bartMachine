@@ -43,7 +43,7 @@ For classification models, a list with the following components is returned:
 Builds a BART model using a specified set of arguments to \code{build_bart_machine} and estimates the out-of-sample performance by using k-fold cross validation.
 }
 \details{
-For each fold, a new BART model is trained (using the same set of arguments) and its performance is evaluated on the holdout piece of that fold. For regression, the prior on the error variance of each fold's model is computed from the fold's training rows exactly as \code{build_bart_machine} would compute it for a model of those rows (see \code{s_sq_y}); a \code{sig_sq_est} passed in \code{...} is used as given by every fold's model.
+For each fold, a new BART model is trained (using the same set of arguments) and its performance is evaluated on the holdout piece of that fold. For regression, the prior on the error variance of each fold's model is computed from the fold's training rows exactly as \code{build_bart_machine} would compute it for a model of those rows (see \code{s_sq_y}); a \code{sig_sq_est} passed in \code{...} is used as given by every fold's model. Every fold's model gets the \code{interaction_constraints} and \code{num_chains} passed in \code{...}; for regression, when \code{num_chains} is not set each fold's model has one chain.
 }
 \note{
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.

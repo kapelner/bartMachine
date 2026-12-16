@@ -1,0 +1,243 @@
+"file","test","nb","failed","skipped","error","warning","real"
+"test-advanced-features.R","bartMachine handles missing data",4,0,FALSE,FALSE,0,1.375
+"test-advanced-features.R","variable counts and proportions extraction works",8,0,FALSE,FALSE,0,0.607
+"test-advanced-features.R","serialization works (save and load)",2,0,FALSE,FALSE,0,1.166
+"test-advanced-features.R","interaction constraints work",2,0,FALSE,FALSE,0,0.256
+"test-argument-combinations.R","bartMachine runs with custom tree hyperparameters",1,0,FALSE,FALSE,0,0.0150000000000006
+"test-argument-combinations.R","bartMachine runs with custom error variance prior",3,0,FALSE,FALSE,0,0.0640000000000001
+"test-argument-combinations.R","bartMachine runs with custom covariate priors",1,0,FALSE,FALSE,0,0.0410000000000004
+"test-argument-combinations.R","bartMachine runs with different MH steps",1,0,FALSE,FALSE,0,0.0180000000000007
+"test-argument-combinations.R","bartMachine runs with memory options",2,0,FALSE,FALSE,0,0.0459999999999994
+"test-argument-combinations.R","bartMachine still accepts the deprecated random sample library size",2,0,FALSE,FALSE,0,0.0469999999999988
+"test-calibration.R","regression point predictions are accurate on Friedman #1",6,0,FALSE,FALSE,0,11.75
+"test-calibration.R","95% prediction intervals cover held-out y about 95% of the time",2,0,FALSE,FALSE,0,0.0719999999999992
+"test-calibration.R","prediction intervals are centred on the prediction and wider than credible intervals",9,0,FALSE,FALSE,0,0.0219999999999985
+"test-calibration.R","95% credible intervals cover the true f(x) most of the time",1,0,FALSE,FALSE,0,0.00800000000000267
+"test-calibration.R","classification probabilities are accurate and calibrated",10,0,FALSE,FALSE,0,0.0339999999999989
+"test-convergence-diagnostics.R","R-hat and ESS agree with the posterior package",1,0,TRUE,FALSE,0,0.318999999999999
+"test-convergence-diagnostics.R","Geweke z-scores agree with coda::geweke.diag",3,0,FALSE,FALSE,0,0.777999999999999
+"test-convergence-diagnostics.R","Geweke z-scores are small for a stationary series and large for a drifting one",6,0,FALSE,FALSE,0,0.103000000000002
+"test-convergence-diagnostics.R","R-hat building blocks follow the formulas of Vehtari et al. (2021)",10,0,FALSE,FALSE,0,0.195999999999998
+"test-convergence-diagnostics.R","the kept draws are split into chains correctly when the chains have unequal lengths",6,0,FALSE,FALSE,0,0.0680000000000014
+"test-convergence-diagnostics.R","convergence diagnostics work for a regression model with several chains",36,0,FALSE,FALSE,0,2.164
+"test-convergence-diagnostics.R","short burn-in with dispersed starts is flagged",6,0,FALSE,FALSE,0,1.965
+"test-convergence-diagnostics.R","convergence diagnostics work for classification",10,0,FALSE,FALSE,0,0.251000000000001
+"test-convergence-diagnostics.R","convergence diagnostics work with one chain",7,0,FALSE,FALSE,0,0.0949999999999989
+"test-convergence-diagnostics.R","too few draws per chain give NA without failing",6,0,FALSE,FALSE,0,0.0990000000000002
+"test-convergence-diagnostics.R","models without a num_chains field (built before 1.4.5) use one chain per core",8,0,FALSE,FALSE,0,0.247999999999998
+"test-convergence-diagnostics.R","the sigsq convergence plot shows R-hat",4,0,FALSE,FALSE,0,3.519
+"test-coverage-builders.R","verbose regression builds narrate each stage",10,0,FALSE,FALSE,0,0.117000000000001
+"test-coverage-builders.R","verbose classification builds name the target level",2,0,FALSE,FALSE,0,0.0180000000000007
+"test-coverage-builders.R","verbose builds describe the missing-data options and rf imputation",6,0,FALSE,FALSE,0,0.184000000000001
+"test-coverage-builders.R","verbose builds report mean imputation",1,0,FALSE,FALSE,0,0.0850000000000009
+"test-coverage-builders.R","integer responses run regression and say so when verbose",2,0,FALSE,FALSE,0,0.104000000000003
+"test-coverage-builders.R","0/1 factor responses put the positive class first",2,0,FALSE,FALSE,0,0.0739999999999981
+"test-coverage-builders.R","tree illustrations and p > n are announced when verbose",3,0,FALSE,FALSE,0,0.878999999999998
+"test-coverage-builders.R","Xy input is split into predictors and response, naming blank columns",3,0,FALSE,FALSE,0,0.027000000000001
+"test-coverage-builders.R","build_bart_machine rejects inconsistent data specifications",4,0,FALSE,FALSE,0,0.0399999999999991
+"test-coverage-builders.R","build_bart_machine rejects unusable responses and empty or mismatched data",6,0,FALSE,FALSE,0,0.116
+"test-coverage-builders.R","missing predictors need an explicit strategy",2,0,FALSE,FALSE,0,0.0240000000000009
+"test-coverage-builders.R","rf imputation with nothing to impute warns",2,0,FALSE,FALSE,0,0.0380000000000038
+"test-coverage-builders.R","covariate prior vectors of the wrong length are repaired with a warning",4,0,FALSE,FALSE,0,0.0739999999999981
+"test-coverage-builders.R","interaction constraints are validated",5,0,FALSE,FALSE,0,0.0850000000000009
+"test-coverage-builders.R","interaction constraints accept factor-valued names",2,0,FALSE,FALSE,0,0.0349999999999966
+"test-coverage-builders.R","unknown covariates to permute are rejected",1,0,FALSE,FALSE,0,0.017000000000003
+"test-coverage-builders.R","factor and character predictors are dummified with matched priors",6,0,FALSE,FALSE,0,0.046999999999997
+"test-coverage-builders.R","bart_machine_duplicate keeps the model settings but swaps data",3,0,FALSE,FALSE,0,0.0410000000000039
+"test-coverage-builders.R","mean imputation uses the modal level for factors and drops all-missing columns",3,0,FALSE,FALSE,0,0.0210000000000008
+"test-coverage-builders.R","build_bart_machine_cv validates its inputs",7,0,FALSE,FALSE,0,0.282000000000004
+"test-coverage-builders.R","build_bart_machine_cv works for classification, Xy input and preset folds",4,0,FALSE,FALSE,0,0.405999999999999
+"test-coverage-builders.R","k_fold_cv returns the Brier score and log loss of the out-of-fold probabilities",3,0,FALSE,FALSE,0,0.0519999999999996
+"test-coverage-builders.R","k_fold_cv refuses the prior's k without k_folds (R would match it to k_folds)",3,0,FALSE,FALSE,0,0.0529999999999973
+"test-coverage-builders.R","k_fold_cv scores 0/1 responses against the level p_hat is the probability of",4,0,FALSE,FALSE,0,0.481000000000002
+"test-coverage-builders.R","build_bart_machine_cv chooses classification settings by loss_function",12,0,FALSE,FALSE,0,0.743000000000002
+"test-coverage-builders.R","build_bart_machine_cv reports rmse as the loss for regression",1,0,FALSE,FALSE,0,0.757000000000005
+"test-coverage-builders.R","build_bart_machine_cv searches nu/q jointly for regression and logs it",2,0,FALSE,FALSE,0,0.179000000000002
+"test-coverage-java.R","Tools array arithmetic matches base R for every vector/tail split",40,4,FALSE,FALSE,0,2.926
+"test-coverage-java.R","Tools.max treats null like an empty array",1,0,FALSE,FALSE,0,0.151000000000003
+"test-coverage-java.R","Tools.StringJoin joins every supported container type",14,0,FALSE,FALSE,0,0.117999999999995
+"test-coverage-java.R","Tools.StringJoin flags null inputs instead of throwing",5,0,FALSE,FALSE,0,0.0360000000000014
+"test-coverage-java.R","Tools can be instantiated (it is only a bag of statics)",1,0,FALSE,FALSE,0,0.00600000000000023
+"test-coverage-java.R","StatToolbox summaries match base R for every vector/tail split",47,0,FALSE,FALSE,0,0.488
+"test-coverage-java.R","StatToolbox random draws are reproducible once seeded, with either generator",8,0,FALSE,FALSE,0,0.0579999999999998
+"test-coverage-java.R","direct gamma and inverse gamma draws have the right moments, with either generator",16,0,FALSE,FALSE,0,0.820999999999998
+"test-coverage-java.R","switching generators is idempotent and keeps normal draws sensible",2,0,FALSE,FALSE,0,0.0690000000000026
+"test-coverage-java.R","Evaluate scores single records and batches consistently with predict()",6,0,FALSE,FALSE,0,0.0509999999999948
+"test-coverage-java.R","Classifier accessors and in-sample losses agree with the R-side fit",8,0,FALSE,FALSE,0,0.0549999999999997
+"test-coverage-java.R","Classifier counts the same misclassifications as the R-side confusion matrix",1,0,FALSE,FALSE,0,0.0159999999999982
+"test-coverage-java.R","training data round-trips bit for bit through the column-major accessors",5,0,FALSE,FALSE,0,0.0399999999999991
+"test-coverage-java.R","setTrainingData rejects data that does not fit its declared shape",3,0,FALSE,FALSE,0,0.0109999999999957
+"test-coverage-java.R","Classifier reports an unwritable dump path instead of crashing",2,0,FALSE,FALSE,0,0.0180000000000007
+"test-coverage-java.R","Classifier can dump its training data to a csv",3,0,FALSE,FALSE,0,0.0309999999999988
+"test-coverage-java.R","a built single-chain regression model cannot evaluate: its trees are gone",3,0,FALSE,FALSE,0,0.0140000000000029
+"test-coverage-java.R","a built single-chain classification model cannot evaluate either",2,0,FALSE,FALSE,0,0.0229999999999961
+"test-coverage-java.R","the single-chain models only offer Evaluate, the pooled models carry the other evaluators",3,0,FALSE,FALSE,0,0.0549999999999997
+"test-coverage-java.R","classification Evaluate applies the classification rule",2,0,FALSE,FALSE,0,0.0210000000000008
+"test-coverage-java.R","classification posterior draws agree across core counts",4,0,FALSE,FALSE,0,0.0549999999999997
+"test-coverage-java.R","classification credible intervals nest around the posterior mean",4,0,FALSE,FALSE,0,0.0409999999999968
+"test-coverage-java.R","classification prediction handles empty inputs",3,0,FALSE,FALSE,0,0.036999999999999
+"test-coverage-plots.R","check_bart_error_assumptions can plot residuals against the observed response",4,0,FALSE,FALSE,0,1.262
+"test-coverage-plots.R","check_bart_error_assumptions refuses classification and bad plot types",2,0,FALSE,FALSE,0,0.283999999999999
+"test-coverage-plots.R","large residual sets are subsampled for the Shapiro-Wilk test and the summary",3,0,FALSE,FALSE,0,0.137999999999998
+"test-coverage-plots.R","plot_y_vs_yhat validates its arguments",5,0,FALSE,FALSE,0,0.167999999999999
+"test-coverage-plots.R","plot_y_vs_yhat draws plain, credible and prediction interval versions",8,0,FALSE,FALSE,0,3.062
+"test-coverage-plots.R","plot_y_vs_yhat works on held-out data and labels it out-of-sample",4,0,FALSE,FALSE,0,0.372999999999998
+"test-coverage-plots.R","get_sigsqs covers burn-in, sigma and histogram options",6,0,FALSE,FALSE,0,0.327999999999996
+"test-coverage-plots.R","sigma^2 diagnostics are not defined for classification",2,0,FALSE,FALSE,0,0.0240000000000009
+"test-coverage-plots.R","plot_convergence_diagnostics returns every requested plot on a multi-core model",6,0,FALSE,FALSE,0,3.673
+"test-coverage-plots.R","plot_convergence_diagnostics handles one, two and zero plots",5,0,FALSE,FALSE,0,2.035
+"test-coverage-plots.R","classification models skip the sigma^2 plot",2,0,FALSE,FALSE,0,0.0889999999999986
+"test-coverage-plots.R","the MH acceptance smoother needs at least four post-burn-in points per core",2,0,FALSE,FALSE,0,0.0159999999999982
+"test-coverage-plots.R","shapiro_wilk_p_val swallows failures",2,0,FALSE,FALSE,0,0.036999999999999
+"test-coverage-plots.R","investigate_var_importance supports 'trees', replicates and printing",6,0,FALSE,FALSE,0,1.615
+"test-coverage-plots.R","interaction_investigator covers cut_bottom, missing-data models and printing",6,0,FALSE,FALSE,0,1.874
+"test-coverage-plots.R","pd_plot validates j",4,0,FALSE,FALSE,0,0.446000000000005
+"test-coverage-plots.R","pd_plot accepts integer and character j and prints progress",4,0,FALSE,FALSE,0,0.715000000000003
+"test-coverage-plots.R","pd_plot on a classification model is on the probit scale",1,0,FALSE,FALSE,0,0.0949999999999989
+"test-coverage-plots.R","pd_plot declines to plot degenerate covariates",4,0,FALSE,FALSE,0,0.0410000000000039
+"test-coverage-plots.R","rmse_by_num_trees refuses classification",1,0,FALSE,FALSE,0,0.019999999999996
+"test-coverage-plots.R","rmse_by_num_trees evaluates a holdout set and draws error bars with replicates",7,0,FALSE,FALSE,0,0.686
+"test-coverage-predict-misc.R","predict returns class labels, honouring a custom threshold",5,0,FALSE,FALSE,0,0.0810000000000031
+"test-coverage-predict-misc.R","probability predictions announce the target level when verbose",1,0,FALSE,FALSE,0,0.0189999999999984
+"test-coverage-predict-misc.R","predict rejects rows that are entirely missing",1,0,FALSE,FALSE,0,0.0280000000000058
+"test-coverage-predict-misc.R","rows with missing values are dropped with a warning when the model cannot handle them",2,0,FALSE,FALSE,0,0.0219999999999985
+"test-coverage-predict-misc.R","bart_predict_for_test_data scores classification models",5,0,FALSE,FALSE,0,0.0420000000000016
+"test-coverage-predict-misc.R","bart_predict_for_test_data checks the classification response",2,0,FALSE,FALSE,0,0.0480000000000018
+"test-coverage-predict-misc.R","prediction intervals are not available for classification",1,0,FALSE,FALSE,0,0.0169999999999959
+"test-coverage-predict-misc.R","an unserialized model that lost its Java object fails with a helpful message",2,0,FALSE,FALSE,0,0.027000000000001
+"test-coverage-predict-misc.R","prediction fills in dummies for factor columns that are absent from new data",2,0,FALSE,FALSE,0,0.0169999999999959
+"test-coverage-predict-misc.R","prediction on a model that imputes with rf uses the training data to impute",2,0,FALSE,FALSE,0,0.225000000000001
+"test-coverage-predict-misc.R","is.missing flags NA and NaN",3,0,FALSE,FALSE,0,0.0689999999999955
+"test-coverage-predict-misc.R","dummify_data expands characters and factors",2,0,FALSE,FALSE,0,0.0499999999999972
+"test-coverage-predict-misc.R","summary describes missing-data and interaction-constrained models",2,0,FALSE,FALSE,0,0.122
+"test-coverage-predict-misc.R","summary reports long build times in minutes",1,0,FALSE,FALSE,0,0.088000000000001
+"test-coverage-predict-misc.R","summary of a model without in-sample fits says so",2,0,FALSE,FALSE,0,0.126999999999995
+"test-coverage-predict-misc.R","summary of a classification model prints its confusion matrix",4,0,FALSE,FALSE,0,0.137
+"test-coverage-predict-misc.R","set_bart_machine_num_cores reports the new setting",2,0,FALSE,FALSE,0,0.0439999999999969
+"test-coverage-predict-misc.R","node utilities need the training indices to have been kept",2,0,FALSE,FALSE,0,0.164999999999999
+"test-coverage-predict-misc.R","extract_raw_node_data rejects out-of-range Gibbs samples",3,0,FALSE,FALSE,0,0.358000000000004
+"test-coverage-predict-misc.R","Java feature versions are parsed from every runtime string format",8,0,FALSE,FALSE,0,0.0919999999999987
+"test-coverage-predict-misc.R",".onAttach greets users with the memory available",1,0,FALSE,FALSE,0,0.0379999999999967
+"test-coverage-predict-misc.R",".onAttach complains when the Java version is too old or unknown",3,0,FALSE,FALSE,0,0.0529999999999973
+"test-coverage-predict-misc.R",".onAttach explains missing JVM options",1,0,FALSE,FALSE,0,0.0189999999999984
+"test-coverage-predict-misc.R",".onAttach diagnoses a GPU java agent that did not activate or lacks its dependency jars",2,0,FALSE,FALSE,0,0.0390000000000015
+"test-coverage-selection.R","k_fold_cv validates the response, folds and fold count",3,0,FALSE,FALSE,0,0.0390000000000015
+"test-coverage-selection.R","k_fold_cv supports leave-one-out and preset folds for regression",4,0,FALSE,FALSE,0,0.420000000000002
+"test-coverage-selection.R","k_fold_cv runs classification and reports a confusion matrix",6,0,FALSE,FALSE,0,0.241
+"test-coverage-selection.R","var_selection_by_permute handles classification models",4,0,FALSE,FALSE,0,0.379999999999995
+"test-coverage-selection.R","var_selection_by_permute builds (and prints) its two diagnostic plots",3,0,FALSE,FALSE,0,2.477
+"test-coverage-selection.R","var_selection_by_permute plots a classification model too",1,0,FALSE,FALSE,0,0.543999999999997
+"test-coverage-selection.R","bisectK finds a coverage constant inside its bracket",2,0,FALSE,FALSE,0,0.0130000000000052
+"test-coverage-selection.R","var_selection_by_permute_cv validates folds",2,0,FALSE,FALSE,0,0.182999999999993
+"test-coverage-selection.R","var_selection_by_permute_cv narrates its progress when verbose",4,0,FALSE,FALSE,0,0.239000000000004
+"test-coverage-selection.R","cov_importance_test titles itself by covariate names and counts",6,0,FALSE,FALSE,0,0.289000000000001
+"test-coverage-selection.R","cov_importance_test returns its histogram as an attribute",2,0,FALSE,FALSE,0,0.900999999999996
+"test-coverage-selection.R","cov_importance_test works for classification models, with and without plots",4,0,FALSE,FALSE,0,0.341999999999999
+"test-coverage-selection.R","cov_importance_test breaks long verbose runs onto new lines",1,0,FALSE,FALSE,0,1.224
+"test-coverage-selection.R","cov_importance_test permutes a whole factor when given its name",1,0,FALSE,FALSE,0,0.0400000000000063
+"test-coverage-selection.R","linearity_test accepts a user-supplied linear model and checks its inputs",3,0,FALSE,FALSE,0,0.138000000000005
+"test-dispersed-starts.R","dispersed_starts = FALSE is the default and gives the same model as before",7,0,FALSE,FALSE,0,0.528000000000006
+"test-dispersed-starts.R","with dispersed_starts, a seed and num_chains, results are identical for any number of cores",7,0,FALSE,FALSE,0,1.929
+"test-dispersed-starts.R","the starting trees are drawn from the tree prior",17,0,FALSE,FALSE,0,5.97
+"test-dispersed-starts.R","the starting trees respect the interaction constraints and the covariate prior",382,0,FALSE,FALSE,0,14.714
+"test-dispersed-starts.R","dispersed_starts works with missing data",6,0,FALSE,FALSE,0,0.225999999999999
+"test-dispersed-starts.R","dispersed_starts is stored, printed, kept by duplicates and validated",12,0,FALSE,FALSE,0,0.382000000000005
+"test-downstream-interface.R","the model fields bartMan and bartXViz read exist",15,0,FALSE,FALSE,0,0.277000000000001
+"test-downstream-interface.R","extractRawNodeInformation and the tree node members bartMan reads work for every kept sample",20,0,FALSE,FALSE,0,0.679000000000002
+"test-downstream-interface.R","the functions bartMan and bartXViz call keep their signatures and shapes",8,0,FALSE,FALSE,0,0.23899999999999
+"test-export.R","a regression model with several chains and factors is reproduced exactly from the exported file",28,0,FALSE,FALSE,0,3.249
+"test-export.R","classification models are reproduced from the exported file",24,0,FALSE,FALSE,0,1.262
+"test-export.R","one chain per core (num_chains not set): the means use the number of cores as chunks, as predict() does",19,0,FALSE,FALSE,0,1.453
+"test-export.R","models with missing data are reproduced, with and without missingness dummies",36,0,FALSE,FALSE,0,2.197
+"test-export.R","models that replace missing data by averages, or drop rows with missing data, are reproduced",13,0,FALSE,FALSE,0,1.23699999999999
+"test-export.R","models with dispersed starting trees are reproduced",10,0,FALSE,FALSE,0,0.323999999999998
+"test-export.R","models saved by earlier releases are exported and reproduced",15,0,FALSE,FALSE,0,0.733999999999995
+"test-export.R","a model that imputes with rfImpute is exported with a warning, and the reference predictor refuses new data",5,0,FALSE,FALSE,0,0.183999999999997
+"test-input-validation.R","bartMachine validates integer arguments via checkmate",5,0,FALSE,FALSE,0,0.0440000000000964
+"test-input-validation.R","bartMachine validates numeric hyperparameter arguments via checkmate",7,0,FALSE,FALSE,0,0.107999999999947
+"test-input-validation.R","bartMachine validates vector arguments via checkmate",2,0,FALSE,FALSE,0,0.0369999999999209
+"test-input-validation.R","bartMachine validates boolean flags via checkmate",3,0,FALSE,FALSE,0,0.0309999999999491
+"test-input-validation.R","bartMachineCV validates arguments via checkmate",4,0,FALSE,FALSE,0,0.04200000000003
+"test-input-validation.R","predict.bartMachine validates arguments via checkmate",3,0,FALSE,FALSE,0,0.0380000000000109
+"test-java-errors.R","a failing Gibbs chain gives a clear error naming the chain",5,0,FALSE,FALSE,0,0.04200000000003
+"test-java-errors.R","a failing chain of a classification model and of a single-core model is reported",1,0,FALSE,FALSE,0,0.0930000000000746
+"test-java-errors.R","an OutOfMemoryError in a chain gives the memory hint",3,0,FALSE,FALSE,0,0.0219999999999345
+"test-java-errors.R","a failing chain inside the Java cross-validation and permutation code names the fold and the chain",4,0,FALSE,FALSE,0,0.0399999999999636
+"test-java-errors.R","a model built after a failed build works and no Java exception is left pending",3,0,FALSE,FALSE,0,0.0359999999999445
+"test-java-errors.R","bart_java_call passes R errors through unchanged and reports pending Java exceptions",4,0,FALSE,FALSE,0,0.0369999999999209
+"test-mh-tree-proposals.R","the tree proposals leave the exact posterior over trees invariant (one tree, enumerable)",5,0,FALSE,FALSE,0,16.957
+"test-missing-data-comprehensive.R","bartMachine handles missing data in both training and prediction",3,0,FALSE,FALSE,0,0.02699999999993
+"test-missing-data-comprehensive.R","bartMachine handles missing data with mean imputation",2,0,FALSE,FALSE,0,0.0180000000000291
+"test-missing-data-comprehensive.R","bartMachine warns on missing data in prediction when feature is off",1,0,FALSE,FALSE,0,0.02699999999993
+"test-missing-data-comprehensive.R","bartMachine handles missing data in classification",3,0,FALSE,FALSE,0,0.0359999999999445
+"test-more-arguments.R","bartMachine runs with Xy argument",2,0,FALSE,FALSE,0,0.0180000000000291
+"test-more-arguments.R","bartMachine runs with prob_rule_class",1,0,FALSE,FALSE,0,0.0119999999999436
+"test-more-arguments.R","bartMachine runs with run_in_sample = FALSE",7,0,FALSE,FALSE,0,0.0789999999999509
+"test-more-arguments.R","bartMachine runs with debug_log = TRUE",1,0,FALSE,FALSE,0,0.0190000000000055
+"test-more-arguments.R","bartMachine runs with seed argument",1,0,FALSE,FALSE,0,0.0470000000000255
+"test-more-arguments.R","bartMachine runs with replace_missing_data_with_x_j_bar",1,0,FALSE,FALSE,0,0.0109999999999673
+"test-more-arguments.R","bartMachine runs with impute_missingness_with_rf_impute",1,0,FALSE,FALSE,0,0.0559999999999263
+"test-more-arguments.R","bartMachine runs with impute_missingness_with_x_j_bar_for_lm",1,0,FALSE,FALSE,0,0.0109999999999673
+"test-more-arguments.R","bartMachine runs with print_tree_illustrations",1,0,FALSE,FALSE,0,0.140999999999963
+"test-num-chains.R","by default there is one chain per core and num_chains = num_cores gives the same model",9,0,FALSE,FALSE,0,0.264999999999986
+"test-num-chains.R","with num_chains and a seed, results are identical for any number of cores",8,0,FALSE,FALSE,0,0.19399999999996
+"test-num-chains.R","more chains than cores and fewer chains than cores both work",7,0,FALSE,FALSE,0,0.217999999999961
+"test-num-chains.R","per-chain diagnostics, printing and duplicates use the number of chains",12,0,FALSE,FALSE,0,0.17999999999995
+"test-num-chains.R","num_chains is validated and passed on by bartMachineCV",4,0,FALSE,FALSE,0,0.0869999999999891
+"test-prediction-cache.R","cache hits give exactly what a fresh model computes from scratch (regression)",3,0,FALSE,FALSE,0,0.120999999999981
+"test-prediction-cache.R","cache hits give exactly what a fresh model computes from scratch (classification)",3,0,FALSE,FALSE,0,0.0639999999999645
+"test-prediction-cache.R","an equal copy of the data hits the cache and a modified data frame does not",8,0,FALSE,FALSE,0,0.116999999999962
+"test-prediction-cache.R","switching between models never returns another model's predictions",8,0,FALSE,FALSE,0,0.133000000000038
+"test-prediction-cache.R","a cache hit is identical for any number of cores",2,0,FALSE,FALSE,0,0.0679999999999836
+"test-prediction-cache.R","the R cache does not keep the model alive and the posterior can be released",7,0,FALSE,FALSE,0,0.0889999999999418
+"test-prediction-cache.R","predictions on the training data use the cache too and match the in-sample fit",2,0,FALSE,FALSE,0,0.0480000000000018
+"test-prediction-cache.R","the cached posterior is let go once R no longer holds the data it was computed for",2,0,FALSE,FALSE,0,0.447999999999979
+"test-regression-fixes.R","var_selection_by_permute_cv accepts preset folds (n was undefined)",2,0,FALSE,FALSE,0,0.149999999999977
+"test-regression-fixes.R","var_selection_by_permute_cv works for classification models",3,0,FALSE,FALSE,0,0.261999999999944
+"test-regression-fixes.R","bisectK ignores columns with zero permutation sd",3,0,FALSE,FALSE,0,0.0359999999999445
+"test-regression-fixes.R","var_selection_by_permute copes with a constant covariate and never selects it",4,0,FALSE,FALSE,0,0.0660000000000309
+"test-regression-fixes.R","node_prediction_training_data_indices accepts a data frame of new data",3,0,FALSE,FALSE,0,0.0480000000000018
+"test-regression-fixes.R","node indices and projection weights preprocess factor predictors in new data",5,0,FALSE,FALSE,0,0.0550000000000637
+"test-regression-fixes.R","building a second model does not change the first model's prediction intervals",1,0,FALSE,FALSE,0,0.0469999999999118
+"test-regression-fixes.R","k_fold_cv with a seed is reproducible (its fold builds run on a thread pool)",1,0,FALSE,FALSE,0,0.0460000000000491
+"test-regression-fixes.R","k_fold_cv's template model is not Gibbs sampled and its folds are as with a sampled template",6,0,FALSE,FALSE,0,0.224000000000046
+"test-regression-fixes.R","k_fold_cv fold models draw sigma^2 with df = nu + n_fold and the prior of a model of their rows",3,0,FALSE,FALSE,0,0.697999999999979
+"test-regression-fixes.R","k_fold_cv computes each fold model's sigma^2 prior as build_bart_machine does on the fold's rows",7,0,FALSE,FALSE,0,0.340000000000032
+"test-regression-fixes.R","the permutation builds of a regression estimate the sigma^2 prior from their (permuted) data as R's lm does",6,0,FALSE,FALSE,0,0.391000000000076
+"test-regression-fixes.R","a seeded model does not depend on R's generator (no tables of draws are made in R)",1,0,FALSE,FALSE,0,0.0330000000000155
+"test-regression-fixes.R","num_rand_samps_in_library is deprecated: ignored, with a warning only when it is set",5,0,FALSE,FALSE,0,0.157000000000039
+"test-serialization-compat.R","a regression model saved by bartMachine 1.4.4 loads and predicts",10,0,FALSE,FALSE,0,0.146999999999935
+"test-serialization-compat.R","a classification model saved by bartMachine 1.4.4 loads and predicts",3,0,FALSE,FALSE,0,0.0460000000000491
+"test-serialization-compat.R","a model that was not serialized still reports that it was not serialized",1,0,FALSE,FALSE,0,0.0220000000000482
+"test-serialization-compat.R","models saved by bartMachine 1.3.6 are converted and predict as they did",13,0,FALSE,FALSE,0,0.255999999999972
+"test-serialization-compat.R","models saved by bartMachine 1.4.3 are converted and predict as they did",13,0,FALSE,FALSE,0,0.236999999999966
+"test-serialization-compat.R","a classification model saved by bartMachine 1.4.1 is refused, and the error leads with the reason",4,0,FALSE,FALSE,0,0.0599999999999454
+"test-serialization-compat.R","bart_machine_upgrade() saves a converted model in the current format, which then loads directly",13,0,FALSE,FALSE,0,3.16499999999996
+"test-serialization-compat.R","bart_machine_upgrade() makes a model built with serialize = FALSE saveable, and refuses one already unsaved",4,0,FALSE,FALSE,0,0.0860000000000127
+"test-serialization-compat.R","the session cache of converted models keeps only the most recently used ones",9,0,FALSE,FALSE,0,0.274000000000001
+"test-serialization-explicit.R","bartMachine serialization works when serialize = TRUE",2,0,FALSE,FALSE,0,0.0489999999999782
+"test-serialization-explicit.R","bartMachine serialization fails/warns when serialize = FALSE",1,0,FALSE,FALSE,0,0.0460000000000491
+"test-serialization-explicit.R","prediction intervals are correct on a model reloaded in a fresh JVM (issue #63)",4,0,FALSE,FALSE,0,4.67600000000004
+"test-settings-ignored-from-2-0-0.R","no warning about 2.0.0 at the default settings",5,0,FALSE,FALSE,0,0.0459999999999354
+"test-settings-ignored-from-2-0-0.R","use_xoshiro = TRUE warns that 2.0.0 ignores it, once per session, and still works",6,0,FALSE,FALSE,0,0.129000000000019
+"test-settings-ignored-from-2-0-0.R","the bartMachine.use_gpu option set to FALSE warns that 2.0.0 ignores it, once per session",2,0,FALSE,FALSE,0,0.158000000000015
+"test-settings-ignored-from-2-0-0.R","both settings warn once each, also from bartMachineCV and k_fold_cv",4,0,FALSE,FALSE,0,0.206000000000017
+"test-settings-ignored-from-2-0-0.R","models the package builds from a model do not warn about its settings",9,0,FALSE,FALSE,0,0.122999999999934
+"test-settings-ignored-from-2-0-0.R","bartMachineCV's fold models use the generator of use_xoshiro, as the final model does",5,0,FALSE,FALSE,0,0.129000000000019
+"test-sigsqs-kept-draws.R","get_sigsqs and sigsq_est use the draws of the kept trees (1 chains, 20 draws)",10,0,FALSE,FALSE,0,0.134000000000015
+"test-sigsqs-kept-draws.R","get_sigsqs and sigsq_est use the draws of the kept trees (2 chains, 20 draws)",10,0,FALSE,FALSE,0,0.134000000000015
+"test-sigsqs-kept-draws.R","get_sigsqs and sigsq_est use the draws of the kept trees (2 chains, 21 draws)",10,0,FALSE,FALSE,0,0.133000000000038
+"test-sigsqs-kept-draws.R","get_sigsqs and sigsq_est use the draws of the kept trees (3 chains, 21 draws)",10,0,FALSE,FALSE,0,0.249000000000024
+"test-sigsqs-kept-draws.R","get_sigsqs and sigsq_est use the draws of the kept trees (3 chains, 22 draws)",10,0,FALSE,FALSE,0,0.154999999999973
+"test-sigsqs-kept-draws.R","get_sigsqs and sigsq_est use the draws of the kept trees (3 chains, 23 draws)",10,0,FALSE,FALSE,0,0.122000000000071
+"test-sigsqs-kept-draws.R","get_sigsqs and sigsq_est use the draws of the kept trees (4 chains, 20 draws)",10,0,FALSE,FALSE,0,0.09699999999998
+"test-sigsqs-kept-draws.R","get_sigsqs and sigsq_est use the draws of the kept trees (4 chains, 22 draws)",10,0,FALSE,FALSE,0,0.114000000000033
+"test-sigsqs-kept-draws.R","the first chain's final draw is not among the kept draws",2,0,FALSE,FALSE,0,0.01400000000001
+"test-sigsqs-kept-draws.R","models without a num_chains field (one chain per core) use num_cores",3,0,FALSE,FALSE,0,0.0219999999999345
+"test-sigsqs-kept-draws.R","prediction intervals draw the noise of each kept sample from its own sigma^2",1,0,FALSE,FALSE,0,0.0439999999999827
+"test-summary-print.R","summary.bartMachine produces output",2,0,FALSE,FALSE,0,0.0249999999999773
+"test-summary-print.R","print.bartMachine produces output",2,0,FALSE,FALSE,0,0.0209999999999582
+"test-var-counts-trees.R","type = ""trees"" counts the trees that use each predictor, checked by hand from the trees",21,0,FALSE,FALSE,0,2.15899999999999
+"test-vignette-audit-fixes.R","calc_credible_intervals() and calc_prediction_intervals() name their columns as before 1.4",6,0,FALSE,FALSE,0,0.0670000000000073
+"test-vignette-audit-fixes.R","var_selection_by_permute_cv() works on a model with missingness dummies as covariates",3,0,FALSE,FALSE,0,0.108000000000061
+"test-vignette-audit-fixes.R","interaction constraints are enforced with mem_cache_for_speed = FALSE",5,0,FALSE,FALSE,0,0.0620000000000118

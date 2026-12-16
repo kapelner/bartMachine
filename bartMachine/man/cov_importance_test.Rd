@@ -50,6 +50,11 @@ p-value can then be generated as follows. For regression, the p-value is the num
 permutation-sampled Pseudo-Rsq's greater than the observed Pseudo-Rsq divided by
 \code{num_permutations + 1}. For classification, the p-value is the number of permutation-sampled
 total misclassification errors less than the observed total misclassification error divided by \code{num_permutations + 1}.
+
+Every model built on permuted data has the \code{interaction_constraints} of \code{bart_machine}. For regression these
+models are built many at a time, each with one Gibbs chain. For classification (and for regression when \code{covariates}
+names a factor, whose models are built in R) they are built one after another, each with one chain per core (see
+\code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}.
 }
 \note{
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.

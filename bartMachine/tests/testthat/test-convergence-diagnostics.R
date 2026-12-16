@@ -13,7 +13,9 @@ ar1_chains <- function(n, num_chains, phi, means = rep(0, num_chains)) {
 }
 
 test_that("R-hat and ESS agree with the posterior package", {
-  skip_if_not_installed("posterior")
+  # posterior 1.8.0 changed the upper tail of ess_tail() to the draws at or above the 95% quantile (#471), as
+  # bartMachine does; earlier versions differ when that quantile falls exactly on a draw (one_chain below)
+  skip_if_not_installed("posterior", minimum_version = "1.8.0")
   set.seed(1)
   cases <- list(
     iid = matrix(rnorm(4000), 1000),

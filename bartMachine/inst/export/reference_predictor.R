@@ -1,0 +1,212 @@
+# Reference implementation of prediction from a file written by bartMachine::bart_machine_export() (format version 1,
+# see export_format.md). It uses base R only and reads nothing but the exported list: not bartMachine, not Java, not
+# the training data. It is the specification for the importer of bartMachine 2.0.0, and bartMachine's tests check
+# that it reproduces predict(), bart_machine_get_posterior() and get_var_counts_over_chain() of the exported model.
+# It favours clarity over speed (one tree at a time, all rows at once).
+#
+# Use:
+#   ref = new.env(); sys.source(system.file("export", "reference_predictor.R", package = "bartMachine"), envir = ref)
+#   exported = ref$bart_export_read("model.rds")
+#   ref$bart_export_predict(exported, new_data)             # as predict(bart_machine, new_data)
+#   ref$bart_export_posterior(exported, new_data)           # as bart_machine_get_posterior(bart_machine, new_data)
+
+# Reads and checks an exported file (or checks a list already read).
+bart_export_read = function(file){
+	exported = if (is.list(file)) file else readRDS(file)
+	if (!identical(exported$format, "bartMachine_export")){
+		stop("not a file written by bart_machine_export()")
+	}
+	if (!identical(exported$format_version, 1L)){
+		stop("this reference implementation reads format version 1, the file has version ", exported$format_version)
+	}
+	exported
+}
+
+# The model matrix the trees split on, for the rows of the data frame new_data, as bartMachine 1.x builds it in
+# predict() (pre_process_new_data): one numeric column per row of exported$features$model_matrix, NA where a value is
+# missing. Rows with a missing value are dropped (with a warning) unless the model handles missing data.
+bart_export_model_matrix = function(exported, new_data){
+	exported = bart_export_read(exported)
+	new_data = as.data.frame(new_data)
+	md = exported$missing_data
+	features = exported$features
+	if (isTRUE(md$impute_missingness_with_rf_impute)){
+		stop("this model imputes new data with missForest together with the training data, which the file does not hold")
+	}
+	if (!md$use_missing_data && !md$replace_missing_data_with_x_j_bar && anyNA(new_data)){
+		rows_before = nrow(new_data)
+		new_data = na.omit(new_data)
+		warning(rows_before - nrow(new_data), " rows omitted due to missing data.")
+	}
+	if (nrow(new_data) == 0){
+		stop("No rows to predict.")
+	}
+	# replace_missing_data_with_x_j_bar: missing values are replaced by the training mean or most frequent level
+	# (matched by column name; bartMachine 1.x matches by position, which is the same when new_data has the training
+	# columns in their training order)
+	if (isTRUE(md$replace_missing_data_with_x_j_bar)){
+		for (column in intersect(names(md$x_j_bar), names(new_data))){
+			missing = is.na(new_data[[column]])
+			if (any(missing)){
+				new_data[missing, column] = md$x_j_bar[[column]]
+			}
+		}
+	}
+	training = features$training_columns
+	map = features$model_matrix
+	n = nrow(new_data)
+	X = matrix(0, nrow = n, ncol = nrow(map), dimnames = list(NULL, map$name))
+	for (j in seq_len(nrow(map))){
+		source = map$source[j]
+		kind = map$kind[j]
+		if (kind == "missing_dummy"){
+			# 1 where the model-matrix column it indicates is missing (that column comes earlier in the map)
+			X[, j] = as.numeric(is.na(X[, source]))
+			next
+		}
+		if (!(source %in% names(new_data))){
+			next # a training column absent from new_data gives zeros, as in bartMachine 1.x
+		}
+		x = new_data[[source]]
+		categorical_in_new_data = is.factor(x) || is.character(x)
+		if (kind == "numeric"){
+			# a column that is categorical in new_data would be made into dummies, so this column is absent: zeros
+			if (!categorical_in_new_data){
+				X[, j] = as.numeric(x)
+			}
+		} else if (kind == "dummy"){
+			was_factor = training$is_factor[match(source, training$name)]
+			if (was_factor){
+				# a training factor: new_data's column is made a factor with the training levels (and its own)
+				X[, j] = as.numeric(as.character(x) == map$level[j])
+			} else if (categorical_in_new_data && map$level[j] %in% levels(as.factor(x))){
+				# a training character column: dummies only for the levels that new_data's column has
+				X[, j] = as.numeric(as.character(x) == map$level[j])
+			}
+		} else {
+			stop("unknown kind of model-matrix column: ", kind)
+		}
+	}
+	X
+}
+
+# The sum of the trees of every kept sample, on the scale the trees are fitted on, at the rows of the model matrix X:
+# an nrow(X) x num_samples matrix. Each tree is evaluated for all rows at once.
+bart_export_tree_sums = function(exported, X){
+	num_trees = exported$model$num_trees
+	num_samples = exported$model$num_samples
+	nodes = exported$trees$nodes
+	tree_start = exported$trees$tree_start
+	split_attribute = nodes$split_attribute
+	split_value = nodes$split_value
+	missing_right = nodes$missing_right
+	left_child = nodes$left_child
+	right_child = nodes$right_child
+	leaf_value = nodes$leaf_value
+	n = nrow(X)
+	sums = matrix(0, nrow = n, ncol = num_samples)
+	for (g in seq_len(num_samples)){
+		s = numeric(n)
+		for (m in seq_len(num_trees)){
+			root = tree_start[(g - 1) * num_trees + m] + 1L # the R row of the tree's root in nodes
+			position = integer(n)                            # each row's node, counted from the root (0-based)
+			active = seq_len(n)                              # the rows not yet at a leaf
+			repeat {
+				node = root + position[active]
+				is_split = split_attribute[node] >= 0L
+				if (!any(is_split)){
+					break
+				}
+				active = active[is_split]
+				node = node[is_split]
+				x = X[cbind(active, split_attribute[node] + 1L)]
+				# missing (NA or NaN): the node's direction; otherwise left if at most the split value
+				go_right = ifelse(is.na(x), missing_right[node], x > split_value[node])
+				position[active] = ifelse(go_right, right_child[node], left_child[node])
+			}
+			s = s + leaf_value[root + position] # the trees are added in order, starting from 0
+		}
+		sums[, g] = s
+	}
+	sums
+}
+
+# The posterior draws at the rows of new_data, as bart_machine_get_posterior(): a list with y_hat (the posterior
+# means), X (the model matrix) and y_hat_posterior_samples (nrow x num_samples; the response for regression, the
+# probability of the first level of y for classification). mean_chunks: see bart_export_posterior_mean.
+bart_export_posterior = function(exported, new_data, mean_chunks = 1L){
+	exported = bart_export_read(exported)
+	X = bart_export_model_matrix(exported, new_data)
+	sums = bart_export_tree_sums(exported, X)
+	if (exported$model$pred_type == "regression"){
+		y_min = exported$response$y_min
+		y_max = exported$response$y_max
+		draws = (sums + 0.5) * (y_max - y_min) + y_min
+	} else {
+		draws = pnorm(sums)
+		draws = pmin(pmax(draws, 1e-14), 1 - 1e-14)
+		dim(draws) = dim(sums)
+	}
+	list(y_hat = rowMeans(draws), X = X, y_hat_posterior_samples = draws)
+}
+
+# The posterior means as bartMachine 1.x computes them in predict(): the draws are summed in mean_chunks consecutive
+# chunks of max(1, num_samples %/% mean_chunks) samples (in sample order within a chunk), the chunk sums are added in
+# order, and the total is divided by num_samples. bartMachine 1.x uses num_chains chunks when num_chains was set and
+# otherwise the number of cores it predicts on; any choice agrees to within rounding.
+bart_export_posterior_mean = function(draws, mean_chunks = 1L){
+	num_samples = ncol(draws)
+	chunk = max(1L, num_samples %/% mean_chunks)
+	total = numeric(nrow(draws))
+	for (start in seq(1L, num_samples, by = chunk)){
+		local = numeric(nrow(draws))
+		for (g in start : min(num_samples, start + chunk - 1L)){
+			local = local + draws[, g]
+		}
+		total = total + local
+	}
+	total / num_samples
+}
+
+# Predictions as predict(): the posterior means for regression; for classification the probabilities of the first
+# level of y (type = "prob") or the levels (type = "class", the first level where the probability is above
+# prob_rule_class). mean_chunks defaults to the model's num_chains if it was set, else 1.
+bart_export_predict = function(exported, new_data, type = "prob", prob_rule_class = NULL, mean_chunks = NULL){
+	exported = bart_export_read(exported)
+	if (is.null(mean_chunks)){
+		mean_chunks = if (isTRUE(exported$model$chains_follow_cores)) 1L else exported$model$num_chains
+	}
+	draws = bart_export_posterior(exported, new_data)$y_hat_posterior_samples
+	y_hat = bart_export_posterior_mean(draws, mean_chunks)
+	if (exported$model$pred_type == "regression" || type == "prob"){
+		return(y_hat)
+	}
+	if (is.null(prob_rule_class)){
+		prob_rule_class = exported$response$prob_rule_class
+	}
+	y_levels = exported$response$y_levels
+	factor(ifelse(y_hat > prob_rule_class, y_levels[1], y_levels[2]), levels = y_levels)
+}
+
+# Variable inclusion counts as get_var_counts_over_chain(): a num_samples x p matrix whose entry [g, j] is the number
+# of splits on model-matrix column j in the trees of sample g (type = "splits") or the number of those trees that split
+# on it at least once (type = "trees").
+bart_export_var_counts = function(exported, type = "splits"){
+	exported = bart_export_read(exported)
+	num_trees = exported$model$num_trees
+	num_samples = exported$model$num_samples
+	p = nrow(exported$features$model_matrix)
+	tree_start = exported$trees$tree_start
+	split_attribute = exported$trees$nodes$split_attribute
+	counts = matrix(0L, nrow = num_samples, ncol = p, dimnames = list(NULL, exported$features$model_matrix$name))
+	for (k in seq_len(num_samples * num_trees)){
+		attributes = split_attribute[seq.int(tree_start[k] + 1L, length.out = tree_start[k + 1L] - tree_start[k])]
+		attributes = attributes[attributes >= 0L] + 1L
+		if (type == "trees"){
+			attributes = unique(attributes)
+		}
+		g = (k - 1L) %/% num_trees + 1L
+		counts[g, ] = counts[g, ] + tabulate(attributes, nbins = p)
+	}
+	counts
+}

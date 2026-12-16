@@ -28,7 +28,12 @@ public abstract class bartMachine_d_init extends bartMachine_c_debug implements 
 	 * {@link #GrowTreeFromPrior} and {@link #InitializeMus}) instead of from stumps with leaves at zero
 	 */
 	protected transient boolean dispersed_starts;
-	
+	/**
+	 * the thinning of this chain: only the last of every <code>thin</code> post burn-in Gibbs samples is kept (see
+	 * bartMachine_e_gibbs_base#sampleIsKept). It only steers the sampling, so it is not saved with the model.
+	 */
+	protected transient int thin = 1;
+
 	/** Initializes the Gibbs sampler setting all zero entries and moves the counter to the first sample */
 	protected void SetupGibbsSampling(){
 		InitGibbsSamplingData();	
@@ -86,7 +91,7 @@ public abstract class bartMachine_d_init extends bartMachine_c_debug implements 
 	/**
 	 * Grows a stump into a draw from the tree prior: a node at depth d splits with probability alpha / (1 + d)^beta. Only
 	 * nodes the Metropolis-Hastings grow step could grow are split (at least two records and a predictor that can split
-	 * them, see bartMachine_g_mh#pickGrowNode), and the split rule is drawn exactly as the grow step draws it: the predictor 
+	 * them, see bartMachine_g_mh#isGrowableLeaf), and the split rule is drawn exactly as the grow step draws it: the predictor 
 	 * by {@link #pickRandomPredictorThatCanBeAssigned} (so the covariate prior and the interaction constraints apply), then 
 	 * the split value uniformly among the node's valid split values, then the direction of the missing data. A node whose
 	 * rule cannot be drawn or that would leave a daughter with no records stays a leaf. The nodes are visited breadth first
@@ -154,7 +159,10 @@ public abstract class bartMachine_d_init extends bartMachine_c_debug implements 
 		updateLogSigsqTable(gibbs_samples_of_sigsq[0]);
 	}	
 	
-	/** this is the number of posterior Gibbs samples afte burn-in (thinning was never implemented) */
+	/**
+	 * this is the number of Gibbs samples after burn-in of this chain (with thinning, see {@link #setThin}, only every
+	 * <code>thin</code>-th of them is kept)
+	 */
 	public int numSamplesAfterBurningAndThinning(){
 		return num_gibbs_total_iterations - num_gibbs_burn_in;
 	}
@@ -174,6 +182,19 @@ public abstract class bartMachine_d_init extends bartMachine_c_debug implements 
 	 */
 	public void setDispersedStarts(boolean dispersed_starts){
 		this.dispersed_starts = dispersed_starts;
+	}
+
+	/**
+	 * Keep only the last of every <code>thin</code> Gibbs samples after burn-in (see bartMachine_e_gibbs_base#sampleIsKept);
+	 * the others are sampled in place and dropped like the burn-in samples
+	 *
+	 * @param thin	The thinning (1 keeps every sample after burn-in)
+	 */
+	public void setThin(int thin){
+		if (thin < 1){
+			throw new IllegalArgumentException("thin must be at least 1");
+		}
+		this.thin = thin;
 	}
 	
 	/** see bartMachine_f_gibbs_internal and bartMachine_i_prior_cov_spec */

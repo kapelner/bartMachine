@@ -1,0 +1,5 @@
+grid3_unequal [unequal, num_cuts 3]: 10 runs x 200000 draws, 311 s
+vs exact_cgm TV 0.0075  max|z| (cells >= 0.5%) 3.5  cells |z|>3: 3 of 24  sum z^2 75.5
+vs exact_all TV 0.4391  max|z| (cells >= 0.5%) 581.0  cells |z|>3: 22 of 26  sum z^2 988165.4
+vs exact_data TV 0.1316  max|z| (cells >= 0.5%) 53.2  cells |z|>3: 21 of 21  sum z^2 19535.5
+P(stump): mcmc 0.0251 (SE 0.0002)  exact_cgm 0.0250  exact_all 0.1278

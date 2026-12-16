@@ -28,6 +28,8 @@ jobs:
           java-version: "21"
 
       - uses: r-lib/actions/setup-pandoc@v2
+        with:
+          pandoc-version: '3.7.0.2'
 
       - uses: r-lib/actions/setup-r@v2
 
@@ -40,6 +42,20 @@ jobs:
           extra-packages: any::pkgdown, local::../bartMachineJARs, local::.
           needs: website
 
+      # The "Get started" article and the PDF next to it are made from vignettes/bartMachine.Rnw. The figures are the
+      # committed PNG files; no model is fitted here.
+      - uses: r-lib/actions/setup-tinytex@v2
+
+      - name: Install LaTeX packages for the vignette
+        run: >-
+          tlmgr install amsfonts amsmath bigintcalc bitset caption cm ec epstopdf-pkg etoolbox fancyvrb geometry gettitlestring
+          graphics graphics-cfg graphics-def grfext hycolor hyperref iftex infwarerr intcalc kvdefinekeys kvoptions
+          kvsetkeys l3kernel latex latexconfig lm ltxcmds nameref natbib pdfescape pdftexcmds refcount rerunfilecheck
+          stringenc thumbpdf tools uniquecounter upquote url xcolor
+
+      - name: Make the web version of the vignette
+        run: Rscript scripts/vignette/build_web_vignette.R
+
       - name: Build site
         run: |
           options(java.parameters = c("-Xmx2g", "--add-modules=jdk.incubator.vector"))
@@ -48,6 +64,10 @@ jobs:
             new_process = FALSE,
             install = FALSE
           )
+          # The "Source" link of the generated article: point it to the file that is in the repository.
+          page <- "bartMachine/docs/articles/bartMachine.html"
+          html <- sub("HEAD/(bartMachine/)?vignettes/bartMachine\\.Rmd", "HEAD/bartMachine/vignettes/bartMachine.Rnw", readLines(page))
+          writeLines(sub("<code>vignettes/bartMachine.Rmd", "<code>vignettes/bartMachine.Rnw", html, fixed = TRUE), page)
         shell: Rscript {0}
 
       - name: Upload GitHub Pages artifact

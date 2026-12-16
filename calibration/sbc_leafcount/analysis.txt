@@ -1,0 +1,117 @@
+fixed sampler: replicates 1500 ; paired with ../sbc_exact: 1500 
+
+==== exact SBC, fixed sampler vs unfixed (../sbc_exact), same seeds
+
+---- fixed sampler (this run) (1500 replicates)
+f(x*) rank among 99 thinned draws, 10 bins  N = 75000 
+               [,1] [,2] [,3] [,4] [,5] [,6] [,7] [,8] [,9] [,10]
+count          7416 7425 7705 7498 7405 7518 7527 7576 7435  7495
+pct_of_uniform   99   99  103  100   99  100  100  101   99   100
+naive chi-sq uniformity p = 0.352
+20 bins (% of uniform): 98 100 100 98 102 103 100 100 98 100 101 100 100 101 102 100 97 101 99 101 
+edge share (ranks 0-9 or 90-99): 0.1988 (expect 0.2000)  cluster SE 0.0016  z = -0.74   [low 0.0989, high 0.0999]
+16 draws, edge share (ranks 0-1 or 15-16): 0.2332 (expect 0.2353)  cluster SE 0.0017  z = -1.18   [low 0.1171, high 0.1162]
+4 draws (last of each chain), edge share (rank 0 or 4): 0.3982 (expect 0.4000)  cluster SE 0.0020  z = -0.89   [low 0.1994, high 0.1989]
+f 95% coverage 0.9478 (cluster SE 0.0009)  mean width 0.3238
+sigma^2 outside central 95%: 0.0547 (SE 0.0059; below 0.0260, above 0.0287); rank among 99, 10 bins, chi-sq p = 0.515
+secs/rep 4.0
+
+---- unfixed sampler (../sbc_exact), the same replicates (1500 replicates)
+f(x*) rank among 99 thinned draws, 10 bins  N = 75000 
+               [,1] [,2] [,3] [,4] [,5] [,6] [,7] [,8] [,9] [,10]
+count          7207 7377 7559 7567 7664 7860 7462 7612 7440  7252
+pct_of_uniform   96   98  101  101  102  105   99  101   99    97
+naive chi-sq uniformity p = 6.18e-07
+20 bins (% of uniform): 94 99 99 98 100 101 101 101 103 101 106 103 98 101 104 99 99 99 97 96 
+edge share (ranks 0-9 or 90-99): 0.1928 (expect 0.2000)  cluster SE 0.0016  z = -4.45   [low 0.0961, high 0.0967]
+16 draws, edge share (ranks 0-1 or 15-16): 0.2256 (expect 0.2353)  cluster SE 0.0017  z = -5.68   [low 0.1124, high 0.1132]
+4 draws (last of each chain), edge share (rank 0 or 4): 0.3959 (expect 0.4000)  cluster SE 0.0020  z = -2.08   [low 0.1977, high 0.1982]
+f 95% coverage 0.9518 (cluster SE 0.0008)  mean width 0.3289
+sigma^2 outside central 95%: 0.0553 (SE 0.0059; below 0.0247, above 0.0307); rank among 99, 10 bins, chi-sq p = 0.171
+secs/rep 7.4
+
+---- unfixed sampler on this run's data (sbc_leafcount_oldsampler) (1500 replicates)
+f(x*) rank among 99 thinned draws, 10 bins  N = 75000 
+               [,1] [,2] [,3] [,4] [,5] [,6] [,7] [,8] [,9] [,10]
+count          7179 7535 7613 7541 7569 7643 7618 7489 7500  7313
+pct_of_uniform   96  100  102  101  101  102  102  100  100    98
+naive chi-sq uniformity p = 0.00227
+20 bins (% of uniform): 94 98 100 101 100 103 100 101 102 100 101 103 100 103 100 100 102 98 98 97 
+edge share (ranks 0-9 or 90-99): 0.1932 (expect 0.2000)  cluster SE 0.0016  z = -4.23   [low 0.0957, high 0.0975]
+16 draws, edge share (ranks 0-1 or 15-16): 0.2263 (expect 0.2353)  cluster SE 0.0017  z = -5.20   [low 0.1127, high 0.1136]
+4 draws (last of each chain), edge share (rank 0 or 4): 0.3965 (expect 0.4000)  cluster SE 0.0020  z = -1.80   [low 0.1981, high 0.1984]
+f 95% coverage 0.9510 (cluster SE 0.0009)  mean width 0.3278
+sigma^2 outside central 95%: 0.0513 (SE 0.0057; below 0.0187, above 0.0327); rank among 99, 10 bins, chi-sq p = 0.725
+secs/rep 3.7
+
+==== paired by replicate
+paired edge  fixed - unfixed(sbc_exact): +0.0060 (SE 0.0016, 95% CI +0.0029..+0.0091, p = 0.000134)
+paired cov   fixed - unfixed(sbc_exact): -0.0041 (SE 0.0008, 95% CI -0.0056..-0.0025, p = 4.4e-07)
+paired width fixed - unfixed(sbc_exact): -0.0051 (SE 0.0014, 95% CI -0.0078..-0.0024, p = 0.000209)
+sigma^2 outside central 95% (rows: fixed, columns: unfixed(sbc_exact)):
+       old
+fixed   FALSE TRUE
+  FALSE  1375   43
+  TRUE     42   40
+  McNemar p = 1
+replicates with identical data in both runs (no prior tree rejected in ../sbc_exact): 772 of 1500
+paired edge  fixed - unfixed(sbc_exact), identical data only: +0.0043 (SE 0.0015, 95% CI +0.0014..+0.0071, p = 0.00347)
+paired cov   fixed - unfixed(sbc_exact), identical data only: -0.0034 (SE 0.0007, 95% CI -0.0048..-0.0020, p = 2.74e-06)
+paired width fixed - unfixed(sbc_exact), identical data only: -0.0038 (SE 0.0001, 95% CI -0.0040..-0.0036, p = 2.21e-170)
+sigma^2 outside central 95% (rows: fixed, columns: unfixed(sbc_exact), identical data only):
+       old
+fixed   FALSE TRUE
+  FALSE   721   10
+  TRUE      7   34
+  McNemar p = 0.628
+paired edge  fixed - unfixed(same data): +0.0056 (SE 0.0010, 95% CI +0.0037..+0.0075, p = 9.38e-09)
+paired cov   fixed - unfixed(same data): -0.0033 (SE 0.0004, 95% CI -0.0041..-0.0024, p = 3.49e-13)
+paired width fixed - unfixed(same data): -0.0040 (SE 0.0001, 95% CI -0.0041..-0.0038, p = 0)
+sigma^2 outside central 95% (rows: fixed, columns: unfixed(same data)):
+       old
+fixed   FALSE TRUE
+  FALSE  1406   12
+  TRUE     17   65
+  McNemar p = 0.458
+
+==== by the number of prior trees with a one-record leaf (per replicate)
+fixed sampler 
+  0-4   trees: edge share 0.2005 (SE 0.0057)  f coverage 0.9487  (131 reps)
+  5-7   trees: edge share 0.1979 (SE 0.0028)  f coverage 0.9480  (485 reps)
+  8-10  trees: edge share 0.1966 (SE 0.0025)  f coverage 0.9476  (589 reps)
+  11+   trees: edge share 0.2040 (SE 0.0037)  f coverage 0.9473  (295 reps)
+            Estimate Std. Error  t value Pr(>|t|)
+(Intercept)  0.19507    0.00505 38.60902  0.00000
+unspl        0.00045    0.00058  0.78204  0.43432
+unfixed sampler (../sbc_exact) 
+  0-4   trees: edge share 0.1965 (SE 0.0040)  f coverage 0.9506  (220 reps)
+  5-7   trees: edge share 0.1932 (SE 0.0025)  f coverage 0.9519  (610 reps)
+  8-10  trees: edge share 0.1908 (SE 0.0029)  f coverage 0.9518  (515 reps)
+  11+   trees: edge share 0.1925 (SE 0.0049)  f coverage 0.9530  (155 reps)
+            Estimate Std. Error  t value Pr(>|t|)
+(Intercept)  0.19809    0.00482 41.09881  0.00000
+unspl       -0.00073    0.00063 -1.16771  0.24311
+fixed run: prior trees with a one-record leaf per replicate mean 8.24; one-record leaves per replicate mean 9.46
+
+==== direct stationarity check (db_check.R; one tree, n = 6, p = 2; exact posterior over the 36 partitions)
+after [default]: 20 runs x 200000 draws, 665 s
+vs exact_cgm TV 0.0037  max|z| (cells >= 0.5%) 2.3  cells |z|>3: 0 of 29  sum z^2 30.9
+vs exact_all TV 0.4040  max|z| (cells >= 0.5%) 691.0  cells |z|>3: 31 of 33  sum z^2 1488564.5
+P(stump): mcmc 0.0228 (SE 0.0001)  exact_cgm 0.0226  exact_all 0.1190
+after [default]: 10 runs x 200000 draws, 332 s
+vs exact_cgm TV 0.0045  max|z| (cells >= 0.5%) 5.7  cells |z|>3: 1 of 29  sum z^2 54.7
+vs exact_all TV 0.4082  max|z| (cells >= 0.5%) 407.0  cells |z|>3: 31 of 33  sum z^2 690379.3
+P(stump): mcmc 0.0226 (SE 0.0002)  exact_cgm 0.0226  exact_all 0.1190
+after [unequal]: 10 runs x 200000 draws, 336 s
+vs exact_cgm TV 0.0039  max|z| (cells >= 0.5%) 2.1  cells |z|>3: 0 of 29  sum z^2 17.9
+vs exact_all TV 0.4069  max|z| (cells >= 0.5%) 889.0  cells |z|>3: 29 of 33  sum z^2 1159313.8
+P(stump): mcmc 0.0225 (SE 0.0001)  exact_cgm 0.0226  exact_all 0.1190
+before [default]: 10 runs x 200000 draws, 333 s
+vs exact_cgm TV 0.1831  max|z| (cells >= 0.5%) 111.4  cells |z|>3: 28 of 29  sum z^2 51573.1
+vs exact_all TV 0.2627  max|z| (cells >= 0.5%) 645.7  cells |z|>3: 31 of 33  sum z^2 484168.2
+P(stump): mcmc 0.0228 (SE 0.0001)  exact_cgm 0.0226  exact_all 0.1190
+before [unequal]: 10 runs x 200000 draws, 343 s
+vs exact_cgm TV 0.2030  max|z| (cells >= 0.5%) 294.0  cells |z|>3: 27 of 29  sum z^2 201859.3
+vs exact_all TV 0.5630  max|z| (cells >= 0.5%) 1903.5  cells |z|>3: 33 of 33  sum z^2 4313355.7
+P(stump): mcmc 0.0050 (SE 0.0001)  exact_cgm 0.0226  exact_all 0.1190
+after [default] vs exact_cgm, pooled (30 runs): TV 0.0025  max|z| 1.3  sum z^2 15.9 over 29 cells

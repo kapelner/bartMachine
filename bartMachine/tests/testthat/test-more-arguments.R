@@ -125,6 +125,7 @@ test_that("bartMachine runs with replace_missing_data_with_x_j_bar", {
 
 test_that("bartMachine runs with impute_missingness_with_rf_impute", {
   skip_if_not_installed("randomForest")
+  skip_if_not_installed("missForest")
   set.seed(BART_TESTS$seed)
   X <- data.frame(matrix(runif(BART_TESTS$small_data_n * 2), ncol = 2))
   X[1:5, 1] <- NA

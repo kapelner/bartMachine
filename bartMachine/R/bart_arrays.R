@@ -42,10 +42,10 @@ bartMachineArr = function(bart_machine, R = 10){
 
 	arr = list()
 	arr[[1]] = bart_machine
-	for (i in 2 : R){
+	for (i in seq_len(R - 1) + 1){ #(2 : R built two extra models when R = 1)
 		arr[[i]] = bart_machine_duplicate(bart_machine)
 	}
-	class(arr) = "bartMarchineArr"
+	class(arr) = "bartMachineArr"
 	arr
 }
 
@@ -103,7 +103,8 @@ bartMachineArr = function(bart_machine, R = 10){
 #' }
 #' @export
 predict_bartMachineArr = function(object, new_data, ...){
-  assert_class(object, "bartMarchineArr")
+  #arrays made before 1.4.5 have the misspelled class "bartMarchineArr"
+  assert(check_class(object, "bartMachineArr"), check_class(object, "bartMarchineArr"), combine = "or")
   assert_data_frame(new_data)
 
 	R = length(object)

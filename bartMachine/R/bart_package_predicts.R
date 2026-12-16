@@ -394,7 +394,8 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = TRUE){
 #' @param ci_conf Confidence level for the credible intervals. The default is 95\%.
 #'
 #' @return
-#' Returns a matrix of the lower and upper bounds of the credible intervals for each observation in \code{new_data}.
+#' Returns a matrix of the lower and upper bounds of the credible intervals for each observation in \code{new_data}, with
+#' columns \code{ci_lower_bd} and \code{ci_upper_bd}.
 #'
 #' @seealso
 #' \code{\link{calc_prediction_intervals}}, \code{\link{bart_machine_get_posterior}}
@@ -430,7 +431,7 @@ calc_credible_intervals = function(bart_machine, new_data, ci_conf = 0.95){
 	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
 	prepared_data = prepare_prediction_data(bart_machine, new_data)
 
-	bart_java_matrix(bart_java_call(.jcall(
+	intervals = bart_java_matrix(bart_java_call(.jcall(
 		bart_machine$java_bart_machine,
 		"[D",
 		"getCredibleIntervalsForPredictionColumnMajor",
@@ -438,6 +439,8 @@ calc_credible_intervals = function(bart_machine, new_data, ci_conf = 0.95){
 		as.double(ci_conf),
 		as.integer(bart_machine_num_cores())
 	), "predicting"), nrow = nrow(prepared_data$data))
+	colnames(intervals) = c("ci_lower_bd", "ci_upper_bd") #the names the columns had before 1.4
+	intervals
 }
 
 ##compute prediction intervals
@@ -460,7 +463,8 @@ calc_credible_intervals = function(bart_machine, new_data, ci_conf = 0.95){
 #' @param num_samples_per_data_point The number of samples taken from the predictive distribution. The default is 1000.
 #'
 #' @return
-#' Returns a matrix of the lower and upper bounds of the prediction intervals for each observation in \code{new_data}.
+#' Returns a matrix of the lower and upper bounds of the prediction intervals for each observation in \code{new_data},
+#' with columns \code{pi_lower_bd} and \code{pi_upper_bd}.
 #'
 #' @references
 #' Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
@@ -506,7 +510,7 @@ calc_prediction_intervals = function(bart_machine, new_data, pi_conf = 0.95, num
 	}
   
 	prepared_data = prepare_prediction_data(bart_machine, new_data)
-	bart_java_matrix(bart_java_call(.jcall(
+	intervals = bart_java_matrix(bart_java_call(.jcall(
 		bart_machine$java_bart_machine,
 		"[D",
 		"getPredictionIntervalsForPredictionColumnMajor",
@@ -515,4 +519,6 @@ calc_prediction_intervals = function(bart_machine, new_data, pi_conf = 0.95, num
 		as.integer(num_samples_per_data_point),
 		as.integer(bart_machine_num_cores())
 	), "predicting"), nrow = nrow(prepared_data$data))
+	colnames(intervals) = c("pi_lower_bd", "pi_upper_bd") #the names the columns had before 1.4
+	intervals
 }

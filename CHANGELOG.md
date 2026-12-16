@@ -108,6 +108,63 @@ R package (details in `bartMachine/NEWS.md`):
 - tests: `test-downstream-interface.R` guards the model fields, functions and Java tree-node members that bartMan and
   bartXViz read.
 
+- **The sampler's tree moves are corrected, so results change for a fixed seed.** The Metropolis-Hastings ratios of
+  grow, prune and change in `bartMachine_g_mh.java` now count only the leaves that can be split. They also include the
+  P(PRUNE) / P(GROW) factor, and the tree prior gives an unsplittable leaf the factor 1. On an enumerable one-tree
+  problem, the total variation distance to the posterior fell from 0.18 to 0.004, and an exact simulation-based
+  calibration is now uniform. The vignette appendix is updated, and `test-mh-tree-proposals.R` fails on the old code.
+  Details are in `calibration/sbc_leafcount/`.
+- New `num_cuts`: split values drawn from a grid of evenly spaced cuts, as in dbarts and BayesTree. It is optional
+  because it helps only with heavy-tailed predictors.
+- New `thin` for MCMC thinning. `bart_machine_convergence_diagnostics()` also reports per-chain Geweke z-scores.
+- New `bart_machine_export()` and `inst/export_format.md`. A base-R reference predictor in
+  `inst/export/reference_predictor.R` reproduces `predict()` exactly from the export.
+- `bartMachineCV()`:
+  - new `alpha_cvs`;
+  - the default classification `k` grid is now `c(0.5, 1, 2)`, since `k_cvs = NULL` picks the grid per task. The
+    old grid nearly always chose `k = 2`; the new one lowered the held-out Brier score by up to 16%.
+- Fixes in what cross-validation and the permutation tests build. These change results when the setting is used:
+  - regression fold models now keep `interaction_constraints`, `num_chains` and `use_xoshiro`;
+  - the permutation-test models keep `interaction_constraints`;
+  - classification `var_selection_by_permute()` builds its null models with the model's own settings, through
+    `bart_machine_duplicate()`.
+- Fix: `get_var_counts_over_chain(type = "trees")` counted at most 2 per predictor, because `Tools.binary_add_arrays`
+  reset the running total at every tree.
+- The Java engine no longer ends the R session. The two `System.exit(0)` calls now throw exceptions, which reach R as
+  errors. The σ² prior's λ now comes from the engine's own accurate chi-squared quantile: commons-math's underflowed
+  for ν ≤ 0.1. Tests are in `test-java-errors.R`, including a scan that fails if `System.exit(` comes back.
+- Smaller fixes:
+  - `linearity_test()` with factors;
+  - `bartMachineArr()`'s class name and its `R = 1` case;
+  - `var_selection_by_permute_cv()` with missingness dummies;
+  - the QQ line of `check_bart_error_assumptions()`;
+  - the interval column names;
+  - `interaction_constraints` with `mem_cache_for_speed = FALSE`.
+- Deprecations ahead of 2.0.0:
+  - `replace_missing_data_with_x_j_bar` and `impute_missingness_with_rf_impute` warn once per session;
+  - `use_xoshiro = TRUE` and `bartMachine.use_gpu` warn that 2.0.0 ignores them. The settings are listed in
+    `SETTINGS_IGNORED_FROM_2_0_0`, and internal builds run silently inside `as_internal_build()`.
+- `DESCRIPTION` requires R >= 4.1.0, as ggplot2 and randomForest do.
+- Documentation:
+  - the vignette is updated to 1.4.5, with every example rerun;
+  - new help sections on the length of the burn-in;
+  - citations corrected in the R, Rd and Java files;
+  - `NEWS.md` for 1.4.5 is slimmed down to one short entry per change.
+
+References and finished work: the new `REFERENCES.md` lists every reference used in the documentation with a DOI.
+The new `FINISHED.md` holds the roadmap items that are done; ticked items move there, so `ROADMAP.md` holds only
+open work.
+
+Calibration additions:
+
+- `bench-missing` gains:
+  - four datasets with real missing values: airquality, pbc, imports85 and Pima.tr2;
+  - four with simulated missingness that depends on the missing value itself or on y (Boston, concrete, ozone).
+- The calibration workflows install randomForest explicitly.
+- `.github/workflows/defaults-study.yml` is new.
+- Exact SBC, longer-chain SBC and the accuracy investigations are in `calibration/`. The `investigate_*/`,
+  `sbc_chains/` and `sbc_exact/` folders are git-ignored.
+
 Roadmap (`ROADMAP.md`): grouped by planned release (1.4.5 to 2.0.0), with the 200-tree calibration results, the
 speed investigations against dbarts and their outcomes, and a new 1.7.0 item for storing the kept trees as flat
 arrays.

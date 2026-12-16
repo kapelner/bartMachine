@@ -1,0 +1,141 @@
+# bartMachine defaults study: which num_trees, num_burn_in, dispersed_starts and num_chains should be the package
+# defaults, judged on accuracy, calibration and convergence on the calibration study's simulations and repository /
+# OpenML-CTR23 datasets. Scripts: calibration/defaults_study.sh (runs calibration/run_study.R once per configuration,
+# without the other BART packages) and calibration/analyze_defaults.R (report and decision rule).
+#
+# 48 configurations: num_trees {50, 200} x num_burn_in {250, 1000} x dispersed_starts {FALSE, TRUE} x num_chains
+# {1, 4, 8} x thin {1, 4}, each keeping 1000 draws in total (thin = 4 runs 4 sweeps per kept draw after burn-in, so
+# its post burn-in sampling takes 4 times as long). One job per component x num_burn_in x dispersed_starts x part
+# (16 x 2 x 2 x 4 = 256 jobs, GitHub's limit for one matrix), the part splitting the rest by cost:
+#   t50      50 trees, thin 1 and 4, chains 1, 4, 8 (6 configurations: 50 trees cost about a quarter of 200)
+#   t200-h1  200 trees, thin 1, chains 1, 4, 8 (3 configurations, as before thinning was added)
+#   t200-h4a 200 trees, thin 4, 1 chain (the single chain runs all 4000 post burn-in sweeps on one core)
+#   t200-h4b 200 trees, thin 4, chains 4 and 8
+# In units of one chain sweep on a 4-core runner at 1000 burn-in, chains 1, 4, 8 cost 2000 + 1250 + 2250 = 5500 at
+# thin 1 and 5000 + 2000 + 3000 at thin 4, so t200-h4a (5000) and t200-h4b (5000) are each about the cost of a t200-h1
+# job (5500; the slowest, bench-large and the other slow components at 200 trees and 1000 burn-in, took an estimated
+# 2.5 to 3.5 hours) and t50 about (5500 + 10000) / 4 = 3900: every job stays well inside the 6-hour job limit. Adding
+# thin as a plain matrix dimension (16 x 2 x 2 x 2 x 2 = 256) would instead put thin 4's 10000 units in one job, about
+# 6 to 6.5 hours for the slowest (10000 / 5500 x 3.5 hours).
+#
+# By hand only; it never opens a pull request. The report is the defaults-report artifact and the run's summary.
+on:
+  workflow_dispatch:
+    inputs:
+      reps:
+        description: 'Replicates per simulated setting (real data always use 10 folds)'
+        default: '20'
+        type: string
+
+name: defaults-study
+
+permissions:
+  contents: read
+
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    name: defaults (${{ matrix.component }}, ${{ matrix.part.name }}, burn-in ${{ matrix.burn_in }}, dispersed ${{ matrix.dispersed }})
+    timeout-minutes: 360  # GitHub's maximum for hosted runners
+    strategy:
+      fail-fast: false
+      matrix:
+        component:
+          - sim-friedman
+          - sim-linear
+          - sim-step
+          - sim-sparse
+          - sim-correlated
+          # sim-highdim in two halves, as in the calibration study
+          - sim-highdim-regression
+          - sim-highdim-classification
+          - sim-hetero
+          - sim-heavytail
+          - bench-small
+          - bench-large
+          - bench-highdim
+          - bench-ctr23-1
+          - bench-ctr23-2
+          - bench-ctr23-3
+          - bench-ctr23-4
+        burn_in: [250, 1000]
+        dispersed: ['FALSE', 'TRUE']
+        part:
+          - {name: t50, num_trees: 50, thin: '1 4', chains: '1 4 8'}
+          - {name: t200-h1, num_trees: 200, thin: '1', chains: '1 4 8'}
+          - {name: t200-h4a, num_trees: 200, thin: '4', chains: '1'}
+          - {name: t200-h4b, num_trees: 200, thin: '4', chains: '4 8'}
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      BART_STUDY_JAVA_XMX: 5g
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - name: Configure Java for R
+        run: sudo R CMD javareconf
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          # no other BART packages: the defaults study runs with --competitors none
+          extra-packages: >-
+            local::../bartMachineJARs, local::., any::randomForest, any::ranger, any::jsonlite, any::foreign
+          dependencies: '"hard"'
+
+      - name: Run ${{ matrix.component }} (${{ matrix.part.name }}, burn-in ${{ matrix.burn_in }}, dispersed ${{ matrix.dispersed }})
+        run: |
+          bash calibration/defaults_study.sh \
+            --component "${{ matrix.component }}" \
+            --num-trees "${{ matrix.part.num_trees }}" \
+            --burn-in "${{ matrix.burn_in }}" \
+            --dispersed "${{ matrix.dispersed }}" \
+            --chains "${{ matrix.part.chains }}" \
+            --thin "${{ matrix.part.thin }}" \
+            --reps "${{ inputs.reps || '20' }}" \
+            --cores "$(nproc)" \
+            --out-dir defaults-results
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: defaults-${{ matrix.component }}-${{ matrix.part.name }}-b${{ matrix.burn_in }}-d${{ matrix.dispersed }}
+          path: defaults-results/*.csv
+          if-no-files-found: warn
+
+  analyze:
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: defaults-*
+          path: results
+
+      - name: Report
+        run: |
+          Rscript calibration/analyze_defaults.R --in results --report defaults-report.md
+          cat defaults-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: defaults-report
+          path: |
+            defaults-report.md
+            defaults-report.csv
+            results/

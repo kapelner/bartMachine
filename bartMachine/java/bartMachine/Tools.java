@@ -440,12 +440,13 @@ public class Tools {
 	}
 
     /**
-     * Adds one array to another after first converting each addend to binary
-     * (1 if the value > 0, 0 otherwise)
+     * Adds the binary version of one array (1 if the value > 0, 0 otherwise) to a running total,
+     * which is added as it is. (Before 1.4.5 the running total was also made binary, so a sum over
+     * many arrays came out as at most 2.)
      * 
-     * @param arr1	The array of first addends
-     * @param arr2	The array of seconds addends
-     * @return		The array of sums of binary valus
+     * @param arr1	The running total
+     * @param arr2	The array whose binary version is added
+     * @return		arr1 + (arr2 > 0)
      */
 	public static int[] binary_add_arrays(int[] arr1, int[] arr2) {
 		int n = arr1.length;
@@ -458,13 +459,12 @@ public class Tools {
 			var v1 = jdk.incubator.vector.IntVector.fromArray(species, arr1, i);
 			var v2 = jdk.incubator.vector.IntVector.fromArray(species, arr2, i);
 			
-			var b1 = v_zero.add(1, v1.compare(jdk.incubator.vector.VectorOperators.GE, 1));
 			var b2 = v_zero.add(1, v2.compare(jdk.incubator.vector.VectorOperators.GE, 1));
 			
-			b1.add(b2).intoArray(sum, i);
+			v1.add(b2).intoArray(sum, i);
 		}
 		for (; i < n; i++){
-			sum[i] = (arr1[i] >= 1 ? 1 : 0) + (arr2[i] >= 1 ? 1 : 0);
+			sum[i] = arr1[i] + (arr2[i] >= 1 ? 1 : 0);
 		}
 		return sum;
 	}

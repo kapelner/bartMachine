@@ -1,0 +1,36 @@
+--- a/calibration/run_study.R
++++ b/calibration/run_study.R
+@@ -262,11 +262,13 @@
+ }
+ 
+ # ---- approximate SBC: f drawn from the BART tree prior ---------------------------------------------------
+-draw_prior_tree <- function(X, alpha = 0.95, beta = 2, sigma_mu) {
++# split probability alpha (1 + d)^-beta (bartMachine's default tree_prior = "cgm"), or alpha * depth_decay^d when
++# depth_decay is given (tree_prior = "exponential")
++draw_prior_tree <- function(X, alpha = 0.95, beta = 2, sigma_mu, depth_decay = NULL) {
+   out <- numeric(nrow(X))
+   grow <- function(idx, depth) {
+     splittable <- which(vapply(X[idx, , drop = FALSE], function(col) length(unique(col)) > 1, logical(1)))
+-    if (length(splittable) > 0 && runif(1) < alpha * (1 + depth)^(-beta)) {
++    if (length(splittable) > 0 && runif(1) < (if (is.null(depth_decay)) alpha * (1 + depth)^(-beta) else alpha * depth_decay^depth)) {
+       j <- splittable[sample.int(length(splittable), 1)]
+       vals <- sort(unique(X[idx, j]))
+       split <- vals[sample.int(length(vals) - 1, 1)]
+--- a/calibration/sbc_tables_vs_direct/sbc_driver.R
++++ b/calibration/sbc_tables_vs_direct/sbc_driver.R
+@@ -9,11 +9,13 @@
+ set_bart_machine_num_cores(cores, verbose = FALSE)
+ NUM_TREES <- 200; BURN_IN <- 250; ITER <- 1000
+ uniform_X <- function(n, p) data.frame(matrix(runif(n * p), n))
+-draw_prior_tree <- function(X, alpha = 0.95, beta = 2, sigma_mu) {
++# split probability alpha (1 + d)^-beta (bartMachine's default tree_prior = "cgm"), or alpha * depth_decay^d when
++# depth_decay is given (tree_prior = "exponential")
++draw_prior_tree <- function(X, alpha = 0.95, beta = 2, sigma_mu, depth_decay = NULL) {
+   out <- numeric(nrow(X))
+   grow <- function(idx, depth) {
+     splittable <- which(vapply(X[idx, , drop = FALSE], function(col) length(unique(col)) > 1, logical(1)))
+-    if (length(splittable) > 0 && runif(1) < alpha * (1 + depth)^(-beta)) {
++    if (length(splittable) > 0 && runif(1) < (if (is.null(depth_decay)) alpha * (1 + depth)^(-beta) else alpha * depth_decay^depth)) {
+       j <- splittable[sample.int(length(splittable), 1)]
+       vals <- sort(unique(X[idx, j]))
+       split <- vals[sample.int(length(vals) - 1, 1)]

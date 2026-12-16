@@ -21,7 +21,8 @@ calc_prediction_intervals(
 \item{num_samples_per_data_point}{The number of samples taken from the predictive distribution. The default is 1000.}
 }
 \value{
-Returns a matrix of the lower and upper bounds of the prediction intervals for each observation in \code{new_data}.
+Returns a matrix of the lower and upper bounds of the prediction intervals for each observation in \code{new_data},
+with columns \code{pi_lower_bd} and \code{pi_upper_bd}.
 }
 \description{
 Generates prediction intervals for \eqn{\hat{y}} for a specified set of observations.

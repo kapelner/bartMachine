@@ -46,6 +46,10 @@ Performs variable selection by cross-validating over the three threshold-based p
 }
 \details{
 See Bleich et al. (2014) for a complete description of the procedures outlined above as well as the corresponding vignette for a brief summary with examples.
+
+Every model built has the \code{interaction_constraints} of \code{bart_machine} (see \code{\link{var_selection_by_permute}}).
+The model of a fold built on the selected variables only keeps the constraints among those variables (a variable not
+selected is dropped from its constraint, and a constraint with no selected variable is dropped).
 }
 \note{
 This function can have substantial run-time. Both regression and classification models are supported.

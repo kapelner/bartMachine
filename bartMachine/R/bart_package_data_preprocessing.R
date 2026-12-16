@@ -105,9 +105,11 @@ pre_process_new_data = function(new_data, bart_machine){
 	imputations = NULL #global namespace?
 	if (bart_machine$impute_missingness_with_rf_impute){
 		#we ahve to impute with missForest since we don't have y's for the test data we want to predict
-		imputations = missForest(rbind(new_data, bart_machine$X), verbose = bart_machine$verbose)$ximp
-		imputations = imputations[1 : nrow(new_data), ]
+		imputations = missForest::missForest(rbind(new_data, bart_machine$X), verbose = bart_machine$verbose)$ximp
+		imputations = imputations[1 : nrow(new_data), , drop = FALSE]
 		colnames(imputations) = paste(colnames(imputations), "_imp", sep = "")
+		#the training data has imputed copies only of the columns that had missing values there
+		imputations = imputations[, colnames(imputations) %in% bart_machine$training_data_features_with_missing_features, drop = FALSE]
 	}
 	
 	#ensure factor levels include training levels to match dummies without binding all rows

@@ -120,9 +120,8 @@ public class bartMachineClassification extends bartMachineRegression implements 
 //			System.out.println("       u = " + u + ", g_x_i = " + g_x_i + ", p_i = " + p_i + ", (1 - u) * p_i = " + ((1 - u) * p_i) + ", (1 - u) * p_i + u = " + ((1 - u) * p_i + u));
 			return g_x_i - StatUtil.getInvCDF((1 - u) * p_i + u);
 		}
-		System.err.println("SampleZi RESPONSE NOT ZERO / ONE");
-		System.exit(0);
-		return -1;
+		//never end the JVM (and with it the R session): throw, so the caller gets a catchable error
+		throw new IllegalStateException("classification response must be 0 or 1 but is " + y_i);
 	}
 
 	/** A dummy value for the unused sigsq's in binary classification BART */

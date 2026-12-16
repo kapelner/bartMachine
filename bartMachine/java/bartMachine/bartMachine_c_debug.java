@@ -60,10 +60,23 @@ public abstract class bartMachine_c_debug extends bartMachine_b_hyperparams impl
 	 * @return			The depths of all <code>num_trees</code> trees for each Gibbs sample specified
 	 */
 	public int[][] getDepthsForTrees(int n_g_i, int n_g_f){
-		int[][] all_depths = new int[n_g_f - n_g_i][num_trees];
-		for (int g = n_g_i; g < n_g_f; g++){
+		return getDepthsForTrees(n_g_i, n_g_f, 1);
+	}
+	
+	/**
+	 * Queries the depths of the <code>num_trees</code> trees of every <code>step</code>-th Gibbs sample in a range
+	 * (with thinning, the kept samples)
+	 * 
+	 * @param n_g_i		The Gibbs sample number to start querying
+	 * @param n_g_f		The Gibbs sample number (+1) to stop querying
+	 * @param step		The step between the Gibbs samples queried
+	 * @return			The depths of all <code>num_trees</code> trees for each Gibbs sample specified
+	 */
+	public int[][] getDepthsForTrees(int n_g_i, int n_g_f, int step){
+		int[][] all_depths = new int[Math.max(0, (n_g_f - n_g_i + step - 1) / step)][num_trees];
+		for (int g = n_g_i; g < n_g_f; g += step){
 			for (int t = 0; t < num_trees; t++){
-				all_depths[g - n_g_i][t] = gibbs_samples_of_bart_trees[g][t].deepestNode();
+				all_depths[(g - n_g_i) / step][t] = gibbs_samples_of_bart_trees[g][t].deepestNode();
 			}
 		}
 		return all_depths;
@@ -77,10 +90,23 @@ public abstract class bartMachine_c_debug extends bartMachine_b_hyperparams impl
 	 * @return			The number of nodes of all <code>num_trees</code> trees for each Gibbs sample specified
 	 */
 	public int[][] getNumNodesAndLeavesForTrees(int n_g_i, int n_g_f){
-		int[][] all_new_nodes = new int[n_g_f - n_g_i][num_trees];
-		for (int g = n_g_i; g < n_g_f; g++){
+		return getNumNodesAndLeavesForTrees(n_g_i, n_g_f, 1);
+	}
+	
+	/**
+	 * Queries the number of nodes (terminal and non-terminal) in the <code>num_trees</code> trees of every
+	 * <code>step</code>-th Gibbs sample in a range (with thinning, the kept samples)
+	 * 
+	 * @param n_g_i		The Gibbs sample number to start querying
+	 * @param n_g_f		The Gibbs sample number (+1) to stop querying
+	 * @param step		The step between the Gibbs samples queried
+	 * @return			The number of nodes of all <code>num_trees</code> trees for each Gibbs sample specified
+	 */
+	public int[][] getNumNodesAndLeavesForTrees(int n_g_i, int n_g_f, int step){
+		int[][] all_new_nodes = new int[Math.max(0, (n_g_f - n_g_i + step - 1) / step)][num_trees];
+		for (int g = n_g_i; g < n_g_f; g += step){
 			for (int t = 0; t < num_trees; t++){
-				all_new_nodes[g - n_g_i][t] = gibbs_samples_of_bart_trees[g][t].numNodesAndLeaves();
+				all_new_nodes[(g - n_g_i) / step][t] = gibbs_samples_of_bart_trees[g][t].numNodesAndLeaves();
 			}
 		}
 		return all_new_nodes;

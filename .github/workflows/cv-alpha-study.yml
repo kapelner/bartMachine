@@ -1,0 +1,127 @@
+# alpha_cvs study (ROADMAP 1.4.5, "Tuning (bartMachineCV)", alpha_cvs): does adding alpha = 0.3 to bartMachineCV's grid
+# help? Runs the calibration study's bartMachineCV shards (calibration/run_study.R --component <name>-cv, the
+# replicates / folds the other BART packages run on) twice, with the same seeds and so the same data and folds:
+#   default  bartMachineCV as in the calibration study (alpha_cvs not passed: alpha = 0.95 only; 9 regression settings)
+#   variant  BART_STUDY_CV_ALPHAS = inputs.alphas (default "0.95,0.3") passed as alpha_cvs (18 regression settings),
+#            recording the alpha chosen (alpha_bartmachinecv)
+# Rows are labelled by BART_STUDY_CONFIG (the "config" column). calibration/investigate_alpha_cvs/analyze_ci.R pairs
+# the arms: how often CV picks the other alpha, the paired RMSE ratio (simulations against f, real data against y),
+# credible-interval coverage of f, prediction-interval coverage, Brier score and fit time.
+#
+# By hand only; it never opens a pull request and does not touch calibration/REPORT.md. The report is the
+# cv-alpha-report artifact and the run's summary.
+on:
+  workflow_dispatch:
+    inputs:
+      alphas:
+        description: 'alpha_cvs of the variant arm (comma list)'
+        default: '0.95,0.3'
+        type: string
+      reps:
+        description: 'Replicates per simulated setting (capped by run_study.R at --competitor-reps, 10)'
+        default: '10'
+        type: string
+
+name: cv-alpha-study
+
+permissions:
+  contents: read
+
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    name: cv-alpha (${{ matrix.component }}, ${{ matrix.arm }})
+    timeout-minutes: 360  # GitHub's maximum for hosted runners
+    strategy:
+      fail-fast: false
+      matrix:
+        component:
+          - sim-friedman-cv
+          - sim-linear-cv
+          - sim-step-cv
+          - sim-sparse-cv
+          - sim-correlated-cv
+          # sim-highdim in two halves: the variant's doubled grid at p = 300 could outlast the 6-hour job limit
+          - sim-highdim-regression-cv
+          - sim-highdim-classification-cv
+          - sim-hetero-cv
+          - sim-heavytail-cv
+          - bench-small-cv
+          - bench-large-cv
+          - bench-highdim-cv
+          - bench-missing-cv
+          - bench-letters-cv
+        arm: [default, variant]
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      BART_STUDY_JAVA_XMX: 5g
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - name: Configure Java for R
+        run: sudo R CMD javareconf
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          extra-packages: >-
+            local::../bartMachineJARs, local::., any::randomForest, any::ranger, any::jsonlite, any::foreign
+          dependencies: '"hard"'
+
+      - name: Run ${{ matrix.component }} (${{ matrix.arm }})
+        run: |
+          if [ "${{ matrix.arm }}" = variant ]; then
+            export BART_STUDY_CV_ALPHAS="${{ inputs.alphas }}"
+            export BART_STUDY_CONFIG="variant"
+          else
+            export BART_STUDY_CONFIG="default"
+          fi
+          Rscript calibration/run_study.R \
+            --component "${{ matrix.component }}" \
+            --reps "${{ inputs.reps || '10' }}" \
+            --cores "$(nproc)" \
+            --out "cv-alpha-${{ matrix.component }}-${{ matrix.arm }}.csv"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cv-alpha-${{ matrix.component }}-${{ matrix.arm }}
+          path: cv-alpha-${{ matrix.component }}-${{ matrix.arm }}.csv
+          if-no-files-found: warn
+
+  analyze:
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cv-alpha-*
+          path: results
+
+      - name: Report
+        run: |
+          Rscript calibration/investigate_alpha_cvs/analyze_ci.R --in results --report cv-alpha-report.md
+          cat cv-alpha-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cv-alpha-report
+          path: |
+            cv-alpha-report.md
+            results/

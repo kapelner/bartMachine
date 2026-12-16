@@ -34,7 +34,7 @@ test_that("Tools array arithmetic matches base R for every vector/tail split", {
     expect_equal(tools_j("[I", "add_arrays", rJava::.jarray(ia), rJava::.jarray(ib)), ia + ib)
     expect_equal(
       tools_j("[I", "binary_add_arrays", rJava::.jarray(ia - 3L), rJava::.jarray(ib)),
-      as.integer(ia - 3L >= 1L) + as.integer(ib >= 1L)
+      (ia - 3L) + as.integer(ib >= 1L) #the running total is kept; only the second array is made binary
     )
 
     weighted <- rJava::.jarray(a)

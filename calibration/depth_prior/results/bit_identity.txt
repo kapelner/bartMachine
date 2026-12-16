@@ -1,0 +1,7 @@
+reg_default : yhat TRUE pred TRUE post TRUE sig TRUE ci TRUE pi TRUE vc TRUE mh TRUE depth TRUE nodes TRUE 
+reg_chains : yhat TRUE pred TRUE post TRUE sig TRUE ci TRUE pi TRUE vc TRUE mh TRUE depth TRUE nodes TRUE 
+reg_dispersed : yhat TRUE pred TRUE post TRUE sig TRUE ci TRUE pi TRUE vc TRUE mh TRUE depth TRUE nodes TRUE 
+reg_ab : yhat TRUE pred TRUE post TRUE sig TRUE ci TRUE pi TRUE vc TRUE mh TRUE depth TRUE nodes TRUE 
+cls : yhat TRUE pred TRUE post TRUE sig TRUE ci TRUE pi TRUE vc TRUE mh TRUE depth TRUE nodes TRUE 
+reg_200trees : yhat TRUE pred TRUE post TRUE sig TRUE ci TRUE pi TRUE vc TRUE mh TRUE depth TRUE nodes TRUE 
+all identical: TRUE 

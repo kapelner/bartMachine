@@ -40,6 +40,17 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	protected int num_chains = 0;
 	/** start every Gibbs chain from trees drawn from the tree prior instead of from stumps (see bartMachine_d_init#GrowTreeFromPrior) */
 	protected boolean dispersed_starts = false;
+	/** 
+	 * the number of cuts of the uniform split point grid of each predictor (see bartMachine_a_base#setNumCuts); 0 (the
+	 * default, and the value in models saved before this setting existed) means the node's distinct values
+	 */
+	protected int num_cuts = 0;
+	/** 
+	 * the thinning: each chain keeps only the last of every <code>thin</code> Gibbs samples after burn-in, so it runs 
+	 * <code>thin</code> times as many iterations after burn-in for the same number of kept samples (see {@link #setThin}).
+	 * 0, the value in models saved before this setting existed, means 1 (no thinning), see {@link #getThin}.
+	 */
+	protected int thin = 1;
 	/** the number of trees in this BART model on all Gibbs chains */
 	protected int num_trees = 50; //default
 	
@@ -54,7 +65,10 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	protected int num_gibbs_burn_in = 250; //default
 	/** the total number of gibbs samples where each chain gets a number of burn-in and then the difference from the total divided by <code>numChains()</code> */ 
 	protected int num_gibbs_total_iterations = 1250; //default
-	/** the total number of Gibbs samples for each of the <code>numChains()</code> chains */
+	/** 
+	 * the total number of Gibbs samples for each of the <code>numChains()</code> chains: the burn-in and then 
+	 * <code>getThin()</code> times the chain's number of kept samples, {@link #numKeptSamplesPerChain}
+	 */
 	protected int total_iterations_multithreaded;
 
 	/** The probability vector that samples covariates for selecting split rules */
@@ -116,7 +130,31 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	 */
 	public void setNumGibbsTotalIterations(int num_gibbs_total_iterations){
 		this.num_gibbs_total_iterations = num_gibbs_total_iterations;
-		total_iterations_multithreaded = num_gibbs_burn_in + (int)Math.ceil((num_gibbs_total_iterations - num_gibbs_burn_in) / (double) numChains());
+		total_iterations_multithreaded = num_gibbs_burn_in + getThin() * (int)Math.ceil((num_gibbs_total_iterations - num_gibbs_burn_in) / (double) numChains());
+	}
+	
+	/** @return	The thinning (see {@link #setThin}); 1 for models saved before thinning existed */
+	public int getThin(){
+		return thin > 0 ? thin : 1;
+	}
+	
+	/** 
+	 * @return	The number of samples each chain keeps after burn-in, <code>numSamplesAfterBurning() / numChains()</code>
+	 * 			rounded up (the pooled chain keeps the first <code>numSamplesAfterBurning()</code> of them, see
+	 * 			{@link #ConstructBurnedChainForTreesAndOtherInformation}). A chain runs <code>getThin()</code> times as
+	 * 			many iterations after burn-in.
+	 */
+	public int numKeptSamplesPerChain(){
+		return (total_iterations_multithreaded - num_gibbs_burn_in) / getThin();
+	}
+	
+	/** 
+	 * @param j	The index of a kept sample of a chain (0, ..., numKeptSamplesPerChain() - 1)
+	 * @return	The index of its Gibbs iteration in the chain: the last of the j-th block of <code>getThin()</code> 
+	 * 			iterations after burn-in (see bartMachine_e_gibbs_base#sampleIsKept)
+	 */
+	protected int keptSampleIteration(int j){
+		return num_gibbs_burn_in + (j + 1) * getThin() - 1;
 	}
 	
 	/** 
@@ -173,6 +211,8 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		bart.setFlushIndicesToSaveRAM(flush_indices_to_save_ram);
 		bart.setUseXoshiro(use_xoshiro);
 		bart.setDispersedStarts(dispersed_starts);
+		bart.setNumCuts(num_cuts);
+		bart.setThin(getThin());
 		
 		//set features
 		if (cov_split_prior != null){
@@ -192,7 +232,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		bart.tree_illust = tree_illust;
 		//have the chain accumulate its share of the in-sample posterior predictions (see ConstructBurnedChainForTreesAndOtherInformation)
 		if (compute_in_sample_posterior_mean){
-			int num_samples_per_chain = total_iterations_multithreaded - num_gibbs_burn_in;
+			int num_samples_per_chain = numKeptSamplesPerChain();
 			int num_samples_to_accumulate = Math.max(0, Math.min(num_samples_per_chain, numSamplesAfterBurning() - t * num_samples_per_chain));
 			bart.setInSampleAccumulation(num_samples_to_accumulate);
 		}
@@ -295,16 +335,17 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		if (verbose){
 			System.out.print("burning and aggregating chains from all threads... ");
 		}
-		//go through each chain (in chain order) and get the tail and put them together
+		//go through each chain (in chain order) and get the kept samples after burn-in and put them together
+		final int num_kept_per_chain = numKeptSamplesPerChain();
 		for (int t = 0; t < numChains(); t++){
 			bartMachineRegression bart_model = bart_gibbs_chain_threads[t];
-			for (int i = num_gibbs_burn_in; i < total_iterations_multithreaded; i++){
-				int offset = t * (total_iterations_multithreaded - num_gibbs_burn_in);
-				int g = offset + (i - num_gibbs_burn_in);
+			for (int j = 0; j < num_kept_per_chain; j++){
+				int offset = t * num_kept_per_chain;
+				int g = offset + j;
 				if (g >= numSamplesAfterBurning()){
 					break;
 				}
-				gibbs_samples_of_bart_trees_after_burn_in[g] = bart_model.gibbs_samples_of_bart_trees[i];
+				gibbs_samples_of_bart_trees_after_burn_in[g] = bart_model.gibbs_samples_of_bart_trees[keptSampleIteration(j)];
 			}			
 		}
 		if (verbose){
@@ -1168,7 +1209,9 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	 * The record of the error variance draws (untransformed): the first chain's whole record (its starting value, its
 	 * burn-in, its share of the post burn-in iterations and one final draw whose trees are not kept), followed by every
 	 * other chain's full share of the post burn-in iterations. Its length is therefore
-	 * <code>1 + num_gibbs_burn_in + numChains() * (total_iterations_multithreaded - num_gibbs_burn_in)</code>. See
+	 * <code>1 + num_gibbs_burn_in + numChains() * (total_iterations_multithreaded - num_gibbs_burn_in)</code>. With
+	 * thinning (see {@link #setThin}) every iteration is recorded, also those whose trees are thinned out, so a chain's
+	 * share of the post burn-in iterations is <code>getThin() * numKeptSamplesPerChain()</code> long. See
 	 * {@link #getGibbsSamplesSigsqsAfterBurnIn} for the draws that go with the kept trees.
 	 *
 	 * @return	The record of the error variance draws described above
@@ -1198,16 +1241,16 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	 */
 	public double[] getGibbsSamplesSigsqsAfterBurnIn(){
 		int num_samples_after_burn_in = numSamplesAfterBurning();
-		int num_samples_per_chain = total_iterations_multithreaded - num_gibbs_burn_in;
+		int num_samples_per_chain = numKeptSamplesPerChain();
 		double[] sigsqs_after_burn_in = new double[num_samples_after_burn_in];
 		for (int t = 0; t < numChains(); t++){
 			double[] chain_sigsqs = bart_gibbs_chain_threads[t].getGibbsSamplesSigsqs();
-			for (int i = num_gibbs_burn_in; i < total_iterations_multithreaded; i++){
-				int g = t * num_samples_per_chain + (i - num_gibbs_burn_in);
+			for (int j = 0; j < num_samples_per_chain; j++){
+				int g = t * num_samples_per_chain + j;
 				if (g >= num_samples_after_burn_in){
 					break;
 				}
-				sigsqs_after_burn_in[g] = chain_sigsqs[i];
+				sigsqs_after_burn_in[g] = chain_sigsqs[keptSampleIteration(j)];
 			}
 		}
 		return sigsqs_after_burn_in;
@@ -1228,7 +1271,8 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	}
 	
 	/**
-	 * Returns a record of Metropolis-Hastings acceptances or rejections for all trees after burn-in
+	 * Returns a record of Metropolis-Hastings acceptances or rejections for all trees after burn-in, for every Gibbs
+	 * iteration of the chain (with thinning, also those whose trees are thinned out)
 	 * 
 	 * @param thread_num	Which Gibbs chain's (1, ..., numChains()) acceptance / rejection record should be returned
 	 * @return				Yes/No's for acceptances for all Gibbs samples further indexed by tree
@@ -1379,23 +1423,25 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	}
 	
 	/**
-	 * After burn in, find the depth (greatest generation of a terminal node) of each tree for each Gibbs sample
+	 * After burn in, find the depth (greatest generation of a terminal node) of each tree for each kept Gibbs sample
+	 * (with thinning, see {@link #setThin}, only the kept samples have trees)
 	 * 
 	 * @param thread_num	which Gibbs chain (1, ..., numChains()) to return results for
 	 * @return				for each Gibbs chain return a vector of depths for all <code>num_trees</code> chains
 	 */
 	public int[][] getDepthsForTreesInGibbsSampAfterBurnIn(int thread_num){
-		return bart_gibbs_chain_threads[thread_num - 1].getDepthsForTrees(num_gibbs_burn_in, total_iterations_multithreaded);
+		return bart_gibbs_chain_threads[thread_num - 1].getDepthsForTrees(keptSampleIteration(0), total_iterations_multithreaded, getThin());
 	}	
 	
 	/**
-	 * After burn in, return the number of total nodes (internal plus terminal) of each tree for each Gibbs sample
+	 * After burn in, return the number of total nodes (internal plus terminal) of each tree for each kept Gibbs sample
+	 * (with thinning, see {@link #setThin}, only the kept samples have trees)
 	 * 
 	 * @param thread_num	which Gibbs chain (1, ..., numChains()) to return results for
 	 * @return				for each Gibbs chain return a vector of number of nodes for all <code>num_trees</code> chains
 	 */
 	public int[][] getNumNodesAndLeavesForTreesInGibbsSampAfterBurnIn(int thread_num){
-		return bart_gibbs_chain_threads[thread_num - 1].getNumNodesAndLeavesForTrees(num_gibbs_burn_in, total_iterations_multithreaded);
+		return bart_gibbs_chain_threads[thread_num - 1].getNumNodesAndLeavesForTrees(keptSampleIteration(0), total_iterations_multithreaded, getThin());
 	}
 	
 	public void setData(ArrayList<double[]> X_y){
@@ -1518,6 +1564,42 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		this.dispersed_starts = dispersed_starts;
 	}
 	
+	/**
+	 * Draw split values from a uniform grid of <code>num_cuts</code> evenly spaced cuts over each predictor's training 
+	 * range instead of from the node's distinct values (see bartMachine_a_base#setNumCuts and 
+	 * bartMachineTreeNode#pickRandomSplitValue).
+	 * 
+	 * @param num_cuts	The number of cuts per predictor, or 0 for the node's distinct values (the default)
+	 */
+	public void setNumCuts(int num_cuts){
+		if (num_cuts < 0){
+			throw new IllegalArgumentException("num_cuts must be positive (or 0 for the node's distinct values)");
+		}
+		this.num_cuts = num_cuts;
+	}
+	
+	/** @return	The number of cuts of the uniform split point grid, 0 if the split values are the nodes' distinct values (see {@link #setNumCuts}) */
+	public int getNumCuts(){
+		return num_cuts;
+	}
+	
+	/**
+	 * Sets the thinning: after burn-in, each Gibbs chain runs <code>thin</code> iterations per kept sample and keeps
+	 * only the last of them, so the number of kept samples (and the memory and prediction cost) stay the same while
+	 * each chain runs <code>thin</code> times as many iterations after burn-in. The other iterations are sampled like
+	 * burn-in iterations and their trees are dropped. With a seed, the kept samples are those of the same iterations
+	 * of the chains without thinning. Set it after the number of chains (it recomputes the iterations per chain).
+	 * 
+	 * @param thin	The thinning (1, the default, keeps every iteration after burn-in)
+	 */
+	public void setThin(int thin){
+		if (thin < 1){
+			throw new IllegalArgumentException("thin must be at least 1");
+		}
+		this.thin = thin;
+		setNumGibbsTotalIterations(num_gibbs_total_iterations);
+	}
+	
 	public void setMemCacheForSpeed(boolean mem_cache_for_speed){
 		this.mem_cache_for_speed = mem_cache_for_speed;
 	}
@@ -1538,6 +1620,60 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	/** Must be implemented, but does nothing */
 	public void StopBuilding() {}	
 	
+	/**
+	 * The trees of every sample after burn-in as flat arrays, for bart_machine_export in R (read-only: nothing is
+	 * changed). Tree <code>g * num_trees + m</code> is tree <code>m</code> of post burn-in sample <code>g</code> (both
+	 * 0-based, samples in the pooled chain order of {@link #ConstructBurnedChainForTreesAndOtherInformation}); its nodes
+	 * are at positions <code>tree_start[k], ..., tree_start[k + 1] - 1</code>, written by
+	 * {@link bartMachineTreeNode#writeFlat}. All arrays are doubles so that R gets them in one call; the integer
+	 * entries are exact.
+	 *
+	 * @return	Seven arrays: tree_start (length samples x trees + 1, the last entry the number of nodes), then per node
+	 * 			split_attribute, split_value, missing_right, left_child, right_child, leaf_value
+	 */
+	public double[][] getKeptTreesFlat(){
+		final int num_samples = numSamplesAfterBurning();
+		final int num_trees_all = num_samples * num_trees;
+		double[] tree_start = new double[num_trees_all + 1];
+		int total = 0;
+		for (int g = 0; g < num_samples; g++){
+			for (int m = 0; m < num_trees; m++){
+				tree_start[g * num_trees + m] = total;
+				total += gibbs_samples_of_bart_trees_after_burn_in[g][m].numNodesAndLeaves();
+			}
+		}
+		tree_start[num_trees_all] = total;
+		double[] split_attribute = new double[total];
+		double[] split_value = new double[total];
+		double[] missing_right = new double[total];
+		double[] left_child = new double[total];
+		double[] right_child = new double[total];
+		double[] leaf_value = new double[total];
+		for (int g = 0; g < num_samples; g++){
+			for (int m = 0; m < num_trees; m++){
+				int k = g * num_trees + m;
+				int written = gibbs_samples_of_bart_trees_after_burn_in[g][m].writeFlat((int) tree_start[k],
+						split_attribute, split_value, missing_right, left_child, right_child, leaf_value);
+				if (written != (int) (tree_start[k + 1] - tree_start[k])){
+					throw new IllegalStateException("tree " + k + " has " + written + " nodes, expected " + (int) (tree_start[k + 1] - tree_start[k]));
+				}
+			}
+		}
+		return new double[][]{tree_start, split_attribute, split_value, missing_right, left_child, right_child, leaf_value};
+	}
+
+	/**
+	 * The range of the training response that regression trees are scaled to, as the engine holds it (read-only; for
+	 * bart_machine_export). Models saved by old releases, which sent the training data to Java as text, can hold values
+	 * that differ in the last digits from the response the R object keeps.
+	 *
+	 * @return	{y_min, y_max}
+	 */
+	public double[] getResponseRange(){
+		bartMachineRegression first_bart = bart_gibbs_chain_threads[0];
+		return new double[]{first_bart.getY_min(), first_bart.getY_max()};
+	}
+
 	public bartMachineTreeNode[] extractRawNodeInformation(int g){
 		bartMachineTreeNode[] all_trees = new bartMachineTreeNode[num_trees];
 		for (int m = 0; m < num_trees; m++) {
@@ -1626,14 +1762,29 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	 * 
 	 * @param sampleVarY	The estimate of the variance of the transformed response that sets the prior on the error variance 
 	 * 						(see {@link #setSampleVarY}), or null to have the build use the sample variance of its transformed response
+	 * The build has this model's interaction constraints and one chain (the builds of the permutation tests).
 	 */
 	private bartMachineRegressionMultThread buildPermuteBartMachine(
 			ArrayList<double[]> data, int numTrees, int numBurnIn, int numTotal, Integer buildSeed, Double sampleVarY) {
+		return buildBartMachineOnRecords(data, numTrees, numBurnIn, numTotal, buildSeed, sampleVarY, false);
+	}
+
+	/** 
+	 * As {@link #buildPermuteBartMachine(ArrayList, int, int, int, Integer, Double)}: the build always gets this model's 
+	 * interaction constraints (if any). If <code>asThisModel</code>, it also gets this model's number of Gibbs chains if 
+	 * they were set (see {@link #setNumChains}), which then run one after another on the build's single core (a 
+	 * cross-validation fold model is built like the model of all the data). Otherwise the build has one chain.
+	 */
+	private bartMachineRegressionMultThread buildBartMachineOnRecords(
+			ArrayList<double[]> data, int numTrees, int numBurnIn, int numTotal, Integer buildSeed, Double sampleVarY,
+			boolean asThisModel) {
 		bartMachineRegressionMultThread bart = new bartMachineRegressionMultThread();
 		bart.setNumCores(1);
+		if (asThisModel && num_chains > 0) bart.setNumChains(num_chains); //right after the number of cores
 		bart.setNumTrees(numTrees);
 		bart.setNumGibbsBurnIn(numBurnIn);
 		bart.setNumGibbsTotalIterations(numTotal);
+		bart.setThin(getThin());
 		bart.setAlpha(alpha);
 		bart.setBeta(beta);
 		bart.setK(hyper_k);
@@ -1645,9 +1796,12 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		bart.setFlushIndicesToSaveRAM(flush_indices_to_save_ram);
 		bart.setUseXoshiro(use_xoshiro);
 		bart.setDispersedStarts(dispersed_starts);
+		bart.setNumCuts(num_cuts);
 		if (buildSeed != null) bart.setSeed(buildSeed);
 		if (cov_split_prior != null) bart.setCovSplitPrior(cov_split_prior);
 		if (sampleVarY != null) bart.setSampleVarY(sampleVarY);
+		//the chains of the build share this model's (read-only) constraints, as this model's chains do
+		if (interaction_constraints != null) bart.interaction_constraints = interaction_constraints;
 		bart.setVerbose(false);
 		bart.setData(data);
 		bart.Build();
@@ -1795,7 +1949,9 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	 * Run k-fold cross-validation entirely in Java.
 	 *
 	 * Builds one BART model per fold in parallel, predicts the held-out records,
-	 * and assembles the full-length out-of-fold prediction vector.
+	 * and assembles the full-length out-of-fold prediction vector. Each fold model has the settings of this model, 
+	 * including its interaction constraints and, if set, its number of Gibbs chains (run one after another on the 
+	 * fold's thread); with no number of chains set, a fold model has one chain.
 	 *
 	 * @param foldAssignments  1-based fold label for every training observation (length n)
 	 * @param kFolds           number of folds
@@ -1826,10 +1982,11 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 						trainData.add(Arrays.copyOf(orig, p + 1));
 					}
 				}
-				//the fold model trains on n_fold < n records and draws its variance directly with df = nu + n_fold
+				//the fold model trains on n_fold < n records and draws its variance directly with df = nu + n_fold; it has this 
+				//model's interaction constraints and (if set) number of chains
 				bartMachineRegressionMultThread bart =
-						buildPermuteBartMachine(trainData, num_trees,
-								num_gibbs_burn_in, num_gibbs_total_iterations, buildSeed, foldSampleVarY[foldId - 1]);
+						buildBartMachineOnRecords(trainData, num_trees,
+								num_gibbs_burn_in, num_gibbs_total_iterations, buildSeed, foldSampleVarY[foldId - 1], true);
 				double[][] testRecords = new double[testIdx.size()][p];
 				for (int k = 0; k < testIdx.size(); k++) {
 					System.arraycopy(X_y.get(testIdx.get(k)), 0, testRecords[k], 0, p);

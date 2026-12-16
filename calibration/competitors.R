@@ -14,11 +14,14 @@
 #                   sigma), so that the between-chain R-hat and ESS can be computed (convergence_from_draws())
 # A 95% prediction interval is then the 2.5% and 97.5% quantiles of f_draws[, s] + sigma[s] * N(0, 1).
 #
-# Settings matched to bartMachine where the package exposes them (NUM_TREES = 200 trees, 250 burn-in, 1000 kept draws,
-# the seed);
-# everything else is left at the package's default. Every package runs the same chain design as bartMachine, which runs
-# one chain per core: `cores` chains (4 on the CI runners), each with its own 250 burn-in iterations, sharing the 1000
-# kept draws (250 per chain on 4 cores). dbarts, flexBART and stochtree run their chains natively; BART and BayesTree,
+# Settings matched to bartMachine where the package exposes them: run_study.R's NUM_TREES trees, BURN_IN burn-in
+# iterations, ITER kept draws, NUM_CHAINS chains and THIN thinning (200, 250, 1000, 4 and 1 in the calibration study),
+# and the seed. With THIN = k every package keeps the same ceiling(ITER / chains) draws per chain and runs k times that
+# many iterations after burn-in (each package's own thinning argument, below; all default to 1).
+# Every package reads the same variables, so a change to bartMachine's settings there (or in a defaults study) applies
+# to all of them. Everything else is left at the package's default; the one bartMachine setting the others cannot
+# match is dispersed_starts, which has no counterpart in them. Every package runs the same chain design as bartMachine:
+# NUM_CHAINS chains, each with its own BURN_IN burn-in iterations, sharing the ITER kept draws (250 per chain). dbarts, flexBART and stochtree run their chains natively; BART and BayesTree,
 # which have no usable multi-chain option here, run the chains one after another with different seeds and pool the
 # draws. stochtree's grow-from-root warm-start sweeps are turned off (num_gfr = 0) so that its burn-in matches too.
 # With a single short chain, the packages that ran one chain under-covered and were less accurate in the first full
@@ -35,14 +38,20 @@
 # Packages that fit a different model class were tried and removed: bartisan (soft decision rules; on smooth f its
 # RMSE was about 40% lower in every one of 40 paired replicates, a modelling difference), ridgeBART (ridge-function
 # leaves), stan4bart (requires an added linear part) and AddiVortes (Voronoi tessellations instead of trees).
-#   BART       wbart / pbart: ntree 200, nskip 250, ndpost 1000 / chains, `cores` chains run sequentially (seed + chain).
+#   BART       wbart / pbart: ntree 200, nskip 250, ndpost 1000 / chains (kept), keepevery THIN, NUM_CHAINS chains run
+#              sequentially (seed + chain). wbart's sigma holds every iteration (nskip + ndpost x keepevery), so the
+#              draws that go with the kept ones are taken from it.
 #              Not mc.wbart: its forked chains deadlocked inside the study's process (a fork of a process running a JVM
 #              and OpenMP threads)
-#   dbarts     bart(): ntree 200, nskip 250, nchain = cores chains of ceiling(1000 / cores) draws, nthread = cores, seed
-#   BayesTree  bart(): ntree 200, nskip 250, ndpost 1000 / chains, `cores` chains run sequentially (seed + chain)
-#   stochtree  bart(): num_trees 200, num_gfr 0 (no warm start), num_burnin 250 and num_mcmc 1000 / chains per chain,
-#              num_chains = cores, num_threads = cores, random_seed
-#   flexBART   flexBART(y ~ bart(.)): M_vec 200, burn 250 and nd 1000 / chains per chain, n.chains = cores, set.seed;
+#   dbarts     bart(): ntree 200, nskip 250, nchain = NUM_CHAINS chains of ceiling(1000 / chains) kept draws (ndpost is
+#              the number of iterations after burn-in, ndpost / keepevery are kept: ndpost = THIN x that, keepevery THIN),
+#              nthread = min(chains, cores), seed
+#   BayesTree  bart(): ntree 200, nskip 250, ndpost THIN x 1000 / chains and keepevery THIN (ndpost / keepevery kept, as
+#              in dbarts), NUM_CHAINS chains run sequentially (seed + chain)
+#   stochtree  bart(): num_trees 200, num_gfr 0 (no warm start), num_burnin 250 and num_mcmc 1000 / chains (kept) per chain,
+#              keep_every THIN (general_params), num_chains = NUM_CHAINS, num_threads = cores, random_seed
+#   flexBART   flexBART(y ~ bart(.)): M_vec 200, burn 250 and nd 1000 / chains (kept) per chain, thin THIN,
+#              n.chains = NUM_CHAINS, set.seed;
 #              sparse = FALSE
 #              (uniform splitting, as bartMachine): its default Dirichlet (DART) prior had not settled after 250
 #              burn-in at p = 300 (sigma about 4.9 against a true 1, RMSE 2.5x the others)
@@ -50,14 +59,24 @@
 # bartMachineCV, bartMachine with its hyperparameters chosen by 5-fold cross-validation on the training data only, is
 # fit through the same interface so that it lands in the same tables, but only in the separate <component>-cv shards
 # (run_study.R): bartMachineCV(num_tree_cvs = 200, the default grid of k in 2, 3, 5 and, for regression, (nu, q) in
-# (3, 0.9), (3, 0.99), (10, 0.75)), 250 burn-in, 1000 draws, dispersed starts (DISPERSED_STARTS) as for bartMachine,
-# the seed. Unlike the packages above it is tuned, so it
+# (3, 0.9), (3, 0.99), (10, 0.75)), 250 burn-in, 1000 draws, dispersed starts (DISPERSED_STARTS) and thinning (THIN) as
+# for bartMachine, the seed. Unlike the packages above it is tuned, so it
 # answers whether a tuned bartMachine beats the others at their defaults, not an implementation comparison. Its 45
 # (regression) or 15 (classification) cross-validation fits are inside its timed wall-clock.
+# Study variant (ROADMAP "alpha_cvs"; .github/workflows/cv-alpha-study.yml): BART_STUDY_CV_ALPHAS, a comma list such as
+# "0.95,0.3", is passed to bartMachineCV as alpha_cvs (cross-validating the tree prior's root split probability too, so
+# the grid doubles), and the alpha it picks is recorded as alpha_bartmachinecv. Unset (the calibration study), alpha_cvs
+# is not passed and nothing extra is recorded.
 
 if (!exists("NUM_TREES")) NUM_TREES <- 200
 if (!exists("BURN_IN")) BURN_IN <- 250
 if (!exists("ITER")) ITER <- 1000
+if (!exists("THIN")) THIN <- 1L
+if (!exists("CV_ALPHAS")) CV_ALPHAS <- local({
+  a <- trimws(strsplit(Sys.getenv("BART_STUDY_CV_ALPHAS", ""), ",")[[1]])
+  if (length(a)) as.numeric(a) else NULL
+})
+if (anyNA(CV_ALPHAS)) stop("bad BART_STUDY_CV_ALPHAS: give a comma list of numbers in (0, 1), e.g. 0.95,0.3")
 
 COMPETITORS <- c("BART", "dbarts", "BayesTree", "stochtree", "flexBART")
 
@@ -89,7 +108,9 @@ numeric_design <- function(X, X_test) {
 # sd(y), the fallback BART::wbart uses itself (NA = the package's own estimate)
 sigest_for <- function(X, y, type) if (type == "regression" && ncol(X) >= nrow(X)) sd(y) else NA
 
-chains_for <- function(cores) max(1L, as.integer(cores))
+# Every package runs bartMachine's number of chains (run_study.R's NUM_CHAINS, so the same chain design whatever
+# --cores is, and whatever setting a defaults study gives it); one chain per core only when that is not defined
+chains_for <- function(cores) max(1L, as.integer(if (exists("NUM_CHAINS")) NUM_CHAINS else cores))
 
 # ---- adapters ------------------------------------------------------------------------------------------------
 fit_predict_BART <- function(X, y, X_test, seed, type, cores) {
@@ -99,14 +120,15 @@ fit_predict_BART <- function(X, y, X_test, seed, type, cores) {
   ch <- chains_for(cores); per_chain <- ceiling(ITER / ch)
   fits <- lapply(seq_len(ch), function(k) {
     set.seed(seed + k - 1L)
-    if (type == "regression") quietly(BART::wbart(X, y, X_test, ntree = NUM_TREES, nskip = BURN_IN, ndpost = per_chain))
-    else quietly(BART::pbart(X, y, X_test, ntree = NUM_TREES, nskip = BURN_IN, ndpost = per_chain))
+    if (type == "regression") quietly(BART::wbart(X, y, X_test, ntree = NUM_TREES, nskip = BURN_IN, ndpost = per_chain, keepevery = THIN))
+    else quietly(BART::pbart(X, y, X_test, ntree = NUM_TREES, nskip = BURN_IN, ndpost = per_chain, keepevery = THIN))
   })
   if (type == "regression") {
-    # yhat.test: ndpost x n_test; sigma: nskip + ndpost draws, burn-in first
+    # yhat.test: ndpost x n_test (the last of every keepevery iterations after burn-in); sigma: every iteration,
+    # nskip + ndpost x keepevery draws, burn-in first, so the kept ones are entries nskip + keepevery x (1, ..., ndpost)
     draws <- t(do.call(rbind, lapply(fits, `[[`, "yhat.test")))
     list(pred = rowMeans(draws), f_draws = draws,
-      sigma = unlist(lapply(fits, function(f) utils::tail(as.vector(f$sigma), per_chain))),
+      sigma = unlist(lapply(fits, function(f) as.vector(f$sigma)[BURN_IN + THIN * seq_len(per_chain)])),
       chain = rep(seq_len(ch), each = per_chain))
   } else {
     # pbart's yhat.test is on the probit scale
@@ -118,8 +140,9 @@ fit_predict_BART <- function(X, y, X_test, seed, type, cores) {
 fit_predict_dbarts <- function(X, y, X_test, seed, type, cores) {
   ch <- chains_for(cores)
   fit <- quietly(dbarts::bart(as.matrix(X), if (type == "regression") y else factor(y, levels = 0:1),
-    as.matrix(X_test), sigest = sigest_for(X, y, type), ntree = NUM_TREES, nskip = BURN_IN, ndpost = ceiling(ITER / ch),
-    nchain = ch, nthread = ch,
+    as.matrix(X_test), sigest = sigest_for(X, y, type), ntree = NUM_TREES, nskip = BURN_IN,
+    ndpost = THIN * ceiling(ITER / ch), keepevery = THIN,  # ndpost iterations after burn-in, ndpost / keepevery kept
+    nchain = ch, nthread = min(ch, as.integer(cores)),
     combinechains = FALSE, keeptrees = TRUE, verbose = FALSE, seed = seed))
   # combinechains = FALSE (output layout only, the same fit) keeps the chains apart: yhat.test is chains x draws x
   # n_test and sigma chains x draws (without the chain dimension when there is one chain); stacked chain after chain
@@ -139,8 +162,8 @@ fit_predict_BayesTree <- function(X, y, X_test, seed, type, cores) {
   fits <- lapply(seq_len(ch), function(k) {
     set.seed(seed + k - 1L)
     quietly(BayesTree::bart(as.matrix(X), if (type == "regression") y else factor(y, levels = 0:1),
-      as.matrix(X_test), sigest = sigest_for(X, y, type), ntree = NUM_TREES, nskip = BURN_IN, ndpost = per_chain,
-      verbose = FALSE))
+      as.matrix(X_test), sigest = sigest_for(X, y, type), ntree = NUM_TREES, nskip = BURN_IN,
+      ndpost = THIN * per_chain, keepevery = THIN, verbose = FALSE))  # ndpost / keepevery = per_chain kept
   })
   yhat <- do.call(rbind, lapply(fits, `[[`, "yhat.test"))  # (chains x ndpost) x n_test
   chain <- rep(seq_len(ch), each = per_chain)
@@ -154,7 +177,7 @@ fit_predict_BayesTree <- function(X, y, X_test, seed, type, cores) {
 
 fit_predict_stochtree <- function(X, y, X_test, seed, type, cores) {
   ch <- chains_for(cores)
-  gp <- list(random_seed = seed, num_threads = as.integer(cores), num_chains = ch, verbose = FALSE)
+  gp <- list(random_seed = seed, num_threads = as.integer(cores), num_chains = ch, keep_every = THIN, verbose = FALSE)
   if (type == "classification") gp$outcome_model <- stochtree::OutcomeModel(outcome = "binary", link = "probit")
   fit <- quietly(stochtree::bart(X_train = as.matrix(X), y_train = y, X_test = as.matrix(X_test),
     num_gfr = 0, num_burnin = BURN_IN, num_mcmc = ceiling(ITER / ch), general_params = gp,
@@ -176,7 +199,7 @@ fit_predict_flexBART <- function(X, y, X_test, seed, type, cores) {
   test <- data.frame(X_test, y = 0)
   ch <- chains_for(cores)
   args <- list(y ~ bart(.), train_data = train, test_data = test, M_vec = NUM_TREES, n.chains = ch,
-    nd = ceiling(ITER / ch), burn = BURN_IN, sparse = FALSE, verbose = FALSE, save_trees = TRUE)
+    nd = ceiling(ITER / ch), burn = BURN_IN, thin = THIN, sparse = FALSE, verbose = FALSE, save_trees = TRUE)
   if (type == "classification") args$family <- binomial(link = "probit")
   fit <- quietly(do.call(flexBART::flexBART, args))
   # yhat.test / prob.test: (chains x nd) x n_test, stacked chain after chain (checked as for stochtree)
@@ -194,16 +217,21 @@ fit_predict_flexBART <- function(X, y, X_test, seed, type, cores) {
 fit_predict_bartMachineCV <- function(X, y, X_test, seed, type, cores) {
   set.seed(seed)  # bartMachineCV draws its cross-validation folds from R's generator
   yy <- if (type == "regression") y else factor(y, levels = 0:1)
-  fit <- quietly(bartMachine::bartMachineCV(X, yy, num_tree_cvs = NUM_TREES, num_burn_in = BURN_IN,
-    num_iterations_after_burn_in = ITER, dispersed_starts = DISPERSED_STARTS, seed = seed, verbose = FALSE))
+  cv_args <- list(X, yy, num_tree_cvs = NUM_TREES, num_burn_in = BURN_IN,
+    num_iterations_after_burn_in = ITER, dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, thin = THIN,
+    seed = seed, verbose = FALSE)
+  if (!is.null(CV_ALPHAS)) cv_args$alpha_cvs <- CV_ALPHAS  # the alpha_cvs study variant only
+  fit <- quietly(do.call(bartMachine::bartMachineCV, cv_args))
+  # the alpha_cvs variant also records the alpha chosen (extra, suffixed _bartmachinecv by the callers)
+  extra <- if (!is.null(CV_ALPHAS)) list(alpha = fit$alpha)
   if (type == "regression") {
     # the same interval calls run_study.R uses for bartMachine itself
     list(pred = predict(fit, X_test, verbose = FALSE),
       ci = bartMachine::calc_credible_intervals(fit, X_test),
-      pi = bartMachine::calc_prediction_intervals(fit, X_test))
+      pi = bartMachine::calc_prediction_intervals(fit, X_test), extra = extra)
   } else {
     p_first <- predict(fit, X_test, type = "prob", verbose = FALSE)
-    list(prob = if (fit$y_levels[1] == "1") p_first else 1 - p_first)
+    list(prob = if (fit$y_levels[1] == "1") p_first else 1 - p_first, extra = extra)
   }
 }
 
@@ -328,6 +356,7 @@ competitor_regression <- function(X, y, X_test, y_test, seed, cores, rmse_bart_m
       out[[paste0("width_pi_", key)]] <- mean(iv$pi[, 2] - iv$pi[, 1])
     }
     out <- c(out, suffixed(convergence_from_draws(res$f_draws, res$chain, res$sigma), key))
+    out <- c(out, suffixed(res$extra, key))  # adapter-specific extras (only the alpha_cvs variant has any)
     out[[paste0("secs_", key)]] <- r$secs
   }
   out
@@ -350,6 +379,7 @@ competitor_classification <- function(X, y01, X_test, y_test01, seed, cores, pac
     out[[paste0("ece_", key)]] <- sum(tapply(seq_along(y_test01), bins,
       function(i) length(i) * abs(mean(y_test01[i]) - mean(p[i]))), na.rm = TRUE) / length(y_test01)
     out <- c(out, suffixed(convergence_from_draws(r$result$latent, r$result$chain), key))
+    out <- c(out, suffixed(r$result$extra, key))  # adapter-specific extras (only the alpha_cvs variant has any)
     out[[paste0("secs_", key)]] <- r$secs
   }
   out

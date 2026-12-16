@@ -58,6 +58,78 @@ public abstract class bartMachine_a_base extends Classifier implements Serializa
 	/** whether or not to use the Xoshiro256PlusPlus random number generator */
 	protected boolean use_xoshiro;
 
+	/**
+	 * The number of cuts of the uniform split point grid (see {@link #setNumCuts}); 0 (the default) means no grid: the
+	 * split values at a node are the node's distinct values of the split predictor. Set by the model that runs this chain.
+	 */
+	protected transient int num_cuts;
+	/** the lowest training value of each predictor and the step of its uniform split point grid (built on first use, see {@link #gridLo}) */
+	private transient double[] grid_lo;
+	private transient double[] grid_step;
+
+	/**
+	 * Draw split values from a uniform grid: the cuts of predictor j are lo_j + k step_j for k = 1, ..., num_cuts, with
+	 * lo_j and hi_j the smallest and largest non-missing training values of predictor j and step_j = (hi_j - lo_j) /
+	 * (num_cuts + 1), i.e. evenly spaced strictly inside the training range (as dbarts with <code>usequants = FALSE</code>
+	 * and BayesTree do). See {@link bartMachineTreeNode#pickRandomSplitValue}.
+	 *
+	 * @param num_cuts	The number of cuts per predictor, or 0 for the node's distinct values (the default)
+	 */
+	public void setNumCuts(int num_cuts){
+		if (num_cuts < 0){
+			throw new IllegalArgumentException("num_cuts must be positive (or 0 for no grid)");
+		}
+		this.num_cuts = num_cuts;
+		grid_lo = null;
+		grid_step = null;
+	}
+
+	/** Builds the uniform split point grid of each predictor from the training data (see {@link #setNumCuts}) */
+	private void buildGrid() {
+		double[] lo = new double[p];
+		double[] step = new double[p];
+		for (int j = 0; j < p; j++){
+			double mn = Double.POSITIVE_INFINITY, mx = Double.NEGATIVE_INFINITY;
+			for (double v : X_y_by_col.get(j)){
+				if (Double.isNaN(v)){
+					continue;
+				}
+				if (v < mn){
+					mn = v;
+				}
+				if (v > mx){
+					mx = v;
+				}
+			}
+			lo[j] = mn;
+			step[j] = mx > mn ? (mx - mn) / (num_cuts + 1) : 0;
+		}
+		grid_step = step;
+		grid_lo = lo;
+	}
+
+	/**
+	 * @param j		A predictor
+	 * @return		The smallest non-missing training value of predictor j (the origin of its split point grid)
+	 */
+	protected double gridLo(int j) {
+		if (grid_lo == null){
+			buildGrid();
+		}
+		return grid_lo[j];
+	}
+
+	/**
+	 * @param j		A predictor
+	 * @return		The step of the split point grid of predictor j (0 if it has fewer than two distinct training values)
+	 */
+	protected double gridStep(int j) {
+		if (grid_step == null){
+			buildGrid();
+		}
+		return grid_step[j];
+	}
+
 	/** the training data pre-ranked for tabulating the valid split values at nodes (only needed while building) */
 	private transient SplitValueRanks split_value_ranks;
 	

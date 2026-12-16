@@ -108,10 +108,11 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           working-directory: bartMachine
-          # the other BART packages compared in calibration/competitors.R; public RSPM serves Ubuntu binaries, pak
+          # randomForest (a baseline, and r_imports85's data; only a Suggests of bartMachine since 1.4.5), and the other
+          # BART packages compared in calibration/competitors.R; public RSPM serves Ubuntu binaries, pak
           # installs any system libraries they need, and the library is cached between runs
           extra-packages: >-
-            local::../bartMachineJARs, local::., any::ranger, any::jsonlite, any::foreign,
+            local::../bartMachineJARs, local::., any::randomForest, any::ranger, any::jsonlite, any::foreign,
             any::BART, any::dbarts, any::BayesTree, any::stochtree, any::flexBART
           dependencies: '"hard"'
 

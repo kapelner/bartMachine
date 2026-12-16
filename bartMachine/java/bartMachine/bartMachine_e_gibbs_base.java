@@ -147,15 +147,17 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 	}
 
 	/**
-	 * Is this Gibbs sample kept after the build (a post burn-in sample)? The trees of a kept sample are never modified
-	 * once the sample is drawn, while those of a burn-in sample are sampled in place to give the next sample's trees
-	 * (see {@link #SampleTree}).
+	 * Is this Gibbs sample kept after the build? With thinning <code>thin</code> (see {@link #setThin}) the kept samples
+	 * are the last of every <code>thin</code> post burn-in samples: <code>num_gibbs_burn_in + thin - 1</code>,
+	 * <code>num_gibbs_burn_in + 2 thin - 1</code>, ... (with <code>thin = 1</code>, every post burn-in sample). The trees
+	 * of a kept sample are never modified once the sample is drawn, while those of a sample that is not kept (burn-in
+	 * or thinned out) are sampled in place to give the next sample's trees (see {@link #SampleTree}).
 	 *
 	 * @param sample_num	The index of the Gibbs sample
-	 * @return				True if it is not a burn-in sample
+	 * @return				True if it is a kept sample
 	 */
 	protected boolean sampleIsKept(int sample_num) {
-		return sample_num >= num_gibbs_burn_in;
+		return sample_num >= num_gibbs_burn_in && (sample_num - num_gibbs_burn_in) % thin == thin - 1;
 	}
 
 	/**
@@ -172,9 +174,9 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 		}
 	}
 
-	/** deletes from memory tree Gibbs samples in the burn-in portion of the chain */
+	/** deletes from memory tree Gibbs samples that are not kept (the burn-in and, with thinning, the thinned out samples) */
 	private void DeleteBurnInsOnPreviousSamples() {
-		if (gibbs_sample_num <= num_gibbs_burn_in + 1 && gibbs_sample_num >= 2){
+		if (gibbs_sample_num >= 2 && !sampleIsKept(gibbs_sample_num - 2)){
 			gibbs_samples_of_bart_trees[gibbs_sample_num - 2] = null;
 		}
 	}
@@ -311,7 +313,7 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 	}
 	
 	/**
-	 * Adds the in-sample predictions of one Gibbs sample to the running sums if it is a post burn-in sample that is part of 
+	 * Adds the in-sample predictions of one Gibbs sample to the running sums if it is a kept sample that is part of
 	 * the pooled posterior. This must be called while the sample's trees still carry their <code>yhats</code>, i.e. before
 	 * the next Gibbs sample is drawn. The sum of trees for record i is accumulated in the same tree order and with the same
 	 * arithmetic as {@link bartMachineTreeNode#evaluateBatch} so each prediction is identical to the one obtained by evaluating
@@ -367,8 +369,11 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 		if (!in_sample_requested || in_sample_failed){
 			return false;
 		}
-		//the post burn-in samples are those with indices num_gibbs_burn_in, ..., num_gibbs_total_iterations - 1 (see bartMachineRegressionMultThread#ConstructBurnedChainForTreesAndOtherInformation)
-		return !(sample_num < num_gibbs_burn_in || sample_num >= num_gibbs_total_iterations || sample_num - num_gibbs_burn_in >= in_sample_num_samples_to_accumulate);
+		//the post burn-in samples are those with indices num_gibbs_burn_in, ..., num_gibbs_total_iterations - 1, of which
+		//the kept ones (see sampleIsKept) have kept index (sample_num - num_gibbs_burn_in) / thin (see
+		//bartMachineRegressionMultThread#ConstructBurnedChainForTreesAndOtherInformation)
+		return !(sample_num < num_gibbs_burn_in || sample_num >= num_gibbs_total_iterations || !sampleIsKept(sample_num) ||
+				(sample_num - num_gibbs_burn_in) / thin >= in_sample_num_samples_to_accumulate);
 	}
 	
 	/**

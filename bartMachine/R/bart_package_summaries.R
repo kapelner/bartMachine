@@ -62,6 +62,12 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 		if (isTRUE(object$dispersed_starts)){
 			cat("Dispersed starting trees ON\n")
 		}
+		if (bart_machine_get_thin(object) > 1){
+			cat("Thinning ON: 1 of every", bart_machine_get_thin(object), "sweeps after burn-in kept\n")
+		}
+		if (!is.null(object$num_cuts)){
+			cat("Split point grid ON:", object$num_cuts, "evenly spaced cuts per predictor\n")
+		}
 		#first print out characteristics of the training data
 		if (!is.null(object$interaction_constraints)){
 			cat(paste0("number of specified covariate interactivity constraints = ", length(object$interaction_constraints), ".\ntraining data size: n = ", object$n, " and p = ", object$p, "\n"))

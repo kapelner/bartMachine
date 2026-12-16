@@ -695,20 +695,23 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	private IntArrayList tabulatePredictorsThatCouldBeUsedToSplitAtNode() {
 		boolean[] no_ties = bart.getSplitValueRanks().noTiesByCol();
 		boolean two_or_more = indicies.length >= 2;
-		if (bart.mem_cache_for_speed && parent != null){
+		//interaction constraints: below a split on a constrained predictor, only it and the predictors it may interact
+		//with can be split on. This applies with and without mem_cache_for_speed (it used to be checked only with it,
+		//so the constraints were silently ignored when it was off)
+		if (parent != null && bart.interaction_constraints != null && bart.interaction_constraints.containsKey(parent.splitAttributeM)) {
 			int m = parent.splitAttributeM;
-			if (bart.interaction_constraints != null && bart.interaction_constraints.containsKey(m)) {
-				IntOpenHashSet c = new IntOpenHashSet();
-				c.add(m);
-				c.addAll(bart.interaction_constraints.get(m));
-				IntArrayList out = new IntArrayList();
-				for (int j = 0; j < bart.p; j++){
-					if (c.contains(j) && canSplit(j, no_ties, two_or_more)){
-						out.add(j);
-					}
+			IntOpenHashSet c = new IntOpenHashSet();
+			c.add(m);
+			c.addAll(bart.interaction_constraints.get(m));
+			IntArrayList out = new IntArrayList();
+			for (int j = 0; j < bart.p; j++){
+				if (c.contains(j) && canSplit(j, no_ties, two_or_more)){
+					out.add(j);
 				}
-				return out;
 			}
+			return out;
+		}
+		if (bart.mem_cache_for_speed && parent != null){
 			//the parent's list is ascending so walking it gives the same list in the same order as the hash set filter did
 			IntArrayList par = parent.possible_rule_variables != null ? parent.possible_rule_variables : parent.prv_box[0];
 			int[] pe = par.elements();
@@ -760,7 +763,63 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 		if (bart.mem_cache_for_speed && n_adj_attr == splitAttributeM){
 			return n_adj;
 		}
+		if (bart.num_cuts > 0){
+			//the split values are the cuts of the grid that split the node's records, if any (see pickRandomSplitValue)
+			int[] k_range = gridCutRange();
+			if (k_range != null){
+				return cacheNAdj(k_range[1] - k_range[0] + 1);
+			}
+		}
 		return cacheNAdj(bart.getSplitValueRanks().numSplitValues(indicies, n_eta, splitAttributeM, splitStats()));
+	}
+
+	/**
+	 * The cuts of the uniform split point grid of the split predictor (see {@link bartMachine_a_base#setNumCuts}) that
+	 * split this node's records: the cuts c = lo + k step with min <= c < max, where min and max are the smallest and
+	 * largest non-missing values of the predictor among the node's records, so that both daughters get records (the rule
+	 * is x <= c, missing values go left or right as the node says).
+	 *
+	 * @return	{k_lo, k_hi}, the indices of the first and last such cut, or <code>null</code> if no cut of the grid splits the node's records
+	 */
+	private int[] gridCutRange() {
+		double[] x = bart.X_y_by_col.get(splitAttributeM);
+		double mn = Double.POSITIVE_INFINITY, mx = Double.NEGATIVE_INFINITY;
+		for (int i = 0; i < n_eta; i++){
+			double v = x[indicies[i]];
+			if (Double.isNaN(v)){
+				continue;
+			}
+			if (v < mn){
+				mn = v;
+			}
+			if (v > mx){
+				mx = v;
+			}
+		}
+		if (!(mx > mn)){
+			return null;
+		}
+		double lo = bart.gridLo(splitAttributeM);
+		double step = bart.gridStep(splitAttributeM);
+		if (step <= 0){
+			return null;
+		}
+		int num_cuts = bart.num_cuts;
+		//a first guess from the arithmetic, then corrected with exactly the comparisons the draw and the split use
+		int k_lo = (int) Math.max(1, Math.min(num_cuts + 1, Math.ceil((mn - lo) / step) - 1));
+		int k_hi = (int) Math.max(0, Math.min(num_cuts, Math.ceil((mx - lo) / step) + 1));
+		while (k_lo <= k_hi && gridCut(lo, step, k_lo) < mn){
+			k_lo++;
+		}
+		while (k_hi >= k_lo && gridCut(lo, step, k_hi) >= mx){
+			k_hi--;
+		}
+		return k_hi < k_lo ? null : new int[]{k_lo, k_hi};
+	}
+
+	/** the k-th cut of a grid */
+	private static double gridCut(double lo, double step, int k) {
+		return lo + k * step;
 	}
 	
 	/**
@@ -801,10 +860,26 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	 * The valid split values are the unique non-missing values of this node's records for the 
 	 * split rule predictor less the maximum, ordered by first appearance scanning the records 
 	 * from last to first (see {@link SplitValueRanks}).
-	 * 
+	 * <p>
+	 * With a uniform split point grid (<code>num_cuts</code> > 0, see {@link bartMachine_a_base#setNumCuts}) the valid
+	 * split values are instead the cuts of the grid that split the node's records (see {@link #gridCutRange}), and the
+	 * node's distinct values as above if no cut does (e.g. two close values between the same two cuts). Which set
+	 * applies depends only on the node's records and the split predictor, and {@link #nAdj} counts the same set, so the
+	 * tree prior over the split value is uniform over the set this draws from and its count cancels in the
+	 * Metropolis-Hastings ratios of the grow, prune and change steps as with the distinct values (the records of a node
+	 * do not change while it has a split rule, so the reverse move sees the same set).
+	 *
 	 * @return		The randomly selected split value
 	 */
-	public double pickRandomSplitValue() {	
+	public double pickRandomSplitValue() {
+		if (bart.num_cuts > 0){
+			int[] k_range = gridCutRange();
+			if (k_range != null){
+				int num_split_values = cacheNAdj(k_range[1] - k_range[0] + 1);
+				int k = k_range[0] + (int) Math.floor(StatToolbox.rand() * num_split_values);
+				return gridCut(bart.gridLo(splitAttributeM), bart.gridStep(splitAttributeM), k);
+			}
+		}
 		SplitValueRanks split_value_ranks = bart.getSplitValueRanks();
 		SplitValueRanks.NodeSplitStats stats = splitStats();
 		//with a cached count the drawn value is found without tabulating (see SplitValueRanks#cachedSplitValue)
@@ -1115,6 +1190,63 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	}
 	public void setSplitValue(double splitValue) {
 		this.splitValue = splitValue;
+	}
+	/** @return	Whether a record whose split attribute is missing goes to the right daughter (read-only; for split nodes) */
+	public boolean getSendMissingDataRight() {
+		return sendMissingDataRight;
+	}
+	/** @return	The leaf value on the transformed scale of the response, as summed by prediction (read-only; for leaves) */
+	public double getLeafValue() {
+		return y_pred;
+	}
+
+	/**
+	 * Writes this tree into flat arrays (read-only: the tree is not changed), in the layout of bart_machine_export (see
+	 * inst/export_format.md): nodes in breadth-first order starting at <code>start</code>, the root first, and the two
+	 * daughters of a split node next to each other (left, then right). Child positions are counted from the root, so
+	 * that each tree stands alone. Leaves have split attribute -1, a split value and missing-data direction of NaN, and
+	 * children -1; split nodes have a leaf value of NaN.
+	 *
+	 * @param start				Where the root goes in the arrays
+	 * @param split_attribute	The 0-based index of the split attribute (column of the training model matrix), -1 for leaves
+	 * @param split_value		Records with a value at most this go left
+	 * @param missing_right		1 if a missing value goes right, 0 if it goes left
+	 * @param left_child		Position of the left daughter counted from the root, -1 for leaves
+	 * @param right_child		Position of the right daughter counted from the root, -1 for leaves
+	 * @param leaf_value		The leaf value (see {@link #getLeafValue})
+	 * @return					The number of nodes written (as {@link #numNodesAndLeaves})
+	 */
+	public int writeFlat(int start, double[] split_attribute, double[] split_value, double[] missing_right,
+			double[] left_child, double[] right_child, double[] leaf_value) {
+		java.util.ArrayDeque<bartMachineTreeNode> queue = new java.util.ArrayDeque<bartMachineTreeNode>();
+		queue.add(this);
+		int written = 0;
+		int next_free = 1;
+		while (!queue.isEmpty()){
+			bartMachineTreeNode node = queue.poll();
+			int k = start + written;
+			if (node.isLeaf()){
+				split_attribute[k] = -1;
+				split_value[k] = Double.NaN;
+				missing_right[k] = Double.NaN;
+				left_child[k] = -1;
+				right_child[k] = -1;
+				leaf_value[k] = node.getLeafValue();
+			}
+			else {
+				split_attribute[k] = node.getSplitAttributeM();
+				split_value[k] = node.getSplitValue();
+				missing_right[k] = node.getSendMissingDataRight() ? 1 : 0;
+				left_child[k] = next_free;
+				right_child[k] = next_free + 1;
+				next_free += 2;
+				leaf_value[k] = Double.NaN;
+				queue.add(node.getLeft());
+				queue.add(node.getRight());
+			}
+			written++;
+		}
+		return written;
 	}
 
 }

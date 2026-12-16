@@ -5,7 +5,7 @@
 #' Builds a BART model using a specified set of arguments to \code{build_bart_machine} and estimates the out-of-sample performance by using k-fold cross validation.
 #'
 #' @details
-#' For each fold, a new BART model is trained (using the same set of arguments) and its performance is evaluated on the holdout piece of that fold. For regression, the prior on the error variance of each fold's model is computed from the fold's training rows exactly as \code{build_bart_machine} would compute it for a model of those rows (see \code{s_sq_y}); a \code{sig_sq_est} passed in \code{...} is used as given by every fold's model.
+#' For each fold, a new BART model is trained (using the same set of arguments) and its performance is evaluated on the holdout piece of that fold. For regression, the prior on the error variance of each fold's model is computed from the fold's training rows exactly as \code{build_bart_machine} would compute it for a model of those rows (see \code{s_sq_y}); a \code{sig_sq_est} passed in \code{...} is used as given by every fold's model. Every fold's model gets the \code{interaction_constraints} and \code{num_chains} passed in \code{...}; for regression, when \code{num_chains} is not set each fold's model has one chain.
 #' @param X Data frame of predictors. Factors are automatically converted to dummies internally.
 #' @param y Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
 #' @param k_folds Number of folds to cross-validate over. This argument is ignored if \code{folds_vec} is non-null.
@@ -73,6 +73,8 @@ k_fold_cv = function(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...){
 	#we cannot afford the time sink of serialization during the grid search, so shut it off manually
 	args = drop_num_rand_samps_in_library(list(...))
 	args$serialize = FALSE
+	#the fold models (built internally below) all get these arguments: warn about settings 2.0.0 ignores once, here
+	warn_settings_ignored_from_2_0_0(args)
 
 	
 	if (!inherits(X, "data.frame")){
@@ -133,11 +135,11 @@ k_fold_cv = function(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...){
 		# Java path: builds all k fold models in parallel, returns out-of-fold predictions. The template model of all the
 		# rows only hands its data (after build_bart_machine's preprocessing) and settings to the fold builds, so it is
 		# set up without its Gibbs sampling (which the fold builds never read and which used to double the run time)
-		bart_machine_template = do.call(build_bart_machine_without_gibbs_sampling, c(list(
+		bart_machine_template = as_internal_build(do.call(build_bart_machine_without_gibbs_sampling, c(list(
 				X = as.data.frame(Xpreprocess[, 1 : p, drop = FALSE]),
 				y = as.numeric(y),
 				run_in_sample = FALSE,
-				verbose = FALSE), args))
+				verbose = FALSE), args)))
 		#the prior on the error variance of each fold model is computed exactly as build_bart_machine computes it for a
 		#model of the fold's training rows (by default from the MSE of an OLS fit to them, see s_sq_y); a sig_sq_est
 		#given in ... is used as given by every fold model, as by the model built on all the data
@@ -161,11 +163,11 @@ k_fold_cv = function(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...){
 		training_data_k = Xy[-test_idx, ]
 
    		#build bart object
-		bart_machine_cv = do.call(build_bart_machine, c(list(
+		bart_machine_cv = as_internal_build(do.call(build_bart_machine, c(list(
 							X = training_data_k[, 1 : p, drop = FALSE],
 							y = training_data_k[, (p + 1)],
 							run_in_sample = FALSE,
-							verbose = verbose), args))
+							verbose = verbose), args)))
 		predict_obj = bart_predict_for_test_data(
 			bart_machine_cv,
 			test_data_k[, 1 : p, drop = FALSE],

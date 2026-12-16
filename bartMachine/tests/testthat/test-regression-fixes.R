@@ -164,8 +164,8 @@ test_that("k_fold_cv fold models draw sigma^2 with df = nu + n_fold and the prio
   # now draws sigma^2 directly with its own shape. Also, the fold models used to set their prior on sigma^2 from the
   # sample variance of their responses (s_sq_y = "var") whatever the settings, so they agreed only with a reference
   # built with s_sq_y = "var"; their prior is now computed as build_bart_machine computes it (by default from the MSE
-  # of an OLS fit). A fold model is built (as runKFoldCV builds it, by the private buildPermuteBartMachine, with the
-  # prior k_fold_cv computes for it) on half the records and its sigma^2 draws are compared with those of a model built
+  # of an OLS fit). A fold model is built (as runKFoldCV builds it for a model with no interaction constraints or
+  # num_chains, by the private buildPermuteBartMachine, with the prior k_fold_cv computes for it) on half the records and its sigma^2 draws are compared with those of a model built
   # by build_bart_machine with the default s_sq_y on the same records
   set.seed(BART_TESTS$seed)
   n <- 200

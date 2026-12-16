@@ -1,189 +1,114 @@
 # bartMachine 1.4.5
 
-* Documentation: `?bartMachine` has a new section, "Number of chains for large training sets", and the README a
-  paragraph, recommending several chains (`num_chains`) with fewer draws each over one long chain when n is large,
-  following Tan, Ronen, Saarinen and Yu (2024, arXiv:2406.19958): the sampler needs more iterations as n grows, and
-  splitting a fixed budget of draws among chains lowered the RMSE and improved coverage, more so at larger n. No
-  default changes.
-* Faster model building with many predictors: the list of predictors a node can split on is now kept when a
-  proposed tree change is rejected (it was recomputed from the data at every proposal), and it is built without a
-  hash set or a data scan for predictors with no tied values. On a dataset with 1000 predictors, fitting is about
-  1.5-1.9x faster. Results are bit-identical to 1.4.4 for a fixed seed.
-* Faster classification:
-    - The normal cdf now uses Cody's (1969) algorithm, as R's `pnorm` does, instead of an incomplete-gamma
-      evaluation of the error function; it agrees with `pnorm` to about 1e-14 relative error and is about 10x
-      faster. Probabilities stay clamped to [1e-14, 1 - 1e-14].
-    - The latent variables of the probit model are drawn by rejection (normal draws on the easy side, Robert's
-      exponential sampler in the tail), as dbarts does, instead of by inverting the cdf.
-    - The latent-variable step reads the sum of trees from the running sum the sampler already keeps, so the
-      second running sum is only accumulated on the kept iterations.
-  Classification draws for a fixed seed therefore differ from 1.4.4 (they are still identical from run to run and
-  follow the same posterior); regression draws are unchanged.
-* Faster prediction: `predict()`, `calc_credible_intervals()`, `calc_prediction_intervals()` and
-  `bart_machine_get_posterior()` on the same data now share one evaluation of the posterior (up to 10^7 entries, e.g.
-  10,000 rows x 1000 draws; not when the GPU path is used) instead of each re-evaluating every tree of every kept
-  sample. Calling `predict()` and both interval functions is about 2.2-2.7x faster. Results are bit-identical.
-  "The same data" means equal values (an unchanged data frame or an identical copy); data changed in any way are
-  evaluated again. A model keeps at most one cached posterior, replaced when it predicts on other data, and Java
-  frees it whenever it needs the memory. The package's cache of prepared data no longer holds a reference to the
-  last model used, so a removed model is freed without waiting for a prediction with another model.
-* Faster `k_fold_cv()` for regression, and so `bartMachineCV()` / `build_bart_machine_cv()`, whose every grid point
-  runs `k_fold_cv()`: it no longer runs the Gibbs sampling of a model of all n rows that only handed its data and
-  settings to the fold models (which never used its draws). That model is now only set up. `k_fold_cv()` is about
-  1.4-2x faster and `bartMachineCV()` about 1.3-2x faster. Results are bit-identical for a fixed seed
-  (on one or more cores and chains, with missing data, `cov_prior_vec`, `dispersed_starts`, ...).
-* Less memory churn while fitting: a proposed change to a tree (grow, prune or change) is now made on the tree itself
-  and undone if it is rejected, instead of on a copy of the whole tree, and during burn-in each tree is updated in
-  place instead of being copied from the previous iteration (post burn-in iterations, which are kept, still get
-  their own copy). This removes about 60% of the tree copies, so the Java engine allocates 28-42% less memory per
-  fit; fitting is about 10% faster on small data (n = 100-500) and a few percent faster on larger data.
-  Results are bit-identical for a fixed seed, on one or more cores and chains.
-* `bartMachineCV()` and `build_bart_machine_cv()` gain `loss_function`, the out-of-fold loss used to choose the
-  hyperparameters for classification: `"Brier"` (the new default), `"Log"` (log loss) or `"misclassification"`
-  (the previous behavior). The misclassification rate ignores how good the predicted probabilities are and, rounded
-  to three decimals, often ties across the grid; in the 1.4.4 calibration study, tuning by it made the Brier score
-  slightly worse than the untuned model. Regression still uses the out-of-fold RMSE. The fitted model records the
-  loss in `cv_loss_function`, and `cv_stats` holds that loss for each grid point.
+## Results for a fixed seed change
+
+* The sampler now targets the posterior under the tree prior of Chipman et al. (1998, 2010). The Metropolis-Hastings
+  ratios of the grow, prune and change steps and the tree prior were corrected:
+    - grow and prune counted all leaves instead of the leaves that can be split;
+    - the factor P(PRUNE) / P(GROW) was left out, so a grow from a stump was accepted 3.6x too often at the defaults;
+    - a leaf that cannot be split got the prior factor 1 - alpha (1 + depth)^-beta instead of 1.
+
+  On a one-tree problem whose posterior can be enumerated, the total variation distance to the posterior fell from
+  0.18 to 0.004. In an exact simulation-based calibration the ranks of f(x) are now uniform. Accuracy on held-out data
+  is unchanged within MCMC noise. The vignette's appendix is updated.
+* Normal and chi-squared draws now come directly from each chain's generator, instead of two tables of
+  `num_rand_samps_in_library` values drawn in R. The tables had several problems:
+    - they reused each value hundreds of times and cut the normal tails off at about ±3.9;
+    - they were shared by every model in the session, so one model's prediction intervals could use another model's
+      draws;
+    - they were empty in a reloaded model (#63).
+
+  The initial σ² is now drawn from its prior, a seeded model no longer depends on R's seed, and serialized models are
+  about 150 KB smaller. Calibration and speed are unchanged.
+* Faster classification: the normal cdf uses Cody's algorithm, as `pnorm` does, and the probit latent variables are
+  drawn by rejection sampling, as in dbarts. This changes classification draws but not regression draws.
+* `get_var_counts_over_chain(type = "trees")` now counts the trees that use each predictor; before, every count was
+  at most 2. The `"trees"` results of `get_var_props_over_chain()` and `investigate_var_importance()` change with it.
+
+## New features
+
+* `num_chains` sets the number of MCMC chains separately from the number of cores. Chain c is seeded with
+  `seed + c - 1`, so a seeded fit is the same for any number of cores.
+* `dispersed_starts = TRUE` starts each chain from trees drawn from the tree prior instead of from stumps.
+* `thin` keeps one of every `thin` sweeps after burn-in.
+* `bart_machine_convergence_diagnostics()` reports, for σ², the number of leaves and f(x) at a sample of rows:
+    - the rank-normalised split R-hat;
+    - the bulk and tail effective sample sizes (Vehtari et al., 2021);
+    - the Geweke z-score of each chain.
+
+  It is written in base R and agrees with `posterior` and `coda`. `summary()` and `print()` show the R-hat of σ² (of
+  the number of leaves for classification).
+* `num_cuts` draws split values from a grid of evenly spaced cuts, as dbarts and BayesTree do. It helps with
+  heavy-tailed predictors (1.6x lower RMSE on `cpu`) and is not the default.
+* `bart_machine_export()` writes a model to a portable `.rds` file of plain R objects, for bartMachine 2.0.0 to import.
+  The format is documented in `export_format.md`. A base-R reference predictor reproduces `predict()` exactly from the
+  file.
+* Models saved with `serialize = TRUE` by releases 1.3.4 to 1.4.4 load again. `bart_machine_upgrade()` converts an old
+  model once, so it loads directly from then on.
+* `bartMachineCV()`:
+    - new `alpha_cvs`, the values of `alpha` to cross-validate over;
+    - new `loss_function` for classification: `"Brier"` (the default), `"Log"` or `"misclassification"`, the old
+      behaviour;
+    - the default classification grid for `k` is now `c(0.5, 1, 2)`, which lowered the held-out Brier score by up to
+      16%. The regression grid stays `c(2, 3, 5)`.
 * `k_fold_cv()` also returns `brier_score` and `log_loss` for classification.
-* Fix: `bartMachineCV()` failed with "incorrect number of dimensions" when the grid had a single point.
-* **Results for a fixed seed change** for every model: the sampler now makes its normal and chi-squared draws
-  directly from each chain's own generator (normals by `nextGaussian`; sigma^2 as an inverse gamma whose gamma
-  variable is drawn by Marsaglia and Tsang's (2000) method) instead of picking them from two tables of
-  `num_rand_samps_in_library` (10,000) values drawn in R before the build. The tables reused every value hundreds of
-  times and cut the normal tails off at about +-3.9. In the simulation-based calibration rerun, direct draws gave the
-  same calibration as the tables at the same speed, and fits on held-out data agree within MCMC noise. Seeded results
-  are still reproducible from run to run (and across numbers of cores when `num_chains` is set); they differ from
-  earlier versions because every draw that used a table is now a fresh draw (the other items of this release
-  that say "bit-identical" were measured with the tables in place). This also removes the table bugs:
-    - The tables were shared by every model in the R session, so building a second model replaced the first model's
-      tables, and the first model's later `calc_prediction_intervals()` drew from the second model's normals. They were
-      also empty in a model reloaded in a fresh session (#63). Prediction intervals now draw from the model's own
-      generator, seeded from `seed`, so they no longer depend on other models built in between.
-    - The initial sigma^2 was drawn from the chi-square(n + nu) table whatever shape its prior has; it is now drawn
-      from its prior (shape nu / 2). Only the starting value of the chain changes.
-    - A seeded model no longer depends on R's seed (the tables came from R's generator).
-    - Models saved with `serialize = TRUE` no longer carry the tables (160 KB of Java serialized data, about 150 KB
-      in the compressed .rds), so they are about as large as in 1.4.4.
-* `num_rand_samps_in_library` (`bartMachine()`, `build_bart_machine()`, and through `...` in `bartMachineCV()`,
-  `build_bart_machine_cv()` and `k_fold_cv()`) is deprecated: it is accepted but ignored, with a warning when it is set,
-  and will be removed in 2.0.0.
-* `seed` now also makes `var_selection_by_permute()`, `cov_importance_test()` and `k_fold_cv()` (regression)
-  reproducible: their builds run on a thread pool and were seeded randomly; each build now gets a seed derived from
-  the model's `seed`. Builds with a `seed` are reproducible for any number of cores (the documentation said only
-  for one core; each chain already seeded its own generator), though results differ between numbers of cores. The
-  documentation of `seed` now also says that it does not set R's seed, which only the few steps done in R use (e.g.
-  `rfImpute` and the folds of `bartMachineCV()`). Prediction intervals with `use_xoshiro = TRUE` now draw from
-  Xoshiro256++ as requested (they drew from the Mersenne Twister of R's thread).
-* Fix: in `k_fold_cv()` for regression (and so `bartMachineCV()` and `build_bart_machine_cv()`), the fold models drew
-  sigma^2 from the full model's table of chi-squared draws, which has nu + n degrees of freedom for the full n,
-  instead of nu + n_fold for the fold's training records. Their sigma^2 posterior was therefore far too small (in one
-  test with two folds, about a sixth of that of a model built on the same records), which let the trees overfit.
-  With the direct draws above, fold models draw sigma^2 with the right degrees of freedom. Classification was not
-  affected (its folds are built by `build_bart_machine()`).
-* Fix: in `k_fold_cv()` for regression (and so `bartMachineCV()` and `build_bart_machine_cv()`), every fold model set
-  its prior on the error variance from the sample variance of its responses, whatever `s_sq_y` and `sig_sq_est`, while
-  the model `bartMachineCV()` returns (like any `build_bart_machine()` model) uses by default the MSE of an OLS fit
-  (`s_sq_y = "mse"`), a much tighter prior when the covariates explain much of y. Cross-validation therefore evaluated
-  a different model from the one it chose settings for. Each fold model's prior is now computed from the fold's
-  training rows exactly as `build_bart_machine()` computes it for a model of those rows (same `s_sq_y`, OLS on the
-  same model matrix, same missing-data handling via `impute_missingness_with_x_j_bar_for_lm`; `"var"` if p >= n for
-  the fold). Out-of-fold predictions and the settings `bartMachineCV()` chooses can change (on the Friedman simulation, Boston housing and concrete data the default 5-fold CV RMSE fell by
-  0.5-3%, and `bartMachineCV()` chose different nu/q (and, for Friedman, num_trees) on all three; the newly chosen
-  settings had a 0.4-1.2% lower RMSE on random 80/20 holdouts).
-  Classification has no sigma^2 and is not affected.
-* Fix: a `sig_sq_est` passed to `build_bart_machine()` / `bartMachine()` was stored in the model but not used: the
-  prior was set from the sample variance of y instead. It is now used (it is on the scale of y, like the
-  `sig_sq_est` of a built model), also by every fold model of `k_fold_cv()` and by duplicates the package builds
-  internally. Models built without `sig_sq_est` are unchanged.
-* Fix: for regression, the builds on permuted data of `var_selection_by_permute()` and `cov_importance_test()` (run in
-  Java) set their prior on the error variance from the sample variance of y, while the model being tested (and the R
-  implementations these replaced, which refit with `build_bart_machine()`) use the MSE of an OLS fit by default. With
-  `s_sq_y = "mse"` (the default), each build on permuted data now estimates the MSE of an OLS fit to its own permuted
-  data (computed in Java; agrees with R's `lm` to about 1e-15), and the builds on the model's own data in
-  `var_selection_by_permute()` use the model's estimate. The null distributions of `cov_importance_test()` for a
-  subset of covariates were built with a wider prior than the observed model, which made its p-values too small.
-  Results of these tests for a fixed seed change with the default `s_sq_y`; with `s_sq_y = "var"` or a given
-  `sig_sq_est` they are bit-identical.
-* Fix: the sigma^2 draws after burn-in now line up with the kept trees. `get_sigsqs(after_burn_in = TRUE)` and the
-  "avg sigsq estimate after burn-in" of `summary()` / `print()` took the last `num_iterations_after_burn_in` entries
-  (`summary()` one more) of the whole record of draws, which ends with the first chain's final draw (its trees are not
-  kept) and, with several chains, does not line up with the kept trees when `num_iterations_after_burn_in` is not a
-  multiple of `num_chains`. They now use the draw of the same Gibbs iteration as each kept sample's trees, pooled in
-  chain order like the trees (the order of `bart_machine_get_posterior()`'s columns). `calc_prediction_intervals()` had
-  the same mistake in Java, worse: it paired kept sample g with entry g of the whole record, i.e. with the first chain's
-  starting value and burn-in draws and none of the other chains' draws; it now draws each sample's noise from that
-  sample's own sigma^2. On a Friedman example (n = 200, 30 trees, 250 burn-in, 1000 kept draws) the mean of
-  `get_sigsqs()` and the avg sigsq change by about 0.01-0.03% and the 95% prediction intervals become about 4% (one
-  chain) to 6% (three chains) narrower; the change is larger with short burn-in or slowly converging chains, whose early
-  sigma^2 draws are far from the posterior. `get_sigsqs(after_burn_in = FALSE)` (used by bartMan) is unchanged; its help
-  page now says what it holds: the first chain's starting value, burn-in, kept draws and final draw, then the kept draws
-  of every other chain (their burn-in is not included). The average and 95% band of the sigma^2 plot of
-  `plot_convergence_diagnostics()` use the kept draws too. New Java method `getGibbsSamplesSigsqsAfterBurnIn()`.
-* Fix: models saved with `serialize = TRUE` no longer stop loading after an upgrade. The Java classes had no fixed
-  `serialVersionUID`, so Java derived one from the shape of each class and any release that changed a class (this
-  one included) could not read models saved by earlier releases; the load failed with a misleading "was not
-  serialized" error. The UIDs are now fixed to the values the classes had in 1.4.4, so models saved by 1.4.4 load and
-  give the same predictions.
-* Models saved with `serialize = TRUE` by bartMachine 1.3.4 to 1.4.3 load again: when a model's Java classes have
-  other `serialVersionUID`s, its saved fields are read leniently and the model is converted for the session, with a
-  message. A converted model is used only if it reproduces the fit of the training data saved with it (it then gives
-  the predictions of the saved model). Classification models built by 1.4 or 1.4.1, which those releases fit
-  incorrectly, are refused with an error that says so. Converted models are kept for the session, at most the 10
-  most recently used (and at most 512 MB of saved bytes), so they are not converted at every call.
-* New `bart_machine_upgrade()`: converts a model saved by an older release once and returns it with its Java object
-  saved in the current format, so that saved again (`saveRDS()`) it loads directly from then on. It also makes a
-  model built with `serialize = FALSE` saveable. The message shown when a model is converted points to it.
-* `bartMachine()`, `build_bart_machine()` and `bartMachineCV()` gain `num_chains`, the number of MCMC chains, which
-  no longer has to equal the number of cores. The `num_chains` chains run on the cores set by
-  `set_bart_machine_num_cores()`, at most one per core at a time. Each chain has its own burn-in and draws
-  `num_iterations_after_burn_in / num_chains` (rounded up) samples, and chain c is seeded with `seed + c - 1`, so with
-  a `seed` and `num_chains` a fit is identical for any number of cores. That covers posterior draws, sigma^2 draws,
-  predictions, credible and prediction intervals, and classification probabilities. The default, `NULL`, keeps one
-  chain per core and is bit-identical to before. The model stores `num_chains`, and the per-chain diagnostics
-  (`plot_convergence_diagnostics()`) show one line per chain. When `num_chains` is set, `print()` and `summary()`
-  report it, and models duplicated internally (e.g. by `var_selection_by_permute()`) keep it.
-* `bartMachine()`, `build_bart_machine()` and `bartMachineCV()` gain `dispersed_starts`. When `TRUE`, each MCMC chain
-  starts from trees drawn from the tree prior instead of from stumps with leaves at zero, so the chains start in
-  different places. A node at depth d splits with probability `alpha * (1 + d)^-beta` if the grow step could split it
-  (at least two observations and a predictor with two or more distinct values among them). The split variable
-  (following `cov_prior_vec` and `interaction_constraints`), the split value and the direction of missing data are
-  drawn as in the grow step, and each leaf value is drawn from its prior N(0, sigma_mu^2). Each chain draws its
-  starting trees from its own generator after seeding it, so with a `seed` the fit is reproducible and, with
-  `num_chains`, identical for any number of cores. The default, `FALSE`, is bit-identical to before. The model stores
-  `dispersed_starts`, `print()` and `summary()` report it when it is on, and models duplicated internally keep it.
-* New `bart_machine_convergence_diagnostics()` compares the MCMC chains: it reports the rank-normalised split R-hat
-  and the bulk and tail effective sample sizes of Vehtari et al. (2021, *Bayesian Analysis*) for sigma^2
-  (regression), the number of leaves of the sum of trees per iteration, and the posterior draws of f(x) at a sample
-  of training rows (50 evenly spaced rows by default; on the latent probit scale for classification), and flags
-  R-hat above 1.01 (`rhat_threshold`). It is implemented in base R and agrees with `posterior::rhat()`,
-  `posterior::ess_bulk()` and `posterior::ess_tail()` to rounding error; no new dependency. With one chain, only
-  the two halves of the chain are compared. `summary()` and `print()` show the R-hat of sigma^2 (the number of
-  leaves for classification), which is cheap, with a note above 1.01, and the sigma^2 plot of
-  `plot_convergence_diagnostics()` shows its R-hat and ESS in the subtitle (its chain boundaries are also placed
-  correctly when `num_iterations_after_burn_in` is not a multiple of the number of chains). By default every chain
-  starts from the same state, so chains that agree may share the same bias: R-hat is a stronger check for models
-  built with `dispersed_starts = TRUE`. BART chains mix slowly, so R-hat is often above 1.01 at the default chain
-  lengths (dbarts gives similar values). None of the other BART packages on CRAN (BART, dbarts, BayesTree,
-  stochtree, flexBART) computes R-hat or ESS; BART has only the within-chain Geweke test (`gewekediag()`). Their
-  draws can still be passed to `coda` or `posterior` by hand: dbarts returns them split by chain (chains x draws
-  with `combinechains = FALSE`); stochtree and flexBART return the chains stacked one after another in a single
-  matrix, which the user must cut into `num_chains` / `n.chains` equal blocks; BART's `mc.wbart()` pools its chains
-  without labels, so with BART (and BayesTree, which runs one chain) each chain must be a separate fit.
-* `bart_machine_convergence_diagnostics()` also reports the Geweke (1992) z-score of each chain for the same
-  quantities: the mean of the first 10% of a chain's draws against the mean of its last 50% (`geweke_frac1`,
-  `geweke_frac2`), standardised by spectral densities at zero from AR fits. Unlike R-hat it looks within one chain,
-  so it also works with one chain. The diagnostics gain columns `geweke_z_max` (the largest |z| over the chains) and
-  `geweke_flag` (above `geweke_z_threshold`, 1.96 by default; with many chains and quantities some flags occur by
-  chance), the result has the per-chain matrix `geweke_z`, and `print()` shows it. Base R, agrees with
-  `coda::geweke.diag()`; R-hat and ESS are unchanged.
-* Fix `var_selection_by_permute()` (and `var_selection_by_permute_cv()`) for classification: the models fit to the
-  permuted responses ignored the model's `alpha`, `beta`, `k`, `q`, `nu`, `cov_prior_vec`, `mh_prob_steps`,
-  `num_chains` and `dispersed_starts` and used the defaults, while the models fit to the real responses used the
-  model's settings, so the null distribution came from a different model. Both now use the model's settings.
-  Regression was not affected.
-* Citations in the help pages are corrected: Bleich et al. (2014, *The Annals of Applied Statistics*) instead of the
-  2013 preprint, Kapelner & Bleich (2015) for the missing-data method, "Regression Trees" in Chipman, George &
-  McCulloch (2010), DOIs added, and the `automobile` data source points to the current UCI page.
+* `seed` now also makes `var_selection_by_permute()`, `cov_importance_test()` and `k_fold_cv()` reproducible for
+  regression.
+* `interaction_constraints` works with `mem_cache_for_speed = FALSE`.
+
+## Speed
+
+These results are bit-identical for a fixed seed:
+
+* fitting with many predictors is 1.5-1.9x faster at p = 1000;
+* `predict()`, `calc_credible_intervals()` and `calc_prediction_intervals()` on the same data share one evaluation of
+  the posterior, about 2.2-2.7x faster together;
+* `k_fold_cv()` and `bartMachineCV()` no longer sample a full-data model they never used, about 1.3-2x faster;
+* proposed tree changes are made in place, allocating 28-42% less memory and fitting about 10% faster on small data.
+
+## Bug fixes
+
+* Cross-validation for regression (`k_fold_cv()` and `bartMachineCV()`) now evaluates the same model it tunes. Before,
+  the fold models:
+    - drew σ² with the full data's degrees of freedom, so they overfit;
+    - set their σ² prior from the variance of y instead of the OLS MSE;
+    - ignored `interaction_constraints`, `num_chains` and `use_xoshiro`.
+
+  The CV errors and the settings `bartMachineCV()` chooses can change.
+* A `sig_sq_est` passed to `bartMachine()` is now used.
+* The permutation tests `var_selection_by_permute()` and `cov_importance_test()` now build their null models with the
+  tested model's settings: its σ² prior for regression, its `interaction_constraints`, and for classification its
+  `alpha`, `beta`, `k`, `q`, `nu`, `cov_prior_vec`, `mh_prob_steps` and `dispersed_starts`. Results
+  change. The null models do not take the model's `num_chains`: for regression they are built many at a time with
+  one chain each, and for classification one after another with one chain per core, so both use all the cores.
+* The σ² draws after burn-in now line up with the kept trees in `get_sigsqs()`, `summary()` and
+  `calc_prediction_intervals()`. In one example the prediction intervals became 4-6% narrower.
+* The Java engine no longer ends the R session. A very small `nu` used to crash the engine or call `System.exit(0)`,
+  which closed R; it now gives an R error. The σ² prior's λ now uses an accurate chi-squared quantile. Results are
+  bit-identical wherever the old quantile was already accurate, which includes the defaults.
+* Smaller fixes:
+    - `bartMachineCV()` failed with a one-point grid;
+    - `var_selection_by_permute_cv()` failed with missingness dummies;
+    - `linearity_test()` failed with factors;
+    - the QQ line of `check_bart_error_assumptions()` was drawn wrong;
+    - `bartMachineArr()` had a misspelled class name and built three models when `R = 1`;
+    - interval columns had lost their names;
+    - predictions from `impute_missingness_with_rf_impute` models dropped columns.
+
+## Deprecations and bartMachine 2.0.0
+
+* These options are deprecated and will be removed in 2.0.0:
+    - `replace_missing_data_with_x_j_bar` and `impute_missingness_with_rf_impute`, which warn once per session;
+    - `num_rand_samps_in_library`, which is already ignored and warns.
+* `use_xoshiro = TRUE` and `options(bartMachine.use_gpu = FALSE)` warn once that 2.0.0 ignores them. 2.0.0 will no
+  longer need `java.parameters`.
+
+## Other
+
+* R 4.1.0 or later is now required.
+* The vignette is updated to 1.4.5, with every example rerun and new sections on what changed since the JSS paper.
+* New help sections on the length of the burn-in and on using several chains when n is large.
+* Citations in the help pages are corrected.
 
 # bartMachine 1.4.4
 * 1.4.3 was released on GitHub and R-universe only, so this is the first CRAN release since 1.4.2 and also

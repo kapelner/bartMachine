@@ -9,7 +9,7 @@ get_var_counts_over_chain(bart_machine, type = "splits")
 \arguments{
 \item{bart_machine}{An object of class ``bartMachine''.}
 
-\item{type}{If ``splits'', then the number of times each variable is chosen for a splitting rule is computed. If ``trees'', then the number of times each variable appears in a tree is computed.}
+\item{type}{If ``splits'', then the number of times each variable is chosen for a splitting rule is computed. If ``trees'', then the number of trees that use each variable in at least one splitting rule is computed.}
 }
 \value{
 Returns a matrix of counts of each predictor across all trees by Gibbs sample. Thus, the dimension is \code{num_iterations_after_burn_in}

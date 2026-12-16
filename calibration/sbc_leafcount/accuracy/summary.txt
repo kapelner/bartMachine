@@ -1,0 +1,15 @@
+          dataset    n rmse_before rmse_after rel_rmse_mean rel_rmse_se
+ r_baseballsalary  337     685.908   682.8695        0.9921    0.006308
+         r_boston  506       2.891     2.9136        1.0212    0.021924
+   r_concretedata 1030       3.963     3.8519        0.9717    0.012100
+            r_cpu  209      36.227    32.7951        0.9574    0.091658
+          r_ozone  330       4.121     4.1296        1.0025    0.002590
+       r_wine_red 1599       0.618     0.6166        0.9983    0.002391
+ cov_pi_before cov_pi_after secs_before secs_after
+        0.9318       0.9377       52.98      48.38
+        0.9427       0.9407       64.01      65.52
+        0.9495       0.9524      104.47      77.13
+        0.9665       0.9809       47.88      84.49
+        0.9303       0.9212       43.40      34.78
+        0.9437       0.9456      148.57     166.74
+all folds: RMSE after / before mean 0.9905 (SE 0.0154); PI coverage before 0.9442 after 0.9459

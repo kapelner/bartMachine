@@ -15,6 +15,11 @@
 #' permutation-sampled Pseudo-Rsq's greater than the observed Pseudo-Rsq divided by
 #' \code{num_permutations + 1}. For classification, the p-value is the number of permutation-sampled
 #' total misclassification errors less than the observed total misclassification error divided by \code{num_permutations + 1}.
+#'
+#' Every model built on permuted data has the \code{interaction_constraints} of \code{bart_machine}. For regression these
+#' models are built many at a time, each with one Gibbs chain. For classification (and for regression when \code{covariates}
+#' names a factor, whose models are built in R) they are built one after another, each with one chain per core (see
+#' \code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}.
 #' @param bart_machine An object of class ``bart_machine''.
 #' @param covariates A vector of names of covariates of interest to be tested for having an effect on the response. A value of NULL
 #'   indicates an omnibus test for all covariates having an effect on the response. If the name of a covariate is a factor,
@@ -139,7 +144,7 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutation_
 		}
 		#omnibus F-like test - just permute y (same as permuting ALL the columns of X and it's faster)
 		if (is.null(covariates)){
-			bart_machine_samp = bart_machine_duplicate(bart_machine, y = sample(bart_machine$y), run_in_sample = TRUE, verbose = FALSE) #we have to turn verbose off otherwise there would be too many outputs
+			bart_machine_samp = bart_machine_duplicate(bart_machine, y = sample(bart_machine$y), run_in_sample = TRUE, verbose = FALSE, num_chains = permutation_refit_num_chains(bart_machine)) #we have to turn verbose off otherwise there would be too many outputs
 		#partial F-like test - permute the columns that we're interested in seeing if they matter
 		} else {
 			X_samp = bart_machine$X #copy original design matrix
@@ -153,7 +158,7 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutation_
 				}
 			}
 
-			bart_machine_samp = bart_machine_duplicate(bart_machine, X = X_samp, covariates_to_permute = covariates_left_to_permute, run_in_sample = TRUE, verbose = FALSE) #we have to turn verbose off otherwise there would be too many outputs
+			bart_machine_samp = bart_machine_duplicate(bart_machine, X = X_samp, covariates_to_permute = covariates_left_to_permute, run_in_sample = TRUE, verbose = FALSE, num_chains = permutation_refit_num_chains(bart_machine)) #we have to turn verbose off otherwise there would be too many outputs
 		}
 		#record permutation result
 		permutation_samples_of_error[nsim] = ifelse(bart_machine$pred_type == "regression", bart_machine_samp$PseudoRsq, bart_machine_samp$misclassification_error)
@@ -263,7 +268,13 @@ linearity_test = function(lin_mod = NULL, X = NULL, y = NULL, num_permutation_sa
   }
 
 	if (is.null(lin_mod)){
-		lin_mod = lm(y ~ as.matrix(X))
+		#fit on the data frame so that factors become dummies (lm(y ~ as.matrix(X)) turned a data frame with a factor
+		#into a character matrix and failed)
+		#constant columns (e.g. a factor with one level) carry no information and lm cannot use a one-level factor
+		non_constant = vapply(X, function(x_j) length(unique(x_j[!is.na(x_j)])) > 1, logical(1))
+		lin_mod_data = X[, non_constant, drop = FALSE]
+		lin_mod_data$.linearity_test_y. = y
+		lin_mod = lm(.linearity_test_y. ~ ., data = lin_mod_data)
 	}
 	y_hat = predict(lin_mod, X)
 	bart_mod = bartMachine(X, y - y_hat, verbose = verbose, ...)

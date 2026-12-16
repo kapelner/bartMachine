@@ -81,7 +81,7 @@ bart_machine_num_cores = function(){
 #' @description
 #' Computes the variable inclusion counts for a BART model.
 #' @param bart_machine An object of class ``bartMachine''.
-#' @param type If ``splits'', then the number of times each variable is chosen for a splitting rule is computed. If ``trees'', then the number of times each variable appears in a tree is computed.
+#' @param type If ``splits'', then the number of times each variable is chosen for a splitting rule is computed. If ``trees'', then the number of trees that use each variable in at least one splitting rule is computed.
 #'
 #' @return
 #' Returns a matrix of counts of each predictor across all trees by Gibbs sample. Thus, the dimension is \code{num_iterations_after_burn_in}

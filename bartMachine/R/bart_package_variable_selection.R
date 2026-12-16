@@ -6,6 +6,11 @@
 #'
 #' @details
 #' See Bleich et al. (2014) for a complete description of the procedures outlined above as well as the corresponding vignette for a brief summary with examples.
+#'
+#' Every model built to estimate the ``true'' and ``null'' variable inclusion proportions has the \code{interaction_constraints}
+#' of \code{bart_machine}. For regression these models are built many at a time, each with one Gibbs chain. For
+#' classification they are built one after another, each with one chain per core (see
+#' \code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param num_reps_for_avg Number of replicates to over over to for the BART model's variable inclusion proportions.
 #' @param num_permute_samples Number of permutations of the response to be made to generate the ``null'' permutation distribution.
@@ -222,7 +227,8 @@ var_selection_by_permute = function(bart_machine, num_reps_for_avg = 10, num_per
 get_averaged_true_var_props = function(bart_machine, num_reps_for_avg, num_trees_for_permute, verbose = TRUE){
 	var_props = rep(0, bart_machine$p)
 	for (i in 1 : num_reps_for_avg){
-		bart_machine_dup = bart_machine_duplicate(bart_machine, num_trees = num_trees_for_permute)
+		#with the model's interaction constraints and one chain per core (see permutation_refit_num_chains)
+		bart_machine_dup = bart_machine_duplicate(bart_machine, num_trees = num_trees_for_permute, num_chains = permutation_refit_num_chains(bart_machine))
 		var_props = var_props + get_var_props_over_chain(bart_machine_dup)
 		if (verbose){
 			cat(".")
@@ -240,7 +246,8 @@ get_null_permute_var_importances = function(bart_machine, num_trees_for_permute,
 	#build BART on this permuted training data with the same settings (priors, chains, starts, ...) as the
 	#models of the true data in get_averaged_true_var_props, so that only the permutation differs
 	bart_machine_with_permuted_y = bart_machine_duplicate(bart_machine, y = y_permuted,
-			num_trees = as.numeric(num_trees_for_permute), run_in_sample = FALSE, verbose = FALSE)
+			num_trees = as.numeric(num_trees_for_permute), run_in_sample = FALSE, verbose = FALSE,
+			num_chains = permutation_refit_num_chains(bart_machine))
 	#just return the variable proportions	
 	var_props = get_var_props_over_chain(bart_machine_with_permuted_y)
 	if (verbose){
@@ -292,6 +299,10 @@ bisectK = function(tol, coverage, permute_mat, x_left, x_right, countLimit, perm
 #'
 #' @details
 #' See Bleich et al. (2014) for a complete description of the procedures outlined above as well as the corresponding vignette for a brief summary with examples.
+#'
+#' Every model built has the \code{interaction_constraints} of \code{bart_machine} (see \code{\link{var_selection_by_permute}}).
+#' The model of a fold built on the selected variables only keeps the constraints among those variables (a variable not
+#' selected is dropped from its constraint, and a constraint with no selected variable is dropped).
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param k_folds Number of folds to be used in cross-validation.
 #' @param folds_vec An integer vector of indices specifying which fold each observation belongs to.
@@ -397,7 +408,9 @@ var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NU
 		training_y_k = bart_machine$y[train_idx]		
 		
 		#make a temporary bart machine just so we can run the var selection for all three methods
-		bart_machine_temp = bart_machine_duplicate(bart_machine, X = as.data.frame(training_X_k), y = training_y_k, run_in_sample = FALSE, verbose = FALSE)
+		#(training_X_k is a slice of the model matrix, which already holds any missingness dummies as columns)
+		bart_machine_temp = bart_machine_duplicate(bart_machine, X = as.data.frame(training_X_k), y = training_y_k, run_in_sample = FALSE, verbose = FALSE,
+				use_missing_data_dummies_as_covars = FALSE)
     
         ##do variable selection
 		bart_variables_select_obj_k = var_selection_by_permute(bart_machine_temp, 
@@ -444,7 +457,8 @@ var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NU
 						num_trees = num_trees_pred_cv,
 						run_in_sample = FALSE,
             			cov_prior_vec = rep(1, times = ncol(training_X_k_red_by_vars_picked_by_method)),   ##do not want old vec -- standard here                                   
-						verbose = FALSE)
+						verbose = FALSE,
+						use_missing_data_dummies_as_covars = FALSE) #the selected columns of the model matrix already include any selected missingness dummies
 				#and calculate oos-L2 and cleanup
 				test_X_k_red_by_vars_picked_by_method = data.frame(test_X_k[, vars_selected_by_method])
         		colnames(test_X_k_red_by_vars_picked_by_method) = vars_selected_by_method #bug fix for single column

@@ -10,7 +10,7 @@ bartMachineCV(
   y = NULL,
   Xy = NULL,
   num_tree_cvs = c(50, 200),
-  k_cvs = c(2, 3, 5),
+  k_cvs = NULL,
   nu_q_cvs = NULL,
   k_folds = 5,
   folds_vec = NULL,
@@ -19,6 +19,8 @@ bartMachineCV(
   loss_function = "Brier",
   num_chains = NULL,
   dispersed_starts = FALSE,
+  thin = 1L,
+  alpha_cvs = c(0.95),
   ...
 )
 
@@ -27,7 +29,7 @@ build_bart_machine_cv(
   y = NULL,
   Xy = NULL,
   num_tree_cvs = c(50, 200),
-  k_cvs = c(2, 3, 5),
+  k_cvs = NULL,
   nu_q_cvs = NULL,
   k_folds = 5,
   folds_vec = NULL,
@@ -36,6 +38,8 @@ build_bart_machine_cv(
   loss_function = "Brier",
   num_chains = NULL,
   dispersed_starts = FALSE,
+  thin = 1L,
+  alpha_cvs = c(0.95),
   ...
 )
 }
@@ -48,7 +52,7 @@ build_bart_machine_cv(
 
 \item{num_tree_cvs}{Vector of sizes for the sum-of-trees models to cross-validate over.}
 
-\item{k_cvs}{Vector of choices for the hyperparameter \code{k} to cross-validate over.}
+\item{k_cvs}{Vector of choices for the hyperparameter \code{k} to cross-validate over. If \code{NULL} (the default), then it is \code{c(2, 3, 5)} for regression and \code{c(0.5, 1, 2)} for classification: for classification, \code{k} smaller than the default 2 often gives a lower Brier score, and larger values rarely help.}
 
 \item{nu_q_cvs}{Only for regression. List of vectors containing (\code{nu}, \code{q}) ordered pair choices to cross-validate over. If \code{NULL}, then it defaults to the three values \code{list(c(3, 0.9), c(3, 0.99), c(10, 0.75))}.}
 
@@ -57,7 +61,8 @@ build_bart_machine_cv(
 \item{folds_vec}{An integer vector of indices specifying which fold each observation belongs to.}
 
 \item{use_xoshiro}{if TRUE, use the Xoshiro256PlusPlus random number generator; if FALSE, use the legacy MersenneTwister
-random number generator (default is FALSE)}
+random number generator (default is FALSE). Ignored from bartMachine 2.0.0, with a warning once per R session when set
+to \code{TRUE} (see \code{\link{bartMachine}}).}
 
 \item{verbose}{Prints information about progress of the algorithm to the screen.}
 
@@ -74,11 +79,24 @@ which runs one chain per core.}
 \item{dispersed_starts}{If \code{TRUE}, the MCMC chains of every model built start from trees drawn from the tree prior
 (see \code{\link{bartMachine}}). Default is \code{FALSE}.}
 
+\item{thin}{The thinning of the MCMC chains of every model built, the cross-validation fits and the final fit (see
+\code{\link{bartMachine}}). Default is \code{1L} (no thinning).}
+
+\item{alpha_cvs}{Vector of choices for the root split probability \code{alpha} of the tree prior to cross-validate over
+(see \code{alpha} in \code{\link{bartMachine}}: a node at depth \eqn{d} splits with prior probability
+\eqn{\alpha(1 + d)^{-\beta}}). Each value must be strictly between 0 and 1. Default is \code{c(0.95)}, the default
+\code{alpha}, so that \code{alpha} is not cross-validated. In the package's depth-prior study, \code{alpha = 0.3}
+with 200 trees lowered the RMSE in simulations but raised the test RMSE on real data, did worse with 50 trees and
+covered \eqn{f(x)} less often, so it is not in the default grid. If \code{alpha_cvs} is \code{NULL} or not given and
+\code{alpha} is given through \code{\dots}, that \code{alpha} is used by every model (as before \code{alpha_cvs}
+existed); giving both is an error.}
+
 \item{\dots}{Additional arguments to be passed to \code{bartMachine}.}
 }
 \value{
 Returns an object of class ``bartMachine'' with the set of hyperparameters chosen via cross-validation. We also return a matrix ``cv_stats''
-which contains the out-of-sample error (RMSE for regression, the \code{loss_function} for classification) for each hyperparameter set tried,
+which contains the out-of-sample error (RMSE for regression, the \code{loss_function} for classification) for each hyperparameter set tried
+(its last column, \code{alpha}, is the tree prior's \code{alpha} of that set),
 ``cv_loss_function'' which names that error, and ``folds'' which gives the fold in which each observation fell across the k-folds.
 }
 \description{

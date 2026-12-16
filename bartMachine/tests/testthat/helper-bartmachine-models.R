@@ -12,6 +12,16 @@ options(warn = 2)
 
 library(bartMachine)
 
+# the imputation arguments deprecated for 2.0.0 warn once per session when set to TRUE; under options(warn = 2) that
+# warning would fail whichever test sets one first, so mark it as shown. test-settings-ignored-from-2-0-0.R tests it.
+mark_imputation_deprecations_warned <- function() {
+  globals <- bartMachine:::bartMachine_globals
+  warned <- get0("WARNED_IGNORED_FROM_2_0_0", envir = globals, inherits = FALSE, ifnotfound = character(0))
+  assign("WARNED_IGNORED_FROM_2_0_0",
+         union(warned, c("replace_missing_data_with_x_j_bar", "impute_missingness_with_rf_impute")), envir = globals)
+}
+mark_imputation_deprecations_warned()
+
 if (!exists("BART_TESTS")) {
   BART_TESTS <- list(
     core_count = 4,

@@ -53,6 +53,11 @@ Performs variable selection using the three thresholding methods introduced in B
 }
 \details{
 See Bleich et al. (2014) for a complete description of the procedures outlined above as well as the corresponding vignette for a brief summary with examples.
+
+Every model built to estimate the ``true'' and ``null'' variable inclusion proportions has the \code{interaction_constraints}
+of \code{bart_machine}. For regression these models are built many at a time, each with one Gibbs chain. For
+classification they are built one after another, each with one chain per core (see
+\code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}.
 }
 \note{
 Although the reference only explores regression settings, this procedure is applicable to both regression and classification problems.

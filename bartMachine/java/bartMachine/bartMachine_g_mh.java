@@ -158,20 +158,27 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 
 	/**
 	 * Perform the grow step on a tree in place (it is undone if the proposal is rejected) and return the log Metropolis-Hastings ratio
+	 * log r = log(P(PRUNE) / P(GROW)) + log(|G(T)| p_adj n_adj / w_2*) + log likelihood ratio + log tree structure ratio, where
+	 * G(T) is the set of leaves of T that can be grown (see {@link #isGrowableLeaf}) and P(GROW) = 1 if T is a stump (a stump 
+	 * always proposes GROW). This is the paper's A.1 with its b (all leaves) replaced by |G(T)| and P(GROW) = 1 at a stump, as
+	 * corrected in version 1.4.5 (the vignette's appendix has the corrected formulas); before, P(PRUNE) / P(GROW) was left out.
 	 * 
 	 * @param T			The root node of the tree where one node will be grown
 	 * @return			The log Metropolis-Hastings ratio
 	 * See Section A.1 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
 	 */
 	protected double doMHGrowAndCalcLnR(bartMachineTreeNode T) {
-		//first select a node that can be grown
-		bartMachineTreeNode grow_node = pickGrowNode(T);
-		//if we couldn't find a node that be grown, then we can't grow, so reject offhand
-		if (grow_node == null){
+		//first select a node that can be grown: uniformly among the leaves that can be grown
+		ArrayList<bartMachineTreeNode> growable_leaves = growableLeaves(T);
+		//if no leaf can be grown, then we can't grow, so reject offhand
+		if (growable_leaves.isEmpty()){
 			return Double.NEGATIVE_INFINITY;					
 		}
-		//the number of leaves of the original tree
-		int b = T.numLeaves();
+		bartMachineTreeNode grow_node = growable_leaves.get((int)Math.floor(StatToolbox.rand() * growable_leaves.size()));
+		//the number of leaves of the original tree the grow step could have picked (not all b leaves: see calcLnTransRatioGrow)
+		int b = growable_leaves.size();
+		//the probability of proposing a grow step at the original tree (a stump is always grown)
+		double prob_grow_at_T = T.isStump() ? 1 : prob_grow;
 		rememberProposal(Steps.GROW, grow_node);
 		
 		//now start the growth process
@@ -197,9 +204,9 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 			return Double.NEGATIVE_INFINITY;
 		}
 		
-		double ln_transition_ratio_grow = calcLnTransRatioGrow(b, T, grow_node);
+		double ln_transition_ratio_grow = Math.log(prob_prune / prob_grow_at_T) + calcLnTransRatioGrow(b, T, grow_node);
 		double ln_likelihood_ratio_grow = calcLnLikRatioGrow(grow_node);
-		double ln_tree_structure_ratio_grow = calcLnTreeStructureRatioGrow(grow_node);
+		double ln_tree_structure_ratio_grow = calcLnTreeStructureRatioGrow(grow_node, numGrowableDaughters(grow_node));
 		
 		if (DEBUG_MH){
 			System.out.println(gibbs_sample_num + " GROW  <<" + grow_node.stringLocation(true) + ">> ---- X_" + (grow_node.splitAttributeM) + 
@@ -217,7 +224,9 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 	
 	/**
 	 * Perform the prune step on a tree and return the log Metropolis-Hastings ratio. The tree is not modified: the 
-	 * node is pruned only if the proposal is accepted (see {@link #metroHastingsPosteriorTreeSpaceIteration}).
+	 * node is pruned only if the proposal is accepted (see {@link #metroHastingsPosteriorTreeSpaceIteration}). The ratio is
+	 * the inverse of the ratio of the grow step from the pruned tree T^- back to T: the paper's A.2 with b - 1 replaced by 
+	 * |G(T^-)| (see {@link #calcLnTransRatioPrune}) and P(GROW) = 1 if T^- is a stump (corrected in version 1.4.5).
 	 * 
 	 * @param T			The root node of the tree where one set of terminal nodes will be pruned
 	 * @return			The log Metropolis-Hastings ratio
@@ -230,9 +239,11 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 		if (prune_node == null){
 			return Double.NEGATIVE_INFINITY;
 		}
-		double ln_transition_ratio_prune = calcLnTransRatioPrune(T, prune_node);
+		//the reverse grow step is proposed at the pruned tree with probability 1 if it is a stump
+		double prob_grow_at_T_star = prune_node.parent == null ? 1 : prob_grow;
+		double ln_transition_ratio_prune = Math.log(prob_grow_at_T_star / prob_prune) + calcLnTransRatioPrune(T, prune_node);
 		double ln_likelihood_ratio_prune = -calcLnLikRatioGrow(prune_node); //inverse of before (will speed up later)
-		double ln_tree_structure_ratio_prune = -calcLnTreeStructureRatioGrow(prune_node);
+		double ln_tree_structure_ratio_prune = -calcLnTreeStructureRatioGrow(prune_node, numGrowableDaughters(prune_node));
 		
 		if (DEBUG_MH){
 			System.out.println(gibbs_sample_num + " PRUNE <<" + prune_node.stringLocation(true) + 
@@ -276,9 +287,12 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 	}
 	
 	/**
-	 * Calculates the log transition ratio for a grow step
+	 * Calculates the log transition ratio for a grow step, without the factor P(PRUNE) / P(GROW) (see {@link #doMHGrowAndCalcLnR}).
+	 * The paper's b is the number of leaves of the original tree; the grow step picks the leaf uniformly among the leaves
+	 * that can be grown (see {@link #isGrowableLeaf}), so the probability of proposing a grow at a given leaf is 1 / b with
+	 * b the number of those leaves (until version 1.4.5 b counted all leaves).
 	 * 
-	 * @param b					The number of leaves of the original tree
+	 * @param b					The number of leaves of the original tree that can be grown
 	 * @param T_star				The root node of the proposal tree
 	 * @param node_grown_in_Tstar	The node that was grown in the proposal tree
 	 * @return						The log of the transition ratio
@@ -318,23 +332,109 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 	}	
 
 	/**
-	 * Calculates the log transition ratio for a grow step
+	 * Calculates the log tree structure ratio for a grow step. In the tree prior a leaf that can be grown (see 
+	 * {@link #isGrowableLeaf}) has the factor 1 - P_SPLIT(depth) and a leaf that cannot be grown has the factor 1 (it 
+	 * splits with probability 0), as in Chipman et al. (1998, 2010) and in {@link bartMachine_d_init#GrowTreeFromPrior}. 
+	 * Until version 1.4.5 every leaf had the factor 1 - P_SPLIT(depth). The grown node can be grown (it was), so it
+	 * loses the factor 1 - P_SPLIT(d) and each daughter that can be grown has the factor 1 - P_SPLIT(d + 1).
 	 * 
-	 * @param grow_node		The node that was grown in the proposal tree
-	 * @return				The log of the transition ratio
+	 * @param grow_node				The node that was grown in the proposal tree
+	 * @param num_growable_daughters	How many of its two daughters can be grown (0, 1 or 2)
+	 * @return						The log of the tree structure ratio
 	 * See Section A.1.3 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
 	 */
-	protected double calcLnTreeStructureRatioGrow(bartMachineTreeNode grow_node) {
+	protected double calcLnTreeStructureRatioGrow(bartMachineTreeNode grow_node, int num_growable_daughters) {
 		int d_eta = grow_node.depth;
 		double p_adj = pAdj(grow_node);
 		int n_adj = grow_node.nAdj();
+		//the table has log P_SPLIT(d) + 2 log(1 - P_SPLIT(d + 1)) - log(1 - P_SPLIT(d)): take out the daughters that cannot be grown
 		return depth_prior_log_ratio_table[Math.min(d_eta, 100)] 
+				- (2 - num_growable_daughters) * lnOneMinusProbSplit(d_eta + 1)
 				- Math.log(p_adj) 
 				- log_table[n_adj];
-	}	
+	}
 	
 	/**
-	 * This calculates the log transition ratio for the prune step.
+	 * @param depth	The depth of a node
+	 * @return		log(1 - P_SPLIT(depth)) = log(1 - alpha / (1 + depth)^beta)
+	 */
+	private double lnOneMinusProbSplit(int depth) {
+		return Math.log(1 - alpha / Math.pow(1 + depth, beta));
+	}
+	
+	/**
+	 * Can this leaf be grown, i.e. split by the grow step? This is the case if it has at least two records and some 
+	 * predictor can split them (the checks of {@link bartMachine_d_init#GrowTreeFromPrior}). The tree prior gives a leaf that 
+	 * cannot be grown split probability 0. The leaf must have its index array (see {@link #numGrowableDaughters}).
+	 * 
+	 * @param leaf	The leaf
+	 * @return		Whether the grow step can split it
+	 */
+	protected boolean isGrowableLeaf(bartMachineTreeNode leaf) {
+		return leaf.n_eta >= 2 && (everyLeafWithTwoRecordsIsGrowable() || pAdj(leaf) > 0);
+	}
+	
+	/** cache of {@link #everyLeafWithTwoRecordsIsGrowable} (set on first use) */
+	private transient Boolean every_leaf_with_two_records_is_growable;
+	
+	/**
+	 * Can every leaf with at least two records be grown? This is the case if some predictor has n distinct non-missing
+	 * values (it splits any two records) and there are no interaction constraints (which can take it out of a node's
+	 * candidate predictors), so {@link #isGrowableLeaf} need not tabulate the leaf's predictors. Typical with a 
+	 * continuous predictor.
+	 * 
+	 * @return	Whether every leaf with at least two records can be grown
+	 */
+	private boolean everyLeafWithTwoRecordsIsGrowable() {
+		if (every_leaf_with_two_records_is_growable == null){
+			boolean any_no_ties = false;
+			if (interaction_constraints == null || interaction_constraints.isEmpty()){
+				for (boolean no_ties : getSplitValueRanks().noTiesByCol()){
+					if (no_ties){
+						any_no_ties = true;
+						break;
+					}
+				}
+			}
+			every_leaf_with_two_records_is_growable = any_no_ties;
+		}
+		return every_leaf_with_two_records_is_growable;
+	}
+	
+	/**
+	 * The leaves of a tree that the grow step can split
+	 * 
+	 * @param T		The root of the tree
+	 * @return		The leaves that can be grown (see {@link #isGrowableLeaf})
+	 */
+	protected ArrayList<bartMachineTreeNode> growableLeaves(bartMachineTreeNode T) {
+		ArrayList<bartMachineTreeNode> leaves = T.getTerminalNodesWithDataAboveOrEqualToN(2);
+		leaves.removeIf(leaf -> !isGrowableLeaf(leaf));
+		return leaves;
+	}
+	
+	/**
+	 * How many of the two daughters (both leaves) of a node can be grown? A daughter of a proposal whose index array is
+	 * still in the partition scratch buffers (see {@link bartMachineTreeNode#propagateDataToLeafDaughtersDeferred}) gets
+	 * it now if it has at least two records, since the predictors that can split it depend on its records (unless 
+	 * {@link #everyLeafWithTwoRecordsIsGrowable}).
+	 * 
+	 * @param node	The node whose daughters are checked
+	 * @return		0, 1 or 2
+	 */
+	private int numGrowableDaughters(bartMachineTreeNode node) {
+		if (node == node_with_deferred_daughters && !everyLeafWithTwoRecordsIsGrowable() && (node.left.n_eta >= 2 || node.right.n_eta >= 2)){
+			node.materializeDeferredDaughterIndices();
+		}
+		return (isGrowableLeaf(node.left) ? 1 : 0) + (isGrowableLeaf(node.right) ? 1 : 0);
+	}
+	
+	/**
+	 * This calculates the log transition ratio for the prune step, without the factor P(GROW) / P(PRUNE) (see 
+	 * {@link #doMHPruneAndCalcLnR}). The reverse grow step picks the leaf among the leaves of the pruned tree that can be
+	 * grown (see {@link #calcLnTransRatioGrow}): those of the original tree less the daughters of the pruned node that can 
+	 * be grown, plus the pruned node itself (it can be grown: it has a valid split rule). The paper's b - 1 counts all 
+	 * leaves of the pruned tree (as did this function until version 1.4.5).
 	 * 
 	 * @param T_i			The root node of the original tree
 	 * @param prune_node	The node that is to be pruned
@@ -343,43 +443,18 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 	 */
 	protected double calcLnTransRatioPrune(bartMachineTreeNode T_i, bartMachineTreeNode prune_node) {
 		int w_2 = T_i.numPruneNodesAvailable();
-		int b = T_i.numLeaves();
+		int b_star = growableLeaves(T_i).size() - numGrowableDaughters(prune_node) + 1;
 		double p_adj = pAdj(prune_node);
 		int n_adj = prune_node.nAdj();
-		return log_table[w_2] - log_table[b - 1] - Math.log(p_adj) - log_table[n_adj]; 
+		return log_table[w_2] - log_table[b_star] - Math.log(p_adj) - log_table[n_adj]; 
 	}
 
 	/**
-	 * Selects a node in a tree that is eligible for being grown with two children
-	 * 
-	 * @param T		The root node of the tree to be searched
-	 * @return		The node that is viable for growing
-	 */
-	protected bartMachineTreeNode pickGrowNode(bartMachineTreeNode T) {
-		ArrayList<bartMachineTreeNode> growth_nodes = T.getTerminalNodesWithDataAboveOrEqualToN(2);
-		
-		//2 checks
-		//a) If there is no nodes to grow, return null
-		//b) If the node we picked CANNOT grow due to no available predictors, return null as well
-		
-		//do check a
-		if (growth_nodes.size() == 0){
-			return null;
-		}		
-		
-		//now we pick one of these nodes with enough data points randomly
-		bartMachineTreeNode growth_node = growth_nodes.get((int)Math.floor(StatToolbox.rand() * growth_nodes.size()));
-
-		//do check b
-		if (pAdj(growth_node) == 0){
-			return null;			
-		}
-		//if we passed, we can use this node
-		return growth_node;
-	}
-
-	/**
-	 * Perform the change step on a tree in place (it is undone if the proposal is rejected) and return the log Metropolis-Hastings ratio
+	 * Perform the change step on a tree in place (it is undone if the proposal is rejected) and return the log Metropolis-Hastings ratio:
+	 * the likelihood ratio times (1 - P_SPLIT(d + 1))^(g(eta*_L) + g(eta*_R) - g(eta_L) - g(eta_R)), where g is 1 for a daughter
+	 * that can be grown (see {@link #isGrowableLeaf}). The paper's A.3 has the likelihood ratio alone, which is right when every 
+	 * leaf has the prior factor 1 - P_SPLIT; with the factor 1 for a leaf that cannot be split (version 1.4.5) the second factor
+	 * is not 1 when the change makes a daughter splittable or not.
 	 * 
 	 * @param T			The root node of the tree where one node will be changed
 	 * @return			The log Metropolis-Hastings ratio
@@ -416,6 +491,16 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 		eta_star.right.clearRulesAndSplitCache();
 		
 		double ln_tree_structure_ratio_change = calcLnLikRatioChange(old_left, old_right, eta_star);
+		if (ln_tree_structure_ratio_change == Double.NEGATIVE_INFINITY){
+			return ln_tree_structure_ratio_change;
+		}
+		//the tree prior: a daughter that can be grown has the factor 1 - P_SPLIT(d + 1), one that cannot has the factor 1,
+		//and whether a daughter can be grown depends on its records, which the change step changes (the split rule priors
+		//cancel with the transition ratio)
+		int num_growable_change = numGrowableDaughters(eta_star) - (isGrowableLeaf(old_left) ? 1 : 0) - (isGrowableLeaf(old_right) ? 1 : 0);
+		if (num_growable_change != 0){
+			ln_tree_structure_ratio_change += num_growable_change * lnOneMinusProbSplit(eta_star.depth + 1);
+		}
 		if (DEBUG_MH){
 			System.out.println(gibbs_sample_num + " CHANGE  <<" + eta_star.stringLocation(true) + ">> ---- X_" + (eta_star.splitAttributeM + 1) + 
 				" < " + TreeIllustration.two_digit_format.format(eta_star.splitValue) + " & " + (eta_star.sendMissingDataRight ? "M -> R" : "M -> L") + " from " + 
@@ -425,7 +510,7 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 				"  lik ratio: " + 
 				(Math.exp(ln_tree_structure_ratio_change) < 0.00001 ? "very small" : Math.exp(ln_tree_structure_ratio_change)));
 		}		
-		return ln_tree_structure_ratio_change; //the transition ratio cancels out the tree structure ratio
+		return ln_tree_structure_ratio_change; //the transition ratio cancels the split rule part of the tree structure ratio
 	}
 	
 	/**

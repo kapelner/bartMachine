@@ -61,9 +61,15 @@ check_bart_error_assumptions = function(bart_machine, hetero_plot = "yhats", ver
 		theoretical = qnorm(ppoints(n)),
 		sample = sort(es)
 	)
+	#reference line through the first and third quartiles, as qqline() draws it (the residuals are not standardized,
+	#so the line y = x drawn before was meaningless)
+	qq_y = quantile(es, c(0.25, 0.75), names = FALSE)
+	qq_x = qnorm(c(0.25, 0.75))
+	qq_slope = diff(qq_y) / diff(qq_x)
+	qq_intercept = qq_y[1] - qq_slope * qq_x[1]
 	qq_plot = ggplot2::ggplot(qq_df, ggplot2::aes(x = theoretical, y = sample)) +
 		ggplot2::geom_point(color = "blue") +
-		ggplot2::geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
+		ggplot2::geom_abline(slope = qq_slope, intercept = qq_intercept, linetype = "dashed") +
 		ggplot2::labs(
 			title = paste("Assessment of Normality\n", "p-val for shapiro-wilk test of normality of residuals:", round(normal_p_val, 3)),
 			x = "Theoretical Quantiles",
@@ -171,6 +177,11 @@ sigsq_rhat_subtitle = function(bart_machine, rhat_threshold = 1.01){
 #private function: the number of Gibbs chains of a model (models built before num_chains existed ran one chain per core)
 bart_machine_get_num_chains = function(bart_machine){
 	if (is.null(bart_machine$num_chains)) bart_machine$num_cores else bart_machine$num_chains
+}
+
+#private function: the thinning of a model's chains (models built before thin existed were not thinned)
+bart_machine_get_thin = function(bart_machine){
+	if (is.null(bart_machine$thin)) 1L else as.integer(bart_machine$thin)
 }
 
 #private function for getting tree depths to plot
@@ -602,6 +613,9 @@ plot_y_vs_yhat = function(bart_machine, Xtest = NULL, ytest = NULL, credible_int
 #' burn-in draws, its \eqn{m} kept draws and one final draw (whose trees are not kept), followed by the \eqn{m} post burn-in
 #' draws of each other chain (their burn-in draws are not included). Its length is
 #' \code{1 + num_burn_in + num_chains * m}. With one chain, the kept draws are entries \code{num_burn_in + 1 + 1:m}.
+#' With thinning (\code{thin = k} in \code{\link{bartMachine}}) every sweep is recorded, so \eqn{m} is replaced by \eqn{km}
+#' in this record (also in its length), and within each chain's \eqn{km} post burn-in draws the kept ones are the last of
+#' every \eqn{k}, entries \eqn{k, 2k, \ldots, km}.
 #' (Before version 1.4.5, \code{after_burn_in = TRUE} returned the last \code{num_iterations_after_burn_in} entries of this
 #' record, which included the first chain's final draw and, when \code{num_iterations_after_burn_in} is not a multiple of
 #' \code{num_chains}, did not line up with the kept trees.)
@@ -730,9 +744,10 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 	
 	num_chains = bart_machine_get_num_chains(bart_machine)
 	if (num_chains > 1){
-		#the first chain's whole record, then every other chain's full share of the post burn-in iterations (see get_sigsqs_by_chain)
+		#the first chain's whole record, then every other chain's full share of the post burn-in iterations, thin sweeps
+		#per kept draw (see get_sigsqs_by_chain)
 		core_lines = num_burn_in + 1.5 + (1 : (num_chains - 1)) *
-			ceiling(bart_machine$num_iterations_after_burn_in / num_chains)
+			bart_machine_get_thin(bart_machine) * ceiling(bart_machine$num_iterations_after_burn_in / num_chains)
 		p = p + ggplot2::geom_vline(xintercept = core_lines, color = "gray")
 	}
 	

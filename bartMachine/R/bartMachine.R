@@ -6,7 +6,8 @@
 #' @param y Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
 #' @param Xy A data frame of predictors and the response. The response column must be named ``y''.
 #' @param num_trees The number of trees to be grown in the sum-of-trees model.
-#' @param num_burn_in Number of MCMC samples to be discarded as ``burn-in''.
+#' @param num_burn_in Number of MCMC samples to be discarded as ``burn-in''. Large or sparse problems may need many more
+#'   than the default; see the section ``Length of the burn-in'' below.
 #' @param num_iterations_after_burn_in Number of MCMC samples to draw from the posterior distribution of \eqn{\hat{f}(x)}.
 #' @param alpha Base hyperparameter in tree prior for whether a node is nonterminal or not.
 #' @param beta Power hyperparameter in tree prior for whether a node is nonterminal or not.
@@ -33,15 +34,25 @@
 #'   this many draws from the Standard Normal and \eqn{\chi^2} distributions were made in R before building the model and the MCMC
 #'   steps picked from these tables; the draws are now made directly from the Java random number generators.
 #' @param use_missing_data_dummies_as_covars If TRUE, additional indicator variables for whether or not an observation in a particular column is missing are included. See Kapelner and Bleich (2015) for details.
-#' @param replace_missing_data_with_x_j_bar If TRUE ,missing entries in \code{X} are imputed with average value or modal category.
-#' @param impute_missingness_with_rf_impute If TRUE, missing entries are filled in using the rf.impute() function from the \code{randomForest} library.
+#' @param replace_missing_data_with_x_j_bar Deprecated: it will be removed in bartMachine 2.0.0, and setting it to TRUE warns once per
+#'   R session. If TRUE, missing entries in \code{X}, and in new data at prediction, are replaced with the training column's average
+#'   value or modal category. We recommend \code{use_missing_data = TRUE} instead.
+#' @param impute_missingness_with_rf_impute Deprecated: it will be removed in bartMachine 2.0.0, and setting it to TRUE warns once per
+#'   R session. If TRUE, the columns with missing entries are imputed with \code{rfImpute} from the \pkg{randomForest} package
+#'   and added to the predictors as columns named \code{<column>_imp}, next to the original columns (so it is used with
+#'   \code{use_missing_data = TRUE}); new data are imputed with \pkg{missForest} at prediction. We recommend \code{use_missing_data = TRUE} alone instead.
 #' @param impute_missingness_with_x_j_bar_for_lm If TRUE, when computing the data-based estimate of \eqn{\sigma^2}, missing entries are imputed with average value or modal category.
 #' @param mem_cache_for_speed Speed enhancement that caches the predictors and the split values that are available at each node for selecting new rules. If the number
 #'   of predictors is large, the memory requirements become large. We recommend keeping this on (default) and turning it off if you experience out-of-memory errors.
+#'   bartMachine 2.0.0 keeps this argument (see the section ``bartMachine 2.0.0'' below).
 #' @param flush_indices_to_save_RAM Setting this flag to \code{TRUE} saves memory with the downside that you cannot use the functions \code{node_prediction_training_data_indices} nor \code{get_projection_weights}.
+#'   bartMachine 2.0.0 is planned to keep no training rows in its stored trees and to give these two functions for every model, so the
+#'   argument will no longer be needed there; it will be accepted without a warning (see the section ``bartMachine 2.0.0'' below).
 #' @param serialize Setting this option to \code{TRUE} will allow serialization of bartMachine objects which allows for persistence between
 #'   R sessions if the object is saved and reloaded. Note that serialized objects can take up a large amount of memory.
-#'   Thus, the default is \code{FALSE}.
+#'   Thus, the default is \code{FALSE}. bartMachine 2.0.0 keeps this argument, but it cannot read the Java objects that
+#'   bartMachine 1.x saves: use \code{\link{bart_machine_export}} to keep a model for 2.0.0 (see the section
+#'   ``bartMachine 2.0.0'' below).
 #' @param seed Optional: sets the seed of the Java random number generators. Default is \code{NULL}, which seeds them randomly.
 #'   Gibbs chain \eqn{t} is seeded with \code{seed} + \eqn{t - 1} on the thread that runs it, and the model's
 #'   later draws (prediction intervals and the permutation and cross-validation builds of \code{var_selection_by_permute},
@@ -52,7 +63,9 @@
 #'   imputation of \code{impute_missingness_with_rf_impute} and the folds of \code{\link{bartMachineCV}}), so call
 #'   \code{set.seed()} as well for these.
 #' @param use_xoshiro if TRUE, use the Xoshiro256PlusPlus random number generator; if FALSE, use the legacy MersenneTwister
-#'   random number generator (default is FALSE)
+#'   random number generator (default is FALSE). bartMachine 2.0.0 ignores this argument, as its C++ engine has a single
+#'   random number generator: setting it to \code{TRUE} gives a warning saying so, once per R session (see the section
+#'   ``bartMachine 2.0.0'' below).
 #' @param verbose Prints information about progress of the algorithm to the screen.
 #' @param num_chains Optional: the number of independent MCMC (Gibbs) chains. Default is \code{NULL}, which runs one chain per core
 #'   (see \code{\link{set_bart_machine_num_cores}}), as in earlier versions. Otherwise \code{num_chains} chains are run on the
@@ -71,6 +84,33 @@
 #'   \eqn{N(0, \sigma^2_\mu)}. Each chain draws its starting trees from its own random number generator, so results are still
 #'   reproducible with a \code{seed} and, with \code{num_chains}, the same for any number of cores. Default is \code{FALSE}: every
 #'   chain starts from stumps with leaves at zero, as in earlier versions.
+#' @param thin The thinning of the MCMC (Gibbs) chains, a positive integer. Default is \code{1L} (no thinning), as in earlier
+#'   versions. With \code{thin = k}, each chain runs \code{k} Gibbs sweeps after burn-in for every draw it keeps and keeps only
+#'   the last of them, so it runs \code{k} times its share of \code{num_iterations_after_burn_in} sweeps after burn-in.
+#'   \code{num_iterations_after_burn_in} is still the number of draws kept (over all chains) and the burn-in is unaffected. Thinning
+#'   costs about \code{k} times the post burn-in sampling time but no extra memory for the kept trees and no extra prediction time, as
+#'   the same number of draws is kept. BART chains mix slowly, so successive draws are strongly autocorrelated: thinning lets each
+#'   chain travel further for the same number of kept draws, which lowers \eqn{\hat{R}}{R-hat} and raises the effective sample size
+#'   per kept draw (see \code{\link{bart_machine_convergence_diagnostics}}). With a \code{seed}, the draws kept with \code{thin = k}
+#'   are those of the same sweeps of the chains run without thinning (every \code{k}-th sweep after burn-in). The record of the
+#'   \eqn{\sigma^2} draws (\code{get_sigsqs(after_burn_in = FALSE)}, \code{plot_convergence_diagnostics}) and of the
+#'   Metropolis-Hastings acceptances keeps every sweep; everything computed from the kept draws (predictions, intervals, variable
+#'   counts, \code{get_sigsqs()}, the convergence diagnostics) uses the kept sweeps only.
+#' @param num_cuts \code{NULL} (the default) or a positive integer (at most \eqn{10^6}). By default the split value of a new split rule is drawn
+#'   uniformly among the distinct values of the split variable in the node (less the largest). With \code{num_cuts}, it is drawn
+#'   uniformly among the cuts of a grid of \code{num_cuts} evenly spaced values strictly inside the variable's range in the
+#'   training data (\eqn{\min + k (\max - \min) / (c + 1)} for \eqn{k = 1, \ldots, c} with \eqn{c} = \code{num_cuts}) that split
+#'   the node's observations, as dbarts (\code{numcut} with \code{usequants = FALSE}) and BayesTree do (dbarts' default is
+#'   \code{numcut = 100}). In a node where no cut of the grid falls between the smallest and largest value of the variable, the
+#'   node's distinct values are used as by default. The tree prior is uniform over the same split values, so the sampler
+#'   targets the posterior under that prior. Relative to the data, a grid that is uniform in value space has few cuts where a
+#'   variable's values are dense and many among its extreme values, which it isolates more easily, so it suits heavy-tailed
+#'   predictors: in our benchmarks a 100-cut grid gave 1.6 times lower
+#'   RMSE on a dataset with heavy-tailed predictors (\code{cpu}) and 7\% lower on one classification dataset, but was 4--8\%
+#'   worse on three others and neutral on five. It is therefore an option, not the default. A binary variable (e.g. a dummy of
+#'   a factor) is split the same way by every cut. With \code{use_missing_data = TRUE}, the cuts are found from the node's
+#'   non-missing values and the missing values are sent left or right as by default. Default is \code{NULL}: the node's
+#'   distinct values, as in earlier versions.
 #'
 #' @return
 #' Returns an object of class ``bartMachine''. The ``bartMachine'' object contains a list of the following components:
@@ -85,6 +125,8 @@
 #'   \item{num_cores}{The number of cores used to build the BART model.}
 #'   \item{num_chains}{The number of MCMC chains run to build the BART model.}
 #'   \item{dispersed_starts}{Whether the MCMC chains started from trees drawn from the tree prior.}
+#'   \item{thin}{The thinning of the MCMC chains (models built before this setting existed have none and were not thinned).}
+#'   \item{num_cuts}{The number of cuts of the split point grid, or \code{NULL} if the split values are the nodes' distinct values.}
 #'   \item{sig_sq_est}{The data-based estimate of \eqn{\sigma^2} used to create the prior on the error variance for the BART model.}
 #'   \item{time_to_build}{Total time to build the BART model.}
 #'   \item{y_hat_train}{The posterior means of \eqn{\hat{f}(x)} for each observation. Only returned if \code{run_in_sample = TRUE}.}
@@ -133,6 +175,42 @@
 #' see when they have not converged to the same posterior. To compare the chains, see
 #' \code{\link{plot_convergence_diagnostics}} and \code{\link{bart_machine_convergence_diagnostics}}. The defaults are
 #' unchanged.
+#'
+#' @section Length of the burn-in:
+#' The default of 250 burn-in iterations is enough for many datasets but not for all. In the package's calibration
+#' study, 2,000 burn-in iterations per chain instead of 250 gave a 30\% lower RMSE on a dataset with \eqn{n = 4500}
+#' (r_pole) and a 36\% lower RMSE on one with 1,000 predictors of which 3 matter (r_treemodel_high_p), made no
+#' difference on the larger real datasets, and gave a 7--10\% higher RMSE on smooth simulated functions with
+#' \eqn{n = 1000}. The other BART packages behave the same at 250 iterations on these datasets.
+#'
+#' The convergence diagnostics cannot tell these cases apart: \code{\link{bart_machine_convergence_diagnostics}}
+#' flagged every one of these fits as not converged (largest R-hat of \eqn{f} between 1.4 and 2.8), at 250 and at
+#' 2,000 burn-in iterations alike, even where the longer burn-in improved the RMSE by 30\%. So do not choose
+#' \code{num_burn_in} by R-hat alone. When \eqn{n} is large (thousands) or there are many predictors of which few may
+#' matter, compare a few values of \code{num_burn_in} (e.g. 250, 1000 and 2000) on held-out data, for example with
+#' \code{\link{k_fold_cv}}, and keep the one that predicts best. Several chains (see the previous section) also help.
+#'
+#' @section bartMachine 2.0.0:
+#' bartMachine 1.4.5 is the last release with the Java engine; bartMachine 2.0.0 replaces it with a C++ engine and no
+#' longer needs Java, rJava or the JVM. What changes for the settings of 1.x:
+#' \itemize{
+#'   \item \code{options(java.parameters = ...)} is still required in every 1.x release, before the package is loaded (see
+#'     the README). bartMachine 2.0.0 does not need it: memory is managed by R, and a \code{java.parameters} option that is
+#'     set is ignored silently.
+#'   \item \code{use_xoshiro} and the option \code{bartMachine.use_gpu} (the GPU path for prediction, see the README) are
+#'     ignored from 2.0.0, which has one random number generator and no GPU support. In this version they still work, and
+#'     setting either to a value other than its default (\code{use_xoshiro = TRUE}, \code{options(bartMachine.use_gpu = FALSE)})
+#'     gives a warning once per R session. The models the package builds from a model of yours (in \code{\link{k_fold_cv}},
+#'     \code{\link{var_selection_by_permute}}, \code{\link{cov_importance_test}} and so on) do not repeat it.
+#'   \item \code{replace_missing_data_with_x_j_bar} and \code{impute_missingness_with_rf_impute}, the imputation
+#'     alternatives to the native missing-data method, are deprecated and will be removed in 2.0.0: use
+#'     \code{use_missing_data = TRUE}. In this version they still work, and setting either to TRUE gives a warning once
+#'     per R session, as above. \pkg{randomForest} and \pkg{missForest}, which only
+#'     \code{impute_missingness_with_rf_impute} uses, will no longer be imported from 2.0.0.
+#'   \item \code{mem_cache_for_speed}, \code{flush_indices_to_save_RAM} and \code{serialize} are kept, without a warning.
+#'   \item Models saved with \code{serialize = TRUE} by 1.x cannot be read by 2.0.0; \code{\link{bart_machine_export}}
+#'     writes a model to a portable file that 2.0.0 is planned to import.
+#' }
 #'
 #' @seealso
 #' \code{\link{bartMachineCV}}, \code{\link{plot_convergence_diagnostics}}
@@ -225,7 +303,9 @@ bartMachine = function(
 	use_xoshiro = FALSE,
     verbose = TRUE,
 	num_chains = NULL,
-	dispersed_starts = FALSE
+	dispersed_starts = FALSE,
+	thin = 1L,
+	num_cuts = NULL
     	){
   # Validate arguments
   assert_data_frame(X, null.ok = TRUE)
@@ -264,6 +344,8 @@ bartMachine = function(
   assert_flag(verbose)
   assert_int(num_chains, lower = 1, null.ok = TRUE)
   assert_flag(dispersed_starts)
+  assert_count(thin, positive = TRUE)
+  assert_int(num_cuts, lower = 1, upper = 1e6, null.ok = TRUE)
 
     	build_bart_machine(    
 			X = X, 
@@ -299,7 +381,9 @@ bartMachine = function(
 			use_xoshiro = use_xoshiro,
 			verbose = verbose,
 			num_chains = num_chains,
-			dispersed_starts = dispersed_starts
+			dispersed_starts = dispersed_starts,
+			thin = thin,
+			num_cuts = num_cuts
 	   )
 }
 
@@ -312,12 +396,13 @@ bartMachine = function(
 #' @param y Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
 #' @param Xy A data frame of predictors and the response. The response column must be named ``y''.
 #' @param num_tree_cvs Vector of sizes for the sum-of-trees models to cross-validate over.
-#' @param k_cvs Vector of choices for the hyperparameter \code{k} to cross-validate over.
+#' @param k_cvs Vector of choices for the hyperparameter \code{k} to cross-validate over. If \code{NULL} (the default), then it is \code{c(2, 3, 5)} for regression and \code{c(0.5, 1, 2)} for classification: for classification, \code{k} smaller than the default 2 often gives a lower Brier score, and larger values rarely help.
 #' @param nu_q_cvs Only for regression. List of vectors containing (\code{nu}, \code{q}) ordered pair choices to cross-validate over. If \code{NULL}, then it defaults to the three values \code{list(c(3, 0.9), c(3, 0.99), c(10, 0.75))}.
 #' @param k_folds Number of folds for cross-validation
 #' @param folds_vec An integer vector of indices specifying which fold each observation belongs to.
 #' @param use_xoshiro if TRUE, use the Xoshiro256PlusPlus random number generator; if FALSE, use the legacy MersenneTwister
-#'   random number generator (default is FALSE)
+#'   random number generator (default is FALSE). Ignored from bartMachine 2.0.0, with a warning once per R session when set
+#'   to \code{TRUE} (see \code{\link{bartMachine}}).
 #' @param verbose Prints information about progress of the algorithm to the screen.
 #' @param loss_function Only for classification: the out-of-fold loss minimized to choose the hyperparameters. One of
 #'   \code{"Brier"} (the default; the Brier score, the mean squared error of the predicted probabilities),
@@ -329,11 +414,22 @@ bartMachine = function(
 #'   which runs one chain per core.
 #' @param dispersed_starts If \code{TRUE}, the MCMC chains of every model built start from trees drawn from the tree prior
 #'   (see \code{\link{bartMachine}}). Default is \code{FALSE}.
+#' @param thin The thinning of the MCMC chains of every model built, the cross-validation fits and the final fit (see
+#'   \code{\link{bartMachine}}). Default is \code{1L} (no thinning).
+#' @param alpha_cvs Vector of choices for the root split probability \code{alpha} of the tree prior to cross-validate over
+#'   (see \code{alpha} in \code{\link{bartMachine}}: a node at depth \eqn{d} splits with prior probability
+#'   \eqn{\alpha(1 + d)^{-\beta}}). Each value must be strictly between 0 and 1. Default is \code{c(0.95)}, the default
+#'   \code{alpha}, so that \code{alpha} is not cross-validated. In the package's depth-prior study, \code{alpha = 0.3}
+#'   with 200 trees lowered the RMSE in simulations but raised the test RMSE on real data, did worse with 50 trees and
+#'   covered \eqn{f(x)} less often, so it is not in the default grid. If \code{alpha_cvs} is \code{NULL} or not given and
+#'   \code{alpha} is given through \code{\dots}, that \code{alpha} is used by every model (as before \code{alpha_cvs}
+#'   existed); giving both is an error.
 #' @param \dots Additional arguments to be passed to \code{bartMachine}.
 #'
 #' @return
 #' Returns an object of class ``bartMachine'' with the set of hyperparameters chosen via cross-validation. We also return a matrix ``cv_stats''
-#' which contains the out-of-sample error (RMSE for regression, the \code{loss_function} for classification) for each hyperparameter set tried,
+#' which contains the out-of-sample error (RMSE for regression, the \code{loss_function} for classification) for each hyperparameter set tried
+#' (its last column, \code{alpha}, is the tree prior's \code{alpha} of that set),
 #' ``cv_loss_function'' which names that error, and ``folds'' which gives the fold in which each observation fell across the k-folds.
 #'
 #' @references
@@ -371,7 +467,7 @@ bartMachine = function(
 #' @export
 bartMachineCV = function(X = NULL, y = NULL, Xy = NULL, 
    num_tree_cvs = c(50, 200),
-   k_cvs = c(2, 3, 5),
+   k_cvs = NULL,
    nu_q_cvs = NULL,
    k_folds = 5, 
    folds_vec = NULL,  
@@ -380,13 +476,15 @@ bartMachineCV = function(X = NULL, y = NULL, Xy = NULL,
    loss_function = "Brier",
    num_chains = NULL,
    dispersed_starts = FALSE,
+   thin = 1L,
+   alpha_cvs = c(0.95),
    ...){
   # Validate arguments
   assert_data_frame(X, null.ok = TRUE)
   if (!is.null(y)) assert_atomic_vector(y)
   assert_data_frame(Xy, null.ok = TRUE)
   assert_integerish(num_tree_cvs, lower = 1, min.len = 1)
-  assert_numeric(k_cvs, lower = 0, min.len = 1)
+  assert_numeric(k_cvs, lower = 0, min.len = 1, null.ok = TRUE)
   assert_list(nu_q_cvs, null.ok = TRUE)
   assert_count(k_folds, positive = TRUE)
   assert_integerish(folds_vec, null.ok = TRUE)
@@ -395,6 +493,7 @@ bartMachineCV = function(X = NULL, y = NULL, Xy = NULL,
   assert_choice(loss_function, c("Brier", "Log", "misclassification"))
   assert_int(num_chains, lower = 1, null.ok = TRUE)
   assert_flag(dispersed_starts)
+  assert_count(thin, positive = TRUE)
 
   	build_bart_machine_cv(X, y, Xy, 
 	   num_tree_cvs,
@@ -407,5 +506,8 @@ bartMachineCV = function(X = NULL, y = NULL, Xy = NULL,
 	   loss_function = loss_function,
 	   num_chains = num_chains,
 	   dispersed_starts = dispersed_starts,
+	   thin = thin,
+	   #NULL when not given, so that an alpha given through ... is still used (see resolve_alpha_cvs)
+	   alpha_cvs = if (missing(alpha_cvs)) NULL else alpha_cvs,
 	   ...)
 }

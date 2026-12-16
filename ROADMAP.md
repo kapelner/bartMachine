@@ -26,17 +26,16 @@ work).
 | Version | Item | Keeps the core assumption? | Effort | Risk |
 |---|---|---|---|---|
 | 1.4.5 | Investigate where bartMachine is slower or less accurate (calibration study) | Yes | Ongoing | Low |
-| 1.4.5 | Depth-decaying tree prior from the theory (Rockova & Saha 2019), only if a study shows a gain | Yes | Days | Low |
-| 1.4.5 | Deprecation warnings for options 2.0.0 drops | Yes, no engine change | Days | Low |
-| 1.4.5 | `bart_machine_export()`: saved Java models in a neutral file 2.0.0 can import | Yes, no engine change | 1-2 weeks | Low-medium |
 | 1.4.5 | Over-dispersed starting trees: study their effect (the `dispersed_starts` option is done) | Yes; only the chains' starting state changes | Days | Low |
 | 2.0.0 | Port the Java engine to C++, called through Rcpp; drop rJava, the JVM and the GPU support | Yes, same model, new language | 2-4 weeks of porting plus validation | Medium-high |
+| 2.0.0 | Empirical study of the bartMachineCV grids: wide grids on the calibration battery, how often each value is picked, choose the default grids | Yes, only the defaults may change | Days of compute once the port is fast | Low |
 | 2.1.0 | Move as much of the R code as possible into C++; R becomes a thin wrapper | Yes, no model change | 3-6 weeks | Medium |
 | 2.2.0 | Causal-effect wrapper (as in bartCause) | Yes, pure R on existing predictions | 1-2 weeks | Low |
 | 2.2.0 | Multiclass classification, sequential binary wrapper (Kindo et al. 2016) | Yes, pure R | Days | Low |
 | 2.2.0 | Discrete-time survival wrapper (Sparapani et al. 2016) | Yes, pure R | 1-2 weeks | Low |
 | 2.2.0 | Zero-inflated / semicontinuous / hurdle wrapper (Linero et al. 2020) | Yes, pure R | 1-2 weeks | Low |
 | 2.2.0 | Competing risks and recurrent events (Sparapani et al.) | Yes, person-time expansion in R | 1-2 weeks after discrete-time survival | Low |
+| 2.2.0 | Smarter hyperparameter search for bartMachineCV: random search, successive halving / Hyperband, Bayesian optimization | Yes, only how settings are chosen | 1-2 weeks | Low |
 | 2.3.0 | Linear / mixed-effects part (as in stan4bart) | Yes, the trees are untouched | 1-2 weeks | Low |
 | 2.3.0 | Sparse Dirichlet (DART) split prior (Linero 2018; as used by bartcs) | Yes, changes only how split variables are drawn | 2-3 weeks | Low-medium |
 | 2.3.0 | AFT survival with censored responses | Yes, adds a data-augmentation step | 3-6 weeks | Medium |
@@ -90,32 +89,32 @@ The classification and r_treemodel_high_p gaps are fixed in 1.4.5 (see FINISHED.
 and so is what could be fixed of the small-dataset gap (see FINISHED.md: the deep clones and the repeated forest
 evaluation in `predict` are fixed; the rest is inherent or goes away with the C++ port).
 
+The timing of the grow/prune/change fix is left to the speed benchmark (see FINISHED.md).
+
 #### Accuracy against the other BART packages
 
 Untuned bartMachine is tied with BART, dbarts and BayesTree in most cells (ratios 0.95-1.04).
 
-- [ ] **stochtree on classification:** its Brier score is 9-18% lower on the four letter-recognition one-vs-rest
-      tasks (e.g. c_letter_M_vs_rest 0.0077 vs 0.0065) and 19% lower on c_ionosphere (0.0654 vs 0.0549); bartMachine
-      is better than stochtree on 1 of 6 real classification datasets (median ratio 1.155). ranger is better still
-      (median Brier ratio 1.27 against ranger, bartMachine better on 1 of 6). The letter tasks have about 4%
-      positives. Compare the classification priors (the probit offset, k, the leaf scale).
-- [ ] **c_ionosphere:** worse than BART, dbarts, BayesTree and stochtree (0.065 vs 0.055-0.062) and than ranger by
-      20%; only flexBART is worse. pmlb_ionosphere agrees (1.21 against ranger).
-- [ ] **stochtree on smooth signals, larger at 200 trees:** RMSE 17% (n = 250) and 35% (n = 1000) higher on
-      sim-linear (10-13% at 50 trees), 5-8% on sim-correlated, 10-11% on sim-heavytail and sim-sparse at n = 1000,
-      8% on sim-friedman n = 1000. bartMachineCV closes most of it (it is 20-48% better than untuned bartMachine on
-      sim-linear), so the default prior, not the engine, is the likely cause. Compare stochtree's default leaf scale
-      and sigma^2 prior with bartMachine's k = 2 and q = 0.9.
-- [ ] **dbarts and BayesTree on r_treemodel_high_p (9-11%)**, while bartMachine beats BART, stochtree and flexBART
-      there (0.92-0.94). On sim-highdim (p = 300) the gap of 4-7% at 50 trees is gone at 200 trees (0.99-1.03).
-      Compare how split variables and split values are proposed when p is large.
-- [ ] **r_cpu** (n = 209): 2.6x dbarts' RMSE, 2.1-2.3x BayesTree's and flexBART's, level with BART and 0.67x
-      stochtree's. Probably noise: about 21 test points per fold, a heavy-tailed response, every package's RMSE
-      varying up to 10x across folds, and the competitors run on 5 folds only. Rerun with repeated
-      cross-validation, and on log(y), before reading anything into it.
-- [ ] Smaller gaps to confirm or dismiss: sim-friedman n = 250 vs every package (3-5%), sim-step n = 250 vs BayesTree
-      (3%) and n = 1000 vs flexBART (7%), r_friedman_hd vs stochtree and flexBART (4%), r_ankara vs every package
-      (1-3%). The gaps on r_triazine, r_baseballsalary and r_compactiv against stochtree closed at 200 trees.
+(The r_treemodel_high_p gap to dbarts and BayesTree, caused by the change step, is deferred to 2.0.0: see the
+change-any-node item there.)
+- [ ] **250 burn-in iterations are too few on some large or sparse problems:** 2000 per chain make bartMachine 30%
+      better on r_pole (n = 4500) and 36% on r_treemodel_high_p (p = 1000), but 7-10% worse on smooth simulations at
+      n = 1000 (`calibration/investigate_smooth_signals/`), and neutral on the larger CTR23 datasets. The
+      convergence diagnostics cannot tell these apart (`calibration/investigate_accuracy_seq/conv_check.R`): `bart_machine_convergence_diagnostics`
+      flags every one of these fits, at 250 and at 2000 burn-in iterations alike (max R-hat of f 1.4-2.8; r_pole fold
+      1: 2.46 at 250 and 2.83 at 2000 burn-in, though the RMSE falls from 7.24 to 5.53; sim-friedman n = 1000: 1.69
+      and 1.52, though the RMSE rises from 0.571 to 0.601). So neither a default burn-in nor an R-hat rule settles
+      it; document that large or sparse problems may need a longer burn-in (check against held-out data), and treat
+      it as a motivation for the 2.4.0 warm start / perturb item.
+      Done in 1.4.5: documented in `?bartMachine` (`num_burn_in` and the section "Length of the burn-in").
+- [ ] **A data-based default for `num_burn_in`** (later, after the documentation above): investigate whether the
+      burn-in can be chosen from X and y before fitting, e.g. from n, p, the number of distinct values per
+      predictor, an estimate of sparsity (how few predictors matter) or of smoothness, instead of a fixed 250. Use
+      the calibration datasets where 2000 burn-in iterations help (r_pole, r_treemodel_high_p), hurt (the smooth
+      simulations at n = 1000) and make no difference (larger CTR23 datasets) to see which features separate them;
+      R-hat does not (see the item above). Alternatives: an adaptive burn-in that stops when a held-out or
+      in-sample criterion stops improving. Any new default changes seeded results, so it needs the calibration
+      study rerun before it replaces 250.
 
 #### Tuning (bartMachineCV)
 
@@ -131,17 +130,44 @@ data, better in 9-12 of 14 real datasets), but not on classification.
       `"misclassification"` are the alternatives). It did not close the gap: in the study of commit 882978d (with the
       Brier default) bartMachineCV's Brier score against untuned bartMachine has median ratio 1.001 and is better in
       6 of 32 simulation cells, and 1.000 (better in 0 of 6) on real data. Next: a larger grid (k, and the probit
-      offset or leaf scale), repeated folds, or both.
-- [ ] **bartMachineCV's credible intervals for f under-cover at small n:** 0.913-0.938 on sim-highdim, sim-friedman
-      n = 250 and sim-step n = 250, against 0.96-0.98 untuned. Check whether CV picks a small k (a weak prior) too
-      often; its prediction intervals stay at 0.94-0.97.
-- [ ] **sim-heavytail n = 250:** bartMachineCV is 8-16% worse than every package, its worst cell. With t(3) noise
-      the folds' RMSE is dominated by outliers; check the chosen k and nu, q.
+      offset or leaf scale), repeated folds, or both. The grid `k_cvs = c(2, 3, 5)` only goes the wrong way for
+      classification: on the 6 real datasets Brier rises with k (k = 5 is 1.6x worse, k = 1 is 0.80 of k = 2;
+      calibration/investigate_classification/). The offset does not help. Done in 1.4.5: the classification default
+      is now `k_cvs = c(0.5, 1, 2)` (regression keeps c(2, 3, 5)). Check (`investigate_classification/kgrid_check.R`,
+      3 held-out folds, 50 trees): held-out Brier ratio new/old 0.84 on c_ionosphere, 0.95 on c_letter_M_vs_rest,
+      1.01 on c_letter_A_vs_rest, 1.00 on c_breastcancer (k = 2 chosen both times); better in 7 of 12 folds, worse in
+      2, equal in 3 (median 0.97). The old grid chose k = 2 in all 12 folds, the new one 0.5 in 6. Next: read the next calibration
+      run, where bartMachineCV against untuned bartMachine should now be below 1 on the real datasets.
 
-- [ ] **CV fold models differ from the final model in three more settings:** the Java fold builds
-      (`buildPermuteBartMachine`) ignore `interaction_constraints` and always run one chain whatever `num_chains` is,
-      and `build_bart_machine_cv` does not pass `use_xoshiro` to its `k_fold_cv` calls. Pass them through; this changes
-      CV results for those settings.
+- [ ] **k = 5 in the regression grid buys RMSE with interval coverage:** bartMachineCV chooses by out-of-fold RMSE of
+      the posterior mean, which does not see that k = 5 intervals for f under-cover (0.65-0.90 in every simulated
+      cell). At sim-highdim n = 1000 it picks k = 5 in 7 of 8 replicates (coverage 0.910 against 0.953 untuned, RMSE
+      3% lower). Options: replace k = 5 by k = 4 in `k_cvs` (what the smooth signals want at n = 1000; check its
+      coverage), or choose by an out-of-fold score that sees the intervals (interval score or CRPS of f's draws),
+      or document it in `?bartMachineCV`. `calibration/investigate_accuracy_seq/cv_alt.R` replays any sub-grid from the recorded
+      runs.
+      - Checked (`calibration/investigate_kgrid/`): the recorded runs plus new fits. The new fits are own 5-fold CV
+        over k {2, 3, 4, 5} x 3 (nu, q) with out-of-fold RMSE, interval score and CRPS, and full-data k = 4 fits, at
+        sim-highdim 1000 (8 replicates) and sim-friedman 250 (6).
+        - **k = 4 is not a fix.** Its intervals for f cover 0.93 (sim-highdim 1000) and 0.90-0.92 (sim-friedman
+          250). CV picks k = 4 in 8 of 8 at sim-highdim 1000, so its coverage is 0.931.
+        - **Interval-aware scores of y do not see the problem.** k = 5 inflates sigma, so the prediction intervals
+          for y stay calibrated (0.96), and f is not observed out of fold. CRPS makes the same k = 5 picks (7 of 8).
+          The interval score makes 4 of 8 and costs 1-3% RMSE.
+        - **`k_cvs = c(2, 3)` does what is wanted.** No k = 5 picks, and coverage of f at sim-highdim 1000 is
+          0.943-0.948 (untuned 0.953, today 0.910). RMSE relative to untuned is 1.012 on the recorded folds and
+          0.973 on the own folds, against 0.970 and 0.980 today (SE 2-3%). It is identical to today in the n = 250
+          cells that never pick k = 5.
+        - Recommended: `c(2, 3)` plus a note in `?bartMachineCV` (draft roxygen in the README).
+        - Not yet run: the smooth n = 1000 cells (sim-linear, sim-sparse), where fixed k = 4 or 5 gains 5-25%. The
+          command is `./run_queue.sh --rest`.
+
+- [ ] **Decide whether `alpha = 0.3` joins the default CV grid** (`alpha_cvs` itself is done; see FINISHED.md). The
+      study is running in `calibration/investigate_alpha_cvs/` (`alpha_cvs = c(0.95, 0.3)` against the default grid,
+      on the simulations and the calibration study's real-data folds). Read: how often CV picks 0.3, whether test RMSE
+      improves on the real datasets and not only the simulations, the coverage of f (especially at small n and on
+      sim-highdim), and the fit time (the regression grid doubles, 18 -> 36 settings). Add 0.3 to the default only if
+      real-data accuracy improves and coverage holds.
 
 #### Accuracy against random forests (ranger / randomForest)
 
@@ -149,23 +175,7 @@ At 200 trees bartMachine beats ranger on 25 of 35 CTR23 tasks (median RMSE ratio
 on 35 of 57 PMLB tasks (median Brier ratio 0.987; 0.970 and 38 of 57 at 50 trees, so 200 trees did slightly worse on
 classification).
 
-- [ ] **Larger regression datasets with many interactions:** ctr23_brazilian_houses (22-27%, up from 3-7% at 50
-      trees), ctr23_white_wine, ctr23_red_wine, r_wine_red and ctr23_physiochemical_protein (9%),
-      ctr23_superconductivity (5-6%), ctr23_QSAR_fish_toxicity (2-3%). 200 trees did not close these. Check whether
-      the forests win by fitting very deep trees (near-interpolation), and try a larger k or more trees.
-- [ ] **ctr23_forest_fires** (40-47% worse): the response is burned area, mostly zeros with a heavy right tail.
-      Compare against a log(1 + y) fit.
-- [ ] **ctr23_Moneyball** (now loads): bartMachine beats both forests (0.83-0.92) but is 4% worse than `lm`. Check
-      whether the signal is close to linear.
-- [ ] **r_pole** (randomForest 20% better, ranger 5%): predictors take only a few discrete values. Check whether
-      split-value proposals are the cause.
-- [ ] **r_treemodel_high_p:** randomForest is 2.8x better while ranger is 0.57x worse than bartMachine. First find
-      out why the two forests disagree so much (randomForest's regression mtry is p/3, ranger's sqrt(p)), since that
-      undermines the comparison.
-- [ ] **Small PMLB classification datasets and discrete predictors:** analcatdata_creditscore (n = 100, Brier 2.4x
-      ranger), irish (1.67x), analcatdata_lawsuit (1.56x), spectf (1.41x), monk2 (1.30x), chess and kr_vs_kp (1.25x),
-      glass2 and prnn_crabs (1.23x), dis (1.18x). In 22 of 57 PMLB tasks ranger has the lower Brier score. Look for a
-      pattern: small n, many binary or discrete predictors (chess, kr_vs_kp, monk2, irish), strong class imbalance.
+Every item is investigated (see FINISHED.md); what is left is in the split-point and burn-in items above.
 
 #### Calibration
 
@@ -174,39 +184,24 @@ Every well-specified simulation passes the coverage gate; prediction intervals c
 - [ ] **Rerun the calibration study after the sigma^2 fix** (see FINISHED.md, 1.4.5 Calibration): prediction intervals
       are 4-6% narrower now, so check that the gated coverage still holds (0.943-0.958 outside sim-highdim in the
       study of commit 882978d; sim-linear 0.943 and sim-step n = 250 0.944 are closest to the bound).
-- [ ] **Simulation-based calibration:** the study's 100 replicates gave a mildly U-shaped rank histogram (edge bins
-      571 and 543 against about 500, chi-square p = 0.009). Rerun on 2026-12-16 with 1500 replicates per arm (same
-      driver and seeds as `run_sbc()`: n = 250, 50 test points, 200 trees, 4 chains, 250 burn-in, 1000 draws):
-    - The U-shape is real but about half the size the 100 replicates suggested: the outer 10% bins hold 107% and
-      104% of the uniform count, and 20 bins show the excess sits in the extreme 5% tails (outermost bins 113% and
-      109-111%). Share of ranks in the outer 10% at each end: 0.211 against 0.200 (z = 5.5, standard error
-      clustered by replicate). Credible intervals for f cover 0.937 against 0.95.
-    - The pre-drawn tables are ruled out (at most about 8% of the excess; see FINISHED.md).
-    - **sigma^2 is centred but overconfident:** the posterior mean over the true sigma^2 has median 0.997 and the
-      true value's mean rank is 0.50, so there is no bias, but the true sigma^2 falls outside the central 95% of
-      its draws in about 17% of replicates instead of 5%, in every arm. Caveat: `get_sigsqs` returns only the last
-      1000 values of the concatenated chains.
-    - Remaining suspects: the approximation in the test (bartMachine rescales y and sets the sigma^2 prior from
-      the data, so the fitted prior only approximates the simulated one) and MCMC mixing. Next: rerun with the
-      sigma^2 prior fixed to the simulated one and no rescaling (an exact SBC), and with longer chains or more
-      chains, to separate the two. Driver, analysis, raw results and the direct-draw patch:
-      `calibration/sbc_tables_vs_direct/`.
 
 #### Missing data
 
 On bench-missing every method is fit on mean-imputed data; bartMachine's own handling (`use_missing_data = TRUE`) is
 measured separately. In the study of commit 882978d it was 7.0% more accurate than imputation on r_boston_MCAR (0.930)
-and 4.7% on r_boston_MAR (0.953), with prediction-interval coverage 0.93-0.95.
+and 4.7% on r_boston_MAR (0.953), with prediction-interval coverage 0.93-0.95. A local run of the extended
+bench-missing (2026-12-16, working tree after cfc6d7c, all 10 folds, the study's settings; see FINISHED.md) found the
+handling helps most where missingness carries information about y: 7.5% on r_boston_MNAR_y (0.925), 3.7% MCAR, 1.7%
+MAR. Elsewhere it is level with mean imputation: 1-1.3% better on self-masking MNAR (r_boston, r_concretedata), 0.6%
+worse on r_ozone_MNAR_self, and level on the real-missing datasets (r_airquality 0.991, r_pbc 1.006, r_imports85
+1.034 ± 0.027, c_pima_tr2 Brier 0.981). Coverage 0.919-0.950, except r_airquality at 0.907 (n = 153; the imputed fit
+covers 0.921 there).
 
-- [ ] Read the results of the MNAR and real-missing datasets (added in 1.4.5, see FINISHED.md) from the next calibration
-      run; the study of commit 882978d predates them.
-
-### Depth-decaying tree prior from the theory
-
-- [ ] The posterior concentration results (Rockova & van der Pas 2020; Rockova & Saha 2019; Linero & Yang 2018;
-      Jeong & Rockova 2023) use a split probability that decays faster with depth than alpha (1 + d)^-beta. That is
-      a few lines in the prior. Add it as an option only if a calibration run shows a gain; otherwise mention it in
-      the documentation.
+- [ ] **Self-masking MNAR gains little over mean imputation**, where the native handling was expected to help most.
+      A likely reason: trees on mean-imputed data can split off the imputed value itself, which acts as a missingness
+      indicator. Test `use_missing_data_dummies_as_covars = TRUE` (the setting of the missing-data paper's MNAR
+      simulations, not measured by the study) and a higher missing share, and confirm the numbers on the next CI
+      calibration run.
 
 ### Direct random draws instead of the pre-drawn tables
 
@@ -215,26 +210,8 @@ The direct draws are done, the tables removed and the calibration study rerun (s
 ### Preparing users for 2.0.0
 
 1.4.5 is the last release before the C++ port, so it gives users one release of notice and a way to keep their
-saved models.
-
-- [ ] **Warn about options 2.0.0 drops.** Options that mean nothing without the JVM warn when set to a non-default
-      value, saying they will be ignored from 2.0.0: `use_xoshiro`, the `bartMachine.use_gpu` option (the GPU path is
-      removed in 2.0.0 and comes back as CUDA in 3.1.0). Decide case by case for `mem_cache_for_speed`,
-      `flush_indices_to_save_RAM` and `serialize`: keep them if the C++ engine still has a use for them (for example,
-      `serialize` could become automatic), otherwise warn. (`num_rand_samps_in_library` was already deprecated with the
-      direct draws; see FINISHED.md.) `java.parameters` is not a bartMachine argument and is still required in 1.x, so
-      1.4.5 only documents that 2.0.0 no longer needs it, and 2.0.0 ignores it silently. Update the README's installation section
-      the same way.
-- [ ] **Let users carry saved models over: `bart_machine_export()`.** 2.0.0 cannot read serialized Java models. Add
-      `bart_machine_export(bart_machine, file)` that writes everything 2.0.0 needs to predict and summarise without
-      refitting, in a neutral, documented format (not Java serialization): the kept trees as flat arrays (per tree:
-      split attribute, split value, missing-data direction, child offsets, leaf value; the layout planned for the
-      port's flat storage), the sigma^2 draws, the response transformation (y range rescaling, classification
-      levels), the training column names, factor levels and dummy-variable map, the missing-data settings, and the
-      model's settings. 2.0.0 gets the matching `bart_machine_import(file)`. Test the round trip in 2.0.0 against
-      1.4.5 predictions on the calibration datasets. Functions that need the training data's per-node indices
-      (`node_prediction_training_data_indices`, `get_projection_weights`) may not survive the round trip; document
-      which ones do. Without this, anyone with saved fits must refit them.
+saved models. Both items are done: the warnings for the options 2.0.0 drops and `bart_machine_export()` (see
+FINISHED.md); the matching `bart_machine_import()` is a 2.0.0 item.
 
 ### Over-dispersed starting trees
 
@@ -247,6 +224,10 @@ trees. The `dispersed_starts` option, which draws the starting trees from the pr
       above 1.01 on Friedman data even at 3000 burn-in and 5000 draws per chain (noise sd 1), with default or
       dispersed starts, and dbarts behaves the same, so BART chains mix slowly; dispersed starts make that visible
       sooner (sigma^2 R-hat 1.44-1.50 against 1.26-1.33 after a short burn-in).
+
+### The Java engine must never end the R session
+
+The crash and `System.exit` calls are fixed, and λ's chi-squared quantile is accurate for small `nu` (see FINISHED.md).
 
 ## 2.0.0: port the engine to C++ (Rcpp)
 
@@ -298,10 +279,41 @@ How hard each part is to port, estimated from reading the code:
       match R's own draws, which the engine has never done (Java uses its own Mersenne Twister), and it is the
       slower choice on both the generator and the normals.
 - [ ] Classification (latent variables, `pnorm`, the rejection sampler from 1.4.5).
+- [ ] λ of the sigma^2 prior from an accurate chi-squared quantile only (decided in 1.4.5): R's `qchisq(1 - q, nu)`
+      or a port of `ChiSquaredQuantile.java`, and no commons-math. 1.4.5 keeps commons-math's value wherever it agrees
+      with the accurate one to 1e-10 relative, only so that seeded results stay bit-identical; dropping it changes λ at
+      the defaults by about 2e-16 relative, so seeded chains diverge from 1.4.5 (expected in 2.0.0 anyway). Remove
+      commons-math from the dependencies with the JVM code.
 - [ ] Multithreading: one RNG stream per chain, derived from the chain's index (dqrng's `jump()` after the switch)
       and never from the thread number, so results for a fixed seed do not depend on the number of cores (see "Thread safety and determinism" below).
 - [ ] k-fold CV, permutation variable importance, interaction counts, interaction constraints, `cov_prior_vec`,
       missing data (MIA).
+- [ ] The split point grid (`num_cuts`, 1.4.5): the cuts lo + k (hi - lo) / (num_cuts + 1) of each predictor's
+      non-missing training range, drawn among those with min <= cut < max of the node's values (computed with the
+      same floating-point expression in the count and the draw), falling back to the node's distinct values; the count
+      cancels in the MH ratios as for the distinct values. Check it with `calibration/sbc_leafcount/db_check.R`'s
+      grid variant (FINISHED.md, 1.4.5) and serialize `num_cuts` with the model.
+- [ ] **Change any internal node (deferred from 1.4.5): dbarts and BayesTree beat bartMachine on r_treemodel_high_p (9-11%)**, while bartMachine beats BART, stochtree and flexBART
+      there (0.92-0.94). On sim-highdim (p = 300) the gap of 4-7% at 50 trees is gone at 200 trees (0.99-1.03).
+      Compare how split variables and split values are proposed when p is large.
+      Investigated (calibration/investigate_high_p/; the study's 10 folds, 5 seeds each, 4 chains): the cause is
+      the change step. dbarts and BayesTree change the rule of any internal node, keeping the subtree; bartMachine
+      changes only nodes whose children are leaves. The signal is a depth-2 tree on 3 of the 1000 predictors, so
+      bartMachine must prune before it can move a root split. Gap 6.6% (10 of 10 folds). dbarts without its change
+      step is 9% worse than bartMachine. Its 100-point cutpoint grid is worth about 2% (in dbarts and when
+      emulated in bartMachine), and its swap step 1.4%. More change probability with bartMachine's change gains at
+      most 2%. The MH-ratio fix leaves the gap unchanged (0.999). A debug-only prototype that changes any internal
+      node (`change_any_node.patch`) gains 4.5% at the default `mh_prob_steps` and 7-8% with P(change) 0.6-0.8,
+      level with dbarts. On the dataset's generator the gap appears only at large p: at p = 10 dbarts is 12%
+      worse, and the prototype is neutral there and 5-13% better from p = 100 up. Proposed: change any internal
+      node, the "perturb" of the 2.4.0 rotate/perturb item. Check its stationarity first. Decided (1.4.5): not
+      in the Java engine; write it once, in the C++ engine of 2.0.0, as an option or after the port is validated
+      against the Java engine (it changes the sampler, so it cannot be part of the bit-for-bit comparison).
+      Addition (calibration/investigate_accuracy_seq/): with 2000 burn-in iterations per chain bartMachine is
+      1.36 +- 0.05 times better on all 10 folds (RMSE 4.64 vs 6.25; dbarts and BayesTree 1.06-1.07 on the current
+      build, 6 of 10 folds), so every package is still burning in at 250 iterations here and the change-any-node move
+      is a mixing improvement. On c_ionosphere the change step is not the cause (dbarts with birth/death only is
+      unchanged), so `change_any_node.patch` need not be tested there.
 - [ ] Store kept trees in flat arrays, not node objects. In Java, the kept samples are about 1000 x `num_trees`
       `bartMachineTreeNode` objects, about 135 MB of live heap per model whatever n is (measured at n = 100-506,
       200 trees), and promoting them costs about 0.1 s of garbage collection per fit at n = 100, plus 0.13-0.33 s
@@ -309,14 +321,27 @@ How hard each part is to port, estimated from reading the code:
       trees into primitive arrays (per tree: split attribute, split value, missing-data direction, child offsets,
       leaf value), the layout of `GpuForestPredictor.FlatForest`. Only the current sample's trees stay as nodes.
       Prediction, variable inclusion and interaction counts, `extract_raw_node_data`, node weights and
-      serialization all read the flat arrays.
+      serialization all read the flat arrays. The flat arrays keep no training rows per node, so
+      `node_prediction_training_data_indices` and `get_projection_weights` find each training row's leaf by passing the
+      training data (kept on the R object) down the trees, for every model; `flush_indices_to_save_RAM` is then accepted
+      and has no effect, without a warning (decided in 1.4.5, see FINISHED.md "Preparing users for 2.0.0").
 - [ ] R interface: the about 70 `.jcall` / `.jnew` / `J()` call sites (about 25 setters, `Build`, the getters for
       posterior samples, counts, interactions and acceptance rates) become an Rcpp module or an `XPtr` to the model
       with free functions. Mechanical work.
 - [ ] Serialization (`serialize = TRUE`): an `XPtr` is a null pointer after `save()` / `readRDS()`. Write the
       model to a raw vector kept on the R object (for example with cereal), and rebuild it on first use after loading.
+      1.4.5 promises that `serialize` is kept (no warning): `serialize = TRUE` must still give a model that loads in a
+      new session, whether it stays an opt-in or becomes automatic.
       Old serialized Java models cannot be read; point users to
       `bart_machine_export()` in 1.4.5 and `bart_machine_import()` here.
+- [ ] `bart_machine_import(file)`: read the files of 1.4.5's `bart_machine_export()` (format version 1, specified in
+      `inst/export_format.md`) into a 2.0.0 model that predicts and summarises without refitting. The flat trees map
+      directly onto the flat tree storage above (0-based split attributes and child positions, leaves on the fitted
+      scale). `inst/export/reference_predictor.R` is the specification in base R: the importer must give its
+      predictions and posterior draws (the 1.4.5 tests check that it reproduces 1.4.5 exactly). Test the round trip
+      against 1.4.5 predictions on the calibration datasets: export there with 1.4.5, import here, compare. Refuse
+      other format versions, ignore unknown components, and say which functions need a refit (the list is in
+      `?bart_machine_export`).
 - [ ] Remove the GPU support: `GpuForestPredictor`, `GpuPredictorBridge`, `setUseGpu` and the
       `bartMachine.use_gpu` option (ignored with a warning for one release), the TornadoVM build target and the GPU
       benchmark scripts. Record the last commit that has them so 3.1.0 can find them.
@@ -329,6 +354,41 @@ How hard each part is to port, estimated from reading the code:
       no Java heap settings) can still break their tests or examples. Record the results in `cran-comments.md`.
 - [ ] **Retire bartMachineJARs.** Once 2.0.0 is on CRAN, ask CRAN to archive bartMachineJARs (and remove it from
       `Imports`, which the port already does). Keep its repository read-only for anyone pinned to 1.x.
+
+### Empirical study of the bartMachineCV grids
+
+The default grids were set by hand: regression `k_cvs = c(2, 3, 5)`, three (nu, q) pairs and `num_tree_cvs = c(50,
+200)`; classification `k_cvs = c(0.5, 1, 2)`; `alpha_cvs = c(0.95)`. The 1.4.5 investigations showed that the grid
+matters (k = 5 trades coverage of f for RMSE, k = 1 fixes most small classification gaps, alpha = 0.3 helps
+simulations and hurts real data), but each looked at one parameter at a time. With the C++ engine a much larger grid
+is affordable.
+
+- [ ] Fit a wide grid on the whole calibration battery (every simulation cell and real dataset in
+      `calibration/run_study.R`, regression and classification) and record, for every grid point, the out-of-fold
+      error of bartMachineCV's own folds and the held-out error, coverage of f and prediction intervals, and fit time.
+      A starting grid: k in {0.5, 1, 1.5, 2, 3, 4, 5, 6}, alpha in {0.3, 0.5, 0.8, 0.95, 0.99}, beta in {0.5, 1, 2, 3},
+      (nu, q) in {(3, 0.9), (3, 0.99), (10, 0.75), (5, 0.95)}, num_trees in {20, 50, 100, 200, 500}; thin it (or use a
+      space-filling design) if the full product is too slow.
+- [ ] Report how often each value is picked, per parameter and jointly, by response type, n and dataset; which
+      values are never picked; and how stable the pick is across folds and repeated splits.
+- [ ] Because every grid point is recorded, replay any sub-grid offline (as
+      `calibration/investigate_accuracy_seq/cv_alt.R` does): for each candidate default grid, the held-out RMSE /
+      Brier score of its pick, its coverage of f, and its fit time. Choose the default grids that lose least against
+      the full grid at a reasonable cost, and check them against the coverage gate (the k = 5 lesson: a pick by
+      out-of-fold RMSE alone can cost interval coverage, so also try an interval-aware score such as CRPS).
+- [ ] **Score the credible intervals for f directly, on the simulated cells only** (where f is known). Out of fold,
+      any score of y (RMSE, CRPS, the interval score) judges only the predictive distribution of y, which cannot tell
+      a wide posterior for f with a small sigma from a narrow one with a large sigma; k = 5 shrinks f and moves the
+      rest into sigma, so its prediction intervals covered 0.94-0.97 while its intervals for f covered 0.65-0.90. On
+      the simulations, score the 95% credible interval against the true f with the interval score (a positively
+      weighted sum of it and a proper score of y is still proper, but the weight sets the trade-off, so use the
+      f-interval score as a gate: keep the settings whose intervals for f pass the coverage gate, then rank by the
+      score of y). Those are the coverage-safe settings. The default CV grids must stay inside that set, so that
+      bartMachineCV, which on real data can only score y, cannot pick a setting known to under-cover f. (On real data
+      with repeated x, such as the wine datasets, pairs of identical rows estimate sigma^2 directly, a partial check
+      only.)
+- [ ] Change the default grids only where the study shows a clear gain (seeded results change in 2.0.0 anyway);
+      document the study in `?bartMachineCV` and keep the driver and results in `calibration/`.
 
 ### Build setup (taken from EDI)
 
@@ -455,8 +515,6 @@ What stays in R:
 - Argument checking (checkmate), formula and data-frame handling, factor levels, error messages.
 - S3 methods (`print`, `summary`, `predict`) and the object structure.
 - All plotting (`bart_package_plots.R`, ggplot2): C++ returns the numbers, R draws them.
-- Imputation through other packages (`missForest`, `randomForest`), unless a study shows the C++ mean imputation is
-  enough.
 - Documentation (roxygen) and examples.
 
 Checks:
@@ -477,6 +535,30 @@ Checks:
 New response types and questions answered by wrapping the existing regression and classification fits in R. Following
 2.1.0, the R side of each wrapper stays thin: data expansion and summaries that loop over many rows or draws go into
 C++, and R keeps the interface and the plots.
+
+### Smarter hyperparameter search for bartMachineCV
+
+bartMachineCV searches a fixed grid. Gradient descent does not fit this problem: the CV error has no gradient (it
+comes through an MCMC run), it is noisy (MCMC and fold randomness, against differences of a few percent between
+settings), the number of trees and the (nu, q) pairs are discrete, and k, alpha and the number of trees trade off
+against each other, so the surface has many local minima. Search methods that handle noisy, gradient-free, mixed
+objectives do fit. Add them as a `search` argument (`"grid"`, the default, `"random"`, `"halving"`, `"bayesopt"`) with
+a budget of fits, over ranges rather than value lists. Benchmark each against the recorded wide grids of the 2.0.0 grid
+study, which give the error of every setting on every calibration dataset, so a search's held-out loss against the
+best grid point and its number of fits can be computed without refitting.
+
+- [ ] **Random search.** Draw settings at random from the ranges. A simple baseline that often beats a grid when
+      only a few parameters matter (Bergstra & Bengio 2012).
+- [ ] **Successive halving / Hyperband.** Start many settings with short chains (few burn-in and kept draws, perhaps
+      fewer folds) and keep only the best fraction at each round, up to the full chain length (Jamieson & Talwalkar
+      2016; Li et al. 2018). This suits MCMC, whose cost grows with the chain length. Check that short-chain rankings
+      predict full-chain rankings (on r_pole and r_treemodel_high_p the ranking changed with burn-in in 1.4.5).
+- [ ] **Bayesian optimization.** Fit a surrogate model (usually a Gaussian process) to the CV errors seen so far and
+      pick the next setting by an acquisition rule such as expected improvement. It handles noise and mixed parameter
+      types, and typically needs 20-50 fits where a grid needs hundreds. In R, ParBayesianOptimization or mlrMBO do
+      this (as Suggests, not Imports).
+- [ ] All three: choose by the same loss as the grid (and the interval-aware score, if the 2.0.0 study adopts one),
+      keep the record of every setting tried in the returned object, and make the search reproducible from `seed`.
 
 ### Causal-effect wrapper (bartCause-style)
 
@@ -600,6 +682,34 @@ give one fit that averages over them.
 - [ ] k: put a prior on the leaf variance sigma_mu^2; given the leaf values it has a conditionally conjugate
       (inverse-gamma) update, so this is one Gibbs step per sweep. The grow/prune ratios already take sigma_mu^2 as
       an input, so they need no other change.
+- [ ] **Classification first: sample the leaf variance every Gibbs iteration.** The 1.4.5 classification investigation
+      (`calibration/investigate_classification/`) found this is why stochtree beats bartMachine on classification:
+      stochtree samples the leaf variance (InvGamma(3, 1/m) prior), bartMachine fixes it at k = 2. Sampling it with
+      stochtree's prior gave a median Brier ratio of 0.80 on the 6 real classification datasets (c_ionosphere 0.86,
+      the letter tasks 0.70-0.83), beating stochtree on 5 of 6 instead of 1 of 6, at about 0.5% Brier cost in the
+      smooth simulations. The draws correspond to k of about 1.2. A prototype of about 20 lines (`SampleLeafVariance`,
+      the update InvGamma(a + L/2, b + sum mu^2 / 2) over all L leaves, behind an off-by-default debug switch) is in
+      `calibration/investigate_classification/prototype.patch`. It changes the model, hence 2.3.0. Before making it a
+      default:
+    - [ ] Choose the prior scale: b = 1/m (stochtree's) or 4.5/m (median Brier ratio 0.745 on the real datasets, not
+          yet run in the simulations).
+    - [ ] Check how well its draws mix: sigma_mu^2 m wanders between about 3 and 13 within a chain; report R-hat and
+          ESS with `bart_machine_convergence_diagnostics()`.
+    - [ ] Check credible-interval coverage and calibration of the probabilities.
+    - [ ] Run it on the broader benchmarks: PMLB and all 32 simulation cells of the calibration study.
+    - [ ] Check serialization and `bart_machine_export()` (the sampled leaf variance is part of the model state).
+- [ ] **Regression too: sample the leaf variance.** The 1.4.5 smooth-signal investigation
+      (`calibration/investigate_smooth_signals/`) found the same cause for stochtree's RMSE advantage on smooth
+      signals. A regression prototype (`prototype_leafvar.patch`, stochtree's prior InvGamma(3, 0.5 var(y_trans) / m))
+      matches stochtree in every smooth simulation (sim-linear 1.305 -> 0.996 of stochtree at n = 1000), is 5% better
+      than k = 2 over 12 simulation cells (11 better) and neutral on 8 real datasets (median 1.002, worst 1.04). The
+      draws correspond to k of 2.3-3.9 on smooth signals, 1.8-2.5 on sim-step, 1.2-3.6 on real data. Before making it
+      a default:
+    - [ ] Improve its mixing: R-hat of the draws 1.2-1.5 in the simulations and 1.4-2.0 on real data, bulk ESS 6-24 of
+          1000 (4 chains), and a 2000 burn-in does not fix it; f's R-hat is unaffected. Try several draws per sweep or
+          a joint update with the leaf values.
+    - [ ] The prior: stochtree's b did a little better than a prior centred on k = 2 (median 0.948 vs 0.959 of k = 2).
+    - [ ] Interval coverage and the SBC with it on; whether bartMachineCV should then stop tuning k.
 - [ ] nu and lambda (the latter set from q): no conjugate update, so sample them on the log scale with a slice
       sampler or an HMC/NUTS step. These are the only places in the model where HMC fits, since the tree
       structure is discrete and the other continuous blocks already have exact Gibbs draws.
@@ -615,8 +725,9 @@ The theory now says the standard grow/prune sampler mixes slowly. Ronen et al. (
 exponentially in n for a simplified single-tree version. Tan et al. (2024) show that the hitting
 time of the optimal tree structures grows with n, so the approximation gets worse for a fixed number of draws at
 larger n, and they recommend more chains. In the calibration study, stochtree beats bartMachine on the letter tasks
-and sim-linear. stochtree starts its MCMC from grow-from-root (XBART) fits by default, so the warm start may account
-for some of that gap.
+and sim-linear, but the warm start is not why: the study ran stochtree with its warm start off, stochtree's own 5
+grow-from-root sweeps change its RMSE by under 3% (`calibration/investigate_smooth_signals/`), and both gaps come from
+stochtree sampling the leaf variance (2.3.0). So the case for a warm start rests on mixing alone.
 
 - [ ] Warm start: run a few grow-from-root sweeps (He, Yalov & Hahn 2019; He & Hahn 2023) to initialise the trees, then
       run the usual MCMC. Grow-from-root scores every candidate cutpoint of a node through the marginal likelihood
@@ -625,6 +736,11 @@ for some of that gap.
 - [ ] Rotate and perturb proposals (Pratola 2016): perturb re-draws a split rule given the rest of the tree, and
       rotate swaps a node with its child. Check against the existing change step, using the sim-highdim and
       r_treemodel_high_p gaps, where split proposals with large p are already suspected.
+      First result (calibration/investigate_high_p/): on r_treemodel_high_p, a change on any internal node (a
+      simple perturb that re-draws the rule uniformly and re-partitions the subtree) closes the 6.6% gap to dbarts
+      (7-8% with P(change) 0.6-0.8). dbarts' swap, the nearest thing to rotate, is worth only 1.4% there. Start
+      from `change_any_node.patch`: check it against the exact posterior (`calibration/sbc_leafcount/db_check.R`
+      with deeper trees), then run the study.
 - [ ] Particle Gibbs tree proposals (Lakshminarayanan, Roy & Teh 2015): instead of local grow/prune/change edits,
       propose each whole tree with conditional sequential Monte Carlo, keeping the current tree as the reference
       particle. It mixes much better per iteration but costs a particle system per tree per sweep, so it is judged on

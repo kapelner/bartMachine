@@ -40,7 +40,7 @@ Recent News
 
 December, 2026
 
-v1.4.5 - more speedups, and convergence diagnostics across chains (R-hat and effective sample size), which no other BART package on CRAN computes
+v1.4.5 - the last release with the Java engine before the C++ port in 2.0.0. The MCMC sampler's grow, prune and change steps are corrected so it targets the BART posterior exactly. New features include several chains with `num_chains` (reproducible for any number of cores), `dispersed_starts`, `thin`, and convergence diagnostics with `bart_machine_convergence_diagnostics()` (R-hat, effective sample size, Geweke). The release also adds an optional split-point grid (`num_cuts`), better classification tuning in `bartMachineCV()` (Brier loss and a `k` grid of 0.5, 1, 2), and `bart_machine_export()` to carry models to 2.0.0. Models saved by 1.3.4 and later load again. Prediction, cross-validation and wide-data fits are faster, and many bugs are fixed, notably in cross-validation, the permutation tests and the σ² draws. See [NEWS](bartMachine/NEWS.md) for details.
 
 v1.4.4 released - bug fixes (`calc_prediction_intervals()` works on a model loaded into a fresh R session), performance improvements (regression fits are about 1.5-2x faster and allocate about 85-90% less RAM) and more tests (98% coverage of the R code and much of the Java backend).
 
@@ -57,7 +57,7 @@ v1.3.5-1.4.1.1 released - major speedups using Java 21+ advancements and "Vector
 The Paper
 ---------
 
-For a vignette describing the BART model and bartMachine's features, see our [JSS paper](https://www.jstatsoft.org/article/view/v070i04).
+For a vignette describing the BART model and bartMachine's features, see our [JSS paper](https://www.jstatsoft.org/article/view/v070i04). An updated version for 1.4.5, with every example rerun and new sections on multiple chains and convergence diagnostics, reproducibility, exporting models and using models with [bartMan](https://CRAN.R-project.org/package=bartMan) and [bartXViz](https://CRAN.R-project.org/package=bartXViz), ships with the package: `vignette("bartMachine")`.
 
 
 The Manual
@@ -72,6 +72,15 @@ Setup Instructions
 
 To install the bartMachine package in R, you first need to install Java and rJava and configure your computer, then you 
 can install the package from CRAN or compile from source.
+
+**bartMachine 2.0.0 and later will not need Java.** 1.4.5 is the last release with the Java engine; 2.0.0 replaces it
+with a C++ engine, so it needs neither Java, rJava nor `options(java.parameters = ...)` (a `java.parameters` option that
+is set is ignored silently; memory is managed by R). Every 1.x release, this one included, still needs Java, rJava and
+`java.parameters` set before the package is loaded, as described below. Also ignored from 2.0.0: the `use_xoshiro`
+argument and the `bartMachine.use_gpu` option (2.0.0 has one random number generator and no GPU support); 1.4.5 warns
+once per R session when either is set to a value other than its default. Models saved with `serialize = TRUE` by 1.x
+cannot be read by 2.0.0: write the models you want to keep with `bart_machine_export(bart_machine, file)` in 1.4.5,
+which saves them in a portable format that 2.0.0 is planned to import.
 
 ### Install Java JDK (not the JRE)
 
@@ -117,7 +126,7 @@ Make sure you add the bin directory for ant to your system PATH variable (on a w
 
 4. Compile the JAVA source code into a JAR using `ant`. You should see a compilation record and then `BUILD SUCCESSFUL` and a total time.
 
-5. Now you can install the package into R using `R CMD INSTALL bartMachine`. On Windows systems, this may fail because it expects multiple architectures. This can be corrected by running `R CMD INSTALL --no-multiarch bartMachine` (I haven't seen this issue in years though). This may also fail if you don't have the required packages installed (e.g. run `install.packages("bartMachineJARs")`, `install.packages("missForest")`, etc). Upon successful installation, the last line of the output should read `DONE (bartMachine)`. In R, you can now run `library(bartMachine)` and start using the package normally.
+5. Now you can install the package into R using `R CMD INSTALL bartMachine`. On Windows systems, this may fail because it expects multiple architectures. This can be corrected by running `R CMD INSTALL --no-multiarch bartMachine` (I haven't seen this issue in years though). This may also fail if you don't have the required packages installed (e.g. run `install.packages("bartMachineJARs")`, `install.packages("checkmate")`, etc). Upon successful installation, the last line of the output should read `DONE (bartMachine)`. In R, you can now run `library(bartMachine)` and start using the package normally.
 
 
 ### Install bartMachine via compilation from source (GPU + CPU)

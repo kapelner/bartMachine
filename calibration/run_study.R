@@ -9,6 +9,7 @@
 #
 # Every fit uses 200 trees (NUM_TREES), the default of the other BART packages, not bartMachine's default of 50, and
 # starts its chains from trees drawn from the prior (dispersed_starts = TRUE, DISPERSED_STARTS), not from stumps.
+# The defaults study (calibration/defaults_study.sh) varies these through BART_STUDY_* variables (see NUM_TREES below).
 #
 # Every row written is (component, setting, n, rep, metric, value). Components, one per CI shard:
 #
@@ -41,7 +42,7 @@
 #                  synthetic missingness in complete data: r_boston with RM, LSTAT and NOX removed completely at random
 #                  (MCAR), at random given other covariates (MAR), not at random by their own value (MNAR_self) and not
 #                  at random by the response (MNAR_y); r_concretedata and r_ozone MNAR_self. Real missing values, from
-#                  R's base and recommended packages and a bartMachine import (no download): r_airquality, r_pbc,
+#                  R's base and recommended packages and randomForest (no download): r_airquality, r_pbc,
 #                  r_imports85 and c_pima_tr2 (classification). Every method, bartMachine included, gets training-fold
 #                  mean imputation (factors dummy-coded first), since no other method handles missing values;
 #                  bartMachine's own handling (use_missing_data = TRUE) is measured separately:
@@ -99,11 +100,18 @@ competitor_reps <- as.integer(arg("competitor-reps", "10"))
 competitor_arg <- arg("competitors", "all")
 set_bart_machine_num_cores(cores, verbose = FALSE)
 
-NUM_TREES <- 200  # the default of BART, dbarts, BayesTree and stochtree (bartMachine's own default is 50)
-BURN_IN <- 250
-ITER <- 1000
-DISPERSED_STARTS <- TRUE  # every bartMachine and bartMachineCV fit starts from prior-drawn trees, not all stumps
-NUM_CHAINS <- 4L  # chains per bartMachine fit, whatever --cores is, so that the R-hat values mean the same everywhere
+# The defaults study (calibration/defaults_study.sh) overrides NUM_TREES, BURN_IN, DISPERSED_STARTS, NUM_CHAINS and THIN
+# from the environment; unset, they are the calibration study's values below. These globals are also what
+# competitors.R reads, so the other BART packages follow them. BART_STUDY_CONFIG, when set, labels every row written
+# (an extra "config" column, absent otherwise so the calibration study's CSVs are unchanged).
+NUM_TREES <- as.numeric(Sys.getenv("BART_STUDY_NUM_TREES", "200"))  # 200: the default of BART, dbarts, BayesTree and stochtree (bartMachine's own default is 50)
+BURN_IN <- as.numeric(Sys.getenv("BART_STUDY_BURN_IN", "250"))
+ITER <- 1000  # total kept draws, shared among the chains
+DISPERSED_STARTS <- as.logical(Sys.getenv("BART_STUDY_DISPERSED_STARTS", "TRUE"))  # TRUE: every bartMachine and bartMachineCV fit starts from prior-drawn trees, not all stumps
+NUM_CHAINS <- as.integer(Sys.getenv("BART_STUDY_NUM_CHAINS", "4"))  # chains per bartMachine fit, whatever --cores is, so that the R-hat values mean the same everywhere
+THIN <- as.integer(Sys.getenv("BART_STUDY_THIN", "1"))  # MCMC thinning: each chain runs THIN sweeps per kept draw after burn-in (the ITER kept draws are unchanged); 1 = none
+if (is.na(NUM_TREES) || is.na(BURN_IN) || is.na(DISPERSED_STARTS) || is.na(NUM_CHAINS) || is.na(THIN) || THIN < 1) stop("bad BART_STUDY_* setting")
+CONFIG <- Sys.getenv("BART_STUDY_CONFIG", "")
 CONV_ROWS <- 20L  # training rows at which the between-chain diagnostics check f(x)
 FOLDS <- as.integer(Sys.getenv("BART_STUDY_FOLDS", "10"))  # lower it only for smoke tests
 
@@ -123,7 +131,7 @@ elapsed <- function() proc.time()[["elapsed"]]
 
 fit_bart <- function(X, y, seed, ...) {
   bartMachine(X, y, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_iterations_after_burn_in = ITER,
-    dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, seed = seed, verbose = FALSE, ...)
+    dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, thin = THIN, seed = seed, verbose = FALSE, ...)
 }
 
 # Between-chain convergence of one bartMachine fit (reported only, never gated): rank-normalised split R-hat and bulk
@@ -178,8 +186,10 @@ record <- function(setting, n, rep, metrics) {
   # a -cv shard records only bartMachineCV; bartMachine's own rows come from the main shard
   if (cv_shard) metrics <- metrics[grepl("_bartmachinecv$", names(metrics))]
   if (!length(metrics)) return(invisible())
-  rows[[length(rows) + 1]] <<- data.frame(component = component, setting = setting, n = n, rep = rep,
+  row <- data.frame(component = component, setting = setting, n = n, rep = rep,
     metric = names(metrics), value = unname(unlist(metrics)), stringsAsFactors = FALSE)
+  if (nzchar(CONFIG)) row$config <- CONFIG  # defaults study only
+  rows[[length(rows) + 1]] <<- row
 }
 
 classification_metrics <- function(p_hat, y01, p_train, p_true = NULL, p_ranger = NULL) {
@@ -525,7 +535,7 @@ add_missingness <- function(X, y, vars, mechanism, seed) {
 }
 
 # Datasets with real missing values, all from packages every study run already has (R's base and recommended
-# packages, and randomForest, which bartMachine imports), so nothing is downloaded. Missing responses are dropped.
+# packages, and randomForest, which the study loads anyway), so nothing is downloaded. Missing responses are dropped.
 #   r_airquality  datasets::airquality, daily New York air quality May-September 1973; n 153, p 5 (Ozone, Solar.R,
 #                 Wind, Month, Day), y = Temp. 5.8% of cells missing, in 27.5% of rows (Ozone 37, Solar.R 7)
 #   r_pbc         survival::pbc, Mayo Clinic primary biliary cirrhosis; n 418, p 16, y = log(bili) (id, time and

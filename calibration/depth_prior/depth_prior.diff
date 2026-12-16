@@ -1,0 +1,437 @@
+diff -ruN -x '*.jar' -x class_files -x '*.class' base/bartMachine/java/bartMachine/bartMachine_b_hyperparams.java bartMachine/java/bartMachine/bartMachine_b_hyperparams.java
+--- base/bartMachine/java/bartMachine/bartMachine_b_hyperparams.java	2026-12-16 14:21:52.000000000 +0200
++++ bartMachine/java/bartMachine/bartMachine_b_hyperparams.java	2026-12-16 16:08:21.731957849 +0200
+@@ -46,6 +46,13 @@
+ 	protected double alpha = 0.95;
+ 	/** A hyperparameter that controls how easy it is to grow new nodes in a tree dependent on depth which makes it more difficult as the tree gets deeper */
+ 	protected double beta = 2;
++	/**
++	 * Whether a node at depth d splits with probability alpha * depth_decay^d (the exponentially decaying split probability
++	 * of Rockova and Saha, 2019, and Jeong and Rockova, 2023) instead of alpha / (1 + d)^beta (Chipman et al., 2010)
++	 */
++	protected transient boolean exponential_tree_prior = false;
++	/** The per-level decay of the split probability when <code>exponential_tree_prior</code> is set (beta is then unused) */
++	protected transient double depth_decay = 0.5;
+ 	/** the minimum of the response variable on its original scale */
+ 	protected double y_min;
+ 	/** the maximum of the response variable on its original scale */
+@@ -85,11 +92,20 @@
+ 		
+ 		// Precompute depth prior table for depths 0 to 100
+ 		depth_prior_log_ratio_table = new double[101];
+-		double log_alpha = Math.log(alpha);
+-		for (int d = 0; d <= 100; d++) {
+-			double term1 = 1 - alpha / Math.pow(2 + d, beta);
+-			double term2 = Math.pow(1 + d, beta) - alpha;
+-			depth_prior_log_ratio_table[d] = log_alpha + 2 * Math.log(term1) - Math.log(term2);
++		if (exponential_tree_prior){
++			//log p(d) + 2 log(1 - p(d + 1)) - log(1 - p(d)) with p(d) = alpha * depth_decay^d
++			for (int d = 0; d <= 100; d++) {
++				double p_d = alpha * Math.pow(depth_decay, d);
++				double p_d_plus_1 = p_d * depth_decay;
++				depth_prior_log_ratio_table[d] = Math.log(p_d) + 2 * Math.log1p(-p_d_plus_1) - Math.log1p(-p_d);
++			}
++		} else {
++			double log_alpha = Math.log(alpha);
++			for (int d = 0; d <= 100; d++) {
++				double term1 = 1 - alpha / Math.pow(2 + d, beta);
++				double term2 = Math.pow(1 + d, beta) - alpha;
++				depth_prior_log_ratio_table[d] = log_alpha + 2 * Math.log(term1) - Math.log(term2);
++			}
+ 		}
+ 	}
+ 	
+@@ -293,6 +309,27 @@
+ 	public void setBeta(double beta){
+ 		this.beta = beta;
+ 	}
++
++	/**
++	 * Selects the split probability of the tree prior
++	 * 
++	 * @param exponential_tree_prior	true for alpha * depth_decay^d, false for alpha / (1 + d)^beta (the default)
++	 * @param depth_decay				the per-level decay (used only when <code>exponential_tree_prior</code> is true)
++	 */
++	public void setTreePrior(boolean exponential_tree_prior, double depth_decay){
++		this.exponential_tree_prior = exponential_tree_prior;
++		this.depth_decay = depth_decay;
++	}
++	
++	/**
++	 * The prior probability that a node at the given depth splits
++	 * 
++	 * @param depth	the depth of the node (0 for the root)
++	 * @return		alpha * depth_decay^depth or alpha / (1 + depth)^beta
++	 */
++	protected double probSplit(int depth){
++		return exponential_tree_prior ? alpha * Math.pow(depth_decay, depth) : alpha / Math.pow(1 + depth, beta);
++	}
+ 	
+ 	public double getHyper_mu_mu() {
+ 		return hyper_mu_mu;
+diff -ruN -x '*.jar' -x class_files -x '*.class' base/bartMachine/java/bartMachine/bartMachine_d_init.java bartMachine/java/bartMachine/bartMachine_d_init.java
+--- base/bartMachine/java/bartMachine/bartMachine_d_init.java	2026-12-16 14:21:52.000000000 +0200
++++ bartMachine/java/bartMachine/bartMachine_d_init.java	2026-12-16 16:08:21.735957857 +0200
+@@ -84,7 +84,8 @@
+ 	}
+ 	
+ 	/**
+-	 * Grows a stump into a draw from the tree prior: a node at depth d splits with probability alpha / (1 + d)^beta. Only
++	 * Grows a stump into a draw from the tree prior: a node at depth d splits with probability alpha / (1 + d)^beta (or
++	 * alpha * depth_decay^d with the exponential tree prior, see bartMachine_b_hyperparams#probSplit). Only
+ 	 * nodes the Metropolis-Hastings grow step could grow are split (at least two records and a predictor that can split
+ 	 * them, see bartMachine_g_mh#pickGrowNode), and the split rule is drawn exactly as the grow step draws it: the predictor 
+ 	 * by {@link #pickRandomPredictorThatCanBeAssigned} (so the covariate prior and the interaction constraints apply), then 
+@@ -103,7 +104,7 @@
+ 			if (node.n_eta < 2 || pAdj(node) == 0){
+ 				continue;
+ 			}
+-			if (StatToolbox.rand() >= alpha / Math.pow(1 + node.depth, beta)){
++			if (StatToolbox.rand() >= probSplit(node.depth)){
+ 				continue;
+ 			}
+ 			node.splitAttributeM = pickRandomPredictorThatCanBeAssigned(node);
+diff -ruN -x '*.jar' -x class_files -x '*.class' base/bartMachine/java/bartMachine/bartMachineRegressionMultThread.java bartMachine/java/bartMachine/bartMachineRegressionMultThread.java
+--- base/bartMachine/java/bartMachine/bartMachineRegressionMultThread.java	2026-12-16 14:21:52.000000000 +0200
++++ bartMachine/java/bartMachine/bartMachineRegressionMultThread.java	2026-12-16 16:08:21.739957864 +0200
+@@ -63,6 +63,10 @@
+ 	protected Double alpha = 0.95;
+ 	/** A hyperparameter that controls how easy it is to grow new nodes in a tree dependent on depth which makes it more difficult as the tree gets deeper */
+ 	protected Double beta = 2.0;
++	/** Whether the tree prior's split probability is alpha * depth_decay^d instead of alpha / (1 + d)^beta */
++	protected boolean exponential_tree_prior = false;
++	/** The per-level decay of the split probability under the exponential tree prior */
++	protected double depth_decay = 0.5;
+ 	/** this controls where to set <code>hyper_sigsq_mu</code> by forcing the variance to be this number of standard deviations on the normal CDF */
+ 	protected Double hyper_k = 2.0;
+ 	/** At a fixed <code>hyper_nu</code>, this controls where to set <code>hyper_lambda</code> by forcing q proportion to be at that value in the inverse gamma CDF */
+@@ -159,6 +163,7 @@
+ 		//now some hyperparams
+ 		bart.setAlpha(alpha);
+ 		bart.setBeta(beta);
++		bart.setTreePrior(exponential_tree_prior, depth_decay);
+ 		bart.setK(hyper_k);
+ 		bart.setProbGrow(prob_grow);
+ 		bart.setProbPrune(prob_prune);
+@@ -1413,6 +1418,17 @@
+ 	
+ 	public void setBeta(double beta){
+ 		this.beta = beta;
++	}
++
++	/**
++	 * Selects the split probability of the tree prior (the default is Chipman et al.'s alpha / (1 + d)^beta)
++	 * 
++	 * @param exponential_tree_prior	true for alpha * depth_decay^d (Rockova and Saha, 2019)
++	 * @param depth_decay				the per-level decay (used only when <code>exponential_tree_prior</code> is true)
++	 */
++	public void setTreePrior(boolean exponential_tree_prior, double depth_decay){
++		this.exponential_tree_prior = exponential_tree_prior;
++		this.depth_decay = depth_decay;
+ 	}	
+ 	
+ 	public void setK(double hyper_k) {
+@@ -1600,6 +1616,7 @@
+ 		bart.setNumGibbsTotalIterations(numTotal);
+ 		bart.setAlpha(alpha);
+ 		bart.setBeta(beta);
++		bart.setTreePrior(exponential_tree_prior, depth_decay);
+ 		bart.setK(hyper_k);
+ 		bart.setQ(hyper_q);
+ 		bart.setNU(hyper_nu);
+diff -ruN -x '*.jar' -x class_files -x '*.class' base/bartMachine/java/bartMachine/LenientDeserializer.java bartMachine/java/bartMachine/LenientDeserializer.java
+--- base/bartMachine/java/bartMachine/LenientDeserializer.java	2026-12-16 14:21:52.000000000 +0200
++++ bartMachine/java/bartMachine/LenientDeserializer.java	2026-12-16 16:08:21.743957872 +0200
+@@ -92,6 +92,8 @@
+ 		"bartMachineRegressionMultThread.use_xoshiro",
+ 		"bartMachineRegressionMultThread.seed",
+ 		"bartMachineRegressionMultThread.dispersed_starts", //false: chains start from stumps, as in every older release
++		"bartMachineRegressionMultThread.exponential_tree_prior", //false: Chipman et al.'s tree prior, as in every older release
++		"bartMachineRegressionMultThread.depth_decay", //unused when exponential_tree_prior is false
+ 		"bartMachine_a_base.use_xoshiro",
+ 		"bartMachine_a_base.seed",
+ 	};
+diff -ruN -x '*.jar' -x class_files -x '*.class' base/bartMachine/man/bartMachine.Rd bartMachine/man/bartMachine.Rd
+--- base/bartMachine/man/bartMachine.Rd	2026-12-16 14:21:52.000000000 +0200
++++ bartMachine/man/bartMachine.Rd	2026-12-16 16:09:19.064066171 +0200
+@@ -40,7 +40,9 @@
+   use_xoshiro = FALSE,
+   verbose = TRUE,
+   num_chains = NULL,
+-  dispersed_starts = FALSE
++  dispersed_starts = FALSE,
++  tree_prior = "cgm",
++  depth_decay = 0.5
+ )
+ 
+ build_bart_machine(
+@@ -78,7 +80,9 @@
+   use_xoshiro = FALSE,
+   verbose = TRUE,
+   num_chains = NULL,
+-  dispersed_starts = FALSE
++  dispersed_starts = FALSE,
++  tree_prior = "cgm",
++  depth_decay = 0.5
+ )
+ }
+ \arguments{
+@@ -96,7 +100,8 @@
+ 
+ \item{alpha}{Base hyperparameter in tree prior for whether a node is nonterminal or not.}
+ 
+-\item{beta}{Power hyperparameter in tree prior for whether a node is nonterminal or not.}
++\item{beta}{Power hyperparameter in tree prior for whether a node is nonterminal or not. Not used when
++\code{tree_prior = "exponential"}.}
+ 
+ \item{k}{For regression, \code{k} determines the prior probability that \eqn{E(Y|X)} is contained in the interval \eqn{(y_{min}, y_{max})}, based on a normal distribution. For example, when \eqn{k=2}, the prior probability is 95\%. For classification, \code{k} determines the prior probability that \eqn{E(Y|X)} is between \eqn{(-3,3)}. Note that a larger value of \code{k} results in more shrinkage and a more conservative fit.}
+ 
+@@ -178,13 +183,25 @@
+ 
+ \item{dispersed_starts}{If \code{TRUE}, each MCMC (Gibbs) chain starts from trees drawn from the tree prior instead of from
+ stumps, so that the chains start in different places. Each starting tree grows from its root: a node at depth \eqn{d} splits
+-with probability \eqn{\alpha (1 + d)^{-\beta}} (where \eqn{\alpha} and \eqn{\beta} are \code{alpha} and \code{beta}), provided it has at least two observations and a predictor with
++with probability \eqn{\alpha (1 + d)^{-\beta}} (where \eqn{\alpha} and \eqn{\beta} are \code{alpha} and \code{beta}; \eqn{\alpha \gamma^d}
++with \code{tree_prior = "exponential"}), provided it has at least two observations and a predictor with
+ two or more distinct values among them. The split variable is drawn using \code{cov_prior_vec} (and \code{interaction_constraints}),
+ the split value is drawn uniformly among the node's possible split values and missing data (see \code{use_missing_data}) is sent
+ left or right at random, just as when the sampler grows a tree. Each leaf value is drawn from its prior
+ \eqn{N(0, \sigma^2_\mu)}. Each chain draws its starting trees from its own random number generator, so results are still
+ reproducible with a \code{seed} and, with \code{num_chains}, the same for any number of cores. Default is \code{FALSE}: every
+ chain starts from stumps with leaves at zero, as in earlier versions.}
++
++\item{tree_prior}{The split probability of the tree prior. With \code{"cgm"} (the default, Chipman et al., 2010) a node
++at depth \eqn{d} (the root has depth 0) is nonterminal with probability \eqn{\alpha (1 + d)^{-\beta}}. With
++\code{"exponential"} it is nonterminal with probability \eqn{\alpha \gamma^d} where \eqn{\gamma} is \code{depth_decay}:
++the exponentially decaying split probability under which Rockova and Saha (2019) and Jeong and Rockova (2023) prove
++that the BART posterior contracts at the near-minimax rate (they use \eqn{\gamma < 1/2}; Jeong and Rockova's
++\eqn{\nu^{d+1}} is \code{alpha = depth_decay = nu}). For the default \code{alpha = 0.95}, \code{depth_decay = 0.5}
++splits more readily than the default \code{"cgm"} prior at depths 1 to 5 and less readily below that.}
++
++\item{depth_decay}{The per-level decay \eqn{\gamma} in \eqn{(0, 1)} of the split probability when
++\code{tree_prior = "exponential"}; ignored otherwise.}
+ }
+ \value{
+ Returns an object of class ``bartMachine''. The ``bartMachine'' object contains a list of the following components:
+@@ -199,6 +216,7 @@
+   \item{num_cores}{The number of cores used to build the BART model.}
+   \item{num_chains}{The number of MCMC chains run to build the BART model.}
+   \item{dispersed_starts}{Whether the MCMC chains started from trees drawn from the tree prior.}
++  \item{tree_prior, depth_decay}{The split probability of the tree prior and its depth decay (see the arguments).}
+   \item{sig_sq_est}{The data-based estimate of \eqn{\sigma^2} used to create the prior on the error variance for the BART model.}
+   \item{time_to_build}{Total time to build the BART model.}
+   \item{y_hat_train}{The posterior means of \eqn{\hat{f}(x)} for each observation. Only returned if \code{run_in_sample = TRUE}.}
+diff -ruN -x '*.jar' -x class_files -x '*.class' base/bartMachine/R/bartMachine.R bartMachine/R/bartMachine.R
+--- base/bartMachine/R/bartMachine.R	2026-12-16 14:21:52.000000000 +0200
++++ bartMachine/R/bartMachine.R	2026-12-16 16:08:21.743957872 +0200
+@@ -9,7 +9,8 @@
+ #' @param num_burn_in Number of MCMC samples to be discarded as ``burn-in''.
+ #' @param num_iterations_after_burn_in Number of MCMC samples to draw from the posterior distribution of \eqn{\hat{f}(x)}.
+ #' @param alpha Base hyperparameter in tree prior for whether a node is nonterminal or not.
+-#' @param beta Power hyperparameter in tree prior for whether a node is nonterminal or not.
++#' @param beta Power hyperparameter in tree prior for whether a node is nonterminal or not. Not used when
++#'   \code{tree_prior = "exponential"}.
+ #' @param k For regression, \code{k} determines the prior probability that \eqn{E(Y|X)} is contained in the interval \eqn{(y_{min}, y_{max})}, based on a normal distribution. For example, when \eqn{k=2}, the prior probability is 95\%. For classification, \code{k} determines the prior probability that \eqn{E(Y|X)} is between \eqn{(-3,3)}. Note that a larger value of \code{k} results in more shrinkage and a more conservative fit.
+ #' @param q Quantile of the prior on the error variance at which the data-based estimate is placed. Note that the larger the value of \code{q}, the more aggressive the fit as you are placing more prior weight on values lower than the data-based estimate. Not used for classification.
+ #' @param nu Degrees of freedom for the inverse \eqn{\chi^2} prior. Not used for classification.
+@@ -62,9 +63,19 @@
+ #'   is the same for any number of cores. More chains than cores take longer (every chain repeats the burn-in), fewer chains than
+ #'   cores leave cores idle during model construction. For large training sets, see the section
+ #'   ``Number of chains for large training sets'' below.
++#' @param tree_prior The split probability of the tree prior. With \code{"cgm"} (the default, Chipman et al., 2010) a node
++#'   at depth \eqn{d} (the root has depth 0) is nonterminal with probability \eqn{\alpha (1 + d)^{-\beta}}. With
++#'   \code{"exponential"} it is nonterminal with probability \eqn{\alpha \gamma^d} where \eqn{\gamma} is \code{depth_decay}:
++#'   the exponentially decaying split probability under which Rockova and Saha (2019) and Jeong and Rockova (2023) prove
++#'   that the BART posterior contracts at the near-minimax rate (they use \eqn{\gamma < 1/2}; Jeong and Rockova's
++#'   \eqn{\nu^{d+1}} is \code{alpha = depth_decay = nu}). For the default \code{alpha = 0.95}, \code{depth_decay = 0.5}
++#'   splits more readily than the default \code{"cgm"} prior at depths 1 to 5 and less readily below that.
++#' @param depth_decay The per-level decay \eqn{\gamma} in \eqn{(0, 1)} of the split probability when
++#'   \code{tree_prior = "exponential"}; ignored otherwise.
+ #' @param dispersed_starts If \code{TRUE}, each MCMC (Gibbs) chain starts from trees drawn from the tree prior instead of from
+ #'   stumps, so that the chains start in different places. Each starting tree grows from its root: a node at depth \eqn{d} splits
+-#'   with probability \eqn{\alpha (1 + d)^{-\beta}} (where \eqn{\alpha} and \eqn{\beta} are \code{alpha} and \code{beta}), provided it has at least two observations and a predictor with
++#'   with probability \eqn{\alpha (1 + d)^{-\beta}} (where \eqn{\alpha} and \eqn{\beta} are \code{alpha} and \code{beta}; \eqn{\alpha \gamma^d}
++#'   with \code{tree_prior = "exponential"}), provided it has at least two observations and a predictor with
+ #'   two or more distinct values among them. The split variable is drawn using \code{cov_prior_vec} (and \code{interaction_constraints}),
+ #'   the split value is drawn uniformly among the node's possible split values and missing data (see \code{use_missing_data}) is sent
+ #'   left or right at random, just as when the sampler grows a tree. Each leaf value is drawn from its prior
+@@ -85,6 +96,7 @@
+ #'   \item{num_cores}{The number of cores used to build the BART model.}
+ #'   \item{num_chains}{The number of MCMC chains run to build the BART model.}
+ #'   \item{dispersed_starts}{Whether the MCMC chains started from trees drawn from the tree prior.}
++#'   \item{tree_prior, depth_decay}{The split probability of the tree prior and its depth decay (see the arguments).}
+ #'   \item{sig_sq_est}{The data-based estimate of \eqn{\sigma^2} used to create the prior on the error variance for the BART model.}
+ #'   \item{time_to_build}{Total time to build the BART model.}
+ #'   \item{y_hat_train}{The posterior means of \eqn{\hat{f}(x)} for each observation. Only returned if \code{run_in_sample = TRUE}.}
+@@ -225,7 +237,9 @@
+ 	use_xoshiro = FALSE,
+     verbose = TRUE,
+ 	num_chains = NULL,
+-	dispersed_starts = FALSE
++	dispersed_starts = FALSE,
++	tree_prior = "cgm",
++	depth_decay = 0.5
+     	){
+   # Validate arguments
+   assert_data_frame(X, null.ok = TRUE)
+@@ -264,6 +278,8 @@
+   assert_flag(verbose)
+   assert_int(num_chains, lower = 1, null.ok = TRUE)
+   assert_flag(dispersed_starts)
++  assert_choice(tree_prior, c("cgm", "exponential"))
++  assert_number(depth_decay, lower = .Machine$double.eps, upper = 1 - .Machine$double.eps)
+ 
+     	build_bart_machine(    
+ 			X = X, 
+@@ -299,7 +315,9 @@
+ 			use_xoshiro = use_xoshiro,
+ 			verbose = verbose,
+ 			num_chains = num_chains,
+-			dispersed_starts = dispersed_starts
++			dispersed_starts = dispersed_starts,
++			tree_prior = tree_prior,
++			depth_decay = depth_decay
+ 	   )
+ }
+ 
+diff -ruN -x '*.jar' -x class_files -x '*.class' base/bartMachine/R/bart_package_builders.R bartMachine/R/bart_package_builders.R
+--- base/bartMachine/R/bart_package_builders.R	2026-12-16 14:21:52.000000000 +0200
++++ bartMachine/R/bart_package_builders.R	2026-12-16 16:08:21.743957872 +0200
+@@ -36,7 +36,9 @@
+ 		use_xoshiro = FALSE,
+ 		verbose = TRUE,
+ 		num_chains = NULL,
+-		dispersed_starts = FALSE){
++		dispersed_starts = FALSE,
++		tree_prior = "cgm",
++		depth_decay = 0.5){
+ 
+   # Validate arguments
+   assert_data_frame(X, null.ok = TRUE)
+@@ -75,6 +77,8 @@
+   assert_flag(verbose)
+   assert_int(num_chains, lower = 1, null.ok = TRUE)
+   assert_flag(dispersed_starts)
++  assert_choice(tree_prior, c("cgm", "exponential"))
++  assert_number(depth_decay, lower = .Machine$double.eps, upper = 1 - .Machine$double.eps)
+ 
+ 	if (verbose){
+ 		cat("bartMachine initializing with", num_trees, "trees...\n")	
+@@ -370,6 +374,10 @@
+ 		#each chain starts from trees drawn from the tree prior (by default from stumps)
+ 		.jcall(java_bart_machine, "V", "setDispersedStarts", TRUE)
+ 	}
++	if (tree_prior == "exponential"){
++		#a node at depth d splits with probability alpha * depth_decay^d (by default alpha / (1 + d)^beta)
++		.jcall(java_bart_machine, "V", "setTreePrior", TRUE, depth_decay)
++	}
+ 	
+ #	cat("seed", seed, "\n")
+ 	if (!is.null(seed)){
+@@ -430,6 +438,9 @@
+ 		if (dispersed_starts){
+ 			cat("Dispersed starting trees ON. ")
+ 		}
++		if (tree_prior == "exponential"){
++			cat("Exponential tree prior ON. ")
++		}
+ 		if (use_missing_data_dummies_as_covars){
+ 			cat("Missingness used as covariates. ")
+ 		}
+@@ -467,6 +478,8 @@
+ 			num_gibbs = num_gibbs,
+ 			alpha = alpha,
+ 			beta = beta,
++			tree_prior = tree_prior,
++			depth_decay = depth_decay,
+ 			k = k,
+ 			q = q,
+ 			nu = nu,
+@@ -594,6 +607,9 @@
+ 		num_iterations_after_burn_in = bart_machine$num_iterations_after_burn_in, 
+ 		alpha = bart_machine$alpha,
+ 		beta = bart_machine$beta,
++		#models built before tree_prior existed used Chipman et al.'s tree prior
++		tree_prior = if (is.null(bart_machine$tree_prior)) "cgm" else bart_machine$tree_prior,
++		depth_decay = if (is.null(bart_machine$depth_decay)) 0.5 else bart_machine$depth_decay,
+ 		k = bart_machine$k,
+ 		q = bart_machine$q,
+ 		nu = bart_machine$nu,
+diff -ruN -x '*.jar' -x class_files -x '*.class' base/bartMachine/R/bart_package_summaries.R bartMachine/R/bart_package_summaries.R
+--- base/bartMachine/R/bart_package_summaries.R	2026-12-16 14:21:52.000000000 +0200
++++ bartMachine/R/bart_package_summaries.R	2026-12-16 16:08:21.743957872 +0200
+@@ -58,6 +58,9 @@
+ 		if (isTRUE(object$dispersed_starts)){
+ 			cat("Dispersed starting trees ON\n")
+ 		}
++		if (identical(object$tree_prior, "exponential")){
++			cat(paste0("Exponential tree prior ON: split probability ", object$alpha, " * ", object$depth_decay, "^depth\n"))
++		}
+ 		#first print out characteristics of the training data
+ 		if (!is.null(object$interaction_constraints)){
+ 			cat(paste0("number of specified covariate interactivity constraints = ", length(object$interaction_constraints), ".\ntraining data size: n = ", object$n, " and p = ", object$p, "\n"))
+diff -ruN -x '*.jar' -x class_files -x '*.class' base/bartMachine/tests/testthat/test-tree-prior.R bartMachine/tests/testthat/test-tree-prior.R
+--- base/bartMachine/tests/testthat/test-tree-prior.R	1970-01-01 02:00:00.000000000 +0200
++++ bartMachine/tests/testthat/test-tree-prior.R	2026-12-16 16:08:43.864000259 +0200
+@@ -0,0 +1,61 @@
++# tree_prior = "exponential": a node at depth d splits with probability alpha * depth_decay^d instead of
++# alpha * (1 + d)^-beta.
++
++tree_prior_data <- function(n = 300) {
++  set.seed(BART_TESTS$seed)
++  X <- data.frame(x1 = runif(n), x2 = runif(n), x3 = runif(n))
++  y <- 3 * X$x1 + 2 * X$x2 + rnorm(n, sd = 0.3)
++  list(X = X, y = y)
++}
++
++tree_prior_fit <- function(..., n = 300) {
++  d <- tree_prior_data(n)
++  args <- list(X = d$X, y = d$y, num_trees = 10, num_burn_in = 20, num_iterations_after_burn_in = 50,
++               seed = BART_TESTS$seed, verbose = FALSE)
++  args[names(list(...))] <- list(...)
++  with_num_cores(1, do.call(bartMachine, args))
++}
++
++test_that("tree_prior and depth_decay are validated", {
++  d <- tree_prior_data(50)
++  expect_error(bartMachine(d$X, d$y, tree_prior = "geometric", verbose = FALSE), "tree_prior")
++  expect_error(bartMachine(d$X, d$y, tree_prior = "exponential", depth_decay = 0, verbose = FALSE), "depth_decay")
++  expect_error(bartMachine(d$X, d$y, tree_prior = "exponential", depth_decay = 1, verbose = FALSE), "depth_decay")
++  expect_error(build_bart_machine(d$X, d$y, tree_prior = c("cgm", "exponential"), verbose = FALSE), "tree_prior")
++})
++
++test_that("the default tree prior is Chipman et al.'s and ignores depth_decay", {
++  default <- tree_prior_fit()
++  explicit <- tree_prior_fit(tree_prior = "cgm", depth_decay = 0.2)
++  expect_identical(default$y_hat_train, explicit$y_hat_train)
++  expect_identical(get_sigsqs(default, after_burn_in = FALSE, verbose = FALSE),
++                   get_sigsqs(explicit, after_burn_in = FALSE, verbose = FALSE))
++  expect_identical(bartMachine:::get_tree_depths(default), bartMachine:::get_tree_depths(explicit))
++  expect_identical(default$tree_prior, "cgm")
++})
++
++test_that("the exponential tree prior is used and recorded", {
++  m <- tree_prior_fit(tree_prior = "exponential", depth_decay = 0.5)
++  expect_identical(m$tree_prior, "exponential")
++  expect_identical(m$depth_decay, 0.5)
++  expect_false(identical(m$y_hat_train, tree_prior_fit()$y_hat_train))
++  expect_output(summary(m), "Exponential tree prior ON")
++  #reproducible for a fixed seed
++  expect_identical(m$y_hat_train, tree_prior_fit(tree_prior = "exponential", depth_decay = 0.5)$y_hat_train)
++})
++
++test_that("the grow and prune steps target the selected split probability", {
++  #with a huge k the leaf prior variance is ~0, so the data carry no information about the trees and the sampled tree
++  #shapes follow the tree prior. Given that the root splits, the tree has depth 1 exactly when neither daughter splits,
++  #which has prior probability (1 - p(1))^2. (Stumps themselves are left out: the sampler always proposes a grow on a
++  #stump, which changes their share but not the shapes of the other trees.)
++  for (spec in list(list(tree_prior = "cgm", p1 = 0.95 / 4),
++                    list(tree_prior = "exponential", depth_decay = 0.5, p1 = 0.95 * 0.5),
++                    list(tree_prior = "exponential", depth_decay = 0.2, p1 = 0.95 * 0.2))) {
++    args <- list(n = 1000, num_trees = 20, num_burn_in = 200, num_iterations_after_burn_in = 1500, k = 1e5,
++                 run_in_sample = FALSE, tree_prior = spec$tree_prior)
++    if (!is.null(spec$depth_decay)) args$depth_decay <- spec$depth_decay
++    depths <- as.vector(bartMachine:::get_tree_depths(do.call(tree_prior_fit, args)))
++    expect_lt(abs(mean(depths[depths > 0] == 1) - (1 - spec$p1)^2), 0.04)
++  }
++})

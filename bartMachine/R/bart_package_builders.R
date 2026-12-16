@@ -36,7 +36,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		use_xoshiro = FALSE,
 		verbose = TRUE,
 		num_chains = NULL,
-		dispersed_starts = FALSE){
+		dispersed_starts = FALSE,
+		thin = 1L,
+		num_cuts = NULL){
 
   # Validate arguments
   assert_data_frame(X, null.ok = TRUE)
@@ -75,6 +77,12 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
   assert_flag(verbose)
   assert_int(num_chains, lower = 1, null.ok = TRUE)
   assert_flag(dispersed_starts)
+  assert_count(thin, positive = TRUE)
+  assert_int(num_cuts, lower = 1, upper = 1e6, null.ok = TRUE)
+  #settings that bartMachine 2.0.0 ignores: a warning once per session (not for the models the package builds internally)
+  warn_settings_ignored_from_2_0_0(list(use_xoshiro = use_xoshiro,
+    replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,
+    impute_missingness_with_rf_impute = impute_missingness_with_rf_impute))
 
 	if (verbose){
 		cat("bartMachine initializing with", num_trees, "trees...\n")	
@@ -192,7 +200,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			#just use cols that HAVE missing data
 			predictor_colnums_with_missingness = names(which(colSums(is.na(X)) > 0))
 			
-			rf_imputations_for_missing = rfImpute(X, y)
+			rf_imputations_for_missing = randomForest::rfImpute(X, y)
 			rf_imputations_for_missing = rf_imputations_for_missing[, 2 : ncol(rf_imputations_for_missing), drop = FALSE]
 			rf_imputations_for_missing = rf_imputations_for_missing[, predictor_colnums_with_missingness, drop = FALSE]
 		}
@@ -241,9 +249,6 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	}	
 	
 	if (!is.null(interaction_constraints)){
-		if (!mem_cache_for_speed){
-			stop("In order to use interaction constraints, \"mem_cache_for_speed\" must be set to TRUE.")
-		}
 		if (!inherits(interaction_constraints, "list")){
 			stop("specified parameter \"interaction_constraints\" must be a list")
 		} else if (length(interaction_constraints) == 0){
@@ -370,6 +375,14 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		#each chain starts from trees drawn from the tree prior (by default from stumps)
 		.jcall(java_bart_machine, "V", "setDispersedStarts", TRUE)
 	}
+	if (thin != 1){
+		#each chain keeps only the last of every thin sweeps after burn-in (set after the numbers of chains and iterations)
+		.jcall(java_bart_machine, "V", "setThin", as.integer(thin))
+	}
+	if (!is.null(num_cuts)){
+		#split values drawn from a uniform grid of num_cuts cuts over each predictor's range (by default the node's distinct values)
+		.jcall(java_bart_machine, "V", "setNumCuts", as.integer(num_cuts))
+	}
 	
 #	cat("seed", seed, "\n")
 	if (!is.null(seed)){
@@ -430,6 +443,12 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		if (dispersed_starts){
 			cat("Dispersed starting trees ON. ")
 		}
+		if (thin != 1){
+			cat("Thinning ON (thin = ", thin, "). ", sep = "")
+		}
+		if (!is.null(num_cuts)){
+			cat("Split point grid ON (num_cuts = ", num_cuts, "). ", sep = "")
+		}
 		if (use_missing_data_dummies_as_covars){
 			cat("Missingness used as covariates. ")
 		}
@@ -466,6 +485,8 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			num_chains = num_chains,
 			chains_follow_cores = chains_follow_cores,
 			dispersed_starts = dispersed_starts,
+			thin = as.integer(thin),
+			num_cuts = if (is.null(num_cuts)) NULL else as.integer(num_cuts),
 			num_trees = num_trees,
 			num_burn_in = num_burn_in,
 			num_iterations_after_burn_in = num_iterations_after_burn_in, 
@@ -580,8 +601,10 @@ build_bart_machine_without_gibbs_sampling = function(...){
 	build_bart_machine(...)
 }
 
-##private function that creates a duplicate of an existing bartMachine object.
-bart_machine_duplicate = function(bart_machine, X = NULL, y = NULL, cov_prior_vec = NULL, num_trees = NULL, run_in_sample = NULL, covariates_to_permute = NULL, verbose = NULL, ...){	
+##private function that creates a duplicate of an existing bartMachine object. Every argument left NULL is taken from
+##the model: interaction_constraints are the model's, moved to the columns of X (see duplicate_interaction_constraints),
+##and num_chains is the model's if the user set it (otherwise the duplicate has one chain per core as usual).
+bart_machine_duplicate = function(bart_machine, X = NULL, y = NULL, cov_prior_vec = NULL, num_trees = NULL, run_in_sample = NULL, covariates_to_permute = NULL, verbose = NULL, use_missing_data_dummies_as_covars = NULL, interaction_constraints = NULL, num_chains = NULL, ...){	
 	if (is.null(X)){
 		X = bart_machine$X
 	}
@@ -603,7 +626,24 @@ bart_machine_duplicate = function(bart_machine, X = NULL, y = NULL, cov_prior_ve
 	if (is.null(verbose)){
 		verbose = FALSE
 	}	
-	build_bart_machine(X, y,
+	#an X that is already a model matrix (e.g. the model's model_matrix_training_data) has the missingness dummies
+	#as columns, so its caller sets this to FALSE: adding them again would duplicate them
+	if (is.null(use_missing_data_dummies_as_covars)){
+		use_missing_data_dummies_as_covars = bart_machine$use_missing_data_dummies_as_covars
+	}
+	if (is.null(interaction_constraints)){
+		interaction_constraints = duplicate_interaction_constraints(bart_machine, X)
+	}
+	#keep the number of chains if the user set it, otherwise the duplicate has one chain per core as usual;
+	#num_chains = NA asks for one chain per core whatever the model has (the permutation tests' builds)
+	if (is.null(num_chains) && isFALSE(bart_machine$chains_follow_cores)){
+		num_chains = bart_machine$num_chains
+	}
+	if (length(num_chains) == 1 && is.na(num_chains)){
+		num_chains = NULL
+	}
+	#the duplicate repeats the settings of a model the user built, so it does not warn about them again
+	as_internal_build(build_bart_machine(X, y,
 		num_trees = num_trees, #found many times to not get better after this value... so let it be the default, it's faster too 
 		num_burn_in = bart_machine$num_burn_in, 
 		num_iterations_after_burn_in = bart_machine$num_iterations_after_burn_in, 
@@ -619,9 +659,10 @@ bart_machine_duplicate = function(bart_machine, X = NULL, y = NULL, cov_prior_ve
 		#an estimate of sigma^2 the user gave is kept (otherwise it is estimated again on the duplicate's data)
 		sig_sq_est = if (isTRUE(bart_machine$sig_sq_est_given)) bart_machine$sig_sq_est else NULL,
 		cov_prior_vec = cov_prior_vec,
+		interaction_constraints = interaction_constraints,
 		use_missing_data = bart_machine$use_missing_data,
 		covariates_to_permute = covariates_to_permute, #PRIVATE
-		use_missing_data_dummies_as_covars = bart_machine$use_missing_data_dummies_as_covars,
+		use_missing_data_dummies_as_covars = use_missing_data_dummies_as_covars,
 		replace_missing_data_with_x_j_bar = bart_machine$replace_missing_data_with_x_j_bar,
 		impute_missingness_with_rf_impute = bart_machine$impute_missingness_with_rf_impute,
 		impute_missingness_with_x_j_bar_for_lm = bart_machine$impute_missingness_with_x_j_bar_for_lm,
@@ -629,10 +670,44 @@ bart_machine_duplicate = function(bart_machine, X = NULL, y = NULL, cov_prior_ve
 		serialize = FALSE, #we do not want to waste CPU time here since these are created internally by us
 		use_xoshiro = bart_machine$use_xoshiro,
 		verbose = verbose,
-		#keep the number of chains if the user set it, otherwise the duplicate has one chain per core as usual
-		num_chains = if (isFALSE(bart_machine$chains_follow_cores)) bart_machine$num_chains else NULL,
+		num_chains = num_chains,
 		#models built before dispersed_starts existed started from stumps
-		dispersed_starts = isTRUE(bart_machine$dispersed_starts))
+		dispersed_starts = isTRUE(bart_machine$dispersed_starts),
+		#models built before thin existed were not thinned
+		thin = bart_machine_get_thin(bart_machine),
+		#models built before num_cuts existed used the node's distinct values (NULL)
+		num_cuts = bart_machine$num_cuts))
+}
+
+##private: the interaction constraints of bart_machine (kept as 0-based columns of its model matrix) for a duplicate of it
+##built on X, as 1-based column numbers (as build_bart_machine takes them), or NULL if the model has none. If X has the
+##columns of the model's X, the duplicate's model matrix has the model's columns, so they are the model's columns. Otherwise
+##X is a set of columns of the model's model matrix (e.g. the variables var_selection_by_permute_cv selected for a model of
+##fewer variables): every variable of a constraint is moved by its name to its column of X and the variables not in X are
+##dropped, as is a constraint with none of its variables left (NULL if no constraint is left).
+duplicate_interaction_constraints = function(bart_machine, X){
+	constraints = bart_machine$interaction_constraints
+	if (is.null(constraints)){
+		return(NULL)
+	}
+	if (identical(colnames(X), colnames(bart_machine$X))){
+		return(lapply(constraints, function(vars) as.integer(vars) + 1L))
+	}
+	features = bart_machine$training_data_features_with_missing_features
+	constraints = lapply(constraints, function(vars){
+		cols = match(features[as.integer(vars) + 1L], colnames(X))
+		as.integer(cols[!is.na(cols)])
+	})
+	constraints = constraints[lengths(constraints) > 0]
+	if (length(constraints) == 0) NULL else constraints
+}
+
+##private: the number of chains of the models that permutation tests (var_selection_by_permute, cov_importance_test)
+##build in R with bart_machine_duplicate: always one chain per core (NA, see bart_machine_duplicate), whatever the model's
+##num_chains. These models are built one after another, so their chains are how they use the cores; the Java builds
+##of these tests for regression instead run many one-chain models at once.
+permutation_refit_num_chains = function(bart_machine){
+	NA
 }
 
 #build a BART-cv model
@@ -640,7 +715,7 @@ bart_machine_duplicate = function(bart_machine, X = NULL, y = NULL, cov_prior_ve
 #' @export
 build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL, 
 		num_tree_cvs = c(50, 200),
-		k_cvs = c(2, 3, 5),
+		k_cvs = NULL,
 		nu_q_cvs = NULL,
 		k_folds = 5, 
 		folds_vec = NULL, 
@@ -649,6 +724,8 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		loss_function = "Brier",
 		num_chains = NULL,
 		dispersed_starts = FALSE,
+		thin = 1L,
+		alpha_cvs = c(0.95),
 		...){
 	
   # Validate arguments
@@ -656,7 +733,7 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
   if (!is.null(y)) assert_atomic_vector(y)
   assert_data_frame(Xy, null.ok = TRUE)
   assert_integerish(num_tree_cvs, lower = 1, min.len = 1)
-  assert_numeric(k_cvs, lower = 0, min.len = 1)
+  assert_numeric(k_cvs, lower = 0, min.len = 1, null.ok = TRUE)
   assert_list(nu_q_cvs, null.ok = TRUE)
   assert_count(k_folds, positive = TRUE)
   assert_integerish(folds_vec, null.ok = TRUE)
@@ -665,8 +742,13 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
   assert_choice(loss_function, c("Brier", "Log", "misclassification"))
   assert_int(num_chains, lower = 1, null.ok = TRUE)
   assert_flag(dispersed_starts)
+  assert_count(thin, positive = TRUE)
   #the other arguments go to every k_fold_cv and build_bart_machine call: warn about a deprecated one once, here
   dots = drop_num_rand_samps_in_library(list(...))
+  #alpha is cross-validated over alpha_cvs, so it cannot also go to every model through ...
+  alpha_resolved = resolve_alpha_cvs(alpha_cvs, alpha_cvs_given = !missing(alpha_cvs), dots = dots)
+  alpha_cvs = alpha_resolved$alpha_cvs
+  dots = alpha_resolved$dots
 
 	if ((is.null(X) && is.null(Xy)) || is.null(y) && is.null(Xy)){
 		stop("You need to give bartMachine a training set either by specifying X and y or by specifying a matrix Xy which contains the response named \"y.\"\n")
@@ -698,7 +780,13 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 			stop("For classification, \"nu_q_cvs\" must be set to NULL (the default).")
 		}
 		nu_q_cvs = list(c(3, 0.9)) #ensure we only do this once, the 3 and the 0.9 don't actually matter, they just need to be valid numbers for the hyperparameters
-	} else { #i.e. regression... 
+		if (is.null(k_cvs)){ #for classification, k below the default 2 often lowers the Brier score and larger k rarely helps
+			k_cvs = c(0.5, 1, 2)
+		}
+	} else { #i.e. regression...
+		if (is.null(k_cvs)){
+			k_cvs = c(2, 3, 5)
+		}
 		if (is.null(nu_q_cvs)){ #set it equal to a good default if user didn't specify
 			nu_q_cvs = list(c(3, 0.9), c(3, 0.99), c(10, 0.75))
 		}
@@ -707,10 +795,14 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 	min_rmse_num_tree = NULL
 	min_rmse_k = NULL
 	min_rmse_nu_q = NULL
+	min_rmse_alpha = NULL
 	min_oos_error = Inf
 	
-	cv_stats = matrix(NA, nrow = length(k_cvs) * length(nu_q_cvs) * length(num_tree_cvs), ncol = 6)
-	colnames(cv_stats) = c("k", "nu", "q", "num_trees", "oos_error", "% diff with lowest")
+	#alpha is the last column so that the columns before it keep their positions from before alpha_cvs existed
+	cv_stats = matrix(NA, nrow = length(alpha_cvs) * length(k_cvs) * length(nu_q_cvs) * length(num_tree_cvs), ncol = 7)
+	colnames(cv_stats) = c("k", "nu", "q", "num_trees", "oos_error", "% diff with lowest", "alpha")
+	#the progress messages name alpha only when it is cross-validated, so they read as before for one alpha
+	alpha_msg = function(alpha){if (length(alpha_cvs) > 1) paste(" alpha:", alpha) else ""}
 	
 	#set up k folds
 	if (is.null(folds_vec)){ ##if folds were not pre-set:
@@ -733,15 +825,17 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
   
     #cross-validate
 	run_counter = 1
+	#alpha is the outermost loop: a tie in the out-of-fold error goes to the earlier alpha in alpha_cvs
+	for (alpha in alpha_cvs){
 	for (k in k_cvs){
 		for (nu_q in nu_q_cvs){
 			for (num_trees in num_tree_cvs){
 				
 				if (verbose){
 					if (pred_type == "regression"){
-						cat(paste("  bartMachine CV try: k:", k, "nu, q:", paste(as.numeric(nu_q), collapse = ", "), "m:", num_trees, "\n"))	
+						cat(paste0(paste("  bartMachine CV try: k:", k, "nu, q:", paste(as.numeric(nu_q), collapse = ", "), "m:", num_trees), alpha_msg(alpha), " \n"))	
 					} else {
-						cat(paste("  bartMachine CV try: k:", k, "m:", num_trees, "\n"))
+						cat(paste0(paste("  bartMachine CV try: k:", k, "m:", num_trees), alpha_msg(alpha), " \n"))
 					}					
 				}
 				
@@ -752,11 +846,14 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 					k = k,
 					nu = nu_q[1],
 					q = nu_q[2], 
+					alpha = alpha,
 					verbose = verbose,
+					use_xoshiro = use_xoshiro, #the fold models use the final model's generator
 					num_chains = num_chains,
-					dispersed_starts = dispersed_starts),
+					dispersed_starts = dispersed_starts,
+					thin = thin),
 					dots))
-				
+
 				#out-of-fold error: RMSE for regression, the chosen loss_function for classification
 				oos_error = if (pred_type == "regression"){
 					k_fold_results$rmse
@@ -771,18 +868,20 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 					min_rmse_k = k
 					min_rmse_nu_q = nu_q
 					min_rmse_num_tree = num_trees
+					min_rmse_alpha = alpha
 				}
 				
-				cv_stats[run_counter, 1 : 5] = c(k, nu_q[1], nu_q[2], num_trees, oos_error)
+				cv_stats[run_counter, c(1 : 5, 7)] = c(k, nu_q[1], nu_q[2], num_trees, oos_error, alpha)
 				run_counter = run_counter + 1
 			}
 		}
 	}
+	}
 	if (verbose){
 		if (pred_type == "regression"){
-			cat(paste("  bartMachine CV win: k:", min_rmse_k, "nu, q:", paste(as.numeric(min_rmse_nu_q), collapse = ", "), "m:", min_rmse_num_tree, "\n"))
+			cat(paste0(paste("  bartMachine CV win: k:", min_rmse_k, "nu, q:", paste(as.numeric(min_rmse_nu_q), collapse = ", "), "m:", min_rmse_num_tree), alpha_msg(min_rmse_alpha), " \n"))
 		} else {
-			cat(paste("  bartMachine CV win: k:", min_rmse_k, "m:", min_rmse_num_tree, "\n"))
+			cat(paste0(paste("  bartMachine CV win: k:", min_rmse_k, "m:", min_rmse_num_tree), alpha_msg(min_rmse_alpha), " \n"))
 		}
 	}
 	#now that we've found the best settings, return that bart machine. It would be faster to have kept this around, but doing it this way saves RAM for speed.
@@ -791,10 +890,12 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 			k = min_rmse_k,
 			nu = min_rmse_nu_q[1],
 			q = min_rmse_nu_q[2], 
+			alpha = min_rmse_alpha,
 			verbose = verbose,
 			use_xoshiro = use_xoshiro,
 			num_chains = num_chains,
-			dispersed_starts = dispersed_starts),
+			dispersed_starts = dispersed_starts,
+			thin = thin),
 			dots))
 	
 	#give the user some cv_stats ordered by the best (ie lowest) oosrmse
@@ -900,10 +1001,102 @@ warn_num_rand_samps_in_library_deprecated = function(){
 }
 
 ##private: drops num_rand_samps_in_library from a list of arguments to be passed on, with the deprecation warning if it is there
+##private: the alpha values build_bart_machine_cv cross-validates over. alpha given through ... (as before alpha_cvs
+##existed) is used as the one-value grid when alpha_cvs is not given (or NULL), and it is an error to give both.
+##Returns the grid and the other arguments without alpha.
+resolve_alpha_cvs = function(alpha_cvs, alpha_cvs_given, dots){
+	alpha_cvs_given = alpha_cvs_given && !is.null(alpha_cvs)
+	if ("alpha" %in% names(dots)){
+		if (alpha_cvs_given){
+			stop("Give \"alpha_cvs\" or \"alpha\", not both: bartMachineCV cross-validates alpha over alpha_cvs (use a single value, e.g. alpha_cvs = ", dots$alpha, ", to fix it).", call. = FALSE)
+		}
+		#build_bart_machine validates this alpha as it did before alpha_cvs existed
+		alpha_cvs = dots$alpha
+		dots$alpha = NULL
+		return(list(alpha_cvs = alpha_cvs, dots = dots))
+	}
+	if (is.null(alpha_cvs)){
+		alpha_cvs = 0.95
+	}
+	assert_numeric(alpha_cvs, lower = 0, upper = 1, any.missing = FALSE, min.len = 1, .var.name = "alpha_cvs")
+	if (any(alpha_cvs <= 0 | alpha_cvs >= 1)){
+		stop("alpha_cvs must be numbers strictly between 0 and 1.", call. = FALSE)
+	}
+	list(alpha_cvs = alpha_cvs, dots = dots)
+}
+
 drop_num_rand_samps_in_library = function(args){
 	if ("num_rand_samps_in_library" %in% names(args)){
 		warn_num_rand_samps_in_library_deprecated()
 		args$num_rand_samps_in_library = NULL
 	}
 	args
+}
+
+##private: the settings that bartMachine 2.0.0 (the C++ engine) will ignore because they only mean something to the
+##Java engine, with their defaults. Setting one to another value warns (see warn_settings_ignored_from_2_0_0). An
+##argument of build_bart_machine is listed by its name, an R option by its name with option = TRUE.
+##Not listed, because 2.0.0 still does what they ask for (see "Preparing users for 2.0.0" in FINISHED.md):
+##mem_cache_for_speed (the C++ sampler keeps the same per-node cache), flush_indices_to_save_RAM (2.0.0 keeps the
+##training rows of each node nowhere, and node_prediction_training_data_indices / get_projection_weights find them from
+##the training data instead, so they work for every model) and serialize (2.0.0 keeps saved models loadable).
+##To warn about one of them too, add it here, e.g. flush_indices_to_save_RAM = list(default = TRUE, reason = "...").
+##An entry with removed = TRUE is an argument 2.0.0 drops instead of ignoring: its warning says it is deprecated.
+SETTINGS_IGNORED_FROM_2_0_0 = list(
+	use_xoshiro = list(default = FALSE,
+		reason = "its C++ engine has a single random number generator"),
+	replace_missing_data_with_x_j_bar = list(default = FALSE, removed = TRUE,
+		reason = "the native missing-data method (use_missing_data = TRUE) uses the missingness instead of replacing it"),
+	impute_missingness_with_rf_impute = list(default = FALSE, removed = TRUE,
+		reason = "the native missing-data method (use_missing_data = TRUE) handles missing values on its own"),
+	bartMachine.use_gpu = list(default = TRUE, option = TRUE,
+		reason = "that version has no GPU support and always runs on the CPU (GPU support is planned to return as a CUDA backend)")
+)
+
+##private: warns, once per session for each setting, when one of SETTINGS_IGNORED_FROM_2_0_0 is set to a value other
+##than its default. "args" is a named list of the arguments of a build (other names are ignored); the R options in the
+##list are read with getOption. The settings still work in 1.4.5, so the warning is advance notice: once per session
+##is enough, and a loop of builds (or bartMachineCV, k_fold_cv) does not repeat it. num_rand_samps_in_library, which is
+##already ignored, warns at every call instead. Models the package builds internally (as_internal_build) do not warn:
+##their settings come from a call or a model of the user's that was already checked.
+warn_settings_ignored_from_2_0_0 = function(args){
+	if (isTRUE(get0("INTERNAL_BUILD", envir = bartMachine_globals, inherits = FALSE))){
+		return(invisible(character(0)))
+	}
+	warned = get0("WARNED_IGNORED_FROM_2_0_0", envir = bartMachine_globals, inherits = FALSE, ifnotfound = character(0))
+	newly_warned = character(0)
+	for (setting in names(SETTINGS_IGNORED_FROM_2_0_0)){
+		spec = SETTINGS_IGNORED_FROM_2_0_0[[setting]]
+		value = if (isTRUE(spec$option)) getOption(setting) else args[[setting]]
+		if (is.null(value) || identical(value, spec$default) || setting %in% warned){
+			next
+		}
+		newly_warned = c(newly_warned, setting)
+		described = if (isTRUE(spec$option)){
+			paste0("The option \"", setting, "\"")
+		} else {
+			paste0("\"", setting, " = ", deparse(value), "\"")
+		}
+		if (isTRUE(spec$removed)){
+			warning(described, " is deprecated and will be removed in bartMachine 2.0.0, as ", spec$reason, ". ",
+				"It still works in this version. This warning is shown once per session.", call. = FALSE)
+		} else {
+			warning(described, " will be ignored from bartMachine 2.0.0, as ", spec$reason, ". It still works in this version. ",
+				"This warning is shown once per session.", call. = FALSE)
+		}
+	}
+	if (length(newly_warned) > 0){
+		assign("WARNED_IGNORED_FROM_2_0_0", c(warned, newly_warned), envir = bartMachine_globals)
+	}
+	invisible(newly_warned)
+}
+
+##private: evaluates code that builds models the user did not ask for directly (duplicates of a model, the fold models
+##of k_fold_cv, ...) without the warnings of warn_settings_ignored_from_2_0_0, as the user's call or model they copy
+##was checked already. Nested calls are fine.
+as_internal_build = function(code){
+	internal_before = get0("INTERNAL_BUILD", envir = bartMachine_globals, inherits = FALSE, ifnotfound = FALSE)
+	assign("INTERNAL_BUILD", TRUE, envir = bartMachine_globals)
+	on.exit(assign("INTERNAL_BUILD", internal_before, envir = bartMachine_globals))
+	code
 }

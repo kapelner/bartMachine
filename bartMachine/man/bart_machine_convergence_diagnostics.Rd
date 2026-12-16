@@ -47,7 +47,8 @@ An object of class ``bartMachine_convergence'', a list with
   \item{max_rhat}{The largest \eqn{\hat{R}}{R-hat}.}
   \item{converged}{\code{TRUE} if no \eqn{\hat{R}}{R-hat} is above \code{rhat_threshold}.}
   \item{num_chains}{The number of chains of the model.}
-  \item{draws_per_chain}{The number of draws per chain used for \eqn{\sigma^2} and the number of leaves.}
+  \item{draws_per_chain}{The number of draws per chain used for \eqn{\sigma^2} and the number of leaves (kept draws).}
+  \item{thin}{The thinning of the model's chains (see \code{thin} in \code{\link{bartMachine}}).}
   \item{draws_per_chain_f}{The number of draws per chain used for \eqn{f(x_i)}.}
   \item{chains_f}{The chains used for \eqn{f(x_i)}.}
   \item{rows}{The training rows checked.}
@@ -81,7 +82,8 @@ For each quantity the draws kept after burn-in are arranged as one column per ch
     truncated by Geyer's initial monotone sequence; the tail ESS is the smaller of the ESS of the indicators of
     being below the 5\% and the 95\% quantiles.
 }
-The numbers agree with \code{posterior::rhat}, \code{posterior::ess_bulk} and \code{posterior::ess_tail}. A
+The numbers agree with \code{posterior::rhat}, \code{posterior::ess_bulk} and \code{posterior::ess_tail} (posterior
+1.8.0 or later, which counts the draws at or above the 95\% quantile for the tail ESS). A
 bulk and tail ESS of at least 100 per chain (400 for 4 chains) is the usual target (Vehtari et al., 2021).
 
 The quantities:
@@ -99,15 +101,23 @@ The quantities:
 Chain lengths: each chain runs \code{num_iterations_after_burn_in / num_chains} iterations after burn-in, rounded
 up. When \code{num_iterations_after_burn_in} is not a multiple of the number of chains, the model keeps only the
 first \code{num_iterations_after_burn_in} of the pooled draws, so the trees kept from the last chain are cut short.
-\eqn{\sigma^2} and the number of leaves are recorded for every iteration of every chain, so they are compared over
+\eqn{\sigma^2} and the number of leaves are available for every kept iteration of every chain, so they are compared over
 the full, equal-length chains. For \eqn{f(x_i)}, which are computed from the kept trees, all chains are cut to the
 length of the last chain if it has at least half the draws of the others; otherwise the last chain is left out.
 The chains and the number of draws per chain used are part of the result.
 
+Thinning: with \code{thin = k} in \code{\link{bartMachine}}, every quantity is computed from the kept draws only (the
+last of every \code{k} sweeps after burn-in), so \eqn{\sigma^2}, the number of leaves and \eqn{f(x_i)} are all
+compared over the same draws and their \eqn{\hat{R}}{R-hat}, ESS and Geweke z-scores are comparable. (The record of
+every sweep of \eqn{\sigma^2} is still available from \code{get_sigsqs(after_burn_in = FALSE)}.) As successive BART
+draws are strongly autocorrelated, thinning usually lowers \eqn{\hat{R}}{R-hat} and raises the ESS for the same number of
+kept draws, at about \code{k} times the post burn-in sampling time.
+
 BART chains mix slowly, so do not be surprised by \eqn{\hat{R}}{R-hat} values above 1.01 at the default chain
 lengths: on the Friedman function (\eqn{n = 300}, noise standard deviation 1, 4 chains), the R-hat of
 \eqn{\sigma^2} stayed between 1.06 and 1.15 even with 1000 burn-in iterations and 5000 draws per chain, and dbarts
-gave similar values. More burn-in and more draws per chain (or more noise in the data) bring it down.
+gave similar values. More burn-in and more draws per chain (or more noise in the data) bring it down, as does thinning
+(\code{thin} in \code{\link{bartMachine}}), which lets each chain run more sweeps for the same number of kept draws.
 
 Caveat: by default (\code{dispersed_starts = FALSE} in \code{\link{bartMachine}}) every chain starts from the same
 state, \code{num_trees} stumps with leaves at zero (only \eqn{\sigma^2} starts from a draw from its prior). Chains
@@ -159,7 +169,7 @@ J. M. Bernardo, J. O. Berger, A. P. Dawid and A. F. M. Smith (eds.), Bayesian St
 169-193.
 }
 \seealso{
-\code{\link{plot_convergence_diagnostics}}, \code{\link{bartMachine}} (\code{num_chains}, \code{dispersed_starts})
+\code{\link{plot_convergence_diagnostics}}, \code{\link{bartMachine}} (\code{num_chains}, \code{dispersed_starts}, \code{thin})
 }
 \author{
 Adam Kapelner

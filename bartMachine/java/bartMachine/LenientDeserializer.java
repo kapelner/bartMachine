@@ -92,6 +92,8 @@ public final class LenientDeserializer {
 		"bartMachineRegressionMultThread.use_xoshiro",
 		"bartMachineRegressionMultThread.seed",
 		"bartMachineRegressionMultThread.dispersed_starts", //false: chains start from stumps, as in every older release
+		"bartMachineRegressionMultThread.thin", //0 is read as 1 (getThin): no thinning, as in every older release
+		"bartMachineRegressionMultThread.num_cuts", //0: split values are the node's distinct values, as in every older release
 		"bartMachine_a_base.use_xoshiro",
 		"bartMachine_a_base.seed",
 	};

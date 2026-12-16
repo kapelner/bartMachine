@@ -102,3 +102,33 @@ test_that("bart_java_call passes R errors through unchanged and reports pending 
 		"Java engine failed while testing: java.lang.IllegalArgumentException", fixed = TRUE)
 	expect_null(rJava::.jgetEx())
 })
+
+test_that("a nu too small for the sigsq prior gives a clear error instead of ending the R session", {
+	#nu = 0.1 used to give a NullPointerException from a degenerate sigsq prior (lambda numerically zero), and
+	#nu = 0.001 made the Java engine call System.exit(0), which ended the R session. Since the accurate chi-squared
+	#quantile nu = 0.1 works (test-chisq-quantile.R); nu = 0.001, or nu = 0.01 with q = 0.99, still underflow
+	d = java_error_data()
+	for (nu_q in list(c(0.001, 0.9), c(0.01, 0.99))){
+		err = tryCatch(
+			bartMachine(d$X, d$y, nu = nu_q[1], q = nu_q[2], num_trees = 10, num_burn_in = 10, num_iterations_after_burn_in = 10, verbose = FALSE),
+			error = identity)
+		expect_s3_class(err, "error")
+		msg = conditionMessage(err)
+		expect_match(msg, "java.lang.IllegalArgumentException: cannot compute the sigsq prior from nu", fixed = TRUE)
+		expect_match(msg, "Use a larger nu", fixed = TRUE)
+		expect_no_match(msg, "NullPointerException")
+	}
+	#the session is still usable
+	bart_machine = bartMachine(d$X, d$y, num_trees = 10, num_burn_in = 10, num_iterations_after_burn_in = 10, verbose = FALSE)
+	expect_length(predict(bart_machine, d$X), nrow(d$X))
+})
+
+test_that("the Java engine never calls System.exit", {
+	java_dir = test_path("..", "..", "java")
+	skip_if_not(dir.exists(java_dir), "the Java sources are not available")
+	java_files = list.files(java_dir, pattern = "\\.java$", recursive = TRUE, full.names = TRUE)
+	java_files = java_files[grepl("/bartMachine/", java_files, fixed = TRUE)]
+	expect_gt(length(java_files), 0)
+	uses_exit = vapply(java_files, function(f){any(grepl("System.exit(", readLines(f, warn = FALSE), fixed = TRUE))}, logical(1))
+	expect_equal(basename(java_files[uses_exit]), character(0))
+})

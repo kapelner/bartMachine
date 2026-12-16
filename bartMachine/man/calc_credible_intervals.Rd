@@ -14,7 +14,8 @@ calc_credible_intervals(bart_machine, new_data, ci_conf = 0.95)
 \item{ci_conf}{Confidence level for the credible intervals. The default is 95\%.}
 }
 \value{
-Returns a matrix of the lower and upper bounds of the credible intervals for each observation in \code{new_data}.
+Returns a matrix of the lower and upper bounds of the credible intervals for each observation in \code{new_data}, with
+columns \code{ci_lower_bd} and \code{ci_upper_bd}.
 }
 \description{
 Generates credible intervals for \eqn{\hat{f}(x)} for a specified set of observations.

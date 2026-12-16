@@ -1,0 +1,4 @@
+before [unequal]: 10 runs x 200000 draws, 343 s
+vs exact_cgm TV 0.2030  max|z| (cells >= 0.5%) 294.0  cells |z|>3: 27 of 29  sum z^2 201859.3
+vs exact_all TV 0.5630  max|z| (cells >= 0.5%) 1903.5  cells |z|>3: 33 of 33  sum z^2 4313355.7
+P(stump): mcmc 0.0050 (SE 0.0001)  exact_cgm 0.0226  exact_all 0.1190

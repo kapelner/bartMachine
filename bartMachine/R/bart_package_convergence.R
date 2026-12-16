@@ -27,7 +27,8 @@
 #'     truncated by Geyer's initial monotone sequence; the tail ESS is the smaller of the ESS of the indicators of
 #'     being below the 5\% and the 95\% quantiles.
 #' }
-#' The numbers agree with \code{posterior::rhat}, \code{posterior::ess_bulk} and \code{posterior::ess_tail}. A
+#' The numbers agree with \code{posterior::rhat}, \code{posterior::ess_bulk} and \code{posterior::ess_tail} (posterior
+#' 1.8.0 or later, which counts the draws at or above the 95\% quantile for the tail ESS). A
 #' bulk and tail ESS of at least 100 per chain (400 for 4 chains) is the usual target (Vehtari et al., 2021).
 #'
 #' The quantities:
@@ -45,15 +46,23 @@
 #' Chain lengths: each chain runs \code{num_iterations_after_burn_in / num_chains} iterations after burn-in, rounded
 #' up. When \code{num_iterations_after_burn_in} is not a multiple of the number of chains, the model keeps only the
 #' first \code{num_iterations_after_burn_in} of the pooled draws, so the trees kept from the last chain are cut short.
-#' \eqn{\sigma^2} and the number of leaves are recorded for every iteration of every chain, so they are compared over
+#' \eqn{\sigma^2} and the number of leaves are available for every kept iteration of every chain, so they are compared over
 #' the full, equal-length chains. For \eqn{f(x_i)}, which are computed from the kept trees, all chains are cut to the
 #' length of the last chain if it has at least half the draws of the others; otherwise the last chain is left out.
 #' The chains and the number of draws per chain used are part of the result.
 #'
+#' Thinning: with \code{thin = k} in \code{\link{bartMachine}}, every quantity is computed from the kept draws only (the
+#' last of every \code{k} sweeps after burn-in), so \eqn{\sigma^2}, the number of leaves and \eqn{f(x_i)} are all
+#' compared over the same draws and their \eqn{\hat{R}}{R-hat}, ESS and Geweke z-scores are comparable. (The record of
+#' every sweep of \eqn{\sigma^2} is still available from \code{get_sigsqs(after_burn_in = FALSE)}.) As successive BART
+#' draws are strongly autocorrelated, thinning usually lowers \eqn{\hat{R}}{R-hat} and raises the ESS for the same number of
+#' kept draws, at about \code{k} times the post burn-in sampling time.
+#'
 #' BART chains mix slowly, so do not be surprised by \eqn{\hat{R}}{R-hat} values above 1.01 at the default chain
 #' lengths: on the Friedman function (\eqn{n = 300}, noise standard deviation 1, 4 chains), the R-hat of
 #' \eqn{\sigma^2} stayed between 1.06 and 1.15 even with 1000 burn-in iterations and 5000 draws per chain, and dbarts
-#' gave similar values. More burn-in and more draws per chain (or more noise in the data) bring it down.
+#' gave similar values. More burn-in and more draws per chain (or more noise in the data) bring it down, as does thinning
+#' (\code{thin} in \code{\link{bartMachine}}), which lets each chain run more sweeps for the same number of kept draws.
 #'
 #' Caveat: by default (\code{dispersed_starts = FALSE} in \code{\link{bartMachine}}) every chain starts from the same
 #' state, \code{num_trees} stumps with leaves at zero (only \eqn{\sigma^2} starts from a draw from its prior). Chains
@@ -103,7 +112,8 @@
 #'   \item{max_rhat}{The largest \eqn{\hat{R}}{R-hat}.}
 #'   \item{converged}{\code{TRUE} if no \eqn{\hat{R}}{R-hat} is above \code{rhat_threshold}.}
 #'   \item{num_chains}{The number of chains of the model.}
-#'   \item{draws_per_chain}{The number of draws per chain used for \eqn{\sigma^2} and the number of leaves.}
+#'   \item{draws_per_chain}{The number of draws per chain used for \eqn{\sigma^2} and the number of leaves (kept draws).}
+#'   \item{thin}{The thinning of the model's chains (see \code{thin} in \code{\link{bartMachine}}).}
 #'   \item{draws_per_chain_f}{The number of draws per chain used for \eqn{f(x_i)}.}
 #'   \item{chains_f}{The chains used for \eqn{f(x_i)}.}
 #'   \item{rows}{The training rows checked.}
@@ -124,7 +134,7 @@
 #' 169-193.
 #'
 #' @seealso
-#' \code{\link{plot_convergence_diagnostics}}, \code{\link{bartMachine}} (\code{num_chains}, \code{dispersed_starts})
+#' \code{\link{plot_convergence_diagnostics}}, \code{\link{bartMachine}} (\code{num_chains}, \code{dispersed_starts}, \code{thin})
 #'
 #' @author
 #' Adam Kapelner
@@ -175,7 +185,8 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 		z
 	}
 
-	#sigma^2 and the number of leaves: every chain's full share of the post burn-in iterations
+	#sigma^2 and the number of leaves: every chain's full share of the kept post burn-in iterations (with thinning, the
+	#kept sweeps only, as for f(x_i) below)
 	if (bart_machine$pred_type == "regression"){
 		sigsq_chains = get_sigsqs_by_chain(bart_machine)
 		stats[[length(stats) + 1]] = convergence_stats(sigsq_chains)
@@ -241,6 +252,7 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 		geweke_frac = c(geweke_frac1, geweke_frac2),
 		geweke_z_threshold = geweke_z_threshold,
 		dispersed_starts = isTRUE(bart_machine$dispersed_starts),
+		thin = bart_machine_get_thin(bart_machine),
 		pred_type = bart_machine$pred_type,
 		f_scale = if (bart_machine$pred_type == "classification") "latent (probit)" else "response"
 	), class = "bartMachine_convergence")
@@ -274,6 +286,7 @@ print.bartMachine_convergence = function(x, max_rows_shown = 10, ...){
 	thr = x$rhat_threshold
 	cat("bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)\n")
 	cat(x$num_chains, ifelse(x$num_chains == 1, "chain", "chains"), "of", x$draws_per_chain, "post burn-in draws each,",
+		if (isTRUE(x$thin > 1)) paste0("thinned (1 of every ", x$thin, " sweeps kept),") else NULL,
 		ifelse(x$dispersed_starts, "started from trees drawn from the prior\n", "all started from stumps\n"))
 	if (x$num_chains == 1){
 		cat("Only one chain: R-hat compares the two halves of the chain only.\n")
@@ -367,21 +380,30 @@ convergence_summary_line = function(bart_machine, rhat_threshold = 1.01){
 }
 
 #private function: the draws of sigma^2 after burn-in as an iterations x chains matrix, aligned with the kept trees.
-#Each chain records iterations 0 (its start), 1, ..., num_burn_in + m, where m = ceiling(num_iterations_after_burn_in /
-#num_chains), and the model keeps the trees of iterations num_burn_in, ..., num_burn_in + m - 1 (ConstructBurnedChainFor
-#TreesAndOtherInformation). getGibbsSamplesSigsqs returns the first chain's whole record followed by those m kept
-#iterations of every other chain, so its length is 1 + num_burn_in + num_chains * m.
-get_sigsqs_by_chain = function(bart_machine){
+#Each chain records iterations 0 (its start), 1, ..., num_burn_in + L, where m = ceiling(num_iterations_after_burn_in /
+#num_chains) is its number of kept draws, thin its thinning and L = thin * m, and the model keeps the trees of iterations
+#num_burn_in + thin - 1, num_burn_in + 2 thin - 1, ..., num_burn_in + L - 1 (the last of every thin; without thinning
+#num_burn_in, ..., num_burn_in + m - 1; see ConstructBurnedChainForTreesAndOtherInformation). getGibbsSamplesSigsqs
+#returns the first chain's whole record followed by the L post burn-in iterations num_burn_in, ..., num_burn_in + L - 1
+#of every other chain, so its length is 1 + num_burn_in + num_chains * L. With kept_only = FALSE, all L post burn-in
+#draws of each chain are returned (an L x num_chains matrix) instead of the m kept ones.
+get_sigsqs_by_chain = function(bart_machine, kept_only = TRUE){
 	sigsqs = .jcall(bart_machine$java_bart_machine, "[D", "getGibbsSamplesSigsqs")
 	num_chains = bart_machine_get_num_chains(bart_machine)
 	num_burn_in = bart_machine$num_burn_in
+	thin = bart_machine_get_thin(bart_machine)
 	m = ceiling(bart_machine$num_iterations_after_burn_in / num_chains)
-	if (length(sigsqs) != 1 + num_burn_in + num_chains * m){
-		stop("unexpected number of sigma^2 draws: ", length(sigsqs), " (expected ", 1 + num_burn_in + num_chains * m, ")")
+	L = thin * m
+	if (length(sigsqs) != 1 + num_burn_in + num_chains * L){
+		stop("unexpected number of sigma^2 draws: ", length(sigsqs), " (expected ", 1 + num_burn_in + num_chains * L, ")")
 	}
-	first = sigsqs[num_burn_in + seq_len(m)] #1-based, so entry g + 1 is iteration g (entry 1 is the initial value): keep iterations num_burn_in, ..., num_burn_in + m - 1
-	others = sigsqs[-seq_len(1 + num_burn_in + m)]
-	matrix(c(first, others), nrow = m, ncol = num_chains)
+	first = sigsqs[num_burn_in + seq_len(L)] #1-based, so entry g + 1 is iteration g (entry 1 is the initial value): iterations num_burn_in, ..., num_burn_in + L - 1
+	others = sigsqs[-seq_len(1 + num_burn_in + L)]
+	all_post_burn_in = matrix(c(first, others), nrow = L, ncol = num_chains)
+	if (!kept_only || thin == 1){
+		return(all_post_burn_in)
+	}
+	all_post_burn_in[seq(thin, L, by = thin), , drop = FALSE] #the last of every thin iterations
 }
 
 #private function: the num_iterations_after_burn_in draws of sigma^2 that go with the kept trees, pooled in chain order
@@ -616,7 +638,11 @@ ess_tail = function(x){
 		return(NA_real_)
 	}
 	ess_q = function(prob){
-		I = x <= quantile(x, prob)
+		#the upper tail counts the draws at or above its quantile, as posterior (>= 1.8.0) does. It differs from
+		#x <= q (the ESS of an indicator is the same as of 1 minus it) only for draws equal to q, which happens when the
+		#quantile falls exactly on a draw, e.g. 501 draws at 0.95
+		q = quantile(x, prob)
+		I = if (prob > 0.5) x >= q else x <= q
 		ess_basic(split_chains(I * 1))
 	}
 	min(ess_q(0.05), ess_q(0.95))

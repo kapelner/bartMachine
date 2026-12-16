@@ -1,0 +1,11 @@
+# Runs the testthat suite of the copy against an installed library. Usage: Rscript run_tests.R <lib> <tests_dir> <out.csv>
+args <- commandArgs(trailingOnly = TRUE)
+options(java.parameters = c("-Xmx2g", "--add-modules=jdk.incubator.vector"))
+Sys.setenv(NOT_CRAN = "true")
+.libPaths(c(args[1], .libPaths()))
+suppressPackageStartupMessages({library(testthat); library(bartMachine, lib.loc = args[1])})
+cat("bartMachine from", find.package("bartMachine"), "\n")
+set_bart_machine_num_cores(1, verbose = FALSE)
+r <- as.data.frame(test_dir(args[2], reporter = "summary", stop_on_failure = FALSE, load_package = "none"))
+write.csv(r[, c("file", "test", "nb", "failed", "skipped", "error", "warning", "real")], args[3], row.names = FALSE)
+cat("tests", nrow(r), "expectations", sum(r$nb), "failed", sum(r$failed), "errors", sum(r$error), "skipped", sum(r$skipped), "\n")

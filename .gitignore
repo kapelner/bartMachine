@@ -90,6 +90,8 @@ bartMachine/install_instructions.txt
 /bin/
 bartMachine/vignettes/bartMachine.pdf
 bartMachine/vignettes/bartMachine.tex
+bartMachine/vignettes/bartMachine.Rmd
+bartMachine/pkgdown/assets/bartMachine.pdf
 bartMachine/inst/scripts/bartmachine_ggplot_tests.pdf
 .Rlib/
 bartMachine/tests/testthat/Rplots.pdf
@@ -150,3 +152,13 @@ calibration/sbc_exact/
 # Leftovers from merges and patches #
 #####################################
 bartMachine/NEWS.md.orig
+
+# sbc_leafcount investigation: raw per-worker output, its backup and the logs (the merged sbc_leafcount.csv is kept) #
+###################################################################################################################
+calibration/sbc_leafcount/**/work/
+calibration/sbc_leafcount/work_backup_*/
+calibration/sbc_leafcount/**/log_*.txt
+
+# testthat writes this after a run with failures #
+##################################################
+**/testthat-problems.rds

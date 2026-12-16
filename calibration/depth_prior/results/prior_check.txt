@@ -1,0 +1,16 @@
+cgm       mean depth MCMC 1.504 prior 1.450
+  depth 0..5+ MCMC : 0.015 0.571 0.321 0.083 0.009 0.001 
+  depth 0..5+ prior: 0.051 0.55 0.309 0.079 0.01 0.001 
+  P(depth 1 | not stump): MCMC 0.580 prior 0.580;  stump odds prior/MCMC 3.64 (1/P(prune) = 3.60)
+exp95_50  mean depth MCMC 2.185 prior 2.080
+  depth 0..5+ MCMC : 0.014 0.264 0.356 0.266 0.087 0.013 
+  depth 0..5+ prior: 0.051 0.262 0.346 0.252 0.079 0.011 
+  P(depth 1 | not stump): MCMC 0.268 prior 0.276;  stump odds prior/MCMC 3.74 (1/P(prune) = 3.60)
+exp95_25  mean depth MCMC 1.442 prior 1.403
+  depth 0..5+ MCMC : 0.014 0.583 0.352 0.049 0.002 0 
+  depth 0..5+ prior: 0.049 0.552 0.347 0.05 0.002 0 
+  P(depth 1 | not stump): MCMC 0.591 prior 0.581;  stump odds prior/MCMC 3.62 (1/P(prune) = 3.60)
+exp30_30  mean depth MCMC 0.714 prior 0.355
+  depth 0..5+ MCMC : 0.394 0.504 0.097 0.005 0 0 
+  depth 0..5+ prior: 0.701 0.246 0.049 0.003 0 0 
+  P(depth 1 | not stump): MCMC 0.832 prior 0.824;  stump odds prior/MCMC 3.61 (1/P(prune) = 3.60)
