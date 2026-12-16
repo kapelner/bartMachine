@@ -9,8 +9,8 @@ for (i in 1 : 500){
 #'
 #' @description
 #' Sets the number of cores to be used for all parallelized BART functions.
-#' @param num_cores Number of cores to use. If the number of cores is more than 1, setting the seed during model construction
-#'   cannot be deterministic.
+#' @param num_cores Number of cores to use. With a \code{seed} (see \code{\link{bartMachine}}), model construction is reproducible for
+#'   a given number of cores, but the results differ between numbers of cores, as each core runs its own Gibbs chain.
 #' @param verbose If TRUE, prints the updated core count.
 #'
 #' @return
@@ -186,6 +186,12 @@ sample_mode = function(data){
 
 check_serialization = function(bart_machine){
 	if (is.jnull(bart_machine$java_bart_machine)){
+		#a model saved with serialize = TRUE is restored on first use: if that fails (e.g. it was saved by a bartMachine
+		#release whose Java classes cannot be read by this one) rJava leaves a null reference; calling it surfaces Java's reason
+		restore_error = tryCatch({.jcall(bart_machine$java_bart_machine, "I", "hashCode"); NULL}, error = function(e) conditionMessage(e))
+		if (!is.null(restore_error) && grepl("java\\.io\\.", restore_error)){
+			stop("This bartMachine object was saved with serialize = TRUE but could not be restored, most likely because it was\n  saved by a bartMachine version (before 1.4.4) whose saved models this version cannot read. Please rebuild it.\n  Java reported: ", restore_error, "\n")
+		}
 		stop("This bartMachine object was loaded from an R image but was not serialized.\n  Please build bartMachine using the option \"serialize = TRUE\" next time.\n")
 	}
 }

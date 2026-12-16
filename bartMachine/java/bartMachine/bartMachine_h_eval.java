@@ -17,6 +17,12 @@ import java.io.Serializable;
 public abstract class bartMachine_h_eval extends bartMachine_g_mh implements Serializable{
 
 	/**
+	 * Fixed to the value Java computed for this class in bartMachine 1.4.4, so models saved with serialize = TRUE
+	 * by 1.4.4 or later still load. Never change it: see the note in {@link Classifier}.
+	 */
+	private static final long serialVersionUID = -8713337566146369770L;
+
+	/**
 	 * Evaluates a new observation via the sample average of the posterior predictions (the sum of the trees of each
 	 * of the Gibbs samples after burn-in). Do not use this on a chain that has been built, see the class comment.
 	 *

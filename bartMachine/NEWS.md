@@ -26,6 +26,34 @@
   loss in `cv_loss_function`, and `cv_stats` holds that loss for each grid point.
 * `k_fold_cv()` also returns `brier_score` and `log_loss` for classification.
 * Fix: `bartMachineCV()` failed with "incorrect number of dimensions" when the grid had a single point.
+* Fix: the libraries of normal and chi-squared draws (`num_rand_samps_in_library`) were shared by every model in the
+  R session, so building a second model replaced the first model's libraries, and the first model's later
+  `calc_prediction_intervals()` drew from the second model's normals. Each model now keeps its own libraries, and
+  they are saved with a `serialize = TRUE` model, so a reloaded model draws prediction intervals from its own
+  libraries (the fallback added for #63 is no longer used by reloaded models). Prediction intervals also draw from
+  the model's own generator, seeded from `seed`, so they no longer depend on other models built in between.
+* `seed` now also makes `var_selection_by_permute()`, `cov_importance_test()` and `k_fold_cv()` (regression)
+  reproducible: their builds run on a thread pool and were seeded randomly; each build now gets a seed derived from
+  the model's `seed`. Builds with a `seed` are reproducible for any number of cores (the documentation said only
+  for one core; each chain already seeded its own generator), though results differ between numbers of cores. The
+  documentation of `seed` now also says that it does not set R's seed, which the libraries of draws come from.
+  For a fixed seed, model fits, predictions, credible and prediction intervals are bit-identical to before, except
+  prediction intervals with `use_xoshiro = TRUE`, which now draw from Xoshiro256++ as requested (they drew from the
+  Mersenne Twister of R's thread).
+* Fix: in `k_fold_cv()` for regression (and so `bartMachineCV()` and `build_bart_machine_cv()`), the fold models drew
+  sigma^2 from the full model's library of chi-squared draws, which has nu + n degrees of freedom for the full n,
+  instead of nu + n_fold for the fold's training records. Their sigma^2 posterior was therefore far too small (in one
+  test with two folds, about a sixth of that of a model built on the same records), which let the trees overfit.
+  Fold models now draw sigma^2 directly from a gamma distribution (Marsaglia and Tsang, 2000) with the right degrees
+  of freedom. Out-of-fold predictions for a fixed seed change; all other results, including permutation tests, are
+  bit-identical. Classification was not affected (its folds are built by `build_bart_machine()`).
+* Fix: models saved with `serialize = TRUE` no longer stop loading after an upgrade. The Java classes had no fixed
+  `serialVersionUID`, so Java derived one from the shape of each class and any release that changed a class (this
+  one included) could not read models saved by earlier releases; the load failed with a misleading "was not
+  serialized" error. The UIDs are now fixed to the values the classes had in 1.4.4, so models saved by 1.4.4 load and
+  give the same predictions (models saved by 1.4.4 have no libraries of normal and chi-squared draws, so their
+  prediction intervals draw directly). Models saved by 1.4.3 or earlier still cannot be loaded and must be rebuilt;
+  the error now says so and shows Java's reason.
 
 # bartMachine 1.4.4
 * 1.4.3 was released on GitHub and R-universe only, so this is the first CRAN release since 1.4.2 and also

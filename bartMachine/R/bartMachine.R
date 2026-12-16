@@ -40,9 +40,13 @@
 #' @param serialize Setting this option to \code{TRUE} will allow serialization of bartMachine objects which allows for persistence between
 #'   R sessions if the object is saved and reloaded. Note that serialized objects can take up a large amount of memory.
 #'   Thus, the default is \code{FALSE}.
-#' @param seed Optional: sets the seed in both R and Java. Default is \code{NULL} which does not set the seed in R nor Java.
-#'   Setting the seed enforces deterministic behavior only in the case when one core is used (the default before
-#'   \code{set_bart_machine_num_cores() was invoked}.
+#' @param seed Optional: sets the seed of the Java random number generators. Default is \code{NULL}, which seeds them randomly.
+#'   Gibbs chain \eqn{t} (one per core) is seeded with \code{seed} + \eqn{t - 1} on the thread that runs it, and the model's
+#'   later draws (prediction intervals and the permutation and cross-validation builds of \code{var_selection_by_permute},
+#'   \code{cov_importance_test} and \code{k_fold_cv} for regression) use generators derived from \code{seed}, so results are reproducible
+#'   for any number of cores. They differ between numbers of cores, as each core runs its own chain with its own burn-in.
+#'   The seed of R's generator is not set: the libraries of normal and \eqn{\chi^2} draws (see \code{num_rand_samps_in_library})
+#'   are drawn in R, so call \code{set.seed()} before building the model as well.
 #' @param use_xoshiro if TRUE, use the Xoshiro256PlusPlus random number generator; if FALSE, use the legacy MersenneTwister
 #'   random number generator (default is FALSE)
 #' @param verbose Prints information about progress of the algorithm to the screen.

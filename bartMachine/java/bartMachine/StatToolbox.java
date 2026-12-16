@@ -71,42 +71,171 @@ public class StatToolbox {
 		}
 	}
 
+	/**
+	 * A new generator of the requested kind.
+	 *
+	 * @param useXoshiro	Xoshiro256PlusPlus if true, else the Mersenne Twister
+	 * @param seed			The seed, or null for a fresh seed
+	 * @return				The generator
+	 */
+	public static Object newRng(boolean useXoshiro, Long seed) {
+		long s = seed == null ? nextSeed() : seed;
+		if (useXoshiro) {
+			return java.util.random.RandomGeneratorFactory.of("Xoshiro256PlusPlus").create(s);
+		}
+		return new MersenneTwisterFast(s);
+	}
+	
+	/**
+	 * Gives the calling thread a new generator of the requested kind. This must be called by the thread that will use
+	 * the generator (e.g. by a Gibbs chain on the thread that runs it), since every thread draws from its own generator.
+	 *
+	 * @param useXoshiro	Xoshiro256PlusPlus if true, else the Mersenne Twister
+	 * @param seed			The seed, or null for a fresh seed
+	 */
+	public static void setThreadRng(boolean useXoshiro, Long seed) {
+		R.set(newRng(useXoshiro, seed));
+	}
+	
+	/**
+	 * Makes the calling thread draw from the given generator (e.g. one a model keeps for itself) until it is swapped
+	 * back. Use it as <code>Object prev = swapThreadRng(rng); try { ... } finally { swapThreadRng(prev); }</code>.
+	 *
+	 * @param rng	A generator made by {@link #newRng}
+	 * @return		The generator the thread drew from before
+	 */
+	public static Object swapThreadRng(Object rng) {
+		Object prev = R.get();
+		R.set(rng);
+		return prev;
+	}
+	
+	/**
+	 * A seed for one of several independent streams derived from a user's seed (SplitMix64 finalizer), e.g. one per 
+	 * permutation build, so that work spread over a thread pool is reproducible whatever thread runs which task.
+	 *
+	 * @param seed		The user's seed
+	 * @param stream	The index of the stream
+	 * @return			The derived seed
+	 */
+	public static int deriveSeed(long seed, long stream) {
+		long z = seed + (stream + 1) * 0x9E3779B97F4A7C15L;
+		z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+		z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+		z = z ^ (z >>> 31);
+		return (int)(z >>> 32);
+	}
+
 	/** A flag that indicates an illegal value or failed operation */
 	public static final double ILLEGAL_FLAG = -999999999;	
 
 
 	/**
-	 * Draws a sample from an inverse gamma distribution.
+	 * Draws a sample from an inverse gamma distribution using a model's library of chi-squared draws
+	 * (see {@link bartMachine_b_hyperparams#setGammaSamples}). The library belongs to the model (it is no longer a static 
+	 * table shared by every model in the JVM), so the caller passes it in.
+	 *
+	 * @param k				The shape parameter of the inverse gamma distribution of interest	
+	 * @param theta			The scale parameter of the inverse gamma distribution of interest
+	 * @param chi_sq_samps	The model's library of chi-squared draws with 2k degrees of freedom; if it is null or empty
+	 * 						(e.g. a chain built stand-alone from Java, or a cross-validation fold model, which has no
+	 * 						library for its own n), the chi-squared value is drawn directly
+	 * @return				The sampled value
+	 */
+	public static double sample_from_inv_gamma(double k, double theta, double[] chi_sq_samps){
+		double chi_sq_realization;
+		if (chi_sq_samps == null || chi_sq_samps.length == 0) {
+			chi_sq_realization = sample_from_chi_sq_directly(2 * k);
+		} else {
+			chi_sq_realization = chi_sq_samps[(int)Math.floor(rand() * chi_sq_samps.length)];
+		}
+		return (1 / (theta / 2)) / chi_sq_realization;
+	}
+	
+	/**
+	 * Draws a sample from an inverse gamma distribution without a library of chi-squared draws.
 	 *
 	 * @param k			The shape parameter of the inverse gamma distribution of interest	
 	 * @param theta		The scale parameter of the inverse gamma distribution of interest
 	 * @return			The sampled value
 	 */
 	public static double sample_from_inv_gamma(double k, double theta){
-		return (1 / (theta / 2)) / bartMachine_b_hyperparams.samps_chi_sq_df_eq_nu_plus_n[(int)Math.floor(rand() * bartMachine_b_hyperparams.samps_chi_sq_df_eq_nu_plus_n_length)];
+		return sample_from_inv_gamma(k, theta, null);
 	}
 	
-		/**
-		 * Draws a sample from a normal distribution.
-		 * 
-		 * @param mu		The mean of the normal distribution of interest
-		 * @param sigsq		The variance of the normal distribution of interest
-		 * @return			The sample value
-		 */
-		public static double sample_from_norm_dist(double mu, double sigsq){
-			double std_norm_realization;
-			Object random = R.get();
-			if (random instanceof java.util.random.RandomGenerator rg) {
-				std_norm_realization = rg.nextGaussian();
-			} else if (bartMachine_b_hyperparams.samps_std_normal_length == 0) {
-				//the static lookup table is only filled by setNormSamples during model building, so it is
-				//empty when a serialized model is used in a fresh JVM (issue #63): draw directly instead
-				std_norm_realization = ((MersenneTwisterFast) random).nextGaussian();
-			} else {
-				std_norm_realization = bartMachine_b_hyperparams.samps_std_normal[(int)Math.floor(rand() * bartMachine_b_hyperparams.samps_std_normal_length)];
+	/**
+	 * A chi-squared draw with df degrees of freedom made directly from this thread's generator as 2 * Gamma(df / 2, 1),
+	 * used when a model has no library of chi-squared draws for its own n, e.g. the fold models of 
+	 * {@link bartMachineRegressionMultThread#runKFoldCV}, which train on fewer records than the parent model's library was drawn for
+	 */
+	private static double sample_from_chi_sq_directly(double df){
+		return 2 * sample_from_std_gamma(df / 2);
+	}
+	
+	/**
+	 * Draws from Gamma(shape, 1) by Marsaglia and Tsang (2000), "A simple method for generating gamma variables",
+	 * using this thread's generator. For shape &lt; 1 it uses the boost Gamma(shape) = Gamma(shape + 1) * U^(1 / shape).
+	 *
+	 * @param shape	The shape parameter (&gt; 0)
+	 * @return		The sampled value
+	 */
+	public static double sample_from_std_gamma(double shape){
+		if (shape < 1){
+			return sample_from_std_gamma(shape + 1) * Math.pow(rand(), 1 / shape);
+		}
+		double d = shape - 1.0 / 3;
+		double c = 1 / Math.sqrt(9 * d);
+		while (true){
+			double x, v;
+			do {
+				x = randGaussian();
+				v = 1 + c * x;
+			} while (v <= 0);
+			v = v * v * v;
+			double u = rand();
+			double x2 = x * x;
+			if (u < 1 - 0.0331 * x2 * x2){
+				return d * v;
 			}
-			return mu + Math.sqrt(sigsq) * std_norm_realization;
-		}	
+			if (Math.log(u) < 0.5 * x2 + d * (1 - v + Math.log(v))){
+				return d * v;
+			}
+		}
+	}
+	
+	/**
+	 * Draws a sample from a normal distribution using a model's library of standard normal draws
+	 * (see {@link bartMachine_b_hyperparams#setNormSamples}). With the Xoshiro generator, or when the library is null 
+	 * or empty (e.g. a chain built stand-alone from Java), the standard normal is drawn directly from this thread's generator.
+	 * 
+	 * @param mu				The mean of the normal distribution of interest
+	 * @param sigsq				The variance of the normal distribution of interest
+	 * @param std_norm_samps	The model's library of standard normal draws (may be null)
+	 * @return					The sample value
+	 */
+	public static double sample_from_norm_dist(double mu, double sigsq, double[] std_norm_samps){
+		double std_norm_realization;
+		Object random = R.get();
+		if (random instanceof java.util.random.RandomGenerator rg) {
+			std_norm_realization = rg.nextGaussian();
+		} else if (std_norm_samps == null || std_norm_samps.length == 0) {
+			std_norm_realization = ((MersenneTwisterFast) random).nextGaussian();
+		} else {
+			std_norm_realization = std_norm_samps[(int)Math.floor(rand() * std_norm_samps.length)];
+		}
+		return mu + Math.sqrt(sigsq) * std_norm_realization;
+	}
+	
+	/**
+	 * Draws a sample from a normal distribution directly from this thread's generator (no library of draws).
+	 * 
+	 * @param mu		The mean of the normal distribution of interest
+	 * @param sigsq		The variance of the normal distribution of interest
+	 * @return			The sample value
+	 */
+	public static double sample_from_norm_dist(double mu, double sigsq){
+		return sample_from_norm_dist(mu, sigsq, null);
+	}
 
 	
 	/**
@@ -374,7 +503,8 @@ public class StatToolbox {
 	}
 
 	/**
-	 * Set the seed of the random number generator
+	 * Set the seed of the calling thread's random number generator (each thread has its own: this does not seed
+	 * the generators of other threads, e.g. those that run Gibbs chains, see {@link #setThreadRng})
 	 *
 	 * @param seed	The seed
 	 */

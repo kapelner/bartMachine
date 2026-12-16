@@ -29,6 +29,9 @@ work).
 | 1.4.5 | `loss_function` for bartMachineCV (done) | Yes | Done | Low |
 | 1.4.5 | Interoperability with bartMan / bartXViz | Yes, no engine change | Days | Low |
 | 1.4.5 | Depth-decaying tree prior from the theory (Rockova & Saha 2019), only if a study shows a gain | Yes | Days | Low |
+| 1.4.5 | Direct normal and gamma draws instead of the pre-drawn tables; deprecate `num_rand_samps_in_library` | Yes; draws change | Days | Low |
+| 1.4.5 | Deprecation warnings for options 2.0.0 drops | Yes, no engine change | Days | Low |
+| 1.4.5 | `bart_machine_export()`: saved Java models in a neutral file 2.0.0 can import | Yes, no engine change | 1-2 weeks | Low-medium |
 | 2.0.0 | Port the Java engine to C++, called through Rcpp; drop rJava, the JVM and the GPU support | Yes, same model, new language | 2-4 weeks of porting plus validation | Medium-high |
 | 2.1.0 | Move as much of the R code as possible into C++; R becomes a thin wrapper | Yes, no model change | 3-6 weeks | Medium |
 | 2.2.0 | Causal-effect wrapper (as in bartCause) | Yes, pure R on existing predictions | 1-2 weeks | Low |
@@ -48,6 +51,7 @@ work).
 | 3.0.0 | Categorical splits on level subsets (flexBART; Deshpande 2025) | Partitions stay hard; the split rule changes | 1-2 months | Medium-high |
 | 3.0.0 | Soft splits (as in bartisan), research project behind an option | No, every row reaches every leaf | 2-4 months | High |
 | 3.1.0 | CUDA backend, translated from the removed TornadoVM kernels (prediction first, then the sampler's per-row work) | Yes | 1-2 months | High |
+| later | Possibly: a Python package over the same C++ core (not a plan) | Yes, no engine change | Weeks, if the core stays R-free | Low-medium |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
 tessellations, monotone BART, generalized BART, nonparametric errors, density regression, multivariate responses,
@@ -195,9 +199,26 @@ Every well-specified simulation passes the coverage gate; prediction intervals c
       which also requires the mean to be below 0.93), while credible intervals for f cover 0.996-0.998. The trees
       approximate a linear signal by steps, so sigma absorbs part of the error; check whether the linear part (2.3.0)
       fixes both.
-- [ ] **Simulation-based calibration:** the rank histogram is still mildly U-shaped (edge bins 571 and 543 against
-      about 500, chi-square p = 0.009), i.e. slightly too-narrow posterior intervals in the tails. Separate the
-      approximation in the test (the fitted prior only approximates the simulated one) from real overconfidence.
+- [ ] **Simulation-based calibration:** the study's 100 replicates gave a mildly U-shaped rank histogram (edge bins
+      571 and 543 against about 500, chi-square p = 0.009). Rerun on 2026-12-16 with 1500 replicates per arm (same
+      driver and seeds as `run_sbc()`: n = 250, 50 test points, 200 trees, 4 chains, 250 burn-in, 1000 draws):
+    - The U-shape is real but about half the size the 100 replicates suggested: the outer 10% bins hold 107% and
+      104% of the uniform count, and 20 bins show the excess sits in the extreme 5% tails (outermost bins 113% and
+      109-111%). Share of ranks in the outer 10% at each end: 0.211 against 0.200 (z = 5.5, standard error
+      clustered by replicate). Credible intervals for f cover 0.937 against 0.95.
+    - **The pre-drawn tables are ruled out.** Direct draws and a 1,000,000-value table give the same histogram as
+      the 10,000-value tables (difference in the edge share between tables and direct draws -0.0011, 95% CI
+      -0.0031 to +0.0009; homogeneity test p = 0.99; coverage differs by 0.0004). The tables account for at most
+      about 8% of the excess.
+    - **sigma^2 is centred but overconfident:** the posterior mean over the true sigma^2 has median 0.997 and the
+      true value's mean rank is 0.50, so there is no bias, but the true sigma^2 falls outside the central 95% of
+      its draws in about 17% of replicates instead of 5%, in every arm. Caveat: `get_sigsqs` returns only the last
+      1000 values of the concatenated chains.
+    - Remaining suspects: the approximation in the test (bartMachine rescales y and sets the sigma^2 prior from
+      the data, so the fitted prior only approximates the simulated one) and MCMC mixing. Next: rerun with the
+      sigma^2 prior fixed to the simulated one and no rescaling (an exact SBC), and with longer chains or more
+      chains, to separate the two. Driver, analysis, raw results and the direct-draw patch:
+      `calibration/sbc_tables_vs_direct/`.
 - [ ] **sim-hetero:** as expected from one sigma, prediction intervals over-cover where the noise is low (0.99-1.00)
       and under-cover where it is high (0.86). Heteroskedastic BART (2.5.0) is the fix.
 
@@ -228,6 +249,52 @@ illustration functions, so the question is only whether these packages can read 
       a few lines in the prior. Add it as an option only if a calibration run shows a gain; otherwise mention it in
       the documentation.
 
+### Direct random draws instead of the pre-drawn tables
+
+The sampler draws normals and chi-squares by picking entries of two tables of 10,000 values drawn in R before the
+build (`setNormSamples` / `setGammaSamples`, `num_rand_samps_in_library`). The 2026-12-16 calibration rerun showed
+the tables do not cause the U-shaped rank histogram (see "Simulation-based calibration" above), but drawing directly
+is still better: it costs nothing (1.27 s vs 1.28 s per fit in that run), the values are no longer reused hundreds of
+times, the tails are no longer cut off at about ±3.9, and several table bugs disappear with the tables.
+
+- [ ] Draw each standard normal from the chain's own generator (`nextGaussian`), and sigma^2 as
+      (1 / (theta / 2)) / (2 Gamma(k, 1)) with the Gamma drawn by Marsaglia and Tsang's (2000) method (with the
+      boost Gamma(a) = Gamma(a + 1) U^(1/a) for a < 1). The patch used in the calibration rerun does exactly this
+      and its sampler was checked (means and variances over 2 million draws at shapes 0.5, 3 and 127.5).
+- [ ] The initial sigma^2 (`bartMachine_d_init`, shape nu/2) was drawn from the chi-square(n + nu) table whatever
+      shape was passed; with direct draws it uses the shape it is given. Only the starting value changes.
+- [ ] Fixed along the way: k-fold CV fold models drew sigma^2 from the full-data table (df n + nu instead of
+      n_fold + nu); the per-model tables added in 1.4.5 and the issue #63 fallback for reloaded models become
+      unnecessary. Remove the tables, `setNormSamples`, `setGammaSamples` and the `rnorm` / `rchisq` calls in
+      `bart_package_builders.R`; keep the per-model generator and the seeding.
+- [ ] Deprecate `num_rand_samps_in_library`: accepted but ignored, with a warning when set, and removed in 2.0.0.
+- [ ] Results change for a fixed seed (every draw that used a table is now a fresh draw); say so in NEWS. Rerun
+      the calibration study before release and check that accuracy and coverage are unchanged.
+
+### Preparing users for 2.0.0
+
+1.4.5 is the last release before the C++ port, so it gives users one release of notice and a way to keep their
+saved models.
+
+- [ ] **Warn about options 2.0.0 drops.** Options that mean nothing without the JVM warn when set to a non-default
+      value, saying they will be ignored from 2.0.0: `use_xoshiro`, the `bartMachine.use_gpu` option (the GPU path is
+      removed in 2.0.0 and comes back as CUDA in 3.1.0). Decide case by case for `mem_cache_for_speed`,
+      `flush_indices_to_save_RAM` and `serialize`: keep them if the C++ engine still has a use for them (for example,
+      `serialize` could become automatic), otherwise warn. (`num_rand_samps_in_library` is already deprecated by the
+      direct draws above.) `java.parameters` is not a bartMachine argument and is still required in 1.x, so 1.4.5 only
+      documents that 2.0.0 no longer needs it, and 2.0.0 ignores it silently. Update the README's installation section
+      the same way.
+- [ ] **Let users carry saved models over: `bart_machine_export()`.** 2.0.0 cannot read serialized Java models. Add
+      `bart_machine_export(bart_machine, file)` that writes everything 2.0.0 needs to predict and summarise without
+      refitting, in a neutral, documented format (not Java serialization): the kept trees as flat arrays (per tree:
+      split attribute, split value, missing-data direction, child offsets, leaf value; the layout planned for the
+      port's flat storage), the sigma^2 draws, the response transformation (y range rescaling, classification
+      levels), the training column names, factor levels and dummy-variable map, the missing-data settings, and the
+      model's settings. 2.0.0 gets the matching `bart_machine_import(file)`. Test the round trip in 2.0.0 against
+      1.4.5 predictions on the calibration datasets. Functions that need the training data's per-node indices
+      (`node_prediction_training_data_indices`, `get_projection_weights`) may not survive the round trip; document
+      which ones do. Without this, anyone with saved fits must refit them.
+
 ### Documentation: more chains at large n
 
 - [ ] Tan et al. (2024) show that a fixed number of draws approximates the posterior worse as n grows, and recommend
@@ -242,7 +309,7 @@ installation, which is the most common source of installation problems; no Java 
 memory is managed by R and the OS; an easier path through CRAN. Speed should be similar or slightly better: Java's JIT
 is already fast, so most of the gain is in startup and the R-to-Java data transfer, not in the sampler. dbarts and
 BART already run BART in C++ through Rcpp, so the approach is known to work. Linear algebra and vectorised
-arithmetic use Eigen through RcppEigen (`LinkingTo: Rcpp, RcppEigen`), for the whole package, including 2.1.0.
+arithmetic use Eigen through RcppEigen (`LinkingTo: Rcpp, RcppEigen, dqrng`), for the whole package, including 2.1.0.
 
 Placed right after 1.4.5 so that the features in 2.2.0 and later are written once, in C++, instead of in Java and
 then ported. It is a major version because it rewrites the engine, drops the GPU support and changes the R object
@@ -254,7 +321,7 @@ How hard each part is to port, estimated from reading the code:
 |---|---|---|
 | Core sampler (`bartMachine_a`-`i`, `bartMachineTreeNode`, `Classifier`, `StatToolbox`, `SplitValueRanks`, `Tools`, `StatUtil`) | ~4,500 | Easy to medium: plain arrays and loops, close to line for line |
 | `bartMachineRegressionMultThread` / `ClassificationMultThread` | ~1,700 | Medium: thread pools become OpenMP through `$(SHLIB_OPENMP_CXXFLAGS)`, as in EDI (single-threaded where R has no OpenMP, e.g. CRAN macOS) |
-| `MersenneTwisterFast` and the Xoshiro option | ~1,450 | Easy, but must be exact or same-seed results change |
+| `MersenneTwisterFast` and the Xoshiro option | ~1,450 | Easy; ported exactly only for the comparison with Java, then replaced by dqrng (see "Random numbers" below) |
 | `GpuForestPredictor` / `GpuPredictorBridge` (TornadoVM) | ~780 | Removed, not ported; translated to CUDA in 3.1.0 |
 | `jdk.incubator.vector` SIMD code | in 5 files | Easy: Eigen's vectorised arrays (RcppEigen), or plain loops compiled with `-O3` |
 | `TreeIllustration`, `TreeArrayIllustration` (AWT / ImageIO) | ~370 | Rewritten in R (grid or ggplot), not ported |
@@ -266,9 +333,26 @@ How hard each part is to port, estimated from reading the code:
       last bit, so allow a tolerance if needed. Build with `-ffp-contract=off` and without `-ffast-math`, and keep
       Java's order of summation.
 - [ ] Port the RNG, the tree node and the single-threaded regression sampler; check them against the Java engine.
+- [ ] Random numbers, in two steps:
+    1. **Until the comparison passes:** port the Java engine's random-number path exactly (`MersenneTwisterFast`,
+       its seeding, and how `StatToolbox` draws uniforms, normals and chi-squares), so that the C++ and Java
+       engines can be compared draw for draw. This generator exists only for the comparison harness.
+    2. **Once the comparison passes** (regression, classification and multithreading all match the Java engine):
+       switch to dqrng (`LinkingTo: dqrng`, header-only): xoshiro256++ for uniforms and its ziggurat sampler for
+       normals. xoshiro256++ is roughly 2-3x faster than Mersenne Twister in published benchmarks and keeps 32
+       bytes of state instead of 2.5 KB; ziggurat avoids the two uniforms and the `qnorm` call per normal that
+       inversion needs. sigma^2 keeps the direct Marsaglia-Tsang gamma draw that replaced the pre-drawn tables in 1.4.5 (see
+       "Direct random draws instead of the pre-drawn tables"), now fed by dqrng's normals and uniforms. Each chain gets its own stream by calling `jump()` (2^128 draws apart) chain-index times
+       from one seed, so results for a fixed seed do not depend on the number of cores. Draws change from the Java
+       engine at this point; from then on, check against the last Java-RNG C++ build in distribution (posterior
+       means, interval coverage, the calibration study), not draw for draw. Remove the Java-path generator after
+       the switch.
+    - Not EDI's `RNG.h` (a port of R's Mersenne Twister and inversion normals) inside the sampler: it exists to
+      match R's own draws, which the engine has never done (Java uses its own Mersenne Twister), and it is the
+      slower choice on both the generator and the normals.
 - [ ] Classification (latent variables, `pnorm`, the rejection sampler from 1.4.5).
-- [ ] Multithreading: one RNG stream per chain, seeded from the chain's index and never from the thread number, so
-      results for a fixed seed do not depend on the number of cores (see "Thread safety and determinism" below).
+- [ ] Multithreading: one RNG stream per chain, derived from the chain's index (dqrng's `jump()` after the switch)
+      and never from the thread number, so results for a fixed seed do not depend on the number of cores (see "Thread safety and determinism" below).
 - [ ] k-fold CV, permutation variable importance, interaction counts, interaction constraints, `cov_prior_vec`,
       missing data (MIA).
 - [ ] Store kept trees in flat arrays, not node objects. In Java, the kept samples are about 1000 x `num_trees`
@@ -284,13 +368,20 @@ How hard each part is to port, estimated from reading the code:
       with free functions. Mechanical work.
 - [ ] Serialization (`serialize = TRUE`): an `XPtr` is a null pointer after `save()` / `readRDS()`. Write the
       model to a raw vector kept on the R object (for example with cereal), and rebuild it on first use after loading.
-      Old serialized Java models cannot be read; document that.
+      Old serialized Java models cannot be read; point users to
+      `bart_machine_export()` in 1.4.5 and `bart_machine_import()` here.
 - [ ] Remove the GPU support: `GpuForestPredictor`, `GpuPredictorBridge`, `setUseGpu` and the
       `bartMachine.use_gpu` option (ignored with a warning for one release), the TornadoVM build target and the GPU
       benchmark scripts. Record the last commit that has them so 3.1.0 can find them.
 - [ ] Remove the JVM code: `java.parameters` handling, `bart_java_errors.R`, the JAR build (`build.xml`), rJava and
       bartMachineJARs in `DESCRIPTION`, and the memory functions that call `Runtime`.
 - [ ] Rerun the full calibration study and the speed benchmarks against 2.x before release.
+- [ ] **Check the packages that depend on bartMachine** before releasing: a reverse-dependency check with
+      revdepcheck (`revdepcheck::revdep_check()`) against 1.4.5, and an email to each maintainer well ahead of the
+      CRAN submission. The R API stays the same, but behaviour changes (results for a fixed seed, removed options,
+      no Java heap settings) can still break their tests or examples. Record the results in `cran-comments.md`.
+- [ ] **Retire bartMachineJARs.** Once 2.0.0 is on CRAN, ask CRAN to archive bartMachineJARs (and remove it from
+      `Imports`, which the port already does). Keep its repository read-only for anyone pinned to 1.x.
 
 ### Build setup (taken from EDI)
 
@@ -356,7 +447,7 @@ Thread safety and determinism (static checks run before every push, as in EDI):
       `malloc`. EDI enforces this with `check_cpp_safety.py`, with an allowlist that requires a written reason.
 - [ ] Results must not depend on the number of threads (`check_thread_determinism.py`). Banned: `<random>`
       engines and distributions and `std::shuffle` (their algorithms are implementation-defined, so results differ
-      between compilers; use the package's own RNG and Fisher-Yates), `rand()`, `std::random_device`, and seeds
+      between compilers; use dqrng and a Fisher-Yates shuffle written in the package), `rand()`, `std::random_device`, and seeds
       derived from `omp_get_thread_num()`. Allowed only with a written reason: OpenMP floating-point reductions,
       atomics or critical sections on doubles, and per-thread partial sums combined afterwards, since all of
       them change the summation order with the thread count.
@@ -426,9 +517,10 @@ Checks:
 - [ ] Results that use no randomness (intervals from a given posterior, preprocessing, counts) must equal 2.0.0's
       exactly. Results that draw permutations, folds or noise in C++ use the engine's RNG instead of R's, so they
       change for a fixed seed; check them against 2.0.0 in distribution (same seeds, many replicates), and document
-      that the `seed` argument now controls them. Alternative from EDI (`src/RNG.h`): a standalone port of R's own
-      Mersenne-Twister and Inversion normal generator, seeded once per call from `unif_rand()` or continuing
-      R's `.Random.seed`, which keeps the C++ draws identical to the R code's. If C++ writes `.Random.seed`, call
+      that the `seed` argument now controls them. These draws use the engine's dqrng streams, like the sampler. Only
+      if a test needs the old R code's exact draws, use EDI's approach for that test (`src/RNG.h`): a standalone
+      port of R's own Mersenne-Twister and Inversion normal generator, seeded once per call from `unif_rand()` or
+      continuing R's `.Random.seed`. If C++ writes `.Random.seed`, call
       `GetRNGstate()` right after: Rcpp's implicit `RNGScope` otherwise overwrites it with stale state on return.
 - [ ] Time the calibration study's CV and variable-selection runs against 2.0.0, single- and multi-core.
 - [ ] The full `testthat` suite and `R CMD check` pass unchanged.
@@ -661,6 +753,15 @@ backend is optional at build time and at run time, with the CPU path as the fall
 - [ ] Packaging: CRAN cannot build CUDA, so ship it as a separate build option or package, with installation
       instructions. Test on Linux and on Windows (including WSL2, where the current benchmark found no GPU).
 
+## Possibly later: a Python package
+
+Not a plan, only a possibility once the C++ engine (2.0.0) and its thin R layer (2.1.0) exist. If the numerical core
+stays free of R and Rcpp, as the 2.0.0 build setup requires (EDI's `_helper_functions_core.h` pattern, checked by a
+script like `check_core_no_rcpp.py`), the same sources can be compiled into a Python extension with pybind11
+(as EDI does), with NumPy arrays in place of R matrices. EDI already builds a Python package from its R-free core
+(`../EDI/python/`), so its CMake setup is the starting point. Decide after 3.1.0, depending on demand; until then
+the only requirement is to keep the core R-free.
+
 ## Not planned
 
 ### Models
@@ -791,6 +892,8 @@ arXiv, on 2026-12-16. Where a paper appeared online before its print issue, the 
   Statistical Society, Series B* 83(3). https://doi.org/10.1111/rssb.12423
 - Maia, M., Murphy, K. & Parnell, A. C. (2024). GP-BART: a novel Bayesian additive regression trees approach using
   Gaussian processes. *Computational Statistics & Data Analysis* 190. https://doi.org/10.1016/j.csda.2023.107858
+- Marsaglia, G. & Tsang, W. W. (2000). A simple method for generating gamma variables. *ACM Transactions on
+  Mathematical Software* 26(3). https://doi.org/10.1145/358407.358414 (DOI not yet checked against Crossref)
 - Murray, J. S. (2021). Log-linear Bayesian additive regression trees for multinomial logistic and count regression
   models. *Journal of the American Statistical Association* 116(534). https://doi.org/10.1080/01621459.2020.1813587
 - Nguyen, P.-H. V., Yee, R. & Deshpande, S. K. (2024). Oblique Bayesian additive regression trees. arXiv:2411.08849.

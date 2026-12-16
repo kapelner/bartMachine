@@ -7,8 +7,8 @@
 set_bart_machine_num_cores(num_cores, verbose = TRUE)
 }
 \arguments{
-\item{num_cores}{Number of cores to use. If the number of cores is more than 1, setting the seed during model construction
-cannot be deterministic.}
+\item{num_cores}{Number of cores to use. With a \code{seed} (see \code{\link{bartMachine}}), model construction is reproducible for
+a given number of cores, but the results differ between numbers of cores, as each core runs its own Gibbs chain.}
 
 \item{verbose}{If TRUE, prints the updated core count.}
 }

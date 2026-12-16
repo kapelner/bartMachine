@@ -11,6 +11,12 @@ import java.io.Serializable;
 @SuppressWarnings("serial")
 public abstract class bartMachine_a_base extends Classifier implements Serializable {
 
+	/**
+	 * Fixed to the value Java computed for this class in bartMachine 1.4.4, so models saved with serialize = TRUE
+	 * by 1.4.4 or later still load. Never change it: see the note in {@link Classifier}.
+	 */
+	private static final long serialVersionUID = 6117843958070523464L;
+
 	/** all Gibbs samples for burn-in and post burn-in where each entry is a vector of pointers to the <code>num_trees</code> trees in the sum-of-trees model */
 	protected bartMachineTreeNode[][] gibbs_samples_of_bart_trees;
 	/** Gibbs samples post burn-in where each entry is a vector of pointers to the <code>num_trees</code> trees in the sum-of-trees model */

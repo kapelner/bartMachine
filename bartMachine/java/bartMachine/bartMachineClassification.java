@@ -13,6 +13,12 @@ import OpenSourceExtensions.StatUtil;
 @SuppressWarnings("serial")
 public class bartMachineClassification extends bartMachineRegression implements Serializable{
 
+	/**
+	 * Fixed to the value Java computed for this class in bartMachine 1.4.4, so models saved with serialize = TRUE
+	 * by 1.4.4 or later still load. Never change it: see the note in {@link Classifier}.
+	 */
+	private static final long serialVersionUID = 2767626197515678818L;
+
 	public bartMachineClassification() {
 		super();		
 	}

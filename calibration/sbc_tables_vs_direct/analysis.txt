@@ -1,0 +1,49 @@
+reps in common: 1500 
+
+== arm A  N = 75000 
+               [,1] [,2] [,3] [,4] [,5] [,6] [,7] [,8] [,9] [,10]
+count          8028 7568 7442 7313 7342 7416 7391 7341 7333  7826
+pct_of_uniform  107  101   99   98   98   99   99   98   98   104
+naive chi-sq uniformity p = 1.51e-11
+edge fraction (ranks 0-9 or 90-99, expect 0.200): 0.2114  cluster SE 0.0021  z = 5.52   [low 0.1070, high 0.1043]
+95% CI coverage of f: 0.9370 (SE 0.0012)  mean width 0.2905
+posterior mean sigma^2 / true sigma^2: median 0.997 mean 1.097; P(draw < true) mean 0.501, frac reps with true sigma^2 outside central 95%: 0.171
+secs/rep 1.28
+first 100 reps (same seeds as the study's report): 571 466 484 480 484 525 468 497 482 543  naive p = 0.00927
+
+== arm B  N = 75000 
+               [,1] [,2] [,3] [,4] [,5] [,6] [,7] [,8] [,9] [,10]
+count          8037 7530 7411 7450 7301 7365 7352 7334 7321  7899
+pct_of_uniform  107  100   99   99   97   98   98   98   98   105
+naive chi-sq uniformity p = 1.8e-13
+edge fraction (ranks 0-9 or 90-99, expect 0.200): 0.2125  cluster SE 0.0021  z = 6.01   [low 0.1072, high 0.1053]
+95% CI coverage of f: 0.9366 (SE 0.0012)  mean width 0.2905
+posterior mean sigma^2 / true sigma^2: median 0.998 mean 1.097; P(draw < true) mean 0.500, frac reps with true sigma^2 outside central 95%: 0.174
+secs/rep 1.27
+first 100 reps (same seeds as the study's report): 569 480 458 500 480 495 493 491 481 553  naive p = 0.0114
+
+== arm C  N = 75000 
+               [,1] [,2] [,3] [,4] [,5] [,6] [,7] [,8] [,9] [,10]
+count          7991 7546 7377 7536 7257 7382 7360 7349 7380  7822
+pct_of_uniform  107  101   98  100   97   98   98   98   98   104
+naive chi-sq uniformity p = 1.03e-10
+edge fraction (ranks 0-9 or 90-99, expect 0.200): 0.2108  cluster SE 0.0020  z = 5.35   [low 0.1065, high 0.1043]
+95% CI coverage of f: 0.9357 (SE 0.0012)  mean width 0.2905
+posterior mean sigma^2 / true sigma^2: median 0.994 mean 1.096; P(draw < true) mean 0.501, frac reps with true sigma^2 outside central 95%: 0.173
+secs/rep 1.44
+first 100 reps (same seeds as the study's report): 554 486 485 480 464 498 520 491 472 550  naive p = 0.0401
+
+A - B: edge fraction diff -0.0011 (paired SE 0.0010, 95% CI -0.0031..0.0009, p = 0.277); coverage diff 0.0004 (p = 0.406); width ratio 1.0001
+   naive chi-sq homogeneity of 10-bin histograms p = 0.988
+   sigma^2 ratio diff (paired) -0.0002, p = 0.882
+A - C: edge fraction diff 0.0005 (paired SE 0.0010, 95% CI -0.0014..0.0025, p = 0.591); coverage diff 0.0013 (p = 0.0108); width ratio 1.0000
+   naive chi-sq homogeneity of 10-bin histograms p = 0.872
+   sigma^2 ratio diff (paired) 0.0004, p = 0.795
+B - C: edge fraction diff 0.0016 (paired SE 0.0010, 95% CI -0.0003..0.0036, p = 0.0925); coverage diff 0.0009 (p = 0.0782); width ratio 0.9999
+   naive chi-sq homogeneity of 10-bin histograms p = 0.997
+   sigma^2 ratio diff (paired) 0.0006, p = 0.629
+
+20 bins (% of uniform):
+A 113 101 102 100 99 99 96 99 99 97 99 99 97 100 96 99 96 99 100 109 
+B 113 102 99 102 97 100 100 99 98 96 97 99 99 97 99 96 98 97 100 111 
+C 113 100 103 98 99 97 101 100 97 97 98 99 97 99 97 99 99 98 100 109 

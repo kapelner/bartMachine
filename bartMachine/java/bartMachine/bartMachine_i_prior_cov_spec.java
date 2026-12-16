@@ -12,6 +12,12 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
  */
 @SuppressWarnings("serial")
 public class bartMachine_i_prior_cov_spec extends bartMachine_h_eval implements Serializable{
+
+	/**
+	 * Fixed to the value Java computed for this class in bartMachine 1.4.4, so models saved with serialize = TRUE
+	 * by 1.4.4 or later still load. Never change it: see the note in {@link Classifier}.
+	 */
+	private static final long serialVersionUID = 8665511894712106352L;
 	
 	/** Do we use this feature in this BART model? */
 	protected boolean use_prior_cov_spec;

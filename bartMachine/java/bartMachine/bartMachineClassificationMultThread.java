@@ -16,6 +16,12 @@ import OpenSourceExtensions.StatUtil;
  */
 @SuppressWarnings("serial")
 public class bartMachineClassificationMultThread extends bartMachineRegressionMultThread implements Serializable{
+
+	/**
+	 * Fixed to the value Java computed for this class in bartMachine 1.4.4, so models saved with serialize = TRUE
+	 * by 1.4.4 or later still load. Never change it: see the note in {@link Classifier}.
+	 */
+	private static final long serialVersionUID = 1242754514803709971L;
 	
 	/** The default value of the <code>classification_rule</code> */
 	private static double DEFAULT_CLASSIFICATION_RULE = 0.5;

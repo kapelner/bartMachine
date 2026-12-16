@@ -10,6 +10,12 @@ import java.io.Serializable;
 @SuppressWarnings("serial")
 public abstract class bartMachine_d_init extends bartMachine_c_debug implements Serializable{
 
+	/**
+	 * Fixed to the value Java computed for this class in bartMachine 1.4.4, so models saved with serialize = TRUE
+	 * by 1.4.4 or later still load. Never change it: see the note in {@link Classifier}.
+	 */
+	private static final long serialVersionUID = 2956967751039656226L;
+
 	/** during debugging, we may want to fix sigsq */
 	protected transient double fixed_sigsq;
 	/** the number of the current Gibbs sample */
@@ -66,7 +72,7 @@ public abstract class bartMachine_d_init extends bartMachine_c_debug implements 
 	
 	/** Initializes the first variance value by drawing from the prior */
 	protected void InitizializeSigsq() {
-		gibbs_samples_of_sigsq[0] = StatToolbox.sample_from_inv_gamma(hyper_nu / 2, 2 / (hyper_nu * hyper_lambda));
+		gibbs_samples_of_sigsq[0] = StatToolbox.sample_from_inv_gamma(hyper_nu / 2, 2 / (hyper_nu * hyper_lambda), samps_chi_sq_df_eq_nu_plus_n);
 		updateLogSigsqTable(gibbs_samples_of_sigsq[0]);
 	}	
 	

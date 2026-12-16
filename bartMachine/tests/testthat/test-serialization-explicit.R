@@ -86,9 +86,12 @@ test_that("prediction intervals are correct on a model reloaded in a fresh JVM (
   script_path <- tempfile(fileext = ".R")
   on.exit(unlink(c(rds_path, out_path, script_path)), add = TRUE)
   saveRDS(model, rds_path)
+  # the model's first prediction intervals here: its generator is seeded from `seed` on first use (and not saved), so
+  # the reloaded model's first intervals must be the same draws, from its own (saved) library of normal draws
+  pi_here <- calc_prediction_intervals(model, model$X[1:10, ], num_samples_per_data_point = 2000)
 
-  # The fresh session must not build a model before predicting: building one
-  # fills the JVM-wide normal-sample table and hides the bug.
+  # The fresh session must not build a model before predicting: the normal-sample library used to be one JVM-wide
+  # table, which building a model filled (hiding the bug); it is now saved with each model.
   writeLines(c(
     "options(java.parameters = c('-Xmx1g', '--add-modules=jdk.incubator.vector'))",
     sprintf(".libPaths(%s)", paste(deparse(.libPaths()), collapse = "")),
@@ -117,4 +120,6 @@ test_that("prediction intervals are correct on a model reloaded in a fresh JVM (
   expect_true(all(pi_width > ci_width + 2 * res$sigma))
   # ... and the PI must stay centered on the prediction (with the bug it was shifted up by E[sigma]).
   expect_lt(max(abs(pi_center - res$pred)), 0.5 * res$sigma)
+  # ... and it draws exactly what the model drew where it was built (not from a fallback generator)
+  expect_identical(res$pi, pi_here)
 })

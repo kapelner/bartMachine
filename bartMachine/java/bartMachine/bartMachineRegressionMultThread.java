@@ -21,6 +21,12 @@ import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
  */
 @SuppressWarnings("serial")
 public class bartMachineRegressionMultThread extends Classifier implements Serializable {
+
+	/**
+	 * Fixed to the value Java computed for this class in bartMachine 1.4.4, so models saved with serialize = TRUE
+	 * by 1.4.4 or later still load. Never change it: see the note in {@link Classifier}.
+	 */
+	private static final long serialVersionUID = 2476718750239999415L;
 	private static final int PARALLEL_SORT_THRESHOLD = 1 << 14;
 	private static final ThreadLocal<double[]> EVAL_BUFFER = ThreadLocal.withInitial(() -> new double[0]);
 	
@@ -82,6 +88,19 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	private transient boolean compute_in_sample_posterior_mean;
 	/** the posterior mean of the predictions at the training records computed during the Gibbs sampling */
 	private transient double[] in_sample_posterior_mean;
+	/** 
+	 * this model's library of standard normal draws, given to each of its chains and used for its prediction intervals.
+	 * It is serialized with the model, so a reloaded model has it (it used to be a static table shared by all models,
+	 * replaced by every new model and empty in a fresh JVM, issue #63)
+	 */
+	protected double[] samps_std_normal;
+	/** this model's library of chi-squared draws, given to each of its chains (see {@link #samps_std_normal}) */
+	protected double[] samps_chi_sq_df_eq_nu_plus_n;
+	/** 
+	 * the generator for the draws this model makes outside its Gibbs chains (prediction intervals), seeded from 
+	 * {@link #seed} on first use so that these draws do not depend on other models or on the calling thread
+	 */
+	private transient Object model_rng;
 
 	
 	/** the default constructor sets the number of total iterations each Gibbs chain is charged with sampling */
@@ -137,6 +156,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		bart.setProbPrune(prob_prune);
 		//set thread num and data
 		bart.setThreadNum(t);
+		//the chain seeds its generator with this on the thread that runs it (see bartMachine_e_gibbs_base.Build)
 		if (seed != null) {
 			bart.setSeed((int)(seed + t));
 		}
@@ -144,6 +164,9 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		bart.setMemCacheForSpeed(mem_cache_for_speed);
 		bart.setFlushIndicesToSaveRAM(flush_indices_to_save_ram);
 		bart.setUseXoshiro(use_xoshiro);
+		//each chain draws from this model's own libraries of random draws
+		bart.setNormSamples(samps_std_normal);
+		bart.setGammaSamples(samps_chi_sq_df_eq_nu_plus_n);
 		
 		//set features
 		if (cov_split_prior != null){
@@ -171,23 +194,29 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	}
 	
 	/**
-	 * Takes a library of standard normal samples provided external and caches them
+	 * Takes a library of standard normal samples provided externally and caches them in this model
 	 * 
 	 * @param norm_samples	The externally provided cache
 	 */
 	public void setNormSamples(double[] norm_samples){
-		bartMachine_b_hyperparams.samps_std_normal = norm_samples;
-		bartMachine_b_hyperparams.samps_std_normal_length = norm_samples.length;
+		this.samps_std_normal = norm_samples;
 	}
 	
 	/**
-	 * Takes a library of chi-squared samples provided external and caches them
+	 * Takes a library of chi-squared samples provided externally and caches them in this model
 	 * 
 	 * @param gamma_samples	The externally provided cache
 	 */
 	public void setGammaSamples(double[] gamma_samples){
-		bartMachine_b_hyperparams.samps_chi_sq_df_eq_nu_plus_n = gamma_samples;
-		bartMachine_b_hyperparams.samps_chi_sq_df_eq_nu_plus_n_length = gamma_samples.length;
+		this.samps_chi_sq_df_eq_nu_plus_n = gamma_samples;
+	}
+	
+	/** @return	the generator for this model's draws outside its Gibbs chains (see {@link #model_rng}), made on first use */
+	private Object getModelRng(){
+		if (model_rng == null){
+			model_rng = StatToolbox.newRng(use_xoshiro, seed == null ? null : Long.valueOf(seed));
+		}
+		return model_rng;
 	}
 
 	/** This function actually initiates the Gibbs sampling to build all the BART models */
@@ -879,7 +908,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	 * @param num_cores_evaluate		The number of CPU cores to use during evaluation
 	 * @return							A matrix of lower/upper bounds for each record
 	 */
-	public double[][] getPredictionIntervalsForPrediction(double[][] records, double coverage, int num_samples_per_data_point, int num_cores_evaluate){
+	public synchronized double[][] getPredictionIntervalsForPrediction(double[][] records, double coverage, int num_samples_per_data_point, int num_cores_evaluate){
 		double[][] y_gibbs_samples = getCachedGibbsSamplesForPrediction(records, num_cores_evaluate);
 		if (y_gibbs_samples == null){
 			y_gibbs_samples = getGibbsSamplesForPrediction(records, num_cores_evaluate);
@@ -904,15 +933,21 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		}
 		
 		double[] samples = new double[num_samples_per_data_point];
-		for (int i = 0; i < y_gibbs_samples.length; i++){
-			for (int s = 0; s < num_samples_per_data_point; s++){
-				int g = (int)Math.floor(StatToolbox.rand() * sigsqs_len);
-				double mu = y_gibbs_samples[i][g];
-				double sigsq = sigsqs[g];
-				samples[s] = StatToolbox.sample_from_norm_dist(mu, sigsq);
+		//draw from this model's own generator and library of normal draws, not from those of the calling thread or of other models
+		Object prev_rng = StatToolbox.swapThreadRng(getModelRng());
+		try {
+			for (int i = 0; i < y_gibbs_samples.length; i++){
+				for (int s = 0; s < num_samples_per_data_point; s++){
+					int g = (int)Math.floor(StatToolbox.rand() * sigsqs_len);
+					double mu = y_gibbs_samples[i][g];
+					double sigsq = sigsqs[g];
+					samples[s] = StatToolbox.sample_from_norm_dist(mu, sigsq, samps_std_normal);
+				}
+				intervals[i][0] = quantileType7(samples, lowerProb);
+				intervals[i][1] = quantileType7(samples, upperProb);
 			}
-			intervals[i][0] = quantileType7(samples, lowerProb);
-			intervals[i][1] = quantileType7(samples, upperProb);
+		} finally {
+			StatToolbox.swapThreadRng(prev_rng);
 		}
 		return intervals;
 	}
@@ -1328,9 +1363,16 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		this.verbose = verbose;
 	}
 
+	/**
+	 * Sets the seed. Each Gibbs chain t seeds its own generator with seed + t on the thread that runs it, and the draws 
+	 * this model makes afterwards (prediction intervals, permutation and cross-validation builds) come from generators
+	 * derived from the seed, so results are reproducible for a given number of cores.
+	 * 
+	 * @param seed	The seed
+	 */
 	public void setSeed(int seed){
 		this.seed = seed;
-		StatToolbox.setSeed(seed);
+		this.model_rng = null;
 	}	
 	
 	public void setNumCores(int num_cores){
@@ -1347,6 +1389,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	
 	public void setUseXoshiro(boolean use_xoshiro) {
 		this.use_xoshiro = use_xoshiro;
+		this.model_rng = null;
 	}
 
 	public void setUseGpu(boolean use_gpu) {
@@ -1420,9 +1463,31 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		return data;
 	}
 
-	/** Create, configure, and build a single-core BART model on the given data. */
+	/**
+	 * Called first by every task of a permutation or cross-validation run, on the pool thread that runs it: gives the 
+	 * thread a generator for the task's own draws (the shuffles) and returns the seed for the task's BART build. With a seed,
+	 * both are derived from it and the task's index, so the run is reproducible whatever thread runs which task.
+	 *
+	 * @param task_index	The index of the task in the run
+	 * @return				The seed for the task's BART build (null if this model has no seed)
+	 */
+	private Integer seedPermutationTask(int task_index) {
+		if (seed == null){
+			StatToolbox.setThreadRng(use_xoshiro, null);
+			return null;
+		}
+		StatToolbox.setThreadRng(use_xoshiro, (long)StatToolbox.deriveSeed(seed, 2L * task_index));
+		return StatToolbox.deriveSeed(seed, 2L * task_index + 1);
+	}
+
+	/** 
+	 * Create, configure, and build a single-core BART model on the given data (with the given seed, if not null). 
+	 * The build draws from this model's libraries of random draws, except that it draws its variance directly when
+	 * <code>useOwnChiSqLibrary</code> is false: this model's library of chi-squared draws has nu + n degrees of freedom,
+	 * which is only right for a build on n records (e.g. a permutation build, not a cross-validation fold).
+	 */
 	private bartMachineRegressionMultThread buildPermuteBartMachine(
-			ArrayList<double[]> data, int numTrees, int numBurnIn, int numTotal) {
+			ArrayList<double[]> data, int numTrees, int numBurnIn, int numTotal, Integer buildSeed, boolean useOwnChiSqLibrary) {
 		bartMachineRegressionMultThread bart = new bartMachineRegressionMultThread();
 		bart.setNumCores(1);
 		bart.setNumTrees(numTrees);
@@ -1438,6 +1503,10 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		bart.setMemCacheForSpeed(mem_cache_for_speed);
 		bart.setFlushIndicesToSaveRAM(flush_indices_to_save_ram);
 		bart.setUseXoshiro(use_xoshiro);
+		if (buildSeed != null) bart.setSeed(buildSeed);
+		//the builds draw from this model's libraries of random draws (the chi-squared one only if it has the right df)
+		bart.setNormSamples(samps_std_normal);
+		bart.setGammaSamples(useOwnChiSqLibrary ? samps_chi_sq_df_eq_nu_plus_n : null);
 		if (cov_split_prior != null) bart.setCovSplitPrior(cov_split_prior);
 		bart.setVerbose(false);
 		bart.setData(data);
@@ -1498,6 +1567,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		for (int b = 0; b < nBuilds; b++) {
 			final int bi = b;
 			tasks.add(() -> {
+				Integer buildSeed = seedPermutationTask(bi);
 				ArrayList<double[]> data;
 				if (bi < numRepsForAvg) {
 					data = new ArrayList<>(X_y);
@@ -1507,7 +1577,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 					data = buildPermutedXy(yPerm);
 				}
 				bartMachineRegressionMultThread bart =
-						buildPermuteBartMachine(data, numTreesForPermute, burnIn, total);
+						buildPermuteBartMachine(data, numTreesForPermute, burnIn, total, buildSeed, true);
 				results[bi] = bart.getAttributeProps(type);
 				return null;
 			});
@@ -1549,6 +1619,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		for (int s = 0; s < numSamples; s++) {
 			final int si = s;
 			tasks.add(() -> {
+				Integer buildSeed = seedPermutationTask(si);
 				ArrayList<double[]> data;
 				if (permuteY) {
 					double[] yPerm = yOrig.clone();
@@ -1558,7 +1629,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 					data = permuteXColumns(colsToPermute);
 				}
 				bartMachineRegressionMultThread bart =
-						buildPermuteBartMachine(data, num_trees, burnIn, total);
+						buildPermuteBartMachine(data, num_trees, burnIn, total, buildSeed, true);
 				rsqs[si] = computePseudoRsq(bart, yOrig);
 				return null;
 			});
@@ -1585,6 +1656,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		for (int fold = 1; fold <= kFolds; fold++) {
 			final int foldId = fold;
 			tasks.add(() -> {
+				Integer buildSeed = seedPermutationTask(foldId - 1);
 				ArrayList<double[]> trainData = new ArrayList<>();
 				ArrayList<Integer> testIdx = new ArrayList<>();
 				for (int i = 0; i < n; i++) {
@@ -1595,9 +1667,11 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 						trainData.add(Arrays.copyOf(orig, p + 1));
 					}
 				}
+				//the fold model trains on n_fold < n records, so it must not use this model's chi-squared draws
+				//(df = nu + n): it draws its variance directly with df = nu + n_fold
 				bartMachineRegressionMultThread bart =
 						buildPermuteBartMachine(trainData, num_trees,
-								num_gibbs_burn_in, num_gibbs_total_iterations);
+								num_gibbs_burn_in, num_gibbs_total_iterations, buildSeed, false);
 				double[][] testRecords = new double[testIdx.size()][p];
 				for (int k = 0; k < testIdx.size(); k++) {
 					System.arraycopy(X_y.get(testIdx.get(k)), 0, testRecords[k], 0, p);

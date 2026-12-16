@@ -11,6 +11,12 @@ import java.io.Serializable;
 @SuppressWarnings("serial")
 public abstract class bartMachine_c_debug extends bartMachine_b_hyperparams implements Serializable{
 
+	/**
+	 * Fixed to the value Java computed for this class in bartMachine 1.4.4, so models saved with serialize = TRUE
+	 * by 1.4.4 or later still load. Never change it: see the note in {@link Classifier}.
+	 */
+	private static final long serialVersionUID = -4046589846301608524L;
+
 	/** should we create illustrations of the trees and save the images to the debug directory? */
 	protected boolean tree_illust = false;
 	

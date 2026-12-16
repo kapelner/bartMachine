@@ -19,18 +19,24 @@ import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 @SuppressWarnings("serial")
 public abstract class bartMachine_b_hyperparams extends bartMachine_a_base implements Serializable{
 
+	/**
+	 * Fixed to the value Java computed for this class in bartMachine 1.4.4, so models saved with serialize = TRUE
+	 * by 1.4.4 or later still load. Never change it: see the note in {@link Classifier}.
+	 */
+	private static final long serialVersionUID = 3017446658046110828L;
+
 
 	/** The static field that controls the bounds on the transformed y variable which is between negative and positive this value */
 	protected static final double YminAndYmaxHalfDiff = 0.5;
 	
-	/** A cached library of chi-squared with degrees of freedom nu plus n (used for Gibbs sampling the variance) */
-	protected static double[] samps_chi_sq_df_eq_nu_plus_n = {1, 2, 3, 4, 5}; //give a default for debugging in Java ONLY	
-	/** The number of samples in the cached library of chi-squared values */
-	protected static int samps_chi_sq_df_eq_nu_plus_n_length;
-	/** A cached library of standard normal values (used for Gibbs sampling the posterior means of the terminal nodes) */
-	protected static double[] samps_std_normal = {1, 2, 3, 4, 5}; //give a default for debugging in Java ONLY
-	/** The number of samples in the cached library of standard normal values */
-	protected static int samps_std_normal_length;
+	/** 
+	 * This model's library of chi-squared draws with degrees of freedom nu plus n (used for Gibbs sampling the variance).
+	 * It is per model (it used to be static, so building a second model replaced the first model's library) and is null 
+	 * until {@link #setGammaSamples} is called, in which case the draws are made directly.
+	 */
+	protected double[] samps_chi_sq_df_eq_nu_plus_n;
+	/** This model's library of standard normal draws (used for Gibbs sampling the posterior means of the terminal nodes), see {@link #samps_chi_sq_df_eq_nu_plus_n} */
+	protected double[] samps_std_normal;
 	
 	/** the center of the prior of the terminal node prediction distribution */
 	protected double hyper_mu_mu;
@@ -69,6 +75,24 @@ public abstract class bartMachine_b_hyperparams extends bartMachine_a_base imple
 	protected transient double[] log_table;
 	/** A cached table of the depth-dependent part of the tree prior log-ratio */
 	protected transient double[] depth_prior_log_ratio_table;
+
+	/**
+	 * Sets this model's library of standard normal draws (see {@link StatToolbox#sample_from_norm_dist(double, double, double[])})
+	 * 
+	 * @param norm_samples	The library
+	 */
+	public void setNormSamples(double[] norm_samples){
+		this.samps_std_normal = norm_samples;
+	}
+	
+	/**
+	 * Sets this model's library of chi-squared draws (see {@link StatToolbox#sample_from_inv_gamma(double, double, double[])})
+	 * 
+	 * @param gamma_samples	The library
+	 */
+	public void setGammaSamples(double[] gamma_samples){
+		this.samps_chi_sq_df_eq_nu_plus_n = gamma_samples;
+	}
 
 	/** A wrapper to set data which also calculates hyperparameters and statistics about the repsonse variable */
 	public void setData(ArrayList<double[]> X_y){

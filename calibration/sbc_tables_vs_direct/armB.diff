@@ -1,0 +1,64 @@
+--- ../sbc_snapshot/bartMachine/java/bartMachine/StatToolbox.java	2026-12-16 11:03:18.217816100 +0200
++++ armB/bartMachine/java/bartMachine/StatToolbox.java	2026-12-16 11:05:15.257914620 +0200
+@@ -83,7 +83,39 @@
+ 	 * @return			The sampled value
+ 	 */
+ 	public static double sample_from_inv_gamma(double k, double theta){
+-		return (1 / (theta / 2)) / bartMachine_b_hyperparams.samps_chi_sq_df_eq_nu_plus_n[(int)Math.floor(rand() * bartMachine_b_hyperparams.samps_chi_sq_df_eq_nu_plus_n_length)];
++		//sigma^2 = (1 / (theta / 2)) / chi^2_{2k}, with chi^2_{2k} = 2 * Gamma(k, 1) drawn directly (no table)
++		return (1 / (theta / 2)) / (2 * sample_from_std_gamma(k));
++	}
++
++	/**
++	 * Draws from Gamma(shape, 1) by Marsaglia and Tsang (2000), "A simple method for generating gamma variables",
++	 * using this thread's generator. For shape < 1 it uses the boost Gamma(shape) = Gamma(shape + 1) * U^(1 / shape).
++	 *
++	 * @param shape	The shape parameter (> 0)
++	 * @return		The sampled value
++	 */
++	public static double sample_from_std_gamma(double shape){
++		if (shape < 1){
++			return sample_from_std_gamma(shape + 1) * Math.pow(rand(), 1 / shape);
++		}
++		double d = shape - 1.0 / 3;
++		double c = 1 / Math.sqrt(9 * d);
++		while (true){
++			double x, v;
++			do {
++				x = randGaussian();
++				v = 1 + c * x;
++			} while (v <= 0);
++			v = v * v * v;
++			double u = rand();
++			double x2 = x * x;
++			if (u < 1 - 0.0331 * x2 * x2){
++				return d * v;
++			}
++			if (Math.log(u) < 0.5 * x2 + d * (1 - v + Math.log(v))){
++				return d * v;
++			}
++		}
+ 	}
+ 	
+ 		/**
+@@ -94,18 +126,8 @@
+ 		 * @return			The sample value
+ 		 */
+ 		public static double sample_from_norm_dist(double mu, double sigsq){
+-			double std_norm_realization;
+-			Object random = R.get();
+-			if (random instanceof java.util.random.RandomGenerator rg) {
+-				std_norm_realization = rg.nextGaussian();
+-			} else if (bartMachine_b_hyperparams.samps_std_normal_length == 0) {
+-				//the static lookup table is only filled by setNormSamples during model building, so it is
+-				//empty when a serialized model is used in a fresh JVM (issue #63): draw directly instead
+-				std_norm_realization = ((MersenneTwisterFast) random).nextGaussian();
+-			} else {
+-				std_norm_realization = bartMachine_b_hyperparams.samps_std_normal[(int)Math.floor(rand() * bartMachine_b_hyperparams.samps_std_normal_length)];
+-			}
+-			return mu + Math.sqrt(sigsq) * std_norm_realization;
++			//a fresh standard normal from this thread's generator (no table)
++			return mu + Math.sqrt(sigsq) * randGaussian();
+ 		}	
+ 
+ 	

@@ -18,6 +18,12 @@ import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 @SuppressWarnings("serial")
 public class bartMachineTreeNode implements Cloneable, Serializable {
 
+	/**
+	 * Fixed to the value Java computed for this class in bartMachine 1.4.4, so models saved with serialize = TRUE
+	 * by 1.4.4 or later still load. Never change it: see the note in {@link Classifier}.
+	 */
+	private static final long serialVersionUID = -1686032111759708787L;
+
 	/** Setting this to true will print out debug information at the node level during Gibbs sampling */
 	public static final boolean DEBUG_NODES = false;
 	

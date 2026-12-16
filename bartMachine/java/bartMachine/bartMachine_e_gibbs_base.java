@@ -14,12 +14,17 @@ import jdk.incubator.vector.DoubleVector;
 @SuppressWarnings("serial")
 public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implements Serializable{
 
+	/**
+	 * Fixed to the value Java computed for this class in bartMachine 1.4.4, so models saved with serialize = TRUE
+	 * by 1.4.4 or later still load. Never change it: see the note in {@link Classifier}.
+	 */
+	private static final long serialVersionUID = 4981569282050986370L;
+
 	/** Builds a BART model by unleashing the Gibbs sampler */
 	public void Build() {
-		StatToolbox.setUseXoshiro(use_xoshiro);
-		if (seed != null) {
-			StatToolbox.setSeed(seed);
-		}
+		//seed this chain's generator here, on the thread that runs the chain: every thread draws from its own generator
+		//(with no seed, the chain gets a freshly seeded one)
+		StatToolbox.setThreadRng(use_xoshiro, seed);
 		SetupGibbsSampling();
 		//the zeroth (initialization) sample is a post burn-in sample when there is no burn-in
 		AccumulateInSampleEstimates(0);

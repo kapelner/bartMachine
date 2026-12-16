@@ -10,6 +10,12 @@ import java.util.ArrayList;
  */
 @SuppressWarnings("serial")
 public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal implements Serializable{
+
+	/**
+	 * Fixed to the value Java computed for this class in bartMachine 1.4.4, so models saved with serialize = TRUE
+	 * by 1.4.4 or later still load. Never change it: see the note in {@link Classifier}.
+	 */
+	private static final long serialVersionUID = 4922807682649468803L;
 	
 	/** turning this flag on prints out debugging information about the Metropolis-Hastings tree search step */
 	private static final boolean DEBUG_MH = false;

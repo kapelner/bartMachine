@@ -30,11 +30,11 @@
 # ---------------------------------------------------------------------------
 # Usage — MUST be run as a fresh Rscript process so JVM flags take effect:
 #
-#   Rscript gpu_cpu_benchmark.R                               # defaults
-#   Rscript gpu_cpu_benchmark.R N_TEST                        # e.g. 10000
-#   Rscript gpu_cpu_benchmark.R N_TEST N_TRAIN                # e.g. 10000 3000
-#   Rscript gpu_cpu_benchmark.R N_TEST N_TRAIN N_TREES        # e.g. 10000 3000 100
-#   Rscript gpu_cpu_benchmark.R N_TEST N_TRAIN N_TREES N_SAMP # e.g. 10000 3000 100 2000
+#   Rscript scripts/gpu/gpu_cpu_benchmark.R                               # defaults
+#   Rscript scripts/gpu/gpu_cpu_benchmark.R N_TEST                        # e.g. 10000
+#   Rscript scripts/gpu/gpu_cpu_benchmark.R N_TEST N_TRAIN                # e.g. 10000 3000
+#   Rscript scripts/gpu/gpu_cpu_benchmark.R N_TEST N_TRAIN N_TREES        # e.g. 10000 3000 100
+#   Rscript scripts/gpu/gpu_cpu_benchmark.R N_TEST N_TRAIN N_TREES N_SAMP # e.g. 10000 3000 100 2000
 #
 # ---------------------------------------------------------------------------
 # JVM / TornadoVM setup:
@@ -419,7 +419,7 @@ if (!gpu_present) {
   cat("         ant clean      (TORNADO_SDK auto-detected)\n")
   cat("       or:\n")
   cat("         ant clean -Dtornadovm.jar=$TORNADO_SDK/share/java/tornado/tornado-api*.jar\n")
-  cat("    4. Re-run:  Rscript gpu_cpu_benchmark.R\n\n")
+  cat("    4. Re-run:  Rscript scripts/gpu/gpu_cpu_benchmark.R\n\n")
   cat("    * GPU column shows CPU fallback timing when no GPU is detected.\n\n")
 } else {
   finite_speedups <- speedups[is.finite(speedups) & speedups > 0]

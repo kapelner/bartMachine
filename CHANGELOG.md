@@ -21,6 +21,21 @@ R package (details in `bartMachine/NEWS.md`):
   against dbarts (ROADMAP.md, 1.4.5 Speed).
 - Speed: prediction, credible intervals, prediction intervals and the posterior on the same data share one cached
   evaluation of the posterior in Java (about 2.2-2.7x faster for the three calls; bit-identical).
+- Fix: the libraries of normal and chi-squared draws were static fields in Java, shared by all models in a session
+  and empty in a reloaded model (#63); they are now per-model and serialized with the model. Prediction intervals
+  draw from a per-model generator seeded from `seed`.
+- `seed` now also makes the Java permutation and cross-validation builds reproducible, and its documentation says
+  that results are reproducible for any number of cores (not only one) and that R's seed is not set. Bit-identical
+  to before for a fixed seed, except prediction intervals with `use_xoshiro = TRUE`.
+- Fix: the fold models of `k_fold_cv()` for regression (used by `bartMachineCV()`) drew sigma^2 from the full
+  model's chi-squared library (df = nu + n) instead of df = nu + n_fold, so their sigma^2 was far too small. They
+  now draw it directly from a gamma distribution (Marsaglia-Tsang) with the right df. Only out-of-fold predictions
+  change for a fixed seed.
+- Fix: models saved with `serialize = TRUE` failed to load after any release that changed the Java classes, which
+  had no fixed `serialVersionUID`. Every serialized class now has one, set to the value Java computed for it in
+  1.4.4, so 1.4.4 models load; a test loads a small model saved by 1.4.4
+  (`tests/testthat/fixtures/bartMachine_1.4.4_serialized.rds`). Models from 1.4.3 or earlier must be rebuilt, and
+  the error now says why.
 
 Roadmap (`ROADMAP.md`): grouped by planned release (1.4.5 to 2.0.0), with the 200-tree calibration results, the
 speed investigations against dbarts and their outcomes, and a new 1.7.0 item for storing the kept trees as flat
