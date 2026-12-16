@@ -1,7 +1,6 @@
 package bartMachine;
 
 import java.io.Serializable;
-import java.util.Arrays;
 
 import OpenSourceExtensions.StatUtil;
 
@@ -43,35 +42,20 @@ public class bartMachineClassification extends bartMachineRegression implements 
 		}		
 	}
 	
-	/** scratch space for the sum-of-trees predictions of the previous Gibbs sample at the training records */
-	private transient double[] g_x;
-	
 	/** We sample the latent variables, Z, for each of the n observations
 	 * 
-	 * The sum-of-trees prediction for each record is assembled from the trees' <code>yhats</code> (their leaf predictions
-	 * for the training records) in tree order starting from zero, which is exactly the sum obtained by evaluating each tree 
-	 * on each training record. If a tree prediction is infinite or NaN, the Z's of the records before the first such record
-	 * are sampled and we return true, as when evaluating each record in turn.
+	 * The sum-of-trees prediction for each record is the running sum of the trees' <code>yhats</code> (their leaf predictions
+	 * for the training records) kept by the Gibbs sampler. Since version 1.4.5 it is not re-added tree by tree, so it can 
+	 * differ from that sum in the last bits. If a tree prediction is infinite or NaN, the Z's of the records before the 
+	 * first such record are sampled and we return true, as when evaluating each record in turn.
 	 * 
 	 * See Section 2.3 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
 	 */
 	private boolean SampleZs() {
 		bartMachineTreeNode[] trees = gibbs_samples_of_bart_trees[gibbs_sample_num - 1];
-		final double[] g_x;
-		if (sum_of_trees_sample == gibbs_sample_num - 1){
-			//the same sum accumulated tree by tree during the previous sample's leaf assignments (see SampleMusWrapper)
-			g_x = sum_of_trees_vec;
-		}
-		else {
-			if (this.g_x == null || this.g_x.length != n){
-				this.g_x = new double[n];
-			}
-			g_x = this.g_x;
-			Arrays.fill(g_x, 0.0);
-			for (int t = 0; t < num_trees; t++){
-				addInPlace(g_x, trees[t].yhats);
-			}
-		}
+		//the running sum of the trees' yhats that the Gibbs sampler keeps for the residuals (see SampleTree and
+		//SampleMusWrapper): after the previous sample's last tree it holds that sample's sum of trees at every record
+		final double[] g_x = sum_resids_vec;
 		//a non-finite tree prediction makes the sum non-finite so we only need to check the trees for records with non-finite sums
 		int first_bad_record = n;
 		for (int i = 0; i < n; i++){
@@ -100,8 +84,26 @@ public class bartMachineClassification extends bartMachineRegression implements 
 	 * See Section 2.3 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
 	 */
 	private double SampleZi(double g_x_i, double y_i) {
+		//Z_i ~ N(g_x_i, 1) truncated to Z_i > 0 if y_i = 1 and to Z_i < 0 if y_i = 0, i.e. Z_i = g_x_i + X with X >= -g_x_i, 
+		//or Z_i = g_x_i - X with X >= g_x_i, for X ~ N(0, 1) drawn by rejection (since version 1.4.5)
+		if (y_i == 1){
+			double x = StatToolbox.sample_from_lower_truncated_std_norm(-g_x_i);
+			if (!Double.isNaN(x)){
+				return g_x_i + x;
+			}
+		}
+		else if (y_i == 0){
+			double x = StatToolbox.sample_from_lower_truncated_std_norm(g_x_i);
+			if (!Double.isNaN(x)){
+				return g_x_i - x;
+			}
+		}
+		return SampleZiByInverseCdf(g_x_i, y_i);
+	}
+
+	/** The inverse-cdf draw of Z_i used before version 1.4.5, now only a fallback if the rejection sampler gives up */
+	private double SampleZiByInverseCdf(double g_x_i, double y_i) {
 		double u = StatToolbox.rand();
-//		System.out.println("       u = " + u);
 		if (y_i == 1){ 
 			double p_i = StatUtil.normal_cdf(-g_x_i);
 //			System.out.println("       u = " + u + ", g_x_i = " + g_x_i + ", p_i = " + p_i + ", (1 - u) * p_i = " + ((1 - u) * p_i) + ", (1 - u) * p_i + u = " + ((1 - u) * p_i + u));
@@ -115,12 +117,6 @@ public class bartMachineClassification extends bartMachineRegression implements 
 		System.err.println("SampleZi RESPONSE NOT ZERO / ONE");
 		System.exit(0);
 		return -1;
-	}
-
-	/** The latent variables need the sum of trees of every Gibbs sample */
-	@Override
-	protected boolean needSumOfTrees(int sample_num) {
-		return true;
 	}
 
 	/** A dummy value for the unused sigsq's in binary classification BART */

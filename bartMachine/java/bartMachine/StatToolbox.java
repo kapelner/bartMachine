@@ -408,6 +408,51 @@ public class StatToolbox {
 	}	
 
 	/**
+	 * A standard normal draw from this thread's generator (not from the table of normal samples).
+	 *
+	 * @return	A random number drawn from N(0, 1)
+	 */
+	public static double randGaussian(){
+		Object random = R.get();
+		if (random instanceof MersenneTwisterFast mt) {
+			return mt.nextGaussian();
+		}
+		return ((java.util.random.RandomGenerator) random).nextGaussian();
+	}
+
+	/** the most rejections {@link #sample_from_lower_truncated_std_norm} tries before giving up */
+	private static final int TRUNC_NORM_MAX_ITER = 1000;
+
+	/**
+	 * Draws X ~ N(0, 1) given X &gt;= a by rejection, as dbarts does: for a &lt; 0 by drawing standard normals until one is
+	 * at least a (acceptance probability above 1/2), and for a &gt;= 0 by Robert's (1995) exponential proposal with the 
+	 * optimal rate (a + sqrt(a^2 + 4)) / 2 (acceptance probability above 0.76). No normal cdf or inverse cdf is evaluated.
+	 *
+	 * @param a		The lower truncation point
+	 * @return		The draw, or NaN if no proposal was accepted in 1000 tries (then the caller should draw another way)
+	 */
+	public static double sample_from_lower_truncated_std_norm(double a){
+		if (a < 0) {
+			for (int iter = 0; iter < TRUNC_NORM_MAX_ITER; iter++){
+				double x = randGaussian();
+				if (x >= a){
+					return x;
+				}
+			}
+			return Double.NaN;
+		}
+		double lambda = 0.5 * (a + Math.sqrt(a * a + 4.0));
+		for (int iter = 0; iter < TRUNC_NORM_MAX_ITER; iter++){
+			double x = a - Math.log(rand()) / lambda;
+			double diff = x - lambda;
+			if (rand() <= Math.exp(-0.5 * diff * diff)){
+				return x;
+			}
+		}
+		return Double.NaN;
+	}
+
+	/**
 	 * A convenience method for nextInt from the random object
 	 * @param bound the upper bound (exclusive). Must be positive.
 	 * @return a random integer between 0 (inclusive) and bound (exclusive)

@@ -50,6 +50,11 @@ public class bartMachineClassificationMultThread extends bartMachineRegressionMu
 			return new double[n_star];
 		}
 
+		double[][] cached = getCachedGibbsSamplesForPrediction(records, num_cores_evaluate);
+		if (cached != null){
+			return posteriorMeanFromSamples(cached, num_samples_after_burn_in, num_cores_evaluate);
+		}
+
 		if (use_gpu && GpuPredictorBridge.GPU_AVAILABLE && n_star >= 1000) {
 			try {
 				Object forest = GpuPredictorBridge.flatten(

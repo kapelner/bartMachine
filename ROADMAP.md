@@ -7,41 +7,47 @@ McCulloch (2010). Package descriptions come from their CRAN listings and publish
 code; literature descriptions come from the papers' abstracts and general knowledge of the methods, not from
 reimplementing them. Full citations with DOIs are in "References" at the end of this file.
 
-Releases are ordered by how much of the engine they touch: first investigations and options with no change to the
-model, then pure-R wrappers, then additions to the sampler that keep its core assumption, and last the changes that
-break it. Version numbers are a plan, not a promise; an item moves if its investigation says so.
+The engine is ported from Java to C++ (2.0.0) right after the 1.4.5 investigations, so that every later feature is
+written once, in C++, and then most of the R code moves into C++ too (2.1.0), leaving R a thin wrapper. After that,
+releases are ordered by how much of the engine they touch: pure-R wrappers, then additions to the sampler that keep
+its core assumption, then the changes that break it, and last a CUDA backend (3.1.0). Class and file names below are
+the Java engine's; from 2.0.0 on they mean their C++ counterparts. Version numbers are a plan, not a promise; an item
+moves if its investigation says so.
 
 Effort and risk are rough estimates from reading the Java engine, not measurements. The main question for each item
 is whether it keeps the engine's core assumption: every tree splits the data into separate leaves, and each leaf holds
 one constant. Almost everything is built on that assumption: the leaf updates (`calcLeafPosteriorMean` / `Var` in
 `bartMachine_f_gibbs_internal`), the grow/prune/change likelihood ratios (`bartMachine_g_mh`), the per-node row
 indices and response-sum caches (`bartMachineTreeNode`), `SplitValueRanks`, missing-data routing, and prediction
-(`evaluateBatch`, `GpuForestPredictor`). Every new model option is off by default, and with it off the results must
+(`evaluateBatch`). Every new model option is off by default, and with it off the results must
 stay bit-identical to the previous release for a fixed seed on one core (the check used for the 1.4.4 performance
 work).
 
 | Version | Item | Keeps the core assumption? | Effort | Risk |
 |---|---|---|---|---|
 | 1.4.5 | Investigate where bartMachine is slower or less accurate (calibration study) | Yes | Ongoing | Low |
-| 1.4.5 | `loss_function` for bartMachineCV (done in 1.4.4.1) | Yes | Done | Low |
+| 1.4.5 | `loss_function` for bartMachineCV (done) | Yes | Done | Low |
 | 1.4.5 | Interoperability with bartMan / bartXViz | Yes, no engine change | Days | Low |
 | 1.4.5 | Depth-decaying tree prior from the theory (Rockova & Saha 2019), only if a study shows a gain | Yes | Days | Low |
-| 1.5.0 | Causal-effect wrapper (as in bartCause) | Yes, pure R on existing predictions | 1-2 weeks | Low |
-| 1.5.0 | Multiclass classification, sequential binary wrapper (Kindo et al. 2016) | Yes, pure R | Days | Low |
-| 1.5.0 | Discrete-time survival wrapper (Sparapani et al. 2016) | Yes, pure R | 1-2 weeks | Low |
-| 1.5.0 | Zero-inflated / semicontinuous / hurdle wrapper (Linero et al. 2020) | Yes, pure R | 1-2 weeks | Low |
-| 1.5.0 | Competing risks and recurrent events (Sparapani et al.) | Yes, person-time expansion in R | 1-2 weeks after discrete-time survival | Low |
-| 1.6.0 | Linear / mixed-effects part (as in stan4bart) | Yes, the trees are untouched | 1-2 weeks | Low |
-| 1.6.0 | Sparse Dirichlet (DART) split prior (Linero 2018; as used by bartcs) | Yes, changes only how split variables are drawn | 2-3 weeks | Low-medium |
-| 1.6.0 | AFT survival with censored responses | Yes, adds a data-augmentation step | 3-6 weeks | Medium |
-| 1.6.0 | Ordinal responses (cumulative probit; Alam & Linero 2025) | Yes; latent variable plus cutpoints | 2-4 weeks | Low-medium |
-| 1.7.0 | Warm start / grow-from-root (XBART; He & Hahn 2023) | Yes; a new tree proposal | 3-6 weeks | Medium |
-| 1.7.0 | Better MH moves: rotate, perturb (Pratola 2016) | Yes | 2-4 weeks | Low-medium |
-| 1.8.0 | Heteroskedastic BART (Pratola et al. 2020) | Yes; adds a second, multiplicative forest | 1-2 months | Medium |
-| 1.8.0 | Bayesian causal forests (Hahn, Murray & Carvalho 2020) | Yes; a second forest whose leaves multiply the treatment | 1-2 months | Medium |
-| 2.0.0 | Log-linear multinomial and count regression (Murray 2021), if the multiclass wrapper disappoints | Leaf family changes (log-linear) | 1-2 months | Medium |
-| 2.0.0 | Categorical splits on level subsets (flexBART; Deshpande 2025) | Partitions stay hard; the split rule changes | 1-2 months | Medium-high |
-| 2.0.0 | Soft splits (as in bartisan), research project behind an option | No, every row reaches every leaf | 2-4 months | High |
+| 2.0.0 | Port the Java engine to C++, called through Rcpp; drop rJava, the JVM and the GPU support | Yes, same model, new language | 2-4 weeks of porting plus validation | Medium-high |
+| 2.1.0 | Move as much of the R code as possible into C++; R becomes a thin wrapper | Yes, no model change | 3-6 weeks | Medium |
+| 2.2.0 | Causal-effect wrapper (as in bartCause) | Yes, pure R on existing predictions | 1-2 weeks | Low |
+| 2.2.0 | Multiclass classification, sequential binary wrapper (Kindo et al. 2016) | Yes, pure R | Days | Low |
+| 2.2.0 | Discrete-time survival wrapper (Sparapani et al. 2016) | Yes, pure R | 1-2 weeks | Low |
+| 2.2.0 | Zero-inflated / semicontinuous / hurdle wrapper (Linero et al. 2020) | Yes, pure R | 1-2 weeks | Low |
+| 2.2.0 | Competing risks and recurrent events (Sparapani et al.) | Yes, person-time expansion in R | 1-2 weeks after discrete-time survival | Low |
+| 2.3.0 | Linear / mixed-effects part (as in stan4bart) | Yes, the trees are untouched | 1-2 weeks | Low |
+| 2.3.0 | Sparse Dirichlet (DART) split prior (Linero 2018; as used by bartcs) | Yes, changes only how split variables are drawn | 2-3 weeks | Low-medium |
+| 2.3.0 | AFT survival with censored responses | Yes, adds a data-augmentation step | 3-6 weeks | Medium |
+| 2.3.0 | Ordinal responses (cumulative probit; Alam & Linero 2025) | Yes; latent variable plus cutpoints | 2-4 weeks | Low-medium |
+| 2.4.0 | Warm start / grow-from-root (XBART; He & Hahn 2023) | Yes; a new tree proposal | 3-6 weeks | Medium |
+| 2.4.0 | Better MH moves: rotate, perturb (Pratola 2016) | Yes | 2-4 weeks | Low-medium |
+| 2.5.0 | Heteroskedastic BART (Pratola et al. 2020) | Yes; adds a second, multiplicative forest | 1-2 months | Medium |
+| 2.5.0 | Bayesian causal forests (Hahn, Murray & Carvalho 2020) | Yes; a second forest whose leaves multiply the treatment | 1-2 months | Medium |
+| 3.0.0 | Log-linear multinomial and count regression (Murray 2021), if the multiclass wrapper disappoints | Leaf family changes (log-linear) | 1-2 months | Medium |
+| 3.0.0 | Categorical splits on level subsets (flexBART; Deshpande 2025) | Partitions stay hard; the split rule changes | 1-2 months | Medium-high |
+| 3.0.0 | Soft splits (as in bartisan), research project behind an option | No, every row reaches every leaf | 2-4 months | High |
+| 3.1.0 | CUDA backend, translated from the removed TornadoVM kernels (prediction first, then the sampler's per-row work) | Yes | 1-2 months | High |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
 tessellations, monotone BART, generalized BART, nonparametric errors, density regression, multivariate responses,
@@ -57,7 +63,7 @@ factor with more than two levels.
 ## 1.4.5: investigations and options, no change to the model
 
 The next release. It collects what the 1.4.4 calibration study found, plus small options that leave the model
-unchanged. 1.4.4.1, the development version, already has the first of them: `bartMachineCV()`'s `loss_function`
+unchanged. The development version already has the first of them: `bartMachineCV()`'s `loss_function`
 (Brier score by default for classification).
 
 ### Investigate datasets where bartMachine is slower or less accurate
@@ -75,18 +81,38 @@ default (number of trees, prior, burn-in) or from the engine. Where the first st
 
 At 200 trees, bartMachine is 4-50x faster than BART, BayesTree, stochtree and flexBART, and slower than dbarts only:
 
-- [ ] **Classification is about 1.4-1.7x dbarts:** median 1.9 s vs 1.1 s on the real classification datasets, and
-      1.0-2.0 s vs 0.7-1.5 s on the simulations at n = 1000 (worst for sim-highdim and sim-correlated). It was
-      about 2x at 50 trees. Profile the latent-variable step (`bartMachineClassification.SampleZs`, truncated-normal
-      draws) and the probability path in `bart_machine_get_posterior` against dbarts, the way the regression profile
-      was done.
-- [ ] **Small regression datasets are about 2x dbarts:** the median on the repository datasets is 0.6 s vs 0.3 s,
-      while the simulations at n = 250-1000 are within 1.2x. At this size, fixed costs dominate: thread start-up per
-      chain, the R-to-Java data transfer, model building in R, posterior extraction. Measure the time at
-      n = 100-500 before any Gibbs iteration starts.
-- [ ] **r_treemodel_high_p** was 1.38x dbarts at 50 trees; the report gives only medians for real data, so take the
-      per-dataset times from the study's CSVs. Check whether the high p makes split proposals or
-      `SplitValueRanks` cost more.
+Investigated on 2026-12-16 by profiling each gap against dbarts (Java Flight Recorder, phase timers, alternating runs).
+
+- [x] **Classification was about 1.4-1.7x dbarts.** Cause: `StatUtil.normal_cdf` went through commons-math's
+      `Erf.erf` (an incomplete-gamma evaluation, up to 1.5 µs per call), called once per record per iteration for the
+      latent variables, per kept draw for the in-sample fit and per test row per draw in prediction; worst with
+      imbalanced classes. Done in 1.4.5: Cody's `pnorm`, a dbarts-style rejection sampler for the latent variables,
+      and the existing running sum of trees for g(x). 12-18% faster on balanced and moderately imbalanced simulations
+      (37% on a letter task in the profiling); accuracy unchanged; classification draws differ from 1.4.4.
+      Remaining: classification accepts about twice as many tree proposals as regression (0.50 vs 0.24-0.34) and
+      each acceptance materialises the daughters' indices; probably inherent to the probit model.
+- [x] **r_treemodel_high_p (p = 1000) was 1.4x dbarts at 50 trees and 2.5x at 200.** Cause: the list of predictors
+      a node can split on (`tabulatePredictorsThatCouldBeUsedToSplitAtNode`) was computed on the proposal tree and
+      thrown away when the proposal was rejected, so it was rebuilt, scanning about p columns, at almost every
+      proposal (38% of samples). Done in 1.4.5, bit-identical: the list is shared with the proposal's clones and
+      built without a hash set or a data scan for untied predictors. 1.5-1.9x faster at p = 1000. Remaining: the
+      split-value tabulation (`SplitValueRanks`, about 15% of the extra time at p = 1000), whose 16-slot cache rarely
+      hits when p is large; an argmax-only pass for untied predictors would save an estimated 5-8%, bit-identically.
+- [ ] **Small regression datasets are about 2x dbarts.** The fixed costs suspected here are small: R preprocessing,
+      the transfer to Java and the Java setup take about 50 ms, under 10% of a fit at n = 100, and the conditional
+      `gc()` did not fire. The gap is per Gibbs iteration (1.3-1.6x dbarts' CPU) plus garbage collection that does
+      not grow with n, which is why it closes by n = 1000:
+    - [ ] Every tree is deep-cloned twice per iteration (`bartMachine_e_gibbs_base.java` SampleTree and the
+          Metropolis-Hastings proposal in `bartMachine_g_mh.java`), 16% of samples. Applying a proposal in place and
+          undoing it on rejection is being prototyped (bit-identity required).
+    - [ ] Each leaf's sum of responses is recomputed every iteration (15%). That is inherent, since every tree sees
+          new residuals each iteration (dbarts does the same); at most it can be vectorised or fused with building
+          the residuals.
+    - [ ] `predict`, `calc_credible_intervals` and `calc_prediction_intervals` each re-evaluate all the kept
+          forests on the same data (about 60 ms at n = 100, 200 ms at n = 506). Cache the last posterior matrix in
+          Java, keyed on the new data; bit-identical. Being implemented.
+    - [ ] Garbage collection from keeping the kept forests as node objects: goes away with the C++ port (2.0.0),
+          which stores kept trees in flat arrays.
 
 #### Accuracy against the other BART packages
 
@@ -125,7 +151,7 @@ data, better in 9-12 of 14 real datasets), but not on classification.
       classification grid has 15 fits and no `nu`/`q` choice, and at n = 250 the 5 folds have 50 points each, so the
       choice is noisy. Most likely, it picks the setting by out-of-fold misclassification rate
       (`bart_package_builders.R`, the `misclassification_error` comparison), which ignores how good the probabilities
-      are and ties often. Done in 1.4.4.1: `loss_function` now defaults to `"Brier"` (`"Log"` and
+      are and ties often. Done in 1.4.5: `loss_function` now defaults to `"Brier"` (`"Log"` and
       `"misclassification"` are the alternatives). Check in the next study whether that closes the gap; if not, try
       a larger grid or repeated folds.
 - [ ] **bartMachineCV's credible intervals for f under-cover at small n:** 0.913-0.938 on sim-highdim, sim-friedman
@@ -164,16 +190,16 @@ Every well-specified simulation passes the coverage gate; prediction intervals c
 
 - [ ] **sim-highdim (p = 300):** prediction intervals still over-cover (0.98 at n = 250, 0.97 at n = 1000), as for
       every package. The credible intervals for f that under-covered at n = 1000 with 50 trees (0.895) now cover
-      0.955. Test a longer burn-in and the DART prior (1.6.0) for the over-coverage.
+      0.955. Test a longer burn-in and the DART prior (2.3.0) for the over-coverage.
 - [ ] **sim-linear:** prediction intervals cover 0.943 at both n, statistically below 0.95 (it passes the gate,
       which also requires the mean to be below 0.93), while credible intervals for f cover 0.996-0.998. The trees
-      approximate a linear signal by steps, so sigma absorbs part of the error; check whether the linear part (1.6.0)
+      approximate a linear signal by steps, so sigma absorbs part of the error; check whether the linear part (2.3.0)
       fixes both.
 - [ ] **Simulation-based calibration:** the rank histogram is still mildly U-shaped (edge bins 571 and 543 against
       about 500, chi-square p = 0.009), i.e. slightly too-narrow posterior intervals in the tails. Separate the
       approximation in the test (the fitted prior only approximates the simulated one) from real overconfidence.
 - [ ] **sim-hetero:** as expected from one sigma, prediction intervals over-cover where the noise is low (0.99-1.00)
-      and under-cover where it is high (0.86). Heteroskedastic BART (1.8.0) is the fix.
+      and under-cover where it is high (0.86). Heteroskedastic BART (2.5.0) is the fix.
 
 #### Missing data
 
@@ -206,11 +232,212 @@ illustration functions, so the question is only whether these packages can read 
 
 - [ ] Tan et al. (2024) show that a fixed number of draws approximates the posterior worse as n grows, and recommend
       more chains. Suggest more chains (cores) over longer chains at large n in the documentation, and consider
-      making that the default (see the sampler items in 1.7.0).
+      making that the default (see the sampler items in 2.4.0).
 
-## 1.5.0: pure-R wrappers, no engine change
+## 2.0.0: port the engine to C++ (Rcpp)
 
-New response types and questions answered by wrapping the existing regression and classification fits in R.
+Replace the Java engine (about 9,900 lines; about 6,000 are the sampler itself) with C++ called through Rcpp, and
+remove rJava, the JVM and the bartMachineJARs dependency. The model does not change. What users gain: no JVM or rJava
+installation, which is the most common source of installation problems; no Java heap limit (`java.parameters`), as
+memory is managed by R and the OS; an easier path through CRAN. Speed should be similar or slightly better: Java's JIT
+is already fast, so most of the gain is in startup and the R-to-Java data transfer, not in the sampler. dbarts and
+BART already run BART in C++ through Rcpp, so the approach is known to work. Linear algebra and vectorised
+arithmetic use Eigen through RcppEigen (`LinkingTo: Rcpp, RcppEigen`), for the whole package, including 2.1.0.
+
+Placed right after 1.4.5 so that the features in 2.2.0 and later are written once, in C++, instead of in Java and
+then ported. It is a major version because it rewrites the engine, drops the GPU support and changes the R object
+format.
+
+How hard each part is to port, estimated from reading the code:
+
+| Part | Lines | Port |
+|---|---|---|
+| Core sampler (`bartMachine_a`-`i`, `bartMachineTreeNode`, `Classifier`, `StatToolbox`, `SplitValueRanks`, `Tools`, `StatUtil`) | ~4,500 | Easy to medium: plain arrays and loops, close to line for line |
+| `bartMachineRegressionMultThread` / `ClassificationMultThread` | ~1,700 | Medium: thread pools become OpenMP through `$(SHLIB_OPENMP_CXXFLAGS)`, as in EDI (single-threaded where R has no OpenMP, e.g. CRAN macOS) |
+| `MersenneTwisterFast` and the Xoshiro option | ~1,450 | Easy, but must be exact or same-seed results change |
+| `GpuForestPredictor` / `GpuPredictorBridge` (TornadoVM) | ~780 | Removed, not ported; translated to CUDA in 3.1.0 |
+| `jdk.incubator.vector` SIMD code | in 5 files | Easy: Eigen's vectorised arrays (RcppEigen), or plain loops compiled with `-O3` |
+| `TreeIllustration`, `TreeArrayIllustration` (AWT / ImageIO) | ~370 | Rewritten in R (grid or ggplot), not ported |
+| fastutil collections, `CustomLogging`, `AlgorithmTesting` | small | `std::vector` / `std::unordered_set` and `Rcpp::Rcout`; the test harness is dropped |
+
+- [ ] Build a comparison harness first: the Java and C++ engines side by side on the calibration-study datasets with
+      the same seeds, comparing posterior means, sigma^2 draws, variable inclusion counts and MH acceptance rates.
+      Bit-identity on one core is the goal, but Java's `Math.exp` / `Math.log` may differ from the C library in the
+      last bit, so allow a tolerance if needed. Build with `-ffp-contract=off` and without `-ffast-math`, and keep
+      Java's order of summation.
+- [ ] Port the RNG, the tree node and the single-threaded regression sampler; check them against the Java engine.
+- [ ] Classification (latent variables, `pnorm`, the rejection sampler from 1.4.5).
+- [ ] Multithreading: one RNG stream per chain, seeded from the chain's index and never from the thread number, so
+      results for a fixed seed do not depend on the number of cores (see "Thread safety and determinism" below).
+- [ ] k-fold CV, permutation variable importance, interaction counts, interaction constraints, `cov_prior_vec`,
+      missing data (MIA).
+- [ ] Store kept trees in flat arrays, not node objects. In Java, the kept samples are about 1000 x `num_trees`
+      `bartMachineTreeNode` objects, about 135 MB of live heap per model whatever n is (measured at n = 100-506,
+      200 trees), and promoting them costs about 0.1 s of garbage collection per fit at n = 100, plus 0.13-0.33 s
+      when `free_unused_java_objects_if_heap_filling` fires `System.gc()`. When a Gibbs sample is kept, convert its
+      trees into primitive arrays (per tree: split attribute, split value, missing-data direction, child offsets,
+      leaf value), the layout of `GpuForestPredictor.FlatForest`. Only the current sample's trees stay as nodes.
+      Prediction, variable inclusion and interaction counts, `extract_raw_node_data`, node weights and
+      serialization all read the flat arrays.
+- [ ] R interface: the about 70 `.jcall` / `.jnew` / `J()` call sites (about 25 setters, `Build`, the getters for
+      posterior samples, counts, interactions and acceptance rates) become an Rcpp module or an `XPtr` to the model
+      with free functions. Mechanical work.
+- [ ] Serialization (`serialize = TRUE`): an `XPtr` is a null pointer after `save()` / `readRDS()`. Write the
+      model to a raw vector kept on the R object (for example with cereal), and rebuild it on first use after loading.
+      Old serialized Java models cannot be read; document that.
+- [ ] Remove the GPU support: `GpuForestPredictor`, `GpuPredictorBridge`, `setUseGpu` and the
+      `bartMachine.use_gpu` option (ignored with a warning for one release), the TornadoVM build target and the GPU
+      benchmark scripts. Record the last commit that has them so 3.1.0 can find them.
+- [ ] Remove the JVM code: `java.parameters` handling, `bart_java_errors.R`, the JAR build (`build.xml`), rJava and
+      bartMachineJARs in `DESCRIPTION`, and the memory functions that call `Runtime`.
+- [ ] Rerun the full calibration study and the speed benchmarks against 2.x before release.
+
+### Build setup (taken from EDI)
+
+The EDI package (`../EDI`, `R/EDI/configure`, `R/EDI/src`, `scripts/`, `cpp_tests/`) already solved the Rcpp +
+RcppEigen + OpenMP build problems for CRAN; copy its setup rather than rediscover it.
+
+`configure` and the generated Makevars:
+
+- [ ] A POSIX-sh `configure` (and a `configure.win` that just runs `sh ./configure`) resolves every build option and
+      writes `src/Makevars` and `src/Makevars.win` as plain assignments: no GNU Make extensions (`ifeq`, `+=`, `:=`)
+      and no non-portable flags in the default build, so `R CMD check` has nothing to flag. Both generated files
+      start with "do not edit by hand".
+- [ ] Default flags: `PKG_CXXFLAGS = $(SHLIB_OPENMP_CXXFLAGS) -DNDEBUG -DEIGEN_NO_DEBUG` and
+      `PKG_LIBS = $(SHLIB_OPENMP_CXXFLAGS) $(LAPACK_LIBS) $(BLAS_LIBS) $(FLIBS)`. If R was built without OpenMP,
+      `SHLIB_OPENMP_CXXFLAGS` is empty and the package builds single-threaded (macOS CRAN), with no code change.
+- [ ] Environment variables, each with a default chosen for CRAN, prefixed `BARTMACHINE_`:
+    - `PORTABLE` (default 1): the same flags on CRAN, r-universe, GitHub installs and CI, so results match
+      everywhere. Set it to 0 for a tuned local build: `-march=native -mtune=native -Wno-ignored-attributes`, and
+      `override CXXFLAGS += -O3 -g0`. The `override` is needed because R appends its own `CXXFLAGS` (for example
+      `-g -O2`) after `PKG_CXXFLAGS`, so the site default would otherwise win. `-march=native` turns on FMA, which changes the last bits of results, so
+      the comparison with the Java engine and every bit-identity check use the portable build.
+    - `NATIVE_SPEED` (default 1): whether the tuned build adds `-O3`.
+    - `NATIVE_LTO` (default 0): link-time optimisation. Opt-in only: GCC LTO builds with RcppEigen were much slower
+      in EDI's small kernels, so the tuned build passes `-fno-lto` unless asked.
+    - `DISABLE_VECTORIZATION` (default 0): `-DEIGEN_DONT_VECTORIZE -DEIGEN_UNALIGNED_VECTORIZE=0
+      -fno-tree-vectorize`, to measure what SIMD buys and to rule it out when chasing a numerical difference.
+    - `DEBUG_SYMBOLS` (default 0): `-g1 -fno-omit-frame-pointer` in the tuned build, for profiling.
+    - `UNITY` (default 1): see the unity build below.
+- [ ] Do not silence Eigen's `-Wignored-attributes` warnings (`ignoring attributes on template argument '__m128d'`)
+      in the package: `R CMD check` reports any `-W` flag in `PKG_CXXFLAGS` and any diagnostic-suppressing pragma.
+      Document `CXXFLAGS += -Wno-ignored-attributes` (and `CXX17FLAGS` / `CXX20FLAGS`) in `~/.R/Makevars` for
+      developers instead.
+- [ ] Build information compiled into the library: `configure` writes `src/bartmachine_build_flags.h` (timestamp,
+      host, R version, R's C++ compiler and flags, `SHLIB_OPENMP_CXXFLAGS`, every `BARTMACHINE_*` value, the final
+      `PKG_*` flags), and an exported `bart_machine_build_info()` returns it. Benchmarks and bug reports then say
+      exactly how the binary was built. `configure` deletes `build_info.o` on every run so it is never stale, and
+      that file stays out of the unity groups.
+
+Headers and Eigen:
+
+- [ ] A common first header that every `.cpp` includes before anything else, which `#define`s `NDEBUG` before
+      `<RcppEigen.h>`. R's `CXXFLAGS` carry `-UNDEBUG`, which cancels `-DNDEBUG` on the command line; without the
+      source-level define, Eigen's internal `assert`s call `abort()` on numerical edge cases and crash R.
+- [ ] Unity build: `configure` groups the `src/*.cpp` files (except `RcppExports.cpp` and `build_info.cpp`) into
+      about 10 `unity_NN.cpp` files that `#include` them, round-robin over the sorted file list, and sets `OBJECTS`
+      to those. Each RcppEigen translation unit spends most of its compile time parsing the same headers, so this cut
+      EDI's compile time about 10x. Details that matter: write a wrapper only when its content changes (so its mtime
+      and object survive); delete any `unity_NN.o` older than one of its member files or headers, because `make`
+      does not see changes to included files; never add `-MMD` / `-include *.d` to Makevars (it broke
+      `R CMD INSTALL` in EDI); `BARTMACHINE_UNITY=0` returns to one object per file for edit-compile loops.
+- [ ] Unity builds break on name collisions between files (two anonymous-namespace helpers with the same name, a
+      default argument declared twice). Keep a check like EDI's `check_unity_build_safety.sh`, which runs
+      `configure` in a temporary copy and syntax-checks every wrapper.
+- [ ] Keep the numerical core free of R and Rcpp (EDI's `_helper_functions_core.h` plus an `EDI_CORE_ONLY` guard,
+      enforced by `check_core_no_rcpp.py`): Eigen and the standard library only, with a thin Rcpp layer on top that
+      converts types (`Rcpp::Nullable` to `std::optional` at the top of each exported function). The core can then
+      be compiled and tested without R, and later bound to Python or another language.
+
+Thread safety and determinism (static checks run before every push, as in EDI):
+
+- [ ] No R API inside an OpenMP region or in anything it calls: no R allocation, `Rcpp::stop` / `warning`,
+      printing or R RNG. No exception may escape a region (GCC terminates the process). No raw `new` / `delete` /
+      `malloc`. EDI enforces this with `check_cpp_safety.py`, with an allowlist that requires a written reason.
+- [ ] Results must not depend on the number of threads (`check_thread_determinism.py`). Banned: `<random>`
+      engines and distributions and `std::shuffle` (their algorithms are implementation-defined, so results differ
+      between compilers; use the package's own RNG and Fisher-Yates), `rand()`, `std::random_device`, and seeds
+      derived from `omp_get_thread_num()`. Allowed only with a written reason: OpenMP floating-point reductions,
+      atomics or critical sections on doubles, and per-thread partial sums combined afterwards, since all of
+      them change the summation order with the thread count.
+
+Testing and release tooling:
+
+- [ ] A standalone C++ test suite (CMake + Catch2 + CTest, as in EDI's `cpp_tests/`) that compiles the R-free core
+      without R, with options for AddressSanitizer / UndefinedBehaviorSanitizer, ThreadSanitizer and libFuzzer
+      harnesses. Each test target lists only the source files it needs.
+- [ ] Sanitizer and valgrind runs of the R package (EDI's `sanitizer_valgrind_check.sh`, and CI jobs for both), since
+      CRAN runs these checks on its own machines.
+- [ ] Benchmark scripts that build the package several ways into throwaway libraries and time the same kernels:
+      portable vs native vs native + LTO (`benchmark_build_modes.sh`), and with vs without vectorisation and against
+      the last commit (`benchmark_simd_matrix.sh`).
+- [ ] Release tarballs always built with `BARTMACHINE_PORTABLE=1` set on the `R CMD build` command, from a clean
+      checkout, then sent to win-builder and mac-builder (`submission_tar_build_and_win_mac_check.sh`).
+- [ ] Git hooks (`core.hooksPath = scripts`): pre-push runs the static checks and the tests; post-merge and
+      post-rewrite reinstall the package when a pull changed `src/` (`rebuild_edi_after_pull.sh`), so the installed
+      build never lags the checkout.
+- [ ] Windows CI with OpenBLAS (`switch-windows-r-to-openblas.ps1`) if Eigen is set to call BLAS / LAPACK.
+- [ ] A CRAN check that the package never changes the user's global state (`.Random.seed`, options, working
+      directory; `check_global_state_for_cran.R`).
+
+## 2.1.0: move the R code into C++, R as a thin wrapper
+
+Once the engine is C++, move as much of the R package's logic (about 5,200 lines of R, 1,500 of them plotting) into
+C++ as possible. The goal: each user-facing R function checks its arguments, turns the data frame into a numeric
+matrix, makes one call into C++ and wraps the result in an S3 object or a plot. Why: the loops that refit or
+re-predict many times (cross-validation, permutation tests, variable selection) stop crossing between R and C++ on
+every fit, can reuse the training data already in C++ and can run their fits in parallel; and there is one
+implementation of each computation instead of an R half and an engine half. No model change: the R-level API and
+the `testthat` suite stay as they are.
+
+What moves to C++ (to be confirmed function by function):
+
+- [ ] **Loops over fits:** `k_fold_cv`, the grid search in `build_bart_machine_cv` / `bartMachineCV`,
+      `var_selection_by_permute` and `var_selection_by_permute_cv` (the null permutations), `cov_importance_test`
+      (permutation samples), `interaction_investigator` (replicates), `rmse_by_num_trees`, and the model arrays in
+      `bart_arrays.R`. One C++ entry point per loop, with the folds, grids and permutations generated in C++.
+- [ ] **Prediction summaries:** posterior means, `calc_credible_intervals` and `calc_prediction_intervals`
+      (quantiles over the posterior matrix, the noise draws for prediction intervals), classification probabilities
+      and labels, and the grid predictions in `pd_plot`. Return only the summaries, not the full posterior matrix,
+      unless the user asks for it (`bart_machine_get_posterior`).
+- [ ] **Numeric preprocessing:** building the dummy-variable matrix, the missing-data indicator columns, column-mean
+      / mode imputation (`imputeMatrixByXbarjContinuousOrModalForBinary`) and aligning new data's columns with the
+      training columns (`pre_process_new_data`). The data-frame and factor bookkeeping (column names, levels,
+      character-to-factor) stays in R.
+- [ ] **Aggregations over the chain:** variable inclusion counts and proportions (`get_var_counts_over_chain`,
+      `get_var_props_over_chain`), interaction counts, MH acceptance rates, tree depths and node counts, sigma^2
+      draws: computed in C++, returned as finished vectors and matrices.
+- [ ] **Node data:** `extract_raw_node_data`, `extract_node_data`, `node_prediction_training_data_indices` and
+      `get_projection_weights` build their data frames in C++ instead of recursive R lists.
+- [ ] **`sigsq_est`:** the OLS estimate of sigma^2 for the prior, by a QR in C++ with Eigen
+      (RcppEigen, chosen for the whole package in 2.0.0).
+
+What stays in R:
+
+- Argument checking (checkmate), formula and data-frame handling, factor levels, error messages.
+- S3 methods (`print`, `summary`, `predict`) and the object structure.
+- All plotting (`bart_package_plots.R`, ggplot2): C++ returns the numbers, R draws them.
+- Imputation through other packages (`missForest`, `randomForest`), unless a study shows the C++ mean imputation is
+  enough.
+- Documentation (roxygen) and examples.
+
+Checks:
+
+- [ ] Results that use no randomness (intervals from a given posterior, preprocessing, counts) must equal 2.0.0's
+      exactly. Results that draw permutations, folds or noise in C++ use the engine's RNG instead of R's, so they
+      change for a fixed seed; check them against 2.0.0 in distribution (same seeds, many replicates), and document
+      that the `seed` argument now controls them. Alternative from EDI (`src/RNG.h`): a standalone port of R's own
+      Mersenne-Twister and Inversion normal generator, seeded once per call from `unif_rand()` or continuing
+      R's `.Random.seed`, which keeps the C++ draws identical to the R code's. If C++ writes `.Random.seed`, call
+      `GetRNGstate()` right after: Rcpp's implicit `RNGScope` otherwise overwrites it with stale state on return.
+- [ ] Time the calibration study's CV and variable-selection runs against 2.0.0, single- and multi-core.
+- [ ] The full `testthat` suite and `R CMD check` pass unchanged.
+
+## 2.2.0: wrappers on the existing fits, no engine change
+
+New response types and questions answered by wrapping the existing regression and classification fits in R. Following
+2.1.0, the R side of each wrapper stays thin: data expansion and summaries that loop over many rows or draws go into
+C++, and R keeps the interface and the plots.
 
 ### Causal-effect wrapper (bartCause-style)
 
@@ -266,7 +493,7 @@ nftbart adds nonparametric (Dirichlet-process) errors; ShrinkageTrees and uddbar
       predictive draws, as in Linero, Sinha & Lipsitz (2020) and HOBZ-BART (Solano et al. 2025). Try it on
       ctr23_forest_fires.
 
-## 1.6.0: additions to the sampler that keep the core assumption
+## 2.3.0: additions to the sampler that keep the core assumption
 
 Each adds one Gibbs step or changes one prior; the trees, their caches and prediction are unchanged.
 
@@ -277,8 +504,7 @@ Model y = X beta + f(x) + e, optionally with random effects for grouped data (y 
 - [ ] Add a conjugate Gibbs step per iteration: draw beta given the residuals y - sum of trees, with a normal prior
       (no Stan needed). The trees then fit y - X beta. Lives in the backfitting loop of `bartMachine_e_gibbs_base`.
 - [ ] Include X beta in the residuals used for the sigma^2 draw.
-- [ ] Add X beta to every prediction path (posterior mean, posterior samples, credible and prediction intervals,
-      the GPU path).
+- [ ] Add X beta to every prediction path (posterior mean, posterior samples, credible and prediction intervals).
 - [ ] Optional random intercepts per group, with one more conjugate step for their variance (inverse gamma).
 - [ ] Classification: works through the existing latent-variable step (`bartMachineClassification.SampleZs`); verify.
 - [ ] R interface: a `linear_covariates` argument (or a formula interface), plus extraction of the posterior draws
@@ -306,7 +532,7 @@ selection on a shared prior of this kind, and BART and flexBART offer it as `spa
 
 ### AFT survival with censored responses
 
-Builds on the discrete-time survival wrapper in 1.5.0, which provides the summaries and the calibration study.
+Builds on the discrete-time survival wrapper in 2.2.0, which provides the summaries and the calibration study.
 
 - [ ] AFT with right censoring: a Gibbs step that imputes each censored log-time from a normal truncated at its
       censoring time, in the same place classification samples its latent variables
@@ -320,7 +546,7 @@ Builds on the discrete-time survival wrapper in 1.5.0, which provides the summar
       Metropolis or Gibbs step for the cutpoints. Alam & Linero (2025, arXiv) give a complementary log-log framework
       that also covers survival and density regression; read it before choosing the link.
 
-## 1.7.0: samplers that mix better
+## 2.4.0: samplers that mix better
 
 ### Warm start and rotate/perturb proposals
 
@@ -339,7 +565,7 @@ for some of that gap.
       rotate swaps a node with its child. Check against the existing change step, using the sim-highdim and
       r_treemodel_high_p gaps, where split proposals with large p are already suspected.
 
-## 1.8.0: second forests (variance, treatment effect)
+## 2.5.0: second forests (variance, treatment effect)
 
 Both add a second forest with its own leaf updates; they share the per-row weighting of the leaf sums, so build the
 machinery once.
@@ -371,14 +597,14 @@ variance. Check whether any of that code survives in the Java engine before star
       The second forest's leaf updates weight each row by its treatment indicator. Varying-coefficient models (as in
       VCBART) need the same machinery, so if they are ever built, build them on it.
 
-## 2.0.0: changes to the core assumption
+## 3.0.0: changes to the core assumption
 
 Each changes what a leaf holds or how a split routes rows, so each touches the leaf updates, the likelihood ratios,
 the caches and prediction. They wait until the earlier releases are done and a study shows the gain.
 
 ### Log-linear multinomial and count regression (Murray 2021)
 
-Only if the multiclass wrapper in 1.5.0 disappoints.
+Only if the multiclass wrapper in 2.2.0 disappoints.
 
 - [ ] Murray's (2021) log-linear multinomial logistic BART. It
       needs a log-gamma leaf prior with conjugate updates under data augmentation, which changes
@@ -391,8 +617,8 @@ Only if the multiclass wrapper in 1.5.0 disappoints.
 
 - [ ] bartMachine dummifies factors, so a split isolates one level. flexBART (Deshpande 2025) splits on random
       subsets of levels, which is meant to help with high-cardinality factors (check the paper's results). That
-      means a second split-rule type (set membership) in node routing, `SplitValueRanks`, missing-data routing and
-      the GPU kernel. Decide after checking how bartMachine compares with flexBART on the factor-heavy calibration
+      means a second split-rule type (set membership) in node routing, `SplitValueRanks` and missing-data routing
+      (and the CUDA kernels, if 3.1.0 is done first). Decide after checking how bartMachine compares with flexBART on the factor-heavy calibration
       datasets.
 
 ### Soft splits (bartisan-style), research project
@@ -408,8 +634,7 @@ loss on a step function and well-calibrated intervals. It was also 3-6x slower.
       iteration) instead of independent per-leaf draws.
 - [ ] Grow/prune/change moves: whole-tree marginal likelihood, O(n L + L^3), instead of the current per-node sums.
 - [ ] Per-tree bandwidth: prior, plus its own Metropolis-Hastings move.
-- [ ] Prediction: sum over all leaves weighted by gate probabilities. Rewrite `evaluateBatch`; rewrite or disable the
-      GPU kernel for soft trees.
+- [ ] Prediction: sum over all leaves weighted by gate probabilities. Rewrite `evaluateBatch`.
 - [ ] Rethink what depends on hard partitions: split candidates (`SplitValueRanks`), missing-data routing
       (`sendMissingDataRight`), and the per-node caches.
 - [ ] Redefine tree-based outputs for soft trees: variable inclusion counts, interaction detection, tree
@@ -417,13 +642,32 @@ loss on a step function and well-calibrated intervals. It was also 3-6x slower.
 - [ ] Before committing to a full implementation, prototype on regression only and compare with bartisan in the
       calibration study (accuracy, coverage, time per fit).
 
+## 3.1.0: CUDA backend
+
+The GPU support is removed in the port (2.0.0). After 3.0.0, bring it back as CUDA: take the TornadoVM kernels from
+the last 1.4.x release on GitHub (`bartMachine/java/bartMachine/GpuForestPredictor.java` and
+`GpuPredictorBridge.java`) and translate them. They already use TornadoVM's `KernelContext` API, which has CUDA-style
+explicit thread IDs, over flat arrays like those the C++ engine keeps, so the kernels translate almost directly. The
+backend is optional at build time and at run time, with the CPU path as the fallback when no GPU is found.
+
+- [ ] Prediction first: translate `gpuPredictMeans` and `gpuPredictPosteriorSamples` (one thread per test row
+      over the flat forest). Measure where it pays off against the multithreaded CPU path (the
+      current threshold is 1,000 rows).
+- [ ] Then the sampler's per-row work, the costly parts of each Gibbs iteration: building residuals, the per-leaf
+      sums of responses, the latent-variable draws for classification. The tree proposals stay on the CPU. Only
+      worth it at large n; measure the transfer cost per iteration first.
+- [ ] Results must match the CPU path within floating-point tolerance (summation order differs on the GPU), checked
+      by the comparison harness from 2.0.0.
+- [ ] Packaging: CRAN cannot build CUDA, so ship it as a separate build option or package, with installation
+      instructions. Test on Linux and on Windows (including WSL2, where the current benchmark found no GPU).
+
 ## Not planned
 
 ### Models
 
 - **Smooth leaf functions (ridgeBART-style):** each leaf's constant becomes a small Bayesian linear regression on
   ridge functions. That means rewriting the leaf updates, every likelihood ratio (per-node matrix sufficient
-  statistics and determinants), fitted-value storage, prediction and the GPU kernel. ridgeBART was the least accurate
+  statistics and determinants), fitted-value storage and prediction. ridgeBART was the least accurate
   competitor in the calibration runs, so the payoff isn't demonstrated. Revisit only if soft splits prove too costly.
 - **Voronoi tessellations (AddiVortes-style):** a different weak learner (tessellation centres, birth/death moves,
   nearest-centre assignment). Only the backfitting loop, the sigma^2 draw and the R front end would carry over, and
@@ -435,11 +679,11 @@ These use BART as a component inside a method for a specific question or field. 
 BART engine; if the causal and survival items land, most of them could be built on it, but there is no reason
 to re-implement them here.
 
-- **Causal inference beyond the causal-effect wrapper (1.5.0):** bmabart (mediation analysis), borrowr (borrowing information
+- **Causal inference beyond the causal-effect wrapper (2.2.0):** bmabart (mediation analysis), borrowr (borrowing information
   between data sources), CIMTx (multiple treatments with a binary outcome), riAFTBART (multiple treatments with
   clustered survival outcomes), SAMTx (sensitivity to unmeasured confounding), PSPI (generalising trial results to
   a target population), cjbart (heterogeneous effects in conjoint experiments), BayesPocket (periodontal studies).
-  tidytreatment provides tidy summaries for other packages' causal fits; see the `tidy()` item in 1.5.0.
+  tidytreatment provides tidy summaries for other packages' causal fits; see the `tidy()` item in 2.2.0.
 - **Varying-coefficient models:** VCBART and sparseVCBART model y as a sum of covariates times BART-estimated
   coefficient functions, which needs several forests whose leaves are slopes rather than constants. That builds on
   the linear-part item; revisit after it lands.
@@ -464,7 +708,7 @@ to re-implement them here.
   Linero, Bose & Murray 2026, arXiv:2603.06462): soft trees or latent inputs, so these are new models.
 - **Smooth weak learners:** model trees with linear leaves (MOTR-BART; Prado, Moral & Parnell 2021), Gaussian-process
   leaves (GP-BART; Maia, Murphy & Parnell 2024), targeted smoothing (tsBART; Starling et al. 2020) and oblique splits
-  (Nguyen, Yee & Deshpande 2024). These are the same trade-off as "smooth leaf functions" above and "soft splits" (2.0.0).
+  (Nguyen, Yee & Deshpande 2024). These are the same trade-off as "smooth leaf functions" above and "soft splits" (3.0.0).
   Oblique splits keep hard partitions but invalidate the precomputed `SplitValueRanks`.
 - **Multivariate, multilabel and copula responses:** skewBART (Um et al. 2023), multilabel BART (Tian, Chipman &
   Loughin 2026, arXiv:2601.08964), BART copula processes (Wenkel, Smith & Klein 2026, arXiv:2601.04913) and

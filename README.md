@@ -40,6 +40,8 @@ Recent News
 
 December, 2026
 
+v1.4.5 - more speedups
+
 v1.4.4 released - bug fixes (`calc_prediction_intervals()` works on a model loaded into a fresh R session), performance improvements (regression fits are about 1.5-2x faster and allocate about 85-90% less RAM) and more tests (98% coverage of the R code and much of the Java backend).
 
 September, 2026

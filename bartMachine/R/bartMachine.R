@@ -263,7 +263,7 @@ bartMachine = function(
 #' @param loss_function Only for classification: the out-of-fold loss minimized to choose the hyperparameters. One of
 #'   \code{"Brier"} (the default; the Brier score, the mean squared error of the predicted probabilities),
 #'   \code{"Log"} (the log loss, the mean negative log-likelihood of the observed classes) or \code{"misclassification"}
-#'   (the misclassification rate at \code{prob_rule_class}, as in versions before 1.4.4.1). Brier and log loss score the
+#'   (the misclassification rate at \code{prob_rule_class}, as in versions before 1.4.5). Brier and log loss score the
 #'   predicted probabilities themselves and rarely tie, while the misclassification rate ignores how far the probabilities
 #'   are from the threshold. Regression always uses the out-of-fold RMSE.
 #' @param \dots Additional arguments to be passed to \code{bartMachine}.

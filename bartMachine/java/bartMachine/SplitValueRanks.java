@@ -40,6 +40,12 @@ public class SplitValueRanks {
 	private int mark;
 	/** the ranks of the last tabulated candidate split values in candidate order */
 	private final int[] tabulated_ranks;
+	/** true if column j has n distinct non-missing values, so any two records differ */
+	private final boolean[] no_ties_by_col;
+
+	public boolean[] noTiesByCol() {
+		return no_ties_by_col;
+	}
 
 	/**
 	 * Ranks the training data
@@ -75,6 +81,10 @@ public class SplitValueRanks {
 			ranks_by_col[j] = ranks;
 			unique_vals_by_col[j] = unique_vals;
 		});
+		no_ties_by_col = new boolean[p];
+		for (int j = 0; j < p; j++){
+			no_ties_by_col[j] = unique_vals_by_col[j].length == n;
+		}
 		int max_unique = 1;
 		for (int j = 0; j < p; j++){
 			max_unique = Math.max(max_unique, unique_vals_by_col[j].length);

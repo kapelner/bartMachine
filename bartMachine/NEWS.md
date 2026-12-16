@@ -1,5 +1,23 @@
-# bartMachine 1.4.4.1
+# bartMachine 1.4.5
 
+* Faster model building with many predictors: the list of predictors a node can split on is now kept when a
+  proposed tree change is rejected (it was recomputed from the data at every proposal), and it is built without a
+  hash set or a data scan for predictors with no tied values. On a dataset with 1000 predictors, fitting is about
+  1.5-1.9x faster. Results are bit-identical to 1.4.4 for a fixed seed.
+* Faster classification:
+    - The normal cdf now uses Cody's (1969) algorithm, as R's `pnorm` does, instead of an incomplete-gamma
+      evaluation of the error function; it agrees with `pnorm` to about 1e-14 relative error and is about 10x
+      faster. Probabilities stay clamped to [1e-14, 1 - 1e-14].
+    - The latent variables of the probit model are drawn by rejection (normal draws on the easy side, Robert's
+      exponential sampler in the tail), as dbarts does, instead of by inverting the cdf.
+    - The latent-variable step reads the sum of trees from the running sum the sampler already keeps, so the
+      second running sum is only accumulated on the kept iterations.
+  Classification draws for a fixed seed therefore differ from 1.4.4 (they are still identical from run to run and
+  follow the same posterior); regression draws are unchanged.
+* Faster prediction: `predict()`, `calc_credible_intervals()`, `calc_prediction_intervals()` and
+  `bart_machine_get_posterior()` on the same data now share one evaluation of the posterior (up to 10^7 entries, e.g.
+  10,000 rows x 1000 draws; not when the GPU path is used) instead of each re-evaluating every tree of every kept
+  sample. Calling `predict()` and both interval functions is about 2.2-2.7x faster. Results are bit-identical.
 * `bartMachineCV()` and `build_bart_machine_cv()` gain `loss_function`, the out-of-fold loss used to choose the
   hyperparameters for classification: `"Brier"` (the new default), `"Log"` (log loss) or `"misclassification"`
   (the previous behavior). The misclassification rate ignores how good the predicted probabilities are and, rounded

@@ -3,9 +3,9 @@
 Changes to this repository by release. Changes to the R package itself are also listed in
 [`bartMachine/NEWS.md`](bartMachine/NEWS.md), which CRAN and the pkgdown site show.
 
-## 1.4.4.1 (unreleased)
+## 1.4.5 (unreleased)
 
-The package version is now 1.4.4.1, since 1.4.4 is on CRAN; the CRAN-incoming check fails when the repository's
+The package version is now 1.4.5, since 1.4.4 is on CRAN; the CRAN-incoming check fails when the repository's
 version equals the released one.
 
 R package (details in `bartMachine/NEWS.md`):
@@ -14,6 +14,17 @@ R package (details in `bartMachine/NEWS.md`):
   previous behavior) for choosing classification hyperparameters; `k_fold_cv()` also returns the Brier score and
   log loss.
 - Fix: `bartMachineCV()` with a one-point grid no longer fails.
+- Speed: the splittable-predictor list is cached across rejected proposals and built without a data scan for
+  untied predictors (about 1.5-1.9x faster at p = 1000, bit-identical). Classification uses Cody's normal cdf, a
+  rejection sampler for the latent variables and the existing running sum of trees; classification draws for a
+  fixed seed differ from 1.4.4, regression draws do not. Found by profiling the calibration study's speed gaps
+  against dbarts (ROADMAP.md, 1.4.5 Speed).
+- Speed: prediction, credible intervals, prediction intervals and the posterior on the same data share one cached
+  evaluation of the posterior in Java (about 2.2-2.7x faster for the three calls; bit-identical).
+
+Roadmap (`ROADMAP.md`): grouped by planned release (1.4.5 to 2.0.0), with the 200-tree calibration results, the
+speed investigations against dbarts and their outcomes, and a new 1.7.0 item for storing the kept trees as flat
+arrays.
 
 Calibration study (`calibration/`, `.github/workflows/calibration-study.yml`):
 

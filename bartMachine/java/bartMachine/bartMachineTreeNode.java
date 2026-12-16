@@ -76,6 +76,8 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	private transient double[] sum_responses_box;
 	/** this caches the possible split variables populated only if the <code>mem_cache_for_speed</code> feature is set to on */
 	private transient IntArrayList possible_rule_variables;
+	/** shared between a node and its proposal-tree clones (same records) so a list computed on a discarded proposal is kept */
+	private transient IntArrayList[] prv_box;
 	/** this caches the number of possible split values for the attribute <code>n_adj_attr</code> populated only if the <code>mem_cache_for_speed</code> feature is set to on */
 	private transient int n_adj = BAD_FLAG_int;
 	/** the attribute whose number of possible split values is cached in <code>n_adj</code> */
@@ -145,6 +147,10 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 		copy.splitAttributeM = splitAttributeM;
 		copy.splitValue = splitValue;
 		copy.possible_rule_variables = possible_rule_variables;
+		if (possible_rule_variables == null){
+			if (prv_box == null) prv_box = new IntArrayList[1];
+			copy.prv_box = prv_box;
+		}
 		copy.sendMissingDataRight = sendMissingDataRight;
 		copy.n_adj = n_adj;
 		copy.n_adj_attr = n_adj_attr;
@@ -639,7 +645,12 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	protected IntArrayList predictorsThatCouldBeUsedToSplitAtNode() {
 		if (bart.mem_cache_for_speed){
 			if (possible_rule_variables == null){
-				possible_rule_variables = tabulatePredictorsThatCouldBeUsedToSplitAtNode();
+				if (prv_box != null && prv_box[0] != null){
+					possible_rule_variables = prv_box[0];
+				} else {
+					possible_rule_variables = tabulatePredictorsThatCouldBeUsedToSplitAtNode();
+					if (prv_box != null) prv_box[0] = possible_rule_variables;
+				}
 			}
 			return possible_rule_variables;			
 		}
@@ -654,37 +665,59 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	 * @return		The list of predictors indexed by the columns in the design matrix
 	 */
 	private IntArrayList tabulatePredictorsThatCouldBeUsedToSplitAtNode() {
-		IntOpenHashSet possible_rule_variables_contenders = null;
+		boolean[] no_ties = bart.getSplitValueRanks().noTiesByCol();
+		boolean two_or_more = indicies.length >= 2;
 		if (bart.mem_cache_for_speed && parent != null){
-			possible_rule_variables_contenders = new IntOpenHashSet();
-			//check interaction constraints first
 			int m = parent.splitAttributeM;
 			if (bart.interaction_constraints != null && bart.interaction_constraints.containsKey(m)) {
-				possible_rule_variables_contenders.add(m); //you should always be able to split on the same feature as above
-				possible_rule_variables_contenders.addAll(bart.interaction_constraints.get(m));
-			} else {
-				possible_rule_variables_contenders.addAll(parent.possible_rule_variables);
+				IntOpenHashSet c = new IntOpenHashSet();
+				c.add(m);
+				c.addAll(bart.interaction_constraints.get(m));
+				IntArrayList out = new IntArrayList();
+				for (int j = 0; j < bart.p; j++){
+					if (c.contains(j) && canSplit(j, no_ties, two_or_more)){
+						out.add(j);
+					}
+				}
+				return out;
 			}
-					
-		}
-
-		IntArrayList possible_rule_variables = new IntArrayList();
-		for (int j = 0; j < bart.p; j++){
-			if (possible_rule_variables_contenders != null && !possible_rule_variables_contenders.contains(j)) {
-				continue;
-			}
-			
-			//if size of unique of x_i > 1
-			double[] x_dot_j = bart.X_y_by_col.get(j);
-			
-			for (int i = 1; i < indicies.length; i++){
-				if (x_dot_j[indicies[i - 1]] != x_dot_j[indicies[i]]){
-					possible_rule_variables.add(j);
-					break;
+			//the parent's list is ascending so walking it gives the same list in the same order as the hash set filter did
+			IntArrayList par = parent.possible_rule_variables != null ? parent.possible_rule_variables : parent.prv_box[0];
+			int[] pe = par.elements();
+			int sz = par.size();
+			IntArrayList out = null;
+			for (int t = 0; t < sz; t++){
+				int j = pe[t];
+				if (canSplit(j, no_ties, two_or_more)){
+					if (out != null) out.add(j);
+				} else if (out == null){
+					out = new IntArrayList(sz);
+					for (int u = 0; u < t; u++) out.add(pe[u]);
 				}
 			}
+			return out == null ? par : out; //nothing dropped: share the parent's (never mutated) list
 		}
-		return possible_rule_variables;	
+		IntArrayList out = new IntArrayList();
+		for (int j = 0; j < bart.p; j++){
+			if (canSplit(j, no_ties, two_or_more)){
+				out.add(j);
+			}
+		}
+		return out;
+	}
+
+	/** do the node's records have at least two different values of attribute j? (as the scan of consecutive records always decided) */
+	private boolean canSplit(int j, boolean[] no_ties, boolean two_or_more) {
+		if (no_ties[j]){
+			return two_or_more;
+		}
+		double[] x_dot_j = bart.X_y_by_col.get(j);
+		for (int i = 1; i < indicies.length; i++){
+			if (x_dot_j[indicies[i - 1]] != x_dot_j[indicies[i]]){
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -914,6 +947,7 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	/** When <code>mem_cache_for_speed</code> is set in the BART model, running this function will reset the caches for this node's valid predictors and valid split values */
 	public void clearRulesAndSplitCache() {
 		possible_rule_variables = null;
+		prv_box = null;
 		n_adj = BAD_FLAG_int;
 		n_adj_attr = BAD_FLAG_int;
 		split_stats = null;

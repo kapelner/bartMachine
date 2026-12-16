@@ -414,6 +414,91 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		return sample_weights;
 	}
 
+	/** the records of the last posterior matrix computed for prediction (compared by reference: R passes the same array when it predicts on the same data again) */
+	private transient double[][] cached_posterior_records;
+	/** the last posterior matrix computed for prediction (<code>n_star x num_samples_after_burn_in</code>); never handed out to code that modifies it */
+	private transient double[][] cached_posterior_samples;
+	/** the largest posterior matrix (in entries) that is kept between calls: 10^7 doubles, 80 MB */
+	private static final long POSTERIOR_CACHE_MAX_ENTRIES = 10_000_000L;
+
+	/** would the GPU path compute predictions for this many records? (then the posterior cache is not used, so GPU results are unchanged) */
+	private boolean gpuWouldPredict(int n_star){
+		return use_gpu && GpuPredictorBridge.GPU_AVAILABLE && n_star >= 1000;
+	}
+
+	/**
+	 * The posterior matrix of {@link #getGibbsSamplesForPrediction} for these records, computed once and reused by later 
+	 * calls with the same records array (as R's <code>predict</code>, <code>calc_credible_intervals</code>, 
+	 * <code>calc_prediction_intervals</code> and <code>bart_machine_get_posterior</code> make on the same data). The entries 
+	 * are exactly those {@link #getGibbsSamplesForPrediction} returns: each sample is evaluated independently, so the number 
+	 * of cores does not change them. Returns null if the matrix should not be cached (the GPU would be used, or it is too 
+	 * large), in which case the caller computes as before. The returned matrix is shared: callers must not modify it.
+	 *
+	 * @param records				the observations / records for which to return predictions
+	 * @param num_cores_evaluate	The number of CPU cores to use during evaluation
+	 * @return						The shared posterior matrix, or null
+	 */
+	protected synchronized double[][] getCachedGibbsSamplesForPrediction(final double[][] records, final int num_cores_evaluate){
+		final int n_star = records.length;
+		final int num_samples_after_burn_in = numSamplesAfterBurning();
+		if (n_star == 0 || num_samples_after_burn_in <= 0 || gpuWouldPredict(n_star) ||
+				(long)n_star * num_samples_after_burn_in > POSTERIOR_CACHE_MAX_ENTRIES){
+			return null;
+		}
+		if (records != cached_posterior_records || cached_posterior_samples == null){
+			cached_posterior_samples = null; //release the old matrix before computing the new one
+			cached_posterior_records = null;
+			double[][] samples = getGibbsSamplesForPrediction(records, num_cores_evaluate);
+			cached_posterior_samples = samples;
+			cached_posterior_records = records;
+		}
+		return cached_posterior_samples;
+	}
+
+	/** Forget the cached posterior matrix (see {@link #getCachedGibbsSamplesForPrediction}) */
+	public synchronized void clearPosteriorCache(){
+		cached_posterior_samples = null;
+		cached_posterior_records = null;
+	}
+
+	/**
+	 * The posterior mean of each record from a posterior matrix, adding the samples in exactly the order the direct
+	 * computations of {@link #getPosteriorMeanForPrediction} do: one running sum over the samples on one core, and with 
+	 * more cores one running sum per chunk of samples (chunks of <code>max(1, G / cores)</code> samples) added together 
+	 * in chunk order. The means are therefore bit-identical to computing them directly.
+	 */
+	protected static double[] posteriorMeanFromSamples(double[][] samples, int num_samples_after_burn_in, int num_cores_evaluate){
+		final int n_star = samples.length;
+		final double[] sum = new double[n_star];
+		if (num_cores_evaluate == 1){
+			for (int g = 0; g < num_samples_after_burn_in; g++){
+				for (int i = 0; i < n_star; i++){
+					sum[i] += samples[i][g];
+				}
+			}
+		}
+		else {
+			final int chunk = Math.max(1, num_samples_after_burn_in / num_cores_evaluate);
+			final double[] local = new double[n_star];
+			for (int g_start = 0; g_start < num_samples_after_burn_in; g_start += chunk){
+				final int end = Math.min(num_samples_after_burn_in, g_start + chunk);
+				Arrays.fill(local, 0.0);
+				for (int g = g_start; g < end; g++){
+					for (int i = 0; i < n_star; i++){
+						local[i] += samples[i][g];
+					}
+				}
+				for (int i = 0; i < n_star; i++){
+					sum[i] += local[i];
+				}
+			}
+		}
+		for (int i = 0; i < n_star; i++){
+			sum[i] /= num_samples_after_burn_in;
+		}
+		return sum;
+	}
+
 	/**
 	 * Return the predictions from each tree for each burned-in Gibbs sample
 	 * 
@@ -570,7 +655,31 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	 * @return						Predictions for all records and Gibbs samples in column-major order
 	 */
 	public double[] getGibbsSamplesForPredictionColumnMajor(final double[][] records, final int num_cores_evaluate){
+		double[][] cached = getCachedGibbsSamplesForPrediction(records, num_cores_evaluate);
+		if (cached != null){
+			return toColumnMajor(cached);
+		}
 		return toColumnMajorAndRelease(getGibbsSamplesForPrediction(records, num_cores_evaluate));
+	}
+
+	/** {@link #toColumnMajorAndRelease(double[][])} without releasing the rows, for a matrix that is kept (the same entries in the same order) */
+	protected static double[] toColumnMajor(double[][] matrix){
+		final int nrow = matrix.length;
+		if (nrow == 0){
+			return new double[0];
+		}
+		final int ncol = matrix[0].length;
+		final double[] flat = new double[nrow * ncol]; //the cache holds at most POSTERIOR_CACHE_MAX_ENTRIES entries
+		for (int i0 = 0; i0 < nrow; i0 += COLUMN_MAJOR_BLOCK){
+			final int i1 = Math.min(nrow, i0 + COLUMN_MAJOR_BLOCK);
+			for (int j = 0; j < ncol; j++){
+				final int base = j * nrow;
+				for (int i = i0; i < i1; i++){
+					flat[base + i] = matrix[i][j];
+				}
+			}
+		}
+		return flat;
 	}
 
 	/** {@link #getCredibleIntervalsForPrediction} in column-major order (lower bounds of all records, then the upper bounds) */
@@ -608,6 +717,11 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 			return y_hat_sum;
 		}
 		final bartMachineRegression first_bart = bart_gibbs_chain_threads[0];
+
+		double[][] cached = getCachedGibbsSamplesForPrediction(records, num_cores_evaluate);
+		if (cached != null){
+			return posteriorMeanFromSamples(cached, num_samples_after_burn_in, num_cores_evaluate);
+		}
 
 		if (use_gpu && GpuPredictorBridge.GPU_AVAILABLE && n_star >= 1000) {
 			try {
@@ -738,13 +852,20 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 			}
 		}
 
-		double[][] y_gibbs_samples = getGibbsSamplesForPrediction(records, num_cores_evaluate);
+		double[][] y_gibbs_samples = getCachedGibbsSamplesForPrediction(records, num_cores_evaluate);
+		if (y_gibbs_samples == null){
+			y_gibbs_samples = getGibbsSamplesForPrediction(records, num_cores_evaluate);
+		}
 		double[][] intervals = new double[y_gibbs_samples.length][2];
 		double lowerProb = (1 - coverage) / 2;
 		double upperProb = 1 - lowerProb;
+		//quantileType7 reorders its argument (quickselect), so select from a copy of each row: the matrix may be the cached
+		//one shared with later calls. A selected order statistic does not depend on the row's order, so the bounds are the same.
+		double[] row = y_gibbs_samples.length > 0 ? new double[y_gibbs_samples[0].length] : null;
 		for (int i = 0; i < y_gibbs_samples.length; i++){
-			intervals[i][0] = quantileType7(y_gibbs_samples[i], lowerProb);
-			intervals[i][1] = quantileType7(y_gibbs_samples[i], upperProb);
+			System.arraycopy(y_gibbs_samples[i], 0, row, 0, row.length);
+			intervals[i][0] = quantileType7(row, lowerProb);
+			intervals[i][1] = quantileType7(row, upperProb);
 		}
 		return intervals;
 	}
@@ -759,7 +880,10 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	 * @return							A matrix of lower/upper bounds for each record
 	 */
 	public double[][] getPredictionIntervalsForPrediction(double[][] records, double coverage, int num_samples_per_data_point, int num_cores_evaluate){
-		double[][] y_gibbs_samples = getGibbsSamplesForPrediction(records, num_cores_evaluate);
+		double[][] y_gibbs_samples = getCachedGibbsSamplesForPrediction(records, num_cores_evaluate);
+		if (y_gibbs_samples == null){
+			y_gibbs_samples = getGibbsSamplesForPrediction(records, num_cores_evaluate);
+		}
 		double[] sigsqs = getGibbsSamplesSigsqs();
 		double[][] intervals = new double[y_gibbs_samples.length][2];
 		double lowerProb = (1 - coverage) / 2;
