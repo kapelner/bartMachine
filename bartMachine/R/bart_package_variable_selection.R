@@ -85,7 +85,8 @@ var_selection_by_permute = function(bart_machine, num_reps_for_avg = 10, num_per
 		# Java path: builds all numRepsForAvg + numPermuteSamples models in parallel
 		raw_mat = bart_java_call(.jcall(bart_machine$java_bart_machine, "[[D", "runVarImportancePermutations",
 				as.integer(num_reps_for_avg), as.integer(num_permute_samples),
-				as.integer(num_trees_for_permute), "splits", simplify = TRUE), "running the variable selection permutations")
+				as.integer(num_trees_for_permute), "splits", permutation_builds_estimate_mse(bart_machine),
+				isTRUE(bart_machine$impute_missingness_with_x_j_bar_for_lm), simplify = TRUE), "running the variable selection permutations")
 		# raw_mat is (num_permute_samples+1) x p; row 1 = avg props, rows 2..end = permutations
 		var_true_props_avg = raw_mat[1, ]
 		names(var_true_props_avg) = bart_machine$training_data_features_with_missing_features
@@ -486,4 +487,12 @@ var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NU
 	
     #return vars from best method and method name
 	list(best_method = min_var_selection_method, important_vars_cv = sort(bart_variables_select_obj[[min_var_selection_method]]))
+}
+
+##private: whether the builds on permuted data of the permutation tests of a regression model (run in Java) estimate the
+##prior on the error variance from the MSE of an OLS fit to their data, as build_bart_machine (and thus
+##bart_machine_duplicate) would with this model's settings: if s_sq_y is "mse" and no sig_sq_est was given. Otherwise
+##every build uses the model's own estimate, which a permutation does not change.
+permutation_builds_estimate_mse = function(bart_machine){
+	identical(bart_machine$s_sq_y, "mse") && !isTRUE(bart_machine$sig_sq_est_given)
 }

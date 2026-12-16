@@ -126,12 +126,15 @@ test_that("k_fold_cv with a seed is reproducible (its fold builds run on a threa
   expect_identical(cv(), cv())
 })
 
-test_that("k_fold_cv fold models draw sigma^2 with df = nu + n_fold, not nu + n", {
+test_that("k_fold_cv fold models draw sigma^2 with df = nu + n_fold and the prior of a model of their rows", {
   # the fold models used to draw sigma^2 from the parent model's table of chi-squared draws, drawn with df = nu + n for
   # the full n, so a fold model's sigma^2 posterior was far too small (about 0.5 of the reference below). Every model 
-  # now draws sigma^2 directly with its own shape. A fold model is built (as runKFoldCV builds it,
-  # by the private buildPermuteBartMachine) on half the records and its sigma^2 draws are compared with those of a
-  # model built by build_bart_machine on the same records (s_sq_y = "var", as the fold models estimate the prior)
+  # now draws sigma^2 directly with its own shape. Also, the fold models used to set their prior on sigma^2 from the
+  # sample variance of their responses (s_sq_y = "var") whatever the settings, so they agreed only with a reference
+  # built with s_sq_y = "var"; their prior is now computed as build_bart_machine computes it (by default from the MSE
+  # of an OLS fit). A fold model is built (as runKFoldCV builds it, by the private buildPermuteBartMachine, with the
+  # prior k_fold_cv computes for it) on half the records and its sigma^2 draws are compared with those of a model built
+  # by build_bart_machine with the default s_sq_y on the same records
   set.seed(BART_TESTS$seed)
   n <- 200
   X <- data.frame(x1 = runif(n), x2 = runif(n), x3 = rnorm(n))
@@ -139,6 +142,8 @@ test_that("k_fold_cv fold models draw sigma^2 with df = nu + n_fold, not nu + n"
   idx <- 1 : (n / 2)
   template <- build_bart_machine(X, y, num_trees = 20, num_burn_in = 200, num_iterations_after_burn_in = 500,
                                  seed = BART_TESTS$seed, run_in_sample = FALSE, verbose = FALSE)
+  #fold 1 trains on idx
+  fold_prior <- bartMachine:::fold_sample_var_y_estimates(template, ifelse(seq_len(n) %in% idx, 2L, 1L), 2)[1]
   jb <- template$java_bart_machine
   methods <- rJava::.jcall(rJava::.jcall(jb, "Ljava/lang/Class;", "getClass"), "[Ljava/lang/reflect/Method;", "getDeclaredMethods")
   build_fold <- Filter(function(m) rJava::.jcall(m, "S", "getName") == "buildPermuteBartMachine", methods)[[1]]
@@ -147,22 +152,92 @@ test_that("k_fold_cv fold models draw sigma^2 with df = nu + n_fold, not nu + n"
   for (i in idx) {
     rJava::.jcall(fold_data, "Z", "add", rJava::.jcast(rJava::.jarray(c(as.numeric(X[i, ]), y[i])), "java/lang/Object"))
   }
-  fold_sigsqs <- function() {
+  fold_model <- function() {
     build_args <- list(rJava::.jcast(fold_data, "java/lang/Object"), rJava::.jnew("java/lang/Integer", 20L),
                        rJava::.jnew("java/lang/Integer", 200L), rJava::.jnew("java/lang/Integer", 700L),
-                       rJava::.jnew("java/lang/Integer", 7L))
-    fold_model <- rJava::.jcall(build_fold, "Ljava/lang/Object;", "invoke", rJava::.jcast(jb, "java/lang/Object"),
-                         rJava::.jarray(build_args, "java/lang/Object"))
-    rJava::.jcall(rJava::.jcast(fold_model, "bartMachine/bartMachineRegressionMultThread"), "[D", "getGibbsSamplesSigsqs")
+                       rJava::.jnew("java/lang/Integer", 7L), rJava::.jnew("java/lang/Double", fold_prior))
+    rJava::.jcast(rJava::.jcall(build_fold, "Ljava/lang/Object;", "invoke", rJava::.jcast(jb, "java/lang/Object"),
+                         rJava::.jarray(build_args, "java/lang/Object")), "bartMachine/bartMachineRegressionMultThread")
   }
   reference <- build_bart_machine(X[idx, ], y[idx], num_trees = 20, num_burn_in = 200,
-                                  num_iterations_after_burn_in = 500, s_sq_y = "var",
+                                  num_iterations_after_burn_in = 500,
                                   seed = BART_TESTS$seed, run_in_sample = FALSE, verbose = FALSE)
+  fm <- fold_model()
+  expect_identical(rJava::.jcall(fm, "Ljava/lang/Double;", "getSampleVarY")$doubleValue(),
+                   rJava::.jcall(reference$java_bart_machine, "Ljava/lang/Double;", "getSampleVarY")$doubleValue())
   ref_mean <- mean(get_sigsqs(reference))
-  # as runKFoldCV builds its fold models
-  ratio_fixed <- mean(fold_sigsqs()) / ref_mean
+  ratio_fixed <- mean(tail(rJava::.jcall(fm, "[D", "getGibbsSamplesSigsqs"), 500)) / ref_mean
   expect_gt(ratio_fixed, 0.75)
   expect_lt(ratio_fixed, 1.33)
+})
+
+test_that("k_fold_cv computes each fold model's sigma^2 prior as build_bart_machine does on the fold's rows", {
+  # before 1.4.5 every fold model of a regression set its prior from var(y) of its rows, ignoring s_sq_y and sig_sq_est
+  set.seed(BART_TESTS$seed)
+  n <- 120
+  X <- data.frame(x1 = runif(n), x2 = rnorm(n), f = factor(sample(c("a", "b", "c"), n, replace = TRUE)))
+  y <- 5 * X$x1 + X$x2 + 2 * (X$f == "b") + rnorm(n)
+  folds <- rep(1 : 3, length.out = n)
+  Xpre <- as.data.frame(bartMachine:::pre_process_training_data(X)$data) #as k_fold_cv passes X to build_bart_machine
+  quick <- list(num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 5, run_in_sample = FALSE, verbose = FALSE)
+  sample_var_y <- function(b) rJava::.jcall(b$java_bart_machine, "Ljava/lang/Double;", "getSampleVarY")$doubleValue()
+  for (setting in list(list(), list(s_sq_y = "var"), list(sig_sq_est = 2))) {
+    template <- do.call(build_bart_machine, c(list(X = Xpre, y = y), quick, setting))
+    folds_est <- bartMachine:::fold_sample_var_y_estimates(template, folds, 3)
+    reference <- vapply(1 : 3, function(fold) {
+      sample_var_y(do.call(build_bart_machine, c(list(X = X[folds != fold, ], y = y[folds != fold]), quick, setting)))
+    }, numeric(1))
+    expect_identical(folds_est, reference)
+  }
+  # a given sig_sq_est (on the scale of y) is used by the model, not only stored (it was ignored before 1.4.5), and kept by duplicates
+  b <- do.call(build_bart_machine, c(list(X = X, y = y, sig_sq_est = 2), quick))
+  expect_equal(sample_var_y(b), 2 / diff(range(y))^2)
+  expect_true(b$sig_sq_est_given)
+  expect_equal(sample_var_y(bartMachine:::bart_machine_duplicate(b)), 2 / diff(range(y))^2)
+  # runKFoldCV needs one prior per fold
+  expect_error(rJava::.jcall(b$java_bart_machine, "[D", "runKFoldCV", rJava::.jarray(as.integer(folds)), 3L,
+                             rJava::.jarray(c(0.1, 0.1))), "one estimate per fold")
+})
+
+test_that("the permutation builds of a regression estimate the sigma^2 prior from their (permuted) data as R's lm does", {
+  # the builds on permuted data of var_selection_by_permute and cov_importance_test (run in Java) used the sample
+  # variance of y for their prior whatever s_sq_y; with s_sq_y = "mse" they now use the MSE of the OLS fit to their
+  # data, as build_bart_machine would (and the builds on the model's own data use the model's estimate)
+  set.seed(BART_TESTS$seed)
+  n <- 100
+  X <- data.frame(x1 = runif(n), x2 = rnorm(n), x3 = runif(n), f = factor(sample(c("a", "b", "c"), n, replace = TRUE)))
+  X$x4 <- 2 * X$x1 - X$x3 #aliased: lm drops it
+  y <- 3 * X$x1 + X$x2^2 + rnorm(n)
+  ols_java <- function(b, impute) {
+    jb <- b$java_bart_machine
+    methods <- rJava::.jcall(rJava::.jcall(jb, "Ljava/lang/Class;", "getClass"), "[Ljava/lang/reflect/Method;", "getDeclaredMethods")
+    ols <- Filter(function(m) rJava::.jcall(m, "S", "getName") == "olsResidualVarianceOfTransformedY", methods)[[1]]
+    rJava::.jcall(ols, "V", "setAccessible", TRUE)
+    mm <- b$model_matrix_training_data
+    data <- rJava::.jnew("java/util/ArrayList")
+    for (i in seq_len(nrow(mm))) {
+      rJava::.jcall(data, "Z", "add", rJava::.jcast(rJava::.jarray(as.numeric(mm[i, ])), "java/lang/Object"))
+    }
+    args <- list(rJava::.jcast(data, "java/lang/Object"), rJava::.jnew("java/lang/Boolean", impute), rJava::.jnull("java/lang/Double"))
+    rJava::.jcall(rJava::.jcall(ols, "Ljava/lang/Object;", "invoke", rJava::.jcast(jb, "java/lang/Object"),
+                                rJava::.jarray(args, "java/lang/Object")), "D", "doubleValue")
+  }
+  for (missing in c("none", "omit", "impute")) {
+    Xc <- X
+    if (missing != "none") {
+      Xc$x2[sample(n, 10)] <- NA
+      Xc$x3[sample(n, 8)] <- NA
+    }
+    b <- bartMachine(Xc, y, num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 5, verbose = FALSE,
+                     use_missing_data = missing != "none", impute_missingness_with_x_j_bar_for_lm = missing == "impute")
+    expect_equal(ols_java(b, missing == "impute"),
+                 rJava::.jcall(b$java_bart_machine, "Ljava/lang/Double;", "getSampleVarY")$doubleValue(), tolerance = 1e-12)
+  }
+  expect_true(bartMachine:::permutation_builds_estimate_mse(b))
+  expect_false(bartMachine:::permutation_builds_estimate_mse(
+    bartMachine(X, y, num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 5, verbose = FALSE, s_sq_y = "var")))
+  expect_false(bartMachine:::permutation_builds_estimate_mse(
+    bartMachine(X, y, num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 5, verbose = FALSE, sig_sq_est = 1)))
 })
 
 test_that("a seeded model does not depend on R's generator (no tables of draws are made in R)", {

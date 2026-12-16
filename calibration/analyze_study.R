@@ -151,15 +151,22 @@ for (section in real_sections) {
 
 # bartMachine's missing-data handling, reported apart from the comparisons (which all use mean-imputed data in
 # bench-missing, since no other method handles missing values)
-mh <- d[d$metric %in% c("rel_rmse_missing_handling", "cov_pi_y_missing_handling"), ]
+mh_metrics <- c("rel_rmse_missing_handling", "cov_pi_y_missing_handling", "rel_brier_missing_handling",
+  "rel_log_loss_missing_handling")
+mh <- d[d$metric %in% mh_metrics, ]
 if (nrow(mh)) {
   emit("## bartMachine's missing-data handling")
   emit("")
   emit("bartMachine with `use_missing_data = TRUE` on the data with missing values, against bartMachine on the",
-    " mean-imputed data that every comparison in bench-missing uses. `rel_rmse_missing_handling` below 1 means the",
-    " handling is more accurate than imputation; `cov_pi_y_missing_handling` is its 95% prediction-interval coverage.")
+    " mean-imputed data that every comparison in bench-missing uses. `rel_rmse_missing_handling` (regression) and",
+    " `rel_brier_missing_handling` / `rel_log_loss_missing_handling` (classification) below 1 mean the handling is",
+    " more accurate than imputation; `cov_pi_y_missing_handling` is its 95% prediction-interval coverage. Datasets",
+    " named `_MCAR`, `_MAR`, `_MNAR_self` (a value more likely missing the higher it is) and `_MNAR_y` (more likely",
+    " missing the higher the response) have missingness added to complete data; the others have real missing values",
+    " (see `bench_missing()` in run_study.R).")
   emit("")
-  table_of(mh, c("rel_rmse_missing_handling", "cov_pi_y_missing_handling"), by = c("setting", "n"))
+  table_of(mh, mh_metrics[1:2], by = c("setting", "n"))
+  table_of(mh, mh_metrics[3:4], by = c("setting", "n"))
 }
 
 # ---- other BART packages (competitors.R): reported only, never gated ----

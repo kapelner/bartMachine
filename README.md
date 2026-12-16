@@ -207,6 +207,10 @@ Classification and prediction batches with fewer than 1,000 records always use t
 
 (At least under GNU/Linux) even if you set `set_bart_machine_num_cores(1)`, CPU usage per process can be much larger than 100% (reaching at times 200% or 300%). This can lead to CPU overloading, especially if you run multiple bartMachines in parallel (for example, if you use the [SuperLearner](https://cran.r-project.org/web/packages/SuperLearner/) package and use parallelization). This seems to be a consequence of the garbage collector. One way to avoid this problem is to issue `Sys.setenv(JAVA_TOOL_OPTIONS = "-XX:ParallelGCThreads=1")` *before* invoking `library(bartMachine)`. (If you use a cluster, for example a SNOW cluster, you will want to do this in the slaves too, for example `clusterEvalQ(the_name_of_your_cluster, {Sys.setenv(JAVA_TOOL_OPTIONS = "-XX:ParallelGCThreads=1")})`).
 
+#### Number of chains for large n
+
+When the training set is large, prefer several MCMC chains with fewer draws each to one long chain. Tan, Ronen, Saarinen & Yu ([2024](https://doi.org/10.48550/arXiv.2406.19958)) show that the number of iterations the BART sampler needs to reach the region of high posterior probability grows with n, and in their simulations splitting a fixed budget of posterior draws among 2 to 10 chains (each with its own burn-in) lowered the RMSE and improved credible-interval coverage, more so as n grew. In bartMachine, set `num_chains` in `bartMachine()` and keep `num_iterations_after_burn_in`, which is the total number of draws over all chains, e.g. `bartMachine(X, y, num_chains = 8, seed = 1)`. Every chain repeats the `num_burn_in` burn-in iterations, so chains beyond the number of cores add build time. With a `seed` and `num_chains` the model is the same for any number of cores, and `dispersed_starts = TRUE` starts the chains from different trees. By default there is one chain per core, as before.
+
 #### Benchmarks
 
 v1.4.2 to v1.4.1.1

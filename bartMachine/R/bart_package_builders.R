@@ -315,37 +315,21 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	}
 	
   	##estimate sigma^2 to be given to the BART model
-	if (is.null(sig_sq_est)){
-		if (pred_type == "regression"){		
-			y_range = max(y) - min(y)
-			y_trans = (y - min(y)) / y_range - 0.5
-			if (s_sq_y == "mse"){
-				X_for_lm = as.data.frame(model_matrix_training_data)[1 : (ncol(model_matrix_training_data) - 1)]
-				if (impute_missingness_with_x_j_bar_for_lm){
-					X_for_lm = imputeMatrixByXbarjContinuousOrModalForBinary(X_for_lm, X_for_lm)
-				}
-				else if (nrow(na.omit(X_for_lm)) == 0){
-					stop("The data does not have enough full records to estimate a naive prediction error. Please rerun with \"impute_missingness_with_x_j_bar_for_lm\" set to true.")
-				}
-				mod = lm(y_trans ~ ., X_for_lm)
-				mse = var(mod$residuals)
-				sig_sq_est = as.numeric(mse)
-				.jcall(java_bart_machine, "V", "setSampleVarY", sig_sq_est)
-			} else if (s_sq_y == "var"){
-				sig_sq_est = as.numeric(var(y_trans))
-				.jcall(java_bart_machine, "V", "setSampleVarY", sig_sq_est)
-			} else { #if it's not a valid flag, throw an error
-				stop("s_sq_y must be \"mse\" or \"var\"", call. = FALSE)
-			}
-			sig_sq_est = sig_sq_est * y_range^2		
-			if (verbose){
+	sig_sq_est_given = !is.null(sig_sq_est)
+	if (pred_type == "regression"){
+		#the estimate on the scale of the transformed response; a sig_sq_est the user passes is on the scale of y
+		#(as the sig_sq_est of a model is), so it is transformed with this y's range
+		sample_var_y_obj = estimate_sample_var_y(model_matrix_training_data[, 1 : (ncol(model_matrix_training_data) - 1), drop = FALSE],
+				y, s_sq_y, sig_sq_est, impute_missingness_with_x_j_bar_for_lm)
+		.jcall(java_bart_machine, "V", "setSampleVarY", sample_var_y_obj$sample_var_y)
+		sig_sq_est = sample_var_y_obj$sig_sq_est
+		if (verbose){
+			if (sig_sq_est_given){
+				cat("bartMachine using previous sigsq estimated...\n")
+			} else {
 				cat("bartMachine sigsq estimated...\n") #only print for regression
 			}
-		}		
-	} else {
-		if (verbose){
-			cat("bartMachine using previous sigsq estimated...\n")
-		}		
+		}
 	}
 
 	
@@ -491,6 +475,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			s_sq_y = s_sq_y,
 			run_in_sample = run_in_sample,
 			sig_sq_est = sig_sq_est,
+			sig_sq_est_given = sig_sq_est_given,
 			time_to_build = Sys.time() - t0,
 			cov_prior_vec = cov_prior_vec,
 			interaction_constraints = interaction_constraints,
@@ -616,6 +601,8 @@ bart_machine_duplicate = function(bart_machine, X = NULL, y = NULL, cov_prior_ve
 		mh_prob_steps = bart_machine$mh_prob_steps, #only the first two matter
 		run_in_sample = run_in_sample,
 		s_sq_y =  bart_machine$s_sq_y, # "mse" or "var"
+		#an estimate of sigma^2 the user gave is kept (otherwise it is estimated again on the duplicate's data)
+		sig_sq_est = if (isTRUE(bart_machine$sig_sq_est_given)) bart_machine$sig_sq_est else NULL,
 		cov_prior_vec = cov_prior_vec,
 		use_missing_data = bart_machine$use_missing_data,
 		covariates_to_permute = covariates_to_permute, #PRIVATE
@@ -805,6 +792,41 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 }
 
 ##private function for filling in missing data with averages for cont. vars and modes for cat. vars
+##private: the data-based estimate of sigma^2 that sets the prior on the error variance (hyper_lambda) of a regression model,
+##on the scale of the transformed response y_trans = (y - min(y)) / (max(y) - min(y)) - 0.5 that the Java engine fits.
+##X_for_lm is the model matrix the model trains on (without the response). It is the MSE of the OLS regression of
+##y_trans on X_for_lm if s_sq_y is "mse" and the sample variance of y_trans if s_sq_y is "var"; a given sig_sq_est (on the
+##scale of y) is used as is. build_bart_machine calls this on its training data and k_fold_cv on each fold's training
+##rows, so a fold model's prior is computed exactly as that of a model built on those rows. Returns the estimate on
+##the transformed scale (sample_var_y) and on the scale of y (sig_sq_est).
+estimate_sample_var_y = function(X_for_lm, y, s_sq_y, sig_sq_est = NULL, impute_missingness_with_x_j_bar_for_lm = FALSE){
+	y_range = max(y) - min(y)
+	if (!is.null(sig_sq_est)){
+		return(list(sample_var_y = sig_sq_est / y_range^2, sig_sq_est = sig_sq_est))
+	}
+	#the MSE of a linear model cannot be used if p >= n (build_bart_machine sets s_sq_y = "var" then, with a warning)
+	if (ncol(X_for_lm) >= nrow(X_for_lm)){
+		s_sq_y = "var"
+	}
+	y_trans = (y - min(y)) / y_range - 0.5
+	if (s_sq_y == "mse"){
+		X_for_lm = as.data.frame(X_for_lm)
+		if (impute_missingness_with_x_j_bar_for_lm){
+			X_for_lm = imputeMatrixByXbarjContinuousOrModalForBinary(X_for_lm, X_for_lm)
+		}
+		else if (nrow(na.omit(X_for_lm)) == 0){
+			stop("The data does not have enough full records to estimate a naive prediction error. Please rerun with \"impute_missingness_with_x_j_bar_for_lm\" set to true.")
+		}
+		mod = lm(y_trans ~ ., X_for_lm)
+		sample_var_y = as.numeric(var(mod$residuals))
+	} else if (s_sq_y == "var"){
+		sample_var_y = as.numeric(var(y_trans))
+	} else { #if it's not a valid flag, throw an error
+		stop("s_sq_y must be \"mse\" or \"var\"", call. = FALSE)
+	}
+	list(sample_var_y = sample_var_y, sig_sq_est = sample_var_y * y_range^2)
+}
+
 imputeMatrixByXbarjContinuousOrModalForBinary = function(X_with_missing, X_for_calculating_avgs){
 	replacements = vector("list", ncol(X_with_missing))
 	for (j in seq_len(ncol(X_with_missing))){

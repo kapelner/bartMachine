@@ -101,10 +101,19 @@ jobs:
           kvsetkeys l3kernel latex latexconfig lm ltxcmds nameref natbib pdfescape pdftexcmds refcount rerunfilecheck
           stringenc thumbpdf tools uniquecounter upquote url xcolor
 
-      # --compact-vignettes=gs+qpdf needs Ghostscript and qpdf
+      # --compact-vignettes=gs+qpdf needs Ghostscript and qpdf. Retried: an Ubuntu mirror that is briefly out of sync
+      # makes apt exit 100 and would fail the check before R even starts.
       - name: Install Ghostscript and qpdf (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ghostscript qpdf
+        run: |
+          for attempt in 1 2 3; do
+            if sudo apt-get update -o Acquire::Retries=3 && sudo apt-get install -y -o Acquire::Retries=3 ghostscript qpdf; then
+              exit 0
+            fi
+            echo "::warning::apt failed (attempt $attempt of 3); retrying in 30 s"
+            sleep 30
+          done
+          exit 1
 
       - name: Install Ghostscript and qpdf (macOS)
         if: runner.os == 'macOS'
@@ -171,10 +180,19 @@ jobs:
           kvsetkeys l3kernel latex latexconfig lm ltxcmds nameref natbib pdfescape pdftexcmds refcount rerunfilecheck
           stringenc thumbpdf tools uniquecounter upquote url xcolor
 
-      # --compact-vignettes=gs+qpdf needs Ghostscript and qpdf
+      # --compact-vignettes=gs+qpdf needs Ghostscript and qpdf. Retried: an Ubuntu mirror that is briefly out of sync
+      # makes apt exit 100 and would fail the check before R even starts.
       - name: Install Ghostscript and qpdf (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ghostscript qpdf
+        run: |
+          for attempt in 1 2 3; do
+            if sudo apt-get update -o Acquire::Retries=3 && sudo apt-get install -y -o Acquire::Retries=3 ghostscript qpdf; then
+              exit 0
+            fi
+            echo "::warning::apt failed (attempt $attempt of 3); retrying in 30 s"
+            sleep 30
+          done
+          exit 1
 
       - name: Install Ghostscript and qpdf (macOS)
         if: runner.os == 'macOS'
@@ -235,10 +253,19 @@ jobs:
           kvsetkeys l3kernel latex latexconfig lm ltxcmds nameref natbib pdfescape pdftexcmds refcount rerunfilecheck
           stringenc thumbpdf tools uniquecounter upquote url xcolor
 
-      # --compact-vignettes=gs+qpdf needs Ghostscript and qpdf
+      # --compact-vignettes=gs+qpdf needs Ghostscript and qpdf. Retried: an Ubuntu mirror that is briefly out of sync
+      # makes apt exit 100 and would fail the check before R even starts.
       - name: Install Ghostscript and qpdf (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ghostscript qpdf
+        run: |
+          for attempt in 1 2 3; do
+            if sudo apt-get update -o Acquire::Retries=3 && sudo apt-get install -y -o Acquire::Retries=3 ghostscript qpdf; then
+              exit 0
+            fi
+            echo "::warning::apt failed (attempt $attempt of 3); retrying in 30 s"
+            sleep 30
+          done
+          exit 1
 
       - name: Install Ghostscript and qpdf (macOS)
         if: runner.os == 'macOS'

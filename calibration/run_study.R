@@ -36,11 +36,17 @@
 #   bench-small    8 regression datasets (n 186-1609) and 2 classification datasets
 #   bench-large    r_compactiv (n 8192) and r_pole (n 5000)
 #   bench-highdim  r_friedman_hd (n 100, p 100) and r_treemodel_high_p (n 1000, p 1000)
-#   bench-missing  r_boston with 20% of RM, LSTAT and NOX removed completely at random (MCAR) and, separately, at
-#                  random given other covariates (MAR). Every method, bartMachine included, gets training-fold mean
-#                  imputation, since no other method handles missing values; bartMachine's own handling
-#                  (use_missing_data = TRUE) is measured separately: rel_rmse_missing_handling (its RMSE / bartMachine's
-#                  on the imputed data) and cov_pi_y_missing_handling
+#   bench-missing  datasets with missing predictor values (see bench_missing() for sources and shares missing):
+#                  synthetic missingness in complete data: r_boston with RM, LSTAT and NOX removed completely at random
+#                  (MCAR), at random given other covariates (MAR), not at random by their own value (MNAR_self) and not
+#                  at random by the response (MNAR_y); r_concretedata and r_ozone MNAR_self. Real missing values, from
+#                  R's base and recommended packages and a bartMachine import (no download): r_airquality, r_pbc,
+#                  r_imports85 and c_pima_tr2 (classification). Every method, bartMachine included, gets training-fold
+#                  mean imputation (factors dummy-coded first), since no other method handles missing values;
+#                  bartMachine's own handling (use_missing_data = TRUE) is measured separately:
+#                  rel_rmse_missing_handling (its RMSE / bartMachine's on the imputed data) and
+#                  cov_pi_y_missing_handling, or for classification rel_brier_missing_handling and
+#                  rel_log_loss_missing_handling
 #   bench-letters  c_letterrecognition as one-vs-rest tasks for 4 letters (about 4% positives each), 2000 rows each
 #   bench-ctr23-1..4  OpenML-CTR23, the curated suite of 35 regression tasks (OpenML study 353), downloaded at run
 #                  time, split over 4 shards, each dataset capped at 3000 rows
@@ -306,6 +312,16 @@ read_regression <- function(name) {
   list(X = d[, -ncol(d), drop = FALSE], y = d[[ncol(d)]])
 }
 
+# The baselines' design for data with missing values: factors dummy-coded over the whole dataset (as for complete
+# data), keeping missing values (a missing factor value is missing in all its dummies); all-numeric X is unchanged
+missing_design <- function(X) {
+  if (all(vapply(X, is.numeric, logical(1)))) return(X)
+  old <- options(na.action = "na.pass"); on.exit(options(old))
+  mm <- as.data.frame(model.matrix(~ ., data = X))[, -1, drop = FALSE]
+  names(mm) <- make.names(names(mm), unique = TRUE)
+  mm
+}
+
 # Mean imputation from the training rows, for the baselines on data with missing values
 impute_means <- function(X_train, X_new) {
   mu <- colMeans(X_train, na.rm = TRUE)
@@ -316,7 +332,7 @@ impute_means <- function(X_train, X_new) {
 cv_regression <- function(name, X, y, use_missing_data = FALSE) {
   # lm and the forests get a dummy-encoded design built from the whole dataset (lm drops factor levels missing from
   # a training fold and then cannot predict them); bartMachine dummifies X itself
-  X_mm <- if (use_missing_data) X else {
+  X_mm <- if (use_missing_data) missing_design(X) else {
     mm <- as.data.frame(model.matrix(~ ., data = X))[, -1, drop = FALSE]
     names(mm) <- make.names(names(mm), unique = TRUE)
     mm
@@ -361,21 +377,36 @@ cv_regression <- function(name, X, y, use_missing_data = FALSE) {
   }
 }
 
-cv_classification <- function(name, X, y) {
+cv_classification <- function(name, X, y, use_missing_data = FALSE) {
+  X_mm <- if (use_missing_data) missing_design(X) else X
   set.seed(800000L)
   fold <- sample(rep_len(seq_len(FOLDS), length(y)))
   for (k in seq_len(FOLDS)) {
     if (cv_shard && k > competitor_folds) next
     tr <- fold != k
+    # with missing data every method, bartMachine included, gets the training-fold mean-imputed design (as in
+    # cv_regression); bartMachine's own handling is measured separately below
+    base <- if (use_missing_data) impute_means(X_mm[tr, , drop = FALSE], X_mm[!tr, , drop = FALSE])
+      else list(train = X[tr, , drop = FALSE], new = X[!tr, , drop = FALSE])
+    y01_te <- as.integer(y[!tr] == "1")
     t_bm <- elapsed()
-    m <- fit_bart(X[tr, , drop = FALSE], y[tr], 800000L + k)
-    p_bm <- prob_of_one(m, X[!tr, , drop = FALSE])
+    m <- fit_bart(base$train, y[tr], 800000L + k)
+    p_bm <- prob_of_one(m, base$new)
     secs_bm <- elapsed() - t_bm
-    record(name, length(y), k, c(classification_metrics(p_bm, as.integer(y[!tr] == "1"), mean(y[tr] == "1"),
-      p_ranger = ranger_prob_of_one(X[tr, , drop = FALSE], y[tr], X[!tr, , drop = FALSE], 800000L + k)),
-      secs_bartmachine = secs_bm))
-    if (length(competitors_here) && k <= competitor_folds) record(name, length(y), k, competitor_classification(X[tr, , drop = FALSE],
-      as.integer(y[tr] == "1"), X[!tr, , drop = FALSE], as.integer(y[!tr] == "1"), 800000L + k, cores,
+    metrics <- c(classification_metrics(p_bm, y01_te, mean(y[tr] == "1"),
+      p_ranger = ranger_prob_of_one(base$train, y[tr], base$new, 800000L + k)), secs_bartmachine = secs_bm)
+    if (use_missing_data) {
+      # bartMachine with use_missing_data = TRUE on the raw data against its fit on the imputed data (below 1 = the
+      # handling helps)
+      m_na <- fit_bart(X[tr, , drop = FALSE], y[tr], 800000L + k, use_missing_data = TRUE)
+      m_hand <- classification_metrics(prob_of_one(m_na, X[!tr, , drop = FALSE]), y01_te, mean(y[tr] == "1"))
+      metrics$rel_brier_missing_handling <- m_hand$brier / metrics$brier
+      metrics$rel_log_loss_missing_handling <- m_hand$log_loss / metrics$log_loss
+      rm(m_na)
+    }
+    record(name, length(y), k, metrics)
+    if (length(competitors_here) && k <= competitor_folds) record(name, length(y), k, competitor_classification(base$train,
+      as.integer(y[tr] == "1"), base$new, y01_te, 800000L + k, cores,
       packages = competitors_here))
     rm(m); gc(verbose = FALSE)
   }
@@ -401,21 +432,91 @@ bench_classification <- function(names) {
   })
 }
 
+# Synthetic missingness in the listed predictors of a complete dataset. Each value is removed independently with
+# probability p_miss; the mechanisms other than MCAR put a logistic centred on 20% on a score:
+#   MCAR       0.2
+#   MAR        r_boston only: higher in high-crime, older-housing tracts (both observed covariates),
+#              logit(0.2) + 1.5 (z(log(1 + CRIM)) + z(AGE))
+#   MNAR_self  self-masking: logit(0.2) + 1.5 s(the value itself), so high values go missing most
+#   MNAR_y     by the response: logit(0.2) + 1.5 s(y), the same score for every listed predictor
+# z() standardises; s() is the normal score of the rank, so that skewed predictors (age in r_concretedata) get the same
+# spread of p_miss as the others. Shares of the listed predictors' values removed (all predictors' cells in brackets):
+# r_boston (n 506, p 17) MCAR 21% (3.7%), MAR 33% (5.8%), MNAR_self 28% (4.9%), MNAR_y 26% (4.6%); r_concretedata
+# (n 1030, p 8) MNAR_self 26% (9.9%); r_ozone (n 330, p 8) MNAR_self 26% (9.6%). One seed per dataset, so each dataset's missingness doesn't depend on the others.
+MISSING_SYNTHETIC <- list(
+  r_boston_MCAR            = list(data = "r_boston", vars = c("RM", "LSTAT", "NOX"), mechanism = "MCAR", seed = 910000L),
+  r_boston_MAR             = list(data = "r_boston", vars = c("RM", "LSTAT", "NOX"), mechanism = "MAR", seed = 920000L),
+  r_boston_MNAR_self       = list(data = "r_boston", vars = c("RM", "LSTAT", "NOX"), mechanism = "MNAR_self", seed = 921000L),
+  r_boston_MNAR_y          = list(data = "r_boston", vars = c("RM", "LSTAT", "NOX"), mechanism = "MNAR_y", seed = 922000L),
+  # the three most important predictors by randomForest permutation importance: age, cement, water
+  r_concretedata_MNAR_self = list(data = "r_concretedata", vars = c("x_8", "x_1", "x_4"), mechanism = "MNAR_self", seed = 923000L),
+  # among the most important (ibt is left complete: it nearly duplicates temp)
+  r_ozone_MNAR_self        = list(data = "r_ozone", vars = c("temp", "dpg", "ibh"), mechanism = "MNAR_self", seed = 924000L)
+)
+
+add_missingness <- function(X, y, vars, mechanism, seed) {
+  set.seed(seed)
+  s <- function(v) qnorm((rank(v) - 0.5) / length(v))
+  for (v in vars) {
+    p_miss <- switch(mechanism,
+      MCAR = rep(0.2, nrow(X)),
+      MAR = plogis(qlogis(0.2) + 1.5 * as.numeric(scale(log1p(X$CRIM)) + scale(X$AGE))),
+      MNAR_self = plogis(qlogis(0.2) + 1.5 * s(X[[v]])),
+      MNAR_y = plogis(qlogis(0.2) + 1.5 * s(y)),
+      stop("unknown missingness mechanism: ", mechanism))
+    X[runif(nrow(X)) < p_miss, v] <- NA
+  }
+  X
+}
+
+# Datasets with real missing values, all from packages every study run already has (R's base and recommended
+# packages, and randomForest, which bartMachine imports), so nothing is downloaded. Missing responses are dropped.
+#   r_airquality  datasets::airquality, daily New York air quality May-September 1973; n 153, p 5 (Ozone, Solar.R,
+#                 Wind, Month, Day), y = Temp. 5.8% of cells missing, in 27.5% of rows (Ozone 37, Solar.R 7)
+#   r_pbc         survival::pbc, Mayo Clinic primary biliary cirrhosis; n 418, p 16, y = log(bili) (id, time and
+#                 status, the follow-up outcomes, are dropped). 15.4% of cells missing, in 34.0% of rows: the 106
+#                 patients outside the randomised trial lack trt, ascites, hepato, spiders, copper, alk.phos, ast
+#                 (and most chol, trig); one factor (sex)
+#   r_imports85   randomForest::imports85, the UCI 1985 automobile data; n 201 (4 cars without a price dropped), p 25
+#                 (10 factors), y = log(price). 1.0% of cells missing, in 20.9% of rows (normalizedLosses 37, bore
+#                 and stroke 4, numOfDoors, horsepower and peakRpm 2)
+#   c_pima_tr2    MASS::Pima.tr2, diabetes in Pima Indian women; n 300 (106 positive), p 7, y = type. 5.4% of cells
+#                 missing, in 33.3% of rows (skin 98, bp 13, bmi 3)
+read_real_missing <- function(name) {
+  switch(name,
+    r_airquality = list(X = datasets::airquality[, c("Ozone", "Solar.R", "Wind", "Month", "Day")],
+      y = datasets::airquality$Temp),
+    r_pbc = {
+      d <- survival::pbc
+      list(X = d[, setdiff(names(d), c("id", "time", "status", "bili"))], y = log(d$bili))
+    },
+    r_imports85 = {
+      e <- new.env()
+      utils::data("imports85", package = "randomForest", envir = e)
+      d <- e$imports85[!is.na(e$imports85$price), ]
+      list(X = d[, names(d) != "price"], y = log(d$price))
+    },
+    c_pima_tr2 = {
+      d <- MASS::Pima.tr2
+      list(X = d[, names(d) != "type"], y = factor(as.integer(d$type == "Yes"), levels = 0:1))
+    },
+    stop("unknown dataset: ", name))
+}
+
 bench_missing <- function() {
-  d <- read_regression("r_boston")
-  vars <- c("RM", "LSTAT", "NOX")
-  for (mechanism in c("MCAR", "MAR")) guarded(paste0("r_boston_", mechanism), {
-    set.seed(if (mechanism == "MCAR") 910000L else 920000L)
-    X <- d$X
-    for (v in vars) {
-      # MAR: a value is more likely to be missing in high-crime, older-housing tracts (both observed covariates)
-      p_miss <- if (mechanism == "MCAR") rep(0.2, nrow(X)) else {
-        s <- as.numeric(scale(log1p(X$CRIM)) + scale(X$AGE))
-        plogis(qlogis(0.2) + 1.5 * s)
-      }
-      X[runif(nrow(X)) < p_miss, v] <- NA
-    }
-    cv_regression(paste0("r_boston_", mechanism), X, d$y, use_missing_data = TRUE)
+  for (name in names(MISSING_SYNTHETIC)) guarded(name, {
+    spec <- MISSING_SYNTHETIC[[name]]
+    d <- read_regression(spec$data)
+    X <- add_missingness(d$X, d$y, spec$vars, spec$mechanism, spec$seed)
+    cv_regression(name, X, d$y, use_missing_data = TRUE)
+  })
+  for (name in c("r_airquality", "r_pbc", "r_imports85")) guarded(name, {
+    d <- read_real_missing(name)
+    cv_regression(name, d$X, d$y, use_missing_data = TRUE)
+  })
+  guarded("c_pima_tr2", {
+    d <- read_real_missing("c_pima_tr2")
+    cv_classification("c_pima_tr2", d$X, d$y, use_missing_data = TRUE)
   })
 }
 

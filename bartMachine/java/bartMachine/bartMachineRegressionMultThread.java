@@ -1402,6 +1402,11 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		this.sample_var_y = sample_var_y;
 	}
 	
+	/** @return the estimate of the variance of the transformed response that sets the prior on the error variance (null if none was set) */
+	public Double getSampleVarY(){
+		return sample_var_y;
+	}
+	
 	public void setAlpha(double alpha){
 		this.alpha = alpha;
 	}
@@ -1582,9 +1587,12 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	 * Create, configure, and build a single-core BART model on the given data (with the given seed, if not null). 
 	 * Every draw is made directly from the build's own generator, so the variance of a build on fewer records (e.g. a 
 	 * cross-validation fold) is drawn with its own degrees of freedom nu + n_fold.
+	 * 
+	 * @param sampleVarY	The estimate of the variance of the transformed response that sets the prior on the error variance 
+	 * 						(see {@link #setSampleVarY}), or null to have the build use the sample variance of its transformed response
 	 */
 	private bartMachineRegressionMultThread buildPermuteBartMachine(
-			ArrayList<double[]> data, int numTrees, int numBurnIn, int numTotal, Integer buildSeed) {
+			ArrayList<double[]> data, int numTrees, int numBurnIn, int numTotal, Integer buildSeed, Double sampleVarY) {
 		bartMachineRegressionMultThread bart = new bartMachineRegressionMultThread();
 		bart.setNumCores(1);
 		bart.setNumTrees(numTrees);
@@ -1603,6 +1611,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		bart.setDispersedStarts(dispersed_starts);
 		if (buildSeed != null) bart.setSeed(buildSeed);
 		if (cov_split_prior != null) bart.setCovSplitPrior(cov_split_prior);
+		if (sampleVarY != null) bart.setSampleVarY(sampleVarY);
 		bart.setVerbose(false);
 		bart.setData(data);
 		bart.Build();
@@ -1645,11 +1654,17 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	 * @param numPermuteSamples   number of permutation builds (rows 1..)
 	 * @param numTreesForPermute  trees per permutation build
 	 * @param type                "splits" or "trees"
+	 * @param mseForPermuted      whether this model's prior on the error variance is set from the MSE of an OLS fit
+	 *                            (s_sq_y = "mse" in R, see {@link #olsResidualVarianceOfTransformedY}): then the prior of 
+	 *                            every build on permuted data is set in the same way from that data, as R's build_bart_machine
+	 *                            would; otherwise every build uses this model's estimate (the sample variance of the
+	 *                            transformed y or a given estimate, neither of which a permutation of y changes)
+	 * @param imputeForOls        impute_missingness_with_x_j_bar_for_lm of this model (used only if mseForPermuted)
 	 * @return                    (numPermuteSamples+1) × p matrix
 	 */
 	public double[][] runVarImportancePermutations(
 			int numRepsForAvg, int numPermuteSamples,
-			int numTreesForPermute, String type) {
+			int numTreesForPermute, String type, boolean mseForPermuted, boolean imputeForOls) {
 
 		final int burnIn = Math.min(num_gibbs_burn_in, 250);
 		final int total  = burnIn + Math.max(100, num_gibbs_total_iterations - num_gibbs_burn_in);
@@ -1664,15 +1679,18 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 			tasks.add(() -> {
 				Integer buildSeed = seedPermutationTask(bi);
 				ArrayList<double[]> data;
+				//the builds on the data of this model use its prior on the error variance
+				Double sampleVarY = sample_var_y;
 				if (bi < numRepsForAvg) {
 					data = new ArrayList<>(X_y);
 				} else {
 					double[] yPerm = yOrig.clone();
 					shuffleArray(yPerm);
 					data = buildPermutedXy(yPerm);
+					if (mseForPermuted) sampleVarY = olsResidualVarianceOfTransformedY(data, imputeForOls, sample_var_y);
 				}
 				bartMachineRegressionMultThread bart =
-						buildPermuteBartMachine(data, numTreesForPermute, burnIn, total, buildSeed);
+						buildPermuteBartMachine(data, numTreesForPermute, burnIn, total, buildSeed, sampleVarY);
 				results[bi] = bart.getAttributeProps(type);
 				return null;
 			});
@@ -1700,9 +1718,12 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	 *
 	 * @param colsToPermute  0-based column indices to permute; empty = permute y
 	 * @param numSamples     number of permutation samples
+	 * @param mseForPermuted whether the prior on the error variance of every build is set from the MSE of an OLS fit to 
+	 *                       its permuted data (see {@link #runVarImportancePermutations}); otherwise every build uses this model's
+	 * @param imputeForOls   impute_missingness_with_x_j_bar_for_lm of this model (used only if mseForPermuted)
 	 * @return               length-numSamples array of pseudo-R² values
 	 */
-	public double[] runCovariateImportancePermutations(int[] colsToPermute, int numSamples) {
+	public double[] runCovariateImportancePermutations(int[] colsToPermute, int numSamples, boolean mseForPermuted, boolean imputeForOls) {
 		final int burnIn = Math.min(num_gibbs_burn_in, 250);
 		final int total  = burnIn + Math.max(100, num_gibbs_total_iterations - num_gibbs_burn_in);
 		final double[] yOrig = extractYOrig();
@@ -1723,8 +1744,9 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 				} else {
 					data = permuteXColumns(colsToPermute);
 				}
+				Double sampleVarY = mseForPermuted ? olsResidualVarianceOfTransformedY(data, imputeForOls, sample_var_y) : sample_var_y;
 				bartMachineRegressionMultThread bart =
-						buildPermuteBartMachine(data, num_trees, burnIn, total, buildSeed);
+						buildPermuteBartMachine(data, num_trees, burnIn, total, buildSeed, sampleVarY);
 				rsqs[si] = computePseudoRsq(bart, yOrig);
 				return null;
 			});
@@ -1741,9 +1763,15 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	 *
 	 * @param foldAssignments  1-based fold label for every training observation (length n)
 	 * @param kFolds           number of folds
+	 * @param foldSampleVarY   for each fold, the estimate of the variance of the transformed response of its training records
+	 *                         that sets the fold model's prior on the error variance (see {@link #setSampleVarY}); computed in R 
+	 *                         as build_bart_machine computes it for a model of those records
 	 * @return                 out-of-fold posterior mean predictions (length n)
 	 */
-	public double[] runKFoldCV(int[] foldAssignments, int kFolds) {
+	public double[] runKFoldCV(int[] foldAssignments, int kFolds, double[] foldSampleVarY) {
+		if (foldSampleVarY.length != kFolds) {
+			throw new IllegalArgumentException("foldSampleVarY must have one estimate per fold (" + kFolds + "), not " + foldSampleVarY.length);
+		}
 		final double[] yhatCV = new double[n];
 
 		int poolSize = Math.min(kFolds, Runtime.getRuntime().availableProcessors());
@@ -1765,7 +1793,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 				//the fold model trains on n_fold < n records and draws its variance directly with df = nu + n_fold
 				bartMachineRegressionMultThread bart =
 						buildPermuteBartMachine(trainData, num_trees,
-								num_gibbs_burn_in, num_gibbs_total_iterations, buildSeed);
+								num_gibbs_burn_in, num_gibbs_total_iterations, buildSeed, foldSampleVarY[foldId - 1]);
 				double[][] testRecords = new double[testIdx.size()][p];
 				for (int k = 0; k < testIdx.size(); k++) {
 					System.arraycopy(X_y.get(testIdx.get(k)), 0, testRecords[k], 0, p);
@@ -1779,5 +1807,109 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		}
 		ParallelTasks.invokeAll(Executors.newFixedThreadPool(poolSize), tasks, "cross-validation fold");
 		return yhatCV;
+	}
+
+	/**
+	 * The sample variance of the residuals of the OLS regression (with intercept) of the transformed response 
+	 * y_trans = (y - min(y)) / (max(y) - min(y)) - 0.5 on the covariates of the given records, i.e. what R's 
+	 * build_bart_machine computes with s_sq_y = "mse" as <code>var(lm(y_trans ~ ., X)$residuals)</code>. As there, records 
+	 * with a missing covariate are omitted or, if imputeForOls, missing covariates are replaced by their column's average
+	 * (and columns with no values are dropped). Aliased columns are dropped as R's lm does (a column is aliased if its 
+	 * norm orthogonal to the columns before it is below 1e-7 of its own norm), so the estimate agrees with R's to rounding. 
+	 * If p >= n, the sample variance of y_trans is returned, as in R.
+	 *
+	 * @param data			The records (covariates then the response)
+	 * @param imputeForOls	Impute missing covariates by their column averages instead of omitting the records
+	 * @param fallback		Returned if no record is complete (R stops then, but this is only reached for permuted data)
+	 * @return				The estimate
+	 */
+	protected Double olsResidualVarianceOfTransformedY(ArrayList<double[]> data, boolean imputeForOls, Double fallback) {
+		int nData = data.size();
+		double yMin = Double.POSITIVE_INFINITY, yMax = Double.NEGATIVE_INFINITY;
+		for (double[] row : data) {
+			yMin = Math.min(yMin, row[p]);
+			yMax = Math.max(yMax, row[p]);
+		}
+		double yRange = yMax - yMin;
+		if (p >= nData) {
+			double[] yTrans = new double[nData];
+			for (int i = 0; i < nData; i++) yTrans[i] = (data.get(i)[p] - yMin) / yRange - 0.5;
+			return StatToolbox.sample_variance(yTrans);
+		}
+		//the covariates of the design and their averages (for imputation)
+		ArrayList<Integer> cols = new ArrayList<>(p);
+		double[] colMeans = new double[p];
+		for (int j = 0; j < p; j++) {
+			double sum = 0;
+			int nObs = 0;
+			for (double[] row : data) {
+				if (!Double.isNaN(row[j])) {
+					sum += row[j];
+					nObs++;
+				}
+			}
+			colMeans[j] = sum / nObs;
+			if (!imputeForOls || nObs > 0) cols.add(j);
+		}
+		ArrayList<double[]> rows = new ArrayList<>(nData);
+		for (double[] row : data) {
+			boolean complete = true;
+			for (int j : cols) {
+				if (Double.isNaN(row[j])) {
+					complete = false;
+					break;
+				}
+			}
+			if (complete || imputeForOls) rows.add(row);
+		}
+		int m = rows.size();
+		if (m == 0) return fallback;
+		int q = cols.size() + 1;
+		//column-major design with the intercept first, as in R's model matrix, and the transformed response
+		double[][] A = new double[q][m];
+		double[] yt = new double[m];
+		for (int i = 0; i < m; i++) {
+			double[] row = rows.get(i);
+			A[0][i] = 1;
+			for (int c = 1; c < q; c++) {
+				double x = row[cols.get(c - 1)];
+				A[c][i] = Double.isNaN(x) ? colMeans[cols.get(c - 1)] : x;
+			}
+			yt[i] = (row[p] - yMin) / yRange - 0.5;
+		}
+		//Householder QR, skipping the columns that are (numerically) linear combinations of the columns before them
+		final double tol = 1e-7;
+		int rank = 0;
+		for (int c = 0; c < q && rank < m; c++) {
+			double[] a = A[c];
+			double origNormSq = 0, normSq = 0;
+			for (int i = 0; i < m; i++) origNormSq += a[i] * a[i];
+			for (int i = rank; i < m; i++) normSq += a[i] * a[i];
+			double norm = Math.sqrt(normSq);
+			if (norm == 0 || norm < tol * Math.sqrt(origNormSq)) continue;
+			//the reflection I - 2 v v' / v'v with v = a[rank..] - alpha e_1 maps a[rank..] to alpha e_1
+			double alpha = a[rank] >= 0 ? -norm : norm;
+			double[] v = new double[m - rank];
+			for (int i = rank; i < m; i++) v[i - rank] = a[i];
+			v[0] -= alpha;
+			double vNormSq = 0;
+			for (double vi : v) vNormSq += vi * vi;
+			for (int c2 = c; c2 < q; c2++) householderReflect(A[c2], v, rank, vNormSq);
+			householderReflect(yt, v, rank, vNormSq);
+			rank++;
+		}
+		//the residuals are Q (0, ..., 0, (Q'y)[rank..]), so their sum of squares is that of (Q'y)[rank..]; their mean is
+		//zero as the design has an intercept
+		double sse = 0;
+		for (int i = rank; i < m; i++) sse += yt[i] * yt[i];
+		return sse / (m - 1);
+	}
+
+	/** Applies the Householder reflection I - 2 v v' / v'v (acting on the entries from <code>from</code> on) to x in place. */
+	private static void householderReflect(double[] x, double[] v, int from, double vNormSq) {
+		double dot = 0;
+		for (int i = 0; i < v.length; i++) dot += v[i] * x[from + i];
+		double f = 2 * dot / vNormSq;
+		for (int i = 0; i < v.length; i++) x[from + i] -= f * v[i];
 	}
 }

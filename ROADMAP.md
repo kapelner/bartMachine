@@ -28,7 +28,7 @@ work).
 | 1.4.5 | Investigate where bartMachine is slower or less accurate (calibration study) | Yes | Ongoing | Low |
 | 1.4.5 | Interoperability with bartMan / bartXViz | Yes, no engine change | Days | Low |
 | 1.4.5 | Depth-decaying tree prior from the theory (Rockova & Saha 2019), only if a study shows a gain | Yes | Days | Low |
-| 1.4.5 | Direct normal and gamma draws instead of the pre-drawn tables; deprecate `num_rand_samps_in_library` | Yes; draws change | Days | Low |
+| 1.4.5 | Direct random draws: rerun the calibration study before release (the draws are done) | Yes; draws change | Days | Low |
 | 1.4.5 | Deprecation warnings for options 2.0.0 drops | Yes, no engine change | Days | Low |
 | 1.4.5 | `bart_machine_export()`: saved Java models in a neutral file 2.0.0 can import | Yes, no engine change | 1-2 weeks | Low-medium |
 | 1.4.5 | Between-chain convergence diagnostics (split R-hat, effective sample size) | Yes, pure R on the existing draws | Days | Low |
@@ -89,23 +89,20 @@ default (number of trees, prior, burn-in) or from the engine. Where the first st
 At 200 trees, bartMachine is 4-50x faster than BART, BayesTree, stochtree and flexBART, and slower than dbarts only:
 
 Investigated on 2026-12-16 by profiling each gap against dbarts (Java Flight Recorder, phase timers, alternating runs).
-The classification and r_treemodel_high_p gaps are fixed in 1.4.5 (see FINISHED.md, including what remains of them).
+The classification and r_treemodel_high_p gaps are fixed in 1.4.5 (see FINISHED.md, including what remains of them),
+and so are two parts of the small-dataset gap below (the deep clones and the repeated forest evaluation in `predict`).
 
 - [ ] **Small regression datasets are about 2x dbarts.** The fixed costs suspected here are small: R preprocessing,
       the transfer to Java and the Java setup take about 50 ms, under 10% of a fit at n = 100, and the conditional
       `gc()` did not fire. The gap is per Gibbs iteration (1.3-1.6x dbarts' CPU) plus garbage collection that does
       not grow with n, which is why it closes by n = 1000:
-    - [ ] Every tree is deep-cloned twice per iteration (`bartMachine_e_gibbs_base.java` SampleTree and the
-          Metropolis-Hastings proposal in `bartMachine_g_mh.java`), 16% of samples. Applying a proposal in place and
-          undoing it on rejection is being prototyped (bit-identity required).
     - [ ] Each leaf's sum of responses is recomputed every iteration (15%). That is inherent, since every tree sees
           new residuals each iteration (dbarts does the same); at most it can be vectorised or fused with building
           the residuals.
-    - [ ] `predict`, `calc_credible_intervals` and `calc_prediction_intervals` each re-evaluate all the kept
-          forests on the same data (about 60 ms at n = 100, 200 ms at n = 506). Cache the last posterior matrix in
-          Java, keyed on the new data; bit-identical. Being implemented.
     - [ ] Garbage collection from keeping the kept forests as node objects: goes away with the C++ port (2.0.0),
           which stores kept trees in flat arrays.
+- [ ] **Whether to export `clear_prediction_cache()`**, which empties the cached posterior and prepared data used by
+      `predict` and the interval functions. Being decided.
 
 #### Accuracy against the other BART packages
 
@@ -150,6 +147,8 @@ data, better in 9-12 of 14 real datasets), but not on classification.
 - [ ] **bartMachineCV's credible intervals for f under-cover at small n:** 0.913-0.938 on sim-highdim, sim-friedman
       n = 250 and sim-step n = 250, against 0.96-0.98 untuned. Check whether CV picks a small k (a weak prior) too
       often; its prediction intervals stay at 0.94-0.97.
+- [ ] **CV fold models use a different sigma^2 prior from the final model:** the folds take lambda from the fold's
+      var(y), while `build_bart_machine` defaults to `s_sq_y = "mse"`. Being fixed.
 - [ ] **sim-heavytail n = 250:** bartMachineCV is 8-16% worse than every package, its worst cell. With t(3) noise
       the folds' RMSE is dominated by outliers; check the chosen k and nu, q.
 
@@ -195,10 +194,7 @@ Every well-specified simulation passes the coverage gate; prediction intervals c
       104% of the uniform count, and 20 bins show the excess sits in the extreme 5% tails (outermost bins 113% and
       109-111%). Share of ranks in the outer 10% at each end: 0.211 against 0.200 (z = 5.5, standard error
       clustered by replicate). Credible intervals for f cover 0.937 against 0.95.
-    - **The pre-drawn tables are ruled out.** Direct draws and a 1,000,000-value table give the same histogram as
-      the 10,000-value tables (difference in the edge share between tables and direct draws -0.0011, 95% CI
-      -0.0031 to +0.0009; homogeneity test p = 0.99; coverage differs by 0.0004). The tables account for at most
-      about 8% of the excess.
+    - The pre-drawn tables are ruled out (at most about 8% of the excess; see FINISHED.md).
     - **sigma^2 is centred but overconfident:** the posterior mean over the true sigma^2 has median 0.997 and the
       true value's mean rank is 0.50, so there is no bias, but the true sigma^2 falls outside the central 95% of
       its draws in about 17% of replicates instead of 5%, in every arm. Caveat: `get_sigsqs` returns only the last
@@ -240,25 +236,9 @@ illustration functions, so the question is only whether these packages can read 
 
 ### Direct random draws instead of the pre-drawn tables
 
-The sampler draws normals and chi-squares by picking entries of two tables of 10,000 values drawn in R before the
-build (`setNormSamples` / `setGammaSamples`, `num_rand_samps_in_library`). The 2026-12-16 calibration rerun showed
-the tables do not cause the U-shaped rank histogram (see "Simulation-based calibration" above), but drawing directly
-is still better: it costs nothing (1.27 s vs 1.28 s per fit in that run), the values are no longer reused hundreds of
-times, the tails are no longer cut off at about ±3.9, and several table bugs disappear with the tables.
+The direct draws are done and the tables removed (see FINISHED.md). Results change for a fixed seed.
 
-- [ ] Draw each standard normal from the chain's own generator (`nextGaussian`), and sigma^2 as
-      (1 / (theta / 2)) / (2 Gamma(k, 1)) with the Gamma drawn by Marsaglia and Tsang's (2000) method (with the
-      boost Gamma(a) = Gamma(a + 1) U^(1/a) for a < 1). The patch used in the calibration rerun does exactly this
-      and its sampler was checked (means and variances over 2 million draws at shapes 0.5, 3 and 127.5).
-- [ ] The initial sigma^2 (`bartMachine_d_init`, shape nu/2) was drawn from the chi-square(n + nu) table whatever
-      shape was passed; with direct draws it uses the shape it is given. Only the starting value changes.
-- [ ] Fixed along the way: k-fold CV fold models drew sigma^2 from the full-data table (df n + nu instead of
-      n_fold + nu); the per-model tables added in 1.4.5 and the issue #63 fallback for reloaded models become
-      unnecessary. Remove the tables, `setNormSamples`, `setGammaSamples` and the `rnorm` / `rchisq` calls in
-      `bart_package_builders.R`; keep the per-model generator and the seeding.
-- [ ] Deprecate `num_rand_samps_in_library`: accepted but ignored, with a warning when set, and removed in 2.0.0.
-- [ ] Results change for a fixed seed (every draw that used a table is now a fresh draw); say so in NEWS. Rerun
-      the calibration study before release and check that accuracy and coverage are unchanged.
+- [ ] Rerun the calibration study before release and check that accuracy and coverage are unchanged. Being rerun.
 
 ### Preparing users for 2.0.0
 
@@ -269,9 +249,9 @@ saved models.
       value, saying they will be ignored from 2.0.0: `use_xoshiro`, the `bartMachine.use_gpu` option (the GPU path is
       removed in 2.0.0 and comes back as CUDA in 3.1.0). Decide case by case for `mem_cache_for_speed`,
       `flush_indices_to_save_RAM` and `serialize`: keep them if the C++ engine still has a use for them (for example,
-      `serialize` could become automatic), otherwise warn. (`num_rand_samps_in_library` is already deprecated by the
-      direct draws above.) `java.parameters` is not a bartMachine argument and is still required in 1.x, so 1.4.5 only
-      documents that 2.0.0 no longer needs it, and 2.0.0 ignores it silently. Update the README's installation section
+      `serialize` could become automatic), otherwise warn. (`num_rand_samps_in_library` was already deprecated with the
+      direct draws; see FINISHED.md.) `java.parameters` is not a bartMachine argument and is still required in 1.x, so
+      1.4.5 only documents that 2.0.0 no longer needs it, and 2.0.0 ignores it silently. Update the README's installation section
       the same way.
 - [ ] **Let users carry saved models over: `bart_machine_export()`.** 2.0.0 cannot read serialized Java models. Add
       `bart_machine_export(bart_machine, file)` that writes everything 2.0.0 needs to predict and summarise without
@@ -283,6 +263,13 @@ saved models.
       1.4.5 predictions on the calibration datasets. Functions that need the training data's per-node indices
       (`node_prediction_training_data_indices`, `get_projection_weights`) may not survive the round trip; document
       which ones do. Without this, anyone with saved fits must refit them.
+
+### Loading models saved by earlier releases
+
+Fixed `serialVersionUID`s and a lenient loader for models saved by 1.3.4-1.4.3 are done (see FINISHED.md).
+
+- [ ] Follow-ups to the lenient loader: an exported helper that upgrades an old model and saves it again, a bound
+      on the session cache of converted models, and test fixtures from a 1.3.x and a 1.4.3 model. Being worked on.
 
 ### Documentation: more chains at large n
 

@@ -122,7 +122,8 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutation_
 		if (use_java) {
 			permutation_samples_of_error = bart_java_call(.jcall(bart_machine$java_bart_machine, "[D",
 					"runCovariateImportancePermutations",
-					.jarray(java_cols), as.integer(num_permutation_samples)), "running the covariate importance permutations")
+					.jarray(java_cols), as.integer(num_permutation_samples), permutation_builds_estimate_mse(bart_machine),
+					isTRUE(bart_machine$impute_missingness_with_x_j_bar_for_lm)), "running the covariate importance permutations")
 		}
 	} else {
 		use_java = FALSE

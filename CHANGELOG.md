@@ -44,11 +44,36 @@ R package (details in `bartMachine/NEWS.md`):
 - Fix: the fold models of `k_fold_cv()` for regression (used by `bartMachineCV()`) drew sigma^2 from the full
   model's chi-squared table (df = nu + n) instead of df = nu + n_fold, so their sigma^2 was far too small. With the
   direct draws they use the right df.
+- Fix: the fold models of `k_fold_cv()` for regression (used by `bartMachineCV()`) set their sigma^2 prior from
+  var(y) of the fold, ignoring `s_sq_y` / `sig_sq_est`, while the returned model uses the MSE of an OLS fit by
+  default; so CV tuned a different model from the one returned. k_fold_cv now computes each fold's estimate in R with
+  the same code as `build_bart_machine()` (new private `estimate_sample_var_y()`, `fold_sample_var_y_estimates()`)
+  and passes it to `runKFoldCV(folds, k, foldSampleVarY)` (bit-identical to a `build_bart_machine()` fit on the fold's
+  rows). On Friedman sim (n = 300), Boston and concrete, default CV RMSE fell 0.5-3% and
+  `bartMachineCV()` picked different nu/q on all three (Boston: nu = 10, q = 0.75 -> nu = 3, q = 0.99), with 0.4-1.2%
+  lower holdout RMSE for the new choices.
+- Fix: a `sig_sq_est` given to `build_bart_machine()` was stored but never sent to Java (the prior used var(y)); it is
+  now used, and kept by `bart_machine_duplicate()` (new model field `sig_sq_est_given`).
+- Fix: the Java permutation builds of `var_selection_by_permute()` / `cov_importance_test()` (regression) used a
+  var(y) prior; with `s_sq_y = "mse"` they now use the OLS MSE of their permuted data (Householder QR in Java,
+  matching R's `lm` including aliased columns and the missing-data options), and the builds on the model's own data
+  use its estimate. `runVarImportancePermutations` / `runCovariateImportancePermutations` take two new arguments.
+  Results change only with the default `s_sq_y = "mse"`. Tests: `tests/testthat/test-regression-fixes.R`.
 - Fix: models saved with `serialize = TRUE` failed to load after any release that changed the Java classes, which
   had no fixed `serialVersionUID`. Every serialized class now has one, set to the value Java computed for it in
   1.4.4, so 1.4.4 models load; a test loads a small model saved by 1.4.4
-  (`tests/testthat/fixtures/bartMachine_1.4.4_serialized.rds`). Models from 1.4.3 or earlier must be rebuilt, and
-  the error now says why.
+  (`tests/testthat/fixtures/bartMachine_1.4.4_serialized.rds`).
+- Models saved by 1.3.4-1.4.3 load through a lenient loader (`LenientDeserializer`, `check_serialization()`): class
+  IDs are rewritten to today's, only reviewed new fields may keep their defaults, 1.4/1.4.1 classification models are
+  refused (the error now leads with that reason), and the converted model must reproduce its saved training fit. The
+  session cache of converted models (keyed by SHA-256 of the saved bytes) is LRU-bounded: at most 10 models and
+  512 MB of saved bytes, always keeping the most recent. New exported `bart_machine_upgrade()` re-caches the Java
+  object in the current format (`.jcache`), so a re-saved model loads without the lenient path; the conversion
+  message points to it. Fixtures saved by 1.3.6, 1.4.3 (regression and classification) and 1.4.1 (classification,
+  refused) with `tests/testthat/fixtures/make_bartMachine_legacy_serialized.R`; tests in `test-serialization-compat.R`
+  (including a re-save loaded in a fresh R process). `predict()`'s help now describes the posterior cache;
+  `clear_prediction_cache()` stays internal (results never depend on the caches and their memory is freed with the
+  model or under memory pressure).
 - `bartMachine()`, `build_bart_machine()` and `bartMachineCV()` gain `num_chains`, which separates the number of MCMC
   chains from the number of cores. With a `seed` and `num_chains`, results are identical for any number of cores.
   When `num_chains` is set, the posterior means are also summed in chunks per chain rather than per core. The
@@ -58,6 +83,11 @@ R package (details in `bartMachine/NEWS.md`):
   so chains start in different places. Each chain draws its starting trees from its own seeded generator, so results
   stay reproducible and, with `num_chains`, identical for any number of cores. The default (`FALSE`) is bit-identical
   to before.
+- docs: `bartMachine()` gains a "Number of chains for large training sets" section and README paragraph recommending
+  `num_chains` over longer single chains at large n (Tan et al. 2024, arXiv:2406.19958); added Tan et al. to
+  `bartMachine()` references and `plot_convergence_diagnostics` to its see-also.
+- tests: `test-downstream-interface.R` guards the model fields, functions and Java tree-node members that bartMan and
+  bartXViz read.
 
 Roadmap (`ROADMAP.md`): grouped by planned release (1.4.5 to 2.0.0), with the 200-tree calibration results, the
 speed investigations against dbarts and their outcomes, and a new 1.7.0 item for storing the kept trees as flat

@@ -1,5 +1,10 @@
 # bartMachine 1.4.5
 
+* Documentation: `?bartMachine` has a new section, "Number of chains for large training sets", and the README a
+  paragraph, recommending several chains (`num_chains`) with fewer draws each over one long chain when n is large,
+  following Tan, Ronen, Saarinen and Yu (2024, arXiv:2406.19958): the sampler needs more iterations as n grows, and
+  splitting a fixed budget of draws among chains lowered the RMSE and improved coverage, more so at larger n. No
+  default changes.
 * Faster model building with many predictors: the list of predictors a node can split on is now kept when a
   proposed tree change is rejected (it was recomputed from the data at every proposal), and it is built without a
   hash set or a data scan for predictors with no tied values. On a dataset with 1000 predictors, fitting is about
@@ -70,12 +75,44 @@
   test with two folds, about a sixth of that of a model built on the same records), which let the trees overfit.
   With the direct draws above, fold models draw sigma^2 with the right degrees of freedom. Classification was not
   affected (its folds are built by `build_bart_machine()`).
+* Fix: in `k_fold_cv()` for regression (and so `bartMachineCV()` and `build_bart_machine_cv()`), every fold model set
+  its prior on the error variance from the sample variance of its responses, whatever `s_sq_y` and `sig_sq_est`, while
+  the model `bartMachineCV()` returns (like any `build_bart_machine()` model) uses by default the MSE of an OLS fit
+  (`s_sq_y = "mse"`), a much tighter prior when the covariates explain much of y. Cross-validation therefore evaluated
+  a different model from the one it chose settings for. Each fold model's prior is now computed from the fold's
+  training rows exactly as `build_bart_machine()` computes it for a model of those rows (same `s_sq_y`, OLS on the
+  same model matrix, same missing-data handling via `impute_missingness_with_x_j_bar_for_lm`; `"var"` if p >= n for
+  the fold). Out-of-fold predictions and the settings `bartMachineCV()` chooses can change (on the Friedman simulation, Boston housing and concrete data the default 5-fold CV RMSE fell by
+  0.5-3%, and `bartMachineCV()` chose different nu/q (and, for Friedman, num_trees) on all three; the newly chosen
+  settings had a 0.4-1.2% lower RMSE on random 80/20 holdouts).
+  Classification has no sigma^2 and is not affected.
+* Fix: a `sig_sq_est` passed to `build_bart_machine()` / `bartMachine()` was stored in the model but not used: the
+  prior was set from the sample variance of y instead. It is now used (it is on the scale of y, like the
+  `sig_sq_est` of a built model), also by every fold model of `k_fold_cv()` and by duplicates the package builds
+  internally. Models built without `sig_sq_est` are unchanged.
+* Fix: for regression, the builds on permuted data of `var_selection_by_permute()` and `cov_importance_test()` (run in
+  Java) set their prior on the error variance from the sample variance of y, while the model being tested (and the R
+  implementations these replaced, which refit with `build_bart_machine()`) use the MSE of an OLS fit by default. With
+  `s_sq_y = "mse"` (the default), each build on permuted data now estimates the MSE of an OLS fit to its own permuted
+  data (computed in Java; agrees with R's `lm` to about 1e-15), and the builds on the model's own data in
+  `var_selection_by_permute()` use the model's estimate. The null distributions of `cov_importance_test()` for a
+  subset of covariates were built with a wider prior than the observed model, which made its p-values too small.
+  Results of these tests for a fixed seed change with the default `s_sq_y`; with `s_sq_y = "var"` or a given
+  `sig_sq_est` they are bit-identical.
 * Fix: models saved with `serialize = TRUE` no longer stop loading after an upgrade. The Java classes had no fixed
   `serialVersionUID`, so Java derived one from the shape of each class and any release that changed a class (this
   one included) could not read models saved by earlier releases; the load failed with a misleading "was not
   serialized" error. The UIDs are now fixed to the values the classes had in 1.4.4, so models saved by 1.4.4 load and
-  give the same predictions. Models saved by 1.4.3 or earlier still cannot be loaded and must be rebuilt;
-  the error now says so and shows Java's reason.
+  give the same predictions.
+* Models saved with `serialize = TRUE` by bartMachine 1.3.4 to 1.4.3 load again: when a model's Java classes have
+  other `serialVersionUID`s, its saved fields are read leniently and the model is converted for the session, with a
+  message. A converted model is used only if it reproduces the fit of the training data saved with it (it then gives
+  the predictions of the saved model). Classification models built by 1.4 or 1.4.1, which those releases fit
+  incorrectly, are refused with an error that says so. Converted models are kept for the session, at most the 10
+  most recently used (and at most 512 MB of saved bytes), so they are not converted at every call.
+* New `bart_machine_upgrade()`: converts a model saved by an older release once and returns it with its Java object
+  saved in the current format, so that saved again (`saveRDS()`) it loads directly from then on. It also makes a
+  model built with `serialize = FALSE` saveable. The message shown when a model is converted points to it.
 * `bartMachine()`, `build_bart_machine()` and `bartMachineCV()` gain `num_chains`, the number of MCMC chains, which
   no longer has to equal the number of cores. The `num_chains` chains run on the cores set by
   `set_bart_machine_num_cores()`, at most one per core at a time. Each chain has its own burn-in and draws

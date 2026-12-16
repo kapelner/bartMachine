@@ -40,6 +40,13 @@ a numeric vector of \code{p_hat}, the best guess as to the probability of the re
 \description{
 Makes a prediction on new data given a fitted BART model for regression or classification.
 }
+\details{
+\code{predict}, \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}} and
+\code{\link{bart_machine_get_posterior}} called with the same model on the same data (equal values) share one evaluation
+of the posterior, so calling several of them is faster; the results are the same as without it. Each model keeps at
+most one such evaluation (at most 10^7 values, 80 MB), which the Java virtual machine frees whenever it needs the
+memory, and which is freed with the model. Nothing needs to be done to manage it.
+}
 \examples{
 #Regression example
 \dontrun{

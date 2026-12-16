@@ -5,7 +5,7 @@
 #' Builds a BART model using a specified set of arguments to \code{build_bart_machine} and estimates the out-of-sample performance by using k-fold cross validation.
 #'
 #' @details
-#' For each fold, a new BART model is trained (using the same set of arguments) and its performance is evaluated on the holdout piece of that fold.
+#' For each fold, a new BART model is trained (using the same set of arguments) and its performance is evaluated on the holdout piece of that fold. For regression, the prior on the error variance of each fold's model is computed from the fold's training rows exactly as \code{build_bart_machine} would compute it for a model of those rows (see \code{s_sq_y}); a \code{sig_sq_est} passed in \code{...} is used as given by every fold's model.
 #' @param X Data frame of predictors. Factors are automatically converted to dummies internally.
 #' @param y Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
 #' @param k_folds Number of folds to cross-validate over. This argument is ignored if \code{folds_vec} is non-null.
@@ -136,8 +136,13 @@ k_fold_cv = function(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...){
 				y = as.numeric(y),
 				run_in_sample = FALSE,
 				verbose = FALSE), args))
+		#the prior on the error variance of each fold model is computed exactly as build_bart_machine computes it for a
+		#model of the fold's training rows (by default from the MSE of an OLS fit to them, see s_sq_y); a sig_sq_est
+		#given in ... is used as given by every fold model, as by the model built on all the data
+		fold_sample_var_ys = fold_sample_var_y_estimates(bart_machine_template, folds_vec, k_folds)
 		yhat_cv = bart_java_call(.jcall(bart_machine_template$java_bart_machine, "[D", "runKFoldCV",
-				.jarray(as.integer(folds_vec)), as.integer(k_folds)), "running the cross-validation")
+				.jarray(as.integer(folds_vec)), as.integer(k_folds), .jarray(as.numeric(fold_sample_var_ys))),
+				"running the cross-validation")
 		y_num = as.numeric(y)
 		L1_err = sum(abs(y_num - yhat_cv))
 		L2_err = sum((y_num - yhat_cv)^2)
@@ -193,4 +198,19 @@ k_fold_cv = function(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...){
 		brier_score = brier_score, log_loss = log_loss, folds = folds_vec)
 	}
 	
+}
+
+##private: for k_fold_cv, the estimate of sigma^2 (on the transformed scale of y) for the prior of each fold model of a
+##regression, computed on the fold's training rows of the model matrix that the fold models train on, with the
+##s_sq_y / sig_sq_est / impute_missingness_with_x_j_bar_for_lm settings of bart_machine (built on all the rows)
+fold_sample_var_y_estimates = function(bart_machine, folds_vec, k_folds){
+	model_matrix = bart_machine$model_matrix_training_data
+	X_for_lm = model_matrix[, 1 : (ncol(model_matrix) - 1), drop = FALSE]
+	y = as.numeric(bart_machine$y)
+	sig_sq_est = if (isTRUE(bart_machine$sig_sq_est_given)) bart_machine$sig_sq_est else NULL
+	vapply(seq_len(k_folds), function(fold){
+		train_idx = which(folds_vec != fold)
+		estimate_sample_var_y(X_for_lm[train_idx, , drop = FALSE], y[train_idx], bart_machine$s_sq_y, sig_sq_est,
+				bart_machine$impute_missingness_with_x_j_bar_for_lm)$sample_var_y
+	}, numeric(1))
 }

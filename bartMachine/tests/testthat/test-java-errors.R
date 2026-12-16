@@ -68,7 +68,7 @@ test_that("a failing chain inside the Java cross-validation and permutation code
 		#the fold models are built with one chain each, so chain 1 fails in every fold
 		err = with_failing_chain("1", tryCatch(
 			bartMachine:::bart_java_call(rJava::.jcall(bart_machine$java_bart_machine, "[D", "runKFoldCV",
-				rJava::.jarray(as.integer(rep(1 : 3, length.out = nrow(d$X)))), 3L), "running the cross-validation"),
+				rJava::.jarray(as.integer(rep(1 : 3, length.out = nrow(d$X)))), 3L, rJava::.jarray(rep(0.05, 3))), "running the cross-validation"),
 			error = identity))
 		msg = conditionMessage(err)
 		expect_match(msg, "Java engine failed while running the cross-validation (in cross-validation fold ", fixed = TRUE)

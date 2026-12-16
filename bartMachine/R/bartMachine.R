@@ -18,7 +18,7 @@
 #' @param debug_log If TRUE, additional information about the model construction are printed to a file in the working directory.
 #' @param run_in_sample If TRUE, in-sample statistics such as \eqn{\hat{f}(x)}, Pseudo-\eqn{R^2}, and RMSE are computed. Setting this to FALSE when not needed can decrease computation time.
 #' @param s_sq_y If ``mse'', a data-based estimated of the error variance is computed as the MSE from ordinary least squares regression. If ``var''., the data-based estimate is computed as the variance of the response. Not used in classification.
-#' @param sig_sq_est Pass in an estimate of the maximum sig_sq of the model. This is useful to cache somewhere and then pass in during cross-validation since the default method of estimation is a linear model. In large dimensions, linear model estimation is slow.
+#' @param sig_sq_est Pass in an estimate of the maximum sig_sq of the model, on the scale of the response (as the \code{sig_sq_est} of a built model is). It is then used instead of the estimate described in \code{s_sq_y} to set the prior on the error variance (before version 1.4.5 it was stored but not used). This is useful to cache somewhere and then pass in during cross-validation since the default method of estimation is a linear model. In large dimensions, linear model estimation is slow. Not used in classification.
 #' @param print_tree_illustrations For every Gibbs iteration, print out an illustration of the trees side-by-side. This is excruciatingly SLOW!
 #' @param cov_prior_vec Vector assigning relative weights to how often a particular variable should be proposed as a candidate for a split. The vector is internally normalized so that the weights sum to 1. Note that the length of this vector must equal the length of the design matrix after dummification and augmentation of indicators of missingness (if used). To see what the dummified matrix looks like, use \code{\link{dummify_data}}. See Bleich et al. (2014) for more details on when this feature is most appropriate.
 #' @param interaction_constraints A list of vectors indicating where the vectors are sets of elements allowed to interact with one another. The elements in each
@@ -60,7 +60,8 @@
 #'   \code{num_iterations_after_burn_in / num_chains} (rounded up) samples after burn-in. A chain's seed (see \code{seed}),
 #'   burn-in and samples depend only on \code{num_chains} and its index, so with a \code{seed} and \code{num_chains} the model
 #'   is the same for any number of cores. More chains than cores take longer (every chain repeats the burn-in), fewer chains than
-#'   cores leave cores idle during model construction.
+#'   cores leave cores idle during model construction. For large training sets, see the section
+#'   ``Number of chains for large training sets'' below.
 #' @param dispersed_starts If \code{TRUE}, each MCMC (Gibbs) chain starts from trees drawn from the tree prior instead of from
 #'   stumps, so that the chains start in different places. Each starting tree grows from its root: a node at depth \eqn{d} splits
 #'   with probability \eqn{\alpha (1 + d)^{-\beta}} (where \eqn{\alpha} and \eqn{\beta} are \code{alpha} and \code{beta}), provided it has at least two observations and a predictor with
@@ -109,8 +110,32 @@
 #' J Bleich, A Kapelner, EI George, and ST Jensen. Variable Selection for BART: An Application to
 #' Gene Regulation. The Annals of Applied Statistics, 8(3): 1750--1781, 2014. \doi{10.1214/14-AOAS755}
 #'
+#' YS Tan, O Ronen, T Saarinen, and B Yu. On the Computational Efficiency of Bayesian Additive Regression
+#' Trees: An Asymptotic Analysis. arXiv:2406.19958, 2024. \doi{10.48550/arXiv.2406.19958} (version 1 was titled
+#' ``The Computational Curse of Big Data for Bayesian Additive Regression Trees: A Hitting Time Analysis'').
+#'
+#' @section Number of chains for large training sets:
+#' The BART sampler can take many iterations to reach the region of high posterior probability, and Tan et al. (2024)
+#' show, for a slightly modified version of the sampler, that the number of iterations it needs grows with the
+#' number of training observations \eqn{n}. So a fixed number of draws from one chain can approximate the posterior
+#' less well as \eqn{n} grows. In their simulations (\eqn{n} from 1,000 to 100,000), splitting a fixed budget of
+#' 1,000 posterior draws among 2, 5 or 10 chains, each with the same burn-in, gave a lower RMSE and better coverage of
+#' the credible intervals than one chain, and the gain grew with \eqn{n}. They also found that more trees
+#' (\code{num_trees}) helped. They did not determine the best number of chains.
+#'
+#' In practice, when \eqn{n} is large, prefer several chains with fewer draws each to one long chain: set
+#' \code{num_chains} and keep \code{num_iterations_after_burn_in}, which is the total number of draws over all chains.
+#' By default there is one chain per core, so a machine with one or two cores runs only one or two chains; setting
+#' \code{num_chains} also makes the model the same for any number of cores when a \code{seed} is set. The cost is
+#' burn-in: every chain repeats the \code{num_burn_in} burn-in iterations, and chains beyond the number of cores
+#' (see \code{\link{set_bart_machine_num_cores}}) run after the first ones finish, so more chains than cores take
+#' longer to build. \code{dispersed_starts = TRUE} starts the chains from different trees, which makes it easier to
+#' see when they have not converged to the same posterior. To compare the chains, see
+#' \code{\link{plot_convergence_diagnostics}} and \code{bart_machine_convergence_diagnostics()}. The defaults are
+#' unchanged.
+#'
 #' @seealso
-#' \code{\link{bartMachineCV}}
+#' \code{\link{bartMachineCV}}, \code{\link{plot_convergence_diagnostics}}
 #'
 #' @author
 #' Adam Kapelner and Justin Bleich

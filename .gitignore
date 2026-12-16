@@ -140,3 +140,13 @@ shared_models.RData
 # ...and in subdirectories where a sandboxed command ran
 /datasets/.claude/
 /datasets/.mcp.json
+
+# Local calibration investigations (scripts and results kept out of the repository) #
+##################################################################################
+calibration/investigate_*/
+calibration/sbc_chains/
+calibration/sbc_exact/
+
+# Leftovers from merges and patches #
+#####################################
+bartMachine/NEWS.md.orig

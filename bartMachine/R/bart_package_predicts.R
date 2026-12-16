@@ -16,6 +16,13 @@
 #'   is being predicted. Default is \code{TRUE}.
 #' @param ... Parameters that are ignored.
 #'
+#' @details
+#' \code{predict}, \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}} and
+#' \code{\link{bart_machine_get_posterior}} called with the same model on the same data (equal values) share one evaluation
+#' of the posterior, so calling several of them is faster; the results are the same as without it. Each model keeps at
+#' most one such evaluation (at most 10^7 values, 80 MB), which the Java virtual machine frees whenever it needs the
+#' memory, and which is freed with the model. Nothing needs to be done to manage it.
+#'
 #' @return
 #' If regression, a numeric vector of \code{y_hat}, the best guess as to the response. If classification and \code{type = ``prob''},
 #' a numeric vector of \code{p_hat}, the best guess as to the probability of the response class being  the ''positive'' class. If classification and
@@ -106,7 +113,9 @@ prediction_cache_id = function(bart_machine){
 }
 
 ##private function: forget the cached prepared data and this model's cached posterior matrix. Predictions afterwards are
-##computed again and are identical.
+##computed again and are identical. Not exported, since users have no need for it: results do not depend on the caches,
+##the posterior matrix is softly held (the JVM frees it before running out of memory) and goes with its model, and the
+##prepared data is one data set at most. It is for tests, and for timing predictions from scratch.
 clear_prediction_cache = function(bart_machine = NULL){
 	rm(list = ls(.bartMachine_pred_cache, all.names = TRUE), envir = .bartMachine_pred_cache)
 	if (!is.null(bart_machine) && !is.jnull(bart_machine$java_bart_machine)){
