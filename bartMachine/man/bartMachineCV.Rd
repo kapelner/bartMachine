@@ -17,6 +17,8 @@ bartMachineCV(
   use_xoshiro = FALSE,
   verbose = FALSE,
   loss_function = "Brier",
+  num_chains = NULL,
+  dispersed_starts = FALSE,
   ...
 )
 
@@ -32,6 +34,8 @@ build_bart_machine_cv(
   use_xoshiro = FALSE,
   verbose = TRUE,
   loss_function = "Brier",
+  num_chains = NULL,
+  dispersed_starts = FALSE,
   ...
 )
 }
@@ -63,6 +67,12 @@ random number generator (default is FALSE)}
 (the misclassification rate at \code{prob_rule_class}, as in versions before 1.4.5). Brier and log loss score the
 predicted probabilities themselves and rarely tie, while the misclassification rate ignores how far the probabilities
 are from the threshold. Regression always uses the out-of-fold RMSE.}
+
+\item{num_chains}{Optional: the number of MCMC chains of every model built (see \code{\link{bartMachine}}). Default is \code{NULL},
+which runs one chain per core.}
+
+\item{dispersed_starts}{If \code{TRUE}, the MCMC chains of every model built start from trees drawn from the tree prior
+(see \code{\link{bartMachine}}). Default is \code{FALSE}.}
 
 \item{\dots}{Additional arguments to be passed to \code{bartMachine}.}
 }

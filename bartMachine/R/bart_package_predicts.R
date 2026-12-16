@@ -67,7 +67,7 @@ predict.bartMachine = function(object, new_data, type = "prob", prob_rule_class 
   assert_number(prob_rule_class, lower = 0, upper = 1, null.ok = TRUE)
   assert_flag(verbose)
 
-	check_serialization(object) #ensure the Java object exists and fire an error if not
+	object = check_serialization(object) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
 	
 	if(!(type %in% c("prob", "class"))){
 		stop("For classification, type must be either \"prob\" or \"class\". ")
@@ -94,8 +94,26 @@ labels_to_y_levels = function(bart_machine, labels){
 	factor(ifelse(labels == TRUE, bart_machine$y_levels[1], bart_machine$y_levels[2]), levels = bart_machine$y_levels)
 }
 
+##the prepared form of the last new_data predicted on (one model and one data set): predict(), the interval functions,
+##bart_machine_get_posterior() and the node functions on the same data then skip the preprocessing and pass Java the same
+##array, which lets Java reuse its cached posterior matrix for that array. The key is the model's Java identifier (not
+##the Java object, which would keep a removed model in memory) and the data's value (identical(), so an equal copy hits
+##and a modified data frame misses).
 .bartMachine_pred_cache <- new.env(parent = emptyenv())
-.bartMachine_pred_cache$processed_data_array <- NULL
+
+prediction_cache_id = function(bart_machine){
+	.jcall(bart_machine$java_bart_machine, "J", "getPredictionCacheId")
+}
+
+##private function: forget the cached prepared data and this model's cached posterior matrix. Predictions afterwards are
+##computed again and are identical.
+clear_prediction_cache = function(bart_machine = NULL){
+	rm(list = ls(.bartMachine_pred_cache, all.names = TRUE), envir = .bartMachine_pred_cache)
+	if (!is.null(bart_machine) && !is.jnull(bart_machine$java_bart_machine)){
+		.jcall(bart_machine$java_bart_machine, "V", "clearPosteriorCache")
+	}
+	invisible(NULL)
+}
 
 prepare_prediction_data = function(bart_machine, new_data){
 	if (!"data.frame"%in%class(new_data)){		
@@ -117,8 +135,8 @@ prepare_prediction_data = function(bart_machine, new_data){
 	}
 	
 	cache = .bartMachine_pred_cache
-	if (!is.null(cache$java_bart_machine) &&
-		identical(cache$java_bart_machine, bart_machine$java_bart_machine) &&
+	model_id = prediction_cache_id(bart_machine)
+	if (identical(cache$model_id, model_id) &&
 		!is.null(cache$raw_data) &&
 		identical(cache$raw_data, clean_data)) {
 		return(list(data = cache$processed_data, array = cache$processed_data_array))
@@ -131,11 +149,16 @@ prepare_prediction_data = function(bart_machine, new_data){
 		processed_data = pre_process_new_data(clean_data, bart_machine)
 	}
 	
-	cache$java_bart_machine = bart_machine$java_bart_machine
+	cache$model_id = NULL #drop the old entry (and its Java array) before making the new one
+	cache$raw_data = NULL
+	cache$processed_data = NULL
+	cache$processed_data_array = NULL
+	processed_data_array = .jarray(processed_data, dispatch = TRUE)
+	cache$model_id = model_id
 	cache$raw_data = clean_data
 	cache$processed_data = processed_data
-	cache$processed_data_array = .jarray(processed_data, dispatch = TRUE)
-	list(data = processed_data, array = cache$processed_data_array)
+	cache$processed_data_array = processed_data_array
+	list(data = processed_data, array = processed_data_array)
 }
 
 bart_machine_get_posterior_mean = function(bart_machine, new_data, verbose = TRUE){
@@ -144,7 +167,7 @@ bart_machine_get_posterior_mean = function(bart_machine, new_data, verbose = TRU
   assert_data_frame(new_data)
   assert_flag(verbose)
 
-	check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
 	prepared_data = prepare_prediction_data(bart_machine, new_data)
 	new_data = prepared_data$data
 		
@@ -222,7 +245,7 @@ bart_predict_for_test_data = function(bart_machine, Xtest, ytest, prob_rule_clas
   assert_number(prob_rule_class, lower = 0, upper = 1, null.ok = TRUE)
   assert_flag(verbose)
 
-	check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
 	
 	if (bart_machine$pred_type == "regression"){ #regression list
 	  ytest_hat = predict(bart_machine, Xtest, verbose = verbose)
@@ -328,7 +351,7 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = TRUE){
   assert_data_frame(new_data)
   assert_flag(verbose)
 
-	check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
 	prepared_data = prepare_prediction_data(bart_machine, new_data)
 	new_data = prepared_data$data
 	
@@ -395,7 +418,7 @@ calc_credible_intervals = function(bart_machine, new_data, ci_conf = 0.95){
   assert_data_frame(new_data)
   assert_number(ci_conf, lower = 0, upper = 1)
 
-	check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
 	prepared_data = prepare_prediction_data(bart_machine, new_data)
 
 	bart_java_matrix(bart_java_call(.jcall(
@@ -467,7 +490,7 @@ calc_prediction_intervals = function(bart_machine, new_data, pi_conf = 0.95, num
   assert_number(pi_conf, lower = 0, upper = 1)
   assert_int(num_samples_per_data_point, lower = 1)
 
-	check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
 	
 	if (bart_machine$pred_type == "classification"){
 		stop("Prediction intervals are not possible for classification.")

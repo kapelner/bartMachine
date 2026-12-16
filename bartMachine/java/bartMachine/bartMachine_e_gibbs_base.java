@@ -39,7 +39,7 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 			//while this sample's trees still hold their in-sample predictions, add them to the in-sample sums
 			AccumulateInSampleEstimates(gibbs_sample_num);
 			//now flush the previous previous gibbs sample to not leak memory
-			FlushDataForSample(gibbs_samples_of_bart_trees[gibbs_sample_num - 1]);
+			FlushDataForPreviousSample();
 			//keep one previous for interaction constraints
 //			if (gibbs_sample_num > 1) {
 //				FlushDataForSample(gibbs_samples_of_bart_trees[gibbs_sample_num - 2]);
@@ -96,7 +96,7 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 	 * 
 	 * @param sample_num	The current sample number of the Gibbs sampler
 	 * @param t				The tree index number in 1...<code>num_trees</code>
-	 * See Section 3.1 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
+	 * See Section 3.1 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
 	 */
 	protected void SampleMusWrapper(int sample_num, int t) {
 		//The previous tree's yhats were already subtracted from sum_resids_vec in the pass of SampleTree that built R_j.
@@ -146,6 +146,32 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 		return inSampleWillAccumulate(sample_num);
 	}
 
+	/**
+	 * Is this Gibbs sample kept after the build (a post burn-in sample)? The trees of a kept sample are never modified
+	 * once the sample is drawn, while those of a burn-in sample are sampled in place to give the next sample's trees
+	 * (see {@link #SampleTree}).
+	 *
+	 * @param sample_num	The index of the Gibbs sample
+	 * @return				True if it is not a burn-in sample
+	 */
+	protected boolean sampleIsKept(int sample_num) {
+		return sample_num >= num_gibbs_burn_in;
+	}
+
+	/**
+	 * Flushes the data of the trees of the previous Gibbs sample (see {@link #FlushDataForSample}) except the trees that
+	 * were sampled in place and so are also the current sample's trees
+	 */
+	private void FlushDataForPreviousSample() {
+		bartMachineTreeNode[] previous_trees = gibbs_samples_of_bart_trees[gibbs_sample_num - 1];
+		bartMachineTreeNode[] current_trees = gibbs_samples_of_bart_trees[gibbs_sample_num];
+		for (int t = 0; t < previous_trees.length; t++){
+			if (current_trees == null || previous_trees[t] != current_trees[t]){
+				previous_trees[t].flushNodeData();
+			}
+		}
+	}
+
 	/** deletes from memory tree Gibbs samples in the burn-in portion of the chain */
 	private void DeleteBurnInsOnPreviousSamples() {
 		if (gibbs_sample_num <= num_gibbs_burn_in + 1 && gibbs_sample_num >= 2){
@@ -171,7 +197,7 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 	 * @param sample_num	The current sample number of the Gibbs sampler
 	 * @param R_j			The residuals of the model save the last tree's contribution
 	 * @return				The vector of residuals at this point in the Gibbs chain
-	 * See Section 3.1 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
+	 * See Section 3.1 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
 	 */
 	protected double[] getResidualsFromFullSumModel(int sample_num, double[] R_j){	
 		//all we need to do is subtract the last tree's yhats now
@@ -192,8 +218,12 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 	 * @return								The responses minus the sum of the trees' contribution up to this point
 	 */
 	protected double[] SampleTree(int sample_num, int t, bartMachineTreeNode[] trees, TreeArrayIllustration tree_array_illustration) {
-		//first copy the tree from the previous gibbs position
-		final bartMachineTreeNode copy_of_old_jth_tree = gibbs_samples_of_bart_trees[sample_num - 1][t].clone();
+		//first copy the tree from the previous gibbs position. The copy is only needed if the previous sample is kept
+		//(a post burn-in sample, whose trees must stay as they are): a burn-in sample is discarded so its tree is
+		//sampled in place, after resetting the fields a clone would not have copied (see updateWithNewResponsesRecursively)
+		final bartMachineTreeNode old_jth_tree = gibbs_samples_of_bart_trees[sample_num - 1][t];
+		final boolean sample_in_place = !sampleIsKept(sample_num - 1);
+		final bartMachineTreeNode copy_of_old_jth_tree = sample_in_place ? old_jth_tree : old_jth_tree.clone();
 		
 		//okay so first we need to get "y" that this tree sees. This is defined as R_j in formula 12 on p274
 		//just go to sum_residual_vec and subtract it from y_trans
@@ -226,7 +256,7 @@ public abstract class bartMachine_e_gibbs_base extends bartMachine_d_init implem
 		
 		//now, (important!) set the R_j's as this tree's data.
 		//(the tree illustrations read the node averages after all trees are sampled so they need their own copy)
-		copy_of_old_jth_tree.updateWithNewResponsesRecursively(tree_illust ? R_j.clone() : R_j);
+		copy_of_old_jth_tree.updateWithNewResponsesRecursively(tree_illust ? R_j.clone() : R_j, sample_in_place);
 		
 		//sample from T_j | R_j, \sigma
 		//now we will run one M-H step on this tree with the y as the R_j

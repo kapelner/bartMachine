@@ -38,7 +38,7 @@ check_bart_error_assumptions = function(bart_machine, hetero_plot = "yhats", ver
   assert_choice(hetero_plot, c("yhats", "ys"))
   assert_flag(verbose)
 
-	check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
 	
 	if (!(hetero_plot %in% c("ys", "yhats"))){
 		stop("You must specify the parameter \"hetero_plot\" as \"ys\" or \"yhats\"")
@@ -139,22 +139,30 @@ plot_tree_depths = function(bart_machine){
 		ggplot2::labs(
 			title = "Tree Depth by MCMC Iteration After Burn-in",
 			x = "MCMC Iteration",
-			y = "Tree Depth for all cores"
+			y = "Tree Depth for all chains"
 		)
 	
-	if (bart_machine$num_cores > 1){
-		core_lines = (1 : (bart_machine$num_cores - 1)) *
-			bart_machine$num_iterations_after_burn_in / bart_machine$num_cores
+	num_chains = bart_machine_get_num_chains(bart_machine)
+	if (num_chains > 1){
+		core_lines = (1 : (num_chains - 1)) *
+			bart_machine$num_iterations_after_burn_in / num_chains
 		p = p + ggplot2::geom_vline(xintercept = core_lines, color = "gray")
 	}
 	
 	p
 }
 
+#private function: the number of Gibbs chains of a model (models built before num_chains existed ran one chain per core)
+bart_machine_get_num_chains = function(bart_machine){
+	if (is.null(bart_machine$num_chains)) bart_machine$num_cores else bart_machine$num_chains
+}
+
 #private function for getting tree depths to plot
 get_tree_depths = function(bart_machine){
-	tree_depths_list = vector("list", bart_machine$num_cores)
-	for (c in 1 : bart_machine$num_cores){
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	num_chains = bart_machine_get_num_chains(bart_machine)
+	tree_depths_list = vector("list", num_chains)
+	for (c in 1 : num_chains){
 		tree_depths_list[[c]] = 
 			.jcall(bart_machine$java_bart_machine, "[[I", "getDepthsForTreesInGibbsSampAfterBurnIn", as.integer(c), simplify = TRUE)
 	}
@@ -207,12 +215,13 @@ plot_tree_num_nodes = function(bart_machine){
 		ggplot2::labs(
 			title = "Tree Num Nodes And Leaves by\nMCMC Iteration After Burn-in",
 			x = "MCMC Iteration",
-			y = "Tree Num Nodes and Leaves for all cores"
+			y = "Tree Num Nodes and Leaves for all chains"
 		)
 	
-	if (bart_machine$num_cores > 1){
-		core_lines = (1 : (bart_machine$num_cores - 1)) *
-			bart_machine$num_iterations_after_burn_in / bart_machine$num_cores
+	num_chains = bart_machine_get_num_chains(bart_machine)
+	if (num_chains > 1){
+		core_lines = (1 : (num_chains - 1)) *
+			bart_machine$num_iterations_after_burn_in / num_chains
 		p = p + ggplot2::geom_vline(xintercept = core_lines, color = "gray")
 	}
 	
@@ -220,23 +229,26 @@ plot_tree_num_nodes = function(bart_machine){
 }
 ##private function for getting the number of nodes in the trees
 get_tree_num_nodes_and_leaves = function(bart_machine){
-	tree_num_nodes_and_leaves_list = vector("list", bart_machine$num_cores)
-	for (c in 1 : bart_machine$num_cores){
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	num_chains = bart_machine_get_num_chains(bart_machine)
+	tree_num_nodes_and_leaves_list = vector("list", num_chains)
+	for (c in 1 : num_chains){
 		tree_num_nodes_and_leaves_list[[c]] = 
 			.jcall(bart_machine$java_bart_machine, "[[I", "getNumNodesAndLeavesForTreesInGibbsSampAfterBurnIn", as.integer(c), simplify = TRUE)
 	}
 	do.call(rbind, tree_num_nodes_and_leaves_list)
 }
 
-#private function for plotting the MH acceptance proportions by core
+#private function for plotting the MH acceptance proportions by chain
 plot_mh_acceptance_reject = function(bart_machine){
 	
 	mh_acceptance_reject = get_mh_acceptance_reject(bart_machine)
 	a_r_before_burn_in = mh_acceptance_reject[["a_r_before_burn_in"]]
 	a_r_before_burn_in_avg_over_trees = rowSums(a_r_before_burn_in) / bart_machine$num_trees
 	
+	num_chains = bart_machine_get_num_chains(bart_machine)
 	a_r_after_burn_in_avgs_over_trees = list()
-	for (c in 1 : bart_machine$num_cores){
+	for (c in 1 : num_chains){
 		a_r_after_burn_in = mh_acceptance_reject[["a_r_after_burn_in"]][[c]]
 		a_r_after_burn_in_avgs_over_trees[[c]] = rowSums(a_r_after_burn_in) / bart_machine$num_trees		
 	}	
@@ -251,11 +263,11 @@ plot_mh_acceptance_reject = function(bart_machine){
 	after_iter = (bart_machine$num_burn_in + 1) : num_gibbs_per_core
 	after_df = do.call(
 		rbind,
-		lapply(1 : bart_machine$num_cores, function(c){
+		lapply(1 : num_chains, function(c){
 			data.frame(
 				iter = after_iter,
 				acceptance = a_r_after_burn_in_avgs_over_trees[[c]],
-				core = factor(c)
+				core = factor(c) #the chain
 			)
 		})
 	)
@@ -284,13 +296,13 @@ plot_mh_acceptance_reject = function(bart_machine){
 			alpha = 0.7
 		) +
 		ggplot2::geom_vline(xintercept = bart_machine$num_burn_in, color = "grey") +
-		ggplot2::scale_color_manual(values = COLORS[1 : bart_machine$num_cores]) +
+		ggplot2::scale_color_manual(values = COLORS[(seq_len(num_chains) - 1) %% length(COLORS) + 1]) +
 		ggplot2::coord_cartesian(ylim = c(0, 1)) +
 		ggplot2::labs(
 			title = "Percent Acceptance by MCMC Iteration",
 			x = "MCMC Iteration",
 			y = "% of Trees Accepting",
-			color = "Core"
+			color = "Chain"
 		)
 
 	smooth_layer <- plot_mh_acceptance_smooth(after_df)
@@ -325,13 +337,14 @@ plot_mh_acceptance_smooth <- function(after_df) {
   smooth_layer
 }
 
-##private function for getting the MH acceptance proportions by core
+##private function for getting the MH acceptance proportions by chain
 get_mh_acceptance_reject = function(bart_machine){
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
 	a_r_before_burn_in = 
 		.jcall(bart_machine$java_bart_machine, "[[Z", "getAcceptRejectMHsBurnin", simplify = TRUE) * 1
 	
 	a_r_after_burn_in = list()
-	for (c in 1 : bart_machine$num_cores){
+	for (c in 1 : bart_machine_get_num_chains(bart_machine)){
 		a_r_after_burn_in[[c]] = 
 			.jcall(bart_machine$java_bart_machine, "[[Z", "getAcceptRejectMHsAfterBurnIn", as.integer(c), simplify = TRUE) * 1
 	}
@@ -395,7 +408,7 @@ plot_y_vs_yhat = function(bart_machine, Xtest = NULL, ytest = NULL, credible_int
   assert_number(interval_confidence_level, lower = 0, upper = 1)
   assert_flag(verbose)
 
-	check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
 	
 	if( (!bart_machine$run_in_sample) & (is.null(Xtest) | is.null(ytest)) ){
 		stop("To run on training data, you must set \"run_in_sample\" option to TRUE in \"build_bart_machine\"")
@@ -589,7 +602,7 @@ get_sigsqs = function(bart_machine, after_burn_in = TRUE, plot_hist = FALSE, plo
   assert_flag(plot_sigma)
   assert_flag(verbose)
 
-	check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
 	
 	if (bart_machine$pred_type == "classification"){
 		stop("There are no sigsq's for classification.")
@@ -687,9 +700,10 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 			y = paste("Sigsq by MCMC Iteration, avg after burn-in =", round(avg_sigsqs_after_burn_in, 3))
 		)
 	
-	if (bart_machine$num_cores > 1){
-		core_lines = num_burn_in + (1 : (bart_machine$num_cores - 1)) *
-			bart_machine$num_iterations_after_burn_in / bart_machine$num_cores
+	num_chains = bart_machine_get_num_chains(bart_machine)
+	if (num_chains > 1){
+		core_lines = num_burn_in + (1 : (num_chains - 1)) *
+			bart_machine$num_iterations_after_burn_in / num_chains
 		p = p + ggplot2::geom_vline(xintercept = core_lines, color = "gray")
 	}
 	
@@ -707,7 +721,7 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param type If ``splits'', then the proportion of times each variable is chosen for a splitting rule is computed. If ``trees'', then the proportion of times each variable appears in a tree is computed.
 #' @param plot If TRUE, a plot of the variable inclusion proportions is generated.
-#' @param num_replicates_for_avg The number of replicates of BART to be used to generate variable inclusion proportions. Averaging across multiple BART models improves stability of the estimates. See Bleich et al. (2013) for more details.
+#' @param num_replicates_for_avg The number of replicates of BART to be used to generate variable inclusion proportions. Averaging across multiple BART models improves stability of the estimates. See Bleich et al. (2014) for more details.
 #' @param num_trees_bottleneck Number of trees to be used in the sum-of-trees for computing the variable inclusion proportions. A small number of trees should be used to force the variables to compete for entry into the model. Chipman et al. (2010) recommend 20. See this reference for more details.
 #' @param num_var_plot Number of variables to be shown on the plot. If ``Inf'', all variables are plotted.
 #' @param bottom_margin A display parameter that adjusts the bottom margin of the graph if labels are clipped. The scale of this parameter is the same as set with \code{par(mar = c(....))} in R.
@@ -724,11 +738,11 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 #' with Bayesian Additive Regression Trees. Journal of Statistical
 #' Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
 #' 
-#' J Bleich, A Kapelner, ST Jensen, and EI George. Variable Selection Inference for Bayesian
-#' Additive Regression Trees. ArXiv e-prints, 2013.
+#' J Bleich, A Kapelner, EI George, and ST Jensen. Variable Selection for BART: An Application to
+#' Gene Regulation. The Annals of Applied Statistics, 8(3): 1750--1781, 2014. \doi{10.1214/14-AOAS755}
 #' 
-#' HA Chipman, EI George, and RE McCulloch. BART: Bayesian Additive Regressive Trees.
-#' The Annals of Applied Statistics, 4(1): 266--298, 2010.
+#' HA Chipman, EI George, and RE McCulloch. BART: Bayesian Additive Regression Trees.
+#' The Annals of Applied Statistics, 4(1): 266--298, 2010. \doi{10.1214/09-AOAS285}
 #'
 #' @seealso
 #' \code{\link{interaction_investigator}}
@@ -765,7 +779,7 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
   assert_number(bottom_margin, lower = 0)
   assert_flag(verbose)
 
-	check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
 	
 	var_props = array(0, c(num_replicates_for_avg, bart_machine$p))
 	for (i in 1 : num_replicates_for_avg){
@@ -885,7 +899,7 @@ plot_convergence_diagnostics = function(bart_machine, plots = c("sigsqs", "mh_ac
   assert_subset(plots, c("sigsqs", "mh_acceptance", "num_nodes", "tree_depths"))
   assert_flag(verbose)
 
-  check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
+  bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
   plot_list = list()
   if ("sigsqs" %in% plots){
     if (bart_machine$pred_type == "regression"){
@@ -947,7 +961,7 @@ shapiro_wilk_p_val = function(vec){
 #'
 #' @details
 #' An interaction between two variables is considered to occur whenever a path from any node of a tree to
-#' any of its terminal node contains splits using those two variables. See Kapelner and Bleich, 2013, Section 4.11.
+#' any of its terminal node contains splits using those two variables. See Kapelner and Bleich (2016), Section 4.11.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param plot If TRUE, a plot of the pairwise interaction counts is generated.
 #' @param num_replicates_for_avg The number of replicates of BART to be used to generate pairwise interaction inclusion counts.
@@ -1013,7 +1027,7 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates_fo
   assert_number(bottom_margin, lower = 0)
   assert_flag(verbose)
 
-	check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
 	
 	interaction_counts = array(NA, c(bart_machine$p, bart_machine$p, num_replicates_for_avg))
 	
@@ -1177,8 +1191,8 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates_fo
 #' with Bayesian Additive Regression Trees. Journal of Statistical
 #' Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
 #' 
-#' HA Chipman, EI George, and RE McCulloch. BART: Bayesian Additive Regressive Trees.
-#' The Annals of Applied Statistics, 4(1): 266--298, 2010.
+#' HA Chipman, EI George, and RE McCulloch. BART: Bayesian Additive Regression Trees.
+#' The Annals of Applied Statistics, 4(1): 266--298, 2010. \doi{10.1214/09-AOAS285}
 #'
 #' @author
 #' Adam Kapelner and Justin Bleich
@@ -1227,7 +1241,7 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
   assert_number(prop_data, lower = 0, upper = 1)
   assert_flag(verbose)
 
-	check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
 	if (inherits(j, "integer")){
 		j = as.numeric(j)
 	}
@@ -1375,7 +1389,7 @@ rmse_by_num_trees = function(bart_machine, tree_list = c(5, seq(10, 50, 10), 100
   assert_int(num_replicates, lower = 1)
   assert_flag(verbose)
 
-	check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
 	
 	if (bart_machine$pred_type == "classification"){
 		stop("This function does not work for classification.")

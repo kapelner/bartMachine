@@ -38,7 +38,9 @@ bartMachine(
   serialize = FALSE,
   seed = NULL,
   use_xoshiro = FALSE,
-  verbose = TRUE
+  verbose = TRUE,
+  num_chains = NULL,
+  dispersed_starts = FALSE
 )
 
 build_bart_machine(
@@ -74,7 +76,9 @@ build_bart_machine(
   serialize = FALSE,
   seed = NULL,
   use_xoshiro = FALSE,
-  verbose = TRUE
+  verbose = TRUE,
+  num_chains = NULL,
+  dispersed_starts = FALSE
 )
 }
 \arguments{
@@ -114,7 +118,7 @@ build_bart_machine(
 
 \item{print_tree_illustrations}{For every Gibbs iteration, print out an illustration of the trees side-by-side. This is excruciatingly SLOW!}
 
-\item{cov_prior_vec}{Vector assigning relative weights to how often a particular variable should be proposed as a candidate for a split. The vector is internally normalized so that the weights sum to 1. Note that the length of this vector must equal the length of the design matrix after dummification and augmentation of indicators of missingness (if used). To see what the dummified matrix looks like, use \code{\link{dummify_data}}. See Bleich et al. (2013) for more details on when this feature is most appropriate.}
+\item{cov_prior_vec}{Vector assigning relative weights to how often a particular variable should be proposed as a candidate for a split. The vector is internally normalized so that the weights sum to 1. Note that the length of this vector must equal the length of the design matrix after dummification and augmentation of indicators of missingness (if used). To see what the dummified matrix looks like, use \code{\link{dummify_data}}. See Bleich et al. (2014) for more details on when this feature is most appropriate.}
 
 \item{interaction_constraints}{A list of vectors indicating where the vectors are sets of elements allowed to interact with one another. The elements in each
 vector correspond to features in the data frame \code{X} specified by either the column number as a numeric value or the column
@@ -123,13 +127,15 @@ level of interaction complexity you wish. Default is \code{NULL} which correspon
 all interactions are legal. For a pure generalized added model, use \code{as.list(seq(1 : p))} where \code{p}
 is the number of columns in the design matrix \code{X}.}
 
-\item{use_missing_data}{If TRUE, the missing data feature is used to automatically handle missing data without imputation. See Kapelner and Bleich (2013) for details.}
+\item{use_missing_data}{If TRUE, the missing data feature is used to automatically handle missing data without imputation. See Kapelner and Bleich (2015) for details.}
 
 \item{covariates_to_permute}{Private argument for \code{\link{cov_importance_test}}. Not needed by user.}
 
-\item{num_rand_samps_in_library}{Before building a BART model, samples from the Standard Normal and \eqn{\chi^2(\nu)} are drawn to be used in the MCMC steps. This parameter determines the number of samples to be taken.}
+\item{num_rand_samps_in_library}{Deprecated and ignored (with a warning if set); it will be removed in bartMachine 2.0.0. Before 1.4.5,
+this many draws from the Standard Normal and \eqn{\chi^2} distributions were made in R before building the model and the MCMC
+steps picked from these tables; the draws are now made directly from the Java random number generators.}
 
-\item{use_missing_data_dummies_as_covars}{If TRUE, additional indicator variables for whether or not an observation in a particular column is missing are included. See Kapelner and Bleich (2013) for details.}
+\item{use_missing_data_dummies_as_covars}{If TRUE, additional indicator variables for whether or not an observation in a particular column is missing are included. See Kapelner and Bleich (2015) for details.}
 
 \item{replace_missing_data_with_x_j_bar}{If TRUE ,missing entries in \code{X} are imputed with average value or modal category.}
 
@@ -147,17 +153,37 @@ R sessions if the object is saved and reloaded. Note that serialized objects can
 Thus, the default is \code{FALSE}.}
 
 \item{seed}{Optional: sets the seed of the Java random number generators. Default is \code{NULL}, which seeds them randomly.
-Gibbs chain \eqn{t} (one per core) is seeded with \code{seed} + \eqn{t - 1} on the thread that runs it, and the model's
+Gibbs chain \eqn{t} is seeded with \code{seed} + \eqn{t - 1} on the thread that runs it, and the model's
 later draws (prediction intervals and the permutation and cross-validation builds of \code{var_selection_by_permute},
 \code{cov_importance_test} and \code{k_fold_cv} for regression) use generators derived from \code{seed}, so results are reproducible
-for any number of cores. They differ between numbers of cores, as each core runs its own chain with its own burn-in.
-The seed of R's generator is not set: the libraries of normal and \eqn{\chi^2} draws (see \code{num_rand_samps_in_library})
-are drawn in R, so call \code{set.seed()} before building the model as well.}
+for any number of cores. By default there is one chain per core, so results differ between numbers of cores, as each chain
+has its own burn-in; set \code{num_chains} to get the same results whatever the number of cores.
+The seed of R's generator is not set; R's generator is only used by the few steps done in R (e.g. the \code{rfImpute}
+imputation of \code{impute_missingness_with_rf_impute} and the folds of \code{\link{bartMachineCV}}), so call
+\code{set.seed()} as well for these.}
 
 \item{use_xoshiro}{if TRUE, use the Xoshiro256PlusPlus random number generator; if FALSE, use the legacy MersenneTwister
 random number generator (default is FALSE)}
 
 \item{verbose}{Prints information about progress of the algorithm to the screen.}
+
+\item{num_chains}{Optional: the number of independent MCMC (Gibbs) chains. Default is \code{NULL}, which runs one chain per core
+(see \code{\link{set_bart_machine_num_cores}}), as in earlier versions. Otherwise \code{num_chains} chains are run on the
+cores, at most one chain per core at a time. Each chain has its own burn-in of \code{num_burn_in} samples and draws
+\code{num_iterations_after_burn_in / num_chains} (rounded up) samples after burn-in. A chain's seed (see \code{seed}),
+burn-in and samples depend only on \code{num_chains} and its index, so with a \code{seed} and \code{num_chains} the model
+is the same for any number of cores. More chains than cores take longer (every chain repeats the burn-in), fewer chains than
+cores leave cores idle during model construction.}
+
+\item{dispersed_starts}{If \code{TRUE}, each MCMC (Gibbs) chain starts from trees drawn from the tree prior instead of from
+stumps, so that the chains start in different places. Each starting tree grows from its root: a node at depth \eqn{d} splits
+with probability \eqn{\alpha (1 + d)^{-\beta}} (where \eqn{\alpha} and \eqn{\beta} are \code{alpha} and \code{beta}), provided it has at least two observations and a predictor with
+two or more distinct values among them. The split variable is drawn using \code{cov_prior_vec} (and \code{interaction_constraints}),
+the split value is drawn uniformly among the node's possible split values and missing data (see \code{use_missing_data}) is sent
+left or right at random, just as when the sampler grows a tree. Each leaf value is drawn from its prior
+\eqn{N(0, \sigma^2_\mu)}. Each chain draws its starting trees from its own random number generator, so results are still
+reproducible with a \code{seed} and, with \code{num_chains}, the same for any number of cores. Default is \code{FALSE}: every
+chain starts from stumps with leaves at zero, as in earlier versions.}
 }
 \value{
 Returns an object of class ``bartMachine''. The ``bartMachine'' object contains a list of the following components:
@@ -170,6 +196,8 @@ Returns an object of class ``bartMachine''. The ``bartMachine'' object contains 
   \item{pred_type}{Whether the model was build for regression of classification.}
   \item{model_matrix_training_data}{The training data with factors converted to dummies.}
   \item{num_cores}{The number of cores used to build the BART model.}
+  \item{num_chains}{The number of MCMC chains run to build the BART model.}
+  \item{dispersed_starts}{Whether the MCMC chains started from trees drawn from the tree prior.}
   \item{sig_sq_est}{The data-based estimate of \eqn{\sigma^2} used to create the prior on the error variance for the BART model.}
   \item{time_to_build}{Total time to build the BART model.}
   \item{y_hat_train}{The posterior means of \eqn{\hat{f}(x)} for each observation. Only returned if \code{run_in_sample = TRUE}.}
@@ -185,9 +213,10 @@ Additionally, the parameters passed to the function \code{bartMachine} are also 
 Builds a BART model for regression or classification.
 }
 \note{
-This function is parallelized by the number of cores set by \code{\link{set_bart_machine_num_cores}}. Each core will create an
+This function is parallelized by the number of cores set by \code{\link{set_bart_machine_num_cores}}. By default each core will create an
 independent MCMC chain of size \cr
-\code{num_burn_in} \eqn{+} \code{num_iterations_after_burn_in / bart_machine_num_cores}.
+\code{num_burn_in} \eqn{+} \code{num_iterations_after_burn_in / bart_machine_num_cores}. If \code{num_chains} is set,
+\code{num_chains} chains of size \code{num_burn_in} \eqn{+} \code{num_iterations_after_burn_in / num_chains} are run on the cores instead.
 
 Each model's Java objects are freed only after R garbage collects the model object, and R's garbage collector does
 not see Java's memory. So that building many models (for instance in a loop) does not run Java out of memory, R's
@@ -237,14 +266,14 @@ Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
 with Bayesian Additive Regression Trees. Journal of Statistical
 Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
 
-HA Chipman, EI George, and RE McCulloch. BART: Bayesian Additive Regressive Trees.
-The Annals of Applied Statistics, 4(1): 266--298, 2010.
+HA Chipman, EI George, and RE McCulloch. BART: Bayesian Additive Regression Trees.
+The Annals of Applied Statistics, 4(1): 266--298, 2010. \doi{10.1214/09-AOAS285}
 
 A Kapelner and J Bleich. Prediction with Missing Data via Bayesian Additive Regression
-Trees. Canadian Journal of Statistics, 43(2): 224-239, 2015
+Trees. Canadian Journal of Statistics, 43(2): 224--239, 2015. \doi{10.1002/cjs.11248}
 
-J Bleich, A Kapelner, ST Jensen, and EI George. Variable Selection Inference for Bayesian
-Additive Regression Trees. ArXiv e-prints, 2013.
+J Bleich, A Kapelner, EI George, and ST Jensen. Variable Selection for BART: An Application to
+Gene Regulation. The Annals of Applied Statistics, 8(3): 1750--1781, 2014. \doi{10.1214/14-AOAS755}
 }
 \seealso{
 \code{\link{bartMachineCV}}

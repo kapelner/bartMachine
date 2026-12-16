@@ -34,7 +34,7 @@ public abstract class bartMachine_f_gibbs_internal extends bartMachine_e_gibbs_b
 			node.posterior_var = calcLeafPosteriorVar(node, sigsq);
 			//draw from posterior distribution
 			node.posterior_mean = calcLeafPosteriorMean(node, sigsq, node.posterior_var);
-			node.y_pred = StatToolbox.sample_from_norm_dist(node.posterior_mean, node.posterior_var, samps_std_normal);
+			node.y_pred = StatToolbox.sample_from_norm_dist(node.posterior_mean, node.posterior_var);
 //			System.out.println("  assignLeaf " + node.y_pred + " (mean = " + node.posterior_mean + " var = " + node.posterior_var + " sigsq = " + sigsq + ")");
 			if (node.y_pred == StatToolbox.ILLEGAL_FLAG){				
 				node.y_pred = 0.0; //this could happen on an empty node
@@ -98,7 +98,7 @@ public abstract class bartMachine_f_gibbs_internal extends bartMachine_e_gibbs_b
 		}
 		//we're sampling from sigsq ~ InvGamma((nu + n) / 2, 1/2 * (sum_i error^2_i + lambda * nu))
 		//which is equivalent to sampling (1 / sigsq) ~ Gamma((nu + n) / 2, 2 / (sum_i error^2_i + lambda * nu))
-		return StatToolbox.sample_from_inv_gamma((hyper_nu + es.length) / 2, 2 / (sse + hyper_nu * hyper_lambda), samps_chi_sq_df_eq_nu_plus_n);
+		return StatToolbox.sample_from_inv_gamma((hyper_nu + es.length) / 2, 2 / (sse + hyper_nu * hyper_lambda));
 	}
 
 	/**

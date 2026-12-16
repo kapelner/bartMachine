@@ -18,6 +18,16 @@
   `bart_machine_get_posterior()` on the same data now share one evaluation of the posterior (up to 10^7 entries, e.g.
   10,000 rows x 1000 draws; not when the GPU path is used) instead of each re-evaluating every tree of every kept
   sample. Calling `predict()` and both interval functions is about 2.2-2.7x faster. Results are bit-identical.
+  "The same data" means equal values (an unchanged data frame or an identical copy); data changed in any way are
+  evaluated again. A model keeps at most one cached posterior, replaced when it predicts on other data, and Java
+  frees it whenever it needs the memory. The package's cache of prepared data no longer holds a reference to the
+  last model used, so a removed model is freed without waiting for a prediction with another model.
+* Less memory churn while fitting: a proposed change to a tree (grow, prune or change) is now made on the tree itself
+  and undone if it is rejected, instead of on a copy of the whole tree, and during burn-in each tree is updated in
+  place instead of being copied from the previous iteration (post burn-in iterations, which are kept, still get
+  their own copy). This removes about 60% of the tree copies, so the Java engine allocates 28-42% less memory per
+  fit; fitting is about 10% faster on small data (n = 100-500) and a few percent faster on larger data.
+  Results are bit-identical for a fixed seed, on one or more cores and chains.
 * `bartMachineCV()` and `build_bart_machine_cv()` gain `loss_function`, the out-of-fold loss used to choose the
   hyperparameters for classification: `"Brier"` (the new default), `"Log"` (log loss) or `"misclassification"`
   (the previous behavior). The misclassification rate ignores how good the predicted probabilities are and, rounded
@@ -26,34 +36,72 @@
   loss in `cv_loss_function`, and `cv_stats` holds that loss for each grid point.
 * `k_fold_cv()` also returns `brier_score` and `log_loss` for classification.
 * Fix: `bartMachineCV()` failed with "incorrect number of dimensions" when the grid had a single point.
-* Fix: the libraries of normal and chi-squared draws (`num_rand_samps_in_library`) were shared by every model in the
-  R session, so building a second model replaced the first model's libraries, and the first model's later
-  `calc_prediction_intervals()` drew from the second model's normals. Each model now keeps its own libraries, and
-  they are saved with a `serialize = TRUE` model, so a reloaded model draws prediction intervals from its own
-  libraries (the fallback added for #63 is no longer used by reloaded models). Prediction intervals also draw from
-  the model's own generator, seeded from `seed`, so they no longer depend on other models built in between.
+* **Results for a fixed seed change** for every model: the sampler now makes its normal and chi-squared draws
+  directly from each chain's own generator (normals by `nextGaussian`; sigma^2 as an inverse gamma whose gamma
+  variable is drawn by Marsaglia and Tsang's (2000) method) instead of picking them from two tables of
+  `num_rand_samps_in_library` (10,000) values drawn in R before the build. The tables reused every value hundreds of
+  times and cut the normal tails off at about +-3.9. In the simulation-based calibration rerun, direct draws gave the
+  same calibration as the tables at the same speed, and fits on held-out data agree within MCMC noise. Seeded results
+  are still reproducible from run to run (and across numbers of cores when `num_chains` is set); they differ from
+  earlier versions because every draw that used a table is now a fresh draw (the other items of this release
+  that say "bit-identical" were measured with the tables in place). This also removes the table bugs:
+    - The tables were shared by every model in the R session, so building a second model replaced the first model's
+      tables, and the first model's later `calc_prediction_intervals()` drew from the second model's normals. They were
+      also empty in a model reloaded in a fresh session (#63). Prediction intervals now draw from the model's own
+      generator, seeded from `seed`, so they no longer depend on other models built in between.
+    - The initial sigma^2 was drawn from the chi-square(n + nu) table whatever shape its prior has; it is now drawn
+      from its prior (shape nu / 2). Only the starting value of the chain changes.
+    - A seeded model no longer depends on R's seed (the tables came from R's generator).
+    - Models saved with `serialize = TRUE` no longer carry the tables (160 KB of Java serialized data, about 150 KB
+      in the compressed .rds), so they are about as large as in 1.4.4.
+* `num_rand_samps_in_library` (`bartMachine()`, `build_bart_machine()`, and through `...` in `bartMachineCV()`,
+  `build_bart_machine_cv()` and `k_fold_cv()`) is deprecated: it is accepted but ignored, with a warning when it is set,
+  and will be removed in 2.0.0.
 * `seed` now also makes `var_selection_by_permute()`, `cov_importance_test()` and `k_fold_cv()` (regression)
   reproducible: their builds run on a thread pool and were seeded randomly; each build now gets a seed derived from
   the model's `seed`. Builds with a `seed` are reproducible for any number of cores (the documentation said only
   for one core; each chain already seeded its own generator), though results differ between numbers of cores. The
-  documentation of `seed` now also says that it does not set R's seed, which the libraries of draws come from.
-  For a fixed seed, model fits, predictions, credible and prediction intervals are bit-identical to before, except
-  prediction intervals with `use_xoshiro = TRUE`, which now draw from Xoshiro256++ as requested (they drew from the
-  Mersenne Twister of R's thread).
+  documentation of `seed` now also says that it does not set R's seed, which only the few steps done in R use (e.g.
+  `rfImpute` and the folds of `bartMachineCV()`). Prediction intervals with `use_xoshiro = TRUE` now draw from
+  Xoshiro256++ as requested (they drew from the Mersenne Twister of R's thread).
 * Fix: in `k_fold_cv()` for regression (and so `bartMachineCV()` and `build_bart_machine_cv()`), the fold models drew
-  sigma^2 from the full model's library of chi-squared draws, which has nu + n degrees of freedom for the full n,
+  sigma^2 from the full model's table of chi-squared draws, which has nu + n degrees of freedom for the full n,
   instead of nu + n_fold for the fold's training records. Their sigma^2 posterior was therefore far too small (in one
   test with two folds, about a sixth of that of a model built on the same records), which let the trees overfit.
-  Fold models now draw sigma^2 directly from a gamma distribution (Marsaglia and Tsang, 2000) with the right degrees
-  of freedom. Out-of-fold predictions for a fixed seed change; all other results, including permutation tests, are
-  bit-identical. Classification was not affected (its folds are built by `build_bart_machine()`).
+  With the direct draws above, fold models draw sigma^2 with the right degrees of freedom. Classification was not
+  affected (its folds are built by `build_bart_machine()`).
 * Fix: models saved with `serialize = TRUE` no longer stop loading after an upgrade. The Java classes had no fixed
   `serialVersionUID`, so Java derived one from the shape of each class and any release that changed a class (this
   one included) could not read models saved by earlier releases; the load failed with a misleading "was not
   serialized" error. The UIDs are now fixed to the values the classes had in 1.4.4, so models saved by 1.4.4 load and
-  give the same predictions (models saved by 1.4.4 have no libraries of normal and chi-squared draws, so their
-  prediction intervals draw directly). Models saved by 1.4.3 or earlier still cannot be loaded and must be rebuilt;
+  give the same predictions. Models saved by 1.4.3 or earlier still cannot be loaded and must be rebuilt;
   the error now says so and shows Java's reason.
+* `bartMachine()`, `build_bart_machine()` and `bartMachineCV()` gain `num_chains`, the number of MCMC chains, which
+  no longer has to equal the number of cores. The `num_chains` chains run on the cores set by
+  `set_bart_machine_num_cores()`, at most one per core at a time. Each chain has its own burn-in and draws
+  `num_iterations_after_burn_in / num_chains` (rounded up) samples, and chain c is seeded with `seed + c - 1`, so with
+  a `seed` and `num_chains` a fit is identical for any number of cores. That covers posterior draws, sigma^2 draws,
+  predictions, credible and prediction intervals, and classification probabilities. The default, `NULL`, keeps one
+  chain per core and is bit-identical to before. The model stores `num_chains`, and the per-chain diagnostics
+  (`plot_convergence_diagnostics()`) show one line per chain. When `num_chains` is set, `print()` and `summary()`
+  report it, and models duplicated internally (e.g. by `var_selection_by_permute()`) keep it.
+* `bartMachine()`, `build_bart_machine()` and `bartMachineCV()` gain `dispersed_starts`. When `TRUE`, each MCMC chain
+  starts from trees drawn from the tree prior instead of from stumps with leaves at zero, so the chains start in
+  different places. A node at depth d splits with probability `alpha * (1 + d)^-beta` if the grow step could split it
+  (at least two observations and a predictor with two or more distinct values among them). The split variable
+  (following `cov_prior_vec` and `interaction_constraints`), the split value and the direction of missing data are
+  drawn as in the grow step, and each leaf value is drawn from its prior N(0, sigma_mu^2). Each chain draws its
+  starting trees from its own generator after seeding it, so with a `seed` the fit is reproducible and, with
+  `num_chains`, identical for any number of cores. The default, `FALSE`, is bit-identical to before. The model stores
+  `dispersed_starts`, `print()` and `summary()` report it when it is on, and models duplicated internally keep it.
+* Fix `var_selection_by_permute()` (and `var_selection_by_permute_cv()`) for classification: the models fit to the
+  permuted responses ignored the model's `alpha`, `beta`, `k`, `q`, `nu`, `cov_prior_vec`, `mh_prob_steps`,
+  `num_chains` and `dispersed_starts` and used the defaults, while the models fit to the real responses used the
+  model's settings, so the null distribution came from a different model. Both now use the model's settings.
+  Regression was not affected.
+* Citations in the help pages are corrected: Bleich et al. (2014, *The Annals of Applied Statistics*) instead of the
+  2013 preprint, Kapelner & Bleich (2015) for the missing-data method, "Regression Trees" in Chipman, George &
+  McCulloch (2010), DOIs added, and the `automobile` data source points to the current UCI page.
 
 # bartMachine 1.4.4
 * 1.4.3 was released on GitHub and R-universe only, so this is the first CRAN release since 1.4.2 and also

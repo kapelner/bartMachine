@@ -89,8 +89,8 @@ test_that("node indices and projection weights preprocess factor predictors in n
 })
 
 test_that("building a second model does not change the first model's prediction intervals", {
-  # the libraries of normal draws used to be JVM-wide, so a new model replaced the first model's library, and the
-  # interval draws came from the R thread's generator, which a new seeded model reseeded
+  # the interval draws used to come from a JVM-wide table of normal draws, which a new model replaced, and from the
+  # R thread's generator, which a new seeded model reseeded; they now come from the model's own generator
   set.seed(BART_TESTS$seed)
   n <- 80
   X <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
@@ -127,8 +127,9 @@ test_that("k_fold_cv with a seed is reproducible (its fold builds run on a threa
 })
 
 test_that("k_fold_cv fold models draw sigma^2 with df = nu + n_fold, not nu + n", {
-  # the fold models used to draw sigma^2 from the parent model's chi-squared library, drawn with df = nu + n for
-  # the full n, so a fold model's sigma^2 posterior was far too small. A fold model is built (as runKFoldCV builds it,
+  # the fold models used to draw sigma^2 from the parent model's table of chi-squared draws, drawn with df = nu + n for
+  # the full n, so a fold model's sigma^2 posterior was far too small (about 0.5 of the reference below). Every model 
+  # now draws sigma^2 directly with its own shape. A fold model is built (as runKFoldCV builds it,
   # by the private buildPermuteBartMachine) on half the records and its sigma^2 draws are compared with those of a
   # model built by build_bart_machine on the same records (s_sq_y = "var", as the fold models estimate the prior)
   set.seed(BART_TESTS$seed)
@@ -146,10 +147,10 @@ test_that("k_fold_cv fold models draw sigma^2 with df = nu + n_fold, not nu + n"
   for (i in idx) {
     rJava::.jcall(fold_data, "Z", "add", rJava::.jcast(rJava::.jarray(c(as.numeric(X[i, ]), y[i])), "java/lang/Object"))
   }
-  fold_sigsqs <- function(use_own_chi_sq_library) {
+  fold_sigsqs <- function() {
     build_args <- list(rJava::.jcast(fold_data, "java/lang/Object"), rJava::.jnew("java/lang/Integer", 20L),
                        rJava::.jnew("java/lang/Integer", 200L), rJava::.jnew("java/lang/Integer", 700L),
-                       rJava::.jnew("java/lang/Integer", 7L), rJava::.jnew("java/lang/Boolean", use_own_chi_sq_library))
+                       rJava::.jnew("java/lang/Integer", 7L))
     fold_model <- rJava::.jcall(build_fold, "Ljava/lang/Object;", "invoke", rJava::.jcast(jb, "java/lang/Object"),
                          rJava::.jarray(build_args, "java/lang/Object"))
     rJava::.jcall(rJava::.jcast(fold_model, "bartMachine/bartMachineRegressionMultThread"), "[D", "getGibbsSamplesSigsqs")
@@ -158,10 +159,48 @@ test_that("k_fold_cv fold models draw sigma^2 with df = nu + n_fold, not nu + n"
                                   num_iterations_after_burn_in = 500, s_sq_y = "var",
                                   seed = BART_TESTS$seed, run_in_sample = FALSE, verbose = FALSE)
   ref_mean <- mean(get_sigsqs(reference))
-  # as runKFoldCV builds its fold models now
-  ratio_fixed <- mean(fold_sigsqs(FALSE)) / ref_mean
+  # as runKFoldCV builds its fold models
+  ratio_fixed <- mean(fold_sigsqs()) / ref_mean
   expect_gt(ratio_fixed, 0.75)
   expect_lt(ratio_fixed, 1.33)
-  # the old behaviour (the parent's library, df = nu + n) is clearly detected by the same comparison
-  expect_lt(mean(fold_sigsqs(TRUE)) / ref_mean, 0.6)
+})
+
+test_that("a seeded model does not depend on R's generator (no tables of draws are made in R)", {
+  # before 1.4.5 the tables of normal and chi-squared draws were drawn in R, so a seeded model also depended on
+  # set.seed(); every draw is now made in Java from generators derived from the seed
+  set.seed(BART_TESTS$seed)
+  n <- 80
+  X <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  y <- X$x1 + rnorm(n)
+  fit <- function(r_seed) {
+    set.seed(r_seed)
+    m <- bartMachine(X, y, num_trees = 10, num_burn_in = 20, num_iterations_after_burn_in = 50,
+                     seed = BART_TESTS$seed, verbose = FALSE)
+    list(sigsqs = get_sigsqs(m), pi = calc_prediction_intervals(m, X[1:5, ]))
+  }
+  expect_identical(fit(1), fit(2))
+})
+
+test_that("num_rand_samps_in_library is deprecated: ignored, with a warning only when it is set", {
+  set.seed(BART_TESTS$seed)
+  n <- 60
+  X <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  y <- X$x1 + rnorm(n)
+  fit <- function(...) bartMachine(X, y, num_trees = 10, num_burn_in = 20, num_iterations_after_burn_in = 50,
+                                   seed = BART_TESTS$seed, verbose = FALSE, ...)
+  expect_no_warning(m_default <- fit())
+  expect_warning(m_set <- fit(num_rand_samps_in_library = 50), "deprecated", fixed = TRUE)
+  expect_identical(get_sigsqs(m_set), get_sigsqs(m_default))
+  expect_warning(build_bart_machine(X, y, num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 5,
+                                    num_rand_samps_in_library = 50, verbose = FALSE), "deprecated", fixed = TRUE)
+  # bartMachineCV passes it on to many builds but warns once
+  warnings_cv <- character(0)
+  withCallingHandlers(
+    bartMachineCV(X, y, num_tree_cvs = 5, k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), k_folds = 2,
+                  num_burn_in = 5, num_iterations_after_burn_in = 5, num_rand_samps_in_library = 50),
+    warning = function(w) {
+      warnings_cv <<- c(warnings_cv, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    })
+  expect_equal(sum(grepl("num_rand_samps_in_library", warnings_cv, fixed = TRUE)), 1L)
 })

@@ -32,9 +32,8 @@ public abstract class Classifier implements Serializable{
 	 * UIDs), so models saved by 1.4.4 load as well.
 	 * <p>
 	 * Rules for changing these classes: never change a UID. Adding fields is safe: a model saved before the field existed loads
-	 * with the field at its default (null, 0 or false), so the code must cope with that (as with the libraries of random draws, 
-	 * which are null in models saved by 1.4.4 and then the draws are made directly) or set it in a readObject method. Removing a
-	 * field is safe. Changing a field's type, renaming a serialized field or moving a class in the hierarchy breaks old models.
+	 * with the field at its default (null, 0 or false), so the code must cope with that or set it in a readObject method. 
+	 * Removing a field is safe (its saved value is ignored, as with the tables of random draws removed in 1.4.5). Changing a field's type, renaming a serialized field or moving a class in the hierarchy breaks old models.
 	 * tests/testthat/test-serialization-compat.R loads a model saved by 1.4.4.
 	 */
 	private static final long serialVersionUID = -7470305759402002995L;

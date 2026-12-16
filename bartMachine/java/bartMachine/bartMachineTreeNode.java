@@ -436,8 +436,9 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	 * and the partitioned indices are kept in the BART model's scratch buffers. This is for a Metropolis-Hastings 
 	 * proposal which only needs the daughters' counts and sums to compute the acceptance ratio: if the proposal is accepted, 
 	 * {@link #materializeDeferredDaughterIndices} must be called before the scratch buffers are used again (i.e. before the next 
-	 * proposal); if it is rejected, the proposal tree is discarded so nothing needs to be done. The data of this node
-	 * (and therefore of the original tree, whose nodes share the index arrays with the proposal tree) is never modified.
+	 * proposal); if it is rejected, the proposal is undone by putting back the original daughters (see
+	 * {@link bartMachine_g_mh#metroHastingsPosteriorTreeSpaceIteration}) so nothing needs to be done. The data of this node
+	 * is never modified.
 	 */
 	public void propagateDataToLeafDaughtersDeferred() {
 		if (!left.isLeaf || !right.isLeaf){
@@ -519,6 +520,27 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 	 * @param new_responses		The new responses
 	 */
 	public void updateWithNewResponsesRecursively(double[] new_responses) {
+		updateWithNewResponsesRecursively(new_responses, false);
+	}
+
+	/**
+	 * Update this node and its children with a set of new responses recursively and optionally reset the fields that
+	 * {@link #clone} does not copy (the sampled leaf values, the cached number of predictors and the cached split counts).
+	 * The reset is for a tree that is sampled in place instead of being cloned from the previous Gibbs sample
+	 * (see {@link bartMachine_e_gibbs_base#SampleTree}): the tree is then in exactly the state its clone would have.
+	 *
+	 * @param new_responses		The new responses
+	 * @param reset_as_clone	Also reset the fields a clone does not copy?
+	 */
+	public void updateWithNewResponsesRecursively(double[] new_responses, boolean reset_as_clone) {
+		if (reset_as_clone){
+			y_pred = BAD_FLAG_double;
+			y_avg = BAD_FLAG_double;
+			posterior_var = BAD_FLAG_double;
+			posterior_mean = BAD_FLAG_double;
+			padj = -1;
+			attribute_split_counts = null;
+		}
 		//nuke previous sums and point to the new responses (they are not copied: the y's in this node are
 		//new_responses[indicies[i]], gathered only when a sum is needed, so new_responses must not be modified
 		//while this tree's node sums can still be computed)
@@ -533,8 +555,8 @@ public class bartMachineTreeNode implements Cloneable, Serializable {
 		if (this.isLeaf){
 			return;
 		}		
-		this.left.updateWithNewResponsesRecursively(new_responses);
-		this.right.updateWithNewResponsesRecursively(new_responses);
+		this.left.updateWithNewResponsesRecursively(new_responses, reset_as_clone);
+		this.right.updateWithNewResponsesRecursively(new_responses, reset_as_clone);
 	}
 	
 	/**

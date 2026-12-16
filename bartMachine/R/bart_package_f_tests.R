@@ -77,7 +77,7 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutation_
   assert_flag(plot)
   assert_flag(verbose)
 
-	check_serialization(bart_machine) #ensure the Java object exists and fire an error if not
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
 	#be able to handle regular expressions to find the covariates
 	
 	all_covariates = bart_machine$training_data_features_with_missing_features

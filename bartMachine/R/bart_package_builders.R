@@ -24,7 +24,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		interaction_constraints = NULL,
 		use_missing_data = FALSE,
 		covariates_to_permute = NULL, #PRIVATE
-		num_rand_samps_in_library = 10000, #give the user the option to make a bigger library of random samples of normals and inv-gammas
+		num_rand_samps_in_library = 10000, #DEPRECATED in 1.4.5 and ignored (the draws are made directly in Java); removed in 2.0.0
 		use_missing_data_dummies_as_covars = FALSE,
 		replace_missing_data_with_x_j_bar = FALSE,
 		impute_missingness_with_rf_impute = FALSE,
@@ -34,7 +34,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		serialize = FALSE,
 		seed = NULL,
 		use_xoshiro = FALSE,
-		verbose = TRUE){
+		verbose = TRUE,
+		num_chains = NULL,
+		dispersed_starts = FALSE){
 
   # Validate arguments
   assert_data_frame(X, null.ok = TRUE)
@@ -58,7 +60,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
   assert_numeric(cov_prior_vec, lower = .Machine$double.eps, null.ok = TRUE)
   assert_list(interaction_constraints, null.ok = TRUE)
   assert_flag(use_missing_data)
-  assert_int(num_rand_samps_in_library, lower = 1)
+  if (!missing(num_rand_samps_in_library)){
+    warn_num_rand_samps_in_library_deprecated()
+  }
   assert_flag(use_missing_data_dummies_as_covars)
   assert_flag(replace_missing_data_with_x_j_bar)
   assert_flag(impute_missingness_with_rf_impute)
@@ -69,6 +73,8 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
   assert_int(seed, null.ok = TRUE)
   assert_flag(use_xoshiro)
   assert_flag(verbose)
+  assert_int(num_chains, lower = 1, null.ok = TRUE)
+  assert_flag(dispersed_starts)
 
 	if (verbose){
 		cat("bartMachine initializing with", num_trees, "trees...\n")	
@@ -349,10 +355,17 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	}
 	#load the number of cores the user set
 	num_cores = get("BART_NUM_CORES", bartMachine_globals)
+	#the number of Gibbs chains: one per core unless the user set it (then the model does not depend on the number of cores)
+	chains_follow_cores = is.null(num_chains)
+	if (chains_follow_cores){
+		num_chains = num_cores
+	}
 
-	
 	#build bart to spec with what the user wants
 	.jcall(java_bart_machine, "V", "setNumCores", as.integer(num_cores)) #this must be set FIRST!!!
+	if (!chains_follow_cores){
+		.jcall(java_bart_machine, "V", "setNumChains", as.integer(num_chains)) #this must be set right after the number of cores
+	}
 	.jcall(java_bart_machine, "V", "setNumTrees", as.integer(num_trees))
 	.jcall(java_bart_machine, "V", "setNumGibbsBurnIn", as.integer(num_burn_in))
 	.jcall(java_bart_machine, "V", "setNumGibbsTotalIterations", as.integer(num_gibbs))
@@ -369,17 +382,16 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	.jcall(java_bart_machine, "V", "setFlushIndicesToSaveRAM", flush_indices_to_save_RAM)
 	.jcall(java_bart_machine, "V", "setUseXoshiro", use_xoshiro)
 	.jcall(java_bart_machine, "V", "setUseGpu", isTRUE(getOption("bartMachine.use_gpu", TRUE)))
+	if (dispersed_starts){
+		#each chain starts from trees drawn from the tree prior (by default from stumps)
+		.jcall(java_bart_machine, "V", "setDispersedStarts", TRUE)
+	}
 	
 #	cat("seed", seed, "\n")
 	if (!is.null(seed)){
 		#set the seed in Java
 		.jcall(java_bart_machine, "V", "setSeed", as.integer(seed))
 	}
-	
-	#now we need to set random samples
-	.jcall(java_bart_machine, "V", "setNormSamples", rnorm(num_rand_samps_in_library))
-	n_plus_hyper_nu = nrow(model_matrix_training_data) + nu	
-	.jcall(java_bart_machine, "V", "setGammaSamples", rchisq(num_rand_samps_in_library, n_plus_hyper_nu))
 	
 	if (length(cov_prior_vec) != 0){
 		#put in checks here for user to make sure the covariate prior vec is the correct length
@@ -431,6 +443,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		if (use_missing_data){
 			cat("Missing data feature ON. ")
 		}
+		if (dispersed_starts){
+			cat("Dispersed starting trees ON. ")
+		}
 		if (use_missing_data_dummies_as_covars){
 			cat("Missingness used as covariates. ")
 		}
@@ -459,6 +474,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			n = nrow(model_matrix_training_data),
 			p = p,
 			num_cores = num_cores,
+			num_chains = num_chains,
+			chains_follow_cores = chains_follow_cores,
+			dispersed_starts = dispersed_starts,
 			num_trees = num_trees,
 			num_burn_in = num_burn_in,
 			num_iterations_after_burn_in = num_iterations_after_burn_in, 
@@ -487,8 +505,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			flush_indices_to_save_RAM = flush_indices_to_save_RAM,
 			debug_log = debug_log,
 			seed = seed,
-			use_xoshiro = use_xoshiro,
-			num_rand_samps_in_library = num_rand_samps_in_library
+			use_xoshiro = use_xoshiro
 	)
 	#if the user used a cov prior vec, pass it back
 	if (!null_cov_prior_vec){
@@ -602,7 +619,6 @@ bart_machine_duplicate = function(bart_machine, X = NULL, y = NULL, cov_prior_ve
 		cov_prior_vec = cov_prior_vec,
 		use_missing_data = bart_machine$use_missing_data,
 		covariates_to_permute = covariates_to_permute, #PRIVATE
-		num_rand_samps_in_library = bart_machine$num_rand_samps_in_library, #give the user the option to make a bigger library of random samples of normals and inv-gammas
 		use_missing_data_dummies_as_covars = bart_machine$use_missing_data_dummies_as_covars,
 		replace_missing_data_with_x_j_bar = bart_machine$replace_missing_data_with_x_j_bar,
 		impute_missingness_with_rf_impute = bart_machine$impute_missingness_with_rf_impute,
@@ -610,7 +626,11 @@ bart_machine_duplicate = function(bart_machine, X = NULL, y = NULL, cov_prior_ve
 		mem_cache_for_speed = bart_machine$mem_cache_for_speed,
 		serialize = FALSE, #we do not want to waste CPU time here since these are created internally by us
 		use_xoshiro = bart_machine$use_xoshiro,
-		verbose = verbose)
+		verbose = verbose,
+		#keep the number of chains if the user set it, otherwise the duplicate has one chain per core as usual
+		num_chains = if (isFALSE(bart_machine$chains_follow_cores)) bart_machine$num_chains else NULL,
+		#models built before dispersed_starts existed started from stumps
+		dispersed_starts = isTRUE(bart_machine$dispersed_starts))
 }
 
 #build a BART-cv model
@@ -625,6 +645,8 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		use_xoshiro = FALSE,
 		verbose = TRUE,
 		loss_function = "Brier",
+		num_chains = NULL,
+		dispersed_starts = FALSE,
 		...){
 	
   # Validate arguments
@@ -639,6 +661,10 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
   assert_flag(use_xoshiro)
   assert_flag(verbose)
   assert_choice(loss_function, c("Brier", "Log", "misclassification"))
+  assert_int(num_chains, lower = 1, null.ok = TRUE)
+  assert_flag(dispersed_starts)
+  #the other arguments go to every k_fold_cv and build_bart_machine call: warn about a deprecated one once, here
+  dots = drop_num_rand_samps_in_library(list(...))
 
 	if ((is.null(X) && is.null(Xy)) || is.null(y) && is.null(Xy)){
 		stop("You need to give bartMachine a training set either by specifying X and y or by specifying a matrix Xy which contains the response named \"y.\"\n")
@@ -717,7 +743,7 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 					}					
 				}
 				
-				k_fold_results = k_fold_cv(X, y, 
+				k_fold_results = do.call(k_fold_cv, c(list(X, y, 
           			k_folds = k_folds,
 					folds_vec = folds_vec, ##will hold the cv folds constant 
 					num_trees = num_trees,
@@ -725,7 +751,9 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 					nu = nu_q[1],
 					q = nu_q[2], 
 					verbose = verbose,
-					...)
+					num_chains = num_chains,
+					dispersed_starts = dispersed_starts),
+					dots))
 				
 				#out-of-fold error: RMSE for regression, the chosen loss_function for classification
 				oos_error = if (pred_type == "regression"){
@@ -756,14 +784,16 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		}
 	}
 	#now that we've found the best settings, return that bart machine. It would be faster to have kept this around, but doing it this way saves RAM for speed.
-	bart_machine_cv = build_bart_machine(X, y,
+	bart_machine_cv = do.call(build_bart_machine, c(list(X, y,
 			num_trees = min_rmse_num_tree,
 			k = min_rmse_k,
 			nu = min_rmse_nu_q[1],
 			q = min_rmse_nu_q[2], 
 			verbose = verbose,
 			use_xoshiro = use_xoshiro,
-			...)
+			num_chains = num_chains,
+			dispersed_starts = dispersed_starts),
+			dots))
 	
 	#give the user some cv_stats ordered by the best (ie lowest) oosrmse
 	cv_stats = cv_stats[order(cv_stats[, "oos_error"]), , drop = FALSE] #drop = FALSE keeps a one-row grid a matrix
@@ -823,4 +853,20 @@ free_unused_java_objects_if_heap_filling = function(){
 		tryCatch(.jcall("java/lang/System", "V", "gc"), error = function(e){NULL})
 	}
 	invisible(heap_filling)
+}
+
+##private: num_rand_samps_in_library is deprecated since 1.4.5 (the normal and chi-squared draws are made directly in Java
+##instead of from tables drawn in R) and will be removed in 2.0.0
+warn_num_rand_samps_in_library_deprecated = function(){
+	warning("\"num_rand_samps_in_library\" is deprecated and ignored: since bartMachine 1.4.5 the random draws are made directly ",
+		"instead of from tables of pre-drawn values. It will be removed in bartMachine 2.0.0.", call. = FALSE)
+}
+
+##private: drops num_rand_samps_in_library from a list of arguments to be passed on, with the deprecation warning if it is there
+drop_num_rand_samps_in_library = function(args){
+	if ("num_rand_samps_in_library" %in% names(args)){
+		warn_num_rand_samps_in_library_deprecated()
+		args$num_rand_samps_in_library = NULL
+	}
+	args
 }

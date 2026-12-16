@@ -20,22 +20,44 @@ R package (details in `bartMachine/NEWS.md`):
   fixed seed differ from 1.4.4, regression draws do not. Found by profiling the calibration study's speed gaps
   against dbarts (ROADMAP.md, 1.4.5 Speed).
 - Speed: prediction, credible intervals, prediction intervals and the posterior on the same data share one cached
-  evaluation of the posterior in Java (about 2.2-2.7x faster for the three calls; bit-identical).
-- Fix: the libraries of normal and chi-squared draws were static fields in Java, shared by all models in a session
-  and empty in a reloaded model (#63); they are now per-model and serialized with the model. Prediction intervals
-  draw from a per-model generator seeded from `seed`.
+  evaluation of the posterior in Java (about 2.2-2.7x faster for the three calls; bit-identical). The cached matrix
+  (at most 10^7 entries, one per model) is keyed weakly on the data array and held softly, so the JVM can free it
+  when the heap runs low; R's cache of the prepared data is keyed on a per-model id instead of the model object, so it
+  no longer keeps the last model alive. Tests: `tests/testthat/test-prediction-cache.R`.
+- Speed: Metropolis-Hastings tree proposals are applied in place and undone on rejection instead of deep-cloning the
+  whole tree, and burn-in trees are sampled in place instead of being cloned from the previous iteration (kept
+  iterations are still cloned, since their trees must stay unchanged). About 60% fewer tree clones, 28-42% less
+  allocation per fit, about 10% faster fits at n = 100-500 (ROADMAP.md, 1.4.5 Speed, "Every tree is deep-cloned twice per
+  iteration"); bit-identical, including the serialized model.
+- Direct random draws: the sampler draws its normals (`nextGaussian`) and sigma^2 (inverse gamma via a
+  Marsaglia-Tsang gamma) directly from each chain's generator instead of from two tables of 10,000 values drawn in R
+  (`setNormSamples` / `setGammaSamples`, now removed). Results for a fixed seed change for every model (still
+  reproducible run to run); the SBC study in `calibration/sbc_tables_vs_direct/` found the same calibration and
+  speed. This removes the table bugs: the tables were static fields shared by all models in a session and empty in
+  a reloaded model (#63), the initial sigma^2 ignored the shape it was given, and seeded models depended on R's
+  seed. Prediction intervals draw from a per-model generator seeded from `seed`. Saved models lose the tables
+  (about 150 KB), back to about the 1.4.4 size. `num_rand_samps_in_library` is deprecated (ignored, with a warning
+  when set) and will be removed in 2.0.0.
 - `seed` now also makes the Java permutation and cross-validation builds reproducible, and its documentation says
-  that results are reproducible for any number of cores (not only one) and that R's seed is not set. Bit-identical
-  to before for a fixed seed, except prediction intervals with `use_xoshiro = TRUE`.
+  that results are reproducible for any number of cores (not only one) and that R's seed is not set. Prediction
+  intervals with `use_xoshiro = TRUE` now use Xoshiro256++.
 - Fix: the fold models of `k_fold_cv()` for regression (used by `bartMachineCV()`) drew sigma^2 from the full
-  model's chi-squared library (df = nu + n) instead of df = nu + n_fold, so their sigma^2 was far too small. They
-  now draw it directly from a gamma distribution (Marsaglia-Tsang) with the right df. Only out-of-fold predictions
-  change for a fixed seed.
+  model's chi-squared table (df = nu + n) instead of df = nu + n_fold, so their sigma^2 was far too small. With the
+  direct draws they use the right df.
 - Fix: models saved with `serialize = TRUE` failed to load after any release that changed the Java classes, which
   had no fixed `serialVersionUID`. Every serialized class now has one, set to the value Java computed for it in
   1.4.4, so 1.4.4 models load; a test loads a small model saved by 1.4.4
   (`tests/testthat/fixtures/bartMachine_1.4.4_serialized.rds`). Models from 1.4.3 or earlier must be rebuilt, and
   the error now says why.
+- `bartMachine()`, `build_bart_machine()` and `bartMachineCV()` gain `num_chains`, which separates the number of MCMC
+  chains from the number of cores. With a `seed` and `num_chains`, results are identical for any number of cores.
+  When `num_chains` is set, the posterior means are also summed in chunks per chain rather than per core. The
+  default (`NULL`, one chain per core) is bit-identical to before.
+- `bartMachine()`, `build_bart_machine()` and `bartMachineCV()` gain `dispersed_starts`: when `TRUE`, each MCMC
+  chain starts from trees drawn from the tree prior (with leaf values drawn from their prior) instead of from stumps,
+  so chains start in different places. Each chain draws its starting trees from its own seeded generator, so results
+  stay reproducible and, with `num_chains`, identical for any number of cores. The default (`FALSE`) is bit-identical
+  to before.
 
 Roadmap (`ROADMAP.md`): grouped by planned release (1.4.5 to 2.0.0), with the 200-tree calibration results, the
 speed investigations against dbarts and their outcomes, and a new 1.7.0 item for storing the kept trees as flat

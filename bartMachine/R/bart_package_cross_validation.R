@@ -9,6 +9,8 @@
 #' @param X Data frame of predictors. Factors are automatically converted to dummies internally.
 #' @param y Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
 #' @param k_folds Number of folds to cross-validate over. This argument is ignored if \code{folds_vec} is non-null.
+#'   Name it whenever the prior's \code{k} is passed in \code{...}: otherwise R would match \code{k} to \code{k_folds},
+#'   so \code{k_fold_cv} stops with an error when \code{k} is given without \code{k_folds}.
 #' @param folds_vec An integer vector of indices specifying which fold each observation belongs to.
 #' @param verbose Prints information about progress of the algorithm to the screen.
 #' @param \dots Additional arguments to be passed to \code{build_bart_machine}.
@@ -27,7 +29,7 @@
 #'     \item{p_hat}{Probability estimates for the observations computed on the fold for which the observation was omitted from the training set.}
 #'   \item{confusion_matrix}{Aggregate confusion matrix across the folds.}
 #'     \item{misclassification_error}{Total misclassification error across the folds (rounded to three decimals).}
-#'     \item{brier_score}{Mean squared difference between the out-of-fold probability of the first level of \code{y} and the indicator of that level (the Brier score).}
+#'     \item{brier_score}{Mean squared difference between the out-of-fold probability and the indicator of the level it is the probability of (the Brier score). That level is the first level of \code{y}, or \code{"1"} when the levels of \code{y} are 0 and 1, as in \code{\link{predict.bartMachine}}.}
 #'     \item{log_loss}{Mean negative log-likelihood of the observed levels under the out-of-fold probabilities, with the probabilities clipped to [1e-15, 1 - 1e-15].}
 #'     \item{folds}{Vector of indices specifying which fold each observation belonged to.}
 #'
@@ -55,6 +57,12 @@
 #' }
 #' @export
 k_fold_cv = function(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...){
+  # R matches "k = " partially to k_folds unless k_folds is named, so k_fold_cv(X, y, k = 3) would silently set the
+  # number of folds instead of the prior's k: refuse it rather than guess which was meant
+  call_arg_names = names(sys.call())
+  if ("k" %in% call_arg_names && !("k_folds" %in% call_arg_names)){
+    stop("\"k\" was given without \"k_folds\", so R would take it as the number of folds (partial matching), not the prior's k. Name both, e.g. k_fold_cv(X, y, k_folds = 5, k = 2).")
+  }
   # Validate arguments
   assert_data_frame(X)
   assert_atomic_vector(y)
@@ -63,7 +71,7 @@ k_fold_cv = function(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...){
   assert_flag(verbose)
 
 	#we cannot afford the time sink of serialization during the grid search, so shut it off manually
-	args = list(...)
+	args = drop_num_rand_samps_in_library(list(...))
 	args$serialize = FALSE
 
 	
@@ -160,6 +168,9 @@ k_fold_cv = function(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...){
 
 		#tabulate errors
         phat_cv[test_idx] = predict_obj$p_hat
+		#the level p_hat is the probability of: the model's first level, which is "1" when y's levels are 0 and 1
+		#(build_bart_machine puts "1" first), not necessarily levels(y)[1]
+		phat_level = bart_machine_cv$y_levels[1]
         yhat_cv[test_idx] = predict_obj$y_hat
 		tab = table(factor(test_data_k$y, levels = y_levels), factor(predict_obj$y_hat, levels = y_levels))
 		confusion_matrix[1 : 2, 1 : 2] = confusion_matrix[1 : 2, 1 : 2] + tab
@@ -173,8 +184,8 @@ k_fold_cv = function(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...){
 	confusion_matrix[1, 3] = round(confusion_matrix[1, 2] / (confusion_matrix[1, 1] + confusion_matrix[1, 2]), 3)
 	confusion_matrix[2, 3] = round(confusion_matrix[2, 1] / (confusion_matrix[2, 1] + confusion_matrix[2, 2]), 3)
 	confusion_matrix[3, 3] = round((confusion_matrix[1, 2] + confusion_matrix[2, 1]) / sum(confusion_matrix[1 : 2, 1 : 2]), 3)
-	#proper scoring rules on the out-of-fold probabilities: phat_cv is the probability of the first level of y
-	is_first_level = as.numeric(y == y_levels[1])
+	#proper scoring rules on the out-of-fold probabilities: phat_cv is the probability of phat_level
+	is_first_level = as.numeric(y == phat_level)
 	phat_clipped = pmin(pmax(phat_cv, 1e-15), 1 - 1e-15)
 	brier_score = mean((phat_cv - is_first_level)^2)
 	log_loss = -mean(is_first_level * log(phat_clipped) + (1 - is_first_level) * log(1 - phat_clipped))

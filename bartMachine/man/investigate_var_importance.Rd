@@ -22,7 +22,7 @@ investigate_var_importance(
 
 \item{plot}{If TRUE, a plot of the variable inclusion proportions is generated.}
 
-\item{num_replicates_for_avg}{The number of replicates of BART to be used to generate variable inclusion proportions. Averaging across multiple BART models improves stability of the estimates. See Bleich et al. (2013) for more details.}
+\item{num_replicates_for_avg}{The number of replicates of BART to be used to generate variable inclusion proportions. Averaging across multiple BART models improves stability of the estimates. See Bleich et al. (2014) for more details.}
 
 \item{num_trees_bottleneck}{Number of trees to be used in the sum-of-trees for computing the variable inclusion proportions. A small number of trees should be used to force the variables to compete for entry into the model. Chipman et al. (2010) recommend 20. See this reference for more details.}
 
@@ -68,11 +68,11 @@ Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
 with Bayesian Additive Regression Trees. Journal of Statistical
 Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
 
-J Bleich, A Kapelner, ST Jensen, and EI George. Variable Selection Inference for Bayesian
-Additive Regression Trees. ArXiv e-prints, 2013.
+J Bleich, A Kapelner, EI George, and ST Jensen. Variable Selection for BART: An Application to
+Gene Regulation. The Annals of Applied Statistics, 8(3): 1750--1781, 2014. \doi{10.1214/14-AOAS755}
 
-HA Chipman, EI George, and RE McCulloch. BART: Bayesian Additive Regressive Trees.
-The Annals of Applied Statistics, 4(1): 266--298, 2010.
+HA Chipman, EI George, and RE McCulloch. BART: Bayesian Additive Regression Trees.
+The Annals of Applied Statistics, 4(1): 266--298, 2010. \doi{10.1214/09-AOAS285}
 }
 \seealso{
 \code{\link{interaction_investigator}}

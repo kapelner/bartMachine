@@ -5,14 +5,14 @@ study (where bartMachine was slower or less accurate than the other packages), t
 that fit models or answer questions bartMachine cannot, and the BART methods literature since Chipman, George and
 McCulloch (2010). Package descriptions come from their CRAN listings and published methods, not from reading their
 code; literature descriptions come from the papers' abstracts and general knowledge of the methods, not from
-reimplementing them. Full citations with DOIs are in "References" at the end of this file.
+reimplementing them. Full citations with DOIs are in [REFERENCES.md](REFERENCES.md).
 
 The engine is ported from Java to C++ (2.0.0) right after the 1.4.5 investigations, so that every later feature is
 written once, in C++, and then most of the R code moves into C++ too (2.1.0), leaving R a thin wrapper. After that,
 releases are ordered by how much of the engine they touch: pure-R wrappers, then additions to the sampler that keep
 its core assumption, then the changes that break it, and last a CUDA backend (3.1.0). Class and file names below are
 the Java engine's; from 2.0.0 on they mean their C++ counterparts. Version numbers are a plan, not a promise; an item
-moves if its investigation says so.
+moves if its investigation says so. Checked items (`- [x]`) move out of this file into FINISHED.md.
 
 Effort and risk are rough estimates from reading the Java engine, not measurements. The main question for each item
 is whether it keeps the engine's core assumption: every tree splits the data into separate leaves, and each leaf holds
@@ -26,12 +26,13 @@ work).
 | Version | Item | Keeps the core assumption? | Effort | Risk |
 |---|---|---|---|---|
 | 1.4.5 | Investigate where bartMachine is slower or less accurate (calibration study) | Yes | Ongoing | Low |
-| 1.4.5 | `loss_function` for bartMachineCV (done) | Yes | Done | Low |
 | 1.4.5 | Interoperability with bartMan / bartXViz | Yes, no engine change | Days | Low |
 | 1.4.5 | Depth-decaying tree prior from the theory (Rockova & Saha 2019), only if a study shows a gain | Yes | Days | Low |
 | 1.4.5 | Direct normal and gamma draws instead of the pre-drawn tables; deprecate `num_rand_samps_in_library` | Yes; draws change | Days | Low |
 | 1.4.5 | Deprecation warnings for options 2.0.0 drops | Yes, no engine change | Days | Low |
 | 1.4.5 | `bart_machine_export()`: saved Java models in a neutral file 2.0.0 can import | Yes, no engine change | 1-2 weeks | Low-medium |
+| 1.4.5 | Between-chain convergence diagnostics (split R-hat, effective sample size) | Yes, pure R on the existing draws | Days | Low |
+| 1.4.5 | Over-dispersed starting trees: study their effect (the `dispersed_starts` option is done) | Yes; only the chains' starting state changes | Days | Low |
 | 2.0.0 | Port the Java engine to C++, called through Rcpp; drop rJava, the JVM and the GPU support | Yes, same model, new language | 2-4 weeks of porting plus validation | Medium-high |
 | 2.1.0 | Move as much of the R code as possible into C++; R becomes a thin wrapper | Yes, no model change | 3-6 weeks | Medium |
 | 2.2.0 | Causal-effect wrapper (as in bartCause) | Yes, pure R on existing predictions | 1-2 weeks | Low |
@@ -43,8 +44,10 @@ work).
 | 2.3.0 | Sparse Dirichlet (DART) split prior (Linero 2018; as used by bartcs) | Yes, changes only how split variables are drawn | 2-3 weeks | Low-medium |
 | 2.3.0 | AFT survival with censored responses | Yes, adds a data-augmentation step | 3-6 weeks | Medium |
 | 2.3.0 | Ordinal responses (cumulative probit; Alam & Linero 2025) | Yes; latent variable plus cutpoints | 2-4 weeks | Low-medium |
+| 2.3.0 | Sample the hyperparameters (k, nu, q; DART's alpha) instead of tuning them with bartMachineCV | Yes; extra Gibbs / slice / HMC steps | 3-6 weeks | Medium |
 | 2.4.0 | Warm start / grow-from-root (XBART; He & Hahn 2023) | Yes; a new tree proposal | 3-6 weeks | Medium |
 | 2.4.0 | Better MH moves: rotate, perturb (Pratola 2016) | Yes | 2-4 weeks | Low-medium |
+| 2.4.0 | Particle Gibbs tree proposals (Lakshminarayanan, Roy & Teh 2015), after the two items above | Yes; a new whole-tree proposal | 1-2 months | Medium-high |
 | 2.5.0 | Heteroskedastic BART (Pratola et al. 2020) | Yes; adds a second, multiplicative forest | 1-2 months | Medium |
 | 2.5.0 | Bayesian causal forests (Hahn, Murray & Carvalho 2020) | Yes; a second forest whose leaves multiply the treatment | 1-2 months | Medium |
 | 3.0.0 | Log-linear multinomial and count regression (Murray 2021), if the multiclass wrapper disappoints | Leaf family changes (log-linear) | 1-2 months | Medium |
@@ -55,7 +58,7 @@ work).
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
 tessellations, monotone BART, generalized BART, nonparametric errors, density regression, multivariate responses,
-changes to the ensemble structure, particle Gibbs, and the applications better served by their own packages.
+changes to the ensemble structure, and the applications better served by their own packages.
 Quantile BART and varying coefficients are not planned for now; they become cheap after heteroskedastic BART and the
 linear part, so they are decided then.
 
@@ -68,7 +71,7 @@ factor with more than two levels.
 
 The next release. It collects what the 1.4.4 calibration study found, plus small options that leave the model
 unchanged. The development version already has the first of them: `bartMachineCV()`'s `loss_function`
-(Brier score by default for classification).
+(Brier score by default for classification; see FINISHED.md).
 
 ### Investigate datasets where bartMachine is slower or less accurate
 
@@ -86,22 +89,8 @@ default (number of trees, prior, burn-in) or from the engine. Where the first st
 At 200 trees, bartMachine is 4-50x faster than BART, BayesTree, stochtree and flexBART, and slower than dbarts only:
 
 Investigated on 2026-12-16 by profiling each gap against dbarts (Java Flight Recorder, phase timers, alternating runs).
+The classification and r_treemodel_high_p gaps are fixed in 1.4.5 (see FINISHED.md, including what remains of them).
 
-- [x] **Classification was about 1.4-1.7x dbarts.** Cause: `StatUtil.normal_cdf` went through commons-math's
-      `Erf.erf` (an incomplete-gamma evaluation, up to 1.5 µs per call), called once per record per iteration for the
-      latent variables, per kept draw for the in-sample fit and per test row per draw in prediction; worst with
-      imbalanced classes. Done in 1.4.5: Cody's `pnorm`, a dbarts-style rejection sampler for the latent variables,
-      and the existing running sum of trees for g(x). 12-18% faster on balanced and moderately imbalanced simulations
-      (37% on a letter task in the profiling); accuracy unchanged; classification draws differ from 1.4.4.
-      Remaining: classification accepts about twice as many tree proposals as regression (0.50 vs 0.24-0.34) and
-      each acceptance materialises the daughters' indices; probably inherent to the probit model.
-- [x] **r_treemodel_high_p (p = 1000) was 1.4x dbarts at 50 trees and 2.5x at 200.** Cause: the list of predictors
-      a node can split on (`tabulatePredictorsThatCouldBeUsedToSplitAtNode`) was computed on the proposal tree and
-      thrown away when the proposal was rejected, so it was rebuilt, scanning about p columns, at almost every
-      proposal (38% of samples). Done in 1.4.5, bit-identical: the list is shared with the proposal's clones and
-      built without a hash set or a data scan for untied predictors. 1.5-1.9x faster at p = 1000. Remaining: the
-      split-value tabulation (`SplitValueRanks`, about 15% of the extra time at p = 1000), whose 16-slot cache rarely
-      hits when p is large; an argmax-only pass for untied predictors would save an estimated 5-8%, bit-identically.
 - [ ] **Small regression datasets are about 2x dbarts.** The fixed costs suspected here are small: R preprocessing,
       the transfer to Java and the Java setup take about 50 ms, under 10% of a fit at n = 100, and the conditional
       `gc()` did not fire. The gap is per Gibbs iteration (1.3-1.6x dbarts' CPU) plus garbage collection that does
@@ -300,6 +289,28 @@ saved models.
 - [ ] Tan et al. (2024) show that a fixed number of draws approximates the posterior worse as n grows, and recommend
       more chains. Suggest more chains (cores) over longer chains at large n in the documentation, and consider
       making that the default (see the sampler items in 2.4.0).
+
+### Between-chain convergence diagnostics
+
+The chains (one per core, or `num_chains`) are pooled but never compared, so there is no between-chain check of
+convergence. The kept draws are already stored chain by chain, in chain order, so this needs no engine change.
+
+- [ ] A function such as `bart_machine_convergence_diagnostics()` that reports rank-normalised split R-hat and bulk/tail
+      effective sample size (Vehtari et al. 2021) for sigma^2, the in-sample posterior means of a sample of rows,
+      and the number of leaves per sweep. Flag R-hat > 1.01 in the output and in `summary()`.
+- [ ] Add the R-hat values to `plot_sigsqs_convergence_diagnostics`, which already marks the chain boundaries.
+- [ ] Caveat for the documentation: every chain starts from the same state (all stumps, leaves at 0; only sigma^2
+      starts from a prior draw, see `bartMachine_d_init`), so chains that agree may share the same bias. R-hat is a
+      stronger check after over-dispersed starts (next item) or the warm start in 2.4.0.
+
+### Over-dispersed starting trees
+
+By default every chain starts from all stumps with leaves at 0 (`bartMachine_d_init.InitializeTrees` /
+`InitializeMus`), so the chains differ only in their seeds, and chains that agree may share a bias toward small
+trees. The `dispersed_starts` option, which draws the starting trees from the prior, is done (see FINISHED.md).
+
+- [ ] Check on the calibration datasets whether it changes the posterior after the usual burn-in, and use it in the
+      R-hat diagnostics above.
 
 ## 2.0.0: port the engine to C++ (Rcpp)
 
@@ -638,9 +649,25 @@ Builds on the discrete-time survival wrapper in 2.2.0, which provides the summar
       Metropolis or Gibbs step for the cutpoints. Alam & Linero (2025, arXiv) give a complementary log-log framework
       that also covers survival and density regression; read it before choosing the link.
 
+### Sampling the hyperparameters
+
+Today k (the leaf prior scale), nu and q (the sigma^2 prior) are fixed, and bartMachineCV picks them by cross-validation
+over a grid, which refits the model many times. Putting hyperpriors on them and sampling them inside the MCMC would
+give one fit that averages over them.
+
+- [ ] k: put a prior on the leaf variance sigma_mu^2; given the leaf values it has a conditionally conjugate
+      (inverse-gamma) update, so this is one Gibbs step per sweep. The grow/prune ratios already take sigma_mu^2 as
+      an input, so they need no other change.
+- [ ] nu and lambda (the latter set from q): no conjugate update, so sample them on the log scale with a slice
+      sampler or an HMC/NUTS step. These are the only places in the model where HMC fits, since the tree
+      structure is discrete and the other continuous blocks already have exact Gibbs draws.
+- [ ] DART's alpha: the DART item above already samples it with its usual hyperprior; use the same step machinery.
+- [ ] Compare with bartMachineCV on the calibration datasets: accuracy, interval coverage and total time. Off by
+      default; with it off the results must be unchanged.
+
 ## 2.4.0: samplers that mix better
 
-### Warm start and rotate/perturb proposals
+### Warm start, rotate/perturb and particle Gibbs proposals
 
 The theory now says the standard grow/prune sampler mixes slowly. Ronen et al. (2022) prove a mixing time that grows
 exponentially in n for a simplified single-tree version. Tan et al. (2024) show that the hitting
@@ -656,6 +683,11 @@ for some of that gap.
 - [ ] Rotate and perturb proposals (Pratola 2016): perturb re-draws a split rule given the rest of the tree, and
       rotate swaps a node with its child. Check against the existing change step, using the sim-highdim and
       r_treemodel_high_p gaps, where split proposals with large p are already suspected.
+- [ ] Particle Gibbs tree proposals (Lakshminarayanan, Roy & Teh 2015): instead of local grow/prune/change edits,
+      propose each whole tree with conditional sequential Monte Carlo, keeping the current tree as the reference
+      particle. It mixes much better per iteration but costs a particle system per tree per sweep, so it is judged on
+      effective samples per second, not per iteration. Start it only after the warm start and rotate/perturb results,
+      and only if the mixing gaps they leave are large enough to justify the cost.
 
 ## 2.5.0: second forests (variance, treatment effect)
 
@@ -702,7 +734,7 @@ Only if the multiclass wrapper in 2.2.0 disappoints.
       needs a log-gamma leaf prior with conjugate updates under data augmentation, which changes
       `calcLeafPosteriorMean` / `Var` and the grow/prune/change likelihood ratios. It still keeps per-leaf
       sufficient statistics, and the same machinery gives Poisson and negative-binomial count regression. Murray
-      reports that Kindo et al.'s multinomial probit sampler was unstable. Xu, Hogan, Daniels & Kantor (2024)
+      reports that Kindo et al.'s multinomial probit sampler was unstable. Xu et al. (2025)
       propose augmentation samplers that address this, so read them before ruling the probit route out.
 
 ### Categorical splits on subsets of levels (flexBART-style)
@@ -798,7 +830,7 @@ to re-implement them here.
   the CRAN search only because they mention BART; there is nothing to add.
 
 ### From the methods literature
-- **Generalized (exponential-family) BART** (Linero 2024, JASA; Saha 2023, arXiv:2304.12505): gamma,
+- **Generalized (exponential-family) BART** (Linero 2025, JASA; Saha 2023, arXiv:2304.12505): gamma,
   inverse-Gaussian and other non-conjugate responses. Leaves can no longer be integrated out, so every grow/prune
   ratio needs a Laplace approximation or reversible jump. If the log-linear item lands, Poisson and multinomial are
   already covered, which are the main uses.
@@ -809,7 +841,7 @@ to re-implement them here.
   Linero, Bose & Murray 2026, arXiv:2603.06462): soft trees or latent inputs, so these are new models.
 - **Smooth weak learners:** model trees with linear leaves (MOTR-BART; Prado, Moral & Parnell 2021), Gaussian-process
   leaves (GP-BART; Maia, Murphy & Parnell 2024), targeted smoothing (tsBART; Starling et al. 2020) and oblique splits
-  (Nguyen, Yee & Deshpande 2024). These are the same trade-off as "smooth leaf functions" above and "soft splits" (3.0.0).
+  (Nguyen, Yee & Deshpande 2025). These are the same trade-off as "smooth leaf functions" above and "soft splits" (3.0.0).
   Oblique splits keep hard partitions but invalidate the precomputed `SplitValueRanks`.
 - **Multivariate, multilabel and copula responses:** skewBART (Um et al. 2023), multilabel BART (Tian, Chipman &
   Loughin 2026, arXiv:2601.08964), BART copula processes (Wenkel, Smith & Klein 2026, arXiv:2601.04913) and
@@ -820,125 +852,10 @@ to re-implement them here.
   `interaction_constraints` already covers part of ANOVA-BART's use.
 - **Variable selection via spike-and-forest / ABC Bayesian forests** (Liu, Rockova & Wang 2021): the permutation
   tests in bartMachine and the DART item cover this need.
-- **Particle Gibbs tree proposals** (Lakshminarayanan, Roy & Teh 2015): mixes better but costs a particle system per
-  tree. Try warm start and rotate/perturb first.
 - **Applications** that use BART inside a larger method, such as contextual bandits (BART Thompson sampling, Deng et al.
   2026, arXiv:2602.07767), instrumental variables and spatial or longitudinal models. These fall under "applications
   built on BART" below.
 
 ## References
 
-Author-year citations above refer to this list. DOIs were checked against Crossref, and preprint metadata against
-arXiv, on 2026-12-16. Where a paper appeared online before its print issue, the year given is the print year.
-
-- Alam, E. & Linero, A. R. (2025). A unified Bayesian nonparametric framework for ordinal, survival, and density
-  regression using the complementary log-log link. arXiv:2502.00606. https://arxiv.org/abs/2502.00606
-- Basu, T., Leisen, F., Villa, C. & Wilson, K. (2025). Conditional copula models using loss-based Bayesian additive
-  regression trees. arXiv:2512.11427. https://arxiv.org/abs/2512.11427
-- Battiston, M. & Luo, Y. (2026). An infinite BART model. *Statistics and Computing*.
-  https://doi.org/10.1007/s11222-026-11006-4 (arXiv:2511.20087)
-- Bleich, J. & Kapelner, A. (2014). Bayesian additive regression trees with parametric models of heteroskedasticity.
-  arXiv:1402.5397. https://arxiv.org/abs/1402.5397
-- Bleich, J., Kapelner, A., George, E. I. & Jensen, S. T. (2014). Variable selection for BART: an application to gene
-  regulation. *Annals of Applied Statistics* 8(3). https://doi.org/10.1214/14-AOAS755
-- Chipman, H. A., George, E. I. & McCulloch, R. E. (2010). BART: Bayesian additive regression trees. *Annals of
-  Applied Statistics* 4(1). https://doi.org/10.1214/09-AOAS285
-- Chipman, H. A., George, E. I., McCulloch, R. E. & Shively, T. S. (2022). mBART: multidimensional monotone BART.
-  *Bayesian Analysis* 17(2). https://doi.org/10.1214/21-BA1259
-- Deng, R., Chakraborty, B., Chen, R. & Tan, Y. S. (2026). BFTS: Thompson sampling with Bayesian additive regression
-  trees. arXiv:2602.07767. https://arxiv.org/abs/2602.07767
-- Deshpande, S. K. (2025). flexBART: flexible Bayesian regression trees with categorical predictors. *Journal of
-  Computational and Graphical Statistics*. https://doi.org/10.1080/10618600.2024.2431072
-- George, E., Laud, P., Logan, B., McCulloch, R. & Sparapani, R. (2019). Fully nonparametric Bayesian additive
-  regression trees. In *Topics in Identification, Limited Dependent Variables, Partial Observability,
-  Experimentation, and Flexible Modeling* (Advances in Econometrics 40B). https://doi.org/10.1108/S0731-90532019000040B006
-- Hahn, P. R., Murray, J. S. & Carvalho, C. M. (2020). Bayesian regression tree models for causal inference:
-  regularization, confounding, and heterogeneous effects. *Bayesian Analysis* 15(3).
-  https://doi.org/10.1214/19-BA1195
-- He, J. & Hahn, P. R. (2023). Stochastic tree ensembles for regularized nonlinear regression. *Journal of the
-  American Statistical Association* 118(541). https://doi.org/10.1080/01621459.2021.1942012
-- He, J., Yalov, S. & Hahn, P. R. (2019). XBART: accelerated Bayesian additive regression trees. *AISTATS 2019*.
-  arXiv:1810.02215. https://arxiv.org/abs/1810.02215
-- Hill, J. L. (2011). Bayesian nonparametric modeling for causal inference. *Journal of Computational and Graphical
-  Statistics* 20(1). https://doi.org/10.1198/jcgs.2010.08162
-- Jeong, S. & Rockova, V. (2023). The art of BART: minimax optimality over nonhomogeneous smoothness in high
-  dimension. *Journal of Machine Learning Research* 24(337). https://jmlr.org/papers/v24/22-0382.html
-  (arXiv:2008.06620)
-- Kapelner, A. & Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian
-  Journal of Statistics* 43(2). https://doi.org/10.1002/cjs.11248
-- Kapelner, A. & Bleich, J. (2016). bartMachine: machine learning with Bayesian additive regression trees. *Journal
-  of Statistical Software* 70(4). https://doi.org/10.18637/jss.v070.i04
-- Kindo, B. P., Wang, H. & Peña, E. A. (2016). Multinomial probit Bayesian additive regression trees. *Stat* 5(1).
-  https://doi.org/10.1002/sta4.110
-- Kindo, B. P., Wang, H., Hanson, T. & Peña, E. A. (2016). Bayesian quantile additive regression trees.
-  arXiv:1607.02676. https://arxiv.org/abs/1607.02676
-- Krantsevich, N., He, J. & Hahn, P. R. (2023). Stochastic tree ensembles for estimating heterogeneous effects.
-  *AISTATS 2023*, PMLR 206:6120-6131. https://proceedings.mlr.press/v206/krantsevich23a.html
-- Lakshminarayanan, B., Roy, D. M. & Teh, Y. W. (2015). Particle Gibbs for Bayesian additive regression trees.
-  *AISTATS 2015*, PMLR 38:553-561. https://proceedings.mlr.press/v38/lakshminarayanan15.html
-- Li, Y., Linero, A. R. & Murray, J. S. (2023). Adaptive conditional distribution estimation with Bayesian decision
-  tree ensembles. *Journal of the American Statistical Association* 118(543). https://doi.org/10.1080/01621459.2022.2037431
-- Linero, A. R. (2018). Bayesian regression trees for high-dimensional prediction and variable selection. *Journal
-  of the American Statistical Association* 113(522). https://doi.org/10.1080/01621459.2016.1264957
-- Linero, A. R. (2024). Generalized Bayesian additive regression trees models: beyond conditional conjugacy.
-  *Journal of the American Statistical Association*. https://doi.org/10.1080/01621459.2024.2337156
-- Linero, A. R., Bose, S. & Murray, J. S. (2026). Bayesian additive distribution regression (DistBART).
-  arXiv:2603.06462. https://arxiv.org/abs/2603.06462
-- Linero, A. R., Sinha, D. & Lipsitz, S. R. (2020). Semiparametric mixed-scale models using shared Bayesian forests.
-  *Biometrics* 76(1). https://doi.org/10.1111/biom.13107
-- Linero, A. R. & Yang, Y. (2018). Bayesian regression tree ensembles that adapt to smoothness and sparsity. *Journal
-  of the Royal Statistical Society, Series B* 80(5). https://doi.org/10.1111/rssb.12293
-- Liu, Y., Rockova, V. & Wang, Y. (2021). Variable selection with ABC Bayesian forests. *Journal of the Royal
-  Statistical Society, Series B* 83(3). https://doi.org/10.1111/rssb.12423
-- Maia, M., Murphy, K. & Parnell, A. C. (2024). GP-BART: a novel Bayesian additive regression trees approach using
-  Gaussian processes. *Computational Statistics & Data Analysis* 190. https://doi.org/10.1016/j.csda.2023.107858
-- Marsaglia, G. & Tsang, W. W. (2000). A simple method for generating gamma variables. *ACM Transactions on
-  Mathematical Software* 26(3). https://doi.org/10.1145/358407.358414 (DOI not yet checked against Crossref)
-- Murray, J. S. (2021). Log-linear Bayesian additive regression trees for multinomial logistic and count regression
-  models. *Journal of the American Statistical Association* 116(534). https://doi.org/10.1080/01621459.2020.1813587
-- Nguyen, P.-H. V., Yee, R. & Deshpande, S. K. (2024). Oblique Bayesian additive regression trees. arXiv:2411.08849.
-  https://arxiv.org/abs/2411.08849
-- Orlandi, V., Murray, J. S., Linero, A. R. & Volfovsky, A. (2021). Density regression with Bayesian additive
-  regression trees. arXiv:2112.12259. https://arxiv.org/abs/2112.12259
-- Park, S., Kong, I. & Kim, Y. (2025). Bayesian additive regression trees for functional ANOVA model.
-  arXiv:2509.03317. https://arxiv.org/abs/2509.03317
-- Prado, E. B., Moral, R. A. & Parnell, A. C. (2021). Bayesian additive regression trees with model trees.
-  *Statistics and Computing* 31. https://doi.org/10.1007/s11222-021-09997-3
-- Pratola, M. T. (2016). Efficient Metropolis-Hastings proposal mechanisms for Bayesian regression tree models.
-  *Bayesian Analysis* 11(3). https://doi.org/10.1214/16-BA999
-- Pratola, M. T., Chipman, H. A., George, E. I. & McCulloch, R. E. (2020). Heteroscedastic BART via multiplicative
-  regression trees. *Journal of Computational and Graphical Statistics* 29(2). https://doi.org/10.1080/10618600.2019.1677243
-- Rockova, V. & Saha, E. (2019). On theory for BART. *AISTATS 2019*, PMLR 89:2839-2848.
-  https://proceedings.mlr.press/v89/rockova19a.html
-- Rockova, V. & van der Pas, S. (2020). Posterior concentration for Bayesian regression trees and forests. *Annals
-  of Statistics* 48(4). https://doi.org/10.1214/19-AOS1879
-- Ronen, O., Saarinen, T., Tan, Y. S., Duncan, J. & Yu, B. (2022). A mixing time lower bound for a simplified
-  version of BART. arXiv:2210.09352. https://arxiv.org/abs/2210.09352
-- Saha, E. (2023). Generalized Bayesian additive regression trees: theory and software. arXiv:2304.12505.
-  https://arxiv.org/abs/2304.12505
-- Solano, P., Van Horn, M. L., Walters, K., Besendorfer, P. & Kuhlemeier, A. (2025). A Bayesian additive regression
-  trees model for zero and one inflated data for predicting individual treatment effects in alcohol use disorder
-  trials (HOBZ-BART). arXiv:2507.19848. https://arxiv.org/abs/2507.19848
-- Sparapani, R. A., Logan, B. R., McCulloch, R. E. & Laud, P. W. (2016). Nonparametric survival analysis using
-  Bayesian additive regression trees (BART). *Statistics in Medicine* 35(16). https://doi.org/10.1002/sim.6893
-- Sparapani, R. A., Logan, B. R., McCulloch, R. E. & Laud, P. W. (2020). Nonparametric competing risks analysis using
-  Bayesian additive regression trees. *Statistical Methods in Medical Research* 29(1).
-  https://doi.org/10.1177/0962280218822140
-- Sparapani, R. A., Rein, L. E., Tarima, S. S., Jackson, T. A. & Meurer, J. R. (2020). Non-parametric recurrent events
-  analysis with BART and an application to the hospital admissions of patients with diabetes. *Biostatistics*
-  21(1). https://doi.org/10.1093/biostatistics/kxy032
-- Starling, J. E., Murray, J. S., Carvalho, C. M., Bukowski, R. K. & Scott, J. G. (2020). BART with targeted
-  smoothing: an analysis of patient-specific stillbirth risk. *Annals of Applied Statistics* 14(1).
-  https://doi.org/10.1214/19-AOAS1268
-- Tan, Y. S., Ronen, O., Saarinen, T. & Yu, B. (2024). On the computational efficiency of Bayesian additive
-  regression trees: an asymptotic analysis. arXiv:2406.19958. https://arxiv.org/abs/2406.19958
-- Tian, J., Chipman, H. & Loughin, T. (2026). MLCBART: multilabel classification with Bayesian additive regression
-  trees. arXiv:2601.08964. https://arxiv.org/abs/2601.08964
-- Um, S., Linero, A. R., Sinha, D. & Bandyopadhyay, D. (2023). Bayesian additive regression trees for multivariate
-  skewed responses. *Statistics in Medicine* 42(3). https://doi.org/10.1002/sim.9613
-- Wenkel, J. M., Smith, M. S. & Klein, N. (2026). Bayesian additive regression tree copula processes for scalable
-  distributional prediction. arXiv:2601.04913. https://arxiv.org/abs/2601.04913
-- Xu, Y., Hogan, J., Daniels, M. & Kantor, R. (2024). Augmentation samplers for multinomial probit Bayesian additive
-  regression trees. *Journal of Computational and Graphical Statistics*. https://doi.org/10.1080/10618600.2024.2388605
-- Yee, R., Ghosh, S. & Deshpande, S. K. (2024). Scalable piecewise smoothing with BART (ridgeBART). arXiv:2411.07984.
-  https://arxiv.org/abs/2411.07984
+Full citations with DOIs for every author-year citation in this file are in [REFERENCES.md](REFERENCES.md).

@@ -8,7 +8,8 @@ set_bart_machine_num_cores(num_cores, verbose = TRUE)
 }
 \arguments{
 \item{num_cores}{Number of cores to use. With a \code{seed} (see \code{\link{bartMachine}}), model construction is reproducible for
-a given number of cores, but the results differ between numbers of cores, as each core runs its own Gibbs chain.}
+a given number of cores, but by default the results differ between numbers of cores, as each core runs its own Gibbs chain.
+Set \code{num_chains} in \code{\link{bartMachine}} to get the same results whatever the number of cores.}
 
 \item{verbose}{If TRUE, prints the updated core count.}
 }

@@ -55,7 +55,7 @@ public class bartMachineClassification extends bartMachineRegression implements 
 	 * differ from that sum in the last bits. If a tree prediction is infinite or NaN, the Z's of the records before the 
 	 * first such record are sampled and we return true, as when evaluating each record in turn.
 	 * 
-	 * See Section 2.3 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
+	 * See Section 2.3 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
 	 */
 	private boolean SampleZs() {
 		bartMachineTreeNode[] trees = gibbs_samples_of_bart_trees[gibbs_sample_num - 1];
@@ -87,7 +87,7 @@ public class bartMachineClassification extends bartMachineRegression implements 
 
 	/** We sample one latent variable, Z_i
 	 * 
-	 * See Section 2.3 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
+	 * See Section 2.3 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
 	 */
 	private double SampleZi(double g_x_i, double y_i) {
 		//Z_i ~ N(g_x_i, 1) truncated to Z_i > 0 if y_i = 1 and to Z_i < 0 if y_i = 0, i.e. Z_i = g_x_i + X with X >= -g_x_i, 

@@ -31,15 +31,34 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 	/** the node of the current proposal tree whose daughters' index arrays are still in the partition scratch buffers (see {@link bartMachineTreeNode#propagateDataToLeafDaughtersDeferred}) */
 	private transient bartMachineTreeNode node_with_deferred_daughters;
 	
+	/*
+	 * A proposal is made in place on the tree and undone if it is rejected (until version 1.4.5 it was made on a clone
+	 * of the whole tree which was discarded on rejection). The tree after an accepted proposal, or after an undone
+	 * proposal, is in exactly the state of the proposal tree, or of the original tree, before.
+	 */
+	/** the step of the proposal made in place on the current tree that has to be undone if it is rejected (or null if nothing to undo) */
+	private transient Steps proposal_to_undo;
+	/** the node grown or changed by the proposal, or the node to be pruned if the proposal is accepted */
+	private transient bartMachineTreeNode proposal_node;
+	/** the split rule of <code>proposal_node</code> before the grow or change proposal */
+	private transient int proposal_old_splitAttributeM;
+	private transient double proposal_old_splitValue;
+	private transient boolean proposal_old_sendMissingDataRight;
+	/** the daughters of <code>proposal_node</code> before the change proposal (the proposal works on clones of them) */
+	private transient bartMachineTreeNode proposal_old_left;
+	private transient bartMachineTreeNode proposal_old_right;
+	/** the node chosen by the prune proposal: it is pruned only if the proposal is accepted */
+	private transient bartMachineTreeNode node_to_prune_if_accepted;
+	
 	/**
-	 * Performs one Metropolis-Hastings step for one tree
+	 * Performs one Metropolis-Hastings step for one tree. The proposal is made on the tree itself and undone if it is rejected.
 	 * 
 	 * @param T_i				The original tree to be changed by a proposal step
-	 * @return 					the next tree (T_{i+1}) via one iteration of M-H which can be the proposal tree (if the step was accepted) or the original tree (if the step was rejected)
+	 * @return 					the next tree (T_{i+1}) via one iteration of M-H which is <code>T_i</code> itself: changed by the proposal (if the step was accepted) or as it was (if the step was rejected)
 	 * Debugging-only: iteration_name was used when naming the image file of this illustration
 	 */
 	protected bartMachineTreeNode metroHastingsPosteriorTreeSpaceIteration(bartMachineTreeNode T_i, int tree_num, boolean[][] accept_reject_mh, char[][] accept_reject_mh_steps) {
-		bartMachineTreeNode T_star = T_i.clone();		
+		clearProposal();
 		//each proposal will calculate its own value, but this has to be initialized atop		
 		double log_r = 0;
 		
@@ -47,15 +66,15 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 		log_r = switch (T_i.isStump() ? Steps.GROW : randomlyPickAmongTheProposalSteps()){
 			case GROW -> {
 				accept_reject_mh_steps[gibbs_sample_num][tree_num] = 'G';
-				yield doMHGrowAndCalcLnR(T_i, T_star);
+				yield doMHGrowAndCalcLnR(T_i);
 			}
 			case PRUNE -> {
 				accept_reject_mh_steps[gibbs_sample_num][tree_num] = 'P';
-				yield doMHPruneAndCalcLnR(T_i, T_star);
+				yield doMHPruneAndCalcLnR(T_i);
 			}
 			case CHANGE -> {
 				accept_reject_mh_steps[gibbs_sample_num][tree_num] = 'C';
-				yield doMHChangeAndCalcLnR(T_i, T_star);
+				yield doMHChangeAndCalcLnR(T_i);
 			}
 		};
 		//draw from a Uniform 0, 1 and log it
@@ -71,38 +90,89 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 			}
 			//mark it was accepted
 			accept_reject_mh[gibbs_sample_num][tree_num] = true;
-			//the proposal tree is kept so its new daughters need their own index arrays
+			//the proposal is kept so its new daughters need their own index arrays
 			if (node_with_deferred_daughters != null){
 				node_with_deferred_daughters.materializeDeferredDaughterIndices();
 				node_with_deferred_daughters = null;
 			}
-			return T_star;
+			//a prune is only carried out once it is accepted
+			if (node_to_prune_if_accepted != null){
+				bartMachineTreeNode.pruneTreeAt(node_to_prune_if_accepted);
+			}
+			clearProposal();
+			return T_i;
 		}		
 		//reject proposal
 		if (DEBUG_MH){
 			System.out.println("proposal REJECTED\n\n");
 		}
 		accept_reject_mh[gibbs_sample_num][tree_num] = false;
-		//the proposal tree is discarded (the original tree's data was never modified)
+		//the proposal is undone (the original data of the tree was never modified: the proposal's new daughters are discarded)
 		node_with_deferred_daughters = null;
+		undoProposal();
 		return T_i;
+	}
+	
+	/** Undoes the proposal made in place on the current tree (see {@link #metroHastingsPosteriorTreeSpaceIteration}) */
+	private void undoProposal() {
+		if (proposal_to_undo != null){
+			bartMachineTreeNode node = proposal_node;
+			node.splitAttributeM = proposal_old_splitAttributeM;
+			node.splitValue = proposal_old_splitValue;
+			node.sendMissingDataRight = proposal_old_sendMissingDataRight;
+			if (proposal_to_undo == Steps.GROW){
+				node.left = null;
+				node.right = null;
+				node.isLeaf = true;
+			}
+			else { //CHANGE
+				node.left = proposal_old_left;
+				node.right = proposal_old_right;
+			}
+		}
+		clearProposal();
+	}
+	
+	/** Forgets the proposal made in place on the current tree */
+	private void clearProposal() {
+		proposal_to_undo = null;
+		proposal_node = null;
+		proposal_old_left = null;
+		proposal_old_right = null;
+		node_to_prune_if_accepted = null;
+	}
+	
+	/**
+	 * Remembers the split rule of a node that a grow or change proposal will change so it can be undone
+	 * 
+	 * @param step	The proposal step
+	 * @param node	The node whose split rule is changed
+	 */
+	private void rememberProposal(Steps step, bartMachineTreeNode node) {
+		proposal_to_undo = step;
+		proposal_node = node;
+		proposal_old_splitAttributeM = node.splitAttributeM;
+		proposal_old_splitValue = node.splitValue;
+		proposal_old_sendMissingDataRight = node.sendMissingDataRight;
 	}
 
 	/**
-	 * Perform the grow step on a tree and return the log Metropolis-Hastings ratio
+	 * Perform the grow step on a tree in place (it is undone if the proposal is rejected) and return the log Metropolis-Hastings ratio
 	 * 
-	 * @param T_i		The root node of the original tree 
-	 * @param T_star	The root node of a copy of the original tree where one node will be grown
+	 * @param T			The root node of the tree where one node will be grown
 	 * @return			The log Metropolis-Hastings ratio
-	 * See Section A.1 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
+	 * See Section A.1 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
 	 */
-	protected double doMHGrowAndCalcLnR(bartMachineTreeNode T_i, bartMachineTreeNode T_star) {
+	protected double doMHGrowAndCalcLnR(bartMachineTreeNode T) {
 		//first select a node that can be grown
-		bartMachineTreeNode grow_node = pickGrowNode(T_star);
+		bartMachineTreeNode grow_node = pickGrowNode(T);
 		//if we couldn't find a node that be grown, then we can't grow, so reject offhand
 		if (grow_node == null){
 			return Double.NEGATIVE_INFINITY;					
 		}
+		//the number of leaves of the original tree
+		int b = T.numLeaves();
+		rememberProposal(Steps.GROW, grow_node);
 		
 		//now start the growth process
 		//first pick the attribute and then the split
@@ -127,7 +197,7 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 			return Double.NEGATIVE_INFINITY;
 		}
 		
-		double ln_transition_ratio_grow = calcLnTransRatioGrow(T_i, T_star, grow_node);
+		double ln_transition_ratio_grow = calcLnTransRatioGrow(b, T, grow_node);
 		double ln_likelihood_ratio_grow = calcLnLikRatioGrow(grow_node);
 		double ln_tree_structure_ratio_grow = calcLnTreeStructureRatioGrow(grow_node);
 		
@@ -146,21 +216,21 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 	}
 	
 	/**
-	 * Perform the prune step on a tree and return the log Metropolis-Hastings ratio
+	 * Perform the prune step on a tree and return the log Metropolis-Hastings ratio. The tree is not modified: the 
+	 * node is pruned only if the proposal is accepted (see {@link #metroHastingsPosteriorTreeSpaceIteration}).
 	 * 
-	 * @param T_i		The root node of the original tree 
-	 * @param T_star	The root node of a copy of the original tree where one set of terminal nodes will be pruned
+	 * @param T			The root node of the tree where one set of terminal nodes will be pruned
 	 * @return			The log Metropolis-Hastings ratio
-	 * See Section A.2 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
+	 * See Section A.2 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
 	 */
-	protected double doMHPruneAndCalcLnR(bartMachineTreeNode T_i, bartMachineTreeNode T_star) {
+	protected double doMHPruneAndCalcLnR(bartMachineTreeNode T) {
 		//first select a node that can be pruned
-		bartMachineTreeNode prune_node = pickPruneNodeOrChangeNode(T_star);
+		bartMachineTreeNode prune_node = pickPruneNodeOrChangeNode(T);
 		//if we didn't find one to prune, then we can't prunce, so reject offhand
 		if (prune_node == null){
 			return Double.NEGATIVE_INFINITY;
 		}
-		double ln_transition_ratio_prune = calcLnTransRatioPrune(T_i, T_star, prune_node);
+		double ln_transition_ratio_prune = calcLnTransRatioPrune(T, prune_node);
 		double ln_likelihood_ratio_prune = -calcLnLikRatioGrow(prune_node); //inverse of before (will speed up later)
 		double ln_tree_structure_ratio_prune = -calcLnTreeStructureRatioGrow(prune_node);
 		
@@ -175,7 +245,7 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 				"  structure ratio: " + 
 				(Math.exp(ln_tree_structure_ratio_prune) < 0.00001 ? "very small" : Math.exp(ln_tree_structure_ratio_prune)));
 		}
-		bartMachineTreeNode.pruneTreeAt(prune_node);
+		node_to_prune_if_accepted = prune_node;
 		return ln_transition_ratio_prune + ln_likelihood_ratio_prune + ln_tree_structure_ratio_prune;
 	}	
 	
@@ -208,14 +278,13 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 	/**
 	 * Calculates the log transition ratio for a grow step
 	 * 
-	 * @param T_i					The root node of the original tree
+	 * @param b					The number of leaves of the original tree
 	 * @param T_star				The root node of the proposal tree
 	 * @param node_grown_in_Tstar	The node that was grown in the proposal tree
 	 * @return						The log of the transition ratio
-	 * See Section A.1.1 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
+	 * See Section A.1.1 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
 	 */
-	protected double calcLnTransRatioGrow(bartMachineTreeNode T_i, bartMachineTreeNode T_star, bartMachineTreeNode node_grown_in_Tstar) {
-		int b = T_i.numLeaves();
+	protected double calcLnTransRatioGrow(int b, bartMachineTreeNode T_star, bartMachineTreeNode node_grown_in_Tstar) {
 		double p_adj = pAdj(node_grown_in_Tstar);
 		int n_adj = node_grown_in_Tstar.nAdj();
 		int w_2_star = T_star.numPruneNodesAvailable();
@@ -227,7 +296,7 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 	 * 
 	 * @param grow_node		The node that was grown in the proposal tree
 	 * @return				The log of the likelihood ratio
-	 * See Section A.1.2 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
+	 * See Section A.1.2 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
 	 */
 	protected double calcLnLikRatioGrow(bartMachineTreeNode grow_node) {
 		double sigsq = gibbs_samples_of_sigsq[gibbs_sample_num - 1];
@@ -253,7 +322,7 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 	 * 
 	 * @param grow_node		The node that was grown in the proposal tree
 	 * @return				The log of the transition ratio
-	 * See Section A.1.3 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
+	 * See Section A.1.3 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
 	 */
 	protected double calcLnTreeStructureRatioGrow(bartMachineTreeNode grow_node) {
 		int d_eta = grow_node.depth;
@@ -268,12 +337,11 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 	 * This calculates the log transition ratio for the prune step.
 	 * 
 	 * @param T_i			The root node of the original tree
-	 * @param T_star		The root node of the proposal tree
-	 * @param prune_node	The node that was pruned
+	 * @param prune_node	The node that is to be pruned
 	 * @return				The log transition ratio
-	 * See Section A.2.1 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
+	 * See Section A.2.1 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
 	 */
-	protected double calcLnTransRatioPrune(bartMachineTreeNode T_i, bartMachineTreeNode T_star, bartMachineTreeNode prune_node) {
+	protected double calcLnTransRatioPrune(bartMachineTreeNode T_i, bartMachineTreeNode prune_node) {
 		int w_2 = T_i.numPruneNodesAvailable();
 		int b = T_i.numLeaves();
 		double p_adj = pAdj(prune_node);
@@ -311,16 +379,25 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 	}
 
 	/**
-	 * Perform the change step on a tree and return the log Metropolis-Hastings ratio
+	 * Perform the change step on a tree in place (it is undone if the proposal is rejected) and return the log Metropolis-Hastings ratio
 	 * 
-	 * @param T_i		The root node of the original tree 
-	 * @param T_star	The root node of a copy of the original tree where one node will be changed
+	 * @param T			The root node of the tree where one node will be changed
 	 * @return			The log Metropolis-Hastings ratio
-	 * See Section A.3 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
+	 * See Section A.3 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
 	 */
-	protected double doMHChangeAndCalcLnR(bartMachineTreeNode T_i, bartMachineTreeNode T_star) {
-		bartMachineTreeNode eta_star = pickPruneNodeOrChangeNode(T_star);		
-		bartMachineTreeNode eta_just_for_calculation = eta_star.clone();
+	protected double doMHChangeAndCalcLnR(bartMachineTreeNode T) {
+		bartMachineTreeNode eta_star = pickPruneNodeOrChangeNode(T);
+		//the original daughters are kept aside (they are put back if the proposal is rejected) and the proposal works on
+		//clones of them, i.e. on the same daughters the proposal made on a clone of the whole tree had
+		rememberProposal(Steps.CHANGE, eta_star);
+		bartMachineTreeNode old_left = eta_star.left;
+		bartMachineTreeNode old_right = eta_star.right;
+		proposal_old_left = old_left;
+		proposal_old_right = old_right;
+		eta_star.left = old_left.clone();
+		eta_star.left.parent = eta_star;
+		eta_star.right = old_right.clone();
+		eta_star.right.parent = eta_star;
 		
 		//now start the growth process
 		//first pick the attribute and then the split and then which way to send the missing data		
@@ -338,12 +415,12 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 		eta_star.left.clearRulesAndSplitCache();
 		eta_star.right.clearRulesAndSplitCache();
 		
-		double ln_tree_structure_ratio_change = calcLnLikRatioChange(eta_just_for_calculation, eta_star);
+		double ln_tree_structure_ratio_change = calcLnLikRatioChange(old_left, old_right, eta_star);
 		if (DEBUG_MH){
 			System.out.println(gibbs_sample_num + " CHANGE  <<" + eta_star.stringLocation(true) + ">> ---- X_" + (eta_star.splitAttributeM + 1) + 
 				" < " + TreeIllustration.two_digit_format.format(eta_star.splitValue) + " & " + (eta_star.sendMissingDataRight ? "M -> R" : "M -> L") + " from " + 
-				"X_" + (eta_just_for_calculation.splitAttributeM + 1) + 
-				" < " + TreeIllustration.two_digit_format.format(eta_just_for_calculation.splitValue) + " & " + (eta_just_for_calculation.sendMissingDataRight ? "M -> R" : "M -> L") + 	
+				"X_" + (proposal_old_splitAttributeM + 1) + 
+				" < " + TreeIllustration.two_digit_format.format(proposal_old_splitValue) + " & " + (proposal_old_sendMissingDataRight ? "M -> R" : "M -> L") + 	
 				"\n  ln lik ratio: " + ln_tree_structure_ratio_change  +			
 				"  lik ratio: " + 
 				(Math.exp(ln_tree_structure_ratio_change) < 0.00001 ? "very small" : Math.exp(ln_tree_structure_ratio_change)));
@@ -354,16 +431,17 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 	/**
 	 * Calculates the log likelihood ratio for a change step
 	 * 
-	 * @param eta		The node in the original tree that was targeted for a change in the splitting rule
-	 * @param eta_star	The same node but now with a different splitting rule
-	 * @return			The log likelihood ratio
-	 * See Section A.3.2 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
+	 * @param eta_left		The left daughter of the node targeted for a change in the splitting rule (before the change)
+	 * @param eta_right		The right daughter of the node targeted for a change in the splitting rule (before the change)
+	 * @param eta_star		The node now with a different splitting rule
+	 * @return				The log likelihood ratio
+	 * See Section A.3.2 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
 	 */
-	private double calcLnLikRatioChange(bartMachineTreeNode eta, bartMachineTreeNode eta_star) {
+	private double calcLnLikRatioChange(bartMachineTreeNode eta_left, bartMachineTreeNode eta_right, bartMachineTreeNode eta_star) {
 		int n_1_star = eta_star.left.n_eta;
 		int n_2_star = eta_star.right.n_eta;
-		int n_1 = eta.left.n_eta;
-		int n_2 = eta.right.n_eta;
+		int n_1 = eta_left.n_eta;
+		int n_2 = eta_right.n_eta;
 		
 		double sigsq = gibbs_samples_of_sigsq[gibbs_sample_num - 1];
 		double ratio_sigsqs = sigsq / hyper_sigsq_mu;
@@ -373,12 +451,21 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 		//NOTE: this can be sped up by just taking the diffs
 		double sum_sq_1_star = eta_star.left.sumResponsesQuantitySqd(); 
 		double sum_sq_2_star = eta_star.right.sumResponsesQuantitySqd(); 
-		double sum_sq_1 = eta.left.sumResponsesQuantitySqd();
-		double sum_sq_2 = eta.right.sumResponsesQuantitySqd();
+		double sum_sq_1 = eta_left.sumResponsesQuantitySqd();
+		double sum_sq_2 = eta_right.sumResponsesQuantitySqd();
 		
 		//couple checks
 		if (n_1_star == 0 || n_2_star == 0){
 			eta_star.materializeDeferredDaughterIndices(); //the debug info prints the daughters' indices
+			//the node as it was before the change (for the debug info only)
+			bartMachineTreeNode eta = eta_star.clone();
+			eta.splitAttributeM = proposal_old_splitAttributeM;
+			eta.splitValue = proposal_old_splitValue;
+			eta.sendMissingDataRight = proposal_old_sendMissingDataRight;
+			eta.left = eta_left.clone();
+			eta.left.parent = eta;
+			eta.right = eta_right.clone();
+			eta.right.parent = eta;
 			eta.printNodeDebugInfo("PARENT BEFORE");
 			eta_star.printNodeDebugInfo("PARENT AFTER");
 			eta.left.printNodeDebugInfo("LEFT BEFORE");

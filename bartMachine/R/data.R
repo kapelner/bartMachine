@@ -14,7 +14,7 @@
 #' @usage data(automobile)
 #' @source
 #' K Bache and M Lichman. UCI machine learning repository, 2013.
-#' http://archive.ics.uci.edu/ml/datasets/Automobile
+#' \url{https://archive.ics.uci.edu/dataset/10/automobile}, \doi{10.24432/C5B01C}
 #'
 #' @keywords
 #' datasets

@@ -44,7 +44,7 @@ public abstract class bartMachine_a_base extends Classifier implements Serializa
 	/** 
 	 * whether or not we use the memory cache feature
 	 * 
-	 * See Section 3.1 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
+	 * See Section 3.1 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
 	 */
 	protected boolean mem_cache_for_speed;	
 	/** saves indices in nodes (useful for computing weights) */

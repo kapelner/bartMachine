@@ -11,7 +11,9 @@ k_fold_cv(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...)
 
 \item{y}{Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.}
 
-\item{k_folds}{Number of folds to cross-validate over. This argument is ignored if \code{folds_vec} is non-null.}
+\item{k_folds}{Number of folds to cross-validate over. This argument is ignored if \code{folds_vec} is non-null.
+Name it whenever the prior's \code{k} is passed in \code{...}: otherwise R would match \code{k} to \code{k_folds},
+so \code{k_fold_cv} stops with an error when \code{k} is given without \code{k_folds}.}
 
 \item{folds_vec}{An integer vector of indices specifying which fold each observation belongs to.}
 
@@ -33,7 +35,7 @@ For classification models, a list with the following components is returned:
     \item{p_hat}{Probability estimates for the observations computed on the fold for which the observation was omitted from the training set.}
   \item{confusion_matrix}{Aggregate confusion matrix across the folds.}
     \item{misclassification_error}{Total misclassification error across the folds (rounded to three decimals).}
-    \item{brier_score}{Mean squared difference between the out-of-fold probability of the first level of \code{y} and the indicator of that level (the Brier score).}
+    \item{brier_score}{Mean squared difference between the out-of-fold probability and the indicator of the level it is the probability of (the Brier score). That level is the first level of \code{y}, or \code{"1"} when the levels of \code{y} are 0 and 1, as in \code{\link{predict.bartMachine}}.}
     \item{log_loss}{Mean negative log-likelihood of the observed levels under the out-of-fold probabilities, with the probabilities clipped to [1e-15, 1 - 1e-15].}
     \item{folds}{Vector of indices specifying which fold each observation belonged to.}
 }

@@ -1,5 +1,5 @@
 /*
-    BART - Bayesian Additive Regressive Trees
+    BART - Bayesian Additive Regression Trees
     Software for Supervised Statistical Learning
     
     Copyright (C) 2012 Professor Ed George & Adam Kapelner, 
@@ -131,45 +131,16 @@ public class StatToolbox {
 
 
 	/**
-	 * Draws a sample from an inverse gamma distribution using a model's library of chi-squared draws
-	 * (see {@link bartMachine_b_hyperparams#setGammaSamples}). The library belongs to the model (it is no longer a static 
-	 * table shared by every model in the JVM), so the caller passes it in.
-	 *
-	 * @param k				The shape parameter of the inverse gamma distribution of interest	
-	 * @param theta			The scale parameter of the inverse gamma distribution of interest
-	 * @param chi_sq_samps	The model's library of chi-squared draws with 2k degrees of freedom; if it is null or empty
-	 * 						(e.g. a chain built stand-alone from Java, or a cross-validation fold model, which has no
-	 * 						library for its own n), the chi-squared value is drawn directly
-	 * @return				The sampled value
-	 */
-	public static double sample_from_inv_gamma(double k, double theta, double[] chi_sq_samps){
-		double chi_sq_realization;
-		if (chi_sq_samps == null || chi_sq_samps.length == 0) {
-			chi_sq_realization = sample_from_chi_sq_directly(2 * k);
-		} else {
-			chi_sq_realization = chi_sq_samps[(int)Math.floor(rand() * chi_sq_samps.length)];
-		}
-		return (1 / (theta / 2)) / chi_sq_realization;
-	}
-	
-	/**
-	 * Draws a sample from an inverse gamma distribution without a library of chi-squared draws.
+	 * Draws a sample from an inverse gamma distribution directly from this thread's generator: 
+	 * sigma^2 = (1 / (theta / 2)) / chi^2_{2k}, with chi^2_{2k} = 2 * Gamma(k, 1) drawn by {@link #sample_from_std_gamma}.
+	 * (Before 1.4.5 the chi-squared value was picked from a pre-drawn table of chi^2(n + nu) values.)
 	 *
 	 * @param k			The shape parameter of the inverse gamma distribution of interest	
 	 * @param theta		The scale parameter of the inverse gamma distribution of interest
 	 * @return			The sampled value
 	 */
 	public static double sample_from_inv_gamma(double k, double theta){
-		return sample_from_inv_gamma(k, theta, null);
-	}
-	
-	/**
-	 * A chi-squared draw with df degrees of freedom made directly from this thread's generator as 2 * Gamma(df / 2, 1),
-	 * used when a model has no library of chi-squared draws for its own n, e.g. the fold models of 
-	 * {@link bartMachineRegressionMultThread#runKFoldCV}, which train on fewer records than the parent model's library was drawn for
-	 */
-	private static double sample_from_chi_sq_directly(double df){
-		return 2 * sample_from_std_gamma(df / 2);
+		return (1 / (theta / 2)) / (2 * sample_from_std_gamma(k));
 	}
 	
 	/**
@@ -204,37 +175,16 @@ public class StatToolbox {
 	}
 	
 	/**
-	 * Draws a sample from a normal distribution using a model's library of standard normal draws
-	 * (see {@link bartMachine_b_hyperparams#setNormSamples}). With the Xoshiro generator, or when the library is null 
-	 * or empty (e.g. a chain built stand-alone from Java), the standard normal is drawn directly from this thread's generator.
-	 * 
-	 * @param mu				The mean of the normal distribution of interest
-	 * @param sigsq				The variance of the normal distribution of interest
-	 * @param std_norm_samps	The model's library of standard normal draws (may be null)
-	 * @return					The sample value
-	 */
-	public static double sample_from_norm_dist(double mu, double sigsq, double[] std_norm_samps){
-		double std_norm_realization;
-		Object random = R.get();
-		if (random instanceof java.util.random.RandomGenerator rg) {
-			std_norm_realization = rg.nextGaussian();
-		} else if (std_norm_samps == null || std_norm_samps.length == 0) {
-			std_norm_realization = ((MersenneTwisterFast) random).nextGaussian();
-		} else {
-			std_norm_realization = std_norm_samps[(int)Math.floor(rand() * std_norm_samps.length)];
-		}
-		return mu + Math.sqrt(sigsq) * std_norm_realization;
-	}
-	
-	/**
-	 * Draws a sample from a normal distribution directly from this thread's generator (no library of draws).
+	 * Draws a sample from a normal distribution with a fresh standard normal from this thread's generator
+	 * (Mersenne Twister or Xoshiro, see {@link #randGaussian}). (Before 1.4.5 the standard normal was picked from a 
+	 * pre-drawn table when the Mersenne Twister was used.)
 	 * 
 	 * @param mu		The mean of the normal distribution of interest
 	 * @param sigsq		The variance of the normal distribution of interest
 	 * @return			The sample value
 	 */
 	public static double sample_from_norm_dist(double mu, double sigsq){
-		return sample_from_norm_dist(mu, sigsq, null);
+		return mu + Math.sqrt(sigsq) * randGaussian();
 	}
 
 	

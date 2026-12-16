@@ -53,7 +53,7 @@ Explore the pairwise interaction counts for a BART model to learn about interact
 }
 \details{
 An interaction between two variables is considered to occur whenever a path from any node of a tree to
-any of its terminal node contains splits using those two variables. See Kapelner and Bleich, 2013, Section 4.11.
+any of its terminal node contains splits using those two variables. See Kapelner and Bleich (2016), Section 4.11.
 }
 \note{
 In the plot, the red bars correspond to the standard error of the variable inclusion proportion estimates (since multiple replicates were used).

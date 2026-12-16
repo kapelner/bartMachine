@@ -21,6 +21,7 @@
 #' @export
 node_prediction_training_data_indices = function(bart_machine, new_data = NULL){
   assert_class(bart_machine, "bartMachine")
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
   assert_data_frame(new_data, null.ok = TRUE)
 
 	if (bart_machine$flush_indices_to_save_RAM){
@@ -124,6 +125,7 @@ node_prediction_training_data_indices = function(bart_machine, new_data = NULL){
 #' @export
 get_projection_weights = function(bart_machine, new_data = NULL, regression_kludge = FALSE){
   assert_class(bart_machine, "bartMachine")
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
   assert_data_frame(new_data, null.ok = TRUE)
   assert_flag(regression_kludge)
 
@@ -190,6 +192,7 @@ BAD_FLAG_DOUBLE = -1.7976931348623157e+308
 #' @export
 extract_raw_node_data = function(bart_machine, g = 1){
   assert_class(bart_machine, "bartMachine")
+	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
   assert_int(g, lower = 1)
   
 	if (g < 1 | g > bart_machine$num_iterations_after_burn_in){

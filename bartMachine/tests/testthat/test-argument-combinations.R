@@ -112,18 +112,18 @@ test_that("bartMachine runs with memory options", {
   expect_s3_class(model_flush, "bartMachine")
 })
 
-test_that("bartMachine runs with custom random sample library size", {
+test_that("bartMachine still accepts the deprecated random sample library size", {
     set.seed(BART_TESTS$seed)
     X <- data.frame(matrix(runif(BART_TESTS$small_data_n * 2), ncol = 2))
     y <- X[, 1] + rnorm(BART_TESTS$small_data_n, sd = 0.1)
     
-    model <- bartMachine(
+    expect_warning(model <- bartMachine(
         X, y,
         num_trees = 10,
         num_burn_in = 5,
         num_iterations_after_burn_in = 5,
         num_rand_samps_in_library = 1000,
         verbose = FALSE
-    )
+    ), "deprecated")
     expect_s3_class(model, "bartMachine")
 })

@@ -42,10 +42,10 @@ Returns a list with the following components:
   \item{important_vars_cv}{The variables chosen by the \code{best_method} above.}
 }
 \description{
-Performs variable selection by cross-validating over the three threshold-based procedures outlined in Bleich et al. (2013) and selecting the single procedure that returns the lowest cross-validation error. For regression the error is the out-of-fold squared error (i.e. lowest RMSE); for classification it is the number of out-of-fold misclassifications.
+Performs variable selection by cross-validating over the three threshold-based procedures outlined in Bleich et al. (2014) and selecting the single procedure that returns the lowest cross-validation error. For regression the error is the out-of-fold squared error (i.e. lowest RMSE); for classification it is the number of out-of-fold misclassifications.
 }
 \details{
-See Bleich et al. (2013) for a complete description of the procedures outlined above as well as the corresponding vignette for a brief summary with examples.
+See Bleich et al. (2014) for a complete description of the procedures outlined above as well as the corresponding vignette for a brief summary with examples.
 }
 \note{
 This function can have substantial run-time. Both regression and classification models are supported.
@@ -70,8 +70,8 @@ print(var_sel_cv$important_vars_cv)
 }
 }
 \references{
-J Bleich, A Kapelner, ST Jensen, and EI George. Variable Selection Inference for Bayesian
-Additive Regression Trees. ArXiv e-prints, 2013.
+J Bleich, A Kapelner, EI George, and ST Jensen. Variable Selection for BART: An Application to
+Gene Regulation. The Annals of Applied Statistics, 8(3): 1750--1781, 2014. \doi{10.1214/14-AOAS755}
 
 Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
 with Bayesian Additive Regression Trees. Journal of Statistical

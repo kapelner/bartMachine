@@ -55,6 +55,9 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 		if (object$use_missing_data){
 			cat("Missing data feature ON\n")
 		}
+		if (isTRUE(object$dispersed_starts)){
+			cat("Dispersed starting trees ON\n")
+		}
 		#first print out characteristics of the training data
 		if (!is.null(object$interaction_constraints)){
 			cat(paste0("number of specified covariate interactivity constraints = ", length(object$interaction_constraints), ".\ntraining data size: n = ", object$n, " and p = ", object$p, "\n"))
@@ -63,12 +66,17 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 		}	
 		
 		##build time
+		cores_text = paste(object$num_cores, ifelse(object$num_cores == 1, "core,", "cores,"))
+		#the number of chains is only shown when the user set it (by default there is one chain per core)
+		if (isFALSE(object$chains_follow_cores)){
+			cores_text = paste(cores_text, object$num_chains, ifelse(object$num_chains == 1, "chain,", "chains,"))
+		}
 		ttb = as.numeric(object$time_to_build, units = "secs")
 		if (ttb > 60){
 			ttb = as.numeric(object$time_to_build, units = "mins")
-			cat(paste("built in", round(ttb, 2), "mins on", object$num_cores, ifelse(object$num_cores == 1, "core,", "cores,"), object$num_trees, "trees,", object$num_burn_in, "burn-in and", object$num_iterations_after_burn_in, "post. samples\n"))
+			cat(paste("built in", round(ttb, 2), "mins on", cores_text, object$num_trees, "trees,", object$num_burn_in, "burn-in and", object$num_iterations_after_burn_in, "post. samples\n"))
 		} else {
-			cat(paste("built in", round(ttb, 1), "secs on", object$num_cores, ifelse(object$num_cores == 1, "core,", "cores,"), object$num_trees, "trees,", object$num_burn_in, "burn-in and", object$num_iterations_after_burn_in, "post. samples\n"))
+			cat(paste("built in", round(ttb, 1), "secs on", cores_text, object$num_trees, "trees,", object$num_burn_in, "burn-in and", object$num_iterations_after_burn_in, "post. samples\n"))
 		}
 		
 		if (object$pred_type == "regression"){

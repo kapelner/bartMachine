@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
@@ -30,23 +31,30 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	private static final int PARALLEL_SORT_THRESHOLD = 1 << 14;
 	private static final ThreadLocal<double[]> EVAL_BUFFER = ThreadLocal.withInitial(() -> new double[0]);
 	
-	/** the number of CPU cores to build many different Gibbs chain within a BART model */
+	/** the number of CPU cores (threads) that run the Gibbs chains of this BART model */
 	protected int num_cores = 1; //default
+	/** 
+	 * the number of Gibbs chains; 0 (the default, and the value in models saved before this setting existed) means one
+	 * chain per core, see {@link #numChains}
+	 */
+	protected int num_chains = 0;
+	/** start every Gibbs chain from trees drawn from the tree prior instead of from stumps (see bartMachine_d_init#GrowTreeFromPrior) */
+	protected boolean dispersed_starts = false;
 	/** the number of trees in this BART model on all Gibbs chains */
 	protected int num_trees = 50; //default
 	
-	/** the collection of <code>num_cores</code> BART models which will run separate Gibbs chains */
+	/** the collection of <code>numChains()</code> BART models which will run separate Gibbs chains */
 	protected bartMachineRegression[] bart_gibbs_chain_threads;
-	/** this is the combined gibbs samples after burn in from all of the <code>num_cores</code> chains */
+	/** this is the combined gibbs samples after burn in from all of the <code>numChains()</code> chains */
 	protected bartMachineTreeNode[][] gibbs_samples_of_bart_trees_after_burn_in;
 	
 	/** the estimate of some upper limit of the variance of the response which is usually the MSE from a a linear regression */
 	private Double sample_var_y;
 	/** the number of burn-in samples in each Gibbs chain */
 	protected int num_gibbs_burn_in = 250; //default
-	/** the total number of gibbs samples where each chain gets a number of burn-in and then the difference from the total divided by <code>num_cores</code> */ 
+	/** the total number of gibbs samples where each chain gets a number of burn-in and then the difference from the total divided by <code>numChains()</code> */ 
 	protected int num_gibbs_total_iterations = 1250; //default
-	/** the total number of Gibbs samples for each of the <code>num_cores</code> chains */
+	/** the total number of Gibbs samples for each of the <code>numChains()</code> chains */
 	protected int total_iterations_multithreaded;
 
 	/** The probability vector that samples covariates for selecting split rules */
@@ -71,7 +79,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	/** 
 	 * whether or not we use the memory cache feature
 	 * 
-	 * See Section 3.1 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
+	 * See Section 3.1 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
 	 */
 	protected boolean mem_cache_for_speed = true;
 	/** saves indices in nodes (useful for computing weights) */
@@ -89,14 +97,6 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	/** the posterior mean of the predictions at the training records computed during the Gibbs sampling */
 	private transient double[] in_sample_posterior_mean;
 	/** 
-	 * this model's library of standard normal draws, given to each of its chains and used for its prediction intervals.
-	 * It is serialized with the model, so a reloaded model has it (it used to be a static table shared by all models,
-	 * replaced by every new model and empty in a fresh JVM, issue #63)
-	 */
-	protected double[] samps_std_normal;
-	/** this model's library of chi-squared draws, given to each of its chains (see {@link #samps_std_normal}) */
-	protected double[] samps_chi_sq_df_eq_nu_plus_n;
-	/** 
 	 * the generator for the draws this model makes outside its Gibbs chains (prediction intervals), seeded from 
 	 * {@link #seed} on first use so that these draws do not depend on other models or on the calling thread
 	 */
@@ -110,14 +110,22 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	
 	/**
 	 * This is a simple setter for the number of total Gibbs samples and
-	 * it also sets the total iterations per Gibbs chain running on each CPU
-	 * core (see formula in the code)
+	 * it also sets the total iterations per Gibbs chain (see formula in the code)
 	 * 
 	 * @param num_gibbs_total_iterations	The number of total Gibbs iterations to set
 	 */
 	public void setNumGibbsTotalIterations(int num_gibbs_total_iterations){
 		this.num_gibbs_total_iterations = num_gibbs_total_iterations;
-		total_iterations_multithreaded = num_gibbs_burn_in + (int)Math.ceil((num_gibbs_total_iterations - num_gibbs_burn_in) / (double) num_cores);
+		total_iterations_multithreaded = num_gibbs_burn_in + (int)Math.ceil((num_gibbs_total_iterations - num_gibbs_burn_in) / (double) numChains());
+	}
+	
+	/** 
+	 * @return	The number of Gibbs chains: the number set by {@link #setNumChains} or, if none was set, one per core. A chain's
+	 * 			seed, burn-in and share of the post burn-in samples depend only on this number and the chain's index, so for a 
+	 * 			given seed and number of chains the model is the same whatever the number of cores.
+	 */
+	public int numChains(){
+		return num_chains > 0 ? num_chains : num_cores;
 	}
 	
 	/** The number of samples after burning is simply the title minus the burn-in */
@@ -125,21 +133,21 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		return num_gibbs_total_iterations - num_gibbs_burn_in;
 	}
 	
-	/** Set up an array of regression BARTs with length equal to <code>num_cores</code>, the number of CPU cores requested */
+	/** Set up an array of regression BARTs with length equal to <code>numChains()</code>, the number of Gibbs chains */
 	protected void SetupBARTModels() {
-		bart_gibbs_chain_threads = new bartMachineRegression[num_cores];
-		for (int t = 0; t < num_cores; t++){
+		bart_gibbs_chain_threads = new bartMachineRegression[numChains()];
+		for (int t = 0; t < numChains(); t++){
 			bartMachineRegression bart = new bartMachineRegression();
 			SetupBartModel(bart, t);
 		}
 	}
 
 	/**
-	 * Initialize one of the <code>num_cores</code> BART models by setting
+	 * Initialize one of the <code>numChains()</code> BART models by setting
 	 * all its custom parameters
 	 * 
 	 * @param bart		The BART model to initialize
-	 * @param t			The number of the core this BART model corresponds to
+	 * @param t			The index of the Gibbs chain this BART model corresponds to
 	 */
 	protected void SetupBartModel(bartMachineRegression bart, int t) {
 		bart.setVerbose(verbose);
@@ -160,13 +168,11 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		if (seed != null) {
 			bart.setSeed((int)(seed + t));
 		}
-		bart.setTotalNumThreads(num_cores);
+		bart.setTotalNumThreads(numChains());
 		bart.setMemCacheForSpeed(mem_cache_for_speed);
 		bart.setFlushIndicesToSaveRAM(flush_indices_to_save_ram);
 		bart.setUseXoshiro(use_xoshiro);
-		//each chain draws from this model's own libraries of random draws
-		bart.setNormSamples(samps_std_normal);
-		bart.setGammaSamples(samps_chi_sq_df_eq_nu_plus_n);
+		bart.setDispersedStarts(dispersed_starts);
 		
 		//set features
 		if (cov_split_prior != null){
@@ -191,24 +197,6 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 			bart.setInSampleAccumulation(num_samples_to_accumulate);
 		}
 		bart_gibbs_chain_threads[t] = bart;
-	}
-	
-	/**
-	 * Takes a library of standard normal samples provided externally and caches them in this model
-	 * 
-	 * @param norm_samples	The externally provided cache
-	 */
-	public void setNormSamples(double[] norm_samples){
-		this.samps_std_normal = norm_samples;
-	}
-	
-	/**
-	 * Takes a library of chi-squared samples provided externally and caches them in this model
-	 * 
-	 * @param gamma_samples	The externally provided cache
-	 */
-	public void setGammaSamples(double[] gamma_samples){
-		this.samps_chi_sq_df_eq_nu_plus_n = gamma_samples;
 	}
 	
 	/** @return	the generator for this model's draws outside its Gibbs chains (see {@link #model_rng}), made on first use */
@@ -272,7 +260,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		double[] sum_lo = new double[n];
 		int num_samples_accumulated = 0;
 		boolean failed = false;
-		for (int t = 0; t < num_cores; t++){
+		for (int t = 0; t < numChains(); t++){
 			bartMachineRegression bart = bart_gibbs_chain_threads[t];
 			double[] chain_sum_hi = bart.getInSampleSumHi();
 			double[] chain_sum_lo = bart.getInSampleSumLo();
@@ -307,8 +295,8 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		if (verbose){
 			System.out.print("burning and aggregating chains from all threads... ");
 		}
-		//go through each thread and get the tail and put them together
-		for (int t = 0; t < num_cores; t++){
+		//go through each chain (in chain order) and get the tail and put them together
+		for (int t = 0; t < numChains(); t++){
 			bartMachineRegression bart_model = bart_gibbs_chain_threads[t];
 			for (int i = num_gibbs_burn_in; i < total_iterations_multithreaded; i++){
 				int offset = t * (total_iterations_multithreaded - num_gibbs_burn_in);
@@ -332,15 +320,20 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	public static final String DEBUG_FAIL_CHAIN_PROPERTY = "bartMachine.debug.failChain";
 
 	/**
-	 * This is the core of BART's parallelization for model creation: build one BART model on each CPU core in parallel.
-	 * If a chain fails, the other chains are cancelled and a {@link ParallelTasks.TaskFailedException} naming the chain
+	 * This is the core of BART's parallelization for model creation: build the <code>numChains()</code> BART models
+	 * (Gibbs chains) in parallel on <code>num_cores</code> threads. With no more chains than cores (e.g. the default), each chain gets
+	 * its own (virtual) thread as before; otherwise at most <code>num_cores</code> chains run at once and a thread runs 
+	 * the next waiting chain when its chain is done. Which thread runs which chain does not matter as each chain seeds
+	 * its own generator when it starts (see bartMachine_e_gibbs_base.Build). If a chain fails, the other chains are
+	 * cancelled and a {@link ParallelTasks.TaskFailedException} naming the chain
 	 * is thrown here on the calling thread (see {@link ParallelTasks#invokeAll}). The chains are then released as the model
 	 * is unusable, which also frees their memory e.g. after an OutOfMemoryError.
 	 */
 	private void BuildOnAllThreads(){
 		final String debug_fail_chain = System.getProperty(DEBUG_FAIL_CHAIN_PROPERTY);
-		ArrayList<Callable<Void>> chains = new ArrayList<>(num_cores);
-		for (int t = 0; t < num_cores; t++){
+		final int num_chains_to_run = numChains();
+		ArrayList<Callable<Void>> chains = new ArrayList<>(num_chains_to_run);
+		for (int t = 0; t < num_chains_to_run; t++){
 			final int tf = t;
 			chains.add(() -> {
 				if (debug_fail_chain != null){
@@ -351,7 +344,10 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 			});
 		}
 		try {
-			ParallelTasks.invokeAll(Executors.newVirtualThreadPerTaskExecutor(), chains, "Gibbs chain");
+			ParallelTasks.invokeAll(num_chains_to_run <= num_cores ? 
+					Executors.newVirtualThreadPerTaskExecutor() : 
+					Executors.newFixedThreadPool(Math.max(1, num_cores), Thread.ofVirtual().factory()), 
+				chains, "Gibbs chain");
 		} catch (RuntimeException e) {
 			Arrays.fill(bart_gibbs_chain_threads, null);
 			throw e;
@@ -443,12 +439,38 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		return sample_weights;
 	}
 
-	/** the records of the last posterior matrix computed for prediction (compared by reference: R passes the same array when it predicts on the same data again) */
-	private transient double[][] cached_posterior_records;
-	/** the last posterior matrix computed for prediction (<code>n_star x num_samples_after_burn_in</code>); never handed out to code that modifies it */
-	private transient double[][] cached_posterior_samples;
+	/**
+	 * The records of the last posterior matrix computed for prediction, compared by reference: R passes the same array 
+	 * when it predicts on the same data again. Held weakly, so the array is not kept alive once R has let go of it (and 
+	 * then no later call can pass it, so the cached matrix is useless and is dropped at the next call).
+	 */
+	private transient java.lang.ref.WeakReference<double[][]> cached_posterior_records;
+	/**
+	 * The last posterior matrix computed for prediction (<code>n_star x num_samples_after_burn_in</code>); never handed out 
+	 * to code that modifies it. Held softly: the JVM frees it before it runs out of memory (it is then recomputed if 
+	 * needed, with identical entries).
+	 */
+	private transient java.lang.ref.SoftReference<double[][]> cached_posterior_samples;
 	/** the largest posterior matrix (in entries) that is kept between calls: 10^7 doubles, 80 MB */
 	private static final long POSTERIOR_CACHE_MAX_ENTRIES = 10_000_000L;
+	/** the source of {@link #prediction_cache_id} */
+	private static final java.util.concurrent.atomic.AtomicLong NEXT_PREDICTION_CACHE_ID = new java.util.concurrent.atomic.AtomicLong();
+	/** see {@link #getPredictionCacheId} (0 until it is first asked for) */
+	private transient long prediction_cache_id;
+
+	/**
+	 * A number that identifies this model object in this JVM (it is never given to another model, not even after this one 
+	 * is garbage collected; a model reloaded from a serialization gets a new one). R keys its cache of prepared new data 
+	 * on it, so that it need not hold a reference to the model, which would keep a model the user removed in memory.
+	 * 
+	 * @return	This model's identifier, at least 1
+	 */
+	public synchronized long getPredictionCacheId(){
+		if (prediction_cache_id == 0){
+			prediction_cache_id = NEXT_PREDICTION_CACHE_ID.incrementAndGet();
+		}
+		return prediction_cache_id;
+	}
 
 	/** would the GPU path compute predictions for this many records? (then the posterior cache is not used, so GPU results are unchanged) */
 	private boolean gpuWouldPredict(int n_star){
@@ -462,6 +484,9 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	 * are exactly those {@link #getGibbsSamplesForPrediction} returns: each sample is evaluated independently, so the number 
 	 * of cores does not change them. Returns null if the matrix should not be cached (the GPU would be used, or it is too 
 	 * large), in which case the caller computes as before. The returned matrix is shared: callers must not modify it.
+	 * <p>
+	 * The key is the identity of the array, not its contents, so the records must not be changed after the call: R never 
+	 * changes an array it passed, and Java code that builds its own records array does not reuse it with other contents.
 	 *
 	 * @param records				the observations / records for which to return predictions
 	 * @param num_cores_evaluate	The number of CPU cores to use during evaluation
@@ -474,32 +499,54 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 				(long)n_star * num_samples_after_burn_in > POSTERIOR_CACHE_MAX_ENTRIES){
 			return null;
 		}
-		if (records != cached_posterior_records || cached_posterior_samples == null){
-			cached_posterior_samples = null; //release the old matrix before computing the new one
-			cached_posterior_records = null;
-			double[][] samples = getGibbsSamplesForPrediction(records, num_cores_evaluate);
-			cached_posterior_samples = samples;
-			cached_posterior_records = records;
+		double[][] samples = cachedPosteriorFor(records);
+		if (samples == null){
+			clearPosteriorCache(); //release the old matrix before computing the new one
+			samples = getGibbsSamplesForPrediction(records, num_cores_evaluate);
+			cached_posterior_samples = new java.lang.ref.SoftReference<>(samples);
+			cached_posterior_records = new java.lang.ref.WeakReference<>(records);
 		}
-		return cached_posterior_samples;
+		return samples;
 	}
 
-	/** Forget the cached posterior matrix (see {@link #getCachedGibbsSamplesForPrediction}) */
+	/** The cached posterior matrix if it was computed for this records array and is still held, otherwise null */
+	private double[][] cachedPosteriorFor(double[][] records){
+		if (cached_posterior_records == null || cached_posterior_samples == null || cached_posterior_records.get() != records){
+			return null;
+		}
+		return cached_posterior_samples.get();
+	}
+
+	/** 
+	 * Forget the cached posterior matrix (see {@link #getCachedGibbsSamplesForPrediction}). Later predictions are 
+	 * computed again and are identical.
+	 */
 	public synchronized void clearPosteriorCache(){
 		cached_posterior_samples = null;
 		cached_posterior_records = null;
 	}
 
+	/** @return	The number of entries of the cached posterior matrix that is still held (0 if none), for tests */
+	public synchronized long getPosteriorCacheEntries(){
+		double[][] samples = cached_posterior_samples == null ? null : cached_posterior_samples.get();
+		if (samples == null || cached_posterior_records == null || cached_posterior_records.get() == null){
+			return 0;
+		}
+		return samples.length == 0 ? 0 : (long)samples.length * samples[0].length;
+	}
+
 	/**
 	 * The posterior mean of each record from a posterior matrix, adding the samples in exactly the order the direct
-	 * computations of {@link #getPosteriorMeanForPrediction} do: one running sum over the samples on one core, and with 
-	 * more cores one running sum per chunk of samples (chunks of <code>max(1, G / cores)</code> samples) added together 
+	 * computations of {@link #getPosteriorMeanForPrediction} do: one running sum over the samples with one chunk, and with 
+	 * more chunks one running sum per chunk of samples (chunks of <code>max(1, G / num_chunks)</code> samples) added together 
 	 * in chunk order. The means are therefore bit-identical to computing them directly.
+	 * 
+	 * @param num_chunks	The number of chunks, see {@link #posteriorMeanChunks}
 	 */
-	protected static double[] posteriorMeanFromSamples(double[][] samples, int num_samples_after_burn_in, int num_cores_evaluate){
+	protected static double[] posteriorMeanFromSamples(double[][] samples, int num_samples_after_burn_in, int num_chunks){
 		final int n_star = samples.length;
 		final double[] sum = new double[n_star];
-		if (num_cores_evaluate == 1){
+		if (num_chunks == 1){
 			for (int g = 0; g < num_samples_after_burn_in; g++){
 				for (int i = 0; i < n_star; i++){
 					sum[i] += samples[i][g];
@@ -507,7 +554,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 			}
 		}
 		else {
-			final int chunk = Math.max(1, num_samples_after_burn_in / num_cores_evaluate);
+			final int chunk = Math.max(1, num_samples_after_burn_in / num_chunks);
 			final double[] local = new double[n_star];
 			for (int g_start = 0; g_start < num_samples_after_burn_in; g_start += chunk){
 				final int end = Math.min(num_samples_after_burn_in, g_start + chunk);
@@ -526,6 +573,30 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 			sum[i] /= num_samples_after_burn_in;
 		}
 		return sum;
+	}
+	
+	/**
+	 * The number of chunks of posterior samples whose sums are added up (in chunk order) to give the posterior means of
+	 * {@link #getPosteriorMeanForPrediction}. As floating point addition is not associative, this fixes the rounding of
+	 * the means: by default it is the number of cores used to predict (as before), but when the number of chains was set
+	 * (see {@link #setNumChains}) it is the number of chains, so the means do not depend on the number of cores either.
+	 * 
+	 * @param num_cores_evaluate	The number of CPU cores to use during evaluation
+	 * @return						The number of chunks
+	 */
+	protected int posteriorMeanChunks(int num_cores_evaluate){
+		return num_chains > 0 ? num_chains : num_cores_evaluate;
+	}
+	
+	/**
+	 * @param num_cores_evaluate	The number of CPU cores to use during evaluation
+	 * @return						A fresh executor for the chunks of {@link #posteriorMeanChunks}: a virtual thread per chunk by
+	 * 								default (one chunk per core), else <code>num_cores_evaluate</code> threads
+	 */
+	protected ExecutorService posteriorMeanExecutor(int num_cores_evaluate){
+		return num_chains > 0 ? 
+			Executors.newFixedThreadPool(Math.max(1, num_cores_evaluate), Thread.ofVirtual().factory()) : 
+			Executors.newVirtualThreadPerTaskExecutor();
 	}
 
 	/**
@@ -749,7 +820,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 
 		double[][] cached = getCachedGibbsSamplesForPrediction(records, num_cores_evaluate);
 		if (cached != null){
-			return posteriorMeanFromSamples(cached, num_samples_after_burn_in, num_cores_evaluate);
+			return posteriorMeanFromSamples(cached, num_samples_after_burn_in, posteriorMeanChunks(num_cores_evaluate));
 		}
 
 		if (use_gpu && GpuPredictorBridge.GPU_AVAILABLE && n_star >= 1000) {
@@ -770,7 +841,8 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		int[] allIndices = new int[n_star];
 		for (int i = 0; i < n_star; i++) allIndices[i] = i;
 		
-		if (num_cores_evaluate == 1){
+		final int num_chunks = posteriorMeanChunks(num_cores_evaluate);
+		if (num_chunks == 1){
 			double[] yt_g = getThreadLocalBuffer(n_star);
 			for (int g = 0; g < num_samples_after_burn_in; g++){
 				Arrays.fill(yt_g, 0.0);
@@ -783,7 +855,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 			}
 		}
 		else {
-			int chunk = Math.max(1, num_samples_after_burn_in / num_cores_evaluate);
+			int chunk = Math.max(1, num_samples_after_burn_in / num_chunks);
 			ArrayList<Callable<double[]>> tasks = new ArrayList<>();
 			for (int g_start = 0; g_start < num_samples_after_burn_in; g_start += chunk){
 				final int start = g_start;
@@ -805,7 +877,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 				});
 			}
 			//combine the chunks in submission order so the sum is the same as before
-			for (double[] local : ParallelTasks.invokeAll(Executors.newVirtualThreadPerTaskExecutor(), tasks, "prediction task")){
+			for (double[] local : ParallelTasks.invokeAll(posteriorMeanExecutor(num_cores_evaluate), tasks, "prediction task")){
 				addInPlace(y_hat_sum, local);
 			}
 		}
@@ -933,7 +1005,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		}
 		
 		double[] samples = new double[num_samples_per_data_point];
-		//draw from this model's own generator and library of normal draws, not from those of the calling thread or of other models
+		//draw from this model's own generator, not from that of the calling thread or of other models
 		Object prev_rng = StatToolbox.swapThreadRng(getModelRng());
 		try {
 			for (int i = 0; i < y_gibbs_samples.length; i++){
@@ -941,7 +1013,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 					int g = (int)Math.floor(StatToolbox.rand() * sigsqs_len);
 					double mu = y_gibbs_samples[i][g];
 					double sigsq = sigsqs[g];
-					samples[s] = StatToolbox.sample_from_norm_dist(mu, sigsq, samps_std_normal);
+					samples[s] = StatToolbox.sample_from_norm_dist(mu, sigsq);
 				}
 				intervals[i][0] = quantileType7(samples, lowerProb);
 				intervals[i][1] = quantileType7(samples, upperProb);
@@ -1093,7 +1165,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	
 	public double[] getGibbsSamplesSigsqs(){
 		DoubleArrayList sigsqs_to_export = new DoubleArrayList(num_gibbs_total_iterations);
-		for (int t = 0; t < num_cores; t++){
+		for (int t = 0; t < numChains(); t++){
 			DoubleArrayList sigsqs_to_export_by_thread = new DoubleArrayList(bart_gibbs_chain_threads[t].getGibbsSamplesSigsqs());
 			if (t == 0){
 				sigsqs_to_export.addAll(sigsqs_to_export_by_thread);
@@ -1122,7 +1194,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	/**
 	 * Returns a record of Metropolis-Hastings acceptances or rejections for all trees after burn-in
 	 * 
-	 * @param thread_num	Which CPU core's acceptance / rejection record should be returned
+	 * @param thread_num	Which Gibbs chain's (1, ..., numChains()) acceptance / rejection record should be returned
 	 * @return				Yes/No's for acceptances for all Gibbs samples further indexed by tree
 	 */
 	public boolean[][] getAcceptRejectMHsAfterBurnIn(int thread_num){
@@ -1207,7 +1279,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 
 	/** Flush all unnecessary data from the Gibbs chains to conserve RAM */
 	protected void FlushData() {
-		for (int t = 0; t < num_cores; t++){
+		for (int t = 0; t < numChains(); t++){
 			bart_gibbs_chain_threads[t].FlushData();
 		}
 	}
@@ -1273,7 +1345,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	/**
 	 * After burn in, find the depth (greatest generation of a terminal node) of each tree for each Gibbs sample
 	 * 
-	 * @param thread_num	which CPU core (which Gibbs chain) to return results for
+	 * @param thread_num	which Gibbs chain (1, ..., numChains()) to return results for
 	 * @return				for each Gibbs chain return a vector of depths for all <code>num_trees</code> chains
 	 */
 	public int[][] getDepthsForTreesInGibbsSampAfterBurnIn(int thread_num){
@@ -1283,7 +1355,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	/**
 	 * After burn in, return the number of total nodes (internal plus terminal) of each tree for each Gibbs sample
 	 * 
-	 * @param thread_num	which CPU core (which Gibbs chain) to return results for
+	 * @param thread_num	which Gibbs chain (1, ..., numChains()) to return results for
 	 * @return				for each Gibbs chain return a vector of number of nodes for all <code>num_trees</code> chains
 	 */
 	public int[][] getNumNodesAndLeavesForTreesInGibbsSampAfterBurnIn(int thread_num){
@@ -1366,7 +1438,8 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	/**
 	 * Sets the seed. Each Gibbs chain t seeds its own generator with seed + t on the thread that runs it, and the draws 
 	 * this model makes afterwards (prediction intervals, permutation and cross-validation builds) come from generators
-	 * derived from the seed, so results are reproducible for a given number of cores.
+	 * derived from the seed, so results are reproducible for a given number of chains (see {@link #setNumChains}),
+	 * whatever the number of cores.
 	 * 
 	 * @param seed	The seed
 	 */
@@ -1377,6 +1450,31 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 	
 	public void setNumCores(int num_cores){
 		this.num_cores = num_cores;
+	}
+	
+	/**
+	 * Sets the number of Gibbs chains, run on the <code>num_cores</code> threads set by {@link #setNumCores}. Set it after
+	 * the number of cores and before {@link #setNumGibbsTotalIterations}. A value of 0 (the default) means one chain per core.
+	 * 
+	 * @param num_chains	The number of Gibbs chains (0 for one per core)
+	 */
+	public void setNumChains(int num_chains){
+		if (num_chains < 0){
+			throw new IllegalArgumentException("num_chains must be at least 1 (or 0 for one chain per core)");
+		}
+		this.num_chains = num_chains;
+		setNumGibbsTotalIterations(num_gibbs_total_iterations);
+	}
+	
+	/**
+	 * Start every Gibbs chain from trees drawn from the tree prior, with leaf values drawn from their prior, instead of 
+	 * from stumps with leaves at zero (the default). Each chain draws its starting trees from its own generator after
+	 * seeding it, so with a seed and a number of chains the model is still the same for any number of cores.
+	 * 
+	 * @param dispersed_starts	Whether to start the chains from trees drawn from the prior
+	 */
+	public void setDispersedStarts(boolean dispersed_starts){
+		this.dispersed_starts = dispersed_starts;
 	}
 	
 	public void setMemCacheForSpeed(boolean mem_cache_for_speed){
@@ -1482,12 +1580,11 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 
 	/** 
 	 * Create, configure, and build a single-core BART model on the given data (with the given seed, if not null). 
-	 * The build draws from this model's libraries of random draws, except that it draws its variance directly when
-	 * <code>useOwnChiSqLibrary</code> is false: this model's library of chi-squared draws has nu + n degrees of freedom,
-	 * which is only right for a build on n records (e.g. a permutation build, not a cross-validation fold).
+	 * Every draw is made directly from the build's own generator, so the variance of a build on fewer records (e.g. a 
+	 * cross-validation fold) is drawn with its own degrees of freedom nu + n_fold.
 	 */
 	private bartMachineRegressionMultThread buildPermuteBartMachine(
-			ArrayList<double[]> data, int numTrees, int numBurnIn, int numTotal, Integer buildSeed, boolean useOwnChiSqLibrary) {
+			ArrayList<double[]> data, int numTrees, int numBurnIn, int numTotal, Integer buildSeed) {
 		bartMachineRegressionMultThread bart = new bartMachineRegressionMultThread();
 		bart.setNumCores(1);
 		bart.setNumTrees(numTrees);
@@ -1503,10 +1600,8 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		bart.setMemCacheForSpeed(mem_cache_for_speed);
 		bart.setFlushIndicesToSaveRAM(flush_indices_to_save_ram);
 		bart.setUseXoshiro(use_xoshiro);
+		bart.setDispersedStarts(dispersed_starts);
 		if (buildSeed != null) bart.setSeed(buildSeed);
-		//the builds draw from this model's libraries of random draws (the chi-squared one only if it has the right df)
-		bart.setNormSamples(samps_std_normal);
-		bart.setGammaSamples(useOwnChiSqLibrary ? samps_chi_sq_df_eq_nu_plus_n : null);
 		if (cov_split_prior != null) bart.setCovSplitPrior(cov_split_prior);
 		bart.setVerbose(false);
 		bart.setData(data);
@@ -1577,7 +1672,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 					data = buildPermutedXy(yPerm);
 				}
 				bartMachineRegressionMultThread bart =
-						buildPermuteBartMachine(data, numTreesForPermute, burnIn, total, buildSeed, true);
+						buildPermuteBartMachine(data, numTreesForPermute, burnIn, total, buildSeed);
 				results[bi] = bart.getAttributeProps(type);
 				return null;
 			});
@@ -1629,7 +1724,7 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 					data = permuteXColumns(colsToPermute);
 				}
 				bartMachineRegressionMultThread bart =
-						buildPermuteBartMachine(data, num_trees, burnIn, total, buildSeed, true);
+						buildPermuteBartMachine(data, num_trees, burnIn, total, buildSeed);
 				rsqs[si] = computePseudoRsq(bart, yOrig);
 				return null;
 			});
@@ -1667,11 +1762,10 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 						trainData.add(Arrays.copyOf(orig, p + 1));
 					}
 				}
-				//the fold model trains on n_fold < n records, so it must not use this model's chi-squared draws
-				//(df = nu + n): it draws its variance directly with df = nu + n_fold
+				//the fold model trains on n_fold < n records and draws its variance directly with df = nu + n_fold
 				bartMachineRegressionMultThread bart =
 						buildPermuteBartMachine(trainData, num_trees,
-								num_gibbs_burn_in, num_gibbs_total_iterations, buildSeed, false);
+								num_gibbs_burn_in, num_gibbs_total_iterations, buildSeed);
 				double[][] testRecords = new double[testIdx.size()][p];
 				for (int k = 0; k < testIdx.size(); k++) {
 					System.arraycopy(X_y.get(testIdx.get(k)), 0, testRecords[k], 0, p);

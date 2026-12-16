@@ -17,7 +17,7 @@ test_that("a regression model saved by bartMachine 1.4.4 loads and predicts", {
 	ci = calc_credible_intervals(bm, fixture$X_new)
 	expect_equal(dim(ci), c(nrow(fixture$X_new), 2L))
 	expect_true(all(ci[, 1] <= fixture$pred_reg & fixture$pred_reg <= ci[, 2]))
-	#the libraries of random draws were static in 1.4.4 so they are not in the saved model: the draws are made directly
+	#the reloaded model draws the interval noise directly from its own generator (1.4.4 drew it from a JVM-wide table)
 	pi = calc_prediction_intervals(bm, fixture$X_new)
 	expect_equal(dim(pi), c(nrow(fixture$X_new), 2L))
 	expect_true(all(is.finite(pi)) && all(pi[, 1] < pi[, 2]))

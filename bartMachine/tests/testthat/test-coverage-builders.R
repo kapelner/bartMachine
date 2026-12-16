@@ -344,6 +344,33 @@ test_that("k_fold_cv returns the Brier score and log loss of the out-of-fold pro
   expect_true(res$brier_score >= 0 && res$brier_score <= 1)
 })
 
+test_that("k_fold_cv refuses the prior's k without k_folds (R would match it to k_folds)", {
+  dc <- cov_data(classification = TRUE)
+  folds <- rep(1:2, length.out = nrow(dc$X))
+  expect_error(k_fold_cv(dc$X, dc$y, k = 3), "without \"k_folds\"")
+  expect_error(k_fold_cv(dc$X, dc$y, folds_vec = folds, k = 3), "without \"k_folds\"")
+  # named k_folds: k reaches the model as the prior's k
+  res <- k_fold_cv(dc$X, dc$y, k_folds = 2, folds_vec = folds, k = 3, num_trees = 5,
+    num_burn_in = 5, num_iterations_after_burn_in = 10, verbose = FALSE)
+  expect_true(is.numeric(res$brier_score))
+})
+
+test_that("k_fold_cv scores 0/1 responses against the level p_hat is the probability of", {
+  # for 0/1 factors build_bart_machine puts "1" first, so p_hat is P(y = "1") although levels(y)[1] is "0"
+  set.seed(3)
+  n <- 200
+  X <- data.frame(x1 = runif(n), x2 = runif(n))
+  y <- factor(as.integer(X$x1 > 0.5), levels = 0:1)
+  folds <- rep(1:2, length.out = n)
+  res <- k_fold_cv(X, y, folds_vec = folds, num_trees = 20,
+    num_burn_in = 50, num_iterations_after_burn_in = 100, seed = 1, verbose = FALSE)
+  is_one <- as.numeric(y == "1")
+  expect_gt(cor(res$phat, is_one), 0.5)
+  expect_equal(res$brier_score, mean((res$phat - is_one)^2))
+  expect_lt(res$brier_score, 0.25)  # better than always predicting 0.5; the reversed score would be far above it
+  expect_lt(res$log_loss, log(2))
+})
+
 test_that("build_bart_machine_cv chooses classification settings by loss_function", {
   dc <- cov_data(classification = TRUE)
   folds <- rep(1:2, length.out = nrow(dc$X))

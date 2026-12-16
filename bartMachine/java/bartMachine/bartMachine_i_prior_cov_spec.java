@@ -8,7 +8,7 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
  * This portion of the code implements the informed prior information on covariates feature.
  * 
  * @author 	Adam Kapelner and Justin Bleich
- * See Section 4.10 of Kapelner, A and Bleich, J. bartMachine: A Powerful Tool for Machine Learning in R. ArXiv e-prints, 2013
+ * See Section 4.10 of Kapelner, A and Bleich, J. bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical Software, 70(4), 2016
  */
 @SuppressWarnings("serial")
 public class bartMachine_i_prior_cov_spec extends bartMachine_h_eval implements Serializable{

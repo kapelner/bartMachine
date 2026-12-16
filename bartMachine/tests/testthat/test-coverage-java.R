@@ -136,6 +136,25 @@ test_that("StatToolbox random draws are reproducible once seeded, with either ge
   }
 })
 
+test_that("direct gamma and inverse gamma draws have the right moments, with either generator", {
+  # the sampler draws sigma^2 = 1 / (theta * Gamma(k, 1)) directly (Marsaglia and Tsang, with the boost for k < 1)
+  on.exit(stat_j("V", "setUseXoshiro", FALSE), add = TRUE)
+  for (use_xoshiro in c(FALSE, TRUE)) {
+    stat_j("V", "setUseXoshiro", use_xoshiro)
+    stat_j("V", "setSeed", rJava::.jlong(11))
+    for (shape in c(0.5, 3)) {
+      g <- vapply(1:4000, function(i) stat_j("D", "sample_from_std_gamma", shape), numeric(1))
+      expect_true(all(g > 0))
+      expect_equal(mean(g), shape, tolerance = 0.08)
+      expect_equal(var(g), shape, tolerance = 0.15)
+    }
+    # 1 / sigma^2 ~ Gamma(k, scale = theta)
+    inv <- 1 / vapply(1:4000, function(i) stat_j("D", "sample_from_inv_gamma", 4, 0.5), numeric(1))
+    expect_equal(mean(inv), 4 * 0.5, tolerance = 0.05)
+    expect_equal(var(inv), 4 * 0.5^2, tolerance = 0.1)
+  }
+})
+
 test_that("switching generators is idempotent and keeps normal draws sensible", {
   on.exit(stat_j("V", "setUseXoshiro", FALSE), add = TRUE)
   stat_j("V", "setUseXoshiro", TRUE)

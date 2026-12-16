@@ -28,10 +28,10 @@ public class bartMachineClassificationMultThread extends bartMachineRegressionMu
 	/** The value of the classification rule which if the probability estimate of Y = 1 is greater than, we predict 1 */
 	private double classification_rule;
 
-	/** Set up an array of binary classification BARTs with length equal to <code>num_cores</code>, the number of CPU cores requested */
+	/** Set up an array of binary classification BARTs with length equal to <code>numChains()</code>, the number of Gibbs chains */
 	protected void SetupBARTModels() {
-		bart_gibbs_chain_threads = new bartMachineClassification[num_cores];
-		for (int t = 0; t < num_cores; t++){
+		bart_gibbs_chain_threads = new bartMachineClassification[numChains()];
+		for (int t = 0; t < numChains(); t++){
 			SetupBartModel(new bartMachineClassification(), t);
 		}
 		classification_rule = DEFAULT_CLASSIFICATION_RULE;
@@ -58,7 +58,7 @@ public class bartMachineClassificationMultThread extends bartMachineRegressionMu
 
 		double[][] cached = getCachedGibbsSamplesForPrediction(records, num_cores_evaluate);
 		if (cached != null){
-			return posteriorMeanFromSamples(cached, num_samples_after_burn_in, num_cores_evaluate);
+			return posteriorMeanFromSamples(cached, num_samples_after_burn_in, posteriorMeanChunks(num_cores_evaluate));
 		}
 
 		if (use_gpu && GpuPredictorBridge.GPU_AVAILABLE && n_star >= 1000) {
@@ -79,7 +79,8 @@ public class bartMachineClassificationMultThread extends bartMachineRegressionMu
 			allIndices[i] = i;
 		}
 
-		if (num_cores_evaluate == 1){
+		final int num_chunks = posteriorMeanChunks(num_cores_evaluate);
+		if (num_chunks == 1){
 			double[] yt_g = new double[n_star];
 			for (int g = 0; g < num_samples_after_burn_in; g++){
 				Arrays.fill(yt_g, 0.0);
@@ -92,7 +93,7 @@ public class bartMachineClassificationMultThread extends bartMachineRegressionMu
 				}
 			}
 		} else {
-			int chunk = Math.max(1, num_samples_after_burn_in / num_cores_evaluate);
+			int chunk = Math.max(1, num_samples_after_burn_in / num_chunks);
 			ArrayList<Callable<double[]>> tasks = new ArrayList<>();
 			for (int g_start = 0; g_start < num_samples_after_burn_in; g_start += chunk){
 				final int start = g_start;
@@ -115,7 +116,7 @@ public class bartMachineClassificationMultThread extends bartMachineRegressionMu
 				});
 			}
 			//combine the chunks in submission order so the sum is the same as before
-			for (double[] local : ParallelTasks.invokeAll(Executors.newVirtualThreadPerTaskExecutor(), tasks, "prediction task")){
+			for (double[] local : ParallelTasks.invokeAll(posteriorMeanExecutor(num_cores_evaluate), tasks, "prediction task")){
 				for (int i = 0; i < n_star; i++){
 					p_hat_sum[i] += local[i];
 				}
