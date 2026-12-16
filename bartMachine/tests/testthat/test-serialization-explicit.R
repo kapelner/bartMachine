@@ -116,8 +116,11 @@ test_that("prediction intervals are correct on a model reloaded in a fresh JVM (
   pi_width <- res$pi[, 2] - res$pi[, 1]
   pi_center <- rowMeans(res$pi)
 
-  # Noise must widen the PI well beyond the CI (with the bug they were equal) ...
-  expect_true(all(pi_width > ci_width + 2 * res$sigma))
+  # Noise must widen the PI well beyond the CI (with the bug they were equal) ... The excess is about
+  # 3.92 * (sqrt(sigma^2 + sd_f^2) - sd_f), which is below 2 * sigma when the posterior sd of f is near sigma (record 10
+  # here, whose excess was within Monte Carlo error of 2 * sigma before and after the 1.4.5 change of which sigma^2 draws
+  # the noise uses)
+  expect_true(all(pi_width > ci_width + res$sigma))
   # ... and the PI must stay centered on the prediction (with the bug it was shifted up by E[sigma]).
   expect_lt(max(abs(pi_center - res$pred)), 0.5 * res$sigma)
   # ... and it draws exactly what the model drew where it was built (not from a fallback generator)

@@ -440,10 +440,15 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	}
 	#if the user wants in-sample statistics, have Java average the in-sample predictions during the Gibbs sampling
 	#so the forest need not be evaluated on the training data again afterwards
+	#a model built by build_bart_machine_without_gibbs_sampling (for k_fold_cv) is set up as usual but not sampled
+	gibbs_sample = !isTRUE(get0("SKIP_GIBBS_SAMPLING", envir = bartMachine_globals, inherits = FALSE))
+	run_in_sample = run_in_sample && gibbs_sample
 	if (run_in_sample){
 		.jcall(java_bart_machine, "V", "setComputeInSamplePosteriorMean", TRUE)
 	}
-	bart_java_call(.jcall(java_bart_machine, "V", "Build"), "building the model")
+	if (gibbs_sample){
+		bart_java_call(.jcall(java_bart_machine, "V", "Build"), "building the model")
+	}
 	
 	#now once it's done, let's extract things that are related to diagnosing the build of the BART model
 	
@@ -563,6 +568,16 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	#use R's S3 object orientation
 	class(bart_machine) = "bartMachine"
 	bart_machine
+}
+
+##private: build_bart_machine(...) with everything set up (the preprocessing of the data, the estimate of sigma^2 and
+##every setting of the Java object, which also gets the training data) but without the Gibbs sampling, so the model
+##cannot predict. k_fold_cv for regression uses this as the template whose data and settings its fold builds copy in
+##Java (runKFoldCV), which read nothing that the Gibbs sampling makes or changes.
+build_bart_machine_without_gibbs_sampling = function(...){
+	assign("SKIP_GIBBS_SAMPLING", TRUE, bartMachine_globals)
+	on.exit(assign("SKIP_GIBBS_SAMPLING", FALSE, bartMachine_globals))
+	build_bart_machine(...)
 }
 
 ##private function that creates a duplicate of an existing bartMachine object.

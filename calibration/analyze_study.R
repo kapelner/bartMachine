@@ -73,7 +73,9 @@ emit("# bartMachine calibration study")
 emit("")
 emit("Commit `", Sys.getenv("GITHUB_SHA", "local"), "`, ", format(Sys.time(), "%Y-%m-%d %H:%M UTC", tz = "UTC"),
   ". Cells show mean ± standard error over replicates (simulations) or folds (real data). `rel_rmse_*` is",
-  " bartMachine's RMSE divided by `lm`'s / `randomForest`'s / `ranger`'s: below 1 means bartMachine is more accurate.")
+  " bartMachine's RMSE divided by `lm`'s / `randomForest`'s / `ranger`'s: below 1 means bartMachine is more accurate.",
+  " Every bartMachine fit uses 200 trees, 250 burn-in, 1000 draws and `dispersed_starts = TRUE` (each chain starts",
+  " from trees drawn from the prior rather than from stumps).")
 emit("")
 
 sims <- d[startsWith(d$component, "sim-"), ]
@@ -147,6 +149,57 @@ for (section in real_sections) {
   }
   table_of(sub, c("rel_rmse_lm", "rel_rmse_rf", "rel_rmse_ranger", "cov_pi_y"), by = c("setting", "n"))
   table_of(sub, c("brier", "brier_const", "brier_ranger", "log_loss", "log_loss_const", "log_loss_ranger", "ece"), by = c("setting", "n"))
+}
+
+# Between-chain convergence of bartMachine's own fits (recorded by run_study.R's convergence_metrics())
+conv_metrics <- c("rhat_max", "rhat_sigsq", "rhat_leaves", "rhat_f_median", "share_f_rhat_over_1.01",
+  "ess_bulk_sigsq", "ess_bulk_leaves", "ess_bulk_f_median", "geweke_sigsq", "geweke_leaves", "geweke_f_median",
+  "share_f_geweke_over_1.96")
+conv <- d[d$metric %in% conv_metrics & is.finite(d$value), ]
+if (nrow(conv)) {
+  emit("## Convergence across chains (reported only, never gated)")
+  emit("")
+  emit("From `bart_machine_convergence_diagnostics()` on every bartMachine fit: 4 chains, each with 250 burn-in",
+    " iterations and 250 kept draws, started from trees drawn from the prior (`dispersed_starts = TRUE`).",
+    " Rank-normalised split R-hat and bulk effective sample size (ESS) of Vehtari et al. (2021) for sigma^2",
+    " (regression), the number of leaves of the sum of trees per sweep, and f(x) at 20 training rows (on the probit",
+    " scale for classification). `rhat_max` is the largest R-hat of the fit and `share_f_rhat_over_1.01` the share of",
+    " the 20 rows whose R-hat is above the usual 1.01 threshold. BART chains mix slowly, so R-hat values above 1.01",
+    " are common at these chain lengths; the ESS is out of 1000 draws (bulk ESS of at least 400 for 4 chains is the",
+    " usual target). `geweke_*` is the Geweke (1992) within-chain test: the z-score of the mean of the first 10% of a",
+    " chain's draws against the mean of its last 50%, as `coda::geweke.diag()`; each value is the largest |z| over the",
+    " 4 chains, and `share_f_geweke_over_1.96` the share of rows where it is above 1.96. Even for 4 chains that have",
+    " converged that share is about 19% (the largest of 4 |z| values exceeds 1.96 by chance), and on short, strongly",
+    " autocorrelated chains the test flags more often still.")
+  emit("")
+  emit("Simulations:")
+  emit("")
+  table_of(conv[startsWith(conv$component, "sim-"), ], conv_metrics)
+  real_conv <- conv[startsWith(conv$component, "bench-"), ]
+  if (nrow(real_conv)) {
+    emit("Real data, per collection: medians over datasets of each dataset's mean over folds, and the share of fits",
+      " (folds) whose largest R-hat is at most 1.01, 1.05 and 1.1:")
+    emit("")
+    collection_of <- function(comp) ifelse(startsWith(comp, "bench-ctr23-"), "OpenML-CTR23",
+      ifelse(startsWith(comp, "bench-pmlb-"), "PMLB binary classification", "Repository datasets"))
+    real_conv$collection <- collection_of(real_conv$component)
+    emit("| collection | datasets | fits | ", paste(conv_metrics, collapse = " | "),
+      " | rhat_max <= 1.01 | <= 1.05 | <= 1.1 |")
+    emit("|", strrep("---|", 3 + length(conv_metrics) + 3))
+    for (cl in sort(unique(real_conv$collection))) {
+      sub <- real_conv[real_conv$collection == cl, ]
+      per_dataset <- aggregate(value ~ setting + metric, data = sub, FUN = mean)
+      med <- vapply(conv_metrics, function(m) {
+        v <- per_dataset$value[per_dataset$metric == m]
+        if (length(v)) fmt(median(v)) else ""
+      }, character(1))
+      rmax <- sub$value[sub$metric == "rhat_max"]
+      shares <- vapply(c(1.01, 1.05, 1.1), function(t) fmt(mean(rmax <= t)), character(1))
+      emit("| ", cl, " | ", length(unique(sub$setting)), " | ", length(rmax), " | ", paste(med, collapse = " | "),
+        " | ", paste(shares, collapse = " | "), " |")
+    }
+    emit("")
+  }
 }
 
 # bartMachine's missing-data handling, reported apart from the comparisons (which all use mean-imputed data in
@@ -228,12 +281,35 @@ comp_collection <- function(sub, what) {
   emit("")
 }
 
+# Between-chain convergence of every package (bartMachine included) on the replicates / folds the packages ran on:
+# per package, the number of fits and the medians over fits of each quantity (competitors.R's convergence_from_draws()
+# and run_study.R's bartMachine_test_convergence() and convergence_metrics())
+conv_comp_metrics <- c("rhat_sigsq", "rhat_f_test_median", "share_f_test_rhat_over_1.01", "ess_bulk_sigsq",
+  "ess_bulk_f_test_median", "geweke_sigsq", "geweke_f_test_median", "share_f_test_geweke_over_1.96")
+conv_comp_summary <- function(sub) {
+  ran <- unique(paste(sub$component, sub$setting, sub$n, sub$rep)[sub$metric %in% paste0("secs_", comp_keys)])
+  sub <- sub[paste(sub$component, sub$setting, sub$n, sub$rep) %in% ran & is.finite(sub$value), ]
+  pkgs <- c("bartMachine", comp_keys[vapply(comp_keys, function(k)
+    any(sub$metric %in% paste0(conv_comp_metrics, "_", k)), logical(1))])
+  if (length(pkgs) < 2 && !any(sub$metric %in% conv_comp_metrics)) return(invisible())
+  emit("| package | fits | ", paste(conv_comp_metrics, collapse = " | "), " |")
+  emit("|", strrep("---|", 2 + length(conv_comp_metrics)))
+  for (k in pkgs) {
+    names_k <- if (k == "bartMachine") conv_comp_metrics else paste0(conv_comp_metrics, "_", k)
+    vals <- vapply(names_k, function(m) { v <- sub$value[sub$metric == m]; if (length(v)) fmt(median(v)) else "" },
+      character(1))
+    fits <- sum(sub$metric == names_k[2])
+    emit("| ", if (k == "bartMachine") k else label_of(k), " | ", fits, " | ", paste(vals, collapse = " | "), " |")
+  }
+  emit("")
+}
+
 if (length(comp_keys)) {
   emit("## Other BART packages (reported only, never gated)")
   emit("")
   emit("The other general-purpose BART implementations on CRAN, fit by `calibration/competitors.R` on the same data",
-    " (see that file for the settings matched to bartMachine's 200 trees, 250 burn-in and 1000 draws), plus",
-    " bartMachineCV (bartMachine tuned by cross-validation on the training data, from the -cv shards). In the",
+    " (see that file for the settings matched to bartMachine's 200 trees, 250 burn-in and 1000 draws; bartMachine and bartMachineCV start every",
+    " chain from trees drawn from the prior, `dispersed_starts = TRUE`), plus bartMachineCV (bartMachine tuned by cross-validation on the training data, from the -cv shards). In the",
     " simulations they run on the first replicates only (`--competitor-reps`), and on some real datasets on the first",
     " folds only; bartMachine's column is averaged over those same replicates or folds. RMSE ratio is bartMachine's RMSE divided by the package's: below 1 means bartMachine",
     " is more accurate. Seconds are wall time for one fit plus prediction (and intervals), on the CI runner's cores.",
@@ -286,6 +362,29 @@ if (length(comp_keys)) {
       emit("")
       comp_collection(cls, list(label = "Brier ratio bartMachine / package", metric = "brier", bm = "brier"))
       comp_table(cls, "brier", "brier", by = "setting", digits = 4)
+    }
+  }
+  if (any(d$metric %in% c(conv_comp_metrics, outer(conv_comp_metrics, comp_keys, paste, sep = "_")))) {
+    emit("### Convergence across chains, every package")
+    emit("")
+    emit("Every package runs 4 chains of 250 kept draws after 250 burn-in iterations (bartMachine from trees drawn from",
+      " the prior, `dispersed_starts = TRUE`; the others from their defaults). For each, the rank-normalised split",
+      " R-hat and bulk ESS of Vehtari et al. (2021) are computed from its draws by the same code (bartMachine's",
+      " implementation, as in `bart_machine_convergence_diagnostics()`): for sigma^2 (regression) and for f(x) at 20",
+      " evenly spaced test points (the probit sum of trees for classification). Each cell is the median over the",
+      " fits (replicates or folds) the packages ran on. R-hat near 1 and a large ESS (out of 1000 draws) are better;",
+      " BART chains of this length rarely reach R-hat below 1.01. `geweke_*` is the largest |Geweke z| over the 4",
+      " chains (first 10% against last 50% of each chain; about 19% of converged fits exceed 1.96 by chance). Only BART",
+      " reports a Geweke test itself (`gewekediag()`); none of the packages reports R-hat or ESS.")
+    emit("")
+    for (g in list(list(title = "Simulations, regression", rows = startsWith(d$component, "sim-") & grepl("^regression", d$setting)),
+                   list(title = "Simulations, classification", rows = startsWith(d$component, "sim-") & grepl("^classification", d$setting)),
+                   list(title = "Real data", rows = startsWith(d$component, "bench-")))) {
+      s <- d[g$rows, ]
+      if (!any(s$metric %in% paste0("rhat_f_test_median_", comp_keys))) next
+      emit(g$title, ":")
+      emit("")
+      conv_comp_summary(s)
     }
   }
   # bartMachineCV against every other fit on the same replicate / fold: its error divided by theirs, below 1 = CV better

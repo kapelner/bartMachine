@@ -12,6 +12,10 @@
 #' 
 #' If the model is for regression, it prints the estimate of \eqn{\sigma^2} before the model was constructed as well as after so
 #' the user can inspect how much variance was explained.
+#'
+#' It also prints the rank-normalised split \eqn{\hat{R}}{R-hat} over the MCMC chains of \eqn{\sigma^2} (regression) or of the
+#' number of leaves of the sum of trees (classification), which is quick to compute, with a note if it is above 1.01. See
+#' \code{\link{bart_machine_convergence_diagnostics}} for the full diagnostics, including the posterior draws of \eqn{f(x)}.
 #' 
 #' If the model was built using the \code{run_in_sample = TRUE} parameter in \code{\link{build_bart_machine}} and is for regression, the summary L1,
 #' L2, rmse, Pseudo-\eqn{R^2} are printed as well as the p-value for the tests of normality and zero-mean noise. If the model is for classification, a confusion matrix is printed.
@@ -83,6 +87,10 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 			sigsq_est = sigsq_est(object) ##call private function
 			cat(paste("\nsigsq est for y beforehand:", round(object$sig_sq_est, 3), "\n"))
 			cat(paste("avg sigsq estimate after burn-in:", round(sigsq_est, 5), "\n"))
+			convergence_line = convergence_summary_line(object)
+			if (!is.null(convergence_line)){
+				cat(convergence_line, "\n")
+			}
 			
 			if (object$run_in_sample){
 				cat("\nin-sample statistics:\n")
@@ -105,6 +113,10 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 				cat("\nno in-sample information available (use option run_in_sample = TRUE next time)\n")
 			}		
 		} else if (object$pred_type == "classification"){
+			convergence_line = convergence_summary_line(object)
+			if (!is.null(convergence_line)){
+				cat("\n", convergence_line, "\n", sep = "")
+			}
 			if (object$run_in_sample){
 				cat("\nconfusion matrix:\n\n")
 				print(object$confusion_matrix)

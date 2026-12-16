@@ -2,10 +2,12 @@
 
 S3method(predict,bartMachine)
 S3method(print,bartMachine)
+S3method(print,bartMachine_convergence)
 S3method(summary,bartMachine)
 export(bartMachine)
 export(bartMachineArr)
 export(bartMachineCV)
+export(bart_machine_convergence_diagnostics)
 export(bart_machine_get_posterior)
 export(bart_machine_num_cores)
 export(bart_machine_upgrade)

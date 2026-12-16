@@ -26,12 +26,9 @@ work).
 | Version | Item | Keeps the core assumption? | Effort | Risk |
 |---|---|---|---|---|
 | 1.4.5 | Investigate where bartMachine is slower or less accurate (calibration study) | Yes | Ongoing | Low |
-| 1.4.5 | Interoperability with bartMan / bartXViz | Yes, no engine change | Days | Low |
 | 1.4.5 | Depth-decaying tree prior from the theory (Rockova & Saha 2019), only if a study shows a gain | Yes | Days | Low |
-| 1.4.5 | Direct random draws: rerun the calibration study before release (the draws are done) | Yes; draws change | Days | Low |
 | 1.4.5 | Deprecation warnings for options 2.0.0 drops | Yes, no engine change | Days | Low |
 | 1.4.5 | `bart_machine_export()`: saved Java models in a neutral file 2.0.0 can import | Yes, no engine change | 1-2 weeks | Low-medium |
-| 1.4.5 | Between-chain convergence diagnostics (split R-hat, effective sample size) | Yes, pure R on the existing draws | Days | Low |
 | 1.4.5 | Over-dispersed starting trees: study their effect (the `dispersed_starts` option is done) | Yes; only the chains' starting state changes | Days | Low |
 | 2.0.0 | Port the Java engine to C++, called through Rcpp; drop rJava, the JVM and the GPU support | Yes, same model, new language | 2-4 weeks of porting plus validation | Medium-high |
 | 2.1.0 | Move as much of the R code as possible into C++; R becomes a thin wrapper | Yes, no model change | 3-6 weeks | Medium |
@@ -90,19 +87,8 @@ At 200 trees, bartMachine is 4-50x faster than BART, BayesTree, stochtree and fl
 
 Investigated on 2026-12-16 by profiling each gap against dbarts (Java Flight Recorder, phase timers, alternating runs).
 The classification and r_treemodel_high_p gaps are fixed in 1.4.5 (see FINISHED.md, including what remains of them),
-and so are two parts of the small-dataset gap below (the deep clones and the repeated forest evaluation in `predict`).
-
-- [ ] **Small regression datasets are about 2x dbarts.** The fixed costs suspected here are small: R preprocessing,
-      the transfer to Java and the Java setup take about 50 ms, under 10% of a fit at n = 100, and the conditional
-      `gc()` did not fire. The gap is per Gibbs iteration (1.3-1.6x dbarts' CPU) plus garbage collection that does
-      not grow with n, which is why it closes by n = 1000:
-    - [ ] Each leaf's sum of responses is recomputed every iteration (15%). That is inherent, since every tree sees
-          new residuals each iteration (dbarts does the same); at most it can be vectorised or fused with building
-          the residuals.
-    - [ ] Garbage collection from keeping the kept forests as node objects: goes away with the C++ port (2.0.0),
-          which stores kept trees in flat arrays.
-- [ ] **Whether to export `clear_prediction_cache()`**, which empties the cached posterior and prepared data used by
-      `predict` and the interval functions. Being decided.
+and so is what could be fixed of the small-dataset gap (see FINISHED.md: the deep clones and the repeated forest
+evaluation in `predict` are fixed; the rest is inherent or goes away with the C++ port).
 
 #### Accuracy against the other BART packages
 
@@ -142,15 +128,20 @@ data, better in 9-12 of 14 real datasets), but not on classification.
       choice is noisy. Most likely, it picks the setting by out-of-fold misclassification rate
       (`bart_package_builders.R`, the `misclassification_error` comparison), which ignores how good the probabilities
       are and ties often. Done in 1.4.5: `loss_function` now defaults to `"Brier"` (`"Log"` and
-      `"misclassification"` are the alternatives). Check in the next study whether that closes the gap; if not, try
-      a larger grid or repeated folds.
+      `"misclassification"` are the alternatives). It did not close the gap: in the study of commit 882978d (with the
+      Brier default) bartMachineCV's Brier score against untuned bartMachine has median ratio 1.001 and is better in
+      6 of 32 simulation cells, and 1.000 (better in 0 of 6) on real data. Next: a larger grid (k, and the probit
+      offset or leaf scale), repeated folds, or both.
 - [ ] **bartMachineCV's credible intervals for f under-cover at small n:** 0.913-0.938 on sim-highdim, sim-friedman
       n = 250 and sim-step n = 250, against 0.96-0.98 untuned. Check whether CV picks a small k (a weak prior) too
       often; its prediction intervals stay at 0.94-0.97.
-- [ ] **CV fold models use a different sigma^2 prior from the final model:** the folds take lambda from the fold's
-      var(y), while `build_bart_machine` defaults to `s_sq_y = "mse"`. Being fixed.
 - [ ] **sim-heavytail n = 250:** bartMachineCV is 8-16% worse than every package, its worst cell. With t(3) noise
       the folds' RMSE is dominated by outliers; check the chosen k and nu, q.
+
+- [ ] **CV fold models differ from the final model in three more settings:** the Java fold builds
+      (`buildPermuteBartMachine`) ignore `interaction_constraints` and always run one chain whatever `num_chains` is,
+      and `build_bart_machine_cv` does not pass `use_xoshiro` to its `k_fold_cv` calls. Pass them through; this changes
+      CV results for those settings.
 
 #### Accuracy against random forests (ranger / randomForest)
 
@@ -180,13 +171,9 @@ classification).
 
 Every well-specified simulation passes the coverage gate; prediction intervals cover 0.943-0.957 except sim-highdim.
 
-- [ ] **sim-highdim (p = 300):** prediction intervals still over-cover (0.98 at n = 250, 0.97 at n = 1000), as for
-      every package. The credible intervals for f that under-covered at n = 1000 with 50 trees (0.895) now cover
-      0.955. Test a longer burn-in and the DART prior (2.3.0) for the over-coverage.
-- [ ] **sim-linear:** prediction intervals cover 0.943 at both n, statistically below 0.95 (it passes the gate,
-      which also requires the mean to be below 0.93), while credible intervals for f cover 0.996-0.998. The trees
-      approximate a linear signal by steps, so sigma absorbs part of the error; check whether the linear part (2.3.0)
-      fixes both.
+- [ ] **Rerun the calibration study after the sigma^2 fix** (see FINISHED.md, 1.4.5 Calibration): prediction intervals
+      are 4-6% narrower now, so check that the gated coverage still holds (0.943-0.958 outside sim-highdim in the
+      study of commit 882978d; sim-linear 0.943 and sim-step n = 250 0.944 are closest to the bound).
 - [ ] **Simulation-based calibration:** the study's 100 replicates gave a mildly U-shaped rank histogram (edge bins
       571 and 543 against about 500, chi-square p = 0.009). Rerun on 2026-12-16 with 1500 replicates per arm (same
       driver and seeds as `run_sbc()`: n = 250, 50 test points, 200 trees, 4 chains, 250 burn-in, 1000 draws):
@@ -204,28 +191,15 @@ Every well-specified simulation passes the coverage gate; prediction intervals c
       sigma^2 prior fixed to the simulated one and no rescaling (an exact SBC), and with longer chains or more
       chains, to separate the two. Driver, analysis, raw results and the direct-draw patch:
       `calibration/sbc_tables_vs_direct/`.
-- [ ] **sim-hetero:** as expected from one sigma, prediction intervals over-cover where the noise is low (0.99-1.00)
-      and under-cover where it is high (0.86). Heteroskedastic BART (2.5.0) is the fix.
 
 #### Missing data
 
 On bench-missing every method is fit on mean-imputed data; bartMachine's own handling (`use_missing_data = TRUE`) is
-measured separately. It is 5.8% more accurate than imputation on r_boston_MCAR and level on r_boston_MAR (0.993),
-with prediction-interval coverage 0.93-0.95.
+measured separately. In the study of commit 882978d it was 7.0% more accurate than imputation on r_boston_MCAR (0.930)
+and 4.7% on r_boston_MAR (0.953), with prediction-interval coverage 0.93-0.95.
 
-- [ ] Only one dataset (Boston, with missingness added) tests this. Add datasets with real missing values, and MNAR
-      missingness, where the handling should help most.
-
-### Interoperability with bartMan and bartXViz
-
-Both visualise fitted BART models: bartMan the tree structures, variable importance and interactions; bartXViz
-SHAP-based explanations. bartMachine already has its own importance, interaction, partial-dependence and tree
-illustration functions, so the question is only whether these packages can read bartMachine fits.
-
-- [ ] Check which BART packages bartMan and bartXViz support, and whether they read bartMachine models today (and
-      whether the 1.4.4 Java changes affect that, e.g. through `extract_raw_node_data()`).
-- [ ] If they don't, decide between a small exporter of the trees in their expected format and pointing users to
-      bartMachine's own functions in the documentation.
+- [ ] Read the results of the MNAR and real-missing datasets (added in 1.4.5, see FINISHED.md) from the next calibration
+      run; the study of commit 882978d predates them.
 
 ### Depth-decaying tree prior from the theory
 
@@ -236,9 +210,7 @@ illustration functions, so the question is only whether these packages can read 
 
 ### Direct random draws instead of the pre-drawn tables
 
-The direct draws are done and the tables removed (see FINISHED.md). Results change for a fixed seed.
-
-- [ ] Rerun the calibration study before release and check that accuracy and coverage are unchanged. Being rerun.
+The direct draws are done, the tables removed and the calibration study rerun (see FINISHED.md).
 
 ### Preparing users for 2.0.0
 
@@ -264,40 +236,17 @@ saved models.
       (`node_prediction_training_data_indices`, `get_projection_weights`) may not survive the round trip; document
       which ones do. Without this, anyone with saved fits must refit them.
 
-### Loading models saved by earlier releases
-
-Fixed `serialVersionUID`s and a lenient loader for models saved by 1.3.4-1.4.3 are done (see FINISHED.md).
-
-- [ ] Follow-ups to the lenient loader: an exported helper that upgrades an old model and saves it again, a bound
-      on the session cache of converted models, and test fixtures from a 1.3.x and a 1.4.3 model. Being worked on.
-
-### Documentation: more chains at large n
-
-- [ ] Tan et al. (2024) show that a fixed number of draws approximates the posterior worse as n grows, and recommend
-      more chains. Suggest more chains (cores) over longer chains at large n in the documentation, and consider
-      making that the default (see the sampler items in 2.4.0).
-
-### Between-chain convergence diagnostics
-
-The chains (one per core, or `num_chains`) are pooled but never compared, so there is no between-chain check of
-convergence. The kept draws are already stored chain by chain, in chain order, so this needs no engine change.
-
-- [ ] A function such as `bart_machine_convergence_diagnostics()` that reports rank-normalised split R-hat and bulk/tail
-      effective sample size (Vehtari et al. 2021) for sigma^2, the in-sample posterior means of a sample of rows,
-      and the number of leaves per sweep. Flag R-hat > 1.01 in the output and in `summary()`.
-- [ ] Add the R-hat values to `plot_sigsqs_convergence_diagnostics`, which already marks the chain boundaries.
-- [ ] Caveat for the documentation: every chain starts from the same state (all stumps, leaves at 0; only sigma^2
-      starts from a prior draw, see `bartMachine_d_init`), so chains that agree may share the same bias. R-hat is a
-      stronger check after over-dispersed starts (next item) or the warm start in 2.4.0.
-
 ### Over-dispersed starting trees
 
 By default every chain starts from all stumps with leaves at 0 (`bartMachine_d_init.InitializeTrees` /
 `InitializeMus`), so the chains differ only in their seeds, and chains that agree may share a bias toward small
 trees. The `dispersed_starts` option, which draws the starting trees from the prior, is done (see FINISHED.md).
 
-- [ ] Check on the calibration datasets whether it changes the posterior after the usual burn-in, and use it in the
-      R-hat diagnostics above.
+- [ ] Check on the calibration datasets whether it changes the posterior after the usual burn-in, using
+      `bart_machine_convergence_diagnostics()` (done, see FINISHED.md). Note from building that function: R-hat stays
+      above 1.01 on Friedman data even at 3000 burn-in and 5000 draws per chain (noise sd 1), with default or
+      dispersed starts, and dbarts behaves the same, so BART chains mix slowly; dispersed starts make that visible
+      sooner (sigma^2 R-hat 1.44-1.50 against 1.26-1.33 after a short burn-in).
 
 ## 2.0.0: port the engine to C++ (Rcpp)
 
@@ -602,6 +551,9 @@ Model y = X beta + f(x) + e, optionally with random effects for grouped data (y 
 - [ ] Verify that with the option off, results are bit-identical to the current release for a fixed seed on one
       core (the method used for the 1.4.4 performance work).
 - [ ] Add to the calibration study: a simulation with a linear trend plus a nonlinear part, and grouped data.
+- [ ] Check whether it fixes sim-linear's intervals: prediction intervals cover 0.943-0.944 (below 0.95) while
+      credible intervals for f cover 0.997, because the trees approximate the linear signal by steps and sigma absorbs
+      part of the error (see FINISHED.md, 1.4.5 Calibration).
 
 ### Sparse Dirichlet (DART) split prior
 
@@ -619,6 +571,9 @@ selection on a shared prior of this kind, and BART and flexBART offer it as `spa
       functions.
 - [ ] Note from the calibration study: flexBART's DART prior had not settled after 250 burn-in at p = 300, so
       document a longer default burn-in when `sparse = TRUE`, and test it in `sim-highdim`.
+- [ ] Check whether DART, or a longer burn-in alone, fixes sim-highdim's over-covering prediction intervals (0.979 at
+      n = 250 and 0.971 at n = 1000 in the study of commit 882978d, as for every package; see FINISHED.md, 1.4.5
+      Calibration).
 
 ### AFT survival with censored responses
 

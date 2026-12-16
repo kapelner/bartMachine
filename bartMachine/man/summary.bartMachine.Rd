@@ -28,6 +28,10 @@ number of burn-in and posterior Gibbs samples were used.
 If the model is for regression, it prints the estimate of \eqn{\sigma^2} before the model was constructed as well as after so
 the user can inspect how much variance was explained.
 
+It also prints the rank-normalised split \eqn{\hat{R}}{R-hat} over the MCMC chains of \eqn{\sigma^2} (regression) or of the
+number of leaves of the sum of trees (classification), which is quick to compute, with a note if it is above 1.01. See
+\code{\link{bart_machine_convergence_diagnostics}} for the full diagnostics, including the posterior draws of \eqn{f(x)}.
+
 If the model was built using the \code{run_in_sample = TRUE} parameter in \code{\link{build_bart_machine}} and is for regression, the summary L1,
 L2, rmse, Pseudo-\eqn{R^2} are printed as well as the p-value for the tests of normality and zero-mean noise. If the model is for classification, a confusion matrix is printed.
 }

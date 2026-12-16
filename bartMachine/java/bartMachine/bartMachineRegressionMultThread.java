@@ -985,7 +985,8 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		if (y_gibbs_samples == null){
 			y_gibbs_samples = getGibbsSamplesForPrediction(records, num_cores_evaluate);
 		}
-		double[] sigsqs = getGibbsSamplesSigsqs();
+		//the sigma^2 draw of each kept sample (column g of y_gibbs_samples), drawn in the same Gibbs iteration as its trees
+		double[] sigsqs = getGibbsSamplesSigsqsAfterBurnIn();
 		double[][] intervals = new double[y_gibbs_samples.length][2];
 		double lowerProb = (1 - coverage) / 2;
 		double upperProb = 1 - lowerProb;
@@ -1163,6 +1164,15 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 		}
 	}
 	
+	/**
+	 * The record of the error variance draws (untransformed): the first chain's whole record (its starting value, its
+	 * burn-in, its share of the post burn-in iterations and one final draw whose trees are not kept), followed by every
+	 * other chain's full share of the post burn-in iterations. Its length is therefore
+	 * <code>1 + num_gibbs_burn_in + numChains() * (total_iterations_multithreaded - num_gibbs_burn_in)</code>. See
+	 * {@link #getGibbsSamplesSigsqsAfterBurnIn} for the draws that go with the kept trees.
+	 *
+	 * @return	The record of the error variance draws described above
+	 */
 	public double[] getGibbsSamplesSigsqs(){
 		DoubleArrayList sigsqs_to_export = new DoubleArrayList(num_gibbs_total_iterations);
 		for (int t = 0; t < numChains(); t++){
@@ -1175,6 +1185,32 @@ public class bartMachineRegressionMultThread extends Classifier implements Seria
 			}
 		}
 		return sigsqs_to_export.toDoubleArray();
+	}
+
+	/**
+	 * The error variance draws (untransformed) that go with the kept trees, in the order of the post burn-in chain (see
+	 * {@link #ConstructBurnedChainForTreesAndOtherInformation}): entry <code>g</code> is the draw of the same Gibbs
+	 * iteration of the same chain as the trees of post burn-in sample <code>g</code>, i.e. it was drawn given those trees.
+	 * The last chain is cut short like the trees when the number of samples after burn-in is not a multiple of the number
+	 * of chains.
+	 *
+	 * @return	The <code>numSamplesAfterBurning()</code> error variance draws after burn-in
+	 */
+	public double[] getGibbsSamplesSigsqsAfterBurnIn(){
+		int num_samples_after_burn_in = numSamplesAfterBurning();
+		int num_samples_per_chain = total_iterations_multithreaded - num_gibbs_burn_in;
+		double[] sigsqs_after_burn_in = new double[num_samples_after_burn_in];
+		for (int t = 0; t < numChains(); t++){
+			double[] chain_sigsqs = bart_gibbs_chain_threads[t].getGibbsSamplesSigsqs();
+			for (int i = num_gibbs_burn_in; i < total_iterations_multithreaded; i++){
+				int g = t * num_samples_per_chain + (i - num_gibbs_burn_in);
+				if (g >= num_samples_after_burn_in){
+					break;
+				}
+				sigsqs_after_burn_in[g] = chain_sigsqs[i];
+			}
+		}
+		return sigsqs_after_burn_in;
 	}
 	
 	/**

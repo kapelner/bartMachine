@@ -244,7 +244,7 @@ burn-in: every chain repeats the \code{num_burn_in} burn-in iterations, and chai
 (see \code{\link{set_bart_machine_num_cores}}) run after the first ones finish, so more chains than cores take
 longer to build. \code{dispersed_starts = TRUE} starts the chains from different trees, which makes it easier to
 see when they have not converged to the same posterior. To compare the chains, see
-\code{\link{plot_convergence_diagnostics}} and \code{bart_machine_convergence_diagnostics()}. The defaults are
+\code{\link{plot_convergence_diagnostics}} and \code{\link{bart_machine_convergence_diagnostics}}. The defaults are
 unchanged.
 }
 

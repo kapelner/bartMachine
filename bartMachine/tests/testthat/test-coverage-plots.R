@@ -94,7 +94,8 @@ test_that("get_sigsqs covers burn-in, sigma and histogram options", {
   expect_length(after, m$num_iterations_after_burn_in)
   # the full chain also holds the burn-in draws (plus the starting value)
   expect_gte(length(all_draws), m$num_gibbs)
-  expect_equal(tail(all_draws, m$num_iterations_after_burn_in), as.numeric(after))
+  # the kept draws are those of the kept trees, not the last entries of the record (see test-sigsqs-kept-draws.R)
+  expect_equal(as.numeric(after), as.vector(bartMachine:::get_sigsqs_by_chain(m))[seq_len(m$num_iterations_after_burn_in)])
 
   sigma <- get_sigsqs(m, plot_hist = TRUE, plot_sigma = TRUE, verbose = FALSE)
   expect_match(attr(sigma, "plot")$labels$title, "Sigmas")

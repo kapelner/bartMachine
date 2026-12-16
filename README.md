@@ -40,7 +40,7 @@ Recent News
 
 December, 2026
 
-v1.4.5 - more speedups
+v1.4.5 - more speedups, and convergence diagnostics across chains (R-hat and effective sample size), which no other BART package on CRAN computes
 
 v1.4.4 released - bug fixes (`calc_prediction_intervals()` works on a model loaded into a fresh R session), performance improvements (regression fits are about 1.5-2x faster and allocate about 85-90% less RAM) and more tests (98% coverage of the R code and much of the Java backend).
 
@@ -210,6 +210,17 @@ Classification and prediction batches with fewer than 1,000 records always use t
 #### Number of chains for large n
 
 When the training set is large, prefer several MCMC chains with fewer draws each to one long chain. Tan, Ronen, Saarinen & Yu ([2024](https://doi.org/10.48550/arXiv.2406.19958)) show that the number of iterations the BART sampler needs to reach the region of high posterior probability grows with n, and in their simulations splitting a fixed budget of posterior draws among 2 to 10 chains (each with its own burn-in) lowered the RMSE and improved credible-interval coverage, more so as n grew. In bartMachine, set `num_chains` in `bartMachine()` and keep `num_iterations_after_burn_in`, which is the total number of draws over all chains, e.g. `bartMachine(X, y, num_chains = 8, seed = 1)`. Every chain repeats the `num_burn_in` burn-in iterations, so chains beyond the number of cores add build time. With a `seed` and `num_chains` the model is the same for any number of cores, and `dispersed_starts = TRUE` starts the chains from different trees. By default there is one chain per core, as before.
+
+#### Checking convergence across chains (R-hat)
+
+`bart_machine_convergence_diagnostics()` compares the chains of a model by the rank-normalised split R-hat and the bulk and tail effective sample sizes (ESS) of Vehtari, Gelman, Simpson, Carpenter & Bürkner ([2021](https://doi.org/10.1214/20-BA1221)), for sigma^2 (regression), the number of leaves of the sum of trees, and f(x) at a sample of training rows, and it flags R-hat above 1.01. It is written in base R and agrees with the [posterior](https://cran.r-project.org/package=posterior) package. `summary()` shows the R-hat of sigma^2 (the number of leaves for classification) and `plot_convergence_diagnostics()` puts it in the sigma^2 plot. Among the BART packages on CRAN, none of BART, dbarts, BayesTree, stochtree and flexBART computes R-hat or ESS (BART has the within-chain Geweke test, `gewekediag()`). Chains that all start from stumps can agree and still share a bias, so for a stronger check build the model with several chains and dispersed starts:
+
+```r
+bart_machine = bartMachine(X, y, num_chains = 4, dispersed_starts = TRUE, seed = 1)
+bart_machine_convergence_diagnostics(bart_machine)
+```
+
+BART chains mix slowly, so R-hat is often above 1.01 at the default chain lengths; more burn-in (`num_burn_in`) and more draws per chain bring it down. The same function also reports, for each quantity, the largest Geweke (1992) |z| over the chains (column `geweke_z_max`, flagged above 1.96 in `geweke_flag`), a within-chain test comparing the first 10% of each chain's draws with the last 50% that works even with one chain and agrees with `coda::geweke.diag()`.
 
 #### Benchmarks
 

@@ -152,6 +152,22 @@ plot_tree_depths = function(bart_machine){
 	p
 }
 
+#private function: the subtitle of the sigsq plot with the rank-normalised split R-hat and bulk / tail ESS of sigma^2
+#over the chains (see bart_machine_convergence_diagnostics)
+sigsq_rhat_subtitle = function(bart_machine, rhat_threshold = 1.01){
+	stats = tryCatch(convergence_stats(get_sigsqs_by_chain(bart_machine)), error = function(e) NULL)
+	if (is.null(stats) || is.na(stats[["rhat"]])){
+		return("split R-hat: not available (too few draws per chain)")
+	}
+	num_chains = bart_machine_get_num_chains(bart_machine)
+	paste0(
+		"split R-hat = ", formatC(stats[["rhat"]], format = "f", digits = 3),
+		ifelse(stats[["rhat"]] > rhat_threshold, paste0(" (> ", rhat_threshold, "!)"), ""),
+		", ESS bulk = ", round(stats[["ess_bulk"]]), ", ESS tail = ", round(stats[["ess_tail"]]),
+		" (", num_chains, ifelse(num_chains == 1, " chain: its halves compared)", " chains)")
+	)
+}
+
 #private function: the number of Gibbs chains of a model (models built before num_chains existed ran one chain per core)
 bart_machine_get_num_chains = function(bart_machine){
 	if (is.null(bart_machine$num_chains)) bart_machine$num_cores else bart_machine$num_chains
@@ -563,14 +579,32 @@ plot_y_vs_yhat = function(bart_machine, Xtest = NULL, ytest = NULL, credible_int
 #' @description
 #' Returns the posterior estimates of the error variance from the Gibbs samples with an option to create a histogram of the posterior estimates of the error variance  with a credible interval overlaid.
 #' @param bart_machine An object of class ``bartMachine''.
-#' @param after_burn_in If TRUE, only the \eqn{\sigma^2} draws after the burn-in period are returned.
+#' @param after_burn_in If TRUE (default), the \code{num_iterations_after_burn_in} \eqn{\sigma^2} draws that go with the
+#' kept trees are returned (see Value). If FALSE, the whole record of the \eqn{\sigma^2} draws is returned, which includes
+#' the burn-in of the first chain only (see Value).
 #' @param plot_hist If TRUE, a histogram of the posterior \eqn{\sigma^2} draws is generated.
 #' @param plot_CI Confidence level for credible interval on histogram.
 #' @param plot_sigma If TRUE, plots \eqn{\sigma} instead of \eqn{\sigma^2}.
 #' @param verbose If TRUE, prints plots to the active device.
 #'
 #' @return
-#' Returns a vector of posterior \eqn{\sigma^2} draws (with or without the burn-in samples).
+#' Returns a vector of posterior \eqn{\sigma^2} draws. Each of the \code{num_chains} Gibbs chains runs \code{num_burn_in}
+#' iterations and then \eqn{m} = \code{ceiling(num_iterations_after_burn_in / num_chains)} more, and the model keeps the trees of
+#' those last \eqn{m} iterations, pooled in chain order with the last chain cut short when \code{num_iterations_after_burn_in}
+#' is not a multiple of \code{num_chains}.
+#'
+#' With \code{after_burn_in = TRUE}, the vector has length \code{num_iterations_after_burn_in} and entry \eqn{g} is the
+#' \eqn{\sigma^2} drawn in the same Gibbs iteration as the trees of kept sample \eqn{g}, i.e. the order is that of the columns of
+#' \code{\link{bart_machine_get_posterior}}'s \code{y_hat_posterior_samples}. These are the draws averaged in the
+#' ``avg sigsq'' of \code{\link{summary.bartMachine}} and used by \code{\link{calc_prediction_intervals}}.
+#'
+#' With \code{after_burn_in = FALSE}, the vector is the whole record: the first chain's starting value, its \code{num_burn_in}
+#' burn-in draws, its \eqn{m} kept draws and one final draw (whose trees are not kept), followed by the \eqn{m} post burn-in
+#' draws of each other chain (their burn-in draws are not included). Its length is
+#' \code{1 + num_burn_in + num_chains * m}. With one chain, the kept draws are entries \code{num_burn_in + 1 + 1:m}.
+#' (Before version 1.4.5, \code{after_burn_in = TRUE} returned the last \code{num_iterations_after_burn_in} entries of this
+#' record, which included the first chain's final draw and, when \code{num_iterations_after_burn_in} is not a multiple of
+#' \code{num_chains}, did not line up with the kept trees.)
 #'
 #' @seealso
 #' \code{\link{get_sigsqs}}
@@ -608,15 +642,8 @@ get_sigsqs = function(bart_machine, after_burn_in = TRUE, plot_hist = FALSE, plo
 		stop("There are no sigsq's for classification.")
 	}
 	
-	sigsqs = .jcall(bart_machine$java_bart_machine, "[D", "getGibbsSamplesSigsqs")
-	
-	num_iterations_after_burn_in = bart_machine$num_iterations_after_burn_in
-	num_burn_in = bart_machine$num_burn_in
-	num_gibbs = bart_machine$num_gibbs
-	num_trees = bart_machine$num_trees
-	
-	sigsqs_after_burnin = tail(sigsqs, num_iterations_after_burn_in)
-	avg_sigsqs = mean(sigsqs_after_burnin, na.rm = TRUE)
+	#the draws that go with the kept trees: the first chain's kept draws, then every other chain's (see get_sigsqs_by_chain)
+	sigsqs_after_burnin = get_sigsqs_after_burn_in(bart_machine)
 	
 	if(plot_hist){
     if(plot_sigma){
@@ -652,10 +679,10 @@ get_sigsqs = function(bart_machine, after_burn_in = TRUE, plot_hist = FALSE, plo
 	  }
 	}
   
-	if(after_burn_in == T){
-    sigsqs_out = sigsqs_after_burnin
-	}else{
-    sigsqs_out = sigsqs
+	if (after_burn_in){
+		sigsqs_out = sigsqs_after_burnin
+	} else {
+		sigsqs_out = .jcall(bart_machine$java_bart_machine, "[D", "getGibbsSamplesSigsqs") #the whole record (see Value)
 	}
 	if (plot_hist){
 		attr(sigsqs_out, "plot") = p
@@ -676,11 +703,11 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 	num_gibbs = bart_machine$num_gibbs
 	num_trees = bart_machine$num_trees
 	
-	#first look at sigsqs
-	sigsqs_after_burnin = sigsqs[(length(sigsqs) - num_iterations_after_burn_in) : length(sigsqs)]
+	#first look at sigsqs: the average and interval are of the draws that go with the kept trees
+	sigsqs_after_burnin = get_sigsqs_after_burn_in(bart_machine)
 	avg_sigsqs_after_burn_in = mean(sigsqs_after_burnin, na.rm = TRUE)
 
-	ppi_sigsqs = quantile(sigsqs[num_burn_in : length(sigsqs)], c(.025, .975))
+	ppi_sigsqs = quantile(sigsqs_after_burnin, c(.025, .975))
 	plot_df = data.frame(
 		iter = seq_along(sigsqs),
 		sigsq = sigsqs
@@ -696,14 +723,16 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 		ggplot2::coord_cartesian(ylim = y_limits) +
 		ggplot2::labs(
 			title = "Sigsq Estimates over MCMC Iteration",
+			subtitle = sigsq_rhat_subtitle(bart_machine),
 			x = "MCMC Iteration (green lines: after burn-in 95% CI)",
 			y = paste("Sigsq by MCMC Iteration, avg after burn-in =", round(avg_sigsqs_after_burn_in, 3))
 		)
 	
 	num_chains = bart_machine_get_num_chains(bart_machine)
 	if (num_chains > 1){
-		core_lines = num_burn_in + (1 : (num_chains - 1)) *
-			bart_machine$num_iterations_after_burn_in / num_chains
+		#the first chain's whole record, then every other chain's full share of the post burn-in iterations (see get_sigsqs_by_chain)
+		core_lines = num_burn_in + 1.5 + (1 : (num_chains - 1)) *
+			ceiling(bart_machine$num_iterations_after_burn_in / num_chains)
 		p = p + ggplot2::geom_vline(xintercept = core_lines, color = "gray")
 	}
 	
@@ -856,7 +885,11 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 #' A suite of plots to assess convergence diagnostics and features of the BART model.
 #'
 #' @details
-#' The ``sigsqs'' option plots the posterior error variance estimates by the Gibbs sample number. This is a standard tool to assess convergence of MCMC algorithms. This option is not applicable to classification BART models.\cr
+#' The ``sigsqs'' option plots the posterior error variance estimates by the Gibbs sample number. This is a standard tool to assess convergence of MCMC algorithms. This option is not applicable to classification BART models.
+#' Its subtitle gives the rank-normalised split \eqn{\hat{R}}{R-hat} of \eqn{\sigma^2} over the chains, flagged if it is above 1.01, and its bulk and tail effective
+#' sample sizes (Vehtari et al., 2021); see \code{\link{bart_machine_convergence_diagnostics}}, which also checks the number of leaves and \eqn{f(x)} at
+#' training rows. By default all chains start from the same state, so an \eqn{\hat{R}}{R-hat} near 1 is a weak check; it is stronger for a model built with
+#' \code{dispersed_starts = TRUE}.\cr
 #' The ``mh_acceptance'' option plots the proportion of Metropolis-Hastings steps accepted for each Gibbs sample (number accepted divided by number of trees).\cr
 #' The ``num_nodes'' option plots the average number of nodes across each tree in the sum-of-trees model by the Gibbs sample number (for post burn-in only). The blue line
 #' is the average number of nodes over all trees.\cr
@@ -877,6 +910,14 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 #' The ``mh_acceptance'' plot separates burn-in from post-burn in by a grey vertical line. Post burn-in, the different core proportions plot in different colors.
 #' The ``num_nodes'' plot separates different core estimates by vertical lines (post burn-in only).
 #' The `tree_depths'' plot separates different core estimates by vertical lines (post burn-in only).
+#'
+#' @references
+#' Aki Vehtari, Andrew Gelman, Daniel Simpson, Bob Carpenter and Paul-Christian Buerkner (2021). Rank-normalization,
+#' folding, and localization: an improved R-hat for assessing convergence of MCMC (with discussion). Bayesian
+#' Analysis, 16(2), 667-718. doi:10.1214/20-BA1221
+#'
+#' @seealso
+#' \code{\link{bart_machine_convergence_diagnostics}}
 #'
 #' @examples
 #' \dontrun{

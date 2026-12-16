@@ -24,6 +24,11 @@ R package (details in `bartMachine/NEWS.md`):
   (at most 10^7 entries, one per model) is keyed weakly on the data array and held softly, so the JVM can free it
   when the heap runs low; R's cache of the prepared data is keyed on a per-model id instead of the model object, so it
   no longer keeps the last model alive. Tests: `tests/testthat/test-prediction-cache.R`.
+- Speed: regression `k_fold_cv()` (and so every grid point of `bartMachineCV()`) no longer Gibbs samples the template
+  model of all n rows whose data and settings the Java fold builds (`runKFoldCV`) copy: it is built by the new private
+  `build_bart_machine_without_gibbs_sampling()`, which runs `build_bart_machine()`'s setup (preprocessing, sigma^2
+  estimate, Java settings and training data) but skips `Build`. 1.4-2x faster `k_fold_cv()`, 1.3-2x faster
+  `bartMachineCV()` (Friedman n = 500, Boston); bit-identical for a fixed seed. Test: `test-regression-fixes.R`.
 - Speed: Metropolis-Hastings tree proposals are applied in place and undone on rejection instead of deep-cloning the
   whole tree, and burn-in trees are sampled in place instead of being cloned from the previous iteration (kept
   iterations are still cloned, since their trees must stay unchanged). About 60% fewer tree clones, 28-42% less
@@ -59,6 +64,14 @@ R package (details in `bartMachine/NEWS.md`):
   matching R's `lm` including aliased columns and the missing-data options), and the builds on the model's own data
   use its estimate. `runVarImportancePermutations` / `runCovariateImportancePermutations` take two new arguments.
   Results change only with the default `s_sq_y = "mse"`. Tests: `tests/testthat/test-regression-fixes.R`.
+- Fix: `get_sigsqs(after_burn_in = TRUE)`, the avg sigsq of `summary()` / `print()` and the sigma^2 plot of
+  `plot_convergence_diagnostics()` used the last `num_iterations_after_burn_in` entries of `getGibbsSamplesSigsqs`
+  (the first chain's final, unkept draw included; misaligned with the kept trees when the draws do not divide evenly by
+  the chains); they now use the draws of the kept trees via `get_sigsqs_by_chain()`. `calc_prediction_intervals()`
+  paired kept sample g with entry g of that record (the first chain's start and burn-in) in
+  `getPredictionIntervalsForPrediction`; it now uses the new `getGibbsSamplesSigsqsAfterBurnIn()`, so prediction
+  intervals change (about 4-6% narrower on a Friedman example with 250 burn-in and 1000 kept draws).
+  `get_sigsqs(after_burn_in = FALSE)` is unchanged and documented. Tests: `tests/testthat/test-sigsqs-kept-draws.R`.
 - Fix: models saved with `serialize = TRUE` failed to load after any release that changed the Java classes, which
   had no fixed `serialVersionUID`. Every serialized class now has one, set to the value Java computed for it in
   1.4.4, so 1.4.4 models load; a test loads a small model saved by 1.4.4
@@ -83,6 +96,12 @@ R package (details in `bartMachine/NEWS.md`):
   so chains start in different places. Each chain draws its starting trees from its own seeded generator, so results
   stay reproducible and, with `num_chains`, identical for any number of cores. The default (`FALSE`) is bit-identical
   to before.
+- New `bart_machine_convergence_diagnostics()`: rank-normalised split R-hat and bulk / tail ESS (Vehtari et al.
+  2021) across chains for sigma^2, the number of leaves per iteration and f(x) at a sample of training rows, with
+  R-hat > 1.01 flagged; a one-line R-hat (sigma^2, or the number of leaves for classification) in `summary()` and
+  R-hat / ESS in the subtitle of the sigma^2 convergence plot. Base R, checked against the posterior package in
+  `tests/testthat/test-convergence-diagnostics.R` (posterior is now in Suggests, for the tests only). No engine
+  change (ROADMAP.md, 1.4.5, "Between-chain convergence diagnostics").
 - docs: `bartMachine()` gains a "Number of chains for large training sets" section and README paragraph recommending
   `num_chains` over longer single chains at large n (Tan et al. 2024, arXiv:2406.19958); added Tan et al. to
   `bartMachine()` references and `plot_convergence_diagnostics` to its see-also.

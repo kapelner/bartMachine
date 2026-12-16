@@ -126,6 +126,38 @@ test_that("k_fold_cv with a seed is reproducible (its fold builds run on a threa
   expect_identical(cv(), cv())
 })
 
+test_that("k_fold_cv's template model is not Gibbs sampled and its folds are as with a sampled template", {
+  # k_fold_cv for regression used to run the full Gibbs sampling of a model of all n rows only to hand its data and
+  # settings to the fold builds (runKFoldCV), doubling its run time. The template is now set up without sampling;
+  # the fold builds read nothing the sampling makes, so the out-of-fold predictions are the same as with a sampled one
+  set.seed(BART_TESTS$seed)
+  n <- 90
+  X <- data.frame(x1 = runif(n), x2 = rnorm(n))
+  X$x1[sample(n, 9)] <- NA
+  y <- 3 * X$x2 + rnorm(n)
+  folds <- rep(1 : 3, length.out = n)
+  settings <- list(X = X, y = y, num_trees = 10, num_burn_in = 20, num_iterations_after_burn_in = 50, seed = 5L,
+                   use_missing_data = TRUE, num_chains = 2L, dispersed_starts = TRUE, run_in_sample = FALSE, verbose = FALSE)
+  run_folds <- function(template) {
+    rJava::.jcall(template$java_bart_machine, "[D", "runKFoldCV", rJava::.jarray(as.integer(folds)), 3L,
+                  rJava::.jarray(bartMachine:::fold_sample_var_y_estimates(template, folds, 3)))
+  }
+  sampled <- do.call(build_bart_machine, settings)
+  unsampled <- do.call(bartMachine:::build_bart_machine_without_gibbs_sampling, settings)
+  expect_identical(run_folds(unsampled), run_folds(sampled))
+  expect_identical(unsampled$model_matrix_training_data, sampled$model_matrix_training_data)
+  expect_identical(unsampled$sig_sq_est, sampled$sig_sq_est)
+  set.seed(1)
+  expect_identical(k_fold_cv(X, y, folds_vec = as.integer(folds), num_trees = 10, num_burn_in = 20,
+                             num_iterations_after_burn_in = 50, seed = 5L, use_missing_data = TRUE, num_chains = 2L,
+                             dispersed_starts = TRUE)$y_hat, run_folds(sampled))
+  # the next model is sampled as usual, also after a failed setup
+  expect_error(bartMachine:::build_bart_machine_without_gibbs_sampling(X, y, verbose = FALSE)) #missing data not allowed
+  b <- build_bart_machine(X[!is.na(X$x1), ], y[!is.na(X$x1)], num_trees = 5, num_burn_in = 5,
+                          num_iterations_after_burn_in = 10, verbose = FALSE)
+  expect_length(b$y_hat_train, sum(!is.na(X$x1)))
+})
+
 test_that("k_fold_cv fold models draw sigma^2 with df = nu + n_fold and the prior of a model of their rows", {
   # the fold models used to draw sigma^2 from the parent model's table of chi-squared draws, drawn with df = nu + n for
   # the full n, so a fold model's sigma^2 posterior was far too small (about 0.5 of the reference below). Every model 

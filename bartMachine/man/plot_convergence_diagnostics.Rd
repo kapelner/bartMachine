@@ -24,7 +24,11 @@ None.
 A suite of plots to assess convergence diagnostics and features of the BART model.
 }
 \details{
-The ``sigsqs'' option plots the posterior error variance estimates by the Gibbs sample number. This is a standard tool to assess convergence of MCMC algorithms. This option is not applicable to classification BART models.\cr
+The ``sigsqs'' option plots the posterior error variance estimates by the Gibbs sample number. This is a standard tool to assess convergence of MCMC algorithms. This option is not applicable to classification BART models.
+Its subtitle gives the rank-normalised split \eqn{\hat{R}}{R-hat} of \eqn{\sigma^2} over the chains, flagged if it is above 1.01, and its bulk and tail effective
+sample sizes (Vehtari et al., 2021); see \code{\link{bart_machine_convergence_diagnostics}}, which also checks the number of leaves and \eqn{f(x)} at
+training rows. By default all chains start from the same state, so an \eqn{\hat{R}}{R-hat} near 1 is a weak check; it is stronger for a model built with
+\code{dispersed_starts = TRUE}.\cr
 The ``mh_acceptance'' option plots the proportion of Metropolis-Hastings steps accepted for each Gibbs sample (number accepted divided by number of trees).\cr
 The ``num_nodes'' option plots the average number of nodes across each tree in the sum-of-trees model by the Gibbs sample number (for post burn-in only). The blue line
 is the average number of nodes over all trees.\cr
@@ -52,6 +56,14 @@ bart_machine = bartMachine(X, y)
 #plot convergence diagnostics
 plot_convergence_diagnostics(bart_machine)
 }
+}
+\references{
+Aki Vehtari, Andrew Gelman, Daniel Simpson, Bob Carpenter and Paul-Christian Buerkner (2021). Rank-normalization,
+folding, and localization: an improved R-hat for assessing convergence of MCMC (with discussion). Bayesian
+Analysis, 16(2), 667-718. doi:10.1214/20-BA1221
+}
+\seealso{
+\code{\link{bart_machine_convergence_diagnostics}}
 }
 \author{
 Adam Kapelner and Justin Bleich

@@ -16,7 +16,9 @@ get_sigsqs(
 \arguments{
 \item{bart_machine}{An object of class ``bartMachine''.}
 
-\item{after_burn_in}{If TRUE, only the \eqn{\sigma^2} draws after the burn-in period are returned.}
+\item{after_burn_in}{If TRUE (default), the \code{num_iterations_after_burn_in} \eqn{\sigma^2} draws that go with the
+kept trees are returned (see Value). If FALSE, the whole record of the \eqn{\sigma^2} draws is returned, which includes
+the burn-in of the first chain only (see Value).}
 
 \item{plot_hist}{If TRUE, a histogram of the posterior \eqn{\sigma^2} draws is generated.}
 
@@ -27,7 +29,23 @@ get_sigsqs(
 \item{verbose}{If TRUE, prints plots to the active device.}
 }
 \value{
-Returns a vector of posterior \eqn{\sigma^2} draws (with or without the burn-in samples).
+Returns a vector of posterior \eqn{\sigma^2} draws. Each of the \code{num_chains} Gibbs chains runs \code{num_burn_in}
+iterations and then \eqn{m} = \code{ceiling(num_iterations_after_burn_in / num_chains)} more, and the model keeps the trees of
+those last \eqn{m} iterations, pooled in chain order with the last chain cut short when \code{num_iterations_after_burn_in}
+is not a multiple of \code{num_chains}.
+
+With \code{after_burn_in = TRUE}, the vector has length \code{num_iterations_after_burn_in} and entry \eqn{g} is the
+\eqn{\sigma^2} drawn in the same Gibbs iteration as the trees of kept sample \eqn{g}, i.e. the order is that of the columns of
+\code{\link{bart_machine_get_posterior}}'s \code{y_hat_posterior_samples}. These are the draws averaged in the
+``avg sigsq'' of \code{\link{summary.bartMachine}} and used by \code{\link{calc_prediction_intervals}}.
+
+With \code{after_burn_in = FALSE}, the vector is the whole record: the first chain's starting value, its \code{num_burn_in}
+burn-in draws, its \eqn{m} kept draws and one final draw (whose trees are not kept), followed by the \eqn{m} post burn-in
+draws of each other chain (their burn-in draws are not included). Its length is
+\code{1 + num_burn_in + num_chains * m}. With one chain, the kept draws are entries \code{num_burn_in + 1 + 1:m}.
+(Before version 1.4.5, \code{after_burn_in = TRUE} returned the last \code{num_iterations_after_burn_in} entries of this
+record, which included the first chain's final draw and, when \code{num_iterations_after_burn_in} is not a multiple of
+\code{num_chains}, did not line up with the kept trees.)
 }
 \description{
 Returns the posterior estimates of the error variance from the Gibbs samples with an option to create a histogram of the posterior estimates of the error variance  with a credible interval overlaid.

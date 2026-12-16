@@ -17,7 +17,10 @@ test_that("a regression model saved by bartMachine 1.4.4 loads and predicts", {
 	bm = fixture$bm_reg
 	expect_false(rJava::is.jnull(bm$java_bart_machine))
 	expect_equal(predict(bm, fixture$X_new), fixture$pred_reg, tolerance = 1e-10)
-	expect_equal(get_sigsqs(bm), fixture$sigsqs)
+	#the fixture holds the sigma^2 draws as 1.4.4's get_sigsqs returned them: the last num_iterations_after_burn_in entries of
+	#the whole record (since 1.4.5 get_sigsqs returns the draws that go with the kept trees instead)
+	expect_equal(tail(get_sigsqs(bm, after_burn_in = FALSE), length(fixture$sigsqs)), fixture$sigsqs)
+	expect_equal(get_sigsqs(bm), as.vector(bartMachine:::get_sigsqs_by_chain(bm))[seq_len(bm$num_iterations_after_burn_in)])
 	ci = calc_credible_intervals(bm, fixture$X_new)
 	expect_equal(dim(ci), c(nrow(fixture$X_new), 2L))
 	expect_true(all(ci[, 1] <= fixture$pred_reg & fixture$pred_reg <= ci[, 2]))
@@ -76,7 +79,9 @@ for (version in c("1.3.6", "1.4.3")){
 		expect_true(rJava::is.jnull(bm$java_bart_machine)) #rJava cannot restore it: other serialVersionUIDs
 		expect_message(pred <- predict(bm, fixture$X_new), "saved by a bartMachine version before 1.4.4.*bart_machine_upgrade")
 		expect_equal(pred, fixture$pred_reg, tolerance = 1e-10)
-		expect_no_message(expect_equal(get_sigsqs(bm), fixture$sigsqs)) #converted once per session
+		#converted once per session; the fixture holds the last num_iterations_after_burn_in entries of the whole record (see above)
+		expect_no_message(expect_equal(tail(get_sigsqs(bm, after_burn_in = FALSE), length(fixture$sigsqs)), fixture$sigsqs))
+		expect_length(get_sigsqs(bm), bm$num_iterations_after_burn_in)
 		ci = calc_credible_intervals(bm, fixture$X_new)
 		expect_true(all(ci[, 1] <= pred & pred <= ci[, 2]))
 		expect_true(all(is.finite(calc_prediction_intervals(bm, fixture$X_new))))

@@ -56,10 +56,14 @@ test_that("the functions bartMan and bartXViz call keep their signatures and sha
   expect_equal(dim(vc), c(m$num_iterations_after_burn_in, m$p))
   expect_equal(colnames(vc), m$training_data_features)
   expect_length(get_var_props_over_chain(m), m$p)
-  #bartMan's trace plot reads all the draws (after_burn_in = FALSE); the kept ones are the last num_iterations_after_burn_in
+  #bartMan's trace plot reads the whole record (after_burn_in = FALSE): the first chain's start, burn-in, m kept draws and
+  #final draw, then the m kept draws of every other chain; after_burn_in = TRUE gives the draws of the kept trees
   sigsqs <- get_sigsqs(m, after_burn_in = FALSE, verbose = FALSE)
-  expect_gt(length(sigsqs), m$num_iterations_after_burn_in)
-  expect_equal(tail(sigsqs, m$num_iterations_after_burn_in), get_sigsqs(m, verbose = FALSE))
+  num_chains <- bartMachine:::bart_machine_get_num_chains(m)
+  share <- ceiling(m$num_iterations_after_burn_in / num_chains)
+  expect_length(sigsqs, 1 + m$num_burn_in + num_chains * share)
+  kept <- c(sigsqs[m$num_burn_in + seq_len(share)], sigsqs[-seq_len(1 + m$num_burn_in + share)])
+  expect_equal(get_sigsqs(m, verbose = FALSE), kept[seq_len(m$num_iterations_after_burn_in)])
   post <- bart_machine_get_posterior(m, m$X)$y_hat_posterior_samples
   expect_equal(dim(post), c(nrow(m$X), m$num_iterations_after_burn_in))
   expect_length(predict(m, new_data = m$X), nrow(m$X))

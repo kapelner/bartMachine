@@ -130,8 +130,10 @@ k_fold_cv = function(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...){
 	Xy = data.frame(Xpreprocess, y) ##set up data
 
 	if (pred_type == "regression") {
-		# Java path: builds all k fold models in parallel, returns out-of-fold predictions
-		bart_machine_template = do.call(build_bart_machine, c(list(
+		# Java path: builds all k fold models in parallel, returns out-of-fold predictions. The template model of all the
+		# rows only hands its data (after build_bart_machine's preprocessing) and settings to the fold builds, so it is
+		# set up without its Gibbs sampling (which the fold builds never read and which used to double the run time)
+		bart_machine_template = do.call(build_bart_machine_without_gibbs_sampling, c(list(
 				X = as.data.frame(Xpreprocess[, 1 : p, drop = FALSE]),
 				y = as.numeric(y),
 				run_in_sample = FALSE,

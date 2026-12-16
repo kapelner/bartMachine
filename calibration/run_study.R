@@ -7,7 +7,8 @@
 #   <name> may carry a suffix: <sim>-regression / <sim>-classification runs half a simulation, <component>-cv only
 #   bartMachineCV (see below).
 #
-# Every fit uses 200 trees (NUM_TREES), the default of the other BART packages, not bartMachine's default of 50.
+# Every fit uses 200 trees (NUM_TREES), the default of the other BART packages, not bartMachine's default of 50, and
+# starts its chains from trees drawn from the prior (dispersed_starts = TRUE, DISPERSED_STARTS), not from stumps.
 #
 # Every row written is (component, setting, n, rep, metric, value). Components, one per CI shard:
 #
@@ -101,6 +102,9 @@ set_bart_machine_num_cores(cores, verbose = FALSE)
 NUM_TREES <- 200  # the default of BART, dbarts, BayesTree and stochtree (bartMachine's own default is 50)
 BURN_IN <- 250
 ITER <- 1000
+DISPERSED_STARTS <- TRUE  # every bartMachine and bartMachineCV fit starts from prior-drawn trees, not all stumps
+NUM_CHAINS <- 4L  # chains per bartMachine fit, whatever --cores is, so that the R-hat values mean the same everywhere
+CONV_ROWS <- 20L  # training rows at which the between-chain diagnostics check f(x)
 FOLDS <- as.integer(Sys.getenv("BART_STUDY_FOLDS", "10"))  # lower it only for smoke tests
 
 script_file <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])
@@ -119,7 +123,54 @@ elapsed <- function() proc.time()[["elapsed"]]
 
 fit_bart <- function(X, y, seed, ...) {
   bartMachine(X, y, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_iterations_after_burn_in = ITER,
-    seed = seed, verbose = FALSE, ...)
+    dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, seed = seed, verbose = FALSE, ...)
+}
+
+# Between-chain convergence of one bartMachine fit (reported only, never gated): rank-normalised split R-hat and bulk
+# ESS (Vehtari et al. 2021) from bart_machine_convergence_diagnostics(), for sigma^2 (regression), the number of leaves
+# per sweep and f(x) at CONV_ROWS training rows. Skipped in the -cv shards, which record only bartMachineCV. A failure
+# here is reported and leaves the fit's other metrics in place.
+convergence_metrics <- function(m) {
+  if (cv_shard) return(list())
+  tryCatch({
+    cd <- bart_machine_convergence_diagnostics(m, num_rows = CONV_ROWS, verbose = FALSE)
+    dg <- cd$diagnostics
+    f <- dg[startsWith(dg$quantity, "f(x_"), ]
+    out <- list(rhat_max = cd$max_rhat, rhat_leaves = dg$rhat[dg$quantity == "num_leaves"],
+      rhat_f_median = median(f$rhat, na.rm = TRUE), share_f_rhat_over_1.01 = mean(f$rhat > 1.01, na.rm = TRUE),
+      ess_bulk_leaves = dg$ess_bulk[dg$quantity == "num_leaves"], ess_bulk_f_median = median(f$ess_bulk, na.rm = TRUE),
+      # Geweke (1992): the largest |z| over the chains, first 10% of each chain's draws against its last 50%
+      geweke_leaves = dg$geweke_z_max[dg$quantity == "num_leaves"],
+      geweke_f_median = median(f$geweke_z_max, na.rm = TRUE),
+      share_f_geweke_over_1.96 = mean(f$geweke_z_max > 1.96, na.rm = TRUE))
+    if (any(dg$quantity == "sigsq")) {
+      out$rhat_sigsq <- dg$rhat[dg$quantity == "sigsq"]
+      out$ess_bulk_sigsq <- dg$ess_bulk[dg$quantity == "sigsq"]
+      out$geweke_sigsq <- dg$geweke_z_max[dg$quantity == "sigsq"]
+    }
+    out
+  }, error = function(e) { message("convergence diagnostics failed: ", conditionMessage(e)); list() })
+}
+
+# The same between-chain quantities the other BART packages are measured on (competitors.R's convergence_from_draws(),
+# names without a package suffix): f(x) at the same CONV_TEST_ROWS test rows, from bartMachine's kept draws split
+# into its chains (on the probit scale for classification). Its sigma^2 R-hat is rhat_sigsq from convergence_metrics().
+bartMachine_test_convergence <- function(m, X_test) {
+  if (cv_shard) return(list())
+  tryCatch({
+    rows <- conv_test_rows(nrow(X_test))
+    draws <- bart_machine_get_posterior(m, X_test[rows, , drop = FALSE])$y_hat_posterior_samples
+    if (m$pred_type == "classification") draws <- qnorm(pmin(pmax(draws, 1e-15), 1 - 1e-15))
+    ns <- asNamespace("bartMachine")
+    layout <- get("kept_draws_chain_layout", envir = ns)(m)
+    stats_of <- get("convergence_stats", envir = ns)
+    to_chains <- get("kept_draws_to_chains", envir = ns)
+    fs <- t(vapply(seq_along(rows), function(i) stats_of(to_chains(draws[i, ], layout)), numeric(3)))
+    gz <- vapply(seq_along(rows), function(i) geweke_max_abs(to_chains(draws[i, ], layout)), numeric(1))
+    c(list(rhat_f_test_median = median(fs[, "rhat"], na.rm = TRUE),
+      share_f_test_rhat_over_1.01 = mean(fs[, "rhat"] > 1.01, na.rm = TRUE),
+      ess_bulk_f_test_median = median(fs[, "ess_bulk"], na.rm = TRUE)), geweke_summary(gz))
+  }, error = function(e) { message("test-row convergence failed: ", conditionMessage(e)); list() })
 }
 
 rows <- list()
@@ -225,6 +276,7 @@ run_simulation <- function(dgp) {
         rel_rmse_ranger = rmse(pred) / rmse(ranger_pred),
         cov_ci_f = mean(f_test >= ci[, 1] & f_test <= ci[, 2]), cov_pi_y = mean(covered),
         width_ci = mean(ci[, 2] - ci[, 1]), width_pi = mean(pi[, 2] - pi[, 1]), secs_bartmachine = secs_bm)
+      metrics <- c(metrics, convergence_metrics(m), bartMachine_test_convergence(m, X_test))
       if (is.function(dgp$sd)) {
         # coverage where the true noise is low / middling / high; a single sigma over-covers the first, under-covers the last
         tercile <- cut(sd_test, quantile(sd_test, c(0, 1/3, 2/3, 1)), include.lowest = TRUE, labels = c("low", "mid", "high"))
@@ -252,7 +304,8 @@ run_simulation <- function(dgp) {
       p_bm <- prob_of_one(mc, X_test)
       secs_bm <- elapsed() - t_bm
       record(setting, n, r, c(classification_metrics(p_bm, yc_test, mean(yc == "1"), p_true_test,
-        ranger_prob_of_one(X, yc, X_test, seed)), secs_bartmachine = secs_bm))
+        ranger_prob_of_one(X, yc, X_test, seed)), secs_bartmachine = secs_bm, convergence_metrics(mc),
+        bartMachine_test_convergence(mc, X_test)))
       if (run_comp) record(setting, n, r, competitor_classification(X, as.integer(yc == "1"), X_test, yc_test, seed, cores,
         packages = competitors_here))
       rm(mc)
@@ -360,6 +413,7 @@ cv_regression <- function(name, X, y, use_missing_data = FALSE) {
     metrics <- list(rel_rmse_lm = rmse(pred) / rmse(lm_pred), rel_rmse_rf = rmse(pred) / rmse(rf_pred),
       rel_rmse_ranger = rmse(pred) / rmse(ranger_pred), cov_pi_y = mean(y[!tr] >= pi[, 1] & y[!tr] <= pi[, 2]),
       secs_bartmachine = secs_bm)
+    metrics <- c(metrics, convergence_metrics(m), bartMachine_test_convergence(m, X_bm_te))
     if (use_missing_data) {
       # the value of bartMachine's missing-data handling: the same model fit on the raw data with use_missing_data
       # = TRUE, against its fit on the imputed data (below 1 = the handling helps)
@@ -394,7 +448,8 @@ cv_classification <- function(name, X, y, use_missing_data = FALSE) {
     p_bm <- prob_of_one(m, base$new)
     secs_bm <- elapsed() - t_bm
     metrics <- c(classification_metrics(p_bm, y01_te, mean(y[tr] == "1"),
-      p_ranger = ranger_prob_of_one(base$train, y[tr], base$new, 800000L + k)), secs_bartmachine = secs_bm)
+      p_ranger = ranger_prob_of_one(base$train, y[tr], base$new, 800000L + k)), secs_bartmachine = secs_bm,
+      convergence_metrics(m), bartMachine_test_convergence(m, base$new))
     if (use_missing_data) {
       # bartMachine with use_missing_data = TRUE on the raw data against its fit on the imputed data (below 1 = the
       # handling helps)

@@ -27,6 +27,11 @@
   evaluated again. A model keeps at most one cached posterior, replaced when it predicts on other data, and Java
   frees it whenever it needs the memory. The package's cache of prepared data no longer holds a reference to the
   last model used, so a removed model is freed without waiting for a prediction with another model.
+* Faster `k_fold_cv()` for regression, and so `bartMachineCV()` / `build_bart_machine_cv()`, whose every grid point
+  runs `k_fold_cv()`: it no longer runs the Gibbs sampling of a model of all n rows that only handed its data and
+  settings to the fold models (which never used its draws). That model is now only set up. `k_fold_cv()` is about
+  1.4-2x faster and `bartMachineCV()` about 1.3-2x faster. Results are bit-identical for a fixed seed
+  (on one or more cores and chains, with missing data, `cov_prior_vec`, `dispersed_starts`, ...).
 * Less memory churn while fitting: a proposed change to a tree (grow, prune or change) is now made on the tree itself
   and undone if it is rejected, instead of on a copy of the whole tree, and during burn-in each tree is updated in
   place instead of being copied from the previous iteration (post burn-in iterations, which are kept, still get
@@ -99,6 +104,21 @@
   subset of covariates were built with a wider prior than the observed model, which made its p-values too small.
   Results of these tests for a fixed seed change with the default `s_sq_y`; with `s_sq_y = "var"` or a given
   `sig_sq_est` they are bit-identical.
+* Fix: the sigma^2 draws after burn-in now line up with the kept trees. `get_sigsqs(after_burn_in = TRUE)` and the
+  "avg sigsq estimate after burn-in" of `summary()` / `print()` took the last `num_iterations_after_burn_in` entries
+  (`summary()` one more) of the whole record of draws, which ends with the first chain's final draw (its trees are not
+  kept) and, with several chains, does not line up with the kept trees when `num_iterations_after_burn_in` is not a
+  multiple of `num_chains`. They now use the draw of the same Gibbs iteration as each kept sample's trees, pooled in
+  chain order like the trees (the order of `bart_machine_get_posterior()`'s columns). `calc_prediction_intervals()` had
+  the same mistake in Java, worse: it paired kept sample g with entry g of the whole record, i.e. with the first chain's
+  starting value and burn-in draws and none of the other chains' draws; it now draws each sample's noise from that
+  sample's own sigma^2. On a Friedman example (n = 200, 30 trees, 250 burn-in, 1000 kept draws) the mean of
+  `get_sigsqs()` and the avg sigsq change by about 0.01-0.03% and the 95% prediction intervals become about 4% (one
+  chain) to 6% (three chains) narrower; the change is larger with short burn-in or slowly converging chains, whose early
+  sigma^2 draws are far from the posterior. `get_sigsqs(after_burn_in = FALSE)` (used by bartMan) is unchanged; its help
+  page now says what it holds: the first chain's starting value, burn-in, kept draws and final draw, then the kept draws
+  of every other chain (their burn-in is not included). The average and 95% band of the sigma^2 plot of
+  `plot_convergence_diagnostics()` use the kept draws too. New Java method `getGibbsSamplesSigsqsAfterBurnIn()`.
 * Fix: models saved with `serialize = TRUE` no longer stop loading after an upgrade. The Java classes had no fixed
   `serialVersionUID`, so Java derived one from the shape of each class and any release that changed a class (this
   one included) could not read models saved by earlier releases; the load failed with a misleading "was not
@@ -131,6 +151,31 @@
   starting trees from its own generator after seeding it, so with a `seed` the fit is reproducible and, with
   `num_chains`, identical for any number of cores. The default, `FALSE`, is bit-identical to before. The model stores
   `dispersed_starts`, `print()` and `summary()` report it when it is on, and models duplicated internally keep it.
+* New `bart_machine_convergence_diagnostics()` compares the MCMC chains: it reports the rank-normalised split R-hat
+  and the bulk and tail effective sample sizes of Vehtari et al. (2021, *Bayesian Analysis*) for sigma^2
+  (regression), the number of leaves of the sum of trees per iteration, and the posterior draws of f(x) at a sample
+  of training rows (50 evenly spaced rows by default; on the latent probit scale for classification), and flags
+  R-hat above 1.01 (`rhat_threshold`). It is implemented in base R and agrees with `posterior::rhat()`,
+  `posterior::ess_bulk()` and `posterior::ess_tail()` to rounding error; no new dependency. With one chain, only
+  the two halves of the chain are compared. `summary()` and `print()` show the R-hat of sigma^2 (the number of
+  leaves for classification), which is cheap, with a note above 1.01, and the sigma^2 plot of
+  `plot_convergence_diagnostics()` shows its R-hat and ESS in the subtitle (its chain boundaries are also placed
+  correctly when `num_iterations_after_burn_in` is not a multiple of the number of chains). By default every chain
+  starts from the same state, so chains that agree may share the same bias: R-hat is a stronger check for models
+  built with `dispersed_starts = TRUE`. BART chains mix slowly, so R-hat is often above 1.01 at the default chain
+  lengths (dbarts gives similar values). None of the other BART packages on CRAN (BART, dbarts, BayesTree,
+  stochtree, flexBART) computes R-hat or ESS; BART has only the within-chain Geweke test (`gewekediag()`). Their
+  draws can still be passed to `coda` or `posterior` by hand: dbarts returns them split by chain (chains x draws
+  with `combinechains = FALSE`); stochtree and flexBART return the chains stacked one after another in a single
+  matrix, which the user must cut into `num_chains` / `n.chains` equal blocks; BART's `mc.wbart()` pools its chains
+  without labels, so with BART (and BayesTree, which runs one chain) each chain must be a separate fit.
+* `bart_machine_convergence_diagnostics()` also reports the Geweke (1992) z-score of each chain for the same
+  quantities: the mean of the first 10% of a chain's draws against the mean of its last 50% (`geweke_frac1`,
+  `geweke_frac2`), standardised by spectral densities at zero from AR fits. Unlike R-hat it looks within one chain,
+  so it also works with one chain. The diagnostics gain columns `geweke_z_max` (the largest |z| over the chains) and
+  `geweke_flag` (above `geweke_z_threshold`, 1.96 by default; with many chains and quantities some flags occur by
+  chance), the result has the per-chain matrix `geweke_z`, and `print()` shows it. Base R, agrees with
+  `coda::geweke.diag()`; R-hat and ESS are unchanged.
 * Fix `var_selection_by_permute()` (and `var_selection_by_permute_cv()`) for classification: the models fit to the
   permuted responses ignored the model's `alpha`, `beta`, `k`, `q`, `nu`, `cov_prior_vec`, `mh_prob_steps`,
   `num_chains` and `dispersed_starts` and used the defaults, while the models fit to the real responses used the

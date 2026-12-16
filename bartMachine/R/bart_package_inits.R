@@ -176,9 +176,7 @@ get_var_props_over_chain = function(bart_machine, type = "splits"){
 ##private function called in summary() 
 sigsq_est = function(bart_machine){
 	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
-	sigsqs = .jcall(bart_machine$java_bart_machine, "[D", "getGibbsSamplesSigsqs")	
-	sigsqs_after_burnin = sigsqs[(length(sigsqs) - bart_machine$num_iterations_after_burn_in) : length(sigsqs)]	
-	mean(sigsqs_after_burnin)
+	mean(get_sigsqs_after_burn_in(bart_machine)) #the draws that go with the kept trees
 }
 
 #There's no standard R function for this.

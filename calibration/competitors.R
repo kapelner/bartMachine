@@ -8,7 +8,10 @@
 #   regression:     pred (posterior mean of f(X_test)); and, when the package gives posterior draws,
 #                   f_draws (n_test x S matrix of draws of f(X_test)) and sigma (length-S vector of the matching draws
 #                   of the error sd), or ci / pi (n_test x 2 matrices) when the package only returns the intervals
-#   classification: prob (posterior mean of P(y = 1 | X_test))
+#   classification: prob (posterior mean of P(y = 1 | X_test)); and latent (n_test x S matrix of draws of the probit
+#                   sum of trees at X_test) when the package gives draws
+#   both:           chain (length-S vector: the chain of each draw, i.e. column of f_draws / latent and element of
+#                   sigma), so that the between-chain R-hat and ESS can be computed (convergence_from_draws())
 # A 95% prediction interval is then the 2.5% and 97.5% quantiles of f_draws[, s] + sigma[s] * N(0, 1).
 #
 # Settings matched to bartMachine where the package exposes them (NUM_TREES = 200 trees, 250 burn-in, 1000 kept draws,
@@ -47,7 +50,8 @@
 # bartMachineCV, bartMachine with its hyperparameters chosen by 5-fold cross-validation on the training data only, is
 # fit through the same interface so that it lands in the same tables, but only in the separate <component>-cv shards
 # (run_study.R): bartMachineCV(num_tree_cvs = 200, the default grid of k in 2, 3, 5 and, for regression, (nu, q) in
-# (3, 0.9), (3, 0.99), (10, 0.75)), 250 burn-in, 1000 draws, the seed. Unlike the packages above it is tuned, so it
+# (3, 0.9), (3, 0.99), (10, 0.75)), 250 burn-in, 1000 draws, dispersed starts (DISPERSED_STARTS) as for bartMachine,
+# the seed. Unlike the packages above it is tuned, so it
 # answers whether a tuned bartMachine beats the others at their defaults, not an implementation comparison. Its 45
 # (regression) or 15 (classification) cross-validation fits are inside its timed wall-clock.
 
@@ -102,9 +106,12 @@ fit_predict_BART <- function(X, y, X_test, seed, type, cores) {
     # yhat.test: ndpost x n_test; sigma: nskip + ndpost draws, burn-in first
     draws <- t(do.call(rbind, lapply(fits, `[[`, "yhat.test")))
     list(pred = rowMeans(draws), f_draws = draws,
-      sigma = unlist(lapply(fits, function(f) utils::tail(as.vector(f$sigma), per_chain))))
+      sigma = unlist(lapply(fits, function(f) utils::tail(as.vector(f$sigma), per_chain))),
+      chain = rep(seq_len(ch), each = per_chain))
   } else {
-    list(prob = colMeans(do.call(rbind, lapply(fits, `[[`, "prob.test"))))
+    # pbart's yhat.test is on the probit scale
+    list(prob = colMeans(do.call(rbind, lapply(fits, `[[`, "prob.test"))),
+      latent = t(do.call(rbind, lapply(fits, `[[`, "yhat.test"))), chain = rep(seq_len(ch), each = per_chain))
   }
 }
 
@@ -113,11 +120,17 @@ fit_predict_dbarts <- function(X, y, X_test, seed, type, cores) {
   fit <- quietly(dbarts::bart(as.matrix(X), if (type == "regression") y else factor(y, levels = 0:1),
     as.matrix(X_test), sigest = sigest_for(X, y, type), ntree = NUM_TREES, nskip = BURN_IN, ndpost = ceiling(ITER / ch),
     nchain = ch, nthread = ch,
-    combinechains = TRUE, keeptrees = TRUE, verbose = FALSE, seed = seed))
+    combinechains = FALSE, keeptrees = TRUE, verbose = FALSE, seed = seed))
+  # combinechains = FALSE (output layout only, the same fit) keeps the chains apart: yhat.test is chains x draws x
+  # n_test and sigma chains x draws (without the chain dimension when there is one chain); stacked chain after chain
+  per_chain <- ceiling(ITER / ch)
+  yhat <- array(fit$yhat.test, c(ch, per_chain, nrow(X_test)))
+  draws <- t(matrix(aperm(yhat, c(2, 1, 3)), ch * per_chain))  # n_test x (chains x draws), chain after chain
+  chain <- rep(seq_len(ch), each = per_chain)
   if (type == "regression") {
-    list(pred = colMeans(fit$yhat.test), f_draws = t(fit$yhat.test), sigma = as.vector(fit$sigma))
+    list(pred = rowMeans(draws), f_draws = draws, sigma = as.vector(t(matrix(fit$sigma, ch))), chain = chain)
   } else {
-    list(prob = colMeans(pnorm(fit$yhat.test)))  # yhat.test is on the probit scale
+    list(prob = rowMeans(pnorm(draws)), latent = draws, chain = chain)  # yhat.test is on the probit scale
   }
 }
 
@@ -130,10 +143,12 @@ fit_predict_BayesTree <- function(X, y, X_test, seed, type, cores) {
       verbose = FALSE))
   })
   yhat <- do.call(rbind, lapply(fits, `[[`, "yhat.test"))  # (chains x ndpost) x n_test
+  chain <- rep(seq_len(ch), each = per_chain)
   if (type == "regression") {
-    list(pred = colMeans(yhat), f_draws = t(yhat), sigma = unlist(lapply(fits, function(f) as.vector(f$sigma))))
+    list(pred = colMeans(yhat), f_draws = t(yhat), sigma = unlist(lapply(fits, function(f) as.vector(f$sigma))),
+      chain = chain)
   } else {
-    list(prob = colMeans(pnorm(yhat)))  # probit scale
+    list(prob = colMeans(pnorm(yhat)), latent = t(yhat), chain = chain)  # probit scale
   }
 }
 
@@ -144,10 +159,14 @@ fit_predict_stochtree <- function(X, y, X_test, seed, type, cores) {
   fit <- quietly(stochtree::bart(X_train = as.matrix(X), y_train = y, X_test = as.matrix(X_test),
     num_gfr = 0, num_burnin = BURN_IN, num_mcmc = ceiling(ITER / ch), general_params = gp,
     mean_forest_params = list(num_trees = NUM_TREES)))
+  # the draws of the chains are stacked chain after chain (checked: lag-1 autocorrelation above lag 2 and different
+  # block means; alternating chains would show the reverse)
+  chain <- rep(seq_len(ch), each = ceiling(ITER / ch))
   if (type == "regression") {
-    list(pred = rowMeans(fit$y_hat_test), f_draws = fit$y_hat_test, sigma = sqrt(fit$sigma2_global_samples))
+    list(pred = rowMeans(fit$y_hat_test), f_draws = fit$y_hat_test, sigma = sqrt(fit$sigma2_global_samples),
+      chain = chain)
   } else {
-    list(prob = rowMeans(pnorm(fit$y_hat_test)))  # probit scale
+    list(prob = rowMeans(pnorm(fit$y_hat_test)), latent = fit$y_hat_test, chain = chain)  # probit scale
   }
 }
 
@@ -160,11 +179,15 @@ fit_predict_flexBART <- function(X, y, X_test, seed, type, cores) {
     nd = ceiling(ITER / ch), burn = BURN_IN, sparse = FALSE, verbose = FALSE, save_trees = TRUE)
   if (type == "classification") args$family <- binomial(link = "probit")
   fit <- quietly(do.call(flexBART::flexBART, args))
+  # yhat.test / prob.test: (chains x nd) x n_test, stacked chain after chain (checked as for stochtree)
+  chain <- rep(seq_len(ch), each = ceiling(ITER / ch))
   if (type == "regression") {
-    draws <- t(fit$yhat.test)  # yhat.test: nd x n_test
-    list(pred = rowMeans(draws), f_draws = draws, sigma = as.vector(fit$sigma))
+    draws <- t(fit$yhat.test)
+    list(pred = rowMeans(draws), f_draws = draws, sigma = as.vector(fit$sigma), chain = chain)
   } else {
-    list(prob = as.vector(fit$prob.test.mean))
+    # per-draw probabilities to the probit scale, clamped as bart_machine_convergence_diagnostics() does
+    list(prob = as.vector(fit$prob.test.mean), latent = qnorm(pmin(pmax(t(fit$prob.test), 1e-15), 1 - 1e-15)),
+      chain = chain)
   }
 }
 
@@ -172,7 +195,7 @@ fit_predict_bartMachineCV <- function(X, y, X_test, seed, type, cores) {
   set.seed(seed)  # bartMachineCV draws its cross-validation folds from R's generator
   yy <- if (type == "regression") y else factor(y, levels = 0:1)
   fit <- quietly(bartMachine::bartMachineCV(X, yy, num_tree_cvs = NUM_TREES, num_burn_in = BURN_IN,
-    num_iterations_after_burn_in = ITER, seed = seed, verbose = FALSE))
+    num_iterations_after_burn_in = ITER, dispersed_starts = DISPERSED_STARTS, seed = seed, verbose = FALSE))
   if (type == "regression") {
     # the same interval calls run_study.R uses for bartMachine itself
     list(pred = predict(fit, X_test, verbose = FALSE),
@@ -236,6 +259,50 @@ intervals_from <- function(res, seed) {
   } else list(ci = res$ci, pi = res$pi)
 }
 
+# ---- between-chain convergence (reported only) ---------------------------------------------------------------
+# Rank-normalised split R-hat and bulk ESS (Vehtari et al. 2021) and the Geweke (1992) z-score of each chain (first
+# 10% of its draws against its last 50%) from the draws of any package, computed by bartMachine's own implementation
+# (the internal convergence_stats() and geweke_z_chains(), which bart_machine_convergence_diagnostics() uses, so every
+# package is measured the same way) at CONV_TEST_ROWS evenly spaced test rows, and for sigma^2. The Geweke quantity
+# of one series is its largest |z| over the chains.
+# f_draws: n_test x S draws (of f, or of the probit sum of trees for classification); chain: length S; sigma: length S
+# or NULL. The quantities are named as run_study.R's bartMachine_test_convergence() names bartMachine's.
+if (!exists("CONV_TEST_ROWS")) CONV_TEST_ROWS <- 20L
+conv_test_rows <- function(n_test) unique(round(seq(1, n_test, length.out = min(CONV_TEST_ROWS, n_test))))
+draws_by_chain <- function(v, chain) {
+  ids <- sort(unique(chain))
+  len <- min(tabulate(match(chain, ids)))  # equal-length chains (they are, except a short last chain)
+  vapply(ids, function(c) v[chain == c][seq_len(len)], numeric(len))
+}
+# largest |Geweke z| over the chains (columns) of one series; NA when it is undefined (e.g. a constant chain)
+geweke_max_abs <- function(chains) {
+  z <- get("geweke_z_chains", envir = asNamespace("bartMachine"))(chains)
+  if (all(is.na(z))) NA_real_ else max(abs(z), na.rm = TRUE)
+}
+# over the test rows: the median of the largest |z| and the share of rows whose largest |z| is above 1.96
+geweke_summary <- function(gz) list(geweke_f_test_median = median(gz, na.rm = TRUE),
+  share_f_test_geweke_over_1.96 = mean(gz > 1.96, na.rm = TRUE))
+convergence_from_draws <- function(f_draws, chain, sigma = NULL) {
+  if (is.null(f_draws) || is.null(chain) || length(chain) != ncol(f_draws)) return(list())
+  tryCatch({
+    stats_of <- get("convergence_stats", envir = asNamespace("bartMachine"))
+    rows <- conv_test_rows(nrow(f_draws))
+    fs <- t(vapply(rows, function(i) stats_of(draws_by_chain(f_draws[i, ], chain)), numeric(3)))
+    gz <- vapply(rows, function(i) geweke_max_abs(draws_by_chain(f_draws[i, ], chain)), numeric(1))
+    out <- c(list(rhat_f_test_median = median(fs[, "rhat"], na.rm = TRUE),
+      share_f_test_rhat_over_1.01 = mean(fs[, "rhat"] > 1.01, na.rm = TRUE),
+      ess_bulk_f_test_median = median(fs[, "ess_bulk"], na.rm = TRUE)), geweke_summary(gz))
+    if (!is.null(sigma) && length(sigma) == length(chain)) {
+      s <- stats_of(draws_by_chain(sigma^2, chain))
+      out$rhat_sigsq <- s[["rhat"]]
+      out$ess_bulk_sigsq <- s[["ess_bulk"]]
+      out$geweke_sigsq <- geweke_max_abs(draws_by_chain(sigma^2, chain))
+    }
+    out
+  }, error = function(e) { message("convergence of competitor draws failed: ", conditionMessage(e)); list() })
+}
+suffixed <- function(metrics, key) if (length(metrics)) setNames(metrics, paste0(names(metrics), "_", key)) else list()
+
 # Regression metrics for every installed competitor (names suffixed _<pkg>, lower case).
 # truth: f(X_test) in simulations (rmse_f_*, cov_ci_f_*), NULL on real data (rmse_*, no credible-interval coverage).
 # rmse_bart_machine: bartMachine's RMSE on the same split, for rel_rmse_<pkg> = bartMachine / package.
@@ -260,6 +327,7 @@ competitor_regression <- function(X, y, X_test, y_test, seed, cores, rmse_bart_m
       out[[paste0("cov_pi_y_", key)]] <- mean(y_test >= iv$pi[, 1] & y_test <= iv$pi[, 2])
       out[[paste0("width_pi_", key)]] <- mean(iv$pi[, 2] - iv$pi[, 1])
     }
+    out <- c(out, suffixed(convergence_from_draws(res$f_draws, res$chain, res$sigma), key))
     out[[paste0("secs_", key)]] <- r$secs
   }
   out
@@ -281,6 +349,7 @@ competitor_classification <- function(X, y01, X_test, y_test01, seed, cores, pac
     out[[paste0("log_loss_", key)]] <- -mean(y_test01 * log(clip(p)) + (1 - y_test01) * log(1 - clip(p)))
     out[[paste0("ece_", key)]] <- sum(tapply(seq_along(y_test01), bins,
       function(i) length(i) * abs(mean(y_test01[i]) - mean(p[i]))), na.rm = TRUE) / length(y_test01)
+    out <- c(out, suffixed(convergence_from_draws(r$result$latent, r$result$chain), key))
     out[[paste0("secs_", key)]] <- r$secs
   }
   out
