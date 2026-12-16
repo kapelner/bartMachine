@@ -3,6 +3,34 @@
 Changes to this repository by release. Changes to the R package itself are also listed in
 [`bartMachine/NEWS.md`](bartMachine/NEWS.md), which CRAN and the pkgdown site show.
 
+## 1.4.4.1 (unreleased)
+
+The package version is now 1.4.4.1, since 1.4.4 is on CRAN; the CRAN-incoming check fails when the repository's
+version equals the released one.
+
+R package (details in `bartMachine/NEWS.md`):
+
+- `bartMachineCV()` gains `loss_function` (`"Brier"`, the new default, `"Log"` or `"misclassification"`, the
+  previous behavior) for choosing classification hyperparameters; `k_fold_cv()` also returns the Brier score and
+  log loss.
+- Fix: `bartMachineCV()` with a one-point grid no longer fails.
+
+Calibration study (`calibration/`, `.github/workflows/calibration-study.yml`):
+
+- Every BART package, bartMachine included, now fits 200 trees, the default of the other packages (bartMachine's
+  own default stays 50). The per-fit timeout is 1200 s, the job timeout 360 minutes, and `sim-highdim` runs as
+  two shards (regression and classification) to stay under GitHub's 6-hour job limit.
+- New `-cv` shards fit bartMachineCV (bartMachine tuned by cross-validation on the training data) on the same
+  replicates and folds as the other packages; the report compares it with every package.
+- `bench-missing` is now like for like: every method, bartMachine included, gets the same mean-imputed data, and
+  bartMachine's own missing-data handling is reported separately against its imputed fit.
+- Simulated classification labels get their own seed, so they no longer depend on which fits ran before them.
+- OpenML-CTR23's Moneyball task, which never ran because `foreign::read.arff` rejects the ARFF `INTEGER` type,
+  is now read.
+- Each run opens or updates a pull request with the report in `calibration/REPORT.md`.
+
+`ROADMAP.md` lists the datasets where bartMachine was slower or less accurate in the last study, as todos.
+
 ## 1.4.4 (2026-12-15)
 
 First CRAN release since 1.4.2. It also includes 1.4.3, which was released on GitHub and R-universe only:

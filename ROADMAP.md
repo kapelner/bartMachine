@@ -1,49 +1,218 @@
 # bartMachine roadmap
 
-Features considered after the 1.4.4 calibration study compared bartMachine with the other BART-related packages on
-CRAN: first the BART-like models that were removed from the study because they fit a different model class (see
-`calibration/competitors.R`), then the packages that build applications on BART (causal inference, survival,
-varying coefficients, visualisation). For each, the question is whether bartMachine lacks a capability that is worth
-building here, or whether users are better served by that package. Package descriptions come from their CRAN
-listings and published methods, not from reading their code; items that depend on a package's details say so.
+Planned work, grouped by the release it is planned for. The items came from three sources: the 1.4.4 calibration
+study (where bartMachine was slower or less accurate than the other packages), the BART-related packages on CRAN
+that fit models or answer questions bartMachine cannot, and the BART methods literature since Chipman, George and
+McCulloch (2010). Package descriptions come from their CRAN listings and published methods, not from reading their
+code; literature descriptions come from the papers' abstracts and general knowledge of the methods, not from
+reimplementing them. Full citations with DOIs are in "References" at the end of this file.
+
+Releases are ordered by how much of the engine they touch: first investigations and options with no change to the
+model, then pure-R wrappers, then additions to the sampler that keep its core assumption, and last the changes that
+break it. Version numbers are a plan, not a promise; an item moves if its investigation says so.
 
 Effort and risk are rough estimates from reading the Java engine, not measurements. The main question for each item
 is whether it keeps the engine's core assumption: every tree splits the data into separate leaves, and each leaf holds
 one constant. Almost everything is built on that assumption: the leaf updates (`calcLeafPosteriorMean` / `Var` in
 `bartMachine_f_gibbs_internal`), the grow/prune/change likelihood ratios (`bartMachine_g_mh`), the per-node row
 indices and response-sum caches (`bartMachineTreeNode`), `SplitValueRanks`, missing-data routing, and prediction
-(`evaluateBatch`, `GpuForestPredictor`).
+(`evaluateBatch`, `GpuForestPredictor`). Every new model option is off by default, and with it off the results must
+stay bit-identical to the previous release for a fixed seed on one core (the check used for the 1.4.4 performance
+work).
 
-| Item | Keeps the core assumption? | Effort | Risk | Priority |
+| Version | Item | Keeps the core assumption? | Effort | Risk |
 |---|---|---|---|---|
-| Linear / mixed-effects part (as in stan4bart) | Yes, the trees are untouched | 1-2 weeks | Low | Recommended |
-| Soft splits (as in bartisan) | No, every row reaches every leaf | 2-4 months | High | Research project, behind an option |
-| Smooth leaf functions (as in ridgeBART) | Splits stay hard; the leaf model changes | 1-2 months | Medium | Not planned |
-| Voronoi tessellations (as in AddiVortes) | No, not a tree model | A new model | Very high | Not planned |
-| Causal-effect wrapper (as in bartCause) | Yes, pure R on existing predictions | 1-2 weeks | Low | Recommended |
-| Sparse Dirichlet (DART) split prior (as used by bartcs) | Yes, changes only how split variables are drawn | 2-3 weeks | Low-medium | Recommended |
-| Survival: censored responses (as in nftbart, BART's survival models; Sparapani et al. 2016) | Yes, adds a data-augmentation step | 3-6 weeks | Medium | Planned, after the two above |
-| Interoperability with bartMan / bartXViz | Yes, no engine change | Days | Low | Check, then decide |
-| Varying coefficients (as in VCBART) | Leaves become linear in one covariate | 1-2 months | Medium | Not planned until the linear part exists |
+| 1.4.5 | Investigate where bartMachine is slower or less accurate (calibration study) | Yes | Ongoing | Low |
+| 1.4.5 | `loss_function` for bartMachineCV (done in 1.4.4.1) | Yes | Done | Low |
+| 1.4.5 | Interoperability with bartMan / bartXViz | Yes, no engine change | Days | Low |
+| 1.4.5 | Depth-decaying tree prior from the theory (Rockova & Saha 2019), only if a study shows a gain | Yes | Days | Low |
+| 1.5.0 | Causal-effect wrapper (as in bartCause) | Yes, pure R on existing predictions | 1-2 weeks | Low |
+| 1.5.0 | Multiclass classification, sequential binary wrapper (Kindo et al. 2016) | Yes, pure R | Days | Low |
+| 1.5.0 | Discrete-time survival wrapper (Sparapani et al. 2016) | Yes, pure R | 1-2 weeks | Low |
+| 1.5.0 | Zero-inflated / semicontinuous / hurdle wrapper (Linero et al. 2020) | Yes, pure R | 1-2 weeks | Low |
+| 1.5.0 | Competing risks and recurrent events (Sparapani et al.) | Yes, person-time expansion in R | 1-2 weeks after discrete-time survival | Low |
+| 1.6.0 | Linear / mixed-effects part (as in stan4bart) | Yes, the trees are untouched | 1-2 weeks | Low |
+| 1.6.0 | Sparse Dirichlet (DART) split prior (Linero 2018; as used by bartcs) | Yes, changes only how split variables are drawn | 2-3 weeks | Low-medium |
+| 1.6.0 | AFT survival with censored responses | Yes, adds a data-augmentation step | 3-6 weeks | Medium |
+| 1.6.0 | Ordinal responses (cumulative probit; Alam & Linero 2025) | Yes; latent variable plus cutpoints | 2-4 weeks | Low-medium |
+| 1.7.0 | Warm start / grow-from-root (XBART; He & Hahn 2023) | Yes; a new tree proposal | 3-6 weeks | Medium |
+| 1.7.0 | Better MH moves: rotate, perturb (Pratola 2016) | Yes | 2-4 weeks | Low-medium |
+| 1.8.0 | Heteroskedastic BART (Pratola et al. 2020) | Yes; adds a second, multiplicative forest | 1-2 months | Medium |
+| 1.8.0 | Bayesian causal forests (Hahn, Murray & Carvalho 2020) | Yes; a second forest whose leaves multiply the treatment | 1-2 months | Medium |
+| 2.0.0 | Log-linear multinomial and count regression (Murray 2021), if the multiclass wrapper disappoints | Leaf family changes (log-linear) | 1-2 months | Medium |
+| 2.0.0 | Categorical splits on level subsets (flexBART; Deshpande 2025) | Partitions stay hard; the split rule changes | 1-2 months | Medium-high |
+| 2.0.0 | Soft splits (as in bartisan), research project behind an option | No, every row reaches every leaf | 2-4 months | High |
 
-## TODO: linear and mixed-effects part (stan4bart-style)
+"Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
+tessellations, monotone BART, generalized BART, nonparametric errors, density regression, multivariate responses,
+changes to the ensemble structure, particle Gibbs, and the applications better served by their own packages.
+Quantile BART and varying coefficients are not planned for now; they become cheap after heteroskedastic BART and the
+linear part, so they are decided then.
 
-Model y = X beta + f(x) + e, optionally with random effects for grouped data (y = X beta + Z b + f(x) + e).
+bartMachine already has several literature extensions: missing data handled inside the trees (MIA; Kapelner &
+Bleich 2015), permutation-based variable selection (Bleich et al. 2014), interaction constraints and user-given
+split priors (`cov_prior_vec`). Its classification handles binary responses only; `build_bart_machine` stops on a
+factor with more than two levels.
 
-- [ ] Add a conjugate Gibbs step per iteration: draw beta given the residuals y - sum of trees, with a normal prior
-      (no Stan needed). The trees then fit y - X beta. Lives in the backfitting loop of `bartMachine_e_gibbs_base`.
-- [ ] Include X beta in the residuals used for the sigma^2 draw.
-- [ ] Add X beta to every prediction path (posterior mean, posterior samples, credible and prediction intervals,
-      the GPU path).
-- [ ] Optional random intercepts per group, with one more conjugate step for their variance (inverse gamma).
-- [ ] Classification: works through the existing latent-variable step (`bartMachineClassification.SampleZs`); verify.
-- [ ] R interface: a `linear_covariates` argument (or a formula interface), plus extraction of the posterior draws
-      of beta and the random effects.
-- [ ] Verify that with the option off, results are bit-identical to the current release for a fixed seed on one
-      core (the method used for the 1.4.4 performance work).
-- [ ] Add to the calibration study: a simulation with a linear trend plus a nonlinear part, and grouped data.
+## 1.4.5: investigations and options, no change to the model
 
-## TODO: causal-effect wrapper (bartCause-style)
+The next release. It collects what the 1.4.4 calibration study found, plus small options that leave the model
+unchanged. 1.4.4.1, the development version, already has the first of them: `bartMachineCV()`'s `loss_function`
+(Brier score by default for classification).
+
+### Investigate datasets where bartMachine is slower or less accurate
+
+From the calibration study on commit c7cd3b6 (run 49665150322, 2026-12-16; report in `calibration/REPORT.md`).
+The settings were like for like: 200 trees (the other packages' default), 4 chains, 250 burn-in and 1000 draws for
+every BART package, and on bench-missing every method gets the same mean-imputed data. Ratios are bartMachine divided
+by the other package, so above 1 means bartMachine is worse. Real-data numbers are means over 10-fold
+cross-validation, and the competitors ran on the first folds only, so differences under about 3% are within noise.
+Each item should first check whether the gap is real (more folds or replicates), then whether it comes from a
+default (number of trees, prior, burn-in) or from the engine. Where the first study (commit 50ebf78, run
+49591614553, 50 trees) gave a different number, it is noted.
+
+#### Speed
+
+At 200 trees, bartMachine is 4-50x faster than BART, BayesTree, stochtree and flexBART, and slower than dbarts only:
+
+- [ ] **Classification is about 1.4-1.7x dbarts:** median 1.9 s vs 1.1 s on the real classification datasets, and
+      1.0-2.0 s vs 0.7-1.5 s on the simulations at n = 1000 (worst for sim-highdim and sim-correlated). It was
+      about 2x at 50 trees. Profile the latent-variable step (`bartMachineClassification.SampleZs`, truncated-normal
+      draws) and the probability path in `bart_machine_get_posterior` against dbarts, the way the regression profile
+      was done.
+- [ ] **Small regression datasets are about 2x dbarts:** the median on the repository datasets is 0.6 s vs 0.3 s,
+      while the simulations at n = 250-1000 are within 1.2x. At this size, fixed costs dominate: thread start-up per
+      chain, the R-to-Java data transfer, model building in R, posterior extraction. Measure the time at
+      n = 100-500 before any Gibbs iteration starts.
+- [ ] **r_treemodel_high_p** was 1.38x dbarts at 50 trees; the report gives only medians for real data, so take the
+      per-dataset times from the study's CSVs. Check whether the high p makes split proposals or
+      `SplitValueRanks` cost more.
+
+#### Accuracy against the other BART packages
+
+Untuned bartMachine is tied with BART, dbarts and BayesTree in most cells (ratios 0.95-1.04).
+
+- [ ] **stochtree on classification:** its Brier score is 9-18% lower on the four letter-recognition one-vs-rest
+      tasks (e.g. c_letter_M_vs_rest 0.0077 vs 0.0065) and 19% lower on c_ionosphere (0.0654 vs 0.0549); bartMachine
+      is better than stochtree on 1 of 6 real classification datasets (median ratio 1.155). ranger is better still
+      (median Brier ratio 1.27 against ranger, bartMachine better on 1 of 6). The letter tasks have about 4%
+      positives. Compare the classification priors (the probit offset, k, the leaf scale).
+- [ ] **c_ionosphere:** worse than BART, dbarts, BayesTree and stochtree (0.065 vs 0.055-0.062) and than ranger by
+      20%; only flexBART is worse. pmlb_ionosphere agrees (1.21 against ranger).
+- [ ] **stochtree on smooth signals, larger at 200 trees:** RMSE 17% (n = 250) and 35% (n = 1000) higher on
+      sim-linear (10-13% at 50 trees), 5-8% on sim-correlated, 10-11% on sim-heavytail and sim-sparse at n = 1000,
+      8% on sim-friedman n = 1000. bartMachineCV closes most of it (it is 20-48% better than untuned bartMachine on
+      sim-linear), so the default prior, not the engine, is the likely cause. Compare stochtree's default leaf scale
+      and sigma^2 prior with bartMachine's k = 2 and q = 0.9.
+- [ ] **dbarts and BayesTree on r_treemodel_high_p (9-11%)**, while bartMachine beats BART, stochtree and flexBART
+      there (0.92-0.94). On sim-highdim (p = 300) the gap of 4-7% at 50 trees is gone at 200 trees (0.99-1.03).
+      Compare how split variables and split values are proposed when p is large.
+- [ ] **r_cpu** (n = 209): 2.6x dbarts' RMSE, 2.1-2.3x BayesTree's and flexBART's, level with BART and 0.67x
+      stochtree's. Probably noise: about 21 test points per fold, a heavy-tailed response, every package's RMSE
+      varying up to 10x across folds, and the competitors run on 5 folds only. Rerun with repeated
+      cross-validation, and on log(y), before reading anything into it.
+- [ ] Smaller gaps to confirm or dismiss: sim-friedman n = 250 vs every package (3-5%), sim-step n = 250 vs BayesTree
+      (3%) and n = 1000 vs flexBART (7%), r_friedman_hd vs stochtree and flexBART (4%), r_ankara vs every package
+      (1-3%). The gaps on r_triazine, r_baseballsalary and r_compactiv against stochtree closed at 200 trees.
+
+#### Tuning (bartMachineCV)
+
+bartMachineCV beats every package on regression (median RMSE ratio 0.93-0.97 in the simulations, 0.98-0.99 on real
+data, better in 9-12 of 14 real datasets), but not on classification.
+
+- [ ] **Cross-validation does not help classification:** in the simulations bartMachineCV's Brier score is 0.4%
+      worse than untuned bartMachine (better in 3 of 32 cells), and on real data it is level (3 of 6). The
+      classification grid has 15 fits and no `nu`/`q` choice, and at n = 250 the 5 folds have 50 points each, so the
+      choice is noisy. Most likely, it picks the setting by out-of-fold misclassification rate
+      (`bart_package_builders.R`, the `misclassification_error` comparison), which ignores how good the probabilities
+      are and ties often. Done in 1.4.4.1: `loss_function` now defaults to `"Brier"` (`"Log"` and
+      `"misclassification"` are the alternatives). Check in the next study whether that closes the gap; if not, try
+      a larger grid or repeated folds.
+- [ ] **bartMachineCV's credible intervals for f under-cover at small n:** 0.913-0.938 on sim-highdim, sim-friedman
+      n = 250 and sim-step n = 250, against 0.96-0.98 untuned. Check whether CV picks a small k (a weak prior) too
+      often; its prediction intervals stay at 0.94-0.97.
+- [ ] **sim-heavytail n = 250:** bartMachineCV is 8-16% worse than every package, its worst cell. With t(3) noise
+      the folds' RMSE is dominated by outliers; check the chosen k and nu, q.
+
+#### Accuracy against random forests (ranger / randomForest)
+
+At 200 trees bartMachine beats ranger on 25 of 35 CTR23 tasks (median RMSE ratio 0.867; 22 of 34 at 50 trees), and
+on 35 of 57 PMLB tasks (median Brier ratio 0.987; 0.970 and 38 of 57 at 50 trees, so 200 trees did slightly worse on
+classification).
+
+- [ ] **Larger regression datasets with many interactions:** ctr23_brazilian_houses (22-27%, up from 3-7% at 50
+      trees), ctr23_white_wine, ctr23_red_wine, r_wine_red and ctr23_physiochemical_protein (9%),
+      ctr23_superconductivity (5-6%), ctr23_QSAR_fish_toxicity (2-3%). 200 trees did not close these. Check whether
+      the forests win by fitting very deep trees (near-interpolation), and try a larger k or more trees.
+- [ ] **ctr23_forest_fires** (40-47% worse): the response is burned area, mostly zeros with a heavy right tail.
+      Compare against a log(1 + y) fit.
+- [ ] **ctr23_Moneyball** (now loads): bartMachine beats both forests (0.83-0.92) but is 4% worse than `lm`. Check
+      whether the signal is close to linear.
+- [ ] **r_pole** (randomForest 20% better, ranger 5%): predictors take only a few discrete values. Check whether
+      split-value proposals are the cause.
+- [ ] **r_treemodel_high_p:** randomForest is 2.8x better while ranger is 0.57x worse than bartMachine. First find
+      out why the two forests disagree so much (randomForest's regression mtry is p/3, ranger's sqrt(p)), since that
+      undermines the comparison.
+- [ ] **Small PMLB classification datasets and discrete predictors:** analcatdata_creditscore (n = 100, Brier 2.4x
+      ranger), irish (1.67x), analcatdata_lawsuit (1.56x), spectf (1.41x), monk2 (1.30x), chess and kr_vs_kp (1.25x),
+      glass2 and prnn_crabs (1.23x), dis (1.18x). In 22 of 57 PMLB tasks ranger has the lower Brier score. Look for a
+      pattern: small n, many binary or discrete predictors (chess, kr_vs_kp, monk2, irish), strong class imbalance.
+
+#### Calibration
+
+Every well-specified simulation passes the coverage gate; prediction intervals cover 0.943-0.957 except sim-highdim.
+
+- [ ] **sim-highdim (p = 300):** prediction intervals still over-cover (0.98 at n = 250, 0.97 at n = 1000), as for
+      every package. The credible intervals for f that under-covered at n = 1000 with 50 trees (0.895) now cover
+      0.955. Test a longer burn-in and the DART prior (1.6.0) for the over-coverage.
+- [ ] **sim-linear:** prediction intervals cover 0.943 at both n, statistically below 0.95 (it passes the gate,
+      which also requires the mean to be below 0.93), while credible intervals for f cover 0.996-0.998. The trees
+      approximate a linear signal by steps, so sigma absorbs part of the error; check whether the linear part (1.6.0)
+      fixes both.
+- [ ] **Simulation-based calibration:** the rank histogram is still mildly U-shaped (edge bins 571 and 543 against
+      about 500, chi-square p = 0.009), i.e. slightly too-narrow posterior intervals in the tails. Separate the
+      approximation in the test (the fitted prior only approximates the simulated one) from real overconfidence.
+- [ ] **sim-hetero:** as expected from one sigma, prediction intervals over-cover where the noise is low (0.99-1.00)
+      and under-cover where it is high (0.86). Heteroskedastic BART (1.8.0) is the fix.
+
+#### Missing data
+
+On bench-missing every method is fit on mean-imputed data; bartMachine's own handling (`use_missing_data = TRUE`) is
+measured separately. It is 5.8% more accurate than imputation on r_boston_MCAR and level on r_boston_MAR (0.993),
+with prediction-interval coverage 0.93-0.95.
+
+- [ ] Only one dataset (Boston, with missingness added) tests this. Add datasets with real missing values, and MNAR
+      missingness, where the handling should help most.
+
+### Interoperability with bartMan and bartXViz
+
+Both visualise fitted BART models: bartMan the tree structures, variable importance and interactions; bartXViz
+SHAP-based explanations. bartMachine already has its own importance, interaction, partial-dependence and tree
+illustration functions, so the question is only whether these packages can read bartMachine fits.
+
+- [ ] Check which BART packages bartMan and bartXViz support, and whether they read bartMachine models today (and
+      whether the 1.4.4 Java changes affect that, e.g. through `extract_raw_node_data()`).
+- [ ] If they don't, decide between a small exporter of the trees in their expected format and pointing users to
+      bartMachine's own functions in the documentation.
+
+### Depth-decaying tree prior from the theory
+
+- [ ] The posterior concentration results (Rockova & van der Pas 2020; Rockova & Saha 2019; Linero & Yang 2018;
+      Jeong & Rockova 2023) use a split probability that decays faster with depth than alpha (1 + d)^-beta. That is
+      a few lines in the prior. Add it as an option only if a calibration run shows a gain; otherwise mention it in
+      the documentation.
+
+### Documentation: more chains at large n
+
+- [ ] Tan et al. (2024) show that a fixed number of draws approximates the posterior worse as n grows, and recommend
+      more chains. Suggest more chains (cores) over longer chains at large n in the documentation, and consider
+      making that the default (see the sampler items in 1.7.0).
+
+## 1.5.0: pure-R wrappers, no engine change
+
+New response types and questions answered by wrapping the existing regression and classification fits in R.
+
+### Causal-effect wrapper (bartCause-style)
 
 bartMachine can already fit an outcome model with the treatment as a covariate and predict counterfactuals; what is
 missing is the causal layer on top. This is the most common applied use of BART after prediction (Hill 2011).
@@ -60,7 +229,65 @@ missing is the causal layer on top. This is the most common applied use of BART 
       compared with bartCause on the same data.
 - [ ] Consider `tidy()` / `augment()` methods so tidytreatment-style workflows can use bartMachine fits.
 
-## TODO: sparse Dirichlet (DART) split prior
+### Multiclass classification: sequential binary wrapper
+
+This is the largest gap in response types. BART (`mbart`, `mbart2`), dbarts and stochtree fit multiclass models;
+bartMachine stops with an error.
+
+- [ ] First, a pure-R wrapper with no engine change. Sequential conditional binary fits, as in BART's `mbart`:
+      P(y = k | y >= k) for k = 1..K-1, fit with the existing probit classification. Combine the posterior draws
+      into class probabilities that sum to one. Each draw of the combined probabilities is a valid posterior draw,
+      unlike one-vs-rest, whose probabilities need renormalising.
+- [ ] Accept factors with more than two levels in `build_bart_machine`, and return class-probability matrices from
+      `predict` and `bart_machine_get_posterior`; check what `cov_importance_test`, `investigate_var_importance` and
+      `plot_y_vs_yhat` should do with K classes.
+- [ ] Calibration study: add the four letter-recognition tasks as one 26-class task (multiclass Brier score and log
+      loss), compared with BART's `mbart`, stochtree and ranger.
+
+### Discrete-time survival
+
+The BART package covers survival in two ways: an accelerated-failure-time (AFT) model with censored log-times, and a
+discrete-time model that expands each subject into person-time records fit by probit BART (Sparapani et al. 2016).
+nftbart adds nonparametric (Dirichlet-process) errors; ShrinkageTrees and uddbart are more specialised.
+
+- [ ] Discrete-time survival first, as a pure-R wrapper: expand to person-time records, fit classification, and
+      return survival curves and hazard ratios from the posterior draws. No engine change.
+- [ ] Survival summaries: posterior survival curves, median survival time, restricted mean survival time.
+- [ ] Calibration study: simulated censored data with known survival curves, compared with the BART package.
+
+### Competing risks and recurrent events
+
+- [ ] Once discrete-time survival exists, competing risks and recurrent events (Sparapani and coauthors, implemented
+      in the BART package) are further person-time expansions in R.
+
+### Zero-inflated, semicontinuous and hurdle responses
+
+- [ ] A two-part R wrapper (classification for y = 0, regression on log y for y > 0) with combined posterior
+      predictive draws, as in Linero, Sinha & Lipsitz (2020) and HOBZ-BART (Solano et al. 2025). Try it on
+      ctr23_forest_fires.
+
+## 1.6.0: additions to the sampler that keep the core assumption
+
+Each adds one Gibbs step or changes one prior; the trees, their caches and prediction are unchanged.
+
+### Linear and mixed-effects part (stan4bart-style)
+
+Model y = X beta + f(x) + e, optionally with random effects for grouped data (y = X beta + Z b + f(x) + e).
+
+- [ ] Add a conjugate Gibbs step per iteration: draw beta given the residuals y - sum of trees, with a normal prior
+      (no Stan needed). The trees then fit y - X beta. Lives in the backfitting loop of `bartMachine_e_gibbs_base`.
+- [ ] Include X beta in the residuals used for the sigma^2 draw.
+- [ ] Add X beta to every prediction path (posterior mean, posterior samples, credible and prediction intervals,
+      the GPU path).
+- [ ] Optional random intercepts per group, with one more conjugate step for their variance (inverse gamma).
+- [ ] Classification: works through the existing latent-variable step (`bartMachineClassification.SampleZs`); verify.
+- [ ] R interface: a `linear_covariates` argument (or a formula interface), plus extraction of the posterior draws
+      of beta and the random effects.
+- [ ] Verify that with the option off, results are bit-identical to the current release for a fixed seed on one
+      core (the method used for the 1.4.4 performance work).
+- [ ] Add to the calibration study: a simulation with a linear trend plus a nonlinear part, and grouped data.
+
+### Sparse Dirichlet (DART) split prior
 
 Split variables are currently drawn uniformly, or from a fixed user-given `cov_prior_vec`. Linero's (2018) DART prior
 learns the split probabilities from the data (a Dirichlet prior updated from how often each variable is used), which
@@ -77,36 +304,98 @@ selection on a shared prior of this kind, and BART and flexBART offer it as `spa
 - [ ] Note from the calibration study: flexBART's DART prior had not settled after 250 burn-in at p = 300, so
       document a longer default burn-in when `sparse = TRUE`, and test it in `sim-highdim`.
 
-## TODO: survival with censored responses
+### AFT survival with censored responses
 
-The BART package covers survival in two ways: an accelerated-failure-time (AFT) model with censored log-times, and a
-discrete-time model that expands each subject into person-time records fit by probit BART (Sparapani et al. 2016).
-nftbart adds nonparametric (Dirichlet-process) errors; ShrinkageTrees and uddbart are more specialised.
+Builds on the discrete-time survival wrapper in 1.5.0, which provides the summaries and the calibration study.
 
-- [ ] Discrete-time survival first, as a pure-R wrapper: expand to person-time records, fit classification, and
-      return survival curves and hazard ratios from the posterior draws. No engine change.
 - [ ] AFT with right censoring: a Gibbs step that imputes each censored log-time from a normal truncated at its
       censoring time, in the same place classification samples its latent variables
       (`bartMachineClassification.SampleZs`), before the trees are updated. Then interval censoring if cheap.
-- [ ] Survival summaries: posterior survival curves, median survival time, restricted mean survival time.
-- [ ] Calibration study: simulated censored data with known survival curves, compared with the BART package.
-- [ ] Then competing risks and recurrent events, also as person-time expansions in R (see "Extensions in the
-      methods literature").
 - [ ] Out of scope here: Dirichlet-process errors (nftbart), horseshoe-prior leaves (ShrinkageTrees), deep or
       dynamic variants (uddbart).
 
-## TODO: interoperability with bartMan and bartXViz
+### Ordinal responses
 
-Both visualise fitted BART models: bartMan the tree structures, variable importance and interactions; bartXViz
-SHAP-based explanations. bartMachine already has its own importance, interaction, partial-dependence and tree
-illustration functions, so the question is only whether these packages can read bartMachine fits.
+- [ ] A cumulative-probit model reuses `SampleZs` with truncation between cutpoints instead of at zero, plus a
+      Metropolis or Gibbs step for the cutpoints. Alam & Linero (2025, arXiv) give a complementary log-log framework
+      that also covers survival and density regression; read it before choosing the link.
 
-- [ ] Check which BART packages bartMan and bartXViz support, and whether they read bartMachine models today (and
-      whether the 1.4.4 Java changes affect that, e.g. through `extract_raw_node_data()`).
-- [ ] If they don't, decide between a small exporter of the trees in their expected format and pointing users to
-      bartMachine's own functions in the documentation.
+## 1.7.0: samplers that mix better
 
-## TODO: soft splits (bartisan-style), research project
+### Warm start and rotate/perturb proposals
+
+The theory now says the standard grow/prune sampler mixes slowly. Ronen et al. (2022) prove a mixing time that grows
+exponentially in n for a simplified single-tree version. Tan et al. (2024) show that the hitting
+time of the optimal tree structures grows with n, so the approximation gets worse for a fixed number of draws at
+larger n, and they recommend more chains. In the calibration study, stochtree beats bartMachine on the letter tasks
+and sim-linear. stochtree starts its MCMC from grow-from-root (XBART) fits by default, so the warm start may account
+for some of that gap.
+
+- [ ] Warm start: run a few grow-from-root sweeps (He, Yalov & Hahn 2019; He & Hahn 2023) to initialise the trees, then
+      run the usual MCMC. Grow-from-root scores every candidate cutpoint of a node through the marginal likelihood
+      and samples one; the per-node sums that bartMachine already caches make that cheap. Prototype it on
+      regression and compare with stochtree's warm start on the datasets in the 1.4.5 accuracy investigation.
+- [ ] Rotate and perturb proposals (Pratola 2016): perturb re-draws a split rule given the rest of the tree, and
+      rotate swaps a node with its child. Check against the existing change step, using the sim-highdim and
+      r_treemodel_high_p gaps, where split proposals with large p are already suspected.
+
+## 1.8.0: second forests (variance, treatment effect)
+
+Both add a second forest with its own leaf updates; they share the per-row weighting of the leaf sums, so build the
+machinery once.
+
+### Heteroskedastic BART (Pratola, Chipman, George & McCulloch 2020)
+
+Model y = f(x) + s(x) e, where s(x)^2 is a product of trees with inverse-gamma leaves. This is the extension most
+relevant to the calibration results: the forest_fires item (a skewed, mostly-zero response) and the over-covering
+prediction intervals on sim-highdim are both problems with a single, constant sigma^2. stochtree has a variance
+forest, so it can be compared directly. Bleich & Kapelner (2014) proposed a simpler version with a linear model for the
+variance. Check whether any of that code survives in the Java engine before starting.
+
+- [ ] Mean forest: replace the unweighted per-node response sums and counts with sums weighted by 1 / s(x_i)^2 in the
+      leaf updates and likelihood ratios. Partitions stay hard, so the change is to the caches in
+      `bartMachineTreeNode` and the arithmetic in `bartMachine_f_gibbs_internal` / `bartMachine_g_mh`.
+- [ ] Variance forest: a second set of trees with conjugate inverse-gamma leaves on the squared residuals, updated by
+      backfitting on a multiplicative scale. It replaces the single sigma^2 draw when the option is on.
+- [ ] Prediction: prediction intervals use s(x)^2 for each row; add a function that returns the posterior of s(x).
+- [ ] Off by default and bit-identical when off (same check as the linear-part item).
+- [ ] Calibration study: the interval coverage of a heteroskedastic simulation, ctr23_forest_fires and sim-highdim,
+      against stochtree's variance forest.
+- [ ] Once this exists, quantile BART (asymmetric-Laplace errors as a scale mixture of normals) and DPMBART-style
+      nonparametric errors only need per-row weights and means, so they become cheap. Decide then.
+
+### Bayesian causal forests
+
+- [ ] Once the causal wrapper exists, offer y = mu(x, pi_hat) + b(x) z + e, with a separate, more strongly shrunk
+      forest for the treatment effect (Hahn, Murray & Carvalho 2020; accelerated BCF, Krantsevich, He & Hahn 2023).
+      The second forest's leaf updates weight each row by its treatment indicator. Varying-coefficient models (as in
+      VCBART) need the same machinery, so if they are ever built, build them on it.
+
+## 2.0.0: changes to the core assumption
+
+Each changes what a leaf holds or how a split routes rows, so each touches the leaf updates, the likelihood ratios,
+the caches and prediction. They wait until the earlier releases are done and a study shows the gain.
+
+### Log-linear multinomial and count regression (Murray 2021)
+
+Only if the multiclass wrapper in 1.5.0 disappoints.
+
+- [ ] Murray's (2021) log-linear multinomial logistic BART. It
+      needs a log-gamma leaf prior with conjugate updates under data augmentation, which changes
+      `calcLeafPosteriorMean` / `Var` and the grow/prune/change likelihood ratios. It still keeps per-leaf
+      sufficient statistics, and the same machinery gives Poisson and negative-binomial count regression. Murray
+      reports that Kindo et al.'s multinomial probit sampler was unstable. Xu, Hogan, Daniels & Kantor (2024)
+      propose augmentation samplers that address this, so read them before ruling the probit route out.
+
+### Categorical splits on subsets of levels (flexBART-style)
+
+- [ ] bartMachine dummifies factors, so a split isolates one level. flexBART (Deshpande 2025) splits on random
+      subsets of levels, which is meant to help with high-cardinality factors (check the paper's results). That
+      means a second split-rule type (set membership) in node routing, `SplitValueRanks`, missing-data routing and
+      the GPU kernel. Decide after checking how bartMachine compares with flexBART on the factor-heavy calibration
+      datasets.
+
+### Soft splits (bartisan-style), research project
 
 Each internal node routes every row partly left and partly right through a logistic gate with a per-tree bandwidth,
 so a tree's leaves overlap. This is the only item with a measured accuracy gain: in 40 paired replicates on
@@ -128,232 +417,6 @@ loss on a step function and well-calibrated intervals. It was also 3-6x slower.
 - [ ] Before committing to a full implementation, prototype on regression only and compare with bartisan in the
       calibration study (accuracy, coverage, time per fit).
 
-## TODO: investigate datasets where bartMachine is slower or less accurate
-
-From the calibration study on commit 50ebf78 (run 49591614553, 2026-12-15). The settings were like for like: 50
-trees, 4 chains, 250 burn-in and 1000 draws for every BART package. Ratios are bartMachine divided by the other
-package, so above 1 means bartMachine is worse. Real-data numbers are means over 10-fold cross-validation, and the
-competitors ran on the first folds only, so differences under about 3% are within noise. Each item should first
-check whether the gap is real (more folds or replicates), then whether it comes from a default (number of trees,
-prior, burn-in) or from the engine.
-
-The study now runs every BART package at 200 trees (the other packages' default) and adds bartMachineCV (tuned by
-cross-validation, the `-cv` shards). Recheck each item below against the first study at those settings: several gaps
-may close at 200 trees or with tuning.
-
-### Speed
-
-- [ ] **Classification is about 2x dbarts** on every real classification dataset: c_letter_*_vs_rest 0.84-1.07 s vs
-      0.42-0.49 s, c_breastcancer 0.37 vs 0.18 s, c_ionosphere 0.24 vs 0.13 s. The simulations at n = 1000 show the
-      same gap, worst for sim-highdim and sim-sparse (0.7-0.8 s vs 0.4-0.5 s, imbalanced classes included).
-      Profile the latent-variable step (`bartMachineClassification.SampleZs`, truncated-normal draws) and the
-      probability path in `bart_machine_get_posterior` against dbarts, the way the regression profile was done.
-- [ ] **Small regression datasets are about 2x dbarts** (r_friedman_hd 0.26 vs 0.10 s, r_boston 0.42 vs 0.21 s,
-      r_boston_MCAR 0.39 vs 0.20 s). At this size, fixed costs dominate: thread start-up per chain, the R-to-Java
-      data transfer, model building in R, posterior extraction. Measure the time at n = 100-500 before any Gibbs
-      iteration starts. From about n = 1000 the two packages are level (r_wine_red, r_compactiv, r_concretedata
-      within 0-15%).
-- [ ] **r_treemodel_high_p** is 1.38x dbarts (0.66 vs 0.48 s); check whether the high p makes split proposals or
-      `SplitValueRanks` cost more.
-
-### Accuracy against the other BART packages
-
-- [ ] **stochtree on the letter-recognition tasks:** stochtree's Brier score is 7-18% lower on all four
-      one-vs-rest tasks (e.g. c_letter_Z_vs_rest 0.0098 vs 0.0083), and ranger's is 10-25% lower. These have about
-      4% positives. Compare the classification priors (the probit offset, k, the leaf scale) and try more trees.
-- [ ] **c_ionosphere:** worse than BART, dbarts, BayesTree and stochtree (0.065 vs 0.056-0.062) and than ranger by
-      20%; only flexBART is worse. pmlb_ionosphere agrees (1.17 against ranger).
-- [ ] **stochtree on sim-linear (RMSE 10-13% higher) and sim-correlated (4-7%)**, and on sim-heavytail n = 1000
-      (7%). Check whether stochtree's default leaf-scale or sigma^2 prior is what helps on smooth signals.
-- [ ] **dbarts and BayesTree on sim-highdim (p = 300; 4-7%) and r_treemodel_high_p (14-20%)**, while bartMachine
-      beats stochtree and flexBART there. Compare how split variables and split values are proposed when p is large.
-- [ ] **r_cpu** (n = 209): 2.4x dbarts' RMSE and about 1.5x BayesTree's and flexBART's, yet 0.74x BART's. Probably
-      noise: about 21 test points per fold, a heavy-tailed response, every package's RMSE varying up to 10x
-      across folds, and the competitors run on 5 folds only. Rerun with repeated cross-validation, and on log(y),
-      before reading anything into it.
-- [ ] Smaller gaps to confirm or dismiss: sim-friedman n = 250 vs BART and stochtree (5%), sim-step n = 250 vs
-      BayesTree (6%) and n = 1000 vs flexBART (5%), r_triazine, r_baseballsalary, r_compactiv and r_friedman_hd vs
-      stochtree (2-3%).
-
-### Accuracy against random forests (ranger / randomForest)
-
-- [ ] **Larger regression datasets with many interactions:** ctr23_white_wine and ctr23_red_wine (9-10%),
-      r_wine_red (10%), ctr23_physiochemical_protein (8%), ctr23_superconductivity (7-8%), ctr23_brazilian_houses
-      (3-7%), ctr23_QSAR_fish_toxicity (4%). First try `num_trees = 200`; 50 trees may underfit at n = 3000.
-- [ ] **ctr23_forest_fires** (34-41% worse): the response is burned area, mostly zeros with a heavy right tail.
-      Compare against a log(1 + y) fit; also check its prediction-interval coverage.
-- [ ] **r_pole** (randomForest 40% better, ranger 22%): predictors take only a few discrete values. Check whether
-      split-value proposals are the cause.
-- [ ] **r_treemodel_high_p:** randomForest is 3.3x better while ranger is 0.66x worse than bartMachine. First find
-      out why the two forests disagree so much (mtry, or how the data are passed), since that undermines the
-      comparison.
-- [ ] **Small PMLB classification datasets:** analcatdata_creditscore (n = 100, Brier 1.58x ranger),
-      analcatdata_lawsuit (1.44x), spectf (1.38x), glass2 and prnn_crabs (1.18x), monk2, dis, hypothyroid
-      (1.06-1.09x). In 19 of 57 PMLB tasks ranger has the lower Brier score. Look for a pattern: small n, many
-      binary or discrete predictors, strong class imbalance.
-
-### Calibration
-
-- [ ] **sim-highdim (p = 300):** prediction intervals over-cover (0.98) while credible intervals for f
-      under-cover at n = 1000 (0.895). Every package does the same, so the cause is likely the prior's sigma^2 or
-      the burn-in at p = 300, not bartMachine's engine. Test a longer burn-in and the DART item above.
-- [ ] **Simulation-based calibration:** the rank histogram is mildly U-shaped (edge bins 570 and 589 against
-      about 500), i.e. slightly too-narrow posterior intervals in the tails. Separate the approximation in the
-      test (the fitted prior only approximates the simulated one) from real overconfidence.
-- [ ] **ctr23 Moneyball** never ran because `foreign::read.arff` does not accept the ARFF `INTEGER` type. Fixed in
-      `calibration/run_study.R` (`read_arff`); check its results in the next study.
-
-## Extensions in the methods literature
-
-The items above came from CRAN packages. This section covers the BART methods literature since Chipman, George and
-McCulloch (2010): model extensions, priors, samplers and theory, whether or not they have a CRAN package. Each one
-is judged by the same test as above, whether it keeps the core assumption (hard splits, one constant per leaf), and
-by whether it addresses a gap that the calibration study found. Items already on this roadmap are only
-cross-referenced. The descriptions come from the papers' abstracts and from general knowledge of the methods, not
-from reimplementing them. Full citations with DOIs are in "References" at the end of this file.
-
-bartMachine already has several literature extensions: missing data handled inside the trees (MIA; Kapelner &
-Bleich 2015), permutation-based variable selection (Bleich et al. 2014), interaction constraints and user-given
-split priors (`cov_prior_vec`). Its classification handles binary responses only; `build_bart_machine` stops on a
-factor with more than two levels.
-
-| Item | Keeps the core assumption? | Effort | Risk | Priority |
-|---|---|---|---|---|
-| Multiclass classification (Kindo et al. 2016; Murray 2021) | Yes (the wrapper); leaf family changes (log-linear) | Days (wrapper); 1-2 months (log-linear) | Low; medium | Recommended (the wrapper) |
-| Heteroskedastic BART (Pratola et al. 2020) | Yes; adds a second, multiplicative forest | 1-2 months | Medium | Planned |
-| Warm start / grow-from-root (XBART; He & Hahn 2023) | Yes; a new tree proposal | 3-6 weeks (warm start) | Medium | Investigate |
-| Better MH moves: rotate, perturb (Pratola 2016) | Yes | 2-4 weeks | Low-medium | Investigate |
-| Bayesian causal forests (Hahn, Murray & Carvalho 2020) | Yes; a second forest whose leaves multiply the treatment | 1-2 months | Medium | After the causal wrapper |
-| Count responses: Poisson, negative binomial (Murray 2021) | Leaf family changes (log-linear) | With log-linear multiclass | Medium | With log-linear multiclass |
-| Ordinal responses (cumulative probit; Alam & Linero 2025) | Yes; latent variable plus cutpoints | 2-4 weeks | Low-medium | Consider, after multiclass |
-| Zero-inflated / semicontinuous / hurdle (Linero et al. 2020) | Yes (two-part wrapper) | 1-2 weeks | Low | Consider |
-| Competing risks and recurrent events (Sparapani et al.) | Yes, person-time expansion in R | 1-2 weeks after discrete-time survival | Low | Add to the survival item |
-| Categorical splits on level subsets (flexBART; Deshpande 2025) | Partitions stay hard; the split rule changes | 1-2 months | Medium-high | Consider |
-| Monotone BART (Chipman et al. 2022) | Partitions stay hard; leaf values become constrained | 1-2 months | Medium-high | Not planned for now |
-| Quantile BART (Kindo et al. 2016) | Yes; per-row weights, as in heteroskedastic BART | 2-3 weeks after heteroskedastic BART | Medium | Not planned for now |
-| Depth-decaying tree prior from the theory (Rockova & Saha 2019) | Yes | Days | Low | Option only if a study shows a gain |
-| Generalized / exponential-family BART (Linero 2024; Saha 2023) | No, leaves are not conjugate | 2-3 months | High | Not planned |
-| Nonparametric errors (DPMBART; George et al. 2019) | Yes, but needs the per-row weights | 1 month after heteroskedastic BART | Medium | Not planned |
-| Density / distribution regression (Li, Linero & Murray 2023; DistBART 2026) | No, soft trees or latent inputs | A new model | High | Not planned |
-| Smooth weak learners: model trees, GP leaves, targeted smoothing, oblique splits | No, or not for every item | 1-4 months | High | Not planned (see "smooth leaf functions") |
-| Multivariate, multilabel and copula responses | No, the leaves hold vectors | A new model | High | Not planned |
-| Number of trees learned (infinite BART), ANOVA-BART | No, or it changes the ensemble | A new model | High | Not planned |
-| Particle Gibbs (Lakshminarayanan et al. 2015) | Yes | 1-2 months | Medium | Not planned; try rotate/perturb first |
-
-### TODO: multiclass classification
-
-This is the largest gap in response types. BART (`mbart`, `mbart2`), dbarts and stochtree fit multiclass models;
-bartMachine stops with an error.
-
-- [ ] First, a pure-R wrapper with no engine change. Sequential conditional binary fits, as in BART's `mbart`:
-      P(y = k | y >= k) for k = 1..K-1, fit with the existing probit classification. Combine the posterior draws
-      into class probabilities that sum to one. Each draw of the combined probabilities is a valid posterior draw,
-      unlike one-vs-rest, whose probabilities need renormalising.
-- [ ] Accept factors with more than two levels in `build_bart_machine`, and return class-probability matrices from
-      `predict` and `bart_machine_get_posterior`; check what `cov_importance_test`, `investigate_var_importance` and
-      `plot_y_vs_yhat` should do with K classes.
-- [ ] Calibration study: add the four letter-recognition tasks as one 26-class task (multiclass Brier score and log
-      loss), compared with BART's `mbart`, stochtree and ranger.
-- [ ] Later, and only if the wrapper's accuracy disappoints: Murray's (2021) log-linear multinomial logistic BART. It
-      needs a log-gamma leaf prior with conjugate updates under data augmentation, which changes
-      `calcLeafPosteriorMean` / `Var` and the grow/prune/change likelihood ratios. It still keeps per-leaf
-      sufficient statistics, and the same machinery gives Poisson and negative-binomial count regression. Murray
-      reports that Kindo et al.'s multinomial probit sampler was unstable. Xu, Hogan, Daniels & Kantor (2024)
-      propose augmentation samplers that address this, so read them before ruling the probit route out.
-
-### TODO: heteroskedastic BART (Pratola, Chipman, George & McCulloch 2020)
-
-Model y = f(x) + s(x) e, where s(x)^2 is a product of trees with inverse-gamma leaves. This is the extension most
-relevant to the calibration results: the forest_fires item (a skewed, mostly-zero response) and the over-covering
-prediction intervals on sim-highdim are both problems with a single, constant sigma^2. stochtree has a variance
-forest, so it can be compared directly. Bleich & Kapelner (2014) proposed a simpler version with a linear model for the
-variance. Check whether any of that code survives in the Java engine before starting.
-
-- [ ] Mean forest: replace the unweighted per-node response sums and counts with sums weighted by 1 / s(x_i)^2 in the
-      leaf updates and likelihood ratios. Partitions stay hard, so the change is to the caches in
-      `bartMachineTreeNode` and the arithmetic in `bartMachine_f_gibbs_internal` / `bartMachine_g_mh`.
-- [ ] Variance forest: a second set of trees with conjugate inverse-gamma leaves on the squared residuals, updated by
-      backfitting on a multiplicative scale. It replaces the single sigma^2 draw when the option is on.
-- [ ] Prediction: prediction intervals use s(x)^2 for each row; add a function that returns the posterior of s(x).
-- [ ] Off by default and bit-identical when off (same check as the linear-part item).
-- [ ] Calibration study: the interval coverage of a heteroskedastic simulation, ctr23_forest_fires and sim-highdim,
-      against stochtree's variance forest.
-- [ ] Once this exists, quantile BART (asymmetric-Laplace errors as a scale mixture of normals) and DPMBART-style
-      nonparametric errors only need per-row weights and means, so they become cheap. Decide then.
-
-### TODO: investigate samplers that mix better (warm start, rotate/perturb)
-
-The theory now says the standard grow/prune sampler mixes slowly. Ronen et al. (2022) prove a mixing time that grows
-exponentially in n for a simplified single-tree version. Tan et al. (2024) show that the hitting
-time of the optimal tree structures grows with n, so the approximation gets worse for a fixed number of draws at
-larger n, and they recommend more chains. In the calibration study, stochtree beats bartMachine on the letter tasks
-and sim-linear. stochtree starts its MCMC from grow-from-root (XBART) fits by default, so the warm start may account
-for some of that gap.
-
-- [ ] Warm start: run a few grow-from-root sweeps (He, Yalov & Hahn 2019; He & Hahn 2023) to initialise the trees, then
-      run the usual MCMC. Grow-from-root scores every candidate cutpoint of a node through the marginal likelihood
-      and samples one; the per-node sums that bartMachine already caches make that cheap. Prototype it on
-      regression and compare with stochtree's warm start on the datasets in the accuracy TODO above.
-- [ ] Rotate and perturb proposals (Pratola 2016): perturb re-draws a split rule given the rest of the tree, and
-      rotate swaps a node with its child. Check against the existing change step, using the sim-highdim and
-      r_treemodel_high_p gaps, where split proposals with large p are already suspected.
-- [ ] Use the computational-asymptotics result in the documentation: at large n, suggest more chains (cores) over
-      longer chains, and consider making that the default.
-
-### TODO: smaller additions from the literature
-
-- [ ] **Bayesian causal forests** (Hahn, Murray & Carvalho 2020; accelerated BCF, Krantsevich, He & Hahn 2023): once
-      the causal wrapper exists, offer y = mu(x, pi_hat) + b(x) z + e, with a separate, more strongly shrunk forest for
-      the treatment effect. The second forest's leaf updates weight each row by its treatment indicator. The
-      varying-coefficient item needs the same machinery, so build the two together.
-- [ ] **Ordinal responses:** a cumulative-probit model reuses `SampleZs` with truncation between cutpoints instead of
-      at zero, plus a Metropolis or Gibbs step for the cutpoints. Alam & Linero (2025, arXiv) give a complementary
-      log-log framework that also covers survival and density regression; read it before choosing the link.
-- [ ] **Zero-inflated, semicontinuous and hurdle responses** (Linero, Sinha & Lipsitz 2020; HOBZ-BART, Solano et al.
-      2025): a two-part R wrapper (classification for y = 0, regression on log y for y > 0) with combined posterior
-      predictive draws. Try it on ctr23_forest_fires.
-- [ ] **Survival extensions:** once discrete-time survival exists, competing risks and recurrent events
-      (Sparapani and coauthors, implemented in the BART package) are further person-time expansions in R.
-- [ ] **Categorical predictors:** bartMachine dummifies factors, so a split isolates one level. flexBART
-      (Deshpande 2025) splits on random subsets of levels, which is meant to help with high-cardinality factors
-      (check the paper's results). That means a second split-rule type (set membership) in node routing,
-      `SplitValueRanks`, missing-data routing and the GPU kernel. Decide after checking how bartMachine compares
-      with flexBART on the factor-heavy calibration datasets.
-- [ ] **Tree prior from the theory:** the posterior concentration results (Rockova & van der Pas 2020; Rockova & Saha
-      2019; Linero & Yang 2018; Jeong & Rockova 2023) use a split probability that decays faster with depth than
-      alpha (1 + d)^-beta. That is a few lines in the prior. Add it as an option only if a calibration run shows a gain;
-      otherwise mention it in the documentation.
-
-### Not planned from the literature
-
-- **Generalized (exponential-family) BART** (Linero 2024, JASA; Saha 2023, arXiv:2304.12505): gamma,
-  inverse-Gaussian and other non-conjugate responses. Leaves can no longer be integrated out, so every grow/prune
-  ratio needs a Laplace approximation or reversible jump. If the log-linear item lands, Poisson and multinomial are
-  already covered, which are the main uses.
-- **Monotone BART** (Chipman, George, McCulloch & Shively 2022): monotone in chosen covariates. Leaf values become
-  jointly constrained across neighbouring leaves, and proposals must be checked for feasibility, which breaks the
-  independent per-leaf draws. Revisit if users ask for it (dose-response, economics).
-- **Density and distribution regression** (Li, Linero & Murray 2023, JASA; DR-BART, Orlandi et al. 2021; DistBART,
-  Linero, Bose & Murray 2026, arXiv:2603.06462): soft trees or latent inputs, so these are new models.
-- **Smooth weak learners:** model trees with linear leaves (MOTR-BART; Prado, Moral & Parnell 2021), Gaussian-process
-  leaves (GP-BART; Maia, Murphy & Parnell 2024), targeted smoothing (tsBART; Starling et al. 2020) and oblique splits
-  (Nguyen, Yee & Deshpande 2024). These are the same trade-off as "smooth leaf functions" and "soft splits" above.
-  Oblique splits keep hard partitions but invalidate the precomputed `SplitValueRanks`.
-- **Multivariate, multilabel and copula responses:** skewBART (Um et al. 2023), multilabel BART (Tian, Chipman &
-  Loughin 2026, arXiv:2601.08964), BART copula processes (Wenkel, Smith & Klein 2026, arXiv:2601.04913) and
-  conditional copulas (Basu et al., arXiv:2512.11427). The leaves become vectors or the likelihood stops factoring
-  over rows.
-- **Ensemble-structure changes:** infinite BART, which learns the number of trees (Battiston & Luo 2026), and
-  ANOVA-BART, which splits main effects from interactions (Park, Kong & Kim 2025, arXiv:2509.03317).
-  `interaction_constraints` already covers part of ANOVA-BART's use.
-- **Variable selection via spike-and-forest / ABC Bayesian forests** (Liu, Rockova & Wang 2021): the permutation
-  tests in bartMachine and the DART item cover this need.
-- **Particle Gibbs tree proposals** (Lakshminarayanan, Roy & Teh 2015): mixes better but costs a particle system per
-  tree. Try warm start and rotate/perturb first.
-- **Applications** that use BART inside a larger method, such as contextual bandits (BART Thompson sampling, Deng et al.
-  2026, arXiv:2602.07767), instrumental variables and spatial or longitudinal models. These fall under "applications
-  built on BART" below.
-
 ## Not planned
 
 ### Models
@@ -369,14 +432,14 @@ for some of that gap.
 ### Applications built on BART: better served by their own packages
 
 These use BART as a component inside a method for a specific question or field. bartMachine's job is to be a good
-BART engine; if the causal and survival items above land, most of them could be built on it, but there is no reason
+BART engine; if the causal and survival items land, most of them could be built on it, but there is no reason
 to re-implement them here.
 
-- **Causal inference beyond the wrapper above:** bmabart (mediation analysis), borrowr (borrowing information
+- **Causal inference beyond the causal-effect wrapper (1.5.0):** bmabart (mediation analysis), borrowr (borrowing information
   between data sources), CIMTx (multiple treatments with a binary outcome), riAFTBART (multiple treatments with
   clustered survival outcomes), SAMTx (sensitivity to unmeasured confounding), PSPI (generalising trial results to
   a target population), cjbart (heterogeneous effects in conjoint experiments), BayesPocket (periodontal studies).
-  tidytreatment provides tidy summaries for other packages' causal fits; see the `tidy()` item above.
+  tidytreatment provides tidy summaries for other packages' causal fits; see the `tidy()` item in 1.5.0.
 - **Varying-coefficient models:** VCBART and sparseVCBART model y as a sum of covariates times BART-estimated
   coefficient functions, which needs several forests whose leaves are slopes rather than constants. That builds on
   the linear-part item; revisit after it lands.
@@ -388,6 +451,35 @@ to re-implement them here.
 
 - **bases** (basis expansions for regression) and **glossa** (a shiny app for species distribution models) matched
   the CRAN search only because they mention BART; there is nothing to add.
+
+### From the methods literature
+- **Generalized (exponential-family) BART** (Linero 2024, JASA; Saha 2023, arXiv:2304.12505): gamma,
+  inverse-Gaussian and other non-conjugate responses. Leaves can no longer be integrated out, so every grow/prune
+  ratio needs a Laplace approximation or reversible jump. If the log-linear item lands, Poisson and multinomial are
+  already covered, which are the main uses.
+- **Monotone BART** (Chipman, George, McCulloch & Shively 2022): monotone in chosen covariates. Leaf values become
+  jointly constrained across neighbouring leaves, and proposals must be checked for feasibility, which breaks the
+  independent per-leaf draws. Revisit if users ask for it (dose-response, economics).
+- **Density and distribution regression** (Li, Linero & Murray 2023, JASA; DR-BART, Orlandi et al. 2021; DistBART,
+  Linero, Bose & Murray 2026, arXiv:2603.06462): soft trees or latent inputs, so these are new models.
+- **Smooth weak learners:** model trees with linear leaves (MOTR-BART; Prado, Moral & Parnell 2021), Gaussian-process
+  leaves (GP-BART; Maia, Murphy & Parnell 2024), targeted smoothing (tsBART; Starling et al. 2020) and oblique splits
+  (Nguyen, Yee & Deshpande 2024). These are the same trade-off as "smooth leaf functions" above and "soft splits" (2.0.0).
+  Oblique splits keep hard partitions but invalidate the precomputed `SplitValueRanks`.
+- **Multivariate, multilabel and copula responses:** skewBART (Um et al. 2023), multilabel BART (Tian, Chipman &
+  Loughin 2026, arXiv:2601.08964), BART copula processes (Wenkel, Smith & Klein 2026, arXiv:2601.04913) and
+  conditional copulas (Basu et al., arXiv:2512.11427). The leaves become vectors or the likelihood stops factoring
+  over rows.
+- **Ensemble-structure changes:** infinite BART, which learns the number of trees (Battiston & Luo 2026), and
+  ANOVA-BART, which splits main effects from interactions (Park, Kong & Kim 2025, arXiv:2509.03317).
+  `interaction_constraints` already covers part of ANOVA-BART's use.
+- **Variable selection via spike-and-forest / ABC Bayesian forests** (Liu, Rockova & Wang 2021): the permutation
+  tests in bartMachine and the DART item cover this need.
+- **Particle Gibbs tree proposals** (Lakshminarayanan, Roy & Teh 2015): mixes better but costs a particle system per
+  tree. Try warm start and rotate/perturb first.
+- **Applications** that use BART inside a larger method, such as contextual bandits (BART Thompson sampling, Deng et al.
+  2026, arXiv:2602.07767), instrumental variables and spatial or longitudinal models. These fall under "applications
+  built on BART" below.
 
 ## References
 

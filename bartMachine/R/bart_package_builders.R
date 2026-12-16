@@ -624,6 +624,7 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		folds_vec = NULL, 
 		use_xoshiro = FALSE,
 		verbose = TRUE,
+		loss_function = "Brier",
 		...){
 	
   # Validate arguments
@@ -637,6 +638,7 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
   assert_integerish(folds_vec, null.ok = TRUE)
   assert_flag(use_xoshiro)
   assert_flag(verbose)
+  assert_choice(loss_function, c("Brier", "Log", "misclassification"))
 
 	if ((is.null(X) && is.null(Xy)) || is.null(y) && is.null(Xy)){
 		stop("You need to give bartMachine a training set either by specifying X and y or by specifying a matrix Xy which contains the response named \"y.\"\n")
@@ -677,8 +679,7 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 	min_rmse_num_tree = NULL
 	min_rmse_k = NULL
 	min_rmse_nu_q = NULL
-	min_oos_rmse = Inf
-	min_oos_misclassification_error = Inf
+	min_oos_error = Inf
 	
 	cv_stats = matrix(NA, nrow = length(k_cvs) * length(nu_q_cvs) * length(num_tree_cvs), ncol = 6)
 	colnames(cv_stats) = c("k", "nu", "q", "num_trees", "oos_error", "% diff with lowest")
@@ -726,20 +727,23 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 					verbose = verbose,
 					...)
 				
-				if (pred_type == "regression" && k_fold_results$rmse < min_oos_rmse){
-					min_oos_rmse = k_fold_results$rmse					
+				#out-of-fold error: RMSE for regression, the chosen loss_function for classification
+				oos_error = if (pred_type == "regression"){
+					k_fold_results$rmse
+				} else {
+					switch(loss_function,
+						Brier = k_fold_results$brier_score,
+						Log = k_fold_results$log_loss,
+						misclassification = k_fold_results$misclassification_error)
+				}
+				if (oos_error < min_oos_error){
+					min_oos_error = oos_error
 					min_rmse_k = k
 					min_rmse_nu_q = nu_q
 					min_rmse_num_tree = num_trees
-				} else if (pred_type == "classification" && k_fold_results$misclassification_error < min_oos_misclassification_error){
-					min_oos_misclassification_error = k_fold_results$misclassification_error					
-					min_rmse_k = k
-					min_rmse_nu_q = nu_q
-					min_rmse_num_tree = num_trees					
 				}
 				
-				cv_stats[run_counter, 1 : 5] = c(k, nu_q[1], nu_q[2], num_trees, 
-					ifelse(pred_type == "regression", k_fold_results$rmse, k_fold_results$misclassification_error))
+				cv_stats[run_counter, 1 : 5] = c(k, nu_q[1], nu_q[2], num_trees, oos_error)
 				run_counter = run_counter + 1
 			}
 		}
@@ -762,9 +766,10 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 			...)
 	
 	#give the user some cv_stats ordered by the best (ie lowest) oosrmse
-	cv_stats = cv_stats[order(cv_stats[, "oos_error"]), ]
+	cv_stats = cv_stats[order(cv_stats[, "oos_error"]), , drop = FALSE] #drop = FALSE keeps a one-row grid a matrix
 	cv_stats[, 6] = (cv_stats[, 5] - cv_stats[1, 5]) / cv_stats[1, 5] * 100
 	bart_machine_cv$cv_stats = cv_stats
+	bart_machine_cv$cv_loss_function = if (pred_type == "regression") "rmse" else loss_function
   bart_machine_cv$folds = folds_vec
 	bart_machine_cv
 }

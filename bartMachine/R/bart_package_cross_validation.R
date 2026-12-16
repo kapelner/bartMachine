@@ -26,7 +26,9 @@
 #'   \item{y_hat}{Class predictions for the observations computed on the fold for which the observation was omitted from the training set.}
 #'     \item{p_hat}{Probability estimates for the observations computed on the fold for which the observation was omitted from the training set.}
 #'   \item{confusion_matrix}{Aggregate confusion matrix across the folds.}
-#'     \item{misclassification_error}{Total misclassification error across the folds.}
+#'     \item{misclassification_error}{Total misclassification error across the folds (rounded to three decimals).}
+#'     \item{brier_score}{Mean squared difference between the out-of-fold probability of the first level of \code{y} and the indicator of that level (the Brier score).}
+#'     \item{log_loss}{Mean negative log-likelihood of the observed levels under the out-of-fold probabilities, with the probabilities clipped to [1e-15, 1 - 1e-15].}
 #'     \item{folds}{Vector of indices specifying which fold each observation belonged to.}
 #'
 #' @seealso
@@ -171,7 +173,13 @@ k_fold_cv = function(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...){
 	confusion_matrix[1, 3] = round(confusion_matrix[1, 2] / (confusion_matrix[1, 1] + confusion_matrix[1, 2]), 3)
 	confusion_matrix[2, 3] = round(confusion_matrix[2, 1] / (confusion_matrix[2, 1] + confusion_matrix[2, 2]), 3)
 	confusion_matrix[3, 3] = round((confusion_matrix[1, 2] + confusion_matrix[2, 1]) / sum(confusion_matrix[1 : 2, 1 : 2]), 3)
-	list(y_hat = yhat_cv, phat = phat_cv, confusion_matrix = confusion_matrix, misclassification_error = confusion_matrix[3, 3], folds = folds_vec)
+	#proper scoring rules on the out-of-fold probabilities: phat_cv is the probability of the first level of y
+	is_first_level = as.numeric(y == y_levels[1])
+	phat_clipped = pmin(pmax(phat_cv, 1e-15), 1 - 1e-15)
+	brier_score = mean((phat_cv - is_first_level)^2)
+	log_loss = -mean(is_first_level * log(phat_clipped) + (1 - is_first_level) * log(1 - phat_clipped))
+	list(y_hat = yhat_cv, phat = phat_cv, confusion_matrix = confusion_matrix, misclassification_error = confusion_matrix[3, 3],
+		brier_score = brier_score, log_loss = log_loss, folds = folds_vec)
 	}
 	
 }

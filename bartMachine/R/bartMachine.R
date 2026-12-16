@@ -260,11 +260,18 @@ bartMachine = function(
 #' @param use_xoshiro if TRUE, use the Xoshiro256PlusPlus random number generator; if FALSE, use the legacy MersenneTwister
 #'   random number generator (default is FALSE)
 #' @param verbose Prints information about progress of the algorithm to the screen.
+#' @param loss_function Only for classification: the out-of-fold loss minimized to choose the hyperparameters. One of
+#'   \code{"Brier"} (the default; the Brier score, the mean squared error of the predicted probabilities),
+#'   \code{"Log"} (the log loss, the mean negative log-likelihood of the observed classes) or \code{"misclassification"}
+#'   (the misclassification rate at \code{prob_rule_class}, as in versions before 1.4.4.1). Brier and log loss score the
+#'   predicted probabilities themselves and rarely tie, while the misclassification rate ignores how far the probabilities
+#'   are from the threshold. Regression always uses the out-of-fold RMSE.
 #' @param \dots Additional arguments to be passed to \code{bartMachine}.
 #'
 #' @return
 #' Returns an object of class ``bartMachine'' with the set of hyperparameters chosen via cross-validation. We also return a matrix ``cv_stats''
-#' which contains the out-of-sample RMSE for each hyperparameter set tried and ``folds'' which gives the fold in which each observation fell across the k-folds.
+#' which contains the out-of-sample error (RMSE for regression, the \code{loss_function} for classification) for each hyperparameter set tried,
+#' ``cv_loss_function'' which names that error, and ``folds'' which gives the fold in which each observation fell across the k-folds.
 #'
 #' @references
 #' Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
@@ -307,6 +314,7 @@ bartMachineCV = function(X = NULL, y = NULL, Xy = NULL,
    folds_vec = NULL,  
    use_xoshiro = FALSE,   
    verbose = FALSE, 
+   loss_function = "Brier",
    ...){
   # Validate arguments
   assert_data_frame(X, null.ok = TRUE)
@@ -319,6 +327,7 @@ bartMachineCV = function(X = NULL, y = NULL, Xy = NULL,
   assert_integerish(folds_vec, null.ok = TRUE)
   assert_flag(use_xoshiro)
   assert_flag(verbose)
+  assert_choice(loss_function, c("Brier", "Log", "misclassification"))
 
   	build_bart_machine_cv(X, y, Xy, 
 	   num_tree_cvs,
@@ -328,5 +337,6 @@ bartMachineCV = function(X = NULL, y = NULL, Xy = NULL,
 	   folds_vec, 
        use_xoshiro = use_xoshiro,
 	   verbose = verbose,
+	   loss_function = loss_function,
 	   ...)
 }

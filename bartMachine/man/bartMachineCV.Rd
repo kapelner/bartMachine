@@ -16,6 +16,7 @@ bartMachineCV(
   folds_vec = NULL,
   use_xoshiro = FALSE,
   verbose = FALSE,
+  loss_function = "Brier",
   ...
 )
 
@@ -30,6 +31,7 @@ build_bart_machine_cv(
   folds_vec = NULL,
   use_xoshiro = FALSE,
   verbose = TRUE,
+  loss_function = "Brier",
   ...
 )
 }
@@ -55,11 +57,19 @@ random number generator (default is FALSE)}
 
 \item{verbose}{Prints information about progress of the algorithm to the screen.}
 
+\item{loss_function}{Only for classification: the out-of-fold loss minimized to choose the hyperparameters. One of
+\code{"Brier"} (the default; the Brier score, the mean squared error of the predicted probabilities),
+\code{"Log"} (the log loss, the mean negative log-likelihood of the observed classes) or \code{"misclassification"}
+(the misclassification rate at \code{prob_rule_class}, as in versions before 1.4.4.1). Brier and log loss score the
+predicted probabilities themselves and rarely tie, while the misclassification rate ignores how far the probabilities
+are from the threshold. Regression always uses the out-of-fold RMSE.}
+
 \item{\dots}{Additional arguments to be passed to \code{bartMachine}.}
 }
 \value{
 Returns an object of class ``bartMachine'' with the set of hyperparameters chosen via cross-validation. We also return a matrix ``cv_stats''
-which contains the out-of-sample RMSE for each hyperparameter set tried and ``folds'' which gives the fold in which each observation fell across the k-folds.
+which contains the out-of-sample error (RMSE for regression, the \code{loss_function} for classification) for each hyperparameter set tried,
+``cv_loss_function'' which names that error, and ``folds'' which gives the fold in which each observation fell across the k-folds.
 }
 \description{
 Builds a BART-CV model by cross-validating over a grid of hyperparameter choices.

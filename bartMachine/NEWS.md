@@ -1,3 +1,14 @@
+# bartMachine 1.4.4.1
+
+* `bartMachineCV()` and `build_bart_machine_cv()` gain `loss_function`, the out-of-fold loss used to choose the
+  hyperparameters for classification: `"Brier"` (the new default), `"Log"` (log loss) or `"misclassification"`
+  (the previous behavior). The misclassification rate ignores how good the predicted probabilities are and, rounded
+  to three decimals, often ties across the grid; in the 1.4.4 calibration study, tuning by it made the Brier score
+  slightly worse than the untuned model. Regression still uses the out-of-fold RMSE. The fitted model records the
+  loss in `cv_loss_function`, and `cv_stats` holds that loss for each grid point.
+* `k_fold_cv()` also returns `brier_score` and `log_loss` for classification.
+* Fix: `bartMachineCV()` failed with "incorrect number of dimensions" when the grid had a single point.
+
 # bartMachine 1.4.4
 * 1.4.3 was released on GitHub and R-universe only, so this is the first CRAN release since 1.4.2 and also
   includes its changes:

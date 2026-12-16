@@ -32,7 +32,9 @@ For classification models, a list with the following components is returned:
   \item{y_hat}{Class predictions for the observations computed on the fold for which the observation was omitted from the training set.}
     \item{p_hat}{Probability estimates for the observations computed on the fold for which the observation was omitted from the training set.}
   \item{confusion_matrix}{Aggregate confusion matrix across the folds.}
-    \item{misclassification_error}{Total misclassification error across the folds.}
+    \item{misclassification_error}{Total misclassification error across the folds (rounded to three decimals).}
+    \item{brier_score}{Mean squared difference between the out-of-fold probability of the first level of \code{y} and the indicator of that level (the Brier score).}
+    \item{log_loss}{Mean negative log-likelihood of the observed levels under the out-of-fold probabilities, with the probabilities clipped to [1e-15, 1 - 1e-15].}
     \item{folds}{Vector of indices specifying which fold each observation belonged to.}
 }
 \description{

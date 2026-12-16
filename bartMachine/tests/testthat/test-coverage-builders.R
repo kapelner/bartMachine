@@ -331,6 +331,46 @@ test_that("build_bart_machine_cv works for classification, Xy input and preset f
   expect_match(paste(out, collapse = "\n"), "bartMachine CV win")
 })
 
+test_that("k_fold_cv returns the Brier score and log loss of the out-of-fold probabilities", {
+  dc <- cov_data(classification = TRUE)
+  folds <- rep(1:2, length.out = nrow(dc$X))
+  set.seed(1)
+  res <- k_fold_cv(dc$X, dc$y, folds_vec = folds, num_trees = 5,
+    num_burn_in = 5, num_iterations_after_burn_in = 10, verbose = FALSE)
+  first <- as.numeric(dc$y == levels(dc$y)[1])
+  p <- pmin(pmax(res$phat, 1e-15), 1 - 1e-15)
+  expect_equal(res$brier_score, mean((res$phat - first)^2))
+  expect_equal(res$log_loss, -mean(first * log(p) + (1 - first) * log(1 - p)))
+  expect_true(res$brier_score >= 0 && res$brier_score <= 1)
+})
+
+test_that("build_bart_machine_cv chooses classification settings by loss_function", {
+  dc <- cov_data(classification = TRUE)
+  folds <- rep(1:2, length.out = nrow(dc$X))
+  fit_cv <- function(loss) {
+    set.seed(2)
+    build_bart_machine_cv(dc$X, dc$y, num_tree_cvs = c(5, 8), k_cvs = 2, folds_vec = folds,
+      loss_function = loss, num_burn_in = 5, num_iterations_after_burn_in = 10, seed = 2, verbose = FALSE)
+  }
+  for (loss in c("Brier", "Log", "misclassification")) {
+    m <- fit_cv(loss)
+    expect_equal(m$cv_loss_function, loss)
+    expect_equal(m$num_trees, unname(m$cv_stats[1, "num_trees"]))
+    expect_true(all(diff(m$cv_stats[, "oos_error"]) >= 0))
+  }
+  expect_equal(fit_cv("Brier")$cv_loss_function, bartMachineCV(dc$X, dc$y, num_tree_cvs = 5, k_cvs = 2,
+    folds_vec = folds, num_burn_in = 5, num_iterations_after_burn_in = 10)$cv_loss_function)
+  expect_error(fit_cv("brier"), "loss_function")
+  expect_error(bartMachineCV(dc$X, dc$y, loss_function = "AUC"), "loss_function")
+})
+
+test_that("build_bart_machine_cv reports rmse as the loss for regression", {
+  d <- cov_data()
+  m <- build_bart_machine_cv(d$X, d$y, num_tree_cvs = 5, k_cvs = 2, k_folds = 2,
+    num_burn_in = 5, num_iterations_after_burn_in = 10, verbose = FALSE)
+  expect_equal(m$cv_loss_function, "rmse")
+})
+
 test_that("build_bart_machine_cv searches nu/q jointly for regression and logs it", {
   d <- cov_data()
   out <- capture.output(
