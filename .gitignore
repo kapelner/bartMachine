@@ -92,6 +92,7 @@ bartMachine/vignettes/bartMachine.pdf
 bartMachine/vignettes/bartMachine.tex
 bartMachine/vignettes/bartMachine.Rmd
 bartMachine/pkgdown/assets/bartMachine.pdf
+bartMachine/docs/
 bartMachine/inst/scripts/bartmachine_ggplot_tests.pdf
 .Rlib/
 bartMachine/tests/testthat/Rplots.pdf

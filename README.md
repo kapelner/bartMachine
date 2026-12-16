@@ -1,11 +1,3 @@
-IMPORTANT
-===========
-
-* For the newest version >=1.4, *before* you load the package, you must set *both* the memory and the special speedup module and newer GC params are also recommended: `options(java.parameters = c("-Xmx20g", "--add-modules=jdk.incubator.vector", "-XX:+UseZGC"))`. If you don't do this you will get errors such as `Error in .jnew("bartMachine.bartMachineRegressionMultThread") : java.lang.NoClassDefFoundError: jdk/incubator/vector/Vector`. If you want GPU optimizations, see the necessary options setup in this README further on.
-
-* For version <1.4, you must set the memory before `options(java.parameters = "-Xmx20g")` to set a larger amount of RAM than the default of 500MB which will get you intro trouble. Only after setting these options, then invoke `library(bartMachine)`. If you don't do this YOU WILL GET OUT OF MEMORY ERRORS OR STUFF THAT LOOKS LIKE THIS `Error in validObject(.Object) : invalid class “jobjRef” object: invalid object for slot "jobj" in class "jobjRef": got class "NULL", should be or extend class "externalptr"`.
-
-
 # bartMachine <img src="bartMachine/man/figures/logo.png" align="right" height="139" alt="bartMachine hex logo" />
 
 [![CRAN status](https://www.r-pkg.org/badges/version/bartMachine)](https://CRAN.R-project.org/package=bartMachine)
@@ -89,6 +81,18 @@ which saves them in a portable format that 2.0.0 is planned to import.
 ### Install rJava
 
 Use `install.packages("rJava")` within R. If you experience errors, make sure your `JAVA_HOME` system variable is set to the root of your java installation (on a windows machine that would look something like `C:\Program Files\Java\jdk-13.0.2`). Also try running `R CMD javareconf` from the command line. On ubuntu, you should run `sudo apt-get install r-cran-rjava` to install from the command prompt. If you still have errors, you are not alone! rJava is tough to install and idiosyncratic across different platforms. Google your error message! The majority of issues have been resolved on Q&A forums.
+
+### Set the Java options before loading bartMachine
+
+In every R session, set the Java heap and the Vector API module *before* `library(bartMachine)`, for example
+
+```r
+options(java.parameters = c("-Xmx8g", "--add-modules=jdk.incubator.vector"))
+library(bartMachine)
+```
+
+Without the module you get `java.lang.NoClassDefFoundError: jdk/incubator/vector/Vector`; with too small a heap,
+out-of-memory errors. Use at least `-Xmx8g`, and more for large data. The GPU path needs more flags (see below).
 
 ### Install bartMachine via CRAN
 

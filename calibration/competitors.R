@@ -59,7 +59,7 @@
 # bartMachineCV, bartMachine with its hyperparameters chosen by 5-fold cross-validation on the training data only, is
 # fit through the same interface so that it lands in the same tables, but only in the separate <component>-cv shards
 # (run_study.R): bartMachineCV(num_tree_cvs = 200, the default grid of k in 2, 3, 5 and, for regression, (nu, q) in
-# (3, 0.9), (3, 0.99), (10, 0.75)), 250 burn-in, 1000 draws, dispersed starts (DISPERSED_STARTS) and thinning (THIN) as
+# (3, 0.9), (3, 0.99), (10, 0.75)), 250 burn-in, 1000 draws, starting trees (DISPERSED_STARTS) and thinning (THIN) as
 # for bartMachine, the seed. Unlike the packages above it is tuned, so it
 # answers whether a tuned bartMachine beats the others at their defaults, not an implementation comparison. Its 45
 # (regression) or 15 (classification) cross-validation fits are inside its timed wall-clock.

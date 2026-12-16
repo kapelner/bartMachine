@@ -54,7 +54,11 @@
 * `k_fold_cv()` also returns `brier_score` and `log_loss` for classification.
 * `seed` now also makes `var_selection_by_permute()`, `cov_importance_test()` and `k_fold_cv()` reproducible for
   regression.
-* `interaction_constraints` works with `mem_cache_for_speed = FALSE`.
+* `interaction_constraints` works with `mem_cache_for_speed = FALSE`, and gives the same draws as with the cache on
+  for a fixed seed. Before, with the cache off, the change step decided whether a node's daughters could be split
+  using the split rule it was proposing instead of the node's current rule. This mattered only with constraints,
+  because which predictors a daughter may split on depends on its parent's rule, and it changed the move's tree prior
+  factor. Seeded results change only for constrained models with `mem_cache_for_speed = FALSE`.
 
 ## Speed
 

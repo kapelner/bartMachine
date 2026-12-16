@@ -74,8 +74,8 @@ emit("")
 emit("Commit `", Sys.getenv("GITHUB_SHA", "local"), "`, ", format(Sys.time(), "%Y-%m-%d %H:%M UTC", tz = "UTC"),
   ". Cells show mean ± standard error over replicates (simulations) or folds (real data). `rel_rmse_*` is",
   " bartMachine's RMSE divided by `lm`'s / `randomForest`'s / `ranger`'s: below 1 means bartMachine is more accurate.",
-  " Every bartMachine fit uses 200 trees, 250 burn-in, 1000 draws and `dispersed_starts = TRUE` (each chain starts",
-  " from trees drawn from the prior rather than from stumps).")
+  " Every bartMachine fit uses 200 trees, 250 burn-in, 1000 draws and the default `dispersed_starts = FALSE` (each",
+  " chain starts from stumps).")
 emit("")
 
 sims <- d[startsWith(d$component, "sim-"), ]
@@ -160,7 +160,7 @@ if (nrow(conv)) {
   emit("## Convergence across chains (reported only, never gated)")
   emit("")
   emit("From `bart_machine_convergence_diagnostics()` on every bartMachine fit: 4 chains, each with 250 burn-in",
-    " iterations and 250 kept draws, started from trees drawn from the prior (`dispersed_starts = TRUE`).",
+    " iterations and 250 kept draws, started from stumps (the default `dispersed_starts = FALSE`).",
     " Rank-normalised split R-hat and bulk effective sample size (ESS) of Vehtari et al. (2021) for sigma^2",
     " (regression), the number of leaves of the sum of trees per sweep, and f(x) at 20 training rows (on the probit",
     " scale for classification). `rhat_max` is the largest R-hat of the fit and `share_f_rhat_over_1.01` the share of",
@@ -309,7 +309,7 @@ if (length(comp_keys)) {
   emit("")
   emit("The other general-purpose BART implementations on CRAN, fit by `calibration/competitors.R` on the same data",
     " (see that file for the settings matched to bartMachine's 200 trees, 250 burn-in and 1000 draws; bartMachine and bartMachineCV start every",
-    " chain from trees drawn from the prior, `dispersed_starts = TRUE`), plus bartMachineCV (bartMachine tuned by cross-validation on the training data, from the -cv shards). In the",
+    " chain from stumps, the default `dispersed_starts = FALSE`), plus bartMachineCV (bartMachine tuned by cross-validation on the training data, from the -cv shards). In the",
     " simulations they run on the first replicates only (`--competitor-reps`), and on some real datasets on the first",
     " folds only; bartMachine's column is averaged over those same replicates or folds. RMSE ratio is bartMachine's RMSE divided by the package's: below 1 means bartMachine",
     " is more accurate. Seconds are wall time for one fit plus prediction (and intervals), on the CI runner's cores.",
@@ -367,8 +367,8 @@ if (length(comp_keys)) {
   if (any(d$metric %in% c(conv_comp_metrics, outer(conv_comp_metrics, comp_keys, paste, sep = "_")))) {
     emit("### Convergence across chains, every package")
     emit("")
-    emit("Every package runs 4 chains of 250 kept draws after 250 burn-in iterations (bartMachine from trees drawn from",
-      " the prior, `dispersed_starts = TRUE`; the others from their defaults). For each, the rank-normalised split",
+    emit("Every package runs 4 chains of 250 kept draws after 250 burn-in iterations (bartMachine from stumps,",
+      " its default `dispersed_starts = FALSE`; the others from their defaults). For each, the rank-normalised split",
       " R-hat and bulk ESS of Vehtari et al. (2021) are computed from its draws by the same code (bartMachine's",
       " implementation, as in `bart_machine_convergence_diagnostics()`): for sigma^2 (regression) and for f(x) at 20",
       " evenly spaced test points (the probit sum of trees for classification). Each cell is the median over the",

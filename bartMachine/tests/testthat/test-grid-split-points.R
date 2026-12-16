@@ -145,9 +145,9 @@ test_that("the grid works with missing data, with mem_cache_for_speed off and wi
   expect_true(all(is.finite(predict(m, x_na[is.na(x_na$x1), ][1:3, ], verbose = FALSE))))
   mi <- grid_fit(num_cuts = 25L, interaction_constraints = list(c("x1", "x2"), "x3"))
   expect_true(all(is.finite(grid_outputs(mi)$posterior)))
-  # (with interaction constraints, mem_cache_for_speed on and off give different draws also without the grid)
+  # the cache only saves work also with interaction constraints
   mi_nocache <- grid_fit(num_cuts = 25L, interaction_constraints = list(c("x1", "x2"), "x3"), mem_cache_for_speed = FALSE)
-  expect_true(all(is.finite(grid_outputs(mi_nocache)$posterior)))
+  expect_identical(grid_outputs(mi_nocache), grid_outputs(mi))
 })
 
 test_that("num_cuts survives duplication, serialization of the Java model and export", {

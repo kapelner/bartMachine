@@ -122,8 +122,12 @@ gave similar values. More burn-in and more draws per chain (or more noise in the
 Caveat: by default (\code{dispersed_starts = FALSE} in \code{\link{bartMachine}}) every chain starts from the same
 state, \code{num_trees} stumps with leaves at zero (only \eqn{\sigma^2} starts from a draw from its prior). Chains
 that start at the same place can agree with each other and still all be biased by the start, so an
-\eqn{\hat{R}}{R-hat} near 1 is weaker evidence of convergence than it seems. Build the model with
-\code{dispersed_starts = TRUE}, which starts each chain from trees drawn from the tree prior, for a stronger check.
+\eqn{\hat{R}}{R-hat} near 1 is weaker evidence of convergence than it seems. In the package's study on the
+calibration datasets (calibration/investigate_dispersed_starts/), chains started from stumps forgot their start
+within about 25 iterations, \eqn{\hat{R}}{R-hat} flagged every regression fit at the default chain lengths with
+either start, and \code{dispersed_starts = TRUE} did not make non-convergence more visible: it raised
+\eqn{\hat{R}}{R-hat} in about half the fits and lowered it in the rest. Longer burn-in and longer chains are the
+better remedy.
 Also, \eqn{\hat{R}}{R-hat} can only compare chains: with one chain (\code{num_chains = 1}, or one core and no
 \code{num_chains}), only the two halves of that chain are compared.
 

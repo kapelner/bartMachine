@@ -181,7 +181,8 @@ This vignette was first published as \citet{bartMachine}, describing version 1.2
 \item \textbf{Several MCMC chains and convergence diagnostics.} The number of chains, \code{num\_chains}, no longer has to equal the number of cores, and chains can start from trees drawn from the prior (\code{dispersed\_starts = TRUE}). The new function \code{bart\_machine\_convergence\_diagnostics} reports the split $\hat{R}$, the bulk and tail effective sample sizes \citep{Vehtari2021} and Geweke's \citeyearpar{Geweke1992} $z$-scores, and \code{print} and \code{summary} show the $\hat{R}$ of $\sigsq$ (Section~\ref{subsec:chains}).
 \item \textbf{Reproducibility.} The \code{seed} argument makes a model reproducible on any number of cores. Each chain has its own random number generator, and normal and gamma variates are drawn directly instead of from tables pre-drawn in \proglang{R} (so seeded results differ from earlier versions; Section~\ref{subsec:reproducibility}).
 \item \textbf{Interaction constraints.} \code{interaction\_constraints} restricts which predictors may interact (Section~\ref{subsec:interaction_constraints}).
-\item \textbf{Cross-validation.} For classification, \code{bartMachineCV} chooses hyperparameters by the out-of-fold Brier score by default (\code{loss\_function}), and \code{k\_fold\_cv} also reports the Brier score and log loss. For regression, the fold models now use the same prior on $\sigsq$ as the final model.
+\item \textbf{Cross-validation.} For classification, \code{bartMachineCV} chooses hyperparameters by the out-of-fold Brier score by default (\code{loss\_function}), with a new default grid for $k$, and \code{k\_fold\_cv} also reports the Brier score and log loss. The tree prior's $\alpha$ can be cross-validated (\code{alpha\_cvs}, Section~\ref{subsec:model_building}). For regression, the fold models now use the same prior on $\sigsq$ as the final model.
+\item \textbf{Sampler options.} Chains can be thinned (\code{thin}, Section~\ref{subsec:chains}), and split values can be drawn from an evenly spaced grid (\code{num\_cuts}, Section~\ref{subsec:num_cuts}).
 \item \textbf{Saving models.} Models saved with \code{serialize = TRUE} by earlier versions (1.3.4 and later) load in the current version, and \code{bart\_machine\_upgrade} converts them once. \code{bart\_machine\_export} writes a model to a portable file of plain \proglang{R} objects (Section~\ref{subsec:persistence}).
 \item \textbf{Tree proposals.} In 1.4.5 the Metropolis-Hastings ratios of the grow and prune steps and the tree prior were corrected (Appendix~\ref{app:implementation}): the grow step's leaf count is now the number of terminal nodes it can split, the probability of proposing a grow at a single root node is 1, and a terminal node that cannot be split has prior split probability zero. On a small problem whose posterior over trees can be enumerated, the total variation distance between the sampler's draws and the posterior fell from 0.18 to 0.004, and in an exact simulation-based calibration the share of extreme ranks of $f(\x)$ moved from 0.193 to 0.199 (0.200 expected), removing a small excess spread of the posterior draws.
 \item \textbf{Graphics.} All plots use \pkg{ggplot2}.
@@ -683,7 +684,11 @@ above. This function also returns the $\yhat$ predictions as well as
 the vector of the fold indices (which are omitted in the output shown
 above). Any argument of \code{bartMachine} (e.g., \code{num\_trees} or
 \code{seed}) can be passed to \code{k\_fold\_cv}, and the fold models
-are built in parallel in \proglang{Java}.
+are built in parallel in \proglang{Java}. To choose the folds (e.g., to
+keep related observations together or to compare models on the same
+folds), pass the fold number of each observation as \code{folds\_vec};
+\code{bartMachineCV} and \code{var\_selection\_by\_permute\_cv} accept it
+too.
 
 The Pseudo-$R^2$
 being lower out-of-sample (above) versus in-sample suggests that
@@ -703,7 +708,7 @@ R> rmse_by_num_trees(bart_machine, num_replicates = 20)
 %
 \noindent and the output is shown in
 Figure~\ref{fig:rmse_by_trees}. This illustration suggests that
-predictive performance levels off around $m=50$ to $m=100$. We observe similar
+predictive performance levels off around $m=50$. We observe similar
 illustrations across a wide variety of datasets and hyperparameter
 choices which is the reason we have set $m=50$ as the default value in
 the package.
@@ -724,8 +729,8 @@ the package.
 \label{fig:rmse_by_trees}
 \end{figure}
 
-Note that there is a nominal improvement at $m=200$. There may also be
-improvement if other hyperparameters are varied. We can attempt to
+The differences among the larger values of $m$ are within the error
+bars. There may be improvement if other hyperparameters are varied. We can attempt to
 build a better \pkg{bartMachine} model using the procedure
 \code{bartMachineCV} by grid-searching over a set of hyperparameter
 combinations, including $m$ \citep[for more details, see BART-cv
@@ -764,6 +769,32 @@ R> k_fold_cv(X, y, k_folds = 10, k = 2, nu = 10, q = 0.75, num_trees = 200,
 \end{CodeInput}
 \end{CodeChunk}
 %
+The grid is set with the arguments \code{num\_tree\_cvs},
+\code{k\_cvs} and \code{nu\_q\_cvs}. Since version 1.4.5 the
+hyperparameter $\alpha$ of the tree prior
+(Section~\ref{subsec:prior_likelihood}), which sets how likely nodes are
+to split a priori, can be cross-validated too with \code{alpha\_cvs}. By
+default it stays at 0.95. Here we add the value 0.5, which favors
+smaller trees:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(1)
+R> bart_machine_alpha <- bartMachineCV(X, y, alpha_cvs = c(0.5, 0.95),
++    seed = 1)
+R> cv_stats <- bart_machine_alpha$cv_stats
+R> tapply(cv_stats[, "oos_error"], cv_stats[, "alpha"], min)
+\end{CodeInput}
+\begin{CodeOutput}
+      0.5      0.95 
+0.1338863 0.1292975 
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent The lowest out-of-sample RMSE at each value of $\alpha$ shows
+that the default wins on these data. Each additional value multiplies the
+number of models built (here 36 grid points instead of 18).
+
 \noindent Predictions are handled with the \texttt{predict} function. Below are fits for the first seven observations.
 %
 \begin{CodeChunk}
@@ -959,14 +990,46 @@ iterations are not enough for chains that start far apart, and the
 diagnostics recommend a longer burn-in or more draws. BART chains mix
 slowly, so $\hat{R}$ is often above 1.01 at the default chain lengths
 (\pkg{dbarts} gives similar values). Chains that all
-start from stumps can agree and still share the same bias, which is
-why $\hat{R}$ is a stronger check for models built with
-\code{dispersed\_starts = TRUE}. The plot of
+start from stumps could in principle agree and still share the same
+bias; in the package's study on the calibration datasets, however,
+chains started from stumps forgot their start within about 25
+iterations, and \code{dispersed\_starts = TRUE} (used here) neither
+improved accuracy nor made non-convergence more visible. A longer
+burn-in and longer chains are the remedy when $\hat{R}$ is large. The plot of
 Figure~\ref{fig:convergence_diagnostics_chains}, made by
 \code{plot\_convergence\_diagnostics(bart\_machine\_fr)}, shows the slow
 descent of $\sigsq$ in the first chain. With a \code{seed} and
 \code{num\_chains}, the model is identical whatever the number of cores
 (Section~\ref{subsec:reproducibility}).
+
+Successive draws of a chain are strongly autocorrelated. With
+\code{thin = k}, a chain runs $k$ Gibbs iterations after burn-in for
+every draw it keeps, so the same number of draws covers a longer stretch
+of the chain. The sampling after burn-in takes about $k$ times as long,
+but the memory for the trees and the prediction time do not change. For
+the model above:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> bart_machine_thin <- bartMachine(X_fr, y_fr, num_chains = 4,
++    dispersed_starts = TRUE, thin = 20, seed = 1)
+R> diagnostics <- bart_machine_convergence_diagnostics(bart_machine_thin,
++    verbose = FALSE)
+R> round(diagnostics$diagnostics[1:2, c("rhat", "ess_bulk", "ess_tail")], 2)
+\end{CodeInput}
+\begin{CodeOutput}
+  rhat ess_bulk ess_tail
+1 1.12    22.67    59.44
+2 1.16    18.25    54.24
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent The rows are $\sigsq$ and the number of leaves. Their $\hat{R}$
+fell from 1.41 and 1.54 to 1.12 and 1.16, and the effective sample sizes
+rose, with the same 1,000 draws. The chains still do not agree fully, so
+thinning does not replace a longer burn-in. The element
+\code{converged} of the returned object is \code{TRUE} when no
+$\hat{R}$ exceeds the threshold, which is convenient in scripts.
 
 %R> gen_friedman_data <- function(n, p, sigma) {
 %R>   X <- matrix(runif(n * p), nrow = n, ncol = p)
@@ -1190,7 +1253,7 @@ ordinary least squares regression.
 
 At $\alpha = 0.05$, Figure~\ref{fig:cov_test_width} demonstrates an
 insignificant effect of the variable \texttt{width} of car on
-price ($p = 0.99$). Even though \texttt{width} is among the \qu{most
+price ($p = 0.96$). Even though \texttt{width} is among the \qu{most
   important} variables as measured by proportions of splits in the
 posterior sum-of-trees model (Figure~\ref{fig:var_imp_automobile_cc}),
 note that this is largely an easy prediction problem with many
@@ -1201,9 +1264,9 @@ Figure~\ref{fig:cov_test_body_style} shows the
 results of a test of the putatively most important categorical
 variable, \texttt{body style} (which involves permuting the
 categories, then dummifying the levels to preserve the structure of
-the variable). Its effect is not significant either ($p = 0.54$).
+the variable). Its effect is not significant either ($p = 0.23$).
 Neither is a test of the ten most important variables
-($p = 0.74$, Figure~\ref{fig:cov_test_top_10}), although it was
+($p = 0.29$, Figure~\ref{fig:cov_test_top_10}), although it was
 significant in the original article. Since the test statistic is the in-sample Pseudo-$R^2$, which
 is close to 1 for every model here, permuting even ten of the 41
 predictors costs little fit when the remaining ones are strongly
@@ -1214,7 +1277,7 @@ The code to run these tests is shown below (output suppressed). The
 permutations run in parallel in \proglang{Java}.
 
 %R> cov_test_fig <- function(name, covariates = NULL)
-%R>   fig(name, cat(name, "p =", cov_importance_test(auto_cv, covariates = covariates, verbose = FALSE)$pval, "\n"))
+%R>   fig(name, cat(name, "p =", cov_importance_test(auto_cv, covariates = covariates)$pval, "\n"))
 %
 %R> cov_test_fig("cov_test_width_5", "width")
 %R> cov_test_fig("cov_test_body_style_5", "body_style")
@@ -1338,6 +1401,12 @@ R> pd_plot(bart_machine_cv, j = "horsepower")
 R> pd_plot(bart_machine_cv, j = "stroke")
 \end{CodeInput}
 \end{CodeChunk}
+%
+\noindent \code{pd\_plot} also returns the plotted values invisibly (the
+quantiles of the predictor, the PDP, its credible bounds and the PDP of
+each posterior draw) for use in custom plots. For large data sets, the
+argument \code{prop\_data} computes the PDP from a random share of the
+observations.
 
 \subsection{Incorporating missing data}\label{subsec:incorporating_missing_data}
 
@@ -1443,12 +1512,18 @@ R> round(calc_credible_intervals(bart_machine, x_star, ci_conf = 0.95), 2)
 \end{CodeChunk}
 %
 
+The arguments \code{replace\_missing\_data\_with\_x\_j\_bar} and
+\code{impute\_missingness\_with\_rf\_impute}, which impute missing values
+before the model is built, are deprecated and will be removed in 2.0.0.
+Use \code{use\_missing\_data = TRUE} as above, or impute the data before
+calling \code{bartMachine}.
+
 \subsection{Variable selection}\label{subsec:variable_selection_regression}
 
 %R> fig("var_selection_plot_5", {
 %R>   auto_all_X <- automobile; auto_all_X$log_price <- NULL
 %R>   auto_missing <- bartMachine(auto_all_X, automobile$log_price, use_missing_data = TRUE, seed = 1, verbose = FALSE)
-%R>   vs <- var_selection_by_permute(auto_missing, bottom_margin = 10, num_permute_samples = 10, verbose = FALSE)
+%R>   vs <- var_selection_by_permute(auto_missing, bottom_margin = 10, num_permute_samples = 10)
 %R>   print(vs[c("important_vars_local_names", "important_vars_global_max_names", "important_vars_global_se_names")])
 %R>   invisible()
 %R> }, width = 10, height = 8)
@@ -1686,7 +1761,10 @@ Equation~\ref{eq:friedman}. Choosing which of these interactions
 \textit{significantly} affect the response is not addressed in this
 paper. The methods suggested in
 Section~\ref{subsec:variable_selection} may be applicable here and we
-consider this to be fruitful future work. Interactions with
+consider this to be fruitful future work. The returned element
+\code{interaction\_counts\_avg\_and\_sd\_long} lists the pairs of
+predictors with their average counts and standard errors as a data
+frame, in decreasing order. Interactions with
 uncertainty estimates from the posterior draws can also be computed
 and plotted with \pkg{bartMan} (Section~\ref{sec:interoperability}).
 
@@ -1744,6 +1822,49 @@ does.
   segments atop the bars represent 95\% confidence intervals.}
 \label{fig:friedman_function_interactions}
 \end{figure}
+
+\subsection{Split values from a grid}\label{subsec:num_cuts}
+
+By default, the split value of a rule is drawn uniformly from the
+distinct values of the predictor in the node. With \code{num\_cuts}
+(since version 1.4.5) it is drawn from a grid of that many evenly spaced
+cuts over the range of the predictor in the training data, as
+\pkg{BayesTree} and \pkg{dbarts} do (100 cuts is their default). Such a
+grid has few cuts where the values are dense and many among the extreme
+values, so it can help when predictors are heavy-tailed. We illustrate
+with three log-normal predictors, two of which have a linear effect:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(2)
+R> gen_heavy_tailed_data <- function(n) {
++    X <- data.frame(matrix(exp(2 * rnorm(n * 3)), ncol = 3))
++    list(X = X, y = X$X1 + X$X2 + rnorm(n))
++  }
+R> train <- gen_heavy_tailed_data(300)
+R> test <- gen_heavy_tailed_data(1000)
+R> bart_machine_default <- bartMachine(train$X, train$y, seed = 2)
+R> bart_machine_grid <- bartMachine(train$X, train$y, num_cuts = 100,
++    seed = 2)
+R> bart_predict_for_test_data(bart_machine_default, test$X, test$y)$rmse
+\end{CodeInput}
+\begin{CodeOutput}
+[1] 42.40839
+\end{CodeOutput}
+\begin{CodeInput}
+R> bart_predict_for_test_data(bart_machine_grid, test$X, test$y)$rmse
+\end{CodeInput}
+\begin{CodeOutput}
+[1] 36.96633
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent Over 20 such data sets (seeds 1 to 20) the grid had the lower
+RMSE in 19 and lowered the average RMSE by 18\%. The RMSE here is
+dominated by the few extreme observations, however: the median absolute
+error was 3\% \textit{higher} with the grid. For predictors without heavy
+tails we found the grid neutral or slightly worse, so it is not the
+default.
 
 \subsection{Averaging several models}\label{subsec:bart_arrays}
 
@@ -2014,7 +2135,36 @@ use errors         0.15         0.163        0.154
 %
 For classification, $\hat{R}$ is computed on the number of leaves,
 since there is no $\sigsq$. The \code{cv\_stats} of the returned model
-list the out-of-fold Brier score of each grid point.
+list the out-of-fold Brier score of each grid point:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> round(bart_machine_cv$cv_stats[, c("k", "num_trees", "oos_error")], 4)
+\end{CodeInput}
+\begin{CodeOutput}
+       k num_trees oos_error
+[1,] 2.0        50    0.1424
+[2,] 2.0       200    0.1443
+[3,] 1.0        50    0.1452
+[4,] 1.0       200    0.1498
+[5,] 0.5        50    0.1561
+[6,] 0.5       200    0.1572
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent Since version 1.4.5 the default grid for $k$ is
+$\braces{0.5, 1, 2}$ for classification (it was $\braces{2, 3, 5}$, which
+remains the grid for regression). A smaller $k$ shrinks the probabilities
+less toward the middle, and in our benchmarks the new grid lowered the
+Brier score on held-out data by up to 16\%. On these data $k = 2$ is
+still the best, so the choice is the same. Other grids can be given with
+\code{k\_cvs}.
+
+The type of the response decides the type of the model: a factor with two
+levels gives a classification model and a numeric response a regression
+model. A response coded as the \textit{numbers} 0 and 1 is therefore fit
+by regression; use \code{factor(y)} to classify. For a factor with
+levels \qu{0} and \qu{1}, the target level is \qu{1}.
 
 Classification models have an added hyperparameter,
 \texttt{prob\_rule\_class}, which is the rule for determining if the
@@ -2112,14 +2262,15 @@ The $p$
 value is calculated now as the proportion of null samples with
 \textit{lower} misclassification
 error. Figure~\ref{fig:covariate_test_age} illustrates the test
-showing that predictor \texttt{age} seems to matter in the prediction
-of \texttt{Diabetes}, controlling for other predictors ($p < 0.01$).
+for the predictor \texttt{age}: there is only weak evidence that it
+matters in the prediction of \texttt{Diabetes}, controlling for other
+predictors ($p = 0.07$).
 
 %R> data("Pima.te", package = "MASS")
 %R> set.seed(1)
 %R> pima_cv <- bartMachineCV(data.frame(Pima.te[, -8]), Pima.te[, 8], seed = 1, verbose = FALSE)
 %
-%R> fig("covariate_test_age_5", cat("age p =", cov_importance_test(pima_cv, covariates = "age", verbose = FALSE)$pval, "\n"))
+%R> fig("covariate_test_age_5", cat("age p =", cov_importance_test(pima_cv, covariates = "age")$pval, "\n"))
 \begin{figure}[t!]
 \centering
 \includegraphics[width=3.9in]{covariate_test_age_5.png}

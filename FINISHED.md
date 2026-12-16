@@ -5,6 +5,7 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
 | Version | Item | Keeps the core assumption? | Effort | Risk |
 |---|---|---|---|---|
 | 1.4.5 | `loss_function` for bartMachineCV (done) | Yes | Done | Low |
+| 1.4.5 | `alpha_cvs` argument for bartMachineCV (default `c(0.95)`, results unchanged; whether 0.3 joins the default grid is open in ROADMAP.md) | Yes | Done | Low |
 | 1.4.5 | Over-dispersed starting trees, the `dispersed_starts` option (done) | Yes; only the chains' starting state changes | Done | Low |
 | 1.4.5 | Direct normal and gamma draws instead of the pre-drawn tables; deprecate `num_rand_samps_in_library` (done, calibration rerun included) | Yes; draws change | Done | Low |
 | 1.4.5 | Loading models saved by earlier releases: fixed `serialVersionUID`s and a lenient loader for 1.3.4-1.4.3 (done) | Yes, no engine change | Done | Low |
@@ -22,6 +23,8 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
 | 1.4.5 | Deprecation warnings for options 2.0.0 drops: `use_xoshiro`, `bartMachine.use_gpu` (done; `mem_cache_for_speed`, `flush_indices_to_save_RAM`, `serialize` kept) | Yes, no engine change | Done | Low |
 | 1.4.5 | Deprecate the imputation alternatives to the native missing-data method, removed in 2.0.0: `replace_missing_data_with_x_j_bar`, `impute_missingness_with_rf_impute` (warn once per session when TRUE); `randomForest` and `missForest` moved from Imports to Suggests; fix the extra `_imp` columns at prediction (done) | Yes, no engine change | Done | Low |
 | 1.4.5 | Timing of the grow/prune/change fix: no separate study; the speed-benchmark workflow (`.github/workflows/speed-benchmark.yaml`) times the 1.4.5 push against cfc6d7c on one runner, alternating, and flags significant slowdowns (warning above 15%, failure above 30%). It times all of 1.4.5 together, at 50 trees; profile `growableLeaves` / `numGrowableDaughters` only if it flags a slowdown (dropped as a separate item) | Yes, no engine change | Done | Low |
+| 1.4.5 | bartMachineCV grid decisions: keep `k_cvs = c(2, 3, 5)` with a `?bartMachineCV` note on the coverage of f when k = 5 is chosen; keep `alpha_cvs = c(0.95)` (alpha = 0.3 helped simulations only and cost coverage) | Yes, defaults unchanged | Done | Low |
+| 1.4.5 | Over-dispersed starting trees: studied on the calibration datasets (`calibration/investigate_dispersed_starts/`); no bias from stump starts, no accuracy or R-hat gain, 3-9% worse at p = 1000; default stays FALSE, docs no longer recommend it as a convergence check, the calibration study switched to FALSE (done) | Yes, default unchanged | Done | Low |
 | 1.4.5 | `bart_machine_export()`: saved Java models in a neutral file 2.0.0 can import (done; `bart_machine_import()` is a 2.0.0 item) | Yes, no engine change | Done | Low-medium |
 | 1.4.5 | Fix: `get_var_counts_over_chain(type = "trees")` counts the trees that use each predictor (it gave at most 2) (done) | Yes; only the "trees" counts and proportions change | Done | Low |
 | 1.4.5 | `bartMachineCV` fold models use `use_xoshiro` (done) | Yes; CV results with `use_xoshiro = TRUE` change | Done | Low |
@@ -531,6 +534,54 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
       alternately on the same runner (fit, predict and credible intervals on four workloads) and flags significant
       slowdowns: a warning above 15%, a failure above 30%. Done in 1.4.5.
 
+### bartMachineCV grid: k = 5 and alpha = 0.3
+
+- [x] **k = 5 in the regression grid buys RMSE with interval coverage:** bartMachineCV chooses by out-of-fold RMSE of
+      the posterior mean, which does not see that k = 5 intervals for f under-cover (0.65-0.90 in every simulated
+      cell). At sim-highdim n = 1000 it picks k = 5 in 7 of 8 replicates (coverage 0.910 against 0.953 untuned, RMSE
+      3% lower). Options: replace k = 5 by k = 4 in `k_cvs` (what the smooth signals want at n = 1000; check its
+      coverage), or choose by an out-of-fold score that sees the intervals (interval score or CRPS of f's draws),
+      or document it in `?bartMachineCV`. `calibration/investigate_accuracy_seq/cv_alt.R` replays any sub-grid from the recorded
+      runs.
+      - Checked (`calibration/investigate_kgrid/`): the recorded runs plus new fits. The new fits are own 5-fold CV
+        over k {2, 3, 4, 5} x 3 (nu, q) with out-of-fold RMSE, interval score and CRPS, and full-data k = 4 fits, at
+        sim-highdim 1000 (8 replicates) and sim-friedman 250 (6).
+        - **k = 4 is not a fix.** Its intervals for f cover 0.93 (sim-highdim 1000) and 0.90-0.92 (sim-friedman
+          250). CV picks k = 4 in 8 of 8 at sim-highdim 1000, so its coverage is 0.931.
+        - **Interval-aware scores of y do not see the problem.** k = 5 inflates sigma, so the prediction intervals
+          for y stay calibrated (0.96), and f is not observed out of fold. CRPS makes the same k = 5 picks (7 of 8).
+          The interval score makes 4 of 8 and costs 1-3% RMSE.
+        - **`k_cvs = c(2, 3)` does what is wanted.** No k = 5 picks, and coverage of f at sim-highdim 1000 is
+          0.943-0.948 (untuned 0.953, today 0.910). RMSE relative to untuned is 1.012 on the recorded folds and
+          0.973 on the own folds, against 0.970 and 0.980 today (SE 2-3%). It is identical to today in the n = 250
+          cells that never pick k = 5.
+        - Recommended: `c(2, 3)` plus a note in `?bartMachineCV` (draft roxygen in the README).
+        - Not yet run: the smooth n = 1000 cells (sim-linear, sim-sparse), where fixed k = 4 or 5 gains 5-25%. The
+          command is `./run_queue.sh --rest`.
+      - Decided (1.4.5): keep `c(2, 3, 5)` and document the trade-off in `?bartMachineCV` (`k_cvs`: when k = 5 is
+        chosen the intervals for f can under-cover; use `k_cvs = c(2, 3)` when they matter). The default grid is
+        revisited with the 2.0.0 grid study (ROADMAP.md).
+
+- [x] **Decide whether `alpha = 0.3` joins the default CV grid** (`alpha_cvs` itself is done; see FINISHED.md). The
+      study is running in `calibration/investigate_alpha_cvs/` (`alpha_cvs = c(0.95, 0.3)` against the default grid,
+      on the simulations and the calibration study's real-data folds). Read: how often CV picks 0.3, whether test RMSE
+      improves on the real datasets and not only the simulations, the coverage of f (especially at small n and on
+      sim-highdim), and the fit time (the regression grid doubles, 18 -> 36 settings). Add 0.3 to the default only if
+      real-data accuracy improves and coverage holds.
+        - **Reduced local run (2026-12-17; `calibration/investigate_alpha_cvs/README.md`).** Paired, 200 trees, the
+          study's settings, the grid 9 -> 18 points. CV picks 0.3 in 15 of 19 simulated fits (sim-friedman,
+          sim-sparse and sim-highdim at n = 250). RMSE against f falls 6% (ratio 0.938, SE 0.012; sim-highdim
+          0.890). Coverage of f falls from 0.974 to 0.943, and at sim-highdim from 0.972 to **0.906**. On the real data
+          (boston, ozone, concrete; 11 folds) CV never picks 0.3, so the results equal the default grid: no real-data
+          gain, and no loss either. The CV time is 1.8-2.1x.
+        - Recommendation: keep `c(0.95)` as the default. Real data did not improve, coverage of f does not hold on
+          sim-highdim, and the time doubles.
+        - To settle it on every -cv cell (more real data, n = 1000, classification), run the CI variant:
+          `gh workflow run cv-alpha-study.yml -f alphas=0.95,0.3 -f reps=10` (paired default/variant shards;
+          `BART_STUDY_CV_ALPHAS` in competitors.R; report by `calibration/investigate_alpha_cvs/analyze_ci.R`).
+      - Decided (1.4.5): keep `alpha_cvs = c(0.95)` as the default. The CI variant (`cv-alpha-study.yml`) is
+        optional; the 2.0.0 grid study (ROADMAP.md) covers alpha with the other grid parameters.
+
 ### Over-dispersed starting trees
 
 - [x] An option (off by default, so results are bit-identical when off) that starts each chain from trees drawn
@@ -539,6 +590,47 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
       Done in 1.4.5 as `dispersed_starts = FALSE`.
 - [x] Results must stay reproducible with a seed and the same for any number of cores when `num_chains` is set:
       draw the starting trees from each chain's own generator.
+
+Study of the effect (1.4.5):
+
+By default every chain starts from all stumps with leaves at 0 (`bartMachine_d_init.InitializeTrees` /
+`InitializeMus`), so the chains differ only in their seeds, and chains that agree may share a bias toward small
+trees. The `dispersed_starts` option, which draws the starting trees from the prior, is done (see FINISHED.md).
+
+- [x] Check on the calibration datasets whether it changes the posterior after the usual burn-in, using
+      `bart_machine_convergence_diagnostics()` (done, see FINISHED.md). Note from building that function: R-hat stays
+      above 1.01 on Friedman data even at 3000 burn-in and 5000 draws per chain (noise sd 1), with default or
+      dispersed starts, and dbarts behaves the same, so BART chains mix slowly; dispersed starts make that visible
+      sooner (sigma^2 R-hat 1.44-1.50 against 1.26-1.33 after a short burn-in).
+    - Investigated on 2026-12-17 (`calibration/investigate_dispersed_starts/`). Setup: the study's design (200 trees, 4
+      chains, 250 draws per chain) at burn-in 250, 1000 and 2000, with 10 replicates / folds each of sim-friedman
+      (n = 250 and 1000, regression and classification), sim-sparse, sim-step, sim-highdim, r_boston, r_concretedata,
+      r_pole, r_treemodel_high_p, c_breastcancer and c_ionosphere; 260 fits, 1.5 h. Each fit is one 2250-sweep chain
+      set from sweep 0, which contains the shorter-burn-in fits bit for bit.
+      - **No small-tree bias.** Chains started from stumps reach the prior's 2.5 leaves per tree within about 25
+        sweeps, and from then on the two starts follow the same tree-size and sigma^2 paths. On r_pole the trees keep
+        growing to sweep 2250 from both starts; on r_treemodel_high_p sigma^2 is still about 3x its final level at
+        sweep 250 from both. Prior-drawn trees are no larger than posterior trees, so they are not overdispersed.
+      - **Posterior after burn-in unchanged.** Coverage moves by at most 0.014, mean leaves by at most 0.04, and
+        RMSE / Brier stay within about 3% (classification within 1%). The exception is p = 1000
+        (r_treemodel_high_p): RMSE is 3-9% worse with dispersed starts, the gap growing with burn-in (9 of 10 folds
+        worse at 2000). sim-highdim leans the same way, within noise. Burn-in matters far more than the start (r_pole
+        RMSE 7.70 at burn-in 250 against 6.13 at 2000, with either start).
+      - **R-hat no more informative.** Max R-hat is above 1.1 in every regression fit with either start, at burn-in
+        250 and 2000. Dispersed starts raise it in about half the replicates and lower it in the rest. The 1.44-1.50
+        against 1.26-1.33 above was from single fits.
+      - **Recommendation.** Keep the default off. Stop recommending `dispersed_starts = TRUE` as a stronger
+        convergence check: soften that caveat in `?bart_machine_convergence_diagnostics` and say in `?bartMachine`
+        that it rarely changes results. A genuinely overdispersed start belongs with the 2.4.0 warm-start / perturb
+        item. Side finding: `run_study.R` fits with `dispersed_starts = TRUE`, not the default, which costs about 3%
+        on r_treemodel_high_p. Consider switching the study to FALSE at its next full rerun.
+        - Decided (2026-12-17): the calibration study now fits with the package default `dispersed_starts = FALSE`
+          (`calibration/run_study.R`, `BART_STUDY_DISPERSED_STARTS`, and the report text in `analyze_study.R`). Its
+          next full run is therefore not bit-comparable with earlier runs.
+        - Closed (2026-12-17): the docs no longer recommend `dispersed_starts = TRUE` as a stronger convergence check
+          (`?bart_machine_convergence_diagnostics`, `?bartMachine`'s `dispersed_starts` and chains section, the
+          vignette's chains subsection, whose example still uses it); the default stays FALSE.
+
 
 ### Split points on a uniform grid (`num_cuts`)
 

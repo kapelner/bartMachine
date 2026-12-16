@@ -132,7 +132,10 @@ level of interaction complexity you wish. Default is \code{NULL} which correspon
 all interactions are legal. For a pure generalized added model, use \code{as.list(seq(1 : p))} where \code{p}
 is the number of columns in the design matrix \code{X}.}
 
-\item{use_missing_data}{If TRUE, the missing data feature is used to automatically handle missing data without imputation. See Kapelner and Bleich (2015) for details.}
+\item{use_missing_data}{If TRUE, the missing data feature is used to automatically handle missing data without imputation. See Kapelner and Bleich (2015) for details.
+It helps most when whether a value is missing carries information about the response. When values go missing because of
+their own size (self-masking), mean imputation does nearly as well, since the trees can split off the imputed value; in
+the package's benchmarks the two were within about 2\%.}
 
 \item{covariates_to_permute}{Private argument for \code{\link{cov_importance_test}}. Not needed by user.}
 
@@ -201,7 +204,10 @@ the split value is drawn uniformly among the node's possible split values and mi
 left or right at random, just as when the sampler grows a tree. Each leaf value is drawn from its prior
 \eqn{N(0, \sigma^2_\mu)}. Each chain draws its starting trees from its own random number generator, so results are still
 reproducible with a \code{seed} and, with \code{num_chains}, the same for any number of cores. Default is \code{FALSE}: every
-chain starts from stumps with leaves at zero, as in earlier versions.}
+chain starts from stumps with leaves at zero, as in earlier versions.
+Trees drawn from the prior are about as large as typical posterior trees, so this changes only the first few dozen
+iterations: in the package's study it left accuracy, interval coverage and \eqn{\hat{R}}{R-hat} unchanged after the default
+burn-in, except with about 1000 predictors, where it was 3-9\% worse in RMSE.}
 
 \item{thin}{The thinning of the MCMC (Gibbs) chains, a positive integer. Default is \code{1L} (no thinning), as in earlier
 versions. With \code{thin = k}, each chain runs \code{k} Gibbs sweeps after burn-in for every draw it keeps and keeps only
@@ -290,8 +296,7 @@ By default there is one chain per core, so a machine with one or two cores runs 
 \code{num_chains} also makes the model the same for any number of cores when a \code{seed} is set. The cost is
 burn-in: every chain repeats the \code{num_burn_in} burn-in iterations, and chains beyond the number of cores
 (see \code{\link{set_bart_machine_num_cores}}) run after the first ones finish, so more chains than cores take
-longer to build. \code{dispersed_starts = TRUE} starts the chains from different trees, which makes it easier to
-see when they have not converged to the same posterior. To compare the chains, see
+longer to build. To compare the chains, see
 \code{\link{plot_convergence_diagnostics}} and \code{\link{bart_machine_convergence_diagnostics}}. The defaults are
 unchanged.
 }

@@ -473,6 +473,11 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 		eta_star.left.parent = eta_star;
 		eta_star.right = old_right.clone();
 		eta_star.right.parent = eta_star;
+		//whether the original daughters can be grown is decided now, under the original split rule: with interaction
+		//constraints the predictors a daughter can split on depend on its parent's split predictor, which is changed in
+		//place below (this used to be checked after the change, so a daughter's candidate predictors, and
+		//the predictor count and list it caches, were those of the proposed rule)
+		int num_growable_old = (isGrowableLeaf(old_left) ? 1 : 0) + (isGrowableLeaf(old_right) ? 1 : 0);
 		
 		//now start the growth process
 		//first pick the attribute and then the split and then which way to send the missing data		
@@ -497,7 +502,7 @@ public abstract class bartMachine_g_mh extends bartMachine_f_gibbs_internal impl
 		//the tree prior: a daughter that can be grown has the factor 1 - P_SPLIT(d + 1), one that cannot has the factor 1,
 		//and whether a daughter can be grown depends on its records, which the change step changes (the split rule priors
 		//cancel with the transition ratio)
-		int num_growable_change = numGrowableDaughters(eta_star) - (isGrowableLeaf(old_left) ? 1 : 0) - (isGrowableLeaf(old_right) ? 1 : 0);
+		int num_growable_change = numGrowableDaughters(eta_star) - num_growable_old;
 		if (num_growable_change != 0){
 			ln_tree_structure_ratio_change += num_growable_change * lnOneMinusProbSplit(eta_star.depth + 1);
 		}

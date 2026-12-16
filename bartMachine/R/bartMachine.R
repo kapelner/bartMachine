@@ -29,6 +29,9 @@
 #'   all interactions are legal. For a pure generalized added model, use \code{as.list(seq(1 : p))} where \code{p}
 #'   is the number of columns in the design matrix \code{X}.
 #' @param use_missing_data If TRUE, the missing data feature is used to automatically handle missing data without imputation. See Kapelner and Bleich (2015) for details.
+#'   It helps most when whether a value is missing carries information about the response. When values go missing because of
+#'   their own size (self-masking), mean imputation does nearly as well, since the trees can split off the imputed value; in
+#'   the package's benchmarks the two were within about 2\%.
 #' @param covariates_to_permute Private argument for \code{\link{cov_importance_test}}. Not needed by user.
 #' @param num_rand_samps_in_library Deprecated and ignored (with a warning if set); it will be removed in bartMachine 2.0.0. Before 1.4.5,
 #'   this many draws from the Standard Normal and \eqn{\chi^2} distributions were made in R before building the model and the MCMC
@@ -84,6 +87,9 @@
 #'   \eqn{N(0, \sigma^2_\mu)}. Each chain draws its starting trees from its own random number generator, so results are still
 #'   reproducible with a \code{seed} and, with \code{num_chains}, the same for any number of cores. Default is \code{FALSE}: every
 #'   chain starts from stumps with leaves at zero, as in earlier versions.
+#'   Trees drawn from the prior are about as large as typical posterior trees, so this changes only the first few dozen
+#'   iterations: in the package's study it left accuracy, interval coverage and \eqn{\hat{R}}{R-hat} unchanged after the default
+#'   burn-in, except with about 1000 predictors, where it was 3-9\% worse in RMSE.
 #' @param thin The thinning of the MCMC (Gibbs) chains, a positive integer. Default is \code{1L} (no thinning), as in earlier
 #'   versions. With \code{thin = k}, each chain runs \code{k} Gibbs sweeps after burn-in for every draw it keeps and keeps only
 #'   the last of them, so it runs \code{k} times its share of \code{num_iterations_after_burn_in} sweeps after burn-in.
@@ -171,8 +177,7 @@
 #' \code{num_chains} also makes the model the same for any number of cores when a \code{seed} is set. The cost is
 #' burn-in: every chain repeats the \code{num_burn_in} burn-in iterations, and chains beyond the number of cores
 #' (see \code{\link{set_bart_machine_num_cores}}) run after the first ones finish, so more chains than cores take
-#' longer to build. \code{dispersed_starts = TRUE} starts the chains from different trees, which makes it easier to
-#' see when they have not converged to the same posterior. To compare the chains, see
+#' longer to build. To compare the chains, see
 #' \code{\link{plot_convergence_diagnostics}} and \code{\link{bart_machine_convergence_diagnostics}}. The defaults are
 #' unchanged.
 #'
@@ -397,6 +402,11 @@ bartMachine = function(
 #' @param Xy A data frame of predictors and the response. The response column must be named ``y''.
 #' @param num_tree_cvs Vector of sizes for the sum-of-trees models to cross-validate over.
 #' @param k_cvs Vector of choices for the hyperparameter \code{k} to cross-validate over. If \code{NULL} (the default), then it is \code{c(2, 3, 5)} for regression and \code{c(0.5, 1, 2)} for classification: for classification, \code{k} smaller than the default 2 often gives a lower Brier score, and larger values rarely help.
+#'   For regression the choice is by the out-of-fold RMSE of the posterior mean, which does not see the intervals:
+#'   a large \code{k} (5) shrinks \eqn{f(x)} towards the mean and puts the rest into \eqn{\sigma}, so when it is
+#'   chosen the credible intervals for \eqn{f(x)} can under-cover (about 0.90 instead of 0.95 in the package's
+#'   simulations) while the prediction intervals for new \eqn{y} stay calibrated. The chosen \code{k} is in the
+#'   returned model and its \code{cv_stats}; use \code{k_cvs = c(2, 3)} when intervals for \eqn{f(x)} matter.
 #' @param nu_q_cvs Only for regression. List of vectors containing (\code{nu}, \code{q}) ordered pair choices to cross-validate over. If \code{NULL}, then it defaults to the three values \code{list(c(3, 0.9), c(3, 0.99), c(10, 0.75))}.
 #' @param k_folds Number of folds for cross-validation
 #' @param folds_vec An integer vector of indices specifying which fold each observation belongs to.

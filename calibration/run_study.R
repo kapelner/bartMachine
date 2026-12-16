@@ -8,7 +8,9 @@
 #   bartMachineCV (see below).
 #
 # Every fit uses 200 trees (NUM_TREES), the default of the other BART packages, not bartMachine's default of 50, and
-# starts its chains from trees drawn from the prior (dispersed_starts = TRUE, DISPERSED_STARTS), not from stumps.
+# starts its chains from stumps, the package default (dispersed_starts = FALSE, DISPERSED_STARTS). Until 2026-12 the
+# study used dispersed_starts = TRUE; calibration/investigate_dispersed_starts/ found it no better, and about 3% worse
+# on r_treemodel_high_p, so results from the run after that change are not bit-comparable with earlier runs.
 # The defaults study (calibration/defaults_study.sh) varies these through BART_STUDY_* variables (see NUM_TREES below).
 #
 # Every row written is (component, setting, n, rep, metric, value). Components, one per CI shard:
@@ -107,7 +109,7 @@ set_bart_machine_num_cores(cores, verbose = FALSE)
 NUM_TREES <- as.numeric(Sys.getenv("BART_STUDY_NUM_TREES", "200"))  # 200: the default of BART, dbarts, BayesTree and stochtree (bartMachine's own default is 50)
 BURN_IN <- as.numeric(Sys.getenv("BART_STUDY_BURN_IN", "250"))
 ITER <- 1000  # total kept draws, shared among the chains
-DISPERSED_STARTS <- as.logical(Sys.getenv("BART_STUDY_DISPERSED_STARTS", "TRUE"))  # TRUE: every bartMachine and bartMachineCV fit starts from prior-drawn trees, not all stumps
+DISPERSED_STARTS <- as.logical(Sys.getenv("BART_STUDY_DISPERSED_STARTS", "FALSE"))  # FALSE (the package default): chains start from stumps; TRUE: from prior-drawn trees
 NUM_CHAINS <- as.integer(Sys.getenv("BART_STUDY_NUM_CHAINS", "4"))  # chains per bartMachine fit, whatever --cores is, so that the R-hat values mean the same everywhere
 THIN <- as.integer(Sys.getenv("BART_STUDY_THIN", "1"))  # MCMC thinning: each chain runs THIN sweeps per kept draw after burn-in (the ITER kept draws are unchanged); 1 = none
 if (is.na(NUM_TREES) || is.na(BURN_IN) || is.na(DISPERSED_STARTS) || is.na(NUM_CHAINS) || is.na(THIN) || THIN < 1) stop("bad BART_STUDY_* setting")

@@ -26,7 +26,6 @@ work).
 | Version | Item | Keeps the core assumption? | Effort | Risk |
 |---|---|---|---|---|
 | 1.4.5 | Investigate where bartMachine is slower or less accurate (calibration study) | Yes | Ongoing | Low |
-| 1.4.5 | Over-dispersed starting trees: study their effect (the `dispersed_starts` option is done) | Yes; only the chains' starting state changes | Days | Low |
 | 2.0.0 | Port the Java engine to C++, called through Rcpp; drop rJava, the JVM and the GPU support | Yes, same model, new language | 2-4 weeks of porting plus validation | Medium-high |
 | 2.0.0 | Empirical study of the bartMachineCV grids: wide grids on the calibration battery, how often each value is picked, choose the default grids | Yes, only the defaults may change | Days of compute once the port is fast | Low |
 | 2.1.0 | Move as much of the R code as possible into C++; R becomes a thin wrapper | Yes, no model change | 3-6 weeks | Medium |
@@ -139,35 +138,8 @@ data, better in 9-12 of 14 real datasets), but not on classification.
       2, equal in 3 (median 0.97). The old grid chose k = 2 in all 12 folds, the new one 0.5 in 6. Next: read the next calibration
       run, where bartMachineCV against untuned bartMachine should now be below 1 on the real datasets.
 
-- [ ] **k = 5 in the regression grid buys RMSE with interval coverage:** bartMachineCV chooses by out-of-fold RMSE of
-      the posterior mean, which does not see that k = 5 intervals for f under-cover (0.65-0.90 in every simulated
-      cell). At sim-highdim n = 1000 it picks k = 5 in 7 of 8 replicates (coverage 0.910 against 0.953 untuned, RMSE
-      3% lower). Options: replace k = 5 by k = 4 in `k_cvs` (what the smooth signals want at n = 1000; check its
-      coverage), or choose by an out-of-fold score that sees the intervals (interval score or CRPS of f's draws),
-      or document it in `?bartMachineCV`. `calibration/investigate_accuracy_seq/cv_alt.R` replays any sub-grid from the recorded
-      runs.
-      - Checked (`calibration/investigate_kgrid/`): the recorded runs plus new fits. The new fits are own 5-fold CV
-        over k {2, 3, 4, 5} x 3 (nu, q) with out-of-fold RMSE, interval score and CRPS, and full-data k = 4 fits, at
-        sim-highdim 1000 (8 replicates) and sim-friedman 250 (6).
-        - **k = 4 is not a fix.** Its intervals for f cover 0.93 (sim-highdim 1000) and 0.90-0.92 (sim-friedman
-          250). CV picks k = 4 in 8 of 8 at sim-highdim 1000, so its coverage is 0.931.
-        - **Interval-aware scores of y do not see the problem.** k = 5 inflates sigma, so the prediction intervals
-          for y stay calibrated (0.96), and f is not observed out of fold. CRPS makes the same k = 5 picks (7 of 8).
-          The interval score makes 4 of 8 and costs 1-3% RMSE.
-        - **`k_cvs = c(2, 3)` does what is wanted.** No k = 5 picks, and coverage of f at sim-highdim 1000 is
-          0.943-0.948 (untuned 0.953, today 0.910). RMSE relative to untuned is 1.012 on the recorded folds and
-          0.973 on the own folds, against 0.970 and 0.980 today (SE 2-3%). It is identical to today in the n = 250
-          cells that never pick k = 5.
-        - Recommended: `c(2, 3)` plus a note in `?bartMachineCV` (draft roxygen in the README).
-        - Not yet run: the smooth n = 1000 cells (sim-linear, sim-sparse), where fixed k = 4 or 5 gains 5-25%. The
-          command is `./run_queue.sh --rest`.
-
-- [ ] **Decide whether `alpha = 0.3` joins the default CV grid** (`alpha_cvs` itself is done; see FINISHED.md). The
-      study is running in `calibration/investigate_alpha_cvs/` (`alpha_cvs = c(0.95, 0.3)` against the default grid,
-      on the simulations and the calibration study's real-data folds). Read: how often CV picks 0.3, whether test RMSE
-      improves on the real datasets and not only the simulations, the coverage of f (especially at small n and on
-      sim-highdim), and the fit time (the regression grid doubles, 18 -> 36 settings). Add 0.3 to the default only if
-      real-data accuracy improves and coverage holds.
+The k = 5 coverage trade-off and `alpha = 0.3` in the CV grid are decided for 1.4.5 (defaults kept; see FINISHED.md
+and the 2.0.0 "Empirical study of the bartMachineCV grids").
 
 #### Accuracy against random forests (ranger / randomForest)
 
@@ -202,6 +174,24 @@ covers 0.921 there).
       indicator. Test `use_missing_data_dummies_as_covars = TRUE` (the setting of the missing-data paper's MNAR
       simulations, not measured by the study) and a higher missing share, and confirm the numbers on the next CI
       calibration run.
+    - Investigated on 2026-12-17 (`calibration/investigate_mnar_self/`). Setup: bench-missing's datasets, folds and
+      settings; 10 folds x 3 missingness patterns, so 30 fold ratios against mean imputation per cell. Rep 0
+      reproduces the study's 0.987 / 0.990 / 1.006.
+        - The dummies setting doesn't help: `use_missing_data` alone 0.977 / 0.992 / 1.003 (r_boston /
+          r_concretedata / r_ozone MNAR_self), with dummies 0.974 / 1.003 / 1.004.
+        - A higher share doesn't help either: at 42-43% missing instead of 27%, 0.992 / 0.992 / 0.999.
+        - The indicator hypothesis is supported:
+            - Adding indicator columns by hand to mean-imputed data changes nothing (within 0.7%).
+            - A hot-deck imputation, which can't be split off as one value, is 18% and 55% worse on r_boston and
+              r_concretedata (7.5% under MCAR). Adding the indicators to it recovers most of that loss (1.016 / 1.060).
+            - So mean imputation already gives the trees the missingness signal, and parity is expected.
+        - Prediction-interval coverage is 0.92-0.95 for every method.
+        - Recommendation: no model or default change, and no advice to use dummies for suspected MNAR. An optional
+          sentence in `?bartMachine`'s `use_missing_data` entry, with proposed text in the README.
+        - This answers the item except confirming the numbers on the next CI calibration run, which reports the
+          same datasets and seeds.
+        - Done in 1.4.5: `?bartMachine` (`use_missing_data`) says the native handling helps most when missingness
+          carries information about y, and that under self-masking mean imputation does nearly as well (within about 2%).
 
 ### Direct random draws instead of the pre-drawn tables
 
@@ -215,15 +205,8 @@ FINISHED.md); the matching `bart_machine_import()` is a 2.0.0 item.
 
 ### Over-dispersed starting trees
 
-By default every chain starts from all stumps with leaves at 0 (`bartMachine_d_init.InitializeTrees` /
-`InitializeMus`), so the chains differ only in their seeds, and chains that agree may share a bias toward small
-trees. The `dispersed_starts` option, which draws the starting trees from the prior, is done (see FINISHED.md).
-
-- [ ] Check on the calibration datasets whether it changes the posterior after the usual burn-in, using
-      `bart_machine_convergence_diagnostics()` (done, see FINISHED.md). Note from building that function: R-hat stays
-      above 1.01 on Friedman data even at 3000 burn-in and 5000 draws per chain (noise sd 1), with default or
-      dispersed starts, and dbarts behaves the same, so BART chains mix slowly; dispersed starts make that visible
-      sooner (sigma^2 R-hat 1.44-1.50 against 1.26-1.33 after a short burn-in).
+Studied and closed in 1.4.5 (see FINISHED.md); a truly over-dispersed start belongs with the 2.4.0 warm-start /
+perturb item.
 
 ### The Java engine must never end the R session
 

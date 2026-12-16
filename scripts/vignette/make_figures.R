@@ -33,12 +33,17 @@ if (length(unknown) > 0) stop("no such figure in the vignette: ", paste(unknown,
 fig <- function(name, expr, width = 7, height = 5, res = 150) {
   if (length(wanted) > 0 && !(name %in% wanted)) return(invisible(NULL))
   message("== ", name)
-  grDevices::png(file.path(vignette_dir, paste0(name, ".png")), width = width, height = height, units = "in",
+  path <- file.path(vignette_dir, paste0(name, ".png"))
+  unlink(path)
+  grDevices::png(path, width = width, height = height, units = "in",
     res = res, type = "cairo")
-  on.exit(grDevices::dev.off())
+  device <- grDevices::dev.cur()
+  on.exit(if (device %in% grDevices::dev.list()) grDevices::dev.off(device))
   set.seed(1)
   value <- withVisible(expr)
   if (value$visible && ggplot2::is_ggplot(value$value)) print(value$value)
+  grDevices::dev.off(device)
+  if (!file.exists(path)) stop("the code of ", name, " drew nothing")
   invisible(value$value)
 }
 
