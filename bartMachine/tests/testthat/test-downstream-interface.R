@@ -1,6 +1,6 @@
 # bartMan and bartXViz (CRAN) read bartMachine models through the fields and functions below. They are not dependencies of
 # bartMachine, so these tests check the surface they use directly: renaming or removing any of it breaks those packages.
-# bartMan also calls the Java object of 1.x models for the raw trees, which 2.0.0 cannot keep: extract_raw_node_data() gives
+# bartMan also calls the Java object of 1.x models for the raw trees, which bartMachine >= 2.0 cannot keep: extract_raw_node_data() gives
 # the same fields.
 
 downstream_fit <- function(classification = FALSE) {

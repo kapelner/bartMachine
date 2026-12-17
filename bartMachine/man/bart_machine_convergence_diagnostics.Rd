@@ -98,9 +98,9 @@ The quantities:
     are the same on either scale since they only depend on ranks.)}
 }
 
-Chain lengths: each chain runs \code{num_iterations_after_burn_in / num_chains} iterations after burn-in, rounded
-up. When \code{num_iterations_after_burn_in} is not a multiple of the number of chains, the model keeps only the
-first \code{num_iterations_after_burn_in} of the pooled draws, so the trees kept from the last chain are cut short.
+Chain lengths: each chain runs \code{num_samples / num_chains} iterations after burn-in, rounded
+up. When \code{num_samples} is not a multiple of the number of chains, the model keeps only the
+first \code{num_samples} of the pooled draws, so the trees kept from the last chain are cut short.
 \eqn{\sigma^2} and the number of leaves are available for every kept iteration of every chain, so they are compared over
 the full, equal-length chains. For \eqn{f(x_i)}, which are computed from the kept trees, all chains are cut to the
 length of the last chain if it has at least half the draws of the others; otherwise the last chain is left out.

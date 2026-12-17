@@ -30,10 +30,10 @@ sigma = 0.1
 y = x + rnorm(n, 0, sigma)
 
 num_trees = 200
-num_iterations_after_burn_in = 1000
+num_samples = 1000
 bart_mod = bartMachine(data.frame(x = x), y,
 		num_trees = num_trees,
-	num_iterations_after_burn_in = num_iterations_after_burn_in,
+	num_samples = num_samples,
 	seed = seed)
 
 raw_node_data = extract_raw_node_data(bart_mod)

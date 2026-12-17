@@ -7,8 +7,9 @@
 calc_prediction_intervals(
   bart_machine,
   new_data,
-  pi_conf = 0.95,
-  num_samples_per_data_point = 1000
+  conf_level = 0.95,
+  num_draws_per_row = 1000,
+  ...
 )
 }
 \arguments{
@@ -16,13 +17,15 @@ calc_prediction_intervals(
 
 \item{new_data}{A data frame containing observations at which prediction intervals for \eqn{\hat{y}} are to be computed.}
 
-\item{pi_conf}{Confidence level for the prediction intervals. The default is 95\%.}
+\item{conf_level}{Confidence level for the prediction intervals. The default is 95\%.}
 
-\item{num_samples_per_data_point}{The number of samples taken from the predictive distribution. The default is 1000.}
+\item{num_draws_per_row}{The number of samples taken from the predictive distribution. The default is 1000.}
+
+\item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 }
 \value{
 Returns a matrix of the lower and upper bounds of the prediction intervals for each observation in \code{new_data},
-with columns \code{pi_lower} and \code{pi_upper} (\code{pi_lower_bd} and \code{pi_upper_bd} before version 2.0.0).
+with columns \code{pi_lower} and \code{pi_upper} (\code{pi_lower_bd} and \code{pi_upper_bd} in versions before 2.0).
 }
 \description{
 Generates prediction intervals for \eqn{\hat{y}} for a specified set of observations.
@@ -34,7 +37,7 @@ sample and hence are wider. For each Gibbs sample, we record the \eqn{\hat{y}} e
 \eqn{\hat{\sigma^2}} estimate of the noise variance. We then sample \code{normal_samples_per_gibbs_sample} times
 from a \eqn{N(\hat{y}, \hat{\sigma^2})} random variable to simulate many possible disturbances for that Gibbs sample.
 Then, all \code{normal_samples_per_gibbs_sample} times the number of Gibbs sample post burn-in are collected and the
-appropriate quantiles are taken based on the confidence level, \code{pi_conf}.
+appropriate quantiles are taken based on the confidence level, \code{conf_level}.
 }
 \note{
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.

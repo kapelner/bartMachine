@@ -8,12 +8,13 @@ var_selection_by_permute_cv(
   bart_machine,
   k_folds = 5,
   folds_vec = NULL,
-  num_reps_for_avg = 5,
-  num_permute_samples = 100,
-  num_trees_for_permute = 20,
+  num_replicates = 5,
+  num_permutations = 100,
+  num_trees = 20,
   alpha = 0.05,
-  num_trees_pred_cv = 50,
-  verbose = TRUE
+  num_trees_final = 50,
+  verbose = TRUE,
+  ...
 )
 }
 \arguments{
@@ -23,17 +24,19 @@ var_selection_by_permute_cv(
 
 \item{folds_vec}{An integer vector of indices specifying which fold each observation belongs to.}
 
-\item{num_reps_for_avg}{Number of replicates to over over to for the BART model's variable inclusion proportions.}
+\item{num_replicates}{Number of replicates to over over to for the BART model's variable inclusion proportions.}
 
-\item{num_permute_samples}{Number of permutations of the response to be made to generate the ``null'' permutation distribution.}
+\item{num_permutations}{Number of permutations of the response to be made to generate the ``null'' permutation distribution.}
 
-\item{num_trees_for_permute}{Number of trees to use in the variable selection procedure. As with \cr \code{\link{investigate_var_importance}}, a small number of trees should be used to force variables to compete for entry into the model. Note that this number is used to estimate both the ``true'' and ``null'' variable inclusion proportions.}
+\item{num_trees}{Number of trees to use in the variable selection procedure. As with \cr \code{\link{investigate_var_importance}}, a small number of trees should be used to force variables to compete for entry into the model. Note that this number is used to estimate both the ``true'' and ``null'' variable inclusion proportions.}
 
 \item{alpha}{Cut-off level for the thresholds.}
 
-\item{num_trees_pred_cv}{Number of trees to use for prediction on the hold-out portion of each fold. Once variables have been selected using the training portion of each fold, a new model is built using only those variables with \code{num_trees_pred_cv} trees in the sum-of-trees model. Forecasts for the holdout sample are made using this model. A larger number of trees is recommended to exploit the full forecasting power of BART.}
+\item{num_trees_final}{Number of trees to use for prediction on the hold-out portion of each fold. Once variables have been selected using the training portion of each fold, a new model is built using only those variables with \code{num_trees_final} trees in the sum-of-trees model. Forecasts for the holdout sample are made using this model. A larger number of trees is recommended to exploit the full forecasting power of BART.}
 
 \item{verbose}{If TRUE, prints progress messages.}
+
+\item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 }
 \value{
 Returns a list with the following components:

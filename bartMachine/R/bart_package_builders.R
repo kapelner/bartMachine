@@ -377,7 +377,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			use_missing_data = use_missing_data,
 			use_missing_data_dummies_as_covars = missing_indicators,
 			impute_missingness_with_x_j_bar_for_lm = impute_for_lm,
-			#removed in 2.0.0; kept as fields because other packages (bartXViz) read them
+			#removed in bartMachine >= 2.0; kept as fields because other packages (bartXViz) read them
 			replace_missing_data_with_x_j_bar = FALSE,
 			impute_missingness_with_rf_impute = FALSE,
 			verbose = verbose,
@@ -723,7 +723,7 @@ warn_ignored_settings = function(args){
 		}
 		newly_warned = c(newly_warned, setting)
 		described = if (isTRUE(spec$option)) paste0("The option \"", setting, "\"") else paste0("\"", setting, " = ", deparse(value), "\"")
-		warning(described, " is ignored since bartMachine 2.0.0, as ", spec$reason, ". This warning is shown once per session.", call. = FALSE)
+		warning(described, " is ignored by bartMachine >= 2.0, as ", spec$reason, ". This warning is shown once per session.", call. = FALSE)
 	}
 	if (length(newly_warned) > 0){
 		assign("WARNED_IGNORED_SETTINGS", c(warned, newly_warned), envir = bartMachine_globals)

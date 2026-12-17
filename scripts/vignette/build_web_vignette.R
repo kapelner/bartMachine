@@ -51,6 +51,16 @@ for (ref in refs) {
   if (is.na(numbers[label])) stop("undefined reference: ", label)
   tex <- gsub(ref, sprintf("\\hyperref[%s]{%s}", label, numbers[label]), tex, fixed = TRUE)
 }
+
+# pandoc puts parentheses around \citealp too. The marks around it let without_parentheses() take them off in the HTML.
+tex <- gsub("(\\\\citealp(\\[[^]]*\\])*\\{[^}]+\\})", "CITEALPBEGIN\\1CITEALPEND", tex, perl = TRUE)
+without_parentheses <- function(html) {
+  html <- paste(html, collapse = "\n")
+  html <- gsub("(?s)CITEALPBEGIN(<span[^>]*>)\\((.*?)\\)(</span>)CITEALPEND", "\\1\\2\\3", html, perl = TRUE)
+  html <- gsub("CITEALPBEGINCITEALPEND", "", html, fixed = TRUE) # alt texts of figures, where pandoc leaves citations out
+  if (grepl("CITEALP", html)) stop("a \\citealp was not converted")
+  html
+}
 writeLines(tex, "web.tex", useBytes = TRUE)
 
 Sys.setenv(WEB_VIGNETTE_NUMBERS = file.path(work, "numbers.tsv"))
@@ -59,7 +69,7 @@ status <- system2("pandoc", c("web.tex", "--from=latex", "--to=html5", "--output
   "--bibliography=v70i04.bib", "--metadata=link-citations:true",
   "--wrap=preserve", "--fail-if-warnings"))
 if (status != 0) stop("pandoc failed")
-html <- readLines("web.html", encoding = "UTF-8")
+html <- without_parentheses(readLines("web.html", encoding = "UTF-8"))
 
 writeLines(c(
   "---",
@@ -89,7 +99,7 @@ status <- system2("pandoc", c("web.tex", "--from=latex", "--to=html5", "--output
   shQuote("--metadata=author:Adam Kapelner and Justin Bleich"), "--include-before-body=before.html",
   "--wrap=preserve", "--fail-if-warnings"))
 if (status != 0) stop("pandoc failed")
-standalone <- paste(readLines("standalone.html", encoding = "UTF-8"), collapse = "\n")
+standalone <- without_parentheses(readLines("standalone.html", encoding = "UTF-8"))
 # The figures as data URIs (pandoc's --embed-resources would also try to embed MathJax).
 for (png in unique(regmatches(standalone, gregexpr("(?<=src=\")[^\"]+\\.png(?=\")", standalone, perl = TRUE))[[1]])) {
   uri <- paste0("data:image/png;base64,", jsonlite::base64_enc(readBin(png, "raw", file.size(png))))

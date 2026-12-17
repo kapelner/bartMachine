@@ -11,7 +11,7 @@ bartMachine(
   Xy = NULL,
   num_trees = 50,
   num_burn_in = 250,
-  num_iterations_after_burn_in = 1000,
+  num_samples = 1000,
   alpha = 0.95,
   beta = 2,
   k = 2,
@@ -27,9 +27,8 @@ bartMachine(
   cov_prior_vec = NULL,
   interaction_constraints = NULL,
   use_missing_data = FALSE,
-  covariates_to_permute = NULL,
-  use_missing_data_dummies_as_covars = FALSE,
-  impute_missingness_with_x_j_bar_for_lm = TRUE,
+  missing_indicators = FALSE,
+  impute_for_lm = TRUE,
   mem_cache_for_speed = TRUE,
   flush_indices_to_save_RAM = TRUE,
   serialize = FALSE,
@@ -40,7 +39,8 @@ bartMachine(
   dispersed_starts = FALSE,
   thin = 1L,
   num_cuts = NULL,
-  change_any_node = FALSE
+  change_any_node = FALSE,
+  ...
 )
 
 build_bart_machine(
@@ -49,7 +49,7 @@ build_bart_machine(
   Xy = NULL,
   num_trees = 50,
   num_burn_in = 250,
-  num_iterations_after_burn_in = 1000,
+  num_samples = 1000,
   alpha = 0.95,
   beta = 2,
   k = 2,
@@ -65,9 +65,8 @@ build_bart_machine(
   cov_prior_vec = NULL,
   interaction_constraints = NULL,
   use_missing_data = FALSE,
-  covariates_to_permute = NULL,
-  use_missing_data_dummies_as_covars = FALSE,
-  impute_missingness_with_x_j_bar_for_lm = TRUE,
+  missing_indicators = FALSE,
+  impute_for_lm = TRUE,
   mem_cache_for_speed = TRUE,
   flush_indices_to_save_RAM = TRUE,
   serialize = FALSE,
@@ -78,7 +77,8 @@ build_bart_machine(
   dispersed_starts = FALSE,
   thin = 1L,
   num_cuts = NULL,
-  change_any_node = FALSE
+  change_any_node = FALSE,
+  ...
 )
 }
 \arguments{
@@ -93,7 +93,7 @@ build_bart_machine(
 \item{num_burn_in}{Number of MCMC samples to be discarded as ``burn-in''. Large or sparse problems may need many more
 than the default; see the section ``Length of the burn-in'' below.}
 
-\item{num_iterations_after_burn_in}{Number of MCMC samples to draw from the posterior distribution of \eqn{\hat{f}(x)}.}
+\item{num_samples}{Number of MCMC samples to draw from the posterior distribution of \eqn{\hat{f}(x)}.}
 
 \item{alpha}{Base hyperparameter in tree prior for whether a node is nonterminal or not.}
 
@@ -124,12 +124,12 @@ directory (\code{BART_sample_00001.png}, ...) after the model is built. This is 
 
 \item{interaction_constraints}{A list of vectors indicating where the vectors are sets of elements allowed to interact with one another. The elements in each
 vector correspond to features in the data frame \code{X} specified by either the column number as a numeric value or the column
-name as a string e.g. \code{list(c(1, 2), c("nox", "rm"))}. The elements of the vectors can be reused among components for any
+name as a string (a factor stands for all its dummies) e.g. \code{list(c(1, 2), c("nox", "rm"))}. The elements of the vectors can be reused among components for any
 level of interaction complexity you wish. Default is \code{NULL} which corresponds to the vanilla modeling procedure where
 all interactions are legal. For a pure generalized added model, use \code{as.list(seq(1 : p))} where \code{p}
 is the number of columns in the design matrix \code{X}. The constraints apply along the whole path from the root of a tree: below
 splits on constrained features, a node can be split only on features that share one component with all of them. So with
-\code{list(c(1, 2), c(1, 3))}, features 2 and 3 never interact. (In versions before 2.0.0 only the split right above a node
+\code{list(c(1, 2), c(1, 3))}, features 2 and 3 never interact. (In versions before 2.0 only the split right above a node
 counted, so they could interact through feature 1.) Features in no component are unconstrained, except that they are not
 split on below constrained ones.}
 
@@ -139,11 +139,9 @@ their own size (self-masking), mean imputation does nearly as well, since the tr
 the package's benchmarks the two were within about 2\%. Imputations that fill in varying values, such as missForest,
 lose that signal, and there the native handling is better (Kapelner and Bleich 2015).}
 
-\item{covariates_to_permute}{Private argument for \code{\link{cov_importance_test}}. Not needed by user.}
+\item{missing_indicators}{If TRUE, additional indicator variables for whether or not an observation in a particular column is missing are included. See Kapelner and Bleich (2015) for details.}
 
-\item{use_missing_data_dummies_as_covars}{If TRUE, additional indicator variables for whether or not an observation in a particular column is missing are included. See Kapelner and Bleich (2015) for details.}
-
-\item{impute_missingness_with_x_j_bar_for_lm}{If TRUE, when computing the data-based estimate of \eqn{\sigma^2}, missing entries are imputed with average value or modal category.}
+\item{impute_for_lm}{If TRUE, when computing the data-based estimate of \eqn{\sigma^2}, missing entries are imputed with average value or modal category.}
 
 \item{mem_cache_for_speed}{Speed enhancement that caches the predictors and the split values that are available at each node for selecting new rules. If the number
 of predictors is large, the memory requirements become large. We recommend keeping this on (default) and turning it off if you experience out-of-memory errors.}
@@ -156,13 +154,12 @@ warning, for scripts written for 1.x.}
 accepted without a warning, for scripts written for 1.x.}
 
 \item{seed}{Optional: sets the seed of the engine's random number generator. Default is \code{NULL}, which seeds it randomly.
-Every Gibbs chain has its own stream of random numbers derived from \code{seed}, and the model's
-later draws (prediction intervals and the permutation and cross-validation builds of \code{var_selection_by_permute},
-\code{cov_importance_test} and \code{k_fold_cv} for regression) use generators derived from \code{seed}, so results are reproducible
-for any number of cores. By default there is one chain per core, so results differ between numbers of cores, as each chain
-has its own burn-in; set \code{num_chains} to get the same results whatever the number of cores.
-The state of R's own generator is neither used nor changed by the sampler; R's generator is only used by the few steps done in R
-(e.g. the folds of \code{\link{bartMachineCV}}), so call \code{set.seed()} as well for these.}
+Every Gibbs chain has its own stream of random numbers derived from \code{seed}, so a model is reproducible (with \code{num_chains} for
+any number of cores). So is everything computed from a model with a seed, also what builds more models or draws folds, permutations
+and intervals, such as \code{\link{cov_importance_test}}, \code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}
+and \code{\link{calc_prediction_intervals}}: calling them again gives the same result. \code{\link{k_fold_cv}} and
+\code{\link{bartMachineCV}} take \code{seed} for their folds and models. R's own \code{set.seed()} does not affect models; without a
+\code{seed} it determines the random folds.}
 
 \item{use_xoshiro}{Ignored (with a warning when \code{TRUE}): it chose between the random number generators of the Java engine of
 1.x. The C++ engine always uses xoshiro256++.}
@@ -172,7 +169,7 @@ The state of R's own generator is neither used nor changed by the sampler; R's g
 \item{num_chains}{Optional: the number of independent MCMC (Gibbs) chains. Default is \code{NULL}, which runs one chain per core
 (see \code{\link{set_bart_machine_num_cores}}), as in earlier versions. Otherwise \code{num_chains} chains are run on the
 cores, at most one chain per core at a time. Each chain has its own burn-in of \code{num_burn_in} samples and draws
-\code{num_iterations_after_burn_in / num_chains} (rounded up) samples after burn-in. A chain's seed (see \code{seed}),
+\code{num_samples / num_chains} (rounded up) samples after burn-in. A chain's seed (see \code{seed}),
 burn-in and samples depend only on \code{num_chains} and its index, so with a \code{seed} and \code{num_chains} the model
 is the same for any number of cores. More chains than cores take longer (every chain repeats the burn-in), fewer chains than
 cores leave cores idle during model construction. For large training sets, see the section
@@ -193,8 +190,8 @@ burn-in, except with about 1000 predictors, where it was 3-9\% worse in RMSE.}
 
 \item{thin}{The thinning of the MCMC (Gibbs) chains, a positive integer. Default is \code{1L} (no thinning), as in earlier
 versions. With \code{thin = k}, each chain runs \code{k} Gibbs sweeps after burn-in for every draw it keeps and keeps only
-the last of them, so it runs \code{k} times its share of \code{num_iterations_after_burn_in} sweeps after burn-in.
-\code{num_iterations_after_burn_in} is still the number of draws kept (over all chains) and the burn-in is unaffected. Thinning
+the last of them, so it runs \code{k} times its share of \code{num_samples} sweeps after burn-in.
+\code{num_samples} is still the number of draws kept (over all chains) and the burn-in is unaffected. Thinning
 costs about \code{k} times the post burn-in sampling time but no extra memory for the kept trees and no extra prediction time, as
 the same number of draws is kept. BART chains mix slowly, so successive draws are strongly autocorrelated: thinning lets each
 chain travel further for the same number of kept draws, which lowers \eqn{\hat{R}}{R-hat} and raises the effective sample size
@@ -226,6 +223,8 @@ the rules below the node are carried over to its new daughters. Both sample the 
 the sampler when few of very many predictors matter: in the package's benchmarks, with 1,000 predictors the RMSE
 was about 4\% lower together with more CHANGE steps (\code{mh_prob_steps = c(0.15, 0.15, 0.7)}), while on eight other datasets it made
 no difference. It takes 5--20\% more time.}
+
+\item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 }
 \value{
 Returns an object of class ``bartMachine''. The ``bartMachine'' object contains a list of the following components:
@@ -234,7 +233,7 @@ Returns an object of class ``bartMachine''. The ``bartMachine'' object contains 
     \code{\link{bart_machine_export}} for their layout), the \eqn{\sigma^2} draws and the records of the sampler. Use the
     package's functions rather than these fields, whose layout can change.}
   \item{train_data_features}{The names of the variables used in the training data.}
-  \item{training_data_features_with_missing_features.}{The names of the variables used in the training data. If \code{use_missing_data_dummies_as_covars = TRUE}, this also includes dummies for any predictors that contain at least one missing entry (named ``M_<feature>'').}
+  \item{training_data_features_with_missing_features.}{The names of the variables used in the training data. If \code{missing_indicators = TRUE}, this also includes dummies for any predictors that contain at least one missing entry (named ``M_<feature>'').}
   \item{y}{The values of the response for the training data.}
   \item{y_levels}{The levels of the response (for classification only).}
   \item{pred_type}{Whether the model was build for regression of classification.}
@@ -261,8 +260,8 @@ Builds a BART model for regression or classification.
 \note{
 This function is parallelized by the number of cores set by \code{\link{set_bart_machine_num_cores}}. By default each core will create an
 independent MCMC chain of size \cr
-\code{num_burn_in} \eqn{+} \code{num_iterations_after_burn_in / bart_machine_num_cores}. If \code{num_chains} is set,
-\code{num_chains} chains of size \code{num_burn_in} \eqn{+} \code{num_iterations_after_burn_in / num_chains} are run on the cores instead.
+\code{num_burn_in} \eqn{+} \code{num_samples / bart_machine_num_cores}. If \code{num_chains} is set,
+\code{num_chains} chains of size \code{num_burn_in} \eqn{+} \code{num_samples / num_chains} are run on the cores instead.
 }
 \section{Number of chains for large training sets}{
 
@@ -275,7 +274,7 @@ the credible intervals than one chain, and the gain grew with \eqn{n}. They also
 (\code{num_trees}) helped. They did not determine the best number of chains.
 
 In practice, when \eqn{n} is large, prefer several chains with fewer draws each to one long chain: set
-\code{num_chains} and keep \code{num_iterations_after_burn_in}, which is the total number of draws over all chains.
+\code{num_chains} and keep \code{num_samples}, which is the total number of draws over all chains.
 By default there is one chain per core, so a machine with one or two cores runs only one or two chains; setting
 \code{num_chains} also makes the model the same for any number of cores when a \code{seed} is set. The cost is
 burn-in: every chain repeats the \code{num_burn_in} burn-in iterations, and chains beyond the number of cores
@@ -303,7 +302,7 @@ matter, compare a few values of \code{num_burn_in} (e.g. 250, 1000 and 2000) on 
 
 \section{Changes from bartMachine 1.x}{
 
-Since version 2.0.0 the engine is written in C++, and neither Java nor rJava is needed.
+In bartMachine >= 2.0 the engine is written in C++, and neither Java nor rJava is needed.
 \itemize{
   \item \code{options(java.parameters = ...)} has no effect: memory is managed by R and the operating system.
   \item Every model can be saved with \code{\link{saveRDS}}; \code{serialize} and \code{flush_indices_to_save_RAM} are no longer needed.
@@ -333,7 +332,7 @@ summary(bart_machine)
 
 ##Build another BART regression model
 bart_machine = bartMachine(X,y, num_trees = 200, num_burn_in = 500,
-num_iterations_after_burn_in = 1000)
+num_samples = 1000)
 
 ##Classification example
 

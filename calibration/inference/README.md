@@ -14,3 +14,15 @@ permutations, short chains):
 | `cov_importance_test()` of given covariates, classification | about 15% next to a useful predictor | 1.5-4.5% (all classification tests) |
 | `var_selection_by_permute()`, local rule, share of useless predictors selected | - | 3.5-3.9% |
 | `var_selection_by_permute()`, global rules | - | at most 2.5% |
+
+## Several covariates: permuted together or each by itself
+
+Since 2.1.0, `cov_importance_test()` permutes the rows of all tested covariates together. `group_permutation.R` tests three collinear covariates (correlation
+about 0.96) in 200 data sets of 100 records, the same for both ways:
+
+| Rejected at 5% | Each by itself (before) | Together (2.1.0) |
+|---|---|---|
+| No effect | 3.0% | 4.5% |
+| Weak effect | 17.5% | 26.5% |
+
+Permuted together, the error rate stays at the level and the test finds more.

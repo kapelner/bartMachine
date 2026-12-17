@@ -6,24 +6,25 @@
 \usage{
 var_selection_by_permute(
   bart_machine,
-  num_reps_for_avg = 10,
-  num_permute_samples = 100,
-  num_trees_for_permute = 20,
+  num_replicates = 10,
+  num_permutations = 100,
+  num_trees = 20,
   alpha = 0.05,
   plot = TRUE,
   num_var_plot = Inf,
   bottom_margin = 10,
-  verbose = TRUE
+  verbose = TRUE,
+  ...
 )
 }
 \arguments{
 \item{bart_machine}{An object of class ``bartMachine''.}
 
-\item{num_reps_for_avg}{Number of replicates to over over to for the BART model's variable inclusion proportions.}
+\item{num_replicates}{Number of replicates to over over to for the BART model's variable inclusion proportions.}
 
-\item{num_permute_samples}{Number of permutations of the response to be made to generate the ``null'' permutation distribution.}
+\item{num_permutations}{Number of permutations of the response to be made to generate the ``null'' permutation distribution.}
 
-\item{num_trees_for_permute}{Number of trees to use in the variable selection procedure. As with \cr \code{\link{investigate_var_importance}}, a small number of trees should be used to force variables to compete for entry into the model. Note that this number is used to estimate both the ``true'' and ``null'' variable inclusion proportions.}
+\item{num_trees}{Number of trees to use in the variable selection procedure. As with \cr \code{\link{investigate_var_importance}}, a small number of trees should be used to force variables to compete for entry into the model. Note that this number is used to estimate both the ``true'' and ``null'' variable inclusion proportions.}
 
 \item{alpha}{Cut-off level for the thresholds.}
 
@@ -35,6 +36,8 @@ var_selection_by_permute(
 Higher values allow for more space if the crossed covariate names are long. Note that making this parameter too large will prevent plotting and the plot function in R will throw an error.}
 
 \item{verbose}{If TRUE, prints progress messages.}
+
+\item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 }
 \value{
 Invisibly, returns a list with the following components:

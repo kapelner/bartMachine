@@ -5,6 +5,7 @@
 [![R-universe checks](https://kapelner.r-universe.dev/bartMachine/badges/checks)](https://kapelner.r-universe.dev/bartMachine)
 [![R-CMD-check](https://github.com/kapelner/bartMachine/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/kapelner/bartMachine/actions/workflows/R-CMD-check.yaml)
 [![R codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=r&label=R%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/r)
+[![C++ codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=cpp&label=C%2B%2B%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/cpp)
 [![Calibration study](https://github.com/kapelner/bartMachine/actions/workflows/calibration-study.yml/badge.svg)](https://github.com/kapelner/bartMachine/actions/workflows/calibration-study.yml)
 [![GitHub Actions pkgdown](https://github.com/kapelner/bartMachine/actions/workflows/pkgdown.yaml/badge.svg)](https://github.com/kapelner/bartMachine/actions/workflows/pkgdown.yaml)\
 ![Platforms](https://img.shields.io/badge/platform-linux%20%7C%20macOS%20%7C%20windows-lightgrey)
@@ -31,9 +32,11 @@ Recent News
 
 December, 2026
 
+v2.1.0 - all computation is now in C++, so cross-validation, variable importance, variable selection and the permutation tests use all cores, predictions and intervals are faster, and Ctrl+C stops every long call. Arguments have shorter, consistent names (`num_samples`, `conf_level`, `num_permutations`, ...); the old ones work with a warning until 4.0.0. **Several errors are corrected: results of `linearity_test()`, the omnibus `cov_importance_test()` for regression and `interaction_investigator()` from earlier versions should be recomputed.** See [NEWS](bartMachine/NEWS.md).
+
 v2.0.0 - the Java engine is replaced by a C++ engine, so **bartMachine no longer needs Java, rJava or `java.parameters`**. The model is the same: before its random number generator was changed, the new engine reproduced the trees of the Java engine one by one on 32 models. Every model can now be saved with `saveRDS()`, and `bart_machine_import()` reads models exported by 1.4.5. Interaction constraints now apply along the whole path of a tree. See [NEWS](bartMachine/NEWS.md) for the breaking changes and [Moving from 1.x](#moving-from-1x) below.
 
-v1.4.5 - the last release with the Java engine before the C++ port in 2.0.0. The MCMC sampler's grow, prune and change steps are corrected so it targets the BART posterior exactly. New features include several chains with `num_chains` (reproducible for any number of cores), `dispersed_starts`, `thin`, and convergence diagnostics with `bart_machine_convergence_diagnostics()` (R-hat, effective sample size, Geweke). The release also adds an optional split-point grid (`num_cuts`), better classification tuning in `bartMachineCV()` (Brier loss and a `k` grid of 0.5, 1, 2), and `bart_machine_export()` to carry models to 2.0.0. Models saved by 1.3.4 and later load again. Prediction, cross-validation and wide-data fits are faster, and many bugs are fixed, notably in cross-validation, the permutation tests and the σ² draws. See [NEWS](bartMachine/NEWS.md) for details.
+v1.4.5 - the last release with the Java engine before the C++ port in bartMachine >= 2.0. The MCMC sampler's grow, prune and change steps are corrected so it targets the BART posterior exactly. New features include several chains with `num_chains` (reproducible for any number of cores), `dispersed_starts`, `thin`, and convergence diagnostics with `bart_machine_convergence_diagnostics()` (R-hat, effective sample size, Geweke). The release also adds an optional split-point grid (`num_cuts`), better classification tuning in `bartMachineCV()` (Brier loss and a `k` grid of 0.5, 1, 2), and `bart_machine_export()` to carry models to bartMachine >= 2.0. Models saved by 1.3.4 and later load again. Prediction, cross-validation and wide-data fits are faster, and many bugs are fixed, notably in cross-validation, the permutation tests and the σ² draws. See [NEWS](bartMachine/NEWS.md) for details.
 
 v1.4.4 released - bug fixes (`calc_prediction_intervals()` works on a model loaded into a fresh R session), performance improvements (regression fits are about 1.5-2x faster and allocate about 85-90% less RAM) and more tests (98% coverage of the R code and much of the Java backend).
 
@@ -102,7 +105,7 @@ BARTMACHINE_PORTABLE=0 R CMD INSTALL bartMachine
 ### Moving from 1.x
 
 * Remove `options(java.parameters = ...)`; it has no effect. Memory is managed by R.
-* Models saved by 1.x hold Java objects, which 2.0.0 cannot read. In an R library with 1.4.5, write the ones you want to keep with `bart_machine_export(bart_machine, file)`, and read the files here with `bart_machine_import(file)`.
+* Models saved by 1.x hold Java objects, which bartMachine >= 2.0 cannot read. In an R library with 1.4.5, write the ones you want to keep with `bart_machine_export(bart_machine, file)`, and read the files here with `bart_machine_import(file)`.
 * The same `seed` gives other random draws than in 1.x, so results differ by Monte Carlo error.
 * `calc_credible_intervals()` and `calc_prediction_intervals()` name their columns `ci_lower`, `ci_upper` and `pi_lower`, `pi_upper` (without `_bd`).
 * `replace_missing_data_with_x_j_bar`, `impute_missingness_with_rf_impute` and `num_rand_samps_in_library` were removed. Use `use_missing_data = TRUE`.

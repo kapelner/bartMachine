@@ -47,7 +47,7 @@ work).
 | 3.0.0 | Categorical splits on level subsets (flexBART; Deshpande 2025) | Partitions stay hard; the split rule changes | 1-2 months | Medium-high |
 | 3.0.0 | Soft splits (as in bartisan), research project behind an option | No, every row reaches every leaf | 2-4 months | High |
 | 3.1.0 | GPU backend in CUDA, translated from the removed TornadoVM kernels (prediction first; training only if a feasibility test shows a gain at large n), with AdaptiveCpp tried for AMD and Intel GPUs | Yes for prediction; training may need a depth limit and binned predictors | 1-2 months for prediction; training not estimated | High |
-| 4.0.0 | Bindings of the C++ core for other languages: Python, MATLAB, Julia, Java, Ruby, C#, Rust, Go and PHP | Yes, no engine change | Weeks for the C interface and Python, then days to weeks per language; upkeep of each | Medium |
+| 4.0.0 | Bindings of the C++ core for other languages: Python, JavaScript, MATLAB, Julia, Java, Ruby, C#, Rust, Go and PHP | Yes, no engine change | Weeks for the C interface and Python, then days to weeks per language; upkeep of each | Medium |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
 tessellations, monotone BART, generalized BART, nonparametric errors, density regression, multivariate responses,
@@ -201,17 +201,6 @@ perturb item.
 ### The Java engine must never end the R session
 
 The crash and `System.exit` calls are fixed, and λ's chi-squared quantile is accurate for small `nu` (see FINISHED.md).
-
-## 2.0.0: the C++ engine
-
-The engine, the interface, the tools and the studies are done (FINISHED.md). Open is:
-
-- [ ] Naming clean-up, while breaking changes are allowed (the interval columns without `_bd` are done):
-      - move the arguments that callers' own arguments could partially match after `...` in the exported functions, as was
-        done for `prob_rule_class` in `predict.bartMachine` for vivid in 1.4.5;
-      - one consistent naming scheme for the long arguments, with the old names still accepted with a deprecation warning
-        for one release, as was done for the imputation arguments;
-      - settle the names before the recipes, `llms.txt` and the 4.0.0 bindings copy them.
 
 ## 2.1.0 release
 
@@ -652,7 +641,7 @@ built yet. Going to C++ directly means a small C++ file compiled for every platf
       saved by one language used in another (`BartModel::serialize()`); let R read and write that format too.
 - [ ] A way to stop a fit without a callback (a flag), for Node, browsers and PHP.
 - [ ] **Python** first: NumPy, a scikit-learn estimator, wheels on PyPI. EDI's CMake setup is the starting point. Then the order of demand.
-- [ ] **JavaScript** was not in the original list. Browsers: start with one thread, as WebAssembly threads need special HTTP headers.
+- [ ] **JavaScript**, for Node and the browser. Browsers: start with one thread, as WebAssembly threads need special HTTP headers.
 - [ ] Things to look out for: in Go, the pointers inside a table must be pinned and the task kept on its thread until the error is read; in Java, callbacks must
       not throw; a forked process (servers in Ruby, PHP and Python) uses one thread.
 - [ ] CI that builds and tests every binding on Linux, macOS and Windows, and releases them with one version number.

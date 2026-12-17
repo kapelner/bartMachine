@@ -1264,12 +1264,54 @@ both had them:
 - the covariate tests of classification models did not count ties, so a useless predictor next to a useful one was significant in about 15% of the
   cases;
 - `cov_importance_test()` of several covariates shuffled each by itself (since the first commit), although the article says that their rows are permuted
-  as a unit;
+  as a unit. With three collinear covariates the corrected test keeps its level (4.5% at 5%) and finds a weak effect more often (26.5% instead of
+  17.5%, `calibration/inference/README.md`);
 - only in 2.0.0: a fit in a forked process after one on several cores never ended.
 The lesson: comparing versions is not enough. `calibration/inference/null_rates.R` now measures the error rates of every test and selection rule
 on data without effects, and `tests/testthat/test-refits.R` has data with factors throughout.
 
-@@PERF@@
+**Speed** (`scripts/benchmark_versions.R`, builds with CRAN's flags, 5 rounds in turns, every version pinned to the same processors; times as faster
+than 1.4.5):
+
+| | 1 core: 2.0.0 | 1 core: 2.1.0 | 12 cores: 2.0.0 | 12 cores: 2.1.0 |
+|---|---|---|---|---|
+| Fit, n = 300 | 3.1 | 3.0 | 2.2 | 1.9 |
+| Fit, n = 5,000 | 3.0 | 2.7 | 2.6 | 2.3 |
+| Fit, classification | 2.4 | 2.6 | 1.8 | 1.7 |
+| Predict 5,000 records | 8.3 | 12.5 | 6.7 | 7.7 |
+| Predict, with a factor | 9.1 | 14 | 7.1 | 7.7 |
+| Predict one record at a time | 1.5 | 4.2 | 0.6 | 1.5 |
+| Intervals | 4.0 | 7.7 | 4.5 | 7.1 |
+| Cross-validation over a grid | 2.6 | 2.5 | 2.0 | 3.0 |
+| Variable importance | 3.0 | 3.3 | 2.0 | 7.7 |
+| Covariate test | 2.8 | 3.0 | 2.4 | 2.7 |
+
+- The fits of this table vary by 20% and more. Compared directly, over 20 rounds, those of 2.1.0 take 0.94, 0.97 and 0.98 times as long as those of 2.0.0: no
+  slowdown.
+- The C and C++ interfaces cost nothing that can be measured (`cpp_tests/bench_interfaces.cpp`: within 1% and faster).
+- Predictions: for 1,500 records or more, split values are replaced by their ranks, 16-bit numbers of which AVX2 compares 16 at once; leaf values are
+  looked up for 16 records at a time; up to 4 records are walked down the trees one by one. The results are the same to the last bit.
+- 1.4.5 used several cores in cross-validation and covariate tests also when told to use one, so compare versions only pinned (`taskset`).
+
+
+### Naming clean-up (an item of 2.0.0, done in 2.1.0)
+
+- [x] Naming clean-up, while breaking changes are allowed (the interval columns without `_bd` are done):
+      - move the arguments that callers' own arguments could partially match after `...` in the exported functions, as was
+        done for `prob_rule_class` in `predict.bartMachine` for vivid in 1.4.5;
+      - one consistent naming scheme for the long arguments, with the old names still accepted with a deprecation warning
+        for one release, as was done for the imputation arguments;
+      - settle the names before the recipes, `llms.txt` and the 4.0.0 bindings copy them.
+
+What was done:
+
+- 20 long or inconsistent argument names became 13 that mean the same everywhere, such as `num_samples`, `conf_level`, `num_permutations` and `num_replicates`
+  (`RENAMED_ARGUMENTS` in `R/bart_package_builders.R`, table in NEWS.md). `pd_plot()` takes `conf_level` instead of `lower_ci` and `upper_ci`.
+- The old names work with a warning once per session until version 4.0.0, not only for one release. Model objects keep the names of their components, which
+  other packages read.
+- In the functions whose `...` goes on to the model builds (`k_fold_cv()`, `bartMachineCV()`, `linearity_test()`) and in `rmse_by_num_trees()`, all arguments but
+  the data or the model come after `...` and must be named. In the others `...` takes only the old names, and anything unknown is an error.
+- The C and C++ interfaces, the help pages and the README use the new names.
 
 ### The plan of 2.1.0, as it was in ROADMAP.md
 

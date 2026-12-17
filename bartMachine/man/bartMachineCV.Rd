@@ -9,7 +9,8 @@ bartMachineCV(
   X = NULL,
   y = NULL,
   Xy = NULL,
-  num_tree_cvs = c(50, 200),
+  ...,
+  num_trees_cvs = c(50, 200),
   k_cvs = NULL,
   nu_q_cvs = NULL,
   k_folds = 5,
@@ -20,15 +21,15 @@ bartMachineCV(
   num_chains = NULL,
   dispersed_starts = FALSE,
   thin = 1L,
-  alpha_cvs = c(0.95),
-  ...
+  alpha_cvs = c(0.95)
 )
 
 build_bart_machine_cv(
   X = NULL,
   y = NULL,
   Xy = NULL,
-  num_tree_cvs = c(50, 200),
+  ...,
+  num_trees_cvs = c(50, 200),
   k_cvs = NULL,
   nu_q_cvs = NULL,
   k_folds = 5,
@@ -39,8 +40,7 @@ build_bart_machine_cv(
   num_chains = NULL,
   dispersed_starts = FALSE,
   thin = 1L,
-  alpha_cvs = c(0.95),
-  ...
+  alpha_cvs = c(0.95)
 )
 }
 \arguments{
@@ -50,7 +50,9 @@ build_bart_machine_cv(
 
 \item{Xy}{A data frame of predictors and the response. The response column must be named ``y''.}
 
-\item{num_tree_cvs}{Vector of sizes for the sum-of-trees models to cross-validate over.}
+\item{\dots}{Additional arguments to be passed to \code{bartMachine}.}
+
+\item{num_trees_cvs}{Vector of sizes for the sum-of-trees models to cross-validate over.}
 
 \item{k_cvs}{Vector of choices for the hyperparameter \code{k} to cross-validate over. If \code{NULL} (the default), then it is \code{c(2, 3, 5)} for regression and \code{c(0.5, 1, 2)} for classification: for classification, \code{k} smaller than the default 2 often gives a lower Brier score, and larger values rarely help.
 For regression the choice is by the out-of-fold RMSE of the posterior mean, which does not see the intervals:
@@ -93,8 +95,6 @@ with 200 trees lowered the RMSE in simulations but raised the test RMSE on real 
 covered \eqn{f(x)} less often, so it is not in the default grid. If \code{alpha_cvs} is \code{NULL} or not given and
 \code{alpha} is given through \code{\dots}, that \code{alpha} is used by every model (as before \code{alpha_cvs}
 existed); giving both is an error.}
-
-\item{\dots}{Additional arguments to be passed to \code{bartMachine}.}
 }
 \value{
 Returns an object of class ``bartMachine'' with the set of hyperparameters chosen via cross-validation. We also return a matrix ``cv_stats''
@@ -111,7 +111,7 @@ This function is parallelized by the number of cores set in \code{\link{set_bart
 }
 \section{The default grids}{
 
-For version 2.0.0 the default grids were compared with over 3,000 others of at most the same size, on 31 simulated and real
+For bartMachine >= 2.0 the default grids were compared with over 3,000 others of at most the same size, on 31 simulated and real
 problems (\code{calibration/cv_grid_study} in the package's repository). With them the held-out error (RMSE or Brier score) was on average
 7.2\% (regression) and 4.1\% (classification) above that of the best hyperparameters, which cannot be known in practice; with the
 defaults of \code{\link{bartMachine}}, without cross-validation, it was 8.8\% and 4.5\%. Grids with 2.5 times as many points

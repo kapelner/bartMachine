@@ -245,4 +245,4 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   — The `automobile` data set shipped with the package (Rd); the vignette credits it to Kibler, Aha & Albert (1989)
   and the UCI repository.
 - Urbanek, S. *rJava: low-level R to Java interface*. R package (CRAN). https://doi.org/10.32614/CRAN.package.rJava
-  — Cited in: vignette (version 0.9-6, 2013).
+  — Cited in: vignette (version 1.0-18, 2026).

@@ -4,24 +4,26 @@
 \alias{calc_credible_intervals}
 \title{Calculate Credible Intervals}
 \usage{
-calc_credible_intervals(bart_machine, new_data, ci_conf = 0.95)
+calc_credible_intervals(bart_machine, new_data, conf_level = 0.95, ...)
 }
 \arguments{
 \item{bart_machine}{An object of class ``bartMachine''.}
 
 \item{new_data}{A data frame containing observations at which credible intervals for \eqn{\hat{f}(x)} are to be computed.}
 
-\item{ci_conf}{Confidence level for the credible intervals. The default is 95\%.}
+\item{conf_level}{Confidence level for the credible intervals. The default is 95\%.}
+
+\item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 }
 \value{
 Returns a matrix of the lower and upper bounds of the credible intervals for each observation in \code{new_data}, with
-columns \code{ci_lower} and \code{ci_upper} (\code{ci_lower_bd} and \code{ci_upper_bd} before version 2.0.0).
+columns \code{ci_lower} and \code{ci_upper} (\code{ci_lower_bd} and \code{ci_upper_bd} in versions before 2.0).
 }
 \description{
 Generates credible intervals for \eqn{\hat{f}(x)} for a specified set of observations.
 }
 \details{
-This interval is the appropriate quantiles  based on the confidence level, \code{ci_conf}, of the predictions
+This interval is the appropriate quantiles  based on the confidence level, \code{conf_level}, of the predictions
 for each of the Gibbs samples post-burn in.
 }
 \note{

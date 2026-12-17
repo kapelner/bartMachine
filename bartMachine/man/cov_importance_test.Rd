@@ -7,9 +7,10 @@
 cov_importance_test(
   bart_machine,
   covariates = NULL,
-  num_permutation_samples = 100,
+  num_permutations = 100,
   plot = TRUE,
-  verbose = TRUE
+  verbose = TRUE,
+  ...
 )
 }
 \arguments{
@@ -19,7 +20,7 @@ cov_importance_test(
 indicates an omnibus test for all covariates having an effect on the response. If the name of a covariate is a factor,
 the entire factor will be permuted. We do not recommend entering the names of factor covariate dummies.}
 
-\item{num_permutation_samples}{The number of times to permute the covariates of interest and create a corresponding new BART model (see details).}
+\item{num_permutations}{The number of times to permute the covariates of interest and create a corresponding new BART model (see details).}
 
 \item{plot}{If \code{TRUE}, this produces a histogram of the Pseudo-Rsq's / total misclassification error rates from
 the \code{num_permutations} BART models created with the \code{covariates} permuted. The plot also illustrates
@@ -27,6 +28,8 @@ the observed Pseudo-Rsq's / total misclassification error rate from the original
 the test's p-value.}
 
 \item{verbose}{If TRUE, prints progress and summary messages.}
+
+\item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 }
 \value{
 \item{permutation_samples_of_error}{A vector which records the error metric of the BART models with the covariates permuted (see details).}
@@ -44,17 +47,17 @@ model.
 \details{
 To test the importance of a covariate or a set of covariates of interest on the response, this function generates
 \code{num_permutations} BART models with the covariate(s) of interest permuted (differently each time).
+The rows of several covariates are permuted together, as a unit, which preserves the relations between them, such as collinearity
+(before version 2.1.0 each covariate was permuted by itself).
 On each run, a measure of fit is recorded. For regression, the metric is Pseudo-Rsq; for classification, it is
 total misclassification error.\cr A
 p-value can then be generated as follows. For regression, the p-value is the number of
-permutation-sampled Pseudo-Rsq's greater than the observed Pseudo-Rsq divided by
+permutation-sampled Pseudo-Rsq's at least as large as the observed Pseudo-Rsq divided by
 \code{num_permutations + 1}. For classification, the p-value is the number of permutation-sampled
-total misclassification errors less than the observed total misclassification error divided by \code{num_permutations + 1}.
+total misclassification errors at most as large as the observed total misclassification error divided by \code{num_permutations + 1}.
 
-Every model built on permuted data has the \code{interaction_constraints} of \code{bart_machine}. For regression these
-models are built many at a time, each with one Gibbs chain. For classification (and for regression when \code{covariates}
-names a factor, whose models are built in R) they are built one after another, each with one chain per core (see
-\code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}.
+The models built on permuted data have all the settings of \code{bart_machine}, also its number of chains and draws and its
+\code{interaction_constraints}.
 }
 \note{
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.

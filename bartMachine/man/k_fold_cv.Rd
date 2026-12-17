@@ -4,22 +4,21 @@
 \alias{k_fold_cv}
 \title{Estimate Out-of-sample Error with K-fold Cross validation}
 \usage{
-k_fold_cv(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...)
+k_fold_cv(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE)
 }
 \arguments{
 \item{X}{Data frame of predictors. Factors are automatically converted to dummies internally.}
 
 \item{y}{Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.}
 
+\item{\dots}{Additional arguments to be passed to \code{build_bart_machine}.}
+
 \item{k_folds}{Number of folds to cross-validate over. This argument is ignored if \code{folds_vec} is non-null.
-Name it whenever the prior's \code{k} is passed in \code{...}: otherwise R would match \code{k} to \code{k_folds},
-so \code{k_fold_cv} stops with an error when \code{k} is given without \code{k_folds}.}
+Write its name, as that of every argument after \code{y}: \code{k} is the prior's.}
 
 \item{folds_vec}{An integer vector of indices specifying which fold each observation belongs to.}
 
 \item{verbose}{Prints information about progress of the algorithm to the screen.}
-
-\item{\dots}{Additional arguments to be passed to \code{build_bart_machine}.}
 }
 \value{
 For regression models, a list with the following components is returned:

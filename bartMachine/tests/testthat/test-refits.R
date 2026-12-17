@@ -218,3 +218,14 @@ test_that("cov_importance_test permutes the rows of several covariates together"
   #all covariates permuted as a unit is the same as permuting the response, in distribution: nothing is left to find
   expect_lt(max(errors(covariates)), m$PseudoRsq)
 })
+
+test_that("pd_plot of all rows leaves R's random numbers alone", {
+  d <- refit_data()
+  m <- refit_model(d)
+  set.seed(1)
+  before <- .Random.seed
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off())
+  pd_plot(m, "x1", verbose = FALSE)
+  expect_identical(.Random.seed, before)
+})

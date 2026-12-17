@@ -31,7 +31,7 @@ struct ForestView {
   const unsigned char* missing_right;
 
   int num_total_trees() const { return num_samples * num_trees; }
-  // Checks every index, so that a damaged or hand-made model cannot make the engine read outside its memory
+  // Checks that these are trees in breadth-first order, so that a damaged or hand-made model cannot make the engine read outside its memory
   void validate(std::size_t num_nodes, std::size_t length_tree_start) const;
 };
 

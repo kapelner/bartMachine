@@ -60,12 +60,15 @@ void ForestView::validate(std::size_t num_nodes, std::size_t length_tree_start) 
     const int start = tree_start[k];
     const int size = tree_start[k + 1] - start;
     ok = size >= 1 && static_cast<std::size_t>(tree_start[k + 1]) <= num_nodes;
+    int next = 1;  // breadth first: every split's daughters are the next two nodes that are not a daughter yet, after the split itself
     for (int i = 0; ok && i < size; i++) {
       const int attribute = split_attribute[start + i];
-      const int left = left_child[start + i];
-      // daughters come after their parent, so no walk can loop
-      ok = attribute < 0 || (attribute < p && left > i && left < size - 1);
+      if (attribute >= 0) {
+        ok = attribute < p && left_child[start + i] == next && next > i;
+        next += 2;
+      }
     }
+    ok = ok && next == size;
   }
   if (!ok) {
     throw std::invalid_argument("the trees of this model are damaged");

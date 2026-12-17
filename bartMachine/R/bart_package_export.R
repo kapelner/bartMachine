@@ -8,7 +8,7 @@ BART_EXPORT_FORMAT_VERSION = 1L
 #' @description
 #' Writes everything needed to predict with a bartMachine model and to summarise it, without refitting, to a file in a
 #' documented format that does not depend on the version of bartMachine. \code{\link{bart_machine_import}} reads it. Models
-#' built by bartMachine 2.0.0 or later can also simply be saved with \code{\link{saveRDS}}, which keeps everything; the file
+#' built by bartMachine >= 2.0 can also simply be saved with \code{\link{saveRDS}}, which keeps everything; the file
 #' written here holds no training data, so it is smaller and can be given away, and other software can read it. bartMachine
 #' 1.4.5 writes the same format, which is the way to bring models built by bartMachine 1.x to this version.
 #'

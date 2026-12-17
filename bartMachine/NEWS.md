@@ -72,6 +72,7 @@ Arguments that mean the same now have the same name everywhere. **The old names 
   in the cases listed under corrections and for differences in the last digits (the estimate of sigma^2 behind its prior is no longer made with
   `lm()`).
 * The columns `avg_interaction` and `se_interaction` of `interaction_investigator()` are numbers, not text.
+* The histogram of `cov_importance_test()` has narrower bars (about 25 for 100 permutations) and an axis that fits them.
 
 # bartMachine 2.0.0
 
@@ -171,7 +172,7 @@ that cover all settings, and the fitted values to 15 digits. Only then was the g
   the number of leaves for classification).
 * `num_cuts` draws split values from a grid of evenly spaced cuts, as dbarts and BayesTree do. It helps with
   heavy-tailed predictors (1.6x lower RMSE on `cpu`) and is not the default.
-* `bart_machine_export()` writes a model to a portable `.rds` file of plain R objects, for bartMachine 2.0.0 to import.
+* `bart_machine_export()` writes a model to a portable `.rds` file of plain R objects, for bartMachine >= 2.0 to import.
   The format is documented in `export_format.md`. A base-R reference predictor reproduces `predict()` exactly from the
   file.
 * Models saved with `serialize = TRUE` by releases 1.3.4 to 1.4.4 load again. `bart_machine_upgrade()` converts an old
@@ -233,12 +234,12 @@ These results are bit-identical for a fixed seed:
       arguments other packages pass through it no longer partially match them: vivid's default `vivi()` on a
       bartMachine regression model failed because its `prob = TRUE` was taken for `prob_rule_class`.
 
-## Deprecations and bartMachine 2.0.0
+## Deprecations and bartMachine >= 2.0
 
-* These options are deprecated and will be removed in 2.0.0:
+* These options are deprecated and will be removed in bartMachine >= 2.0:
     - `replace_missing_data_with_x_j_bar` and `impute_missingness_with_rf_impute`, which warn once per session;
     - `num_rand_samps_in_library`, which is already ignored and warns.
-* `use_xoshiro = TRUE` and `options(bartMachine.use_gpu = FALSE)` warn once that 2.0.0 ignores them. 2.0.0 will no
+* `use_xoshiro = TRUE` and `options(bartMachine.use_gpu = FALSE)` warn once that bartMachine >= 2.0 ignores them. bartMachine >= 2.0 will no
   longer need `java.parameters`.
 
 ## Other

@@ -6,28 +6,31 @@
 \usage{
 plot_y_vs_yhat(
   bart_machine,
-  Xtest = NULL,
-  ytest = NULL,
+  new_data = NULL,
+  new_y = NULL,
   credible_intervals = FALSE,
   prediction_intervals = FALSE,
-  interval_confidence_level = 0.95,
-  verbose = TRUE
+  conf_level = 0.95,
+  verbose = TRUE,
+  ...
 )
 }
 \arguments{
 \item{bart_machine}{An object of class ``bartMachine''.}
 
-\item{Xtest}{Optional argument for test data. If included, BART computes fitted values at the rows of \code{Xtest}. Else, the fitted values from the training data are used.}
+\item{new_data}{Optional argument for test data. If included, BART computes fitted values at the rows of \code{new_data}. Else, the fitted values from the training data are used.}
 
-\item{ytest}{Optional argument for test data. Vector of observed values corresponding to the rows of \code{Xtest} to be plotted against the predictions for the rows of \code{Xtest}.}
+\item{new_y}{Optional argument for test data. Vector of observed values corresponding to the rows of \code{new_data} to be plotted against the predictions for the rows of \code{new_data}.}
 
 \item{credible_intervals}{If TRUE, Bayesian credible intervals are computed using the quantiles of the posterior distribution of \eqn{\hat{f}(x)}. See \code{\link{calc_credible_intervals}} for details.}
 
 \item{prediction_intervals}{If TRUE, Bayesian predictive intervals are computed using the a draw of from \eqn{\hat{f}(x)}. See \code{\link{calc_prediction_intervals}} for details.}
 
-\item{interval_confidence_level}{Desired level of confidence for credible or prediction intervals.}
+\item{conf_level}{Desired level of confidence for credible or prediction intervals.}
 
 \item{verbose}{If TRUE, prints plots to the active device.}
+
+\item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 }
 \value{
 None.

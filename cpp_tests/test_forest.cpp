@@ -156,3 +156,25 @@ TEST_CASE("damaged forests are refused") {
   f.num_samples = 3;
   CHECK(refused(f));
 }
+
+TEST_CASE("nodes that do not form a tree are refused") {
+  const auto valid = [](std::vector<int> attribute, std::vector<int> left) {
+    const int size = static_cast<int>(attribute.size());
+    const std::vector<int> tree_start = {0, size};
+    const std::vector<double> value(size, 0.0);
+    const std::vector<unsigned char> missing_right(size, 0);
+    const bart::ForestView view = {1, 1, 2, tree_start.data(), attribute.data(), value.data(), left.data(), missing_right.data()};
+    try {
+      view.validate(size, 2);
+    } catch (const std::invalid_argument&) {
+      return false;
+    }
+    return true;
+  };
+  CHECK(valid({-1}, {-1}));
+  CHECK(valid({0, -1, 1, -1, -1}, {1, -1, 3, -1, -1}));
+  CHECK_FALSE(valid({-1, -1}, {-1, -1}));                          // a node without a parent
+  CHECK_FALSE(valid({0, 0, 0, -1, -1}, {1, 3, 3, -1, -1}));        // two splits with the same daughters
+  CHECK_FALSE(valid({0, -1}, {1, -1}));                            // a daughter is missing
+  CHECK_FALSE(valid({0, -1, -1, 0, -1, -1}, {1, -1, -1, 3, -1, -1}));  // a split that is its own daughter
+}

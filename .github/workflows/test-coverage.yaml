@@ -1,5 +1,5 @@
 # Test coverage of the R code and of the C++ engine (both measured by covr while the testthat suite runs once), uploaded to
-# Codecov with flag "r".
+# Codecov separately: the R files (R/) with flag "r", the C++ files (src/) with flag "cpp", each with its README badge.
 # Codecov needs the repository secret CODECOV_TOKEN.
 on:
   push:
@@ -42,7 +42,11 @@ jobs:
             install_path = file.path(normalizePath(Sys.getenv("RUNNER_TEMP"), winslash = "/"), "package")
           )
           print(cov)
-          covr::to_cobertura(cov, filename = "r-coverage.xml")
+          # one Codecov flag per language: the C++ engine's files are in src/, the rest is R
+          is_cpp <- grepl("^src/", as.data.frame(cov)$filename)
+          covr::to_cobertura(cov[!is_cpp], filename = "r-coverage.xml")
+          if (!any(is_cpp)) stop("covr measured no C++ (src/) code")
+          covr::to_cobertura(cov[is_cpp], filename = "cpp-coverage.xml")
         shell: Rscript {0}
 
       - name: Upload R coverage to Codecov
@@ -50,6 +54,15 @@ jobs:
         with:
           files: r-coverage.xml
           flags: r
+          disable_search: true
+          fail_ci_if_error: ${{ github.event_name != 'pull_request' }}
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+      - name: Upload C++ coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          files: cpp-coverage.xml
+          flags: cpp
           disable_search: true
           fail_ci_if_error: ${{ github.event_name != 'pull_request' }}
           token: ${{ secrets.CODECOV_TOKEN }}

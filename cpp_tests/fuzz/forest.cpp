@@ -5,6 +5,9 @@
 #include "bart_forest.h"
 #include "fuzz_input.h"
 
+#include <algorithm>
+#include <cmath>
+
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   FuzzedDataProvider in(data, size);
   const int num_samples = in.ConsumeIntegralInRange<int>(0, 3), num_trees = in.ConsumeIntegralInRange<int>(0, 3);
@@ -43,6 +46,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::size_t total = static_cast<std::size_t>(num_samples) * n;
   std::vector<double> draws(total), mean(n);
   bart::predict(view, scale, x.data(), n, 1, draws.data(), mean.data());
+  // evaluated as for a great many records, with ranks instead of split values, the results are the same
+  const bart::ForestEvaluator ranked(view, scale, 1e9);
+  bart::ForestEvaluator::Buffers buffers;
+  std::vector<double> ranked_draws(total), ranked_mean(n);
+  for (int first = 0; first < n && num_samples > 0; first += bart::BLOCK) {
+    ranked.evaluate(x.data() + first, n, std::min(bart::BLOCK, n - first), buffers, ranked_draws.data() + first, n, ranked_mean.data() + first);
+  }
+  const auto same = [](double a, double b) { return a == b || (std::isnan(a) && std::isnan(b)); };
+  for (std::size_t i = 0; i < total; i++) {
+    require(same(draws[i], ranked_draws[i]), "ranks give the same predictions");
+  }
   std::vector<int> leaf(n), counts(static_cast<std::size_t>(num_samples) * p), pairs(static_cast<std::size_t>(p) * p),
       depths(static_cast<std::size_t>(num_samples) * num_trees), nodes(depths.size());
   for (int k = 0; k < view.num_total_trees(); k++) {

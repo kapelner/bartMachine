@@ -13,7 +13,7 @@ bart_machine_upgrade(bart_machine)
 The model.
 }
 \description{
-Kept so that scripts written for bartMachine 1.x run. Models built by version 2.0.0 or later can always be saved and
+Kept so that scripts written for bartMachine 1.x run. Models built by bartMachine >= 2.0 can always be saved and
 loaded, so there is nothing to upgrade and the model is returned as it is. Models saved by 1.x cannot be read: see
 \code{\link{bart_machine_import}}.
 }

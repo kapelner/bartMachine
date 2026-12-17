@@ -12,8 +12,8 @@ get_var_counts_over_chain(bart_machine, type = "splits")
 \item{type}{If ``splits'', then the number of times each variable is chosen for a splitting rule is computed. If ``trees'', then the number of trees that use each variable in at least one splitting rule is computed.}
 }
 \value{
-Returns a matrix of counts of each predictor across all trees by Gibbs sample. Thus, the dimension is \code{num_iterations_after_burn_in}
-by \code{p} (where \code{p} is the number of predictors after dummifying factors and adding missingness dummies if specified by \code{use_missing_data_dummies_as_covars}).
+Returns a matrix of counts of each predictor across all trees by Gibbs sample. Thus, the dimension is \code{num_samples}
+by \code{p} (where \code{p} is the number of predictors after dummifying factors and adding missingness dummies if specified by \code{missing_indicators}).
 }
 \description{
 Computes the variable inclusion counts for a BART model.

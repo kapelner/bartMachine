@@ -1292,7 +1292,8 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 	column = if (is.character(j)) match(j, features) else j
 	bart_avg_predictions_by_quantile_by_gibbs = bart_partial_dependence_cpp(bart_machine$fit$forest, training_predictors(bart_machine),
 			as.integer(column - 1), as.integer(which(features == paste0("M_", features[column])) - 1), as.numeric(x_j_quants), prop_data,
-			seed_or_from_r(bart_machine$seed), as.integer(bart_machine_num_cores()))
+			if (prop_data < 1) seed_or_from_r(bart_machine$seed) else 0L, #only sampling rows needs random numbers
+			as.integer(bart_machine_num_cores()))
 	
 	bart_avg_predictions_by_quantile = rowMeans(bart_avg_predictions_by_quantile_by_gibbs)
 	bart_avg_predictions_lower = as.numeric(matrixStats::rowQuantiles(

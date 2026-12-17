@@ -5,6 +5,7 @@
 #include "bart_kernels.h"
 #include "fuzz_input.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace {
@@ -59,6 +60,37 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const double split = any_number(in);
   const bool missing_right = in.ConsumeBool();
 
+  // a tree of 1 to 12 splits, each of one of the leaves so far
+  const int num_splits = in.ConsumeIntegralInRange<int>(1, 12);
+  std::vector<bart::RankedSplit> splits;
+  const std::vector<double> leaf_values = numbers(std::max(num_splits + 1, 4));
+  {
+    std::vector<int> nodes = {0};  // the leaves so far
+    struct Node { int split = -1, left = 0; };
+    std::vector<Node> tree(1);
+    for (int s = 0; s < num_splits; s++) {
+      const int at_node = in.ConsumeIntegralInRange<int>(0, static_cast<int>(nodes.size()) - 1), node = nodes[at_node];
+      tree[node] = {s, static_cast<int>(tree.size())};
+      nodes[at_node] = static_cast<int>(tree.size());
+      nodes.push_back(static_cast<int>(tree.size()) + 1);
+      tree.resize(tree.size() + 2);
+    }
+    std::vector<std::uint16_t> label(tree.size());
+    int leaf = 0;
+    for (std::size_t i = 0; i < tree.size(); i++) {
+      label[i] = static_cast<std::uint16_t>(tree[i].split < 0 ? leaf++ : num_splits + 1 + tree[i].split);
+    }
+    for (std::size_t i = 0; i < tree.size(); i++) {
+      if (tree[i].split >= 0) {
+        splits.push_back({in.ConsumeIntegralInRange<int>(0, 2), in.ConsumeIntegral<std::int16_t>(), label[i], label[tree[i].left], label[tree[i].left + 1]});
+      }
+    }
+  }
+  std::vector<std::int16_t> codes(3 * bart::BLOCK);
+  for (std::int16_t& c : codes) {
+    c = in.ConsumeIntegral<std::int16_t>();
+  }
+
   std::vector<double> first;
   std::vector<std::int64_t> first_masks;
   for (const bart::Kernels& k : versions) {
@@ -73,6 +105,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     k.split_block(block.data(), split, missing_right, mask.data(), sides.data(), sides.data() + bart::BLOCK);
     k.add_block(sums.data(), out_value[0], mask.data());
     result.insert(result.end(), sums.begin(), sums.end());
+    std::vector<double> tree_sums = block;
+    k.add_ranked_tree(splits.data(), num_splits, leaf_values.data(), num_splits + 1, codes.data(), tree_sums.data());
+    result.insert(result.end(), tree_sums.begin(), tree_sums.end());
     if (first.empty()) {
       first = result;
       first_masks = sides;

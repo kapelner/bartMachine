@@ -19,7 +19,7 @@ test_that("ignored settings warn once per session and change nothing", {
   for (setting in c("use_xoshiro", "debug_log")) {
     forget_warnings()
     args <- setNames(list(d$X, d$y, 1, TRUE), c("X", "y", "seed", setting))
-    expect_warning(m <- do.call(cov_fit, args), paste0("\"", setting, " = TRUE\" is ignored since bartMachine 2.0.0"), fixed = TRUE)
+    expect_warning(m <- do.call(cov_fit, args), paste0("\"", setting, " = TRUE\" is ignored by bartMachine >= 2.0"), fixed = TRUE)
     expect_identical(m$fit$forest, plain$fit$forest)
     expect_no_warning(do.call(cov_fit, args))
   }
@@ -37,7 +37,7 @@ test_that("bartMachineCV warns about an ignored setting only once", {
   expect_length(msgs, 1)
 })
 
-test_that("the arguments removed in 2.0.0 are errors", {
+test_that("the arguments removed in bartMachine >= 2.0 are errors", {
   d <- cov_data()
   expect_error(cov_fit(d$X, d$y, num_rand_samps_in_library = 1000), "unused argument")
   expect_error(cov_fit(d$X, d$y, replace_missing_data_with_x_j_bar = TRUE), "unused argument")

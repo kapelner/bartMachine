@@ -1,8 +1,8 @@
 # The bartMachine export format, version 1
 
 `bart_machine_export(bart_machine, file)` (bartMachine 1.4.5 and later) writes a fitted model to a file that
-`bart_machine_import(file)` (2.0.0 and later) reads to predict and summarise without refitting. This is also how models move
-from 1.x, whose engine was in Java, to the C++ engine of 2.0.0. This file is the specification; `inst/export/reference_predictor.R` implements it in base R and the package's tests check that the
+`bart_machine_import(file)` (bartMachine >= 2.0) reads to predict and summarise without refitting. This is also how models move
+from 1.x, whose engine was in Java, to the C++ engine of bartMachine >= 2.0. This file is the specification; `inst/export/reference_predictor.R` implements it in base R and the package's tests check that the
 implementation reproduces the model's `predict()`, `bart_machine_get_posterior()` and `get_var_counts_over_chain()`.
 
 ## Container
@@ -126,7 +126,7 @@ A missing value is `NA` or `NaN` in the model matrix, whatever the missing-data 
 
 ### Trees
 
-The kept trees in flat arrays, the layout planned for the flat tree storage of the 2.0.0 engine.
+The kept trees in flat arrays, the layout planned for the flat tree storage of the engine of bartMachine >= 2.0.
 
 `trees$tree_start` is an integer vector of length `num_samples * num_trees + 1`. Tree `k = g * num_trees + m` (0-based),
 tree `m` of kept sample `g`, has its nodes at 0-based positions `tree_start[k], ..., tree_start[k + 1] - 1` of the node

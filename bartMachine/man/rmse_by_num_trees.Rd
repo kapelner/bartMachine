@@ -6,31 +6,32 @@
 \usage{
 rmse_by_num_trees(
   bart_machine,
-  tree_list = c(5, seq(10, 50, 10), 100, 150, 200),
+  ...,
+  num_trees = c(5, seq(10, 50, 10), 100, 150, 200),
   in_sample = FALSE,
   plot = TRUE,
-  holdout_pctg = 0.3,
+  holdout_share = 0.3,
   num_replicates = 4,
-  verbose = TRUE,
-  ...
+  verbose = TRUE
 )
 }
 \arguments{
 \item{bart_machine}{An object of class ``bartMachine''.}
 
-\item{tree_list}{List of sizes for the sum-of-trees models.}
+\item{...}{Write the names of all arguments after \code{bart_machine}. The names that they had before version 2.1.0 are accepted with a warning and
+become errors in 4.0.0.}
+
+\item{num_trees}{List of sizes for the sum-of-trees models.}
 
 \item{in_sample}{If TRUE, the RMSE is computed on in-sample data rather than an out-of-sample holdout.}
 
 \item{plot}{If TRUE, a plot of the RMSE by the number of trees in the ensemble is created.}
 
-\item{holdout_pctg}{Percentage of the data to be treated as an out-of-sample holdout.}
+\item{holdout_share}{Percentage of the data to be treated as an out-of-sample holdout.}
 
 \item{num_replicates}{Number of replicates to average the results over. Each replicate uses a randomly sampled holdout of the data, (which could have overlap).}
 
 \item{verbose}{If TRUE, prints progress messages and plots to the active device.}
-
-\item{...}{Other arguments to be passed to the plot function.}
 }
 \value{
 Invisibly, returns the out-of-sample average RMSEs for each tree size.

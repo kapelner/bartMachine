@@ -381,7 +381,7 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = TRUE){
 #'
 #' @return
 #' Returns a matrix of the lower and upper bounds of the credible intervals for each observation in \code{new_data}, with
-#' columns \code{ci_lower} and \code{ci_upper} (\code{ci_lower_bd} and \code{ci_upper_bd} before version 2.0.0).
+#' columns \code{ci_lower} and \code{ci_upper} (\code{ci_lower_bd} and \code{ci_upper_bd} in versions before 2.0).
 #'
 #' @seealso
 #' \code{\link{calc_prediction_intervals}}, \code{\link{bart_machine_get_posterior}}
@@ -446,7 +446,7 @@ calc_credible_intervals = function(bart_machine, new_data, conf_level = 0.95, ..
 #'
 #' @return
 #' Returns a matrix of the lower and upper bounds of the prediction intervals for each observation in \code{new_data},
-#' with columns \code{pi_lower} and \code{pi_upper} (\code{pi_lower_bd} and \code{pi_upper_bd} before version 2.0.0).
+#' with columns \code{pi_lower} and \code{pi_upper} (\code{pi_lower_bd} and \code{pi_upper_bd} in versions before 2.0).
 #'
 #' @references
 #' Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning

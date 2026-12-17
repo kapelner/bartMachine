@@ -191,7 +191,7 @@ check_model = function(bart_machine){
 		return(invisible(bart_machine))
 	}
 	if (!is.null(bart_machine$java_bart_machine)){
-		stop("This model was built by bartMachine 1.x, whose trees are Java objects that bartMachine 2.0.0 and later cannot read.\n",
+		stop("This model was built by bartMachine 1.x, whose trees are Java objects that bartMachine >= 2.0 cannot read.\n",
 			"  To keep it, write it to a file with bart_machine_export() in an R library that has bartMachine 1.4.5, and read that\n",
 			"  file here with bart_machine_import(). Otherwise rebuild the model.", call. = FALSE)
 	}
@@ -214,7 +214,7 @@ training_predictors = function(bart_machine){
 #' Upgrade a Saved bartMachine Model to the Current Format
 #'
 #' @description
-#' Kept so that scripts written for bartMachine 1.x run. Models built by version 2.0.0 or later can always be saved and
+#' Kept so that scripts written for bartMachine 1.x run. Models built by bartMachine >= 2.0 can always be saved and
 #' loaded, so there is nothing to upgrade and the model is returned as it is. Models saved by 1.x cannot be read: see
 #' \code{\link{bart_machine_import}}.
 #'

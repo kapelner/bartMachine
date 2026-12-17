@@ -70,7 +70,9 @@ local function number_figure(f)
     -- A width given as a share of the text width is kept; one in inches fills the column.
     local share = (i.attributes.width or ""):match("^[%d.]+%%$")
     i.attributes.width, i.attributes.height = nil, nil
-    i.attributes.style = share and ("width: " .. share) or "max-width: 100%"
+    -- Figures narrower than the column are centered.
+    i.attributes.style = "display: block; margin-left: auto; margin-right: auto; " ..
+      (share and ("width: " .. share) or "max-width: 100%")
     return i
   end})
 end
@@ -110,7 +112,15 @@ function Pandoc(doc)
     l.attributes["reference"], l.attributes["reference-type"] = nil, nil
     return l
   end})
-  doc.blocks:insert(pandoc.Header(1, "References", pandoc.Attr("references", {"unnumbered"})))
-  doc.blocks:insert(pandoc.Div({}, pandoc.Attr("refs")))
+  -- The references go before the appendix, as in the PDF.
+  local at = #doc.blocks + 1
+  for i, b in ipairs(doc.blocks) do
+    local found = false -- pandoc may keep the appendix in a Div
+    pandoc.Blocks({b}):walk({Header = function(h) found = found or h.identifier:match("^app%-") ~= nil end})
+    if found then at = i break end
+  end
+  if at > #doc.blocks then error("no appendix to put the references before") end
+  doc.blocks:insert(at, pandoc.Header(1, "References", pandoc.Attr("references", {"unnumbered"})))
+  doc.blocks:insert(at + 1, pandoc.Div({}, pandoc.Attr("refs")))
   return doc
 end

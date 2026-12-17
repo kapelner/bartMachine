@@ -30,7 +30,7 @@
 #'   all interactions are legal. For a pure generalized added model, use \code{as.list(seq(1 : p))} where \code{p}
 #'   is the number of columns in the design matrix \code{X}. The constraints apply along the whole path from the root of a tree: below
 #'   splits on constrained features, a node can be split only on features that share one component with all of them. So with
-#'   \code{list(c(1, 2), c(1, 3))}, features 2 and 3 never interact. (In versions before 2.0.0 only the split right above a node
+#'   \code{list(c(1, 2), c(1, 3))}, features 2 and 3 never interact. (In versions before 2.0 only the split right above a node
 #'   counted, so they could interact through feature 1.) Features in no component are unconstrained, except that they are not
 #'   split on below constrained ones.
 #' @param use_missing_data If TRUE, the missing data feature is used to automatically handle missing data without imputation. See Kapelner and Bleich (2015) for details.
@@ -193,7 +193,7 @@
 #' \code{\link{k_fold_cv}}, and keep the one that predicts best. Several chains (see the previous section) also help.
 #'
 #' @section Changes from bartMachine 1.x:
-#' Since version 2.0.0 the engine is written in C++, and neither Java nor rJava is needed.
+#' In bartMachine >= 2.0 the engine is written in C++, and neither Java nor rJava is needed.
 #' \itemize{
 #'   \item \code{options(java.parameters = ...)} has no effect: memory is managed by R and the operating system.
 #'   \item Every model can be saved with \code{\link{saveRDS}}; \code{serialize} and \code{flush_indices_to_save_RAM} are no longer needed.
@@ -408,7 +408,7 @@ bartMachine = function(
 #' @param \dots Additional arguments to be passed to \code{bartMachine}.
 #'
 #' @section The default grids:
-#' For version 2.0.0 the default grids were compared with over 3,000 others of at most the same size, on 31 simulated and real
+#' For bartMachine >= 2.0 the default grids were compared with over 3,000 others of at most the same size, on 31 simulated and real
 #' problems (\code{calibration/cv_grid_study} in the package's repository). With them the held-out error (RMSE or Brier score) was on average
 #' 7.2\% (regression) and 4.1\% (classification) above that of the best hyperparameters, which cannot be known in practice; with the
 #' defaults of \code{\link{bartMachine}}, without cross-validation, it was 8.8\% and 4.5\%. Grids with 2.5 times as many points

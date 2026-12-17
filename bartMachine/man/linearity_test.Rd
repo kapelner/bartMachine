@@ -8,10 +8,10 @@ linearity_test(
   lin_mod = NULL,
   X = NULL,
   y = NULL,
-  num_permutation_samples = 100,
+  ...,
+  num_permutations = 100,
   plot = TRUE,
-  verbose = TRUE,
-  ...
+  verbose = TRUE
 )
 }
 \arguments{
@@ -22,13 +22,13 @@ linearity_test(
 \item{y}{Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
 Default is \code{NULL} which should be used if you pass in \code{lin_mode}.}
 
-\item{num_permutation_samples}{This function relies on \code{\link{cov_importance_test}} (see documentation there for details).}
+\item{...}{Additional parameters to be passed to \code{bartMachine}, the model constructed on the residuals of the linear model.}
+
+\item{num_permutations}{This function relies on \code{\link{cov_importance_test}} (see documentation there for details).}
 
 \item{plot}{This function relies on \code{\link{cov_importance_test}} (see documentation there for details).}
 
 \item{verbose}{If TRUE, prints progress and summary messages.}
-
-\item{...}{Additional parameters to be passed to \code{bartMachine}, the model constructed on the residuals of the linear model.}
 }
 \value{
 \item{permutation_samples_of_error}{	This function relies on \code{\link{cov_importance_test}} (see documentation there for details).

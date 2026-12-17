@@ -7,12 +7,13 @@
 interaction_investigator(
   bart_machine,
   plot = TRUE,
-  num_replicates_for_avg = 5,
-  num_trees_bottleneck = 20,
+  num_replicates = 5,
+  num_trees = 20,
   num_var_plot = 50,
   cut_bottom = NULL,
   bottom_margin = 10,
-  verbose = TRUE
+  verbose = TRUE,
+  ...
 )
 }
 \arguments{
@@ -20,10 +21,10 @@ interaction_investigator(
 
 \item{plot}{If TRUE, a plot of the pairwise interaction counts is generated.}
 
-\item{num_replicates_for_avg}{The number of replicates of BART to be used to generate pairwise interaction inclusion counts.
+\item{num_replicates}{The number of replicates of BART to be used to generate pairwise interaction inclusion counts.
 Averaging across multiple BART models improves stability of the estimates.}
 
-\item{num_trees_bottleneck}{Number of trees to be used in the sum-of-trees model for computing pairwise interactions counts.
+\item{num_trees}{Number of trees to be used in the sum-of-trees model for computing pairwise interactions counts.
 A small number of trees should be used to force the variables to compete for entry into the model.}
 
 \item{num_var_plot}{Number of variables to be shown on the plot. If ``Inf,'' all variables are plotted (not recommended if
@@ -37,15 +38,17 @@ y-axis as a percentage of that minimum.}
 Higher values allow for more space if the crossed covariate names are long. Note that making this parameter too large will prevent plotting and the plot function in R will throw an error.}
 
 \item{verbose}{If TRUE, prints progress messages and plots to the active device.}
+
+\item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 }
 \value{
-\item{interaction_counts}{For each of the \eqn{p \times p}{p times p} interactions, what is the count across all \code{num_replicates_for_avg}
+\item{interaction_counts}{For each of the \eqn{p \times p}{p times p} interactions, what is the count across all \code{num_replicates}
 BART model replicates' post burn-in Gibbs samples in all trees.}
-	\item{interaction_counts_avg}{For each of the \eqn{p \times p}{p times p} interactions, what is the average count across all \code{num_replicates_for_avg}
+	\item{interaction_counts_avg}{For each of the \eqn{p \times p}{p times p} interactions, what is the average count across all \code{num_replicates}
 BART model replicates' post burn-in Gibbs samples in all trees.}
-	\item{interaction_counts_sd}{For each of the \eqn{p \times p}{p times p} interactions, what is the sd of the interaction counts across the \code{num_replicates_for_avg}
+	\item{interaction_counts_sd}{For each of the \eqn{p \times p}{p times p} interactions, what is the sd of the interaction counts across the \code{num_replicates}
 BART models replicates.}
-	\item{interaction_counts_avg_and_sd_long}{For each of the \eqn{p \times p}{p times p} interactions, what is the average and sd of the interaction counts across the \code{num_replicates_for_avg}
+	\item{interaction_counts_avg_and_sd_long}{For each of the \eqn{p \times p}{p times p} interactions, what is the average and sd of the interaction counts across the \code{num_replicates}
 BART models replicates. The output is organized as a convenient long table of class \code{data.frame}.}
 }
 \description{

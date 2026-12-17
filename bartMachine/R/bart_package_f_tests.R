@@ -135,14 +135,22 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutations
 	
 	plot_obj = NULL
 	if (plot){
-		x_min = min(c(permutation_samples_of_error, 0.99 * observed_error_estimate), na.rm = TRUE)
-		x_max = max(c(permutation_samples_of_error, 1.01 * observed_error_estimate), na.rm = TRUE)
-		bins = max(1, floor(num_permutations / 10))
+		#about 25 bars for 100 permutations, over the range of the null samples
+		num_bins = min(50, max(10, round(num_permutations / 4)))
+		null_range = range(permutation_samples_of_error, na.rm = TRUE)
+		bin_width = diff(null_range) / num_bins
+		if (bart_machine$pred_type == "classification"){
+			#the errors are multiples of 1 / n: bars that hold different numbers of them would show gaps and peaks that are not there
+			bin_width = max(1, ceiling(bin_width * bart_machine$n - 1e-8)) / bart_machine$n
+		} else if (bin_width == 0){
+			bin_width = max(abs(null_range[1]), 1) / 1000
+		}
+		x_limits = range(null_range, observed_error_estimate) + c(-1, 1) * bin_width
 		plot_df = data.frame(error = permutation_samples_of_error)
 		plot_obj = ggplot2::ggplot(plot_df, ggplot2::aes(x = error)) +
-			ggplot2::geom_histogram(bins = bins, fill = "gray70", color = "white") +
+			ggplot2::geom_histogram(binwidth = bin_width, center = null_range[1], fill = "gray70", color = "white", linewidth = 0.2) +
 			ggplot2::geom_vline(xintercept = observed_error_estimate, color = "blue", linewidth = 1) +
-			ggplot2::coord_cartesian(xlim = c(x_min, x_max)) +
+			ggplot2::coord_cartesian(xlim = x_limits) +
 			ggplot2::labs(
 				title = paste(title, "Null Samples of", ifelse(bart_machine$pred_type == "regression", "Pseudo-R^2's", "Misclassification Errors")),
 				x = paste("permutation samples\n pval =", round(pval, 3)),

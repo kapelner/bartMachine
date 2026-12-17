@@ -1,6 +1,6 @@
 ## Submission
 
-bartMachine 2.0.0. The Java engine is replaced by a C++ engine, as announced in 1.4.5. The package no longer needs Java, rJava or
+bartMachine 2.1.0. The Java engine is replaced by a C++ engine, as announced in 1.4.5. The package no longer needs Java, rJava or
 bartMachineJARs.
 
 * Imports: Rcpp instead of rJava and bartMachineJARs; randomForest and missForest are no longer needed. LinkingTo: Rcpp,
@@ -35,9 +35,9 @@ Local: 0 errors, 0 warnings, 1 note:
 bartMachine has 7 reverse dependencies on CRAN. Each was checked with `R CMD check` against bartMachine 1.4.5 and this version, and
 every function in them that calls bartMachine was also run directly, as most of their own checks do not reach it.
 
-| Package | 1.4.5 | 2.0.0 |
+| Package | 1.4.5 | 2.1.0 |
 |---|---|---|
-| bartMan | 1 ERROR (example of `mdsBart()` with a dbarts model) | the same; `extractTreeData()` fails on 2.0.0 (no check runs it) |
+| bartMan | 1 ERROR (example of `mdsBart()` with a dbarts model) | the same; `extractTreeData()` fails on 2.1.0 (no check runs it) |
 | bartXViz | OK | OK; `barps()` draws no intervals, as it reads the old column names (no check runs it) |
 | condvis2 | 1 WARNING | the same |
 | evalITR | 1 ERROR, 1 NOTE (vignettes that load a missing data file) | the same |
