@@ -1,6 +1,6 @@
 # Reference implementation of prediction from a file written by bartMachine::bart_machine_export() (format version 1,
 # see export_format.md). It uses base R only and reads nothing but the exported list: not bartMachine, not Java, not
-# the training data. It is the specification for the importer of bartMachine 2.0.0, and bartMachine's tests check
+# the training data. It is the specification for the importer of bartMachine >= 2.0, and bartMachine's tests check
 # that it reproduces predict(), bart_machine_get_posterior() and get_var_counts_over_chain() of the exported model.
 # It favours clarity over speed (one tree at a time, all rows at once).
 #

@@ -66,7 +66,7 @@ returned model and its \code{cv_stats}; use \code{k_cvs = c(2, 3)} when interval
 \item{folds_vec}{An integer vector of indices specifying which fold each observation belongs to.}
 
 \item{use_xoshiro}{if TRUE, use the Xoshiro256PlusPlus random number generator; if FALSE, use the legacy MersenneTwister
-random number generator (default is FALSE). Ignored from bartMachine 2.0.0, with a warning once per R session when set
+random number generator (default is FALSE). Ignored by bartMachine >= 2.0, with a warning once per R session when set
 to \code{TRUE} (see \code{\link{bartMachine}}).}
 
 \item{verbose}{Prints information about progress of the algorithm to the screen.}

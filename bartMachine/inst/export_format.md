@@ -1,7 +1,7 @@
 # The bartMachine export format, version 1
 
 `bart_machine_export(bart_machine, file)` (bartMachine 1.4.5) writes a fitted model to a file that a later bartMachine
-(2.0.0, whose engine is C++ instead of Java) can read to predict and summarise without refitting. This file is the
+(bartMachine >= 2.0, whose engine is C++ instead of Java) can read to predict and summarise without refitting. This file is the
 specification; `inst/export/reference_predictor.R` implements it in base R and the package's tests check that the
 implementation reproduces the model's `predict()`, `bart_machine_get_posterior()` and `get_var_counts_over_chain()`.
 
@@ -12,7 +12,7 @@ only: atomic vectors (with the factor, matrix and data-frame classes of base R),
 references, no S4 objects, no environments, no functions. Any R session can read it with `readRDS()`, without
 bartMachine or Java.
 
-Why `.rds` and not JSON or similar: the reader is an R package (2.0.0), which reads `.rds` with one base-R call. The
+Why `.rds` and not JSON or similar: the reader is an R package (bartMachine >= 2.0), which reads `.rds` with one base-R call. The
 doubles (split values, leaf values, sigma^2 draws) survive bit for bit, while JSON would need care with the
 decimal representation of doubles and with `NA` / `NaN`. The file is compact (binary and compressed) and needs no
 extra package (jsonlite, arrow, ...) either to write or to read. A reader outside R would need an rds parser, which is
@@ -126,7 +126,7 @@ A missing value is `NA` or `NaN` in the model matrix, whatever the missing-data 
 
 ### Trees
 
-The kept trees in flat arrays, the layout planned for the flat tree storage of the 2.0.0 engine.
+The kept trees in flat arrays, the layout planned for the flat tree storage of the bartMachine >= 2.0 engine.
 
 `trees$tree_start` is an integer vector of length `num_samples * num_trees + 1`. Tree `k = g * num_trees + m` (0-based),
 tree `m` of kept sample `g`, has its nodes at 0-based positions `tree_start[k], ..., tree_start[k + 1] - 1` of the node

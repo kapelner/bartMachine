@@ -1,4 +1,4 @@
-# Settings that bartMachine 2.0.0 ignores (use_xoshiro, the bartMachine.use_gpu option) or removes (the imputation
+# Settings that bartMachine >= 2.0 ignores (use_xoshiro, the bartMachine.use_gpu option) or removes (the imputation
 # arguments) warn once per session when set to a value other than their default; the models the package builds
 # internally do not warn.
 
@@ -19,12 +19,12 @@ warnings_of <- function(expr) {
   msgs
 }
 
-test_that("no warning about 2.0.0 at the default settings", {
+test_that("no warning about bartMachine >= 2.0 at the default settings", {
   forget_2_0_0_warnings()
   d <- cov_data()
   expect_no_warning(cov_fit(d$X, d$y))
   expect_no_warning(cov_fit(d$X, d$y, use_xoshiro = FALSE))
-  # options set to their default value do not warn either, nor do the settings 2.0.0 keeps
+  # options set to their default value do not warn either, nor do the settings bartMachine >= 2.0 keeps
   old <- options(bartMachine.use_gpu = TRUE)
   on.exit(options(old), add = TRUE)
   expect_no_warning(cov_fit(d$X, d$y, mem_cache_for_speed = FALSE, flush_indices_to_save_RAM = FALSE, serialize = TRUE))
@@ -33,10 +33,10 @@ test_that("no warning about 2.0.0 at the default settings", {
   expect_length(get("WARNED_IGNORED_FROM_2_0_0", envir = bartMachine:::bartMachine_globals), 0)
 })
 
-test_that("use_xoshiro = TRUE warns that 2.0.0 ignores it, once per session, and still works", {
+test_that("use_xoshiro = TRUE warns that bartMachine >= 2.0 ignores it, once per session, and still works", {
   forget_2_0_0_warnings()
   d <- cov_data()
-  expect_warning(m <- cov_fit(d$X, d$y, use_xoshiro = TRUE, seed = 1), "\"use_xoshiro = TRUE\" will be ignored from bartMachine 2.0.0", fixed = TRUE)
+  expect_warning(m <- cov_fit(d$X, d$y, use_xoshiro = TRUE, seed = 1), "\"use_xoshiro = TRUE\" will be ignored by bartMachine >= 2.0", fixed = TRUE)
   expect_true(m$use_xoshiro)
   expect_no_warning(m2 <- cov_fit(d$X, d$y, use_xoshiro = TRUE, seed = 1))
   expect_no_warning(build_bart_machine(d$X, d$y, num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 5,
@@ -47,12 +47,12 @@ test_that("use_xoshiro = TRUE warns that 2.0.0 ignores it, once per session, and
   expect_false(identical(get_sigsqs(m), get_sigsqs(m_mt)))
 })
 
-test_that("the bartMachine.use_gpu option set to FALSE warns that 2.0.0 ignores it, once per session", {
+test_that("the bartMachine.use_gpu option set to FALSE warns that bartMachine >= 2.0 ignores it, once per session", {
   forget_2_0_0_warnings()
   old <- options(bartMachine.use_gpu = FALSE)
   on.exit(options(old), add = TRUE)
   d <- cov_data()
-  expect_warning(cov_fit(d$X, d$y), "The option \"bartMachine.use_gpu\" will be ignored from bartMachine 2.0.0", fixed = TRUE)
+  expect_warning(cov_fit(d$X, d$y), "The option \"bartMachine.use_gpu\" will be ignored by bartMachine >= 2.0", fixed = TRUE)
   expect_no_warning(cov_fit(d$X, d$y))
 })
 
@@ -115,13 +115,13 @@ test_that("bartMachineCV's fold models use the generator of use_xoshiro, as the 
   expect_identical(unname(cv_mt$cv_stats[1, "oos_error"]), rmse_mt)
 })
 
-test_that("replace_missing_data_with_x_j_bar = TRUE warns that 2.0.0 removes it, once per session, and still works", {
+test_that("replace_missing_data_with_x_j_bar = TRUE warns that bartMachine >= 2.0 removes it, once per session, and still works", {
   forget_2_0_0_warnings()
   d <- cov_data()
   X <- d$X
   X[1:5, 1] <- NA
   expect_warning(m <- cov_fit(X, d$y, replace_missing_data_with_x_j_bar = TRUE),
-                 "\"replace_missing_data_with_x_j_bar = TRUE\" is deprecated and will be removed in bartMachine 2.0.0", fixed = TRUE)
+                 "\"replace_missing_data_with_x_j_bar = TRUE\" is deprecated and will be removed in bartMachine >= 2.0", fixed = TRUE)
   expect_true(m$replace_missing_data_with_x_j_bar)
   expect_false(anyNA(m$X))
   expect_no_warning(cov_fit(X, d$y, replace_missing_data_with_x_j_bar = TRUE))
@@ -130,7 +130,7 @@ test_that("replace_missing_data_with_x_j_bar = TRUE warns that 2.0.0 removes it,
   expect_no_warning(bartMachine:::bart_machine_duplicate(m))
 })
 
-test_that("impute_missingness_with_rf_impute = TRUE warns that 2.0.0 removes it, once per session, also from bartMachineCV", {
+test_that("impute_missingness_with_rf_impute = TRUE warns that bartMachine >= 2.0 removes it, once per session, also from bartMachineCV", {
   skip_if_not_installed("randomForest")
   skip_if_not_installed("missForest")
   forget_2_0_0_warnings()
@@ -138,7 +138,7 @@ test_that("impute_missingness_with_rf_impute = TRUE warns that 2.0.0 removes it,
   X <- d$X
   X[1:5, 1] <- NA
   expect_warning(m <- cov_fit(X, d$y, use_missing_data = TRUE, impute_missingness_with_rf_impute = TRUE),
-                 "\"impute_missingness_with_rf_impute = TRUE\" is deprecated and will be removed in bartMachine 2.0.0", fixed = TRUE)
+                 "\"impute_missingness_with_rf_impute = TRUE\" is deprecated and will be removed in bartMachine >= 2.0", fixed = TRUE)
   expect_true(paste0(colnames(X)[1], "_imp") %in% m$training_data_features)
   expect_length(predict(m, X[1:3, ]), 3)
   forget_2_0_0_warnings()
@@ -148,7 +148,7 @@ test_that("impute_missingness_with_rf_impute = TRUE warns that 2.0.0 removes it,
   expect_equal(sum(grepl("impute_missingness_with_rf_impute", msgs, fixed = TRUE)), 1L)
 })
 
-test_that("randomForest and missForest stay in Imports until 2.0.0, called with ::", {
+test_that("randomForest and missForest stay in Imports before bartMachine 2.0, called with ::", {
   desc <- utils::packageDescription("bartMachine")
   expect_true(grepl("randomForest", desc$Imports) && grepl("missForest", desc$Imports))
   #not attached to the namespace whole, so their exports (combine, margin, ...) cannot mask anything

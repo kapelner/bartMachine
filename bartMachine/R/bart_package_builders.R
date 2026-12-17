@@ -24,7 +24,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		interaction_constraints = NULL,
 		use_missing_data = FALSE,
 		covariates_to_permute = NULL, #PRIVATE
-		num_rand_samps_in_library = 10000, #DEPRECATED in 1.4.5 and ignored (the draws are made directly in Java); removed in 2.0.0
+		num_rand_samps_in_library = 10000, #DEPRECATED in 1.4.5 and ignored (the draws are made directly in Java); removed in bartMachine >= 2.0
 		use_missing_data_dummies_as_covars = FALSE,
 		replace_missing_data_with_x_j_bar = FALSE,
 		impute_missingness_with_rf_impute = FALSE,
@@ -79,7 +79,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
   assert_flag(dispersed_starts)
   assert_count(thin, positive = TRUE)
   assert_int(num_cuts, lower = 1, upper = 1e6, null.ok = TRUE)
-  #settings that bartMachine 2.0.0 ignores: a warning once per session (not for the models the package builds internally)
+  #settings that bartMachine >= 2.0 ignores: a warning once per session (not for the models the package builds internally)
   warn_settings_ignored_from_2_0_0(list(use_xoshiro = use_xoshiro,
     replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,
     impute_missingness_with_rf_impute = impute_missingness_with_rf_impute))
@@ -994,10 +994,10 @@ free_unused_java_objects_if_heap_filling = function(){
 }
 
 ##private: num_rand_samps_in_library is deprecated since 1.4.5 (the normal and chi-squared draws are made directly in Java
-##instead of from tables drawn in R) and will be removed in 2.0.0
+##instead of from tables drawn in R) and will be removed in bartMachine >= 2.0
 warn_num_rand_samps_in_library_deprecated = function(){
 	warning("\"num_rand_samps_in_library\" is deprecated and ignored: since bartMachine 1.4.5 the random draws are made directly ",
-		"instead of from tables of pre-drawn values. It will be removed in bartMachine 2.0.0.", call. = FALSE)
+		"instead of from tables of pre-drawn values. It will be removed in bartMachine >= 2.0.", call. = FALSE)
 }
 
 ##private: drops num_rand_samps_in_library from a list of arguments to be passed on, with the deprecation warning if it is there
@@ -1033,15 +1033,15 @@ drop_num_rand_samps_in_library = function(args){
 	args
 }
 
-##private: the settings that bartMachine 2.0.0 (the C++ engine) will ignore because they only mean something to the
+##private: the settings that bartMachine >= 2.0 (the C++ engine) will ignore because they only mean something to the
 ##Java engine, with their defaults. Setting one to another value warns (see warn_settings_ignored_from_2_0_0). An
 ##argument of build_bart_machine is listed by its name, an R option by its name with option = TRUE.
-##Not listed, because 2.0.0 still does what they ask for (see "Preparing users for 2.0.0" in FINISHED.md):
-##mem_cache_for_speed (the C++ sampler keeps the same per-node cache), flush_indices_to_save_RAM (2.0.0 keeps the
+##Not listed, because bartMachine >= 2.0 still does what they ask for (see "Preparing users for 2.0.0" in FINISHED.md):
+##mem_cache_for_speed (the C++ sampler keeps the same per-node cache), flush_indices_to_save_RAM (bartMachine >= 2.0 keeps the
 ##training rows of each node nowhere, and node_prediction_training_data_indices / get_projection_weights find them from
-##the training data instead, so they work for every model) and serialize (2.0.0 keeps saved models loadable).
+##the training data instead, so they work for every model) and serialize (bartMachine >= 2.0 keeps saved models loadable).
 ##To warn about one of them too, add it here, e.g. flush_indices_to_save_RAM = list(default = TRUE, reason = "...").
-##An entry with removed = TRUE is an argument 2.0.0 drops instead of ignoring: its warning says it is deprecated.
+##An entry with removed = TRUE is an argument bartMachine >= 2.0 drops instead of ignoring: its warning says it is deprecated.
 SETTINGS_IGNORED_FROM_2_0_0 = list(
 	use_xoshiro = list(default = FALSE,
 		reason = "its C++ engine has a single random number generator"),
@@ -1078,10 +1078,10 @@ warn_settings_ignored_from_2_0_0 = function(args){
 			paste0("\"", setting, " = ", deparse(value), "\"")
 		}
 		if (isTRUE(spec$removed)){
-			warning(described, " is deprecated and will be removed in bartMachine 2.0.0, as ", spec$reason, ". ",
+			warning(described, " is deprecated and will be removed in bartMachine >= 2.0, as ", spec$reason, ". ",
 				"It still works in this version. This warning is shown once per session.", call. = FALSE)
 		} else {
-			warning(described, " will be ignored from bartMachine 2.0.0, as ", spec$reason, ". It still works in this version. ",
+			warning(described, " will be ignored by bartMachine >= 2.0, as ", spec$reason, ". It still works in this version. ",
 				"This warning is shown once per session.", call. = FALSE)
 		}
 	}

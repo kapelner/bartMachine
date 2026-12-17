@@ -50,7 +50,7 @@ Wherever a change is not a correctness fix, results are bit-identical to 1.4.4 f
 The release also has some additions, listed in NEWS.md: `num_chains`, `dispersed_starts`, `thin`,
 `bart_machine_convergence_diagnostics()`, `num_cuts`, `alpha_cvs` and `loss_function` in `bartMachineCV()`, and
 `bart_machine_export()`. Models saved with `serialize = TRUE` by releases 1.3.4 to 1.4.4 load again. No argument was
-removed. Two imputation arguments are deprecated with a warning, ahead of bartMachine 2.0.0.
+removed. Two imputation arguments are deprecated with a warning, ahead of bartMachine >= 2.0.
 
 bartMachineJARs itself is not part of this submission: 1.2.4 is already on CRAN.
 

@@ -73,7 +73,7 @@ k_fold_cv = function(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...){
 	#we cannot afford the time sink of serialization during the grid search, so shut it off manually
 	args = drop_num_rand_samps_in_library(list(...))
 	args$serialize = FALSE
-	#the fold models (built internally below) all get these arguments: warn about settings 2.0.0 ignores once, here
+	#the fold models (built internally below) all get these arguments: warn about settings bartMachine >= 2.0 ignores once, here
 	warn_settings_ignored_from_2_0_0(args)
 
 	

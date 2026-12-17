@@ -1,4 +1,4 @@
-# bart_machine_export() writes a model to a neutral file (inst/export_format.md) that bartMachine 2.0.0 is to import.
+# bart_machine_export() writes a model to a neutral file (inst/export_format.md) that bartMachine >= 2.0 is to import.
 # The format is validated with the base-R reference predictor (inst/export/reference_predictor.R), which reads only the
 # exported file: it must reproduce predict(), bart_machine_get_posterior() and get_var_counts_over_chain() exactly.
 

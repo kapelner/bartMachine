@@ -2861,7 +2861,7 @@ versions and their order are a plan and may change; the file
 current state. New models will be optional: unless they are turned on, the
 package will keep fitting the model described in this article.
 
-\textbf{A new engine (2.0.0 and 2.1.0).} Version 2.0.0 replaces the
+\textbf{A new engine (version $\geq$ 2.0).} Version $\geq$ 2.0 replaces the
 \proglang{Java} engine with one in \proglang{C++}, so that neither
 \proglang{Java} nor its options are needed, and 2.1.0 moves most of the
 \proglang{R} code into it as well. The functions described here stay the
@@ -2869,7 +2869,7 @@ same. Two things will be lost. GPU prediction
 (Section~\ref{subsec:gpu}) is removed until it returns in version 3.1.0,
 as described below. Serialized models of version 1.x cannot be
 read, so models to keep should be saved with \code{bart\_machine\_export}
-(Section~\ref{subsec:persistence}), from which 2.0.0 is planned to import
+(Section~\ref{subsec:persistence}), from which bartMachine $\geq$ 2.0 is planned to import
 them.
 
 \textbf{More types of responses and questions (2.2.0 and 2.3.0).} Several

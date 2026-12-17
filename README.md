@@ -32,7 +32,7 @@ Recent News
 
 December, 2026
 
-v1.4.5 - the last release with the Java engine before the C++ port in 2.0.0. The MCMC sampler's grow, prune and change steps are corrected so it targets the BART posterior exactly. New features include several chains with `num_chains` (reproducible for any number of cores), `dispersed_starts`, `thin`, and convergence diagnostics with `bart_machine_convergence_diagnostics()` (R-hat, effective sample size, Geweke). The release also adds an optional split-point grid (`num_cuts`), better classification tuning in `bartMachineCV()` (Brier loss and a `k` grid of 0.5, 1, 2), and `bart_machine_export()` to carry models to 2.0.0. Models saved by 1.3.4 and later load again. Prediction, cross-validation and wide-data fits are faster, and many bugs are fixed, notably in cross-validation, the permutation tests and the σ² draws. See [NEWS](bartMachine/NEWS.md) for details.
+v1.4.5 - the last release with the Java engine before the C++ port in bartMachine >= 2.0. The MCMC sampler's grow, prune and change steps are corrected so it targets the BART posterior exactly. New features include several chains with `num_chains` (reproducible for any number of cores), `dispersed_starts`, `thin`, and convergence diagnostics with `bart_machine_convergence_diagnostics()` (R-hat, effective sample size, Geweke). The release also adds an optional split-point grid (`num_cuts`), better classification tuning in `bartMachineCV()` (Brier loss and a `k` grid of 0.5, 1, 2), and `bart_machine_export()` to carry models to bartMachine >= 2.0. Models saved by 1.3.4 and later load again. Prediction, cross-validation and wide-data fits are faster, and many bugs are fixed, notably in cross-validation, the permutation tests and the σ² draws. See [NEWS](bartMachine/NEWS.md) for details.
 
 v1.4.4 released - bug fixes (`calc_prediction_intervals()` works on a model loaded into a fresh R session), performance improvements (regression fits are about 1.5-2x faster and allocate about 85-90% less RAM) and more tests (98% coverage of the R code and much of the Java backend).
 
@@ -65,14 +65,14 @@ Setup Instructions
 To install the bartMachine package in R, you first need to install Java and rJava and configure your computer, then you 
 can install the package from CRAN or compile from source.
 
-**bartMachine 2.0.0 and later will not need Java.** 1.4.5 is the last release with the Java engine; 2.0.0 replaces it
+**bartMachine >= 2.0 will not need Java.** 1.4.5 is the last release with the Java engine; bartMachine >= 2.0 replaces it
 with a C++ engine, so it needs neither Java, rJava nor `options(java.parameters = ...)` (a `java.parameters` option that
 is set is ignored silently; memory is managed by R). Every 1.x release, this one included, still needs Java, rJava and
-`java.parameters` set before the package is loaded, as described below. Also ignored from 2.0.0: the `use_xoshiro`
-argument and the `bartMachine.use_gpu` option (2.0.0 has one random number generator and no GPU support); 1.4.5 warns
+`java.parameters` set before the package is loaded, as described below. Also ignored by bartMachine >= 2.0: the `use_xoshiro`
+argument and the `bartMachine.use_gpu` option (bartMachine >= 2.0 has one random number generator and no GPU support); 1.4.5 warns
 once per R session when either is set to a value other than its default. Models saved with `serialize = TRUE` by 1.x
-cannot be read by 2.0.0: write the models you want to keep with `bart_machine_export(bart_machine, file)` in 1.4.5,
-which saves them in a portable format that 2.0.0 is planned to import.
+cannot be read by bartMachine >= 2.0: write the models you want to keep with `bart_machine_export(bart_machine, file)` in 1.4.5,
+which saves them in a portable format that bartMachine >= 2.0 is planned to import.
 
 ### Install Java JDK (not the JRE)
 

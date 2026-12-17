@@ -3,13 +3,13 @@
 ##need a bump.
 BART_EXPORT_FORMAT_VERSION = 1L
 
-#' Export a Model to a Portable File (for bartMachine 2.0.0)
+#' Export a Model to a Portable File (for bartMachine >= 2.0)
 #'
 #' @description
 #' Writes everything needed to predict with a bartMachine model and to summarise it, without refitting, to a file in a
-#' documented format that does not use Java serialization. bartMachine 2.0.0 replaces the Java engine with a C++ engine
+#' documented format that does not use Java serialization. bartMachine >= 2.0 replaces the Java engine with a C++ engine
 #' and cannot read the Java objects that models built with \code{serialize = TRUE} carry; it is planned to read this
-#' file instead (\code{bart_machine_import}). Export the models you want to keep before upgrading to 2.0.0.
+#' file instead (\code{bart_machine_import}). Export the models you want to keep before upgrading to bartMachine >= 2.0.
 #'
 #' @details
 #' The file is an \code{.rds} file (see \code{\link{saveRDS}}) holding a list of plain R objects only (vectors, lists,

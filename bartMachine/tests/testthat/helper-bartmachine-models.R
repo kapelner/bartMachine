@@ -12,7 +12,7 @@ options(warn = 2)
 
 library(bartMachine)
 
-# the imputation arguments deprecated for 2.0.0 warn once per session when set to TRUE; under options(warn = 2) that
+# the imputation arguments deprecated for bartMachine >= 2.0 warn once per session when set to TRUE; under options(warn = 2) that
 # warning would fail whichever test sets one first, so mark it as shown. test-settings-ignored-from-2-0-0.R tests it.
 mark_imputation_deprecations_warned <- function() {
   globals <- bartMachine:::bartMachine_globals
