@@ -126,10 +126,13 @@
   both large sample sizes and high-dimensional data.
   This vignette updates the article published in the \emph{Journal of
   Statistical Software} \citep{bartMachine} to \pkg{bartMachine}
-  version 2.1.0: every example was rerun, and new sections cover
+  version 2.2.0: every example was rerun, and new sections cover
   multiple MCMC chains and convergence diagnostics, interaction
   constraints, reproducibility, saving and exporting models, and
-  comparing and using \pkg{bartMachine} with other packages.
+  comparing and using \pkg{bartMachine} with other packages. Version 2.2.0 adds
+  a sparse prior that learns which predictors matter, sampling of the leaf
+  prior's scale, warm starts, splits on sets of a factor's levels and searches
+  for hyperparameters.
 \end{abstract}
 
 \noindent\textbf{Keywords:} Bayesian, machine learning, statistical learning, non-parametric, \proglang{R}, \proglang{C++}.
@@ -155,7 +158,7 @@ This vignette was first published as \citet{bartMachine}, describing version 1.2
 %
 \begin{itemize}
 \item \textbf{A new engine.} In \pkg{bartMachine} $\geq 2.0$ the engine is written in \proglang{C++} and \proglang{Java} is no longer needed: there is nothing to install besides the package and no memory to set aside before loading it. Since version 2.1.0 all computation is done in the engine, and the \proglang{R} functions check their arguments, call it and shape the result. The model is the same: before its random number generator was replaced, the new engine reproduced the trees of the old one exactly, on 32 models that cover all settings. The package is now under the MIT license.
-\item \textbf{Speed.} The engine has been rewritten for speed and memory (Section~\ref{subsec:speed_and_parallelization}). Since version 2.1.0, every function that builds many models (cross-validation, the permutation tests, variable selection, and the averages over replicates) builds them in parallel.
+\item \textbf{Speed.} The engine has been rewritten for speed and memory (Section~\ref{subsec:speed_and_parallelization}); in version 2.2.0 a fit takes half to four fifths of the time of version 2.1.0. Since version 2.1.0, every function that builds many models (cross-validation, the permutation tests, variable selection, and the averages over replicates) builds them in parallel.
 \item \textbf{Corrected tests.} The omnibus test of \code{cov\_importance\_test} for regression, and \code{linearity\_test}, which uses it, rejected always in versions 1.4.2 to 2.0.0. Results of these two from those versions should be recomputed (Section~\ref{subsec:variable_effects}). Version 2.1.0 also corrects the tests of several covariates, which are now permuted as a unit, the covariate tests for classification, the counts and standard errors of \code{interaction\_investigator}, and, for data with factors, which predictors \code{interaction\_constraints} applies to.
 \item \textbf{Renamed arguments.} In version 2.1.0, arguments that mean the same got the same name in every function, e.g., \code{conf\_level}, \code{num\_replicates}, \code{num\_permutations}, \code{new\_data} and \code{num\_samples} (the number of posterior draws kept, formerly \code{num\_iterations\_after\_burn\_in}). The old names still work with a warning and will be errors in version 4.0.0.
 \item \textbf{Several MCMC chains and convergence diagnostics.} The number of chains, \code{num\_chains}, no longer has to equal the number of cores, and chains can start from trees drawn from the prior (\code{dispersed\_starts = TRUE}). The new function \code{bart\_machine\_convergence\_diagnostics} reports the split $\hat{R}$, the bulk and tail effective sample sizes \citep{Vehtari2021} and Geweke's \citeyearpar{Geweke1992} $z$-scores, and \code{print} and \code{summary} show the $\hat{R}$ of $\sigsq$ (Section~\ref{subsec:chains}).
@@ -353,7 +356,25 @@ results on every processor. Prediction passes blocks of 64 records down a
 tree at a time, and a cache lets \code{predict},
 \code{calc\_credible\_intervals}, \code{calc\_prediction\_intervals} and
 \code{bart\_machine\_get\_posterior} on the same data share one evaluation
-of the posterior. The timings in Figure~\ref{fig:time_plots} are from the
+of the posterior.
+
+Version 2.2.0 adds the following. The roots of all trees share one list of the
+records, and a fit reads \proglang{R}'s matrix of predictors instead of copying
+it, which saves about a third of the memory. Folds of
+cross-validation and permuted predictors derive their ranks from those of
+the data instead of sorting again, and a permutation copies only the columns
+it permutes. Whether a proposed leaf could be split further is settled by a
+few of its records instead of their list, which makes fits for data with ties
+(integers, rounded values and the dummies of factors) about twice as fast.
+Most trees keep their splits from one posterior sample to the next; their
+records are not routed again in predictions, and for the posterior mean of a
+regression model such a run of trees is replaced by one tree with averaged
+leaf values, so that \code{predict} takes a third of the time or less. The
+regression behind the prior of $\sigsq$ is computed once for all permuted
+responses, in blocks and on all cores. The engine has its own exponential and
+logarithm, so that a model with a given seed has the same numbers on every
+platform and processor. A fit takes 0.58 to 0.79 of the time of version 2.1.0 on one
+core, and 0.12 to 0.47 for data with ties. The timings in Figure~\ref{fig:time_plots} are from the
 original article (version 1.2.1) and are kept for the record; current
 versions are considerably faster.
 %
@@ -757,6 +778,14 @@ R> tapply(cv_stats[, "oos_error"], cv_stats[, "alpha"], min)
 \noindent The lowest out-of-sample RMSE at each value of $\alpha$ shows
 that the default wins on these data. Each additional value multiplies the
 number of models built (here 36 grid points instead of 18).
+
+For regression, settings that differ only in $(\nu, q)$ need not be built
+separately: since version 2.2.0 they share one model per fold, whose posterior
+draws are reweighted by the ratio of the priors of $\sigsq$, unless too few draws
+would count, which halves the time of the default grid; \code{share\_models = FALSE}
+builds every setting as before. With \code{cv\_chain\_share = 1/3}, the models that only compare
+settings have chains of a third of the length, and only the chosen model
+gets full chains.
 
 A grid grows quickly with the number of hyperparameters. Since version
 2.2.0, \code{bartMachineCV} can search the ranges of the values given
@@ -2153,8 +2182,11 @@ R> all.equal(predict(bm4, X), predict(bm1, X))
 The argument \code{seed} neither sets nor uses \proglang{R}'s seed. Without
 it, models get a random seed and differ from run to run, and the folds of
 cross-validation follow \code{set.seed}. Results for a given seed differ
-between versions 1.4.4, 1.4.5, 2.0.0 and 2.1.0, as each changed how some
-random numbers are drawn. From 2.0.0 to 2.1.0 only the functions listed above
+between versions 1.4.4, 1.4.5, 2.0.0, 2.1.0 and 2.2.0, as each changed how some
+random numbers are drawn. From 2.1.0 to 2.2.0 regression models of data without
+ties are the same up to the last digits; for classification, for data with ties
+and with interaction constraints other draws of the same posterior are made.
+Since 2.2.0 a model with a given seed is the same on every platform. From 2.0.0 to 2.1.0 only the functions listed above
 changed, and models for data with factors that use
 \code{missing\_indicators = TRUE} or \code{interaction\_constraints}, where
 errors were corrected.
@@ -2870,10 +2902,12 @@ we encourage the community to make innovations on this package.
 
 Since the original publication, the package has become much faster,
 gained several MCMC chains with numerical convergence diagnostics,
-interaction constraints, reproducible seeding on any number of cores,
-a \proglang{C++} engine that needs no other software, and portable model
+interaction constraints, reproducible seeding on any number of cores and
+platforms, a \proglang{C++} engine that needs no other software, and portable model
 export, and its models can
-be explored with \pkg{bartMan} and \pkg{bartXViz}.
+be explored with \pkg{bartMan} and \pkg{bartXViz}. Version 2.2.0 adds a
+sparse prior on the split variables, sampling of $k$, warm starts, splits on sets
+of levels and searches for hyperparameters, all as options.
 
 \section*{Replication}
 
@@ -2886,8 +2920,8 @@ under the MIT license (versions before 1.4.3 were released under the
 GPL-3). The results of the original article can be replicated via the
 scripts located in the \texttt{bart\_package\_paper} folder within the
 \texttt{git} repository. The output and figures of this vignette were
-produced with version 2.1.0 by the same code, with a \code{seed} for
-every model.
+produced with version 2.2.0 by the same code, with a \code{seed} for
+every model; the study of Section~\ref{sec:calibration} was run with version 2.1.0.
 
 \section*{Acknowledgments}
 

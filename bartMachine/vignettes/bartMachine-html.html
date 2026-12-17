@@ -282,10 +282,13 @@ future prediction. It is parallelized and capable of handling
 both large sample sizes and high-dimensional data.
 This vignette updates the article published in the <em>Journal of
 Statistical Software</em> <span class="citation" data-cites="bartMachine">(<a href="#ref-bartMachine" role="doc-biblioref">Kapelner and Bleich 2016</a>)</span> to <strong>bartMachine</strong>
-version 2.1.0: every example was rerun, and new sections cover
+version 2.2.0: every example was rerun, and new sections cover
 multiple MCMC chains and convergence diagnostics, interaction
 constraints, reproducibility, saving and exporting models, and
-comparing and using <strong>bartMachine</strong> with other packages.</p>
+comparing and using <strong>bartMachine</strong> with other packages. Version 2.2.0 adds
+a sparse prior that learns which predictors matter, sampling of the leaf
+prior’s scale, warm starts, splits on sets of a factor’s levels and searches
+for hyperparameters.</p>
 </div>
 </header>
 <nav id="TOC" role="doc-toc">
@@ -364,10 +367,13 @@ future prediction. It is parallelized and capable of handling
 both large sample sizes and high-dimensional data.
 This vignette updates the article published in the <em>Journal of
 Statistical Software</em> <span class="citation" data-cites="bartMachine">(<a href="#ref-bartMachine" role="doc-biblioref">Kapelner and Bleich 2016</a>)</span> to <strong>bartMachine</strong>
-version 2.1.0: every example was rerun, and new sections cover
+version 2.2.0: every example was rerun, and new sections cover
 multiple MCMC chains and convergence diagnostics, interaction
 constraints, reproducibility, saving and exporting models, and
-comparing and using <strong>bartMachine</strong> with other packages.</p>
+comparing and using <strong>bartMachine</strong> with other packages. Version 2.2.0 adds
+a sparse prior that learns which predictors matter, sampling of the leaf
+prior’s scale, warm starts, splits on sets of a factor’s levels and searches
+for hyperparameters.</p>
 <p><strong>Keywords:</strong> Bayesian, machine learning, statistical learning, non-parametric, <span class="sans-serif">R</span>, <span class="sans-serif">C++</span>.</p>
 <p><strong>How to cite:</strong> To cite <strong>bartMachine</strong> or this vignette, please cite the original article in the <em>Journal of Statistical Software</em>, <span class="citation" data-cites="bartMachine">Kapelner and Bleich (<a href="#ref-bartMachine" role="doc-biblioref">2016</a>)</span>, <a href="https://doi.org/10.18637/jss.v070.i04" class="uri">https://doi.org/10.18637/jss.v070.i04</a>. In <span class="sans-serif">R</span>, <code>citation("bartMachine")</code> gives the reference and its BibTeX entry.</p>
 <section id="introduction" class="level2">
@@ -382,7 +388,7 @@ comparing and using <strong>bartMachine</strong> with other packages.</p>
 <p>This vignette was first published as <span class="citation" data-cites="bartMachine">Kapelner and Bleich (<a href="#ref-bartMachine" role="doc-biblioref">2016</a>)</span>, describing version 1.2.1. All of the examples below were rerun with version 2.2.0, so their output and figures differ from the published article: partly because of Monte Carlo variation, and partly because of the changes listed here. The package’s <code>NEWS.md</code> file has the full record.</p>
 <ul>
 <li><p><strong>A new engine.</strong> In <strong>bartMachine</strong> <span class="math inline">\(\geq 2.0\)</span> the engine is written in <span class="sans-serif">C++</span> and <span class="sans-serif">Java</span> is no longer needed: there is nothing to install besides the package and no memory to set aside before loading it. Since version 2.1.0 all computation is done in the engine, and the <span class="sans-serif">R</span> functions check their arguments, call it and shape the result. The model is the same: before its random number generator was replaced, the new engine reproduced the trees of the old one exactly, on 32 models that cover all settings. The package is now under the MIT license.</p></li>
-<li><p><strong>Speed.</strong> The engine has been rewritten for speed and memory (Section <a href="#subsec-speed_and_parallelization">3.1</a>). Since version 2.1.0, every function that builds many models (cross-validation, the permutation tests, variable selection, and the averages over replicates) builds them in parallel.</p></li>
+<li><p><strong>Speed.</strong> The engine has been rewritten for speed and memory (Section <a href="#subsec-speed_and_parallelization">3.1</a>); in version 2.2.0 a fit takes half to four fifths of the time of version 2.1.0. Since version 2.1.0, every function that builds many models (cross-validation, the permutation tests, variable selection, and the averages over replicates) builds them in parallel.</p></li>
 <li><p><strong>Corrected tests.</strong> The omnibus test of <code>cov_importance_test</code> for regression, and <code>linearity_test</code>, which uses it, rejected always in versions 1.4.2 to 2.0.0. Results of these two from those versions should be recomputed (Section <a href="#subsec-variable_effects">4.7</a>). Version 2.1.0 also corrects the tests of several covariates, which are now permuted as a unit, the covariate tests for classification, the counts and standard errors of <code>interaction_investigator</code>, and, for data with factors, which predictors <code>interaction_constraints</code> applies to.</p></li>
 <li><p><strong>Renamed arguments.</strong> In version 2.1.0, arguments that mean the same got the same name in every function, e.g., <code>conf_level</code>, <code>num_replicates</code>, <code>num_permutations</code>, <code>new_data</code> and <code>num_samples</code> (the number of posterior draws kept, formerly <code>num_iterations_after_burn_in</code>). The old names still work with a warning and will be errors in version 4.0.0.</p></li>
 <li><p><strong>Several MCMC chains and convergence diagnostics.</strong> The number of chains, <code>num_chains</code>, no longer has to equal the number of cores, and chains can start from trees drawn from the prior (<code>dispersed_starts = TRUE</code>). The new function <code>bart_machine_convergence_diagnostics</code> reports the split <span class="math inline">\(\hat{R}\)</span>, the bulk and tail effective sample sizes <span class="citation" data-cites="Vehtari2021">(<a href="#ref-Vehtari2021" role="doc-biblioref">Vehtari et al. 2021</a>)</span> and Geweke’s <span class="citation" data-cites="Geweke1992">(<a href="#ref-Geweke1992" role="doc-biblioref">1992</a>)</span> <span class="math inline">\(z\)</span>-scores, and <code>print</code> and <code>summary</code> show the <span class="math inline">\(\hat{R}\)</span> of <span class="math inline">\(\sigma^2\)</span> (Section <a href="#subsec-chains">4.4</a>).</p></li>
@@ -549,7 +555,24 @@ results on every processor. Prediction passes blocks of 64 records down a
 tree at a time, and a cache lets <code>predict</code>,
 <code>calc_credible_intervals</code>, <code>calc_prediction_intervals</code> and
 <code>bart_machine_get_posterior</code> on the same data share one evaluation
-of the posterior. The timings in Figure <a href="#fig-time_plots">1</a> are from the
+of the posterior.</p>
+<p>Version 2.2.0 adds the following. The roots of all trees share one list of the
+records, and a fit reads <span class="sans-serif">R</span>’s matrix of predictors instead of copying
+it, which saves about a third of the memory. Folds of
+cross-validation and permuted predictors derive their ranks from those of
+the data instead of sorting again, and a permutation copies only the columns
+it permutes. Whether a proposed leaf could be split further is settled by a
+few of its records instead of their list, which makes fits for data with ties
+(integers, rounded values and the dummies of factors) about twice as fast.
+Most trees keep their splits from one posterior sample to the next; their
+records are not routed again in predictions, and for the posterior mean of a
+regression model such a run of trees is replaced by one tree with averaged
+leaf values, so that <code>predict</code> takes a third of the time or less. The
+regression behind the prior of <span class="math inline">\(\sigma^2\)</span> is computed once for all permuted
+responses, in blocks and on all cores. The engine has its own exponential and
+logarithm, so that a model with a given seed has the same numbers on every
+platform and processor. A fit takes 0.58 to 0.79 of the time of version 2.1.0 on one
+core, and 0.12 to 0.47 for data with ties. The timings in Figure <a href="#fig-time_plots">1</a> are from the
 original article (version 1.2.1) and are kept for the record; current
 versions are considerably faster.
 Figure <a href="#fig-time_plots">1</a> displays model creation speeds for
@@ -2354,6 +2377,13 @@ smaller trees:</p>
 <p>The lowest out-of-sample RMSE at each value of <span class="math inline">\(\alpha\)</span> shows
 that the default wins on these data. Each additional value multiplies the
 number of models built (here 36 grid points instead of 18).</p>
+<p>For regression, settings that differ only in <span class="math inline">\((\nu, q)\)</span> need not be built
+separately: since version 2.2.0 they share one model per fold, whose posterior
+draws are reweighted by the ratio of the priors of <span class="math inline">\(\sigma^2\)</span>, unless too few draws
+would count, which halves the time of the default grid; <code>share_models = FALSE</code>
+builds every setting as before. With <code>cv_chain_share = 1/3</code>, the models that only compare
+settings have chains of a third of the length, and only the chosen model
+gets full chains.</p>
 <p>A grid grows quickly with the number of hyperparameters. Since version
 2.2.0, <code>bartMachineCV</code> can search the ranges of the values given
 instead, with a fixed amount of work: <code>search = "random"</code> draws
@@ -20721,8 +20751,11 @@ build the model with another <code>seed</code>. For instance, using the Friedman
 <p>The argument <code>seed</code> neither sets nor uses <span class="sans-serif">R</span>’s seed. Without
 it, models get a random seed and differ from run to run, and the folds of
 cross-validation follow <code>set.seed</code>. Results for a given seed differ
-between versions 1.4.4, 1.4.5, 2.0.0 and 2.1.0, as each changed how some
-random numbers are drawn. From 2.0.0 to 2.1.0 only the functions listed above
+between versions 1.4.4, 1.4.5, 2.0.0, 2.1.0 and 2.2.0, as each changed how some
+random numbers are drawn. From 2.1.0 to 2.2.0 regression models of data without
+ties are the same up to the last digits; for classification, for data with ties
+and with interaction constraints other draws of the same posterior are made.
+Since 2.2.0 a model with a given seed is the same on every platform. From 2.0.0 to 2.1.0 only the functions listed above
 changed, and models for data with factors that use
 <code>missing_indicators = TRUE</code> or <code>interaction_constraints</code>, where
 errors were corrected.</p>
@@ -23024,7 +23057,7 @@ versions and their order are a plan and may change; the file
 <code>ROADMAP.md</code> in the repository of the package has the details and the
 current state. New models will be optional: unless they are turned on, the
 package will keep fitting the model described in this article.</p>
-<p><strong>More types of responses and questions (2.3.0 and 2.4.0).</strong> Several
+<p><strong>More types of responses and questions (2.3.0).</strong> Several
 extensions can be built on the models that exist today:</p>
 <ul>
 <li><p>causal effects of a treatment, with credible intervals for average and individual effects <span class="citation" data-cites="Hill2011">(<a href="#ref-Hill2011" role="doc-biblioref">Hill 2011</a>)</span>;</p></li>
@@ -23043,16 +23076,16 @@ version. BART chains mix slowly (Section <a href="#subsec-chains">4.4</a>), so 
 split value a little <span class="citation" data-cites="Pratola2016">(<a href="#ref-Pratola2016" role="doc-biblioref">Pratola 2016</a>)</span> or draw it in proportion to its likelihood. They mixed better per iteration but not per second.
 We have no plans for particle Gibbs samplers <span class="citation" data-cites="Lakshminarayanan2015">(<a href="#ref-Lakshminarayanan2015" role="doc-biblioref">Lakshminarayanan, Roy, and Teh 2015</a>)</span>: after a start with trees grown from the root
 <span class="citation" data-cites="He2019 He2023">(<a href="#ref-He2019" role="doc-biblioref">He, Yalov, and Hahn 2019</a>; <a href="#ref-He2023" role="doc-biblioref">He and Hahn 2023</a>)</span>, runs 80 times as long lowered the RMSE by no more than 5%.</p>
-<p><strong>Models with a second set of trees (2.5.0).</strong> Heteroskedastic BART
+<p><strong>Models with a second set of trees (2.3.0).</strong> Heteroskedastic BART
 <span class="citation" data-cites="Pratola2020">(<a href="#ref-Pratola2020" role="doc-biblioref">Pratola et al. 2020</a>)</span> models the variance of the noise by its own trees. With
 a single <span class="math inline">\(\sigma^2\)</span>, prediction intervals are too wide where the noise is low
 and too narrow where it is high. Bayesian causal forests
 <span class="citation" data-cites="Hahn2020">(<a href="#ref-Hahn2020" role="doc-biblioref">Hahn, Murray, and Carvalho 2020</a>)</span> use separate trees for the effect of a treatment.</p>
-<p><strong>Other kinds of trees (3.0.0).</strong> The last group changes the trees
+<p><strong>Other kinds of trees (2.4.0).</strong> The last group changes the trees
 themselves: log-linear trees for counts and for many classes
 <span class="citation" data-cites="Murray2021">(<a href="#ref-Murray2021" role="doc-biblioref">Murray 2021</a>)</span> and, as a research project, soft splits
 <span class="citation" data-cites="Linero2018soft">(<a href="#ref-Linero2018soft" role="doc-biblioref">Linero and Yang 2018</a>)</span>, which suit smooth functions better.</p>
-<p><strong>GPUs of all major vendors (3.1.0).</strong> Prediction passes every record
+<p><strong>GPUs of all major vendors (2.5.0).</strong> Prediction passes every record
 down every tree of every posterior draw, which suits a graphics processing
 unit (GPU). The package has no GPU support at present. We plan to add it
 with the aim of supporting NVIDIA, AMD, Intel and Apple devices. The GPU code
@@ -23071,7 +23104,7 @@ runs in parallel is whole chains, for which a CPU with several cores is
 well suited. For very large data sets a sampler designed for a GPU reports
 large gains <span class="citation" data-cites="Petrillo2024">(<a href="#ref-Petrillo2024" role="doc-biblioref">Petrillo 2024</a>)</span>, and we will examine whether that is
 worthwhile.</p>
-<p><strong>Other languages (4.0.0).</strong> The engine does not depend on
+<p><strong>Other languages (2.5.0).</strong> The engine does not depend on
 <span class="sans-serif">R</span>. Since version 2.1.0 it holds everything that is computed, and the
 repository has a <span class="sans-serif">C++</span> and a <span class="sans-serif">C</span> interface to it. On top of
 these we plan packages for <span class="sans-serif">Python</span> (first), <span class="sans-serif">JavaScript</span>,
@@ -23089,10 +23122,12 @@ hope we have provided organized, well-documented open-source code and
 we encourage the community to make innovations on this package.</p>
 <p>Since the original publication, the package has become much faster,
 gained several MCMC chains with numerical convergence diagnostics,
-interaction constraints, reproducible seeding on any number of cores,
-a <span class="sans-serif">C++</span> engine that needs no other software, and portable model
+interaction constraints, reproducible seeding on any number of cores and
+platforms, a <span class="sans-serif">C++</span> engine that needs no other software, and portable model
 export, and its models can
-be explored with <strong>bartMan</strong> and <strong>bartXViz</strong>.</p>
+be explored with <strong>bartMan</strong> and <strong>bartXViz</strong>. Version 2.2.0 adds a
+sparse prior on the split variables, sampling of <span class="math inline">\(k\)</span>, warm starts, splits on sets
+of levels and searches for hyperparameters, all as options.</p>
 </section>
 <section id="replication" class="level2 unnumbered">
 <h2 class="unnumbered">Replication</h2>
@@ -23105,8 +23140,8 @@ under the MIT license (versions before 1.4.3 were released under the
 GPL-3). The results of the original article can be replicated via the
 scripts located in the <code>bart_package_paper</code> folder within the
 <code>git</code> repository. The output and figures of this vignette were
-produced with version 2.1.0 by the same code, with a <code>seed</code> for
-every model.</p>
+produced with version 2.2.0 by the same code, with a <code>seed</code> for
+every model; the study of Section <a href="#sec-calibration">6</a> was run with version 2.1.0.</p>
 </section>
 <section id="acknowledgments" class="level2 unnumbered">
 <h2 class="unnumbered">Acknowledgments</h2>
