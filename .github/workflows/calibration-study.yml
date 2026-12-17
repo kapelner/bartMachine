@@ -174,8 +174,10 @@ jobs:
         if: ${{ always() && hashFiles('calibration-report.md') != '' }}
         run: cp calibration-report.md calibration/REPORT.md
 
-      # One open pull request at a time, on a fixed branch: later runs update it until it is merged, and the next run
-      # after a merge opens a new one. It is updated even when the gate fails (the run itself still goes red). Needs
+      # One open pull request at a time per base branch, on a fixed branch for that base (calibration-report-master,
+      # calibration-report-v2.0.0, ...): later runs update it until it is merged, and the next run after a merge opens
+      # a new one. A branch shared between bases would hold a report commit from the other base, and the pull request
+      # step would fail on it. It is updated even when the gate fails (the run itself still goes red). Needs
       # the repository setting Settings > Actions > General > "Allow GitHub Actions to create and approve pull
       # requests". Pull requests opened with GITHUB_TOKEN don't trigger other workflows, so no checks run on it.
       - name: Open or update the report pull request
@@ -183,7 +185,7 @@ jobs:
         uses: peter-evans/create-pull-request@v8
         with:
           add-paths: calibration/REPORT.md
-          branch: calibration-report
+          branch: calibration-report-${{ github.ref_name }}
           delete-branch: true
           commit-message: "Calibration report for ${{ github.sha }}"
           title: "Calibration report (${{ steps.report.outcome == 'success' && 'gate passed' || 'gate FAILED or fits failed' }})"

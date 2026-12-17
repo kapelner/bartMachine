@@ -14,6 +14,7 @@ usage() {
 usage: scripts/dev/run <task> [arguments]
 
   checks                      static checks of the C++ sources (scripts/check_*.py, their own tests, unity build safety)
+                              and that the version in DESCRIPTION is copied everywhere (scripts/sync_version.py)
   build                       compile the package from a copy into a throw-away library, for compiler errors only
   install LIB [REF]           install into the private library LIB (the working tree, or the commit REF)
   test [FILE...]              the R tests (all, or the named files in bartMachine/tests/testthat); uses the package in
@@ -62,6 +63,7 @@ case "$task" in
       [ -f "$c" ] || continue
       python3 "$c" || failed="$failed $(basename "$c")"
     done
+    [ -f scripts/sync_version.py ] && { python3 scripts/sync_version.py --check || failed="$failed sync_version.py"; }
     "$slot" scripts/check_unity_build_safety.sh > /dev/null || failed="$failed check_unity_build_safety.sh"
     if [ -z "$failed" ]; then result "checks ok"; else result "checks fail$failed"; exit 1; fi ;;
 
