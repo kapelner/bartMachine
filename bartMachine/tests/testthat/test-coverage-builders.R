@@ -207,10 +207,10 @@ test_that("the estimate of sigma^2 imputes column means and drops predictors wit
   X <- cbind(runif(30), rnorm(30), NA_real_)
   X[3:7, 1] <- NA
   y <- rnorm(30) + X[, 2]
-  ours <- bartMachine:::bart_prior_variance_cpp(X, y, list(s_sq_y = "mse", impute = TRUE))
+  ours <- bartMachine:::bart_prior_variance_cpp(X, y, list(s_sq_y = "mse", impute = TRUE), 2)
   x1 <- ifelse(is.na(X[, 1]), mean(X[, 1], na.rm = TRUE), X[, 1])
   expect_equal(ours, var(residuals(lm(y ~ x1 + X[, 2]))) / diff(range(y))^2)
-  expect_error(bartMachine:::bart_prior_variance_cpp(X, y, list(s_sq_y = "mse", impute = FALSE)), "enough full records")
+  expect_error(bartMachine:::bart_prior_variance_cpp(X, y, list(s_sq_y = "mse", impute = FALSE), 1), "enough full records")
 })
 
 test_that("build_bart_machine_cv validates its inputs", {

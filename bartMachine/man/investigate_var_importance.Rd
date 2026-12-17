@@ -40,6 +40,7 @@ Higher values allow for more space if the covariate names are long. Note that ma
 Invisibly, returns a list with the following components:
 \item{avg_var_props}{The average variable inclusion proportions for each variable\cr (across \code{num_replicates})}
 \item{sd_var_props}{The standard deviation of the variable inclusion proportions for each variable (across \code{num_replicates})}
+\item{split_probs}{If \code{bart_machine} was built with \code{sparse = TRUE}: the posterior means of the split probabilities of each variable in this model, in the same order}
 }
 \description{
 Explore the variable inclusion proportions for a BART model to learn about the relative influence of the different covariates. This function includes an option to generate a plot of the variable inclusion proportions.

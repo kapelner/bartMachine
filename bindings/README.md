@@ -24,4 +24,4 @@ opposite values: in C++ `true` means go on, in C anything but 0 means stop.
 Models are saved in a format of their own (`BartModel::serialize()`, `bart_save()`), which every language reads alike.
 
 The tests are in `cpp_tests/`: `test_c_interface.c` (C99), `test_from_python.py` (the C interface from Python's ctypes), `test_pybind.cpp` (the C++
-interface through pybind11), and a fuzzer for damaged model files. Packages for the languages are planned for version 4.0.0 (`ROADMAP.md`).
+interface through pybind11), and a fuzzer for damaged model files. Packages for the languages are planned under 2.5.0 in `ROADMAP.md`, each with its own version number.

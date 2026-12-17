@@ -3146,7 +3146,7 @@
      "keeps_estimator": "no",
      "applies_at_bartmachine_sizes": "unknown",
      "confidence": "medium",
-     "suggested_action": "Do not adopt now. Reconsider only as an opt-in for very large n, for example with the GPU backend of 3.1.0, after the exact changes above.",
+     "suggested_action": "Do not adopt now. Reconsider only as an opt-in for very large n, for example with the GPU backend of 2.5.0, after the exact changes above.",
      "id": "node-statistics#local-20261217.5"
     }
    ],
@@ -3854,7 +3854,7 @@
      "methods": [
       "dynamic-job-queue"
      ],
-     "relevance": "Proposes moves for all trees in parallel but accepts them in sequence; relevant to the GPU item of ROADMAP 3.1.0, not to chains on CPUs",
+     "relevance": "Proposes moves for all trees in parallel but accepts them in sequence; relevant to the GPU item of ROADMAP 2.5.0, not to chains on CPUs",
      "last_seen": "2026-12-17"
     },
     {
@@ -4095,7 +4095,7 @@
     {
      "query": "https://arxiv.org/abs/2410.23244",
      "where": "arxiv",
-     "result": "v3 of 2026-11-07, up to 500x on a GPU (bartz); a GPU sampler is in ROADMAP 3.1.0",
+     "result": "v3 of 2026-11-07, up to 500x on a GPU (bartz); a GPU sampler is in ROADMAP 2.5.0",
      "date": "2026-12-17"
     },
     {
@@ -8189,7 +8189,7 @@
       "bayesian-backfitting",
       "mh-grow-prune-change"
      ],
-     "relevance": "Reference for a GPU sampler (roadmap 3.1.0) and a speed comparison at large n; Python code, so nothing to copy directly.",
+     "relevance": "Reference for a GPU sampler (roadmap 2.5.0) and a speed comparison at large n; Python code, so nothing to copy directly.",
      "last_seen": "2026-12-17"
     },
     {
@@ -8283,7 +8283,7 @@
      "methods": [
       "bayesian-backfitting"
      ],
-     "relevance": "GPL, not to be copied; soft trees are a different model, useful only as a reference for roadmap 3.0.0.",
+     "relevance": "GPL, not to be copied; soft trees are a different model, useful only as a reference for roadmap 2.4.0.",
      "last_seen": "2026-12-17"
     },
     {

@@ -67,7 +67,9 @@
 #   --competitor-reps replicates of each n) and in the repository bench-* components (the first 5 folds of bench-small
 #   and bench-letters, 3 of bench-large, all of bench-highdim and bench-missing; see competitors.R), recording
 #   rmse_f_<pkg> / rmse_<pkg>, rel_rmse_<pkg> (bartMachine's RMSE / the package's), cov_ci_f_<pkg>, width_ci_<pkg>, cov_pi_y_<pkg>,
-#   width_pi_<pkg>, cov_ci_p_<pkg>, width_ci_p_<pkg>, brier_<pkg>, log_loss_<pkg>, ece_<pkg> and secs_<pkg> (bartMachine's own time: secs_bartmachine).
+#   width_pi_<pkg>, cov_ci_p_<pkg>, width_ci_p_<pkg>, brier_<pkg>, log_loss_<pkg>, ece_<pkg>, secs_<pkg> and mem_<pkg>, the
+#   fit's peak memory in MB, mem_r_<pkg> its part in R's heap, cpu_<pkg> and model_mb_<pkg> (see competitors.R; bartMachine's own:
+#   secs_bartmachine, mem_bartmachine, cpu_bartmachine, mem_r_bartmachine, model_mb_bartmachine).
 #   A package that fails records error_<pkg> and the shard carries on. --competitors none turns them off; a comma list
 #   picks some. Reported only, never gated. Not run in sbc or the downloaded collections (cost).
 #   <component>-cv shards (any component above that has competitors) fit bartMachineCV instead, tuned by 5-fold
@@ -120,7 +122,8 @@ CONV_ROWS <- 20L  # training rows at which the between-chain diagnostics check f
 FOLDS <- as.integer(Sys.getenv("BART_STUDY_FOLDS", "10"))  # lower it only for smoke tests
 
 script_file <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])
-source(file.path(dirname(normalizePath(script_file)), "competitors.R"))
+CALIBRATION_DIR <- dirname(normalizePath(script_file))  # also where competitors.R's mem_probe() finds mem_probe.R
+source(file.path(CALIBRATION_DIR, "competitors.R"))
 competitors <- if (competitor_arg == "none") character() else if (competitor_arg == "all") COMPETITORS else
   strsplit(competitor_arg, ",")[[1]]
 competitors_here <- competitors_for(component, competitors)
@@ -287,10 +290,12 @@ run_simulation <- function(dgp) {
     # sampling and their intervals are computed outside the timer)
     run_comp <- r <= competitor_reps && length(competitors_here)
     if (sim_part != "classification") {
+      meter0_bm <- meter_start()  # CPU seconds of the fit, as for the competitors (competitors.R)
       t_bm <- elapsed()
       m <- fit_bart(X, y, seed)
       invisible(bart_machine_get_posterior(m, X_test))
       secs_bm <- elapsed() - t_bm
+      met_bm <- meter_stop(meter0_bm)
       pred <- predict(m, X_test)
       ci <- calc_credible_intervals(m, X_test)
       pi <- calc_prediction_intervals(m, X_test)
@@ -306,7 +311,9 @@ run_simulation <- function(dgp) {
         cov_ci_f = mean(f_test >= ci[, 1] & f_test <= ci[, 2]), cov_pi_y = mean(covered),
         width_ci = mean(ci[, 2] - ci[, 1]), width_pi = mean(pi[, 2] - pi[, 1]),
         cov_ci_f_ranger = mean(f_test >= ranger_int[, 1] & f_test <= ranger_int[, 2], na.rm = TRUE),
-        width_ci_ranger = mean(ranger_int[, 2] - ranger_int[, 1], na.rm = TRUE), secs_bartmachine = secs_bm)
+        width_ci_ranger = mean(ranger_int[, 2] - ranger_int[, 1], na.rm = TRUE), secs_bartmachine = secs_bm,
+        cpu_bartmachine = met_bm$cpu,
+        model_mb_bartmachine = model_size_mb("bartMachine", m))
       metrics <- c(metrics, convergence_metrics(m), bartMachine_test_convergence(m, X_test))
       if (is.function(dgp$sd)) {
         # coverage where the true noise is low / middling / high; a single sigma over-covers the first, under-covers the last
@@ -314,8 +321,12 @@ run_simulation <- function(dgp) {
         for (lvl in levels(tercile)) metrics[[paste0("cov_pi_y_", lvl)]] <- mean(covered[tercile == lvl])
       }
       record(regression_setting, n, r, metrics)
+      # peak memory (competitors.R's mem_probe, a fresh process per fit): first replicate only, every package alike
+      probe <- run_comp && r == 1
+      if (probe) record(regression_setting, n, r,
+        probe_metrics(mem_probe("bartMachine", X, y, X_test, seed, "regression", cores), "bartmachine"))
       if (run_comp) record(regression_setting, n, r, competitor_regression(X, y, X_test, y_test, seed, cores, rmse(pred),
-        truth = f_test, packages = competitors_here))
+        truth = f_test, packages = competitors_here, probe = probe))
       rm(m)
     }
     if (sim_part == "regression") { gc(verbose = FALSE); next }
@@ -330,18 +341,24 @@ run_simulation <- function(dgp) {
       p_true <- plogis(2 * z(f) + b); p_true_test <- plogis(2 * z(f_test) + b)
       yc <- factor(rbinom(n, 1, p_true), levels = 0:1); yc_test <- rbinom(n_test, 1, p_true_test)
       if (length(unique(yc)) < 2) next  # a training sample with one class cannot be fit
+      meter0_bm <- meter_start()  # CPU seconds of the fit, as for the competitors (competitors.R)
       t_bm <- elapsed()
       mc <- fit_bart(X, yc, seed)
       p_bm <- prob_of_one(mc, X_test)
       secs_bm <- elapsed() - t_bm
+      met_bm <- meter_stop(meter0_bm)
       ci_p <- ci_of_prob_of_one(mc, X_test)
       record(setting, n, r, list(cov_ci_p = mean(p_true_test >= ci_p[, 1] & p_true_test <= ci_p[, 2]),
         width_ci_p = mean(ci_p[, 2] - ci_p[, 1])))
       record(setting, n, r, c(classification_metrics(p_bm, yc_test, mean(yc == "1"), p_true_test,
-        ranger_prob_of_one(X, yc, X_test, seed)), secs_bartmachine = secs_bm, convergence_metrics(mc),
+        ranger_prob_of_one(X, yc, X_test, seed)), secs_bartmachine = secs_bm, cpu_bartmachine = met_bm$cpu,
+        model_mb_bartmachine = model_size_mb("bartMachine", mc), convergence_metrics(mc),
         bartMachine_test_convergence(mc, X_test)))
+      probe <- run_comp && r == 1
+      if (probe) record(setting, n, r, probe_metrics(mem_probe("bartMachine", X, yc, X_test, seed, "classification", cores),
+        "bartmachine"))
       if (run_comp) record(setting, n, r, competitor_classification(X, as.integer(yc == "1"), X_test, yc_test, seed, cores,
-        packages = competitors_here, p_true = p_true_test))
+        packages = competitors_here, p_true = p_true_test, probe = probe))
       rm(mc)
     }
     gc(verbose = FALSE)
@@ -435,10 +452,12 @@ cv_regression <- function(name, X, y, use_missing_data = FALSE) {
     # (none of them handles missing values); bartMachine's own missing-data handling is measured separately below
     X_bm_tr <- if (use_missing_data) base$train else X[tr, , drop = FALSE]
     X_bm_te <- if (use_missing_data) base$new else X[!tr, , drop = FALSE]
+    meter0_bm <- meter_start()  # CPU seconds of the fit, as for the competitors (competitors.R)
     t_bm <- elapsed()  # fit plus one set of test-set posterior draws, as the competitors are timed
     m <- fit_bart(X_bm_tr, y[tr], 700000L + k)
     invisible(bart_machine_get_posterior(m, X_bm_te))
     secs_bm <- elapsed() - t_bm
+    met_bm <- meter_stop(meter0_bm)
     pred <- predict(m, X_bm_te); pi <- calc_prediction_intervals(m, X_bm_te)
     lm_pred <- lm_predict(base$train, y[tr], base$new)
     rf_pred <- predict(randomForest(base$train, y[tr]), base$new)
@@ -446,7 +465,8 @@ cv_regression <- function(name, X, y, use_missing_data = FALSE) {
     rmse <- function(a) sqrt(mean((a - y[!tr])^2))
     metrics <- list(rel_rmse_lm = rmse(pred) / rmse(lm_pred), rel_rmse_rf = rmse(pred) / rmse(rf_pred),
       rel_rmse_ranger = rmse(pred) / rmse(ranger_pred), cov_pi_y = mean(y[!tr] >= pi[, 1] & y[!tr] <= pi[, 2]),
-      secs_bartmachine = secs_bm)
+      secs_bartmachine = secs_bm, cpu_bartmachine = met_bm$cpu,
+        model_mb_bartmachine = model_size_mb("bartMachine", m))
     metrics <- c(metrics, convergence_metrics(m), bartMachine_test_convergence(m, X_bm_te))
     if (use_missing_data) {
       # the value of bartMachine's missing-data handling: the same model fit on the raw data with use_missing_data
@@ -485,12 +505,16 @@ cv_classification <- function(name, X, y, use_missing_data = FALSE) {
     base <- if (use_missing_data) impute_means(X_mm[tr, , drop = FALSE], X_mm[!tr, , drop = FALSE])
       else list(train = X[tr, , drop = FALSE], new = X[!tr, , drop = FALSE])
     y01_te <- as.integer(y[!tr] == "1")
+    meter0_bm <- meter_start()  # CPU seconds of the fit, as for the competitors (competitors.R)
     t_bm <- elapsed()
     m <- fit_bart(base$train, y[tr], 800000L + k)
     p_bm <- prob_of_one(m, base$new)
     secs_bm <- elapsed() - t_bm
+    met_bm <- meter_stop(meter0_bm)
     metrics <- c(classification_metrics(p_bm, y01_te, mean(y[tr] == "1"),
       p_ranger = ranger_prob_of_one(base$train, y[tr], base$new, 800000L + k)), secs_bartmachine = secs_bm,
+      cpu_bartmachine = met_bm$cpu,
+        model_mb_bartmachine = model_size_mb("bartMachine", m),
       convergence_metrics(m), bartMachine_test_convergence(m, base$new))
     if (use_missing_data) {
       # bartMachine with use_missing_data = TRUE on the raw data against its fit on the imputed data (below 1 = the

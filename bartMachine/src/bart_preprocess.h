@@ -22,15 +22,17 @@ struct ModelMatrix {
   std::vector<double> x;             // n x names.size(), column-major
   std::vector<int> factor_lengths;   // the number of columns of every factor
   std::vector<int> data_column;      // the number (0-based) of the column of the data behind each column; -1: none
-  std::vector<int> num_levels;       // for a column of a factor, the number of its levels; else 0
+  std::vector<int> num_levels;       // for a column of a factor, the number of columns of this factor; else 0
   std::vector<std::string> ignored;  // columns the data give that are not among the features asked for
 };
 
 // The numeric matrix the trees split on: the numeric columns, then an indicator "<factor>_<level>" for each level of each factor,
 // then, if missing_indicators, "M_<column>" for each of these columns that has missing values. With features (the columns
 // of the training data) the matrix has exactly those, in their order; what the data do not give is 0.
+// With factor_orders, a factor with more than two levels has that many columns "<factor>_order_<k>" instead, each with a random number for every level (the same in all records), so that a cut
+// sends two random subsets of the levels to the two sides. With features, their names say which factors have them.
 ModelMatrix model_matrix(const std::vector<DataColumn>& columns, int n, bool missing_indicators,
-                         const std::vector<std::string>* features);
+                         const std::vector<std::string>* features, int factor_orders = 0);
 
 }  // namespace bart
 

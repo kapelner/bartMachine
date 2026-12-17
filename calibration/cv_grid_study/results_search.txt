@@ -1,0 +1,31 @@
+
+== regression, ranges of the default grid (32 points), 62 runs
+default grid, 18 points: 7.23%;  all 32: 6.69%, all smoothed: 7.42%
+  budget  6   random 8.20% (smoothed choice 8.21%)   Bayesian 7.94% (smoothed choice 8.00%)   CV error above the smallest: 1.98% / 1.72%
+  budget  9   random 7.72% (smoothed choice 7.69%)   Bayesian 7.69% (smoothed choice 7.58%)   CV error above the smallest: 1.34% / 0.84%
+  budget 12   random 7.36% (smoothed choice 7.39%)   Bayesian 7.45% (smoothed choice 7.36%)   CV error above the smallest: 0.97% / 0.48%
+  budget 18   random 7.06% (smoothed choice 7.05%)   Bayesian 7.11% (smoothed choice 7.16%)   CV error above the smallest: 0.50% / 0.19%
+  budget 24   random 6.89% (smoothed choice 6.98%)   Bayesian 6.74% (smoothed choice 7.11%)   CV error above the smallest: 0.26% / 0.07%
+
+== regression, all recorded points (88 points), 62 runs
+default grid, 18 points: 7.23%;  all 88: 7.18%, all smoothed: 6.47%
+  budget  6   random 7.67% (smoothed choice 7.64%)   Bayesian 7.67% (smoothed choice 7.64%)   CV error above the smallest: 4.10% / 4.10%
+  budget  9   random 7.18% (smoothed choice 7.19%)   Bayesian 7.10% (smoothed choice 7.14%)   CV error above the smallest: 3.27% / 2.85%
+  budget 12   random 6.94% (smoothed choice 6.94%)   Bayesian 6.80% (smoothed choice 6.64%)   CV error above the smallest: 2.81% / 2.09%
+  budget 18   random 6.71% (smoothed choice 6.66%)   Bayesian 6.33% (smoothed choice 6.09%)   CV error above the smallest: 2.16% / 1.31%
+  budget 24   random 6.75% (smoothed choice 6.71%)   Bayesian 5.99% (smoothed choice 5.99%)   CV error above the smallest: 1.70% / 0.85%
+  budget 36   random 6.71% (smoothed choice 6.62%)   Bayesian 6.12% (smoothed choice 6.04%)   CV error above the smallest: 1.11% / 0.49%
+
+== classification, ranges of the default grid (10 points), 30 runs
+default grid, 6 points: 4.12%;  all 10: 4.11%, all smoothed: 3.44%
+  budget  6   random 3.84% (smoothed choice 3.86%)   Bayesian 3.79% (smoothed choice 3.71%)   CV error above the smallest: 0.46% / 0.17%
+  budget  9   random 4.07% (smoothed choice 3.70%)   Bayesian 4.08% (smoothed choice 3.62%)   CV error above the smallest: 0.08% / 0.00%
+
+== classification, all recorded points (56 points), 30 runs
+default grid, 6 points: 4.12%;  all 56: 2.89%, all smoothed: 2.89%
+  budget  6   random 3.72% (smoothed choice 3.76%)   Bayesian 3.70% (smoothed choice 3.82%)   CV error above the smallest: 2.32% / 2.04%
+  budget  9   random 3.40% (smoothed choice 3.34%)   Bayesian 3.34% (smoothed choice 3.32%)   CV error above the smallest: 1.69% / 1.08%
+  budget 12   random 3.33% (smoothed choice 3.28%)   Bayesian 3.20% (smoothed choice 3.07%)   CV error above the smallest: 1.34% / 0.63%
+  budget 18   random 3.04% (smoothed choice 2.96%)   Bayesian 2.92% (smoothed choice 2.81%)   CV error above the smallest: 0.91% / 0.23%
+  budget 24   random 3.00% (smoothed choice 2.90%)   Bayesian 2.93% (smoothed choice 2.80%)   CV error above the smallest: 0.69% / 0.08%
+  budget 36   random 2.94% (smoothed choice 2.85%)   Bayesian 2.92% (smoothed choice 2.81%)   CV error above the smallest: 0.37% / 0.02%

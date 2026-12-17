@@ -85,7 +85,7 @@ The file is a list with these components (format version 1; indices are 0-based,
     \code{y_levels} (classification: the levels of \code{y}, the first being the level whose probability is predicted;
     \code{NULL} for regression), \code{prob_rule_class}.}
   \item{\code{features}}{A list: \code{model_matrix} (a data frame with one row per column of the model matrix, in its
-    order: \code{name}, \code{kind} one of \code{"numeric"}, \code{"dummy"}, \code{"missing_dummy"},
+    order: \code{name}, \code{kind} one of \code{"numeric"}, \code{"dummy"}, \code{"order"} (with \code{factor_orders}), \code{"missing_dummy"},
     \code{"rf_imputation"}, \code{source} (the training column, or for a missingness dummy the model-matrix column it
     indicates) and \code{level} (the factor level of a dummy, else \code{NA})); \code{training_columns} (a data frame:
     \code{name}, \code{class}, \code{is_factor}, \code{is_character}); \code{factor_levels} (a named list with the

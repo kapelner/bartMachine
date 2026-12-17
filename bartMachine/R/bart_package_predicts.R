@@ -190,13 +190,18 @@ bart_machine_get_posterior_mean = function(bart_machine, new_data, verbose = TRU
 
 	check_model(bart_machine)
 	new_data = prepare_prediction_data(bart_machine, new_data)
-	draws = posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE)
-	y_hat = if (is.null(draws)){
+	list(y_hat = posterior_mean(bart_machine, new_data), X = new_data)
+}
+
+##the posterior mean at prepared rows. For regression the engine does not need the draws for it and is several times as fast; for classification it averages their
+##probabilities, so they are kept for what is asked about these rows next
+posterior_mean = function(bart_machine, new_data){
+	draws = if (bart_machine$pred_type == "classification") posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE)
+	if (is.null(draws)){
 		bart_posterior_mean_cpp(bart_machine$fit$forest, new_data, as.integer(bart_machine_num_cores()))
 	} else {
 		bart_draws_mean_cpp(draws)
 	}
-	list(y_hat = y_hat, X = new_data)
 }
 
 ##utility function for predicting when test outcomes are known
@@ -359,8 +364,7 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = TRUE){
 	new_data = prepare_prediction_data(bart_machine, new_data)
 	y_hat_posterior_samples = posterior_draws(bart_machine, new_data)
 	
-	#to get y_hat.. just take straight mean of posterior samples
-	y_hat = bart_draws_mean_cpp(y_hat_posterior_samples)
+	y_hat = posterior_mean(bart_machine, new_data) #as predict() gives it, which is the mean of the samples up to rounding
 	
 	list(y_hat = y_hat, X = new_data, y_hat_posterior_samples = y_hat_posterior_samples)
 }
@@ -433,15 +437,18 @@ calc_credible_intervals = function(bart_machine, new_data, conf_level = 0.95, ..
 #' @details
 #' Credible intervals (see \code{\link{calc_credible_intervals}}) are the appropriate quantiles of the prediction
 #' for each of the Gibbs samples post-burn in. Prediction intervals also make use of the noise estimate at each Gibbs
-#' sample and hence are wider. For each Gibbs sample, we record the \eqn{\hat{y}} estimate of the response and the
-#' \eqn{\hat{\sigma^2}} estimate of the noise variance. We then sample \code{normal_samples_per_gibbs_sample} times
-#' from a \eqn{N(\hat{y}, \hat{\sigma^2})} random variable to simulate many possible disturbances for that Gibbs sample.
-#' Then, all \code{normal_samples_per_gibbs_sample} times the number of Gibbs sample post burn-in are collected and the
-#' appropriate quantiles are taken based on the confidence level, \code{conf_level}.
+#' sample and hence are wider. Given the \eqn{g}-th of the \eqn{G} Gibbs samples, a new response is \eqn{N(\hat{y}_g, \hat{\sigma}^2_g)}, so its posterior predictive
+#' distribution is the equal mixture of these \eqn{G} normal distributions, and the ends of the interval are the quantiles of this mixture. They
+#' are computed by inverting its distribution function, without random numbers.
+#'
+#' Versions before 2.2.0 simulated instead, which they still do if \code{num_draws_per_row} is given: for each Gibbs sample, we record the \eqn{\hat{y}} estimate of the response and the
+#' \eqn{\hat{\sigma^2}} estimate of the noise variance. We then sample \code{num_draws_per_row} times, each time from the normal distribution of a Gibbs sample
+#' drawn at random, and take the quantiles of these numbers. With 1000 of them, the ends of a 95\% interval have a simulation error of about 2\% of its width.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param new_data A data frame containing observations at which prediction intervals for \eqn{\hat{y}} are to be computed.
 #' @param conf_level Confidence level for the prediction intervals. The default is 95\%.
-#' @param num_draws_per_row The number of samples taken from the predictive distribution. The default is 1000.
+#' @param num_draws_per_row If given, the number of samples taken from the predictive distribution, whose quantiles are then used. The default is \code{NULL}: the
+#'   exact quantiles.
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
@@ -479,12 +486,12 @@ calc_credible_intervals = function(bart_machine, new_data, conf_level = 0.95, ..
 #' print(head(pred_int))
 #' }
 #' @export
-calc_prediction_intervals = function(bart_machine, new_data, conf_level = 0.95, num_draws_per_row = 1000, ...){
+calc_prediction_intervals = function(bart_machine, new_data, conf_level = 0.95, num_draws_per_row = NULL, ...){
   accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
   assert_data_frame(new_data)
   assert_number(conf_level, lower = 0, upper = 1)
-  assert_int(num_draws_per_row, lower = 1)
+  assert_int(num_draws_per_row, lower = 1, null.ok = TRUE)
 
 	check_model(bart_machine)
 	
@@ -495,7 +502,7 @@ calc_prediction_intervals = function(bart_machine, new_data, conf_level = 0.95, 
 	new_data = prepare_prediction_data(bart_machine, new_data)
 	draws = posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE)
 	intervals = bart_prediction_intervals_cpp(draws, bart_machine$fit$forest, new_data, bart_machine$fit$kept_sigsqs, as.double(conf_level),
-		as.integer(num_draws_per_row), bart_machine$engine_settings$seed, as.integer(bart_machine_num_cores()))
+		if (is.null(num_draws_per_row)) 0L else as.integer(num_draws_per_row), bart_machine$engine_settings$seed, as.integer(bart_machine_num_cores()))
 	colnames(intervals) = c("pi_lower", "pi_upper")
 	intervals
 }

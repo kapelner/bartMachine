@@ -38,6 +38,8 @@
 #'   their own size (self-masking), mean imputation does nearly as well, since the trees can split off the imputed value; in
 #'   the package's benchmarks the two were within about 2\%. Imputations that fill in varying values, such as missForest,
 #'   lose that signal, and there the native handling is better (Kapelner and Bleich 2015).
+#'   The fit estimates the response given the observed values and which values are missing, so predictions need no assumption about why values are
+#'   missing, but they do need new data to go missing in the same way as the training data.
 #' @param missing_indicators If TRUE, additional indicator variables for whether or not an observation in a particular column is missing are included. See Kapelner and Bleich (2015) for details.
 #' @param impute_for_lm If TRUE, when computing the data-based estimate of \eqn{\sigma^2}, missing entries are imputed with average value or modal category.
 #' @param mem_cache_for_speed Speed enhancement that caches the predictors and the split values that are available at each node for selecting new rules. If the number
@@ -111,6 +113,29 @@
 #'   the sampler when few of very many predictors matter: in the package's benchmarks, with 1,000 predictors the RMSE
 #'   was about 4\% lower together with more CHANGE steps (\code{mh_prob_steps = c(0.15, 0.15, 0.7)}), while on eight other datasets it made
 #'   no difference. It takes 5--20\% more time.
+#'
+#' @param sample_k If \code{TRUE}, the prior variance of the leaf values, which \code{k} sets, is a parameter with a prior of its own and is drawn
+#'   in every Gibbs iteration, so the data decide how strongly the trees are shrunk. \code{k} is then only the start of the chains. The prior is
+#'   inverse gamma with shape 3 and rate \eqn{1/m} for classification and \eqn{\widehat{Var}(y)/(2m)}{Var(y)/(2m)} for regression (with \eqn{y} scaled to a range of 1), as in the
+#'   package stochtree, where \eqn{m} is \code{num_trees}. The draws are in \code{fit$ks}, a matrix like \code{fit$sigsqs}; \code{summary} gives their mean, and
+#'   \code{\link{bart_machine_convergence_diagnostics}} how well they mix, which is often not very well, although the predictions do. Default is \code{FALSE}: \code{k} is fixed.
+#'
+#' @param num_warm_start This many of the first burn-in iterations draw every tree from its root down instead of changing it at one node: each node is split, or
+#'   not, after scoring the split values of all predictors by their likelihood (the grow-from-root step of He and Hahn 2023; with more than about 100 split values, a part of them). The sampler
+#'   starts from good trees then. In the package's benchmarks with 50 trees, 5 of them lowered the RMSE on the dataset pole from 9.5 to 7.5, as 2,000 burn-in iterations did in more time, and
+#'   on data with 1,000 predictors from 7.1 to 1.3, which a long burn-in did not (5.3); on most data they made no difference. One takes
+#'   as long as tens of ordinary iterations with 10 predictors, and more with more of them. The trees that are kept are still those of the ordinary sampler. At most \code{num_burn_in}; default is 0.
+#'
+#' @param sparse If \code{TRUE}, the probabilities with which the predictors are chosen for splits are parameters with Linero's (2018) sparse Dirichlet prior and are drawn in every
+#'   iteration from the second half of the burn-in on, so predictors that are used are chosen more often and the others hardly ever. With few predictors that matter among many this
+#'   improves the fit: in the package's benchmarks the RMSE was 33\% lower with 5 of 200 and 39\% lower with 5 of 500 predictors, and the same where all matter. Their posterior means are in \code{fit$split_probs}
+#'   (see also \code{\link{investigate_var_importance}}), the draws of the concentration of the Dirichlet distribution in \code{fit$split_concentrations}, a matrix like \code{fit$sigsqs}. The weights
+#'   in \code{cov_prior_vec} are then the prior means of the probabilities. The prior of the concentration is that of the package BART. With hundreds of predictors use a longer burn-in (e.g. 1000). Default is \code{FALSE}.
+#'
+#' @param factor_orders How splits treat a factor (or character column) with more than two levels. By default (0) every level is a dummy variable, so a split separates one level from the others. With a number such as 30, the
+#'   factor becomes that many numeric predictors, \code{<factor>_order_1}, ..., each with the levels in a random order, so a split sends two random subsets of the levels to the two sides, similar to the package flexBART. This helps
+#'   when levels behave alike and there are many of them: in the package's simulations with 200 levels the RMSE of the fit was about 40\% lower, with 50 levels and 500 records 18\% to 42\%, and with 10 levels it
+#'   made little difference. Together these predictors are chosen as often as one numeric predictor. The orders depend only on the names of the factor and of its levels, and levels that are only in new data have a place in them too.
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #' @param num_iterations_after_burn_in The name of \code{num_samples} before version 2.1.0. It works with a warning and becomes an error in 4.0.0.
 #'
@@ -156,6 +181,12 @@
 #' J Bleich, A Kapelner, EI George, and ST Jensen. Variable Selection for BART: An Application to
 #' Gene Regulation. The Annals of Applied Statistics, 8(3): 1750--1781, 2014. \doi{10.1214/14-AOAS755}
 #'
+#' J He and PR Hahn. Stochastic Tree Ensembles for Regularized Nonlinear Regression. Journal of the American Statistical
+#' Association, 118(541): 551--570, 2023. \doi{10.1080/01621459.2021.1942012}
+#'
+#' AR Linero. Bayesian Regression Trees for High-Dimensional Prediction and Variable Selection. Journal of the American Statistical
+#' Association, 113(522): 626--636, 2018. \doi{10.1080/01621459.2016.1264957}
+#'
 #' YS Tan, O Ronen, T Saarinen, and B Yu. On the Computational Efficiency of Bayesian Additive Regression
 #' Trees: An Asymptotic Analysis. arXiv:2406.19958, 2024. \doi{10.48550/arXiv.2406.19958} (version 1 was titled
 #' ``The Computational Curse of Big Data for Bayesian Additive Regression Trees: A Hitting Time Analysis'').
@@ -192,6 +223,12 @@
 #' \code{num_burn_in} by R-hat alone. When \eqn{n} is large (thousands) or there are many predictors of which few may
 #' matter, compare a few values of \code{num_burn_in} (e.g. 250, 1000 and 2000) on held-out data, for example with
 #' \code{\link{k_fold_cv}}, and keep the one that predicts best. Several chains (see the previous section) also help.
+#'
+#' Since version 2.2.0, \code{num_warm_start} is often the better remedy: with 5 to 15 iterations that draw every tree from the root down, the RMSE on these two datasets was as low as after the longer
+#' burn-in or much lower, and it did not rise on smooth functions.
+#'
+#' In classification with many records and a rare class (1\% or fewer), the level of the predicted probabilities moves slowly: use more burn-in iterations and samples, and look
+#' at \code{\link{bart_machine_convergence_diagnostics}}.
 #'
 #' @section Changes from bartMachine 1.x:
 #' In bartMachine >= 2.0 the engine is written in C++, and neither Java nor rJava is needed.
@@ -290,6 +327,10 @@ bartMachine = function(
 	thin = 1L,
 	num_cuts = NULL,
 	change_any_node = FALSE,
+	sample_k = FALSE,
+	num_warm_start = 0L,
+	sparse = FALSE,
+	factor_orders = 0L,
 		...,
 		num_iterations_after_burn_in){ #the old name of num_samples: bartXViz looks for it in the list of arguments
   accept_old_names(c(list(...), if (!missing(num_iterations_after_burn_in)) list(num_iterations_after_burn_in = num_iterations_after_burn_in)))
@@ -328,6 +369,10 @@ bartMachine = function(
   assert_count(thin, positive = TRUE)
   assert_int(num_cuts, lower = 1, upper = 1e6, null.ok = TRUE)
   assert_flag(change_any_node)
+  assert_flag(sample_k)
+  assert_flag(sparse)
+  assert_int(factor_orders, lower = 0)
+  assert_int(num_warm_start, lower = 0, upper = num_burn_in)
 
     	build_bart_machine(    
 			X = X, 
@@ -363,7 +408,11 @@ bartMachine = function(
 			dispersed_starts = dispersed_starts,
 			thin = thin,
 			num_cuts = num_cuts,
-			change_any_node = change_any_node
+			change_any_node = change_any_node,
+			sample_k = sample_k,
+			num_warm_start = num_warm_start,
+			sparse = sparse,
+			factor_orders = factor_orders
 	   )
 }
 
@@ -382,6 +431,7 @@ bartMachine = function(
 #'   chosen the credible intervals for \eqn{f(x)} can under-cover (about 0.90 instead of 0.95 in the package's
 #'   simulations) while the prediction intervals for new \eqn{y} stay calibrated. The chosen \code{k} is in the
 #'   returned model and its \code{cv_stats}; use \code{k_cvs = c(2, 3)} when intervals for \eqn{f(x)} matter.
+#'   With \code{sample_k = TRUE} (passed on to \code{\link{bartMachine}}), \code{k} is not cross-validated unless \code{k_cvs} is given.
 #' @param nu_q_cvs Only for regression. List of vectors containing (\code{nu}, \code{q}) ordered pair choices to cross-validate over. If \code{NULL}, then it defaults to the three values \code{list(c(3, 0.9), c(3, 0.99), c(10, 0.75))}.
 #' @param k_folds Number of folds for cross-validation
 #' @param folds_vec An integer vector of indices specifying which fold each observation belongs to.
@@ -407,6 +457,19 @@ bartMachine = function(
 #'   covered \eqn{f(x)} less often, so it is not in the default grid. If \code{alpha_cvs} is \code{NULL} or not given and
 #'   \code{alpha} is given through \code{\dots}, that \code{alpha} is used by every model (as before \code{alpha_cvs}
 #'   existed); giving both is an error.
+#' @param search How to look for the best hyperparameters: \code{"grid"} (the default) tries every combination of the values given, the others search
+#'   the ranges of these values: \code{"random"}, \code{"halving"} (successive halving) or \code{"bayesopt"} (Bayesian optimization). See the
+#'   section on searches.
+#' @param search_budget Only for a search other than \code{"grid"}: its work, in settings whose models are built on all folds with chains of full
+#'   length. Default is \code{NULL}, the number of points of the grid that the values given would make (with the default values 18 for regression and
+#'   6 for classification).
+#' @param cv_chain_share The length of the chains of the models that are only built to compare hyperparameters, as a share of \code{num_burn_in} and
+#'   \code{num_samples} (above 0, at most 1, the default). The final model always has chains of full length. In the package's study of the default grids
+#'   1/3 changed the held-out error of the model chosen by +0.5\% for regression and -0.3\% for classification, both within a standard error of 0.5 of none,
+#'   in a third of the time.
+#' @param share_models For regression: whether the pairs of \code{nu} and \code{q} that are compared with the same other hyperparameters share one model per fold. The out-of-fold predictions of the
+#'   others are then averages of its draws with weights, the ratios of the priors of \eqn{\sigma^2}, unless fewer than a quarter of the draws or 100 of them would count; such a pair gets models of its own. The errors
+#'   are approximations, which in the package's study chose settings as good in half the time. \code{FALSE} builds models for every setting, as versions before 2.2.0 did. Default is \code{TRUE}.
 #' @param \dots Additional arguments to be passed to \code{bartMachine}.
 #'
 #' @section The default grids:
@@ -418,16 +481,45 @@ bartMachine = function(
 #' choice is the noise of the out-of-fold error: for regression, two splits of one data set chose the same point in 17\% of the cases.
 #' For classification, \code{k} above 2 made the credible intervals for \eqn{f(x)} too narrow; for regression see \code{k_cvs}.
 #'
+#' @section Searches instead of a grid:
+#' With \code{search} other than \code{"grid"}, the smallest and the largest value of \code{k_cvs}, \code{num_trees_cvs}, \code{alpha_cvs} and of
+#' \code{nu} and of \code{q} in \code{nu_q_cvs} are the ends of ranges, and any value between them can be tried (\code{k}, \code{nu}, \code{1 - q} and the number of trees
+#' evenly on the log scale, \code{alpha} evenly). A hyperparameter with one value is fixed.
+#' \describe{
+#'   \item{\code{"random"}}{\code{search_budget} settings drawn at random, but evenly over the ranges (Bergstra and Bengio 2012).}
+#'   \item{\code{"halving"}}{About three times as many random settings, first with chains of 1/9 of the length; the best third of them with
+#'     1/3 of the length, and the best third of those with the full length. Each of the three rounds is a third of the work (Jamieson and Talwalkar 2016).}
+#'   \item{\code{"bayesopt"}}{A third of the settings at random, the others three at a time where a Gaussian process fitted to the
+#'     errors so far expects the largest improvement (Jones, Schonlau and Welch 1998).}
+#' }
+#' All choose the setting with the smallest out-of-fold error among those whose chains had their full length, by the same loss as the grid. With a
+#' \code{seed} they are reproducible.
+#'
+#' Replayed on the study described above, with the same work as the default grid: within the ranges of the default values no search chose better models than the grid,
+#' as the noise of the out-of-fold error limits the choice. What helps is to search more widely. When \code{alpha} and \code{beta} of the tree prior and more values of \code{k} and the number of trees could vary too, the
+#' held-out error above that of the best hyperparameters fell from 7.2\% with the default grid to 6.8\% (random), 6.5\% (halving) and 6.3\% (Bayesian) for regression, and from
+#' 4.1\% to 3.8\%, 3.0\% and 3.7\% for classification with a budget of 6. So give \code{alpha_cvs} a range too, e.g. \code{alpha_cvs = c(0.5, 0.95)}, when you use a search.
+#'
 #' @return
 #' Returns an object of class ``bartMachine'' with the set of hyperparameters chosen via cross-validation. We also return a matrix ``cv_stats''
 #' which contains the out-of-sample error (RMSE for regression, the \code{loss_function} for classification) for each hyperparameter set tried
 #' (its last column, \code{alpha}, is the tree prior's \code{alpha} of that set),
+#' ``cv_trials'' (for a \code{search} other than \code{"grid"} only), a data frame with every trial in the order in which they were made: the hyperparameters, the
+#' \code{share} of the chain length that was used, the error and the round,
 #' ``cv_loss_function'' which names that error, and ``folds'' which gives the fold in which each observation fell across the k-folds.
 #'
 #' @references
 #' Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
 #' with Bayesian Additive Regression Trees. Journal of Statistical
 #' Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
+#'
+#' James Bergstra, Yoshua Bengio (2012). Random Search for Hyper-Parameter Optimization. Journal of Machine Learning Research, 13, 281-305.
+#'
+#' Donald R. Jones, Matthias Schonlau, William J. Welch (1998). Efficient Global Optimization of Expensive Black-Box Functions. Journal of
+#' Global Optimization, 13(4), 455-492. \doi{10.1023/A:1008306431147}
+#'
+#' Kevin Jamieson, Ameet Talwalkar (2016). Non-stochastic Best Arm Identification and Hyperparameter Optimization. Proceedings of the 19th
+#' International Conference on Artificial Intelligence and Statistics, PMLR 51, 240-248.
 #'
 #' @seealso
 #' \code{\link{bartMachine}}
@@ -470,11 +562,16 @@ bartMachineCV = function(X = NULL, y = NULL, Xy = NULL,
    num_chains = NULL,
    dispersed_starts = FALSE,
    thin = 1L,
-   alpha_cvs = c(0.95)){
+   alpha_cvs = c(0.95),
+   search = "grid",
+   search_budget = NULL,
+   cv_chain_share = 1,
+   share_models = TRUE){
   more = accept_old_names(list(...), pass_on = TRUE)
   do.call(build_bart_machine_cv, c(list(X = X, y = y, Xy = Xy, num_trees_cvs = num_trees_cvs, k_cvs = k_cvs, nu_q_cvs = nu_q_cvs,
 	   k_folds = k_folds, folds_vec = folds_vec, use_xoshiro = use_xoshiro, verbose = verbose, loss_function = loss_function,
-	   num_chains = num_chains, dispersed_starts = dispersed_starts, thin = thin),
+	   num_chains = num_chains, dispersed_starts = dispersed_starts, thin = thin, search = search, search_budget = search_budget,
+	   cv_chain_share = cv_chain_share, share_models = share_models),
 	   #not given: an alpha given through ... is then used (see resolve_alpha_cvs)
 	   if (missing(alpha_cvs)) list(alpha_cvs = NULL) else list(alpha_cvs = alpha_cvs), more))
 }

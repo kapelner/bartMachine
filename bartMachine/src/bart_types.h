@@ -13,7 +13,7 @@ namespace bart {
 constexpr double NaN = std::numeric_limits<double>::quiet_NaN();
 constexpr double INF = std::numeric_limits<double>::infinity();
 
-class Predictors;
+struct Columns;
 
 // How the prior of sigma^2 is set from the data of a model (s_sq_y, sig_sq_est)
 struct PriorVariance {
@@ -22,7 +22,7 @@ struct PriorVariance {
   bool impute = true;  // ols: give missing predictors the column's mean, else leave the records out
   double given = NaN;  // an estimate on the scale of y
   // on the scale of the transformed response, as Settings::sample_var_y
-  double estimate(const Predictors& x, const std::vector<double>& y) const;
+  double estimate(const Columns& x, const std::vector<double>& y, int num_threads = 1) const;
 };
 
 // Everything a user can choose about a model, with the defaults. The same in every language.
@@ -43,6 +43,10 @@ struct Options {
   int num_cuts = 0;
   bool dispersed_starts = false;
   bool change_any_node = false;
+  bool sample_k = false;
+  bool sparse = false;
+  int factor_orders = 0;  // see model_matrix in bart_preprocess.h
+  int num_warm_start = 0;
   bool cache_splits = true;  // mem_cache_for_speed
   bool has_seed = false;
   std::int32_t seed = 0;

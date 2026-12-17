@@ -129,11 +129,11 @@ fit_predict_BART <- function(X, y, X_test, seed, type, cores) {
     draws <- t(do.call(rbind, lapply(fits, `[[`, "yhat.test")))
     list(pred = rowMeans(draws), f_draws = draws,
       sigma = unlist(lapply(fits, function(f) as.vector(f$sigma)[BURN_IN + THIN * seq_len(per_chain)])),
-      chain = rep(seq_len(ch), each = per_chain))
+      chain = rep(seq_len(ch), each = per_chain), model = fits)
   } else {
     # pbart's yhat.test is on the probit scale
     list(prob = colMeans(do.call(rbind, lapply(fits, `[[`, "prob.test"))),
-      latent = t(do.call(rbind, lapply(fits, `[[`, "yhat.test"))), chain = rep(seq_len(ch), each = per_chain))
+      latent = t(do.call(rbind, lapply(fits, `[[`, "yhat.test"))), chain = rep(seq_len(ch), each = per_chain), model = fits)
   }
 }
 
@@ -151,9 +151,9 @@ fit_predict_dbarts <- function(X, y, X_test, seed, type, cores) {
   draws <- t(matrix(aperm(yhat, c(2, 1, 3)), ch * per_chain))  # n_test x (chains x draws), chain after chain
   chain <- rep(seq_len(ch), each = per_chain)
   if (type == "regression") {
-    list(pred = rowMeans(draws), f_draws = draws, sigma = as.vector(t(matrix(fit$sigma, ch))), chain = chain)
+    list(pred = rowMeans(draws), f_draws = draws, sigma = as.vector(t(matrix(fit$sigma, ch))), chain = chain, model = fit)
   } else {
-    list(prob = rowMeans(pnorm(draws)), latent = draws, chain = chain)  # yhat.test is on the probit scale
+    list(prob = rowMeans(pnorm(draws)), latent = draws, chain = chain, model = fit)  # yhat.test is on the probit scale
   }
 }
 
@@ -187,9 +187,9 @@ fit_predict_stochtree <- function(X, y, X_test, seed, type, cores) {
   chain <- rep(seq_len(ch), each = ceiling(ITER / ch))
   if (type == "regression") {
     list(pred = rowMeans(fit$y_hat_test), f_draws = fit$y_hat_test, sigma = sqrt(fit$sigma2_global_samples),
-      chain = chain)
+      chain = chain, model = fit)
   } else {
-    list(prob = rowMeans(pnorm(fit$y_hat_test)), latent = fit$y_hat_test, chain = chain)  # probit scale
+    list(prob = rowMeans(pnorm(fit$y_hat_test)), latent = fit$y_hat_test, chain = chain, model = fit)  # probit scale
   }
 }
 
@@ -206,12 +206,23 @@ fit_predict_flexBART <- function(X, y, X_test, seed, type, cores) {
   chain <- rep(seq_len(ch), each = ceiling(ITER / ch))
   if (type == "regression") {
     draws <- t(fit$yhat.test)
-    list(pred = rowMeans(draws), f_draws = draws, sigma = as.vector(fit$sigma), chain = chain)
+    list(pred = rowMeans(draws), f_draws = draws, sigma = as.vector(fit$sigma), chain = chain, model = fit)
   } else {
     # per-draw probabilities to the probit scale, clamped as bart_machine_convergence_diagnostics() does
     list(prob = as.vector(fit$prob.test.mean), latent = qnorm(pmin(pmax(t(fit$prob.test), 1e-15), 1 - 1e-15)),
-      chain = chain)
+      chain = chain, model = fit)
   }
+}
+
+# bartMachine itself, as run_study.R fits and times it (fit_bart() and one set of test-set posterior draws), for
+# mem_probe() only: the study fits, times and meters bartMachine in run_study.R
+fit_predict_bartMachine <- function(X, y, X_test, seed, type, cores) {
+  yy <- if (type == "regression" || is.factor(y)) y else factor(y, levels = 0:1)
+  m <- bartMachine::bartMachine(X, yy, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_iterations_after_burn_in = ITER,
+    dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, thin = THIN, seed = seed, verbose = FALSE)
+  if (type == "regression") invisible(bartMachine::bart_machine_get_posterior(m, X_test))
+  else invisible(predict(m, X_test, type = "prob", verbose = FALSE))
+  list(model = m)
 }
 
 fit_predict_bartMachineCV <- function(X, y, X_test, seed, type, cores) {
@@ -228,10 +239,10 @@ fit_predict_bartMachineCV <- function(X, y, X_test, seed, type, cores) {
     # the same interval calls run_study.R uses for bartMachine itself
     list(pred = predict(fit, X_test, verbose = FALSE),
       ci = bartMachine::calc_credible_intervals(fit, X_test),
-      pi = bartMachine::calc_prediction_intervals(fit, X_test), extra = extra)
+      pi = bartMachine::calc_prediction_intervals(fit, X_test), extra = extra, model = fit)
   } else {
     p_first <- predict(fit, X_test, type = "prob", verbose = FALSE)
-    list(prob = if (fit$y_levels[1] == "1") p_first else 1 - p_first, extra = extra)
+    list(prob = if (fit$y_levels[1] == "1") p_first else 1 - p_first, extra = extra, model = fit)
   }
 }
 
@@ -245,8 +256,71 @@ competitor_available <- function(pkg) pkg == "bartMachineCV" || requireNamespace
 # as Rcpp loops typically do), so a package stuck in compiled code that never polls can still overrun it; the job's own timeout-minutes remains the backstop for that case.
 COMPETITOR_TIMEOUT_SECS <- as.numeric(Sys.getenv("BART_STUDY_COMPETITOR_TIMEOUT", "1200"))
 
-# Calls one adapter under the time limit, timing it; returns list(result, secs) or list(error = message, timed_out)
+# Resources of one fit, measured the same way for every package:
+#   cpu_<pkg>    CPU seconds, user + system, of all the process's threads (proc.time) during the fit; with secs_<pkg> it
+#                shows how many cores the fit kept busy. Measured on every fit (meter_start / meter_stop)
+#   mem_<pkg>, mem_r_<pkg>  the fit's peak memory and the part of it in R's heap, in MB, from mem_probe(): the fit run
+#                once more in a fresh R process (calibration/mem_probe.R has the definitions). In the study's own
+#                process memory cannot be measured: memory freed by earlier fits stays in the process, and later fits
+#                reuse it without it growing. The probe runs on the first replicate of every simulation cell only,
+#                for every package alike
+cpu_now <- function() { pt <- proc.time(); pt[["user.self"]] + pt[["sys.self"]] }
+meter_start <- function() {
+  invisible(gc(full = TRUE))  # as before every fit, so the collection of earlier garbage is not in its time
+  list(cpu = cpu_now())
+}
+meter_stop <- function(m) list(cpu = cpu_now() - m$cpu)
+
+# The fit of pkg in a fresh R process (calibration/mem_probe.R, given these inputs and the study's settings):
+# list(mem, mem_r) in MB, or NAs (not Linux, the probe failed, or it ran out of time). CALIBRATION_DIR is set by
+# run_study.R.
+mem_probe <- function(pkg, X, y, X_test, seed, type, cores) {
+  none <- list(mem = NA_real_, mem_r = NA_real_)
+  if (!file.exists("/proc/self/status") || !exists("CALIBRATION_DIR")) return(none)
+  inp <- tempfile(fileext = ".rds"); outp <- tempfile(fileext = ".rds")
+  on.exit(unlink(c(inp, outp)))
+  settings <- mget(c("NUM_TREES", "BURN_IN", "ITER", "THIN", "NUM_CHAINS", "DISPERSED_STARTS", "CV_ALPHAS"),
+    envir = globalenv(), ifnotfound = list(NULL))
+  saveRDS(list(pkg = pkg, X = X, y = y, X_test = X_test, seed = seed, type = type, cores = cores, settings = settings,
+    lib = .libPaths(), dir = CALIBRATION_DIR), inp)
+  status <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
+    c(shQuote(file.path(CALIBRATION_DIR, "mem_probe.R")), shQuote(inp), shQuote(outp)),
+    stdout = FALSE, stderr = FALSE, timeout = COMPETITOR_TIMEOUT_SECS))
+  if (!identical(as.integer(status), 0L) || !file.exists(outp)) {
+    message(sprintf("memory probe of %s (%s) failed (status %s)", pkg, type, status))
+    return(none)
+  }
+  readRDS(outp)
+}
+# the probe's results as metrics suffixed _<key>
+probe_metrics <- function(p, key) { v <- unlist(p); v <- v[is.finite(v)]; as.list(setNames(v, paste0(names(v), "_", key))) }
+
+# Size in MB of a fitted model as saved, uncompressed, by each package's documented way of keeping a model, without the
+# posterior draws of the fitted values for the training and test rows that some keep (yhat.train, yhat.test,
+# prob.train, prob.test: they are outputs, not needed to predict). Each way was checked to give a model that, after
+# saveRDS() and readRDS(), predicts new data exactly as the original: bartMachine (2.x keeps its model in plain R
+# objects) and BART (the trees as text) as they are; dbarts with keeptrees = TRUE after touching fit$fit$state, as its
+# documentation asks; flexBART with save_trees = TRUE; stochtree through its JSON export (its forests are C++ objects
+# that saveRDS() does not keep). BayesTree keeps no trees and cannot predict new data later, so it has no model size.
+# NA when a package's model cannot be sized (e.g. bartMachine 1.x, whose model is a Java object).
+model_size_mb <- function(pkg, model) {
+  if (is.null(model)) return(NA_real_)
+  strip <- function(f) { f[intersect(names(f), c("yhat.train", "yhat.test", "prob.train", "prob.test"))] <- NULL; f }
+  bytes <- tryCatch(switch(pkg,
+    bartMachine = , bartMachineCV = if (is.null(model$java_bart_machine)) length(serialize(model, NULL)) else NA_real_,
+    BART = sum(vapply(model, function(f) length(serialize(strip(f), NULL)), numeric(1))),  # one fit per chain
+    dbarts = { invisible(model$fit$state); length(serialize(strip(model), NULL)) },
+    flexBART = length(serialize(strip(model), NULL)),
+    stochtree = nchar(stochtree::saveBARTModelToJsonString(model), type = "bytes"),
+    NA_real_), error = function(e) NA_real_)
+  bytes / 2^20
+}
+
+# Calls one adapter under the time limit, timing it and metering it (meter_start); returns list(result, secs, meter,
+# model_mb) or list(error = message, timed_out). The adapter's fitted model (result$model) is sized after the fit and
+# dropped.
 run_competitor <- function(pkg, X, y, X_test, seed, type, cores) {
+  meter0 <- meter_start()
   t0 <- proc.time()[["elapsed"]]
   res <- tryCatch({
     setTimeLimit(elapsed = COMPETITOR_TIMEOUT_SECS, transient = TRUE)
@@ -255,6 +329,7 @@ run_competitor <- function(pkg, X, y, X_test, seed, type, cores) {
   }, error = function(e) e)
   setTimeLimit(elapsed = Inf)
   secs <- proc.time()[["elapsed"]] - t0
+  meter <- meter_stop(meter0)
   if (inherits(res, "error")) {
     # R's message is "reached elapsed time limit" (translated in non-English locales, hence also the elapsed check)
     timed_out <- grepl("elapsed time limit", conditionMessage(res), fixed = TRUE) || secs >= COMPETITOR_TIMEOUT_SECS
@@ -262,7 +337,16 @@ run_competitor <- function(pkg, X, y, X_test, seed, type, cores) {
       secs, conditionMessage(res)))
     return(list(error = conditionMessage(res), timed_out = timed_out))
   }
-  list(result = res, secs = secs)
+  model_mb <- model_size_mb(pkg, res$model)
+  res$model <- NULL
+  list(result = res, secs = secs, meter = meter, model_mb = model_mb)
+}
+
+# The resource metrics of one fit, suffixed _<key> (NA ones left out)
+resource_metrics <- function(secs, meter, model_mb, key) {
+  v <- c(secs = secs, cpu = meter$cpu, model_mb = model_mb)
+  v <- v[is.finite(v)]
+  as.list(setNames(v, paste0(names(v), "_", key)))
 }
 
 # The metrics recorded for a failed fit: error_<key> always, and timeout_<key> when it hit the time limit
@@ -292,7 +376,7 @@ intervals_from <- function(res, seed) {
 # ---- between-chain convergence (reported only) ---------------------------------------------------------------
 # Rank-normalised split R-hat and bulk ESS (Vehtari et al. 2021) and the Geweke (1992) z-score of each chain (first
 # 10% of its draws against its last 50%) from the draws of any package, computed by bartMachine's own implementation
-# (the internal convergence_stats() and geweke_z_chains(), which bart_machine_convergence_diagnostics() uses, so every
+# (the internal convergence_stats() and the Geweke z-scores, which bart_machine_convergence_diagnostics() uses, so every
 # package is measured the same way) at CONV_TEST_ROWS evenly spaced test rows, and for sigma^2. The Geweke quantity
 # of one series is its largest |z| over the chains.
 # f_draws: n_test x S draws (of f, or of the probit sum of trees for classification); chain: length S; sigma: length S
@@ -305,8 +389,15 @@ draws_by_chain <- function(v, chain) {
   vapply(ids, function(c) v[chain == c][seq_len(len)], numeric(len))
 }
 # largest |Geweke z| over the chains (columns) of one series; NA when it is undefined (e.g. a constant chain)
+# bartMachine 1.4.5 has geweke_z_chains(); from 2.0 the z-scores are rows 4 on of bart_convergence_cpp() (one per
+# chain; rows 1 to 3 are R-hat and the bulk and tail ESS, as convergence_stats() returns them)
+geweke_z_of <- function(chains) {
+  ns <- asNamespace("bartMachine")
+  if (exists("geweke_z_chains", envir = ns, inherits = FALSE)) return(get("geweke_z_chains", envir = ns)(chains))
+  get("bart_convergence_cpp", envir = ns)(list(as.matrix(chains) + 0), 0.1, 0.5)[-(1:3), 1]
+}
 geweke_max_abs <- function(chains) {
-  z <- get("geweke_z_chains", envir = asNamespace("bartMachine"))(chains)
+  z <- geweke_z_of(chains)
   if (all(is.na(z))) NA_real_ else max(abs(z), na.rm = TRUE)
 }
 # over the test rows: the median of the largest |z| and the share of rows whose largest |z| is above 1.96
@@ -337,7 +428,7 @@ suffixed <- function(metrics, key) if (length(metrics)) setNames(metrics, paste0
 # truth: f(X_test) in simulations (rmse_f_*, cov_ci_f_*), NULL on real data (rmse_*, no credible-interval coverage).
 # rmse_bart_machine: bartMachine's RMSE on the same split, for rel_rmse_<pkg> = bartMachine / package.
 competitor_regression <- function(X, y, X_test, y_test, seed, cores, rmse_bart_machine, truth = NULL,
-                                  packages = COMPETITORS) {
+                                  packages = COMPETITORS, probe = FALSE) {
   d <- numeric_design(X, X_test)
   y <- as.numeric(y)  # BayesTree refuses an integer response
   target <- if (is.null(truth)) y_test else truth
@@ -360,14 +451,16 @@ competitor_regression <- function(X, y, X_test, y_test, seed, cores, rmse_bart_m
     }
     out <- c(out, suffixed(convergence_from_draws(res$f_draws, res$chain, res$sigma), key))
     out <- c(out, suffixed(res$extra, key))  # adapter-specific extras (only the alpha_cvs variant has any)
-    out[[paste0("secs_", key)]] <- r$secs
+    out <- c(out, resource_metrics(r$secs, r$meter, r$model_mb, key))
+    if (probe) out <- c(out, probe_metrics(mem_probe(pkg, d$train, y, d$test, seed, "regression", cores), key))
   }
   out
 }
 
 # Classification metrics (brier_*, log_loss_*, ece_*, secs_*) for every installed competitor; y01 0/1 integer.
 # p_true: P(y = 1 | X_test) in simulations, for the 95% credible interval of it (cov_ci_p_*, width_ci_p_*)
-competitor_classification <- function(X, y01, X_test, y_test01, seed, cores, packages = COMPETITORS, p_true = NULL) {
+competitor_classification <- function(X, y01, X_test, y_test01, seed, cores, packages = COMPETITORS, p_true = NULL,
+                                      probe = FALSE) {
   d <- numeric_design(X, X_test)
   clip <- function(p) pmin(pmax(p, 1e-6), 1 - 1e-6)
   out <- list()
@@ -389,7 +482,9 @@ competitor_classification <- function(X, y01, X_test, y_test01, seed, cores, pac
     }
     out <- c(out, suffixed(convergence_from_draws(r$result$latent, r$result$chain), key))
     out <- c(out, suffixed(r$result$extra, key))  # adapter-specific extras (only the alpha_cvs variant has any)
-    out[[paste0("secs_", key)]] <- r$secs
+    out <- c(out, resource_metrics(r$secs, r$meter, r$model_mb, key))
+    if (probe) out <- c(out, probe_metrics(mem_probe(pkg, d$train, as.integer(as.character(y01)), d$test, seed,
+      "classification", cores), key))
   }
   out
 }

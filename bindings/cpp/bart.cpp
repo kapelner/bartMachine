@@ -75,9 +75,9 @@ struct Problem {
       require(std::isfinite(v), "the response has missing or infinite values");
       require(!o.classification || v == 0 || v == 1, "the response of a classification model must be 0 or 1");
     }
-    matrix = model_matrix(table.columns, table.n, o.use_missing_data && o.missing_indicators, nullptr);
+    matrix = model_matrix(table.columns, table.n, o.use_missing_data && o.missing_indicators, nullptr, o.factor_orders);
     require(o.use_missing_data || !any_missing(matrix.x), "the data have missing values: set use_missing_data");
-    data.x = std::make_shared<const Predictors>(matrix.x, table.n, static_cast<int>(matrix.names.size()));
+    data.x = std::make_shared<const Predictors>(matrix.x, table.n, static_cast<int>(matrix.names.size()), num_threads);
     data.prior_variance = o.prior_variance;
     Options options = o;
     if (!o.column_weights.empty()) {
@@ -89,7 +89,7 @@ struct Problem {
     }
     spec = model_spec(options, matrix, o.classification, num_threads);
     if (!o.classification) {
-      spec.settings.sample_var_y = data.prior_variance.estimate(*data.x, data.y);
+      spec.settings.sample_var_y = data.prior_variance.estimate(*data.x, data.y, num_threads);
     }
   }
 };
@@ -397,7 +397,7 @@ void BartModel::credible_intervals(const Table& data, double coverage, int num_t
 
 void BartModel::prediction_intervals(const Table& data, double coverage, int draws_per_row, int num_threads, double* ends) const {
   require(!data_->scale_.classification, "prediction intervals are not possible for classification");
-  require(coverage >= 0 && coverage <= 1 && draws_per_row >= 1, "coverage must be between 0 and 1 and draws_per_row at least 1");
+  require(coverage >= 0 && coverage <= 1 && draws_per_row >= 0, "coverage must be between 0 and 1 and draws_per_row not negative");
   const std::vector<double> x = data_->encode(data);
   bart::prediction_intervals(draws_of_forest(data_->view(), data_->scale_, x.data(), data.num_rows), data.num_rows, data_->spec_.num_samples, data_->kept_sigsqs_.data(),
                              coverage, draws_per_row, data_->spec_.has_seed ? data_->spec_.seed : fresh_seed(), num_threads, ends);
@@ -495,7 +495,7 @@ PermutationTest permutation_test(const Table& data, const double* y, const FitOp
 
 std::vector<std::string> features_of(const Table& data, const FitOptions& options) {
   const EngineTable table(data);
-  return model_matrix(table.columns, table.n, options.use_missing_data && options.missing_indicators, nullptr).names;
+  return model_matrix(table.columns, table.n, options.use_missing_data && options.missing_indicators, nullptr, options.factor_orders).names;
 }
 
 SelectedVariables select_variables(const Table& data, const double* y, const FitOptions& options, int num_for_average, int num_permutations,

@@ -52,9 +52,19 @@ class ForestEvaluator {
     std::vector<double> padded, sums, totals;
     std::vector<std::int64_t> masks;
     std::vector<std::int16_t> codes;
+    std::vector<std::uint16_t> labels;  // BLOCK for every tree of a sample
+    struct Reach {
+      std::uint64_t records;
+      int first, last;  // of the values
+    };
+    std::vector<Reach> reach;  // by node
   };
   // x: the columns of the records, stride apart. draws: num_rows x num_samples with columns draws_stride apart, and mean: num_rows; either may be null
   void evaluate(const double* x, std::size_t stride, int num_rows, Buffers& buffers, double* draws, std::size_t draws_stride, double* mean) const;
+  // For every posterior sample and every one of the values, ascending or all missing: the sum of the trees, added up over the records with the column set to this value. The
+  // records go through every tree once, whatever the number of values: a split on the column sends them both ways, and the values one way each.
+  // sums: num_samples x values, by sample
+  void sum_over_records(const double* x, std::size_t stride, int num_rows, int column, const std::vector<double>& values, Buffers& buffers, double* sums) const;
 
  private:
   void rank_splits();
@@ -70,10 +80,19 @@ class ForestEvaluator {
   std::vector<RankedSplit> splits_;
   std::vector<double> leaf_values_;
   std::vector<int> first_split_, first_leaf_;  // of every tree
+  std::vector<char> same_splits_;              // whether a tree has the splits of the same tree in the sample before, as most do, so that every record reaches the same leaf
 };
 
-// Evaluates the forest at the n rows of the column-major matrix x. draws (n x num_samples, column-major) and mean
-// (length n: the draws added in sample order, divided by their number) may each be null.
+// Whether two trees have the same splits; their leaf values may differ
+bool same_splits(const ForestView& forest, int a, int b);
+
+// For regression: a forest of one sample whose sum of trees is the mean of those of all samples. Most trees keep their splits from one sample to the next, and such a run becomes
+// one tree with the means of the leaf values, so this forest is several times smaller. (The trees do not have their average responses, leaf_y_avg.)
+ForestArrays forest_of_mean(const ForestView& forest);
+ForestView view_of_mean(const ForestArrays& mean, int p);
+
+// Evaluates the forest at the n rows of the column-major matrix x. draws (n x num_samples, column-major) and mean (length n; for regression from forest_of_mean, for classification
+// the draws added in sample order, divided by their number) may each be null. What a row gets does not depend on the others.
 void predict(const ForestView& forest, const ResponseScale& scale, const double* x, int n, int num_cores,
              double* draws, double* mean);
 

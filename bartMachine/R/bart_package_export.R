@@ -75,7 +75,7 @@ BART_EXPORT_FORMAT_VERSION = 1L
 #'     \code{y_levels} (classification: the levels of \code{y}, the first being the level whose probability is predicted;
 #'     \code{NULL} for regression), \code{prob_rule_class}.}
 #'   \item{\code{features}}{A list: \code{model_matrix} (a data frame with one row per column of the model matrix, in its
-#'     order: \code{name}, \code{kind} one of \code{"numeric"}, \code{"dummy"}, \code{"missing_dummy"},
+#'     order: \code{name}, \code{kind} one of \code{"numeric"}, \code{"dummy"}, \code{"order"} (with \code{factor_orders}), \code{"missing_dummy"},
 #'     \code{"rf_imputation"}, \code{source} (the training column, or for a missingness dummy the model-matrix column it
 #'     indicates) and \code{level} (the factor level of a dummy, else \code{NA})); \code{training_columns} (a data frame:
 #'     \code{name}, \code{class}, \code{is_factor}, \code{is_character}); \code{factor_levels} (a named list with the
@@ -181,7 +181,7 @@ bart_machine_export = function(bart_machine, file){
 	in_sample = if (isTRUE(bart_machine$run_in_sample)) bart_machine[intersect(in_sample_names, names(bart_machine))] else NULL
 
 	setting_names = c("alpha", "beta", "k", "q", "nu", "mh_prob_steps", "s_sq_y", "sig_sq_est", "sig_sq_est_given",
-		"cov_prior_vec", "interaction_constraints", "seed", "dispersed_starts", "thin", "num_cuts", "change_any_node", "mem_cache_for_speed",
+		"cov_prior_vec", "interaction_constraints", "seed", "dispersed_starts", "thin", "num_cuts", "change_any_node", "sample_k", "num_warm_start", "sparse", "factor_orders", "mem_cache_for_speed",
 		"flush_indices_to_save_RAM", "serialize", "run_in_sample", "verbose", "num_cores")
 	settings = bart_machine[intersect(setting_names, names(bart_machine))]
 	settings$time_to_build_secs = as.numeric(bart_machine$time_to_build, units = "secs")
@@ -240,14 +240,22 @@ export_feature_map = function(bart_machine){
 	non_categorical = setdiff(names(X), categorical)
 	map = data.frame(name = non_categorical, kind = rep("numeric", length(non_categorical)), source = non_categorical,
 		level = rep(NA_character_, length(non_categorical)), stringsAsFactors = FALSE)
-	for (column in categorical){
-		levs = factor_levels[[column]]
-		map = rbind(map, data.frame(name = paste(column, levs, sep = "_"), kind = "dummy", source = column, level = levs,
-			stringsAsFactors = FALSE))
-	}
 	features = bart_machine$training_data_features_with_missing_features
 	if (is.null(features)){
 		features = colnames(bart_machine$model_matrix_training_data)[seq_len(bart_machine$p)]
+	}
+	level_places = list()
+	for (column in categorical){
+		levs = factor_levels[[column]]
+		orders = paste(column, "order", seq_len(max(0L, bart_machine$factor_orders)), sep = "_")
+		if (length(orders) > 0 && orders[1] %in% features){
+			map = rbind(map, data.frame(name = orders, kind = "order", source = column, level = as.character(seq_along(orders)), stringsAsFactors = FALSE))
+			one_of_each = setNames(data.frame(factor(levs, levels = levs)), column)
+			level_places[[column]] = matrix(data_to_model_matrix(one_of_each, FALSE, orders)$data, length(levs), dimnames = list(levs, orders))
+			next
+		}
+		map = rbind(map, data.frame(name = paste(column, levs, sep = "_"), kind = "dummy", source = column, level = levs,
+			stringsAsFactors = FALSE))
 	}
 	for (feature in features[-seq_len(nrow(map))]){
 		if (startsWith(feature, "M_") && substring(feature, 3) %in% map$name){
@@ -261,12 +269,12 @@ export_feature_map = function(bart_machine){
 		stop("Cannot export: the columns of the model matrix do not match the training data.")
 	}
 	rownames(map) = NULL
-	list(
+	c(list(
 		model_matrix = map,
 		training_columns = data.frame(name = names(X), class = vapply(X, function(x) class(x)[1], character(1)),
 			is_factor = is_factor, is_character = is_character, row.names = NULL, stringsAsFactors = FALSE),
 		factor_levels = factor_levels
-	)
+	), if (length(level_places) > 0) list(level_places = level_places))
 }
 
 #' Import a Model Written by bart_machine_export

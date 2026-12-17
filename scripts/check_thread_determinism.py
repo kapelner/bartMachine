@@ -5,6 +5,7 @@
   - nothing may depend on the number of the thread;
   - no OpenMP reduction, atomic or critical section, and no std::atomic on a floating-point number, since the order of
     the additions would depend on the threads;
+  - no exp, log, pow and the like of the C library, whose last bits differ between platforms and processors: bart_elementary.h has the engine's own;
   - no -ffast-math and no pragma that lets the compiler reorder sums."""
 import os
 import re
@@ -19,6 +20,7 @@ problems = cpp.find([
     (r"\bomp_get_thread_num\b|\bthis_thread\b|\bpthread_self\b", "depends on the thread"),
     (r"#\s*pragma\s+omp\b.*\b(reduction|atomic|critical)\b", "an OpenMP reduction, atomic or critical section"),
     (r"\batomic<\s*(double|float|long double)\s*>", "an atomic floating-point number"),
+    (r"\bstd::(exp2?|expm1|log(1p|2|10)?|pow|erfc?|[lt]gamma|cbrt|(a?(sin|cos|tan)h?|atan2))\s*\(", "a C library function whose last bits differ: use bart_elementary.h"),
     (r"fast-math|associative-math|fp\s+(reassociate|contract\s*\(\s*(on|fast))", "lets the compiler reorder arithmetic"),
 ], cpp.files())
 configure = os.path.join(cpp.SRC, "..", "configure")

@@ -63,7 +63,8 @@ typedef struct {
   int32_t num_chains; /* 0: one per thread */
   int32_t thin;
   int32_t num_cuts; /* 0: the split values are the data's */
-  int32_t dispersed_starts, change_any_node;
+  int32_t dispersed_starts, change_any_node, sample_k, sparse;
+  int32_t num_warm_start, factor_orders;
   int32_t use_missing_data;                   /* 0: missing values in the data are an error */
   int32_t missing_indicators;
   int32_t s_sq_y;    /* BART_OLS or BART_VARIANCE */
@@ -121,7 +122,8 @@ BART_API bart_status bart_posterior(const bart_model* model, const bart_table* d
 /* out: num_rows x 2, the ends of central intervals for f(x) */
 BART_API bart_status bart_credible_intervals(const bart_model* model, const bart_table* data, double coverage, int32_t num_threads,
                                              double* out);
-/* out: num_rows x 2, the ends of central intervals for a new response (regression only) */
+/* out: num_rows x 2, the ends of central intervals for a new response (regression only). draws_per_row: 0 for the exact quantiles of the posterior predictive distribution,
+ * else they are those of so many simulated responses per row */
 BART_API bart_status bart_prediction_intervals(const bart_model* model, const bart_table* data, double coverage,
                                                int32_t draws_per_row, int32_t num_threads, double* out);
 /* out: num_values x num_samples, the average over the rows of data of the prediction (for classification on the probit scale) when a feature

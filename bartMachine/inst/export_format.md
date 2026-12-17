@@ -82,13 +82,19 @@ they are, each factor or character column as one dummy per level, and optionally
 | Column | Content |
 |---|---|
 | `name` | The column's name, e.g. `x1`, `colour_red`, `M_x1` |
-| `kind` | `"numeric"`, `"dummy"`, `"missing_dummy"` or `"rf_imputation"` |
+| `kind` | `"numeric"`, `"dummy"`, `"order"` (below), `"missing_dummy"` or `"rf_imputation"` |
 | `source` | The training column it is made from; for a `missing_dummy`, the model-matrix column whose missingness it indicates |
 | `level` | For a `dummy`, the level it indicates; `NA` otherwise |
 
 The order is: the training columns that are neither factors nor character (in the order of `X`), then the dummies of
 each factor or character column (in the order of `X`, and within a column in the order of its levels), then the
 `rf_imputation` columns, then the `missing_dummy` columns.
+
+Models built with `factor_orders = K` (2.2.0 on) have, instead of the dummies of a factor `g` with more than two levels, K columns of kind `"order"`, named `g_order_1`, ..., with `level` the number of
+the order. Their value is a number in (0, 1) for every level, given for the levels of the training data in `features$level_places$g`, a matrix with a row per level and a column per order.
+For any other level it can be computed: with `h = 14695981039346656037`, for each UTF-8 byte `b` of the factor's name, then for 255, then for the bytes of the level's name and 255 again, `h = (h xor b) * 1099511628211`; then
+`h = h + k * 0x9E3779B97F4A7C15` for order `k`, `h = (h xor h >> 30) * 0xBF58476D1CE4E5B9`, `h = (h xor h >> 27) * 0x94D049BB133111EB`, `h = h xor h >> 31`, all modulo 2^64; the value is `((h >> 12) + 0.5) / 2^52`. A
+missing value stays missing.
 
 `features$training_columns` is a data frame with one row per column of `X`: `name`, `class` (its first class),
 `is_factor`, `is_character`. `features$factor_levels` is a named list with the levels of each factor or character
@@ -152,8 +158,8 @@ go left if `v <= split_value` and right otherwise; stop at a leaf and return its
 
 **Posterior draw** of sample `g` at `x`: add the values of trees `m = 0, ..., num_trees - 1` of sample `g`, in that order,
 starting from 0, then map the sum to the response scale (see "Response"). The posterior mean (`predict()`) averages the
-draws; bartMachine 1.x adds them in chunks (`num_chains` chunks if the number of chains was set, else one per core), so
-means agree with a plain average to within rounding.
+draws; bartMachine 1.x adds them in chunks (`num_chains` chunks if the number of chains was set, else one per core), and from 2.2.0 on
+regression models average the leaf values of equal trees first, so means agree with a plain average to within rounding.
 
 ### Samples
 
@@ -178,7 +184,7 @@ A named list of the model's other settings, as given to `bartMachine()` or estim
 thinning of the chains: the kept samples are the last of every `thin` Gibbs sweeps after burn-in), `num_cuts` (the
 number of cuts of the uniform split point grid, `NULL` if the split values were the nodes' distinct values; it changes
 how the trees were sampled, not how they predict),
-`mem_cache_for_speed`, `flush_indices_to_save_RAM`, `serialize`, `run_in_sample`, `debug_log`, `verbose`, `num_cores`,
+`sample_k` (whether `k` was sampled; it was then only the start of the chains), `num_warm_start`, `sparse`, `factor_orders`, `mem_cache_for_speed`, `flush_indices_to_save_RAM`, `serialize`, `run_in_sample`, `debug_log`, `verbose`, `num_cores`,
 `time_to_build_secs`. Fields a model did not have (models built by older releases) are absent.
 
 ## What the file does not hold

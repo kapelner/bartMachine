@@ -66,6 +66,10 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 		if (bart_machine_get_thin(object) > 1){
 			cat("Thinning ON: 1 of every", bart_machine_get_thin(object), "sweeps after burn-in kept\n")
 		}
+		if (!is.null(object$fit$ks)){
+			k_draws = after_burn_in_by_chain(object, object$fit$ks)
+			cat(sprintf("k sampled: posterior mean %.2f, 95%% interval %.2f to %.2f\n", mean(k_draws), quantile(k_draws, 0.025), quantile(k_draws, 0.975)))
+		}
 		if (!is.null(object$num_cuts)){
 			cat("Split point grid ON:", object$num_cuts, "evenly spaced cuts per predictor\n")
 		}

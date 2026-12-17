@@ -2,6 +2,7 @@
 #include "bart_model.h"
 
 #include "bart_kernels.h"
+#include "bart_least_squares.h"
 #include "bart_math.h"
 #include "bart_parallel.h"
 #include "bart_rng.h"
@@ -48,6 +49,9 @@ class Model {
     ChainResult& r = results_[c];
     r.forest = std::move(chain.kept());
     r.sigsqs = chain.sigsqs();
+    r.ks = chain.ks();
+    r.split_prob_sums = chain.split_prob_sums();
+    r.concentrations = chain.concentrations();
     r.num_leaves = chain.num_leaves();
     r.mh_record = chain.mh_record();
     r.in_sample_hi = chain.in_sample_sum_hi();
@@ -92,6 +96,12 @@ class Model {
       for (int j = 0; j < spec_.num_kept(c); j++) {
         out.kept_sigsqs.push_back(y_->sigsq_to_response(r.sigsqs[spec_.kept_iteration(j)]));
       }
+      append(out.ks, r.ks);
+      append(out.concentrations, r.concentrations);
+      out.split_probs.resize(r.split_prob_sums.size(), 0.0);
+      for (std::size_t j = 0; j < r.split_prob_sums.size(); j++) {
+        out.split_probs[j] += r.split_prob_sums[j] / spec_.num_samples;
+      }
       append(out.num_leaves, r.num_leaves);
       append(out.mh_record, r.mh_record);
       for (std::size_t i = 0; i < hi.size(); i++) {
@@ -110,7 +120,7 @@ class Model {
  private:
   struct ChainResult {
     ForestArrays forest;
-    std::vector<double> sigsqs;
+    std::vector<double> sigsqs, ks, split_prob_sums, concentrations;
     std::vector<int> num_leaves;
     std::vector<unsigned char> mh_record;
     std::vector<double> in_sample_hi, in_sample_lo;
@@ -133,7 +143,7 @@ class ChainJob : public Job {
   ChainJob(std::shared_ptr<Model> model, int c, std::function<void()> done)
       : model_(std::move(model)), c_(c), done_(std::move(done)), chain_(model_->make_chain(c)) {}
   bool advance() override {
-    if (chain_->iterate()) {
+    if (chain_->advance()) {
       return true;
     }
     iterations_ = chain_->iteration();
@@ -162,25 +172,54 @@ ModelResult build_model(const ModelSpec& spec, std::shared_ptr<const Predictors>
   return model->finish();
 }
 
-double PriorVariance::estimate(const Predictors& x, const std::vector<double>& y) const {
+namespace {
+
+// The response on the scale of the model
+std::vector<double> transformed(const std::vector<double>& y, double lowest, double range) {
+  std::vector<double> out(y.size());
+  for (std::size_t i = 0; i < y.size(); i++) {
+    out[i] = (y[i] - lowest) / range - 0.5;
+  }
+  return out;
+}
+
+}  // namespace
+
+VarianceEstimator::VarianceEstimator(const PriorVariance& prior, const Columns& x, const std::vector<int>& without, int num_threads) : prior_(prior) {
+  if (prior.from == PriorVariance::From::ols && x.p < x.n) {
+    design_ = std::make_shared<const LeastSquares>(x, prior.impute, without, num_threads);
+  }
+}
+
+double VarianceEstimator::estimate(const std::vector<double>& y) const {
+  return estimate_by(y, [this](const std::vector<double>& y_trans) { return design_->residual_squares(y_trans); });
+}
+
+double VarianceEstimator::estimate_with(const Columns& x, const std::vector<int>& columns, const std::vector<double>& y) const {
+  return estimate_by(y, [&](const std::vector<double>& y_trans) { return design_->residual_squares_with(x, columns, y_trans); });
+}
+
+double VarianceEstimator::estimate_by(const std::vector<double>& y, const std::function<double(const std::vector<double>&)>& residual_squares) const {
   const double lowest = *std::min_element(y.begin(), y.end());
   const double range = *std::max_element(y.begin(), y.end()) - lowest;
-  if (from == From::given) {
-    return given / (range * range);
+  if (prior_.from == PriorVariance::From::given) {
+    return prior_.given / (range * range);
   }
-  if (from == From::variance) {
-    std::vector<double> y_trans(y.size());
-    for (std::size_t i = 0; i < y.size(); i++) {
-      y_trans[i] = (y[i] - lowest) / range - 0.5;
-    }
+  const std::vector<double> y_trans = transformed(y, lowest, range);
+  if (!design_) {
     return sample_variance(y_trans.data(), static_cast<int>(y.size()));
   }
-  const double v = ols_residual_variance(x, y, impute);
-  if (std::isnan(v) && range > 0) {
+  const std::size_t num = design_->rows().size();
+  if (num == 0 && range > 0) {
     throw std::invalid_argument("The data does not have enough full records to estimate a naive prediction error. Please rerun with "
                                 "\"impute_for_lm\" set to true.");
   }
-  return v;
+  // the variance of the residuals, whose mean is 0, with lm's divisor
+  return residual_squares(y_trans) / (static_cast<double>(num) - 1);
+}
+
+double PriorVariance::estimate(const Columns& x, const std::vector<double>& y, int num_threads) const {
+  return VarianceEstimator(*this, x, {}, num_threads).estimate(y);
 }
 
 std::vector<double> rows_of(const Predictors& x, const std::vector<int>& rows) {
@@ -215,7 +254,10 @@ ModelSpec seeded(const ModelSpec& spec, std::int32_t seed) {
 }
 
 void run_builds(int num_builds, int num_chains, int num_threads, const std::string& noun, const std::function<Build(int)>& plan,
-                const std::function<void(int)>& between_slices) {
+                const std::function<void(int)>& between_slices, const std::atomic<bool>* stop) {
+  class NothingToDo : public Job {
+    bool advance() override { return false; }
+  };
   // A model is made by the first of its chains that starts and is used, and gone, when the last one ends. The chains of a model are
   // neighbors in the queue, so few models are in memory at a time.
   struct Running {
@@ -234,6 +276,9 @@ void run_builds(int num_builds, int num_chains, int num_threads, const std::stri
         {
           const std::lock_guard<std::mutex> lock(r.mutex);
           if (!r.model) {
+            if (stop != nullptr && stop->load()) {
+              return std::make_unique<NothingToDo>();
+            }
             Build build = plan(job / num_chains);
             if (build.spec.num_chains != num_chains) {
               throw std::logic_error("a build has another number of chains");
@@ -267,107 +312,12 @@ void run_builds(int num_builds, int num_chains, int num_threads, const std::stri
       num_chains);
 }
 
-namespace {
-
-// The residuals of the regression of y on the predictors and an intercept, as R's lm computes them (aliased columns are dropped).
-// Records with a missing predictor are left out or, if impute, get the column's mean. rows: the records used.
-std::vector<double> least_squares_residuals(const Predictors& x, const std::vector<double>& y, bool impute, std::vector<int>& rows) {
-  const int n = x.n(), p = x.p();
-  // the predictors of the design (without those that have no values, if we impute) and its records
-  std::vector<int> cols;
-  std::vector<double> means(p);
-  for (int j = 0; j < p; j++) {
-    double total = 0;
-    int num = 0;
-    for (int i = 0; i < n; i++) {
-      if (!is_missing(x.column(j)[i])) {
-        total += x.column(j)[i];
-        num++;
-      }
-    }
-    means[j] = total / num;
-    if (!impute || num > 0) {
-      cols.push_back(j);
-    }
-  }
-  for (int i = 0; i < n; i++) {
-    if (impute || std::none_of(cols.begin(), cols.end(), [&](int j) { return is_missing(x.column(j)[i]); })) {
-      rows.push_back(i);
-    }
-  }
-  const int m = static_cast<int>(rows.size());
-  // Householder QR of the design with an intercept, skipping the columns that are combinations of those before them
-  const int q = static_cast<int>(cols.size()) + 1;
-  Eigen::ArrayXXd a(m, q + 1);  // the last column is the response
-  if (m == 0) {
-    return {};
-  }
-  a.col(0).setOnes();
-  for (int c = 1; c < q; c++) {
-    const double* col = x.column(cols[c - 1]);
-    for (int i = 0; i < m; i++) {
-      a(i, c) = is_missing(col[rows[i]]) ? means[cols[c - 1]] : col[rows[i]];
-    }
-  }
-  for (int i = 0; i < m; i++) {
-    a(i, q) = y[rows[i]];
-  }
-  std::vector<Eigen::ArrayXd> reflections;
-  const auto reflect = [&](const Eigen::ArrayXd& v, int from, int c) {
-    double dot = 0;
-    for (int i = 0; i < m - from; i++) {
-      dot += v[i] * a(from + i, c);
-    }
-    a.col(c).tail(m - from) -= (2 * dot / kernels().sum_of_squares(v.data(), m - from)) * v;
-  };
-  for (int c = 0; c < q && static_cast<int>(reflections.size()) < m; c++) {
-    const int rank = static_cast<int>(reflections.size());
-    const double norm = std::sqrt(kernels().sum_of_squares(&a(rank, c), m - rank));
-    if (norm == 0 || norm < 1e-7 * std::sqrt(kernels().sum_of_squares(&a(0, c), m))) {
-      continue;
-    }
-    Eigen::ArrayXd v = a.col(c).tail(m - rank);
-    v[0] += v[0] >= 0 ? norm : -norm;
-    for (int c2 = c + 1; c2 <= q; c2++) {
-      reflect(v, rank, c2);
-    }
-    reflections.push_back(v);
-    check_for_interrupt();
-  }
-  // the response without its part in the space of the design, turned back
-  const int rank = static_cast<int>(reflections.size());
-  a.col(q).head(rank).setZero();
-  for (int r = rank - 1; r >= 0; r--) {
-    reflect(reflections[r], r, q);
-  }
-  return std::vector<double>(a.col(q).data(), a.col(q).data() + m);
-}
-
-}  // namespace
-
-double ols_residual_variance(const Predictors& x, const std::vector<double>& y, bool impute) {
-  const int n = x.n();
-  const double lowest = *std::min_element(y.begin(), y.end());
-  const double range = *std::max_element(y.begin(), y.end()) - lowest;
-  std::vector<double> y_trans(n);
-  for (int i = 0; i < n; i++) {
-    y_trans[i] = (y[i] - lowest) / range - 0.5;
-  }
-  if (x.p() >= n) {
-    return sample_variance(y_trans.data(), n);
-  }
-  std::vector<int> rows;
-  const std::vector<double> residuals = least_squares_residuals(x, y_trans, impute, rows);
-  return residuals.empty() ? NaN : kernels().sum_of_squares(residuals.data(), static_cast<int>(residuals.size())) /
-                                       (static_cast<double>(residuals.size()) - 1);
-}
-
-std::vector<double> ols_residuals(const Predictors& x, const std::vector<double>& y, bool impute) {
-  std::vector<int> rows;
-  const std::vector<double> residuals = least_squares_residuals(x, y, impute, rows);
-  std::vector<double> out(x.n(), NaN);
-  for (std::size_t i = 0; i < rows.size(); i++) {
-    out[rows[i]] = residuals[i];
+std::vector<double> ols_residuals(const Columns& x, const std::vector<double>& y, bool impute) {
+  const LeastSquares design(x, impute);
+  const std::vector<double> residuals = design.residuals(y);
+  std::vector<double> out(x.n, NaN);
+  for (std::size_t i = 0; i < residuals.size(); i++) {
+    out[design.rows()[i]] = residuals[i];
   }
   return out;
 }

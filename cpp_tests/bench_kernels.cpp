@@ -48,17 +48,18 @@ int main(int argc, char** argv) {
     }
     const bart::RankedSplit splits[] = {{0, 0, 3, 0, 4}, {1, 10, 4, 1, 2}};
     using Run = std::function<void(const bart::Kernels&)>;
+    std::uint16_t labels[bart::BLOCK];
     const std::vector<std::pair<const char*, Run>> cases = {
         {"sum", [&](const bart::Kernels& k) { sink = sink + k.sum(y.data(), n); }},
         {"sum_at", [&](const bart::Kernels& k) { sink = sink + k.sum_at(y.data(), at.data(), n); }},
         {"sum_of_squares", [&](const bart::Kernels& k) { sink = sink + k.sum_of_squares(y.data(), n); }},
-        {"next_residuals, 9 leaves", [&](const bart::Kernels& k) { k.next_residuals(n, y.data(), total.data(), r.data(), in, out); }},
-        {"next_residuals, 3 leaves", [&](const bart::Kernels& k) { k.next_residuals(n, y.data(), total.data(), r.data(), in4, out4); }},
+        {"next_residuals, 9 leaves", [&](const bart::Kernels& k) { k.next_residuals(n, r.data(), in, out); }},
+        {"next_residuals, 3 leaves", [&](const bart::Kernels& k) { k.next_residuals(n, r.data(), in4, out4); }},
         {"add_fit, 3 leaves", [&](const bart::Kernels& k) { k.add_fit(n, total.data(), out4); }},
         {"add_fit, 9 leaves", [&](const bart::Kernels& k) { k.add_fit(n, total.data(), out); }},
         {"split_block", [&](const bart::Kernels& k) { for (int b = 0; b < n; b += bart::BLOCK) { x[b % 64] += 1e-9; k.split_block(x.data(), 0.1, false, mask.data(), left.data(), right.data()); } }},
         {"add_block", [&](const bart::Kernels& k) { for (int b = 0; b < n; b += bart::BLOCK) k.add_block(sums.data(), 1e-9, mask.data()); }},
-        {"add_ranked_tree, 3 leaves", [&](const bart::Kernels& k) { for (int b = 0; b < n; b += bart::BLOCK) k.add_ranked_tree(splits, 2, out_value.data(), 3, codes.data(), sums.data()); }}};
+        {"label_records, 3 leaves", [&](const bart::Kernels& k) { for (int b = 0; b < n; b += bart::BLOCK) k.label_records(splits, 2, codes.data(), labels); }}};
     for (const auto& c : cases) {
       std::printf("n %6d  %-26s", n, c.first);
       double scalar = 0;

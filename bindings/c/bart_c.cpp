@@ -101,6 +101,11 @@ bart::FitOptions options(const bart_options* given, int num_columns) {
   out.num_cuts = o->num_cuts;
   out.dispersed_starts = o->dispersed_starts != 0;
   out.change_any_node = o->change_any_node != 0;
+  out.sample_k = o->sample_k != 0;
+  out.sparse = o->sparse != 0;
+  out.num_warm_start = o->num_warm_start;
+  require(o->factor_orders >= 0, "factor_orders must not be negative");
+  out.factor_orders = o->factor_orders;
   out.use_missing_data = o->use_missing_data != 0;
   out.missing_indicators = o->missing_indicators != 0;
   require(o->s_sq_y == BART_OLS || o->s_sq_y == BART_VARIANCE, "s_sq_y must be BART_OLS or BART_VARIANCE");

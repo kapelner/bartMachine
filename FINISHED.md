@@ -25,7 +25,7 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
 | 1.4.5 | Timing of the grow/prune/change fix: no separate study; the speed-benchmark workflow (`.github/workflows/speed-benchmark.yaml`) times the 1.4.5 push against cfc6d7c on one runner, alternating, and flags significant slowdowns (warning above 15%, failure above 30%). It times all of 1.4.5 together, at 50 trees; profile `growableLeaves` / `numGrowableDaughters` only if it flags a slowdown (dropped as a separate item) | Yes, no engine change | Done | Low |
 | 1.4.5 | bartMachineCV grid decisions: keep `k_cvs = c(2, 3, 5)` with a `?bartMachineCV` note on the coverage of f when k = 5 is chosen; keep `alpha_cvs = c(0.95)` (alpha = 0.3 helped simulations only and cost coverage) | Yes, defaults unchanged | Done | Low |
 | 1.4.5 | Over-dispersed starting trees: studied on the calibration datasets (`calibration/investigate_dispersed_starts/`); no bias from stump starts, no accuracy or R-hat gain, 3-9% worse at p = 1000; default stays FALSE, docs no longer recommend it as a convergence check, the calibration study switched to FALSE (done) | Yes, default unchanged | Done | Low |
-| 1.4.5 | Length of the burn-in: 250 is too few on some large or sparse problems and R-hat cannot tell; documented in `?bartMachine` (`num_burn_in`, section "Length of the burn-in"); a data-based default moved to 2.4.0 (done) | Yes, default unchanged | Done | Low |
+| 1.4.5 | Length of the burn-in: 250 is too few on some large or sparse problems and R-hat cannot tell; documented in `?bartMachine` (`num_burn_in`, section "Length of the burn-in"); a data-based default moved to 2.2.0 (done) | Yes, default unchanged | Done | Low |
 | 1.4.5 | `bart_machine_export()`: saved Java models in a neutral file 2.0.0 can import (done; `bart_machine_import()` is a 2.0.0 item) | Yes, no engine change | Done | Low-medium |
 | 1.4.5 | Fix: `get_var_counts_over_chain(type = "trees")` counts the trees that use each predictor (it gave at most 2) (done) | Yes; only the "trees" counts and proportions change | Done | Low |
 | 1.4.5 | `bartMachineCV` fold models use `use_xoshiro` (done) | Yes; CV results with `use_xoshiro = TRUE` change | Done | Low |
@@ -155,7 +155,7 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
       (n = 1000) on sim-linear, but 1.2-2.5 on sim-step and several real datasets, so no default k is changed: k = 3
       closes most of the gap (simulation median 0.93 of k = 2) for up to 5% on r_triazine, k = 4 costs up to 12% on
       sim-step n = 250 and 9% on r_triazine; bartMachineCV (k in 2, 3, 5) remains the remedy in 1.4.5. Sampling the
-      leaf variance is the fix, in 2.3.0 ("Sampling the hyperparameters"), after its mixing is improved. Found on the
+      leaf variance is the fix, in 2.2.0 ("Sampling the hyperparameters"), after its mixing is improved. Found on the
       way: nu below about 0.2 breaks the Java engine (nu = 0.1 a NullPointerException; nu = 0.001 a failed
       chi-square inverse and `System.exit(0)`, which kills R).
 - [x] **stochtree on classification:** its Brier score is 9-18% lower on the four letter-recognition one-vs-rest
@@ -172,7 +172,7 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
       0.80 of the default, 0.93x stochtree (better on 5 of 6) and 1.02x ranger (from 1.22x and 1.36x), for 0.5% in
       the simulations. Proposed: sample it for classification. Open before making it a default: the prior's scale,
       its slow mixing, interval coverage, and the PMLB collection.
-      The cause is known; the fix is sampling the leaf variance, open in 2.3.0 ("Sampling the hyperparameters") with its
+      The cause is known; the fix is sampling the leaf variance, moved to 2.2.0 ("Sampling the hyperparameters") with its
       prior scale, mixing, coverage and the PMLB check; in 1.4.5 bartMachineCV's classification grid is now
       `k_cvs = c(0.5, 1, 2)`. On the small PMLB datasets k = 1 halves most gaps to ranger (see "Small PMLB
       classification datasets" below).
@@ -213,7 +213,7 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
       starting from stumps instead of the study's prior-drawn trees gives 1.2-1.5%. r_friedman_hd: flexBART 2.6%
       (21 of 30), stochtree within noise. r_ankara: dismissed (bartMachine 1.5% better than BART and dbarts, 2%
       behind stochtree, level with flexBART). No change: a longer default burn-in hurts smooth signals at n = 1000
-      (see the stochtree smooth-signal item); the mixing is the subject of the 2.4.0 warm-start / perturb item.
+      (see the stochtree smooth-signal item); the mixing is the subject of the 2.2.0 warm-start / perturb item.
       Confirmed with the fixed MH sampler and more replicates (`calibration/investigate_small_gaps/`; 100 fresh
       replicates per simulation cell, 95% CI half-width about 1%; 20 x 5-fold on r_friedman_hd, 4 x 5-fold on
       r_ankara). The reported gaps were about twice the real ones:
@@ -277,7 +277,7 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
       squared error comes from 5 test rows, and fit to log(y) it beats both forests (RMSE 2375 vs 2473 and 2630).
       ctr23_physiochemical_protein (10%): a real gap, not duplication (0.7%), not near-interpolation (randomForest
       with nodesize 20 is still 8% better), not burn-in; deeper trees (alpha = 0.99, beta = 0.5) recover 5.5% and
-      k = 0.5-1 3-4%, so the default depth prior is too shallow here (pointer: 2.3.0 "Sampling the
+      k = 0.5-1 3-4%, so the default depth prior is too shallow here (pointer: 2.2.0 "Sampling the
       hyperparameters"). ctr23_superconductivity (4%; deeper trees or more burn-in recover 1.3-1.5%) and
       ctr23_QSAR_fish_toxicity (3%, within 1.5 SE): small.
 - [x] **ctr23_forest_fires** (40-47% worse): Investigated on 2026-12-16 (6 x 5-fold repeated CV). There is no
@@ -305,7 +305,7 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
       monk2 0.91, irish 0.68, prnn_crabs 0.72 of ranger's Brier), is level on glass2 and dis, and the gap halves on
       the rest; 50 trees also help. chess and kr_vs_kp (97% binary predictors) are among those fixed outright. What
       remains with k = 1: analcatdata_creditscore (n = 100, 1.64x) and analcatdata_lawsuit (19 positive cases,
-      1.50x). Same cause and fix as "stochtree on classification" (2.3.0; bartMachineCV's new classification grid in
+      1.50x). Same cause and fix as "stochtree on classification" (2.2.0; bartMachineCV's new classification grid in
       1.4.5).
 
 #### Calibration
@@ -377,9 +377,9 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
 
 - [x] **sim-highdim (p = 300):** prediction intervals still over-cover (0.98 at n = 250, 0.97 at n = 1000), as for
       every package. The credible intervals for f that under-covered at n = 1000 with 50 trees (0.895) now cover
-      0.955. Test a longer burn-in and the DART prior (2.3.0) for the over-coverage.
+      0.955. Test a longer burn-in and the DART prior (2.2.0) for the over-coverage.
       In the study of commit 882978d: 0.979 (n = 250) and 0.971 (n = 1000). Investigated; the fix to try is tracked
-      with the DART prior (2.3.0), together with a longer burn-in.
+      with the DART prior (2.2.0), together with a longer burn-in.
 - [x] **sim-linear:** prediction intervals cover 0.943 at both n, statistically below 0.95 (it passes the gate,
       which also requires the mean to be below 0.93), while credible intervals for f cover 0.996-0.998. The trees
       approximate a linear signal by steps, so sigma absorbs part of the error; check whether the linear part (2.3.0)
@@ -387,7 +387,7 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
       In the study of commit 882978d: 0.943 and 0.944, credible intervals 0.997. Investigated; tracked with the linear
       part (2.3.0).
 - [x] **sim-hetero:** as expected from one sigma, prediction intervals over-cover where the noise is low (0.99-1.00)
-      and under-cover where it is high (0.86). Heteroskedastic BART (2.5.0) is the fix. Investigated; tracked there.
+      and under-cover where it is high (0.86). Heteroskedastic BART (2.3.0) is the fix. Investigated; tracked there.
 
 #### Missing data
 
@@ -507,7 +507,7 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
       recommending several chains (`num_chains`) with fewer draws each over one long chain at large n, citing Tan et
       al. (2024, arXiv:2406.19958). The multi-chain experiment and recommendation are in that paper's v1; v2 (2026)
       proves hitting times grow with n and stresses more trees and tempering, so the docs present the chain result as
-      simulation evidence and also mention more trees. Defaults unchanged; whether to change them stays with the 2.4.0
+      simulation evidence and also mention more trees. Defaults unchanged; whether to change them stays with the 2.2.0
       sampler items. Done in 1.4.5.
 
 ### Between-chain convergence diagnostics
@@ -552,7 +552,7 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
       1: 2.46 at 250 and 2.83 at 2000 burn-in, though the RMSE falls from 7.24 to 5.53; sim-friedman n = 1000: 1.69
       and 1.52, though the RMSE rises from 0.571 to 0.601). So neither a default burn-in nor an R-hat rule settles
       it; document that large or sparse problems may need a longer burn-in (check against held-out data), and treat
-      it as a motivation for the 2.4.0 warm start / perturb item.
+      it as a motivation for the 2.2.0 warm start / perturb item.
       Done in 1.4.5: documented in `?bartMachine` (`num_burn_in` and the section "Length of the burn-in").
 
 ### bartMachineCV grid: k = 5 and alpha = 0.3
@@ -642,7 +642,7 @@ trees. The `dispersed_starts` option, which draws the starting trees from the pr
         against 1.26-1.33 above was from single fits.
       - **Recommendation.** Keep the default off. Stop recommending `dispersed_starts = TRUE` as a stronger
         convergence check: soften that caveat in `?bart_machine_convergence_diagnostics` and say in `?bartMachine`
-        that it rarely changes results. A genuinely overdispersed start belongs with the 2.4.0 warm-start / perturb
+        that it rarely changes results. A genuinely overdispersed start belongs with the 2.2.0 warm-start / perturb
         item. Side finding: `run_study.R` fits with `dispersed_starts = TRUE`, not the default, which costs about 3%
         on r_treemodel_high_p. Consider switching the study to FALSE at its next full rerun.
         - Decided (2026-12-17): the calibration study now fits with the package default `dispersed_starts = FALSE`
@@ -703,7 +703,7 @@ trees. The `dispersed_starts` option, which draws the starting trees from the pr
 
 - [x] **Warn about options 2.0.0 drops.** Options that mean nothing without the JVM warn when set to a non-default
       value, saying they will be ignored from 2.0.0: `use_xoshiro`, the `bartMachine.use_gpu` option (the GPU path is
-      removed in 2.0.0 and comes back as CUDA in 3.1.0). Decide case by case for `mem_cache_for_speed`,
+      removed in 2.0.0 and comes back as CUDA in 2.5.0). Decide case by case for `mem_cache_for_speed`,
       `flush_indices_to_save_RAM` and `serialize`: keep them if the C++ engine still has a use for them (for example,
       `serialize` could become automatic), otherwise warn. (`num_rand_samps_in_library` was already deprecated with the
       direct draws; see FINISHED.md.) `java.parameters` is not a bartMachine argument and is still required in 1.x, so
@@ -858,7 +858,7 @@ trees. The `dispersed_starts` option, which draws the starting trees from the pr
 ## 2.0.0: port the engine to C++ (Rcpp)
 
 Done in December 2026. The code is in `bartMachine/src` (`bart_core.h` names the parts). The last commit with the Java engine, the
-JAR build and the TornadoVM GPU code is 5173f8a; 3.1.0 starts from it.
+JAR build and the TornadoVM GPU code is 5173f8a; the GPU backend of 2.5.0 starts from it.
 
 ### What was done, and where it differs from the plan
 
@@ -941,7 +941,7 @@ How hard each part is to port, estimated from reading the code:
 | Core sampler (`bartMachine_a`-`i`, `bartMachineTreeNode`, `Classifier`, `StatToolbox`, `SplitValueRanks`, `Tools`, `StatUtil`) | ~4,500 | Easy to medium: plain arrays and loops, close to line for line |
 | `bartMachineRegressionMultThread` / `ClassificationMultThread` | ~1,700 | Medium: thread pools become OpenMP through `$(SHLIB_OPENMP_CXXFLAGS)`, as in EDI (single-threaded where R has no OpenMP, e.g. CRAN macOS) |
 | `MersenneTwisterFast` and the Xoshiro option | ~1,450 | Easy; ported exactly only for the comparison with Java, then replaced by dqrng (see "Random numbers" below) |
-| `GpuForestPredictor` / `GpuPredictorBridge` (TornadoVM) | ~780 | Removed, not ported; translated to CUDA in 3.1.0 |
+| `GpuForestPredictor` / `GpuPredictorBridge` (TornadoVM) | ~780 | Removed, not ported; translated to CUDA in 2.5.0 |
 | `jdk.incubator.vector` SIMD code | in 5 files | Easy: Eigen's vectorised arrays (RcppEigen), or plain loops compiled with `-O3` |
 | `TreeIllustration`, `TreeArrayIllustration` (AWT / ImageIO) | ~370 | Rewritten in R (grid or ggplot), not ported |
 | fastutil collections, `CustomLogging`, `AlgorithmTesting` | small | `std::vector` / `std::unordered_set` and `Rcpp::Rcout`; the test harness is dropped |
@@ -1007,7 +1007,7 @@ How hard each part is to port, estimated from reading the code:
       node (`change_any_node.patch`) gains 4.5% at the default `mh_prob_steps` and 7-8% with P(change) 0.6-0.8,
       level with dbarts. On the dataset's generator the gap appears only at large p: at p = 10 dbarts is 12%
       worse, and the prototype is neutral there and 5-13% better from p = 100 up. Proposed: change any internal
-      node, the "perturb" of the 2.4.0 rotate/perturb item. Check its stationarity first. Decided (1.4.5): not
+      node, the "perturb" of the 2.2.0 rotate/perturb item. Check its stationarity first. Decided (1.4.5): not
       in the Java engine; write it once, in the C++ engine of 2.0.0, as an option or after the port is validated
       against the Java engine (it changes the sampler, so it cannot be part of the bit-for-bit comparison).
       Addition (calibration/investigate_accuracy_seq/): with 2000 burn-in iterations per chain bartMachine is
@@ -1050,7 +1050,7 @@ How hard each part is to port, estimated from reading the code:
       `?bart_machine_export`).
 - [x] Remove the GPU support: `GpuForestPredictor`, `GpuPredictorBridge`, `setUseGpu` and the
       `bartMachine.use_gpu` option (ignored with a warning for one release), the TornadoVM build target and the GPU
-      benchmark scripts. Record the last commit that has them so 3.1.0 can find them.
+      benchmark scripts. Record the last commit that has them so 2.5.0 can find them.
 - [x] Remove the imputation alternatives deprecated in 1.4.5, `replace_missing_data_with_x_j_bar` and
       `impute_missingness_with_rf_impute` (they warn once per session in 1.4.5), and with them `randomForest` and
       `missForest` from Imports (kept imported through 1.4.5). Also remove `num_rand_samps_in_library`. Check that
@@ -1301,7 +1301,7 @@ than 1.4.5):
         done for `prob_rule_class` in `predict.bartMachine` for vivid in 1.4.5;
       - one consistent naming scheme for the long arguments, with the old names still accepted with a deprecation warning
         for one release, as was done for the imputation arguments;
-      - settle the names before the recipes, `llms.txt` and the 4.0.0 bindings copy them.
+      - settle the names before the recipes, `llms.txt` and the bindings of 2.5.0 copy them.
 
 What was done:
 
@@ -1377,3 +1377,261 @@ Checks:
       values instead of their interpolated 95% quantile. Tests in `test-coverage-selection.R` (each row of a matrix plays the data once, which gives
       the exact error rates of the Local and Global Max rules) and `cpp_tests/test_refits.cpp`. The vignette's
       selection section uses the default 100 permutations now; its text, output and figure were redone.
+
+## 2.2.0: upgrades of the current machinery
+
+### Questions that waited for a calibration run
+
+The run of commit 9be9d61 (2.1.0, the C++ engine, December 17, 2026) answers three items. Its report counted every row twice (they were also in its
+own report artifact), so the standard errors here are those of the cleaned data.
+
+- [x] **Coverage after the sigma^2 fix** (the calibration study rerun): the gate passes. 95% prediction intervals cover 0.943 to 0.953 outside sim-highdim and
+      sim-sparse at n = 250 (0.965); sim-highdim 0.977 and 0.966. Closest to the bound: sim-linear, sim-step and sim-correlated at n = 250 with 0.943
+      (standard error 0.002). Credible intervals for f cover 0.952 to 0.998.
+- [x] **Cross-validation and classification.** On the 7 real datasets bartMachineCV's Brier score is now 0.733 of that of the untuned model (median; better on
+      5, equal on 2, never worse), and better than stochtree's on 6 of 7 (0.856): the default `k_cvs = c(0.5, 1, 2)` of 1.4.5 did it. In the simulations it stays level
+      (median 1.003, worst 1.023, better in 4 of 32), where there is little to gain: 10 repeats of the 5 folds
+      change the held-out Brier score of the chosen model by -0.10% (standard error 0.10; `calibration/cv_grid_study/repeated_folds.R`), and larger grids gained nothing
+      in the grid study. Nothing is changed.
+- [x] **Self-masking MNAR gains little over mean imputation.** Confirmed: error ratios of the native handling 0.959 (standard error 0.020, r_boston), 0.994 (0.010,
+      r_concretedata) and 1.001 (0.008, r_ozone); with the missingness dummies 0.976, 1.012 and 1.006, so they do not help. Where missingness depends on
+      y (r_boston_MNAR_y) the ratio is 0.922 (0.028), with dummies 0.895 (0.032). No change of a model or a default.
+
+### Methods aimed at missingness not at random: none
+
+- [x] Decided: no selection model, pattern-mixture model or sensitivity analysis is added for missing predictors.
+    - The trees split on whether a value is missing, so a fit with `use_missing_data = TRUE` estimates E(y | the observed values, which are missing) directly. That *is* a
+      pattern-mixture model, and it is right for predictions under any mechanism, MNAR included, as long as new data go missing in the same way. It needs no
+      assumption that a sensitivity analysis could vary.
+    - Selection models are for another target, the relation between y and the complete data. It is not identified without assumptions about the
+      mechanism that the data cannot check, and `pd_plot()` and the like do not claim to estimate it.
+    - Missing responses are not used in fits at all, so there is no model of them to extend.
+    - What can go wrong is a mechanism that changes between the training data and new data. `?bartMachine` (`use_missing_data`) says so now.
+
+### Searches for the hyperparameters in bartMachineCV
+
+- [x] **Random search, successive halving and Bayesian optimization**: `bartMachineCV(search = "random" / "halving" / "bayesopt", search_budget =)`, in the engine
+      (`bart_search.cpp`, no new dependency; tests in `cpp_tests/test_search.cpp` and `test-cv-search.R`). The values of the grid arguments are the ends of the ranges, the
+      default budget is the size of their grid, the loss is the grid's, every trial is in `cv_trials`, and a seed makes a search reproducible on any number of cores.
+    - Replayed on the recorded grids (`calibration/cv_grid_study/replay_search.R`, `replay_halving.R`), loss over the best recorded point with the work of the default grid
+      (regression, 18 settings): default grid 7.2%. Within the default ranges random 7.1%, Bayesian 7.1%: nothing is gained, the noise of the out-of-fold error is the
+      limit. Over all recorded hyperparameters (also alpha, beta, 20 to 400 trees): random 6.8%, halving 6.5%, Bayesian 6.3%. Classification with 6 settings: 4.1% for
+      the grid, 3.8%, 3.0% and 3.7% for the searches. The help page says so.
+    - Choosing by the smoothed errors of the Gaussian process instead of the smallest one made no clear difference.
+    - Short chains rank well: the median rank correlation with full chains is 0.82 at 1/3 of the length and 0.71 at 1/9 (0.93 and 0.86 for classification). r_cpu, n = 157, is the
+      exception (0.10 and -0.14).
+- [x] **Shorter chains for the fits that only compare settings**: `cv_chain_share` (default 1). With 1/3 the loss changes by +0.46 points (standard error 0.49) for
+      regression and -0.27 (0.47) for classification. Not the default, as the estimate for regression is on the wrong side. (`hyperparameter-tuning#local-20261217.3`)
+- [x] **One fit per (k, number of trees, alpha, fold)** for all (nu, q): the kept draws are reweighted by the ratio of the priors of sigma^2. A pair gets its own fit where fewer than
+      a quarter of the draws, or 100, remain effective. On the 62 regression runs of the grid study the default grid takes 523 s instead of 994 s (1.9x) and its choice is as good
+      (loss +0.07 points, standard error 0.26; `calibration/cv_grid_study/reweighting.R`). It is how every grid and search works now. (`hyperparameter-tuning#local-20261217.1`)
+- [x] Dropping a grid point between folds: not done. Without changing the choice, a point can only go when its error on some folds exceeds the total of a finished one: after 4 of 5
+      folds that holds for 18% of the points (regression) and 2% (classification), so at most 5% of the time could be saved, and the folds would have to wait for each other. Halving with
+      shorter chains does what the heuristic rule would. (`hyperparameter-tuning#local-20261217.2`)
+- [x] The models with the most trees start first in cross-validation and in `rmse_by_num_trees()`. (`parallel-scheduling#local-20261217.2`)
+
+### Permutation tests and selection
+
+- [x] **The Global SE rule holds its level.** Every row, that of the data too, is standardized by the mean and the standard deviation of the other rows, so it is an exact permutation
+      test, and the standard deviations have a floor, their average, for predictors that are almost never split on.
+    - Simulated proportions (`calibration/selection_global_se/simulate.R`; 20, 100 and 500 useless predictors, 19, 100 and 500 permutations, independent, summing to 1, half or
+      most of them rare): it selects something in 3% to 6% of the cases, the rule of 2.1.0 in up to 99%. Leave-one-out standardization of the permuted rows alone finds nothing if there are rare
+      predictors. Power is that of the Global Max rule or close to it; with rare predictors the old rule found nothing at all.
+    - Real fits (`fits.R`, 100 data sets per cell): any useless predictor in 3%, 1% and 2% of the data sets without signal (4%, 7% and 6% before); useful ones found 75% / 91% / 68% / 93%
+      (77% / 96% / 72% / 96% before).
+- [x] **Optional early stopping** of `cov_importance_test()` and `linearity_test()`: `stop_alpha`. The sequential p-value of Besag and Clifford (1991), counting the model itself; the
+      decision at that level is always that of the full test, and the result does not depend on the number of threads. (`permutation-selection#local-20261217.1`)
+- [x] **The predictors are factored once for the variance estimate** of all permuted responses, and for permuted covariates the decomposition of the others is continued with them
+      (`bart_least_squares.cpp`). (`least-squares-variance#local-20261217.1`, `permutation-selection#local-20261217.2`, `least-squares-variance#local-20261217.3`,
+      `least-squares-variance#local-20261217.4`)
+- [x] **The regression for the variance estimate in blocks of 32 columns and on all cores.** At n = 100,000 and p = 100 it was 1 s of a fit, at p = 500 it was 17 s, so it was worth it. Reflections are
+      applied 32 at a time, 256 rows at a time, with kernels for 4 of them at once: 12.8 s to 5.6 s on one thread and 3.2 s on 6 at p = 500 (no gain up to n = 5,000). Same numbers up to rounding, for any
+      number of threads. (`least-squares-variance#local-20261217.2`)
+    - The predictors were sorted twice per fit, once for a regression that does not need their ranks. Now once, on all cores: 4.2 s to 1.2 s at p = 500.
+    - Not done: combining the R factors of the folds. The folds' regressions are a few percent of a cross-validation at most, as each fold has up to 18 models. (`least-squares-variance#local-20261217.5`)
+
+### The sampler
+
+Times are ratios of new to old with 95% intervals, timed in turns on one thread (n x p, 50 trees), each change against the one before it.
+
+- [x] **The same bits on every platform**: the engine has its own `exp` and `log` (`bart_elementary.h`; errors below 1 unit in the last place), as those of the C libraries set the last digits of
+      lambda, of the latent responses and of probabilities. `check_thread_determinism.py` forbids the library's. `cpp_tests` pin functions and whole fits; g++ and clang++ with and without
+      FMA agree, and `cpp-checks` compares with arm64 macOS when it next runs. (`special-functions#local-20261217.3`, `random-numbers#local-20261217.3`)
+- [x] **No unnecessary counting**: the probability of a split rule cancels between proposal and prior, so grow and prune need neither the number of predictors nor of split values; a leaf can be grown
+      if one predictor splits it; predictors without ties need no table of values; the table ends when all values were seen; `grid_range` reads the 2-byte codes; a node's sum is that of its
+      daughters. 0.91 to 0.94 at p = 10, 0.89 (0.87-0.92) at n = 50,000, 0.71 (0.66-0.77) at 2,000 x 100 with ties. Same draws. (`split-candidates#local-20261217.1`,
+      `split-candidates#local-20261217.2`, `split-candidates#local-20261217.5`, `node-statistics#local-20261217.2`)
+- [x] **One residual array, updated in place**, and the sums over the leaves made in the same pass from 30,000 records on: 0.87 (0.85-0.90) at n = 50,000. Below about 20,000 records gathering the sums that are
+      needed is 7% faster, so it stays there. The in-sample fit is the response less the residual instead of another sum over the trees: 0.84 to 0.90. Changes the last
+      bits. (`node-statistics#local-20261217.1`, `node-statistics#local-20261217.4`)
+- [x] **A vector kernel for splits at the root**, where 30% to 68% of the partitioned records are: 0.82 to 0.98. (`node-statistics#local-20261217.3`)
+- [x] **The split predictor is drawn from the list of a node above and drawn again if it cannot split the node**, so most nodes need no list: 0.62 (0.57-0.67) at 300 x 1000 with ties. Other draws
+      than before, from the same distribution, for data with ties. (`split-candidates#local-20261217.3`)
+- [x] **Rank codes by one sort, derived for folds, subsets and permuted columns**: twice as fast for the full data (0.20 s instead of 0.31 s at 2,000 x 1,000, all included).
+      (`split-candidates#local-20261217.6`)
+- [x] **Faster latent responses for classification**: half-normal proposals for a truncation point from 0 to 0.5 and two ziggurat exponentials above it, instead of a `log` and an `exp` per proposal: 7 to 27 ns
+      per draw instead of 53 to 77. Classification fits: 0.95 (0.93-0.98) at 500 x 10, 0.93 (0.91-0.95) at 10,000 x 10. Other draws from the same distribution.
+      (`truncated-normal#local-20261217.1`, `truncated-normal#local-20261217.2`)
+- [x] Chopin's (2011) tables for them: written and timed, not kept. About 10 ns per draw against 15.5 ns on a typical mix of truncation points, which is at most 2% to 3.5% of a classification
+      fit, for a table that must be the same on every platform and takes cache from the trees. (`truncated-normal#local-20261217.3`)
+- [x] **Threads no longer wait for each other's iterations.** They stop together every 100 ms to look for an interrupt, and could only stop between iterations: 0.2% of the time was spent waiting at n = 5,000,
+      2% at n = 50,000 with 50 trees and 7% with 200 (6 chains). A chain can now pause between trees: 0.2% everywhere, and the fit at 50,000 x 10 with 200 trees takes 2.1 s instead of 2.3 s. Same results.
+      (`parallel-scheduling#local-20261217.1`)
+- **All together, against 2.1.0** (one thread, 50 trees unless stated; ratios of the time with 95% intervals): fits 0.73 (0.65-0.83) at 500 x 10, 0.70 at 5,000 x 10, 0.58 at 50,000 x 10, 0.58 at 1,000 x 10 with 200 trees, 0.66 at 500 x 300; classification 0.79 and 0.71; data with ties 0.47 at 1,000 x 10 and
+  0.12 at 300 x 1000. Posterior means 0.11 to 0.40 for regression, 0.75 to 0.80 for classification. All options and tests pass: the full R suite, `cpp_tests` with address and thread sanitizers, the fuzzers, and all 22 combinations of options in `calibration/stationarity/exact_check.R` on the final engine.
+
+### Mixing
+
+- [x] Split values drawn in proportion to their integrated likelihood: written, exact, and not kept. Effective draws per iteration rise by 1.15x to 2.2x, but an iteration takes 15 to 23 times as long (5 to 6 times with
+      a grid of 30 cuts), so effective draws per second fall to 0.06-0.10 (0.16-0.38) of those without it. The patch and the numbers are in `calibration/mixing/`; the scoring of
+      cuts in it serves the warm start. (`tree-ensemble-mcmc#local-20261217.1`)
+- [x] **A warm start, `num_warm_start`**: the first iterations draw every tree from the root down (He & Hahn 2023), in every chain with its own random numbers. At most about 100 split values per predictor and node are scored, another part of them each time. RMSE with 50 trees and 250 burn-in
+      iterations, 3 splits (`calibration/mixing/warm_start.R`):
+
+      | Data | no warm start | 2 sweeps | 5 sweeps | 15 sweeps | 2,000 burn-in iterations instead |
+      |---|---|---|---|---|---|
+      | r_treemodel_high_p (1,000 predictors) | 7.05 | 1.52 | 1.30 | 1.40 | 5.33 |
+      | r_pole | 9.52 | 7.89 | 7.47 | 6.69 | 7.35 |
+      | Friedman, 250 x 200 | 2.13 | 2.11 | 2.11 | 2.21 | 2.10 |
+
+      On Friedman data (1,000 and 10,000 x 10), concrete and wine it makes no difference (within 2%). Time: a sweep costs as much as about 15 to 100 ordinary iterations with 10 to 26 predictors, and far more with 1,000 (4 s for 2 sweeps). Off by default.
+    - Exact rank sums instead of histograms: nearly all the time is in scoring, and the sums per value are cheap. (`tree-ensemble-mcmc#local-20261217.3`)
+- [x] Annealed burn-in: prototyped, not kept. With the likelihood's weight rising from 0.3, 0.1 or 0.01 to 1, RMSE changes by less than its noise on 7 datasets, also where the burn-in is too short. (`tree-ensemble-mcmc#local-20261217.4`)
+- [x] **Classification with a rare class** mixes badly in large data: with 20,000 records and at most 1% positives the level of f has 7 to 8 effective draws of 4,000. A move of the level with the latent responses integrated out gives it 1.5 to 5
+      times as many, but takes more than twice the time and does nothing for f at single records, so it is not kept (`calibration/mixing/`). The help of `num_burn_in` says what to do instead.
+      (`tree-ensemble-mcmc#local-20261217.5`)
+- [x] **Perturb and rotate (Pratola 2016).** A change step at any split node is there since 2.0.0 (`change_any_node`). A local one, which moves a split value to a near one, was written; it is exact, mixes better per iteration (R-hat of f 1.20 instead of 1.35)
+      and not per second, and does not change the RMSE: not kept (`calibration/mixing/perturb.patch`). Rotations and swaps: not written, see the next item.
+- [x] **Particle Gibbs: not done**, as little is left to gain. After 15 grow-from-root sweeps, a run with 80 times as many iterations predicts 0% to 1% better on three of six datasets and 4% to 5% better on r_pole, concrete and Friedman data with 200
+      predictors (`calibration/mixing/README.md`).
+- [x] **A burn-in chosen from the data: not needed.** `num_warm_start` does what a longer burn-in did, for a small fixed cost, on every dataset where 2,000 iterations helped (r_pole 6.7 to 7.5 instead of 7.3, r_treemodel_high_p 1.3 instead of 5.3,
+      Friedman 250 x 200 2.07 instead of 2.10), and without the harm they did to smooth functions with 1,000 records (1.150 instead of 1.154). What tells these cases apart beforehand was not found, neither by R-hat nor by sigma^2, which falls in both.
+
+### Sampling k
+
+- [x] **`sample_k = TRUE`** draws the variance of the leaf values, and so k, in every iteration (one inverse gamma draw; prior as in stochtree: shape 3, rate 1/m or Var(y)/(2m)). The draws are in `fit$ks`, in `summary()` and in the
+      convergence diagnostics. Exact: two priors pass `calibration/stationarity/exact_check.R`. Study on 35 problems (`calibration/sample_k/`), held-out error against k = 2, geometric mean and 95% interval:
+    - real classification data: 0.89 (0.82-0.96) with 50 trees, 0.83 (0.71-0.97) with 200; simulated 1.00. Real regression data 0.96 (0.92-1.00) and 1.00 (0.97-1.03), simulated 1.00 and 0.99 (0.98-1.00).
+    - against `bartMachineCV()`: 1.03 (0.94-1.12) for real classification data and 1.00 (0.97-1.04) for real regression data, in 2% of its time. With it, `bartMachineCV()` leaves k out of its grid.
+    - coverage of f and y as with k = 2 (f: 0.96 to 0.98; y: 0.93 to 0.95).
+    - The scale of the prior: one centred on k = 2 (rate 4.5/m, 1/(8m)) is as good, so stochtree's stays.
+    - Not the default, as it changes every model. On this evidence it would be a better one for classification; that needs the full calibration study.
+- [x] Interweaving (Yu & Meng 2011) for its slow mixing (R-hat 1.2 to 1.7): written, exact, not kept. Effective draws of k went from 18, 13, 25, 50 and 10 to 35, 13, 32, 16 and 6 on five problems. k is slow because the trees
+      are; f mixes as with a fixed k. (`calibration/mixing/interweaving.txt`; `tree-ensemble-mcmc#local-20261217.2`)
+    - It taught something: rescaling all leaf values multiplies the rounding errors in the running residuals, which then grow exponentially over 100,000s of iterations.
+- [x] nu and lambda: not sampled. They enter only through the prior of sigma^2, of which a model has one, so sampling them is the same as one other fixed prior of sigma^2, and the data cannot inform them. `bartMachineCV()` with
+      `sample_k` still compares (nu, q): no better than (3, 0.9) (1.00 and 1.03 of plain cross-validation's error).
+
+### Prediction and summaries
+
+- [x] **Partial dependence in one pass over the rows per tree**: a split on the plotted predictor sends the rows both ways and each value one way, 64 rows at a time as the bits of a number. `pd_plot()` with the default 11 values takes 0.08 s instead
+      of 0.53 s for 5,000 rows and 1.2 s instead of 7.4 s for 50,000 (50 trees, 1,000 draws, 4 cores). Same numbers up to rounding. With `prop_data` below 1 every value has rows of its own, so nothing is
+      shared, and it takes up to 25% longer than before; all rows now cost about as much as a tenth of them. (`partial-dependence#local-20261217.1`)
+- [x] **Exact prediction intervals**: the ends are the quantiles of the posterior predictive distribution, an equal mixture of normal distributions, found by secant steps within a bracket. No random numbers, and no simulation error, which was 2% of the width
+      at each end with 1000 draws. It is the default; `num_draws_per_row` simulates as before, with the same numbers. 20,000 rows take 0.7 s instead of 0.4 s (4 cores). (`posterior-intervals#local-20261217.1`)
+    - The simulation computes every draw's standard deviation once now. Vectorized random numbers for it: not done, as it is no longer the default. (`random-numbers#local-20261217.1`, `random-numbers#local-20261217.2`)
+- [x] **A vectorized normal distribution function** with the bits of the scalar one in every version: predictions of classification 0.67 to 0.81 of the time, and fits with in-sample statistics 0.84 (0.80-0.88) at 500 x 10 and
+      0.88 (0.83-0.93) at 10,000 x 10. (`special-functions#local-20261217.1`)
+- [x] **Trees that did not change between draws are not walked again**: predictions 0.75 (0.73-0.78) at 5,000 x 10 with 50 trees and 0.90 (0.84-0.97) with 200. Same numbers. (`forest-prediction#local-20261217.1`)
+- [x] **`get_projection_weights()`** does runs of equal trees once, keeps a list of the new rows in every leaf, and uses all cores: see the table below. Same numbers up to rounding.
+      (`forest-summaries#local-20261217.1`, `forest-summaries#local-20261217.2`)
+
+      | Rows, trees (1,000 draws, 4 cores) | 2.1.0 | 2.2.0 |
+      |---|---|---|
+      | 500, 50 | 5.1 s | 0.5 s |
+      | 500, 200 | 19.0 s | 2.5 s |
+      | 2,000, 50 | 134.6 s | 5.7 s |
+      | 2,000, 200 | 542.3 s | 32.3 s |
+- [x] **Both ends of a credible interval from one pass** over the draws, which gathers the few beyond thresholds from a sample of 64; only these are searched. 7.0 us instead of 14.4 us per row with 1,000 draws, 20.7 us instead of 66.5 us with 4,000.
+      Same numbers. A vectorized selection library is not needed for what is left. (`posterior-intervals#local-20261217.2`, `posterior-intervals#local-20261217.3`)
+- [x] The search for the ranks in `ForestEvaluator::encode`: 2% to 4% of the time with 1,000 draws, at most 12% with 50 predictors and 100 draws. Left as it is. (`forest-prediction#local-20261217.2`)
+- [x] **`bart_machine_convergence_diagnostics()`** 3.7 times as fast (200 rows, 8,000 draws: 0.6 s instead of 2.3 s): autocovariances for 4 lags at once with the vector kernels, which makes an FFT unnecessary, and normal scores computed once per number of
+      draws, with one Halley step. One sort per quantity instead of three would save about 15% more and is not done. (`special-functions#local-20261217.2`, `mcmc-diagnostics#local-20261217.2`, `mcmc-diagnostics#local-20261217.3`,
+      `mcmc-diagnostics#local-20261217.1`)
+- [x] **Posterior means of regression from a forest with every tree once** that keeps its splits from draw to draw, with the means of its leaf values: `predict()` takes 0.18 s instead of 0.68 s for 100,000 rows and 0.005 s instead of 0.014 s for 1,000
+      (2.1.0; 50 trees, 1,000 draws, 4 cores), and in the engine alone 0.13 (0.12-0.14) of the time just before. Cross-validation and the permutation tests predict this way too. The mean is the average of the draws up to rounding now and no longer bit for
+      bit; a row still gets the same bits whatever it is predicted with. (`forest-prediction#local-20261217.3`)
+- [x] Smaller marks or bitmaps for counting split values: not done, as counting is 1% to 4% of a fit for data with ties now. (`split-candidates#local-20261217.4`)
+- Tried and reverted: a search without branches in `ForestEvaluator::encode`, 0.93 (0.84-1.02) with 50 predictors.
+
+### The sparse Dirichlet split prior (DART)
+
+- [x] **`sparse = TRUE`**: Linero's (2018) prior with the concentration's hyperprior of the package BART. `cov_prior_vec` or the weights of dummies become the prior means. Split probabilities are drawn from the second half of the burn-in on.
+    - **Exact also with ties, factors, missing data and interaction constraints.** A split predictor is drawn among those that can split the node, so the usual update with the counts of splits is an approximation (as in BART). Here the picks that failed
+      are drawn too, so it is Dirichlet again. Probabilities are kept as logarithms, as they get as small as exp(-1000) and their ratios matter where no others can split. Five combinations pass `calibration/stationarity/exact_check.R`, whose first runs
+      found both problems.
+    - RMSE, 4 data sets, 50 trees (`calibration/sparse_prior/accuracy.csv`): Friedman 250 x 200 1.40 instead of 2.09, 1,000 x 500 1.12 instead of 1.83; 1,000 x 10 1.13 instead of 1.15; all 10 predictors useful 1.11 in both; concrete, wine and pole the same or
+      better. With 5 grow-from-root sweeps 1.34 and 1.33 on r_treemodel_high_p. About 20% more time.
+    - **Over-coverage in high dimensions** (0.97 for 95% prediction intervals) is mostly the short burn-in: 0.948 with 1,000 iterations at 250 x 200, with `sparse` 0.953. At 1,000 x 500 it stays (0.973), and `sparse` corrects it (0.954). So
+      the help recommends 1,000 burn-in iterations for hundreds of predictors.
+    - The posterior means are in `fit$split_probs` and in the result of `investigate_var_importance()`, the concentration's draws in `fit$split_concentrations`.
+- [x] **Selection by 10 sparse fits against `var_selection_by_permute()`** (`calibration/sparse_prior/selection.R`, 12 data sets per cell; 20, 100 and 300 predictors): variables with an average inclusion probability above 0.5 are 5.0 of 5 and 3.8 of 4 useful ones,
+      against 4.8 and 3.0 of the Global Max rule, in the same time and with 0 to 0.25 useless ones. But without any signal something is selected in 75% to 92% of the cases, against 0% to 8%. So there is no new function for it, and the help says
+      which to use. The clusters of ranks that were tried as a stand-in for Ye & Li's VC-measure select far too much; their own measure was not implemented. (`permutation-selection#local-20261217.3`)
+
+### Splits on subsets of a factor's levels
+
+- [x] **`factor_orders = 30`**: a factor with more than two levels becomes 30 numeric predictors, each with its levels in a random order, so a cut sends two random subsets of the levels to the two sides, as in flexBART (Deshpande 2025). No second kind of split rule
+      is needed, so everything else works as before. The place of a level is computed from the names of the factor and the level, so refits, new data and exported models need no stored orders, and unseen levels have a place too.
+    - RMSE relative to dummies over 22 problems (`calibration/categorical_splits/`): 0.87, flexBART 0.82 in 30 times the time. With 200 levels 0.58, with 50 levels and 500 records 0.59 to 0.79, with 10 levels 0.95 to 1.00. No loss where the factor does not matter.
+    - Default is still dummies. Files with orders have a new kind of column (`inst/export_format.md`).
+
+### EDI's "fast" functions
+
+- [x] **None of them is worth taking over.** Timed against what the engine has now, per number (the speedups on EDI's benchmark page are over R's functions, which the engine has not called since 2.0.0):
+
+      | EDI | | The engine | |
+      |---|---|---|---|
+      | `pnorm_fast` | 14.5 ns, error 8e-15 | `normal_cdfs`, vectorized | 12.7 ns, error 4e-15 (32 ns one at a time) |
+      | `fast_qnorm` | 6.2 ns | `normal_quantile`, the same approximation | 7.7 ns, once per prediction interval |
+      | `fast_log_pnorm` | 25.6 ns | log of `normal_cdf` | 60.6 ns, only in the log loss |
+      | `fast_lgamma` | 21.1 ns | `log_gamma` | 75.3 ns, 2,000 times per chain with `sparse`, else once per fit |
+      | `dnorm_fast` | 5.6 ns | `portable_exp` | 12.2 ns |
+
+    - The last three are faster because they use the `exp` and `log` of the C library, whose last digits differ between platforms. Where the engine needs them often, it does them with vectors or not at all (prediction intervals no longer need the density).
+    - `fast_digamma`, `fast_trigamma`, `fast_lbeta` and `fast_dnbinom_mu` have no use here before the count models (2.4.0). Its least-squares bootstrap kernels work on designs with few columns; `bart_least_squares.cpp` factors once for all responses too.
+
+### Memory and data types
+
+Where the memory is (engine alone, bytes per record, tree and chain): 13 bytes, of which 9 to 10 the lists of records of the nodes, 2 the leaf numbers. With 1,000,000 x 10, 50 trees and 4 chains 2.5 GB, the kept trees under 1% of it. With many predictors
+the matrix dominates: R's copy, the engine's copy, the sorted distinct values and the 2-byte codes.
+
+- [x] **The roots of all trees share one list of all records**: 9 bytes instead of 13, 1.7 GB instead of 2.5 GB in that example. Same results, same speed (1.00, 1.01 and 0.97).
+- [x] **A single fit reads R's matrix and does not copy it**, and predictors are held as columns that models share, so **a permutation of `cov_importance_test()` copies only the permuted columns**. Peak memory above the start, in R, against 2.1.0: a fit of 200,000 x 10 370 MB instead of
+      553 MB, of 50,000 x 300 383 MB instead of 527 MB; a test with 30,000 x 200 on 6 cores 100 MB instead of 1,106 MB. That test takes 1.2 s instead of 30.8 s, mostly since the predictors are factored only once.
+- [x] Smaller types, measured and not done:
+    - leaf numbers of 1 byte: the residual pass alone is 1.2 to 1.35 times as fast, about 5% of a large fit, for a change of every vector kernel and a limit of 256 leaves;
+    - single-precision residuals (off by default, as they change results): 2.2 times for the pass, about 1.1x for a fit with one chain and 1.2x with six at 1,000,000 records, nothing for small data. The option would double every kernel that touches residuals. Memory falls by 4 bytes
+      per record and chain, of about 450. (`node-statistics#local-20261217.5`)
+    - 2-byte record numbers: only possible up to 65,536 records, where memory is not short.
+    - `Node` (168 bytes) and the flat trees (17 bytes per node) are too few to matter: 14 MB of kept trees with 200 trees and 1,000 samples.
+- [x] Of the checklist for memory, also there already or not applicable: predictions, intervals and partial dependence work in blocks of 64 rows and keep no draws unless they are asked for or fit the cache; running sums for means; node buffers are reused and given back when they are more than twice too large;
+      buffers per thread, not per row; no maps or lists in the engine; results do not depend on `long`, `wchar_t` or `long double`, which it does not use. Not done: files mapped into memory and compressed models (a saved model is small), other allocators (a package cannot choose R's).
+- [x] **Scaling over threads**: with 6 chains at once, 1,000,000 records and 50 trees, each takes 2.5 to 2.9 times as long as alone, and at 200,000 records 2.9 times, as the memory cannot deliver more. The residual update takes 26% to 34%, the partition of records 21% to 25% of the time then.
+      So six chains together do the work of two to two and a half. False sharing in `run_jobs()` was not measured; its shared counters are written once per step of a chain, at most every few microseconds. What would help is fewer bytes per record (above) at the price given there.
+
+### An audit of the compiled code
+
+- [x] **`scripts/compiled_code_audit.py`**: profiles eight kinds of fits with `perf`, takes the functions with 90% of the samples, and lists what is in their innermost loops (calls, allocations, divisions, arithmetic that is not vectorized, with GCC's reason). The report is
+      `metadata/compiled_code/REPORT.md`; what was tried and why not is in `DECISIONS.md` next to it.
+- [x] **In CI every month** (`.github/workflows/compiled-code-audit.yml`): only functions whose code is new or changed are read, by an agent that first reads the report and the decisions, and its proposals come as a pull request. It has not run yet, as it must be on the default branch.
+- [x] What came out of the first run: **fits for data with ties take 0.75 to 0.90 of the time** (integers, rounded values, factors; same results), and predictions at 1,000 records 0.81. Two other candidates were reverted.
+- [x] From the general checklist of optimizations:
+    - A radix sort for the rank codes: the ranking alone takes 0.55 to 0.6 of the time, whole fits 0.99. Reverted.
+    - Oversubscription: a fit uses the number of threads asked for, and one in forked workers. The help of `set_bart_machine_num_cores()` says what holds for other workers.
+    - Blocks over several trees: predictions do that already (64 rows through all trees), and the in-sample fit comes from the residuals and not from the trees.
+    - Tables at compile time, and the cost of R and of threads in small fits: 1 ms of the 19 to 43 ms of a fit with 100 records, so nothing to do.
+    - Eigen or BLAS as a yardstick for `LeastSquares`: not measured; it would not be used anyway, as results would differ between platforms.
+
+### Which options should become defaults
+
+- [x] `num_warm_start = 5`, `sample_k = TRUE` and `sparse = TRUE` against the defaults on 35 problems with 50 and 200 trees (`calibration/new_options/`). Held-out error with 200 trees:
+    - **`sparse` is the best candidate**: 0.97 (0.91-1.03) on real and 0.93 (0.88-0.98) on simulated regression data, 0.96 and 0.99 for classification, never more than 4% worse, for no more time.
+    - **`sample_k` for classification**: 0.83 (0.74-0.93) on real data, 1.00 on simulated; for regression no difference.
+    - `num_warm_start` not: 1.00 to 1.01 on average, twice the time, and up to 30% worse. It is for data on which the default burn-in is too short.
+    - Coverage is the same with all of them. Nothing changes in 2.2.0, as options are off by default.
+
+### Before the release
+
+- [x] The vignette's examples and figures were run again with the final engine (`scripts/vignette/run_examples.R`, `make_figures.R`, `numbers_in_text.R`) and the text updated: Friedman data give the same numbers as with 2.1.0, the automobile data (ties) and classification other draws of
+      the same quality, and the fit with interaction constraints too. New text for `sparse`, `sample_k`, `num_warm_start`, `factor_orders`, exact prediction intervals and the outlook. `R CMD check --as-cran` passes but for what the sandbox causes (URLs not reachable) and this machine's tuned flags.

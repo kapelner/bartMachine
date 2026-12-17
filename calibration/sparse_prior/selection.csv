@@ -1,0 +1,757 @@
+"f","n","p","rep","rule","time","found","useful","wrong"
+"friedman",250,20,1,"permute, local",0.743,5,5,0
+"friedman",250,20,1,"permute, global max",0.743,5,5,0
+"friedman",250,20,1,"permute, global se",0.743,5,5,0
+"friedman",250,20,1,"sparse, 1 fit, PIP > 0.5",0.0807,5,5,0
+"friedman",250,20,1,"sparse, 10 fits, PIP > 0.5",0.807,5,5,0
+"friedman",250,20,1,"sparse, 10 fits, PIP > 0.9",0.807,5,5,0
+"friedman",250,20,1,"sparse, 10 fits, clusters of ranks",0.807,5,5,0
+"linear",250,20,1,"permute, local",0.78,3,4,0
+"linear",250,20,1,"permute, global max",0.78,3,4,0
+"linear",250,20,1,"permute, global se",0.78,3,4,0
+"linear",250,20,1,"sparse, 1 fit, PIP > 0.5",0.0623,4,4,0
+"linear",250,20,1,"sparse, 10 fits, PIP > 0.5",0.623,4,4,0
+"linear",250,20,1,"sparse, 10 fits, PIP > 0.9",0.623,3,4,0
+"linear",250,20,1,"sparse, 10 fits, clusters of ranks",0.623,4,4,2
+"none",250,20,1,"permute, local",0.766,0,0,1
+"none",250,20,1,"permute, global max",0.766,0,0,0
+"none",250,20,1,"permute, global se",0.766,0,0,0
+"none",250,20,1,"sparse, 1 fit, PIP > 0.5",0.0622,0,0,1
+"none",250,20,1,"sparse, 10 fits, PIP > 0.5",0.622,0,0,1
+"none",250,20,1,"sparse, 10 fits, PIP > 0.9",0.622,0,0,0
+"none",250,20,1,"sparse, 10 fits, clusters of ranks",0.622,0,0,1
+"friedman",250,100,1,"permute, local",0.758,5,5,1
+"friedman",250,100,1,"permute, global max",0.758,4,5,0
+"friedman",250,100,1,"permute, global se",0.758,4,5,0
+"friedman",250,100,1,"sparse, 1 fit, PIP > 0.5",0.073,5,5,0
+"friedman",250,100,1,"sparse, 10 fits, PIP > 0.5",0.73,5,5,0
+"friedman",250,100,1,"sparse, 10 fits, PIP > 0.9",0.73,5,5,0
+"friedman",250,100,1,"sparse, 10 fits, clusters of ranks",0.73,5,5,6
+"linear",250,100,1,"permute, local",0.732,4,4,1
+"linear",250,100,1,"permute, global max",0.732,3,4,0
+"linear",250,100,1,"permute, global se",0.732,3,4,0
+"linear",250,100,1,"sparse, 1 fit, PIP > 0.5",0.0723000000000001,4,4,1
+"linear",250,100,1,"sparse, 10 fits, PIP > 0.5",0.723000000000001,4,4,0
+"linear",250,100,1,"sparse, 10 fits, PIP > 0.9",0.723000000000001,3,4,0
+"linear",250,100,1,"sparse, 10 fits, clusters of ranks",0.723000000000001,4,4,29
+"none",250,100,1,"permute, local",0.718,0,0,3
+"none",250,100,1,"permute, global max",0.718,0,0,0
+"none",250,100,1,"permute, global se",0.718,0,0,0
+"none",250,100,1,"sparse, 1 fit, PIP > 0.5",0.0846,0,0,5
+"none",250,100,1,"sparse, 10 fits, PIP > 0.5",0.846,0,0,3
+"none",250,100,1,"sparse, 10 fits, PIP > 0.9",0.846,0,0,0
+"none",250,100,1,"sparse, 10 fits, clusters of ranks",0.846,0,0,39
+"friedman",250,300,1,"permute, local",0.745000000000001,5,5,3
+"friedman",250,300,1,"permute, global max",0.745000000000001,5,5,0
+"friedman",250,300,1,"permute, global se",0.745000000000001,5,5,0
+"friedman",250,300,1,"sparse, 1 fit, PIP > 0.5",0.112,5,5,2
+"friedman",250,300,1,"sparse, 10 fits, PIP > 0.5",1.12,5,5,0
+"friedman",250,300,1,"sparse, 10 fits, PIP > 0.9",1.12,5,5,0
+"friedman",250,300,1,"sparse, 10 fits, clusters of ranks",1.12,5,5,107
+"linear",250,300,1,"permute, local",0.747,4,4,5
+"linear",250,300,1,"permute, global max",0.747,4,4,0
+"linear",250,300,1,"permute, global se",0.747,3,4,0
+"linear",250,300,1,"sparse, 1 fit, PIP > 0.5",0.1082,4,4,2
+"linear",250,300,1,"sparse, 10 fits, PIP > 0.5",1.082,4,4,0
+"linear",250,300,1,"sparse, 10 fits, PIP > 0.9",1.082,3,4,0
+"linear",250,300,1,"sparse, 10 fits, clusters of ranks",1.082,4,4,87
+"none",250,300,1,"permute, local",0.747999999999999,0,0,10
+"none",250,300,1,"permute, global max",0.747999999999999,0,0,0
+"none",250,300,1,"permute, global se",0.747999999999999,0,0,0
+"none",250,300,1,"sparse, 1 fit, PIP > 0.5",0.1292,0,0,2
+"none",250,300,1,"sparse, 10 fits, PIP > 0.5",1.292,0,0,1
+"none",250,300,1,"sparse, 10 fits, PIP > 0.9",1.292,0,0,0
+"none",250,300,1,"sparse, 10 fits, clusters of ranks",1.292,0,0,92
+"friedman",250,20,2,"permute, local",0.707000000000001,5,5,0
+"friedman",250,20,2,"permute, global max",0.707000000000001,4,5,0
+"friedman",250,20,2,"permute, global se",0.707000000000001,5,5,0
+"friedman",250,20,2,"sparse, 1 fit, PIP > 0.5",0.0742999999999999,5,5,0
+"friedman",250,20,2,"sparse, 10 fits, PIP > 0.5",0.742999999999999,5,5,0
+"friedman",250,20,2,"sparse, 10 fits, PIP > 0.9",0.742999999999999,5,5,0
+"friedman",250,20,2,"sparse, 10 fits, clusters of ranks",0.742999999999999,5,5,0
+"linear",250,20,2,"permute, local",0.677999999999997,3,4,0
+"linear",250,20,2,"permute, global max",0.677999999999997,3,4,0
+"linear",250,20,2,"permute, global se",0.677999999999997,3,4,0
+"linear",250,20,2,"sparse, 1 fit, PIP > 0.5",0.0637,4,4,0
+"linear",250,20,2,"sparse, 10 fits, PIP > 0.5",0.637,3,4,0
+"linear",250,20,2,"sparse, 10 fits, PIP > 0.9",0.637,3,4,0
+"linear",250,20,2,"sparse, 10 fits, clusters of ranks",0.637,4,4,4
+"none",250,20,2,"permute, local",0.678999999999998,0,0,1
+"none",250,20,2,"permute, global max",0.678999999999998,0,0,0
+"none",250,20,2,"permute, global se",0.678999999999998,0,0,0
+"none",250,20,2,"sparse, 1 fit, PIP > 0.5",0.0721,0,0,8
+"none",250,20,2,"sparse, 10 fits, PIP > 0.5",0.721,0,0,2
+"none",250,20,2,"sparse, 10 fits, PIP > 0.9",0.721,0,0,0
+"none",250,20,2,"sparse, 10 fits, clusters of ranks",0.721,0,0,9
+"friedman",250,100,2,"permute, local",0.762,5,5,2
+"friedman",250,100,2,"permute, global max",0.762,5,5,0
+"friedman",250,100,2,"permute, global se",0.762,5,5,0
+"friedman",250,100,2,"sparse, 1 fit, PIP > 0.5",0.0704000000000001,5,5,0
+"friedman",250,100,2,"sparse, 10 fits, PIP > 0.5",0.704000000000001,5,5,0
+"friedman",250,100,2,"sparse, 10 fits, PIP > 0.9",0.704000000000001,5,5,0
+"friedman",250,100,2,"sparse, 10 fits, clusters of ranks",0.704000000000001,5,5,0
+"linear",250,100,2,"permute, local",0.727,4,4,2
+"linear",250,100,2,"permute, global max",0.727,3,4,0
+"linear",250,100,2,"permute, global se",0.727,3,4,0
+"linear",250,100,2,"sparse, 1 fit, PIP > 0.5",0.0806000000000001,3,4,1
+"linear",250,100,2,"sparse, 10 fits, PIP > 0.5",0.806000000000001,4,4,0
+"linear",250,100,2,"sparse, 10 fits, PIP > 0.9",0.806000000000001,3,4,0
+"linear",250,100,2,"sparse, 10 fits, clusters of ranks",0.806000000000001,4,4,25
+"none",250,100,2,"permute, local",0.763999999999999,0,0,4
+"none",250,100,2,"permute, global max",0.763999999999999,0,0,0
+"none",250,100,2,"permute, global se",0.763999999999999,0,0,0
+"none",250,100,2,"sparse, 1 fit, PIP > 0.5",0.0827000000000002,0,0,1
+"none",250,100,2,"sparse, 10 fits, PIP > 0.5",0.827000000000002,0,0,2
+"none",250,100,2,"sparse, 10 fits, PIP > 0.9",0.827000000000002,0,0,0
+"none",250,100,2,"sparse, 10 fits, clusters of ranks",0.827000000000002,0,0,40
+"friedman",250,300,2,"permute, local",0.777000000000001,5,5,3
+"friedman",250,300,2,"permute, global max",0.777000000000001,5,5,0
+"friedman",250,300,2,"permute, global se",0.777000000000001,5,5,0
+"friedman",250,300,2,"sparse, 1 fit, PIP > 0.5",0.1138,5,5,0
+"friedman",250,300,2,"sparse, 10 fits, PIP > 0.5",1.138,5,5,0
+"friedman",250,300,2,"sparse, 10 fits, PIP > 0.9",1.138,5,5,0
+"friedman",250,300,2,"sparse, 10 fits, clusters of ranks",1.138,5,5,86
+"linear",250,300,2,"permute, local",0.742999999999999,4,4,5
+"linear",250,300,2,"permute, global max",0.742999999999999,3,4,0
+"linear",250,300,2,"permute, global se",0.742999999999999,3,4,0
+"linear",250,300,2,"sparse, 1 fit, PIP > 0.5",0.1195,4,4,0
+"linear",250,300,2,"sparse, 10 fits, PIP > 0.5",1.195,4,4,0
+"linear",250,300,2,"sparse, 10 fits, PIP > 0.9",1.195,4,4,0
+"linear",250,300,2,"sparse, 10 fits, clusters of ranks",1.195,4,4,121
+"none",250,300,2,"permute, local",0.753999999999998,0,0,7
+"none",250,300,2,"permute, global max",0.753999999999998,0,0,0
+"none",250,300,2,"permute, global se",0.753999999999998,0,0,0
+"none",250,300,2,"sparse, 1 fit, PIP > 0.5",0.1249,0,0,0
+"none",250,300,2,"sparse, 10 fits, PIP > 0.5",1.249,0,0,1
+"none",250,300,2,"sparse, 10 fits, PIP > 0.9",1.249,0,0,0
+"none",250,300,2,"sparse, 10 fits, clusters of ranks",1.249,0,0,111
+"friedman",250,20,3,"permute, local",0.687999999999999,5,5,0
+"friedman",250,20,3,"permute, global max",0.687999999999999,5,5,0
+"friedman",250,20,3,"permute, global se",0.687999999999999,5,5,0
+"friedman",250,20,3,"sparse, 1 fit, PIP > 0.5",0.0646999999999998,5,5,0
+"friedman",250,20,3,"sparse, 10 fits, PIP > 0.5",0.646999999999998,5,5,1
+"friedman",250,20,3,"sparse, 10 fits, PIP > 0.9",0.646999999999998,5,5,0
+"friedman",250,20,3,"sparse, 10 fits, clusters of ranks",0.646999999999998,5,5,1
+"linear",250,20,3,"permute, local",0.682000000000002,3,4,0
+"linear",250,20,3,"permute, global max",0.682000000000002,2,4,0
+"linear",250,20,3,"permute, global se",0.682000000000002,3,4,0
+"linear",250,20,3,"sparse, 1 fit, PIP > 0.5",0.0689999999999998,4,4,1
+"linear",250,20,3,"sparse, 10 fits, PIP > 0.5",0.689999999999998,4,4,1
+"linear",250,20,3,"sparse, 10 fits, PIP > 0.9",0.689999999999998,4,4,0
+"linear",250,20,3,"sparse, 10 fits, clusters of ranks",0.689999999999998,4,4,4
+"none",250,20,3,"permute, local",0.805,0,0,1
+"none",250,20,3,"permute, global max",0.805,0,0,0
+"none",250,20,3,"permute, global se",0.805,0,0,0
+"none",250,20,3,"sparse, 1 fit, PIP > 0.5",0.0689,0,0,3
+"none",250,20,3,"sparse, 10 fits, PIP > 0.5",0.689,0,0,1
+"none",250,20,3,"sparse, 10 fits, PIP > 0.9",0.689,0,0,0
+"none",250,20,3,"sparse, 10 fits, clusters of ranks",0.689,0,0,10
+"friedman",250,100,3,"permute, local",0.756999999999998,5,5,1
+"friedman",250,100,3,"permute, global max",0.756999999999998,5,5,0
+"friedman",250,100,3,"permute, global se",0.756999999999998,4,5,0
+"friedman",250,100,3,"sparse, 1 fit, PIP > 0.5",0.0726999999999997,5,5,0
+"friedman",250,100,3,"sparse, 10 fits, PIP > 0.5",0.726999999999997,5,5,0
+"friedman",250,100,3,"sparse, 10 fits, PIP > 0.9",0.726999999999997,5,5,0
+"friedman",250,100,3,"sparse, 10 fits, clusters of ranks",0.726999999999997,5,5,3
+"linear",250,100,3,"permute, local",0.696999999999996,3,4,0
+"linear",250,100,3,"permute, global max",0.696999999999996,3,4,0
+"linear",250,100,3,"permute, global se",0.696999999999996,3,4,0
+"linear",250,100,3,"sparse, 1 fit, PIP > 0.5",0.0725000000000001,4,4,0
+"linear",250,100,3,"sparse, 10 fits, PIP > 0.5",0.725000000000001,3,4,0
+"linear",250,100,3,"sparse, 10 fits, PIP > 0.9",0.725000000000001,3,4,0
+"linear",250,100,3,"sparse, 10 fits, clusters of ranks",0.725000000000001,4,4,30
+"none",250,100,3,"permute, local",0.777999999999992,0,0,2
+"none",250,100,3,"permute, global max",0.777999999999992,0,0,0
+"none",250,100,3,"permute, global se",0.777999999999992,0,0,0
+"none",250,100,3,"sparse, 1 fit, PIP > 0.5",0.0899999999999999,0,0,1
+"none",250,100,3,"sparse, 10 fits, PIP > 0.5",0.899999999999999,0,0,0
+"none",250,100,3,"sparse, 10 fits, PIP > 0.9",0.899999999999999,0,0,0
+"none",250,100,3,"sparse, 10 fits, clusters of ranks",0.899999999999999,0,0,37
+"friedman",250,300,3,"permute, local",0.783999999999999,5,5,4
+"friedman",250,300,3,"permute, global max",0.783999999999999,5,5,0
+"friedman",250,300,3,"permute, global se",0.783999999999999,4,5,0
+"friedman",250,300,3,"sparse, 1 fit, PIP > 0.5",0.1149,5,5,0
+"friedman",250,300,3,"sparse, 10 fits, PIP > 0.5",1.149,5,5,0
+"friedman",250,300,3,"sparse, 10 fits, PIP > 0.9",1.149,5,5,0
+"friedman",250,300,3,"sparse, 10 fits, clusters of ranks",1.149,5,5,117
+"linear",250,300,3,"permute, local",0.759,4,4,4
+"linear",250,300,3,"permute, global max",0.759,3,4,0
+"linear",250,300,3,"permute, global se",0.759,3,4,0
+"linear",250,300,3,"sparse, 1 fit, PIP > 0.5",0.1092,4,4,3
+"linear",250,300,3,"sparse, 10 fits, PIP > 0.5",1.092,4,4,1
+"linear",250,300,3,"sparse, 10 fits, PIP > 0.9",1.092,3,4,0
+"linear",250,300,3,"sparse, 10 fits, clusters of ranks",1.092,4,4,104
+"none",250,300,3,"permute, local",0.802,0,0,10
+"none",250,300,3,"permute, global max",0.802,0,0,0
+"none",250,300,3,"permute, global se",0.802,0,0,0
+"none",250,300,3,"sparse, 1 fit, PIP > 0.5",0.1228,0,0,4
+"none",250,300,3,"sparse, 10 fits, PIP > 0.5",1.228,0,0,1
+"none",250,300,3,"sparse, 10 fits, PIP > 0.9",1.228,0,0,0
+"none",250,300,3,"sparse, 10 fits, clusters of ranks",1.228,0,0,106
+"friedman",250,20,4,"permute, local",0.690999999999995,5,5,0
+"friedman",250,20,4,"permute, global max",0.690999999999995,5,5,0
+"friedman",250,20,4,"permute, global se",0.690999999999995,5,5,0
+"friedman",250,20,4,"sparse, 1 fit, PIP > 0.5",0.0704000000000001,5,5,0
+"friedman",250,20,4,"sparse, 10 fits, PIP > 0.5",0.704000000000001,5,5,0
+"friedman",250,20,4,"sparse, 10 fits, PIP > 0.9",0.704000000000001,5,5,0
+"friedman",250,20,4,"sparse, 10 fits, clusters of ranks",0.704000000000001,5,5,0
+"linear",250,20,4,"permute, local",0.692,3,4,0
+"linear",250,20,4,"permute, global max",0.692,3,4,0
+"linear",250,20,4,"permute, global se",0.692,3,4,0
+"linear",250,20,4,"sparse, 1 fit, PIP > 0.5",0.0695999999999998,4,4,0
+"linear",250,20,4,"sparse, 10 fits, PIP > 0.5",0.695999999999998,4,4,0
+"linear",250,20,4,"sparse, 10 fits, PIP > 0.9",0.695999999999998,3,4,0
+"linear",250,20,4,"sparse, 10 fits, clusters of ranks",0.695999999999998,4,4,1
+"none",250,20,4,"permute, local",0.683999999999997,0,0,1
+"none",250,20,4,"permute, global max",0.683999999999997,0,0,0
+"none",250,20,4,"permute, global se",0.683999999999997,0,0,0
+"none",250,20,4,"sparse, 1 fit, PIP > 0.5",0.0651000000000003,0,0,1
+"none",250,20,4,"sparse, 10 fits, PIP > 0.5",0.651000000000003,0,0,1
+"none",250,20,4,"sparse, 10 fits, PIP > 0.9",0.651000000000003,0,0,0
+"none",250,20,4,"sparse, 10 fits, clusters of ranks",0.651000000000003,0,0,6
+"friedman",250,100,4,"permute, local",0.75,5,5,1
+"friedman",250,100,4,"permute, global max",0.75,5,5,0
+"friedman",250,100,4,"permute, global se",0.75,5,5,0
+"friedman",250,100,4,"sparse, 1 fit, PIP > 0.5",0.0753,5,5,0
+"friedman",250,100,4,"sparse, 10 fits, PIP > 0.5",0.753,5,5,0
+"friedman",250,100,4,"sparse, 10 fits, PIP > 0.9",0.753,5,5,0
+"friedman",250,100,4,"sparse, 10 fits, clusters of ranks",0.753,5,5,3
+"linear",250,100,4,"permute, local",0.717999999999996,4,4,3
+"linear",250,100,4,"permute, global max",0.717999999999996,2,4,0
+"linear",250,100,4,"permute, global se",0.717999999999996,2,4,0
+"linear",250,100,4,"sparse, 1 fit, PIP > 0.5",0.0770999999999994,4,4,0
+"linear",250,100,4,"sparse, 10 fits, PIP > 0.5",0.770999999999994,4,4,0
+"linear",250,100,4,"sparse, 10 fits, PIP > 0.9",0.770999999999994,4,4,0
+"linear",250,100,4,"sparse, 10 fits, clusters of ranks",0.770999999999994,4,4,9
+"none",250,100,4,"permute, local",0.729999999999997,0,0,4
+"none",250,100,4,"permute, global max",0.729999999999997,0,0,0
+"none",250,100,4,"permute, global se",0.729999999999997,0,0,0
+"none",250,100,4,"sparse, 1 fit, PIP > 0.5",0.0837000000000003,0,0,5
+"none",250,100,4,"sparse, 10 fits, PIP > 0.5",0.837000000000003,0,0,0
+"none",250,100,4,"sparse, 10 fits, PIP > 0.9",0.837000000000003,0,0,0
+"none",250,100,4,"sparse, 10 fits, clusters of ranks",0.837000000000003,0,0,31
+"friedman",250,300,4,"permute, local",0.762999999999998,5,5,3
+"friedman",250,300,4,"permute, global max",0.762999999999998,4,5,0
+"friedman",250,300,4,"permute, global se",0.762999999999998,4,5,0
+"friedman",250,300,4,"sparse, 1 fit, PIP > 0.5",0.1209,5,5,1
+"friedman",250,300,4,"sparse, 10 fits, PIP > 0.5",1.209,5,5,0
+"friedman",250,300,4,"sparse, 10 fits, PIP > 0.9",1.209,4,5,0
+"friedman",250,300,4,"sparse, 10 fits, clusters of ranks",1.209,5,5,84
+"linear",250,300,4,"permute, local",0.759,3,4,10
+"linear",250,300,4,"permute, global max",0.759,3,4,0
+"linear",250,300,4,"permute, global se",0.759,1,4,0
+"linear",250,300,4,"sparse, 1 fit, PIP > 0.5",0.1089,3,4,0
+"linear",250,300,4,"sparse, 10 fits, PIP > 0.5",1.089,3,4,0
+"linear",250,300,4,"sparse, 10 fits, PIP > 0.9",1.089,3,4,0
+"linear",250,300,4,"sparse, 10 fits, clusters of ranks",1.089,4,4,124
+"none",250,300,4,"permute, local",0.741,0,0,12
+"none",250,300,4,"permute, global max",0.741,0,0,0
+"none",250,300,4,"permute, global se",0.741,0,0,0
+"none",250,300,4,"sparse, 1 fit, PIP > 0.5",0.1259,0,0,1
+"none",250,300,4,"sparse, 10 fits, PIP > 0.5",1.259,0,0,1
+"none",250,300,4,"sparse, 10 fits, PIP > 0.9",1.259,0,0,1
+"none",250,300,4,"sparse, 10 fits, clusters of ranks",1.259,0,0,111
+"friedman",250,20,5,"permute, local",0.747,5,5,0
+"friedman",250,20,5,"permute, global max",0.747,5,5,0
+"friedman",250,20,5,"permute, global se",0.747,5,5,0
+"friedman",250,20,5,"sparse, 1 fit, PIP > 0.5",0.0683,5,5,0
+"friedman",250,20,5,"sparse, 10 fits, PIP > 0.5",0.683,5,5,0
+"friedman",250,20,5,"sparse, 10 fits, PIP > 0.9",0.683,5,5,0
+"friedman",250,20,5,"sparse, 10 fits, clusters of ranks",0.683,5,5,1
+"linear",250,20,5,"permute, local",0.735999999999997,4,4,0
+"linear",250,20,5,"permute, global max",0.735999999999997,3,4,0
+"linear",250,20,5,"permute, global se",0.735999999999997,3,4,0
+"linear",250,20,5,"sparse, 1 fit, PIP > 0.5",0.0644000000000005,4,4,1
+"linear",250,20,5,"sparse, 10 fits, PIP > 0.5",0.644000000000005,4,4,1
+"linear",250,20,5,"sparse, 10 fits, PIP > 0.9",0.644000000000005,4,4,0
+"linear",250,20,5,"sparse, 10 fits, clusters of ranks",0.644000000000005,4,4,1
+"none",250,20,5,"permute, local",0.698000000000008,0,0,2
+"none",250,20,5,"permute, global max",0.698000000000008,0,0,0
+"none",250,20,5,"permute, global se",0.698000000000008,0,0,0
+"none",250,20,5,"sparse, 1 fit, PIP > 0.5",0.0667000000000002,0,0,3
+"none",250,20,5,"sparse, 10 fits, PIP > 0.5",0.667000000000002,0,0,2
+"none",250,20,5,"sparse, 10 fits, PIP > 0.9",0.667000000000002,0,0,1
+"none",250,20,5,"sparse, 10 fits, clusters of ranks",0.667000000000002,0,0,4
+"friedman",250,100,5,"permute, local",0.73899999999999,5,5,1
+"friedman",250,100,5,"permute, global max",0.73899999999999,5,5,0
+"friedman",250,100,5,"permute, global se",0.73899999999999,5,5,0
+"friedman",250,100,5,"sparse, 1 fit, PIP > 0.5",0.0741,5,5,0
+"friedman",250,100,5,"sparse, 10 fits, PIP > 0.5",0.741,5,5,0
+"friedman",250,100,5,"sparse, 10 fits, PIP > 0.9",0.741,5,5,0
+"friedman",250,100,5,"sparse, 10 fits, clusters of ranks",0.741,5,5,1
+"linear",250,100,5,"permute, local",0.709999999999994,4,4,2
+"linear",250,100,5,"permute, global max",0.709999999999994,3,4,0
+"linear",250,100,5,"permute, global se",0.709999999999994,3,4,0
+"linear",250,100,5,"sparse, 1 fit, PIP > 0.5",0.0706999999999994,4,4,1
+"linear",250,100,5,"sparse, 10 fits, PIP > 0.5",0.706999999999994,4,4,0
+"linear",250,100,5,"sparse, 10 fits, PIP > 0.9",0.706999999999994,3,4,0
+"linear",250,100,5,"sparse, 10 fits, clusters of ranks",0.706999999999994,4,4,15
+"none",250,100,5,"permute, local",0.745000000000005,0,0,7
+"none",250,100,5,"permute, global max",0.745000000000005,0,0,0
+"none",250,100,5,"permute, global se",0.745000000000005,0,0,0
+"none",250,100,5,"sparse, 1 fit, PIP > 0.5",0.0822000000000003,0,0,4
+"none",250,100,5,"sparse, 10 fits, PIP > 0.5",0.822000000000003,0,0,1
+"none",250,100,5,"sparse, 10 fits, PIP > 0.9",0.822000000000003,0,0,0
+"none",250,100,5,"sparse, 10 fits, clusters of ranks",0.822000000000003,0,0,36
+"friedman",250,300,5,"permute, local",0.745000000000005,5,5,5
+"friedman",250,300,5,"permute, global max",0.745000000000005,5,5,0
+"friedman",250,300,5,"permute, global se",0.745000000000005,5,5,0
+"friedman",250,300,5,"sparse, 1 fit, PIP > 0.5",0.1065,5,5,4
+"friedman",250,300,5,"sparse, 10 fits, PIP > 0.5",1.065,5,5,0
+"friedman",250,300,5,"sparse, 10 fits, PIP > 0.9",1.065,5,5,0
+"friedman",250,300,5,"sparse, 10 fits, clusters of ranks",1.065,5,5,115
+"linear",250,300,5,"permute, local",0.731000000000009,4,4,7
+"linear",250,300,5,"permute, global max",0.731000000000009,3,4,0
+"linear",250,300,5,"permute, global se",0.731000000000009,3,4,0
+"linear",250,300,5,"sparse, 1 fit, PIP > 0.5",0.1145,4,4,0
+"linear",250,300,5,"sparse, 10 fits, PIP > 0.5",1.145,4,4,0
+"linear",250,300,5,"sparse, 10 fits, PIP > 0.9",1.145,3,4,0
+"linear",250,300,5,"sparse, 10 fits, clusters of ranks",1.145,4,4,95
+"none",250,300,5,"permute, local",0.763000000000005,0,0,16
+"none",250,300,5,"permute, global max",0.763000000000005,0,0,0
+"none",250,300,5,"permute, global se",0.763000000000005,0,0,0
+"none",250,300,5,"sparse, 1 fit, PIP > 0.5",0.130300000000001,0,0,6
+"none",250,300,5,"sparse, 10 fits, PIP > 0.5",1.30300000000001,0,0,3
+"none",250,300,5,"sparse, 10 fits, PIP > 0.9",1.30300000000001,0,0,0
+"none",250,300,5,"sparse, 10 fits, clusters of ranks",1.30300000000001,0,0,93
+"friedman",250,20,6,"permute, local",0.701999999999998,5,5,0
+"friedman",250,20,6,"permute, global max",0.701999999999998,5,5,0
+"friedman",250,20,6,"permute, global se",0.701999999999998,5,5,0
+"friedman",250,20,6,"sparse, 1 fit, PIP > 0.5",0.0609999999999999,5,5,0
+"friedman",250,20,6,"sparse, 10 fits, PIP > 0.5",0.609999999999999,5,5,0
+"friedman",250,20,6,"sparse, 10 fits, PIP > 0.9",0.609999999999999,5,5,0
+"friedman",250,20,6,"sparse, 10 fits, clusters of ranks",0.609999999999999,5,5,1
+"linear",250,20,6,"permute, local",0.713000000000008,4,4,0
+"linear",250,20,6,"permute, global max",0.713000000000008,3,4,0
+"linear",250,20,6,"permute, global se",0.713000000000008,3,4,0
+"linear",250,20,6,"sparse, 1 fit, PIP > 0.5",0.0620999999999995,4,4,0
+"linear",250,20,6,"sparse, 10 fits, PIP > 0.5",0.620999999999995,4,4,0
+"linear",250,20,6,"sparse, 10 fits, PIP > 0.9",0.620999999999995,4,4,0
+"linear",250,20,6,"sparse, 10 fits, clusters of ranks",0.620999999999995,4,4,1
+"none",250,20,6,"permute, local",0.725999999999999,0,0,1
+"none",250,20,6,"permute, global max",0.725999999999999,0,0,0
+"none",250,20,6,"permute, global se",0.725999999999999,0,0,0
+"none",250,20,6,"sparse, 1 fit, PIP > 0.5",0.0711999999999989,0,0,2
+"none",250,20,6,"sparse, 10 fits, PIP > 0.5",0.711999999999989,0,0,1
+"none",250,20,6,"sparse, 10 fits, PIP > 0.9",0.711999999999989,0,0,0
+"none",250,20,6,"sparse, 10 fits, clusters of ranks",0.711999999999989,0,0,3
+"friedman",250,100,6,"permute, local",0.700000000000003,5,5,1
+"friedman",250,100,6,"permute, global max",0.700000000000003,4,5,0
+"friedman",250,100,6,"permute, global se",0.700000000000003,4,5,0
+"friedman",250,100,6,"sparse, 1 fit, PIP > 0.5",0.0796000000000006,5,5,2
+"friedman",250,100,6,"sparse, 10 fits, PIP > 0.5",0.796000000000006,5,5,0
+"friedman",250,100,6,"sparse, 10 fits, PIP > 0.9",0.796000000000006,5,5,0
+"friedman",250,100,6,"sparse, 10 fits, clusters of ranks",0.796000000000006,5,5,5
+"linear",250,100,6,"permute, local",0.750999999999991,4,4,3
+"linear",250,100,6,"permute, global max",0.750999999999991,4,4,0
+"linear",250,100,6,"permute, global se",0.750999999999991,4,4,0
+"linear",250,100,6,"sparse, 1 fit, PIP > 0.5",0.0777000000000001,4,4,0
+"linear",250,100,6,"sparse, 10 fits, PIP > 0.5",0.777000000000001,4,4,0
+"linear",250,100,6,"sparse, 10 fits, PIP > 0.9",0.777000000000001,4,4,0
+"linear",250,100,6,"sparse, 10 fits, clusters of ranks",0.777000000000001,4,4,11
+"none",250,100,6,"permute, local",0.739000000000004,0,0,4
+"none",250,100,6,"permute, global max",0.739000000000004,0,0,0
+"none",250,100,6,"permute, global se",0.739000000000004,0,0,0
+"none",250,100,6,"sparse, 1 fit, PIP > 0.5",0.0884,0,0,3
+"none",250,100,6,"sparse, 10 fits, PIP > 0.5",0.884,0,0,2
+"none",250,100,6,"sparse, 10 fits, PIP > 0.9",0.884,0,0,0
+"none",250,100,6,"sparse, 10 fits, clusters of ranks",0.884,0,0,31
+"friedman",250,300,6,"permute, local",0.766000000000005,5,5,3
+"friedman",250,300,6,"permute, global max",0.766000000000005,5,5,0
+"friedman",250,300,6,"permute, global se",0.766000000000005,5,5,0
+"friedman",250,300,6,"sparse, 1 fit, PIP > 0.5",0.1129,5,5,0
+"friedman",250,300,6,"sparse, 10 fits, PIP > 0.5",1.129,5,5,0
+"friedman",250,300,6,"sparse, 10 fits, PIP > 0.9",1.129,5,5,0
+"friedman",250,300,6,"sparse, 10 fits, clusters of ranks",1.129,5,5,113
+"linear",250,300,6,"permute, local",0.791000000000011,4,4,9
+"linear",250,300,6,"permute, global max",0.791000000000011,3,4,0
+"linear",250,300,6,"permute, global se",0.791000000000011,1,4,0
+"linear",250,300,6,"sparse, 1 fit, PIP > 0.5",0.115900000000001,3,4,6
+"linear",250,300,6,"sparse, 10 fits, PIP > 0.5",1.15900000000001,4,4,0
+"linear",250,300,6,"sparse, 10 fits, PIP > 0.9",1.15900000000001,3,4,0
+"linear",250,300,6,"sparse, 10 fits, clusters of ranks",1.15900000000001,4,4,104
+"none",250,300,6,"permute, local",0.780999999999992,0,0,14
+"none",250,300,6,"permute, global max",0.780999999999992,0,0,0
+"none",250,300,6,"permute, global se",0.780999999999992,0,0,0
+"none",250,300,6,"sparse, 1 fit, PIP > 0.5",0.1297,0,0,4
+"none",250,300,6,"sparse, 10 fits, PIP > 0.5",1.297,0,0,2
+"none",250,300,6,"sparse, 10 fits, PIP > 0.9",1.297,0,0,0
+"none",250,300,6,"sparse, 10 fits, clusters of ranks",1.297,0,0,97
+"friedman",250,20,7,"permute, local",0.708999999999989,5,5,0
+"friedman",250,20,7,"permute, global max",0.708999999999989,4,5,0
+"friedman",250,20,7,"permute, global se",0.708999999999989,4,5,0
+"friedman",250,20,7,"sparse, 1 fit, PIP > 0.5",0.0673000000000002,5,5,1
+"friedman",250,20,7,"sparse, 10 fits, PIP > 0.5",0.673000000000002,5,5,0
+"friedman",250,20,7,"sparse, 10 fits, PIP > 0.9",0.673000000000002,5,5,0
+"friedman",250,20,7,"sparse, 10 fits, clusters of ranks",0.673000000000002,5,5,1
+"linear",250,20,7,"permute, local",0.734999999999999,4,4,0
+"linear",250,20,7,"permute, global max",0.734999999999999,2,4,0
+"linear",250,20,7,"permute, global se",0.734999999999999,3,4,0
+"linear",250,20,7,"sparse, 1 fit, PIP > 0.5",0.0667999999999992,4,4,0
+"linear",250,20,7,"sparse, 10 fits, PIP > 0.5",0.667999999999992,4,4,0
+"linear",250,20,7,"sparse, 10 fits, PIP > 0.9",0.667999999999992,4,4,0
+"linear",250,20,7,"sparse, 10 fits, clusters of ranks",0.667999999999992,4,4,0
+"none",250,20,7,"permute, local",0.712000000000003,0,0,1
+"none",250,20,7,"permute, global max",0.712000000000003,0,0,1
+"none",250,20,7,"permute, global se",0.712000000000003,0,0,1
+"none",250,20,7,"sparse, 1 fit, PIP > 0.5",0.0632000000000005,0,0,1
+"none",250,20,7,"sparse, 10 fits, PIP > 0.5",0.632000000000005,0,0,1
+"none",250,20,7,"sparse, 10 fits, PIP > 0.9",0.632000000000005,0,0,1
+"none",250,20,7,"sparse, 10 fits, clusters of ranks",0.632000000000005,0,0,3
+"friedman",250,100,7,"permute, local",0.711000000000013,5,5,1
+"friedman",250,100,7,"permute, global max",0.711000000000013,5,5,0
+"friedman",250,100,7,"permute, global se",0.711000000000013,5,5,0
+"friedman",250,100,7,"sparse, 1 fit, PIP > 0.5",0.0704000000000008,5,5,0
+"friedman",250,100,7,"sparse, 10 fits, PIP > 0.5",0.704000000000008,5,5,0
+"friedman",250,100,7,"sparse, 10 fits, PIP > 0.9",0.704000000000008,5,5,0
+"friedman",250,100,7,"sparse, 10 fits, clusters of ranks",0.704000000000008,5,5,3
+"linear",250,100,7,"permute, local",0.712999999999994,4,4,0
+"linear",250,100,7,"permute, global max",0.712999999999994,3,4,0
+"linear",250,100,7,"permute, global se",0.712999999999994,3,4,0
+"linear",250,100,7,"sparse, 1 fit, PIP > 0.5",0.0719999999999999,4,4,1
+"linear",250,100,7,"sparse, 10 fits, PIP > 0.5",0.719999999999999,4,4,0
+"linear",250,100,7,"sparse, 10 fits, PIP > 0.9",0.719999999999999,4,4,0
+"linear",250,100,7,"sparse, 10 fits, clusters of ranks",0.719999999999999,4,4,18
+"none",250,100,7,"permute, local",0.771000000000001,0,0,5
+"none",250,100,7,"permute, global max",0.771000000000001,0,0,0
+"none",250,100,7,"permute, global se",0.771000000000001,0,0,0
+"none",250,100,7,"sparse, 1 fit, PIP > 0.5",0.0859999999999999,0,0,3
+"none",250,100,7,"sparse, 10 fits, PIP > 0.5",0.859999999999999,0,0,3
+"none",250,100,7,"sparse, 10 fits, PIP > 0.9",0.859999999999999,0,0,0
+"none",250,100,7,"sparse, 10 fits, clusters of ranks",0.859999999999999,0,0,38
+"friedman",250,300,7,"permute, local",0.744,5,5,3
+"friedman",250,300,7,"permute, global max",0.744,5,5,0
+"friedman",250,300,7,"permute, global se",0.744,5,5,0
+"friedman",250,300,7,"sparse, 1 fit, PIP > 0.5",0.105000000000001,5,5,0
+"friedman",250,300,7,"sparse, 10 fits, PIP > 0.5",1.05000000000001,5,5,0
+"friedman",250,300,7,"sparse, 10 fits, PIP > 0.9",1.05000000000001,5,5,0
+"friedman",250,300,7,"sparse, 10 fits, clusters of ranks",1.05000000000001,5,5,95
+"linear",250,300,7,"permute, local",0.747,4,4,4
+"linear",250,300,7,"permute, global max",0.747,3,4,0
+"linear",250,300,7,"permute, global se",0.747,3,4,0
+"linear",250,300,7,"sparse, 1 fit, PIP > 0.5",0.1179,4,4,1
+"linear",250,300,7,"sparse, 10 fits, PIP > 0.5",1.179,4,4,0
+"linear",250,300,7,"sparse, 10 fits, PIP > 0.9",1.179,4,4,0
+"linear",250,300,7,"sparse, 10 fits, clusters of ranks",1.179,4,4,136
+"none",250,300,7,"permute, local",0.855000000000004,0,0,9
+"none",250,300,7,"permute, global max",0.855000000000004,0,0,0
+"none",250,300,7,"permute, global se",0.855000000000004,0,0,0
+"none",250,300,7,"sparse, 1 fit, PIP > 0.5",0.128800000000001,0,0,0
+"none",250,300,7,"sparse, 10 fits, PIP > 0.5",1.28800000000001,0,0,0
+"none",250,300,7,"sparse, 10 fits, PIP > 0.9",1.28800000000001,0,0,0
+"none",250,300,7,"sparse, 10 fits, clusters of ranks",1.28800000000001,0,0,95
+"friedman",250,20,8,"permute, local",0.691000000000017,5,5,0
+"friedman",250,20,8,"permute, global max",0.691000000000017,4,5,0
+"friedman",250,20,8,"permute, global se",0.691000000000017,3,5,0
+"friedman",250,20,8,"sparse, 1 fit, PIP > 0.5",0.0640000000000001,5,5,0
+"friedman",250,20,8,"sparse, 10 fits, PIP > 0.5",0.640000000000001,5,5,0
+"friedman",250,20,8,"sparse, 10 fits, PIP > 0.9",0.640000000000001,5,5,0
+"friedman",250,20,8,"sparse, 10 fits, clusters of ranks",0.640000000000001,5,5,0
+"linear",250,20,8,"permute, local",0.691000000000003,3,4,0
+"linear",250,20,8,"permute, global max",0.691000000000003,3,4,0
+"linear",250,20,8,"permute, global se",0.691000000000003,3,4,0
+"linear",250,20,8,"sparse, 1 fit, PIP > 0.5",0.0628,4,4,1
+"linear",250,20,8,"sparse, 10 fits, PIP > 0.5",0.628,4,4,0
+"linear",250,20,8,"sparse, 10 fits, PIP > 0.9",0.628,4,4,0
+"linear",250,20,8,"sparse, 10 fits, clusters of ranks",0.628,4,4,2
+"none",250,20,8,"permute, local",0.788000000000011,0,0,0
+"none",250,20,8,"permute, global max",0.788000000000011,0,0,0
+"none",250,20,8,"permute, global se",0.788000000000011,0,0,0
+"none",250,20,8,"sparse, 1 fit, PIP > 0.5",0.0695000000000007,0,0,1
+"none",250,20,8,"sparse, 10 fits, PIP > 0.5",0.695000000000007,0,0,1
+"none",250,20,8,"sparse, 10 fits, PIP > 0.9",0.695000000000007,0,0,0
+"none",250,20,8,"sparse, 10 fits, clusters of ranks",0.695000000000007,0,0,5
+"friedman",250,100,8,"permute, local",0.808000000000007,5,5,1
+"friedman",250,100,8,"permute, global max",0.808000000000007,5,5,0
+"friedman",250,100,8,"permute, global se",0.808000000000007,5,5,0
+"friedman",250,100,8,"sparse, 1 fit, PIP > 0.5",0.0879999999999996,5,5,0
+"friedman",250,100,8,"sparse, 10 fits, PIP > 0.5",0.879999999999995,5,5,0
+"friedman",250,100,8,"sparse, 10 fits, PIP > 0.9",0.879999999999995,5,5,0
+"friedman",250,100,8,"sparse, 10 fits, clusters of ranks",0.879999999999995,5,5,6
+"linear",250,100,8,"permute, local",0.790000000000006,4,4,4
+"linear",250,100,8,"permute, global max",0.790000000000006,4,4,0
+"linear",250,100,8,"permute, global se",0.790000000000006,4,4,0
+"linear",250,100,8,"sparse, 1 fit, PIP > 0.5",0.0712000000000003,4,4,0
+"linear",250,100,8,"sparse, 10 fits, PIP > 0.5",0.712000000000003,4,4,1
+"linear",250,100,8,"sparse, 10 fits, PIP > 0.9",0.712000000000003,4,4,0
+"linear",250,100,8,"sparse, 10 fits, clusters of ranks",0.712000000000003,4,4,11
+"none",250,100,8,"permute, local",0.742999999999981,0,0,3
+"none",250,100,8,"permute, global max",0.742999999999981,0,0,0
+"none",250,100,8,"permute, global se",0.742999999999981,0,0,0
+"none",250,100,8,"sparse, 1 fit, PIP > 0.5",0.0878,0,0,2
+"none",250,100,8,"sparse, 10 fits, PIP > 0.5",0.878,0,0,2
+"none",250,100,8,"sparse, 10 fits, PIP > 0.9",0.878,0,0,0
+"none",250,100,8,"sparse, 10 fits, clusters of ranks",0.878,0,0,25
+"friedman",250,300,8,"permute, local",0.760000000000019,5,5,3
+"friedman",250,300,8,"permute, global max",0.760000000000019,5,5,0
+"friedman",250,300,8,"permute, global se",0.760000000000019,5,5,0
+"friedman",250,300,8,"sparse, 1 fit, PIP > 0.5",0.1221,5,5,1
+"friedman",250,300,8,"sparse, 10 fits, PIP > 0.5",1.221,5,5,0
+"friedman",250,300,8,"sparse, 10 fits, PIP > 0.9",1.221,5,5,0
+"friedman",250,300,8,"sparse, 10 fits, clusters of ranks",1.221,5,5,115
+"linear",250,300,8,"permute, local",0.74199999999999,4,4,8
+"linear",250,300,8,"permute, global max",0.74199999999999,3,4,0
+"linear",250,300,8,"permute, global se",0.74199999999999,3,4,0
+"linear",250,300,8,"sparse, 1 fit, PIP > 0.5",0.1233,3,4,3
+"linear",250,300,8,"sparse, 10 fits, PIP > 0.5",1.233,3,4,1
+"linear",250,300,8,"sparse, 10 fits, PIP > 0.9",1.233,3,4,0
+"linear",250,300,8,"sparse, 10 fits, clusters of ranks",1.233,4,4,123
+"none",250,300,8,"permute, local",0.763000000000005,0,0,11
+"none",250,300,8,"permute, global max",0.763000000000005,0,0,0
+"none",250,300,8,"permute, global se",0.763000000000005,0,0,0
+"none",250,300,8,"sparse, 1 fit, PIP > 0.5",0.126900000000001,0,0,2
+"none",250,300,8,"sparse, 10 fits, PIP > 0.5",1.26900000000001,0,0,2
+"none",250,300,8,"sparse, 10 fits, PIP > 0.9",1.26900000000001,0,0,0
+"none",250,300,8,"sparse, 10 fits, clusters of ranks",1.26900000000001,0,0,70
+"friedman",250,20,9,"permute, local",0.715000000000003,4,5,0
+"friedman",250,20,9,"permute, global max",0.715000000000003,4,5,0
+"friedman",250,20,9,"permute, global se",0.715000000000003,4,5,0
+"friedman",250,20,9,"sparse, 1 fit, PIP > 0.5",0.0652000000000001,5,5,0
+"friedman",250,20,9,"sparse, 10 fits, PIP > 0.5",0.652000000000001,5,5,0
+"friedman",250,20,9,"sparse, 10 fits, PIP > 0.9",0.652000000000001,5,5,0
+"friedman",250,20,9,"sparse, 10 fits, clusters of ranks",0.652000000000001,5,5,0
+"linear",250,20,9,"permute, local",0.698999999999984,4,4,0
+"linear",250,20,9,"permute, global max",0.698999999999984,3,4,0
+"linear",250,20,9,"permute, global se",0.698999999999984,3,4,0
+"linear",250,20,9,"sparse, 1 fit, PIP > 0.5",0.0697000000000003,4,4,1
+"linear",250,20,9,"sparse, 10 fits, PIP > 0.5",0.697000000000003,4,4,0
+"linear",250,20,9,"sparse, 10 fits, PIP > 0.9",0.697000000000003,4,4,0
+"linear",250,20,9,"sparse, 10 fits, clusters of ranks",0.697000000000003,4,4,2
+"none",250,20,9,"permute, local",0.737000000000009,0,0,1
+"none",250,20,9,"permute, global max",0.737000000000009,0,0,0
+"none",250,20,9,"permute, global se",0.737000000000009,0,0,0
+"none",250,20,9,"sparse, 1 fit, PIP > 0.5",0.0677999999999997,0,0,1
+"none",250,20,9,"sparse, 10 fits, PIP > 0.5",0.677999999999997,0,0,1
+"none",250,20,9,"sparse, 10 fits, PIP > 0.9",0.677999999999997,0,0,0
+"none",250,20,9,"sparse, 10 fits, clusters of ranks",0.677999999999997,0,0,6
+"friedman",250,100,9,"permute, local",0.743999999999986,5,5,0
+"friedman",250,100,9,"permute, global max",0.743999999999986,5,5,0
+"friedman",250,100,9,"permute, global se",0.743999999999986,5,5,0
+"friedman",250,100,9,"sparse, 1 fit, PIP > 0.5",0.0715000000000003,5,5,0
+"friedman",250,100,9,"sparse, 10 fits, PIP > 0.5",0.715000000000003,5,5,0
+"friedman",250,100,9,"sparse, 10 fits, PIP > 0.9",0.715000000000003,5,5,0
+"friedman",250,100,9,"sparse, 10 fits, clusters of ranks",0.715000000000003,5,5,0
+"linear",250,100,9,"permute, local",0.731999999999999,4,4,1
+"linear",250,100,9,"permute, global max",0.731999999999999,3,4,0
+"linear",250,100,9,"permute, global se",0.731999999999999,3,4,0
+"linear",250,100,9,"sparse, 1 fit, PIP > 0.5",0.0786000000000001,4,4,1
+"linear",250,100,9,"sparse, 10 fits, PIP > 0.5",0.786000000000001,4,4,0
+"linear",250,100,9,"sparse, 10 fits, PIP > 0.9",0.786000000000001,4,4,0
+"linear",250,100,9,"sparse, 10 fits, clusters of ranks",0.786000000000001,4,4,31
+"none",250,100,9,"permute, local",0.756999999999977,0,0,5
+"none",250,100,9,"permute, global max",0.756999999999977,0,0,0
+"none",250,100,9,"permute, global se",0.756999999999977,0,0,0
+"none",250,100,9,"sparse, 1 fit, PIP > 0.5",0.0865000000000009,0,0,5
+"none",250,100,9,"sparse, 10 fits, PIP > 0.5",0.865000000000009,0,0,3
+"none",250,100,9,"sparse, 10 fits, PIP > 0.9",0.865000000000009,0,0,0
+"none",250,100,9,"sparse, 10 fits, clusters of ranks",0.865000000000009,0,0,41
+"friedman",250,300,9,"permute, local",0.758999999999986,5,5,7
+"friedman",250,300,9,"permute, global max",0.758999999999986,5,5,0
+"friedman",250,300,9,"permute, global se",0.758999999999986,4,5,0
+"friedman",250,300,9,"sparse, 1 fit, PIP > 0.5",0.1202,5,5,0
+"friedman",250,300,9,"sparse, 10 fits, PIP > 0.5",1.202,5,5,0
+"friedman",250,300,9,"sparse, 10 fits, PIP > 0.9",1.202,5,5,0
+"friedman",250,300,9,"sparse, 10 fits, clusters of ranks",1.202,5,5,156
+"linear",250,300,9,"permute, local",0.736999999999995,4,4,7
+"linear",250,300,9,"permute, global max",0.736999999999995,3,4,0
+"linear",250,300,9,"permute, global se",0.736999999999995,2,4,0
+"linear",250,300,9,"sparse, 1 fit, PIP > 0.5",0.115600000000001,4,4,1
+"linear",250,300,9,"sparse, 10 fits, PIP > 0.5",1.15600000000001,4,4,0
+"linear",250,300,9,"sparse, 10 fits, PIP > 0.9",1.15600000000001,3,4,0
+"linear",250,300,9,"sparse, 10 fits, clusters of ranks",1.15600000000001,4,4,98
+"none",250,300,9,"permute, local",0.763000000000005,0,0,11
+"none",250,300,9,"permute, global max",0.763000000000005,0,0,0
+"none",250,300,9,"permute, global se",0.763000000000005,0,0,0
+"none",250,300,9,"sparse, 1 fit, PIP > 0.5",0.125200000000001,0,0,3
+"none",250,300,9,"sparse, 10 fits, PIP > 0.5",1.25200000000001,0,0,2
+"none",250,300,9,"sparse, 10 fits, PIP > 0.9",1.25200000000001,0,0,0
+"none",250,300,9,"sparse, 10 fits, clusters of ranks",1.25200000000001,0,0,118
+"friedman",250,20,10,"permute, local",0.700000000000017,5,5,0
+"friedman",250,20,10,"permute, global max",0.700000000000017,5,5,0
+"friedman",250,20,10,"permute, global se",0.700000000000017,5,5,0
+"friedman",250,20,10,"sparse, 1 fit, PIP > 0.5",0.0711000000000013,5,5,1
+"friedman",250,20,10,"sparse, 10 fits, PIP > 0.5",0.711000000000013,5,5,0
+"friedman",250,20,10,"sparse, 10 fits, PIP > 0.9",0.711000000000013,5,5,0
+"friedman",250,20,10,"sparse, 10 fits, clusters of ranks",0.711000000000013,5,5,2
+"linear",250,20,10,"permute, local",0.722999999999985,3,4,0
+"linear",250,20,10,"permute, global max",0.722999999999985,3,4,0
+"linear",250,20,10,"permute, global se",0.722999999999985,3,4,0
+"linear",250,20,10,"sparse, 1 fit, PIP > 0.5",0.0641999999999996,4,4,2
+"linear",250,20,10,"sparse, 10 fits, PIP > 0.5",0.641999999999996,4,4,0
+"linear",250,20,10,"sparse, 10 fits, PIP > 0.9",0.641999999999996,4,4,0
+"linear",250,20,10,"sparse, 10 fits, clusters of ranks",0.641999999999996,4,4,5
+"none",250,20,10,"permute, local",0.686999999999983,0,0,1
+"none",250,20,10,"permute, global max",0.686999999999983,0,0,0
+"none",250,20,10,"permute, global se",0.686999999999983,0,0,0
+"none",250,20,10,"sparse, 1 fit, PIP > 0.5",0.0691000000000002,0,0,4
+"none",250,20,10,"sparse, 10 fits, PIP > 0.5",0.691000000000003,0,0,1
+"none",250,20,10,"sparse, 10 fits, PIP > 0.9",0.691000000000003,0,0,0
+"none",250,20,10,"sparse, 10 fits, clusters of ranks",0.691000000000003,0,0,5
+"friedman",250,100,10,"permute, local",0.736999999999995,5,5,0
+"friedman",250,100,10,"permute, global max",0.736999999999995,5,5,0
+"friedman",250,100,10,"permute, global se",0.736999999999995,5,5,0
+"friedman",250,100,10,"sparse, 1 fit, PIP > 0.5",0.0752999999999986,5,5,0
+"friedman",250,100,10,"sparse, 10 fits, PIP > 0.5",0.752999999999986,5,5,0
+"friedman",250,100,10,"sparse, 10 fits, PIP > 0.9",0.752999999999986,5,5,0
+"friedman",250,100,10,"sparse, 10 fits, clusters of ranks",0.752999999999986,5,5,0
+"linear",250,100,10,"permute, local",0.738999999999976,4,4,1
+"linear",250,100,10,"permute, global max",0.738999999999976,3,4,0
+"linear",250,100,10,"permute, global se",0.738999999999976,3,4,0
+"linear",250,100,10,"sparse, 1 fit, PIP > 0.5",0.0810999999999979,4,4,1
+"linear",250,100,10,"sparse, 10 fits, PIP > 0.5",0.810999999999979,4,4,0
+"linear",250,100,10,"sparse, 10 fits, PIP > 0.9",0.810999999999979,4,4,0
+"linear",250,100,10,"sparse, 10 fits, clusters of ranks",0.810999999999979,4,4,11
+"none",250,100,10,"permute, local",0.718999999999994,0,0,3
+"none",250,100,10,"permute, global max",0.718999999999994,0,0,0
+"none",250,100,10,"permute, global se",0.718999999999994,0,0,0
+"none",250,100,10,"sparse, 1 fit, PIP > 0.5",0.0817000000000007,0,0,1
+"none",250,100,10,"sparse, 10 fits, PIP > 0.5",0.817000000000007,0,0,0
+"none",250,100,10,"sparse, 10 fits, PIP > 0.9",0.817000000000007,0,0,0
+"none",250,100,10,"sparse, 10 fits, clusters of ranks",0.817000000000007,0,0,26
+"friedman",250,300,10,"permute, local",0.755000000000024,5,5,3
+"friedman",250,300,10,"permute, global max",0.755000000000024,5,5,0
+"friedman",250,300,10,"permute, global se",0.755000000000024,5,5,0
+"friedman",250,300,10,"sparse, 1 fit, PIP > 0.5",0.113,5,5,1
+"friedman",250,300,10,"sparse, 10 fits, PIP > 0.5",1.13,5,5,0
+"friedman",250,300,10,"sparse, 10 fits, PIP > 0.9",1.13,5,5,0
+"friedman",250,300,10,"sparse, 10 fits, clusters of ranks",1.13,5,5,77
+"linear",250,300,10,"permute, local",0.753999999999991,4,4,4
+"linear",250,300,10,"permute, global max",0.753999999999991,3,4,0
+"linear",250,300,10,"permute, global se",0.753999999999991,3,4,0
+"linear",250,300,10,"sparse, 1 fit, PIP > 0.5",0.1125,3,4,0
+"linear",250,300,10,"sparse, 10 fits, PIP > 0.5",1.125,3,4,0
+"linear",250,300,10,"sparse, 10 fits, PIP > 0.9",1.125,3,4,0
+"linear",250,300,10,"sparse, 10 fits, clusters of ranks",1.125,4,4,141
+"none",250,300,10,"permute, local",0.774000000000029,0,0,11
+"none",250,300,10,"permute, global max",0.774000000000029,0,0,0
+"none",250,300,10,"permute, global se",0.774000000000029,0,0,0
+"none",250,300,10,"sparse, 1 fit, PIP > 0.5",0.1209,0,0,0
+"none",250,300,10,"sparse, 10 fits, PIP > 0.5",1.209,0,0,1
+"none",250,300,10,"sparse, 10 fits, PIP > 0.9",1.209,0,0,0
+"none",250,300,10,"sparse, 10 fits, clusters of ranks",1.209,0,0,92
+"friedman",250,20,11,"permute, local",0.695999999999998,5,5,0
+"friedman",250,20,11,"permute, global max",0.695999999999998,4,5,0
+"friedman",250,20,11,"permute, global se",0.695999999999998,5,5,0
+"friedman",250,20,11,"sparse, 1 fit, PIP > 0.5",0.0644000000000005,5,5,2
+"friedman",250,20,11,"sparse, 10 fits, PIP > 0.5",0.644000000000005,5,5,0
+"friedman",250,20,11,"sparse, 10 fits, PIP > 0.9",0.644000000000005,5,5,0
+"friedman",250,20,11,"sparse, 10 fits, clusters of ranks",0.644000000000005,5,5,2
+"linear",250,20,11,"permute, local",0.735000000000042,4,4,0
+"linear",250,20,11,"permute, global max",0.735000000000042,2,4,0
+"linear",250,20,11,"permute, global se",0.735000000000042,3,4,0
+"linear",250,20,11,"sparse, 1 fit, PIP > 0.5",0.0709000000000003,4,4,0
+"linear",250,20,11,"sparse, 10 fits, PIP > 0.5",0.709000000000003,4,4,0
+"linear",250,20,11,"sparse, 10 fits, PIP > 0.9",0.709000000000003,3,4,0
+"linear",250,20,11,"sparse, 10 fits, clusters of ranks",0.709000000000003,4,4,1
+"none",250,20,11,"permute, local",0.673000000000002,0,0,0
+"none",250,20,11,"permute, global max",0.673000000000002,0,0,0
+"none",250,20,11,"permute, global se",0.673000000000002,0,0,0
+"none",250,20,11,"sparse, 1 fit, PIP > 0.5",0.0617999999999995,0,0,2
+"none",250,20,11,"sparse, 10 fits, PIP > 0.5",0.617999999999995,0,0,0
+"none",250,20,11,"sparse, 10 fits, PIP > 0.9",0.617999999999995,0,0,0
+"none",250,20,11,"sparse, 10 fits, clusters of ranks",0.617999999999995,0,0,12
+"friedman",250,100,11,"permute, local",0.70799999999997,5,5,1
+"friedman",250,100,11,"permute, global max",0.70799999999997,5,5,0
+"friedman",250,100,11,"permute, global se",0.70799999999997,5,5,0
+"friedman",250,100,11,"sparse, 1 fit, PIP > 0.5",0.0798000000000002,5,5,3
+"friedman",250,100,11,"sparse, 10 fits, PIP > 0.5",0.798000000000002,5,5,1
+"friedman",250,100,11,"sparse, 10 fits, PIP > 0.9",0.798000000000002,5,5,0
+"friedman",250,100,11,"sparse, 10 fits, clusters of ranks",0.798000000000002,5,5,21
+"linear",250,100,11,"permute, local",0.716000000000008,4,4,3
+"linear",250,100,11,"permute, global max",0.716000000000008,3,4,0
+"linear",250,100,11,"permute, global se",0.716000000000008,3,4,0
+"linear",250,100,11,"sparse, 1 fit, PIP > 0.5",0.0772999999999996,3,4,1
+"linear",250,100,11,"sparse, 10 fits, PIP > 0.5",0.772999999999996,4,4,0
+"linear",250,100,11,"sparse, 10 fits, PIP > 0.9",0.772999999999996,3,4,0
+"linear",250,100,11,"sparse, 10 fits, clusters of ranks",0.772999999999996,4,4,20
+"none",250,100,11,"permute, local",0.763999999999982,0,0,4
+"none",250,100,11,"permute, global max",0.763999999999982,0,0,0
+"none",250,100,11,"permute, global se",0.763999999999982,0,0,0
+"none",250,100,11,"sparse, 1 fit, PIP > 0.5",0.0897999999999996,0,0,6
+"none",250,100,11,"sparse, 10 fits, PIP > 0.5",0.897999999999996,0,0,2
+"none",250,100,11,"sparse, 10 fits, PIP > 0.9",0.897999999999996,0,0,0
+"none",250,100,11,"sparse, 10 fits, clusters of ranks",0.897999999999996,0,0,39
+"friedman",250,300,11,"permute, local",0.742000000000019,5,5,4
+"friedman",250,300,11,"permute, global max",0.742000000000019,5,5,0
+"friedman",250,300,11,"permute, global se",0.742000000000019,5,5,0
+"friedman",250,300,11,"sparse, 1 fit, PIP > 0.5",0.109800000000001,5,5,0
+"friedman",250,300,11,"sparse, 10 fits, PIP > 0.5",1.09800000000001,5,5,0
+"friedman",250,300,11,"sparse, 10 fits, PIP > 0.9",1.09800000000001,5,5,0
+"friedman",250,300,11,"sparse, 10 fits, clusters of ranks",1.09800000000001,5,5,147
+"linear",250,300,11,"permute, local",0.807999999999993,4,4,5
+"linear",250,300,11,"permute, global max",0.807999999999993,3,4,0
+"linear",250,300,11,"permute, global se",0.807999999999993,3,4,0
+"linear",250,300,11,"sparse, 1 fit, PIP > 0.5",0.116500000000002,4,4,0
+"linear",250,300,11,"sparse, 10 fits, PIP > 0.5",1.16500000000002,4,4,0
+"linear",250,300,11,"sparse, 10 fits, PIP > 0.9",1.16500000000002,4,4,0
+"linear",250,300,11,"sparse, 10 fits, clusters of ranks",1.16500000000002,4,4,105
+"none",250,300,11,"permute, local",0.738999999999976,0,0,12
+"none",250,300,11,"permute, global max",0.738999999999976,0,0,0
+"none",250,300,11,"permute, global se",0.738999999999976,0,0,0
+"none",250,300,11,"sparse, 1 fit, PIP > 0.5",0.132599999999999,0,0,2
+"none",250,300,11,"sparse, 10 fits, PIP > 0.5",1.32599999999999,0,0,1
+"none",250,300,11,"sparse, 10 fits, PIP > 0.9",1.32599999999999,0,0,0
+"none",250,300,11,"sparse, 10 fits, clusters of ranks",1.32599999999999,0,0,82
+"friedman",250,20,12,"permute, local",0.722999999999985,5,5,0
+"friedman",250,20,12,"permute, global max",0.722999999999985,5,5,0
+"friedman",250,20,12,"permute, global se",0.722999999999985,4,5,0
+"friedman",250,20,12,"sparse, 1 fit, PIP > 0.5",0.0635999999999996,5,5,1
+"friedman",250,20,12,"sparse, 10 fits, PIP > 0.5",0.635999999999996,5,5,0
+"friedman",250,20,12,"sparse, 10 fits, PIP > 0.9",0.635999999999996,5,5,0
+"friedman",250,20,12,"sparse, 10 fits, clusters of ranks",0.635999999999996,5,5,0
+"linear",250,20,12,"permute, local",0.700999999999993,3,4,0
+"linear",250,20,12,"permute, global max",0.700999999999993,2,4,0
+"linear",250,20,12,"permute, global se",0.700999999999993,3,4,0
+"linear",250,20,12,"sparse, 1 fit, PIP > 0.5",0.0624000000000024,4,4,2
+"linear",250,20,12,"sparse, 10 fits, PIP > 0.5",0.624000000000024,4,4,0
+"linear",250,20,12,"sparse, 10 fits, PIP > 0.9",0.624000000000024,3,4,0
+"linear",250,20,12,"sparse, 10 fits, clusters of ranks",0.624000000000024,4,4,2
+"none",250,20,12,"permute, local",0.710000000000008,0,0,2
+"none",250,20,12,"permute, global max",0.710000000000008,0,0,0
+"none",250,20,12,"permute, global se",0.710000000000008,0,0,0
+"none",250,20,12,"sparse, 1 fit, PIP > 0.5",0.0655000000000001,0,0,1
+"none",250,20,12,"sparse, 10 fits, PIP > 0.5",0.655000000000001,0,0,1
+"none",250,20,12,"sparse, 10 fits, PIP > 0.9",0.655000000000001,0,0,0
+"none",250,20,12,"sparse, 10 fits, clusters of ranks",0.655000000000001,0,0,12
+"friedman",250,100,12,"permute, local",0.745000000000005,5,5,0
+"friedman",250,100,12,"permute, global max",0.745000000000005,5,5,0
+"friedman",250,100,12,"permute, global se",0.745000000000005,5,5,0
+"friedman",250,100,12,"sparse, 1 fit, PIP > 0.5",0.0707999999999998,5,5,1
+"friedman",250,100,12,"sparse, 10 fits, PIP > 0.5",0.707999999999998,5,5,0
+"friedman",250,100,12,"sparse, 10 fits, PIP > 0.9",0.707999999999998,5,5,0
+"friedman",250,100,12,"sparse, 10 fits, clusters of ranks",0.707999999999998,5,5,1
+"linear",250,100,12,"permute, local",0.751000000000005,3,4,3
+"linear",250,100,12,"permute, global max",0.751000000000005,3,4,0
+"linear",250,100,12,"permute, global se",0.751000000000005,3,4,0
+"linear",250,100,12,"sparse, 1 fit, PIP > 0.5",0.0817999999999984,3,4,1
+"linear",250,100,12,"sparse, 10 fits, PIP > 0.5",0.817999999999984,3,4,1
+"linear",250,100,12,"sparse, 10 fits, PIP > 0.9",0.817999999999984,3,4,0
+"linear",250,100,12,"sparse, 10 fits, clusters of ranks",0.817999999999984,4,4,20
+"none",250,100,12,"permute, local",0.77600000000001,0,0,1
+"none",250,100,12,"permute, global max",0.77600000000001,0,0,0
+"none",250,100,12,"permute, global se",0.77600000000001,0,0,0
+"none",250,100,12,"sparse, 1 fit, PIP > 0.5",0.0793000000000006,0,0,1
+"none",250,100,12,"sparse, 10 fits, PIP > 0.5",0.793000000000006,0,0,1
+"none",250,100,12,"sparse, 10 fits, PIP > 0.9",0.793000000000006,0,0,1
+"none",250,100,12,"sparse, 10 fits, clusters of ranks",0.793000000000006,0,0,43
+"friedman",250,300,12,"permute, local",0.756,5,5,6
+"friedman",250,300,12,"permute, global max",0.756,5,5,0
+"friedman",250,300,12,"permute, global se",0.756,5,5,0
+"friedman",250,300,12,"sparse, 1 fit, PIP > 0.5",0.116799999999998,5,5,1
+"friedman",250,300,12,"sparse, 10 fits, PIP > 0.5",1.16799999999998,5,5,0
+"friedman",250,300,12,"sparse, 10 fits, PIP > 0.9",1.16799999999998,5,5,0
+"friedman",250,300,12,"sparse, 10 fits, clusters of ranks",1.16799999999998,5,5,92
+"linear",250,300,12,"permute, local",0.805000000000007,4,4,8
+"linear",250,300,12,"permute, global max",0.805000000000007,3,4,0
+"linear",250,300,12,"permute, global se",0.805000000000007,3,4,0
+"linear",250,300,12,"sparse, 1 fit, PIP > 0.5",0.115799999999999,4,4,0
+"linear",250,300,12,"sparse, 10 fits, PIP > 0.5",1.15799999999999,4,4,1
+"linear",250,300,12,"sparse, 10 fits, PIP > 0.9",1.15799999999999,4,4,0
+"linear",250,300,12,"sparse, 10 fits, clusters of ranks",1.15799999999999,4,4,79
+"none",250,300,12,"permute, local",0.722999999999985,0,0,8
+"none",250,300,12,"permute, global max",0.722999999999985,0,0,0
+"none",250,300,12,"permute, global se",0.722999999999985,0,0,0
+"none",250,300,12,"sparse, 1 fit, PIP > 0.5",0.1227,0,0,6
+"none",250,300,12,"sparse, 10 fits, PIP > 0.5",1.227,0,0,2
+"none",250,300,12,"sparse, 10 fits, PIP > 0.9",1.227,0,0,1
+"none",250,300,12,"sparse, 10 fits, clusters of ranks",1.227,0,0,65

@@ -1,15 +1,20 @@
 #include "bart_core.h"
 #include "bart_refits.h"
 
+#include "bart_diagnostics.h"
+#include "bart_elementary.h"
 #include "bart_math.h"
+#include "bart_options.h"
 #include "bart_parallel.h"
 #include "bart_rng.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <functional>
 #include <mutex>
 #include <numeric>
+#include <tuple>
 
 namespace bart {
 
@@ -55,12 +60,19 @@ std::vector<double> posterior_mean(const ModelResult& r, const ModelSpec& spec, 
   return mean;
 }
 
+std::vector<int> all_columns(const Predictors& x) {
+  std::vector<int> out(x.p());
+  std::iota(out.begin(), out.end(), 0);
+  return out;
+}
+
 // Every part of the data that a fold needs
 struct Fold {
   std::shared_ptr<const Predictors> x;
   std::vector<double> y, x_test, y_test;
   std::vector<int> test;
   double sample_var_y = NaN;
+  std::shared_ptr<const VarianceEstimator> variance;  // for other responses to the same predictors
 };
 
 // The folds that some build is using. Builds of one fold follow each other, so few are in memory at a time.
@@ -94,12 +106,13 @@ class Folds {
     for (int i = 0; i < data_.x->n(); i++) {
       (fold_[i] == f + 1 ? out->test : train).push_back(i);
     }
-    out->x = std::make_shared<const Predictors>(rows_of(*data_.x, train), static_cast<int>(train.size()), data_.x->p());
+    out->x = std::make_shared<const Predictors>(*data_.x, train, all_columns(*data_.x));
     out->y = rows_of(data_.y, train);
     out->x_test = rows_of(*data_.x, out->test);
     out->y_test = rows_of(data_.y, out->test);
     if (!classification_) {
-      out->sample_var_y = data_.prior_variance.estimate(*out->x, out->y);
+      out->variance = std::make_shared<const VarianceEstimator>(data_.prior_variance, *out->x);
+      out->sample_var_y = out->variance->estimate(out->y);
     }
     return out;
   }
@@ -217,9 +230,15 @@ std::vector<double> rmse_by_num_trees(const ModelSpec& spec, const TrainingData&
                                       const Progress& between_slices) {
   const int n = data.x->n(), p = data.x->p(), num_held_out = static_cast<int>(held_out * n);
   std::vector<double> rmse(num_trees.size() * num_replicates, NaN);
+  // the models with the most trees first, so that no thread is left with one at the end
+  std::vector<int> order_of_builds(rmse.size());
+  std::iota(order_of_builds.begin(), order_of_builds.end(), 0);
+  std::stable_sort(order_of_builds.begin(), order_of_builds.end(),
+                   [&](int a, int b) { return num_trees[a / num_replicates] > num_trees[b / num_replicates]; });
   run_builds(
       static_cast<int>(rmse.size()), spec.num_chains, num_threads, "model",
-      [&](int b) {
+      [&](int position) {
+        const int b = order_of_builds[position];
         const BuildSeeds seeds(spec, b);
         Build build;
         build.spec = seeded(spec, seeds.model);
@@ -240,7 +259,7 @@ std::vector<double> rmse_by_num_trees(const ModelSpec& spec, const TrainingData&
         const std::vector<int> test(rows.begin(), rows.begin() + num_held_out);
         std::vector<int> train(rows.begin() + num_held_out, rows.end());
         std::sort(train.begin(), train.end());
-        build.x = std::make_shared<const Predictors>(rows_of(*data.x, train), n - num_held_out, p);
+        build.x = std::make_shared<const Predictors>(*data.x, train, all_columns(*data.x));
         build.y = rows_of(data.y, train);
         build.spec.settings.sample_var_y = data.prior_variance.estimate(*build.x, build.y);
         build.use = [&rmse, b, p, s = build.spec, x = rows_of(*data.x, test), y = rows_of(data.y, test)](const ModelResult& r) {
@@ -257,6 +276,8 @@ std::vector<double> permuted_inclusion_proportions(const ModelSpec& spec, const 
                                                    int num_permuted, int num_threads, const Progress& between_slices) {
   const int p = data.x->p();
   std::vector<std::vector<double>> props(num_for_average + num_permuted);
+  const bool estimates = !spec.settings.classification && num_permuted > 0;
+  const auto variance = estimates ? std::make_unique<const VarianceEstimator>(data.prior_variance, *data.x, std::vector<int>(), num_threads) : nullptr;
   run_builds(
       num_for_average + num_permuted, spec.num_chains, num_threads, "variable importance build",
       [&](int b) {
@@ -266,7 +287,7 @@ std::vector<double> permuted_inclusion_proportions(const ModelSpec& spec, const 
         build.x = data.x;
         build.y = selection_response(data.y, b, num_for_average, seeds.draws);
         if (b >= num_for_average && !spec.settings.classification) {
-          build.spec.settings.sample_var_y = data.prior_variance.estimate(*data.x, build.y);
+          build.spec.settings.sample_var_y = variance->estimate(build.y);
         }
         build.use = [&, b](const ModelResult& r) { props[b] = inclusion_of(r, spec, p, false); };
         return build;
@@ -276,54 +297,106 @@ std::vector<double> permuted_inclusion_proportions(const ModelSpec& spec, const 
 }
 
 std::vector<double> permuted_fit(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& columns, int num_permuted,
-                                 double prob_rule, int num_threads, const Progress& between_slices) {
-  const int n = data.x->n(), p = data.x->p();
+                                 double prob_rule, int num_threads, const Progress& between_slices, int stop_after, double limit) {
+  const int n = data.x->n();
   const bool classification = spec.settings.classification;
   const double mean = std::accumulate(data.y.begin(), data.y.end(), 0.0) / n;
   double sst = 0;
   for (double v : data.y) {
     sst += (v - mean) * (v - mean);
   }
-  std::vector<double> fit(num_permuted);
-  run_builds(
-      num_permuted, spec.num_chains, num_threads, "covariate importance permutation build",
-      [&](int b) {
-        const BuildSeeds seeds(spec, b);
-        Rng rng(seeds.draws);
-        Build build;
-        build.spec = seeded(spec, seeds.model);
-        build.x = data.x;
-        build.y = data.y;
-        build.in_sample = true;
-        if (columns.empty()) {
-          rng.shuffle(build.y);
-        } else {
-          std::vector<double> x(data.x->column(0), data.x->column(0) + static_cast<std::size_t>(n) * p), order(n);
-          std::iota(order.begin(), order.end(), 0.0);
-          rng.shuffle(order);
-          for (int j : columns) {
-            for (int i = 0; i < n; i++) {
-              x[static_cast<std::size_t>(j) * n + i] = data.x->column(j)[static_cast<int>(order[i])];
-            }
+  std::vector<double> fit(num_permuted, NaN);
+  const auto as_good = [&](double v) { return classification ? v <= limit : v >= limit; };
+  std::atomic<int> num_as_good{0};
+  std::atomic<bool> stop{false};
+  // The predictors that are not permuted are factored once. Without imputation, permuted missing values would change the records that are used.
+  // Their order is that of the columns, so that the last bits do not depend on the order in which they are given.
+  std::vector<int> sorted_columns = columns;
+  std::sort(sorted_columns.begin(), sorted_columns.end());
+  const bool changes_records = !data.prior_variance.impute && std::any_of(columns.begin(), columns.end(), [&](int j) {
+    return std::any_of(data.x->column(j), data.x->column(j) + n, [](double v) { return is_missing(v); });
+  });
+  const auto variance = classification || changes_records ? nullptr : std::make_unique<const VarianceEstimator>(data.prior_variance, *data.x, sorted_columns, num_threads);
+  const auto run = [&](const std::vector<int>& permutations, const std::atomic<bool>* stop_at) {
+    run_builds(
+        static_cast<int>(permutations.size()), spec.num_chains, num_threads, "covariate importance permutation build",
+        [&](int position) {
+          const int b = permutations[position];
+          const BuildSeeds seeds(spec, b);
+          Rng rng(seeds.draws);
+          Build build;
+          build.spec = seeded(spec, seeds.model);
+          build.x = data.x;
+          build.y = data.y;
+          build.in_sample = true;
+          if (columns.empty()) {
+            rng.shuffle(build.y);
+          } else {
+            std::vector<double> order(n);
+            std::iota(order.begin(), order.end(), 0.0);
+            rng.shuffle(order);
+            build.x = std::make_shared<const Predictors>(Predictors::reordered(*data.x, sorted_columns, std::vector<int>(order.begin(), order.end())));
           }
-          build.x = std::make_shared<const Predictors>(std::move(x), n, p);
-        }
-        if (!classification) {
-          build.spec.settings.sample_var_y = data.prior_variance.estimate(*build.x, build.y);
-        }
-        // the fit to the response that the model was given: for a permuted response that is the permuted one
-        build.use = [&, b, y = build.y](const ModelResult& r) {
-          fit[b] = classification ? num_misclassified(y, r.in_sample_mean, prob_rule) / static_cast<double>(n)
-                                  : 1 - sum_of_squared_differences(y, r.in_sample_mean) / sst;
-        };
-        return build;
-      },
-      between_slices);
+          if (!classification) {
+            build.spec.settings.sample_var_y = variance ? variance->estimate_with(*build.x, sorted_columns, build.y) : data.prior_variance.estimate(*build.x, build.y);
+          }
+          // the fit to the response that the model was given: for a permuted response that is the permuted one
+          build.use = [&, b, y = build.y](const ModelResult& r) {
+            fit[b] = classification ? num_misclassified(y, r.in_sample_mean, prob_rule) / static_cast<double>(n)
+                                    : 1 - sum_of_squared_differences(y, r.in_sample_mean) / sst;
+            if (stop_after > 0 && as_good(fit[b]) && num_as_good.fetch_add(1) + 1 >= stop_after) {
+              stop.store(true);
+            }
+          };
+          return build;
+        },
+        between_slices, stop_at);
+  };
+  std::vector<int> all(num_permuted);
+  std::iota(all.begin(), all.end(), 0);
+  run(all, &stop);
+  while (stop.load()) {
+    // the permutations up to the last one needed. One of them can be missing, if its thread was about to start it when another one stopped the rest
+    int count = 0, last = 0;
+    std::vector<int> missing;
+    for (; last < num_permuted && count < stop_after; last++) {
+      if (std::isnan(fit[last])) {
+        missing.push_back(last);
+      }
+      count += as_good(fit[last]) ? 1 : 0;
+    }
+    if (missing.empty()) {
+      fit.resize(last);
+      break;
+    }
+    run(missing, nullptr);
+  }
   return fit;
 }
 
+double reweight_sigsq_prior(const std::vector<double>& sigsqs, const SigsqPrior& from, const SigsqPrior& to, std::vector<double>& weights) {
+  // the density of sigma^2 under the prior nu lambda / chi^2_nu is proportional to v^(-nu / 2 - 1) exp(-nu lambda / (2 v)), and nothing else in the
+  // posterior of a draw depends on nu or lambda
+  weights.resize(sigsqs.size());
+  double largest = -INF;
+  for (std::size_t g = 0; g < sigsqs.size(); g++) {
+    weights[g] = -0.5 * (to.nu - from.nu) * portable_log(sigsqs[g]) - 0.5 * (to.nu_lambda - from.nu_lambda) / sigsqs[g];
+    largest = std::max(largest, weights[g]);
+  }
+  double sum = 0, squares = 0;
+  for (double& w : weights) {
+    w = portable_exp(w - largest);
+    sum += w;
+    squares += w * w;
+  }
+  for (double& w : weights) {
+    w /= sum;
+  }
+  return sum * sum / squares / static_cast<double>(weights.size());
+}
+
 std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& fold, int num_folds,
-                                   const std::vector<GridPoint>& grid, int num_threads, const Progress& between_slices) {
+                                   const std::vector<GridPoint>& grid, int num_threads, const Progress& between_slices, double least_share) {
   const int n = data.x->n(), p = data.x->p(), num_points = static_cast<int>(grid.size());
   Folds folds(data, fold, num_folds, spec.settings.classification);
   // the seeds of a fold are the same for every point; they are drawn here as an unseeded model has fresh ones
@@ -331,34 +404,165 @@ std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& da
   for (int f = 0; f < num_folds; f++) {
     seeds[f] = BuildSeeds(spec, f).model;
   }
+  // points that differ only in the prior of sigma^2 share the models of the one with the middle prior (by the mean of sigma^2 that nu lambda / nu implies)
+  struct Group {
+    int fitted;
+    std::vector<int> others;
+  };
+  std::vector<Group> groups;
+  {
+    const auto key = [&](int g) { return std::make_tuple(grid[g].k, grid[g].alpha, grid[g].num_trees); };
+    std::vector<int> order(num_points);
+    std::iota(order.begin(), order.end(), 0);
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return key(a) < key(b); });
+    for (int first = 0; first < num_points;) {
+      int end = first + 1;
+      while (end < num_points && key(order[end]) == key(order[first])) {
+        end++;
+      }
+      if (spec.settings.classification || least_share > 1) {
+        end = first + 1;
+      }
+      std::vector<int> members(order.begin() + first, order.begin() + end);
+      std::stable_sort(members.begin(), members.end(), [&](int a, int b) { return grid[a].chisq_quantile / grid[a].nu < grid[b].chisq_quantile / grid[b].nu; });
+      Group group{members[members.size() / 2], {}};
+      for (int g : members) {
+        if (g != group.fitted) {
+          group.others.push_back(g);
+        }
+      }
+      groups.push_back(group);
+      first = end;
+    }
+  }
+
   std::vector<double> out(static_cast<std::size_t>(n) * num_points, NaN);
-  run_builds(
-      num_folds * num_points, spec.num_chains, num_threads, num_points == 1 ? "cross-validation fold" : "cross-validation build",
-      [&](int b) {
-        const int f = b / num_points, g = b % num_points;
-        const std::shared_ptr<const Fold> data_of_fold = folds.get(f);
-        Build build;
-        build.spec = seeded(spec, seeds[f]);
-        Settings& s = build.spec.settings;
-        s.k = grid[g].k;
-        s.nu = grid[g].nu;
-        s.chisq_quantile = grid[g].chisq_quantile;
-        s.alpha = grid[g].alpha;
-        s.num_trees = grid[g].num_trees;
-        s.sample_var_y = data_of_fold->sample_var_y;
-        build.x = data_of_fold->x;
-        build.y = data_of_fold->y;
-        build.use = [&out, n, p, g, spec = build.spec, data_of_fold](const ModelResult& r) {
-          const std::vector<double> mean =
-              posterior_mean(r, spec, p, data_of_fold->x_test, static_cast<int>(data_of_fold->test.size()));
-          for (std::size_t i = 0; i < mean.size(); i++) {
-            out[static_cast<std::size_t>(g) * n + data_of_fold->test[i]] = mean[i];
+  std::vector<std::vector<char>> refit(num_folds, std::vector<char>(num_points, 0));  // where the weights are too uneven
+  struct Task {
+    int f, group, point;  // group: -1 for a point fitted by itself
+  };
+  int num_done = 0;
+  const auto run = [&](std::vector<Task> tasks) {
+    // the models with the most trees first, so that no thread is left with one at the end; folds stay together
+    std::stable_sort(tasks.begin(), tasks.end(), [&](const Task& a, const Task& b) { return grid[a.point].num_trees > grid[b.point].num_trees; });
+    run_builds(
+        static_cast<int>(tasks.size()), spec.num_chains, num_threads, num_points == 1 ? "cross-validation fold" : "cross-validation build",
+        [&](int b) {
+          const Task task = tasks[b];
+          const std::shared_ptr<const Fold> data_of_fold = folds.get(task.f);
+          const GridPoint& point = grid[task.point];
+          Build build;
+          build.spec = seeded(spec, seeds[task.f]);
+          Settings& s = build.spec.settings;
+          s.k = point.k;
+          s.nu = point.nu;
+          s.chisq_quantile = point.chisq_quantile;
+          s.alpha = point.alpha;
+          s.num_trees = point.num_trees;
+          s.sample_var_y = data_of_fold->sample_var_y;
+          build.x = data_of_fold->x;
+          build.y = data_of_fold->y;
+          build.use = [&, task, spec = build.spec, data_of_fold](const ModelResult& r) {
+            const int num_test = static_cast<int>(data_of_fold->test.size());
+            const auto store = [&](int g, const std::vector<double>& mean) {
+              for (int i = 0; i < num_test; i++) {
+                out[static_cast<std::size_t>(g) * n + data_of_fold->test[i]] = mean[i];
+              }
+            };
+            if (task.group < 0 || groups[task.group].others.empty()) {
+              store(task.point, posterior_mean(r, spec, p, data_of_fold->x_test, num_test));
+              return;
+            }
+            std::vector<double> draws(static_cast<std::size_t>(num_test) * spec.num_samples), mean(num_test), weights;
+            predict(r.view(spec, p), r.scale, data_of_fold->x_test.data(), num_test, 1, draws.data(), mean.data());
+            store(task.point, mean);
+            const double variance = data_of_fold->sample_var_y * (r.scale.y_max - r.scale.y_min) * (r.scale.y_max - r.scale.y_min);
+            const auto prior = [&](int g) { return SigsqPrior{grid[g].nu, grid[g].chisq_quantile * std::max(variance, 0.0)}; };
+            for (int g : groups[task.group].others) {
+              const double effective = reweight_sigsq_prior(r.kept_sigsqs, prior(task.point), prior(g), weights);
+              if (!(effective >= least_share) || (least_share > 0 && effective * spec.num_samples < LEAST_EFFECTIVE_DRAWS)) {
+                refit[task.f][g] = 1;
+                continue;
+              }
+              std::fill(mean.begin(), mean.end(), 0.0);
+              for (int s = 0; s < spec.num_samples; s++) {
+                const double* draw = draws.data() + static_cast<std::size_t>(s) * num_test;
+                for (int i = 0; i < num_test; i++) {
+                  mean[i] += weights[s] * draw[i];
+                }
+              }
+              store(g, mean);
+            }
+          };
+          return build;
+        },
+        [&, before = num_done](int done) {
+          num_done = before + done;
+          if (between_slices) {
+            between_slices(num_done);
           }
-        };
-        return build;
-      },
-      between_slices);
+        });
+  };
+  std::vector<Task> tasks;
+  for (int f = 0; f < num_folds; f++) {
+    for (int group = 0; group < static_cast<int>(groups.size()); group++) {
+      tasks.push_back({f, group, groups[group].fitted});
+    }
+  }
+  run(tasks);
+  tasks.clear();
+  for (int f = 0; f < num_folds; f++) {
+    for (int g = 0; g < num_points; g++) {
+      if (refit[f][g]) {
+        tasks.push_back({f, -1, g});
+      }
+    }
+  }
+  if (!tasks.empty()) {
+    run(tasks);
+  }
   return out;
+}
+
+double loss_of(Loss loss, const double* y, const double* prediction, int n, double prob_rule) {
+  if (loss == Loss::rmse) {
+    return regression_errors(y, prediction, n).rmse;
+  }
+  const ClassificationErrors e = classification_errors(y, prediction, n, prob_rule);
+  return loss == Loss::brier ? e.brier : loss == Loss::log ? e.log_loss : e.misclassified;
+}
+
+std::vector<Trial> search_hyperparameters(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& fold, int num_folds,
+                                          const HyperparameterRanges& ranges, SearchMethod method, int budget, Loss loss, double prob_rule,
+                                          std::int32_t seed, int num_threads, const Progress& between_slices, double least_share) {
+  const int n = data.x->n();
+  int num_before = 0;  // models of the rounds that are done
+  return search(method, {ranges.k, ranges.nu, ranges.q, ranges.alpha, ranges.num_trees}, budget, seed,
+                [&](const std::vector<std::vector<double>>& points, double share) {
+    ModelSpec shorter = spec;
+    if (share < 1) {
+      // a few draws are always kept, as the mean of one or two says little
+      const auto shortened = [share](int num, int least) { return std::max(std::min(num, least), static_cast<int>(std::lround(num * share))); };
+      shorter.settings.num_burn_in = shortened(spec.settings.num_burn_in, 0);
+      shorter.num_samples = shortened(spec.num_samples, 20 * spec.num_chains);
+    }
+    std::vector<GridPoint> grid;
+    for (const std::vector<double>& p : points) {
+      grid.push_back({p[0], p[1], spec.settings.classification ? spec.settings.chisq_quantile : sigsq_prior_quantile(p[1], p[2]), p[3],
+                      static_cast<int>(p[4])});
+    }
+    const std::vector<double> y_hat = cross_validate(shorter, data, fold, num_folds, grid, num_threads, [&](int num_done) {
+      if (between_slices) {
+        between_slices(num_before + num_done);
+      }
+    }, least_share);
+    num_before += num_folds * static_cast<int>(grid.size());
+    std::vector<double> errors;
+    for (std::size_t g = 0; g < grid.size(); g++) {
+      errors.push_back(loss_of(loss, data.y.data(), y_hat.data() + g * n, n, prob_rule));
+    }
+    return errors;
+  });
 }
 
 namespace {
@@ -394,9 +598,7 @@ Selection select_variables(const std::vector<double>& proportions, int p, double
   Selection s;
   s.permuted_mean.resize(p);
   s.permuted_se.resize(p);
-  const auto varies = [&](int j) { return std::isfinite(s.permuted_se[j]) && s.permuted_se[j] > 0; };
-  const auto standardized = [&](double v, int j) { return (v - s.permuted_mean[j]) / s.permuted_se[j]; };
-  std::vector<double> largest(num_permuted, -INF), largest_standardized(num_permuted, -INF);
+  std::vector<double> largest(num_permuted, -INF), largest_standardized(rows, -INF), z(static_cast<std::size_t>(rows) * p);
   for (int j = 0; j < p; j++) {
     check_for_interrupt();
     std::vector<double> col(num_permuted);
@@ -408,17 +610,42 @@ Selection select_variables(const std::vector<double>& proportions, int p, double
     }
     s.permuted_mean[j] = sum / num_permuted;
     s.permuted_se[j] = std::sqrt(sample_variance(col.data(), num_permuted));
-    // a predictor whose proportion never varies (one that cannot be split on) cannot constrain the simultaneous band
-    if (varies(j)) {
-      for (int b = 0; b < num_permuted; b++) {
-        largest_standardized[b] = std::max(largest_standardized[b], standardized(col[b], j));
-      }
-    }
     s.local_cutoff.push_back(cutoff_above(std::move(col), max_as_large));
   }
   s.global_max_cutoff = cutoff_above(largest, max_as_large);
-  // the smallest constant, not below 0, whose band holds enough of the permutations
-  s.global_se_constant = std::max(0.0, cutoff_above(largest_standardized, max_as_large));
+
+  // The global SE rule. Every row, that of the data too, is standardized by the mean and the standard deviation of the other rows, so that under the null
+  // hypothesis each is equally likely to have the largest value. (With those of the permutations for all rows, the permutations would look less extreme
+  // than the data.) A predictor that is rarely split on can have the same proportion in all other rows, so the standard deviations
+  // have a floor, the average one. It is the same for all rows, which keeps the argument valid (calibration/selection_global_se/).
+  double sum_of_sds = 0;
+  int num_varying = 0;
+  for (int j = 0; j < p; j++) {
+    const double sd = std::sqrt(sample_variance(&proportions[static_cast<std::size_t>(j) * rows], rows));
+    if (sd > 0) {
+      sum_of_sds += sd;
+      num_varying++;
+    }
+  }
+  s.se_floor = num_varying > 0 ? sum_of_sds / num_varying : 0;
+  for (int j = 0; j < p && num_permuted > 1; j++) {
+    check_for_interrupt();
+    const double* col = &proportions[static_cast<std::size_t>(j) * rows];
+    const double mean = std::accumulate(col, col + rows, 0.0) / rows;
+    double squares = 0;
+    for (int i = 0; i < rows; i++) {
+      squares += (col[i] - mean) * (col[i] - mean);
+    }
+    for (int i = 0; i < rows; i++) {
+      // of the other rows, from those of all: taking out a value moves the mean by its distance / (rows - 1)
+      const double distance = col[i] - mean, from_others = distance * rows / (rows - 1.0);
+      const double variance = std::max(0.0, squares - distance * from_others) / (rows - 2.0);
+      const double sd = std::max(std::sqrt(variance), s.se_floor);
+      z[static_cast<std::size_t>(j) * rows + i] = sd > 0 ? from_others / sd : 0;
+      largest_standardized[i] = std::max(largest_standardized[i], z[static_cast<std::size_t>(j) * rows + i]);
+    }
+  }
+  s.global_se_constant = std::max(0.0, cutoff_above(std::vector<double>(largest_standardized.begin() + 1, largest_standardized.end()), max_as_large));
   std::vector<int> order(p);
   std::iota(order.begin(), order.end(), 0);
   std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return of_data(a) > of_data(b); });
@@ -432,9 +659,7 @@ Selection select_variables(const std::vector<double>& proportions, int p, double
     if (of_data(j) > s.global_max_cutoff) {
       s.chosen[1].push_back(j);
     }
-    // on the standardized scale, where the null value that gave the constant equals it exactly
-    if (varies(j) ? standardized(of_data(j), j) > s.global_se_constant
-                  : max_as_large >= 0 && s.permuted_se[j] == 0 && of_data(j) > s.permuted_mean[j]) {
+    if (z[static_cast<std::size_t>(j) * rows] > s.global_se_constant) {
       s.chosen[2].push_back(j);
     }
   }
@@ -465,7 +690,7 @@ std::vector<double> cross_validate_selection(const SelectionCvSettings& s, const
         build.y = selection_response(data_of_fold->y, within, s.num_for_average, seeds.draws);
         if (!classification) {
           build.spec.settings.sample_var_y =
-              within < s.num_for_average ? data_of_fold->sample_var_y : data.prior_variance.estimate(*build.x, build.y);
+              within < s.num_for_average ? data_of_fold->sample_var_y : data_of_fold->variance->estimate(build.y);
         }
         build.use = [&, f, within, data_of_fold](const ModelResult& r) { props[f][within] = inclusion_of(r, s.permuted, p, false); };
         return build;
@@ -502,9 +727,8 @@ std::vector<double> cross_validate_selection(const SelectionCvSettings& s, const
         const int q = static_cast<int>(cols.size());
         const std::shared_ptr<const Fold> data_of_fold = folds.get(f);
         const int n = data_of_fold->x->n(), n_test = static_cast<int>(data_of_fold->test.size());
-        std::vector<double> x, x_test;
+        std::vector<double> x_test;
         for (int j : cols) {
-          x.insert(x.end(), data_of_fold->x->column(j), data_of_fold->x->column(j) + n);
           const auto col = data_of_fold->x_test.begin() + static_cast<std::ptrdiff_t>(j) * n_test;
           x_test.insert(x_test.end(), col, col + n_test);
         }
@@ -512,7 +736,9 @@ std::vector<double> cross_validate_selection(const SelectionCvSettings& s, const
         build.spec = seeded(s.final, BuildSeeds(s.final, -1 - num_folds - with_model[b]).model);
         build.spec.settings.cov_split_prior.clear();
         build.spec.settings.interaction_groups = groups_of_columns(s.final.settings.interaction_groups, cols);
-        build.x = std::make_shared<const Predictors>(std::move(x), n, q);
+        std::vector<int> all_rows(n);
+        std::iota(all_rows.begin(), all_rows.end(), 0);
+        build.x = std::make_shared<const Predictors>(*data_of_fold->x, all_rows, cols);
         build.y = data_of_fold->y;
         if (!classification) {
           build.spec.settings.sample_var_y = data.prior_variance.estimate(*build.x, build.y);

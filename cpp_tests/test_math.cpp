@@ -1,6 +1,7 @@
 #include "bart_core.h"
 
 #include "bart_math.h"
+#include "bart_rng.h"
 
 #include "catch_amalgamated.hpp"
 
@@ -54,4 +55,23 @@ TEST_CASE("double-double sums lose nothing") {
 TEST_CASE("sample_variance") {
   const std::vector<double> x = {2, 4, 4, 4, 5, 5, 7, 9};
   CHECK_THAT(bart::sample_variance(x.data(), 8), WithinRel(32.0 / 7, 1e-15));
+}
+
+TEST_CASE("the two quantiles of an interval at once are those one by one") {
+  bart::Rng rng(6);
+  std::vector<double> buffer;
+  for (int round = 0; round < 3000; round++) {
+    const int n = 1 + static_cast<int>(rng.uniform() * (round % 10 == 0 ? 3000 : 600));
+    const int kind = round % 4;
+    std::vector<double> x(n);
+    for (int i = 0; i < n; i++) {  // normal, with ties, sorted, and with a sample that misleads
+      x[i] = kind == 0 ? rng.gaussian() : kind == 1 ? std::round(2 * rng.gaussian()) : kind == 2 ? i : (i % (n / 64 + 1) == 0 ? 10 : -10) + rng.gaussian();
+    }
+    const double probabilities[] = {0.025, 0.05, 0.1, 0.125, 0.0005, 0.25, 0.5, 0, 1.0 / n};
+    const double p = probabilities[round % 9];
+    std::vector<double> a = x, b = x;
+    const double low = bart::quantile_type7(a, p), high = bart::quantile_type7(a, 1 - p);
+    const std::pair<double, double> both = bart::central_quantiles(b, p, buffer);
+    REQUIRE((both.first == low && both.second == high));
+  }
 }

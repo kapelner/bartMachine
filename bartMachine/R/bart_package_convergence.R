@@ -33,6 +33,7 @@
 #' The quantities:
 #' \describe{
 #'   \item{\code{sigsq}}{The draws of \eqn{\sigma^2} (regression only).}
+#'   \item{\code{k}}{The draws of \code{k}, if the model was built with \code{sample_k = TRUE}.}
 #'   \item{\code{num_leaves}}{The total number of leaves over the \code{num_trees} trees at each Gibbs sweep, a
 #'     summary of the size of the sum of trees.}
 #'   \item{\code{f(x_i)}}{The posterior draws of \eqn{f(x_i)} at \code{num_rows} training rows \eqn{i}. For
@@ -194,7 +195,8 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 	#kept sweeps only, as for f(x_i) below)
 	leaves_chains = get_num_leaves_by_chain(bart_machine)
 	draws_per_chain = nrow(leaves_chains)
-	quantities = c(if (bart_machine$pred_type == "regression") list(sigsq = get_sigsqs_by_chain(bart_machine)), list(num_leaves = leaves_chains))
+	quantities = c(if (bart_machine$pred_type == "regression") list(sigsq = get_sigsqs_by_chain(bart_machine)),
+			if (!is.null(bart_machine$fit$ks)) list(k = after_burn_in_by_chain(bart_machine, bart_machine$fit$ks)), list(num_leaves = leaves_chains))
 	labels = names(quantities)
 	row_ids = rep(NA_integer_, length(quantities))
 	found = diagnose(quantities, chain_ids)
@@ -296,7 +298,7 @@ print.bartMachine_convergence = function(x, max_rows_shown = 10, ...){
 			paste0(ifelse(isTRUE(r$flag), sprintf("  <-- R-hat > %s", thr), ""),
 				ifelse(has_geweke && isTRUE(r$geweke_flag), sprintf("  <-- Geweke |z| > %s", gthr), ""))))
 	}
-	for (q in c("sigsq", "num_leaves")){
+	for (q in c("sigsq", "k", "num_leaves")){
 		if (q %in% d$quantity){
 			fmt_row(q, d[d$quantity == q, ])
 		}

@@ -20,12 +20,13 @@ y <- c(-1.0, 0.4, 0.2, 1.5, -0.6, -0.3)
 y_trans <- (y - min(y)) / diff(range(y)) - 0.5
 psplit <- function(d) ALPHA / (1 + d)^BETA
 
+# leaf_var: NULL, or the shape and the rate of the inverse gamma prior of the variance of the leaf values
 marginal_likelihood <- local({
   seen <- new.env()
-  function(leaves) {
-    key <- paste(sort(vapply(leaves, paste, "", collapse = ".")), collapse = "|")
+  function(leaves, leaf_var = NULL) {
+    key <- paste(c(leaf_var, sort(vapply(leaves, paste, "", collapse = "."))), collapse = "|")
     if (is.null(seen[[key]])) {
-      f <- function(ls2) {
+      f <- function(ls2, SIGSQ_MU) {
         s2 <- exp(ls2)
         ll <- sum(vapply(leaves, function(S) {
           Sig <- diag(s2, length(S)) + SIGSQ_MU
@@ -33,7 +34,9 @@ marginal_likelihood <- local({
         }, 0)) - length(y) / 2 * log(2 * pi)
         exp(ll + (NU / 2) * log(NU * LAMBDA / 2) - lgamma(NU / 2) - (NU / 2) * ls2 - NU * LAMBDA / (2 * s2))
       }
-      seen[[key]] <- integrate(Vectorize(f), -15, 8, rel.tol = 1e-10)$value
+      given <- function(v) integrate(Vectorize(function(ls2) f(ls2, v)), -15, 8, rel.tol = 1e-10)$value
+      seen[[key]] <- if (is.null(leaf_var)) given(SIGSQ_MU) else
+        integrate(Vectorize(function(lv) given(exp(lv)) * exp(-leaf_var[1] * lv - leaf_var[2] * exp(-lv))), -8, 8, rel.tol = 1e-7)$value
     }
     seen[[key]]
   }
@@ -50,7 +53,7 @@ enumerate <- function(X, S, d, path, o) {
       can <- intersect(can, unlist(o$groups[fits]))
     }
   }
-  out <- list(list(key = "L", leaves = list(S), w = if (length(can)) 1 - psplit(d) else 1))
+  out <- list(list(key = "L", leaves = list(S), w = if (length(can)) 1 - psplit(d) else 1, rules = NULL))
   prior <- if (is.null(o$prior)) rep(1, ncol(X)) else o$prior
   for (j in can) {
     x <- X[S, j]
@@ -64,20 +67,33 @@ enumerate <- function(X, S, d, path, o) {
     }
     for (v in cuts) for (right in if (anyNA(X)) c(FALSE, TRUE) else FALSE) {
       left <- ifelse(is.na(x), !right, x <= v)
-      w <- psplit(d) * prior[j] / sum(prior[can]) / length(cuts) / (if (anyNA(X)) 2 else 1)
+      w <- psplit(d) * (if (isTRUE(o$sparse)) 1 else prior[j] / sum(prior[can])) / length(cuts) / (if (anyNA(X)) 2 else 1)
       for (a in enumerate(X, S[left], d + 1, c(path, j), o)) for (b in enumerate(X, S[!left], d + 1, c(path, j), o))
         out[[length(out) + 1]] <- list(key = sprintf("(%d,%.6f%s,%s,%s)", j - 1L, v, if (anyNA(X)) c(",L", ",R")[1 + right] else "", a$key, b$key),
-          leaves = c(a$leaves, b$leaves), w = w * a$w * b$w)
+          leaves = c(a$leaves, b$leaves), w = w * a$w * b$w, rules = c(paste(c(j, can), collapse = " "), a$rules, b$rules))
     }
   }
   out
 }
 
+# with the sparse prior: the expectation over the split probabilities s and their concentration of the product of s_j / sum(s of the predictors that can split the node) over the
+# rules of a tree ("j and these predictors"), by a large sample from the prior
+sparse_prior <- function(trees, p, draws = 6e6) {
+  set.seed(1); g <- seq_len(1000) / 1001; theta <- p * g / (1 - g); theta <- sample(theta, draws, TRUE, g^-0.5)
+  ln <- matrix(log(rgamma(draws * p, theta / p + 1)) + log(runif(draws * p)) / (theta / p), draws)  # the logarithms, as the numbers can be as small as exp(-1000)
+  rules <- unique(unlist(lapply(trees, `[[`, "rules")))
+  ratio <- vapply(rules, function(r) { v <- as.integer(strsplit(r, " ")[[1]]); 1 / rowSums(exp(ln[, v[-1], drop = FALSE] - ln[, v[1]])) }, numeric(draws))
+  seen <- new.env()
+  vapply(trees, function(t) { if (is.null(t$rules)) return(1); key <- paste(sort(t$rules), collapse = "|")
+    if (is.null(seen[[key]])) seen[[key]] <- mean(Reduce(`*`, lapply(t$rules, function(r) ratio[, r]))); seen[[key]] }, 0)
+}
+
 check <- function(name, o = list(), X = X0, settings = list(), mh = c(2.5, 2.5) / 9) {
   if (!grepl(Sys.getenv("ONLY", ""), name)) return(TRUE)
   trees <- enumerate(X, seq_along(y), 0, integer(0), o)
-  exact <- vapply(trees, function(t) t$w * marginal_likelihood(t$leaves), 0)
+  exact <- vapply(trees, function(t) t$w * marginal_likelihood(t$leaves, o$leaf_var), 0)
   names(exact) <- vapply(trees, `[[`, "", "key")
+  if (isTRUE(o$sparse)) exact <- exact * sparse_prior(trees, ncol(X))
   # a predictor with nothing to split at (one distinct value and missing ones) counts as a predictor but gives no rule,
   # so the prior mass is below 1 only with missing data
   mass <- sum(vapply(trees, `[[`, 0, "w"))
@@ -88,6 +104,8 @@ check <- function(name, o = list(), X = X0, settings = list(), mh = c(2.5, 2.5) 
   s["cov_split_prior"] <- list(o$prior)
   s["interaction_groups"] <- list(if (!is.null(o$groups)) lapply(o$groups, function(g) g - 1L))
   if (!is.null(o$num_cuts)) s$num_cuts <- o$num_cuts
+  if (isTRUE(o$sparse)) s$sparse <- TRUE
+  if (!is.null(o$leaf_var)) s <- c(s, list(sample_k = TRUE, leaf_var_shape = o$leaf_var[1], leaf_var_rate = o$leaf_var[2]))
   freqs <- do.call(rbind, parallel::mclapply(seq_len(RUNS), function(run) {
     s$seed <- as.integer(Sys.getenv("SEED0", "0")) + run
     f <- engine$bart_build_cpp(X, y, s, 1L, FALSE, FALSE)$forest
@@ -138,5 +156,12 @@ ok <- c(
   check("change any node, grid", settings = any_node, o = list(num_cuts = 3L)),
   check("change any node, covariate prior", settings = any_node, o = list(prior = c(3, 1))),
   check("change any node, overlapping constraints", settings = any_node, X = X3, o = list(groups = list(c(1, 2), c(1, 3)))),
-  check("change any node, missing data", settings = any_node, X = Xna))
+  check("change any node, missing data", settings = any_node, X = Xna),
+  check("sparse", o = list(sparse = TRUE)),
+  check("sparse, three predictors", X = X3, o = list(sparse = TRUE)),
+  check("sparse, constraints", X = X3, o = list(sparse = TRUE, groups = list(c(1, 2), c(1, 3)))),
+  check("sparse, missing data", X = Xna, o = list(sparse = TRUE)),
+  check("sparse, change any node", X = X3, o = list(sparse = TRUE), settings = any_node),
+  check("sampled k", o = list(leaf_var = c(3, 0.3))),
+  check("sampled k, a wide prior", o = list(leaf_var = c(1, 0.05))))
 quit(status = as.integer(!all(ok)))

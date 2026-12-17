@@ -29,6 +29,10 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   regression trees. arXiv:2512.11427. https://doi.org/10.48550/arXiv.2512.11427 — Cited in: roadmap.
 - Battiston, M. & Luo, Y. (2026). An infinite BART model. *Statistics and Computing*, 36(6), 244.
   https://doi.org/10.1007/s11222-026-11006-4 (preprint arXiv:2511.20087) — Cited in: roadmap.
+- Bergstra, J. & Bengio, Y. (2012). Random search for hyper-parameter optimization. *Journal of Machine Learning Research*,
+  13, 281–305. https://jmlr.org/papers/v13/bergstra12a.html (no DOI) — Cited in: vignette, Rd.
+- Besag, J. & Clifford, P. (1991). Sequential Monte Carlo p-values. *Biometrika*, 78(2), 301–304.
+  https://doi.org/10.1093/biomet/78.2.301 — Cited in: NEWS, vignette, Rd.
 - Blattenberger, G. & Fowles, R. (2014). Avalanche forecasting: using Bayesian additive regression trees (BART). In
   *Demand for Communications Services – Insights and Perspectives* (The Economics of Information, Communication, and
   Entertainment), pp. 211–227. Springer. https://doi.org/10.1007/978-1-4614-7993-2_11 — Cited in: vignette.
@@ -44,6 +48,8 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   Applied Statistics*, 4(1), 266–298. https://doi.org/10.1214/09-AOAS285 — Cited in: roadmap, vignette, Rd.
 - Chipman, H. A., George, E. I., McCulloch, R. E. & Shively, T. S. (2022). mBART: multidimensional monotone BART.
   *Bayesian Analysis*, 17(2), 515–544. https://doi.org/10.1214/21-BA1259 — Cited in: roadmap.
+- Chopin, N. (2011). Fast simulation of truncated Gaussian distributions. *Statistics and Computing*, 21(2), 275–288.
+  https://doi.org/10.1007/s11222-009-9168-1 — Cited in: roadmap, FINISHED.
 - Cody, W. J. (1969). Rational Chebyshev approximations for the error function. *Mathematics of Computation*,
   23(107), 631–637. https://doi.org/10.1090/S0025-5718-1969-0247736-4 — Cited in: NEWS.
 - Damien, P., Dellaportas, P., Polson, N. G. & Stephens, D. A. (Eds.) (2013). *Bayesian Theory and Applications*.
@@ -94,16 +100,21 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   57(1), 97–109. https://doi.org/10.2307/2334940 — Cited in: vignette.
 - He, J. & Hahn, P. R. (2023). Stochastic tree ensembles for regularized nonlinear regression. *Journal of the
   American Statistical Association*, 118(541), 551–570. https://doi.org/10.1080/01621459.2021.1942012
-  — Cited in: roadmap, vignette.
+  — Cited in: roadmap, vignette, Rd, NEWS.
 - He, J., Yalov, S. & Hahn, P. R. (2019). XBART: accelerated Bayesian additive regression trees. In *Proceedings of
   the 22nd International Conference on Artificial Intelligence and Statistics (AISTATS 2019)*, PMLR 89, 1130–1138.
   https://proceedings.mlr.press/v89/he19a.html (no DOI; preprint arXiv:1810.02215) — Cited in: roadmap,
   vignette.
 - Hill, J. L. (2011). Bayesian nonparametric modeling for causal inference. *Journal of Computational and Graphical
   Statistics*, 20(1), 217–240. https://doi.org/10.1198/jcgs.2010.08162 — Cited in: roadmap, vignette.
+- Jamieson, K. & Talwalkar, A. (2016). Non-stochastic best arm identification and hyperparameter optimization. In
+  *Proceedings of the 19th International Conference on Artificial Intelligence and Statistics (AISTATS 2016)*, PMLR 51, 240–248.
+  https://proceedings.mlr.press/v51/jamieson16.html (no DOI) — Cited in: vignette, Rd.
 - Jeong, S. & Ročková, V. (2023). The art of BART: minimax optimality over nonhomogeneous smoothness in high
   dimension. *Journal of Machine Learning Research*, 24(337), 1–65. https://jmlr.org/papers/v24/22-0382.html
   (no DOI; preprint arXiv:2008.06620) — Cited in: roadmap.
+- Jones, D. R., Schonlau, M. & Welch, W. J. (1998). Efficient global optimization of expensive black-box functions.
+  *Journal of Global Optimization*, 13(4), 455–492. https://doi.org/10.1023/A:1008306431147 — Cited in: vignette, Rd.
 - Kapelner, A. & Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian
   Journal of Statistics*, 43(2), 224–239. https://doi.org/10.1002/cjs.11248 (preprint arXiv:1306.0618) — Cited in:
   roadmap, vignette, Rd (some places as "Kapelner and Bleich (2013)").
@@ -131,7 +142,7 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   https://journal.r-project.org/articles/RN-2002-022/ (no DOI) — Cited in: vignette.
 - Linero, A. R. (2018). Bayesian regression trees for high-dimensional prediction and variable selection. *Journal
   of the American Statistical Association*, 113(522), 626–636. https://doi.org/10.1080/01621459.2016.1264957
-  — Cited in: roadmap, vignette.
+  — Cited in: roadmap, vignette, Rd, NEWS.
 - Linero, A. R. (2025). Generalized Bayesian additive regression trees models: beyond conditional conjugacy.
   *Journal of the American Statistical Association*, 120(549), 356–369.
   https://doi.org/10.1080/01621459.2024.2337156 (online 2024) — Cited in: roadmap.
@@ -178,6 +189,8 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
 - Pratola, M. T., Chipman, H. A., George, E. I. & McCulloch, R. E. (2020). Heteroscedastic BART via multiplicative
   regression trees. *Journal of Computational and Graphical Statistics*, 29(2), 405–417.
   https://doi.org/10.1080/10618600.2019.1677243 — Cited in: roadmap, vignette.
+- Robert, C. P. (1995). Simulation of truncated normal variables. *Statistics and Computing*, 5(2), 121–125.
+  https://doi.org/10.1007/BF00143942 — Cited in: the engine (`bart_rng.cpp`).
 - Ročková, V. & Saha, E. (2019). On theory for BART. In *Proceedings of the 22nd International Conference on
   Artificial Intelligence and Statistics (AISTATS 2019)*, PMLR 89, 2839–2848.
   https://proceedings.mlr.press/v89/rockova19a.html (no DOI) — Cited in: roadmap.
@@ -188,6 +201,9 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
 - Saha, E. (2023). Generalized Bayesian additive regression trees: theory and software. arXiv:2304.12505.
   https://doi.org/10.48550/arXiv.2304.12505 (v1 was titled "Theory of posterior concentration for generalized
   Bayesian additive regression trees") — Cited in: roadmap.
+- Schreiber, R. & Van Loan, C. (1989). A storage-efficient WY representation for products of Householder transformations.
+  *SIAM Journal on Scientific and Statistical Computing*, 10(1), 53–57. https://doi.org/10.1137/0910005 — Cited in: the engine
+  (`bart_least_squares.h`).
 - Solano, P., Van Horn, M. L., Walters, K., Besendorfer, P., Kuhlemeier, A., Martínez-Ramón, M. & Jaki, T. (2025).
   A Bayesian additive regression trees model for zero and one inflated data for predicting individual treatment
   effects in alcohol use disorder trials. arXiv:2507.19848. https://doi.org/10.48550/arXiv.2507.19848 — Cited in:

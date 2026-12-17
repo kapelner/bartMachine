@@ -17,7 +17,8 @@ DrawsOfRows draws_of_forest(const ForestView& forest, const ResponseScale& scale
 
 // n x 2: the ends of the central intervals of f(x), or of a new response, with the given posterior probability
 void credible_intervals(const DrawsOfRows& draws, int n, int num_draws, double coverage, int num_threads, double* intervals);
-// num_samples draws of the response for every row, each with a sigma^2 draw of its own posterior sample. The intervals depend on
+// num_samples: 0 for the exact quantiles of the posterior predictive distribution, a mixture of normal distributions over the draws; else they are those of so many
+// simulated responses for every row, each with a sigma^2 draw of its own posterior sample. The intervals depend on
 // the seed and not on the number of threads.
 void prediction_intervals(const DrawsOfRows& draws, int n, int num_draws, const double* sigsqs, double coverage, int num_samples,
                           std::int32_t seed, int num_threads, double* intervals);
@@ -25,6 +26,9 @@ void prediction_intervals(const DrawsOfRows& draws, int n, int num_draws, const 
 // The average over models of their predictions at the rows of x; all models have the same columns
 std::vector<double> average_prediction(const std::vector<ForestView>& forests, const std::vector<ResponseScale>& scales, const double* x, int n,
                                        int num_threads);
+
+// The quantile p of the equal mixture of n normal distributions with these means and reciprocal standard deviations, by inverting its distribution function. z and cdfs: buffers of n numbers
+double mixture_quantile(const double* means, const double* precisions, int n, double p, double* z, double* cdfs);
 
 // values.size() x num_samples: the average over some rows of the trees' sum (for classification the probit) or response when
 // column is set to values[v] and the columns zeroed (the indicators of its missing values) to 0. rows[v]: the rows to average over.
@@ -60,7 +64,7 @@ std::vector<NodeDescription> describe_tree(const ForestView& forest, int k, cons
 
 // n_star x n: the average over the samples of the sum over the trees of 1 / (num_trees * the training records in the leaf) for the training
 // records in the leaf of a row of x_star.
-std::vector<double> projection_weights(const ForestView& forest, const double* x, int n, const double* x_star, int n_star);
+std::vector<double> projection_weights(const ForestView& forest, const double* x, int n, const double* x_star, int n_star, int num_threads);
 
 }  // namespace bart
 

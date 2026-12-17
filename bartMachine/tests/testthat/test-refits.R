@@ -102,7 +102,7 @@ test_that("intervals are the same when the draws are too many to keep", {
   x <- bartMachine:::prepare_prediction_data(m, d$X)
   without <- list(
     bartMachine:::bart_credible_intervals_cpp(NULL, m$fit$forest, x, 0.95, 2L),
-    bartMachine:::bart_prediction_intervals_cpp(NULL, m$fit$forest, x, m$fit$kept_sigsqs, 0.95, 1000L, 2L, 2L))
+    bartMachine:::bart_prediction_intervals_cpp(NULL, m$fit$forest, x, m$fit$kept_sigsqs, 0.95, 0L, 2L, 2L))
   expect_equal(without, with_draws, ignore_attr = TRUE, tolerance = 0)
 })
 
@@ -210,7 +210,7 @@ test_that("Ctrl+C stops every long call soon, and the session goes on", {
     "stopped('interactions', interaction_investigator(m, num_replicates = 1e5, plot = FALSE, verbose = FALSE))",
     "stopped('trees', rmse_by_num_trees(m, num_replicates = 1e5, plot = FALSE, verbose = FALSE))",
     "stopped('array', bartMachineArr(m, R = 1e5))",
-    "stopped('partial dependence', pd_plot(m, 'a', levs = seq(0, 1, length.out = 150), verbose = FALSE))",
+    "stopped('partial dependence', pd_plot(m, 'a', levs = seq(0, 1, length.out = 5000), prop_data = 0.99, verbose = FALSE))",
     "cat('still works:', length(predict(quick(X, y, num_trees = 5), X)), '\\n')"), script)
   out <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"), shQuote(script), stdout = TRUE, stderr = FALSE, timeout = 200))
   calls <- strsplit(grep("|", out, fixed = TRUE, value = TRUE), "|", fixed = TRUE)
@@ -247,4 +247,41 @@ test_that("pd_plot of all rows leaves R's random numbers alone", {
   on.exit(grDevices::dev.off())
   pd_plot(m, "x1", verbose = FALSE)
   expect_identical(.Random.seed, before)
+})
+
+test_that("cov_importance_test and linearity_test can stop early, with the decision of the full test", {
+  set.seed(8)
+  n <- 80
+  X <- data.frame(a = runif(n), b = runif(n))
+  y <- 4 * X$a + rnorm(n, 0, 0.5)
+  for (classes in c(FALSE, TRUE)) {
+    m <- bartMachine(X, if (classes) factor(y > 2) else y, num_trees = 5, num_burn_in = 20, num_samples = 40, num_chains = 1, seed = 2, verbose = FALSE)
+    test <- function(covariate, ...) cov_importance_test(m, covariate, num_permutations = 40, plot = FALSE, verbose = FALSE, ...)
+    for (covariate in c("a", "b")) {
+      full <- test(covariate)
+      for (level in c(0.05, 0.2)) {
+        early <- test(covariate, stop_alpha = level)
+        num <- length(early$permutation_samples_of_error)
+        expect_identical(early$permutation_samples_of_error, full$permutation_samples_of_error[seq_len(num)])
+        expect_identical(early$pval <= level, full$pval <= level)
+        as_good <- if (classes) early$permutation_samples_of_error <= early$observed_error_estimate else early$permutation_samples_of_error >= early$observed_error_estimate
+        expect_equal(early$pval, (sum(as_good) + 1) / (num + 1))
+        # it stops exactly at the permutation that decides
+        if (num < 40) {
+          expect_true(as_good[num])
+          expect_equal(sum(as_good), floor(level * 41))
+        }
+      }
+    }
+    expect_lt(length(test("b", stop_alpha = 0.05)$permutation_samples_of_error), 40)
+    expect_length(test("a", stop_alpha = 0.05)$permutation_samples_of_error, 40)
+  }
+  # a level that 40 permutations cannot reach: one as good decides
+  expect_lte(sum(test("b", stop_alpha = 0.001)$pval <= 0.001), 0)
+  expect_error(test("b", stop_alpha = 2), "stop_alpha")
+  set.seed(10)
+  linear <- linearity_test(X = X, y = 3 * X$a + rnorm(n), num_permutations = 40, plot = FALSE, verbose = FALSE, stop_alpha = 0.05, num_trees = 5, num_burn_in = 20,
+                           num_samples = 40, seed = 1)
+  expect_gt(linear$pval, 0.05)
+  expect_lt(length(linear$permutation_samples_of_error), 40)
 })

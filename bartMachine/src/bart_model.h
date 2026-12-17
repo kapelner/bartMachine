@@ -7,6 +7,7 @@
 #include "bart_data.h"
 #include "bart_forest.h"
 
+#include <atomic>
 #include <functional>
 
 namespace bart {
@@ -54,6 +55,9 @@ struct ModelResult {
   ForestArrays forest;
   ResponseScale scale;
   std::vector<double> sigsqs;             // (num_iterations + 1) x num_chains, on the scale of y
+  std::vector<double> ks;                 // the same for k, if it is sampled
+  std::vector<double> split_probs;        // the posterior means of the split probabilities with the sparse prior
+  std::vector<double> concentrations;     // of its Dirichlet distribution, like ks
   std::vector<double> kept_sigsqs;        // the draw of the same iteration as the trees of each kept sample
   std::vector<int> num_leaves;            // (num_iterations + 1) x num_chains
   std::vector<unsigned char> mh_record;   // (num_iterations + 1) x num_trees x num_chains, see Chain::mh_record
@@ -64,6 +68,23 @@ struct ModelResult {
 // Builds a model, its chains in parallel
 ModelResult build_model(const ModelSpec& spec, std::shared_ptr<const Predictors> x, std::vector<double> y, bool in_sample,
                         int num_threads, const std::function<void(const std::vector<int>&)>& between_slices);
+
+class LeastSquares;
+
+// Estimates the variance of responses to the same predictors, as PriorVariance::estimate does for one, but factors the predictors only once
+class VarianceEstimator {
+ public:
+  // without: columns that are given to estimate_with
+  VarianceEstimator(const PriorVariance& prior, const Columns& x, const std::vector<int>& without = {}, int num_threads = 1);
+  double estimate(const std::vector<double>& y) const;
+  // with these columns of x in the design too (see LeastSquares::residual_squares_with)
+  double estimate_with(const Columns& x, const std::vector<int>& columns, const std::vector<double>& y) const;
+
+ private:
+  double estimate_by(const std::vector<double>& y, const std::function<double(const std::vector<double>&)>& residual_squares) const;
+  PriorVariance prior_;
+  std::shared_ptr<const LeastSquares> design_;  // null where the sample variance of the response is used
+};
 
 // The data of a model
 struct TrainingData {
@@ -88,9 +109,10 @@ struct Build {
 };
 
 // Builds models of num_chains chains each; the chains of all of them share the threads. plan(b) is called on one of the threads just before
-// build b starts, between_slices with the number of models that are done.
+// build b starts, between_slices with the number of models that are done. Builds start in their order. Once stop is true, no more builds start, but
+// those that have started are completed, so all before them are done too.
 void run_builds(int num_builds, int num_chains, int num_threads, const std::string& noun, const std::function<Build(int)>& plan,
-                const std::function<void(int)>& between_slices);
+                const std::function<void(int)>& between_slices, const std::atomic<bool>* stop = nullptr);
 
 // The seeds of build b of a run: one for its own draws (permutations, rows held out), one for its model. They come from the
 // model's seed, if it has one, so the results do not depend on the number of threads.
@@ -101,12 +123,8 @@ struct BuildSeeds {
 // spec with the seed of a build
 ModelSpec seeded(const ModelSpec& spec, std::int32_t seed);
 
-// The sample variance of the residuals of the OLS regression of the transformed response on the predictors, as R's lm
-// computes it (aliased columns are dropped). Records with a missing predictor are left out or, if impute, get the
-// column's mean. NaN if no record is complete.
-double ols_residual_variance(const Predictors& x, const std::vector<double>& y, bool impute);
-// What that regression (of y itself) leaves unexplained, for every record; NaN for the records it leaves out
-std::vector<double> ols_residuals(const Predictors& x, const std::vector<double>& y, bool impute);
+// What the OLS regression of y on the predictors leaves unexplained, for every record; NaN for the records it leaves out (see LeastSquares)
+std::vector<double> ols_residuals(const Columns& x, const std::vector<double>& y, bool impute);
 
 }  // namespace bart
 

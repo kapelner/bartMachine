@@ -1,5 +1,8 @@
+#include <numeric>
 #include "bart_core.h"
 
+#include "bart_elementary.h"
+#include "bart_least_squares.h"
 #include "bart_math.h"
 #include "bart_model.h"
 #include "bart_parallel.h"
@@ -47,6 +50,12 @@ bart::ModelSpec spec(int num_chains) {
   return s;
 }
 
+double ols_variance(const bart::Predictors& x, const std::vector<double>& y, bool impute) {
+  bart::PriorVariance prior;
+  prior.impute = impute;
+  return prior.estimate(x, y);
+}
+
 }  // namespace
 
 TEST_CASE("a model does not depend on the number of threads, and its parts fit together") {
@@ -73,6 +82,13 @@ TEST_CASE("a model does not depend on the number of threads, and its parts fit t
   bart::ModelSpec other = s;
   other.seed = 5;
   CHECK(bart::build_model(other, d.x, d.y, false, 1, nullptr).forest.value != a.forest.value);
+  // predictors whose values are not kept
+  std::vector<double> values;
+  for (int j = 0; j < d.x->p(); j++) {
+    values.insert(values.end(), d.x->column(j), d.x->column(j) + d.x->n());
+  }
+  const auto coded = std::make_shared<const bart::Predictors>(bart::Predictors::without_values(values.data(), d.x->n(), d.x->p(), 3));
+  CHECK(bart::build_model(s, coded, d.y, true, 1, nullptr).forest.value == a.forest.value);
 }
 
 #ifndef _WIN32
@@ -107,13 +123,13 @@ TEST_CASE("the share of every chain") {
 TEST_CASE("the residual variance of a regression") {
   // y = x1 exactly, with an aliased and a constant column; then noise orthogonal to the design
   const std::vector<double> x = {1, 2, 3, 4, 2, 4, 6, 8, 5, 5, 5, 5};
-  CHECK(bart::ols_residual_variance(bart::Predictors(std::vector<double>(x.begin(), x.begin() + 8), 4, 2), {1, 2, 3, 4}, false) < 1e-25);
+  CHECK(ols_variance(bart::Predictors(std::vector<double>(x.begin(), x.begin() + 8), 4, 2), {1, 2, 3, 4}, false) < 1e-25);
   const bart::Predictors one(std::vector<double>{1, 2, 3, 4}, 4, 1);
   // residuals of (0, 1, 1, 0) / 1 - 0.5 on a constant and x are +-0.5
-  CHECK(bart::ols_residual_variance(one, {0, 1, 1, 0}, false) == Catch::Approx(1.0 / 3));
+  CHECK(ols_variance(one, {0, 1, 1, 0}, false) == Catch::Approx(1.0 / 3));
   const bart::Predictors holes(std::vector<double>{bart::NaN, 2, 3, bart::NaN}, 4, 1);
-  CHECK(std::isfinite(bart::ols_residual_variance(holes, {0, 1, 2, 5}, true)));
-  CHECK(std::isnan(bart::ols_residual_variance(bart::Predictors(std::vector<double>(4, bart::NaN), 4, 1), {0, 1, 2, 5}, false)));
+  CHECK(std::isfinite(ols_variance(holes, {0, 1, 2, 5}, true)));
+  CHECK_THROWS(ols_variance(bart::Predictors(std::vector<double>(4, bart::NaN), 4, 1), {0, 1, 2, 5}, false));
   const std::vector<double> residuals = bart::ols_residuals(one, {0, 1, 1, 0}, false);
   for (int i = 0; i < 4; i++) {
     CHECK(residuals[i] == Catch::Approx(i == 1 || i == 2 ? 0.5 : -0.5));
@@ -160,4 +176,128 @@ TEST_CASE("errors and interrupts stop all jobs and name the one that failed") {
     CHECK(done == std::vector<int>(100, 1));
     CHECK_THROWS_WITH(bart::parallel_blocks(100, threads, [&] { return [&](int b) { if (b == 50) throw std::runtime_error("block 50"); }; }), "block 50");
   }
+}
+
+TEST_CASE("whole fits have the same bits on every platform") {
+  // All draws of small fits, in one number. It was computed on x86-64 Linux; the workflow cpp-checks compares it on arm64 macOS too. A change of the sampler or
+  // of its arithmetic changes it: put the new number here, and the change of seeded results into NEWS.md.
+  std::uint64_t hash = 14695981039346656037ULL;
+  const auto add = [&](double x) { hash = (hash ^ static_cast<std::uint64_t>(bart::bits_of_double(x))) * 1099511628211ULL; };
+  for (const bool classes : {false, true}) {
+    bart::Rng rng(21);
+    const int n = 150, p = 4;
+    std::vector<double> x(n * p), y(n);
+    for (int i = 0; i < n * p; i++) {
+      x[i] = i % 4 == 3 ? std::floor(4 * rng.uniform()) : i % 50 == 7 ? bart::NaN : rng.uniform();
+    }
+    for (int i = 0; i < n; i++) {
+      const double f = 3 * (std::isnan(x[i]) ? 1 : x[i]) + rng.gaussian();
+      y[i] = classes ? (f > 1.5 ? 1 : 0) : f;
+    }
+    bart::ModelSpec spec;
+    spec.settings.classification = classes;
+    spec.settings.num_trees = 20;
+    spec.settings.num_burn_in = 50;
+    spec.settings.chisq_quantile = bart::chisq_quantile(0.1, 3);
+    spec.num_chains = 2;
+    spec.num_samples = 200;
+    spec.has_seed = true;
+    spec.seed = 5;
+    const auto data = std::make_shared<const bart::Predictors>(x, n, p);
+    if (!classes) {
+      spec.settings.sample_var_y = ols_variance(*data, y, true);
+    }
+    const bart::ModelResult r = bart::build_model(spec, data, y, true, 2, nullptr);
+    for (const auto* v : {&r.forest.value, &r.sigsqs, &r.in_sample_mean}) {
+      for (double d : *v) {
+        add(d);
+      }
+    }
+  }
+  CHECK(hash == 16379034379010474920ULL);
+}
+
+TEST_CASE("the design of a regression is factored once for all responses, and can be extended") {
+  bart::Rng rng(12);
+  const int n = 60, p = 6;
+  std::vector<double> x(n * p), y(n);
+  for (double& v : x) {
+    v = rng.gaussian();
+  }
+  for (int i = 0; i < n; i++) {
+    x[4 * n + i] = x[i] - 2 * x[n + i];  // aliased
+  }
+  x[2 * n + 3] = x[5 * n + 8] = bart::NaN;
+  const bart::Predictors all(x, n, p);
+  for (const bool impute : {true, false}) {
+    const bart::LeastSquares design(all, impute);
+    CHECK(design.rows().size() == (impute ? 60 : 58));
+    for (int rep = 0; rep < 3; rep++) {
+      for (int i = 0; i < n; i++) {
+        y[i] = 2 * x[i] + rng.gaussian();
+      }
+      const std::vector<double> e = design.residuals(y);
+      // orthogonal to the intercept and to every column, and a fit of y
+      double sum = 0, squares = 0;
+      std::vector<double> products(p);
+      for (std::size_t i = 0; i < e.size(); i++) {
+        sum += e[i];
+        squares += e[i] * e[i];
+        for (int j : {0, 1, 3, 4}) {
+          products[j] += e[i] * x[j * n + design.rows()[i]];
+        }
+      }
+      CHECK(std::fabs(sum) < 1e-11);
+      for (int j : {0, 1, 3, 4}) {
+        CHECK(std::fabs(products[j]) < 1e-11);
+      }
+      CHECK(design.residual_squares(y) == Catch::Approx(squares).epsilon(1e-12));
+      // with some columns added afterwards, also one that is then a combination of others, and with their rows permuted
+      const std::vector<int> added = {0, 3};
+      const bart::LeastSquares part(all, impute, added);
+      CHECK(part.residual_squares_with(all, added, y) == Catch::Approx(squares).epsilon(1e-11));
+      std::vector<double> other = x;
+      for (int j : added) {
+        std::rotate(other.begin() + j * n, other.begin() + j * n + 7, other.begin() + (j + 1) * n);
+      }
+      const bart::Predictors permuted(other, n, p);
+      CHECK(part.residual_squares_with(permuted, added, y) == Catch::Approx(bart::LeastSquares(permuted, impute).residual_squares(y)).epsilon(1e-11));
+    }
+  }
+  // enough columns for several blocks of reflections, some of them aliased, at the ends of blocks too; the number of threads does not matter
+  const int rows = 700, columns = 90;
+  std::vector<double> big(rows * columns), z(rows);
+  for (double& v : big) {
+    v = rng.gaussian();
+  }
+  for (const int j : {30, 31, 32, 50, 89}) {
+    for (int i = 0; i < rows; i++) {
+      big[j * rows + i] = big[i] - big[(j / 2) * rows + i];
+    }
+  }
+  for (int i = 0; i < rows; i++) {
+    z[i] = big[i] + rng.gaussian();
+  }
+  const bart::Columns at(big.data(), rows, columns);
+  const bart::LeastSquares one(at, false), four(at, false, {}, 4);
+  const std::vector<double> e = one.residuals(z);
+  CHECK(e == four.residuals(z));
+  double squares = 0;
+  for (double v : e) {
+    squares += v * v;
+  }
+  for (int j = 0; j < columns; j++) {
+    double product = 0;
+    for (int i = 0; i < rows; i++) {
+      product += e[i] * at.column(j)[i];
+    }
+    CHECK(std::fabs(product) < 1e-9);
+  }
+  CHECK(one.residual_squares(z) == Catch::Approx(squares).epsilon(1e-12));
+  std::vector<int> added(40);
+  std::iota(added.begin(), added.end(), 25);
+  CHECK(bart::LeastSquares(at, false, added).residual_squares_with(at, added, z) == Catch::Approx(squares).epsilon(1e-11));
+  // more columns than records
+  const bart::LeastSquares wide(bart::Predictors(std::vector<double>(x.begin(), x.begin() + 12), 3, 4), true);
+  CHECK(wide.residual_squares({1, 5, 2}) < 1e-20);
 }

@@ -80,10 +80,16 @@ double ResponseScale::to_response(double tree_sum) const {
 }
 
 namespace {
-// Ranking the splits takes about as long as it saves for this many records
-const double MANY_RECORDS = 1500;
+// Ranking the splits takes about as long as it saves for 500 records; from here on it is worth it
+const double MANY_RECORDS = 700;
 // For this many records or fewer, walking every tree record by record is faster than working on a whole block
 const int FEW_RECORDS = 4;
+int count_bits(std::uint64_t x) {
+  x -= (x >> 1) & 0x5555555555555555U;
+  x = (x & 0x3333333333333333U) + ((x >> 2) & 0x3333333333333333U);
+  x = (x + (x >> 4)) & 0x0F0F0F0F0F0F0F0FU;
+  return static_cast<int>((x * 0x0101010101010101U) >> 56);
+}
 // Codes and ranks are 16-bit numbers, counted from the smallest; the smallest and largest codes stand for missing values that go left and right
 const int MOST_SPLIT_VALUES = 65534;
 const int SMALLEST = std::numeric_limits<std::int16_t>::min();
@@ -151,6 +157,14 @@ void ForestEvaluator::rank_splits() {
   first_split_.push_back(static_cast<int>(splits_.size()));
   first_leaf_.push_back(static_cast<int>(leaf_values_.size()));
   leaf_values_.resize(leaf_values_.size() + 4);  // the kernels may read 4 values from the first of a tree on
+  same_splits_.assign(f_.num_total_trees(), 0);
+  for (int k = f_.num_trees; k < f_.num_total_trees(); k++) {
+    const int before = k - f_.num_trees;
+    same_splits_[k] = std::equal(splits_.begin() + first_split_[k], splits_.begin() + first_split_[k + 1], splits_.begin() + first_split_[before],
+                                 splits_.begin() + first_split_[before + 1], [](const RankedSplit& a, const RankedSplit& b) {
+                                   return a.column == b.column && a.rank == b.rank && a.at == b.at && a.left == b.left && a.right == b.right;
+                                 });
+  }
   ranked_ = true;
 }
 
@@ -193,6 +207,7 @@ void ForestEvaluator::evaluate(const double* x, std::size_t stride, int num_rows
   const bool ranked = ranked_ && !few;
   if (ranked) {
     encode(x, stride, b.codes);
+    b.labels.resize(static_cast<std::size_t>(f_.num_trees) * BLOCK);
   } else if (b.masks.empty()) {
     b.masks.assign(static_cast<std::size_t>(LARGE_TREE) * BLOCK, -1);
   }
@@ -206,8 +221,11 @@ void ForestEvaluator::evaluate(const double* x, std::size_t stride, int num_rows
       } else if (!ranked) {
         add_tree(kernel, f_, k, x, stride, b.masks.data(), b.sums.data());
       } else if (first_split_[k + 1] > first_split_[k]) {
-        kernel.add_ranked_tree(splits_.data() + first_split_[k], first_split_[k + 1] - first_split_[k], leaf_values_.data() + first_leaf_[k],
-                               first_leaf_[k + 1] - first_leaf_[k], b.codes.data(), b.sums.data());
+        std::uint16_t* label = b.labels.data() + static_cast<std::ptrdiff_t>(k - g * f_.num_trees) * BLOCK;
+        if (same_splits_[k] == 0) {
+          kernel.label_records(splits_.data() + first_split_[k], first_split_[k + 1] - first_split_[k], b.codes.data(), label);
+        }
+        kernel.add_fit(BLOCK, b.sums.data(), {label, leaf_values_.data() + first_leaf_[k], first_leaf_[k + 1] - first_leaf_[k]});
       } else {
         const double value = leaf_values_[first_leaf_[k]];
         for (double& sum : b.sums) {
@@ -215,8 +233,14 @@ void ForestEvaluator::evaluate(const double* x, std::size_t stride, int num_rows
         }
       }
     }
+    if (scale_.classification) {
+      kernel.normal_cdfs(b.sums.data(), b.sums.data(), num_rows);
+    } else {
+      for (int i = 0; i < num_rows; i++) {
+        b.sums[i] = scale_.to_response(b.sums[i]);
+      }
+    }
     for (int i = 0; i < num_rows; i++) {
-      b.sums[i] = scale_.to_response(b.sums[i]);
       b.totals[i] += b.sums[i];
     }
     if (draws != nullptr) {
@@ -230,10 +254,144 @@ void ForestEvaluator::evaluate(const double* x, std::size_t stride, int num_rows
   }
 }
 
+void ForestEvaluator::sum_over_records(const double* x, std::size_t stride, int num_rows, int column, const std::vector<double>& values, Buffers& b,
+                                       double* sums) const {
+  const Kernels& kernel = kernels();
+  const int num_values = static_cast<int>(values.size());
+  if (num_rows < BLOCK) {
+    b.padded.assign(static_cast<std::size_t>(BLOCK) * f_.p, 0.0);
+    for (int j = 0; j < f_.p; j++) {
+      std::copy(x + j * stride, x + j * stride + num_rows, b.padded.begin() + static_cast<std::ptrdiff_t>(j) * BLOCK);
+    }
+    x = b.padded.data();
+    stride = BLOCK;
+  }
+  if (ranked_) {
+    encode(x, stride, b.codes);
+  }
+  const std::uint64_t all = num_rows == BLOCK ? ~std::uint64_t{0} : (std::uint64_t{1} << num_rows) - 1;
+  std::fill(sums, sums + static_cast<std::size_t>(f_.num_samples) * num_values, 0.0);
+  int split = 0;  // the number of splits before this one, in the trees so far
+  for (int k = 0; k < f_.num_total_trees(); k++) {
+    double* of_sample = sums + static_cast<std::size_t>(k / f_.num_trees) * num_values;
+    const int start = f_.tree_start[k], size = f_.tree_start[k + 1] - start;
+    if (static_cast<int>(b.reach.size()) < size) {
+      b.reach.resize(size);
+    }
+    b.reach[0] = {all, 0, num_values};
+    for (int i = 0; i < size; i++) {  // a node comes before its daughters
+      const Buffers::Reach here = b.reach[i];
+      const int j = f_.split_attribute[start + i];
+      const double value = f_.value[start + i];
+      if (j < 0) {
+        const double sum = value * count_bits(here.records);
+        for (int v = here.first; v < here.last; v++) {
+          of_sample[v] += sum;
+        }
+        continue;
+      }
+      const bool missing_right = f_.missing_right[start + i] != 0;
+      Buffers::Reach left = here, right = here;
+      if (j == column) {
+        int middle = here.first;
+        while (middle < here.last && (std::isnan(values[middle]) ? !missing_right : values[middle] <= value)) {
+          middle++;
+        }
+        left.last = right.first = middle;
+      } else if (here.records != 0 && here.first < here.last) {
+        std::uint64_t goes_left = 0;
+        if (ranked_) {
+          goes_left = kernel.at_most(b.codes.data() + static_cast<std::ptrdiff_t>(splits_[split].column) * BLOCK, splits_[split].rank);
+        } else {
+          for (int r = 0; r < num_rows; r++) {
+            const double v = x[j * stride + r];
+            goes_left |= static_cast<std::uint64_t>((std::isnan(v) ? !missing_right : v <= value) ? 1 : 0) << r;
+          }
+        }
+        left.records &= goes_left;
+        right.records &= ~goes_left;
+      }
+      split++;
+      b.reach[f_.left_child[start + i]] = left;
+      b.reach[f_.left_child[start + i] + 1] = right;
+    }
+  }
+}
+
+bool same_splits(const ForestView& f, int a, int b) {
+  const int from = f.tree_start[a], other = f.tree_start[b], size = f.tree_start[a + 1] - from;
+  if (size != f.tree_start[b + 1] - other) {
+    return false;
+  }
+  for (int i = 0; i < size; i++) {
+    const int j = f.split_attribute[from + i];
+    if (j != f.split_attribute[other + i] ||
+        (j >= 0 && (f.value[from + i] != f.value[other + i] || f.left_child[from + i] != f.left_child[other + i] ||
+                    (f.missing_right[from + i] != 0) != (f.missing_right[other + i] != 0)))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+ForestArrays forest_of_mean(const ForestView& f) {
+  ForestArrays out;
+  const double G = f.num_samples;
+  double without_splits = 0;
+  for (int m = 0; m < f.num_trees; m++) {
+    check_for_interrupt();
+    for (int k = m; k < f.num_total_trees(); k += f.num_trees) {
+      const int from = f.tree_start[k], to = f.tree_start[k + 1];
+      if (to - from == 1) {
+        without_splits += f.value[from];
+        continue;
+      }
+      if (k == m || !same_splits(f, k, k - f.num_trees)) {
+        out.split_attribute.insert(out.split_attribute.end(), f.split_attribute + from, f.split_attribute + to);
+        out.value.insert(out.value.end(), f.value + from, f.value + to);
+        out.left_child.insert(out.left_child.end(), f.left_child + from, f.left_child + to);
+        out.missing_right.insert(out.missing_right.end(), f.missing_right + from, f.missing_right + to);
+        out.tree_start.push_back(static_cast<int>(out.value.size()));
+        continue;
+      }
+      double* value = out.value.data() + out.tree_start[out.tree_start.size() - 2];
+      for (int i = from; i < to; i++) {
+        if (f.split_attribute[i] < 0) {
+          value[i - from] += f.value[i];
+        }
+      }
+    }
+  }
+  for (std::size_t i = 0; i < out.value.size(); i++) {
+    if (out.split_attribute[i] < 0) {
+      out.value[i] /= G;
+    }
+  }
+  out.split_attribute.push_back(-1);
+  out.value.push_back(without_splits / G);
+  out.left_child.push_back(-1);
+  out.missing_right.push_back(0);
+  out.tree_start.push_back(static_cast<int>(out.value.size()));
+  return out;
+}
+
+ForestView view_of_mean(const ForestArrays& mean, int p) {
+  return {1, static_cast<int>(mean.tree_start.size()) - 1, p, mean.tree_start.data(), mean.split_attribute.data(), mean.value.data(), mean.left_child.data(),
+          mean.missing_right.data()};
+}
+
 void predict(const ForestView& f, const ResponseScale& scale, const double* x, int n, int num_cores, double* draws,
              double* mean) {
   if (n == 0 || f.num_samples == 0) {
     return;
+  }
+  if (mean != nullptr && !scale.classification) {
+    const ForestArrays of_mean = forest_of_mean(f);
+    predict(view_of_mean(of_mean, f.p), scale, x, n, num_cores, mean, nullptr);
+    mean = nullptr;
+    if (draws == nullptr) {
+      return;
+    }
   }
   const ForestEvaluator evaluator(f, scale, n);
   const std::size_t stride = static_cast<std::size_t>(n);

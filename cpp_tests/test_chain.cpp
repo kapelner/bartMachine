@@ -47,6 +47,9 @@ TEST_CASE("the state of a chain is right after every iteration, with every optio
             s.num_trees = 5;
             s.num_burn_in = 10;
             s.change_any_node = any_node;
+            s.sample_k = any_node;
+            s.sparse = any_node;
+            s.num_warm_start = any_node ? 3 : 0;
             s.alpha = 0.99;
             s.beta = 0.5;  // deep trees
             s.cache_splits = option != 1;

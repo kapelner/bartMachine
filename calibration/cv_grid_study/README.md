@@ -33,3 +33,14 @@ cannot be known in practice.
   coverage of f (worst problem 92% to 93%).
 
 The final models have four chains, whatever is picked: a single chain under-covers f (the vignette, Section 4.5).
+
+## Follow-ups for 2.2.0
+
+All but `run_short.R` and `reweighting.R` replay the recorded runs, so they cost no new fits. Loss as above.
+
+| Question | Script | Result |
+|---|---|---|
+| Do searches beat the grid for the same work? | `replay_search.R`, `results_search.txt` | Not within the default ranges. Over all recorded points 6.3% to 6.8% against 7.2% (regression) |
+| Do short chains rank the settings as full ones do? | `run_short.R` (into `results_short/`), `replay_halving.R`, `results_halving.txt` | Well enough for successive halving; with 1/3 of the length everywhere +0.46 points (standard error 0.49) for regression, -0.27 (0.47) for classification. Hence the option `cv_chain_share`, default 1 |
+| Can (nu, q) pairs share one model by reweighting? | `reweighting.R`, `results_reweighting.txt` | Yes: loss +0.07 points (0.26), 523 s instead of 994 s |
+| Do repeated folds help classification? | `repeated_folds.R`, `repeated_folds.txt` | 10 repeats: -0.10 points (0.10), not worth ten times the work |

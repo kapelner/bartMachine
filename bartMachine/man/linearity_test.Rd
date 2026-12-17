@@ -11,7 +11,8 @@ linearity_test(
   ...,
   num_permutations = 100,
   plot = TRUE,
-  verbose = TRUE
+  verbose = TRUE,
+  stop_alpha = NULL
 )
 }
 \arguments{
@@ -29,6 +30,8 @@ Default is \code{NULL} which should be used if you pass in \code{lin_mode}.}
 \item{plot}{This function relies on \code{\link{cov_importance_test}} (see documentation there for details).}
 
 \item{verbose}{If TRUE, prints progress and summary messages.}
+
+\item{stop_alpha}{This function relies on \code{\link{cov_importance_test}} (see documentation there for details).}
 }
 \value{
 \item{permutation_samples_of_error}{	This function relies on \code{\link{cov_importance_test}} (see documentation there for details).

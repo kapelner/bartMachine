@@ -15,19 +15,22 @@
 #' A variable is selected if its inclusion proportion on the data is above a cutoff from the \eqn{B} = \code{num_permutations} null models.
 #' The Local cutoff is the \eqn{k}-th largest null proportion of the variable itself and the Global Max cutoff the \eqn{k}-th largest of the
 #' null models' maxima over all variables, where \eqn{k} is \eqn{\alpha (B + 1)} rounded down. For the Global SE procedure the cutoffs are
-#' the mean plus \eqn{C} standard deviations of each variable's null proportions, and \eqn{C} is the \eqn{k}-th largest of the null models'
-#' maxima of the standardized proportions. With the defaults, \eqn{k = 5}: at most 4 of the 100 null values can be as large as that of a selected
+#' the mean plus \eqn{C} standard deviations of each variable's null proportions (a standard deviation below the average one of all variables counts as that average,
+#' as some variables are almost never split on). \eqn{C} is the \eqn{k}-th largest of the null models' maxima of the standardized proportions, where
+#' each null model is standardized by all others and the data, as the data are by the null models. With the defaults, \eqn{k = 5}: at most 4 of the 100 null values can be as large as that of a selected
 #' variable. This counts the observed value among the null ones, as a valid permutation test must (Phipson and Smyth 2010): if it is as likely
 #' as any of them to be the largest, the second largest and so on, the Local procedure selects a useless variable with probability at
-#' most \code{alpha}, and the Global Max procedure selects any with probability at most \code{alpha}. For the Global SE procedure this
-#' probability is above \code{alpha}, the more so with many variables and few permutations, because the means and standard deviations are
-#' those of the null models alone. (The proportions on the data are averages over \code{num_replicates} models and vary less than those of a single
+#' most \code{alpha}, and the Global Max and the Global SE procedure select any with probability at most \code{alpha}. (The proportions on the data are averages over \code{num_replicates} models and vary less than those of a single
 #' null model, which makes all three procedures more careful.)
 #'
 #' Bleich et al. (2014) use the \eqn{1 - \alpha} quantile of the null values without counting the observed one, as did this function before version
-#' 2.1.0. Selections can therefore be smaller than by the article's definition. With \code{num_permutations} below \code{1 / alpha - 1} (19 for
+#' 2.1.0, and standardize the null models by their own mean and standard deviation, as did this function before version 2.2.0. Selections can therefore be smaller than by the article's definition. With \code{num_permutations} below \code{1 / alpha - 1} (19 for
 #' \code{alpha = 0.05}) no variable can be selected; there is a warning, and the plots show the
 #' cutoffs at their upper edge.
+#' Models built with \code{sparse = TRUE} (see \code{\link{bartMachine}}) offer another way: the share of the posterior samples in which some tree splits on a variable,
+#' \code{colMeans(get_var_counts_over_chain(bart_machine) > 0)}, averaged over about 10 models. In the package's simulations with a signal, the variables with a share above 0.5 were as good a selection or better, but without a
+#' signal that rule nearly always selected something, while the rules of this function keep to \code{alpha}.
+#'
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param num_replicates Number of replicates to over over to for the BART model's variable inclusion proportions.
 #' @param num_permutations Number of permutations of the response to be made to generate the ``null'' permutation distribution. At least \code{1 / alpha - 1} are needed to select anything.
@@ -125,7 +128,7 @@ var_selection_by_permute = function(bart_machine, num_replicates = 10, num_permu
 	pointwise_cutoffs = selection$local_cutoff[high_to_low]
 	max_cut = selection$global_max_cutoff
 	perm_mean = selection$permuted_mean[high_to_low]
-	perm_se = selection$permuted_se[high_to_low]
+	perm_se = pmax(selection$permuted_se[high_to_low], selection$se_floor)
 	cover_constant = selection$global_se_constant
 
 	if (plot){

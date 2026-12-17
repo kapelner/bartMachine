@@ -28,8 +28,8 @@ LONG = {
     "bart_interaction_summary_cpp": ["summarize_interactions"],
     "bart_model_matrix_cpp": ["model_matrix"],
     "bart_convergence_cpp": ["effective_size"],
-    "bart_prior_variance_cpp": ["least_squares_residuals"],
-    "bart_ols_residuals_cpp": ["least_squares_residuals"],
+    "bart_prior_variance_cpp": ["LeastSquares::add"],
+    "bart_ols_residuals_cpp": ["LeastSquares::add"],
     "bart_replicates_cpp": ["replicates"],
     "bart_replicate_inclusion_cpp": ["replicate_inclusion"],
     "bart_replicate_interactions_cpp": ["replicate_interactions"],
@@ -37,6 +37,7 @@ LONG = {
     "bart_permuted_inclusion_cpp": ["permuted_inclusion_proportions"],
     "bart_permuted_fit_cpp": ["permuted_fit"],
     "bart_cross_validate_cpp": ["cross_validate"],
+    "bart_search_hyperparameters_cpp": ["cross_validate", "next_candidates"],
     "bart_cross_validate_selection_cpp": ["cross_validate_selection"],
     "bart_select_variables_cpp": ["select_variables"],
 }

@@ -119,7 +119,11 @@ test_that("the cutoffs are order statistics of the null values", {
   tenth_largest <- function(v) sort(v, decreasing = TRUE)[10]
   expect_identical(s$local_cutoff, apply(permuted, 2, tenth_largest))
   expect_identical(s$global_max_cutoff, tenth_largest(apply(permuted, 1, max)))
-  expect_equal(s$global_se_constant, tenth_largest(apply(scale(permuted), 1, max)))
+  # each row standardized by the others, with a floor for the standard deviations
+  all_rows <- rbind(colMeans(permuted), permuted)
+  expect_equal(s$se_floor, mean(apply(all_rows, 2, sd)))
+  z <- t(vapply(seq_len(nrow(all_rows)), function(i) { others <- all_rows[-i, ]; (all_rows[i, ] - colMeans(others)) / pmax(apply(others, 2, sd), s$se_floor) }, numeric(4)))
+  expect_equal(s$global_se_constant, tenth_largest(apply(z[-1, ], 1, max)))
   expect_equal(s$permuted_mean, colMeans(permuted))
   expect_equal(s$permuted_se, matrixStats::colSds(permuted))
 })
@@ -132,18 +136,21 @@ test_that("the rules select useless predictors at most at the rate alpha", {
   error_rates <- function(props) {
     chosen <- lapply(seq_len(nrow(props)), function(i) select_from(rbind(props[i, ], props[-i, , drop = FALSE]), alpha))
     c(local = max(tabulate(unlist(lapply(chosen, `[[`, "local")) + 1, ncol(props))) / nrow(props),
-      global_max = mean(lengths(lapply(chosen, `[[`, "global_max")) > 0))
+      global_max = mean(lengths(lapply(chosen, `[[`, "global_max")) > 0), global_se = mean(lengths(lapply(chosen, `[[`, "global_se")) > 0))
   }
-  for (B in c(19, 40, 99, 100)) for (kind in c("continuous", "ties", "equal")) {
+  for (B in c(19, 40, 99, 100)) for (kind in c("continuous", "ties", "equal", "rare")) {
     rates <- replicate(5, {
       splits <- matrix(rexp((B + 1) * 6), ncol = 6)
       if (kind == "ties") splits <- matrix(rpois((B + 1) * 6, 3) + 1, ncol = 6)
       if (kind == "equal") splits[] <- 1
+      if (kind == "rare") splits[, 3:6] <- rpois((B + 1) * 4, 0.02) # predictors that almost no model splits on
       error_rates(if (kind == "ties") splits / 50 else splits / rowSums(splits))
     })
     expect_lte(max(rates["local", ]), alpha, label = paste("local rule,", kind, "values, B =", B))
     expect_lte(max(rates["global_max", ]), alpha, label = paste("global max rule,", kind, "values, B =", B))
+    expect_lte(max(rates["global_se", ]), alpha, label = paste("global SE rule,", kind, "values, B =", B))
     if (kind == "continuous") {  # and no lower than it needs to be
+      expect_equal(unname(rates["global_se", ]), rep(floor(alpha * (B + 1) + 1e-8) / (B + 1), 5))
       expect_equal(unname(rates["global_max", ]), rep(floor(alpha * (B + 1) + 1e-8) / (B + 1), 5))
     }
   }
@@ -288,4 +295,16 @@ test_that("linearity_test accepts a user-supplied linear model and checks its in
                "both X and y must be provided")
   expect_error(linearity_test(X = d$X, num_permutations = 3, plot = FALSE, verbose = FALSE),
                "both X and y must be provided")
+})
+
+test_that("the global SE rule finds a useful predictor although others are almost never split on", {
+  set.seed(BART_TESTS$seed)
+  permuted <- cbind(matrix(rnorm(400, 0.2, 0.02), 100), matrix(0, 100, 20))
+  permuted[cbind(1:20, 5:24)] <- 0.01 # each of these has one split in one permuted model
+  s <- select_from(rbind(c(0.2, 0.3, rep(0.2, 2), rep(0, 20)), permuted))
+  expect_identical(s$global_se, 1L)
+  # a rarely used predictor is selected by its own scale, where the global max rule cannot find it
+  s <- select_from(rbind(c(rep(0.2, 4), 0.15, rep(0, 19)), permuted))
+  expect_identical(s$global_se, 4L)
+  expect_length(s$global_max, 0)
 })

@@ -33,11 +33,18 @@ struct Kernels {
   double (*sum)(const double* x, int n);
   double (*sum_at)(const double* x, const int* at, int n);  // of x[at[0]], ..., x[at[n - 1]]
   double (*sum_of_squares)(const double* x, int n);         // each square fused with its addition
+  double (*dot)(const double* x, const double* y, int n);   // of x[i] * y[i], not fused
+  void (*subtract_multiple)(double* y, double factor, const double* x, int n);  // y -= factor * x, not fused
+  // The same for 4 vectors x that start `stride` numbers after each other, with the same bits as one by one
+  void (*dot_4)(const double* x, std::ptrdiff_t stride, const double* y, int n, double* out);
+  void (*subtract_multiples_4)(double* y, const double* factors, const double* x, std::ptrdiff_t stride, int n);
 
-  // The residuals for the next tree. Tree "in" was just sampled: its values are added to total, the sum of the fits of
-  // all trees but one. Then tree "out" leaves total, and r is what it has to fit: the response less all other trees.
-  // There may be no tree "in".
-  void (*next_residuals)(int n, const double* y, double* total, double* r, const LeafFit& in, const LeafFit& out);
+  // The residuals for the next tree. r is the response less all trees but "in", which was just sampled; it becomes the response less all trees but
+  // "out": r = (r - fit of in) + fit of out. There may be no tree "in".
+  void (*next_residuals)(int n, double* r, const LeafFit& in, const LeafFit& out);
+  // Splits records 0, ..., n - 1 by the codes of a predictor: those whose code + shift (which may wrap around) is at most last_left go left. Returns their
+  // number, and in sums the sums of r of both sides, each with four running totals by i % 4.
+  int (*split_sums)(int n, const double* r, const std::uint16_t* codes, std::uint16_t shift, std::uint16_t last_left, double sums[2]);
   // total += value[leaf]
   void (*add_fit)(int n, double* total, const LeafFit& fit);
 
@@ -47,10 +54,13 @@ struct Kernels {
                       std::int64_t* left, std::int64_t* right);
   // sums += value for the records in mask
   void (*add_block)(double* sums, double value, const std::int64_t* mask);
-  // sums += the leaf values of a tree with at least one split, the root first and daughters after their parent, for the BLOCK records of a block. The codes
-  // of column c start at codes + c * BLOCK. There must be 4 readable numbers from leaf_values on.
-  void (*add_ranked_tree)(const RankedSplit* splits, int num_splits, const double* leaf_values, int num_leaves, const std::int16_t* codes,
-                          double* sums);
+  // The labels of the leaves that the BLOCK records of a block reach in a tree with at least one split, the root first and daughters after their parent.
+  // The codes of column c start at codes + c * BLOCK.
+  void (*label_records)(const RankedSplit* splits, int num_splits, const std::int16_t* codes, std::uint16_t* label);
+  // out[i] = normal_cdf(x[i]), see bart_math.h; out may be x
+  void (*normal_cdfs)(const double* x, double* out, int n);
+  // Which of the BLOCK codes are at most rank: bit i for code i
+  std::uint64_t (*at_most)(const std::int16_t* codes, std::int16_t rank);
 };
 
 constexpr int BLOCK = 64;

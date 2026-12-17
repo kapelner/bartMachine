@@ -69,6 +69,7 @@ class BartModel {
   void predict(const Table& data, int num_threads, double* mean) const;                                // num_rows
   void posterior(const Table& data, int num_threads, double* draws) const;                             // num_rows x num_samples
   void credible_intervals(const Table& data, double coverage, int num_threads, double* ends) const;    // num_rows x 2
+  // the same shape; draws_per_row: 0 for the exact quantiles, else so many simulated responses per row
   void prediction_intervals(const Table& data, double coverage, int draws_per_row, int num_threads, double* ends) const;
   // values.size() x num_samples: the average over the rows when a feature has each value (for classification on the probit scale)
   void partial_dependence(const Table& data, int feature, const std::vector<double>& values, int num_threads, double* averages) const;

@@ -1,0 +1,90 @@
+# Monthly audit of the machine code of the engine's hot functions (scripts/compiled_code_audit.py; the idea is EDI's audit-compiled-code). It profiles short fits, looks for what slows the innermost
+# loops, and keeps metadata/compiled_code/REPORT.md current by a pull request. If hot functions are new or changed and there is a Claude key (as for algorithm-audit-drift.yml), an agent reads
+# these, after the report and the decisions so far (metadata/compiled_code/DECISIONS.md), and its proposals are in the text of the pull request. It only proposes: timings on these
+# machines are too noisy to decide anything, so a change is timed on a quiet machine and kept by the keep rule of FINISHED.md. Nothing is pushed to the default branch.
+name: compiled-code-audit
+
+on:
+  schedule:
+    - cron: "37 6 25 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install perf and the headers the engine needs
+        run: |
+          sudo apt-get update && sudo apt-get install -y linux-tools-common linux-tools-generic
+          sudo sysctl -w kernel.perf_event_paranoid=1
+          # /usr/bin/perf only starts the version of the running kernel, which the runner may not have
+          perf=$(find /usr/lib/linux-tools* -name perf -type f | head -1)
+          mkdir -p "$RUNNER_TEMP/bin" && ln -s "$perf" "$RUNNER_TEMP/bin/perf" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          Rscript -e 'install.packages(c("RcppEigen", "BH", "sitmo", "dqrng"))'
+
+      - name: Profile and look at the code
+        id: audit
+        run: |
+          python3 scripts/compiled_code_audit.py | tee "$RUNNER_TEMP/summary.txt" >> "$GITHUB_STEP_SUMMARY"
+          if grep -q " 0 new or changed" "$RUNNER_TEMP/summary.txt"; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+
+      # The agent can only read files of the repository
+      - name: Read the new and changed functions
+        id: claude
+        if: ${{ env.HAS_KEY == 'true' && steps.audit.outputs.changed == 'true' }}
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: |
+            First read metadata/compiled_code/DECISIONS.md, which says what was tried before, and metadata/compiled_code/REPORT.md. Then read the source (bartMachine/src) of the hot functions that the
+            report calls new or changed, at the loops it lists. Propose at most 5 source changes that could make a fit or a prediction at least 2% faster with the same results bit for bit, the
+            most promising first: the function and line, what is slow and why, the change, and the share of the time it could save by the report's table. Follow the rules of the engine in AGENTS.md.
+            Do not repeat anything in DECISIONS.md unless the code has changed since in a way that matters, and say how then. If nothing is worth trying, say so.
+          claude_args: |
+            --tools "Read,Glob,Grep"
+            --allowedTools "Read,Glob,Grep"
+            --disallowedTools "Bash,Agent,Task,Edit,Write,NotebookEdit,WebFetch,WebSearch,Read(//proc/**),Read(//sys/**),Read(//etc/**),Read(~/.config/**),Read(~/.ssh/**),Read(~/.claude/**)"
+            --max-turns 60
+            --json-schema '{"type":"object","properties":{"proposals":{"type":"string","description":"Markdown"}},"required":["proposals"]}'
+
+      - name: Open or update the pull request
+        if: ${{ steps.audit.outputs.changed == 'true' && github.ref_name == github.event.repository.default_branch }}
+        env:
+          BASE: ${{ github.event.repository.default_branch }}
+          PROPOSALS: ${{ steps.claude.outputs.structured_output }}
+        run: |
+          branch=compiled-code-audit
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add metadata/compiled_code/REPORT.md
+          git commit -m "Compiled-code report of $(date -u +%Y-%m-%d)"
+          git push --force origin "$branch"
+          { cat "$RUNNER_TEMP/summary.txt"
+            echo
+            if [ -n "$PROPOSALS" ]; then echo "## Proposals (not tried)"; echo; printf '%s' "$PROPOSALS" | jq -r .proposals | head -c 50000; else echo "No agent read the code: no function is new or changed, no key is set, or the agent failed."; fi
+            echo
+            echo "Enter what is tried, kept or not, into \`metadata/compiled_code/DECISIONS.md\`."; } > "$RUNNER_TEMP/body.md"
+          number=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base "$BASE" --head "$branch" --title "Compiled-code audit" --body-file "$RUNNER_TEMP/body.md"
+          fi

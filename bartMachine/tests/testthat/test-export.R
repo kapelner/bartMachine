@@ -25,7 +25,7 @@ non_plain_elements <- function(x, path = "") {
   if (plain) character(0) else path
 }
 
-# checks that the reference predictor gives exactly the model's posterior draws and predictions on new_data
+# checks that the reference predictor gives exactly the posterior draws of the model, and its predictions up to rounding, on new_data
 expect_export_reproduces <- function(bart_machine, new_data, mean_chunks = NULL) {
   ref <- export_reference()
   file <- export_to_file(bart_machine)
@@ -42,7 +42,7 @@ expect_export_reproduces <- function(bart_machine, new_data, mean_chunks = NULL)
   expect_identical(unname(post_ref$X), unname(post$X))
   if (bart_machine$pred_type == "regression") {
     expect_identical(post_ref$y_hat_posterior_samples, post$y_hat_posterior_samples)
-    expect_identical(ref$bart_export_predict(file, new_data, mean_chunks = mean_chunks), model_says(predict(bart_machine, new_data)))
+    expect_equal(ref$bart_export_predict(file, new_data, mean_chunks = mean_chunks), model_says(predict(bart_machine, new_data)), tolerance = 1e-13)
     expect_identical(exported$samples$sigsq, get_sigsqs(bart_machine))
   } else {
     # R's pnorm and the engine's Cody algorithm agree to the last bit or two
@@ -96,7 +96,7 @@ test_that("a regression model with several chains and factors is reproduced exac
   ref <- export_reference()
   file <- export_to_file(m)
   expect_warning(pred_extra <- predict(m, X_extra), "not found in the original training data")
-  expect_identical(ref$bart_export_predict(file, X_extra, mean_chunks = 1L), pred_extra)
+  expect_equal(ref$bart_export_predict(file, X_extra, mean_chunks = 1L), pred_extra, tolerance = 1e-13)
 })
 
 test_that("classification models are reproduced from the exported file", {
@@ -145,7 +145,7 @@ test_that("models that drop rows with missing data are reproduced", {
   file <- export_to_file(m_plain)
   expect_warning(pred <- predict(m_plain, X_new), "rows omitted")
   expect_warning(pred_ref <- ref$bart_export_predict(file, X_new, mean_chunks = 1L), "rows omitted")
-  expect_identical(pred_ref, pred)
+  expect_equal(pred_ref, pred, tolerance = 1e-13)
 })
 
 test_that("models with dispersed starting trees are reproduced", {

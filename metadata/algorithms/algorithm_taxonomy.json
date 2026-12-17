@@ -923,6 +923,114 @@
    "software": [],
    "trivial": true,
    "trivial_reason": "part of the comparison"
+  },
+  "grow-from-root": {
+   "title": "Grow-from-root warm start",
+   "synonyms": [
+    "XBART",
+    "recursive stochastic tree fitting"
+   ],
+   "broader": [
+    "initialization of MCMC"
+   ],
+   "narrower": [
+    "cutpoint subsampling",
+    "presorted features"
+   ],
+   "software": [
+    "stochtree",
+    "XBART"
+   ]
+  },
+  "leaf-variance-gibbs": {
+   "title": "Gibbs step for the leaf variance",
+   "synonyms": [
+    "sampling the leaf scale"
+   ],
+   "broader": [
+    "hierarchical prior"
+   ],
+   "narrower": [
+    "interweaving",
+    "half-Cauchy leaf scale"
+   ],
+   "software": [
+    "stochtree"
+   ]
+  },
+  "sparse-dirichlet-gibbs": {
+   "title": "Gibbs step for the sparse Dirichlet split prior",
+   "synonyms": [
+    "DART"
+   ],
+   "broader": [
+    "sparsity-inducing prior"
+   ],
+   "narrower": [
+    "data augmentation for unavailable predictors"
+   ],
+   "software": [
+    "BART",
+    "flexBART"
+   ]
+  },
+  "merge-equal-trees": {
+   "title": "One tree per run of equal trees",
+   "synonyms": [
+    "deduplication of MCMC draws"
+   ],
+   "broader": [
+    "forest compression"
+   ],
+   "narrower": [
+    "shared subtrees"
+   ],
+   "software": []
+  },
+  "search-in-ranges": {
+   "title": "Random search, successive halving and Bayesian optimization",
+   "synonyms": [
+    "hyperparameter optimization"
+   ],
+   "broader": [
+    "model selection"
+   ],
+   "narrower": [
+    "Hyperband",
+    "expected improvement"
+   ],
+   "software": [
+    "mlr3mbo",
+    "ParBayesianOptimization"
+   ]
+  },
+  "mixture-quantile": {
+   "title": "Quantile of a normal mixture by root finding",
+   "synonyms": [
+    "inversion of a mixture distribution function"
+   ],
+   "broader": [
+    "root finding"
+   ],
+   "narrower": [
+    "secant method",
+    "Newton with bisection"
+   ],
+   "software": []
+  },
+  "one-pass-pd": {
+   "title": "Partial dependence in one pass per tree",
+   "synonyms": [
+    "exact partial dependence of tree ensembles"
+   ],
+   "broader": [
+    "tree path-dependent explanation"
+   ],
+   "narrower": [
+    "FastPD",
+    "Woodelf"
+   ],
+   "software": []
   }
  }
 }

@@ -35,6 +35,7 @@ void check(const Options& o) {
   require(o.prior_variance.from != PriorVariance::From::given || o.prior_variance.given > 0, "sig_sq_est must be positive");
   require(o.num_chains >= 0, "num_chains must be at least 1");
   require(o.thin >= 1, "thin must be at least 1");
+  require(o.num_warm_start >= 0 && o.num_warm_start <= o.num_burn_in, "num_warm_start must be between 0 and num_burn_in");
   require(o.num_cuts >= 0 && o.num_cuts <= 1000000, "num_cuts must be between 1 and 1000000");
 }
 
@@ -93,6 +94,9 @@ ModelSpec model_spec(const Options& o, const ModelMatrix& matrix, bool classific
   s.prob_grow = o.step_weights[0] / total;
   s.prob_prune = o.step_weights[1] / total;
   s.change_any_node = o.change_any_node;
+  s.sample_k = o.sample_k;
+  s.sparse = o.sparse;
+  s.num_warm_start = o.num_warm_start;
   s.dispersed_starts = o.dispersed_starts;
   s.cache_splits = o.cache_splits;
   s.cov_split_prior = o.predictor_weights.empty() ? default_weights(matrix) : o.predictor_weights;

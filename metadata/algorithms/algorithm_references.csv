@@ -5,8 +5,11 @@ https://doi.org/10.1002/cjs.11248,doi,"Kapelner 2015, Prediction with missing da
 https://doi.org/10.1007/BF00143942,doi,"Robert 1995, Simulation of truncated normal variables"
 https://doi.org/10.1007/BF01436075,doi,"Golub 1965, Numerical methods for solving linear least squares problems"
 https://doi.org/10.1016/j.patrec.2008.01.010,doi,"Twala 2008, Good methods for coping with missing data in decision trees"
+https://doi.org/10.1023/A:1008306431147,doi,Efficient Global Optimization of Expensive Black-Box Functions
 https://doi.org/10.1080/00031305.1996.10473566,doi,"Hyndman 1996, Sample Quantiles in Statistical Packages"
 https://doi.org/10.1080/01621459.1993.10476321,doi,"Albert 1993, Bayesian Analysis of Binary and Polychotomous Response Data"
+https://doi.org/10.1080/01621459.2016.1264957,doi,Bayesian Regression Trees for High-Dimensional Prediction and Variable Selection
+https://doi.org/10.1080/01621459.2021.1942012,doi,Stochastic Tree Ensembles for Regularized Nonlinear Regression
 https://doi.org/10.1090/S0025-5718-1969-0247736-4,doi,"Cody 1969, Rational Chebyshev approximations for the error function"
 https://doi.org/10.1145/2766462.2767733,doi,"Lucchese 2015, QuickScorer"
 https://doi.org/10.1145/3460772,doi,"Blackman 2021, Scrambled Linear Pseudorandom Number Generators"
@@ -40,7 +43,10 @@ https://en.wikipedia.org/wiki/QR_decomposition,wikipedia,QR decomposition
 https://en.wikipedia.org/wiki/Quickselect,wikipedia,Quickselect
 https://en.wikipedia.org/wiki/Random_forest,wikipedia,Random forest
 https://en.wikipedia.org/wiki/Riemann_zeta_function,wikipedia,Riemann zeta function
+https://en.wikipedia.org/wiki/Secant_method,wikipedia,Secant method
 "https://en.wikipedia.org/wiki/Single_instruction,_multiple_data",wikipedia,"Single instruction, multiple data"
 https://en.wikipedia.org/wiki/Sorting_algorithm,wikipedia,Sorting algorithm
 https://en.wikipedia.org/wiki/Stirling%27s_approximation,wikipedia,Stirling's approximation
 https://en.wikipedia.org/wiki/Thread_pool,wikipedia,Thread pool
+https://jmlr.org/papers/v13/bergstra12a.html,jmlr,Random Search for Hyper-Parameter Optimization
+https://proceedings.mlr.press/v51/jamieson16.html,pmlr,Non-stochastic Best Arm Identification and Hyperparameter Optimization

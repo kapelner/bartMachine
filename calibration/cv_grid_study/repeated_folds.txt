@@ -1,0 +1,14 @@
+Brier score on held-out data of the model that cross-validation picks, divided by that of the untuned model with 200 trees
+                          problem     r1     r2     r5    r10 best_of_grid
+              real-c_breastcancer 1.0022 0.9900 0.9954 1.0000       0.9338
+                real-c_ionosphere 0.8823 0.8829 0.8829 0.8829       0.8552
+ sim-friedman-1000-classification 0.9907 0.9896 0.9896 0.9896       0.9878
+  sim-friedman-250-classification 1.0049 1.0036 1.0010 1.0010       0.9892
+   sim-linear-1000-classification 0.9988 0.9983 0.9981 0.9963       0.9963
+    sim-linear-250-classification 1.0079 1.0051 1.0069 1.0139       0.9976
+   sim-sparse-1000-classification 0.9972 0.9970 0.9970 0.9970       0.9970
+    sim-sparse-250-classification 1.0014 1.0040 0.9960 0.9960       0.9911
+     sim-step-1000-classification 0.9844 0.9839 0.9839 0.9839       0.9839
+      sim-step-250-classification 0.9736 0.9739 0.9734 0.9734       0.9734
+geometric mean: r1 0.9837 r2 0.9822 r5 0.9818 r10 0.9827 best_of_grid 0.9695 
+10 repeats against 1: -0.10% (standard error 0.10)

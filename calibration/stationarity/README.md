@@ -2,7 +2,7 @@
 
 `exact_check.R` enumerates every tree on a tiny problem, computes the posterior exactly with code that shares nothing with the
 engine, and compares it with the frequencies in long chains, for every option that changes the Metropolis-Hastings steps
-(missing data, interaction constraints, priors on the predictors, grids of cuts, `change_any_node`). All are consistent. Two
+(missing data, interaction constraints, priors on the predictors, grids of cuts, `change_any_node`, and since 2.2.0 `sparse` and `sample_k`, whose priors are integrated out). All are consistent. The checks of 2.2.0 found two errors before they were released: rounding errors that grew without bound in an interweaving step for `k`, and the ratios of split probabilities below exp(-700) in `sparse`. Two
 things to know when running it:
 
 * The cells are correlated, so a single ratio well above 1 happens by chance: overlapping interaction constraints first gave 1.76,

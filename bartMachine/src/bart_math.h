@@ -14,6 +14,9 @@ double normal_quantile(double p);
 // The same to the precision of a double
 double normal_quantile_exact(double p);
 
+// log Gamma(x) for x > 0
+double log_gamma(double x);
+
 // The p quantile of the chi-squared distribution with nu degrees of freedom, also for small nu
 double chisq_quantile(double p, double nu);
 
@@ -28,6 +31,8 @@ double double_double_divide(double hi, double lo, double d);
 
 // R's type-7 quantile; reorders the values
 double quantile_type7(std::vector<double>& values, double p);
+// The same at p and at 1 - p; buffer: for its use
+std::pair<double, double> central_quantiles(std::vector<double>& values, double p, std::vector<double>& buffer);
 
 }  // namespace bart
 

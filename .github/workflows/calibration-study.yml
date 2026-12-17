@@ -129,7 +129,10 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: calibration-${{ matrix.component }}
+          # "shard-", not "calibration-": the report job downloads shard-*, which must not match the calibration-report
+          # artifact (a rerun of failed shards would otherwise also read the previous attempt's report, which holds a
+          # copy of every shard's CSV, and count each row twice)
+          name: shard-${{ matrix.component }}
           path: calibration-${{ matrix.component }}.csv
 
   analyze:
@@ -155,7 +158,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          pattern: calibration-*
+          pattern: shard-*
           path: results
 
       - name: Report and gate

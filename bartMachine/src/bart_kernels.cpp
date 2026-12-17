@@ -1,6 +1,9 @@
 #include "bart_core.h"
 #include "bart_kernels.h"
 
+#include "bart_elementary.h"
+#include "bart_math.h"
+
 #include <atomic>
 #include <type_traits>
 
@@ -58,13 +61,56 @@ double sum_of_squares(const double* x, int n) {
   return total;
 }
 
-void next_residuals(int n, const double* y, double* total, double* r, const LeafFit& in, const LeafFit& out) {
-  for (int i = 0; i < n; i++) {
-    const double t = in.leaf ? total[i] + in.value[in.leaf[i]] : total[i];
-    const double f = out.value[out.leaf[i]];
-    r[i] = (y[i] - t) + f;
-    total[i] = t - f;
+double dot(const double* x, const double* y, int n) {
+  double s[4] = {0, 0, 0, 0};
+  const int end = n - n % 4;
+  for (int i = 0; i < end; i++) {
+    s[i % 4] += x[i] * y[i];
   }
+  double total = combine(s);
+  for (int i = end; i < n; i++) {
+    total += x[i] * y[i];
+  }
+  return total;
+}
+
+void subtract_multiple(double* y, double factor, const double* x, int n) {
+  for (int i = 0; i < n; i++) {
+    y[i] -= factor * x[i];
+  }
+}
+
+void dot_4(const double* x, std::ptrdiff_t stride, const double* y, int n, double* out) {
+  for (int k = 0; k < 4; k++) {
+    out[k] = dot(x + k * stride, y, n);
+  }
+}
+
+void subtract_multiples_4(double* y, const double* factors, const double* x, std::ptrdiff_t stride, int n) {
+  for (int k = 0; k < 4; k++) {
+    subtract_multiple(y, factors[k], x + k * stride, n);
+  }
+}
+
+void next_residuals(int n, double* r, const LeafFit& in, const LeafFit& out) {
+  for (int i = 0; i < n; i++) {
+    const double rest = in.leaf ? r[i] - in.value[in.leaf[i]] : r[i];
+    r[i] = rest + out.value[out.leaf[i]];
+  }
+}
+
+int split_sums(int n, const double* r, const std::uint16_t* codes, std::uint16_t shift, std::uint16_t last_left, double sums[2]) {
+  double left[4] = {0, 0, 0, 0}, right[4] = {0, 0, 0, 0};
+  int num_left = 0;
+  for (int i = 0; i < n; i++) {
+    const bool goes_left = static_cast<std::uint16_t>(codes[i] + shift) <= last_left;
+    num_left += goes_left ? 1 : 0;
+    left[i % 4] += goes_left ? r[i] : 0.0;
+    right[i % 4] += goes_left ? 0.0 : r[i];
+  }
+  sums[0] = combine(left);
+  sums[1] = combine(right);
+  return num_left;
 }
 
 void add_fit(int n, double* total, const LeafFit& fit) {
@@ -88,8 +134,7 @@ void add_block(double* sums, double value, const std::int64_t* mask) {
   }
 }
 
-void add_ranked_tree(const RankedSplit* splits, int num_splits, const double* leaf_values, int, const std::int16_t* codes, double* sums) {
-  std::uint16_t label[BLOCK];
+void label_records(const RankedSplit* splits, int num_splits, const std::int16_t* codes, std::uint16_t* label) {
   for (int i = 0; i < BLOCK; i++) {
     label[i] = splits[0].at;
   }
@@ -100,12 +145,23 @@ void add_ranked_tree(const RankedSplit* splits, int num_splits, const double* le
       label[i] = label[i] == s->at ? next : label[i];
     }
   }
+}
+
+std::uint64_t at_most(const std::int16_t* codes, std::int16_t rank) {
+  std::uint64_t bits = 0;
   for (int i = 0; i < BLOCK; i++) {
-    sums[i] += leaf_values[label[i]];
+    bits |= static_cast<std::uint64_t>(codes[i] <= rank ? 1 : 0) << i;
+  }
+  return bits;
+}
+
+void normal_cdfs(const double* x, double* out, int n) {
+  for (int i = 0; i < n; i++) {
+    out[i] = normal_cdf(x[i]);
   }
 }
 
-const Kernels KERNELS = {"scalar", sum, sum_at, sum_of_squares, next_residuals, add_fit, split_block, add_block, add_ranked_tree};
+const Kernels KERNELS = {"scalar", sum, sum_at, sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, at_most};
 
 }  // namespace scalar
 
@@ -137,6 +193,7 @@ struct Shorts16 {
   }
   Shorts16 equal(const Shorts16& o) const { return {a == o.a, b == o.b}; }
   Shorts16 above(const Shorts16& o) const { return {a > o.a, b > o.b}; }
+  Shorts16 operator+(const Shorts16& o) const { return {a + o.a, b + o.b}; }
   // yes where the mask is set, this elsewhere
   Shorts16 replace(const Shorts16& mask, const Shorts16& yes) const {
     return {(a & ~mask.a) | (yes.a & mask.a), (b & ~mask.b) | (yes.b & mask.b)};
@@ -152,8 +209,21 @@ struct Bits4 {
     *reinterpret_cast<Int2Memory*>(p) = a;
     *reinterpret_cast<Int2Memory*>(p + 2) = b;
   }
+  bool all() const { return (a[0] & a[1] & b[0] & b[1]) == -1; }
   Bits4 both(const Bits4& o) const { return {a & o.a, b & o.b}; }
+  Bits4 minus(const Bits4& o) const { return {a - o.a, b - o.b}; }
   Bits4 without(const Bits4& o) const { return {a & ~o.a, b & ~o.b}; }
+};
+
+// Masks of 16 numbers of 16 bits as masks of 64 bits, 4 at a time
+struct Masks16 {
+  Short8 a, b;
+  explicit Masks16(const Shorts16& m) : a(m.a), b(m.b) {}
+  Bits4 of4(int quarter) const {
+    const Short8& half = quarter < 2 ? a : b;
+    const int at = 4 * (quarter % 2);
+    return {Int2{half[at], half[at + 1]}, Int2{half[at + 2], half[at + 3]}};
+  }
 };
 
 struct Numbers4 {
@@ -168,6 +238,17 @@ struct Numbers4 {
   }
   Numbers4 operator+(const Numbers4& o) const { return {a + o.a, b + o.b}; }
   Numbers4 operator-(const Numbers4& o) const { return {a - o.a, b - o.b}; }
+  Numbers4 operator*(const Numbers4& o) const { return {a * o.a, b * o.b}; }
+  Numbers4 operator/(const Numbers4& o) const { return {a / o.a, b / o.b}; }
+  // adds the lowest bits of o to the exponents
+  Numbers4 add_to_exponent(const Numbers4& o) const {
+    return {reinterpret_cast<Double2>(reinterpret_cast<Int2>(a) + (reinterpret_cast<Int2>(o.a) << 52)),
+            reinterpret_cast<Double2>(reinterpret_cast<Int2>(b) + (reinterpret_cast<Int2>(o.b) << 52))};
+  }
+  static Numbers4 choose(const Bits4& m, const Numbers4& yes, const Numbers4& no) {
+    return {reinterpret_cast<Double2>((reinterpret_cast<Int2>(yes.a) & m.a) | (reinterpret_cast<Int2>(no.a) & ~m.a)),
+            reinterpret_cast<Double2>((reinterpret_cast<Int2>(yes.b) & m.b) | (reinterpret_cast<Int2>(no.b) & ~m.b))};
+  }
   double total() const { return ((a[0] + a[1]) + b[0]) + b[1]; }
   Bits4 at_most(const Numbers4& o) const { return {reinterpret_cast<Int2>(a <= o.a), reinterpret_cast<Int2>(b <= o.b)}; }
   Bits4 above(const Numbers4& o) const { return {reinterpret_cast<Int2>(a > o.a), reinterpret_cast<Int2>(b > o.b)}; }
@@ -175,24 +256,35 @@ struct Numbers4 {
   Numbers4 where(const Bits4& m) const {
     return {reinterpret_cast<Double2>(reinterpret_cast<Int2>(a) & m.a), reinterpret_cast<Double2>(reinterpret_cast<Int2>(b) & m.b)};
   }
+  Numbers4 where_not(const Bits4& m) const {
+    return {reinterpret_cast<Double2>(reinterpret_cast<Int2>(a) & ~m.a), reinterpret_cast<Double2>(reinterpret_cast<Int2>(b) & ~m.b)};
+  }
 };
 
 #include "bart_kernels_vector.h"
 
-void next_residuals(int n, const double* y, double* total, double* r, const LeafFit& in, const LeafFit& out) {
-  next_residuals_with(n, y, total, r, in, out, LookupInMemory(in), LookupInMemory(out));
+void next_residuals(int n, double* r, const LeafFit& in, const LeafFit& out) {
+  next_residuals_with(n, r, in, out, LookupInMemory(in), LookupInMemory(out));
 }
 
 void add_fit(int n, double* total, const LeafFit& fit) { add_fit_with(n, total, fit, LookupInMemory(fit)); }
 
-void add_ranked_tree(const RankedSplit* splits, int num_splits, const double* leaf_values, int num_leaves, const std::int16_t* codes,
-                     double* sums) {
-  std::uint16_t label[BLOCK];
-  label_records(splits, num_splits, codes, label);
-  add_fit(BLOCK, sums, {label, leaf_values, num_leaves});
+#if defined(__SSE2__)
+std::uint64_t at_most(const std::int16_t* codes, std::int16_t rank) {
+  const __m128i ranks = _mm_set1_epi16(rank);
+  std::uint64_t above = 0;
+  for (int i = 0; i < BLOCK; i += 16) {
+    const __m128i a = _mm_cmpgt_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i*>(codes + i)), ranks);
+    const __m128i b = _mm_cmpgt_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i*>(codes + i + 8)), ranks);
+    above |= static_cast<std::uint64_t>(static_cast<unsigned>(_mm_movemask_epi8(_mm_packs_epi16(a, b)))) << i;
+  }
+  return ~above;
 }
+#else
+using scalar::at_most;
+#endif
 
-const Kernels KERNELS = {"vector", sum, sum_at, scalar::sum_of_squares, next_residuals, add_fit, split_block, add_block, add_ranked_tree};
+const Kernels KERNELS = {"vector", sum, sum_at, scalar::sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, at_most};
 
 }  // namespace vector
 
@@ -214,6 +306,7 @@ struct Shorts16 {
   void store(std::uint16_t* p) const { _mm256_storeu_si256(reinterpret_cast<__m256i*>(p), v); }
   Shorts16 equal(const Shorts16& o) const { return {_mm256_cmpeq_epi16(v, o.v)}; }
   Shorts16 above(const Shorts16& o) const { return {_mm256_cmpgt_epi16(v, o.v)}; }
+  Shorts16 operator+(const Shorts16& o) const { return {_mm256_add_epi16(v, o.v)}; }
   Shorts16 replace(const Shorts16& mask, const Shorts16& yes) const { return {_mm256_blendv_epi8(v, yes.v, mask.v)}; }
 };
 
@@ -222,7 +315,18 @@ struct Bits4 {
   static Bits4 load(const std::int64_t* p) { return {_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p))}; }
   void store(std::int64_t* p) const { _mm256_storeu_si256(reinterpret_cast<__m256i*>(p), v); }
   Bits4 both(const Bits4& o) const { return {_mm256_and_si256(v, o.v)}; }
+  bool all() const { return _mm256_movemask_epi8(v) == -1; }
+  Bits4 minus(const Bits4& o) const { return {_mm256_sub_epi64(v, o.v)}; }
   Bits4 without(const Bits4& o) const { return {_mm256_andnot_si256(o.v, v)}; }
+};
+
+struct Masks16 {
+  __m128i low, high;
+  explicit Masks16(const Shorts16& m) : low(_mm256_castsi256_si128(m.v)), high(_mm256_extracti128_si256(m.v, 1)) {}
+  Bits4 of4(int quarter) const {
+    const __m128i half = quarter < 2 ? low : high;
+    return {_mm256_cvtepi16_epi64(quarter % 2 == 0 ? half : _mm_unpackhi_epi64(half, half))};
+  }
 };
 
 struct Numbers4 {
@@ -232,6 +336,13 @@ struct Numbers4 {
   void store(double* p) const { _mm256_storeu_pd(p, v); }
   Numbers4 operator+(const Numbers4& o) const { return {_mm256_add_pd(v, o.v)}; }
   Numbers4 operator-(const Numbers4& o) const { return {_mm256_sub_pd(v, o.v)}; }
+  Numbers4 operator*(const Numbers4& o) const { return {_mm256_mul_pd(v, o.v)}; }
+  Numbers4 operator/(const Numbers4& o) const { return {_mm256_div_pd(v, o.v)}; }
+  // adds the lowest bits of o to the exponents
+  Numbers4 add_to_exponent(const Numbers4& o) const {
+    return {_mm256_castsi256_pd(_mm256_add_epi64(_mm256_castpd_si256(v), _mm256_slli_epi64(_mm256_castpd_si256(o.v), 52)))};
+  }
+  static Numbers4 choose(const Bits4& m, const Numbers4& yes, const Numbers4& no) { return {_mm256_blendv_pd(no.v, yes.v, _mm256_castsi256_pd(m.v))}; }
   double total() const {
     double s[4];
     store(s);
@@ -240,6 +351,7 @@ struct Numbers4 {
   Bits4 at_most(const Numbers4& o) const { return {_mm256_castpd_si256(_mm256_cmp_pd(v, o.v, _CMP_LE_OQ))}; }
   Bits4 above(const Numbers4& o) const { return {_mm256_castpd_si256(_mm256_cmp_pd(v, o.v, _CMP_GT_OQ))}; }
   Numbers4 where(const Bits4& m) const { return {_mm256_and_pd(v, _mm256_castsi256_pd(m.v))}; }
+  Numbers4 where_not(const Bits4& m) const { return {_mm256_andnot_pd(_mm256_castsi256_pd(m.v), v)}; }
 };
 
 #include "bart_kernels_vector.h"
@@ -316,10 +428,10 @@ struct NoLookup {
     explicit Labels(const std::uint16_t*) {}
   };
 };
-Numbers4 plus(const Numbers4& t, const NoLookup&, const NoLookup::Labels&, int) { return t; }
+Numbers4 minus(const Numbers4& t, const NoLookup&, const NoLookup::Labels&, int) { return t; }
 template <class Lookup>
-Numbers4 plus(const Numbers4& t, const Lookup& lookup, const typename Lookup::Labels& labels, int quarter) {
-  return t + lookup.get(labels, quarter);
+Numbers4 minus(const Numbers4& t, const Lookup& lookup, const typename Lookup::Labels& labels, int quarter) {
+  return t - lookup.get(labels, quarter);
 }
 
 template <class F>
@@ -334,7 +446,7 @@ void with_lookup(const LeafFit& fit, F f) {
 }
 
 template <class In, class Out>
-void next_residuals_by_16(int n, const double* __restrict y, double* __restrict total, double* __restrict r, const LeafFit& in, const LeafFit& out,
+void next_residuals_by_16(int n, double* __restrict r, const LeafFit& in, const LeafFit& out,
                           const In& in_lookup, const Out& out_lookup) {
   const int end = n - n % 16;
   for (int i = 0; i < end; i += 16) {
@@ -342,24 +454,21 @@ void next_residuals_by_16(int n, const double* __restrict y, double* __restrict 
     const typename Out::Labels out_labels(out.leaf + i);
     for (int q = 0; q < 4; q++) {
       const int at = i + 4 * q;
-      const Numbers4 t = plus(Numbers4::load(total + at), in_lookup, in_labels, q);
-      const Numbers4 f = out_lookup.get(out_labels, q);
-      ((Numbers4::load(y + at) - t) + f).store(r + at);
-      (t - f).store(total + at);
+      (minus(Numbers4::load(r + at), in_lookup, in_labels, q) + out_lookup.get(out_labels, q)).store(r + at);
     }
   }
   if (end < n) {
-    next_residuals_with(n - end, y + end, total + end, r + end, {in.leaf ? in.leaf + end : nullptr, in.value, in.num_values},
+    next_residuals_with(n - end, r + end, {in.leaf ? in.leaf + end : nullptr, in.value, in.num_values},
                         {out.leaf + end, out.value, out.num_values}, LookupInMemory(in), LookupInMemory(out));
   }
 }
 
-void next_residuals(int n, const double* y, double* total, double* r, const LeafFit& in, const LeafFit& out) {
+void next_residuals(int n, double* r, const LeafFit& in, const LeafFit& out) {
   with_lookup(out, [&](const auto& out_lookup) {
     if (in.leaf) {
-      with_lookup(in, [&](const auto& in_lookup) { next_residuals_by_16(n, y, total, r, in, out, in_lookup, out_lookup); });
+      with_lookup(in, [&](const auto& in_lookup) { next_residuals_by_16(n, r, in, out, in_lookup, out_lookup); });
     } else {
-      next_residuals_by_16(n, y, total, r, in, out, NoLookup(), out_lookup);
+      next_residuals_by_16(n, r, in, out, NoLookup(), out_lookup);
     }
   });
 }
@@ -378,14 +487,19 @@ void add_fit(int n, double* __restrict total, const LeafFit& fit) {
   add_fit_with(n - end, total + end, {fit.leaf + end, fit.value, fit.num_values}, LookupInMemory(fit));
 }
 
-void add_ranked_tree(const RankedSplit* splits, int num_splits, const double* leaf_values, int num_leaves, const std::int16_t* codes,
-                     double* sums) {
-  std::uint16_t label[BLOCK];
-  label_records(splits, num_splits, codes, label);
-  add_fit(BLOCK, sums, {label, leaf_values, num_leaves});
+std::uint64_t at_most(const std::int16_t* codes, std::int16_t rank) {
+  const __m256i ranks = _mm256_set1_epi16(rank);
+  std::uint64_t above = 0;
+  for (int i = 0; i < BLOCK; i += 32) {
+    const __m256i a = _mm256_cmpgt_epi16(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(codes + i)), ranks);
+    const __m256i b = _mm256_cmpgt_epi16(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(codes + i + 16)), ranks);
+    const __m256i both = _mm256_permute4x64_epi64(_mm256_packs_epi16(a, b), 0xD8);
+    above |= static_cast<std::uint64_t>(static_cast<std::uint32_t>(_mm256_movemask_epi8(both))) << i;
+  }
+  return ~above;
 }
 
-const Kernels KERNELS = {"avx2", sum, sum_at, sum_of_squares, next_residuals, add_fit, split_block, add_block, add_ranked_tree};
+const Kernels KERNELS = {"avx2", sum, sum_at, sum_of_squares, dot, subtract_multiple, dot_4, subtract_multiples_4, next_residuals, split_sums, add_fit, split_block, add_block, label_records, normal_cdfs, at_most};
 
 }  // namespace avx2
 

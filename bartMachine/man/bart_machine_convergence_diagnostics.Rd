@@ -89,6 +89,7 @@ bulk and tail ESS of at least 100 per chain (400 for 4 chains) is the usual targ
 The quantities:
 \describe{
   \item{\code{sigsq}}{The draws of \eqn{\sigma^2} (regression only).}
+  \item{\code{k}}{The draws of \code{k}, if the model was built with \code{sample_k = TRUE}.}
   \item{\code{num_leaves}}{The total number of leaves over the \code{num_trees} trees at each Gibbs sweep, a
     summary of the size of the sum of trees.}
   \item{\code{f(x_i)}}{The posterior draws of \eqn{f(x_i)} at \code{num_rows} training rows \eqn{i}. For

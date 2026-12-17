@@ -9,7 +9,7 @@
 # credible-interval coverage of f, prediction-interval coverage, Brier score and fit time.
 #
 # By hand only; it never opens a pull request and does not touch calibration/REPORT.md. The report is the
-# cv-alpha-report artifact and the run's summary.
+# report-cv-alpha artifact and the run's summary.
 on:
   workflow_dispatch:
     inputs:
@@ -112,7 +112,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: cv-alpha-report
+          # not "cv-alpha-...": the report job downloads cv-alpha-*, and on a rerun of failed shards it would also
+          # read this artifact
+          name: report-cv-alpha
           path: |
             cv-alpha-report.md
             results/

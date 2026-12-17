@@ -28,6 +28,31 @@ if (!length(files)) stop("no CSV files in ", in_dir)
 d <- do.call(rbind, lapply(files, read.csv, stringsAsFactors = FALSE))
 d <- d[!is.na(d$value) | d$metric == "error", ]
 
+# Sampling efficiency, derived per fit from metrics already recorded: the median bulk ESS of f(x) over the test rows
+# divided by the fit's wall seconds (ess_per_sec_<pkg>) and CPU seconds (ess_per_cpu_sec_<pkg>). bartMachine's ESS is
+# ess_bulk_f_test_median, a competitor's ess_bulk_f_test_median_<pkg>; both come from the same implementation
+# (competitors.R's convergence_from_draws), so a package enters only where its draws were diagnosed.
+derive_efficiency <- function(d) {
+  ess <- d[grepl("^ess_bulk_f_test_median", d$metric), ]
+  if (!nrow(ess)) return(d)
+  ess$key <- sub("^ess_bulk_f_test_median_?", "", ess$metric)
+  ess$key[ess$key == ""] <- "bartmachine"
+  out <- list()
+  for (den in c("secs", "cpu")) {
+    t <- d[startsWith(d$metric, paste0(den, "_")), ]
+    if (!nrow(t)) next
+    t$key <- sub(paste0("^", den, "_"), "", t$metric)
+    m <- merge(ess, t, by = c("component", "setting", "n", "rep", "key"), suffixes = c("", ".den"))
+    m <- m[is.finite(m$value) & is.finite(m$value.den) & m$value.den > 0, ]
+    if (!nrow(m)) next
+    name <- if (den == "secs") "ess_per_sec_" else "ess_per_cpu_sec_"
+    out[[den]] <- data.frame(component = m$component, setting = m$setting, n = m$n, rep = m$rep,
+      metric = paste0(name, m$key), value = m$value / m$value.den, stringsAsFactors = FALSE)
+  }
+  if (length(out)) rbind(d, do.call(rbind, out)[, names(d)]) else d
+}
+d <- derive_efficiency(d)
+
 lines <- character()
 emit <- function(...) lines <<- c(lines, paste0(...))
 fmt <- function(x, digits = 3) ifelse(is.na(x), "NA", formatC(as.numeric(x), format = "f", digits = digits))
@@ -234,6 +259,16 @@ comp_keys <- comp_keys[order(match(comp_keys, c("bart", "dbarts", "bayestree", "
 comp_label <- c(bart = "BART", dbarts = "dbarts", bayestree = "BayesTree", stochtree = "stochtree", flexbart = "flexBART",
   bartmachinecv = "bartMachineCV", bartmachine = "bartMachine")
 label_of <- function(k) ifelse(is.na(comp_label[k]), k, comp_label[k])
+# BART and BayesTree run their chains one after another on one core, the others in parallel on several: their wall
+# times are shown, with this note under each table of wall time, and CPU seconds compare everyone fairly
+serial_keys <- c("bart", "bayestree")
+serial_note <- function(keys = comp_keys) {
+  if (!any(keys %in% serial_keys)) return(invisible())
+  emit("*", paste(label_of(intersect(serial_keys, keys)), collapse = " and "), " run their",
+    " chains one after another on one core, while the others run theirs in parallel, so their wall times are not",
+    " comparable: compare CPU seconds instead.*")
+  emit("")
+}
 
 # Wide table: one row per cell (by), one column per package, cells = mean of metric_<pkg> (metric name for bartMachine
 # in bm_metric, NULL to omit it). bartMachine is averaged over the same replicates the competitors ran on.
@@ -256,6 +291,25 @@ comp_table <- function(sub, metric, bm_metric = NULL, by = c("component", "n"), 
     emit("| ", paste(c(unlist(keys[i, , drop = FALSE]), vals, length(comp_reps)), collapse = " | "), " |")
   }
   emit("")
+}
+
+# The resource and efficiency tables of one simulation setting (competitors.R meter_start / model_size_mb, and
+# derive_efficiency above); a table is left out when no package has that quantity (e.g. reports of older runs)
+resource_metrics_shown <- list(
+  list(m = "cpu", t = "CPU seconds per fit (all threads)", digits = 1),
+  list(m = "mem", t = "peak memory per fit (MB)", digits = 0),
+  list(m = "mem_r", t = "of which R's heap (MB)", digits = 0),
+  list(m = "model_mb", t = "saved model size (MB, without stored fitted-value draws)", digits = 1),
+  list(m = "ess_per_sec", t = "effective samples of f(x) per second", digits = 3),
+  list(m = "ess_per_cpu_sec", t = "effective samples of f(x) per CPU second", digits = 3))
+resource_tables <- function(s, st) {
+  for (r in resource_metrics_shown) {
+    if (!any(s$metric %in% paste0(r$m, "_", c("bartmachine", comp_keys)))) next
+    emit("### Simulations (", st, "): ", r$t)
+    emit("")
+    comp_table(s, r$m, paste0(r$m, "_bartmachine"), digits = r$digits)
+    if (r$m == "ess_per_sec") serial_note()
+  }
 }
 
 # Per dataset collection: for each package, the median over datasets of bartMachine's metric / the package's
@@ -284,6 +338,7 @@ comp_collection <- function(sub, what) {
       " (", fmt(median(bm_secs[names(ratio)], na.rm = TRUE), 1), ") |")
   }
   emit("")
+  serial_note()
 }
 
 # Between-chain convergence of every package (bartMachine included) on the replicates / folds the packages ran on:
@@ -318,6 +373,15 @@ if (length(comp_keys)) {
     " simulations they run on the first replicates only (`--competitor-reps`), and on some real datasets on the first",
     " folds only; bartMachine's column is averaged over those same replicates or folds. RMSE ratio is bartMachine's RMSE divided by the package's: below 1 means bartMachine",
     " is more accurate. Seconds are wall time for one fit plus prediction (and intervals), on the CI runner's cores.",
+    " CPU seconds add up all the fit's threads, so CPU / wall seconds is the number of cores it kept busy.",
+    " Peak memory (MB) is measured on the first replicate of each cell only: that fit is run once more in a fresh R",
+    " process, whose peak resident memory above its size before the fit (package and data loaded) is the fit's own,",
+    " R and compiled allocations alike (in the study's process, memory freed by earlier fits would be reused unseen),",
+    " or R's own exact count of its heap if that is larger; \"of which R's heap\" is that count, from the same run. The saved model size is that of a model which, saved and read back, predicts new",
+    " data exactly as the original (checked for each package), without the posterior draws of the fitted values some",
+    " packages store; BayesTree keeps no model to predict with, so it has none. Effective samples per second divide the",
+    " median bulk ESS of f(x) over the test rows by the fit's seconds: the speed of useful draws, which a sampler that",
+    " is fast but mixes slowly does not get credit for.",
     " An empty cell means the package does not provide that quantity or was not run there.")
   emit("")
   for (st in c("regression", "regression-misspecified")) {
@@ -341,6 +405,8 @@ if (length(comp_keys)) {
     emit("### Simulations (", st, "): seconds per fit")
     emit("")
     comp_table(s, "secs", "secs_bartmachine", digits = 1)
+    serial_note()
+    resource_tables(s, st)
   }
   for (st in c("classification", "classification-imbalanced")) {
     s <- sims[sims$setting == st, ]
@@ -357,6 +423,8 @@ if (length(comp_keys)) {
     emit("### Simulations (", st, "): seconds per fit")
     emit("")
     comp_table(s, "secs", "secs_bartmachine", digits = 1)
+    serial_note()
+    resource_tables(s, st)
   }
   for (section in real_sections) {
     sub <- d[section$match(d$component) & !startsWith(d$metric, "error"), ]

@@ -10,7 +10,8 @@ cov_importance_test(
   num_permutations = 100,
   plot = TRUE,
   verbose = TRUE,
-  ...
+  ...,
+  stop_alpha = NULL
 )
 }
 \arguments{
@@ -30,6 +31,10 @@ the test's p-value.}
 \item{verbose}{If TRUE, prints progress and summary messages.}
 
 \item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
+
+\item{stop_alpha}{Optional early stopping: a significance level such as 0.05. The test then ends as soon as so many permuted models fit at least as
+well as the model that it cannot reject at this level any more, which saves most of the time when there is no effect. The decision at this level is always that
+of the full test. Default is \code{NULL}, no early stopping.}
 }
 \value{
 \item{permutation_samples_of_error}{A vector which records the error metric of the BART models with the covariates permuted (see details).}
@@ -56,6 +61,10 @@ model: for regression, those with a Pseudo-Rsq at least as large as the observed
 total misclassification error at most as large as the observed one. The p-value is \code{(b + 1) / (num_permutations + 1)}: the
 model itself counts as one of the samples (Phipson and Smyth 2010). The smallest possible p-value is therefore
 \code{1 / (num_permutations + 1)}, never 0. (Before version 2.1.0 it was \code{b / (num_permutations + 1)}.)
+
+With \code{stop_alpha}, permutations are made one after another until \eqn{h}, \code{stop_alpha * (num_permutations + 1)} rounded down, of them fit at least as well
+as the model, or until there are \code{num_permutations}. If \eqn{m} permutations were made, \eqn{b} of them as good, the p-value is \code{(b + 1) / (m + 1)}
+(the sequential p-value of Besag and Clifford 1991, counting the model itself). It is valid at every level, only less precise when it is large.
 
 The models built on permuted data have all the settings of \code{bart_machine}, also its number of chains and draws and its
 \code{interaction_constraints}.
@@ -87,6 +96,8 @@ cov_importance_test(bart_machine, covariates = c(1))
 Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
 with Bayesian Additive Regression Trees. Journal of Statistical
 Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
+
+Julian Besag, Peter Clifford (1991). Sequential Monte Carlo p-values. Biometrika, 78(2), 301-304. \doi{10.1093/biomet/78.2.301}
 
 Belinda Phipson, Gordon K. Smyth (2010). Permutation P-values Should Never Be Zero: Calculating Exact P-values When
 Permutations Are Randomly Drawn. Statistical Applications in Genetics and Molecular Biology, 9(1), Article 39.

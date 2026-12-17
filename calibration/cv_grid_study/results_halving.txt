@@ -1,0 +1,36 @@
+
+== regression, 62 runs of 21 problems
+rank correlation of the errors with short chains and with full ones, over the points of the default tree prior (median, smallest)
+  draws200  0.82  0.21 (real-r_cpu)
+  third     0.82  0.10 (real-r_cpu)
+  ninth     0.71  -0.14 (real-r_cpu)
+the default grid with chains of each length for the comparison (the final model is always of full length), and the difference to full chains (standard error over problems)
+  full      7.23%
+  draws200  7.93%  +0.70 (0.66)  sweeps 36%
+  third     7.69%  +0.46 (0.49)  sweeps 33%
+  ninth     7.96%  +0.74 (0.41)  sweeps 11%
+searches in the ranges of the default grid 
+  budget  6  random 8.05%  halving 7.57%
+  budget  9  random 7.66%  halving 7.69%
+searches in the all recorded points 
+  budget  6  random 7.61%  halving 6.97%
+  budget  9  random 7.22%  halving 6.78%
+  budget 12  random 7.02%  halving 6.72%
+  budget 18  random 6.84%  halving 6.53%
+
+== classification, 30 runs of 10 problems
+rank correlation of the errors with short chains and with full ones, over the points of the default tree prior (median, smallest)
+  draws200  0.91  0.70 (sim-friedman-250-classification)
+  third     0.93  0.75 (real-c_breastcancer)
+  ninth     0.86  0.26 (real-c_breastcancer)
+the default grid with chains of each length for the comparison (the final model is always of full length), and the difference to full chains (standard error over problems)
+  full      4.12%
+  draws200  4.64%  +0.52 (0.50)  sweeps 36%
+  third     3.85%  -0.27 (0.47)  sweeps 33%
+  ninth     4.15%  +0.03 (0.34)  sweeps 11%
+searches in the ranges of the default grid 
+searches in the all recorded points 
+  budget  6  random 3.77%  halving 3.01%
+  budget  9  random 3.46%  halving 2.89%
+  budget 12  random 3.31%  halving 2.89%
+  budget 18  random 3.13%  halving 2.95%

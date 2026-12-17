@@ -6,8 +6,9 @@ a <- commandArgs(TRUE); threads <- if (length(a) > 3) as.integer(a[4]) else 6L
 dir.create(a[3], showWarnings = FALSE, recursive = TRUE)
 engine <- loadNamespace("bartMachine", lib.loc = c(a[1], .libPaths()))
 code <- parse("calibration/cv_grid_study/run.R") # its problems and data
-for (e in code) if (is.call(e) && identical(e[[1]], as.name("<-")) && deparse(e[[2]])[1] %in% c("f_of", "problems", "make_data")) eval(e)
-for (e in code) if (is.call(e) && identical(e[[1]], as.name("for")) && grepl("problems[[", paste(deparse(e), collapse = ""), fixed = TRUE)) eval(e)
+problems <- list()
+for (e in code) if (is.call(e) && identical(e[[1]], as.name("<-")) && deparse(e[[2]])[1] %in% c("f_of", "make_data")) eval(e)
+for (e in code) if (is.call(e) && identical(e[[1]], as.name("for")) && deparse(e[[2]]) != "j" && grepl("problems[[", paste(deparse(e), collapse = ""), fixed = TRUE)) eval(e)
 problems[["sim-highdim-250-regression"]] <- list(sim = "friedman", n = 250, p = 200, type = "regression", reps = 2)
 LENGTHS <- list(ninth = c(28, 111), third = c(83, 333), draws200 = c(250, 200)) # burn-in and kept draws; run.R: 250 and 1000
 files <- list.files(a[2], "\\.rds$")

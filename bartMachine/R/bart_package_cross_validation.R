@@ -108,7 +108,7 @@ seed_or_from_r = function(seed){
 ##point given by args), a column each, and the template: a model of all the rows that is set up but not sampled, whose data and
 ##settings the fold models take. The engine builds all models, of all folds and points, in parallel. The prior on the error variance
 ##of every fold model is computed from its training rows, as build_bart_machine computes it.
-cross_validate_grid = function(X, y, folds_vec, grid, args, verbose){
+cross_validate_grid = function(X, y, folds_vec, grid, args, verbose, chain_share = 1, share_models = TRUE){
 	first_point = if (is.null(grid)) NULL else as.list(grid[1, c("num_trees", "k", "nu", "q", "alpha")])
 	template = do.call(build_bart_machine_without_gibbs_sampling, c(list(X = X, y = y,
 			run_in_sample = FALSE, verbose = FALSE), first_point, args))
@@ -120,10 +120,26 @@ cross_validate_grid = function(X, y, folds_vec, grid, args, verbose){
 	quantiles = if (template$pred_type == "regression") bart_sigsq_prior_quantiles_cpp(grid$nu, grid$q) else rep(NA_real_, nrow(grid))
 	folds = sort(unique(folds_vec))
 	y_hat = bart_cross_validate_cpp(training_predictors(template), engine_response(template),
-			refit_settings(template, one_chain = template$pred_type == "regression"), prior_variance_settings(template),
-			match(folds_vec, folds), length(folds), cbind(grid$k, grid$nu, quantiles, grid$alpha, grid$num_trees),
+			refit_settings(template, one_chain = template$pred_type == "regression", chain_share = chain_share), prior_variance_settings(template),
+			match(folds_vec, folds), length(folds), cbind(grid$k, grid$nu, quantiles, grid$alpha, grid$num_trees), share_models,
 			as.integer(bart_machine_num_cores()), verbose)
 	list(y_hat = y_hat, template = template)
+}
+
+##private: a search for the hyperparameters within the ranges of the values in a grid, by the engine. Returns a data frame with a row per
+##trial in the order in which they were made. Models, folds and seeds are those of cross_validate_grid().
+search_hyperparameters = function(X, y, folds_vec, grid, method, budget, loss, args, verbose, chain_share = 1, share_models = TRUE){
+	template = do.call(build_bart_machine_without_gibbs_sampling, c(list(X = X, y = y,
+			run_in_sample = FALSE, verbose = FALSE), as.list(grid[1, c("num_trees", "k", "nu", "q", "alpha")]), args))
+	assert_numeric(grid$nu, lower = .Machine$double.eps, .var.name = "nu")
+	assert_numeric(grid$q, lower = .Machine$double.eps, upper = 1 - .Machine$double.eps, .var.name = "q")
+	folds = sort(unique(folds_vec))
+	trials = bart_search_hyperparameters_cpp(training_predictors(template), engine_response(template),
+			refit_settings(template, one_chain = template$pred_type == "regression", chain_share = chain_share), prior_variance_settings(template),
+			match(folds_vec, folds), length(folds), vapply(grid[c("k", "nu", "q", "alpha", "num_trees")], function(v) range(v) + 0, c(0, 0)),
+			method, budget, loss, template$prob_rule_class, seed_or_from_r(args$seed), share_models, as.integer(bart_machine_num_cores()), verbose)
+	colnames(trials) = c("k", "nu", "q", "alpha", "num_trees", "share", "oos_error", "round")
+	as.data.frame(trials)
 }
 
 ##private: what k_fold_cv returns, from the out-of-fold predictions

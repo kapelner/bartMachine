@@ -30,8 +30,14 @@ struct Settings {
   double prob_prune = 2.5 / 9;
   bool change_any_node = false;  // the change step picks any split node, not only those above two leaves
   bool dispersed_starts = false;
+  int num_warm_start = 0;  // this many of the first iterations (of the burn-in) draw every tree from the root down
+  // Sample the variance of the leaf values, whose prior is then inverse gamma with this shape and rate; k only gives the start
+  bool sample_k = false;
+  double leaf_var_shape = 3, leaf_var_rate = NaN;  // NaN: the default rate (see Chain::Chain)
   bool cache_splits = true;   // mem_cache_for_speed
   std::vector<double> cov_split_prior;                  // empty: uniform over the predictors that can split a node
+  // Linero's (2018) sparse Dirichlet prior: these weights are only the mean of the split probabilities, which are drawn in every iteration
+  bool sparse = false;
   std::vector<std::vector<int>> interaction_groups;     // 0-based predictors; empty: no constraints
 };
 
@@ -63,14 +69,17 @@ struct Node {
   int slot = 0;  // of a leaf: its number in Tree::leaf_of and Tree::value
   double y_avg = NaN;
 
-  std::vector<int> records;  // the training records in this node
+  std::vector<int> own_records;                     // the training records in this node, but
+  const std::vector<int>* all_records = nullptr;  // for a root, which has all: the list that all trees share
+  const std::vector<int>& records() const { return all_records != nullptr ? *all_records : own_records; }
   int n = 0;                 // their number (known before records is filled for the daughters of a proposal)
   bool has_sum = false;      // whether sum, the sum of their responses, is computed yet for this tree update
   double sum = 0;
 
   // caches that depend on the node's records (and on the split rules above it)
-  std::shared_ptr<const std::vector<int>> predictors;  // those that can split the node, ascending
+  std::unique_ptr<const std::vector<int>> predictors;  // those that can split the node, ascending, if their list was needed
   int num_predictors = -1;
+  signed char can_grow = -1;      // whether there is one, if that is known without their list (-1: not known)
   int num_split_values = 0;       // the number of split values of predictor num_split_values_of
   int num_split_values_of = -1;
   struct Slot {
@@ -105,14 +114,21 @@ class Chain {
 
   // Runs the next iteration (the first call sets up iteration 0); false once all are done
   bool iterate();
-  bool done() const { return iteration_ >= num_iterations_; }
-  int iteration() const { return iteration_; }
+  // Runs a piece of it: the updates of some trees, which take well below a millisecond unless one tree takes longer
+  bool advance();
+  bool done() const { return iteration_ >= num_iterations_ && next_tree_ == 0; }
+  int iteration() const { return next_tree_ > 0 ? iteration_ - 1 : iteration_; }  // the last one that is complete
   int num_iterations() const { return num_iterations_; }
 
   // Results
   ForestArrays& kept() { return kept_; }
   // sigma^2 of iterations 0, ..., num_iterations on the fitted scale
   const std::vector<double>& sigsqs() const { return sigsqs_; }
+  // k of the same iterations, if it is sampled
+  const std::vector<double>& ks() const { return ks_; }
+  // with the sparse prior: the sum over the kept samples of the split probabilities, by predictor, and the concentration of the Dirichlet distribution in every iteration
+  const std::vector<double>& split_prob_sums() const { return split_prob_sums_; }
+  const std::vector<double>& concentrations() const { return concentrations_; }
   // the number of leaves of all trees after iterations 0, ..., num_iterations
   const std::vector<int>& num_leaves() const { return num_leaves_; }
   // for iteration t and tree m, at t + m * (num_iterations + 1): 2 * step + (1 if accepted); 0 for iteration 0
@@ -137,8 +153,15 @@ class Chain {
   double sample_latent_response(double g_x, double y);
   void sample_tree(int m);
   void sample_leaf_values(Tree& tree, Node* node);
-  void add_last_fit();
+  void complete_residuals();
+  void set_sums(Node* node, bool known);
   void sample_sigsq();
+  void sample_leaf_variance();
+  void start_sparse_prior();
+  void sample_split_probabilities();
+  void sample_failed_picks(Node* node);
+  void set_split_prior(std::vector<double> weights);
+  double k_of(double leaf_variance) const;
 
   // Metropolis-Hastings steps; each makes its proposal on the tree and returns the log ratio
   double propose_grow(Node* root);
@@ -151,7 +174,7 @@ class Chain {
   void accept(Tree& tree);
   void reject();
   double ln_likelihood_ratio_grow(Node* node);
-  double ln_structure_ratio_grow(Node* node, int num_growable_daughters);
+  double ln_structure_ratio_grow(const Node* node, int num_growable_daughters) const;
   double ln_one_minus_split_prob(int depth) const;
   double ln_count(int count) const { return ln_counts_[count]; }
 
@@ -162,7 +185,6 @@ class Chain {
   void release(Node* node);
   void release_daughters(Node* node);
   void reset_caches(Node* node);
-  void reset_sums(Node* node);
   double response_sum(Node* node);
   template <class Write>
   void for_split_records(const Node* node, Write write) const;
@@ -172,11 +194,14 @@ class Chain {
   void leaves(Node* node, std::vector<Node*>& out) const;
   void growable_leaves(Node* root, std::vector<Node*>& out);
   bool is_growable(Node* leaf);
+  bool has_split_predictor(Node* node);
   int num_growable_daughters(Node* node);
+  bool few_records_show_growable(Node* node);
   void nodes_above_two_leaves(Node* node, std::vector<Node*>& out) const;
   void split_nodes(Node* node, std::vector<Node*>& out) const;
   int num_nodes_above_two_leaves(const Node* node) const;
 
+  const std::vector<int>& nearest_list(const Node* node) const;
   const std::vector<int>& split_predictors(Node* node);
   void tabulate_split_predictors(Node* node, std::vector<int>& out);
   bool allowed_by_constraints(const Node* node);  // fills allowed_; false: no restriction
@@ -184,7 +209,14 @@ class Chain {
   int num_split_predictors(Node* node);
   double effective_num_predictors(Node* node);  // 1 / the prior probability of the node's split predictor
   int draw_split_predictor(Node* node);
+  int draw_from(const std::vector<int>& predictors);
+  int draw_root_predictor();
   bool draw_split_value(Node* node);  // sets the node's split value and rank; false if there is none
+  // Scores split values of the node's predictor, given where missing values go: the likelihood ratio of the split, with the leaf values integrated out, to no
+  // split. Returns the logarithm of the mean, NaN if there is no split value
+  double score_split_values(Node* node);
+  void draw_scored_split_value(Node* node);  // one of them, in proportion to its ratio
+  void grow_from_root(Tree& tree);
   int num_split_values(Node* node);
   bool is_possible_rule(Node* node);  // could the node's split rule be drawn for its records?
   GridRange grid_range(const Node* node) const;
@@ -201,22 +233,37 @@ class Chain {
   Rng rng_;
 
   double mu_mu_ = 0;
-  double sigsq_mu_;
+  double sigsq_mu_, leaf_var_rate_;
   double lambda_ = 0;
   std::vector<double> ln_counts_;    // the logarithms of 0, 1, ..., as far as anything is counted
+  double ln_grow_, ln_prune_;        // of the probabilities of the steps
   std::vector<double> ln_one_minus_split_prob_;  // by depth
   std::vector<double> depth_prior_;  // log of the depth-dependent part of the tree prior ratio of a grow step
   bool every_pair_can_split_;        // any two records can be split, so every leaf with two records can be grown
 
   int iteration_ = -1;
+  // of score_split_values
+  struct RankTotal {
+    int rank;
+    int count;
+    double sum;  // of the residuals of the records with this rank
+  };
+  struct ScoredSplit {
+    int rank, cut;  // the split value, and its number in the grid of cuts if there is one
+    double ratio;   // to the largest one
+  };
+  std::vector<RankTotal> rank_totals_, rank_table_;
+  std::vector<ScoredSplit> scored_splits_;
+  double cut_offset_ = 0;
+  int next_tree_ = 0;  // where the iteration goes on; 0: with the next iteration
   double sigsq_ = 1;
   std::vector<double> y_trans_;       // the response, or the latent variables for classification
   std::vector<Tree> trees_;
-  std::vector<double> sum_of_fits_;   // the running sum of the fits of all trees but the one in turn
-  const Tree* not_added_ = nullptr;   // the tree sampled last, if its new fit is not in sum_of_fits_ yet
-  std::vector<double> residuals_;     // the responses the tree being sampled sees
-  bool want_kept_sum_ = false;
-  std::vector<double> kept_sum_;      // the sum of the trees of a kept sample, added up in tree order
+  // What the tree in turn has to fit: the response less all other trees. It goes from tree to tree by taking out the new fit of one and putting back the
+  // old fit of the next, so its rounding error grows, but only by some units in the last place over a whole chain.
+  std::vector<double> residuals_;
+  const Tree* not_in_residuals_ = nullptr;  // the tree that is left out of them; null: none
+  std::vector<double> leaf_sums_;           // of the residuals, 4 running totals for every slot of the tree in turn
 
   // the pending proposal
   Step step_ = Step::none;
@@ -239,6 +286,19 @@ class Chain {
   std::vector<Node*> node_list_;
   std::vector<const Node*> queue_;
   std::vector<int> scratch_predictors_;
+  std::vector<int> all_records_;      // 0, ..., n - 1
+  std::vector<int> root_predictors_;  // those that can split all the records
+  std::vector<double> split_prior_;       // the weights of the predictors in the prior of the split rules; empty: equal
+  std::vector<double> root_cumulative_;  // the same of root_predictors_, normalized and added up
+  // of the sparse prior
+  std::vector<double> ln_split_probs_;
+  struct Picks {  // how often the prior drew a predictor: some + exp(ln_many)
+    int some = 0;
+    double ln_many = -INF;
+  };
+  std::vector<Picks> picks_;
+  std::vector<double> base_;              // the mean of the split probabilities, of root_predictors_
+  std::vector<double> ln_prior_of_theta_;  // of every value of the concentration on its grid, with the factors that do not depend on the probabilities
   std::vector<double> scratch_weights_;
   std::vector<char> allowed_;
   std::vector<std::vector<char>> in_group_;  // group by predictor
@@ -246,7 +306,7 @@ class Chain {
 
   ForestArrays kept_;
   int num_kept_so_far_ = 0;
-  std::vector<double> sigsqs_;
+  std::vector<double> sigsqs_, ks_, split_prob_sums_, concentrations_;
   std::vector<int> num_leaves_;
   std::vector<unsigned char> mh_record_;
   bool in_sample_ = false;

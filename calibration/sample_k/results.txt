@@ -1,0 +1,64 @@
+
+ classification real 
+  sampled                             50 trees: 0.886 (0.815-0.963), better on 6 of 6, worst 0.98
+  sampled, prior centred on k = 2     50 trees: 0.859 (0.758-0.975), better on 5 of 6, worst 1.01
+  sampled                            200 trees: 0.828 (0.710-0.967), better on 5 of 6, worst 1.03
+  sampled, prior centred on k = 2    200 trees: 0.833 (0.726-0.956), better on 5 of 6, worst 1.01
+  sampled                             50 trees, to cross-validation: 1.026 (0.941-1.119), better on 2 of 6, worst 1.18; time 0.020
+  sampled                            200 trees, to cross-validation: 1.022 (0.958-1.091), better on 2 of 6, worst 1.12; time 0.087
+  sampled, the rest cross-validated, to cross-validation: 1.026 (0.946-1.112), better on 1 of 6, worst 1.16; time 0.373
+
+ classification simulated 
+  sampled                             50 trees: 0.999 (0.994-1.004), better on 4 of 8, worst 1.01
+  sampled, prior centred on k = 2     50 trees: 1.002 (0.998-1.005), better on 4 of 8, worst 1.01
+  sampled                            200 trees: 1.002 (0.997-1.006), better on 3 of 8, worst 1.01
+  sampled, prior centred on k = 2    200 trees: 1.001 (0.998-1.004), better on 4 of 8, worst 1.01
+  sampled                             50 trees, to cross-validation: 0.994 (0.989-1.000), better on 6 of 8, worst 1.00; time 0.020
+  sampled                            200 trees, to cross-validation: 1.006 (0.995-1.016), better on 4 of 8, worst 1.03; time 0.093
+  sampled, the rest cross-validated, to cross-validation: 0.995 (0.989-1.000), better on 6 of 8, worst 1.00; time 0.398
+
+ regression real 
+  sampled                             50 trees: 0.962 (0.923-1.002), better on 8 of 10, worst 1.03
+  sampled, prior centred on k = 2     50 trees: 0.983 (0.951-1.017), better on 6 of 10, worst 1.05
+  sampled                            200 trees: 1.000 (0.973-1.027), better on 5 of 10, worst 1.07
+  sampled, prior centred on k = 2    200 trees: 0.985 (0.946-1.025), better on 6 of 10, worst 1.07
+  sampled                             50 trees, to cross-validation: 1.003 (0.971-1.035), better on 5 of 10, worst 1.07; time 0.014
+  sampled                            200 trees, to cross-validation: 1.011 (0.979-1.043), better on 5 of 10, worst 1.09; time 0.063
+  sampled, the rest cross-validated, to cross-validation: 1.003 (0.977-1.029), better on 5 of 10, worst 1.06; time 0.438
+
+ regression simulated 
+  sampled                             50 trees: 0.999 (0.989-1.010), better on 5 of 11, worst 1.03
+  sampled, prior centred on k = 2     50 trees: 0.998 (0.991-1.006), better on 6 of 11, worst 1.02
+  sampled                            200 trees: 0.987 (0.975-0.998), better on 10 of 11, worst 1.01
+  sampled, prior centred on k = 2    200 trees: 0.988 (0.977-0.999), better on 8 of 11, worst 1.01
+  sampled                             50 trees, to cross-validation: 1.004 (0.997-1.011), better on 3 of 11, worst 1.02; time 0.013
+  sampled                            200 trees, to cross-validation: 1.035 (1.008-1.061), better on 0 of 11, worst 1.14; time 0.062
+  sampled, the rest cross-validated, to cross-validation: 1.003 (0.995-1.010), better on 3 of 11, worst 1.02; time 0.408
+
+Coverage of 95% intervals: f (simulations), y (regression), and k
+       arm   m           type cover_f width_f    k
+1  centred  50 classification   0.976   0.501 2.09
+2    k = 2  50 classification   0.979   0.500 2.00
+3  sampled  50 classification   0.972   0.483 2.37
+4  centred 200 classification   0.973   0.516 2.16
+5    k = 2 200 classification   0.977   0.522 2.00
+6  sampled 200 classification   0.958   0.493 2.45
+7  centred  50     regression   0.975   3.124 2.55
+8    k = 2  50     regression   0.976   3.203 2.00
+9  sampled  50     regression   0.975   3.099 2.70
+10 centred 200     regression   0.983   3.640 2.57
+11   k = 2 200     regression   0.982   3.837 2.00
+12 sampled 200     regression   0.981   3.589 2.68
+       arm   m    source cover_y
+1  centred  50      real   0.937
+2    k = 2  50      real   0.936
+3  sampled  50      real   0.935
+4  centred 200      real   0.934
+5    k = 2 200      real   0.939
+6  sampled 200      real   0.932
+7  centred  50 simulated   0.953
+8    k = 2  50 simulated   0.954
+9  sampled  50 simulated   0.954
+10 centred 200 simulated   0.945
+11   k = 2 200 simulated   0.943
+12 sampled 200 simulated   0.945

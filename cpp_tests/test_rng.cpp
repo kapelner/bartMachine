@@ -47,7 +47,7 @@ TEST_CASE("the draws have their distributions") {
   CHECK(ks(draws([&] { return rng.std_gamma(1); }), [](double x) { return 1 - std::exp(-x); }) < 1.95);
   CHECK(ks(draws([&] { return rng.std_gamma(0.5); }), [](double x) { return std::erf(std::sqrt(x)); }) < 1.95);
   CHECK(ks(draws([&] { return rng.std_gamma(2); }), [](double x) { return 1 - (1 + x) * std::exp(-x); }) < 1.95);
-  for (double a : {-2.0, -0.3, 0.0, 0.5, 3.0}) {
+  for (double a : {-2.0, -0.3, 0.0, 0.3, 0.499, 0.5, 1.0, 3.0}) {
     const double below = 0.5 * std::erfc(-a / std::sqrt(2.0)), above = 0.5 * std::erfc(a / std::sqrt(2.0));
     (void)below;
     const auto cdf = [&](double x) { return 1 - 0.5 * std::erfc(x / std::sqrt(2.0)) / above; };

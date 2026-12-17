@@ -1,6 +1,8 @@
 #include "bart_core.h"
 #include "bart_rng.h"
 
+#include "bart_elementary.h"
+
 #include <atomic>
 #include <chrono>
 
@@ -33,7 +35,7 @@ std::int32_t fresh_seed() {
 double Rng::std_gamma(double shape) {
   if (shape < 1) {
     const double g = std_gamma(shape + 1);
-    return g * std::pow(uniform(), 1 / shape);
+    return g * portable_pow(uniform(), 1 / shape);
   }
   const double d = shape - 1.0 / 3;
   const double c = 1 / std::sqrt(9 * d);
@@ -49,10 +51,14 @@ double Rng::std_gamma(double shape) {
     if (u < 1 - 0.0331 * x2 * x2) {
       return d * v;
     }
-    if (std::log(u) < 0.5 * x2 + d * (1 - v + std::log(v))) {
+    if (portable_log(u) < 0.5 * x2 + d * (1 - v + portable_log(v))) {
       return d * v;
     }
   }
+}
+
+double Rng::ln_gamma(double shape) {
+  return shape < 1 ? portable_log(std_gamma(shape + 1)) + portable_log(uniform()) / shape : portable_log(std_gamma(shape));
 }
 
 double Rng::lower_truncated_gaussian(double a) {
@@ -65,12 +71,22 @@ double Rng::lower_truncated_gaussian(double a) {
     }
     return NaN;
   }
-  // Robert's (1995) exponential proposal with the optimal rate
+  if (a < 0.5) {  // from here on it costs more than the next one
+    for (int iter = 0; iter < 1000; iter++) {
+      const double x = std::fabs(gaussian());
+      if (x >= a) {
+        return x;
+      }
+    }
+    return NaN;
+  }
+  // Robert's (1995) exponential proposal with the optimal rate. It is accepted with probability exp(-(x - lambda)^2 / 2), which is the probability that
+  // an exponential number is above (x - lambda)^2 / 2
   const double lambda = 0.5 * (a + std::sqrt(a * a + 4.0));
   for (int iter = 0; iter < 1000; iter++) {
-    const double x = a - std::log(uniform()) / lambda;
+    const double x = a + exponential() / lambda;
     const double diff = x - lambda;
-    if (uniform() <= std::exp(-0.5 * diff * diff)) {
+    if (2 * exponential() >= diff * diff) {
       return x;
     }
   }

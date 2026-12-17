@@ -21,7 +21,11 @@ bartMachineCV(
   num_chains = NULL,
   dispersed_starts = FALSE,
   thin = 1L,
-  alpha_cvs = c(0.95)
+  alpha_cvs = c(0.95),
+  search = "grid",
+  search_budget = NULL,
+  cv_chain_share = 1,
+  share_models = TRUE
 )
 
 build_bart_machine_cv(
@@ -40,7 +44,11 @@ build_bart_machine_cv(
   num_chains = NULL,
   dispersed_starts = FALSE,
   thin = 1L,
-  alpha_cvs = c(0.95)
+  alpha_cvs = c(0.95),
+  search = "grid",
+  search_budget = NULL,
+  cv_chain_share = 1,
+  share_models = TRUE
 )
 }
 \arguments{
@@ -59,7 +67,8 @@ For regression the choice is by the out-of-fold RMSE of the posterior mean, whic
 a large \code{k} (5) shrinks \eqn{f(x)} towards the mean and puts the rest into \eqn{\sigma}, so when it is
 chosen the credible intervals for \eqn{f(x)} can under-cover (about 0.90 instead of 0.95 in the package's
 simulations) while the prediction intervals for new \eqn{y} stay calibrated. The chosen \code{k} is in the
-returned model and its \code{cv_stats}; use \code{k_cvs = c(2, 3)} when intervals for \eqn{f(x)} matter.}
+returned model and its \code{cv_stats}; use \code{k_cvs = c(2, 3)} when intervals for \eqn{f(x)} matter.
+With \code{sample_k = TRUE} (passed on to \code{\link{bartMachine}}), \code{k} is not cross-validated unless \code{k_cvs} is given.}
 
 \item{nu_q_cvs}{Only for regression. List of vectors containing (\code{nu}, \code{q}) ordered pair choices to cross-validate over. If \code{NULL}, then it defaults to the three values \code{list(c(3, 0.9), c(3, 0.99), c(10, 0.75))}.}
 
@@ -95,11 +104,30 @@ with 200 trees lowered the RMSE in simulations but raised the test RMSE on real 
 covered \eqn{f(x)} less often, so it is not in the default grid. If \code{alpha_cvs} is \code{NULL} or not given and
 \code{alpha} is given through \code{\dots}, that \code{alpha} is used by every model (as before \code{alpha_cvs}
 existed); giving both is an error.}
+
+\item{search}{How to look for the best hyperparameters: \code{"grid"} (the default) tries every combination of the values given, the others search
+the ranges of these values: \code{"random"}, \code{"halving"} (successive halving) or \code{"bayesopt"} (Bayesian optimization). See the
+section on searches.}
+
+\item{search_budget}{Only for a search other than \code{"grid"}: its work, in settings whose models are built on all folds with chains of full
+length. Default is \code{NULL}, the number of points of the grid that the values given would make (with the default values 18 for regression and
+6 for classification).}
+
+\item{cv_chain_share}{The length of the chains of the models that are only built to compare hyperparameters, as a share of \code{num_burn_in} and
+\code{num_samples} (above 0, at most 1, the default). The final model always has chains of full length. In the package's study of the default grids
+1/3 changed the held-out error of the model chosen by +0.5\% for regression and -0.3\% for classification, both within a standard error of 0.5 of none,
+in a third of the time.}
+
+\item{share_models}{For regression: whether the pairs of \code{nu} and \code{q} that are compared with the same other hyperparameters share one model per fold. The out-of-fold predictions of the
+others are then averages of its draws with weights, the ratios of the priors of \eqn{\sigma^2}, unless fewer than a quarter of the draws or 100 of them would count; such a pair gets models of its own. The errors
+are approximations, which in the package's study chose settings as good in half the time. \code{FALSE} builds models for every setting, as versions before 2.2.0 did. Default is \code{TRUE}.}
 }
 \value{
 Returns an object of class ``bartMachine'' with the set of hyperparameters chosen via cross-validation. We also return a matrix ``cv_stats''
 which contains the out-of-sample error (RMSE for regression, the \code{loss_function} for classification) for each hyperparameter set tried
 (its last column, \code{alpha}, is the tree prior's \code{alpha} of that set),
+``cv_trials'' (for a \code{search} other than \code{"grid"} only), a data frame with every trial in the order in which they were made: the hyperparameters, the
+\code{share} of the chain length that was used, the error and the round,
 ``cv_loss_function'' which names that error, and ``folds'' which gives the fold in which each observation fell across the k-folds.
 }
 \description{
@@ -118,6 +146,27 @@ defaults of \code{\link{bartMachine}}, without cross-validation, it was 8.8\% an
 gained at most 0.3 points, and no other grid of the same size did better on problems that were not used to choose it. What limits the
 choice is the noise of the out-of-fold error: for regression, two splits of one data set chose the same point in 17\% of the cases.
 For classification, \code{k} above 2 made the credible intervals for \eqn{f(x)} too narrow; for regression see \code{k_cvs}.
+}
+
+\section{Searches instead of a grid}{
+
+With \code{search} other than \code{"grid"}, the smallest and the largest value of \code{k_cvs}, \code{num_trees_cvs}, \code{alpha_cvs} and of
+\code{nu} and of \code{q} in \code{nu_q_cvs} are the ends of ranges, and any value between them can be tried (\code{k}, \code{nu}, \code{1 - q} and the number of trees
+evenly on the log scale, \code{alpha} evenly). A hyperparameter with one value is fixed.
+\describe{
+  \item{\code{"random"}}{\code{search_budget} settings drawn at random, but evenly over the ranges (Bergstra and Bengio 2012).}
+  \item{\code{"halving"}}{About three times as many random settings, first with chains of 1/9 of the length; the best third of them with
+    1/3 of the length, and the best third of those with the full length. Each of the three rounds is a third of the work (Jamieson and Talwalkar 2016).}
+  \item{\code{"bayesopt"}}{A third of the settings at random, the others three at a time where a Gaussian process fitted to the
+    errors so far expects the largest improvement (Jones, Schonlau and Welch 1998).}
+}
+All choose the setting with the smallest out-of-fold error among those whose chains had their full length, by the same loss as the grid. With a
+\code{seed} they are reproducible.
+
+Replayed on the study described above, with the same work as the default grid: within the ranges of the default values no search chose better models than the grid,
+as the noise of the out-of-fold error limits the choice. What helps is to search more widely. When \code{alpha} and \code{beta} of the tree prior and more values of \code{k} and the number of trees could vary too, the
+held-out error above that of the best hyperparameters fell from 7.2\% with the default grid to 6.8\% (random), 6.5\% (halving) and 6.3\% (Bayesian) for regression, and from
+4.1\% to 3.8\%, 3.0\% and 3.7\% for classification with a budget of 6. So give \code{alpha_cvs} a range too, e.g. \code{alpha_cvs = c(0.5, 0.95)}, when you use a search.
 }
 
 \examples{
@@ -141,6 +190,14 @@ summary(bart_machine_cv)
 Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
 with Bayesian Additive Regression Trees. Journal of Statistical
 Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
+
+James Bergstra, Yoshua Bengio (2012). Random Search for Hyper-Parameter Optimization. Journal of Machine Learning Research, 13, 281-305.
+
+Donald R. Jones, Matthias Schonlau, William J. Welch (1998). Efficient Global Optimization of Expensive Black-Box Functions. Journal of
+Global Optimization, 13(4), 455-492. \doi{10.1023/A:1008306431147}
+
+Kevin Jamieson, Ameet Talwalkar (2016). Non-stochastic Best Arm Identification and Hyperparameter Optimization. Proceedings of the 19th
+International Conference on Artificial Intelligence and Statistics, PMLR 51, 240-248.
 }
 \seealso{
 \code{\link{bartMachine}}

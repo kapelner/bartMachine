@@ -1,6 +1,46 @@
 # bartMachine 2.2.0
 
-In development.
+In development. Fits take half to four fifths of the time of 2.1.0 and need less memory. New options, all off by default, learn which predictors matter, sample `k`, start the chains from good trees, split factors into
+sets of levels and search for hyperparameters. One selection rule is corrected.
+
+## New options
+
+* `bartMachine(sparse = TRUE)` learns which predictors matter, with Linero's (2018) sparse Dirichlet prior: with 5 useful predictors of 200 or 500 the RMSE was 33% and 39% lower, and no higher where all matter.
+* `bartMachine(factor_orders = 30)` lets splits separate random subsets of a factor's levels instead of one level from the others. With 200 levels the RMSE was about 40% lower, with few levels about the same.
+* `bartMachineCV()` has three searches next to the grid: `search = "random"`, `"halving"` (successive halving) and `"bayesopt"` (Bayesian optimization). The values
+  given for the hyperparameters are then the ends of ranges, `search_budget` is the work in settings, and `cv_trials` in the result has every trial. Within the default
+  ranges they choose no better than the grid; they help when `alpha_cvs` or wider ranges are searched too (see the help page).
+* `bartMachine(sample_k = TRUE)` draws `k` in every iteration instead of fixing it. On real classification data this lowered the Brier score by 11% (50 trees) and 17% (200 trees), about as
+  much as `bartMachineCV()` does, in 2% to 9% of its time; for regression it makes little difference.
+* `bartMachine(num_warm_start = 5)` draws the trees of the first 5 burn-in iterations from the root down (He and Hahn 2023), which helps where the default burn-in is too short, as with very many predictors.
+* `bartMachineCV()`: `cv_chain_share` shortens the chains of the models that only compare settings.
+* `cov_importance_test()` and `linearity_test()`: with `stop_alpha`, the test ends as soon as it cannot reject at that level any more (Besag and Clifford 1991).
+
+## Corrections
+
+* The Global SE procedure of `var_selection_by_permute()` and `var_selection_by_permute_cv()` is an exact permutation test now. Before, it could select useless variables
+  far more often than `alpha` says (with 100 of them and 100 permutations in about 12% of the cases at `alpha = 0.05`, with 19 permutations in most), and found hardly any useful variable when others
+  were almost never split on. Its selections change.
+
+## Speed
+
+* `bartMachineCV()` fits the pairs of `nu` and `q` in `nu_q_cvs` together where it can, by reweighting the draws of one of them: the default grid for regression takes about
+  half the time. `share_models = FALSE` builds models for every setting as before.
+* Fits need about a third less memory, and `cov_importance_test()` far less (30,000 x 200 on 6 cores: 0.1 GB instead of 1.1 GB above the data, and 1 s instead of 31 s).
+* Fits take 0.58 to 0.79 of the time of 2.1.0 on one thread, data with ties (integers, rounded values, factors) 0.47, and 0.12 with 1,000 such predictors. Folds and permuted data no longer need their predictors sorted again.
+* With many records and predictors, the error variance is estimated about 4 times as fast with 6 cores, and the predictors are sorted once instead of twice.
+* `predict()` for regression is 3 to 5 times as fast. Predictions and fits of classification models take 10% to 30% less time.
+* `get_projection_weights()` is 8 to 24 times, `bart_machine_convergence_diagnostics()` 4 times as fast.
+* `pd_plot()` is about 6 times as fast for thousands of rows.
+* Tests with permuted responses or covariates estimate the error variance without a new regression for each.
+
+## Changes in results
+
+* With a fixed seed, fits differ from 2.1.0 in the last digits, and for classification, with interaction constraints, and for data in which some values of every predictor are tied (such as the dummies of factors) they are other
+  draws from the same posterior. In return they no longer depend on the mathematical library of the platform or on the processor.
+* `calc_prediction_intervals()` computes the exact quantiles of the posterior predictive distribution by default, instead of those of 1000 simulated responses per row, whose ends were off by about 2% of the width. With
+  `num_draws_per_row = 1000` it simulates as before.
+* The out-of-fold errors of `bartMachineCV()` for regression change slightly where pairs of `nu` and `q` share their models.
 
 # bartMachine 2.1.0
 

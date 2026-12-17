@@ -25,6 +25,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   s.dispersed_starts = in.ConsumeBool();
   s.cache_splits = in.ConsumeBool();
   s.change_any_node = in.ConsumeBool();
+  s.sample_k = in.ConsumeBool();
+  s.sparse = in.ConsumeBool();
+  s.num_warm_start = in.ConsumeIntegralInRange(0, 3);
   if (in.ConsumeBool()) {
     for (int j = 0; j < p; j++) {
       s.cov_split_prior.push_back(in.ConsumeFloatingPointInRange<double>(1e-3, 1e3));

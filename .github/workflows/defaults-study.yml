@@ -18,7 +18,7 @@
 # thin as a plain matrix dimension (16 x 2 x 2 x 2 x 2 = 256) would instead put thin 4's 10000 units in one job, about
 # 6 to 6.5 hours for the slowest (10000 / 5500 x 3.5 hours).
 #
-# By hand only; it never opens a pull request. The report is the defaults-report artifact and the run's summary.
+# By hand only; it never opens a pull request. The report is the report-defaults artifact and the run's summary.
 on:
   workflow_dispatch:
     inputs:
@@ -125,7 +125,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: defaults-report
+          # not "defaults-...": the report job downloads defaults-*, and on a rerun of failed shards it would also
+          # read this artifact's defaults-report.csv
+          name: report-defaults
           path: |
             defaults-report.md
             defaults-report.csv

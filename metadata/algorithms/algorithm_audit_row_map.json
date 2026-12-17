@@ -63,6 +63,7 @@
   "bartMachine/R/bart_tree_illustrations.R": "drawings of trees",
   "bartMachine/R/data.R": "documentation of data",
   "bartMachine/R/ggplot_globals.R": "names for R CMD check",
-  "bartMachine/R/zzz.R": "package hooks"
+  "bartMachine/R/zzz.R": "package hooks",
+  "bartMachine/src/bart_search.h": "declarations"
  }
 }

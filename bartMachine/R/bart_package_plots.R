@@ -765,6 +765,7 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 #' Invisibly, returns a list with the following components:
 #' \item{avg_var_props}{The average variable inclusion proportions for each variable\cr (across \code{num_replicates})}
 #' \item{sd_var_props}{The standard deviation of the variable inclusion proportions for each variable (across \code{num_replicates})}
+#' \item{split_probs}{If \code{bart_machine} was built with \code{sparse = TRUE}: the posterior means of the split probabilities of each variable in this model, in the same order}
 #'
 #' @references
 #' Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
@@ -880,7 +881,11 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 		}
 		plot_obj = p
 	}
-	invisible(list(avg_var_props = avg_var_props, sd_var_props = sd_var_props, plot = plot_obj))	
+	out = list(avg_var_props = avg_var_props, sd_var_props = sd_var_props, plot = plot_obj)
+	if (!is.null(bart_machine$fit$split_probs)){
+		out$split_probs = bart_machine$fit$split_probs[names(avg_var_props)]
+	}
+	invisible(out)
 }
 
 ##user function calling private plotting methods

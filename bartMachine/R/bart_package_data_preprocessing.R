@@ -37,15 +37,15 @@ dummify_data = function(data){
 }
 
 ##private function that handles all pre-processing (dummification, missing data, etc.)
-pre_process_training_data = function(data, use_missing_data_dummies_as_covars = FALSE){
-	data_to_model_matrix(data, use_missing_data_dummies_as_covars)
+pre_process_training_data = function(data, use_missing_data_dummies_as_covars = FALSE, factor_orders = 0L){
+	data_to_model_matrix(data, use_missing_data_dummies_as_covars, factor_orders = factor_orders)
 }
 
 ##private: the numeric matrix of a data frame, built in C++: the numeric columns, then the dummies of the factors (and character
 ##columns), then those of the missing values if asked for. With features (the columns the trees split on) it has these columns;
 ##ignored then names the columns of the data that are not among them. data_column is the number (0-based) of the column of the data
 ##behind each column of the matrix.
-data_to_model_matrix = function(data, missing_dummies, features = NULL){
+data_to_model_matrix = function(data, missing_dummies, features = NULL, factor_orders = 0L){
 	if (any(vapply(data, function(column) length(dim(column)) == 2, NA))){ #a matrix as a column of the data frame
 		data = do.call(data.frame, c(as.list(data), list(check.names = FALSE)))
 	}
@@ -56,7 +56,7 @@ data_to_model_matrix = function(data, missing_dummies, features = NULL){
 		}
 		list(name = names(data)[j], values = unclass(column), levels = if (is.factor(column)) levels(column) else NULL)
 	})
-	m = bart_model_matrix_cpp(columns, nrow(data), missing_dummies, features)
+	m = bart_model_matrix_cpp(columns, nrow(data), missing_dummies, features, as.integer(factor_orders))
 	dimnames(m$data) = list(if (.row_names_info(data) > 0) row.names(data) else NULL, m$names)
 	m
 }

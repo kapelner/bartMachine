@@ -1,6 +1,8 @@
 #include "bart_core.h"
 #include "bart_diagnostics.h"
 
+#include "bart_elementary.h"
+#include "bart_kernels.h"
 #include "bart_math.h"
 #include "bart_parallel.h"
 
@@ -55,8 +57,29 @@ Draws split(const Draws& d) {
   return out;
 }
 
+// The normal score of a rank among so many numbers. Every quantity of a model has the same number of draws, so the scores are kept for the next one
+class NormalScores {
+ public:
+  double of(double rank, std::size_t total) {
+    if (total != total_) {
+      total_ = total;
+      scores_.assign(2 * total + 1, NaN);
+    }
+    double& score = scores_[static_cast<std::size_t>(2 * rank)];  // ranks of ties can be halves
+    if (std::isnan(score)) {
+      score = normal_quantile_exact((rank - 0.375) / (static_cast<double>(total) + 0.25));
+    }
+    return score;
+  }
+
+ private:
+  std::size_t total_ = 0;
+  std::vector<double> scores_;
+};
+
 // Normal scores of the ranks (ties get their average) of all draws together
 Draws rank_normalize(const Draws& d) {
+  thread_local NormalScores scores;
   const std::size_t total = d.x.size();
   std::vector<std::size_t> order(total);
   std::iota(order.begin(), order.end(), std::size_t{0});
@@ -68,7 +91,7 @@ Draws rank_normalize(const Draws& d) {
       end++;
     }
     const double rank = (static_cast<double>(first) + 1 + static_cast<double>(end)) / 2;
-    const double score = normal_quantile_exact((rank - 0.375) / (static_cast<double>(total) + 0.25));
+    const double score = scores.of(rank, total);
     for (std::size_t i = first; i < end; i++) {
       out.x[order[i]] = score;
     }
@@ -104,19 +127,29 @@ double effective_size(const Draws& d) {
       centered[static_cast<std::size_t>(c) * n + i] -= means[c];
     }
   }
-  // the average over the chains of the autocovariance at a lag; only as many lags as needed are computed
+  // the averages over the chains of the autocovariances at lags 0, 1, ...; only as many as needed are computed, 4 at a time
+  std::vector<double> autocovariances;
   const auto autocovariance = [&](int lag) {
-    check_for_interrupt();
-    double sum = 0;
-    for (int c = 0; c < d.chains; c++) {
-      const double* x = centered.data() + static_cast<std::size_t>(c) * n;
-      double of_chain = 0;
-      for (int i = 0; i + lag < n; i++) {
-        of_chain += x[i] * x[i + lag];
+    while (static_cast<int>(autocovariances.size()) <= lag) {
+      check_for_interrupt();
+      const int first = static_cast<int>(autocovariances.size()), together = std::max(0, n - first - 3);
+      double sums[4] = {0, 0, 0, 0};
+      for (int c = 0; c < d.chains; c++) {
+        const double* x = centered.data() + static_cast<std::size_t>(c) * n;
+        double of_chain[4];
+        kernels().dot_4(x + first, 1, x, together, of_chain);
+        for (int l = 0; l < 4; l++) {
+          for (int i = together; i + first + l < n; i++) {
+            of_chain[l] += x[i] * x[i + first + l];
+          }
+          sums[l] += of_chain[l] / n;
+        }
       }
-      sum += of_chain / n;
+      for (const double sum : sums) {
+        autocovariances.push_back(sum / d.chains);
+      }
     }
-    return sum / d.chains;
+    return autocovariances[lag];
   };
   const double mean_var = autocovariance(0) * n / (n - 1);
   double var_plus = mean_var * (n - 1) / n;
@@ -149,7 +182,7 @@ double effective_size(const Draws& d) {
   }
   const double size = static_cast<double>(d.chains) * n;
   const double sum = std::accumulate(rho.begin(), rho.begin() + std::max(max_t, 1), 0.0);
-  const double tau = std::max(-1 + 2 * sum + rho[max_t], 1 / std::log10(size));
+  const double tau = std::max(-1 + 2 * sum + rho[max_t], 1 / portable_log10(size));
   return size / tau;
 }
 
@@ -173,19 +206,20 @@ double spectrum_at_zero(const std::vector<double>& x) {
   if (std::sqrt(variance_of(residuals)) <= 1.5e-8) {
     return 0;
   }
-  const int max_order = std::min(n - 1, static_cast<int>(std::floor(10 * std::log10(n))));
-  std::vector<double> r(max_order + 1, 0.0);
+  const int max_order = std::min(n - 1, static_cast<int>(std::floor(10 * portable_log10(n))));
+  std::vector<double> r(max_order + 1, 0.0), centered(n);
+  for (int i = 0; i < n; i++) {
+    centered[i] = x[i] - mean;
+  }
   for (int lag = 0; lag <= max_order; lag++) {
-    for (int i = 0; i + lag < n; i++) {
-      r[lag] += (x[i] - mean) * (x[i + lag] - mean) / n;
-    }
+    r[lag] = kernels().dot(centered.data(), centered.data() + lag, n - lag) / n;
   }
   if (!(r[0] > 0)) {
     return NaN;
   }
   // Durbin and Levinson's recursion, keeping the best model so far
   std::vector<double> ar, best_ar;
-  double variance = r[0], best_variance = r[0], best_aic = n * std::log(r[0]) + 2;
+  double variance = r[0], best_variance = r[0], best_aic = n * portable_log(r[0]) + 2;
   for (int order = 1; order <= max_order; order++) {
     double next = r[order];
     for (int j = 0; j < order - 1; j++) {
@@ -199,7 +233,7 @@ double spectrum_at_zero(const std::vector<double>& x) {
     updated[order - 1] = next;
     ar = updated;
     variance *= 1 - next * next;
-    const double aic = n * std::log(variance) + 2 * order + 2;
+    const double aic = n * portable_log(variance) + 2 * order + 2;
     if (aic < best_aic) {
       best_aic = aic;
       best_ar = ar;
@@ -282,7 +316,7 @@ ClassificationErrors classification_errors(const double* y, const double* prob, 
     e.counts[y[i] == 1 ? 0 : 1][prob[i] > prob_rule ? 0 : 1]++;
     squares += (prob[i] - y[i]) * (prob[i] - y[i]);
     const double p = std::min(std::max(prob[i], 1e-15), 1 - 1e-15);
-    logs += y[i] * std::log(p) + (1 - y[i]) * std::log(1 - p);
+    logs += y[i] * portable_log(p) + (1 - y[i]) * portable_log(1 - p);
   }
   e.misclassified = (e.counts[0][1] + e.counts[1][0]) / static_cast<double>(n);
   e.brier = squares / n;

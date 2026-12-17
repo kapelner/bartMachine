@@ -1,5 +1,5 @@
 // A minimal Python module made with pybind11 directly on the C++ interface (bindings/cpp/bart.hpp), to test that it can be bound that way. It
-// is a start for the Python package of 4.0.0, not that package.
+// is a start for the Python package planned under 2.5.0, not that package.
 #include "bart.hpp"
 
 #include <pybind11/functional.h>

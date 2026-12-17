@@ -1,5 +1,6 @@
 #include "bart_core.h"
 
+#include "bart_math.h"
 #include "bart_refits.h"
 #include "bart_rng.h"
 
@@ -133,7 +134,12 @@ TEST_CASE("the rules of variable selection on a small example") {
   CHECK(s.chosen[0] == std::vector<int>{0});
   CHECK(s.chosen[1] == std::vector<int>{0});
   CHECK(s.chosen[2] == std::vector<int>{0});
-  CHECK(s.global_se_constant == Catch::Approx(0.1 / std::sqrt(0.02 / 3)));
+  // the first permutation, 0.4 and 0.6, has the largest standardized value: 0.6 against the other four rows of its column. Their standard deviation
+  // is below the floor, that of all five, which is the same for both columns
+  const double all_rows[] = {0.3, 0.6, 0.5, 0.4, 0.5}, others[] = {0.3, 0.5, 0.4, 0.5};
+  CHECK(s.se_floor == Catch::Approx(std::sqrt(bart::sample_variance(all_rows, 5))));
+  CHECK(bart::sample_variance(others, 4) < s.se_floor * s.se_floor);
+  CHECK(s.global_se_constant == Catch::Approx((0.6 - 0.425) / s.se_floor));
   // a smaller alpha would need more permutations
   const bart::Selection none = bart::select_variables(props, 3, 0.05);
   CHECK((none.chosen[0].empty() && none.chosen[1].empty() && none.chosen[2].empty()));
@@ -193,6 +199,22 @@ TEST_CASE("permuted predictors") {
     const bart::ModelSpec s = spec(d, classes, 2);
     const std::vector<double> useful = bart::permuted_fit(s, d, {0}, 4, 0.5, 1, SILENT), useless = bart::permuted_fit(s, d, {1, 2, 3}, 4, 0.5, 4, SILENT);
     CHECK(useful == bart::permuted_fit(s, d, {0}, 4, 0.5, 4, SILENT));
+    // stopping early keeps the permutations up to the one that decides, on any number of threads
+    const std::vector<double> all = bart::permuted_fit(s, d, {1, 2, 3}, 30, 0.5, 4, SILENT);
+    std::vector<double> sorted = all;
+    std::sort(sorted.begin(), sorted.end());
+    const double limit = sorted[15];
+    for (const int stop_after : {1, 3, 8}) {
+      int count = 0, last = 0;
+      while (count < stop_after) {
+        count += (classes ? all[last] <= limit : all[last] >= limit) ? 1 : 0;
+        last++;
+      }
+      for (const int threads : {1, 2, 5}) {
+        CHECK(bart::permuted_fit(s, d, {1, 2, 3}, 30, 0.5, threads, SILENT, stop_after, limit) == std::vector<double>(all.begin(), all.begin() + last));
+      }
+    }
+    CHECK(bart::permuted_fit(s, d, {1, 2, 3}, 30, 0.5, 3, SILENT, 31, limit) == all);
     // the rows of all columns are permuted together, so the order in which the columns are given does not matter
     CHECK(useless == bart::permuted_fit(s, d, {3, 1, 2}, 4, 0.5, 4, SILENT));
     if (classes) {
@@ -223,4 +245,51 @@ TEST_CASE("cross-validation over a grid gives what each point gives by itself") 
       CHECK(std::sqrt(sse / 100) < 0.6);
     }
   }
+}
+
+TEST_CASE("draws of sigma^2 reweighted to another prior are draws under that prior") {
+  // sigma^2 given 30 residuals with sum of squares 12, under nu lambda / chi^2_nu: the posterior is inverse gamma, whose mean is known
+  const bart::SigsqPrior from{3, 0.6}, to{10, 5};
+  bart::Rng rng(4);
+  std::vector<double> draws(200000), weights;
+  for (double& v : draws) {
+    v = rng.inverse_gamma((from.nu + 30) / 2, 2 / (12 + from.nu_lambda));
+  }
+  const double share = bart::reweight_sigsq_prior(draws, from, to, weights);
+  CHECK((share > 0.3 && share < 0.99));
+  double mean = 0, sum = 0;
+  for (std::size_t g = 0; g < draws.size(); g++) {
+    mean += weights[g] * draws[g];
+    sum += weights[g];
+  }
+  CHECK(sum == Catch::Approx(1));
+  CHECK(mean == Catch::Approx((12 + to.nu_lambda) / (30 + to.nu - 2)).epsilon(0.01));
+  CHECK(bart::reweight_sigsq_prior(draws, from, from, weights) == Catch::Approx(1));
+  CHECK(bart::reweight_sigsq_prior(draws, from, {3, 1e4}, weights) < 0.01);
+}
+
+TEST_CASE("cross-validation shares models between priors of sigma^2 where the draws allow it") {
+  const bart::TrainingData d = data(200, 3, false);
+  bart::ModelSpec s = spec(d, false, 1, 400);
+  const std::vector<int> fold = bart::random_folds(200, 4, 7);
+  const std::vector<bart::GridPoint> grid = {{2, 3, bart::chisq_quantile(0.1, 3), 0.95, 10}, {2, 3, bart::chisq_quantile(0.01, 3), 0.95, 10},
+                                             {2, 10, bart::chisq_quantile(0.25, 10), 0.95, 10}, {3, 3, bart::chisq_quantile(0.1, 3), 0.95, 5}};
+  int num_models = 0;
+  const auto count = [&](int done) { num_models = done; };
+  const std::vector<double> own = bart::cross_validate(s, d, fold, 4, grid, 4, count, 2);
+  CHECK(num_models == 16);
+  const std::vector<double> shared = bart::cross_validate(s, d, fold, 4, grid, 4, count, 0);
+  CHECK(num_models == 8);
+  CHECK(shared == bart::cross_validate(s, d, fold, 4, grid, 1, SILENT, 0));
+  const auto rmse = [&](const std::vector<double>& y_hat, int g) { return bart::loss_of(bart::Loss::rmse, d.y.data(), &y_hat[g * 200], 200, 0.5); };
+  // the point with the middle prior and the one without others have their own model, the same as before
+  CHECK(std::equal(own.begin(), own.begin() + 200, shared.begin()));
+  CHECK(std::equal(own.begin() + 600, own.end(), shared.begin() + 600));
+  for (int g = 1; g < 3; g++) {
+    CHECK(rmse(shared, g) != rmse(own, g));
+    CHECK(rmse(shared, g) == Catch::Approx(rmse(own, g)).epsilon(0.05));
+  }
+  // an impossible demand on the draws makes every point get its own model after all
+  CHECK(bart::cross_validate(s, d, fold, 4, grid, 4, count, 1) == own);
+  CHECK(num_models == 16);
 }

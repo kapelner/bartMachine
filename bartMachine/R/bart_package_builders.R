@@ -35,6 +35,10 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		thin = 1L,
 		num_cuts = NULL,
 		change_any_node = FALSE,
+		sample_k = FALSE,
+		num_warm_start = 0L,
+		sparse = FALSE,
+		factor_orders = 0L,
 		...){
   accept_old_names(list(...))
 
@@ -73,6 +77,10 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
   assert_count(thin, positive = TRUE)
   assert_int(num_cuts, lower = 1, upper = 1e6, null.ok = TRUE)
   assert_flag(change_any_node)
+  assert_flag(sample_k)
+  assert_flag(sparse)
+  assert_int(factor_orders, lower = 0)
+  assert_int(num_warm_start, lower = 0, upper = num_burn_in)
   #settings that only meant something to the Java engine of 1.x: a warning once per session
   warn_ignored_settings(list(use_xoshiro = use_xoshiro, debug_log = debug_log))
 
@@ -184,7 +192,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		cat("bartMachine before preprocess...\n")
 	}
 	
-	pre_process_obj = pre_process_training_data(X, missing_indicators)
+	pre_process_obj = pre_process_training_data(X, missing_indicators, factor_orders)
 	model_matrix_training_data = cbind(pre_process_obj$data, y_remaining)
 	p = ncol(model_matrix_training_data) - 1 # we subtract one because we tacked on the response as the last column
 	if (verbose){
@@ -245,7 +253,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		#the estimate on the scale of the transformed response; a sig_sq_est the user passes is on the scale of y
 		#(as the sig_sq_est of a model is), so it is transformed with this y's range
 		sample_var_y = bart_prior_variance_cpp(unname(model_matrix_training_data[, seq_len(p), drop = FALSE]), as.double(y),
-				list(s_sq_y = s_sq_y, impute = impute_for_lm, sig_sq_est = sig_sq_est))
+				list(s_sq_y = s_sq_y, impute = impute_for_lm, sig_sq_est = sig_sq_est), as.integer(bart_machine_num_cores()))
 		if (!sig_sq_est_given){
 			sig_sq_est = sample_var_y * (max(y) - min(y))^2
 		}
@@ -290,7 +298,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			num_iterations_after_burn_in = num_samples, alpha = alpha, beta = beta, k = k, q = q, nu = nu,
 			mh_prob_steps = mh_prob_steps, cov_prior_vec = cov_prior_vec, interaction_constraints = interaction_constraints,
 			num_chains = if (chains_follow_cores) NULL else num_chains, thin = thin, num_cuts = num_cuts, dispersed_starts = dispersed_starts,
-			change_any_node = change_any_node, mem_cache_for_speed = mem_cache_for_speed, seed = seed),
+			change_any_node = change_any_node, sample_k = sample_k, num_warm_start = num_warm_start, sparse = sparse, mem_cache_for_speed = mem_cache_for_speed, seed = seed),
 		pre_process_obj, pred_type == "classification", sample_var_y, as.integer(num_cores))
 	cov_prior_vec = engine_settings$cov_split_prior
 	interaction_constraints = engine_settings$interaction_groups #by column of the model matrix from here on
@@ -332,6 +340,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		fit = bart_build_cpp(unname(model_matrix_training_data[, seq_len(p), drop = FALSE]), as.double(y_remaining), engine_settings, as.integer(num_cores), run_in_sample, verbose)
 		#identifies the fit in the cache of predictions; a copy or a reloaded model has the same trees and so the same id
 		fit$id = bart_fresh_id_cpp()
+		if (sparse){
+			names(fit$split_probs) = colnames(model_matrix_training_data)[seq_len(p)]
+		}
 	}
 	
 	#now once it's done, let's extract things that are related to diagnosing the build of the BART model
@@ -356,6 +367,10 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			thin = as.integer(thin),
 			num_cuts = if (is.null(num_cuts)) NULL else as.integer(num_cuts),
 			change_any_node = change_any_node,
+			sample_k = sample_k,
+			num_warm_start = as.integer(num_warm_start),
+			sparse = sparse,
+			factor_orders = as.integer(factor_orders),
 			num_trees = num_trees,
 			num_burn_in = num_burn_in,
 			num_iterations_after_burn_in = num_samples, 
@@ -468,14 +483,19 @@ prior_variance_settings = function(bart_machine){
 }
 
 ##the model's own settings, with the number of chains that a new build would have: the one the user set, otherwise one per core
-##or, with one_chain, one
-refit_settings = function(bart_machine, one_chain = FALSE, num_trees = NULL){
+##or, with one_chain, one; chain_share: the share of its burn-in and of its kept draws
+refit_settings = function(bart_machine, one_chain = FALSE, num_trees = NULL, chain_share = 1){
 	settings = bart_machine$engine_settings
 	if (!isFALSE(bart_machine$chains_follow_cores)){
 		settings$num_chains = if (one_chain) 1L else as.integer(bart_machine_num_cores())
 	}
 	if (!is.null(num_trees)){
 		settings$num_trees = as.integer(num_trees)
+	}
+	#shorter chains, but never fewer than 20 draws of each (or than the user asked for)
+	if (chain_share < 1){
+		settings$num_burn_in = as.integer(round(settings$num_burn_in * chain_share))
+		settings$num_samples = as.integer(max(round(settings$num_samples * chain_share), min(settings$num_samples, 20 * settings$num_chains)))
 	}
 	settings
 }
@@ -507,7 +527,11 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		num_chains = NULL,
 		dispersed_starts = FALSE,
 		thin = 1L,
-		alpha_cvs = c(0.95)){
+		alpha_cvs = c(0.95),
+		search = "grid",
+		search_budget = NULL,
+		cv_chain_share = 1,
+		share_models = TRUE){
   dots = accept_old_names(list(...), pass_on = TRUE)
 	
   # Validate arguments
@@ -525,6 +549,16 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
   assert_int(num_chains, lower = 1, null.ok = TRUE)
   assert_flag(dispersed_starts)
   assert_count(thin, positive = TRUE)
+  assert_choice(search, c("grid", "random", "halving", "bayesopt"))
+  assert_count(search_budget, positive = TRUE, null.ok = TRUE)
+  assert_number(cv_chain_share, upper = 1)
+  assert_flag(share_models)
+  if (cv_chain_share <= 0){
+    stop("\"cv_chain_share\" must be above 0 and at most 1.", call. = FALSE)
+  }
+  if (search == "grid" && !is.null(search_budget)){
+    stop("\"search_budget\" is for search = \"random\", \"halving\" or \"bayesopt\": a grid search tries every point of its grid.", call. = FALSE)
+  }
   #alpha is cross-validated over alpha_cvs, so it cannot also go to every model through ...
   alpha_resolved = resolve_alpha_cvs(alpha_cvs, alpha_cvs_given = !missing(alpha_cvs), dots = dots)
   alpha_cvs = alpha_resolved$alpha_cvs
@@ -555,6 +589,9 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		stop("Your response must be either numeric, an integer or a factor with two levels.\n")
 	}
 	
+	if (is.null(k_cvs) && isTRUE(dots$sample_k)){ #every model finds its own k
+		k_cvs = 2
+	}
 	if (pred_type == "classification"){
 		if (!is.null(nu_q_cvs)){
 			stop("For classification, \"nu_q_cvs\" must be set to NULL (the default).")
@@ -585,16 +622,29 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		paste0("  bartMachine CV ", what, ": k: ", grid$k[g], if (pred_type == "regression") paste0(" nu, q: ", grid$nu[g], ", ", grid$q[g]), " m: ",
 			grid$num_trees[g], if (length(alpha_cvs) > 1) paste0(" alpha: ", grid$alpha[g]), " \n")
 	}
-	if (verbose){
-		cat(paste0(vapply(seq_len(nrow(grid)), describe, "", what = "try"), collapse = ""))
-	}
 	more_args = c(list(use_xoshiro = use_xoshiro, num_chains = num_chains, dispersed_starts = dispersed_starts, thin = thin), dots)
-	cv = cross_validate_grid(X, y, folds_vec, grid, more_args, verbose)
+	trials = NULL
+	if (search != "grid"){ #the values given are the ends of the ranges, and the grid that they would make is the default budget
+		budget = if (is.null(search_budget)) nrow(grid) else as.integer(search_budget)
+		if (verbose){
+			cat(paste0("  bartMachine CV searches (", search, ") with the work of ", budget, " settings\n"))
+		}
+		trials = search_hyperparameters(X, y, folds_vec, grid, search, budget, if (pred_type == "regression") "rmse" else loss_function, more_args, verbose,
+			cv_chain_share, share_models)
+		#every setting once, with the error from its longest chains
+		grid = trials[order(-trials$share, trials$round), ]
+		grid = grid[!duplicated(grid[, c("k", "nu", "q", "num_trees", "alpha")]), ]
+	} else {
+		if (verbose){
+			cat(paste0(vapply(seq_len(nrow(grid)), describe, "", what = "try"), collapse = ""))
+		}
+		cv = cross_validate_grid(X, y, folds_vec, grid, more_args, verbose, cv_chain_share, share_models)
+	}
 	if (verbose){
 		cat("\n")
 	}
 	#out-of-fold error: RMSE for regression, the chosen loss_function for classification
-	oos_errors = vapply(seq_len(nrow(grid)), function(g){
+	oos_errors = if (!is.null(trials)) grid$oos_error else vapply(seq_len(nrow(grid)), function(g){
 		results = out_of_fold_results(cv$template, y, cv$y_hat[, g], folds_vec)
 		if (pred_type == "regression"){
 			results$rmse
@@ -602,7 +652,9 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 			switch(loss_function, Brier = results$brier_score, Log = results$log_loss, misclassification = results$misclassification_error)
 		}
 	}, 0)
-	best = which.min(oos_errors)
+	#only settings whose chains had their full length can win
+	full_length = if (is.null(trials)) rep(TRUE, nrow(grid)) else grid$share == 1
+	best = which.min(ifelse(full_length, oos_errors, NA))
 	if (length(best) == 0){
 		stop("The out-of-fold error is not defined for any of the hyperparameters tried.", call. = FALSE)
 	}
@@ -617,7 +669,8 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 	#their positions from before alpha_cvs existed
 	cv_stats = cbind(k = grid$k, nu = grid$nu, q = grid$q, num_trees = grid$num_trees, oos_error = oos_errors,
 		"% diff with lowest" = (oos_errors - oos_errors[best]) / oos_errors[best] * 100, alpha = grid$alpha)
-	bart_machine_cv$cv_stats = cv_stats[order(oos_errors), , drop = FALSE] #drop = FALSE keeps a one-row grid a matrix
+	bart_machine_cv$cv_stats = cv_stats[order(!full_length, oos_errors), , drop = FALSE] #drop = FALSE keeps a one-row grid a matrix
+	bart_machine_cv$cv_trials = trials #NULL for a grid, so not there
 	bart_machine_cv$cv_loss_function = if (pred_type == "regression") "rmse" else loss_function
 	bart_machine_cv$folds = folds_vec
 	bart_machine_cv

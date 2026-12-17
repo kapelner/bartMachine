@@ -286,7 +286,7 @@ The findings come from research agents that read papers and documentation. **The
 - **Now:** Residuals, response and running total are double precision.
 - **Claimed gain:** dbarts: 1.10x (Ryzen 3700X) and 1.17x (M1 Max) with one thread, 1.30x and 1.19x with 4 chains, all at n = 1e6. faststochtree: about 1.5x at n = 50,000 for changing everything from double to float in an unoptimized version.
 - **Trade-offs:** Breaks the rule that accuracy is at least as good: dbarts estimates a relative RMS drift of 7.9e-8 times the square root of the number of sweeps. It found no detectable bias in RMSE, coverage or sigma, but checked only Gaussian responses and offers the option only there. The measured gain of dbarts is at sizes far above bartMachine's usual ones.
-- **Suggested action:** Do not adopt now. Reconsider only as an opt-in for very large n, for example with the GPU backend of 3.1.0, after the exact changes above.
+- **Suggested action:** Do not adopt now. Reconsider only as an opt-in for very large n, for example with the GPU backend of 2.5.0, after the exact changes above.
 - Applies at bartMachine's sizes: unknown; keeps the results' distribution: no; confidence: medium
 - **Sources:** https://raw.githubusercontent.com/vdorie/dbarts/main/docs/design/reduced-precision-storage.md https://raw.githubusercontent.com/vdorie/dbarts/main/inst/NEWS.Rd https://andrewherren.github.io/posts/2026-04-23-bart-laptop/ https://arxiv.org/html/2410.23244v3 https://doi.org/10.48550/arXiv.2410.23244
 

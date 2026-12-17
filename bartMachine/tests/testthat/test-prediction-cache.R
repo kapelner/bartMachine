@@ -48,8 +48,9 @@ from_scratch <- function(m, X, classification = FALSE) {
 with_cache <- function(m, X, classification = FALSE) {
   bartMachine:::clear_prediction_cache()
   out <- list(mean = predict(m, X, verbose = FALSE))
-  expect_gt(cached_entries(m), 0)
+  expect_equal(cached_entries(m) > 0, classification) #for regression the mean needs no draws
   out$posterior <- bart_machine_get_posterior(m, X)$y_hat_posterior_samples
+  expect_gt(cached_entries(m), 0)
   out$credible <- calc_credible_intervals(m, X)
   if (classification) {
     out$class <- predict(m, X, type = "class", verbose = FALSE)
@@ -135,7 +136,7 @@ test_that("a cache hit is identical for any number of cores", {
 test_that("the R cache does not keep the model alive and the posterior can be released", {
   m <- cache_fit()
   X <- new_rows()
-  predict(m, X, verbose = FALSE)
+  calc_credible_intervals(m, X)
   # the cache is keyed on the model's identifier, not the model object
   expect_false(any(vapply(as.list(pred_cache()), function(v) inherits(v, "bartMachine") || is.list(v) && !is.data.frame(v), NA)))
   expect_identical(pred_cache()$model_id, m$fit$id)
@@ -145,9 +146,9 @@ test_that("the R cache does not keep the model alive and the posterior can be re
   bartMachine:::clear_prediction_cache()
   expect_equal(cached_entries(m), 0)
   expect_null(pred_cache()$processed_data)
-  # predictions on new data replace (not add to) the cached posterior
-  predict(m, X, verbose = FALSE)
-  predict(m, X[1:3, ], verbose = FALSE)
+  # what is computed for new data replaces (is not added to) the cached posterior
+  calc_credible_intervals(m, X)
+  calc_credible_intervals(m, X[1:3, ])
   expect_equal(cached_entries(m), 3 * 50)
 })
 

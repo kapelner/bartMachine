@@ -15,7 +15,8 @@ VIOLATIONS = {
                             ("rcpp_bart.cpp", "void g() { bart::parallel_blocks(1, 1, [] { return [](int) { Rcpp::stop(\"no\"); }; }); }")],
     "check_thread_determinism.py": [("bart_rng.cpp", "#include <random>"), ("bart_chain.cpp", "std::shuffle(a, b, c);"),
                                     ("bart_math.cpp", "int t = omp_get_thread_num();"), ("bart_jobs.cpp", "std::atomic<double> total;"),
-                                    ("bart_parallel.h", "#pragma omp parallel for reduction(+ : total)")],
+                                    ("bart_parallel.h", "#pragma omp parallel for reduction(+ : total)"),
+                                    ("bart_chain.cpp", "double f(double x) { return std::exp(x); }"), ("bart_math.cpp", "double g(double x) { return std::pow(x, 2); }")],
 }
 failures = 0
 

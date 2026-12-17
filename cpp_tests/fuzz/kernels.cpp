@@ -94,8 +94,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::vector<double> first;
   std::vector<std::int64_t> first_masks;
   for (const bart::Kernels& k : versions) {
-    std::vector<double> total = start, r(n + offset, 0.0), sums = block;
-    k.next_residuals(n, y.data() + offset, total.data() + offset, r.data() + offset, fit_in, fit_out);
+    std::vector<double> total = start, r = y, sums = block;
+    k.next_residuals(n, r.data() + offset, fit_in, fit_out);
     std::vector<double> result = {k.sum(y.data() + offset, n), k.sum_at(y.data() + offset, at.data(), n), k.sum_of_squares(y.data() + offset, n)};
     result.insert(result.end(), total.begin(), total.end());
     result.insert(result.end(), r.begin(), r.end());
@@ -106,7 +106,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     k.add_block(sums.data(), out_value[0], mask.data());
     result.insert(result.end(), sums.begin(), sums.end());
     std::vector<double> tree_sums = block;
-    k.add_ranked_tree(splits.data(), num_splits, leaf_values.data(), num_splits + 1, codes.data(), tree_sums.data());
+    std::uint16_t label[bart::BLOCK];
+    k.label_records(splits.data(), num_splits, codes.data(), label);
+    k.add_fit(bart::BLOCK, tree_sums.data(), {label, leaf_values.data(), num_splits + 1});
     result.insert(result.end(), tree_sums.begin(), tree_sums.end());
     if (first.empty()) {
       first = result;

@@ -1,6 +1,7 @@
 #include "bart_core.h"
 #include "bart_math.h"
 
+#include "bart_elementary.h"
 #include "bart_kernels.h"
 
 #include <algorithm>
@@ -17,21 +18,6 @@ double sample_variance(const double* x, int n) {
 }
 
 namespace {
-
-const double CODY_A[] = {2.2352520354606839287, 161.02823106855587881, 1067.6894854603709582, 18154.981253343561249,
-                         0.065682337918207449113};
-const double CODY_B[] = {47.20258190468824187, 976.09855173777669322, 10260.932208618978205, 45507.789335026729956};
-const double CODY_C[] = {0.39894151208813466764, 8.8831497943883759412, 93.506656132177855979, 597.27027639480026226,
-                         2494.5375852903726711,  6848.1904505362823326, 11602.651437647350124, 9842.7148383839780218,
-                         1.0765576773720192317e-8};
-const double CODY_D[] = {22.266688044328115691, 235.38790178262499861, 1519.377599407554805,  6485.558298266760755,
-                         18615.571640885098091, 34900.952721145977266, 38912.003286093271411, 19685.429676859990727};
-const double CODY_P[] = {0.21589853405795699,     0.1274011611602473639,  0.022235277870649807,
-                         0.001421619193227893466, 2.9112874951168792e-5,  0.02307344176494017303};
-const double CODY_Q[] = {1.28426009614491121, 0.468238212480865118, 0.0659881378689285515, 0.00378239633202758244,
-                         7.29751555083966205e-5};
-const double SQRT_32 = 5.656854249492380195206754896838;
-const double ONE_OVER_SQRT_2PI = 0.398942280401432677939946059934;
 
 double pnorm_cody(double x) {
   const double y = std::fabs(x);
@@ -75,7 +61,7 @@ double pnorm_cody(double x) {
   }
   head = std::trunc(y * 16) / 16.0;
   const double del = (y - head) * (y + head);
-  const double cum = std::exp(-head * head * 0.5) * std::exp(-del * 0.5) * temp;
+  const double cum = portable_exp(-head * head * 0.5) * portable_exp(-del * 0.5) * temp;
   return x > 0 ? 1 - cum : cum;
 }
 
@@ -114,12 +100,12 @@ double normal_quantile(double p) {
     return NaN;
   }
   if (p < 0.02425) {
-    const double q = std::sqrt(-2 * std::log(p));
+    const double q = std::sqrt(-2 * portable_log(p));
     return (((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5]) /
            ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1);
   }
   if (p > 1 - 0.02425) {
-    const double q = std::sqrt(-2 * std::log(1 - p));
+    const double q = std::sqrt(-2 * portable_log(1 - p));
     return -(((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5]) /
            ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1);
   }
@@ -135,10 +121,9 @@ double normal_quantile_exact(double p) {
   }
   const double tail = std::min(p, 1 - p);  // the lower one, where the distribution function has its full precision
   double x = normal_quantile(std::max(tail, 1e-300));
-  for (int step = 0; step < 3; step++) {  // Halley's method
-    const double error = (0.5 * std::erfc(-x / std::sqrt(2.0)) - tail) * std::sqrt(2 * 3.14159265358979323846) * std::exp(x * x / 2);
-    x -= error / (1 + x * error / 2);
-  }
+  // one step of Halley's method, which triples the number of correct digits: from a relative error of 1e-9 to one below that of a double
+  const double error = (pnorm_cody(x) - tail) * std::sqrt(2 * 3.14159265358979323846) * portable_exp(x * x / 2);
+  x -= error / (1 + x * error / 2);
   return p <= 0.5 ? x : -x;
 }
 
@@ -153,19 +138,21 @@ std::vector<double> zeta_minus_one() {
   const double bernoulli_over_factorial[] = {1.0 / 12, -1.0 / 720, 1.0 / 30240, -1.0 / 1209600, 1.0 / 47900160};
   std::vector<double> out(64, 0.0);
   for (int k = 2; k < 64; k++) {
-    double sum = std::pow(num_terms, 1 - k) / (k - 1) + 0.5 * std::pow(num_terms, -k);
+    double sum = portable_pow(num_terms, 1 - k) / (k - 1) + 0.5 * portable_pow(num_terms, -k);
     double rising = k;
     for (int j = 0; j < 5; j++) {
-      sum += bernoulli_over_factorial[j] * rising * std::pow(num_terms, -k - 2 * j - 1);
+      sum += bernoulli_over_factorial[j] * rising * portable_pow(num_terms, -k - 2 * j - 1);
       rising *= (k + 2.0 * j + 1) * (k + 2.0 * j + 2);
     }
     for (int n = num_terms - 1; n >= 2; n--) {
-      sum += std::pow(n, -k);
+      sum += portable_pow(n, -k);
     }
     out[k] = sum;
   }
   return out;
 }
+
+}  // namespace
 
 // log Gamma(x) for x > 0: Stirling's series (A&S 6.1.40) for x >= 15, otherwise the recurrence to [0.5, 1.5] and the power series
 // there (A&S 6.1.33), which keeps its precision at the zeros 1 and 2. (std::lgamma writes to a global variable.)
@@ -177,7 +164,7 @@ double log_gamma(double x) {
     for (int k = 7; k >= 0; k--) {
       series = series * inv * inv + coefficients[k];
     }
-    return (x - 0.5) * std::log(x) - x + 0.918938533204672741780329736406 + series * inv;
+    return (x - 0.5) * portable_log(x) - x + 0.918938533204672741780329736406 + series * inv;
   }
   double shift = 0;
   if (x > 1.5) {
@@ -186,9 +173,9 @@ double log_gamma(double x) {
       x -= 1;
       product *= x;
     }
-    shift = std::log(product);
+    shift = portable_log(product);
   } else if (x < 0.5) {
-    shift = -std::log(x);
+    shift = -portable_log(x);
     x += 1;
   }
   static const std::vector<double> zeta = zeta_minus_one();
@@ -202,10 +189,8 @@ double log_gamma(double x) {
     }
     power *= z;
   }
-  return shift - std::log1p(z) + z * (1 - EULER_GAMMA) + sum;
+  return shift - portable_log1p(z) + z * (1 - EULER_GAMMA) + sum;
 }
-
-}  // namespace
 
 // chi^2_nu is twice a Gamma(a = nu / 2), so log P(a, e^t) = log p is solved for t by Newton's method. P is the regularized lower
 // incomplete gamma function; its logarithm is increasing and concave in t, so the method converges from any start.
@@ -216,16 +201,16 @@ double chisq_quantile(double p, double nu) {
   if (p == 0 || p == 1) {
     return p == 0 ? 0 : INF;
   }
-  const double a = nu / 2, log_p = std::log(p), log_gamma_a = log_gamma(a), log_gamma_a1 = log_gamma(a + 1);
+  const double a = nu / 2, log_p = portable_log(p), log_gamma_a = log_gamma(a), log_gamma_a1 = log_gamma(a + 1);
   double t;
   if (a < 1) {
-    t = std::min((log_p + log_gamma_a1) / a, std::log(a + 1) + 2);  // P(a, y) is about y^a / Gamma(a + 1) for small y
+    t = std::min((log_p + log_gamma_a1) / a, portable_log(a + 1) + 2);  // P(a, y) is about y^a / Gamma(a + 1) for small y
   } else {
     const double c = 2 / (9 * nu), root = 1 - c + normal_quantile(p) * std::sqrt(c);  // Wilson and Hilferty's approximation
-    t = std::log((root > 0 ? nu * root * root * root : nu * 1e-3) / 2);
+    t = portable_log((root > 0 ? nu * root * root * root : nu * 1e-3) / 2);
   }
   for (int step = 0; step < 200; step++) {
-    const double y = std::exp(t), log_density = a * t - y - log_gamma_a;  // of t
+    const double y = portable_exp(t), log_density = a * t - y - log_gamma_a;  // of t
     double log_cdf;
     if (y < a + 1) {  // the power series, A&S 6.5.29
       double term = 1, sum = 1;
@@ -233,7 +218,7 @@ double chisq_quantile(double p, double nu) {
         term *= y / (a + n);
         sum += term;
       }
-      log_cdf = a * t - y - log_gamma_a1 + std::log(sum);
+      log_cdf = a * t - y - log_gamma_a1 + portable_log(sum);
     } else {  // the continued fraction of the upper tail, A&S 6.5.31, by Lentz's method
       const double tiny = 1e-300;
       double b = y + 1 - a, c = 1 / tiny, d = 1 / b, fraction = d;
@@ -249,9 +234,9 @@ double chisq_quantile(double p, double nu) {
           break;
         }
       }
-      log_cdf = std::log1p(-std::exp(log_density) * fraction);
+      log_cdf = portable_log1p(-portable_exp(log_density) * fraction);
     }
-    const double slope = std::exp(log_density - log_cdf);
+    const double slope = portable_exp(log_density - log_cdf);
     if (log_cdf == log_p || !(slope > 0)) {
       break;
     }
@@ -261,7 +246,7 @@ double chisq_quantile(double p, double nu) {
       break;
     }
   }
-  return 2 * std::exp(t);
+  return 2 * portable_exp(t);
 }
 
 double double_double_divide(double hi, double lo, double d) {
@@ -271,6 +256,23 @@ double double_double_divide(double hi, double lo, double d) {
   const double r = std::fma(-q, d, s) + e;
   return q + r / d;
 }
+
+namespace {
+
+// The quantile at the place h (from 1 on, perhaps between two ranks) of n numbers, of which values has those with the ranks first + 1, ..., first + num
+double quantile_at(double* values, int first, int num, double h) {
+  const int hf = static_cast<int>(std::floor(h));
+  double* at = values + (hf - 1 - first);
+  std::nth_element(values, at, values + num);
+  const double x0 = *at;
+  if (h == hf) {
+    return x0;
+  }
+  const double x1 = *std::min_element(at + 1, values + num);
+  return x0 + (h - hf) * (x1 - x0);
+}
+
+}  // namespace
 
 double quantile_type7(std::vector<double>& values, double p) {
   const int n = static_cast<int>(values.size());
@@ -283,15 +285,39 @@ double quantile_type7(std::vector<double>& values, double p) {
   if (p >= 1) {
     return *std::max_element(values.begin(), values.end());
   }
-  const double h = (n - 1) * p + 1;
-  const int hf = static_cast<int>(std::floor(h));
-  std::nth_element(values.begin(), values.begin() + (hf - 1), values.end());
-  const double x0 = values[hf - 1];
-  if (h == hf) {
-    return x0;
+  return quantile_at(values.data(), 0, n, (n - 1) * p + 1);
+}
+
+std::pair<double, double> central_quantiles(std::vector<double>& values, double p, std::vector<double>& buffer) {
+  const int n = static_cast<int>(values.size());
+  const double q = 1 - p;
+  if (n >= 256 && p > 0 && p <= 0.125) {
+    // The numbers below and above thresholds that a sample says are a bit inside of the two quantiles, in one pass without branches. Where they
+    // include the quantiles, which is nearly always, only these few are searched.
+    const int SAMPLE = 64;
+    double sample[SAMPLE];
+    for (int i = 0; i < SAMPLE; i++) {
+      sample[i] = values[static_cast<std::size_t>(i) * n / SAMPLE];
+    }
+    std::sort(sample, sample + SAMPLE);
+    const int inside = static_cast<int>(SAMPLE * p + 3 * std::sqrt(SAMPLE * p * q) + 1);
+    const double low = sample[inside], high = sample[SAMPLE - 1 - inside];
+    buffer.resize(static_cast<std::size_t>(2) * n);
+    double *below = buffer.data(), *above = below + n;
+    int num_below = 0, num_above = 0;
+    for (const double v : values) {
+      below[num_below] = v;
+      num_below += v <= low ? 1 : 0;
+      above[num_above] = v;
+      num_above += v >= high ? 1 : 0;
+    }
+    const double h_low = (n - 1) * p + 1, h_high = (n - 1) * q + 1;
+    if (num_below > h_low && h_high >= n - num_above + 1) {
+      return {quantile_at(below, 0, num_below, h_low), quantile_at(above, n - num_above, num_above, h_high)};
+    }
   }
-  const double x1 = *std::min_element(values.begin() + hf, values.end());
-  return x0 + (h - hf) * (x1 - x0);
+  const double lower = quantile_type7(values, p);
+  return {lower, quantile_type7(values, q)};
 }
 
 }  // namespace bart

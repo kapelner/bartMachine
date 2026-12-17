@@ -1,6 +1,7 @@
 #include "bart_core.h"
 #include "bart_search.h"
 
+#include "bart_elementary.h"
 #include "bart_math.h"
 #include "bart_parallel.h"
 #include "bart_rng.h"
@@ -20,7 +21,7 @@ double three_digits(double x) {
   if (x == 0) {
     return 0;
   }
-  const double unit = std::pow(10.0, std::floor(std::log10(std::fabs(x))) - 2);
+  const double unit = portable_pow(10.0, std::floor(portable_log10(std::fabs(x))) - 2);
   // dividing by a power of ten rounds better than multiplying by a negative one
   return unit < 1 ? std::round(x / unit) / std::round(1 / unit) : std::round(x / unit) * unit;
 }
@@ -31,7 +32,7 @@ class EvenPoints {
   EvenPoints(int dim, Rng& rng) : at_(dim), step_(dim) {
     double ratio = 2;
     for (int i = 0; i < 60; i++) {  // the root of x^(dim + 1) = x + 1
-      ratio = std::pow(1 + ratio, 1.0 / (dim + 1));
+      ratio = portable_pow(1 + ratio, 1.0 / (dim + 1));
     }
     double step = 1;
     for (int j = 0; j < dim; j++) {
@@ -90,10 +91,10 @@ double SearchRange::at(double u) const {
       x = low + u * (high - low);
       break;
     case Scale::log:
-      x = std::exp(std::log(low) + u * (std::log(high) - std::log(low)));
+      x = portable_exp(portable_log(low) + u * (portable_log(high) - portable_log(low)));
       break;
     case Scale::log_complement:
-      x = 1 - std::exp(std::log(1 - low) + u * (std::log(1 - high) - std::log(1 - low)));
+      x = 1 - portable_exp(portable_log(1 - low) + u * (portable_log(1 - high) - portable_log(1 - low)));
   }
   x = whole ? std::round(x) : scale == Scale::log_complement ? 1 - three_digits(1 - x) : three_digits(x);
   return std::min(high, std::max(low, x));
@@ -103,7 +104,7 @@ double SearchRange::share_of(double x) const {
   if (!(low < high)) {
     return 0;
   }
-  const auto scaled = [this](double v) { return scale == Scale::linear ? v : scale == Scale::log ? std::log(v) : std::log(1 - v); };
+  const auto scaled = [this](double v) { return scale == Scale::linear ? v : scale == Scale::log ? portable_log(v) : portable_log(1 - v); };
   return (scaled(x) - scaled(low)) / (scaled(high) - scaled(low));
 }
 
@@ -129,16 +130,16 @@ GaussianProcess::GaussianProcess(std::vector<double> points, int dim, std::vecto
 double GaussianProcess::kernel(const double* a, const double* b) const {
   double squares = 0;
   for (int j = 0; j < dim_; j++) {
-    const double z = (a[j] - b[j]) * std::exp(-theta_[j]);
+    const double z = (a[j] - b[j]) * portable_exp(-theta_[j]);
     squares += z * z;
   }
   const double r = std::sqrt(5 * squares);
-  return std::exp(2 * theta_[dim_]) * (1 + r + r * r / 3) * std::exp(-r);
+  return portable_exp(2 * theta_[dim_]) * (1 + r + r * r / 3) * portable_exp(-r);
 }
 
 bool GaussianProcess::factor() {
   l_.assign(static_cast<std::size_t>(n_) * n_, 0.0);
-  const double noise = std::exp(2 * theta_[dim_ + 1]) + 1e-8;
+  const double noise = portable_exp(2 * theta_[dim_ + 1]) + 1e-8;
   for (int i = 0; i < n_; i++) {
     double* row = &l_[static_cast<std::size_t>(i) * n_];
     for (int j = 0; j <= i; j++) {
@@ -180,14 +181,14 @@ double GaussianProcess::log_posterior() {
   }
   double out = 0;
   for (int i = 0; i < n_; i++) {
-    out -= 0.5 * y_[i] * a_[i] + std::log(l_[static_cast<std::size_t>(i) * n_ + i]);
+    out -= 0.5 * y_[i] * a_[i] + portable_log(l_[static_cast<std::size_t>(i) * n_ + i]);
   }
   // the priors, on values with mean 0 and variance 1 over a cube with side 1: length scales around 0.5, noise around half of the spread
   const auto normal = [](double v, double mean, double sd) { return -0.5 * (v - mean) * (v - mean) / (sd * sd); };
   for (int j = 0; j < dim_; j++) {
-    out += normal(theta_[j], std::log(0.5), 1);
+    out += normal(theta_[j], portable_log(0.5), 1);
   }
-  return out + normal(theta_[dim_], 0, 1) + normal(theta_[dim_ + 1], std::log(0.5), 1);
+  return out + normal(theta_[dim_], 0, 1) + normal(theta_[dim_ + 1], portable_log(0.5), 1);
 }
 
 // Climbs along the coordinates from two starts, one with little and one with much noise. The posterior of so few parameters is smooth, and
@@ -196,9 +197,9 @@ void GaussianProcess::fit() {
   std::vector<double> best;
   double best_value = -INF;
   for (const double noise : {0.1, 0.7}) {
-    theta_.assign(dim_ + 2, std::log(0.5));
+    theta_.assign(dim_ + 2, portable_log(0.5));
     theta_[dim_] = 0;
-    theta_[dim_ + 1] = std::log(noise);
+    theta_[dim_ + 1] = portable_log(noise);
     double value = log_posterior();
     for (double step = 0.8; step > 0.04;) {
       bool moved = false;
@@ -228,7 +229,7 @@ void GaussianProcess::fit() {
   }
 }
 
-double GaussianProcess::noise_sd() const { return spread_ * std::exp(theta_[dim_ + 1]); }
+double GaussianProcess::noise_sd() const { return spread_ * portable_exp(theta_[dim_ + 1]); }
 
 GaussianProcess::Prediction GaussianProcess::predict(const double* point) const {
   std::vector<double> k(n_);
@@ -275,7 +276,7 @@ std::vector<int> next_candidates(GaussianProcess process, const std::vector<doub
       }
       const GaussianProcess::Prediction p = process.predict(&candidates[static_cast<std::size_t>(c) * dim]);
       const double gain = best - p.mean, z = p.sd > 0 ? gain / p.sd : 0;
-      const double improvement = p.sd > 0 ? gain * normal_cdf(z) + p.sd * std::exp(-0.5 * z * z) * 0.39894228040143268 : std::max(gain, 0.0);
+      const double improvement = p.sd > 0 ? gain * normal_cdf(z) + p.sd * portable_exp(-0.5 * z * z) * 0.39894228040143268 : std::max(gain, 0.0);
       if (improvement > largest) {
         largest = improvement;
         chosen = c;
@@ -360,7 +361,7 @@ std::vector<Trial> search(SearchMethod method, const std::vector<SearchRange>& r
       for (const Trial& t : trials) {
         if (t.error > 0 && std::isfinite(t.error)) {
           space.add_shares(t.point, evaluated);
-          values.push_back(std::log(t.error));
+          values.push_back(portable_log(t.error));
         }
       }
       const int num = std::min(POINTS_AT_ONCE, budget - static_cast<int>(trials.size()));

@@ -19,6 +19,10 @@
 #' model itself counts as one of the samples (Phipson and Smyth 2010). The smallest possible p-value is therefore
 #' \code{1 / (num_permutations + 1)}, never 0. (Before version 2.1.0 it was \code{b / (num_permutations + 1)}.)
 #'
+#' With \code{stop_alpha}, permutations are made one after another until \eqn{h}, \code{stop_alpha * (num_permutations + 1)} rounded down, of them fit at least as well
+#' as the model, or until there are \code{num_permutations}. If \eqn{m} permutations were made, \eqn{b} of them as good, the p-value is \code{(b + 1) / (m + 1)}
+#' (the sequential p-value of Besag and Clifford 1991, counting the model itself). It is valid at every level, only less precise when it is large.
+#'
 #' The models built on permuted data have all the settings of \code{bart_machine}, also its number of chains and draws and its
 #' \code{interaction_constraints}.
 #' @param bart_machine An object of class ``bart_machine''.
@@ -26,6 +30,9 @@
 #'   indicates an omnibus test for all covariates having an effect on the response. If the name of a covariate is a factor,
 #'   the entire factor will be permuted. We do not recommend entering the names of factor covariate dummies.
 #' @param num_permutations The number of times to permute the covariates of interest and create a corresponding new BART model (see details).
+#' @param stop_alpha Optional early stopping: a significance level such as 0.05. The test then ends as soon as so many permuted models fit at least as
+#'   well as the model that it cannot reject at this level any more, which saves most of the time when there is no effect. The decision at this level is always that
+#'   of the full test. Default is \code{NULL}, no early stopping.
 #' @param plot If \code{TRUE}, this produces a histogram of the Pseudo-Rsq's / total misclassification error rates from
 #'   the \code{num_permutations} BART models created with the \code{covariates} permuted. The plot also illustrates
 #'   the observed Pseudo-Rsq's / total misclassification error rate from the original training data and indicates
@@ -45,6 +52,8 @@
 #' Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
 #' with Bayesian Additive Regression Trees. Journal of Statistical
 #' Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
+#'
+#' Julian Besag, Peter Clifford (1991). Sequential Monte Carlo p-values. Biometrika, 78(2), 301-304. \doi{10.1093/biomet/78.2.301}
 #'
 #' Belinda Phipson, Gordon K. Smyth (2010). Permutation P-values Should Never Be Zero: Calculating Exact P-values When
 #' Permutations Are Randomly Drawn. Statistical Applications in Genetics and Molecular Biology, 9(1), Article 39.
@@ -76,7 +85,7 @@
 #' 
 #' }
 #' @export
-cov_importance_test = function(bart_machine, covariates = NULL, num_permutations = 100, plot = TRUE, verbose = TRUE, ...){
+cov_importance_test = function(bart_machine, covariates = NULL, num_permutations = 100, plot = TRUE, verbose = TRUE, ..., stop_alpha = NULL){
   accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
   # covariates can be numeric (indices) or character (names) or NULL
@@ -88,6 +97,7 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutations
   assert_int(num_permutations, lower = 1)
   assert_flag(plot)
   assert_flag(verbose)
+  assert_number(stop_alpha, lower = 0, upper = 1, null.ok = TRUE)
 
 	check_model(bart_machine)
 	need_training_data(bart_machine, "cov_importance_test()")
@@ -117,10 +127,18 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutations
 	#They are compared with the fit of the model itself, so they have its settings, also its number of chains (the fit of an average over
 	#more chains, or over more draws, is another one even without any effect)
 	settings = bart_machine$engine_settings
+	#with this many permuted models at least as good as the model, the p-value is above stop_alpha whatever the others do. (If the level cannot be reached
+	#at all, one is enough.) The small number is for a whole number that rounding leaves just below it.
+	stop_after = if (is.null(stop_alpha)) 0L else max(1L, as.integer(floor(stop_alpha * (num_permutations + 1) + 1e-8)))
+	limit = observed_error_estimate
+	if (bart_machine$pred_type == "classification"){ #compared after rounding, see below: the largest error that rounds to at most that of the model
+		errors = (0 : bart_machine$n) / bart_machine$n
+		limit = max(errors[round(errors, 3) <= observed_error_estimate])
+	}
 	permutation_samples_of_error = bart_permuted_fit_cpp(training_predictors(bart_machine), engine_response(bart_machine),
 			settings, prior_variance_settings(bart_machine),
 			as.integer(unlist(lapply(covariates, columns_of_covariate, bart_machine = bart_machine))) - 1L,
-			as.integer(num_permutations), bart_machine$prob_rule_class, as.integer(bart_machine_num_cores()), verbose)
+			as.integer(num_permutations), bart_machine$prob_rule_class, as.integer(bart_machine_num_cores()), verbose, stop_after, limit)
 	if (bart_machine$pred_type == "classification"){
 		permutation_samples_of_error = round(permutation_samples_of_error, 3) #as the error of the model is
 	}
@@ -137,12 +155,12 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutations
 	} else {
 		permutation_samples_of_error <= observed_error_estimate
 	}
-	pval = (sum(at_least_as_good) + 1) / (num_permutations + 1)
+	pval = (sum(at_least_as_good) + 1) / (length(permutation_samples_of_error) + 1)
 	
 	plot_obj = NULL
 	if (plot){
 		#about 25 bars for 100 permutations, over the range of the null samples
-		num_bins = min(50, max(10, round(num_permutations / 4)))
+		num_bins = min(50, max(10, round(length(permutation_samples_of_error) / 4)))
 		null_range = range(permutation_samples_of_error, na.rm = TRUE)
 		bin_width = diff(null_range) / num_bins
 		if (bart_machine$pred_type == "classification"){
@@ -212,6 +230,7 @@ columns_of_covariate = function(bart_machine, covariate){
 #' @param plot This function relies on \code{\link{cov_importance_test}} (see documentation there for details).
 #' @param verbose If TRUE, prints progress and summary messages.
 #' @param ... Additional parameters to be passed to \code{bartMachine}, the model constructed on the residuals of the linear model.
+#' @param stop_alpha This function relies on \code{\link{cov_importance_test}} (see documentation there for details).
 #'
 #' @return
 #' \item{permutation_samples_of_error}{	This function relies on \code{\link{cov_importance_test}} (see documentation there for details).
@@ -249,7 +268,7 @@ columns_of_covariate = function(bart_machine, covariate){
 #' 
 #' }
 #' @export
-linearity_test = function(lin_mod = NULL, X = NULL, y = NULL, ..., num_permutations = 100, plot = TRUE, verbose = TRUE){
+linearity_test = function(lin_mod = NULL, X = NULL, y = NULL, ..., num_permutations = 100, plot = TRUE, verbose = TRUE, stop_alpha = NULL){
   args = accept_old_names(list(...), pass_on = TRUE)
   assert_class(lin_mod, "lm", null.ok = TRUE)
   assert_data_frame(X, null.ok = TRUE)
@@ -267,5 +286,5 @@ linearity_test = function(lin_mod = NULL, X = NULL, y = NULL, ..., num_permutati
 		y - predict(lin_mod, X)
 	}
 	bart_mod = do.call(bartMachine, c(list(X, residuals, verbose = verbose), args))
-	cov_importance_test(bart_mod, num_permutations = num_permutations, plot = plot, verbose = verbose)	
+	cov_importance_test(bart_mod, num_permutations = num_permutations, plot = plot, verbose = verbose, stop_alpha = stop_alpha)
 }

@@ -1,6 +1,7 @@
 #include "bart_core.h"
 
 #include "bart_kernels.h"
+#include "bart_math.h"
 #include "bart_rng.h"
 
 #include "catch_amalgamated.hpp"
@@ -54,6 +55,45 @@ TEST_CASE("all versions of the kernels agree to the last bit, at every length an
         CHECK(same(&a, &b, 1));
         a = scalar.sum_of_squares(px, n), b = k.sum_of_squares(px, n);
         CHECK(same(&a, &b, 1));
+        a = scalar.dot(px, y.data(), n), b = k.dot(px, y.data(), n);
+        CHECK(same(&a, &b, 1));
+        std::vector<double> z1 = y, z2 = y;
+        scalar.subtract_multiple(z1.data(), 1.7, px, n), k.subtract_multiple(z2.data(), 1.7, px, n);
+        CHECK(same(z1.data(), z2.data(), y.size()));
+        std::vector<double> z3 = y, z4 = y;
+        for (int i = 0; i < n; i++) {
+          z3[i] = i % 11 == 10 ? 9.0 - i : i % 13 == 12 ? y[i] / 1e17 : 2 * y[i];
+        }
+        z4 = z3;
+        k.normal_cdfs(z3.data(), z3.data(), n);
+        for (int i = 0; i < n; i++) {
+          z4[i] = bart::normal_cdf(z4[i]);
+        }
+        CHECK(same(z3.data(), z4.data(), n));
+        // 4 vectors at once, 2 numbers apart: as one by one
+        const double factors[4] = {1.7, -0.3, 0.01, 11};
+        const std::vector<double> wide = random(n + 8, false);
+        double one_by_one[4], at_once[4];
+        for (int l = 0; l < 4; l++) {
+          one_by_one[l] = scalar.dot(wide.data() + 2 * l, y.data(), n);
+          scalar.subtract_multiple(z1.data(), factors[l], wide.data() + 2 * l, n);
+        }
+        k.dot_4(wide.data(), 2, y.data(), n, at_once);
+        CHECK(same(one_by_one, at_once, 4));
+        k.subtract_multiples_4(z2.data(), factors, wide.data(), 2, n);
+        CHECK(same(z1.data(), z2.data(), y.size()));
+        std::vector<std::uint16_t> codes(n + offset);
+        for (std::uint16_t& c : codes) {
+          c = static_cast<std::uint16_t>(rng.uniform() < 0.2 ? 65535 : rng.uniform() * 65536);
+        }
+        for (const int shift : {0, 1}) {
+          for (const int last_left : {0, 1, 300, 32767, 32768, 65534}) {
+            double s1[2], s2[2];
+            const auto limit = static_cast<std::uint16_t>(last_left), by = static_cast<std::uint16_t>(shift);
+            CHECK(scalar.split_sums(n, px, codes.data() + offset, by, limit, s1) == k.split_sums(n, px, codes.data() + offset, by, limit, s2));
+            CHECK(same(s1, s2, 2));
+          }
+        }
         for (int num_in : {4, 7, 9}) {
           for (int num_out : {4, 5, 8, 300}) {
             const std::vector<double> in_value = random(num_in, false), out_value = random(num_out, false);
@@ -65,10 +105,9 @@ TEST_CASE("all versions of the kernels agree to the last bit, at every length an
             for (bool with_in : {true, false}) {
               const bart::LeafFit in = {with_in ? in_leaf.data() + offset : nullptr, in_value.data(), num_in};
               const bart::LeafFit out = {out_leaf.data() + offset, out_value.data(), num_out};
-              std::vector<double> total1 = y, total2 = y, r1(x.size(), 7.0), r2(x.size(), 7.0);
-              scalar.next_residuals(n, px, total1.data() + offset, r1.data() + offset, in, out);
-              k.next_residuals(n, px, total2.data() + offset, r2.data() + offset, in, out);
-              CHECK(same(total1.data(), total2.data(), y.size()));
+              std::vector<double> total1 = y, total2 = y, r1 = x, r2 = x;
+              scalar.next_residuals(n, r1.data() + offset, in, out);
+              k.next_residuals(n, r2.data() + offset, in, out);
               CHECK(same(r1.data(), r2.data(), r1.size()));
               scalar.add_fit(n, total1.data() + offset, out);
               k.add_fit(n, total2.data() + offset, out);
@@ -161,10 +200,37 @@ TEST_CASE("all versions send the records of a block down a ranked tree to the le
     for (const std::string& name : bart::kernel_names()) {
       REQUIRE(bart::use_kernels(name));
       std::vector<double> sums = start;
-      bart::kernels().add_ranked_tree(splits.data(), num_splits, value.data(), num_leaves, codes.data(), sums.data());
+      std::uint16_t label[bart::BLOCK];
+      bart::kernels().label_records(splits.data(), num_splits, codes.data(), label);
+      bart::kernels().add_fit(bart::BLOCK, sums.data(), {label, value.data(), num_leaves});
       INFO("version " << name << ", round " << round);
       REQUIRE(sums == expected);
+      const std::int16_t rank = nodes[0].left >= 0 ? static_cast<std::int16_t>(nodes[0].rank) : static_cast<std::int16_t>(round - 50);
+      const std::uint64_t bits = bart::kernels().at_most(codes.data(), rank);
+      for (int r = 0; r < bart::BLOCK; r++) {
+        REQUIRE(((bits >> r) & 1) == (codes[r] <= rank ? 1U : 0U));
+      }
     }
+  }
+  bart::use_kernels(in_use);
+}
+
+TEST_CASE("the normal distribution function has the same bits in all versions") {
+  const std::string in_use = bart::kernels().name;
+  bart::Rng rng(8);
+  std::vector<double> x = {0.67448975, -0.67448975, std::nextafter(0.67448975, 1), 5.656854249492380195, -5.656854249492380195, 5.7, 0.0, -0.0, 1.0 / 16, 1, -1, 2.5};
+  while (x.size() < 40000) {
+    x.push_back(14 * rng.uniform() - 7);
+    x.push_back(std::round(16 * (12 * rng.uniform() - 6)) / 16);  // where the function changes its arithmetic
+  }
+  std::vector<double> expected, out(x.size());
+  for (double v : x) {
+    expected.push_back(bart::normal_cdf(v));
+  }
+  for (const std::string& name : bart::kernel_names()) {
+    REQUIRE(bart::use_kernels(name));
+    bart::kernels().normal_cdfs(x.data(), out.data(), static_cast<int>(x.size()));
+    CHECK(out == expected);
   }
   bart::use_kernels(in_use);
 }

@@ -110,7 +110,7 @@ get_projection_weights = function(bart_machine, new_data = NULL, regression_klud
 	}
 	x_train = training_predictors(bart_machine)
 	x_star = if (is.null(new_data)) x_train else prepare_prediction_data(bart_machine, new_data)
-	weights = bart_projection_weights_cpp(bart_machine$fit$forest, x_train, x_star)
+	weights = bart_projection_weights_cpp(bart_machine$fit$forest, x_train, x_star, as.integer(bart_machine_num_cores()))
 	if (regression_kludge){
 		yhat_star_projection = as.numeric(weights %*% bart_machine$y)
 		weights * as.numeric(coef(lm(yhats ~ yhat_star_projection))[2]) #scale it back

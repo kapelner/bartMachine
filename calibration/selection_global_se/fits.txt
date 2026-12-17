@@ -1,0 +1,15 @@
+               version                     Local               Global Max                Global SE
+noise       20 2.1.0                  4.4% wrong               2.0% wrong               4.0% wrong
+noise       20 2.2.0                  4.4% wrong               2.0% wrong               3.0% wrong
+noise      100 2.1.0                  3.8% wrong               0.0% wrong               7.0% wrong
+noise      100 2.2.0                  3.8% wrong               0.0% wrong               1.0% wrong
+factor       5 2.1.0                  3.8% wrong               2.0% wrong               6.0% wrong
+factor       5 2.2.0                  3.8% wrong               2.0% wrong               2.0% wrong
+friedman    20 2.1.0      96% found,  0.2% wrong   76% found,  0.0% wrong   77% found,  0.0% wrong
+friedman    20 2.2.0      96% found,  0.2% wrong   76% found,  0.0% wrong   75% found,  0.0% wrong
+friedman   100 2.1.0     100% found,  1.0% wrong   91% found,  0.0% wrong   96% found,  1.0% wrong
+friedman   100 2.2.0     100% found,  1.0% wrong   91% found,  0.0% wrong   91% found,  0.0% wrong
+linear      20 2.1.0      99% found,  0.1% wrong   71% found,  0.0% wrong   72% found,  0.0% wrong
+linear      20 2.2.0      99% found,  0.1% wrong   71% found,  0.0% wrong   68% found,  0.0% wrong
+linear     100 2.1.0     100% found,  1.1% wrong   96% found,  0.0% wrong   96% found,  1.0% wrong
+linear     100 2.2.0     100% found,  1.1% wrong   96% found,  0.0% wrong   93% found,  0.0% wrong

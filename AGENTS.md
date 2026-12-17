@@ -24,7 +24,7 @@ a change, from setup to pull request, is in [`CONTRIBUTING.md`](CONTRIBUTING.md)
 | `bartMachine/src/` | the C++ engine. Everything but `rcpp_bart.cpp`, `build_info.cpp` and `RcppExports.cpp` is free of R |
 | `bartMachine/tests/testthat/` | the R tests |
 | `bartMachine/inst/export_format.md` | the specification of the model file (`bart_machine_export` / `bart_machine_import`) |
-| `bindings/` | the C interface (`bindings/c/bart.h`), the start of the 4.0.0 bindings |
+| `bindings/` | the C interface (`bindings/c/bart.h`), the start of the bindings planned under 2.5.0 |
 | `skills/bartmachine/` | the Agent Skill for agents that *use* bartMachine, with tested recipes (`scripts/dev/run skill-recipes`) |
 | `mcp/` | the MCP server (R, stdio) for agents that don't write R; tests: `scripts/dev/run mcp-test` |
 | `.claude-plugin/` | the Claude Code plugin and marketplace manifests (the skill plus the MCP server) |

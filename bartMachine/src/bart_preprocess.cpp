@@ -16,6 +16,8 @@ struct Source {
   const DataColumn* column;
   int level;  // of a factor, 0 else
   bool missing_indicator;
+  int order = 0;  // of a factor: the values are the places of its levels in this random order
+  std::vector<double> places;  // by level
 
   double value(int i) const {
     if (column->numbers != nullptr) {
@@ -26,30 +28,76 @@ struct Source {
     if (!column->is_factor) {
       return missing ? NaN : v;
     }
-    if (missing || v == column->missing_level || level == column->missing_level) {
+    if (missing || v == column->missing_level || (order == 0 && level == column->missing_level)) {
       return NaN;
+    }
+    if (order > 0) {
+      return places[v - 1];
     }
     return v == level ? 1 : 0;
   }
 };
 
+// The place of a level in the order number `order` of a factor: a number in (0, 1) that only depends on their names, so that it is the same in the training data, in new data and for
+// another program (inst/export_format.md). FNV-1a over the bytes of the two names, then the mixing of SplitMix64
+double place_of_level(const std::string& factor, const std::string& level, int order) {
+  std::uint64_t h = 14695981039346656037ULL;
+  const auto add = [&h](const std::string& name) {
+    for (const char c : name) {
+      h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
+    }
+    h = (h ^ 255) * 1099511628211ULL;
+  };
+  add(factor);
+  add(level);
+  h += static_cast<std::uint64_t>(order) * 0x9E3779B97F4A7C15ULL;
+  h = (h ^ (h >> 30)) * 0xBF58476D1CE4E5B9ULL;
+  h = (h ^ (h >> 27)) * 0x94D049BB133111EBULL;
+  h ^= h >> 31;
+  return (static_cast<double>(h >> 12) + 0.5) / 4503599627370496.0;
+}
+
+std::string name_of_order(const DataColumn& c, int order) { return c.name + "_order_" + std::to_string(order); }
+
 }  // namespace
 
 ModelMatrix model_matrix(const std::vector<DataColumn>& columns, int n, bool missing_indicators,
-                         const std::vector<std::string>* features) {
+                         const std::vector<std::string>* features, int factor_orders) {
   ModelMatrix out;
   out.n = n;
   std::vector<Source> sources;
   for (const DataColumn& c : columns) {
     if (!c.is_factor) {
-      sources.push_back({c.name, &c, 0, false});
+      sources.push_back({c.name, &c, 0, false, 0, {}});
     }
+  }
+  std::unordered_set<std::string> asked_for;
+  if (features != nullptr) {
+    asked_for.insert(features->begin(), features->end());
   }
   for (const DataColumn& c : columns) {
     if (c.is_factor) {
       const int num_levels = static_cast<int>(c.levels.size());
+      int orders = num_levels > 2 ? factor_orders : 0;
+      if (features != nullptr) {  // as in the training data
+        orders = 0;
+        while (asked_for.count(name_of_order(c, orders + 1)) > 0) {
+          orders++;
+        }
+      }
+      for (int order = 1; order <= orders; order++) {
+        Source s{name_of_order(c, order), &c, 1, false, order, {}};
+        for (const std::string& level : c.levels) {
+          s.places.push_back(place_of_level(c.name, level, order));
+        }
+        sources.push_back(std::move(s));
+      }
+      if (orders > 0) {
+        out.factor_lengths.push_back(orders);
+        continue;
+      }
       for (int l = 1; l <= num_levels; l++) {
-        sources.push_back({c.name + "_" + c.levels[l - 1], &c, l, false});
+        sources.push_back({c.name + "_" + c.levels[l - 1], &c, l, false, 0, {}});
       }
       out.factor_lengths.push_back(num_levels);
     }
@@ -59,13 +107,21 @@ ModelMatrix model_matrix(const std::vector<DataColumn>& columns, int n, bool mis
     for (std::size_t s = 0; s < num; s++) {
       check_for_interrupt();
       bool any = false;
-      for (int i = 0; i < n && !any; i++) {
+      for (int i = 0; i < n && !any && sources[s].order <= 1; i++) {  // once for all orders of a factor
         any = std::isnan(sources[s].value(i));
       }
       if (any) {
-        sources.push_back({"M_" + sources[s].name, sources[s].column, sources[s].level, true});
+        Source indicator = sources[s];
+        indicator.name = "M_" + indicator.name;
+        indicator.missing_indicator = true;
+        sources.push_back(std::move(indicator));
       }
     }
+  }
+
+  std::vector<int> num_columns(columns.size(), 0);  // of the factors
+  for (const Source& s : sources) {
+    num_columns[s.column - columns.data()] += s.level > 0 && !s.missing_indicator ? 1 : 0;
   }
 
   std::vector<const Source*> wanted;
@@ -95,7 +151,7 @@ ModelMatrix model_matrix(const std::vector<DataColumn>& columns, int n, bool mis
   for (std::size_t j = 0; j < wanted.size(); j++) {
     const bool of_level = wanted[j] != nullptr && wanted[j]->level > 0;
     out.data_column.push_back(wanted[j] == nullptr ? -1 : static_cast<int>(wanted[j]->column - columns.data()));
-    out.num_levels.push_back(of_level ? static_cast<int>(wanted[j]->column->levels.size()) : 0);
+    out.num_levels.push_back(of_level ? num_columns[wanted[j]->column - columns.data()] : 0);
     if (wanted[j] == nullptr) {
       continue;
     }

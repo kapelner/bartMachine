@@ -33,7 +33,7 @@ struct ChainInspector {
       const std::function<void(Node*, const std::vector<int>&, std::set<int>)> walk = [&](Node* node, const std::vector<int>& records,
                                                                                           std::set<int> path) {
         num_nodes++;
-        expect(node->records == records && node->n == static_cast<int>(records.size()), "a node's records");
+        expect(node->records() == records && node->n == static_cast<int>(records.size()), "a node's records");
         expect(!records.empty(), "an empty node");
         if (node->num_predictors >= 0 || node->predictors) {
           const std::vector<int> possible = split_predictors(c, records, path);
@@ -79,10 +79,11 @@ struct ChainInspector {
     expect(num_nodes + c.free_nodes_.size() == c.nodes_.size(), "lost nodes");
     expect(static_cast<int>(num_leaves) == c.num_leaves_[c.iteration_], "the number of leaves");
     for (int i = 0; i < n; i++) {
-      double total = c.sum_of_fits_[i];
-      if (c.not_added_ != nullptr) {
-        total += c.not_added_->value[c.not_added_->leaf_of[i]];
+      double residual = c.residuals_[i];
+      if (c.not_in_residuals_ != nullptr) {
+        residual -= c.not_in_residuals_->value[c.not_in_residuals_->leaf_of[i]];
       }
+      const double total = c.y_trans_[i] - residual;
       expect(std::fabs(total - fits[i]) <= 1e-9 * (1 + std::fabs(fits[i])), "the sum of the fits");
     }
     expect(c.sigsq_ > 0 && std::isfinite(c.sigsq_), "sigma^2");

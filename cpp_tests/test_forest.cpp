@@ -85,9 +85,17 @@ TEST_CASE("predictions are the sums of the trees, whatever the number of rows, t
             ok = ok && draws[static_cast<std::size_t>(g) * n + i] == scale.to_response(sum);
             total += scale.to_response(sum);
           }
-          ok = ok && mean[i] == total / 5;
+          ok = ok && (classification ? mean[i] == total / 5 : std::fabs(mean[i] - total / 5) < 1e-12 * (1 + std::fabs(total)));
         }
         CHECK(ok);
+        // a row gets the same bits alone
+        std::vector<double> row(3);
+        for (int j = 0; j < 3; j++) {
+          row[j] = x[static_cast<std::size_t>(j) * n + n / 2];
+        }
+        double alone;
+        bart::predict(f.view(), scale, row.data(), 1, 1, nullptr, &alone);
+        CHECK(alone == mean[n / 2]);
       }
       std::vector<int> leaf(n);
       bart::find_leaves(f.view(), 11, x.data(), n, leaf.data());
@@ -177,4 +185,32 @@ TEST_CASE("nodes that do not form a tree are refused") {
   CHECK_FALSE(valid({0, 0, 0, -1, -1}, {1, 3, 3, -1, -1}));        // two splits with the same daughters
   CHECK_FALSE(valid({0, -1}, {1, -1}));                            // a daughter is missing
   CHECK_FALSE(valid({0, -1, -1, 0, -1, -1}, {1, -1, -1, 3, -1, -1}));  // a split that is its own daughter
+}
+
+TEST_CASE("the forest of the mean has every tree once that keeps its splits") {
+  // two trees in four samples: the first with a split that changes its value in the third sample, the second without splits
+  bart::ForestArrays a;
+  const double cuts[] = {0.5, 0.5, 0.7, 0.7};
+  for (int g = 0; g < 4; g++) {
+    a.split_attribute.insert(a.split_attribute.end(), {0, -1, -1, -1});
+    a.value.insert(a.value.end(), {cuts[g], 1.0 * g, 10.0 * g, 100.0 * g});
+    a.left_child.insert(a.left_child.end(), {1, -1, -1, -1});
+    a.missing_right.insert(a.missing_right.end(), {1, 0, 0, 0});
+    a.tree_start.push_back(4 * g + 3);
+    a.tree_start.push_back(4 * g + 4);
+  }
+  const bart::ForestView view{4, 2, 1, a.tree_start.data(), a.split_attribute.data(), a.value.data(), a.left_child.data(), a.missing_right.data()};
+  const bart::ForestArrays mean = bart::forest_of_mean(view);
+  CHECK(mean.tree_start == std::vector<int>{0, 3, 6, 7});
+  CHECK(mean.value == std::vector<double>{0.5, 0.25, 2.5, 0.7, 1.25, 12.5, 150});
+  bart::view_of_mean(mean, 1).validate(7, 4);
+  const double x[] = {0.2, 0.6, bart::NaN};
+  double out[3];
+  bart::ResponseScale scale;
+  scale.y_min = -0.5;
+  scale.y_max = 0.5;
+  bart::predict(view, scale, x, 3, 1, nullptr, out);
+  CHECK(out[0] == Catch::Approx(0.25 + 1.25 + 150));
+  CHECK(out[1] == Catch::Approx(2.5 + 1.25 + 150));
+  CHECK(out[2] == Catch::Approx(2.5 + 12.5 + 150));
 }

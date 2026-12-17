@@ -40,6 +40,10 @@ bartMachine(
   thin = 1L,
   num_cuts = NULL,
   change_any_node = FALSE,
+  sample_k = FALSE,
+  num_warm_start = 0L,
+  sparse = FALSE,
+  factor_orders = 0L,
   ...,
   num_iterations_after_burn_in
 )
@@ -79,6 +83,10 @@ build_bart_machine(
   thin = 1L,
   num_cuts = NULL,
   change_any_node = FALSE,
+  sample_k = FALSE,
+  num_warm_start = 0L,
+  sparse = FALSE,
+  factor_orders = 0L,
   ...
 )
 }
@@ -138,7 +146,9 @@ split on below constrained ones.}
 It helps most when whether a value is missing carries information about the response. When values go missing because of
 their own size (self-masking), mean imputation does nearly as well, since the trees can split off the imputed value; in
 the package's benchmarks the two were within about 2\%. Imputations that fill in varying values, such as missForest,
-lose that signal, and there the native handling is better (Kapelner and Bleich 2015).}
+lose that signal, and there the native handling is better (Kapelner and Bleich 2015).
+The fit estimates the response given the observed values and which values are missing, so predictions need no assumption about why values are
+missing, but they do need new data to go missing in the same way as the training data.}
 
 \item{missing_indicators}{If TRUE, additional indicator variables for whether or not an observation in a particular column is missing are included. See Kapelner and Bleich (2015) for details.}
 
@@ -225,6 +235,29 @@ the sampler when few of very many predictors matter: in the package's benchmarks
 was about 4\% lower together with more CHANGE steps (\code{mh_prob_steps = c(0.15, 0.15, 0.7)}), while on eight other datasets it made
 no difference. It takes 5--20\% more time.}
 
+\item{sample_k}{If \code{TRUE}, the prior variance of the leaf values, which \code{k} sets, is a parameter with a prior of its own and is drawn
+in every Gibbs iteration, so the data decide how strongly the trees are shrunk. \code{k} is then only the start of the chains. The prior is
+inverse gamma with shape 3 and rate \eqn{1/m} for classification and \eqn{\widehat{Var}(y)/(2m)}{Var(y)/(2m)} for regression (with \eqn{y} scaled to a range of 1), as in the
+package stochtree, where \eqn{m} is \code{num_trees}. The draws are in \code{fit$ks}, a matrix like \code{fit$sigsqs}; \code{summary} gives their mean, and
+\code{\link{bart_machine_convergence_diagnostics}} how well they mix, which is often not very well, although the predictions do. Default is \code{FALSE}: \code{k} is fixed.}
+
+\item{num_warm_start}{This many of the first burn-in iterations draw every tree from its root down instead of changing it at one node: each node is split, or
+not, after scoring the split values of all predictors by their likelihood (the grow-from-root step of He and Hahn 2023; with more than about 100 split values, a part of them). The sampler
+starts from good trees then. In the package's benchmarks with 50 trees, 5 of them lowered the RMSE on the dataset pole from 9.5 to 7.5, as 2,000 burn-in iterations did in more time, and
+on data with 1,000 predictors from 7.1 to 1.3, which a long burn-in did not (5.3); on most data they made no difference. One takes
+as long as tens of ordinary iterations with 10 predictors, and more with more of them. The trees that are kept are still those of the ordinary sampler. At most \code{num_burn_in}; default is 0.}
+
+\item{sparse}{If \code{TRUE}, the probabilities with which the predictors are chosen for splits are parameters with Linero's (2018) sparse Dirichlet prior and are drawn in every
+iteration from the second half of the burn-in on, so predictors that are used are chosen more often and the others hardly ever. With few predictors that matter among many this
+improves the fit: in the package's benchmarks the RMSE was 33\% lower with 5 of 200 and 39\% lower with 5 of 500 predictors, and the same where all matter. Their posterior means are in \code{fit$split_probs}
+(see also \code{\link{investigate_var_importance}}), the draws of the concentration of the Dirichlet distribution in \code{fit$split_concentrations}, a matrix like \code{fit$sigsqs}. The weights
+in \code{cov_prior_vec} are then the prior means of the probabilities. The prior of the concentration is that of the package BART. With hundreds of predictors use a longer burn-in (e.g. 1000). Default is \code{FALSE}.}
+
+\item{factor_orders}{How splits treat a factor (or character column) with more than two levels. By default (0) every level is a dummy variable, so a split separates one level from the others. With a number such as 30, the
+factor becomes that many numeric predictors, \code{<factor>_order_1}, ..., each with the levels in a random order, so a split sends two random subsets of the levels to the two sides, similar to the package flexBART. This helps
+when levels behave alike and there are many of them: in the package's simulations with 200 levels the RMSE of the fit was about 40\% lower, with 50 levels and 500 records 18\% to 42\%, and with 10 levels it
+made little difference. Together these predictors are chosen as often as one numeric predictor. The orders depend only on the names of the factor and of its levels, and levels that are only in new data have a place in them too.}
+
 \item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 
 \item{num_iterations_after_burn_in}{The name of \code{num_samples} before version 2.1.0. It works with a warning and becomes an error in 4.0.0.}
@@ -301,6 +334,12 @@ flagged every one of these fits as not converged (largest R-hat of \eqn{f} betwe
 \code{num_burn_in} by R-hat alone. When \eqn{n} is large (thousands) or there are many predictors of which few may
 matter, compare a few values of \code{num_burn_in} (e.g. 250, 1000 and 2000) on held-out data, for example with
 \code{\link{k_fold_cv}}, and keep the one that predicts best. Several chains (see the previous section) also help.
+
+Since version 2.2.0, \code{num_warm_start} is often the better remedy: with 5 to 15 iterations that draw every tree from the root down, the RMSE on these two datasets was as low as after the longer
+burn-in or much lower, and it did not rise on smooth functions.
+
+In classification with many records and a rare class (1\% or fewer), the level of the predicted probabilities moves slowly: use more burn-in iterations and samples, and look
+at \code{\link{bart_machine_convergence_diagnostics}}.
 }
 
 \section{Changes from bartMachine 1.x}{
@@ -367,6 +406,12 @@ Trees. Canadian Journal of Statistics, 43(2): 224--239, 2015. \doi{10.1002/cjs.1
 
 J Bleich, A Kapelner, EI George, and ST Jensen. Variable Selection for BART: An Application to
 Gene Regulation. The Annals of Applied Statistics, 8(3): 1750--1781, 2014. \doi{10.1214/14-AOAS755}
+
+J He and PR Hahn. Stochastic Tree Ensembles for Regularized Nonlinear Regression. Journal of the American Statistical
+Association, 118(541): 551--570, 2023. \doi{10.1080/01621459.2021.1942012}
+
+AR Linero. Bayesian Regression Trees for High-Dimensional Prediction and Variable Selection. Journal of the American Statistical
+Association, 113(522): 626--636, 2018. \doi{10.1080/01621459.2016.1264957}
 
 YS Tan, O Ronen, T Saarinen, and B Yu. On the Computational Efficiency of Bayesian Additive Regression
 Trees: An Asymptotic Analysis. arXiv:2406.19958, 2024. \doi{10.48550/arXiv.2406.19958} (version 1 was titled

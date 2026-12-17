@@ -4,6 +4,7 @@
 #include "bart_core.h"
 
 #include "bart_model.h"
+#include "bart_search.h"
 
 namespace bart {
 
@@ -38,31 +39,62 @@ std::vector<double> permuted_inclusion_proportions(const ModelSpec& spec, const 
 // How well models fit their training data after a permutation: the pseudo R^2 or, for classification, the share of records
 // misclassified when a probability above prob_rule means the first class. The rows of the columns are permuted together, which keeps the
 // relations between them; without columns the response is permuted.
+// With stop_after > 0 the test ends with the permutation, in their order, that is the stop_after-th to fit at least as well as limit; the result
+// is shorter then (the sequential p-value of Besag and Clifford 1991). Whichever models are built beyond it are left out, so the result does not
+// depend on the number of threads.
 std::vector<double> permuted_fit(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& columns,
-                                 int num_permuted, double prob_rule, int num_threads, const Progress& between_slices);
+                                 int num_permuted, double prob_rule, int num_threads, const Progress& between_slices, int stop_after = 0,
+                                 double limit = NaN);
 
 // One point of a grid of hyperparameters
 struct GridPoint {
   double k, nu, chisq_quantile, alpha;
   int num_trees;
 };
-// n x grid.size(): the out-of-fold posterior means. fold holds 1, ..., num_folds. Every point has the same seeds.
+
+// The prior nu lambda / chi^2_nu of sigma^2, on the scale of the draws
+struct SigsqPrior {
+  double nu, nu_lambda;
+};
+// The importance weights (they sum to 1) that turn draws from the posterior under one prior of sigma^2 into draws from that under another. Returns the
+// effective share of the draws: the squared sum of the weights over the sum of their squares and the number of draws (1 if they are equal).
+double reweight_sigsq_prior(const std::vector<double>& sigsqs, const SigsqPrior& from, const SigsqPrior& to, std::vector<double>& weights);
+
+// n x grid.size(): the out-of-fold posterior means. fold holds 1, ..., num_folds. Every point has the same seeds. Points that differ only in nu and the
+// quantile share one model per fold, whose draws are reweighted, unless the effective share of the draws is below least_share or their effective number below
+// LEAST_EFFECTIVE_DRAWS: then they get a model of their own. (least_share above 1: every point gets its own models; 0: they always share.)
+constexpr double LEAST_SHARE = 0.25, LEAST_EFFECTIVE_DRAWS = 100;
 std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& fold, int num_folds,
-                                   const std::vector<GridPoint>& grid, int num_threads, const Progress& between_slices);
+                                   const std::vector<GridPoint>& grid, int num_threads, const Progress& between_slices,
+                                   double least_share = LEAST_SHARE);
+
+// What is minimized by cross-validation: the RMSE for regression, the others for classification
+enum class Loss { rmse, brier, log, misclassified };
+// Of predictions of y (probabilities of the first class for classification)
+double loss_of(Loss loss, const double* y, const double* prediction, int n, double prob_rule);
+
+struct HyperparameterRanges {
+  SearchRange k, nu, q, alpha, num_trees;
+};
+// A search (bart_search.h) for the hyperparameters with the smallest out-of-fold error. The points of the trials have the order of the ranges. A
+// share of the chain length is that of the burn-in and of the kept draws. Every trial has the same folds and seeds, as in cross_validate.
+std::vector<Trial> search_hyperparameters(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& fold, int num_folds,
+                                          const HyperparameterRanges& ranges, SearchMethod method, int budget, Loss loss, double prob_rule,
+                                          std::int32_t seed, int num_threads, const Progress& between_slices, double least_share = LEAST_SHARE);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Variable selection (Bleich, Kapelner, George and Jensen 2014)
 
 // Every rule selects what is above its cutoff; one equal to it is not selected. The cutoffs are order statistics of the B permutations, so that
-// at most alpha (B + 1) - 1 of them are at least as large as a selected proportion: counting the observed value as well, the local and the
-// global max rule then select a useless predictor with probability at most alpha. (Not exactly the global SE rule,
-// whose means and standard deviations are of the permutations alone. The paper takes the 1 - alpha quantile of the B
-// null values; versions before 2.1.0 did that.) All are infinite if 1 / (B + 1) > alpha, where nothing can be selected.
+// at most alpha (B + 1) - 1 of them are at least as large as a selected proportion: counting the observed value as well, the local rule
+// then selects a useless predictor, and the global max and the global SE rule any useless predictor, with probability at most alpha. (The paper takes the 1 - alpha quantile of the B
+// null values, and for the global SE rule the means and standard deviations of the permutations alone; versions before 2.1.0 and 2.2.0 did that.) All are infinite if 1 / (B + 1) > alpha, where nothing can be selected.
 struct Selection {
   std::vector<double> local_cutoff;            // of every predictor
   double global_max_cutoff = NaN;
   std::vector<double> permuted_mean, permuted_se;
-  double global_se_constant = NaN;             // the cutoffs are permuted_mean + this * permuted_se
+  double global_se_constant = NaN;             // the cutoffs are permuted_mean + this * max(permuted_se, se_floor)
+  double se_floor = NaN;
   std::vector<int> chosen[3];                  // local, global max, global SE: by decreasing proportion
 };
 // proportions: the matrix of permuted_inclusion_proportions
