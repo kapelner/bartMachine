@@ -34,9 +34,9 @@ void add_tree(const Kernels& kernel, const ForestView& f, int k, const double* x
 // A tree with this many nodes or more is walked record by record instead, as a walk visits few of its nodes
 const int LARGE_TREE = 64;
 
-void walk_tree(const ForestView& f, int k, const double* x, std::size_t stride, double* sums) {
+void walk_tree(const ForestView& f, int k, const double* x, std::size_t stride, int num_rows, double* sums) {
   const int start = f.tree_start[k];
-  for (int r = 0; r < BLOCK; r++) {
+  for (int r = 0; r < num_rows; r++) {
     int i = start;
     while (f.split_attribute[i] >= 0) {
       const double v = x[f.split_attribute[i] * stride + r];
@@ -54,6 +54,9 @@ void ForestView::validate(std::size_t num_nodes, std::size_t length_tree_start) 
             length_tree_start == static_cast<std::size_t>(num_samples) * num_trees + 1 && tree_start[0] == 0 &&
             static_cast<std::size_t>(tree_start[length_tree_start - 1]) == num_nodes;
   for (std::size_t k = 0; ok && k + 1 < length_tree_start; k++) {
+    if (k % 1024 == 0) {
+      check_for_interrupt();
+    }
     const int start = tree_start[k];
     const int size = tree_start[k + 1] - start;
     ok = size >= 1 && static_cast<std::size_t>(tree_start[k + 1]) <= num_nodes;
@@ -73,52 +76,169 @@ double ResponseScale::to_response(double tree_sum) const {
   return classification ? normal_cdf(tree_sum) : (tree_sum + 0.5) * (y_max - y_min) + y_min;
 }
 
+namespace {
+// Ranking the splits takes about as long as it saves for this many records
+const double MANY_RECORDS = 1500;
+// For this many records or fewer, walking every tree record by record is faster than working on a whole block
+const int FEW_RECORDS = 4;
+// Codes and ranks are 16-bit numbers, counted from the smallest; the smallest and largest codes stand for missing values that go left and right
+const int MOST_SPLIT_VALUES = 65534;
+const int SMALLEST = std::numeric_limits<std::int16_t>::min();
+}  // namespace
+
+ForestEvaluator::ForestEvaluator(const ForestView& forest, const ResponseScale& scale, double num_records) : f_(forest), scale_(scale) {
+  if (num_records >= MANY_RECORDS) {
+    rank_splits();
+  }
+}
+
+void ForestEvaluator::rank_splits() {
+  split_values_.resize(f_.p);
+  const int num_nodes = f_.tree_start[f_.num_total_trees()];
+  for (int i = 0; i < num_nodes; i++) {
+    if (f_.split_attribute[i] >= 0) {
+      split_values_[f_.split_attribute[i]].push_back(f_.value[i]);
+    }
+  }
+  for (std::vector<double>& values : split_values_) {
+    check_for_interrupt();
+    for (double v : values) {
+      if (std::isnan(v)) {
+        return;  // not of a fitted model
+      }
+    }
+    std::sort(values.begin(), values.end());
+    values.erase(std::unique(values.begin(), values.end()), values.end());
+    if (values.size() > static_cast<std::size_t>(MOST_SPLIT_VALUES)) {
+      return;
+    }
+  }
+  std::vector<std::uint16_t> label;
+  for (int k = 0; k < f_.num_total_trees(); k++) {
+    const int start = f_.tree_start[k], size = f_.tree_start[k + 1] - start;
+    if (size > MOST_SPLIT_VALUES) {
+      return;
+    }
+    first_split_.push_back(static_cast<int>(splits_.size()));
+    first_leaf_.push_back(static_cast<int>(leaf_values_.size()));
+    label.assign(size, 0);
+    int num_leaves = 0, num_splits = 0;
+    for (int i = 0; i < size; i++) {
+      if (f_.split_attribute[start + i] < 0) {
+        label[i] = static_cast<std::uint16_t>(num_leaves++);
+        leaf_values_.push_back(f_.value[start + i]);
+      }
+    }
+    for (int i = 0; i < size; i++) {
+      if (f_.split_attribute[start + i] >= 0) {
+        label[i] = static_cast<std::uint16_t>(num_leaves + num_splits++);
+      }
+    }
+    for (int i = 0; i < size; i++) {
+      const int j = f_.split_attribute[start + i];
+      if (j >= 0) {
+        const std::vector<double>& values = split_values_[j];
+        const auto rank = std::lower_bound(values.begin(), values.end(), f_.value[start + i]) - values.begin();
+        const int left = f_.left_child[start + i];
+        splits_.push_back({2 * j + (f_.missing_right[start + i] != 0 ? 1 : 0), static_cast<std::int16_t>(SMALLEST + static_cast<int>(rank)),
+                           label[i], label[left], label[left + 1]});
+      }
+    }
+  }
+  first_split_.push_back(static_cast<int>(splits_.size()));
+  first_leaf_.push_back(static_cast<int>(leaf_values_.size()));
+  leaf_values_.resize(leaf_values_.size() + 4);  // the kernels may read 4 values from the first of a tree on
+  ranked_ = true;
+}
+
+void ForestEvaluator::encode(const double* x, std::size_t stride, std::vector<std::int16_t>& codes) const {
+  codes.resize(static_cast<std::size_t>(2) * f_.p * BLOCK);
+  for (int j = 0; j < f_.p; j++) {
+    const std::vector<double>& values = split_values_[j];
+    if (values.empty()) {
+      continue;
+    }
+    std::int16_t* missing_left = codes.data() + static_cast<std::size_t>(2) * j * BLOCK;
+    std::int16_t* missing_right = missing_left + BLOCK;
+    for (int i = 0; i < BLOCK; i++) {
+      const double v = x[j * stride + i];
+      if (std::isnan(v)) {
+        missing_left[i] = std::numeric_limits<std::int16_t>::min();
+        missing_right[i] = std::numeric_limits<std::int16_t>::max();
+      } else {
+        const auto below = std::lower_bound(values.begin(), values.end(), v) - values.begin();
+        missing_left[i] = missing_right[i] = static_cast<std::int16_t>(SMALLEST + static_cast<int>(below));
+      }
+    }
+  }
+}
+
+void ForestEvaluator::evaluate(const double* x, std::size_t stride, int num_rows, Buffers& b, double* draws, std::size_t draws_stride,
+                               double* mean) const {
+  const Kernels& kernel = kernels();
+  const bool few = num_rows <= FEW_RECORDS;
+  if (num_rows < BLOCK && !few) {  // the records are copied into a full block; what is computed for its other rows is not used
+    b.padded.assign(static_cast<std::size_t>(BLOCK) * f_.p, 0.0);
+    for (int j = 0; j < f_.p; j++) {
+      std::copy(x + j * stride, x + j * stride + num_rows, b.padded.begin() + static_cast<std::ptrdiff_t>(j) * BLOCK);
+    }
+    x = b.padded.data();
+    stride = BLOCK;
+  }
+  b.sums.resize(BLOCK);
+  b.totals.assign(BLOCK, 0.0);
+  const bool ranked = ranked_ && !few;
+  if (ranked) {
+    encode(x, stride, b.codes);
+  } else if (b.masks.empty()) {
+    b.masks.assign(static_cast<std::size_t>(LARGE_TREE) * BLOCK, -1);
+  }
+  for (int g = 0; g < f_.num_samples; g++) {
+    std::fill(b.sums.begin(), b.sums.end(), 0.0);
+    for (int k = g * f_.num_trees; k < (g + 1) * f_.num_trees; k++) {
+      if (few) {
+        walk_tree(f_, k, x, stride, num_rows, b.sums.data());
+      } else if (f_.tree_start[k + 1] - f_.tree_start[k] >= LARGE_TREE) {
+        walk_tree(f_, k, x, stride, BLOCK, b.sums.data());
+      } else if (!ranked) {
+        add_tree(kernel, f_, k, x, stride, b.masks.data(), b.sums.data());
+      } else if (first_split_[k + 1] > first_split_[k]) {
+        kernel.add_ranked_tree(splits_.data() + first_split_[k], first_split_[k + 1] - first_split_[k], leaf_values_.data() + first_leaf_[k],
+                               first_leaf_[k + 1] - first_leaf_[k], b.codes.data(), b.sums.data());
+      } else {
+        const double value = leaf_values_[first_leaf_[k]];
+        for (double& sum : b.sums) {
+          sum += value;
+        }
+      }
+    }
+    for (int i = 0; i < num_rows; i++) {
+      b.sums[i] = scale_.to_response(b.sums[i]);
+      b.totals[i] += b.sums[i];
+    }
+    if (draws != nullptr) {
+      std::copy(b.sums.begin(), b.sums.begin() + num_rows, draws + g * draws_stride);
+    }
+  }
+  if (mean != nullptr) {
+    for (int i = 0; i < num_rows; i++) {
+      mean[i] = b.totals[i] / f_.num_samples;
+    }
+  }
+}
+
 void predict(const ForestView& f, const ResponseScale& scale, const double* x, int n, int num_cores, double* draws,
              double* mean) {
   if (n == 0 || f.num_samples == 0) {
     return;
   }
-  const std::size_t nrow = static_cast<std::size_t>(n);
+  const ForestEvaluator evaluator(f, scale, n);
+  const std::size_t stride = static_cast<std::size_t>(n);
   parallel_blocks((n - 1) / BLOCK + 1, num_cores, [&]() {
-    std::vector<double> padded, sums(BLOCK), totals(BLOCK);
-    std::vector<std::int64_t> masks(static_cast<std::size_t>(LARGE_TREE) * BLOCK, -1);
-    const Kernels& kernel = kernels();
-    return [&, padded, sums, totals, masks](int b) mutable {
+    return [&, buffers = ForestEvaluator::Buffers()](int b) mutable {
       const int first = b * BLOCK;
-      const int rows = std::min(BLOCK, n - first);
-      const double* block = x + first;
-      std::size_t stride = nrow;
-      if (rows < BLOCK) {  // the last records are copied into a full block; what is computed for its other rows is not used
-        padded.assign(static_cast<std::size_t>(BLOCK) * f.p, 0.0);
-        for (int j = 0; j < f.p; j++) {
-          std::copy(block + j * nrow, block + j * nrow + rows, padded.begin() + static_cast<std::ptrdiff_t>(j) * BLOCK);
-        }
-        block = padded.data();
-        stride = BLOCK;
-      }
-      std::fill(totals.begin(), totals.end(), 0.0);
-      for (int g = 0; g < f.num_samples; g++) {
-        std::fill(sums.begin(), sums.end(), 0.0);
-        for (int k = g * f.num_trees; k < (g + 1) * f.num_trees; k++) {
-          if (f.tree_start[k + 1] - f.tree_start[k] < LARGE_TREE) {
-            add_tree(kernel, f, k, block, stride, masks.data(), sums.data());
-          } else {
-            walk_tree(f, k, block, stride, sums.data());
-          }
-        }
-        for (int i = 0; i < rows; i++) {
-          sums[i] = scale.to_response(sums[i]);
-          totals[i] += sums[i];
-        }
-        if (draws) {
-          std::copy(sums.begin(), sums.begin() + rows, draws + g * nrow + first);
-        }
-      }
-      if (mean) {
-        for (int i = 0; i < rows; i++) {
-          mean[first + i] = totals[i] / f.num_samples;
-        }
-      }
+      evaluator.evaluate(x + first, stride, std::min(BLOCK, n - first), buffers, draws == nullptr ? nullptr : draws + first, stride,
+                         mean == nullptr ? nullptr : mean + first);
     };
   });
 }
@@ -141,6 +261,9 @@ void count_splits(const ForestView& f, bool count_trees, int* counts) {
   std::fill(counts, counts + G * f.p, 0);
   std::vector<int> last_tree(f.p, -1);
   for (int k = 0; k < f.num_total_trees(); k++) {
+    if (k % 1024 == 0) {
+      check_for_interrupt();
+    }
     for (int i = f.tree_start[k]; i < f.tree_start[k + 1]; i++) {
       const int j = f.split_attribute[i];
       if (j >= 0 && !(count_trees && last_tree[j] == k)) {
@@ -206,6 +329,9 @@ void count_interactions(const ForestView& f, int* counts) {
   std::fill(counts, counts + static_cast<std::size_t>(f.p) * f.p, 0);
   InteractionCounter counter(f, counts);
   for (int k = 0; k < f.num_total_trees(); k++) {
+    if (k % 1024 == 0) {
+      check_for_interrupt();
+    }
     counter.count_tree(k);
   }
 }
@@ -214,6 +340,9 @@ void tree_shapes(const ForestView& f, int* depths, int* num_nodes) {
   const std::size_t G = static_cast<std::size_t>(f.num_samples);
   std::vector<int> depth;
   for (int k = 0; k < f.num_total_trees(); k++) {
+    if (k % 1024 == 0) {
+      check_for_interrupt();
+    }
     const int start = f.tree_start[k];
     const int size = f.tree_start[k + 1] - start;
     depth.assign(size, 0);

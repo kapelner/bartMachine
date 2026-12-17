@@ -75,7 +75,7 @@ print_usage <- function() {
   cat("  --cores=N                 bartMachine cores (default: 1)\n")
   cat("  --bart-num-trees=N        bartMachine num_trees\n")
   cat("  --bart-burn-in=N          bartMachine num_burn_in\n")
-  cat("  --bart-iter=N             bartMachine num_iterations_after_burn_in\n")
+  cat("  --bart-iter=N             bartMachine num_samples\n")
   cat("  --rf-ntree=N              randomForest ntree\n")
   cat("  --rf-mtry=N               randomForest mtry\n")
 }
@@ -520,7 +520,7 @@ for (dataset_index in seq_along(registry)) {
       bart_params <- list(
         num_trees = opts$bart_num_trees,
         num_burn_in = opts$bart_burn_in,
-        num_iterations_after_burn_in = opts$bart_iter,
+        num_samples = opts$bart_iter,
         verbose = FALSE
       )
       rf_params <- list(

@@ -9,7 +9,7 @@ test_that("bartMachine runs with Xy argument", {
     Xy = Xy,
     num_trees = 10,
     num_burn_in = 5,
-    num_iterations_after_burn_in = 5,
+    num_samples = 5,
     verbose = FALSE
   )
   expect_s3_class(model, "bartMachine")
@@ -27,7 +27,7 @@ test_that("bartMachine runs with prob_rule_class", {
     X, y,
     num_trees = 10,
     num_burn_in = 5,
-    num_iterations_after_burn_in = 5,
+    num_samples = 5,
     prob_rule_class = 0.3,
     verbose = FALSE
   )
@@ -47,7 +47,7 @@ test_that("bartMachine runs with run_in_sample = FALSE", {
     X, y,
     num_trees = 10,
     num_burn_in = 5,
-    num_iterations_after_burn_in = 5,
+    num_samples = 5,
     run_in_sample = FALSE,
     verbose = FALSE
   )
@@ -72,7 +72,7 @@ test_that("bartMachine runs with seed argument", {
     X, y,
     num_trees = 10,
     num_burn_in = 5,
-    num_iterations_after_burn_in = 5,
+    num_samples = 5,
     seed = BART_TESTS$seed,
     verbose = FALSE
   )
@@ -82,7 +82,7 @@ test_that("bartMachine runs with seed argument", {
     X, y,
     num_trees = 10,
     num_burn_in = 5,
-    num_iterations_after_burn_in = 5,
+    num_samples = 5,
     seed = BART_TESTS$seed,
     verbose = FALSE
   )
@@ -100,9 +100,9 @@ test_that("bartMachine runs with impute_missingness_with_x_j_bar_for_lm", {
     X, y,
     num_trees = 10,
     num_burn_in = 5,
-    num_iterations_after_burn_in = 5,
+    num_samples = 5,
     use_missing_data = TRUE,
-    impute_missingness_with_x_j_bar_for_lm = TRUE,
+    impute_for_lm = TRUE,
     verbose = FALSE
   )
   expect_s3_class(model, "bartMachine")
@@ -125,7 +125,7 @@ test_that("bartMachine runs with print_tree_illustrations", {
       X, y,
       num_trees = 2, # Small number to reduce output
       num_burn_in = 2,
-      num_iterations_after_burn_in = 2,
+      num_samples = 2,
       print_tree_illustrations = TRUE,
       verbose = FALSE
     )
@@ -133,15 +133,15 @@ test_that("bartMachine runs with print_tree_illustrations", {
   expect_s3_class(model, "bartMachine")
 })
 
-test_that("change_any_node changes the sampler, is kept by duplicates and is off by default", {
+test_that("change_any_node changes the sampler, is kept by refits and is off by default", {
   d <- cov_data(n = 80)
-  fit <- function(...) cov_fit(d$X, d$y, num_trees = 10, num_burn_in = 50, num_iterations_after_burn_in = 50, seed = 2, ...)
+  fit <- function(...) cov_fit(d$X, d$y, num_trees = 10, num_burn_in = 50, num_samples = 50, seed = 2, ...)
   off <- fit()
   on <- fit(change_any_node = TRUE)
   expect_identical(fit(change_any_node = FALSE)$fit$forest, off$fit$forest)
   expect_false(identical(on$fit$forest, off$fit$forest))
   expect_gt(on$PseudoRsq, 0.8)
-  expect_true(bartMachine:::bart_machine_duplicate(on)$change_any_node)
+  expect_true(bartMachine:::refit_settings(on)$change_any_node)
   # with ties, missing data, a grid, constraints and a covariate prior
   X <- data.frame(a = round(d$X[[1]], 1), b = d$X[[2]], c = factor(rep(1:4, 20)))
   X$b[1:15] <- NA

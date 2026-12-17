@@ -26,10 +26,11 @@ class Job {
 // Runs jobs 0, ..., num_jobs - 1, at most num_threads at a time. The threads stop together about every 0.1 seconds;
 // between_slices is then called, outside of any parallel region, with the progress of every job (-1: not started), so
 // that the caller can print messages and look for an interrupt (it may throw). A job that throws stops everything
-// with an error naming it ("<noun> <i> of <n> failed: ...").
+// with an error naming it ("<noun> <i> of <n> failed: ..."). If several neighboring jobs make one thing, jobs_per_thing, the error
+// names the thing.
 void run_jobs(int num_jobs, int num_threads, const std::string& noun,
               const std::function<std::unique_ptr<Job>(int)>& make_job,
-              const std::function<void(const std::vector<int>&)>& between_slices);
+              const std::function<void(const std::vector<int>&)>& between_slices, int jobs_per_thing = 1);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Models
@@ -64,40 +65,48 @@ struct ModelResult {
 ModelResult build_model(const ModelSpec& spec, std::shared_ptr<const Predictors> x, std::vector<double> y, bool in_sample,
                         int num_threads, const std::function<void(const std::vector<int>&)>& between_slices);
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Many models on changed data, one thread each. All of them derive their seeds from the model's seed and the index of the
-// build, so the results do not depend on the number of threads.
-
-struct PermutationData {
+// The data of a model
+struct TrainingData {
   std::shared_ptr<const Predictors> x;
   std::vector<double> y;
-  // the prior of sigma^2 of a build on permuted data comes from an OLS fit to that data (s_sq_y = "mse"), else it is
-  // the model's
-  bool ols_for_permuted = false;
-  bool impute_for_ols = false;
+  PriorVariance prior_variance;
 };
 
-// Row 0: the average inclusion proportions of num_for_average builds on the data; rows 1, ...: those of builds with a
-// permuted response. (num_permuted + 1) x p, column-major.
-std::vector<double> permuted_inclusion_proportions(const ModelSpec& spec, const PermutationData& data, int num_for_average,
-                                                   int num_permuted, bool count_trees, int num_threads,
-                                                   const std::function<void()>& between_slices);
+// Some records, or all columns of some records
+std::vector<double> rows_of(const Predictors& x, const std::vector<int>& rows);
+std::vector<double> rows_of(const std::vector<double>& y, const std::vector<int>& rows);
 
-// The pseudo R^2 of builds in which the given predictors were permuted (none given: the response was)
-std::vector<double> permuted_pseudo_rsq(const ModelSpec& spec, const PermutationData& data,
-                                        const std::vector<int>& predictors, int num_permuted, int num_threads,
-                                        const std::function<void()>& between_slices);
+// ---------------------------------------------------------------------------------------------------------------------
+// Many models
 
-// Out-of-fold posterior means. fold holds 1, ..., num_folds; fold_sample_var_y is the estimate behind each fold
-// model's prior of sigma^2.
-std::vector<double> cross_validate(const ModelSpec& spec, const PermutationData& data, const std::vector<int>& fold,
-                                   int num_folds, const std::vector<double>& fold_sample_var_y, int num_threads,
-                                   const std::function<void()>& between_slices);
+struct Build {
+  ModelSpec spec;
+  std::shared_ptr<const Predictors> x;
+  std::vector<double> y;
+  bool in_sample = false;
+  std::function<void(const ModelResult&)> use;  // called with the model, on one of the threads; it is then gone
+};
+
+// Builds models of num_chains chains each; the chains of all of them share the threads. plan(b) is called on one of the threads just before
+// build b starts, between_slices with the number of models that are done.
+void run_builds(int num_builds, int num_chains, int num_threads, const std::string& noun, const std::function<Build(int)>& plan,
+                const std::function<void(int)>& between_slices);
+
+// The seeds of build b of a run: one for its own draws (permutations, rows held out), one for its model. They come from the
+// model's seed, if it has one, so the results do not depend on the number of threads.
+struct BuildSeeds {
+  BuildSeeds(const ModelSpec& spec, long long b);
+  std::int32_t draws, model;
+};
+// spec with the seed of a build
+ModelSpec seeded(const ModelSpec& spec, std::int32_t seed);
 
 // The sample variance of the residuals of the OLS regression of the transformed response on the predictors, as R's lm
 // computes it (aliased columns are dropped). Records with a missing predictor are left out or, if impute, get the
 // column's mean. NaN if no record is complete.
 double ols_residual_variance(const Predictors& x, const std::vector<double>& y, bool impute);
+// What that regression (of y itself) leaves unexplained, for every record; NaN for the records it leaves out
+std::vector<double> ols_residuals(const Predictors& x, const std::vector<double>& y, bool impute);
 
 }  // namespace bart
 

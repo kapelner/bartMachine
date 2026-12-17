@@ -1,6 +1,5 @@
 ## Between-chain convergence diagnostics: rank-normalised split R-hat and bulk / tail effective sample size
-## (Vehtari, Gelman, Simpson, Carpenter and Buerkner, 2021). Implemented in base R, following the paper and the
-## reference implementation of the posterior package, so that bartMachine needs no new dependency.
+## (Vehtari, Gelman, Simpson, Carpenter and Buerkner, 2021) and Geweke's z-scores. Computed in C++ (src/bart_diagnostics.h).
 
 #' Convergence Diagnostics Across MCMC Chains (R-hat and Effective Sample Size)
 #'
@@ -43,9 +42,9 @@
 #'     are the same on either scale since they only depend on ranks.)}
 #' }
 #'
-#' Chain lengths: each chain runs \code{num_iterations_after_burn_in / num_chains} iterations after burn-in, rounded
-#' up. When \code{num_iterations_after_burn_in} is not a multiple of the number of chains, the model keeps only the
-#' first \code{num_iterations_after_burn_in} of the pooled draws, so the trees kept from the last chain are cut short.
+#' Chain lengths: each chain runs \code{num_samples / num_chains} iterations after burn-in, rounded
+#' up. When \code{num_samples} is not a multiple of the number of chains, the model keeps only the
+#' first \code{num_samples} of the pooled draws, so the trees kept from the last chain are cut short.
 #' \eqn{\sigma^2} and the number of leaves are available for every kept iteration of every chain, so they are compared over
 #' the full, equal-length chains. For \eqn{f(x_i)}, which are computed from the kept trees, all chains are cut to the
 #' length of the last chain if it has at least half the draws of the others; otherwise the last chain is left out.
@@ -179,14 +178,12 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 	check_model(bart_machine)
 
 	num_chains = bart_machine_get_num_chains(bart_machine)
-	stats = list()
-	labels = character(0)
-	row_ids = integer(0)
-	geweke_rows = list() #one vector of per-chain Geweke z-scores per quantity, NA for chains not used
-	geweke_row = function(chains, chain_ids = seq_len(num_chains)){
-		z = rep(NA_real_, num_chains)
-		z[chain_ids] = geweke_z_chains(chains, geweke_frac1, geweke_frac2)
-		z
+	#the diagnostics of some quantities, given as iterations x chains matrices, whose chains are the chain_ids of the model
+	diagnose = function(draws, chain_ids){
+		d = bart_convergence_cpp(lapply(draws, function(x) x + 0), geweke_frac1, geweke_frac2)
+		z = matrix(NA_real_, length(draws), num_chains)
+		z[, chain_ids] = t(d[-(1 : 3), , drop = FALSE])
+		list(stats = t(d[1 : 3, , drop = FALSE]), geweke_z = z)
 	}
 
 	f_layout = kept_draws_chain_layout(bart_machine)
@@ -195,19 +192,12 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 
 	#sigma^2 and the number of leaves: every chain's full share of the kept post burn-in iterations (with thinning, the
 	#kept sweeps only, as for f(x_i) below)
-	if (bart_machine$pred_type == "regression"){
-		sigsq_chains = get_sigsqs_by_chain(bart_machine)
-		stats[[length(stats) + 1]] = convergence_stats(sigsq_chains)
-		geweke_rows[[length(geweke_rows) + 1]] = geweke_row(sigsq_chains, chain_ids)
-		labels = c(labels, "sigsq")
-		row_ids = c(row_ids, NA_integer_)
-	}
 	leaves_chains = get_num_leaves_by_chain(bart_machine)
-	stats[[length(stats) + 1]] = convergence_stats(leaves_chains)
-	geweke_rows[[length(geweke_rows) + 1]] = geweke_row(leaves_chains, chain_ids)
-	labels = c(labels, "num_leaves")
-	row_ids = c(row_ids, NA_integer_)
 	draws_per_chain = nrow(leaves_chains)
+	quantities = c(if (bart_machine$pred_type == "regression") list(sigsq = get_sigsqs_by_chain(bart_machine)), list(num_leaves = leaves_chains))
+	labels = names(quantities)
+	row_ids = rep(NA_integer_, length(quantities))
+	found = diagnose(quantities, chain_ids)
 
 	#f(x_i) at a sample of training rows: computed from the kept trees
 	if (is.null(rows)){
@@ -220,17 +210,16 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 		if (bart_machine$pred_type == "classification"){
 			f_draws = qnorm(pmin(pmax(f_draws, 1e-15), 1 - 1e-15))
 		}
-		for (k in seq_along(rows)){
-			f_chains = kept_draws_to_chains(f_draws[k, ], f_layout)
-			stats[[length(stats) + 1]] = convergence_stats(f_chains)
-			geweke_rows[[length(geweke_rows) + 1]] = geweke_row(f_chains, f_layout$chains)
-		}
+		of_f = diagnose(lapply(seq_along(rows), function(k) kept_draws_to_chains(f_draws[k, ], f_layout)), f_layout$chains)
+		found = list(stats = rbind(found$stats, of_f$stats), geweke_z = rbind(found$geweke_z, of_f$geweke_z))
 		labels = c(labels, paste0("f(x_", rows, ")"))
 		row_ids = c(row_ids, rows)
 	}
 
-	stats = do.call(rbind, stats)
-	geweke_z = matrix(unlist(geweke_rows), ncol = num_chains, byrow = TRUE, dimnames = list(labels, paste0("chain_", seq_len(num_chains))))
+	stats = found$stats
+	colnames(stats) = c("rhat", "ess_bulk", "ess_tail")
+	geweke_z = found$geweke_z
+	dimnames(geweke_z) = list(labels, paste0("chain_", seq_len(num_chains)))
 	geweke_z_max = apply(abs(geweke_z), 1, function(z) if (all(is.na(z))) NA_real_ else max(z, na.rm = TRUE))
 	diagnostics = data.frame(
 		quantity = labels,
@@ -466,196 +455,6 @@ kept_draws_to_chains = function(draws, layout){
 
 #private function: R-hat, bulk ESS and tail ESS of an iterations x chains matrix of draws
 convergence_stats = function(draws){
-	draws = as.matrix(draws)
-	c(rhat = rhat_rank(draws), ess_bulk = ess_bulk(draws), ess_tail = ess_tail(draws))
+	setNames(bart_convergence_cpp(list(as.matrix(draws) + 0), 0.1, 0.5)[1 : 3, 1], c("rhat", "ess_bulk", "ess_tail"))
 }
 
-#private function: the Geweke (1992) z-score of each chain (column) of an iterations x chains matrix: the mean of the
-#first frac1 of the draws minus the mean of the last frac2, divided by the standard error from the spectral densities at
-#frequency zero of the two segments. The segments and the spectral density estimate (an AR model chosen by AIC) follow
-#coda::geweke.diag and coda::spectrum0.ar, so the numbers agree with coda. NA when a chain has fewer than 4 draws, does
-#not vary, or both segments have zero spectral density.
-geweke_z_chains = function(draws, frac1 = 0.1, frac2 = 0.5){
-	draws = as.matrix(draws)
-	vapply(seq_len(ncol(draws)), function(j) geweke_z(draws[, j], frac1, frac2), numeric(1))
-}
-
-#private function: the Geweke z-score of one chain (see geweke_z_chains)
-geweke_z = function(x, frac1 = 0.1, frac2 = 0.5){
-	n = length(x)
-	if (n < 4 || convergence_stats_undefined(x)){
-		return(NA_real_)
-	}
-	#the segments as in coda::geweke.diag for a chain whose iterations are numbered 1, ..., n
-	first = x[1 : ceiling(1 + frac1 * (n - 1))]
-	last = x[floor(n - frac2 * (n - 1)) : n]
-	var_first = spectrum0_ar(first) / length(first)
-	var_last = spectrum0_ar(last) / length(last)
-	if (is.na(var_first) || is.na(var_last) || var_first + var_last <= 0){
-		return(NA_real_)
-	}
-	(mean(first) - mean(last)) / sqrt(var_first + var_last)
-}
-
-#private function: the spectral density at frequency zero of one series from an AR model whose order is chosen by AIC,
-#as in coda::spectrum0.ar; zero if the series is exactly linear in time (the residuals of a linear trend do not vary)
-spectrum0_ar = function(x){
-	if (length(x) < 2){
-		return(NA_real_)
-	}
-	z = seq_along(x)
-	resid = lm.fit(cbind(1, z), x)$residuals
-	if (sd(resid) <= 1.5e-8){ #coda's test, isTRUE(all.equal(sd(resid), 0)), with all.equal's default tolerance
-		return(0)
-	}
-	tryCatch({
-		ar_out = ar(x, aic = TRUE)
-		ar_out$var.pred / (1 - sum(ar_out$ar))^2
-	}, error = function(e) NA_real_)
-}
-
-#private function: TRUE if the diagnostics cannot be computed (missing or infinite values, or constant draws)
-convergence_stats_undefined = function(x){
-	anyNA(x) || any(is.infinite(x)) || abs(max(x) - min(x)) < .Machine$double.eps
-}
-
-#private function: split each chain (column) into halves, dropping the middle draw of a chain with an odd length
-split_chains = function(x){
-	x = as.matrix(x)
-	niter = nrow(x)
-	if (niter == 1){
-		return(x)
-	}
-	half = niter / 2
-	cbind(x[1 : floor(half), , drop = FALSE], x[ceiling(half + 1) : niter, , drop = FALSE])
-}
-
-#private function: rank-normalisation, qnorm((r - 3/8) / (S - 2 * 3/8 + 1)) of the fractional ranks r of all S draws pooled
-z_scale = function(x){
-	r = rank(as.vector(x), ties.method = "average")
-	z = qnorm((r - 3 / 8) / (length(r) - 2 * 3 / 8 + 1))
-	array(z, dim = dim(x))
-}
-
-#private function: folding about the median
-fold_draws = function(x){
-	abs(x - median(x))
-}
-
-#private function: the basic (non-split) potential scale reduction factor of an iterations x chains matrix
-rhat_basic = function(x){
-	x = as.matrix(x)
-	if (convergence_stats_undefined(x)){
-		return(NA_real_)
-	}
-	niter = nrow(x)
-	chain_mean = colMeans(x)
-	chain_var = apply(x, 2, var)
-	var_between = niter * var(chain_mean)
-	var_within = mean(chain_var)
-	sqrt((var_between / var_within + niter - 1) / niter)
-}
-
-#private function: rank-normalised split R-hat, the larger of the bulk and the tail (folded) R-hat
-rhat_rank = function(x){
-	x = as.matrix(x)
-	if (nrow(x) < 4 || convergence_stats_undefined(x)){
-		return(NA_real_)
-	}
-	rhat_bulk = rhat_basic(z_scale(split_chains(x)))
-	rhat_tail = rhat_basic(z_scale(split_chains(fold_draws(x))))
-	max(rhat_bulk, rhat_tail)
-}
-
-#private function: autocovariances of one chain at all lags via the FFT (biased estimator, divided by N)
-autocovariance = function(x){
-	N = length(x)
-	varx = var(x)
-	if (varx == 0){
-		return(rep(0, N))
-	}
-	M = nextn(N)
-	yc = c(x - mean(x), rep.int(0, 2 * M - N))
-	ac = Re(fft(abs(fft(yc))^2, inverse = TRUE)[1 : N])
-	ac / ac[1] * varx * (N - 1) / N
-}
-
-#private function: the effective sample size of an iterations x chains matrix (already split and, for the bulk ESS,
-#rank-normalised), with Geyer's initial positive and initial monotone sequences on the combined autocorrelations
-ess_basic = function(x){
-	x = as.matrix(x)
-	nchains = ncol(x)
-	niter = nrow(x)
-	if (niter < 3 || convergence_stats_undefined(x)){
-		return(NA_real_)
-	}
-	acov = apply(x, 2, autocovariance)
-	acov = matrix(acov, nrow = niter)
-	acov_means = rowMeans(acov)
-	mean_var = acov_means[1] * niter / (niter - 1)
-	var_plus = mean_var * (niter - 1) / niter
-	if (nchains > 1){
-		var_plus = var_plus + var(colMeans(x))
-	}
-	rho_hat_t = rep.int(0, niter)
-	t = 0
-	rho_hat_even = 1
-	rho_hat_t[t + 1] = rho_hat_even
-	rho_hat_odd = 1 - (mean_var - acov_means[t + 2]) / var_plus
-	rho_hat_t[t + 2] = rho_hat_odd
-	#initial positive sequence: sum autocorrelations in pairs while each pair's sum is positive
-	while (t < niter - 5 && !is.nan(rho_hat_even + rho_hat_odd) && (rho_hat_even + rho_hat_odd > 0)){
-		t = t + 2
-		rho_hat_even = 1 - (mean_var - acov_means[t + 1]) / var_plus
-		rho_hat_odd = 1 - (mean_var - acov_means[t + 2]) / var_plus
-		if ((rho_hat_even + rho_hat_odd) >= 0){
-			rho_hat_t[t + 1] = rho_hat_even
-			rho_hat_t[t + 2] = rho_hat_odd
-		}
-	}
-	max_t = t
-	#use the last even autocorrelation if it is positive (Geyer's truncation)
-	if (rho_hat_even > 0){
-		rho_hat_t[max_t + 1] = rho_hat_even
-	}
-	#initial monotone sequence: the pair sums must not increase
-	t = 0
-	while (t <= max_t - 4){
-		t = t + 2
-		if (rho_hat_t[t + 1] + rho_hat_t[t + 2] > rho_hat_t[t - 1] + rho_hat_t[t]){
-			rho_hat_t[t + 1] = (rho_hat_t[t - 1] + rho_hat_t[t]) / 2
-			rho_hat_t[t + 2] = rho_hat_t[t + 1]
-		}
-	}
-	ess = nchains * niter
-	tau_hat = -1 + 2 * sum(rho_hat_t[1 : max_t]) + rho_hat_t[max_t + 1]
-	#cap the ESS at S log10(S) to avoid unstable estimates for antithetic chains
-	tau_hat = max(tau_hat, 1 / log10(ess))
-	ess / tau_hat
-}
-
-#private function: bulk ESS, the ESS of the rank-normalised split chains
-ess_bulk = function(x){
-	x = as.matrix(x)
-	if (nrow(x) < 4 || convergence_stats_undefined(x)){
-		return(NA_real_)
-	}
-	ess_basic(z_scale(split_chains(x)))
-}
-
-#private function: tail ESS, the smaller of the ESS of the indicators of the 5% and 95% quantiles
-ess_tail = function(x){
-	x = as.matrix(x)
-	if (nrow(x) < 4 || convergence_stats_undefined(x)){
-		return(NA_real_)
-	}
-	ess_q = function(prob){
-		#the upper tail counts the draws at or above its quantile, as posterior (>= 1.8.0) does. It differs from
-		#x <= q (the ESS of an indicator is the same as of 1 minus it) only for draws equal to q, which happens when the
-		#quantile falls exactly on a draw, e.g. 501 draws at 0.95
-		q = quantile(x, prob)
-		I = if (prob > 0.5) x >= q else x <= q
-		ess_basic(split_chains(I * 1))
-	}
-	min(ess_q(0.05), ess_q(0.95))
-}

@@ -11,7 +11,7 @@ downstream_fit <- function(classification = FALSE) {
   if (classification) {
     y <- factor(ifelse(y > median(y), "yes", "no"))
   }
-  bartMachine(X, y, num_trees = 5, num_burn_in = 20, num_iterations_after_burn_in = 12, num_chains = 3,
+  bartMachine(X, y, num_trees = 5, num_burn_in = 20, num_samples = 12, num_chains = 3,
               seed = BART_TESTS$seed, verbose = FALSE)
 }
 
@@ -84,7 +84,9 @@ test_that("the functions bartMan and bartXViz call keep their signatures and sha
   post <- bart_machine_get_posterior(m, m$X)$y_hat_posterior_samples
   expect_equal(dim(post), c(nrow(m$X), m$num_iterations_after_burn_in))
   expect_length(predict(m, new_data = m$X), nrow(m$X))
-  #bartXViz's SuperLearner wrapper builds models with these arguments
-  expect_true(all(c("num_trees", "num_burn_in", "verbose", "alpha", "beta", "k", "q", "nu",
-                    "num_iterations_after_burn_in", "seed", "flush_indices_to_save_RAM") %in% names(formals(bartMachine))))
+  #SuperLearner and bartXViz build models with these arguments; one has another name since 2.1.0 and is accepted until 4.0.0
+  expect_true(all(c("num_trees", "num_burn_in", "verbose", "alpha", "beta", "k", "q", "nu", "seed", "flush_indices_to_save_RAM") %in%
+                    names(formals(bartMachine))))
+  old <- suppressWarnings(bartMachine(m$X, m$y, num_trees = 2, num_burn_in = 2, num_iterations_after_burn_in = 7, verbose = FALSE))
+  expect_equal(old$num_iterations_after_burn_in, 7)
 })

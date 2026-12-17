@@ -13,7 +13,7 @@ cache_data <- function(classification = FALSE, n = 60) {
 
 cache_fit <- function(classification = FALSE) {
   d <- cache_data(classification)
-  bartMachine(d$X, d$y, num_trees = 10, num_burn_in = 20, num_iterations_after_burn_in = 50,
+  bartMachine(d$X, d$y, num_trees = 10, num_burn_in = 20, num_samples = 50,
               seed = BART_TESTS$seed, verbose = FALSE)
 }
 

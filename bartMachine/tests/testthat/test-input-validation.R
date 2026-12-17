@@ -18,7 +18,7 @@ test_that("bartMachine validates integer arguments via checkmate", {
   expect_error(bartMachine(X, y, num_burn_in = 10.5, verbose = FALSE))
   
   # num_iterations_after_burn_in
-  expect_error(bartMachine(X, y, num_iterations_after_burn_in = 0, verbose = FALSE))
+  expect_error(bartMachine(X, y, num_samples = 0, verbose = FALSE))
 })
 
 test_that("bartMachine validates numeric hyperparameter arguments via checkmate", {
@@ -71,7 +71,7 @@ test_that("bartMachineCV validates arguments via checkmate", {
   X <- data.frame(matrix(runif(BART_TESTS$small_data_n * 2), ncol = 2))
   y <- X[, 1] + rnorm(BART_TESTS$small_data_n, sd = 0.1)
   
-  expect_error(bartMachineCV(X, y, num_tree_cvs = c(10, -5), verbose = FALSE))
+  expect_error(bartMachineCV(X, y, num_trees_cvs = c(10, -5), verbose = FALSE))
   expect_error(bartMachineCV(X, y, k_cvs = c(-1), verbose = FALSE))
   expect_error(bartMachineCV(X, y, k_folds = 1, verbose = FALSE))
   expect_error(bartMachineCV(X, y, k_folds = 0, verbose = FALSE))
@@ -81,7 +81,7 @@ test_that("predict.bartMachine validates arguments via checkmate", {
   set.seed(BART_TESTS$seed)
   X <- data.frame(matrix(runif(BART_TESTS$small_data_n * 2), ncol = 2))
   y <- X[, 1] + rnorm(BART_TESTS$small_data_n, sd = 0.1)
-  model <- bartMachine(X, y, num_trees = 5, num_burn_in = 2, num_iterations_after_burn_in = 2, verbose = FALSE)
+  model <- bartMachine(X, y, num_trees = 5, num_burn_in = 2, num_samples = 2, verbose = FALSE)
   
   expect_error(predict(model, new_data = as.matrix(X), verbose = FALSE))
   expect_error(predict(model, X, type = "foo", verbose = FALSE))

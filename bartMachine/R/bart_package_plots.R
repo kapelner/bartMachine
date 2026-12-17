@@ -360,19 +360,7 @@ get_mh_acceptance_reject = function(bart_machine){
 	if (is.null(mh_record)){
 		stop("An imported model has no record of the Metropolis-Hastings acceptances.", call. = FALSE)
 	}
-	num_burn_in = bart_machine$num_burn_in
-	accepted = function(iterations, chain){
-		matrix(as.integer(mh_record[iterations + 1, , chain]) %% 2, nrow = length(iterations))
-	}
-	a_r_before_burn_in = accepted(seq_len(num_burn_in), 1)
-	#the iterations num_burn_in, ..., i.e. without the last one, whose trees are never kept
-	after = seq.int(num_burn_in, length.out = dim(mh_record)[1] - 1 - num_burn_in)
-	a_r_after_burn_in = lapply(seq_len(bart_machine_get_num_chains(bart_machine)), function(c) accepted(after, c))
-	
-	list(
-			a_r_before_burn_in = a_r_before_burn_in,
-			a_r_after_burn_in = a_r_after_burn_in	
-	)
+	bart_acceptances_cpp(mh_record, as.integer(bart_machine$num_burn_in))
 }
 
 #plot y vs yhat for training or test data
@@ -381,12 +369,13 @@ get_mh_acceptance_reject = function(bart_machine){
 #' @description
 #' Generates a plot actual versus fitted values and corresponding credible intervals or prediction intervals for the fitted values.
 #' @param bart_machine An object of class ``bartMachine''.
-#' @param Xtest Optional argument for test data. If included, BART computes fitted values at the rows of \code{Xtest}. Else, the fitted values from the training data are used.
-#' @param ytest Optional argument for test data. Vector of observed values corresponding to the rows of \code{Xtest} to be plotted against the predictions for the rows of \code{Xtest}.
+#' @param new_data Optional argument for test data. If included, BART computes fitted values at the rows of \code{new_data}. Else, the fitted values from the training data are used.
+#' @param new_y Optional argument for test data. Vector of observed values corresponding to the rows of \code{new_data} to be plotted against the predictions for the rows of \code{new_data}.
 #' @param credible_intervals If TRUE, Bayesian credible intervals are computed using the quantiles of the posterior distribution of \eqn{\hat{f}(x)}. See \code{\link{calc_credible_intervals}} for details.
 #' @param prediction_intervals If TRUE, Bayesian predictive intervals are computed using the a draw of from \eqn{\hat{f}(x)}. See \code{\link{calc_prediction_intervals}} for details.
-#' @param interval_confidence_level Desired level of confidence for credible or prediction intervals.
+#' @param conf_level Desired level of confidence for credible or prediction intervals.
 #' @param verbose If TRUE, prints plots to the active device.
+#' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
 #' None.
@@ -419,21 +408,22 @@ get_mh_acceptance_reject = function(bart_machine){
 #' plot_y_vs_yhat(bart_machine, prediction_intervals = TRUE)
 #' }
 #' @export
-plot_y_vs_yhat = function(bart_machine, Xtest = NULL, ytest = NULL, credible_intervals = FALSE, prediction_intervals = FALSE, interval_confidence_level = 0.95, verbose = TRUE){
+plot_y_vs_yhat = function(bart_machine, new_data = NULL, new_y = NULL, credible_intervals = FALSE, prediction_intervals = FALSE, conf_level = 0.95, verbose = TRUE, ...){
+  accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
-  assert_data_frame(Xtest, null.ok = TRUE)
-  if (!is.null(ytest)) assert_atomic_vector(ytest)
+  assert_data_frame(new_data, null.ok = TRUE)
+  if (!is.null(new_y)) assert_atomic_vector(new_y)
   assert_flag(credible_intervals)
   assert_flag(prediction_intervals)
-  assert_number(interval_confidence_level, lower = 0, upper = 1)
+  assert_number(conf_level, lower = 0, upper = 1)
   assert_flag(verbose)
 
 	check_model(bart_machine)
-	if (is.null(Xtest)){
+	if (is.null(new_data)){
 		need_training_data(bart_machine, "plot_y_vs_yhat()")
 	}
 	
-	if( (!bart_machine$run_in_sample) & (is.null(Xtest) | is.null(ytest)) ){
+	if( (!bart_machine$run_in_sample) & (is.null(new_data) | is.null(new_y)) ){
 		stop("To run on training data, you must set \"run_in_sample\" option to TRUE in \"build_bart_machine\"")
 	}
   
@@ -443,42 +433,42 @@ plot_y_vs_yhat = function(bart_machine, Xtest = NULL, ytest = NULL, credible_int
 	if (bart_machine$pred_type == "classification"){
 		stop("Cannot plot y vs y_hat for classification.")
 	}
-  	if( (is.null(Xtest) & !is.null(ytest)) | (!is.null(Xtest) & is.null(ytest)) ){
+  	if( (is.null(new_data) & !is.null(new_y)) | (!is.null(new_data) & is.null(new_y)) ){
     	stop("Must pass both X and y to use on test data")
   	}
 	
-	if (is.null(Xtest) & is.null(ytest)){
-		Xtest = bart_machine$X
-		ytest = bart_machine$y
+	if (is.null(new_data) & is.null(new_y)){
+		new_data = bart_machine$X
+		new_y = bart_machine$y
 		y_hat = bart_machine$y_hat_train
 		in_sample = TRUE
 	} else {
-		predict_obj = bart_predict_for_test_data(bart_machine, Xtest, ytest, verbose = verbose)
+		predict_obj = bart_predict_for_test_data(bart_machine, new_data, new_y, verbose = verbose)
 		y_hat = predict_obj$y_hat
 		in_sample = FALSE
 	}
 	
 	plot_obj = NULL
 	if (credible_intervals){
-		credible_intervals = calc_credible_intervals(bart_machine, Xtest, interval_confidence_level)
+		credible_intervals = calc_credible_intervals(bart_machine, new_data, conf_level)
 		ci_a = credible_intervals[, 1]
 		ci_b = credible_intervals[, 2]
-		y_in_ppi = ytest >= ci_a & ytest <= ci_b
+		y_in_ppi = new_y >= ci_a & new_y <= ci_b
 		prop_ys_in_ppi = sum(y_in_ppi) / length(y_in_ppi)
 		
 		plot_title = paste(
 			ifelse(in_sample, "In-Sample", "Out-of-Sample"),
 			" Fitted vs. Actual Values\nwith ",
-			round(interval_confidence_level * 100),
+			round(conf_level * 100),
 			"% Cred. Int.'s (",
 			round(prop_ys_in_ppi * 100, 2),
 			"% coverage)",
 			sep = ""
 		)
-		min_val = min(min(ytest), min(y_hat))
-		max_val = max(max(ytest), max(y_hat))
+		min_val = min(min(new_y), min(y_hat))
+		max_val = max(max(new_y), max(y_hat))
 		plot_df = data.frame(
-			actual = ytest,
+			actual = new_y,
 			fitted = y_hat,
 			lower = ci_a,
 			upper = ci_b,
@@ -510,25 +500,25 @@ plot_y_vs_yhat = function(bart_machine, Xtest = NULL, ytest = NULL, credible_int
 		}
 		plot_obj = p
 	} else if (prediction_intervals){
-		prediction_intervals = calc_prediction_intervals(bart_machine, Xtest, interval_confidence_level)
+		prediction_intervals = calc_prediction_intervals(bart_machine, new_data, conf_level)
 		ci_a = prediction_intervals[, 1]
 		ci_b = prediction_intervals[, 2]
-		y_in_ppi = ytest >= ci_a & ytest <= ci_b
+		y_in_ppi = new_y >= ci_a & new_y <= ci_b
 		prop_ys_in_ppi = sum(y_in_ppi) / length(y_in_ppi)
 		
 		plot_title = paste(
 			ifelse(in_sample, "In-Sample", "Out-of-Sample"),
 			" Fitted vs. Actual Values\nwith ",
-			round(interval_confidence_level * 100),
+			round(conf_level * 100),
 			"% Pred. Int.'s (",
 			round(prop_ys_in_ppi * 100, 2),
 			"% coverage)",
 			sep = ""
 		)
-		min_val = min(min(ytest), min(y_hat))
-		max_val = max(max(ytest), max(y_hat))
+		min_val = min(min(new_y), min(y_hat))
+		max_val = max(max(new_y), max(y_hat))
 		plot_df = data.frame(
-			actual = ytest,
+			actual = new_y,
 			fitted = y_hat,
 			lower = ci_a,
 			upper = ci_b,
@@ -560,9 +550,9 @@ plot_y_vs_yhat = function(bart_machine, Xtest = NULL, ytest = NULL, credible_int
 		}
 		plot_obj = p
 	} else {
-		min_val = min(min(ytest), min(y_hat))
-		max_val = max(max(ytest), max(y_hat))
-		plot_df = data.frame(actual = ytest, fitted = y_hat)
+		min_val = min(min(new_y), min(y_hat))
+		max_val = max(max(new_y), max(y_hat))
+		plot_df = data.frame(actual = new_y, fitted = y_hat)
 		p = ggplot2::ggplot(plot_df, ggplot2::aes(x = actual, y = fitted)) +
 			ggplot2::geom_point(color = "blue") +
 			ggplot2::geom_abline(slope = 1, intercept = 0, linetype = "dashed") +
@@ -586,21 +576,22 @@ plot_y_vs_yhat = function(bart_machine, Xtest = NULL, ytest = NULL, credible_int
 #' @description
 #' Returns the posterior estimates of the error variance from the Gibbs samples with an option to create a histogram of the posterior estimates of the error variance  with a credible interval overlaid.
 #' @param bart_machine An object of class ``bartMachine''.
-#' @param after_burn_in If TRUE (default), the \code{num_iterations_after_burn_in} \eqn{\sigma^2} draws that go with the
+#' @param after_burn_in If TRUE (default), the \code{num_samples} \eqn{\sigma^2} draws that go with the
 #' kept trees are returned (see Value). If FALSE, the whole record of the \eqn{\sigma^2} draws is returned, which includes
 #' the burn-in of the first chain only (see Value).
 #' @param plot_hist If TRUE, a histogram of the posterior \eqn{\sigma^2} draws is generated.
-#' @param plot_CI Confidence level for credible interval on histogram.
+#' @param conf_level Confidence level for credible interval on histogram.
 #' @param plot_sigma If TRUE, plots \eqn{\sigma} instead of \eqn{\sigma^2}.
 #' @param verbose If TRUE, prints plots to the active device.
+#' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
 #' Returns a vector of posterior \eqn{\sigma^2} draws. Each of the \code{num_chains} Gibbs chains runs \code{num_burn_in}
-#' iterations and then \eqn{m} = \code{ceiling(num_iterations_after_burn_in / num_chains)} more, and the model keeps the trees of
-#' those last \eqn{m} iterations, pooled in chain order with the last chain cut short when \code{num_iterations_after_burn_in}
+#' iterations and then \eqn{m} = \code{ceiling(num_samples / num_chains)} more, and the model keeps the trees of
+#' those last \eqn{m} iterations, pooled in chain order with the last chain cut short when \code{num_samples}
 #' is not a multiple of \code{num_chains}.
 #'
-#' With \code{after_burn_in = TRUE}, the vector has length \code{num_iterations_after_burn_in} and entry \eqn{g} is the
+#' With \code{after_burn_in = TRUE}, the vector has length \code{num_samples} and entry \eqn{g} is the
 #' \eqn{\sigma^2} drawn in the same Gibbs iteration as the trees of kept sample \eqn{g}, i.e. the order is that of the columns of
 #' \code{\link{bart_machine_get_posterior}}'s \code{y_hat_posterior_samples}. These are the draws averaged in the
 #' ``avg sigsq'' of \code{\link{summary.bartMachine}} and used by \code{\link{calc_prediction_intervals}}.
@@ -612,8 +603,8 @@ plot_y_vs_yhat = function(bart_machine, Xtest = NULL, ytest = NULL, credible_int
 #' With thinning (\code{thin = k} in \code{\link{bartMachine}}) every sweep is recorded, so \eqn{m} is replaced by \eqn{km}
 #' in this record (also in its length), and within each chain's \eqn{km} post burn-in draws the kept ones are the last of
 #' every \eqn{k}, entries \eqn{k, 2k, \ldots, km}.
-#' (Before version 1.4.5, \code{after_burn_in = TRUE} returned the last \code{num_iterations_after_burn_in} entries of this
-#' record, which included the first chain's final draw and, when \code{num_iterations_after_burn_in} is not a multiple of
+#' (Before version 1.4.5, \code{after_burn_in = TRUE} returned the last \code{num_samples} entries of this
+#' record, which included the first chain's final draw and, when \code{num_samples} is not a multiple of
 #' \code{num_chains}, did not line up with the kept trees.)
 #'
 #' @seealso
@@ -638,11 +629,12 @@ plot_y_vs_yhat = function(bart_machine, Xtest = NULL, ytest = NULL, credible_int
 #' sigsqs = get_sigsqs(bart_machine, plot_hist = TRUE)
 #' }
 #' @export
-get_sigsqs = function(bart_machine, after_burn_in = TRUE, plot_hist = FALSE, plot_CI = .95, plot_sigma = F, verbose = TRUE){
+get_sigsqs = function(bart_machine, after_burn_in = TRUE, plot_hist = FALSE, conf_level = .95, plot_sigma = F, verbose = TRUE, ...){
+  accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
   assert_flag(after_burn_in)
   assert_flag(plot_hist)
-  assert_number(plot_CI, lower = 0, upper = 1)
+  assert_number(conf_level, lower = 0, upper = 1)
   assert_flag(plot_sigma)
   assert_flag(verbose)
 
@@ -663,15 +655,15 @@ get_sigsqs = function(bart_machine, after_burn_in = TRUE, plot_hist = FALSE, plo
       var_est_to_plot = sigsqs_after_burnin
     }
 
-	  ppi_a = quantile(var_est_to_plot, (.5 - plot_CI/2))
-	  ppi_b = quantile(var_est_to_plot, (.5 + plot_CI/2))
+	  ppi_a = quantile(var_est_to_plot, (.5 - conf_level/2))
+	  ppi_b = quantile(var_est_to_plot, (.5 + conf_level/2))
 	  plot_df = data.frame(var_est = var_est_to_plot)
 	  plot_title = paste("Histogram of ", ifelse(plot_sigma ==T, "Sigmas", "Sigma^2s"),  " After Burn-in", sep = "")
 	  plot_xlab = paste(
 	  	"Avg = ",
 	  	round(mean(var_est_to_plot, na.rm = TRUE), 2),
 	  	", ",
-	  	100 * plot_CI,
+	  	100 * conf_level,
 	  	"% Credible Interval = [",
 	  	round(ppi_a, 2),
 	  	", ",
@@ -761,17 +753,18 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param type If ``splits'', then the proportion of times each variable is chosen for a splitting rule is computed. If ``trees'', then the proportion of times each variable appears in a tree is computed.
 #' @param plot If TRUE, a plot of the variable inclusion proportions is generated.
-#' @param num_replicates_for_avg The number of replicates of BART to be used to generate variable inclusion proportions. Averaging across multiple BART models improves stability of the estimates. See Bleich et al. (2014) for more details.
-#' @param num_trees_bottleneck Number of trees to be used in the sum-of-trees for computing the variable inclusion proportions. A small number of trees should be used to force the variables to compete for entry into the model. Chipman et al. (2010) recommend 20. See this reference for more details.
+#' @param num_replicates The number of replicates of BART to be used to generate variable inclusion proportions. Averaging across multiple BART models improves stability of the estimates. See Bleich et al. (2014) for more details.
+#' @param num_trees Number of trees to be used in the sum-of-trees for computing the variable inclusion proportions. A small number of trees should be used to force the variables to compete for entry into the model. Chipman et al. (2010) recommend 20. See this reference for more details.
 #' @param num_var_plot Number of variables to be shown on the plot. If ``Inf'', all variables are plotted.
 #' @param bottom_margin A display parameter that adjusts the bottom margin of the graph if labels are clipped. The scale of this parameter is the same as set with \code{par(mar = c(....))} in R.
 #'   Higher values allow for more space if the covariate names are long. Note that making this parameter too large will prevent plotting and the plot function in R will throw an error.
 #' @param verbose If TRUE, prints progress messages and plots to the active device.
+#' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
 #' Invisibly, returns a list with the following components:
-#' \item{avg_var_props}{The average variable inclusion proportions for each variable\cr (across \code{num_replicates_for_avg})}
-#' \item{sd_var_props}{The standard deviation of the variable inclusion proportions for each variable (across \code{num_replicates_for_avg})}
+#' \item{avg_var_props}{The average variable inclusion proportions for each variable\cr (across \code{num_replicates})}
+#' \item{sd_var_props}{The standard deviation of the variable inclusion proportions for each variable (across \code{num_replicates})}
 #'
 #' @references
 #' Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
@@ -809,12 +802,13 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 #' investigate_var_importance(bart_machine)
 #' }
 #' @export
-investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE, num_replicates_for_avg = 5, num_trees_bottleneck = 20, num_var_plot = Inf, bottom_margin = 10, verbose = TRUE){
+investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE, num_replicates = 5, num_trees = 20, num_var_plot = Inf, bottom_margin = 10, verbose = TRUE, ...){
+  accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
   assert_choice(type, c("splits", "trees"))
   assert_flag(plot)
-  assert_int(num_replicates_for_avg, lower = 1)
-  assert_int(num_trees_bottleneck, lower = 1)
+  assert_int(num_replicates, lower = 1)
+  assert_int(num_trees, lower = 1)
   assert_number(num_var_plot, lower = 1) # Inf is allowed
   assert_number(bottom_margin, lower = 0)
   assert_flag(verbose)
@@ -822,17 +816,16 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 	check_model(bart_machine)
 	need_training_data(bart_machine, "investigate_var_importance()")
 	
-	var_props = array(0, c(num_replicates_for_avg, bart_machine$p))
-	for (i in 1 : num_replicates_for_avg){
-		if (i == 1 & num_trees_bottleneck == bart_machine$num_trees){ ##if original BART is using right number of trees
-			var_props[i, ] = get_var_props_over_chain(bart_machine, type)
-		} else {
-			bart_machine_dup = bart_machine_duplicate(bart_machine, num_trees = num_trees_bottleneck, run_in_sample = FALSE, verbose = FALSE)			
-			var_props[i, ] = get_var_props_over_chain(bart_machine_dup, type)				
-		}
-		if (verbose){
-			cat(".")
-		}
+	#a row of inclusion proportions per model: the model itself, if it has the right number of trees, and new ones
+	is_first = num_trees == bart_machine$num_trees
+	var_props = matrix(0, 0, bart_machine$p)
+	if (is_first){
+		var_props = rbind(var_props, get_var_props_over_chain(bart_machine, type))
+	}
+	if (num_replicates > is_first){
+		var_props = rbind(var_props, bart_replicate_inclusion_cpp(training_predictors(bart_machine), engine_response(bart_machine),
+				refit_settings(bart_machine, num_trees = num_trees), prior_variance_settings(bart_machine),
+				as.integer(num_replicates - is_first), type == "trees", as.integer(bart_machine_num_cores()), verbose))
 	}
 	if (verbose){
 		cat("\n")
@@ -856,10 +849,10 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 		if (is.na(sd_var_props[1])){
 			moe = 0
 		} else {
-			moe = 1.96 * sd_var_props / sqrt(num_replicates_for_avg)
+			moe = 1.96 * sd_var_props / sqrt(num_replicates)
 		}
-		conf_upper = avg_var_props + 1.96 * sd_var_props / sqrt(num_replicates_for_avg)
-		conf_lower = avg_var_props - 1.96 * sd_var_props / sqrt(num_replicates_for_avg)
+		conf_upper = avg_var_props + 1.96 * sd_var_props / sqrt(num_replicates)
+		conf_lower = avg_var_props - 1.96 * sd_var_props / sqrt(num_replicates)
 		plot_df = data.frame(
 			variable = factor(names(avg_var_props), levels = names(avg_var_props)),
 			value = as.numeric(avg_var_props),
@@ -1017,9 +1010,9 @@ shapiro_wilk_p_val = function(vec){
 #' any of its terminal node contains splits using those two variables. See Kapelner and Bleich (2016), Section 4.11.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param plot If TRUE, a plot of the pairwise interaction counts is generated.
-#' @param num_replicates_for_avg The number of replicates of BART to be used to generate pairwise interaction inclusion counts.
+#' @param num_replicates The number of replicates of BART to be used to generate pairwise interaction inclusion counts.
 #'   Averaging across multiple BART models improves stability of the estimates.
-#' @param num_trees_bottleneck Number of trees to be used in the sum-of-trees model for computing pairwise interactions counts.
+#' @param num_trees Number of trees to be used in the sum-of-trees model for computing pairwise interactions counts.
 #'   A small number of trees should be used to force the variables to compete for entry into the model.
 #' @param num_var_plot Number of variables to be shown on the plot. If ``Inf,'' all variables are plotted (not recommended if
 #'   the number of predictors is large). Default is 50.
@@ -1029,15 +1022,16 @@ shapiro_wilk_p_val = function(vec){
 #' @param bottom_margin A display parameter that adjusts the bottom margin of the graph if labels are clipped. The scale of this parameter is the same as set with \code{par(mar = c(....))} in R.
 #'   Higher values allow for more space if the crossed covariate names are long. Note that making this parameter too large will prevent plotting and the plot function in R will throw an error.
 #' @param verbose If TRUE, prints progress messages and plots to the active device.
+#' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
-#' \item{interaction_counts}{For each of the \eqn{p \times p}{p times p} interactions, what is the count across all \code{num_replicates_for_avg}
+#' \item{interaction_counts}{For each of the \eqn{p \times p}{p times p} interactions, what is the count across all \code{num_replicates}
 #' BART model replicates' post burn-in Gibbs samples in all trees.}
-#' 	\item{interaction_counts_avg}{For each of the \eqn{p \times p}{p times p} interactions, what is the average count across all \code{num_replicates_for_avg}
+#' 	\item{interaction_counts_avg}{For each of the \eqn{p \times p}{p times p} interactions, what is the average count across all \code{num_replicates}
 #' BART model replicates' post burn-in Gibbs samples in all trees.}
-#' 	\item{interaction_counts_sd}{For each of the \eqn{p \times p}{p times p} interactions, what is the sd of the interaction counts across the \code{num_replicates_for_avg}
+#' 	\item{interaction_counts_sd}{For each of the \eqn{p \times p}{p times p} interactions, what is the sd of the interaction counts across the \code{num_replicates}
 #' BART models replicates.}
-#' 	\item{interaction_counts_avg_and_sd_long}{For each of the \eqn{p \times p}{p times p} interactions, what is the average and sd of the interaction counts across the \code{num_replicates_for_avg}
+#' 	\item{interaction_counts_avg_and_sd_long}{For each of the \eqn{p \times p}{p times p} interactions, what is the average and sd of the interaction counts across the \code{num_replicates}
 #' BART models replicates. The output is organized as a convenient long table of class \code{data.frame}.}
 #'
 #' @references
@@ -1070,88 +1064,51 @@ shapiro_wilk_p_val = function(vec){
 #' interaction_investigator(bart_machine)
 #' }
 #' @export
-interaction_investigator = function(bart_machine, plot = TRUE, num_replicates_for_avg = 5, num_trees_bottleneck = 20, num_var_plot = 50, cut_bottom = NULL, bottom_margin = 10, verbose = TRUE){
+interaction_investigator = function(bart_machine, plot = TRUE, num_replicates = 5, num_trees = 20, num_var_plot = 50, cut_bottom = NULL, bottom_margin = 10, verbose = TRUE, ...){
+  accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
   assert_flag(plot)
-  assert_int(num_replicates_for_avg, lower = 1)
-  assert_int(num_trees_bottleneck, lower = 1)
+  assert_int(num_replicates, lower = 1)
+  assert_int(num_trees, lower = 1)
   assert_number(num_var_plot, lower = 1)
   assert_number(cut_bottom, lower = 0, upper = 1, null.ok = TRUE)
   assert_number(bottom_margin, lower = 0)
   assert_flag(verbose)
 
 	check_model(bart_machine)
-	if (num_replicates_for_avg > 1 || num_trees_bottleneck != bart_machine$num_trees){ #otherwise no model is built
+	if (num_replicates > 1 || num_trees != bart_machine$num_trees){ #otherwise no model is built
 		need_training_data(bart_machine, "interaction_investigator()")
 	}
 	
-	interaction_counts = array(NA, c(bart_machine$p, bart_machine$p, num_replicates_for_avg))
-	
-	for (r in 1 : num_replicates_for_avg){
-		if (r == 1 & num_trees_bottleneck == bart_machine$num_trees){
-			interaction_counts[, , r] = bart_count_interactions_cpp(bart_machine$fit$forest)
-		} else {
-			bart_machine_dup = bart_machine_duplicate(bart_machine, num_trees = num_trees_bottleneck)			
-			interaction_counts[, , r] = bart_count_interactions_cpp(bart_machine_dup$fit$forest)
-			if (verbose){
-				cat(".")
-				if (r %% 40 == 0){
-					cat("\n")
-				}
-			}
-		}
-	}
+	#p x p counts per model: of the model itself, if it has the right number of trees, and of new ones
+	p = bart_machine$p
+	is_first = num_trees == bart_machine$num_trees
+	interaction_counts = c(
+		if (is_first) bart_count_interactions_cpp(bart_machine$fit$forest),
+		if (num_replicates > is_first) bart_replicate_interactions_cpp(training_predictors(bart_machine), engine_response(bart_machine),
+				refit_settings(bart_machine, num_trees = num_trees), prior_variance_settings(bart_machine),
+				as.integer(num_replicates - is_first), as.integer(bart_machine_num_cores()), verbose))
+	dim(interaction_counts) = c(p, p, num_replicates)
 	if (verbose){
 		cat("\n")
 	}
 	
-	interaction_counts_avg = matrix(NA, nrow = bart_machine$p, ncol = bart_machine$p)
-	interaction_counts_sd = matrix(NA, nrow = bart_machine$p, ncol = bart_machine$p)
+	#the mean and standard deviation over the models of the number of interactions of each pair, in either order (upper triangle)
+	features = bart_machine$training_data_features_with_missing_features
+	interactions = bart_interaction_summary_cpp(interaction_counts)
+	interaction_counts_avg = matrix(interactions$mean, p, p, dimnames = list(features, features))
+	interaction_counts_sd = matrix(interactions$sd, p, p, dimnames = list(features, features))
+	interaction_counts_avg[lower.tri(interaction_counts_avg)] = NA
+	interaction_counts_sd[lower.tri(interaction_counts_sd)] = NA
 	
-	if (bart_machine$use_missing_data){
-		rownames(interaction_counts_avg) = bart_machine$training_data_features_with_missing_features
-	    colnames(interaction_counts_avg) = bart_machine$training_data_features_with_missing_features
-		rownames(interaction_counts_sd) = bart_machine$training_data_features_with_missing_features
-		colnames(interaction_counts_sd) = bart_machine$training_data_features_with_missing_features
-	} else {
-	    rownames(interaction_counts_avg) = bart_machine$training_data_features
-	    colnames(interaction_counts_avg) = bart_machine$training_data_features
-		rownames(interaction_counts_sd) = bart_machine$training_data_features
-		colnames(interaction_counts_sd) = bart_machine$training_data_features	
-	}
-	
-	#now vectorize the interaction counts
-	n_interactions = bart_machine$p * (bart_machine$p - 1) / 2
-	avg_counts = array(NA, n_interactions)
-	sd_counts = array(NA, n_interactions)
-	interaction_counts_avg_and_sd_long = data.frame(
-		var1 = as.character(rep(NA, n_interactions)),
-		var2 = as.character(rep(NA, n_interactions)),
-		avg_interaction = as.numeric(rep(NA, n_interactions)),
-		se_interaction = as.numeric(rep(NA, n_interactions))
-	)
-	iter = 1
-	for (i in 1 : bart_machine$p){
-		for (j in 1 : bart_machine$p){
-			if (i <= j){
-				interactions_i_j = c(interaction_counts[i, j, ], interaction_counts[j, i, ]) #triangularize the data
-				interaction_counts_avg[i, j] = mean(interactions_i_j)
-				interaction_counts_sd[i, j] = sd(interactions_i_j)
-				
-				avg_counts[iter] = interaction_counts_avg[i, j]
-				sd_counts[iter] = interaction_counts_sd[i, j]
-				names(avg_counts)[iter] = paste(rownames(interaction_counts_avg)[i], "x", rownames(interaction_counts_avg)[j])
-				
-				interaction_counts_avg_and_sd_long[iter, ] = c(
-					rownames(interaction_counts_avg)[i],
-					rownames(interaction_counts_avg)[j],
-					interaction_counts_avg[i, j],
-					interaction_counts_sd[i, j] / sqrt(num_replicates_for_avg)
-				)
-				iter = iter + 1
-			}
-		}
-	}
+	#now vectorize the interaction counts: the pairs (i, j) with i <= j, j running fastest
+	n_interactions = p * (p + 1) / 2
+	i = rep(seq_len(p), p : 1)
+	j = sequence(p : 1, seq_len(p))
+	avg_counts = setNames(interaction_counts_avg[cbind(i, j)], paste(features[i], "x", features[j]))
+	sd_counts = interaction_counts_sd[cbind(i, j)]
+	interaction_counts_avg_and_sd_long = data.frame(var1 = features[i], var2 = features[j], avg_interaction = unname(avg_counts),
+		se_interaction = sd_counts / sqrt(num_replicates))
 	
 	if (num_var_plot == Inf || num_var_plot > n_interactions){
 		num_var_plot = n_interactions
@@ -1173,10 +1130,10 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates_fo
 		if (is.na(sd_counts[1])){
 			moe = 0
 		} else {
-			moe = 1.96 * sd_counts / sqrt(num_replicates_for_avg)
+			moe = 1.96 * sd_counts / sqrt(num_replicates)
 		}
-		conf_upper = avg_counts + 1.96 * sd_counts / sqrt(num_replicates_for_avg)
-		conf_lower = avg_counts - 1.96 * sd_counts / sqrt(num_replicates_for_avg)
+		conf_upper = avg_counts + 1.96 * sd_counts / sqrt(num_replicates)
+		conf_lower = avg_counts - 1.96 * sd_counts / sqrt(num_replicates)
 		plot_df = data.frame(
 			interaction = factor(names(avg_counts), levels = names(avg_counts)),
 			value = as.numeric(avg_counts),
@@ -1225,11 +1182,11 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates_fo
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param j The number or name of the column in the design matrix for which the partial dependence plot is to be created.
 #' @param levs Quantiles at which the partial dependence function should be evaluated. Linear extrapolation is performed between these points.
-#' @param lower_ci Lower limit for credible interval
-#' @param upper_ci Upper limit for credible interval
+#' @param conf_level The posterior probability of the credible bands (the average over the records at each quantile lies in them).
 #' @param prop_data The proportion of the training data to use. Default is 1. Use a lower proportion for speedier pd_plots. The closer to 1, the more resolution
 #'   the PD plot will have; the closer to 0, the lower but faster.
 #' @param verbose If TRUE, prints progress messages and plots to the active device.
+#' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
 #' Invisibly, returns a list with the following components:
@@ -1288,7 +1245,11 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates_fo
 #' pd_plot(bart_machine, "Petal.Width")
 #' }
 #' @export
-pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, by = 0.10), 0.95), lower_ci = 0.025, upper_ci = 0.975, prop_data = 1, verbose = TRUE){
+pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, by = 0.10), 0.95), conf_level = 0.95, prop_data = 1, verbose = TRUE, ...){
+  dots = accept_old_names(list(...), also = c("lower_ci", "upper_ci"))
+  assert_number(conf_level, lower = 0, upper = 1)
+  lower_ci = if (is.null(dots$lower_ci)) (1 - conf_level) / 2 else dots$lower_ci
+  upper_ci = if (is.null(dots$upper_ci)) 1 - (1 - conf_level) / 2 else dots$upper_ci
   assert_class(bart_machine, "bartMachine")
   # j checked manually later because it can be numeric or character
   assert_numeric(levs, lower = 0, upper = 1, min.len = 1)
@@ -1325,30 +1286,13 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 		return()
 	}
 	
-	n_pd_plot = round(bart_machine$n * prop_data)
-	bart_predictions_by_quantile = array(NA, c(length(x_j_quants), n_pd_plot, bart_machine$num_iterations_after_burn_in))
-	
-	for (q in 1 : length(x_j_quants)){
-		#pull out a certain proportion of the data randomly
-		indices = if (n_pd_plot < bart_machine$n) sample(1 : bart_machine$n, n_pd_plot) else seq_len(bart_machine$n)
-		#now create test data matrix
-		test_data = bart_machine$X[indices, ]
-		test_data[, j] = rep(x_j_quants[q], n_pd_plot)
-		
-		bart_predictions_by_quantile[q, , ] = bart_machine_get_posterior(bart_machine, test_data, verbose = verbose)$y_hat_posterior_samples
-		if (verbose){
-			cat(".")
-		}
-	}
-	if (verbose){
-		cat("\n")
-	}
-	
-  	if (bart_machine$pred_type == "classification"){ ##convert to probits
-    	bart_predictions_by_quantile = qnorm(bart_predictions_by_quantile)
-  	}
-  
-	bart_avg_predictions_by_quantile_by_gibbs = apply(bart_predictions_by_quantile, c(1, 3), mean)
+	#the average over the records (a random share prop_data of them, drawn for each quantile) of the sum of the trees, or the response for
+	#regression, with the predictor set to the quantile, for every posterior draw
+	features = bart_machine$training_data_features_with_missing_features
+	column = if (is.character(j)) match(j, features) else j
+	bart_avg_predictions_by_quantile_by_gibbs = bart_partial_dependence_cpp(bart_machine$fit$forest, training_predictors(bart_machine),
+			as.integer(column - 1), as.integer(which(features == paste0("M_", features[column])) - 1), as.numeric(x_j_quants), prop_data,
+			seed_or_from_r(bart_machine$seed), as.integer(bart_machine_num_cores()))
 	
 	bart_avg_predictions_by_quantile = rowMeans(bart_avg_predictions_by_quantile_by_gibbs)
 	bart_avg_predictions_lower = as.numeric(matrixStats::rowQuantiles(
@@ -1403,13 +1347,14 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 #' @description
 #' Assess out-of-sample RMSE of a BART model for varying numbers of trees in the sum-of-trees model.
 #' @param bart_machine An object of class ``bartMachine''.
-#' @param tree_list List of sizes for the sum-of-trees models.
+#' @param num_trees List of sizes for the sum-of-trees models.
 #' @param in_sample If TRUE, the RMSE is computed on in-sample data rather than an out-of-sample holdout.
 #' @param plot If TRUE, a plot of the RMSE by the number of trees in the ensemble is created.
-#' @param holdout_pctg Percentage of the data to be treated as an out-of-sample holdout.
+#' @param holdout_share Percentage of the data to be treated as an out-of-sample holdout.
 #' @param num_replicates Number of replicates to average the results over. Each replicate uses a randomly sampled holdout of the data, (which could have overlap).
 #' @param verbose If TRUE, prints progress messages and plots to the active device.
-#' @param ... Other arguments to be passed to the plot function.
+#' @param ... Write the names of all arguments after \code{bart_machine}. The names that they had before version 2.1.0 are accepted with a warning and
+#'   become errors in 4.0.0.
 #'
 #' @return
 #' Invisibly, returns the out-of-sample average RMSEs for each tree size.
@@ -1437,12 +1382,13 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 #' rmse_by_num_trees(bart_machine)
 #' }
 #' @export
-rmse_by_num_trees = function(bart_machine, tree_list = c(5, seq(10, 50, 10), 100, 150, 200), in_sample = FALSE, plot = TRUE, holdout_pctg = 0.3, num_replicates = 4, verbose = TRUE, ...){
+rmse_by_num_trees = function(bart_machine, ..., num_trees = c(5, seq(10, 50, 10), 100, 150, 200), in_sample = FALSE, plot = TRUE, holdout_share = 0.3, num_replicates = 4, verbose = TRUE){
+  accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
-  assert_integerish(tree_list, lower = 1, min.len = 1)
+  assert_integerish(num_trees, lower = 1, min.len = 1)
   assert_flag(in_sample)
   assert_flag(plot)
-  assert_number(holdout_pctg, lower = 0, upper = 1)
+  assert_number(holdout_share, lower = 0, upper = 1)
   assert_int(num_replicates, lower = 1)
   assert_flag(verbose)
 
@@ -1452,41 +1398,13 @@ rmse_by_num_trees = function(bart_machine, tree_list = c(5, seq(10, 50, 10), 100
 	if (bart_machine$pred_type == "classification"){
 		stop("This function does not work for classification.")
 	}		
-	X = bart_machine$X
-	y = bart_machine$y
-	n = bart_machine$n
-	
-	rmses = array(NA, c(num_replicates, length(tree_list)))
 	if (verbose){
-		cat("num_trees = ")
+		cat("num_trees =", paste(num_trees, collapse = ", "), "\n")
 	}
-	for (t in 1 : length(tree_list)){
-		for (r in 1 : num_replicates){
-			if (in_sample){
-				bart_machine_dup = bart_machine_duplicate(bart_machine, num_trees = tree_list[t], run_in_sample = TRUE)
-				rmses[r, t] = bart_machine_dup$rmse_train				
-			} else {
-				holdout_indicies = sample(1 : n, holdout_pctg * n)
-				Xtrain = X[setdiff(1 : n, holdout_indicies), ]
-				ytrain = y[setdiff(1 : n, holdout_indicies)]
-				Xtest = X[holdout_indicies, ]
-				ytest = y[holdout_indicies]
-				
-				bart_machine_dup = bart_machine_duplicate(bart_machine, Xtrain, ytrain, num_trees = tree_list[t])
-				predict_obj = suppressWarnings(bart_predict_for_test_data(
-					bart_machine_dup,
-					Xtest,
-					ytest,
-					verbose = verbose
-				)) ##predict on holdout
-				rmses[r, t] = predict_obj$rmse				
-			}
-			if (verbose){
-				cat("..")
-				cat(tree_list[t])
-			}			
-		}
-	}
+	#a row per replicate, a column per number of trees
+	rmses = bart_rmse_by_num_trees_cpp(training_predictors(bart_machine), engine_response(bart_machine), refit_settings(bart_machine),
+			prior_variance_settings(bart_machine), as.integer(num_trees), as.integer(num_replicates), in_sample, holdout_share,
+			as.integer(bart_machine_num_cores()), verbose)
 	if (verbose){
 		cat("\n")
 	}
@@ -1497,12 +1415,12 @@ rmse_by_num_trees = function(bart_machine, tree_list = c(5, seq(10, 50, 10), 100
 		if (num_replicates > 1){
 			rmse_sds = matrixStats::colSds(rmses)
 		} else {
-			rmse_sds = rep(0, length(tree_list))
+			rmse_sds = rep(0, length(num_trees))
 		}
 		y_mins = rmse_means - 2 * rmse_sds
 		y_maxs = rmse_means + 2 * rmse_sds
 		plot_df = data.frame(
-			num_trees = tree_list,
+			num_trees = num_trees,
 			rmse = rmse_means,
 			lower = rmse_means - 1.96 * rmse_sds / sqrt(num_replicates),
 			upper = rmse_means + 1.96 * rmse_sds / sqrt(num_replicates)

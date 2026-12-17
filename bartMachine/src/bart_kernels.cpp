@@ -2,6 +2,7 @@
 #include "bart_kernels.h"
 
 #include <atomic>
+#include <type_traits>
 
 #if defined(__x86_64__) && defined(__GNUC__) && !defined(BARTMACHINE_NO_SIMD)
 #include <immintrin.h>
@@ -87,7 +88,24 @@ void add_block(double* sums, double value, const std::int64_t* mask) {
   }
 }
 
-const Kernels KERNELS = {"scalar", sum, sum_at, sum_of_squares, next_residuals, add_fit, split_block, add_block};
+void add_ranked_tree(const RankedSplit* splits, int num_splits, const double* leaf_values, int, const std::int16_t* codes, double* sums) {
+  std::uint16_t label[BLOCK];
+  for (int i = 0; i < BLOCK; i++) {
+    label[i] = splits[0].at;
+  }
+  for (const RankedSplit* s = splits; s < splits + num_splits; s++) {
+    const std::int16_t* code = codes + static_cast<std::ptrdiff_t>(s->column) * BLOCK;
+    for (int i = 0; i < BLOCK; i++) {
+      const std::uint16_t next = code[i] > s->rank ? s->right : s->left;
+      label[i] = label[i] == s->at ? next : label[i];
+    }
+  }
+  for (int i = 0; i < BLOCK; i++) {
+    sums[i] += leaf_values[label[i]];
+  }
+}
+
+const Kernels KERNELS = {"scalar", sum, sum_at, sum_of_squares, next_residuals, add_fit, split_block, add_block, add_ranked_tree};
 
 }  // namespace scalar
 
@@ -103,6 +121,27 @@ typedef double Double2 __attribute__((vector_size(16)));
 typedef double Double2Memory __attribute__((vector_size(16), aligned(8), may_alias));  // loads and stores at any address
 typedef std::int64_t Int2 __attribute__((vector_size(16)));
 typedef std::int64_t Int2Memory __attribute__((vector_size(16), aligned(8), may_alias));
+
+typedef std::int16_t Short8 __attribute__((vector_size(16)));
+typedef std::int16_t Short8Memory __attribute__((vector_size(16), aligned(2), may_alias));
+
+struct Shorts16 {
+  Short8 a, b;
+  static Shorts16 of(std::int16_t v) { return {Short8{v, v, v, v, v, v, v, v}, Short8{v, v, v, v, v, v, v, v}}; }
+  static Shorts16 load(const std::int16_t* p) {
+    return {*reinterpret_cast<const Short8Memory*>(p), *reinterpret_cast<const Short8Memory*>(p + 8)};
+  }
+  void store(std::uint16_t* p) const {
+    *reinterpret_cast<Short8Memory*>(p) = a;
+    *reinterpret_cast<Short8Memory*>(p + 8) = b;
+  }
+  Shorts16 equal(const Shorts16& o) const { return {a == o.a, b == o.b}; }
+  Shorts16 above(const Shorts16& o) const { return {a > o.a, b > o.b}; }
+  // yes where the mask is set, this elsewhere
+  Shorts16 replace(const Shorts16& mask, const Shorts16& yes) const {
+    return {(a & ~mask.a) | (yes.a & mask.a), (b & ~mask.b) | (yes.b & mask.b)};
+  }
+};
 
 struct Bits4 {
   Int2 a, b;
@@ -146,7 +185,14 @@ void next_residuals(int n, const double* y, double* total, double* r, const Leaf
 
 void add_fit(int n, double* total, const LeafFit& fit) { add_fit_with(n, total, fit, LookupInMemory(fit)); }
 
-const Kernels KERNELS = {"vector", sum, sum_at, scalar::sum_of_squares, next_residuals, add_fit, split_block, add_block};
+void add_ranked_tree(const RankedSplit* splits, int num_splits, const double* leaf_values, int num_leaves, const std::int16_t* codes,
+                     double* sums) {
+  std::uint16_t label[BLOCK];
+  label_records(splits, num_splits, codes, label);
+  add_fit(BLOCK, sums, {label, leaf_values, num_leaves});
+}
+
+const Kernels KERNELS = {"vector", sum, sum_at, scalar::sum_of_squares, next_residuals, add_fit, split_block, add_block, add_ranked_tree};
 
 }  // namespace vector
 
@@ -160,6 +206,16 @@ const Kernels KERNELS = {"vector", sum, sum_at, scalar::sum_of_squares, next_res
 #endif
 
 namespace avx2 {
+
+struct Shorts16 {
+  __m256i v;
+  static Shorts16 of(std::int16_t x) { return {_mm256_set1_epi16(x)}; }
+  static Shorts16 load(const std::int16_t* p) { return {_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p))}; }
+  void store(std::uint16_t* p) const { _mm256_storeu_si256(reinterpret_cast<__m256i*>(p), v); }
+  Shorts16 equal(const Shorts16& o) const { return {_mm256_cmpeq_epi16(v, o.v)}; }
+  Shorts16 above(const Shorts16& o) const { return {_mm256_cmpgt_epi16(v, o.v)}; }
+  Shorts16 replace(const Shorts16& mask, const Shorts16& yes) const { return {_mm256_blendv_epi8(v, yes.v, mask.v)}; }
+};
 
 struct Bits4 {
   __m256i v;
@@ -206,41 +262,130 @@ double sum_of_squares(const double* x, int n) {
   return total;
 }
 
-// Most trees have at most 4 leaves: their values fit in one register, from which a permutation takes those of 4 records
-struct LookupInRegister {
+// Most trees have at most 4 leaves and nearly all at most 8: their values fit in one or two registers, from which permutations take those of 4
+// records. The permutation counts in 32-bit halves: number l of the doubles is halves 2 l and 2 l + 1, which are computed for 16 records at once.
+struct HalvesOf16 {
+  alignas(32) std::uint8_t halves[32];
+  explicit HalvesOf16(const std::uint16_t* leaf) {
+    const __m256i twice = _mm256_slli_epi16(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(leaf)), 1);
+    _mm256_store_si256(reinterpret_cast<__m256i*>(halves),
+                       _mm256_or_si256(_mm256_or_si256(twice, _mm256_slli_epi16(twice, 8)), _mm256_set1_epi16(1 << 8)));
+  }
+  __m256i of4(int quarter) const { return _mm256_cvtepu8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(halves + 8 * quarter))); }
+};
+
+struct LookupIn4 {
+  typedef HalvesOf16 Labels;
   __m256i value;
-  explicit LookupInRegister(const LeafFit& fit) : value(_mm256_castpd_si256(_mm256_loadu_pd(fit.value))) {}
-  Numbers4 get(const std::uint16_t* leaf) const {
-    const __m256i l = _mm256_cvtepu16_epi64(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(leaf)));
-    // number l of the doubles is numbers 2 l and 2 l + 1 of the 32-bit halves
-    const __m256i halves = _mm256_add_epi64(_mm256_or_si256(_mm256_slli_epi64(l, 1), _mm256_slli_epi64(l, 33)),
-                                            _mm256_set1_epi64x(std::int64_t{1} << 32));
-    return {_mm256_castsi256_pd(_mm256_permutevar8x32_epi32(value, halves))};
+  explicit LookupIn4(const LeafFit& fit) : value(_mm256_castpd_si256(_mm256_loadu_pd(fit.value))) {}
+  Numbers4 get(const Labels& labels, int quarter) const {
+    return {_mm256_castsi256_pd(_mm256_permutevar8x32_epi32(value, labels.of4(quarter)))};
   }
 };
 
-void next_residuals(int n, const double* y, double* total, double* r, const LeafFit& in, const LeafFit& out) {
-  const bool in_small = !in.leaf || in.num_values <= 4, out_small = out.num_values <= 4;
-  if (in_small && out_small) {
-    next_residuals_with(n, y, total, r, in, out, LookupInRegister(in.leaf ? in : out), LookupInRegister(out));
-  } else if (in_small) {
-    next_residuals_with(n, y, total, r, in, out, LookupInRegister(in.leaf ? in : out), LookupInMemory(out));
-  } else if (out_small) {
-    next_residuals_with(n, y, total, r, in, out, LookupInMemory(in), LookupInRegister(out));
-  } else {
-    next_residuals_with(n, y, total, r, in, out, LookupInMemory(in), LookupInMemory(out));
+struct LookupIn8 {
+  typedef HalvesOf16 Labels;
+  __m256i low, high;
+  explicit LookupIn8(const LeafFit& fit) {
+    double v[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    for (int i = 0; i < fit.num_values; i++) {
+      v[i] = fit.value[i];
+    }
+    low = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(v));
+    high = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(v + 4));
   }
+  Numbers4 get(const Labels& labels, int quarter) const {
+    const __m256i at = labels.of4(quarter);  // the permutations read the last 3 bits; the next one tells the register
+    return {_mm256_blendv_pd(_mm256_castsi256_pd(_mm256_permutevar8x32_epi32(low, at)), _mm256_castsi256_pd(_mm256_permutevar8x32_epi32(high, at)),
+                             _mm256_castsi256_pd(_mm256_slli_epi32(at, 28)))};
+  }
+};
+
+struct LookupInAny {
+  struct Labels {
+    const std::uint16_t* leaf;
+    explicit Labels(const std::uint16_t* l) : leaf(l) {}
+  };
+  LookupInMemory values;
+  explicit LookupInAny(const LeafFit& fit) : values(fit) {}
+  Numbers4 get(const Labels& labels, int quarter) const { return values.get(labels.leaf + 4 * quarter); }
+};
+
+struct NoLookup {
+  struct Labels {
+    explicit Labels(const std::uint16_t*) {}
+  };
+};
+Numbers4 plus(const Numbers4& t, const NoLookup&, const NoLookup::Labels&, int) { return t; }
+template <class Lookup>
+Numbers4 plus(const Numbers4& t, const Lookup& lookup, const typename Lookup::Labels& labels, int quarter) {
+  return t + lookup.get(labels, quarter);
 }
 
-void add_fit(int n, double* total, const LeafFit& fit) {
+template <class F>
+void with_lookup(const LeafFit& fit, F f) {
   if (fit.num_values <= 4) {
-    add_fit_with(n, total, fit, LookupInRegister(fit));
+    f(LookupIn4(fit));
+  } else if (fit.num_values <= 8) {
+    f(LookupIn8(fit));
   } else {
-    add_fit_with(n, total, fit, LookupInMemory(fit));
+    f(LookupInAny(fit));
   }
 }
 
-const Kernels KERNELS = {"avx2", sum, sum_at, sum_of_squares, next_residuals, add_fit, split_block, add_block};
+template <class In, class Out>
+void next_residuals_by_16(int n, const double* __restrict y, double* __restrict total, double* __restrict r, const LeafFit& in, const LeafFit& out,
+                          const In& in_lookup, const Out& out_lookup) {
+  const int end = n - n % 16;
+  for (int i = 0; i < end; i += 16) {
+    const typename In::Labels in_labels(in.leaf + (in.leaf ? i : 0));
+    const typename Out::Labels out_labels(out.leaf + i);
+    for (int q = 0; q < 4; q++) {
+      const int at = i + 4 * q;
+      const Numbers4 t = plus(Numbers4::load(total + at), in_lookup, in_labels, q);
+      const Numbers4 f = out_lookup.get(out_labels, q);
+      ((Numbers4::load(y + at) - t) + f).store(r + at);
+      (t - f).store(total + at);
+    }
+  }
+  if (end < n) {
+    next_residuals_with(n - end, y + end, total + end, r + end, {in.leaf ? in.leaf + end : nullptr, in.value, in.num_values},
+                        {out.leaf + end, out.value, out.num_values}, LookupInMemory(in), LookupInMemory(out));
+  }
+}
+
+void next_residuals(int n, const double* y, double* total, double* r, const LeafFit& in, const LeafFit& out) {
+  with_lookup(out, [&](const auto& out_lookup) {
+    if (in.leaf) {
+      with_lookup(in, [&](const auto& in_lookup) { next_residuals_by_16(n, y, total, r, in, out, in_lookup, out_lookup); });
+    } else {
+      next_residuals_by_16(n, y, total, r, in, out, NoLookup(), out_lookup);
+    }
+  });
+}
+
+void add_fit(int n, double* __restrict total, const LeafFit& fit) {
+  const int end = n - n % 16;
+  with_lookup(fit, [&](const auto& lookup) {
+    typedef typename std::decay<decltype(lookup)>::type Lookup;
+    for (int i = 0; i < end; i += 16) {
+      const typename Lookup::Labels labels(fit.leaf + i);
+      for (int q = 0; q < 4; q++) {
+        (Numbers4::load(total + i + 4 * q) + lookup.get(labels, q)).store(total + i + 4 * q);
+      }
+    }
+  });
+  add_fit_with(n - end, total + end, {fit.leaf + end, fit.value, fit.num_values}, LookupInMemory(fit));
+}
+
+void add_ranked_tree(const RankedSplit* splits, int num_splits, const double* leaf_values, int num_leaves, const std::int16_t* codes,
+                     double* sums) {
+  std::uint16_t label[BLOCK];
+  label_records(splits, num_splits, codes, label);
+  add_fit(BLOCK, sums, {label, leaf_values, num_leaves});
+}
+
+const Kernels KERNELS = {"avx2", sum, sum_at, sum_of_squares, next_residuals, add_fit, split_block, add_block, add_ranked_tree};
 
 }  // namespace avx2
 

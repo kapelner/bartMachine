@@ -12,7 +12,7 @@ ic_memcache_data <- function(n = 90) {
 }
 
 ic_memcache_fit <- function(d, cores = 2, ...) {
-  with_num_cores(cores, bartMachine(d$X, d$y, num_trees = 10, num_burn_in = 30, num_iterations_after_burn_in = 60,
+  with_num_cores(cores, bartMachine(d$X, d$y, num_trees = 10, num_burn_in = 30, num_samples = 60,
     seed = 1984, num_chains = 2L, verbose = FALSE, ...))
 }
 

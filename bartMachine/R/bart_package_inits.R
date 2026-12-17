@@ -84,8 +84,8 @@ bart_machine_num_cores = function(){
 #' @param type If ``splits'', then the number of times each variable is chosen for a splitting rule is computed. If ``trees'', then the number of trees that use each variable in at least one splitting rule is computed.
 #'
 #' @return
-#' Returns a matrix of counts of each predictor across all trees by Gibbs sample. Thus, the dimension is \code{num_iterations_after_burn_in}
-#' by \code{p} (where \code{p} is the number of predictors after dummifying factors and adding missingness dummies if specified by \code{use_missing_data_dummies_as_covars}).
+#' Returns a matrix of counts of each predictor across all trees by Gibbs sample. Thus, the dimension is \code{num_samples}
+#' by \code{p} (where \code{p} is the number of predictors after dummifying factors and adding missingness dummies if specified by \code{missing_indicators}).
 #'
 #' @seealso
 #' \code{\link{get_var_props_over_chain}}
@@ -168,8 +168,7 @@ get_var_props_over_chain = function(bart_machine, type = "splits"){
 	if (!(type %in% c("trees", "splits"))){
 		stop("type must be \"trees\" or \"splits\"")
 	}	
-	attribute_counts = colSums(bart_count_splits_cpp(bart_machine$fit$forest, type == "trees"))
-	attribute_props = attribute_counts / sum(attribute_counts)
+	attribute_props = bart_inclusion_shares_cpp(bart_machine$fit$forest, type == "trees")
 	names(attribute_props) = bart_machine$training_data_features_with_missing_features
 	attribute_props
 }

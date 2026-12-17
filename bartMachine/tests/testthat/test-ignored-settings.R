@@ -32,8 +32,8 @@ test_that("ignored settings warn once per session and change nothing", {
 test_that("bartMachineCV warns about an ignored setting only once", {
   forget_warnings()
   d <- cov_data()
-  msgs <- capture_warnings(bartMachineCV(d$X, d$y, num_tree_cvs = 5, k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), k_folds = 2,
-                                         num_burn_in = 5, num_iterations_after_burn_in = 5, use_xoshiro = TRUE))
+  msgs <- capture_warnings(bartMachineCV(d$X, d$y, num_trees_cvs = 5, k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), k_folds = 2,
+                                         num_burn_in = 5, num_samples = 5, use_xoshiro = TRUE))
   expect_length(msgs, 1)
 })
 

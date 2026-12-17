@@ -9,27 +9,28 @@
 #' @details
 #' To test the importance of a covariate or a set of covariates of interest on the response, this function generates
 #' \code{num_permutations} BART models with the covariate(s) of interest permuted (differently each time).
+#' The rows of several covariates are permuted together, as a unit, which preserves the relations between them, such as collinearity
+#' (before version 2.1.0 each covariate was permuted by itself).
 #' On each run, a measure of fit is recorded. For regression, the metric is Pseudo-Rsq; for classification, it is
 #' total misclassification error.\cr A
 #' p-value can then be generated as follows. For regression, the p-value is the number of
-#' permutation-sampled Pseudo-Rsq's greater than the observed Pseudo-Rsq divided by
+#' permutation-sampled Pseudo-Rsq's at least as large as the observed Pseudo-Rsq divided by
 #' \code{num_permutations + 1}. For classification, the p-value is the number of permutation-sampled
-#' total misclassification errors less than the observed total misclassification error divided by \code{num_permutations + 1}.
+#' total misclassification errors at most as large as the observed total misclassification error divided by \code{num_permutations + 1}.
 #'
-#' Every model built on permuted data has the \code{interaction_constraints} of \code{bart_machine}. For regression these
-#' models are built many at a time, each with one Gibbs chain. For classification (and for regression when \code{covariates}
-#' names a factor, whose models are built in R) they are built one after another, each with one chain per core (see
-#' \code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}.
+#' The models built on permuted data have all the settings of \code{bart_machine}, also its number of chains and draws and its
+#' \code{interaction_constraints}.
 #' @param bart_machine An object of class ``bart_machine''.
 #' @param covariates A vector of names of covariates of interest to be tested for having an effect on the response. A value of NULL
 #'   indicates an omnibus test for all covariates having an effect on the response. If the name of a covariate is a factor,
 #'   the entire factor will be permuted. We do not recommend entering the names of factor covariate dummies.
-#' @param num_permutation_samples The number of times to permute the covariates of interest and create a corresponding new BART model (see details).
+#' @param num_permutations The number of times to permute the covariates of interest and create a corresponding new BART model (see details).
 #' @param plot If \code{TRUE}, this produces a histogram of the Pseudo-Rsq's / total misclassification error rates from
 #'   the \code{num_permutations} BART models created with the \code{covariates} permuted. The plot also illustrates
 #'   the observed Pseudo-Rsq's / total misclassification error rate from the original training data and indicates
 #'   the test's p-value.
 #' @param verbose If TRUE, prints progress and summary messages.
+#' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
 #' \item{permutation_samples_of_error}{A vector which records the error metric of the BART models with the covariates permuted (see details).}
@@ -70,7 +71,8 @@
 #' 
 #' }
 #' @export
-cov_importance_test = function(bart_machine, covariates = NULL, num_permutation_samples = 100, plot = TRUE, verbose = TRUE){
+cov_importance_test = function(bart_machine, covariates = NULL, num_permutations = 100, plot = TRUE, verbose = TRUE, ...){
+  accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
   # covariates can be numeric (indices) or character (names) or NULL
   assert(
@@ -78,7 +80,7 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutation_
     check_character(covariates, null.ok = TRUE, min.len = 1),
     combine = "or"
   )
-  assert_int(num_permutation_samples, lower = 1)
+  assert_int(num_permutations, lower = 1)
   assert_flag(plot)
   assert_flag(verbose)
 
@@ -105,78 +107,37 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutation_
 	}
 	observed_error_estimate = ifelse(bart_machine$pred_type == "regression", bart_machine$PseudoRsq, bart_machine$misclassification_error)
 
-	permutation_samples_of_error = array(NA, num_permutation_samples)
-
-	if (bart_machine$pred_type == "regression") {
-		# Resolve covariates to 0-based column indices in the processed feature matrix
-		all_feats = bart_machine$training_data_features_with_missing_features
-		if (is.null(covariates)) {
-			columns_to_permute = integer(0)  # empty = permute y (omnibus test)
-			in_engine = TRUE
-		} else if (is.numeric(covariates)) {
-			columns_to_permute = as.integer(covariates) - 1L
-			in_engine = TRUE
-		} else {
-			idxs = match(covariates, all_feats)
-			if (any(is.na(idxs))) {
-				in_engine = FALSE  # factor expansion or unknown names — fall back to R
-			} else {
-				columns_to_permute = as.integer(idxs) - 1L
-				in_engine = TRUE
-			}
-		}
-		if (in_engine) {
-			permutation_samples_of_error = bart_permuted_rsq_cpp(training_predictors(bart_machine), as.numeric(bart_machine$y),
-					permutation_engine_settings(bart_machine, short = TRUE), columns_to_permute, as.integer(num_permutation_samples),
-					permutation_builds_estimate_mse(bart_machine), isTRUE(bart_machine$impute_missingness_with_x_j_bar_for_lm),
-					as.integer(bart_machine_num_cores()))
-		}
-	} else {
-		in_engine = FALSE
-	}
-
-	if (!in_engine) {
-	for (nsim in 1 : num_permutation_samples){
-		if (verbose){
-			cat(".")
-			if (nsim %% 50 == 0){
-				cat("\n")
-			}
-		}
-		#omnibus F-like test - just permute y (same as permuting ALL the columns of X and it's faster)
-		if (is.null(covariates)){
-			bart_machine_samp = bart_machine_duplicate(bart_machine, y = sample(bart_machine$y), run_in_sample = TRUE, verbose = FALSE, num_chains = permutation_refit_num_chains(bart_machine)) #we have to turn verbose off otherwise there would be too many outputs
-		#partial F-like test - permute the columns that we're interested in seeing if they matter
-		} else {
-			X_samp = bart_machine$X #copy original design matrix
-
-			covariates_left_to_permute = c()
-			for (cov in covariates){
-				if (cov %in% colnames(X_samp)){
-					X_samp[, cov] = sample(X_samp[, cov])
-				} else {
-					covariates_left_to_permute = c(covariates_left_to_permute, cov)
-				}
-			}
-
-			bart_machine_samp = bart_machine_duplicate(bart_machine, X = X_samp, covariates_to_permute = covariates_left_to_permute, run_in_sample = TRUE, verbose = FALSE, num_chains = permutation_refit_num_chains(bart_machine)) #we have to turn verbose off otherwise there would be too many outputs
-		}
-		#record permutation result
-		permutation_samples_of_error[nsim] = ifelse(bart_machine$pred_type == "regression", bart_machine_samp$PseudoRsq, bart_machine_samp$misclassification_error)
+	#the rows of all the covariates are permuted together, which keeps the relations between them (Kapelner and Bleich 2016); without
+	#covariates the response is permuted
+	#They are compared with the fit of the model itself, so they have its settings, also its number of chains (the fit of an average over
+	#more chains, or over more draws, is another one even without any effect)
+	settings = bart_machine$engine_settings
+	permutation_samples_of_error = bart_permuted_fit_cpp(training_predictors(bart_machine), engine_response(bart_machine),
+			settings, prior_variance_settings(bart_machine),
+			as.integer(unlist(lapply(covariates, columns_of_covariate, bart_machine = bart_machine))) - 1L,
+			as.integer(num_permutations), bart_machine$prob_rule_class, as.integer(bart_machine_num_cores()), verbose)
+	if (bart_machine$pred_type == "classification"){
+		permutation_samples_of_error = round(permutation_samples_of_error, 3) #as the error of the model is
 	}
 	if (verbose){
 		cat("\n")
 	}
-	}
-  
+
 	##compute p-value
-	pval = ifelse(bart_machine$pred_type == "regression", sum(observed_error_estimate < permutation_samples_of_error), sum(observed_error_estimate > permutation_samples_of_error)) / (num_permutation_samples + 1)
+	#the share of the null models that fit at least as well as the model. Misclassification errors take few values, so ties are common and leaving
+	#them out would make the test reject too often
+	at_least_as_good = if (bart_machine$pred_type == "regression"){
+		permutation_samples_of_error >= observed_error_estimate
+	} else {
+		permutation_samples_of_error <= observed_error_estimate
+	}
+	pval = sum(at_least_as_good) / (num_permutations + 1)
 	
 	plot_obj = NULL
 	if (plot){
 		x_min = min(c(permutation_samples_of_error, 0.99 * observed_error_estimate), na.rm = TRUE)
 		x_max = max(c(permutation_samples_of_error, 1.01 * observed_error_estimate), na.rm = TRUE)
-		bins = max(1, floor(num_permutation_samples / 10))
+		bins = max(1, floor(num_permutations / 10))
 		plot_df = data.frame(error = permutation_samples_of_error)
 		plot_obj = ggplot2::ggplot(plot_df, ggplot2::aes(x = error)) +
 			ggplot2::geom_histogram(bins = bins, fill = "gray70", color = "white") +
@@ -206,6 +167,23 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutation_
 	invisible(result)
 }
 
+##private: the columns of the model matrix that belong to a covariate: a column number is that column, the name of a predictor all
+##its columns (the dummies of a factor and of its missing values), the name of a dummy that one
+columns_of_covariate = function(bart_machine, covariate){
+	features = bart_machine$training_data_features_with_missing_features
+	columns = if (is.numeric(covariate)){
+		intersect(covariate, seq_along(features))
+	} else if (covariate %in% names(bart_machine$X)){
+		which(bart_machine$data_column == match(covariate, names(bart_machine$X)) - 1)
+	} else {
+		which(features == covariate)
+	}
+	if (length(columns) == 0){
+		stop("Covariate \"", covariate, "\" not found in design matrix.", call. = FALSE)
+	}
+	as.integer(columns)
+}
+
 #' Test of Linearity
 #'
 #' @description
@@ -216,7 +194,7 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutation_
 #' @param X Data frame of predictors. Factors are automatically converted to dummies internally. Default is \code{NULL} which should be used if you pass in \code{lin_mode}.
 #' @param y Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
 #'   Default is \code{NULL} which should be used if you pass in \code{lin_mode}.
-#' @param num_permutation_samples This function relies on \code{\link{cov_importance_test}} (see documentation there for details).
+#' @param num_permutations This function relies on \code{\link{cov_importance_test}} (see documentation there for details).
 #' @param plot This function relies on \code{\link{cov_importance_test}} (see documentation there for details).
 #' @param verbose If TRUE, prints progress and summary messages.
 #' @param ... Additional parameters to be passed to \code{bartMachine}, the model constructed on the residuals of the linear model.
@@ -257,27 +235,23 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutation_
 #' 
 #' }
 #' @export
-linearity_test = function(lin_mod = NULL, X = NULL, y = NULL, num_permutation_samples = 100, plot = TRUE, verbose = TRUE, ...){
+linearity_test = function(lin_mod = NULL, X = NULL, y = NULL, ..., num_permutations = 100, plot = TRUE, verbose = TRUE){
+  args = accept_old_names(list(...), pass_on = TRUE)
   assert_class(lin_mod, "lm", null.ok = TRUE)
   assert_data_frame(X, null.ok = TRUE)
   if (!is.null(y)) assert_atomic_vector(y)
-  assert_int(num_permutation_samples, lower = 1)
+  assert_int(num_permutations, lower = 1)
   assert_flag(plot)
   assert_flag(verbose)
   if (is.null(lin_mod) && (is.null(X) || is.null(y))) {
       stop("If lin_mod is not provided, both X and y must be provided.")
   }
 
-	if (is.null(lin_mod)){
-		#fit on the data frame so that factors become dummies (lm(y ~ as.matrix(X)) turned a data frame with a factor
-		#into a character matrix and failed)
-		#constant columns (e.g. a factor with one level) carry no information and lm cannot use a one-level factor
-		non_constant = vapply(X, function(x_j) length(unique(x_j[!is.na(x_j)])) > 1, logical(1))
-		lin_mod_data = X[, non_constant, drop = FALSE]
-		lin_mod_data$.linearity_test_y. = y
-		lin_mod = lm(.linearity_test_y. ~ ., data = lin_mod_data)
+	residuals = if (is.null(lin_mod)){
+		as.numeric(bart_ols_residuals_cpp(unname(pre_process_training_data(X)$data), as.numeric(y)))
+	} else {
+		y - predict(lin_mod, X)
 	}
-	y_hat = predict(lin_mod, X)
-	bart_mod = bartMachine(X, y - y_hat, verbose = verbose, ...)
-	cov_importance_test(bart_mod, num_permutation_samples = num_permutation_samples, plot = plot, verbose = verbose)	
+	bart_mod = do.call(bartMachine, c(list(X, residuals, verbose = verbose), args))
+	cov_importance_test(bart_mod, num_permutations = num_permutations, plot = plot, verbose = verbose)	
 }

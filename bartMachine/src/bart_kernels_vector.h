@@ -1,6 +1,6 @@
 // No include guard: bart_kernels.cpp includes this once for every instruction set, each time in a namespace of its own and
 // with the compiler told which instructions it may use. The namespace defines Numbers4, 4 numbers side by side, and Bits4, 4
-// masks of 64 bits, for its instructions: one register with AVX2, a pair of registers with SSE2 and NEON. (GCC vectors of
+// masks of 64 bits (and Shorts16, 16 numbers of 16 bits), for its instructions: one register with AVX2, a pair of registers with SSE2 and NEON. (GCC vectors of
 // 4 numbers would work everywhere, but without AVX it moves them through memory, which is slower than no vectors at all.)
 
 double sum(const double* x, int n) {
@@ -94,5 +94,29 @@ void add_block(double* __restrict sums, double value, const std::int64_t* __rest
   const Numbers4 v = Numbers4::of(value, value, value, value);
   for (int i = 0; i < BLOCK; i += 4) {
     (Numbers4::load(sums + i) + v.where(Bits4::load(mask + i))).store(sums + i);
+  }
+}
+
+// The leaf (its label) of every record of a block, see Kernels::add_ranked_tree
+void label_records(const RankedSplit* splits, int num_splits, const std::int16_t* codes, std::uint16_t* label) {
+  Shorts16 at[BLOCK / 16];
+  const std::int16_t* code = codes + static_cast<std::ptrdiff_t>(splits[0].column) * BLOCK;
+  Shorts16 rank = Shorts16::of(splits[0].rank), left = Shorts16::of(static_cast<std::int16_t>(splits[0].left)),
+           right = Shorts16::of(static_cast<std::int16_t>(splits[0].right));
+  for (int q = 0; q < BLOCK / 16; q++) {
+    at[q] = left.replace(Shorts16::load(code + 16 * q).above(rank), right);
+  }
+  for (const RankedSplit* s = splits + 1; s < splits + num_splits; s++) {
+    code = codes + static_cast<std::ptrdiff_t>(s->column) * BLOCK;
+    rank = Shorts16::of(s->rank);
+    left = Shorts16::of(static_cast<std::int16_t>(s->left));
+    right = Shorts16::of(static_cast<std::int16_t>(s->right));
+    const Shorts16 here = Shorts16::of(static_cast<std::int16_t>(s->at));
+    for (int q = 0; q < BLOCK / 16; q++) {
+      at[q] = at[q].replace(at[q].equal(here), left.replace(Shorts16::load(code + 16 * q).above(rank), right));
+    }
+  }
+  for (int q = 0; q < BLOCK / 16; q++) {
+    at[q].store(label + 16 * q);
   }
 }

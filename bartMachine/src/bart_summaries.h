@@ -1,0 +1,67 @@
+#ifndef BARTMACHINE_SUMMARIES_H
+#define BARTMACHINE_SUMMARIES_H
+
+#include "bart_core.h"
+
+#include "bart_forest.h"
+
+#include <functional>
+
+namespace bart {
+
+// Writes the posterior draws of rows first, ..., first + count - 1 to a count x num_draws matrix. Called from several threads.
+using DrawsOfRows = std::function<void(int first, int count, double* draws)>;
+// from a matrix of the draws of n rows, or evaluating the trees at the rows of x without ever holding the draws of all rows
+DrawsOfRows draws_in_matrix(const double* draws, int n, int num_draws);
+DrawsOfRows draws_of_forest(const ForestView& forest, const ResponseScale& scale, const double* x, int n);
+
+// n x 2: the ends of the central intervals of f(x), or of a new response, with the given posterior probability
+void credible_intervals(const DrawsOfRows& draws, int n, int num_draws, double coverage, int num_threads, double* intervals);
+// num_samples draws of the response for every row, each with a sigma^2 draw of its own posterior sample. The intervals depend on
+// the seed and not on the number of threads.
+void prediction_intervals(const DrawsOfRows& draws, int n, int num_draws, const double* sigsqs, double coverage, int num_samples,
+                          std::int32_t seed, int num_threads, double* intervals);
+
+// The average over models of their predictions at the rows of x; all models have the same columns
+std::vector<double> average_prediction(const std::vector<ForestView>& forests, const std::vector<ResponseScale>& scales, const double* x, int n,
+                                       int num_threads);
+
+// values.size() x num_samples: the average over some rows of the trees' sum (for classification the probit) or response when
+// column is set to values[v] and the columns zeroed (the indicators of its missing values) to 0. rows[v]: the rows to average over.
+std::vector<double> partial_dependence(const ForestView& forest, const ResponseScale& scale, const double* x, int n, int column,
+                                       const std::vector<int>& zeroed, const std::vector<double>& values,
+                                       const std::vector<std::vector<int>>& rows, int num_threads);
+
+// p x p, the upper triangle (the rest NaN): the mean and standard deviation over models of how often i and j interact, whichever of
+// them is split on above the other
+struct InteractionSummary {
+  std::vector<double> mean, sd;
+};
+InteractionSummary summarize_interactions(const int* counts, int p, int num_models);
+
+// The nodes of one tree, the root first and daughters after their parent
+struct NodeDescription {
+  int depth = 0;
+  std::string location;           // "L" and "R" from the root ("P" for the root)
+  bool is_leaf = true;
+  int left = -1;                  // the position of the left daughter in the tree; the right one follows it
+  int split_attribute = -1;
+  double value = NaN;             // the split value or the leaf value
+  bool missing_right = false;
+  int num_records = -1;           // training records in the node, -1 if they are not known
+  double y_avg = NaN;             // of a leaf: the average of what the tree was fitted to, if known
+  double posterior_mean = NaN, posterior_variance = NaN;  // of a leaf's value, if known
+};
+// leaf: the leaf of every training record in this tree (find_leaves), may be empty. leaf_y_avg: of the leaves of this tree in their
+// order, may be null. sigsq: that of the iteration before (NaN if unknown), on the scale of the trees, as sigsq_mu, the prior variance of
+// a leaf value.
+std::vector<NodeDescription> describe_tree(const ForestView& forest, int k, const std::vector<int>& leaf, const double* leaf_y_avg,
+                                           double sigsq, double sigsq_mu);
+
+// n_star x n: the average over the samples of the sum over the trees of 1 / (num_trees * the training records in the leaf) for the training
+// records in the leaf of a row of x_star.
+std::vector<double> projection_weights(const ForestView& forest, const double* x, int n, const double* x_star, int n_star);
+
+}  // namespace bart
+
+#endif

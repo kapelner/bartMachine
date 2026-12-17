@@ -1,8 +1,6 @@
 # The models that var_selection_by_permute (and so var_selection_by_permute_cv) and cov_importance_test build on the
 # model's data (permuted or not) have the model's interaction constraints. For regression they are built in the engine
-# with one chain; otherwise (classification, or a
-# regression cov_importance_test of a factor) by bart_machine_duplicate. Before 1.4.5 all of them dropped the
-# constraints.
+# (src/bart_refits.h). Before 1.4.5 all of them dropped the constraints.
 
 perm_constraint_data <- function(n = 120) {
   set.seed(11)
@@ -12,7 +10,7 @@ perm_constraint_data <- function(n = 120) {
 }
 
 perm_constraint_model <- function(d, y = d$y, ...) {
-  build_bart_machine(d$X, y, num_trees = 20, num_burn_in = 100, num_iterations_after_burn_in = 100, seed = 5,
+  build_bart_machine(d$X, y, num_trees = 20, num_burn_in = 100, num_samples = 100, seed = 5,
                      verbose = FALSE, ...)
 }
 
@@ -30,8 +28,8 @@ test_that("cov_importance_test's regression permutation models have the model's 
   expect_lt(constrained$PseudoRsq, 0.6)
   # permuting the useless x3 leaves the fit as it was: models with the constraints fit as badly as the model does
   # (without them they fit the interaction, as the free model's permutation models do)
-  free_test <- cov_importance_test(free, covariates = 3, num_permutation_samples = 4, plot = FALSE, verbose = FALSE)
-  test <- cov_importance_test(constrained, covariates = 3, num_permutation_samples = 4, plot = FALSE, verbose = FALSE)
+  free_test <- cov_importance_test(free, covariates = 3, num_permutations = 4, plot = FALSE, verbose = FALSE)
+  test <- cov_importance_test(constrained, covariates = 3, num_permutations = 4, plot = FALSE, verbose = FALSE)
   expect_gt(min(free_test$permutation_samples_of_error), 0.9)
   expect_lt(max(test$permutation_samples_of_error), 0.6)
 })
@@ -40,62 +38,66 @@ test_that("var_selection_by_permute's regression models have the model's interac
   d <- perm_constraint_data()
   # the builds start from the data, settings and seed of the model, so without the constraints they would be the same
   # for both models
-  free <- var_selection_by_permute(perm_constraint_model(d), num_reps_for_avg = 2, num_permute_samples = 3,
+  free <- var_selection_by_permute(perm_constraint_model(d), num_replicates = 2, num_permutations = 3,
                                    plot = FALSE, verbose = FALSE)
   constrained <- var_selection_by_permute(perm_constraint_model(d, interaction_constraints = list(1, 2, 3)),
-                                          num_reps_for_avg = 2, num_permute_samples = 3, plot = FALSE, verbose = FALSE)
+                                          num_replicates = 2, num_permutations = 3, plot = FALSE, verbose = FALSE)
   expect_false(identical(free$var_true_props_avg, constrained$var_true_props_avg))
   expect_false(identical(free$permute_mat, constrained$permute_mat))
   # with no constraints the result is reproducible with the seed
-  expect_identical(var_selection_by_permute(perm_constraint_model(d), num_reps_for_avg = 2, num_permute_samples = 3,
+  expect_identical(var_selection_by_permute(perm_constraint_model(d), num_replicates = 2, num_permutations = 3,
                                             plot = FALSE, verbose = FALSE), free)
 })
 
-test_that("bart_machine_duplicate keeps the interaction constraints (the models of classification permutations)", {
+test_that("the models built for a classification model have its interaction constraints", {
   d <- perm_constraint_data()
   yc <- factor(ifelse(d$y > 0, "pos", "neg"))
   bm <- perm_constraint_model(d, y = yc, interaction_constraints = list(1, 2, 3))
-  dup <- bartMachine:::bart_machine_duplicate(bm)
-  expect_identical(dup$interaction_constraints, bm$interaction_constraints)
   expect_identical(interaction_count_x1_x2(bm), 0L)
-  expect_identical(interaction_count_x1_x2(dup), 0L)
-  # a duplicate of a model with no constraints has none, and splits on x1 and x2 in the same trees
-  free_dup <- bartMachine:::bart_machine_duplicate(perm_constraint_model(d, y = yc))
-  expect_null(free_dup$interaction_constraints)
-  expect_gt(interaction_count_x1_x2(free_dup), 0L)
-  # the classification permutation tests run with the constraints
-  test <- cov_importance_test(bm, covariates = "x3", num_permutation_samples = 2, plot = FALSE, verbose = FALSE)
+  investigated <- interaction_investigator(bm, num_replicates = 2, plot = FALSE, verbose = FALSE)
+  expect_identical(investigated$interaction_counts_avg["x1", "x2"], 0)
+  free <- interaction_investigator(perm_constraint_model(d, y = yc), num_replicates = 2, plot = FALSE, verbose = FALSE)
+  expect_gt(free$interaction_counts_avg["x1", "x2"], 0)
+  test <- cov_importance_test(bm, covariates = "x3", num_permutations = 2, plot = FALSE, verbose = FALSE)
   expect_length(test$permutation_samples_of_error, 2)
 })
 
-test_that("the permutation models built in R have one chain per core, whatever the model's number of chains", {
+test_that("permutation models have one chain (regression) or one per core (classification), whatever the model has", {
   d <- perm_constraint_data(n = 60)
   yc <- factor(ifelse(d$y > 0, "pos", "neg"))
+  for (chains in list(NULL, 2)) {
+    expect_identical(bartMachine:::permutation_settings(perm_constraint_model(d, y = yc, num_chains = chains))$num_chains,
+                     as.integer(bart_machine_num_cores()))
+    expect_identical(bartMachine:::permutation_settings(perm_constraint_model(d, num_chains = chains))$num_chains, 1L)
+  }
+  # other refits keep the number of chains that the user set
   set_two <- perm_constraint_model(d, y = yc, num_chains = 2)
-  expect_identical(bartMachine:::permutation_refit_num_chains(set_two), NA)
-  refit <- bartMachine:::bart_machine_duplicate(set_two, num_chains = bartMachine:::permutation_refit_num_chains(set_two))
-  expect_true(refit$chains_follow_cores)
-  # a duplicate otherwise keeps the number of chains set
-  expect_equal(bartMachine:::bart_machine_duplicate(set_two)$num_chains, 2)
-  expect_false(bartMachine:::bart_machine_duplicate(set_two)$chains_follow_cores)
-  # with the number of chains not set, the same
-  unset <- perm_constraint_model(d, y = yc)
-  expect_true(bartMachine:::bart_machine_duplicate(unset, num_chains = bartMachine:::permutation_refit_num_chains(unset))$chains_follow_cores)
+  expect_identical(bartMachine:::refit_settings(set_two)$num_chains, 2L)
+  expect_identical(bartMachine:::refit_settings(perm_constraint_model(d), one_chain = TRUE)$num_chains, 1L)
 })
 
-test_that("the constraints of a duplicate on fewer columns follow their variables by name", {
+test_that("var_selection_by_permute_cv's models of the selected variables keep what is left of the constraints", {
   d <- perm_constraint_data(n = 60)
   bm <- perm_constraint_model(d, interaction_constraints = list(c(1, 2), 3))
-  dup_constraints <- function(cols) bartMachine:::duplicate_interaction_constraints(bm, d$X[, cols, drop = FALSE])
-  expect_identical(dup_constraints(c("x1", "x2", "x3")), list(c(1L, 2L), 3L))
-  # x2 is dropped from its constraint and x1, x3 move to their columns
-  expect_identical(dup_constraints(c("x3", "x1")), list(2L, 1L))
-  # a constraint with no variable left is dropped
-  expect_identical(dup_constraints("x2"), list(1L))
-  expect_null(bartMachine:::duplicate_interaction_constraints(perm_constraint_model(d), d$X[, "x2", drop = FALSE]))
-  # var_selection_by_permute_cv builds its models of the selected variables with the remaining constraints
-  set.seed(3)
-  cv <- var_selection_by_permute_cv(bm, k_folds = 2, num_reps_for_avg = 1, num_permute_samples = 3,
-                                    num_trees_pred_cv = 10, verbose = FALSE)
+  cv <- var_selection_by_permute_cv(bm, k_folds = 2, num_replicates = 1, num_permutations = 3,
+                                    num_trees_final = 10, verbose = FALSE)
   expect_true(all(cv$important_vars_cv %in% names(d$X)))
+  expect_identical(cv, var_selection_by_permute_cv(bm, k_folds = 2, num_replicates = 1, num_permutations = 3,
+                                                   num_trees_final = 10, verbose = FALSE)) # reproducible with the model's seed
+})
+
+test_that("constraints are on the columns of X also when a factor takes several columns of the model matrix", {
+  # up to 2.0.0 the number of a column of X was taken as that of a column of the model matrix, where factors come last
+  d <- perm_constraint_data()
+  X <- data.frame(f = factor(rep(c("a", "b", "c"), length.out = 120)), d$X)
+  for (constraints in list(list("x1", "x2", "x3"), list(2, 3, 4))) {
+    bm <- perm_constraint_model(list(X = X, y = d$y), interaction_constraints = constraints)
+    expect_identical(bm$training_data_features[unlist(bm$engine_settings$interaction_groups) + 1], c("x1", "x2", "x3"))
+    counts <- bartMachine:::bart_count_interactions_cpp(bm$fit$forest)[1:3, 1:3]
+    expect_identical(sum(counts) - sum(diag(counts)), 0L)
+  }
+  # a factor stands for all its dummies
+  bm <- perm_constraint_model(list(X = X, y = d$y), interaction_constraints = list(c("f", "x1")))
+  expect_setequal(bm$training_data_features[bm$engine_settings$interaction_groups[[1]] + 1], c("f_a", "f_b", "f_c", "x1"))
+  expect_error(perm_constraint_model(list(X = X, y = d$y), interaction_constraints = list(5)), "not one of 1")
 })

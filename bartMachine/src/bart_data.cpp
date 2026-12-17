@@ -1,5 +1,6 @@
 #include "bart_core.h"
 #include "bart_data.h"
+#include "bart_parallel.h"
 
 #include <algorithm>
 
@@ -11,6 +12,7 @@ Predictors::Predictors(std::vector<double> x, int n, int p)
     throw std::invalid_argument("the training data must have at least one record and one predictor");
   }
   for (int j = 0; j < p; j++) {
+    check_for_interrupt();
     const double* col = column(j);
     std::vector<double>& vals = distinct_[j];
     vals.reserve(n);
@@ -33,6 +35,7 @@ Predictors::Predictors(std::vector<double> x, int n, int p)
     using Code = typename std::decay<decltype(codes[0])>::type;
     codes.resize(static_cast<std::size_t>(n) * p);
     for (int j = 0; j < p; j++) {
+      check_for_interrupt();
       const double* col = column(j);
       Code* code = codes.data() + static_cast<std::size_t>(j) * n;
       for (int i = 0; i < n; i++) {

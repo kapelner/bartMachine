@@ -29,8 +29,7 @@ unknown <- setdiff(wanted, unlist(figure_names))
 if (length(unknown) > 0) stop("no such figure in the vignette: ", paste(unknown, collapse = ", "))
 
 # The seed is reset before each figure, so a figure does not depend on which others are made.
-# (The figures of rmse_by_num_trees(), investigate_var_importance(), interaction_investigator(), prediction intervals and
-# the covariate tests of factors and classification models still vary a little: those functions ignore the seeds.)
+# (bartMachine's own results follow the seed of the model; R's seed matters for the other packages.)
 fig <- function(name, expr, width = 7, height = 5, res = 150) {
   if (length(wanted) > 0 && !(name %in% wanted)) return(invisible(NULL))
   message("== ", name)

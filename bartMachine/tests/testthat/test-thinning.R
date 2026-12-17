@@ -15,7 +15,7 @@ thin_data <- function(classification = FALSE, missing = FALSE, n = 80) {
 
 thin_fit <- function(cores = 1, classification = FALSE, missing = FALSE, ...) {
   d <- thin_data(classification, missing)
-  args <- list(X = d$X, y = d$y, num_trees = 10, num_burn_in = 20, num_iterations_after_burn_in = 60,
+  args <- list(X = d$X, y = d$y, num_trees = 10, num_burn_in = 20, num_samples = 60,
                seed = BART_TESTS$seed, verbose = FALSE)
   if (missing) {
     args$use_missing_data <- TRUE
@@ -59,7 +59,7 @@ test_that("thin = 1 is identical to not passing thin", {
 test_that("thin = k keeps the right number of draws per chain and in total", {
   skip_on_cran()
   # 61 is not a multiple of 3 chains: each chain keeps ceiling(61 / 3) = 21 draws and the pooled chain the first 61
-  m <- thin_fit(1, num_chains = 3L, thin = 3L, num_iterations_after_burn_in = 61)
+  m <- thin_fit(1, num_chains = 3L, thin = 3L, num_samples = 61)
   expect_identical(m$thin, 3L)
   X_new <- thin_data()$X[1:5, ]
   expect_equal(dim(bart_machine_get_posterior(m, X_new)$y_hat_posterior_samples), c(5L, 61L))
@@ -88,9 +88,9 @@ test_that("the draws kept with thin = 2 are every 2nd sweep of the unthinned cha
   for (classification in c(FALSE, TRUE)) {
     for (cores in c(1, 2)) {
       thinned <- thin_fit(cores, classification, missing = TRUE, dispersed_starts = TRUE, num_chains = 2L,
-                          num_iterations_after_burn_in = 60, thin = 2L)
+                          num_samples = 60, thin = 2L)
       unthinned <- thin_fit(cores, classification, missing = TRUE, dispersed_starts = TRUE, num_chains = 2L,
-                            num_iterations_after_burn_in = 120)
+                            num_samples = 120)
       a <- thin_outputs(thinned, classification)
       b <- thin_outputs(unthinned, classification)
       # chain c keeps unthinned draws 2, 4, ..., 60 of its 60 (pooled: 2, 4, ..., 60, 62, ..., 120)
@@ -151,13 +151,12 @@ test_that("predictions, intervals, diagnostics and summaries work with thinning"
   expect_identical(bart_machine_convergence_diagnostics(mc, num_rows = 5, verbose = FALSE)$draws_per_chain, 30L)
 })
 
-test_that("models duplicated internally keep thin and models without it mean thin = 1", {
+test_that("refits keep thin and models without it mean thin = 1", {
   skip_on_cran()
   m <- thin_fit(1, thin = 3L)
-  expect_identical(bartMachine:::bart_machine_duplicate(m)$thin, 3L)
+  expect_identical(bartMachine:::refit_settings(m)$thin, 3L)
   m$thin <- NULL
   expect_identical(bartMachine:::bart_machine_get_thin(m), 1L)
-  expect_identical(bartMachine:::bart_machine_duplicate(m)$thin, 1L)
 })
 
 
@@ -165,8 +164,8 @@ test_that("bartMachineCV and k_fold_cv pass thin on to their fits", {
   skip_on_cran()
   d <- thin_data(n = 60)
   folds <- rep(1:2, length.out = 60)
-  cv_args <- list(d$X, d$y, num_tree_cvs = 5, k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), folds_vec = folds,
-                  num_burn_in = 5, num_iterations_after_burn_in = 10, seed = 3)
+  cv_args <- list(d$X, d$y, num_trees_cvs = 5, k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), folds_vec = folds,
+                  num_burn_in = 5, num_samples = 10, seed = 3)
   cv1 <- do.call(bartMachineCV, cv_args)
   cv1_explicit <- do.call(bartMachineCV, c(cv_args, list(thin = 1L)))
   cv3 <- do.call(bartMachineCV, c(cv_args, list(thin = 3L)))
@@ -175,15 +174,15 @@ test_that("bartMachineCV and k_fold_cv pass thin on to their fits", {
   expect_identical(cv1$cv_stats, cv1_explicit$cv_stats)
   # the cross-validation fits are thinned too (the Java fold builds for regression)
   expect_false(identical(cv1$cv_stats[, "oos_error"], cv3$cv_stats[, "oos_error"]))
-  kf1 <- k_fold_cv(d$X, d$y, folds_vec = folds, num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 10, seed = 3)
-  kf3 <- k_fold_cv(d$X, d$y, folds_vec = folds, num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 10, seed = 3, thin = 3L)
+  kf1 <- k_fold_cv(d$X, d$y, folds_vec = folds, num_trees = 5, num_burn_in = 5, num_samples = 10, seed = 3)
+  kf3 <- k_fold_cv(d$X, d$y, folds_vec = folds, num_trees = 5, num_burn_in = 5, num_samples = 10, seed = 3, thin = 3L)
   expect_false(identical(kf1$y_hat, kf3$y_hat))
   # classification fits its folds in R
   dc <- thin_data(classification = TRUE, n = 60)
-  cvc <- bartMachineCV(dc$X, dc$y, num_tree_cvs = 5, k_cvs = 2, folds_vec = folds, num_burn_in = 5,
-                       num_iterations_after_burn_in = 10, seed = 3, thin = 2L)
+  cvc <- bartMachineCV(dc$X, dc$y, num_trees_cvs = 5, k_cvs = 2, folds_vec = folds, num_burn_in = 5,
+                       num_samples = 10, seed = 3, thin = 2L)
   expect_identical(cvc$thin, 2L)
-  kfc1 <- k_fold_cv(dc$X, dc$y, folds_vec = folds, num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 10, seed = 3)
-  kfc2 <- k_fold_cv(dc$X, dc$y, folds_vec = folds, num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 10, seed = 3, thin = 2L)
+  kfc1 <- k_fold_cv(dc$X, dc$y, folds_vec = folds, num_trees = 5, num_burn_in = 5, num_samples = 10, seed = 3)
+  kfc2 <- k_fold_cv(dc$X, dc$y, folds_vec = folds, num_trees = 5, num_burn_in = 5, num_samples = 10, seed = 3, thin = 2L)
   expect_false(identical(kfc1$phat, kfc2$phat))
 })

@@ -3,9 +3,12 @@
 
 #include "bart_kernels.h"
 #include "bart_math.h"
+#include "bart_parallel.h"
 #include "bart_rng.h"
 
 #include <algorithm>
+#include <atomic>
+#include <mutex>
 
 namespace bart {
 
@@ -21,7 +24,7 @@ ForestView ModelResult::view(const ModelSpec& spec, int p) const {
 
 namespace {
 
-// A model whose chains may run one after the other (advance) or on several threads (chain by chain)
+// A model whose chains run on any threads
 class Model {
  public:
   Model(const ModelSpec& spec, std::shared_ptr<const Predictors> x, std::vector<double> y, bool in_sample)
@@ -49,19 +52,6 @@ class Model {
     r.mh_record = chain.mh_record();
     r.in_sample_hi = chain.in_sample_sum_hi();
     r.in_sample_lo = chain.in_sample_sum_lo();
-  }
-
-  // One iteration of the chain whose turn it is
-  bool advance() {
-    if (!current_) {
-      current_ = make_chain(chain_);
-    }
-    if (!current_->iterate()) {
-      store(chain_, *current_);
-      current_.reset();
-      chain_++;
-    }
-    return chain_ < spec_.num_chains;
   }
 
   // Pools the chains, in their order
@@ -135,244 +125,156 @@ class Model {
   std::shared_ptr<const Response> y_;
   bool in_sample_;
   std::vector<ChainResult> results_;
-  std::unique_ptr<Chain> current_;
-  int chain_ = 0;
 };
 
+// Runs one chain; then calls done
 class ChainJob : public Job {
  public:
-  ChainJob(Model& model, int c) : model_(model), c_(c), chain_(model.make_chain(c)) {}
+  ChainJob(std::shared_ptr<Model> model, int c, std::function<void()> done)
+      : model_(std::move(model)), c_(c), done_(std::move(done)), chain_(model_->make_chain(c)) {}
   bool advance() override {
     if (chain_->iterate()) {
       return true;
     }
-    model_.store(c_, *chain_);
+    iterations_ = chain_->iteration();
+    model_->store(c_, *chain_);
+    chain_.reset();
+    done_();
     return false;
   }
-  int progress() const override { return chain_->iteration(); }
+  int progress() const override { return chain_ ? chain_->iteration() : iterations_; }
 
  private:
-  Model& model_;
+  std::shared_ptr<Model> model_;
   int c_;
+  std::function<void()> done_;
   std::unique_ptr<Chain> chain_;
+  int iterations_ = 0;  // of the chain, once it is done
 };
-
-// Builds one model on one thread and hands the result on
-class ModelJob : public Job {
- public:
-  ModelJob(std::unique_ptr<Model> model, std::function<void(const ModelResult&)> use)
-      : model_(std::move(model)), use_(std::move(use)) {}
-  bool advance() override {
-    if (model_->advance()) {
-      return true;
-    }
-    use_(model_->finish());
-    return false;
-  }
-
- private:
-  std::unique_ptr<Model> model_;
-  std::function<void(const ModelResult&)> use_;
-};
-
-// The seeds of task t of a run: one for the task's own draws, one for its build
-struct TaskSeeds {
-  TaskSeeds(const ModelSpec& spec, int t)
-      : draws(spec.has_seed ? derive_seed(spec.seed, 2LL * t) : fresh_seed()),
-        build(spec.has_seed ? derive_seed(spec.seed, 2LL * t + 1) : fresh_seed()) {}
-  std::int32_t draws, build;
-};
-
-std::function<void(const std::vector<int>&)> without_progress(const std::function<void()>& between_slices) {
-  return [between_slices](const std::vector<int>&) {
-    if (between_slices) {
-      between_slices();
-    }
-  };
-}
-
-double permuted_sample_var_y(const PermutationData& data, const Predictors& x, const std::vector<double>& y,
-                             double of_model) {
-  if (!data.ols_for_permuted) {
-    return of_model;
-  }
-  const double v = ols_residual_variance(x, y, data.impute_for_ols);
-  return std::isnan(v) ? of_model : v;
-}
 
 }  // namespace
 
 ModelResult build_model(const ModelSpec& spec, std::shared_ptr<const Predictors> x, std::vector<double> y, bool in_sample,
                         int num_threads, const std::function<void(const std::vector<int>&)>& between_slices) {
-  Model model(spec, std::move(x), std::move(y), in_sample);
+  const auto model = std::make_shared<Model>(spec, std::move(x), std::move(y), in_sample);
   run_jobs(spec.num_chains, num_threads, "Gibbs chain",
-           [&](int c) -> std::unique_ptr<Job> { return std::make_unique<ChainJob>(model, c); }, between_slices);
-  return model.finish();
+           [&](int c) -> std::unique_ptr<Job> { return std::make_unique<ChainJob>(model, c, [] {}); }, between_slices);
+  return model->finish();
 }
 
-std::vector<double> permuted_inclusion_proportions(const ModelSpec& spec, const PermutationData& data, int num_for_average,
-                                                   int num_permuted, bool count_trees, int num_threads,
-                                                   const std::function<void()>& between_slices) {
-  const int p = data.x->p();
-  const int num_builds = num_for_average + num_permuted;
-  std::vector<std::vector<double>> props(num_builds);
-  run_jobs(
-      num_builds, num_threads, "variable importance build",
-      [&](int b) -> std::unique_ptr<Job> {
-        const TaskSeeds seeds(spec, b);
-        ModelSpec build = spec;
-        build.has_seed = true;
-        build.seed = seeds.build;
-        std::vector<double> y = data.y;
-        if (b >= num_for_average) {
-          Rng(seeds.draws).shuffle(y);
-          build.settings.sample_var_y = permuted_sample_var_y(data, *data.x, y, spec.settings.sample_var_y);
-        }
-        return std::make_unique<ModelJob>(
-            std::make_unique<Model>(build, data.x, std::move(y), false), [&, b, build](const ModelResult& r) {
-              std::vector<int> counts(static_cast<std::size_t>(build.num_samples) * p);
-              count_splits(r.view(build, p), count_trees, counts.data());
-              std::vector<double>& out = props[b];
-              out.assign(p, 0.0);
-              double total = 0;
-              for (int j = 0; j < p; j++) {
-                for (int g = 0; g < build.num_samples; g++) {
-                  out[j] += counts[static_cast<std::size_t>(j) * build.num_samples + g];
-                }
-                total += out[j];
-              }
-              for (double& v : out) {
-                v /= total;
-              }
-            });
-      },
-      without_progress(between_slices));
-  std::vector<double> out(static_cast<std::size_t>(num_permuted + 1) * p, 0.0);
-  for (int j = 0; j < p; j++) {
-    double* col = out.data() + static_cast<std::size_t>(j) * (num_permuted + 1);
-    for (int b = 0; b < num_for_average; b++) {
-      col[0] += props[b][j];
-    }
-    col[0] /= num_for_average;
-    for (int b = 0; b < num_permuted; b++) {
-      col[b + 1] = props[num_for_average + b][j];
-    }
-  }
-  return out;
-}
-
-std::vector<double> permuted_pseudo_rsq(const ModelSpec& spec, const PermutationData& data,
-                                        const std::vector<int>& predictors, int num_permuted, int num_threads,
-                                        const std::function<void()>& between_slices) {
-  const int n = data.x->n(), p = data.x->p();
-  double mean = 0, sst = 0;
-  for (double v : data.y) {
-    mean += v;
-  }
-  mean /= n;
-  for (double v : data.y) {
-    sst += (v - mean) * (v - mean);
-  }
-  std::vector<double> rsqs(num_permuted);
-  run_jobs(
-      num_permuted, num_threads, "covariate importance permutation build",
-      [&](int b) -> std::unique_ptr<Job> {
-        const TaskSeeds seeds(spec, b);
-        Rng rng(seeds.draws);
-        ModelSpec build = spec;
-        build.has_seed = true;
-        build.seed = seeds.build;
-        std::vector<double> y = data.y;
-        std::shared_ptr<const Predictors> x = data.x;
-        if (predictors.empty()) {
-          rng.shuffle(y);
-        } else {
-          std::vector<double> permuted(data.x->column(0), data.x->column(0) + static_cast<std::size_t>(n) * p);
-          for (int j : predictors) {
-            std::vector<double> col(data.x->column(j), data.x->column(j) + n);
-            rng.shuffle(col);
-            std::copy(col.begin(), col.end(), permuted.begin() + static_cast<std::ptrdiff_t>(j) * n);
-          }
-          x = std::make_shared<const Predictors>(std::move(permuted), n, p);
-        }
-        build.settings.sample_var_y = permuted_sample_var_y(data, *x, y, spec.settings.sample_var_y);
-        return std::make_unique<ModelJob>(std::make_unique<Model>(build, x, std::move(y), false), [&, b, build, x](const ModelResult& r) {
-              std::vector<double> fit(n);
-              predict(r.view(build, p), r.scale, x->column(0), n, 1, nullptr, fit.data());
-              double sse = 0;
-              for (int i = 0; i < n; i++) {
-                sse += (data.y[i] - fit[i]) * (data.y[i] - fit[i]);
-              }
-              rsqs[b] = sst == 0 ? 0 : 1 - sse / sst;
-            });
-      },
-      without_progress(between_slices));
-  return rsqs;
-}
-
-std::vector<double> cross_validate(const ModelSpec& spec, const PermutationData& data, const std::vector<int>& fold,
-                                   int num_folds, const std::vector<double>& fold_sample_var_y, int num_threads,
-                                   const std::function<void()>& between_slices) {
-  const int n = data.x->n(), p = data.x->p();
-  if (static_cast<int>(fold.size()) != n || static_cast<int>(fold_sample_var_y.size()) != num_folds) {
-    throw std::invalid_argument("cross-validation needs a fold per record and an estimate per fold");
-  }
-  std::vector<double> out(n, NaN);
-  run_jobs(
-      num_folds, num_threads, "cross-validation fold",
-      [&](int f) -> std::unique_ptr<Job> {
-        const TaskSeeds seeds(spec, f);
-        ModelSpec build = spec;
-        build.has_seed = true;
-        build.seed = seeds.build;
-        build.settings.sample_var_y = fold_sample_var_y[f];
-        std::vector<int> train, test;
-        for (int i = 0; i < n; i++) {
-          (fold[i] == f + 1 ? test : train).push_back(i);
-        }
-        const auto rows = [&](const std::vector<int>& which) {
-          std::vector<double> x;
-          x.reserve(which.size() * p);
-          for (int j = 0; j < p; j++) {
-            for (int i : which) {
-              x.push_back(data.x->column(j)[i]);
-            }
-          }
-          return x;
-        };
-        std::vector<double> y;
-        y.reserve(train.size());
-        for (int i : train) {
-          y.push_back(data.y[i]);
-        }
-        auto x = std::make_shared<const Predictors>(rows(train), static_cast<int>(train.size()), p);
-        std::vector<double> x_test = rows(test);
-        return std::make_unique<ModelJob>(
-            std::make_unique<Model>(build, x, std::move(y), false), [&out, p, build, test, x_test](const ModelResult& r) {
-              std::vector<double> fit(test.size());
-              predict(r.view(build, p), r.scale, x_test.data(), static_cast<int>(test.size()), 1, nullptr, fit.data());
-              for (std::size_t i = 0; i < test.size(); i++) {
-                out[test[i]] = fit[i];
-              }
-            });
-      },
-      without_progress(between_slices));
-  return out;
-}
-
-double ols_residual_variance(const Predictors& x, const std::vector<double>& y, bool impute) {
-  const int n = x.n(), p = x.p();
+double PriorVariance::estimate(const Predictors& x, const std::vector<double>& y) const {
   const double lowest = *std::min_element(y.begin(), y.end());
   const double range = *std::max_element(y.begin(), y.end()) - lowest;
-  std::vector<double> y_trans(n);
-  for (int i = 0; i < n; i++) {
-    y_trans[i] = (y[i] - lowest) / range - 0.5;
+  if (from == From::given) {
+    return given / (range * range);
   }
-  if (p >= n) {
-    return sample_variance(y_trans.data(), n);
+  if (from == From::variance) {
+    std::vector<double> y_trans(y.size());
+    for (std::size_t i = 0; i < y.size(); i++) {
+      y_trans[i] = (y[i] - lowest) / range - 0.5;
+    }
+    return sample_variance(y_trans.data(), static_cast<int>(y.size()));
   }
+  const double v = ols_residual_variance(x, y, impute);
+  if (std::isnan(v) && range > 0) {
+    throw std::invalid_argument("The data does not have enough full records to estimate a naive prediction error. Please rerun with "
+                                "\"impute_for_lm\" set to true.");
+  }
+  return v;
+}
+
+std::vector<double> rows_of(const Predictors& x, const std::vector<int>& rows) {
+  std::vector<double> out;
+  out.reserve(rows.size() * x.p());
+  for (int j = 0; j < x.p(); j++) {
+    for (int i : rows) {
+      out.push_back(x.column(j)[i]);
+    }
+  }
+  return out;
+}
+
+std::vector<double> rows_of(const std::vector<double>& y, const std::vector<int>& rows) {
+  std::vector<double> out;
+  out.reserve(rows.size());
+  for (int i : rows) {
+    out.push_back(y[i]);
+  }
+  return out;
+}
+
+BuildSeeds::BuildSeeds(const ModelSpec& spec, long long b)
+    : draws(spec.has_seed ? derive_seed(spec.seed, 2 * b) : fresh_seed()),
+      model(spec.has_seed ? derive_seed(spec.seed, 2 * b + 1) : fresh_seed()) {}
+
+ModelSpec seeded(const ModelSpec& spec, std::int32_t seed) {
+  ModelSpec out = spec;
+  out.has_seed = true;
+  out.seed = seed;
+  return out;
+}
+
+void run_builds(int num_builds, int num_chains, int num_threads, const std::string& noun, const std::function<Build(int)>& plan,
+                const std::function<void(int)>& between_slices) {
+  // A model is made by the first of its chains that starts and is used, and gone, when the last one ends. The chains of a model are
+  // neighbors in the queue, so few models are in memory at a time.
+  struct Running {
+    std::mutex mutex;
+    std::shared_ptr<Model> model;
+    std::function<void(const ModelResult&)> use;
+    int num_chains_left = 0;
+  };
+  std::vector<Running> running(num_builds);
+  std::atomic<int> num_done{0};
+  run_jobs(
+      num_builds * num_chains, num_threads, noun,
+      [&, num_chains](int job) -> std::unique_ptr<Job> {
+        Running& r = running[job / num_chains];
+        std::shared_ptr<Model> model;
+        {
+          const std::lock_guard<std::mutex> lock(r.mutex);
+          if (!r.model) {
+            Build build = plan(job / num_chains);
+            if (build.spec.num_chains != num_chains) {
+              throw std::logic_error("a build has another number of chains");
+            }
+            r.model = std::make_shared<Model>(build.spec, build.x, std::move(build.y), build.in_sample);
+            r.use = std::move(build.use);
+            r.num_chains_left = num_chains;
+          }
+          model = r.model;
+        }
+        return std::make_unique<ChainJob>(model, job % num_chains, [&r, &num_done] {
+          std::shared_ptr<Model> finished;
+          {
+            const std::lock_guard<std::mutex> lock(r.mutex);
+            if (--r.num_chains_left == 0) {
+              finished = std::move(r.model);
+            }
+          }
+          if (finished) {
+            r.use(finished->finish());
+            r.use = nullptr;
+            num_done.fetch_add(1);
+          }
+        });
+      },
+      [&](const std::vector<int>&) {
+        if (between_slices) {
+          between_slices(num_done.load());
+        }
+      },
+      num_chains);
+}
+
+namespace {
+
+// The residuals of the regression of y on the predictors and an intercept, as R's lm computes them (aliased columns are dropped).
+// Records with a missing predictor are left out or, if impute, get the column's mean. rows: the records used.
+std::vector<double> least_squares_residuals(const Predictors& x, const std::vector<double>& y, bool impute, std::vector<int>& rows) {
+  const int n = x.n(), p = x.p();
   // the predictors of the design (without those that have no values, if we impute) and its records
-  std::vector<int> cols, rows;
+  std::vector<int> cols;
   std::vector<double> means(p);
   for (int j = 0; j < p; j++) {
     double total = 0;
@@ -394,12 +296,12 @@ double ols_residual_variance(const Predictors& x, const std::vector<double>& y, 
     }
   }
   const int m = static_cast<int>(rows.size());
-  if (m == 0) {
-    return NaN;
-  }
   // Householder QR of the design with an intercept, skipping the columns that are combinations of those before them
   const int q = static_cast<int>(cols.size()) + 1;
   Eigen::ArrayXXd a(m, q + 1);  // the last column is the response
+  if (m == 0) {
+    return {};
+  }
   a.col(0).setOnes();
   for (int c = 1; c < q; c++) {
     const double* col = x.column(cols[c - 1]);
@@ -408,28 +310,66 @@ double ols_residual_variance(const Predictors& x, const std::vector<double>& y, 
     }
   }
   for (int i = 0; i < m; i++) {
-    a(i, q) = y_trans[rows[i]];
+    a(i, q) = y[rows[i]];
   }
-  int rank = 0;
-  for (int c = 0; c < q && rank < m; c++) {
+  std::vector<Eigen::ArrayXd> reflections;
+  const auto reflect = [&](const Eigen::ArrayXd& v, int from, int c) {
+    double dot = 0;
+    for (int i = 0; i < m - from; i++) {
+      dot += v[i] * a(from + i, c);
+    }
+    a.col(c).tail(m - from) -= (2 * dot / kernels().sum_of_squares(v.data(), m - from)) * v;
+  };
+  for (int c = 0; c < q && static_cast<int>(reflections.size()) < m; c++) {
+    const int rank = static_cast<int>(reflections.size());
     const double norm = std::sqrt(kernels().sum_of_squares(&a(rank, c), m - rank));
     if (norm == 0 || norm < 1e-7 * std::sqrt(kernels().sum_of_squares(&a(0, c), m))) {
       continue;
     }
     Eigen::ArrayXd v = a.col(c).tail(m - rank);
     v[0] += v[0] >= 0 ? norm : -norm;
-    const double v_sq = kernels().sum_of_squares(v.data(), m - rank);
     for (int c2 = c + 1; c2 <= q; c2++) {
-      double dot = 0;
-      for (int i = 0; i < m - rank; i++) {
-        dot += v[i] * a(rank + i, c2);
-      }
-      a.col(c2).tail(m - rank) -= (2 * dot / v_sq) * v;
+      reflect(v, rank, c2);
     }
-    rank++;
+    reflections.push_back(v);
+    check_for_interrupt();
   }
-  const double sse = rank < m ? kernels().sum_of_squares(&a(rank, q), m - rank) : 0;
-  return sse / (m - 1);
+  // the response without its part in the space of the design, turned back
+  const int rank = static_cast<int>(reflections.size());
+  a.col(q).head(rank).setZero();
+  for (int r = rank - 1; r >= 0; r--) {
+    reflect(reflections[r], r, q);
+  }
+  return std::vector<double>(a.col(q).data(), a.col(q).data() + m);
+}
+
+}  // namespace
+
+double ols_residual_variance(const Predictors& x, const std::vector<double>& y, bool impute) {
+  const int n = x.n();
+  const double lowest = *std::min_element(y.begin(), y.end());
+  const double range = *std::max_element(y.begin(), y.end()) - lowest;
+  std::vector<double> y_trans(n);
+  for (int i = 0; i < n; i++) {
+    y_trans[i] = (y[i] - lowest) / range - 0.5;
+  }
+  if (x.p() >= n) {
+    return sample_variance(y_trans.data(), n);
+  }
+  std::vector<int> rows;
+  const std::vector<double> residuals = least_squares_residuals(x, y_trans, impute, rows);
+  return residuals.empty() ? NaN : kernels().sum_of_squares(residuals.data(), static_cast<int>(residuals.size())) /
+                                       (static_cast<double>(residuals.size()) - 1);
+}
+
+std::vector<double> ols_residuals(const Predictors& x, const std::vector<double>& y, bool impute) {
+  std::vector<int> rows;
+  const std::vector<double> residuals = least_squares_residuals(x, y, impute, rows);
+  std::vector<double> out(x.n(), NaN);
+  for (std::size_t i = 0; i < rows.size(); i++) {
+    out[rows[i]] = residuals[i];
+  }
+  return out;
 }
 
 }  // namespace bart

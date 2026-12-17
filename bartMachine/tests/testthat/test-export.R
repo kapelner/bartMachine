@@ -68,7 +68,7 @@ export_data <- function(n = 120, seed = BART_TESTS$seed) {
 }
 
 export_fit <- function(X, y, ...) {
-  bartMachine(X, y, num_trees = 15, num_burn_in = 30, num_iterations_after_burn_in = 61, verbose = FALSE, seed = 3, ...)
+  bartMachine(X, y, num_trees = 15, num_burn_in = 30, num_samples = 61, verbose = FALSE, seed = 3, ...)
 }
 
 test_that("a regression model with several chains and factors is reproduced exactly from the exported file", {
@@ -123,7 +123,7 @@ test_that("models with missing data are reproduced, with and without missingness
   X_new$size[6:8] <- NA
   for (dummies in c(FALSE, TRUE)) {
     m <- with_num_cores(2, export_fit(X, d$y, num_chains = 2, use_missing_data = TRUE,
-                                      use_missing_data_dummies_as_covars = dummies))
+                                      missing_indicators = dummies))
     exported <- with_num_cores(2, expect_export_reproduces(m, X_new))
     expect_true(exported$missing_data$use_missing_data)
     expect_identical(any(exported$features$model_matrix$kind == "missing_dummy"), dummies)
@@ -131,7 +131,7 @@ test_that("models with missing data are reproduced, with and without missingness
     expect_false(anyNA(exported$trees$nodes$missing_right[exported$trees$nodes$split_attribute >= 0]))
   }
   mc <- with_num_cores(2, export_fit(X, d$y_class, num_chains = 2, use_missing_data = TRUE,
-                                     use_missing_data_dummies_as_covars = TRUE))
+                                     missing_indicators = TRUE))
   with_num_cores(2, expect_export_reproduces(mc, X_new))
 })
 

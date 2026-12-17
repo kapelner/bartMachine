@@ -5,9 +5,9 @@ test_that("variable selection helpers return expected structures", {
   reg_model <- build_regression_model()
   var_sel <- var_selection_by_permute(
     reg_model,
-    num_reps_for_avg = BART_TESTS$var_sel_num_reps_for_avg,
-    num_permute_samples = BART_TESTS$var_sel_num_permute_samples,
-    num_trees_for_permute = BART_TESTS$var_sel_num_trees_for_permute,
+    num_replicates = BART_TESTS$var_sel_num_reps_for_avg,
+    num_permutations = BART_TESTS$var_sel_num_permute_samples,
+    num_trees = BART_TESTS$var_sel_num_trees_for_permute,
     plot = FALSE,
     verbose = BART_TESTS$verbose
   )
@@ -17,10 +17,10 @@ test_that("variable selection helpers return expected structures", {
   var_sel_cv <- var_selection_by_permute_cv(
     reg_model,
     k_folds = BART_TESTS$var_sel_k_folds,
-    num_reps_for_avg = BART_TESTS$var_sel_num_reps_for_avg,
-    num_permute_samples = BART_TESTS$var_sel_num_permute_samples,
-    num_trees_for_permute = BART_TESTS$var_sel_num_trees_for_permute,
-    num_trees_pred_cv = BART_TESTS$var_sel_num_trees_pred_cv,
+    num_replicates = BART_TESTS$var_sel_num_reps_for_avg,
+    num_permutations = BART_TESTS$var_sel_num_permute_samples,
+    num_trees = BART_TESTS$var_sel_num_trees_for_permute,
+    num_trees_final = BART_TESTS$var_sel_num_trees_pred_cv,
     verbose = BART_TESTS$verbose
   )
   expect_true(is.list(var_sel_cv))
@@ -38,11 +38,11 @@ test_that("cross-validation helpers run with small grids", {
   cv_model <- bartMachineCV(
     X,
     y,
-    num_tree_cvs = BART_TESTS$cv_num_tree_cvs,
+    num_trees_cvs = BART_TESTS$cv_num_tree_cvs,
     k_cvs = BART_TESTS$cv_k_cvs,
     k_folds = BART_TESTS$cv_k_folds,
     num_burn_in = BART_TESTS$cv_num_burn_in,
-    num_iterations_after_burn_in = BART_TESTS$cv_num_iter,
+    num_samples = BART_TESTS$cv_num_iter,
     verbose = BART_TESTS$verbose
   )
   expect_s3_class(cv_model, "bartMachine")
@@ -50,11 +50,11 @@ test_that("cross-validation helpers run with small grids", {
   cv_model2 <- build_bart_machine_cv(
     X,
     y,
-    num_tree_cvs = BART_TESTS$cv_num_tree_cvs_single,
+    num_trees_cvs = BART_TESTS$cv_num_tree_cvs_single,
     k_cvs = BART_TESTS$cv_k_cvs,
     k_folds = BART_TESTS$cv_k_folds,
     num_burn_in = BART_TESTS$cv_num_burn_in,
-    num_iterations_after_burn_in = BART_TESTS$cv_num_iter,
+    num_samples = BART_TESTS$cv_num_iter,
     verbose = BART_TESTS$verbose
   )
   expect_s3_class(cv_model2, "bartMachine")
@@ -65,7 +65,7 @@ test_that("cross-validation helpers run with small grids", {
     k_folds = BART_TESTS$cv_k_folds,
     num_trees = BART_TESTS$cv_num_trees,
     num_burn_in = BART_TESTS$cv_num_burn_in,
-    num_iterations_after_burn_in = BART_TESTS$cv_num_iter,
+    num_samples = BART_TESTS$cv_num_iter,
     verbose = BART_TESTS$verbose
   )
   expect_true(is.list(kfold))

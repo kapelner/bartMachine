@@ -1,6 +1,6 @@
 # Regression tests for bugs found while writing the coverage tests.
 
-quick_sel <- list(num_reps_for_avg = 1, num_permute_samples = 5, num_trees_for_permute = 5, num_trees_pred_cv = 5)
+quick_sel <- list(num_replicates = 1, num_permutations = 5, num_trees = 5, num_trees_final = 5)
 sel_methods <- c("important_vars_local_names", "important_vars_global_max_names", "important_vars_global_se_names")
 
 test_that("var_selection_by_permute_cv accepts preset folds (n was undefined)", {
@@ -23,26 +23,14 @@ test_that("var_selection_by_permute_cv works for classification models", {
   expect_true(res_folds$best_method %in% sel_methods)
 })
 
-test_that("bisectK ignores columns with zero permutation sd", {
+test_that("the simultaneous band ignores columns with zero permutation sd", {
   set.seed(BART_TESTS$seed)
-  permute_mat <- matrix(rnorm(200), nrow = 50)
-  args <- list(tol = 0.01, coverage = 0.95, x_left = 1, x_right = 20, countLimit = 100)
-  k_plain <- do.call(bartMachine:::bisectK, c(args, list(
-    permute_mat = permute_mat, perm_mean = colMeans(permute_mat), perm_se = matrixStats::colSds(permute_mat)
-  )))
-
-  with_zero <- cbind(permute_mat, 0)
-  k_zero <- do.call(bartMachine:::bisectK, c(args, list(
-    permute_mat = with_zero, perm_mean = colMeans(with_zero), perm_se = matrixStats::colSds(with_zero)
-  )))
-  expect_false(is.na(k_zero))
-  expect_equal(k_zero, k_plain)
-
-  all_zero <- matrix(0, nrow = 10, ncol = 3)
-  k_all <- do.call(bartMachine:::bisectK, c(args, list(
-    permute_mat = all_zero, perm_mean = colMeans(all_zero), perm_se = rep(0, 3)
-  )))
-  expect_true(is.finite(k_all))
+  permuted <- matrix(abs(rnorm(200)), nrow = 50)
+  select <- function(m) bartMachine:::bart_select_variables_cpp(rbind(colMeans(m), m), 0.05)
+  expect_equal(select(cbind(permuted, 0))$global_se_constant, select(permuted)$global_se_constant)
+  nothing <- select(matrix(0, nrow = 10, ncol = 3))
+  expect_true(is.finite(nothing$global_se_constant))
+  expect_length(c(nothing$local, nothing$global_max, nothing$global_se), 0)
 })
 
 test_that("var_selection_by_permute copes with a constant covariate and never selects it", {
@@ -50,7 +38,7 @@ test_that("var_selection_by_permute copes with a constant covariate and never se
   X <- d$X
   X$const <- 1
   m <- cov_fit(X, d$y)
-  res <- var_selection_by_permute(m, num_reps_for_avg = 1, num_permute_samples = 5, num_trees_for_permute = 5,
+  res <- var_selection_by_permute(m, num_replicates = 1, num_permutations = 5, num_trees = 5,
                                   plot = FALSE, verbose = FALSE)
   expect_equal(unname(res$var_true_props_avg["const"]), 0)
   expect_false("const" %in% res$important_vars_local_names)
@@ -97,7 +85,7 @@ test_that("building a second model does not change the first model's prediction 
   y <- X$x1 + rnorm(n)
   fit_a <- function() {
     set.seed(BART_TESTS$seed)
-    bartMachine(X, y, num_trees = 10, num_burn_in = 20, num_iterations_after_burn_in = 50,
+    bartMachine(X, y, num_trees = 10, num_burn_in = 20, num_samples = 50,
                 seed = BART_TESTS$seed, verbose = FALSE)
   }
   a <- fit_a()
@@ -105,7 +93,7 @@ test_that("building a second model does not change the first model's prediction 
 
   a <- fit_a()
   first <- calc_prediction_intervals(a, X[1:5, ])
-  b <- bartMachine(X, 100 * rnorm(n), num_trees = 10, num_burn_in = 20, num_iterations_after_burn_in = 50,
+  b <- bartMachine(X, 100 * rnorm(n), num_trees = 10, num_burn_in = 20, num_samples = 50,
                    seed = BART_TESTS$seed, verbose = FALSE)
   invisible(calc_prediction_intervals(b, X[1:5, ]))
   second <- calc_prediction_intervals(a, X[1:5, ])
@@ -120,129 +108,76 @@ test_that("k_fold_cv with a seed is reproducible (its fold builds run on a threa
   y <- X$x1 + rnorm(n)
   cv <- function() {
     set.seed(BART_TESTS$seed)
-    k_fold_cv(X, y, k_folds = 3, num_trees = 10, num_burn_in = 20, num_iterations_after_burn_in = 50,
+    k_fold_cv(X, y, k_folds = 3, num_trees = 10, num_burn_in = 20, num_samples = 50,
               seed = BART_TESTS$seed, verbose = FALSE)$y_hat
   }
   expect_identical(cv(), cv())
 })
 
-test_that("k_fold_cv's template model is not Gibbs sampled and its folds are as with a sampled template", {
-  # k_fold_cv for regression used to run the full Gibbs sampling of a model of all n rows only to hand its data and
-  # settings to the fold builds , doubling its run time. The template is now set up without sampling;
-  # the fold builds read nothing the sampling makes, so the out-of-fold predictions are the same as with a sampled one
+test_that("k_fold_cv's template model is not Gibbs sampled, and the next model is", {
   set.seed(BART_TESTS$seed)
   n <- 90
   X <- data.frame(x1 = runif(n), x2 = rnorm(n))
   X$x1[sample(n, 9)] <- NA
   y <- 3 * X$x2 + rnorm(n)
-  folds <- rep(1 : 3, length.out = n)
-  settings <- list(X = X, y = y, num_trees = 10, num_burn_in = 20, num_iterations_after_burn_in = 50, seed = 5L,
+  settings <- list(X = X, y = y, num_trees = 10, num_burn_in = 20, num_samples = 50, seed = 5L,
                    use_missing_data = TRUE, num_chains = 2L, dispersed_starts = TRUE, run_in_sample = FALSE, verbose = FALSE)
-  run_folds <- function(template) {
-    bartMachine:::bart_cross_validate_cpp(bartMachine:::training_predictors(template), template$y, template$engine_settings,
-                                          as.integer(folds), 3L, bartMachine:::fold_sample_var_y_estimates(template, folds, 3), 1L)
-  }
   sampled <- do.call(build_bart_machine, settings)
   unsampled <- do.call(bartMachine:::build_bart_machine_without_gibbs_sampling, settings)
-  expect_identical(run_folds(unsampled), run_folds(sampled))
+  expect_null(unsampled$fit)
   expect_identical(unsampled$model_matrix_training_data, sampled$model_matrix_training_data)
-  expect_identical(unsampled$sig_sq_est, sampled$sig_sq_est)
-  set.seed(1)
-  expect_identical(k_fold_cv(X, y, folds_vec = as.integer(folds), num_trees = 10, num_burn_in = 20,
-                             num_iterations_after_burn_in = 50, seed = 5L, use_missing_data = TRUE, num_chains = 2L,
-                             dispersed_starts = TRUE)$y_hat, run_folds(sampled))
-  # the next model is sampled as usual, also after a failed setup
+  expect_identical(unsampled$engine_settings, sampled$engine_settings)
+  # also after a failed setup
   expect_error(bartMachine:::build_bart_machine_without_gibbs_sampling(X, y, verbose = FALSE)) #missing data not allowed
   b <- build_bart_machine(X[!is.na(X$x1), ], y[!is.na(X$x1)], num_trees = 5, num_burn_in = 5,
-                          num_iterations_after_burn_in = 10, verbose = FALSE)
+                          num_samples = 10, verbose = FALSE)
   expect_length(b$y_hat_train, sum(!is.na(X$x1)))
 })
 
-test_that("k_fold_cv fold models draw sigma^2 with df = nu + n_fold and the prior of a model of their rows", {
-  # the fold models used to draw sigma^2 from the parent model's table of chi-squared draws, drawn with df = nu + n for
-  # the full n, so a fold model's sigma^2 posterior was far too small (about 0.5 of the reference below). Every model 
-  # now draws sigma^2 directly with its own shape. Also, the fold models used to set their prior on sigma^2 from the
-  # sample variance of their responses (s_sq_y = "var") whatever the settings, so they agreed only with a reference
-  # built with s_sq_y = "var"; their prior is now computed as build_bart_machine computes it (by default from the MSE
-  # of an OLS fit). A fold model is built (as the engine builds it for a model with no interaction constraints or
-  # num_chains, with the prior k_fold_cv computes for it) on half the records and its sigma^2 draws are compared with those of a model built
-  # by build_bart_machine with the default s_sq_y on the same records
+test_that("a fold model of k_fold_cv is the model that build_bart_machine builds of the fold's rows", {
+  # the same prior on sigma^2 (by default from an OLS fit to the fold's rows), the same default weights of a factor's dummies
+  # and the same sampler: its predictions agree with those of a model of these rows up to Monte Carlo error
   set.seed(BART_TESTS$seed)
-  n <- 200
-  X <- data.frame(x1 = runif(n), x2 = runif(n), x3 = rnorm(n))
-  y <- 10 * sin(pi * X$x1 * X$x2) + 5 * X$x3 + rnorm(n)
-  idx <- 1 : (n / 2)
-  template <- build_bart_machine(X, y, num_trees = 20, num_burn_in = 200, num_iterations_after_burn_in = 500,
-                                 seed = BART_TESTS$seed, run_in_sample = FALSE, verbose = FALSE)
-  #fold 1 trains on idx
-  fold_prior <- bartMachine:::fold_sample_var_y_estimates(template, ifelse(seq_len(n) %in% idx, 2L, 1L), 2)[1]
-  reference <- build_bart_machine(X[idx, ], y[idx], num_trees = 20, num_burn_in = 200,
-                                  num_iterations_after_burn_in = 500,
-                                  seed = BART_TESTS$seed, run_in_sample = FALSE, verbose = FALSE)
-  expect_identical(fold_prior, reference$engine_settings$sample_var_y)
-  # the fold model's predictions are those of a model of the fold's rows with the seed derived for the fold
-  yhat <- bartMachine:::bart_cross_validate_cpp(bartMachine:::training_predictors(template), y, template$engine_settings,
-    ifelse(seq_len(n) %in% idx, 2L, 1L), 2L, rep(fold_prior, 2), 2L)
-  expect_gt(cor(yhat[-idx], predict(reference, X[-idx, ])), 0.95)
-  expect_lt(abs(sd(yhat[-idx] - y[-idx]) / sd(predict(reference, X[-idx, ]) - y[-idx]) - 1), 0.1)
-})
-
-test_that("k_fold_cv computes each fold model's sigma^2 prior as build_bart_machine does on the fold's rows", {
-  # before 1.4.5 every fold model of a regression set its prior from var(y) of its rows, ignoring s_sq_y and sig_sq_est
-  set.seed(BART_TESTS$seed)
-  n <- 120
-  X <- data.frame(x1 = runif(n), x2 = rnorm(n), f = factor(sample(c("a", "b", "c"), n, replace = TRUE)))
-  y <- 5 * X$x1 + X$x2 + 2 * (X$f == "b") + rnorm(n)
-  folds <- rep(1 : 3, length.out = n)
-  Xpre <- as.data.frame(bartMachine:::pre_process_training_data(X)$data) #as k_fold_cv passes X to build_bart_machine
-  quick <- list(num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 5, run_in_sample = FALSE, verbose = FALSE)
-  sample_var_y <- function(b) b$engine_settings$sample_var_y
-  for (setting in list(list(), list(s_sq_y = "var"), list(sig_sq_est = 2))) {
-    template <- do.call(build_bart_machine, c(list(X = Xpre, y = y), quick, setting))
-    folds_est <- bartMachine:::fold_sample_var_y_estimates(template, folds, 3)
-    reference <- vapply(1 : 3, function(fold) {
-      sample_var_y(do.call(build_bart_machine, c(list(X = X[folds != fold, ], y = y[folds != fold]), quick, setting)))
-    }, numeric(1))
-    expect_identical(folds_est, reference)
+  n <- 240
+  X <- data.frame(x1 = runif(n), f = factor(sample(c("a", "b", "c"), n, replace = TRUE)), x3 = rnorm(n))
+  y <- 5 * X$x1 + 3 * (X$f == "b") + 2 * X$x3 + rnorm(n)
+  folds <- rep(1:2, length.out = n)
+  for (setting in list(list(), list(s_sq_y = "var"), list(sig_sq_est = 1))) {
+    args <- c(list(num_trees = 20, num_burn_in = 200, num_samples = 1000, seed = 1), setting)
+    cv <- do.call(k_fold_cv, c(list(X, y, folds_vec = folds), args))
+    reference <- do.call(build_bart_machine, c(list(X[folds == 2, ], y[folds == 2], verbose = FALSE), args))
+    p <- predict(reference, X[folds == 1, ])
+    expect_gt(cor(cv$y_hat[folds == 1], p), 0.99)
+    expect_lt(abs(sd(cv$y_hat[folds == 1] - y[folds == 1]) / sd(p - y[folds == 1]) - 1), 0.1)
   }
-  # a given sig_sq_est (on the scale of y) is used by the model, not only stored (it was ignored before 1.4.5), and kept by duplicates
-  b <- do.call(build_bart_machine, c(list(X = X, y = y, sig_sq_est = 2), quick))
-  expect_equal(sample_var_y(b), 2 / diff(range(y))^2)
-  expect_true(b$sig_sq_est_given)
-  expect_equal(sample_var_y(bartMachine:::bart_machine_duplicate(b)), 2 / diff(range(y))^2)
-  # cross-validation needs one prior per fold
-  expect_error(bartMachine:::bart_cross_validate_cpp(bartMachine:::training_predictors(b), y, b$engine_settings, folds, 3L, c(0.1, 0.1), 1L),
-               "an estimate per fold")
+  # a given sig_sq_est (on the scale of y) is used by the model, not only stored (it was ignored before 1.4.5)
+  expect_equal(reference$engine_settings$sample_var_y, 1 / diff(range(y[folds == 2]))^2)
+  expect_identical(bartMachine:::prior_variance_settings(reference)$sig_sq_est, 1)
+  # the engine's fold models have the model's weights: a factor counts as one predictor
+  template <- bartMachine:::cross_validate_grid(X, y, folds, NULL, list(num_trees = 5, num_burn_in = 5, num_samples = 5), FALSE)$template
+  expect_equal(template$engine_settings$cov_split_prior, c(1, 1, 1 / 3, 1 / 3, 1 / 3))
 })
 
-test_that("the permutation builds of a regression estimate the sigma^2 prior from their (permuted) data as R's lm does", {
-  # the builds on permuted data of var_selection_by_permute and cov_importance_test (run in the engine) used the sample
-  # variance of y for their prior whatever s_sq_y; with s_sq_y = "mse" they now use the MSE of the OLS fit to their
-  # data, as build_bart_machine would (and the builds on the model's own data use the model's estimate)
+test_that("the estimate of sigma^2 behind its prior is that of R's lm", {
   set.seed(BART_TESTS$seed)
   n <- 100
   X <- data.frame(x1 = runif(n), x2 = rnorm(n), x3 = runif(n), f = factor(sample(c("a", "b", "c"), n, replace = TRUE)))
   X$x4 <- 2 * X$x1 - X$x3 #aliased: lm drops it
   y <- 3 * X$x1 + X$x2^2 + rnorm(n)
-  ols_engine <- function(b, impute) {
-    bartMachine:::bart_ols_residual_variance_cpp(bartMachine:::training_predictors(b), b$y, impute)
-  }
+  y_trans <- (y - min(y)) / diff(range(y)) - 0.5
   for (missing in c("none", "omit", "impute")) {
     Xc <- X
     if (missing != "none") {
       Xc$x2[sample(n, 10)] <- NA
       Xc$x3[sample(n, 8)] <- NA
     }
-    b <- bartMachine(Xc, y, num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 5, verbose = FALSE,
-                     use_missing_data = missing != "none", impute_missingness_with_x_j_bar_for_lm = missing == "impute")
-    expect_equal(ols_engine(b, missing == "impute"),
-                 b$engine_settings$sample_var_y, tolerance = 1e-12)
+    b <- bartMachine(Xc, y, num_trees = 5, num_burn_in = 5, num_samples = 5, verbose = FALSE,
+                     use_missing_data = missing != "none", impute_for_lm = missing == "impute")
+    if (missing == "impute") {
+      for (j in c("x2", "x3")) Xc[[j]][is.na(Xc[[j]])] <- mean(Xc[[j]], na.rm = TRUE)
+    }
+    expect_equal(b$engine_settings$sample_var_y, var(residuals(lm(y_trans ~ ., Xc))), tolerance = 1e-12)
   }
-  expect_true(bartMachine:::permutation_builds_estimate_mse(b))
-  expect_false(bartMachine:::permutation_builds_estimate_mse(
-    bartMachine(X, y, num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 5, verbose = FALSE, s_sq_y = "var")))
-  expect_false(bartMachine:::permutation_builds_estimate_mse(
-    bartMachine(X, y, num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 5, verbose = FALSE, sig_sq_est = 1)))
 })
 
 test_that("a seeded model does not depend on R's generator (no tables of draws are made in R)", {
@@ -254,7 +189,7 @@ test_that("a seeded model does not depend on R's generator (no tables of draws a
   y <- X$x1 + rnorm(n)
   fit <- function(r_seed) {
     set.seed(r_seed)
-    m <- bartMachine(X, y, num_trees = 10, num_burn_in = 20, num_iterations_after_burn_in = 50,
+    m <- bartMachine(X, y, num_trees = 10, num_burn_in = 20, num_samples = 50,
                      seed = BART_TESTS$seed, verbose = FALSE)
     list(sigsqs = get_sigsqs(m), pi = calc_prediction_intervals(m, X[1:5, ]))
   }

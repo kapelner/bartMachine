@@ -6,6 +6,11 @@
 
 #include "catch_amalgamated.hpp"
 
+#ifndef _WIN32
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
 namespace {
 
 #ifdef BART_TESTS_SANITIZED
@@ -70,6 +75,22 @@ TEST_CASE("a model does not depend on the number of threads, and its parts fit t
   CHECK(bart::build_model(other, d.x, d.y, false, 1, nullptr).forest.value != a.forest.value);
 }
 
+#ifndef _WIN32
+TEST_CASE("a forked process builds the same model and does not wait for threads that it does not have") {
+  const Data d = data(60, 2);
+  const bart::ModelSpec s = spec(4);
+  const std::vector<double> here = bart::build_model(s, d.x, d.y, false, 4, nullptr).forest.value;
+  const pid_t child = fork();
+  if (child == 0) {
+    alarm(60);  // ends it if it hangs
+    _exit(bart::build_model(s, d.x, d.y, false, 4, nullptr).forest.value == here ? 0 : 1);
+  }
+  int status = -1;
+  REQUIRE(waitpid(child, &status, 0) == child);
+  CHECK((WIFEXITED(status) && WEXITSTATUS(status) == 0));
+}
+#endif
+
 TEST_CASE("the share of every chain") {
   bart::ModelSpec s = spec(3);
   s.num_samples = 10;
@@ -83,39 +104,6 @@ TEST_CASE("the share of every chain") {
   CHECK(bart::build_model(s, d.x, d.y, true, 2, nullptr).kept_sigsqs.size() == 10);
 }
 
-TEST_CASE("builds on changed data do not depend on the number of threads and do what they say") {
-  const Data d = data(120, 3);
-  bart::PermutationData p;
-  p.x = d.x;
-  p.y = d.y;
-  p.ols_for_permuted = true;
-  bart::ModelSpec s = spec(1);
-  s.num_samples = SAMPLES / 2;
-  s.settings.sample_var_y = bart::ols_residual_variance(*d.x, d.y, false);
-  const std::vector<double> props = bart::permuted_inclusion_proportions(s, p, 2, 4, false, 1, nullptr);
-  CHECK(props == bart::permuted_inclusion_proportions(s, p, 2, 4, false, 3, nullptr));
-  for (int row = 0; row < 5; row++) {
-    CHECK(props[row] + props[5 + row] + props[10 + row] == Catch::Approx(1));
-  }
-  CHECK(props[0] > props[1]);  // the first predictor is the signal
-  const std::vector<double> useful = bart::permuted_pseudo_rsq(s, p, {0}, 3, 2, nullptr), useless = bart::permuted_pseudo_rsq(s, p, {1}, 3, 1, nullptr);
-  CHECK(useful[0] < 0.6);
-  CHECK(useless[0] > 0.9);
-  std::vector<int> fold(120);
-  for (int i = 0; i < 120; i++) {
-    fold[i] = 1 + i % 4;
-  }
-  const std::vector<double> prior(4, s.settings.sample_var_y);
-  const std::vector<double> cv = bart::cross_validate(s, p, fold, 4, prior, 1, nullptr);
-  CHECK(cv == bart::cross_validate(s, p, fold, 4, prior, 4, nullptr));
-  double sse = 0;
-  for (int i = 0; i < 120; i++) {
-    sse += (cv[i] - d.y[i]) * (cv[i] - d.y[i]);
-  }
-  CHECK(std::sqrt(sse / 120) < 0.5);
-  CHECK_THROWS(bart::cross_validate(s, p, fold, 4, {1, 2}, 1, nullptr));
-}
-
 TEST_CASE("the residual variance of a regression") {
   // y = x1 exactly, with an aliased and a constant column; then noise orthogonal to the design
   const std::vector<double> x = {1, 2, 3, 4, 2, 4, 6, 8, 5, 5, 5, 5};
@@ -126,6 +114,18 @@ TEST_CASE("the residual variance of a regression") {
   const bart::Predictors holes(std::vector<double>{bart::NaN, 2, 3, bart::NaN}, 4, 1);
   CHECK(std::isfinite(bart::ols_residual_variance(holes, {0, 1, 2, 5}, true)));
   CHECK(std::isnan(bart::ols_residual_variance(bart::Predictors(std::vector<double>(4, bart::NaN), 4, 1), {0, 1, 2, 5}, false)));
+  const std::vector<double> residuals = bart::ols_residuals(one, {0, 1, 1, 0}, false);
+  for (int i = 0; i < 4; i++) {
+    CHECK(residuals[i] == Catch::Approx(i == 1 || i == 2 ? 0.5 : -0.5));
+  }
+  bart::PriorVariance rule;
+  rule.impute = false;
+  CHECK_THROWS(rule.estimate(bart::Predictors(std::vector<double>(4, bart::NaN), 4, 1), {0, 1, 2, 5}));
+  rule.from = bart::PriorVariance::From::given;
+  rule.given = 4;
+  CHECK(rule.estimate(one, {0, 1, 2, 5}) == 4.0 / 25);
+  rule.from = bart::PriorVariance::From::variance;
+  CHECK(rule.estimate(one, {0, 1, 1, 0}) == Catch::Approx(1.0 / 3));
 }
 
 TEST_CASE("errors and interrupts stop all jobs and name the one that failed") {
@@ -142,6 +142,8 @@ TEST_CASE("errors and interrupts stop all jobs and name the one that failed") {
   for (int threads : {1, 4}) {
     CHECK_THROWS_WITH(bart::run_jobs(5, threads, "test", [](int i) -> std::unique_ptr<bart::Job> { return std::make_unique<Fails>(i); }, nullptr),
                       "test 3 of 5 failed: no luck");
+    CHECK_THROWS_WITH(bart::run_jobs(6, threads, "test", [](int i) -> std::unique_ptr<bart::Job> { return std::make_unique<Fails>(i); }, nullptr, 2),
+                      "test 2 of 3 failed: no luck");
     struct Endless : bart::Job {
       bool advance() override { return true; }
     };

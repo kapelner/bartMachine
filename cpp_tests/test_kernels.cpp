@@ -6,6 +6,8 @@
 #include "catch_amalgamated.hpp"
 
 #include <cstring>
+#include <functional>
+#include <limits>
 
 // Every version of the kernels that this processor can run must give the bits of the scalar one
 
@@ -52,8 +54,8 @@ TEST_CASE("all versions of the kernels agree to the last bit, at every length an
         CHECK(same(&a, &b, 1));
         a = scalar.sum_of_squares(px, n), b = k.sum_of_squares(px, n);
         CHECK(same(&a, &b, 1));
-        for (int num_in : {4, 9}) {
-          for (int num_out : {4, 300}) {
+        for (int num_in : {4, 7, 9}) {
+          for (int num_out : {4, 5, 8, 300}) {
             const std::vector<double> in_value = random(num_in, false), out_value = random(num_out, false);
             std::vector<std::uint16_t> in_leaf(n + offset), out_leaf(n + offset);
             for (int i = 0; i < n + offset; i++) {
@@ -99,6 +101,69 @@ TEST_CASE("all versions of the kernels agree to the last bit, at every length an
       scalar.add_block(s1.data(), value, mask.data());
       k.add_block(s2.data(), value, mask.data());
       CHECK(same(s1.data(), s2.data(), s1.size()));
+    }
+  }
+  bart::use_kernels(in_use);
+}
+
+TEST_CASE("all versions send the records of a block down a ranked tree to the leaves that a walk finds") {
+  const std::string in_use = bart::kernels().name;
+  bart::Rng rng(2);
+  const auto below = [&](int n) { return static_cast<int>(rng.uniform() * n); };
+  const int smallest = std::numeric_limits<std::int16_t>::min(), largest = std::numeric_limits<std::int16_t>::max();
+  for (int round = 0; round < 2000; round++) {
+    const int num_splits = 1 + below(round % 10 == 0 ? 40 : 7), num_leaves = num_splits + 1, columns = 3;
+    // grows a tree by splitting a random leaf, then numbers the leaves 0, 1, ... and the splits after them
+    struct Node { int column = 0, rank = 0, left = -1, label = 0; };
+    std::vector<Node> nodes(1);
+    while (static_cast<int>(nodes.size()) < 2 * num_splits + 1) {
+      const int i = below(static_cast<int>(nodes.size()));
+      if (nodes[i].left < 0) {
+        nodes[i] = {below(columns), round % 2 ? below(5) - 2 : smallest + below(65536), static_cast<int>(nodes.size()), 0};
+        nodes.resize(nodes.size() + 2);
+      }
+    }
+    int leaf = 0, split = num_leaves;
+    for (Node& node : nodes) {
+      node.label = node.left < 0 ? leaf++ : split++;
+    }
+    std::vector<bart::RankedSplit> splits;
+    const std::function<void(int)> add = [&](int i) {
+      const Node& node = nodes[i];
+      if (node.left >= 0) {
+        splits.push_back({node.column, static_cast<std::int16_t>(node.rank), static_cast<std::uint16_t>(node.label),
+                          static_cast<std::uint16_t>(nodes[node.left].label), static_cast<std::uint16_t>(nodes[node.left + 1].label)});
+        add(node.left);
+        add(node.left + 1);
+      }
+    };
+    add(0);
+    std::vector<double> value(num_leaves + 4);
+    for (double& v : value) {
+      v = rng.gaussian();
+    }
+    std::vector<std::int16_t> codes(columns * bart::BLOCK);
+    for (std::int16_t& c : codes) {
+      c = static_cast<std::int16_t>(rng.uniform() < 0.1 ? smallest : rng.uniform() < 0.1 ? largest : round % 2 ? below(7) - 3 : smallest + below(65536));
+    }
+    std::vector<double> start(bart::BLOCK), expected;
+    for (double& v : start) {
+      v = rng.gaussian();
+    }
+    expected = start;
+    for (int r = 0; r < bart::BLOCK; r++) {
+      int i = 0;
+      while (nodes[i].left >= 0) {
+        i = nodes[i].left + (codes[nodes[i].column * bart::BLOCK + r] > nodes[i].rank);
+      }
+      expected[r] += value[nodes[i].label];
+    }
+    for (const std::string& name : bart::kernel_names()) {
+      REQUIRE(bart::use_kernels(name));
+      std::vector<double> sums = start;
+      bart::kernels().add_ranked_tree(splits.data(), num_splits, value.data(), num_leaves, codes.data(), sums.data());
+      INFO("version " << name << ", round " << round);
+      REQUIRE(sums == expected);
     }
   }
   bart::use_kernels(in_use);

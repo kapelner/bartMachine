@@ -7,8 +7,8 @@ McCulloch (2010). Package descriptions come from their CRAN listings and publish
 code; literature descriptions come from the papers' abstracts and general knowledge of the methods, not from
 reimplementing them. Full citations with DOIs are in [REFERENCES.md](REFERENCES.md).
 
-The engine is in C++ since 2.0.0, so that every later feature is written once, in C++; next, most of the R code moves
-into C++ too (2.1.0), leaving R a thin wrapper. After that,
+The engine is in C++ since 2.0.0 and holds all computation since 2.1.0, so that every later feature is written once, in C++,
+with R a thin wrapper. After that,
 releases are ordered by how much of the engine they touch: pure-R wrappers, then additions to the sampler that keep
 its core assumption, then the changes that break it, and last a GPU backend (3.1.0). Class and file names below are
 still the Java engine's; they mean their C++ counterparts in `bartMachine/src`. Version numbers are a plan, not a promise; an item
@@ -27,7 +27,6 @@ work).
 |---|---|---|---|---|
 | 1.4.5 | Investigate where bartMachine is slower or less accurate (calibration study) | Yes | Ongoing | Low |
 | 2.0.0 | Release: CI on the pushed branch, notes to the maintainers, CRAN, then archive bartMachineJARs | Yes | Days, plus two weeks of notice | Low |
-| 2.1.0 | Move as much of the R code as possible into C++; R becomes a thin wrapper | Yes, no model change | 3-6 weeks | Medium |
 | 2.2.0 | Causal-effect wrapper (as in bartCause) | Yes, pure R on existing predictions | 1-2 weeks | Low |
 | 2.2.0 | Multiclass classification, sequential binary wrapper (Kindo et al. 2016) | Yes, pure R | Days | Low |
 | 2.2.0 | Discrete-time survival wrapper (Sparapani et al. 2016) | Yes, pure R | 1-2 weeks | Low |
@@ -203,69 +202,29 @@ perturb item.
 
 The crash and `System.exit` calls are fixed, and λ's chi-squared quantile is accurate for small `nu` (see FINISHED.md).
 
-## 2.0.0: the C++ engine, release
+## 2.0.0: the C++ engine
 
-The engine, the interface, the tools and the studies are done (FINISHED.md). Open are the steps that go outside the repository:
+The engine, the interface, the tools and the studies are done (FINISHED.md). Open is:
 
-- [ ] Push the branch and let the CI jobs run on it: macOS, Windows, R-devel, the sanitizers and the fuzzing job have not run on this
+- [ ] Naming clean-up, while breaking changes are allowed (the interval columns without `_bd` are done):
+      - move the arguments that callers' own arguments could partially match after `...` in the exported functions, as was
+        done for `prob_rule_class` in `predict.bartMachine` for vivid in 1.4.5;
+      - one consistent naming scheme for the long arguments, with the old names still accepted with a deprecation warning
+        for one release, as was done for the imputation arguments;
+      - settle the names before the recipes, `llms.txt` and the 4.0.0 bindings copy them.
+
+## 2.1.0 release
+
+2.1.0 goes to CRAN instead of 2.0.0, in which `linearity_test()` and the omnibus `cov_importance_test()` for regression reject always. The code is
+done (FINISHED.md). Open are the steps that go outside the repository:
+
+- [ ] Open a pull request from the branch, so that the CI jobs run (they run only for `master` and pull requests): macOS, Windows, R-devel, the sanitizers and the fuzzing job have not run on this
       code yet. Then win-builder and mac-builder (`scripts/release_tarball.sh --submit`).
 - [ ] Send the notes to the maintainers of the seven packages that use bartMachine
       (`scripts/revdep/maintainer_notes_2.0.0.md`), at least two weeks before the submission. bartMan needs a new version: its
       `extractTreeData()` calls the Java object of 1.x. bartXViz's `barps()` reads the old names of the interval columns.
 - [ ] Fill in the TODOs of `bartMachine/cran-comments.md` and submit to CRAN.
-- [ ] Once 2.0.0 is on CRAN, ask CRAN to archive bartMachineJARs. Keep its repository read-only for anyone pinned to 1.x.
-
-## 2.1.0: move the R code into C++, R as a thin wrapper
-
-Once the engine is C++, move as much of the R package's logic (about 5,200 lines of R, 1,500 of them plotting) into
-C++ as possible. The goal: each user-facing R function checks its arguments, turns the data frame into a numeric
-matrix, makes one call into C++ and wraps the result in an S3 object or a plot. Why: the loops that refit or
-re-predict many times (cross-validation, permutation tests, variable selection) stop crossing between R and C++ on
-every fit, can reuse the training data already in C++ and can run their fits in parallel; and there is one
-implementation of each computation instead of an R half and an engine half. No model change: the R-level API and
-the `testthat` suite stay as they are.
-
-What moves to C++ (to be confirmed function by function):
-
-- [ ] **Loops over fits:** `k_fold_cv`, the grid search in `build_bart_machine_cv` / `bartMachineCV`,
-      `var_selection_by_permute` and `var_selection_by_permute_cv` (the null permutations), `cov_importance_test`
-      (permutation samples), `interaction_investigator` (replicates), `rmse_by_num_trees`, and the model arrays in
-      `bart_arrays.R`. One C++ entry point per loop, with the folds, grids and permutations generated in C++.
-- [ ] **Prediction summaries:** posterior means, `calc_credible_intervals` and `calc_prediction_intervals`
-      (quantiles over the posterior matrix, the noise draws for prediction intervals), classification probabilities
-      and labels, and the grid predictions in `pd_plot`. Return only the summaries, not the full posterior matrix,
-      unless the user asks for it (`bart_machine_get_posterior`).
-- [ ] **Numeric preprocessing:** building the dummy-variable matrix, the missing-data indicator columns, column-mean
-      / mode imputation (`imputeMatrixByXbarjContinuousOrModalForBinary`) and aligning new data's columns with the
-      training columns (`pre_process_new_data`). The data-frame and factor bookkeeping (column names, levels,
-      character-to-factor) stays in R.
-- [ ] **Aggregations over the chain:** variable inclusion counts and proportions (`get_var_counts_over_chain`,
-      `get_var_props_over_chain`), interaction counts, MH acceptance rates, tree depths and node counts, sigma^2
-      draws: computed in C++, returned as finished vectors and matrices.
-- [ ] **Node data:** `extract_raw_node_data`, `extract_node_data`, `node_prediction_training_data_indices` and
-      `get_projection_weights` build their data frames in C++ instead of recursive R lists.
-- [ ] **`sigsq_est`:** the OLS estimate of sigma^2 for the prior, by a QR in C++ with Eigen
-      (RcppEigen, chosen for the whole package in 2.0.0).
-
-What stays in R:
-
-- Argument checking (checkmate), formula and data-frame handling, factor levels, error messages.
-- S3 methods (`print`, `summary`, `predict`) and the object structure.
-- All plotting (`bart_package_plots.R`, ggplot2): C++ returns the numbers, R draws them.
-- Documentation (roxygen) and examples.
-
-Checks:
-
-- [ ] Results that use no randomness (intervals from a given posterior, preprocessing, counts) must equal 2.0.0's
-      exactly. Results that draw permutations, folds or noise in C++ use the engine's RNG instead of R's, so they
-      change for a fixed seed; check them against 2.0.0 in distribution (same seeds, many replicates), and document
-      that the `seed` argument now controls them. These draws use the engine's dqrng streams, like the sampler. Only
-      if a test needs the old R code's exact draws, use EDI's approach for that test (`src/RNG.h`): a standalone
-      port of R's own Mersenne-Twister and Inversion normal generator, seeded once per call from `unif_rand()` or
-      continuing R's `.Random.seed`. If C++ writes `.Random.seed`, call
-      `GetRNGstate()` right after: Rcpp's implicit `RNGScope` otherwise overwrites it with stale state on return.
-- [ ] Time the calibration study's CV and variable-selection runs against 2.0.0, single- and multi-core.
-- [ ] The full `testthat` suite and `R CMD check` pass unchanged.
+- [ ] Once 2.1.0 is on CRAN, ask CRAN to archive bartMachineJARs. Keep its repository read-only for anyone pinned to 1.x.
 
 ## 2.2.0: wrappers on the existing fits, no engine change
 
@@ -668,33 +627,35 @@ Two ways to do it:
 
 ## 4.0.0: bindings for the major languages
 
-With the C++ core free of R and Rcpp (2.0.0, checked by `scripts/check_core_no_rcpp.py`) and the R layer thin (2.1.0), the
-same engine can serve other languages. Every binding is a thin layer, as the R one is: it converts types and adds the
-language's usual interface (fit, predict, posterior draws, intervals, variable inclusion, save and load), and contains
-no statistics of its own. With the same data, settings and seed, every language must give the same trees.
+The engine holds everything that is not about a language since 2.1.0, and has two interfaces (`bindings/README.md`): C++ (`bindings/cpp/bart.hpp`) and,
+over it, C (`bindings/c/bart.h`), both tested. Every binding is a thin layer, as the R one is: it converts types and adds the language's usual
+interface (fit, predict, posterior draws, intervals, variable inclusion, save and load), and contains no statistics of its own. With the same data,
+settings and seed, every language must give the same trees.
 
-- [ ] Move what a fit needs besides the sampler (building the model matrix from factors and missing values, the estimate
-      behind the sigma^2 prior, the chi-squared quantile) into the core if 2.1.0 has not, so that no binding repeats it.
-- [ ] A stable C interface (`extern "C"`, opaque handles, plain arrays, error codes and messages, a callback for progress
-      and interrupts, a version number), built as a shared and a static library with CMake. All languages but Python and R
-      can bind to it without a C++ compiler interface of their own.
-- [ ] One set of reference models (data, settings, seed, expected trees and predictions) that the tests of every binding
-      reproduce, and the model file of `bart_machine_export()` as the exchange format, so that a model fitted in one
-      language predicts in another.
-- [ ] **Python**: pybind11 and NumPy, a scikit-learn estimator, wheels on PyPI. EDI's Python package
-      (`../EDI/python/`) and its CMake setup are the starting point.
-- [ ] **MATLAB**: MEX functions (also usable from GNU Octave) with a class around them, on the File Exchange.
-- [ ] **Julia**: `ccall` on a library built by BinaryBuilder (a `_jll` package), an MLJ model, in the General registry.
-- [ ] **Java**: the Foreign Function and Memory API (Java 22 or later), native libraries inside the JAR, on Maven Central. It
-      also gives the users of the 1.x Java engine a way forward.
-- [ ] **Ruby**: the `ffi` gem or a native extension, Numo arrays, on RubyGems.
-- [ ] **C#**: P/Invoke, native libraries inside the package, on NuGet.
-- [ ] **Rust**: a `-sys` crate made with bindgen and a safe crate on top, on crates.io.
-- [ ] **Go**: cgo on the static library, as a Go module.
-- [ ] **PHP**: the built-in FFI extension, on Packagist.
+**Decided (December 2026): each language uses the route in the column "Recommended".** It rests on the documentation of the tools; no binding has been
+built yet. Going to C++ directly means a small C++ file compiled for every platform; C means loading one prebuilt library.
+
+| Language | Directly to C++? | Recommended |
+|---|---|---|
+| Python, R | Yes | C++ (pybind11, Rcpp); settled. `cpp_tests/test_pybind.cpp` is a start for Python |
+| Ruby | Yes, with Rice | C++ |
+| MATLAB | Yes, with C++ MEX | C++; its ways of loading a plain library cannot take the progress callback |
+| JavaScript (Node and browser) | Yes, with node-addon-api and Emscripten | C++ |
+| Java | Yes, with JNI | C, through Java's Foreign Function and Memory API (JDK 22 or later), not JNI |
+| Rust | Partly | C, with bindgen: a `-sys` crate and a safe one over it |
+| Julia | Yes, with CxxWrap | C, with `ccall` and a JLL package |
+| PHP | Yes, as an extension | C, through its FFI (restricted on web servers by default) |
+| C# | Windows only | C required (P/Invoke) |
+| Go | No | C required (cgo) |
+
+- [ ] One set of reference models (data, settings, seed, expected trees and predictions) that the tests of every binding reproduce, and models
+      saved by one language used in another (`BartModel::serialize()`); let R read and write that format too.
+- [ ] A way to stop a fit without a callback (a flag), for Node, browsers and PHP.
+- [ ] **Python** first: NumPy, a scikit-learn estimator, wheels on PyPI. EDI's CMake setup is the starting point. Then the order of demand.
+- [ ] **JavaScript** was not in the original list. Browsers: start with one thread, as WebAssembly threads need special HTTP headers.
+- [ ] Things to look out for: in Go, the pointers inside a table must be pinned and the task kept on its thread until the error is read; in Java, callbacks must
+      not throw; a forked process (servers in Ruby, PHP and Python) uses one thread.
 - [ ] CI that builds and tests every binding on Linux, macOS and Windows, and releases them with one version number.
-
-Python first, as it has by far the most users, then the order above or by demand.
 
 ## Not planned
 

@@ -16,7 +16,7 @@ test_that("bartMachine handles missing data in both training and prediction", {
     y,
     num_trees = 10,
     num_burn_in = 50,
-    num_iterations_after_burn_in = 50,
+    num_samples = 50,
     use_missing_data = TRUE,
     verbose = FALSE
   )
@@ -48,7 +48,7 @@ test_that("bartMachine warns on missing data in prediction when feature is off",
     y,
     num_trees = 5,
     num_burn_in = 10,
-    num_iterations_after_burn_in = 10,
+    num_samples = 10,
     use_missing_data = FALSE,
     verbose = FALSE
   )
@@ -72,7 +72,7 @@ test_that("bartMachine handles missing data in classification", {
     y,
     num_trees = 5,
     num_burn_in = 20,
-    num_iterations_after_burn_in = 20,
+    num_samples = 20,
     use_missing_data = TRUE,
     verbose = FALSE
   )

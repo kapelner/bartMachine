@@ -85,7 +85,7 @@ run_benchmark <- function(data, task = "regression", dataset_name = "data") {
     
     if (m == "bartMachine") {
       fit <- bartMachine(X_train, y_train, num_trees = N_TREES, num_burn_in = N_BURN, 
-                         num_iterations_after_burn_in = N_POST, verbose = FALSE, seed = 1)
+                         num_samples = N_POST, verbose = FALSE, seed = 1)
       train_time <- as.numeric(difftime(Sys.time(), start_time, units = "secs"))
       
       start_pred <- Sys.time()

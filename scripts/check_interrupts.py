@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Ctrl+C must stop every call from R into C++ that can take long. Every routine exported in rcpp_bart.cpp is listed here, either with the functions in
+which its time goes, which must look for interrupts, or with the reason why it is always fast. A new routine must be added."""
+import re
+import sys
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parent.parent / "bartMachine" / "src"
+LOOKS = r"check_for_interrupt|parallel_blocks|run_jobs|run_builds"
+
+LONG = {
+    "bart_build_cpp": ["build_model", "Predictors::Predictors"],
+    "bart_posterior_cpp": ["predict", "ForestView::validate"],
+    "bart_posterior_mean_cpp": ["predict"],
+    "bart_average_prediction_cpp": ["average_prediction"],
+    "bart_draws_mean_cpp": ["bart_draws_mean_cpp"],
+    "bart_credible_intervals_cpp": ["credible_intervals"],
+    "bart_prediction_intervals_cpp": ["prediction_intervals"],
+    "bart_partial_dependence_cpp": ["partial_dependence"],
+    "bart_count_splits_cpp": ["count_splits"],
+    "bart_inclusion_shares_cpp": ["count_splits"],
+    "bart_count_interactions_cpp": ["count_interactions"],
+    "bart_tree_shapes_cpp": ["tree_shapes"],
+    "bart_find_leaves_cpp": ["bart_find_leaves_cpp"],
+    "bart_same_leaf_cpp": ["bart_same_leaf_cpp"],
+    "bart_projection_weights_cpp": ["projection_weights"],
+    "bart_acceptances_cpp": ["bart_acceptances_cpp"],
+    "bart_interaction_summary_cpp": ["summarize_interactions"],
+    "bart_model_matrix_cpp": ["model_matrix"],
+    "bart_convergence_cpp": ["effective_size"],
+    "bart_prior_variance_cpp": ["least_squares_residuals"],
+    "bart_ols_residuals_cpp": ["least_squares_residuals"],
+    "bart_replicates_cpp": ["replicates"],
+    "bart_replicate_inclusion_cpp": ["replicate_inclusion"],
+    "bart_replicate_interactions_cpp": ["replicate_interactions"],
+    "bart_rmse_by_num_trees_cpp": ["rmse_by_num_trees"],
+    "bart_permuted_inclusion_cpp": ["permuted_inclusion_proportions"],
+    "bart_permuted_fit_cpp": ["permuted_fit"],
+    "bart_cross_validate_cpp": ["cross_validate"],
+    "bart_cross_validate_selection_cpp": ["cross_validate_selection"],
+    "bart_select_variables_cpp": ["select_variables"],
+}
+FAST = {
+    "bart_errors_cpp": "one pass over the responses",
+    "bart_random_folds_cpp": "one pass over the records",
+    "bart_nodes_cpp": "the trees of a single posterior sample",
+    "bart_settings_cpp": "checks of a few numbers",
+    "bart_sigsq_prior_quantiles_cpp": "a quantile per point of a grid",
+    "bart_fresh_id_cpp": "two random numbers",
+    "bart_kernels_cpp": "a list of three names",
+    "bart_build_info_cpp": "a list of constants",
+}
+
+
+def bodies(text, name):
+    """The bodies of all definitions of a function"""
+    for m in re.finditer(r"^[\w:<>,&*\s]*?\b" + re.escape(name) + r"\((?=[^;{]*\)[^;{}]*\{)", text, re.M):
+        start = text.index("{", m.end())
+        depth, at = 0, start
+        while True:
+            depth += {"{": 1, "}": -1}.get(text[at], 0)
+            at += 1
+            if depth == 0:
+                break
+        yield text[start:at]
+
+
+def main():
+    code = {p: re.sub(r"//[^\n]*", "", p.read_text()) for p in sorted(SRC.glob("*.cpp")) if p.name != "RcppExports.cpp"}
+    everything = "\n".join(code.values())
+    exported = set()
+    for p in SRC.glob("*.cpp"):
+        exported |= set(re.findall(r"\[\[Rcpp::export\]\]\s*\n[\w:<>]+ (bart_\w+_cpp)\(", p.read_text()))
+    problems = [f"{name} is exported but not listed in {Path(__file__).name}: look for interrupts in its loops, or say why it is fast"
+                for name in sorted(exported - set(LONG) - set(FAST))]
+    problems += [f"{name} is listed but not exported" for name in sorted((set(LONG) | set(FAST)) - exported)]
+    for name, functions in LONG.items():
+        for function in functions:
+            found = list(bodies(everything, function))
+            if not found:
+                problems.append(f"{name}: cannot find {function}")
+            elif not any(re.search(LOOKS, body) for body in found):
+                problems.append(f"{name}: {function} does not look for interrupts")
+    if "Rcpp::checkUserInterrupt" not in everything or "bart::interrupt_check =" not in everything:
+        problems.append("R's check for Ctrl+C is not set")
+    for problem in problems:
+        print(problem)
+    print(f"check_interrupts: {len(LONG)} routines stop, {len(FAST)} are fast" if not problems else "check_interrupts: FAILED")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

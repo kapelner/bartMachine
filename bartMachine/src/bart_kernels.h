@@ -18,6 +18,14 @@ struct LeafFit {
 // versions give the same results to the last bit: each works on 4 numbers at a time in the same order, whatever the width of
 // the registers, and none fuses a multiplication with an addition where the others do not (tested by
 // cpp_tests/test_kernels.cpp).
+// A split of a tree whose split values are replaced by their ranks, so that 16 records are compared at once: the records at label "at" go to
+// label "left" if their code in the column is at most rank, else to "right". Leaves have the labels 0, 1, ....
+struct RankedSplit {
+  int column;
+  std::int16_t rank;
+  std::uint16_t at, left, right;
+};
+
 struct Kernels {
   const char* name;
 
@@ -39,6 +47,10 @@ struct Kernels {
                       std::int64_t* left, std::int64_t* right);
   // sums += value for the records in mask
   void (*add_block)(double* sums, double value, const std::int64_t* mask);
+  // sums += the leaf values of a tree with at least one split, the root first and daughters after their parent, for the BLOCK records of a block. The codes
+  // of column c start at codes + c * BLOCK. There must be 4 readable numbers from leaf_values on.
+  void (*add_ranked_tree)(const RankedSplit* splits, int num_splits, const double* leaf_values, int num_leaves, const std::int16_t* codes,
+                          double* sums);
 };
 
 constexpr int BLOCK = 64;

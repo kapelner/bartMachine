@@ -59,10 +59,10 @@ node_prediction_training_data_indices = function(bart_machine, new_data = NULL){
 #' y = x + rnorm(n, 0, sigma)
 #' 
 #' num_trees = 200
-#' num_iterations_after_burn_in = 1000
+#' num_samples = 1000
 #' bart_mod = bartMachine(data.frame(x = x), y,
 #' 		num_trees = num_trees,
-#' 	num_iterations_after_burn_in = num_iterations_after_burn_in,
+#' 	num_samples = num_samples,
 #' 	seed = seed)
 #' bart_mod
 #' 
@@ -142,10 +142,10 @@ get_projection_weights = function(bart_machine, new_data = NULL, regression_klud
 #' y = x + rnorm(n, 0, sigma)
 #' 
 #' num_trees = 200
-#' num_iterations_after_burn_in = 1000
+#' num_samples = 1000
 #' bart_mod = bartMachine(data.frame(x = x), y,
 #' 		num_trees = num_trees,
-#' 	num_iterations_after_burn_in = num_iterations_after_burn_in,
+#' 	num_samples = num_samples,
 #' 	seed = seed)
 #' 
 #' raw_node_data = extract_raw_node_data(bart_mod)
@@ -163,14 +163,11 @@ extract_raw_node_data = function(bart_machine, g = 1){
 	forest = bart_machine$fit$forest
 	#the number of training records in every node (an imported model has no training data)
 	leaves = if (isTRUE(bart_machine$imported)) NULL else bart_find_leaves_cpp(forest, training_predictors(bart_machine), as.integer(g - 1))
-	#sigma^2 when the leaf values of sample g were drawn (on the scale of the trees), for the moments of their posterior
-	sigsq_before = sigsq_before_kept_sample(bart_machine, g)
-	first_leaf = cumsum(forest$split_attribute < 0) #the index of each leaf in leaf_y_avg
-	lapply(seq_len(bart_machine$num_trees), function(m){
-		k = (g - 1) * bart_machine$num_trees + m
-		nodes = (forest$tree_start[k] + 1) : forest$tree_start[k + 1]
-		extract_node_data(bart_machine, m, nodes, first_leaf, if (is.null(leaves)) NULL else tabulate(leaves[, m] + 1L, length(nodes)), sigsq_before)
-	})
+	#the prior variance of a leaf value, and sigma^2 when those of sample g were drawn (both on the scale of the trees), for the
+	#moments of their posterior
+	s = bart_machine$engine_settings
+	sigsq_mu = ((if (bart_machine$pred_type == "classification") 3 else 0.5) / (s$k * sqrt(s$num_trees)))^2
+	bart_nodes_cpp(forest, as.integer(g - 1), leaves, sigsq_before_kept_sample(bart_machine, g), sigsq_mu)
 }
 
 ##private: sigma^2 of the Gibbs iteration before that of kept sample g, on the scale the trees are fitted on (NA if unknown)
@@ -189,44 +186,3 @@ sigsq_before_kept_sample = function(bart_machine, g){
 	bart_machine$fit$sigsqs[iteration, (g - 1) %/% per_chain + 1] / (bart_machine$fit$forest$y_max - bart_machine$fit$forest$y_min)^2
 }
 
-##private: the nested list of extract_raw_node_data for one tree, whose nodes are at the positions "nodes" of the forest's arrays
-extract_node_data = function(bart_machine, m, nodes, first_leaf, n_in_leaf, sigsq){
-	forest = bart_machine$fit$forest
-	s = bart_machine$engine_settings
-	sigsq_mu = ((if (bart_machine$pred_type == "classification") 3 else 0.5) / (s$k * sqrt(s$num_trees)))^2
-	build = function(i, depth, location){ #i: the node's position counted from the root (0-based)
-		at = nodes[i + 1]
-		is_leaf = forest$split_attribute[at] < 0
-		node_data = list(
-			depth = depth,
-			isLeaf = is_leaf,
-			sendMissingDataRight = forest$missing_right[at] == 1,
-			n_eta = if (is.null(n_in_leaf)) NA_integer_ else n_in_leaf[i + 1],
-			string_id = paste0("tree", m, "_node", i),
-			is_stump = is_leaf && depth == 0,
-			string_location = if (location == "") "P" else location,
-			splitAttributeM = if (is_leaf) NA else forest$split_attribute[at],
-			splitValue = if (is_leaf) NA else forest$value[at],
-			y_pred = if (is_leaf) forest$value[at] else NA,
-			y_avg = NA, posterior_var = NA, posterior_mean = NA,
-			left = NA, right = NA
-		)
-		if (is_leaf){
-			y_avg = forest$leaf_y_avg[first_leaf[at]]
-			if (length(y_avg) == 1 && !is.na(y_avg)){
-				node_data$y_avg = y_avg
-				if (!is.na(node_data$n_eta) && !is.na(sigsq)){
-					node_data$posterior_var = 1 / (1 / sigsq_mu + node_data$n_eta / sigsq)
-					node_data$posterior_mean = node_data$n_eta / sigsq * y_avg * node_data$posterior_var
-				}
-			}
-		} else {
-			left = forest$left_child[at]
-			node_data$left = build(left, depth + 1L, paste0(location, "L"))
-			node_data$right = build(left + 1L, depth + 1L, paste0(location, "R"))
-			node_data$n_eta = node_data$left$n_eta + node_data$right$n_eta
-		}
-		node_data
-	}
-	build(0L, 0L, "")
-}

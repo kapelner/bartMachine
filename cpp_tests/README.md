@@ -17,7 +17,12 @@ The headers of Eigen, Boost and dqrng come from the installed R packages RcppEig
 | `data` | ranks, missing values, the tabulation of split values |
 | `forest` | predictions against the definition in `bartMachine/inst/export_format.md`, the counts, and that damaged trees are refused |
 | `chain` | the sampler with 192 combinations of options: after every iteration everything it keeps up to date (`chain_inspector.h`: the records of the nodes, caches, leaf numbers, sums) against a recomputation from scratch; extreme and invalid data |
-| `model` | independence of the number of threads, permutation builds, cross-validation, errors and interrupts |
+| `model` | independence of the number of threads, errors and interrupts, the OLS fit, a forked process |
+| `refits` | everything that builds many models: cross-validation, permutation tests and selection, replicates; that the null models are fitted to the response that they are compared with |
+| `preprocess` | the model matrix, new data, options and their defaults |
+| `summaries` | intervals, partial dependence, interactions, nodes, projection weights |
+| `diagnostics` | quantiles, R-hat, effective sample sizes, Geweke's z-scores, the errors of predictions |
+| `c_interface`, `python`, `pybind` | the interfaces for other languages (`bindings/`) from C99, Python's ctypes and pybind11 |
 
 That the sampler draws from the right posterior is tested by `calibration/stationarity/exact_check.R`, which compares it with an
 enumerated one.
@@ -32,7 +37,8 @@ cmake -S cpp_tests -B build-tsan -DCMAKE_CXX_COMPILER=clang++ -DBART_SANITIZE=th
 ## Fuzzing
 
 Needs clang. `fuzz/forest.cpp` gives arbitrary arrays as a model's trees, `fuzz/sampler.cpp` arbitrary data and settings to the
-sampler (with the checks of `chain_inspector.h` after every iteration), `fuzz/kernels.cpp` arbitrary numbers to the kernels.
+sampler (with the checks of `chain_inspector.h` after every iteration), `fuzz/kernels.cpp` arbitrary numbers to the kernels,
+`fuzz/model_file.cpp` arbitrary bytes as a saved model.
 
 ```sh
 cmake -S cpp_tests -B build-fuzz -DCMAKE_CXX_COMPILER=clang++ -DBART_FUZZ=ON && cmake --build build-fuzz -j 4

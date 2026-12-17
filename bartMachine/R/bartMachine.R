@@ -8,7 +8,7 @@
 #' @param num_trees The number of trees to be grown in the sum-of-trees model.
 #' @param num_burn_in Number of MCMC samples to be discarded as ``burn-in''. Large or sparse problems may need many more
 #'   than the default; see the section ``Length of the burn-in'' below.
-#' @param num_iterations_after_burn_in Number of MCMC samples to draw from the posterior distribution of \eqn{\hat{f}(x)}.
+#' @param num_samples Number of MCMC samples to draw from the posterior distribution of \eqn{\hat{f}(x)}.
 #' @param alpha Base hyperparameter in tree prior for whether a node is nonterminal or not.
 #' @param beta Power hyperparameter in tree prior for whether a node is nonterminal or not.
 #' @param k For regression, \code{k} determines the prior probability that \eqn{E(Y|X)} is contained in the interval \eqn{(y_{min}, y_{max})}, based on a normal distribution. For example, when \eqn{k=2}, the prior probability is 95\%. For classification, \code{k} determines the prior probability that \eqn{E(Y|X)} is between \eqn{(-3,3)}. Note that a larger value of \code{k} results in more shrinkage and a more conservative fit.
@@ -25,7 +25,7 @@
 #' @param cov_prior_vec Vector assigning relative weights to how often a particular variable should be proposed as a candidate for a split. The vector is internally normalized so that the weights sum to 1. Note that the length of this vector must equal the length of the design matrix after dummification and augmentation of indicators of missingness (if used). To see what the dummified matrix looks like, use \code{\link{dummify_data}}. See Bleich et al. (2014) for more details on when this feature is most appropriate.
 #' @param interaction_constraints A list of vectors indicating where the vectors are sets of elements allowed to interact with one another. The elements in each
 #'   vector correspond to features in the data frame \code{X} specified by either the column number as a numeric value or the column
-#'   name as a string e.g. \code{list(c(1, 2), c("nox", "rm"))}. The elements of the vectors can be reused among components for any
+#'   name as a string (a factor stands for all its dummies) e.g. \code{list(c(1, 2), c("nox", "rm"))}. The elements of the vectors can be reused among components for any
 #'   level of interaction complexity you wish. Default is \code{NULL} which corresponds to the vanilla modeling procedure where
 #'   all interactions are legal. For a pure generalized added model, use \code{as.list(seq(1 : p))} where \code{p}
 #'   is the number of columns in the design matrix \code{X}. The constraints apply along the whole path from the root of a tree: below
@@ -38,9 +38,8 @@
 #'   their own size (self-masking), mean imputation does nearly as well, since the trees can split off the imputed value; in
 #'   the package's benchmarks the two were within about 2\%. Imputations that fill in varying values, such as missForest,
 #'   lose that signal, and there the native handling is better (Kapelner and Bleich 2015).
-#' @param covariates_to_permute Private argument for \code{\link{cov_importance_test}}. Not needed by user.
-#' @param use_missing_data_dummies_as_covars If TRUE, additional indicator variables for whether or not an observation in a particular column is missing are included. See Kapelner and Bleich (2015) for details.
-#' @param impute_missingness_with_x_j_bar_for_lm If TRUE, when computing the data-based estimate of \eqn{\sigma^2}, missing entries are imputed with average value or modal category.
+#' @param missing_indicators If TRUE, additional indicator variables for whether or not an observation in a particular column is missing are included. See Kapelner and Bleich (2015) for details.
+#' @param impute_for_lm If TRUE, when computing the data-based estimate of \eqn{\sigma^2}, missing entries are imputed with average value or modal category.
 #' @param mem_cache_for_speed Speed enhancement that caches the predictors and the split values that are available at each node for selecting new rules. If the number
 #'   of predictors is large, the memory requirements become large. We recommend keeping this on (default) and turning it off if you experience out-of-memory errors.
 #' @param flush_indices_to_save_RAM No longer needed: the trees never hold the training rows of their nodes, and the functions
@@ -49,20 +48,19 @@
 #' @param serialize No longer needed: every model can be saved with \code{\link{saveRDS}} or \code{save} and loaded again. It is
 #'   accepted without a warning, for scripts written for 1.x.
 #' @param seed Optional: sets the seed of the engine's random number generator. Default is \code{NULL}, which seeds it randomly.
-#'   Every Gibbs chain has its own stream of random numbers derived from \code{seed}, and the model's
-#'   later draws (prediction intervals and the permutation and cross-validation builds of \code{var_selection_by_permute},
-#'   \code{cov_importance_test} and \code{k_fold_cv} for regression) use generators derived from \code{seed}, so results are reproducible
-#'   for any number of cores. By default there is one chain per core, so results differ between numbers of cores, as each chain
-#'   has its own burn-in; set \code{num_chains} to get the same results whatever the number of cores.
-#'   The state of R's own generator is neither used nor changed by the sampler; R's generator is only used by the few steps done in R
-#'   (e.g. the folds of \code{\link{bartMachineCV}}), so call \code{set.seed()} as well for these.
+#'   Every Gibbs chain has its own stream of random numbers derived from \code{seed}, so a model is reproducible (with \code{num_chains} for
+#'   any number of cores). So is everything computed from a model with a seed, also what builds more models or draws folds, permutations
+#'   and intervals, such as \code{\link{cov_importance_test}}, \code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}
+#'   and \code{\link{calc_prediction_intervals}}: calling them again gives the same result. \code{\link{k_fold_cv}} and
+#'   \code{\link{bartMachineCV}} take \code{seed} for their folds and models. R's own \code{set.seed()} does not affect models; without a
+#'   \code{seed} it determines the random folds.
 #' @param use_xoshiro Ignored (with a warning when \code{TRUE}): it chose between the random number generators of the Java engine of
 #'   1.x. The C++ engine always uses xoshiro256++.
 #' @param verbose Prints information about progress of the algorithm to the screen.
 #' @param num_chains Optional: the number of independent MCMC (Gibbs) chains. Default is \code{NULL}, which runs one chain per core
 #'   (see \code{\link{set_bart_machine_num_cores}}), as in earlier versions. Otherwise \code{num_chains} chains are run on the
 #'   cores, at most one chain per core at a time. Each chain has its own burn-in of \code{num_burn_in} samples and draws
-#'   \code{num_iterations_after_burn_in / num_chains} (rounded up) samples after burn-in. A chain's seed (see \code{seed}),
+#'   \code{num_samples / num_chains} (rounded up) samples after burn-in. A chain's seed (see \code{seed}),
 #'   burn-in and samples depend only on \code{num_chains} and its index, so with a \code{seed} and \code{num_chains} the model
 #'   is the same for any number of cores. More chains than cores take longer (every chain repeats the burn-in), fewer chains than
 #'   cores leave cores idle during model construction. For large training sets, see the section
@@ -81,8 +79,8 @@
 #'   burn-in, except with about 1000 predictors, where it was 3-9\% worse in RMSE.
 #' @param thin The thinning of the MCMC (Gibbs) chains, a positive integer. Default is \code{1L} (no thinning), as in earlier
 #'   versions. With \code{thin = k}, each chain runs \code{k} Gibbs sweeps after burn-in for every draw it keeps and keeps only
-#'   the last of them, so it runs \code{k} times its share of \code{num_iterations_after_burn_in} sweeps after burn-in.
-#'   \code{num_iterations_after_burn_in} is still the number of draws kept (over all chains) and the burn-in is unaffected. Thinning
+#'   the last of them, so it runs \code{k} times its share of \code{num_samples} sweeps after burn-in.
+#'   \code{num_samples} is still the number of draws kept (over all chains) and the burn-in is unaffected. Thinning
 #'   costs about \code{k} times the post burn-in sampling time but no extra memory for the kept trees and no extra prediction time, as
 #'   the same number of draws is kept. BART chains mix slowly, so successive draws are strongly autocorrelated: thinning lets each
 #'   chain travel further for the same number of kept draws, which lowers \eqn{\hat{R}}{R-hat} and raises the effective sample size
@@ -113,6 +111,7 @@
 #'   the sampler when few of very many predictors matter: in the package's benchmarks, with 1,000 predictors the RMSE
 #'   was about 4\% lower together with more CHANGE steps (\code{mh_prob_steps = c(0.15, 0.15, 0.7)}), while on eight other datasets it made
 #'   no difference. It takes 5--20\% more time.
+#' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
 #' Returns an object of class ``bartMachine''. The ``bartMachine'' object contains a list of the following components:
@@ -121,7 +120,7 @@
 #'     \code{\link{bart_machine_export}} for their layout), the \eqn{\sigma^2} draws and the records of the sampler. Use the
 #'     package's functions rather than these fields, whose layout can change.}
 #'   \item{train_data_features}{The names of the variables used in the training data.}
-#'   \item{training_data_features_with_missing_features.}{The names of the variables used in the training data. If \code{use_missing_data_dummies_as_covars = TRUE}, this also includes dummies for any predictors that contain at least one missing entry (named ``M_<feature>'').}
+#'   \item{training_data_features_with_missing_features.}{The names of the variables used in the training data. If \code{missing_indicators = TRUE}, this also includes dummies for any predictors that contain at least one missing entry (named ``M_<feature>'').}
 #'   \item{y}{The values of the response for the training data.}
 #'   \item{y_levels}{The levels of the response (for classification only).}
 #'   \item{pred_type}{Whether the model was build for regression of classification.}
@@ -170,7 +169,7 @@
 #' (\code{num_trees}) helped. They did not determine the best number of chains.
 #'
 #' In practice, when \eqn{n} is large, prefer several chains with fewer draws each to one long chain: set
-#' \code{num_chains} and keep \code{num_iterations_after_burn_in}, which is the total number of draws over all chains.
+#' \code{num_chains} and keep \code{num_samples}, which is the total number of draws over all chains.
 #' By default there is one chain per core, so a machine with one or two cores runs only one or two chains; setting
 #' \code{num_chains} also makes the model the same for any number of cores when a \code{seed} is set. The cost is
 #' burn-in: every chain repeats the \code{num_burn_in} burn-in iterations, and chains beyond the number of cores
@@ -215,8 +214,8 @@
 #' @note
 #' This function is parallelized by the number of cores set by \code{\link{set_bart_machine_num_cores}}. By default each core will create an
 #' independent MCMC chain of size \cr
-#' \code{num_burn_in} \eqn{+} \code{num_iterations_after_burn_in / bart_machine_num_cores}. If \code{num_chains} is set,
-#' \code{num_chains} chains of size \code{num_burn_in} \eqn{+} \code{num_iterations_after_burn_in / num_chains} are run on the cores instead.
+#' \code{num_burn_in} \eqn{+} \code{num_samples / bart_machine_num_cores}. If \code{num_chains} is set,
+#' \code{num_chains} chains of size \code{num_burn_in} \eqn{+} \code{num_samples / num_chains} are run on the cores instead.
 #'
 #' @examples
 #' \dontrun{
@@ -235,7 +234,7 @@
 #' 
 #' ##Build another BART regression model
 #' bart_machine = bartMachine(X,y, num_trees = 200, num_burn_in = 500,
-#' num_iterations_after_burn_in = 1000)
+#' num_samples = 1000)
 #' 
 #' ##Classification example
 #' 
@@ -261,7 +260,7 @@ bartMachine = function(
 	Xy = NULL, 
     num_trees = 50, #found many times to not get better after this value... so let it be the default, it's faster too 
     num_burn_in = 250, 
-    num_iterations_after_burn_in = 1000, 
+    num_samples = 1000, 
     alpha = 0.95,
     beta = 2,
     k = 2,
@@ -277,9 +276,8 @@ bartMachine = function(
     cov_prior_vec = NULL,
 	interaction_constraints = NULL,
     use_missing_data = FALSE,
-    covariates_to_permute = NULL, #PRIVATE
-    use_missing_data_dummies_as_covars = FALSE,
-    impute_missingness_with_x_j_bar_for_lm = TRUE,
+    missing_indicators = FALSE,
+    impute_for_lm = TRUE,
     mem_cache_for_speed = TRUE,
 	flush_indices_to_save_RAM = TRUE,
 	serialize = FALSE,
@@ -290,15 +288,16 @@ bartMachine = function(
 	dispersed_starts = FALSE,
 	thin = 1L,
 	num_cuts = NULL,
-	change_any_node = FALSE
-    	){
+	change_any_node = FALSE,
+		...){
+  accept_old_names(list(...))
   # Validate arguments
   assert_data_frame(X, null.ok = TRUE)
   if (!is.null(y)) assert_atomic_vector(y)
   assert_data_frame(Xy, null.ok = TRUE)
   assert_int(num_trees, lower = 1)
   assert_int(num_burn_in, lower = 0)
-  assert_int(num_iterations_after_burn_in, lower = 1)
+  assert_int(num_samples, lower = 1)
   assert_number(alpha, lower = 0, upper = 1)
   assert_number(beta, lower = 0)
   assert_number(k, lower = .Machine$double.eps)
@@ -314,8 +313,8 @@ bartMachine = function(
   assert_numeric(cov_prior_vec, lower = .Machine$double.eps, null.ok = TRUE)
   assert_list(interaction_constraints, null.ok = TRUE)
   assert_flag(use_missing_data)
-  assert_flag(use_missing_data_dummies_as_covars)
-  assert_flag(impute_missingness_with_x_j_bar_for_lm)
+  assert_flag(missing_indicators)
+  assert_flag(impute_for_lm)
   assert_flag(mem_cache_for_speed)
   assert_flag(flush_indices_to_save_RAM)
   assert_flag(serialize)
@@ -334,7 +333,7 @@ bartMachine = function(
 			Xy = Xy, 
 			num_trees = num_trees,
 			num_burn_in = num_burn_in, 
-			num_iterations_after_burn_in = num_iterations_after_burn_in, 
+			num_samples = num_samples, 
 			alpha = alpha,
 			beta = beta,
 			k = k,
@@ -350,9 +349,8 @@ bartMachine = function(
 			cov_prior_vec = cov_prior_vec,
 			interaction_constraints = interaction_constraints,
 			use_missing_data = use_missing_data,
-			covariates_to_permute = covariates_to_permute, 
-			use_missing_data_dummies_as_covars = use_missing_data_dummies_as_covars,
-			impute_missingness_with_x_j_bar_for_lm = impute_missingness_with_x_j_bar_for_lm,
+			missing_indicators = missing_indicators,
+			impute_for_lm = impute_for_lm,
 			mem_cache_for_speed = mem_cache_for_speed,
 			flush_indices_to_save_RAM = flush_indices_to_save_RAM,
 			serialize = serialize,
@@ -375,7 +373,7 @@ bartMachine = function(
 #' @param X Data frame of predictors. Factors are automatically converted to dummies internally.
 #' @param y Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
 #' @param Xy A data frame of predictors and the response. The response column must be named ``y''.
-#' @param num_tree_cvs Vector of sizes for the sum-of-trees models to cross-validate over.
+#' @param num_trees_cvs Vector of sizes for the sum-of-trees models to cross-validate over.
 #' @param k_cvs Vector of choices for the hyperparameter \code{k} to cross-validate over. If \code{NULL} (the default), then it is \code{c(2, 3, 5)} for regression and \code{c(0.5, 1, 2)} for classification: for classification, \code{k} smaller than the default 2 often gives a lower Brier score, and larger values rarely help.
 #'   For regression the choice is by the out-of-fold RMSE of the posterior mean, which does not see the intervals:
 #'   a large \code{k} (5) shrinks \eqn{f(x)} towards the mean and puts the rest into \eqn{\sigma}, so when it is
@@ -458,7 +456,8 @@ bartMachine = function(
 #' @aliases build_bart_machine_cv
 #' @export
 bartMachineCV = function(X = NULL, y = NULL, Xy = NULL, 
-   num_tree_cvs = c(50, 200),
+   ...,
+   num_trees_cvs = c(50, 200),
    k_cvs = NULL,
    nu_q_cvs = NULL,
    k_folds = 5, 
@@ -469,37 +468,11 @@ bartMachineCV = function(X = NULL, y = NULL, Xy = NULL,
    num_chains = NULL,
    dispersed_starts = FALSE,
    thin = 1L,
-   alpha_cvs = c(0.95),
-   ...){
-  # Validate arguments
-  assert_data_frame(X, null.ok = TRUE)
-  if (!is.null(y)) assert_atomic_vector(y)
-  assert_data_frame(Xy, null.ok = TRUE)
-  assert_integerish(num_tree_cvs, lower = 1, min.len = 1)
-  assert_numeric(k_cvs, lower = 0, min.len = 1, null.ok = TRUE)
-  assert_list(nu_q_cvs, null.ok = TRUE)
-  assert_count(k_folds, positive = TRUE)
-  assert_integerish(folds_vec, null.ok = TRUE)
-  assert_flag(use_xoshiro)
-  assert_flag(verbose)
-  assert_choice(loss_function, c("Brier", "Log", "misclassification"))
-  assert_int(num_chains, lower = 1, null.ok = TRUE)
-  assert_flag(dispersed_starts)
-  assert_count(thin, positive = TRUE)
-
-  	build_bart_machine_cv(X, y, Xy, 
-	   num_tree_cvs,
-	   k_cvs,
-	   nu_q_cvs,
-	   k_folds, 
-	   folds_vec, 
-       use_xoshiro = use_xoshiro,
-	   verbose = verbose,
-	   loss_function = loss_function,
-	   num_chains = num_chains,
-	   dispersed_starts = dispersed_starts,
-	   thin = thin,
-	   #NULL when not given, so that an alpha given through ... is still used (see resolve_alpha_cvs)
-	   alpha_cvs = if (missing(alpha_cvs)) NULL else alpha_cvs,
-	   ...)
+   alpha_cvs = c(0.95)){
+  more = accept_old_names(list(...), pass_on = TRUE)
+  do.call(build_bart_machine_cv, c(list(X = X, y = y, Xy = Xy, num_trees_cvs = num_trees_cvs, k_cvs = k_cvs, nu_q_cvs = nu_q_cvs,
+	   k_folds = k_folds, folds_vec = folds_vec, use_xoshiro = use_xoshiro, verbose = verbose, loss_function = loss_function,
+	   num_chains = num_chains, dispersed_starts = dispersed_starts, thin = thin),
+	   #not given: an alpha given through ... is then used (see resolve_alpha_cvs)
+	   if (missing(alpha_cvs)) list(alpha_cvs = NULL) else list(alpha_cvs = alpha_cvs), more))
 }

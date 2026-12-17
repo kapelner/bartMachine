@@ -59,7 +59,7 @@ test_that("bart_predict_for_test_data scores classification models", {
 test_that("bart_predict_for_test_data checks the classification response", {
   mc <- cov_class_model()
   d <- cov_data(classification = TRUE)
-  expect_error(bart_predict_for_test_data(mc, d$X, as.character(d$y), verbose = FALSE), "ytest must be a factor")
+  expect_error(bart_predict_for_test_data(mc, d$X, as.character(d$y), verbose = FALSE), "new_y must be a factor")
   extra <- factor(as.character(d$y), levels = c(levels(d$y), "maybe"))
   extra[1] <- "maybe"
   expect_error(bart_predict_for_test_data(mc, d$X, extra, verbose = FALSE), "New factor level")
@@ -97,11 +97,6 @@ test_that("prediction fills in dummies for factor columns that are absent from n
 })
 
 
-test_that("is.missing flags NA and NaN", {
-  expect_true(bartMachine:::is.missing(NA))
-  expect_true(bartMachine:::is.missing(NaN))
-  expect_false(bartMachine:::is.missing(1))
-})
 
 test_that("dummify_data expands characters and factors", {
   df <- data.frame(x = c(1, 2, 3), ch = c("a", "b", "a"), stringsAsFactors = FALSE)

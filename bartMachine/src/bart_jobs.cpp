@@ -10,7 +10,7 @@ namespace bart {
 
 void run_jobs(int num_jobs, int num_threads, const std::string& noun,
               const std::function<std::unique_ptr<Job>(int)>& make_job,
-              const std::function<void(const std::vector<int>&)>& between_slices) {
+              const std::function<void(const std::vector<int>&)>& between_slices, int jobs_per_thing) {
   struct Worker {
     std::unique_ptr<Job> job;
     int index = -1;
@@ -24,7 +24,7 @@ void run_jobs(int num_jobs, int num_threads, const std::string& noun,
   std::atomic<int> next_job{0}, num_done{0};
 
   while (num_done.load() < num_jobs) {
-    const Clock::time_point deadline = Clock::now() + std::chrono::milliseconds(100);
+    const Clock::time_point deadline = Clock::now() + SLICE;
     const auto run_until_deadline = [&](int w) {
       Worker& worker = workers[w];
       try {  // caught here to name the job that failed
@@ -60,7 +60,8 @@ void run_jobs(int num_jobs, int num_threads, const std::string& noun,
       }
     }
     if (failed != nullptr) {
-      throw std::runtime_error(noun + " " + std::to_string(failed->failed_job + 1) + " of " + std::to_string(num_jobs) +
+      throw std::runtime_error(noun + " " + std::to_string(failed->failed_job / jobs_per_thing + 1) + " of " +
+                               std::to_string(num_jobs / jobs_per_thing) +
                                " failed: " + failed->error);
     }
     if (between_slices) {

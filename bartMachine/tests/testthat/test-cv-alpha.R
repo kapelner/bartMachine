@@ -8,8 +8,8 @@ cv_alpha_data <- function(n = 90) {
 }
 
 cv_alpha_args <- function(d, ...) {
-  c(list(d$X, d$y, num_tree_cvs = 20, k_cvs = 2, nu_q_cvs = list(c(3, 0.9), c(10, 0.75)), folds_vec = d$folds,
-         num_burn_in = 100, num_iterations_after_burn_in = 200, seed = 5, num_chains = 1, verbose = FALSE),
+  c(list(d$X, d$y, num_trees_cvs = 20, k_cvs = 2, nu_q_cvs = list(c(3, 0.9), c(10, 0.75)), folds_vec = d$folds,
+         num_burn_in = 100, num_samples = 200, seed = 5, num_chains = 1, verbose = FALSE),
     list(...))
 }
 
@@ -48,15 +48,15 @@ test_that("a grid over alpha is cross-validated and the winner's alpha is used b
   # each grid point's error is that of k_fold_cv with its alpha
   row <- cv$cv_stats[cv$cv_stats[, "alpha"] == 0.5 & cv$cv_stats[, "nu"] == 3, ]
   rmse <- k_fold_cv(d$X, d$y, k_folds = 3, folds_vec = d$folds, num_trees = 20, k = 2, nu = 3, q = 0.9, alpha = 0.5,
-                    num_burn_in = 100, num_iterations_after_burn_in = 200, seed = 5, num_chains = 1)$rmse
+                    num_burn_in = 100, num_samples = 200, seed = 5, num_chains = 1)$rmse
   expect_identical(unname(row["oos_error"]), rmse)
 })
 
 test_that("a grid over alpha works for classification", {
   d <- cv_alpha_data()
   yc <- factor(ifelse(d$y > median(d$y), "a", "b"))
-  cv <- bartMachineCV(d$X, yc, num_tree_cvs = 20, k_cvs = 2, alpha_cvs = c(0.95, 0.5), folds_vec = d$folds,
-                      num_burn_in = 100, num_iterations_after_burn_in = 200, seed = 5, num_chains = 1, verbose = FALSE)
+  cv <- bartMachineCV(d$X, yc, num_trees_cvs = 20, k_cvs = 2, alpha_cvs = c(0.95, 0.5), folds_vec = d$folds,
+                      num_burn_in = 100, num_samples = 200, seed = 5, num_chains = 1, verbose = FALSE)
   expect_equal(nrow(cv$cv_stats), 2)
   expect_equal(cv$alpha, unname(cv$cv_stats[1, "alpha"]))
 })

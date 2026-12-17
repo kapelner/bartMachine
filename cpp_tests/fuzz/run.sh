@@ -6,7 +6,7 @@ build="$(cd "$1" && pwd)"
 seconds="${2:-60}"
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$build"
-for harness in forest sampler kernels; do
+for harness in forest sampler kernels model_file; do
   mkdir -p "found/$harness"
   echo "== $harness"
   status=0

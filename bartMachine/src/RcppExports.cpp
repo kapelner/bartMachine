@@ -63,6 +63,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_average_prediction_cpp
+Rcpp::NumericVector bart_average_prediction_cpp(Rcpp::List forests, Rcpp::NumericMatrix x, int num_cores);
+RcppExport SEXP _bartMachine_bart_average_prediction_cpp(SEXP forestsSEXP, SEXP xSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type forests(forestsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_average_prediction_cpp(forests, x, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_draws_mean_cpp
 Rcpp::NumericVector bart_draws_mean_cpp(Rcpp::NumericMatrix draws);
 RcppExport SEXP _bartMachine_bart_draws_mean_cpp(SEXP drawsSEXP) {
@@ -75,31 +88,53 @@ BEGIN_RCPP
 END_RCPP
 }
 // bart_credible_intervals_cpp
-Rcpp::NumericMatrix bart_credible_intervals_cpp(Rcpp::NumericMatrix draws, double coverage, int num_cores);
-RcppExport SEXP _bartMachine_bart_credible_intervals_cpp(SEXP drawsSEXP, SEXP coverageSEXP, SEXP num_coresSEXP) {
+Rcpp::NumericMatrix bart_credible_intervals_cpp(Rcpp::RObject draws, Rcpp::List forest, Rcpp::NumericMatrix x, double coverage, int num_cores);
+RcppExport SEXP _bartMachine_bart_credible_intervals_cpp(SEXP drawsSEXP, SEXP forestSEXP, SEXP xSEXP, SEXP coverageSEXP, SEXP num_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type draws(drawsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::RObject >::type draws(drawsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
     Rcpp::traits::input_parameter< double >::type coverage(coverageSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_credible_intervals_cpp(draws, coverage, num_cores));
+    rcpp_result_gen = Rcpp::wrap(bart_credible_intervals_cpp(draws, forest, x, coverage, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
 // bart_prediction_intervals_cpp
-Rcpp::NumericMatrix bart_prediction_intervals_cpp(Rcpp::NumericMatrix draws, Rcpp::NumericVector sigsqs, double coverage, int num_samples, Rcpp::RObject seed, int num_cores);
-RcppExport SEXP _bartMachine_bart_prediction_intervals_cpp(SEXP drawsSEXP, SEXP sigsqsSEXP, SEXP coverageSEXP, SEXP num_samplesSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
+Rcpp::NumericMatrix bart_prediction_intervals_cpp(Rcpp::RObject draws, Rcpp::List forest, Rcpp::NumericMatrix x, Rcpp::NumericVector sigsqs, double coverage, int num_samples, Rcpp::RObject seed, int num_cores);
+RcppExport SEXP _bartMachine_bart_prediction_intervals_cpp(SEXP drawsSEXP, SEXP forestSEXP, SEXP xSEXP, SEXP sigsqsSEXP, SEXP coverageSEXP, SEXP num_samplesSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type draws(drawsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::RObject >::type draws(drawsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericVector >::type sigsqs(sigsqsSEXP);
     Rcpp::traits::input_parameter< double >::type coverage(coverageSEXP);
     Rcpp::traits::input_parameter< int >::type num_samples(num_samplesSEXP);
     Rcpp::traits::input_parameter< Rcpp::RObject >::type seed(seedSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_prediction_intervals_cpp(draws, sigsqs, coverage, num_samples, seed, num_cores));
+    rcpp_result_gen = Rcpp::wrap(bart_prediction_intervals_cpp(draws, forest, x, sigsqs, coverage, num_samples, seed, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_partial_dependence_cpp
+Rcpp::NumericMatrix bart_partial_dependence_cpp(Rcpp::List forest, Rcpp::NumericMatrix x, int column, std::vector<int> zeroed, std::vector<double> values, double share_of_rows, Rcpp::RObject seed, int num_cores);
+RcppExport SEXP _bartMachine_bart_partial_dependence_cpp(SEXP forestSEXP, SEXP xSEXP, SEXP columnSEXP, SEXP zeroedSEXP, SEXP valuesSEXP, SEXP share_of_rowsSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< int >::type column(columnSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type zeroed(zeroedSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type values(valuesSEXP);
+    Rcpp::traits::input_parameter< double >::type share_of_rows(share_of_rowsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::RObject >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_partial_dependence_cpp(forest, x, column, zeroed, values, share_of_rows, seed, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -176,70 +211,322 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
-// bart_permuted_inclusion_cpp
-Rcpp::NumericMatrix bart_permuted_inclusion_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, int num_for_average, int num_permuted, bool count_trees, bool ols_for_permuted, bool impute_for_ols, int num_cores);
-RcppExport SEXP _bartMachine_bart_permuted_inclusion_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP num_for_averageSEXP, SEXP num_permutedSEXP, SEXP count_treesSEXP, SEXP ols_for_permutedSEXP, SEXP impute_for_olsSEXP, SEXP num_coresSEXP) {
+// bart_inclusion_shares_cpp
+Rcpp::NumericVector bart_inclusion_shares_cpp(Rcpp::List forest, bool count_trees);
+RcppExport SEXP _bartMachine_bart_inclusion_shares_cpp(SEXP forestSEXP, SEXP count_treesSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
-    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
-    Rcpp::traits::input_parameter< Rcpp::List >::type settings(settingsSEXP);
-    Rcpp::traits::input_parameter< int >::type num_for_average(num_for_averageSEXP);
-    Rcpp::traits::input_parameter< int >::type num_permuted(num_permutedSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type forest(forestSEXP);
     Rcpp::traits::input_parameter< bool >::type count_trees(count_treesSEXP);
-    Rcpp::traits::input_parameter< bool >::type ols_for_permuted(ols_for_permutedSEXP);
-    Rcpp::traits::input_parameter< bool >::type impute_for_ols(impute_for_olsSEXP);
-    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_permuted_inclusion_cpp(x, y, settings, num_for_average, num_permuted, count_trees, ols_for_permuted, impute_for_ols, num_cores));
+    rcpp_result_gen = Rcpp::wrap(bart_inclusion_shares_cpp(forest, count_trees));
     return rcpp_result_gen;
 END_RCPP
 }
-// bart_permuted_rsq_cpp
-Rcpp::NumericVector bart_permuted_rsq_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, std::vector<int> predictors_to_permute, int num_permuted, bool ols_for_permuted, bool impute_for_ols, int num_cores);
-RcppExport SEXP _bartMachine_bart_permuted_rsq_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP predictors_to_permuteSEXP, SEXP num_permutedSEXP, SEXP ols_for_permutedSEXP, SEXP impute_for_olsSEXP, SEXP num_coresSEXP) {
+// bart_acceptances_cpp
+Rcpp::List bart_acceptances_cpp(Rcpp::RawVector mh_record, int num_burn_in);
+RcppExport SEXP _bartMachine_bart_acceptances_cpp(SEXP mh_recordSEXP, SEXP num_burn_inSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::RawVector >::type mh_record(mh_recordSEXP);
+    Rcpp::traits::input_parameter< int >::type num_burn_in(num_burn_inSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_acceptances_cpp(mh_record, num_burn_in));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_interaction_summary_cpp
+Rcpp::List bart_interaction_summary_cpp(Rcpp::IntegerVector counts);
+RcppExport SEXP _bartMachine_bart_interaction_summary_cpp(SEXP countsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type counts(countsSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_interaction_summary_cpp(counts));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_model_matrix_cpp
+Rcpp::List bart_model_matrix_cpp(Rcpp::List columns, int n, bool missing_indicators, Rcpp::Nullable<Rcpp::CharacterVector> features);
+RcppExport SEXP _bartMachine_bart_model_matrix_cpp(SEXP columnsSEXP, SEXP nSEXP, SEXP missing_indicatorsSEXP, SEXP featuresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type columns(columnsSEXP);
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< bool >::type missing_indicators(missing_indicatorsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::CharacterVector> >::type features(featuresSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_model_matrix_cpp(columns, n, missing_indicators, features));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_nodes_cpp
+Rcpp::List bart_nodes_cpp(Rcpp::List forest, int g, Rcpp::RObject leaves, double sigsq, double sigsq_mu);
+RcppExport SEXP _bartMachine_bart_nodes_cpp(SEXP forestSEXP, SEXP gSEXP, SEXP leavesSEXP, SEXP sigsqSEXP, SEXP sigsq_muSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< int >::type g(gSEXP);
+    Rcpp::traits::input_parameter< Rcpp::RObject >::type leaves(leavesSEXP);
+    Rcpp::traits::input_parameter< double >::type sigsq(sigsqSEXP);
+    Rcpp::traits::input_parameter< double >::type sigsq_mu(sigsq_muSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_nodes_cpp(forest, g, leaves, sigsq, sigsq_mu));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_random_folds_cpp
+Rcpp::IntegerVector bart_random_folds_cpp(int n, int num_folds, Rcpp::RObject seed);
+RcppExport SEXP _bartMachine_bart_random_folds_cpp(SEXP nSEXP, SEXP num_foldsSEXP, SEXP seedSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< int >::type num_folds(num_foldsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::RObject >::type seed(seedSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_random_folds_cpp(n, num_folds, seed));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_replicates_cpp
+Rcpp::List bart_replicates_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, int num_models, int num_cores, bool verbose);
+RcppExport SEXP _bartMachine_bart_replicates_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP num_modelsSEXP, SEXP num_coresSEXP, SEXP verboseSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
     Rcpp::traits::input_parameter< Rcpp::List >::type settings(settingsSEXP);
-    Rcpp::traits::input_parameter< std::vector<int> >::type predictors_to_permute(predictors_to_permuteSEXP);
-    Rcpp::traits::input_parameter< int >::type num_permuted(num_permutedSEXP);
-    Rcpp::traits::input_parameter< bool >::type ols_for_permuted(ols_for_permutedSEXP);
-    Rcpp::traits::input_parameter< bool >::type impute_for_ols(impute_for_olsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type prior(priorSEXP);
+    Rcpp::traits::input_parameter< int >::type num_models(num_modelsSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_permuted_rsq_cpp(x, y, settings, predictors_to_permute, num_permuted, ols_for_permuted, impute_for_ols, num_cores));
+    Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_replicates_cpp(x, y, settings, prior, num_models, num_cores, verbose));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_replicate_inclusion_cpp
+Rcpp::NumericMatrix bart_replicate_inclusion_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, int num_models, bool count_trees, int num_cores, bool verbose);
+RcppExport SEXP _bartMachine_bart_replicate_inclusion_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP num_modelsSEXP, SEXP count_treesSEXP, SEXP num_coresSEXP, SEXP verboseSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type settings(settingsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type prior(priorSEXP);
+    Rcpp::traits::input_parameter< int >::type num_models(num_modelsSEXP);
+    Rcpp::traits::input_parameter< bool >::type count_trees(count_treesSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_replicate_inclusion_cpp(x, y, settings, prior, num_models, count_trees, num_cores, verbose));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_replicate_interactions_cpp
+Rcpp::IntegerVector bart_replicate_interactions_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, int num_models, int num_cores, bool verbose);
+RcppExport SEXP _bartMachine_bart_replicate_interactions_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP num_modelsSEXP, SEXP num_coresSEXP, SEXP verboseSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type settings(settingsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type prior(priorSEXP);
+    Rcpp::traits::input_parameter< int >::type num_models(num_modelsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_replicate_interactions_cpp(x, y, settings, prior, num_models, num_cores, verbose));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_rmse_by_num_trees_cpp
+Rcpp::NumericMatrix bart_rmse_by_num_trees_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, std::vector<int> num_trees, int num_replicates, bool in_sample, double held_out, int num_cores, bool verbose);
+RcppExport SEXP _bartMachine_bart_rmse_by_num_trees_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP num_treesSEXP, SEXP num_replicatesSEXP, SEXP in_sampleSEXP, SEXP held_outSEXP, SEXP num_coresSEXP, SEXP verboseSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type settings(settingsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type prior(priorSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< int >::type num_replicates(num_replicatesSEXP);
+    Rcpp::traits::input_parameter< bool >::type in_sample(in_sampleSEXP);
+    Rcpp::traits::input_parameter< double >::type held_out(held_outSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_rmse_by_num_trees_cpp(x, y, settings, prior, num_trees, num_replicates, in_sample, held_out, num_cores, verbose));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_permuted_inclusion_cpp
+Rcpp::NumericMatrix bart_permuted_inclusion_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, int num_for_average, int num_permuted, int num_cores, bool verbose);
+RcppExport SEXP _bartMachine_bart_permuted_inclusion_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP num_for_averageSEXP, SEXP num_permutedSEXP, SEXP num_coresSEXP, SEXP verboseSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type settings(settingsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type prior(priorSEXP);
+    Rcpp::traits::input_parameter< int >::type num_for_average(num_for_averageSEXP);
+    Rcpp::traits::input_parameter< int >::type num_permuted(num_permutedSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_permuted_inclusion_cpp(x, y, settings, prior, num_for_average, num_permuted, num_cores, verbose));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_permuted_fit_cpp
+Rcpp::NumericVector bart_permuted_fit_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, std::vector<int> columns, int num_permuted, double prob_rule, int num_cores, bool verbose);
+RcppExport SEXP _bartMachine_bart_permuted_fit_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP columnsSEXP, SEXP num_permutedSEXP, SEXP prob_ruleSEXP, SEXP num_coresSEXP, SEXP verboseSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type settings(settingsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type prior(priorSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type columns(columnsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_permuted(num_permutedSEXP);
+    Rcpp::traits::input_parameter< double >::type prob_rule(prob_ruleSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_permuted_fit_cpp(x, y, settings, prior, columns, num_permuted, prob_rule, num_cores, verbose));
     return rcpp_result_gen;
 END_RCPP
 }
 // bart_cross_validate_cpp
-Rcpp::NumericVector bart_cross_validate_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, std::vector<int> fold, int num_folds, std::vector<double> fold_sample_var_y, int num_cores);
-RcppExport SEXP _bartMachine_bart_cross_validate_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP foldSEXP, SEXP num_foldsSEXP, SEXP fold_sample_var_ySEXP, SEXP num_coresSEXP) {
+Rcpp::NumericMatrix bart_cross_validate_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, std::vector<int> fold, int num_folds, Rcpp::NumericMatrix grid, int num_cores, bool verbose);
+RcppExport SEXP _bartMachine_bart_cross_validate_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP foldSEXP, SEXP num_foldsSEXP, SEXP gridSEXP, SEXP num_coresSEXP, SEXP verboseSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
     Rcpp::traits::input_parameter< Rcpp::List >::type settings(settingsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type prior(priorSEXP);
     Rcpp::traits::input_parameter< std::vector<int> >::type fold(foldSEXP);
     Rcpp::traits::input_parameter< int >::type num_folds(num_foldsSEXP);
-    Rcpp::traits::input_parameter< std::vector<double> >::type fold_sample_var_y(fold_sample_var_ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type grid(gridSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_cross_validate_cpp(x, y, settings, fold, num_folds, fold_sample_var_y, num_cores));
+    Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_cross_validate_cpp(x, y, settings, prior, fold, num_folds, grid, num_cores, verbose));
     return rcpp_result_gen;
 END_RCPP
 }
-// bart_ols_residual_variance_cpp
-double bart_ols_residual_variance_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, bool impute);
-RcppExport SEXP _bartMachine_bart_ols_residual_variance_cpp(SEXP xSEXP, SEXP ySEXP, SEXP imputeSEXP) {
+// bart_select_variables_cpp
+Rcpp::List bart_select_variables_cpp(Rcpp::NumericMatrix proportions, double alpha);
+RcppExport SEXP _bartMachine_bart_select_variables_cpp(SEXP proportionsSEXP, SEXP alphaSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type proportions(proportionsSEXP);
+    Rcpp::traits::input_parameter< double >::type alpha(alphaSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_select_variables_cpp(proportions, alpha));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_cross_validate_selection_cpp
+Rcpp::NumericMatrix bart_cross_validate_selection_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings_permuted, Rcpp::List settings_final, Rcpp::List prior, std::vector<int> fold, int num_folds, int num_for_average, int num_permuted, double alpha, double prob_rule, int num_cores, bool verbose);
+RcppExport SEXP _bartMachine_bart_cross_validate_selection_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settings_permutedSEXP, SEXP settings_finalSEXP, SEXP priorSEXP, SEXP foldSEXP, SEXP num_foldsSEXP, SEXP num_for_averageSEXP, SEXP num_permutedSEXP, SEXP alphaSEXP, SEXP prob_ruleSEXP, SEXP num_coresSEXP, SEXP verboseSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
-    Rcpp::traits::input_parameter< bool >::type impute(imputeSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_ols_residual_variance_cpp(x, y, impute));
+    Rcpp::traits::input_parameter< Rcpp::List >::type settings_permuted(settings_permutedSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type settings_final(settings_finalSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type prior(priorSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type fold(foldSEXP);
+    Rcpp::traits::input_parameter< int >::type num_folds(num_foldsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_for_average(num_for_averageSEXP);
+    Rcpp::traits::input_parameter< int >::type num_permuted(num_permutedSEXP);
+    Rcpp::traits::input_parameter< double >::type alpha(alphaSEXP);
+    Rcpp::traits::input_parameter< double >::type prob_rule(prob_ruleSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_cross_validate_selection_cpp(x, y, settings_permuted, settings_final, prior, fold, num_folds, num_for_average, num_permuted, alpha, prob_rule, num_cores, verbose));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_prior_variance_cpp
+double bart_prior_variance_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List prior);
+RcppExport SEXP _bartMachine_bart_prior_variance_cpp(SEXP xSEXP, SEXP ySEXP, SEXP priorSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type prior(priorSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_prior_variance_cpp(x, y, prior));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_ols_residuals_cpp
+Rcpp::NumericVector bart_ols_residuals_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y);
+RcppExport SEXP _bartMachine_bart_ols_residuals_cpp(SEXP xSEXP, SEXP ySEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_ols_residuals_cpp(x, y));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_settings_cpp
+Rcpp::List bart_settings_cpp(Rcpp::List options, Rcpp::List matrix, bool classification, double sample_var_y, int num_cores);
+RcppExport SEXP _bartMachine_bart_settings_cpp(SEXP optionsSEXP, SEXP matrixSEXP, SEXP classificationSEXP, SEXP sample_var_ySEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type options(optionsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type matrix(matrixSEXP);
+    Rcpp::traits::input_parameter< bool >::type classification(classificationSEXP);
+    Rcpp::traits::input_parameter< double >::type sample_var_y(sample_var_ySEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_settings_cpp(options, matrix, classification, sample_var_y, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_sigsq_prior_quantiles_cpp
+Rcpp::NumericVector bart_sigsq_prior_quantiles_cpp(std::vector<double> nu, std::vector<double> q);
+RcppExport SEXP _bartMachine_bart_sigsq_prior_quantiles_cpp(SEXP nuSEXP, SEXP qSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< std::vector<double> >::type nu(nuSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type q(qSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_sigsq_prior_quantiles_cpp(nu, q));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_convergence_cpp
+Rcpp::NumericMatrix bart_convergence_cpp(Rcpp::List draws, double geweke_first, double geweke_last);
+RcppExport SEXP _bartMachine_bart_convergence_cpp(SEXP drawsSEXP, SEXP geweke_firstSEXP, SEXP geweke_lastSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type draws(drawsSEXP);
+    Rcpp::traits::input_parameter< double >::type geweke_first(geweke_firstSEXP);
+    Rcpp::traits::input_parameter< double >::type geweke_last(geweke_lastSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_convergence_cpp(draws, geweke_first, geweke_last));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_errors_cpp
+Rcpp::List bart_errors_cpp(Rcpp::NumericVector y, Rcpp::NumericVector prediction, bool classification, double prob_rule);
+RcppExport SEXP _bartMachine_bart_errors_cpp(SEXP ySEXP, SEXP predictionSEXP, SEXP classificationSEXP, SEXP prob_ruleSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type prediction(predictionSEXP);
+    Rcpp::traits::input_parameter< bool >::type classification(classificationSEXP);
+    Rcpp::traits::input_parameter< double >::type prob_rule(prob_ruleSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_errors_cpp(y, prediction, classification, prob_rule));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -270,25 +557,46 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_build_cpp", (DL_FUNC) &_bartMachine_bart_build_cpp, 6},
     {"_bartMachine_bart_posterior_cpp", (DL_FUNC) &_bartMachine_bart_posterior_cpp, 3},
     {"_bartMachine_bart_posterior_mean_cpp", (DL_FUNC) &_bartMachine_bart_posterior_mean_cpp, 3},
+    {"_bartMachine_bart_average_prediction_cpp", (DL_FUNC) &_bartMachine_bart_average_prediction_cpp, 3},
     {"_bartMachine_bart_draws_mean_cpp", (DL_FUNC) &_bartMachine_bart_draws_mean_cpp, 1},
-    {"_bartMachine_bart_credible_intervals_cpp", (DL_FUNC) &_bartMachine_bart_credible_intervals_cpp, 3},
-    {"_bartMachine_bart_prediction_intervals_cpp", (DL_FUNC) &_bartMachine_bart_prediction_intervals_cpp, 6},
+    {"_bartMachine_bart_credible_intervals_cpp", (DL_FUNC) &_bartMachine_bart_credible_intervals_cpp, 5},
+    {"_bartMachine_bart_prediction_intervals_cpp", (DL_FUNC) &_bartMachine_bart_prediction_intervals_cpp, 8},
+    {"_bartMachine_bart_partial_dependence_cpp", (DL_FUNC) &_bartMachine_bart_partial_dependence_cpp, 8},
     {"_bartMachine_bart_count_splits_cpp", (DL_FUNC) &_bartMachine_bart_count_splits_cpp, 2},
     {"_bartMachine_bart_count_interactions_cpp", (DL_FUNC) &_bartMachine_bart_count_interactions_cpp, 1},
     {"_bartMachine_bart_tree_shapes_cpp", (DL_FUNC) &_bartMachine_bart_tree_shapes_cpp, 1},
     {"_bartMachine_bart_find_leaves_cpp", (DL_FUNC) &_bartMachine_bart_find_leaves_cpp, 3},
     {"_bartMachine_bart_same_leaf_cpp", (DL_FUNC) &_bartMachine_bart_same_leaf_cpp, 3},
     {"_bartMachine_bart_projection_weights_cpp", (DL_FUNC) &_bartMachine_bart_projection_weights_cpp, 3},
-    {"_bartMachine_bart_permuted_inclusion_cpp", (DL_FUNC) &_bartMachine_bart_permuted_inclusion_cpp, 9},
-    {"_bartMachine_bart_permuted_rsq_cpp", (DL_FUNC) &_bartMachine_bart_permuted_rsq_cpp, 8},
-    {"_bartMachine_bart_cross_validate_cpp", (DL_FUNC) &_bartMachine_bart_cross_validate_cpp, 7},
-    {"_bartMachine_bart_ols_residual_variance_cpp", (DL_FUNC) &_bartMachine_bart_ols_residual_variance_cpp, 3},
+    {"_bartMachine_bart_inclusion_shares_cpp", (DL_FUNC) &_bartMachine_bart_inclusion_shares_cpp, 2},
+    {"_bartMachine_bart_acceptances_cpp", (DL_FUNC) &_bartMachine_bart_acceptances_cpp, 2},
+    {"_bartMachine_bart_interaction_summary_cpp", (DL_FUNC) &_bartMachine_bart_interaction_summary_cpp, 1},
+    {"_bartMachine_bart_model_matrix_cpp", (DL_FUNC) &_bartMachine_bart_model_matrix_cpp, 4},
+    {"_bartMachine_bart_nodes_cpp", (DL_FUNC) &_bartMachine_bart_nodes_cpp, 5},
+    {"_bartMachine_bart_random_folds_cpp", (DL_FUNC) &_bartMachine_bart_random_folds_cpp, 3},
+    {"_bartMachine_bart_replicates_cpp", (DL_FUNC) &_bartMachine_bart_replicates_cpp, 7},
+    {"_bartMachine_bart_replicate_inclusion_cpp", (DL_FUNC) &_bartMachine_bart_replicate_inclusion_cpp, 8},
+    {"_bartMachine_bart_replicate_interactions_cpp", (DL_FUNC) &_bartMachine_bart_replicate_interactions_cpp, 7},
+    {"_bartMachine_bart_rmse_by_num_trees_cpp", (DL_FUNC) &_bartMachine_bart_rmse_by_num_trees_cpp, 10},
+    {"_bartMachine_bart_permuted_inclusion_cpp", (DL_FUNC) &_bartMachine_bart_permuted_inclusion_cpp, 8},
+    {"_bartMachine_bart_permuted_fit_cpp", (DL_FUNC) &_bartMachine_bart_permuted_fit_cpp, 9},
+    {"_bartMachine_bart_cross_validate_cpp", (DL_FUNC) &_bartMachine_bart_cross_validate_cpp, 9},
+    {"_bartMachine_bart_select_variables_cpp", (DL_FUNC) &_bartMachine_bart_select_variables_cpp, 2},
+    {"_bartMachine_bart_cross_validate_selection_cpp", (DL_FUNC) &_bartMachine_bart_cross_validate_selection_cpp, 13},
+    {"_bartMachine_bart_prior_variance_cpp", (DL_FUNC) &_bartMachine_bart_prior_variance_cpp, 3},
+    {"_bartMachine_bart_ols_residuals_cpp", (DL_FUNC) &_bartMachine_bart_ols_residuals_cpp, 2},
+    {"_bartMachine_bart_settings_cpp", (DL_FUNC) &_bartMachine_bart_settings_cpp, 5},
+    {"_bartMachine_bart_sigsq_prior_quantiles_cpp", (DL_FUNC) &_bartMachine_bart_sigsq_prior_quantiles_cpp, 2},
+    {"_bartMachine_bart_convergence_cpp", (DL_FUNC) &_bartMachine_bart_convergence_cpp, 3},
+    {"_bartMachine_bart_errors_cpp", (DL_FUNC) &_bartMachine_bart_errors_cpp, 4},
     {"_bartMachine_bart_fresh_id_cpp", (DL_FUNC) &_bartMachine_bart_fresh_id_cpp, 0},
     {"_bartMachine_bart_kernels_cpp", (DL_FUNC) &_bartMachine_bart_kernels_cpp, 1},
     {NULL, NULL, 0}
 };
 
+void set_interrupt_check(DllInfo* /* dll */);
 RcppExport void R_init_bartMachine(DllInfo *dll) {
     R_registerRoutines(dll, NULL, CallEntries, NULL, NULL);
     R_useDynamicSymbols(dll, FALSE);
+    set_interrupt_check(dll);
 }

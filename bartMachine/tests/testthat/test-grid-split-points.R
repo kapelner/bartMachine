@@ -18,7 +18,7 @@ grid_data <- function(classification = FALSE, missing = FALSE, n = 90) {
 
 grid_fit <- function(classification = FALSE, missing = FALSE, ...) {
   d <- grid_data(classification, missing)
-  args <- list(X = d$X, y = d$y, num_trees = 10, num_burn_in = 30, num_iterations_after_burn_in = 60,
+  args <- list(X = d$X, y = d$y, num_trees = 10, num_burn_in = 30, num_samples = 60,
                seed = BART_TESTS$seed, num_chains = 2L, use_missing_data = missing, verbose = FALSE)
   args[names(list(...))] <- list(...)
   with_num_cores(2, do.call(bartMachine, args))
@@ -108,7 +108,7 @@ test_that("predictors with few distinct values and binary predictors work with t
   n <- 60
   X <- data.frame(b = rbinom(n, 1, 0.5), t = sample(c(0, 1, 5), n, TRUE))
   y <- X$b + 0.5 * X$t + rnorm(n, sd = 0.2)
-  m <- with_num_cores(1, bartMachine(X, y, num_trees = 5, num_burn_in = 20, num_iterations_after_burn_in = 30,
+  m <- with_num_cores(1, bartMachine(X, y, num_trees = 5, num_burn_in = 20, num_samples = 30,
                                      seed = 3L, num_cuts = 10L, verbose = FALSE))
   rules <- grid_split_rules(m)
   expect_gt(nrow(rules), 0)
@@ -122,7 +122,7 @@ test_that("more cuts than observations work (the count of split values can excee
   set.seed(BART_TESTS$seed)
   X <- data.frame(x = runif(12), z = rexp(12))
   y <- X$x + rnorm(12, sd = 0.1)
-  m <- with_num_cores(1, bartMachine(X, y, num_trees = 3, num_burn_in = 20, num_iterations_after_burn_in = 20,
+  m <- with_num_cores(1, bartMachine(X, y, num_trees = 3, num_burn_in = 20, num_samples = 20,
                                      seed = 3L, num_cuts = 1000L, verbose = FALSE))
   rules <- grid_split_rules(m)
   expect_true(all(on_grid(m, rules, 1000L) | is_training_value(m, rules)))
@@ -149,12 +149,10 @@ test_that("the grid works with missing data, with mem_cache_for_speed off and wi
   expect_identical(grid_outputs(mi_nocache), grid_outputs(mi))
 })
 
-test_that("num_cuts survives duplication, saving and export", {
+test_that("num_cuts survives refits, saving and export", {
   m <- grid_fit(num_cuts = 30L)
-  dup <- bartMachine:::bart_machine_duplicate(m)
-  expect_identical(dup$num_cuts, 30L)
-  expect_identical(dup$engine_settings$num_cuts, 30L)
-  expect_null(bartMachine:::bart_machine_duplicate(grid_fit())$num_cuts)
+  expect_identical(bartMachine:::refit_settings(m)$num_cuts, 30L)
+  expect_identical(bartMachineArr(m, R = 2)[[2]]$num_cuts, 30L)
   tmp <- tempfile(fileext = ".rds")
   on.exit(unlink(tmp), add = TRUE)
   saveRDS(m, tmp)
@@ -170,11 +168,11 @@ test_that("bartMachineCV and k_fold_cv pass num_cuts on to their fits", {
   skip_on_cran()
   d <- grid_data(n = 60)
   folds <- rep(1:2, length.out = 60)
-  cv <- bartMachineCV(d$X, d$y, num_tree_cvs = 5, k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), folds_vec = folds,
-                      num_burn_in = 5, num_iterations_after_burn_in = 10, seed = 3, num_cuts = 15L, verbose = FALSE)
+  cv <- bartMachineCV(d$X, d$y, num_trees_cvs = 5, k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), folds_vec = folds,
+                      num_burn_in = 5, num_samples = 10, seed = 3, num_cuts = 15L, verbose = FALSE)
   expect_identical(cv$num_cuts, 15L)
-  kf0 <- k_fold_cv(d$X, d$y, folds_vec = folds, num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 10, seed = 3)
-  kf1 <- k_fold_cv(d$X, d$y, folds_vec = folds, num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 10, seed = 3,
+  kf0 <- k_fold_cv(d$X, d$y, folds_vec = folds, num_trees = 5, num_burn_in = 5, num_samples = 10, seed = 3)
+  kf1 <- k_fold_cv(d$X, d$y, folds_vec = folds, num_trees = 5, num_burn_in = 5, num_samples = 10, seed = 3,
                    num_cuts = 15L)
   expect_false(identical(kf0$y_hat, kf1$y_hat))
 })

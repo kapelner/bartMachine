@@ -26,14 +26,14 @@ calibration_fits <- local({
       f_test <- friedman_f(X_test)
       y <- friedman_f(X) + rnorm(n)
       y_test <- f_test + rnorm(n_test)
-      reg <- bartMachine(X, y, num_trees = 50, num_burn_in = 250, num_iterations_after_burn_in = 1000,
+      reg <- bartMachine(X, y, num_trees = 50, num_burn_in = 250, num_samples = 1000,
         seed = s, verbose = FALSE)
 
       # Classification truth: P(y = 1 | x) is a logistic function of the Friedman surface
       p_true <- function(f) plogis(2 * (f - 14) / 5)
       y_class <- factor(rbinom(n, 1, p_true(friedman_f(X))), levels = 0:1)
       y_class_test <- rbinom(n_test, 1, p_true(f_test))
-      cls <- bartMachine(X, y_class, num_trees = 50, num_burn_in = 250, num_iterations_after_burn_in = 1000,
+      cls <- bartMachine(X, y_class, num_trees = 50, num_burn_in = 250, num_samples = 1000,
         seed = s, verbose = FALSE)
       p_hat_first <- predict(cls, X_test, type = "prob", verbose = FALSE)  # probability of the first level, y_levels[1]
       p_hat <- if (cls$y_levels[1] == "1") p_hat_first else 1 - p_hat_first
@@ -46,7 +46,7 @@ calibration_fits <- local({
         ci = calc_credible_intervals(reg, X_test),
         pi = calc_prediction_intervals(reg, X_test),
         ci_4_chains = calc_credible_intervals(bartMachine(X, y, num_trees = 50, num_burn_in = 250,
-          num_iterations_after_burn_in = 1000, num_chains = 4, seed = s, verbose = FALSE), X_test),
+          num_samples = 1000, num_chains = 4, seed = s, verbose = FALSE), X_test),
         sigma = mean(sqrt(get_sigsqs(reg))),
         p_true_test = p_true(f_test),
         y_class_test = y_class_test,

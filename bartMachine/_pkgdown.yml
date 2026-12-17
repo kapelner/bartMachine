@@ -9,8 +9,17 @@ home:
   description: >
     Bayesian Additive Regression Trees for regression and classification,
     with a C++ engine.
+  links:
+  - text: Vignette (HTML)
+    href: articles/bartMachine.html
+  - text: Vignette (PDF)
+    href: bartMachine.pdf
 
 navbar:
   structure:
     left: [intro, reference, articles, news]
     right: [search, github]
+  components:
+    intro:
+      text: Vignette
+      href: articles/bartMachine.html

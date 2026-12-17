@@ -9,8 +9,13 @@ double sample_variance(const double* x, int n);
 
 // The standard normal lower tail (Cody 1969, as R's pnorm), clamped to [1e-14, 1 - 1e-14]
 double normal_cdf(double x);
-// Acklam's approximation to the standard normal quantile
+// Acklam's approximation to the standard normal quantile, with a relative error of about 1e-9 (the sampler uses it)
 double normal_quantile(double p);
+// The same to the precision of a double
+double normal_quantile_exact(double p);
+
+// The p quantile of the chi-squared distribution with nu degrees of freedom, also for small nu
+double chisq_quantile(double p, double nu);
 
 // The rounding error of s = a + b, so that a + b = s + error exactly (Knuth's TwoSum)
 inline double two_sum_error(double a, double b, double s) {

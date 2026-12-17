@@ -33,15 +33,15 @@ n <- 500
 p <- 8
 X <- data.frame(matrix(runif(n * p), ncol = p))
 y <- 3 * X[, 1] + 2 * X[, 2] + rnorm(n, sd = 0.2)
-num_replicates_for_avg = 4
-num_trees_bottleneck = 10
+num_replicates = 4
+num_trees_small = 10
 
 bart_machine <- bartMachine(
   X,
   y,
   num_trees = 100,
   num_burn_in = 1000,
-  num_iterations_after_burn_in = 1000,
+  num_samples = 1000,
   flush_indices_to_save_RAM = FALSE,
   verbose = FALSE
 )
@@ -59,8 +59,8 @@ run_test(
   plot_fn("investigate_var_importance")(
     bart_machine,
     plot = TRUE,
-    num_replicates_for_avg = num_replicates_for_avg,
-    num_trees_bottleneck = num_trees_bottleneck,
+    num_replicates = num_replicates,
+    num_trees = num_trees_small,
     num_var_plot = p
   )
 )
@@ -70,8 +70,8 @@ run_test(
   plot_fn("interaction_investigator")(
     bart_machine,
     plot = TRUE,
-    num_replicates_for_avg = num_replicates_for_avg,
-    num_trees_bottleneck = num_trees_bottleneck,
+    num_replicates = num_replicates,
+    num_trees = num_trees_small,
     num_var_plot = p
   )
 )
@@ -82,10 +82,10 @@ run_test(
   "rmse_by_num_trees",
   plot_fn("rmse_by_num_trees")(
     bart_machine,
-    tree_list = c(10, 50),
+    num_trees = c(10, 50),
     in_sample = TRUE,
     plot = TRUE,
-    num_replicates = num_replicates_for_avg
+    num_replicates = num_replicates
   )
 )
 

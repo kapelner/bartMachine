@@ -1,0 +1,197 @@
+#include "bart_core.h"
+
+#include "bart_refits.h"
+#include "bart_rng.h"
+
+#include "catch_amalgamated.hpp"
+
+#include <algorithm>
+#include <numeric>
+
+// The functions that build many models: their results may not depend on the number of threads, and must do what they say
+
+namespace {
+
+bart::TrainingData data(int n, int p, bool classes, double signal = 5) {
+  bart::Rng rng(9);
+  std::vector<double> x(static_cast<std::size_t>(n) * p), y(n);
+  for (double& v : x) {
+    v = rng.uniform();
+  }
+  for (int i = 0; i < n; i++) {
+    y[i] = signal * x[i] + 0.2 * rng.gaussian();
+    if (classes) {
+      y[i] = signal * x[i] + rng.gaussian() > signal / 2;
+    }
+  }
+  bart::TrainingData d;
+  d.x = std::make_shared<const bart::Predictors>(x, n, p);
+  d.y = y;
+  return d;
+}
+
+bart::ModelSpec spec(const bart::TrainingData& d, bool classes, int num_chains, int num_samples = 100) {
+  bart::ModelSpec s;
+  s.settings.classification = classes;
+  s.settings.num_trees = 10;
+  s.settings.num_burn_in = 50;
+  s.settings.sample_var_y = classes ? bart::NaN : d.prior_variance.estimate(*d.x, d.y);
+  s.num_chains = num_chains;
+  s.num_samples = num_samples;
+  s.has_seed = true;
+  s.seed = 4;
+  return s;
+}
+
+const bart::Progress SILENT;
+
+}  // namespace
+
+TEST_CASE("random folds have equal sizes and depend on the seed only") {
+  for (const int k : {2, 5, 7, 23}) {
+    const std::vector<int> fold = bart::random_folds(23, k, 1);
+    std::vector<int> size(k, 0);
+    for (int f : fold) {
+      REQUIRE((f >= 1 && f <= k));
+      size[f - 1]++;
+    }
+    CHECK(*std::max_element(size.begin(), size.end()) - *std::min_element(size.begin(), size.end()) <= 1);
+    CHECK(fold == bart::random_folds(23, k, 1));
+    CHECK((k == 23 || fold != bart::random_folds(23, k, 2)));
+  }
+}
+
+TEST_CASE("replicates") {
+  for (const bool classes : {false, true}) {
+    const bart::TrainingData d = data(80, 3, classes);
+    const bart::ModelSpec s = spec(d, classes, 2);
+    const std::vector<double> one = bart::replicate_inclusion(s, d, 3, false, 1, SILENT), four = bart::replicate_inclusion(s, d, 3, false, 4, SILENT);
+    CHECK(one == four);
+    CHECK(bart::replicate_interactions(s, d, 3, 1, SILENT) == bart::replicate_interactions(s, d, 3, 4, SILENT));
+    const std::vector<bart::ModelResult> models = bart::replicates(s, d, 3, 4, SILENT);
+    CHECK(models[0].forest.value != models[1].forest.value);
+    for (int m = 0; m < 3; m++) {
+      CHECK(one[m] + one[3 + m] + one[6 + m] == Catch::Approx(1));
+      std::vector<int> counts(100 * 3);
+      bart::count_splits(models[m].view(s, 3), false, counts.data());
+      const double all = std::accumulate(counts.begin(), counts.end(), 0.0), first = std::accumulate(counts.begin(), counts.begin() + 100, 0.0);
+      CHECK(one[m] == Catch::Approx(first / all));  // the same models
+    }
+  }
+}
+
+TEST_CASE("the RMSE by the number of trees") {
+  const bart::TrainingData d = data(150, 3, false);
+  const bart::ModelSpec s = spec(d, false, 1, 200);
+  for (const bool in_sample : {false, true}) {
+    const std::vector<double> rmse = bart::rmse_by_num_trees(s, d, {1, 20}, 3, in_sample, 0.3, 1, SILENT);
+    CHECK(rmse == bart::rmse_by_num_trees(s, d, {1, 20}, 3, in_sample, 0.3, 5, SILENT));
+    for (int r = 0; r < 3; r++) {
+      CHECK((rmse[r] > 0.15 && rmse[r] < 1.5));
+      CHECK(rmse[3 + r] < 0.4);
+    }
+  }
+}
+
+TEST_CASE("permuted responses and selection") {
+  for (const bool classes : {false, true}) {
+    const bart::TrainingData d = data(120, 4, classes);
+    const bart::ModelSpec s = spec(d, classes, 1);
+    const std::vector<double> props = bart::permuted_inclusion_proportions(s, d, 2, 10, 1, SILENT);
+    CHECK(props == bart::permuted_inclusion_proportions(s, d, 2, 10, 3, SILENT));
+    const bart::Selection chosen = bart::select_variables(props, 4, 0.05);
+    REQUIRE_FALSE(chosen.chosen[0].empty());
+    for (const std::vector<int>& rule : chosen.chosen) {
+      CHECK((rule.empty() || rule[0] == 0));  // the signal
+    }
+    bart::SelectionCvSettings cv;
+    cv.permuted = s;
+    cv.final = s;
+    cv.num_for_average = 1;
+    cv.num_permuted = 5;
+    const std::vector<int> fold = bart::random_folds(120, 3, 1);
+    const std::vector<double> loss = bart::cross_validate_selection(cv, d, fold, 3, 1, SILENT);
+    CHECK(loss == bart::cross_validate_selection(cv, d, fold, 3, 4, SILENT));
+    for (double l : loss) {
+      CHECK(l < (classes ? 20 : 40 * 0.5));
+    }
+  }
+}
+
+TEST_CASE("the rules of variable selection on a small example") {
+  // 1 + 4 rows (the data and four permutations), 3 predictors; the last one is never split on
+  const std::vector<double> props = {0.7, 0.4, 0.5, 0.6, 0.5, 0.3, 0.6, 0.5, 0.4, 0.5, 0, 0, 0, 0, 0};
+  const bart::Selection s = bart::select_variables(props, 3, 0.05);
+  CHECK(s.local_cutoff[0] == Catch::Approx(0.585));
+  CHECK(s.global_max_cutoff == Catch::Approx(0.6));
+  CHECK(s.permuted_mean[1] == Catch::Approx(0.5));
+  CHECK(s.permuted_se[2] == 0);
+  CHECK(s.chosen[0] == std::vector<int>{0});
+  CHECK(s.chosen[1] == std::vector<int>{0});
+  CHECK((s.global_se_constant > 1 && s.global_se_constant < 1.3));  // the largest standardized value is 1.22
+}
+
+TEST_CASE("the null distribution of the omnibus test is that of fits to a permuted response") {
+  // Without any signal, the fit to the data must look like one of the null fits. (Versions 1.4.2 to 2.0.0 measured the null models
+  // against the original response, so every data set looked significant.)
+  int num_larger = 0, num = 0;
+  for (int seed = 0; seed < 12; seed++) {
+    bart::TrainingData d = data(60, 3, false);
+    bart::Rng rng(100 + seed);
+    for (double& v : d.y) {
+      v = rng.gaussian();
+    }
+    const bart::ModelSpec s = spec(d, false, 1);
+    const std::vector<double> null = bart::permuted_fit(s, d, {}, 10, 0.5, 4, SILENT);
+    const bart::ModelResult m = bart::build_model(s, d.x, d.y, true, 1, nullptr);
+    const double mean = std::accumulate(d.y.begin(), d.y.end(), 0.0) / 60;
+    double sse = 0, sst = 0;
+    for (int i = 0; i < 60; i++) {
+      sse += (d.y[i] - m.in_sample_mean[i]) * (d.y[i] - m.in_sample_mean[i]);
+      sst += (d.y[i] - mean) * (d.y[i] - mean);
+    }
+    for (double v : null) {
+      num_larger += v > 1 - sse / sst;
+      num++;
+    }
+  }
+  CHECK((num_larger > 0.2 * num && num_larger < 0.8 * num));
+}
+
+TEST_CASE("permuted predictors") {
+  for (const bool classes : {false, true}) {
+    const bart::TrainingData d = data(120, 4, classes);
+    const bart::ModelSpec s = spec(d, classes, 2);
+    const std::vector<double> useful = bart::permuted_fit(s, d, {0}, 4, 0.5, 1, SILENT), useless = bart::permuted_fit(s, d, {1, 2, 3}, 4, 0.5, 4, SILENT);
+    CHECK(useful == bart::permuted_fit(s, d, {0}, 4, 0.5, 4, SILENT));
+    // the rows of all columns are permuted together, so the order in which the columns are given does not matter
+    CHECK(useless == bart::permuted_fit(s, d, {3, 1, 2}, 4, 0.5, 4, SILENT));
+    if (classes) {
+      CHECK(*std::min_element(useful.begin(), useful.end()) > *std::max_element(useless.begin(), useless.end()));
+    } else {
+      CHECK(*std::max_element(useful.begin(), useful.end()) < 0.7);
+      CHECK(*std::min_element(useless.begin(), useless.end()) > 0.9);
+    }
+  }
+}
+
+TEST_CASE("cross-validation over a grid gives what each point gives by itself") {
+  for (const bool classes : {false, true}) {
+    const bart::TrainingData d = data(100, 3, classes);
+    const bart::ModelSpec s = spec(d, classes, 2);
+    const std::vector<int> fold = bart::random_folds(100, 4, 7);
+    const bart::GridPoint a{2, 3, 0.58, 0.95, 5}, b{3, 10, 6.7, 0.5, 12};
+    const std::vector<double> both = bart::cross_validate(s, d, fold, 4, {a, b}, 4, SILENT), first = bart::cross_validate(s, d, fold, 4, {a}, 1, SILENT),
+                              second = bart::cross_validate(s, d, fold, 4, {b}, 3, SILENT);
+    CHECK(std::equal(first.begin(), first.end(), both.begin()));
+    CHECK(std::equal(second.begin(), second.end(), both.begin() + 100));
+    CHECK_THROWS(bart::cross_validate(s, d, {1, 2}, 2, {a}, 1, SILENT));
+    if (!classes) {
+      double sse = 0;
+      for (int i = 0; i < 100; i++) {
+        sse += (both[100 + i] - d.y[i]) * (both[100 + i] - d.y[i]);
+      }
+      CHECK(std::sqrt(sse / 100) < 0.6);
+    }
+  }
+}

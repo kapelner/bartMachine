@@ -17,16 +17,24 @@ bart_posterior_mean_cpp <- function(forest, x, num_cores) {
     .Call(`_bartMachine_bart_posterior_mean_cpp`, forest, x, num_cores)
 }
 
+bart_average_prediction_cpp <- function(forests, x, num_cores) {
+    .Call(`_bartMachine_bart_average_prediction_cpp`, forests, x, num_cores)
+}
+
 bart_draws_mean_cpp <- function(draws) {
     .Call(`_bartMachine_bart_draws_mean_cpp`, draws)
 }
 
-bart_credible_intervals_cpp <- function(draws, coverage, num_cores) {
-    .Call(`_bartMachine_bart_credible_intervals_cpp`, draws, coverage, num_cores)
+bart_credible_intervals_cpp <- function(draws, forest, x, coverage, num_cores) {
+    .Call(`_bartMachine_bart_credible_intervals_cpp`, draws, forest, x, coverage, num_cores)
 }
 
-bart_prediction_intervals_cpp <- function(draws, sigsqs, coverage, num_samples, seed, num_cores) {
-    .Call(`_bartMachine_bart_prediction_intervals_cpp`, draws, sigsqs, coverage, num_samples, seed, num_cores)
+bart_prediction_intervals_cpp <- function(draws, forest, x, sigsqs, coverage, num_samples, seed, num_cores) {
+    .Call(`_bartMachine_bart_prediction_intervals_cpp`, draws, forest, x, sigsqs, coverage, num_samples, seed, num_cores)
+}
+
+bart_partial_dependence_cpp <- function(forest, x, column, zeroed, values, share_of_rows, seed, num_cores) {
+    .Call(`_bartMachine_bart_partial_dependence_cpp`, forest, x, column, zeroed, values, share_of_rows, seed, num_cores)
 }
 
 bart_count_splits_cpp <- function(forest, count_trees) {
@@ -53,20 +61,88 @@ bart_projection_weights_cpp <- function(forest, x, x_star) {
     .Call(`_bartMachine_bart_projection_weights_cpp`, forest, x, x_star)
 }
 
-bart_permuted_inclusion_cpp <- function(x, y, settings, num_for_average, num_permuted, count_trees, ols_for_permuted, impute_for_ols, num_cores) {
-    .Call(`_bartMachine_bart_permuted_inclusion_cpp`, x, y, settings, num_for_average, num_permuted, count_trees, ols_for_permuted, impute_for_ols, num_cores)
+bart_inclusion_shares_cpp <- function(forest, count_trees) {
+    .Call(`_bartMachine_bart_inclusion_shares_cpp`, forest, count_trees)
 }
 
-bart_permuted_rsq_cpp <- function(x, y, settings, predictors_to_permute, num_permuted, ols_for_permuted, impute_for_ols, num_cores) {
-    .Call(`_bartMachine_bart_permuted_rsq_cpp`, x, y, settings, predictors_to_permute, num_permuted, ols_for_permuted, impute_for_ols, num_cores)
+bart_acceptances_cpp <- function(mh_record, num_burn_in) {
+    .Call(`_bartMachine_bart_acceptances_cpp`, mh_record, num_burn_in)
 }
 
-bart_cross_validate_cpp <- function(x, y, settings, fold, num_folds, fold_sample_var_y, num_cores) {
-    .Call(`_bartMachine_bart_cross_validate_cpp`, x, y, settings, fold, num_folds, fold_sample_var_y, num_cores)
+bart_interaction_summary_cpp <- function(counts) {
+    .Call(`_bartMachine_bart_interaction_summary_cpp`, counts)
 }
 
-bart_ols_residual_variance_cpp <- function(x, y, impute) {
-    .Call(`_bartMachine_bart_ols_residual_variance_cpp`, x, y, impute)
+bart_model_matrix_cpp <- function(columns, n, missing_indicators, features) {
+    .Call(`_bartMachine_bart_model_matrix_cpp`, columns, n, missing_indicators, features)
+}
+
+bart_nodes_cpp <- function(forest, g, leaves, sigsq, sigsq_mu) {
+    .Call(`_bartMachine_bart_nodes_cpp`, forest, g, leaves, sigsq, sigsq_mu)
+}
+
+bart_random_folds_cpp <- function(n, num_folds, seed) {
+    .Call(`_bartMachine_bart_random_folds_cpp`, n, num_folds, seed)
+}
+
+bart_replicates_cpp <- function(x, y, settings, prior, num_models, num_cores, verbose) {
+    .Call(`_bartMachine_bart_replicates_cpp`, x, y, settings, prior, num_models, num_cores, verbose)
+}
+
+bart_replicate_inclusion_cpp <- function(x, y, settings, prior, num_models, count_trees, num_cores, verbose) {
+    .Call(`_bartMachine_bart_replicate_inclusion_cpp`, x, y, settings, prior, num_models, count_trees, num_cores, verbose)
+}
+
+bart_replicate_interactions_cpp <- function(x, y, settings, prior, num_models, num_cores, verbose) {
+    .Call(`_bartMachine_bart_replicate_interactions_cpp`, x, y, settings, prior, num_models, num_cores, verbose)
+}
+
+bart_rmse_by_num_trees_cpp <- function(x, y, settings, prior, num_trees, num_replicates, in_sample, held_out, num_cores, verbose) {
+    .Call(`_bartMachine_bart_rmse_by_num_trees_cpp`, x, y, settings, prior, num_trees, num_replicates, in_sample, held_out, num_cores, verbose)
+}
+
+bart_permuted_inclusion_cpp <- function(x, y, settings, prior, num_for_average, num_permuted, num_cores, verbose) {
+    .Call(`_bartMachine_bart_permuted_inclusion_cpp`, x, y, settings, prior, num_for_average, num_permuted, num_cores, verbose)
+}
+
+bart_permuted_fit_cpp <- function(x, y, settings, prior, columns, num_permuted, prob_rule, num_cores, verbose) {
+    .Call(`_bartMachine_bart_permuted_fit_cpp`, x, y, settings, prior, columns, num_permuted, prob_rule, num_cores, verbose)
+}
+
+bart_cross_validate_cpp <- function(x, y, settings, prior, fold, num_folds, grid, num_cores, verbose) {
+    .Call(`_bartMachine_bart_cross_validate_cpp`, x, y, settings, prior, fold, num_folds, grid, num_cores, verbose)
+}
+
+bart_select_variables_cpp <- function(proportions, alpha) {
+    .Call(`_bartMachine_bart_select_variables_cpp`, proportions, alpha)
+}
+
+bart_cross_validate_selection_cpp <- function(x, y, settings_permuted, settings_final, prior, fold, num_folds, num_for_average, num_permuted, alpha, prob_rule, num_cores, verbose) {
+    .Call(`_bartMachine_bart_cross_validate_selection_cpp`, x, y, settings_permuted, settings_final, prior, fold, num_folds, num_for_average, num_permuted, alpha, prob_rule, num_cores, verbose)
+}
+
+bart_prior_variance_cpp <- function(x, y, prior) {
+    .Call(`_bartMachine_bart_prior_variance_cpp`, x, y, prior)
+}
+
+bart_ols_residuals_cpp <- function(x, y) {
+    .Call(`_bartMachine_bart_ols_residuals_cpp`, x, y)
+}
+
+bart_settings_cpp <- function(options, matrix, classification, sample_var_y, num_cores) {
+    .Call(`_bartMachine_bart_settings_cpp`, options, matrix, classification, sample_var_y, num_cores)
+}
+
+bart_sigsq_prior_quantiles_cpp <- function(nu, q) {
+    .Call(`_bartMachine_bart_sigsq_prior_quantiles_cpp`, nu, q)
+}
+
+bart_convergence_cpp <- function(draws, geweke_first, geweke_last) {
+    .Call(`_bartMachine_bart_convergence_cpp`, draws, geweke_first, geweke_last)
+}
+
+bart_errors_cpp <- function(y, prediction, classification, prob_rule) {
+    .Call(`_bartMachine_bart_errors_cpp`, y, prediction, classification, prob_rule)
 }
 
 bart_fresh_id_cpp <- function() {

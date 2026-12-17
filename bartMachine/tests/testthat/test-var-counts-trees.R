@@ -12,7 +12,7 @@ test_that("type = \"trees\" counts the trees that use each predictor, checked by
   n <- 80
   X <- data.frame(x1 = runif(n), x2 = runif(n), x3 = runif(n))
   y <- 5 * X$x1 + 3 * X$x2 + rnorm(n, sd = 0.3)
-  m <- bartMachine(X, y, num_trees = 6, num_burn_in = 20, num_iterations_after_burn_in = 8, seed = 7, verbose = FALSE)
+  m <- bartMachine(X, y, num_trees = 6, num_burn_in = 20, num_samples = 8, seed = 7, verbose = FALSE)
   trees_counts <- get_var_counts_over_chain(m, "trees")
   splits_counts <- get_var_counts_over_chain(m, "splits")
   expect_identical(dim(trees_counts), c(8L, 3L))

@@ -34,12 +34,12 @@ if (!exists("BART_TESTS")) {
     reg_feature_index_2 = 2,
     class_feature_index = 1,
     first_dim_index = 1,
-    num_permute_samples = 5,
+    num_permutations = 5,
     linearity_num_trees = 10,
     linearity_num_burn_in = 5,
     linearity_num_iter = 10,
-    num_replicates_for_avg = 1,
-    num_trees_bottleneck = 5,
+    num_replicates = 1,
+    num_trees = 5,
     num_var_plot = 3,
     min_plot_count = 1,
     pd_plot_prop_data = 0.2,
@@ -109,7 +109,7 @@ build_regression_model <- function() {
     y,
     num_trees = get_test_env_int("MODEL_NUM_TREES", BART_TESTS$model_num_trees),
     num_burn_in = get_test_env_int("MODEL_BURN_IN", BART_TESTS$model_burn_in),
-    num_iterations_after_burn_in = get_test_env_int("MODEL_ITER", BART_TESTS$model_iter),
+    num_samples = get_test_env_int("MODEL_ITER", BART_TESTS$model_iter),
     flush_indices_to_save_RAM = FALSE,
     verbose = BART_TESTS$verbose
   )
@@ -133,7 +133,7 @@ build_classification_model <- function() {
     y,
     num_trees = get_test_env_int("MODEL_NUM_TREES", BART_TESTS$model_num_trees),
     num_burn_in = get_test_env_int("MODEL_BURN_IN", BART_TESTS$model_burn_in),
-    num_iterations_after_burn_in = get_test_env_int("MODEL_ITER", BART_TESTS$model_iter),
+    num_samples = get_test_env_int("MODEL_ITER", BART_TESTS$model_iter),
     flush_indices_to_save_RAM = FALSE,
     verbose = BART_TESTS$verbose
   )

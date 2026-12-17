@@ -42,11 +42,26 @@ bartMachineArr = function(bart_machine, R = 10){
 	check_model(bart_machine)
 	need_training_data(bart_machine, "bartMachineArr()")
 
-	arr = list()
-	arr[[1]] = bart_machine
-	for (i in seq_len(R - 1) + 1){ #(2 : R built two extra models when R = 1)
-		arr[[i]] = bart_machine_duplicate(bart_machine)
-	}
+	t0 = Sys.time()
+	settings = refit_settings(bart_machine)
+	fits = if (R == 1) list() else bart_replicates_cpp(training_predictors(bart_machine), engine_response(bart_machine), settings,
+			prior_variance_settings(bart_machine), as.integer(R - 1), as.integer(bart_machine_num_cores()), FALSE)
+	#a model like the given one but with other trees, without its in-sample statistics and (as it was not built from it) its seed
+	settings["seed"] = list(NULL)
+	copy = unclass(bart_machine)
+	copy[c("y_hat_train", "p_hat_train", "residuals", "L1_err_train", "L2_err_train", "PseudoRsq", "rmse_train", "confusion_matrix",
+		"misclassification_error", "seed")] = NULL
+	copy$run_in_sample = FALSE
+	copy$engine_settings = settings
+	copy$num_chains = settings$num_chains
+	copy$num_cores = bart_machine_num_cores()
+	copy$time_to_build = Sys.time() - t0
+	arr = c(list(bart_machine), lapply(fits, function(fit){
+		fit$in_sample_mean = NULL
+		fit$id = bart_fresh_id_cpp()
+		copy$fit = fit
+		structure(copy, class = class(bart_machine))
+	}))
 	class(arr) = "bartMachineArr"
 	arr
 }
@@ -109,11 +124,10 @@ predict_bartMachineArr = function(object, new_data, ...){
   assert(check_class(object, "bartMachineArr"), check_class(object, "bartMarchineArr"), combine = "or")
   assert_data_frame(new_data)
 
-	R = length(object)
-	n_star = nrow(new_data)
-	predicts = matrix(NA, nrow = n_star, ncol = R)
-	for (r in 1 : R){
-		predicts[, r] = predict(object[[r]], new_data, ...)
+	for (bart_machine in object){
+		check_model(bart_machine)
 	}
-	rowMeans(predicts)
+	#the models were built from the same data, so they take new data in the same form
+	new_data = prepare_prediction_data(object[[1]], new_data)
+	bart_average_prediction_cpp(lapply(object, function(bart_machine) bart_machine$fit$forest), new_data, as.integer(bart_machine_num_cores()))
 }

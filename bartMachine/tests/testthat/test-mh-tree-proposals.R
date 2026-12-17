@@ -72,7 +72,7 @@ test_that("the tree proposals leave the exact posterior over trees invariant (on
   expect_equal(sum(exact$prior), 1, tolerance = 1e-12)
   for (mh in list(c(2.5, 2.5, 4) / 9, c(0.4, 0.2, 0.4))) {
     freqs <- mh_sampled_partition_freqs(X, y, names(exact$posterior), alpha = alpha, beta = beta, sig_sq_est = sig_sq_est,
-      mh_prob_steps = mh, num_burn_in = 500, num_iterations_after_burn_in = 40000, seed = 31)
+      mh_prob_steps = mh, num_burn_in = 500, num_samples = 40000, seed = 31)
     expect_equal(sum(freqs), 1)   # every sampled partition is a possible one
     tv <- 0.5 * sum(abs(freqs - exact$posterior))
     # with these seeded 40,000 draws of a slowly mixing one-tree chain the distance is 0.025 and 0.057 (Monte Carlo

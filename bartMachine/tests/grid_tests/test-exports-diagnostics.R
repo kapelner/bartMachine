@@ -31,7 +31,7 @@ test_that("posterior and interval helpers return expected structures", {
     reg_model$X[idx, , drop = FALSE],
     # enough draws that the interval's 2.5% / 97.5% quantiles are stable: with 20 draws they are nearly the
     # sample min / max and fall inside the credible interval by chance, failing the containment checks below
-    num_samples_per_data_point = max(BART_TESTS$prediction_samples_per_point, 1000)
+    num_draws_per_row = max(BART_TESTS$prediction_samples_per_point, 1000)
   )
   expect_true(is.matrix(pred))
   expect_equal(nrow(pred), BART_TESTS$posterior_subset_n)
@@ -50,7 +50,7 @@ test_that("covariate tests and linearity test return p-values", {
   cov_test <- cov_importance_test(
     reg_model,
     covariates = BART_TESTS$covariate_index,
-    num_permutation_samples = BART_TESTS$num_permute_samples,
+    num_permutations = BART_TESTS$num_permute_samples,
     plot = FALSE,
     verbose = BART_TESTS$verbose
   )
@@ -60,11 +60,11 @@ test_that("covariate tests and linearity test return p-values", {
   lin_test <- linearity_test(
     X = reg_model$X,
     y = reg_model$y,
-    num_permutation_samples = BART_TESTS$num_permute_samples,
+    num_permutations = BART_TESTS$num_permute_samples,
     plot = FALSE,
     num_trees = BART_TESTS$linearity_num_trees,
     num_burn_in = BART_TESTS$linearity_num_burn_in,
-    num_iterations_after_burn_in = BART_TESTS$linearity_num_iter,
+    num_samples = BART_TESTS$linearity_num_iter,
     verbose = BART_TESTS$verbose
   )
   expect_true(is.list(lin_test))
@@ -98,8 +98,8 @@ test_that("plotting diagnostics return ggplot objects or lists", {
     var_imp <- investigate_var_importance(
       reg_model,
       plot = TRUE,
-      num_replicates_for_avg = BART_TESTS$num_replicates_for_avg,
-      num_trees_bottleneck = BART_TESTS$num_trees_bottleneck,
+      num_replicates = BART_TESTS$num_replicates_for_avg,
+      num_trees = BART_TESTS$num_trees_bottleneck,
       num_var_plot = BART_TESTS$num_var_plot,
       verbose = BART_TESTS$verbose
     )
@@ -115,8 +115,8 @@ test_that("plotting diagnostics return ggplot objects or lists", {
     inter <- interaction_investigator(
       reg_model,
       plot = TRUE,
-      num_replicates_for_avg = BART_TESTS$num_replicates_for_avg,
-      num_trees_bottleneck = BART_TESTS$num_trees_bottleneck,
+      num_replicates = BART_TESTS$num_replicates_for_avg,
+      num_trees = BART_TESTS$num_trees_bottleneck,
       num_var_plot = BART_TESTS$num_var_plot,
       verbose = BART_TESTS$verbose
     )
@@ -136,7 +136,7 @@ test_that("plotting diagnostics return ggplot objects or lists", {
   with_plot_device({
     rmses <- rmse_by_num_trees(
       reg_model,
-      tree_list = BART_TESTS$rmse_tree_list,
+      num_trees = BART_TESTS$rmse_tree_list,
       in_sample = TRUE,
       plot = TRUE,
       num_replicates = BART_TESTS$rmse_num_replicates,

@@ -1,131 +1,96 @@
 rows in one version only, or errors: 0 
 the other methods' metrics agree: TRUE 
 
-1607 cells (component, setting, n, metric): 4.0% with p < 0.05, 0.5% with p < 0.01 (the metrics of a cell's fits are correlated)
-the smallest p-values (Bonferroni limit 3.1e-05 )
+3309 cells (component, setting, n, metric): 3.8% with p < 0.05, 0.7% with p < 0.01 (the metrics of a cell's fits are correlated)
+the smallest p-values (Bonferroni limit 1.5e-05 )
       component                   setting    n                      metric reps
+   bench-pmlb-1             pmlb_kr_vs_kp 3000        geweke_f_test_median   10
+   bench-pmlb-2                pmlb_monk3  554          rhat_f_test_median   10
+   bench-pmlb-2          pmlb_mofn_3_7_10 1324      ess_bulk_f_test_median   10
+  bench-ctr23-1  ctr23_QSAR_fish_toxicity  908                    cov_pi_y   10
      sim-linear classification-imbalanced 1000 share_f_test_rhat_over_1.01   20
     bench-small          r_baseballsalary  337      share_f_rhat_over_1.01   10
   bench-missing              r_airquality  153                 rhat_leaves   10
+  bench-ctr23-4  ctr23_california_housing 3000                    rhat_max   10
+  bench-ctr23-4         ctr23_pumadyn32nh 3000        geweke_f_test_median   10
  sim-correlated            classification  250    share_f_geweke_over_1.96   20
   bench-missing              r_airquality  153                    rhat_max   10
   sim-heavytail            classification  250      ess_bulk_f_test_median   20
+   bench-pmlb-4              pmlb_saheart  462        geweke_f_test_median   10
+   bench-pmlb-2           pmlb_prnn_synth  250               rhat_f_median   10
      sim-linear            classification  250          rhat_f_test_median   20
- sim-correlated classification-imbalanced  250                  width_ci_p   20
- sim-correlated classification-imbalanced  250    share_f_geweke_over_1.96   20
-  bench-missing              r_boston_MAR  506               rhat_f_median   10
-    sim-highdim                regression  250             ess_bulk_leaves   20
- sim-correlated                regression 1000             geweke_f_median   20
-  bench-missing  r_concretedata_MNAR_self 1030             geweke_f_median   10
-   sim-friedman            classification  250                       mae_p   20
-  bench-missing        r_boston_MNAR_self  506        geweke_f_test_median   10
      old     new      p
+   3.543   2.754 0.0013
+   1.013   1.017 0.0015
+  71.397  54.679 0.0020
+   0.932   0.922 0.0038
    0.902   0.958 0.0043
    0.660   0.735 0.0046
    1.030   1.055 0.0047
+   1.622   1.435 0.0050
+   4.471   3.965 0.0052
    0.468   0.370 0.0052
    1.031   1.055 0.0058
  424.332 437.673 0.0058
+   1.767   1.999 0.0069
+   1.010   1.007 0.0071
    1.006   1.007 0.0080
-   0.262   0.259 0.0088
-   0.650   0.525 0.0100
-   1.054   1.063 0.0110
-  44.539  56.719 0.0110
-   4.551   3.977 0.0120
-   3.673   3.358 0.0120
-   0.128   0.127 0.0120
-   3.560   3.043 0.0140
 
 by metric, the mean over the cells (change: new / old - 1 for errors, widths and times, new - old for coverage and R-hat)
-                                metric cells      old      new  change
-                                 brier    39   0.0995   0.0995  +0.17%
-                              cov_ci_f    16   0.9819   0.9819 -0.0001
-                              cov_ci_p    32   0.9807   0.9809 +0.0002
-                              cov_pi_y    37   0.9457   0.9456 -0.0001
-                         cov_pi_y_high     2   0.8560   0.8554 -0.0006
-                          cov_pi_y_low     2   0.9960   0.9958 -0.0001
-                          cov_pi_y_mid     2   0.9607   0.9565 -0.0042
-             cov_pi_y_missing_handling     9   0.9354   0.9373 +0.0019
-     cov_pi_y_missing_handling_dummies     9   0.9393   0.9351 -0.0042
-                                   ece    39   0.0434   0.0435  -0.01%
-                     ess_bulk_f_median    76 186.2853 186.9705 +0.6852
-                ess_bulk_f_test_median    76 153.3835 153.2384 -0.1452
-                       ess_bulk_leaves    76  60.9025  61.3879 +0.4854
-                        ess_bulk_sigsq    37  60.6621  60.6716 +0.0096
-                       geweke_f_median    76   2.7543   2.7195 -0.0348
-                  geweke_f_test_median    76   2.9607   2.9676 +0.0068
-                         geweke_leaves    76   3.2428   3.1269 -0.1159
-                          geweke_sigsq    37   5.5961   5.5760 -0.0201
-                              log_loss    39   0.3176   0.3177  +0.11%
-                                 mae_p    32   0.0766   0.0766  -0.00%
-                                rank_f     1  49.4190  49.2740 -0.1450
-            rel_brier_missing_handling     1   0.9898   0.9911  +0.14%
-    rel_brier_missing_handling_dummies     1   0.9875   0.9881  +0.10%
-         rel_log_loss_missing_handling     1   0.9956   0.9987  +0.31%
- rel_log_loss_missing_handling_dummies     1   0.9934   0.9946  +0.13%
-                           rel_rmse_lm    34   0.6975   0.6960  -0.24%
-             rel_rmse_missing_handling     9   0.9781   0.9772  -0.09%
-     rel_rmse_missing_handling_dummies     9   0.9807   0.9822  +0.11%
-                       rel_rmse_ranger    37   0.7616   0.7597  -0.20%
-                           rel_rmse_rf    37   0.8468   0.8444  -0.20%
-                         rhat_f_median    76   1.0653   1.0646 -0.0007
-                    rhat_f_test_median    76   1.1042   1.1063 +0.0021
-                           rhat_leaves    76   1.1011   1.0977 -0.0034
-                              rhat_max    76   1.2265   1.2223 -0.0042
-                            rhat_sigsq    37   1.2451   1.2457 +0.0007
-                                rmse_f    16   0.7888   0.7871  -0.06%
-                      secs_bartmachine    76   1.7981   0.8739 -53.04%
-              share_f_geweke_over_1.96    76   0.6830   0.6750 -0.0080
-                share_f_rhat_over_1.01    76   0.7549   0.7540 -0.0008
-         share_f_test_geweke_over_1.96    76   0.7033   0.7059 +0.0026
-           share_f_test_rhat_over_1.01    76   0.7977   0.7958 -0.0019
-                              width_ci    16   3.8221   3.8150  -0.17%
-                            width_ci_p    32   0.4084   0.4084  +0.01%
-                              width_pi    16   4.9876   4.9787  -0.18%
-         z
-   1.60884
-  -0.16644
-   1.28037
-  -0.14344
-        NA
-        NA
-        NA
-   1.33502
-  -1.59432
-  -0.01745
-   0.96071
-  -0.25213
-   0.44000
-   0.00485
-  -2.18168
-   0.38176
-  -1.40647
-  -0.14474
-   1.72153
-  -0.03075
-        NA
-        NA
-        NA
-        NA
-        NA
-  -0.75630
-  -0.52883
-   0.26634
-  -0.68071
-  -0.68071
-  -0.67030
-   2.02438
-  -1.37821
-  -1.00954
-   0.08492
-  -0.34801
- -26.57274
-  -1.95682
-  -0.30031
-   0.61884
-  -0.64954
-  -2.01146
-   0.13844
-  -2.01055
+                                metric cells      old      new  change        z
+                                 brier    96   0.1069   0.1070  +0.11%   1.4881
+                   brier_bartmachinecv     8   0.1105   0.1102  -0.36%  -1.1697
+                              cov_ci_f    16   0.9819   0.9819 -0.0001  -0.1664
+                cov_ci_f_bartmachinecv     4   0.9803   0.9793 -0.0011  -1.1673
+                              cov_ci_p    32   0.9807   0.9809 +0.0002   1.2804
+                              cov_pi_y    72   0.9474   0.9469 -0.0005  -0.9667
+                cov_pi_y_bartmachinecv     4   0.9441   0.9433 -0.0008  -0.4981
+                         cov_pi_y_high     2   0.8560   0.8554 -0.0006       NA
+                          cov_pi_y_low     2   0.9960   0.9958 -0.0001       NA
+                          cov_pi_y_mid     2   0.9607   0.9565 -0.0042       NA
+             cov_pi_y_missing_handling     9   0.9354   0.9373 +0.0019   1.3350
+     cov_pi_y_missing_handling_dummies     9   0.9393   0.9351 -0.0042  -1.5943
+                                   ece    96   0.0913   0.0905  -0.84%  -1.6735
+                     ece_bartmachinecv     8   0.0366   0.0377  +3.54%   2.4283
+                     ess_bulk_f_median   168 190.7279 190.9598 +0.2319   0.3801
+                ess_bulk_f_test_median   168 174.0987 173.4615 -0.6372  -1.1785
+                       ess_bulk_leaves   168  58.6926  58.7486 +0.0560   0.0778
+                        ess_bulk_sigsq    72  77.1167  78.1068 +0.9901   0.4471
+                       geweke_f_median   168   2.8601   2.8407 -0.0194  -1.4751
+                  geweke_f_test_median   168   3.0075   3.0172 +0.0097   0.5814
+                         geweke_leaves   168   3.6078   3.5556 -0.0522  -0.9044
+                          geweke_sigsq    72   7.5632   7.5466 -0.0167  -0.1343
+                              log_loss    96   0.3379   0.3380  +0.06%   1.2253
+                log_loss_bartmachinecv     8   0.3495   0.3490  -0.15%  -0.5290
+                                 mae_p    32   0.0766   0.0766  -0.00%  -0.0307
+                                rank_f     1  49.4190  49.2740 -0.1450       NA
+            rel_brier_missing_handling     1   0.9898   0.9911  +0.14%       NA
+    rel_brier_missing_handling_dummies     1   0.9875   0.9881  +0.10%       NA
+         rel_log_loss_missing_handling     1   0.9956   0.9987  +0.31%       NA
+ rel_log_loss_missing_handling_dummies     1   0.9934   0.9946  +0.13%       NA
+                rel_rmse_bartmachinecv     4   1.1940   1.1881  -0.46%  -0.5859
+                           rel_rmse_lm    69   0.6912   0.6922  -0.06%  -0.3030
+             rel_rmse_missing_handling     9   0.9781   0.9772  -0.09%  -0.5288
+     rel_rmse_missing_handling_dummies     9   0.9807   0.9822  +0.11%   0.2663
+                       rel_rmse_ranger    72   0.7966   0.7967  -0.05%  -0.2486
+                           rel_rmse_rf    72   0.8476   0.8474  -0.05%  -0.2486
+                         rhat_f_median   168   1.0902   1.0892 -0.0010  -1.0513
+                    rhat_f_test_median   168   1.1218   1.1233 +0.0015   1.4113
+                           rhat_leaves   168   1.1448   1.1428 -0.0020  -0.6952
+                              rhat_max   168   1.2868   1.2820 -0.0048  -1.3829
+                            rhat_sigsq    72   1.3481   1.3458 -0.0023  -0.3293
+                                rmse_f    16   0.7888   0.7871  -0.06%  -0.3480
+                  rmse_f_bartmachinecv     4   0.4891   0.4859  +0.12%   0.1653
+                      secs_bartmachine   168   1.9961   1.1195 -45.18% -31.2448
+                    secs_bartmachinecv    12  27.9142  21.3161 -34.06%  -6.0146
+              share_f_geweke_over_1.96   168   0.6705   0.6660 -0.0045  -1.5460
+                share_f_rhat_over_1.01   168   0.7193   0.7198 +0.0006   0.2481
+         share_f_test_geweke_over_1.96   168   0.6883   0.6872 -0.0011  -0.3562
+           share_f_test_rhat_over_1.01   168   0.7435   0.7438 +0.0003   0.1327
+                              width_ci    16   3.8221   3.8150  -0.17%  -2.0115
+                width_ci_bartmachinecv     4   2.2802   2.2307  -0.85%  -0.5277
+                            width_ci_p    32   0.4084   0.4084  +0.01%   0.1384
+                              width_pi    16   4.9876   4.9787  -0.18%  -2.0106
+                width_pi_bartmachinecv     4   3.5247   3.4870  -0.69%  -1.1923
 
 sbc: share of extreme ranks (0.200 expected) 0.218 old, 0.219 new

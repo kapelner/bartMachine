@@ -34,13 +34,12 @@
 #include <utility>
 #include <vector>
 
+#include "bart_types.h"
+
 namespace bart {
 
 using ArrayMap = Eigen::Map<Eigen::ArrayXd>;
 using ConstArrayMap = Eigen::Map<const Eigen::ArrayXd>;
-
-constexpr double NaN = std::numeric_limits<double>::quiet_NaN();
-constexpr double INF = std::numeric_limits<double>::infinity();
 
 }  // namespace bart
 

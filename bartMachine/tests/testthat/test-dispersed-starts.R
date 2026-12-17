@@ -17,7 +17,7 @@ dispersed_data <- function(classification = FALSE, missing = FALSE) {
 
 dispersed_fit <- function(cores, classification = FALSE, missing = FALSE, ...) {
   d <- dispersed_data(classification, missing)
-  args <- list(X = d$X, y = d$y, num_trees = 10, num_burn_in = 20, num_iterations_after_burn_in = 61,
+  args <- list(X = d$X, y = d$y, num_trees = 10, num_burn_in = 20, num_samples = 61,
                seed = BART_TESTS$seed, verbose = FALSE)
   if (missing) {
     args$use_missing_data <- TRUE
@@ -90,7 +90,7 @@ test_that("with dispersed_starts, a seed and num_chains, results are identical f
 
 test_that("the starting trees are drawn from the tree prior", {
   for (classification in c(FALSE, TRUE)) {
-    m <- dispersed_fit(2, classification, num_trees = 50, num_burn_in = 0, num_iterations_after_burn_in = 20,
+    m <- dispersed_fit(2, classification, num_trees = 50, num_burn_in = 0, num_samples = 20,
                        num_chains = 2, dispersed_starts = TRUE)
     expect_true(m$dispersed_starts)
     depths <- bartMachine:::get_tree_depths(m)
@@ -110,21 +110,21 @@ test_that("the starting trees are drawn from the tree prior", {
     expect_true(all(is.finite(if (classification) m$p_hat_train else m$y_hat_train)))
   }
   # alpha = 0: every node stays a leaf
-  m <- dispersed_fit(1, num_burn_in = 0, num_iterations_after_burn_in = 5, alpha = 0, dispersed_starts = TRUE)
+  m <- dispersed_fit(1, num_burn_in = 0, num_samples = 5, alpha = 0, dispersed_starts = TRUE)
   expect_true(all(bartMachine:::get_tree_depths(m)[1, ] == 0))
   # alpha = 1 and beta = 0: every node splits until it cannot, i.e. one leaf per observation (the x's have no ties)
-  m <- dispersed_fit(1, num_trees = 3, num_burn_in = 0, num_iterations_after_burn_in = 5, alpha = 1, beta = 0,
+  m <- dispersed_fit(1, num_trees = 3, num_burn_in = 0, num_samples = 5, alpha = 1, beta = 0,
                      dispersed_starts = TRUE)
   expect_equal(bartMachine:::get_tree_num_nodes_and_leaves(m)[1, ], rep(2 * 80 - 1, 3))
   # the root splits with probability alpha, the proportion of non-stumps is near it
-  m <- dispersed_fit(1, num_trees = 400, num_burn_in = 0, num_iterations_after_burn_in = 5, alpha = 0.5,
+  m <- dispersed_fit(1, num_trees = 400, num_burn_in = 0, num_samples = 5, alpha = 0.5,
                      dispersed_starts = TRUE)
   expect_equal(mean(bartMachine:::get_tree_depths(m)[1, ] > 0), 0.5, tolerance = 0.2)
 })
 
 test_that("the starting trees respect the interaction constraints and the covariate prior", {
   # x1 and x2 may only interact with each other
-  m <- dispersed_fit(1, num_trees = 5, num_burn_in = 0, num_iterations_after_burn_in = 5, alpha = 1, beta = 0,
+  m <- dispersed_fit(1, num_trees = 5, num_burn_in = 0, num_samples = 5, alpha = 1, beta = 0,
                      interaction_constraints = list(c(1, 2)), dispersed_starts = TRUE)
   constrained <- 0 : 1 #the Java indices of x1 and x2
   num_checked <- 0
@@ -142,7 +142,7 @@ test_that("the starting trees respect the interaction constraints and the covari
   }
   expect_gt(num_checked, 0)
   # a covariate prior that strongly favors x3
-  m <- dispersed_fit(1, num_trees = 50, num_burn_in = 0, num_iterations_after_burn_in = 5,
+  m <- dispersed_fit(1, num_trees = 50, num_burn_in = 0, num_samples = 5,
                      cov_prior_vec = c(1, 1, 100), dispersed_starts = TRUE)
   split_vars <- unlist(lapply(starting_trees(m), function(tree) {
     sapply(Filter(function(node) !node$isLeaf, all_nodes(tree)), function(node) node$splitAttributeM)
@@ -157,29 +157,25 @@ test_that("dispersed_starts works with missing data", {
                      one_core)
     expect_true(all(is.finite(one_core$posterior)))
   }
-  m <- dispersed_fit(1, missing = TRUE, num_trees = 50, num_burn_in = 0, num_iterations_after_burn_in = 5,
+  m <- dispersed_fit(1, missing = TRUE, num_trees = 50, num_burn_in = 0, num_samples = 5,
                      dispersed_starts = TRUE)
   expect_gt(mean(bartMachine:::get_tree_depths(m)[1, ] > 0), 0.8)
   d <- dispersed_data(missing = TRUE)
   expect_true(all(is.finite(predict(m, d$X))))
 })
 
-test_that("dispersed_starts is stored, printed, kept by duplicates and validated", {
+test_that("dispersed_starts is stored, printed, kept by refits and validated", {
   m <- cov_reg_model(dispersed_starts = TRUE)
   expect_true(m$dispersed_starts)
   expect_true(any(grepl("Dispersed starting trees ON", capture.output(print(m)), fixed = TRUE)))
-  dup <- bartMachine:::bart_machine_duplicate(m)
-  expect_true(dup$dispersed_starts)
-  # models built before dispersed_starts existed started from stumps
-  m$dispersed_starts <- NULL
-  expect_false(bartMachine:::bart_machine_duplicate(m)$dispersed_starts)
+  expect_true(bartMachine:::refit_settings(m)$dispersed_starts)
   d <- cov_data()
   for (bad in list(NA, "yes", 1, c(TRUE, FALSE), NULL)) {
     expect_error(cov_fit(d$X, d$y, dispersed_starts = bad), "dispersed_starts")
   }
   expect_error(build_bart_machine(d$X, d$y, dispersed_starts = "yes"), "dispersed_starts")
   expect_error(bartMachineCV(d$X, d$y, dispersed_starts = NA), "dispersed_starts")
-  cv <- bartMachineCV(d$X, d$y, num_tree_cvs = 5, k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), k_folds = 2,
-                      dispersed_starts = TRUE, num_burn_in = 5, num_iterations_after_burn_in = 10)
+  cv <- bartMachineCV(d$X, d$y, num_trees_cvs = 5, k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), k_folds = 2,
+                      dispersed_starts = TRUE, num_burn_in = 5, num_samples = 10)
   expect_true(cv$dispersed_starts)
 })

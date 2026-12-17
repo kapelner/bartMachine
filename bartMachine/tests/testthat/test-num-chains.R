@@ -15,7 +15,7 @@ chains_data <- function(classification = FALSE) {
 chains_fit_outputs <- function(cores, classification = FALSE, ...) {
   d <- chains_data(classification)
   with_num_cores(cores, {
-    m <- bartMachine(d$X, d$y, num_trees = 10, num_burn_in = 20, num_iterations_after_burn_in = 61,
+    m <- bartMachine(d$X, d$y, num_trees = 10, num_burn_in = 20, num_samples = 61,
                      seed = BART_TESTS$seed, verbose = FALSE, ...)
     new_X <- d$X[1:7, ]
     out <- list(
@@ -73,8 +73,8 @@ test_that("more chains than cores and fewer chains than cores both work", {
   expect_identical(chains_fit_outputs(4, num_chains = 1)[-1], chains_fit_outputs(1)[-1])
 })
 
-test_that("per-chain diagnostics, printing and duplicates use the number of chains", {
-  m <- with_num_cores(2, cov_reg_model(num_chains = 3, num_iterations_after_burn_in = 12))
+test_that("per-chain diagnostics, printing and refits use the number of chains", {
+  m <- with_num_cores(2, cov_reg_model(num_chains = 3, num_samples = 12))
   expect_equal(m$num_cores, 2)
   expect_equal(m$num_chains, 3)
   expect_false(m$chains_follow_cores)
@@ -88,9 +88,8 @@ test_that("per-chain diagnostics, printing and duplicates use the number of chai
   expect_equal(nlevels(p$layers[[3]]$data$core), 3)
   out <- capture.output(print(m))
   expect_true(any(grepl("on 2 cores, 3 chains, 5 trees", out, fixed = TRUE)))
-  # duplicates (e.g. for variable importance) keep the user's number of chains
-  dup <- with_num_cores(1, bartMachine:::bart_machine_duplicate(m))
-  expect_equal(dup$num_chains, 3)
+  # refits (e.g. for variable importance) keep the user's number of chains
+  expect_equal(with_num_cores(1, bartMachine:::refit_settings(m))$num_chains, 3)
   # models built before num_chains existed have one chain per core
   m$num_chains <- NULL
   expect_equal(bartMachine:::bart_machine_get_num_chains(m), 2)
@@ -101,7 +100,7 @@ test_that("num_chains is validated and passed on by bartMachineCV", {
   expect_error(cov_fit(d$X, d$y, num_chains = 0), "num_chains")
   expect_error(cov_fit(d$X, d$y, num_chains = 1.5), "num_chains")
   expect_error(bartMachineCV(d$X, d$y, num_chains = 0), "num_chains")
-  cv <- bartMachineCV(d$X, d$y, num_tree_cvs = 5, k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), k_folds = 2,
-                      num_chains = 3, num_burn_in = 5, num_iterations_after_burn_in = 10)
+  cv <- bartMachineCV(d$X, d$y, num_trees_cvs = 5, k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), k_folds = 2,
+                      num_chains = 3, num_burn_in = 5, num_samples = 10)
   expect_equal(cv$num_chains, 3)
 })

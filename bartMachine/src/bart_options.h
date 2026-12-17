@@ -1,0 +1,26 @@
+#ifndef BARTMACHINE_OPTIONS_H
+#define BARTMACHINE_OPTIONS_H
+
+#include "bart_core.h"
+
+#include "bart_model.h"
+#include "bart_preprocess.h"
+
+namespace bart {
+
+// The weight of every column of the model matrix in the prior of the split variables when the user gives none: the dummies of a
+// factor share the weight of one predictor. Empty (all equal) without factors.
+std::vector<double> default_weights(const ModelMatrix& matrix);
+
+// The columns of the model matrix that come from a column of the data
+std::vector<int> columns_of(const ModelMatrix& matrix, int data_column);
+
+// What the sampler needs to know, from the options and the model matrix. sample_var_y is left to be set from the data.
+ModelSpec model_spec(const Options& options, const ModelMatrix& matrix, bool classification, int num_threads);
+
+// The quantile that sets the scale of the prior of sigma^2. Throws if it is numerically zero.
+double sigsq_prior_quantile(double nu, double q);
+
+}  // namespace bart
+
+#endif

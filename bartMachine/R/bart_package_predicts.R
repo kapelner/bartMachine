@@ -205,10 +205,11 @@ bart_machine_get_posterior_mean = function(bart_machine, new_data, verbose = TRU
 #' @description
 #' Utility wrapper function for computing out-of-sample metrics for a BART model when the test set outcomes are known.
 #' @param bart_machine An object of class ``bartMachine''.
-#' @param Xtest Data frame for test data containing rows at which predictions are to be made. Colnames should match that of the training data.
-#' @param ytest Actual outcomes for test data.
+#' @param new_data Data frame for test data containing rows at which predictions are to be made. Colnames should match that of the training data.
+#' @param new_y Actual outcomes for test data.
 #' @param prob_rule_class Threshold for classification.
 #' @param verbose If TRUE, prints prediction-related messages.
+#' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
 #' For regression models, a list with the following components is returned:
@@ -255,49 +256,35 @@ bart_machine_get_posterior_mean = function(bart_machine, new_data, verbose = TRU
 #' print(oos_perf$rmse)
 #' }
 #' @export
-bart_predict_for_test_data = function(bart_machine, Xtest, ytest, prob_rule_class = NULL, verbose = TRUE){
+bart_predict_for_test_data = function(bart_machine, new_data, new_y, prob_rule_class = NULL, verbose = TRUE, ...){
+  accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
-  assert_data_frame(Xtest)
-  assert_atomic_vector(ytest)
+  assert_data_frame(new_data)
+  assert_atomic_vector(new_y)
   assert_number(prob_rule_class, lower = 0, upper = 1, null.ok = TRUE)
   assert_flag(verbose)
 
 	check_model(bart_machine)
 	
 	if (bart_machine$pred_type == "regression"){ #regression list
-	  ytest_hat = predict(bart_machine, Xtest, verbose = verbose)
-		n = nrow(Xtest)
-		L2_err = sum((ytest - ytest_hat)^2)
-		
-		list(
-				y_hat = ytest_hat,
-				L1_err = sum(abs(ytest - ytest_hat)),
-				L2_err = L2_err,
-				rmse = sqrt(L2_err / n),
-				e = ytest - ytest_hat
-		)
+	  ytest_hat = predict(bart_machine, new_data, verbose = verbose)
+		errors = bart_errors_cpp(as.numeric(new_y), ytest_hat, FALSE, 0.5)
+		list(y_hat = ytest_hat, L1_err = errors$L1_err, L2_err = errors$L2_err, rmse = errors$rmse, e = new_y - ytest_hat)
 	} else { ##classification list
-	    if (!inherits(ytest, "factor")){
-			stop("ytest must be a factor.")
+	    if (!inherits(new_y, "factor")){
+			stop("new_y must be a factor.")
 		}
-	    if (!all(levels(ytest) %in% bart_machine$y_levels)){
+	    if (!all(levels(new_y) %in% bart_machine$y_levels)){
 			stop("New factor level not seen in training introduced. Please remove.")
 		}
 		
-	    ptest_hat = predict(bart_machine, Xtest, type = "prob", verbose = verbose)
+	    ptest_hat = predict(bart_machine, new_data, type = "prob", verbose = verbose)
 	    ytest_labels = ptest_hat > ifelse(is.null(prob_rule_class), bart_machine$prob_rule_class, prob_rule_class)
 	    ytest_hat = labels_to_y_levels(bart_machine, ytest_labels)
     
-		confusion_matrix = as.data.frame(matrix(NA, nrow = 3, ncol = 3))
-		rownames(confusion_matrix) = c(paste("actual", bart_machine$y_levels), "use errors")
-		colnames(confusion_matrix) = c(paste("predicted", bart_machine$y_levels), "model errors")		
-		confusion_matrix[1 : 2, 1 : 2] = as.integer(table(ytest, ytest_hat)) 
-		confusion_matrix[3, 1] = round(confusion_matrix[2, 1] / (confusion_matrix[1, 1] + confusion_matrix[2, 1]), 3)
-		confusion_matrix[3, 2] = round(confusion_matrix[1, 2] / (confusion_matrix[1, 2] + confusion_matrix[2, 2]), 3)
-		confusion_matrix[1, 3] = round(confusion_matrix[1, 2] / (confusion_matrix[1, 1] + confusion_matrix[1, 2]), 3)
-		confusion_matrix[2, 3] = round(confusion_matrix[2, 1] / (confusion_matrix[2, 1] + confusion_matrix[2, 2]), 3)
-		confusion_matrix[3, 3] = round((confusion_matrix[1, 2] + confusion_matrix[2, 1]) / sum(confusion_matrix[1 : 2, 1 : 2]), 3)
-		
+		errors = bart_errors_cpp(as.numeric(as.character(new_y) == bart_machine$y_levels[1]), ptest_hat, TRUE,
+				if (is.null(prob_rule_class)) bart_machine$prob_rule_class else prob_rule_class)
+		confusion_matrix = as.data.frame(confusion_matrix(errors$counts, bart_machine$y_levels))
 		list(y_hat = ytest_hat, p_hat = ptest_hat, confusion_matrix = confusion_matrix)
 	}
 }
@@ -316,7 +303,7 @@ bart_predict_for_test_data = function(bart_machine, Xtest, ytest, prob_rule_clas
 #' %%  If it is a LIST, use
 #'   \item{y_hat}{Posterior mean estimates. For regression, the estimates have the same units as the response. For classification, the estimates are probabilities.}
 #'   \item{new_data}{The data frame with rows at which the posterior draws are to be generated. Column names should match that of the training data.}
-#'   \item{y_hat_posterior_samples}{The full set of posterior samples of size \code{num_iterations_after_burn_in} for each observation. For regression, the estimates have the same units as the response. For classification, the estimates are probabilities.}
+#'   \item{y_hat_posterior_samples}{The full set of posterior samples of size \code{num_samples} for each observation. For regression, the estimates have the same units as the response. For classification, the estimates are probabilities.}
 #' %% ...
 #'
 #' @seealso
@@ -385,11 +372,12 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = TRUE){
 #' Generates credible intervals for \eqn{\hat{f}(x)} for a specified set of observations.
 #'
 #' @details
-#' This interval is the appropriate quantiles  based on the confidence level, \code{ci_conf}, of the predictions
+#' This interval is the appropriate quantiles  based on the confidence level, \code{conf_level}, of the predictions
 #' for each of the Gibbs samples post-burn in.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param new_data A data frame containing observations at which credible intervals for \eqn{\hat{f}(x)} are to be computed.
-#' @param ci_conf Confidence level for the credible intervals. The default is 95\%.
+#' @param conf_level Confidence level for the credible intervals. The default is 95\%.
+#' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
 #' Returns a matrix of the lower and upper bounds of the credible intervals for each observation in \code{new_data}, with
@@ -421,14 +409,17 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = TRUE){
 #' print(head(cred_int))
 #' }
 #' @export
-calc_credible_intervals = function(bart_machine, new_data, ci_conf = 0.95){
+calc_credible_intervals = function(bart_machine, new_data, conf_level = 0.95, ...){
+  accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
   assert_data_frame(new_data)
-  assert_number(ci_conf, lower = 0, upper = 1)
+  assert_number(conf_level, lower = 0, upper = 1)
 
 	check_model(bart_machine)
-	draws = posterior_draws(bart_machine, prepare_prediction_data(bart_machine, new_data))
-	intervals = bart_credible_intervals_cpp(draws, as.double(ci_conf), as.integer(bart_machine_num_cores()))
+	new_data = prepare_prediction_data(bart_machine, new_data)
+	#NULL if there are too many draws to keep: then the engine evaluates the trees for a few rows at a time
+	draws = posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE)
+	intervals = bart_credible_intervals_cpp(draws, bart_machine$fit$forest, new_data, as.double(conf_level), as.integer(bart_machine_num_cores()))
 	colnames(intervals) = c("ci_lower", "ci_upper")
 	intervals
 }
@@ -446,11 +437,12 @@ calc_credible_intervals = function(bart_machine, new_data, ci_conf = 0.95){
 #' \eqn{\hat{\sigma^2}} estimate of the noise variance. We then sample \code{normal_samples_per_gibbs_sample} times
 #' from a \eqn{N(\hat{y}, \hat{\sigma^2})} random variable to simulate many possible disturbances for that Gibbs sample.
 #' Then, all \code{normal_samples_per_gibbs_sample} times the number of Gibbs sample post burn-in are collected and the
-#' appropriate quantiles are taken based on the confidence level, \code{pi_conf}.
+#' appropriate quantiles are taken based on the confidence level, \code{conf_level}.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param new_data A data frame containing observations at which prediction intervals for \eqn{\hat{y}} are to be computed.
-#' @param pi_conf Confidence level for the prediction intervals. The default is 95\%.
-#' @param num_samples_per_data_point The number of samples taken from the predictive distribution. The default is 1000.
+#' @param conf_level Confidence level for the prediction intervals. The default is 95\%.
+#' @param num_draws_per_row The number of samples taken from the predictive distribution. The default is 1000.
+#' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
 #' Returns a matrix of the lower and upper bounds of the prediction intervals for each observation in \code{new_data},
@@ -487,11 +479,12 @@ calc_credible_intervals = function(bart_machine, new_data, ci_conf = 0.95){
 #' print(head(pred_int))
 #' }
 #' @export
-calc_prediction_intervals = function(bart_machine, new_data, pi_conf = 0.95, num_samples_per_data_point = 1000){
+calc_prediction_intervals = function(bart_machine, new_data, conf_level = 0.95, num_draws_per_row = 1000, ...){
+  accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
   assert_data_frame(new_data)
-  assert_number(pi_conf, lower = 0, upper = 1)
-  assert_int(num_samples_per_data_point, lower = 1)
+  assert_number(conf_level, lower = 0, upper = 1)
+  assert_int(num_draws_per_row, lower = 1)
 
 	check_model(bart_machine)
 	
@@ -499,9 +492,10 @@ calc_prediction_intervals = function(bart_machine, new_data, pi_conf = 0.95, num
 		stop("Prediction intervals are not possible for classification.")
 	}
   
-	draws = posterior_draws(bart_machine, prepare_prediction_data(bart_machine, new_data))
-	intervals = bart_prediction_intervals_cpp(draws, bart_machine$fit$kept_sigsqs, as.double(pi_conf),
-		as.integer(num_samples_per_data_point), bart_machine$engine_settings$seed, as.integer(bart_machine_num_cores()))
+	new_data = prepare_prediction_data(bart_machine, new_data)
+	draws = posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE)
+	intervals = bart_prediction_intervals_cpp(draws, bart_machine$fit$forest, new_data, bart_machine$fit$kept_sigsqs, as.double(conf_level),
+		as.integer(num_draws_per_row), bart_machine$engine_settings$seed, as.integer(bart_machine_num_cores()))
 	colnames(intervals) = c("pi_lower", "pi_upper")
 	intervals
 }

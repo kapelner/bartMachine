@@ -22,7 +22,7 @@ small <- data(200, 10); mid <- data(1000, 10); large <- data(10000, 20); wide <-
 predictor <- fit(mid, num_trees = 200)
 cases <- list(
   fit_n200 = function() fit(small), fit_n1000 = function() fit(mid), fit_n1000_m200 = function() fit(mid, num_trees = 200),
-  fit_n10000 = function() fit(large, num_burn_in = 100, num_iterations_after_burn_in = 100),
+  fit_n10000 = function() fit(large, num_burn_in = 100, num_samples = 100),
   fit_p500 = function() fit(wide), fit_ties = function() fit(ties), fit_class = function() fit(mid, factor(mid$y > 14)),
   predict_n10000 = function() { bartMachine:::clear_prediction_cache(); list(fit = list(forest = predict(predictor, large$X[1:10]))) })
 cases <- cases[grepl(a[2], names(cases))]

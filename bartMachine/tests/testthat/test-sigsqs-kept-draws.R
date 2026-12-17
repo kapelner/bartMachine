@@ -6,7 +6,7 @@
 
 sigsq_model <- function(num_chains, N, num_burn_in = 7) {
   with_num_cores(2, cov_reg_model(num_chains = num_chains, num_burn_in = num_burn_in,
-                                  num_iterations_after_burn_in = N, seed = 1))
+                                  num_samples = N, seed = 1))
 }
 
 #the kept draws taken straight from the whole record: chain 1's iterations num_burn_in, ..., num_burn_in + m - 1
@@ -78,6 +78,6 @@ test_that("prediction intervals draw the noise of each kept sample from its own 
     g <- sample.int(length(s), 20000, replace = TRUE)
     quantile(rnorm(length(g), mu[g], sqrt(s[g])), c(.025, .975))
   }))
-  pi_j <- calc_prediction_intervals(m_fit, X_new, num_samples_per_data_point = 20000)
+  pi_j <- calc_prediction_intervals(m_fit, X_new, num_draws_per_row = 20000)
   expect_equal(unname(pi_j), unname(pi_r), tolerance = 0.05)
 })

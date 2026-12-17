@@ -42,6 +42,11 @@ int main(int argc, char** argv) {
     }
     const bart::LeafFit in{in_leaf.data(), in_value.data(), 9}, out{out_leaf.data(), out_value.data(), 9};
     const bart::LeafFit in4{in_few.data(), in_value.data(), 3}, out4{out_few.data(), out_value.data(), 3};
+    std::vector<std::int16_t> codes(2 * bart::BLOCK);
+    for (std::int16_t& c : codes) {
+      c = static_cast<std::int16_t>(100 * rng.gaussian());
+    }
+    const bart::RankedSplit splits[] = {{0, 0, 3, 0, 4}, {1, 10, 4, 1, 2}};
     using Run = std::function<void(const bart::Kernels&)>;
     const std::vector<std::pair<const char*, Run>> cases = {
         {"sum", [&](const bart::Kernels& k) { sink = sink + k.sum(y.data(), n); }},
@@ -49,9 +54,11 @@ int main(int argc, char** argv) {
         {"sum_of_squares", [&](const bart::Kernels& k) { sink = sink + k.sum_of_squares(y.data(), n); }},
         {"next_residuals, 9 leaves", [&](const bart::Kernels& k) { k.next_residuals(n, y.data(), total.data(), r.data(), in, out); }},
         {"next_residuals, 3 leaves", [&](const bart::Kernels& k) { k.next_residuals(n, y.data(), total.data(), r.data(), in4, out4); }},
-        {"add_fit", [&](const bart::Kernels& k) { k.add_fit(n, total.data(), out); }},
+        {"add_fit, 3 leaves", [&](const bart::Kernels& k) { k.add_fit(n, total.data(), out4); }},
+        {"add_fit, 9 leaves", [&](const bart::Kernels& k) { k.add_fit(n, total.data(), out); }},
         {"split_block", [&](const bart::Kernels& k) { for (int b = 0; b < n; b += bart::BLOCK) { x[b % 64] += 1e-9; k.split_block(x.data(), 0.1, false, mask.data(), left.data(), right.data()); } }},
-        {"add_block", [&](const bart::Kernels& k) { for (int b = 0; b < n; b += bart::BLOCK) k.add_block(sums.data(), 1e-9, mask.data()); }}};
+        {"add_block", [&](const bart::Kernels& k) { for (int b = 0; b < n; b += bart::BLOCK) k.add_block(sums.data(), 1e-9, mask.data()); }},
+        {"add_ranked_tree, 3 leaves", [&](const bart::Kernels& k) { for (int b = 0; b < n; b += bart::BLOCK) k.add_ranked_tree(splits, 2, out_value.data(), 3, codes.data(), sums.data()); }}};
     for (const auto& c : cases) {
       std::printf("n %6d  %-26s", n, c.first);
       double scalar = 0;

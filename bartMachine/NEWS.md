@@ -1,3 +1,78 @@
+# bartMachine 2.1.0
+
+Everything that is computed is now computed in the C++ engine. The R functions check their arguments, make a call and shape the
+result. The model is the same; several arguments have shorter names. Several errors in what is done with models came to light on the way, all
+of them also in earlier versions.
+
+## Renamed arguments
+
+Arguments that mean the same now have the same name everywhere. **The old names still work, with a warning once per session, until version
+4.0.0, where they become errors.** The components of a model object keep their names (e.g. `bart_machine$num_iterations_after_burn_in`).
+
+| Function | Old name | New name |
+|---|---|---|
+| `bartMachine()`, `bartMachineCV()` | `num_iterations_after_burn_in` | `num_samples` |
+| | `use_missing_data_dummies_as_covars` | `missing_indicators` |
+| | `impute_missingness_with_x_j_bar_for_lm` | `impute_for_lm` |
+| `bartMachineCV()` | `num_tree_cvs` | `num_trees_cvs` |
+| `bart_predict_for_test_data()`, `plot_y_vs_yhat()` | `Xtest`, `ytest` | `new_data`, `new_y` |
+| `calc_credible_intervals()` | `ci_conf` | `conf_level` |
+| `calc_prediction_intervals()` | `pi_conf`, `num_samples_per_data_point` | `conf_level`, `num_draws_per_row` |
+| `plot_y_vs_yhat()` | `interval_confidence_level` | `conf_level` |
+| `get_sigsqs()` | `plot_CI` | `conf_level` |
+| `pd_plot()` | `lower_ci = 0.025, upper_ci = 0.975` | `conf_level = 0.95` |
+| `investigate_var_importance()`, `interaction_investigator()` | `num_replicates_for_avg`, `num_trees_bottleneck` | `num_replicates`, `num_trees` |
+| `var_selection_by_permute()`, `var_selection_by_permute_cv()` | `num_reps_for_avg`, `num_permute_samples`, `num_trees_for_permute` | `num_replicates`, `num_permutations`, `num_trees` |
+| `var_selection_by_permute_cv()` | `num_trees_pred_cv` | `num_trees_final` |
+| `cov_importance_test()`, `linearity_test()` | `num_permutation_samples` | `num_permutations` |
+| `rmse_by_num_trees()` | `tree_list`, `holdout_pctg` | `num_trees`, `holdout_share` |
+
+* In `k_fold_cv()`, `bartMachineCV()`, `linearity_test()` and `rmse_by_num_trees()`, the names of all arguments after the data or the model must be
+  written: `k_fold_cv(X, y, 10)` is an error that asks for `k_folds = 10`. In return, `k` is always the prior's `k`.
+* An argument that does not exist is an error in these functions too, instead of being ignored or passed on.
+* The internal argument `covariates_to_permute` of `bartMachine()` is gone.
+
+## Corrections
+
+* **`cov_importance_test()` without `covariates` (the omnibus test) and `linearity_test()` rejected always for regression**,
+  since 1.4.2: the models of a permuted response were compared with the original response instead of the permuted one. Results
+  of these two tests from versions 1.4.2 to 2.0.0 should be recomputed. Tests of given covariates were not affected by this.
+* `interaction_constraints` were applied to the wrong predictors if the data have factors: the number or name of a column of `X`
+  was used as the position in the matrix in which factors are expanded to dummies and come last. A factor in a constraint now
+  stands for all its dummies.
+* `interaction_investigator()` halved the counts of interactions between two different predictors, relative to those of a predictor
+  with itself, and gave them standard errors that were far too large.
+* With `missing_indicators = TRUE` (before: `use_missing_data_dummies_as_covars`) and factors, the default `cov_prior_vec` gave the weights of the factors' dummies to
+  other columns.
+* The models on permuted data of `cov_importance_test()` have the same number of chains and draws as the model that they are compared with.
+  With few draws the test was biased if the model had several chains.
+* `cov_importance_test()` of several covariates permutes their rows together, as a unit, as the article (Kapelner and Bleich 2016) says. Until now each
+  covariate was permuted by itself, which also broke the relations between the tested covariates. The p-values of such tests change; those of one
+  covariate and of the omnibus test do not change by this.
+* The covariate tests of classification models count permuted models that do equally well. Misclassification errors are often equal, and leaving
+  ties out made a useless predictor next to a useful one significant at 5% in about 14% of the cases.
+* A model built in a forked process (`parallel::mclapply()`) after one was built on several cores no longer waits for ever (2.0.0 only).
+* `pd_plot()` with a column number, or the name of a dummy, changed another column if the data have factors.
+* The fold models of `k_fold_cv()` and `bartMachineCV()` give factors the same prior weight as the final model does.
+
+## New
+
+* `investigate_var_importance()`, `interaction_investigator()`, `rmse_by_num_trees()`, `bartMachineArr()`, `bartMachineCV()`,
+  `var_selection_by_permute_cv()`, and the tests and cross-validation of classification models build all their models in
+  parallel. `bartMachineCV()` runs all folds of all points of its grid together.
+* A model's `seed` makes all of these reproducible, and the random folds of `k_fold_cv()` and `bartMachineCV()`. Without a seed the folds follow
+  `set.seed()` as before.
+* `cov_importance_test()` permutes all columns that belong to a covariate together: the dummies of a factor and of missing values.
+* Long calculations can be stopped with Ctrl+C (Esc in RStudio) within about a tenth of a second, whichever function runs them, and the session goes on.
+* The intervals for very many records no longer need the memory for all posterior draws.
+
+## Changes in results
+
+* With a fixed seed, the functions above and the random folds give other random numbers than 2.0.0. Models and predictions do not change, except
+  in the cases listed under corrections and for differences in the last digits (the estimate of sigma^2 behind its prior is no longer made with
+  `lm()`).
+* The columns `avg_interaction` and `se_interaction` of `interaction_investigator()` are numbers, not text.
+
 # bartMachine 2.0.0
 
 The Java engine is replaced by a C++ engine. **Java, rJava and bartMachineJARs are no longer needed**, and

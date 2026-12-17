@@ -11,7 +11,7 @@ cv_fold_data <- function(n = 150) {
 
 cv_fold_args <- function(d, ...) {
   c(list(d$X, d$y, k_folds = 3, folds_vec = d$folds, num_trees = 20, num_burn_in = 100,
-         num_iterations_after_burn_in = 200, seed = 5), list(...))
+         num_samples = 200, seed = 5), list(...))
 }
 
 test_that("the fold models of a regression respect the interaction constraints", {
@@ -41,8 +41,8 @@ test_that("the fold models of a regression run the number of chains set", {
 
 test_that("bartMachineCV's regression fold models get num_chains and interaction_constraints", {
   d <- cv_fold_data(n = 90)
-  cv_args <- list(d$X, d$y, num_tree_cvs = 20, k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), folds_vec = d$folds,
-                  num_burn_in = 100, num_iterations_after_burn_in = 200, seed = 5, verbose = FALSE)
+  cv_args <- list(d$X, d$y, num_trees_cvs = 20, k_cvs = 2, nu_q_cvs = list(c(3, 0.9)), folds_vec = d$folds,
+                  num_burn_in = 100, num_samples = 200, seed = 5, verbose = FALSE)
   for (extra in list(list(), list(num_chains = 2), list(interaction_constraints = list(1, 2, 3)))) {
     cv <- do.call(bartMachineCV, c(cv_args, extra))
     rmse <- do.call(k_fold_cv, c(cv_fold_args(d, k = 2, nu = 3, q = 0.9), extra))$rmse

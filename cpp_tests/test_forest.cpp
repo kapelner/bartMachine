@@ -58,7 +58,7 @@ TEST_CASE("predictions are the sums of the trees, whatever the number of rows, t
   for (int max_nodes : {1, 3, 15, 61, 63, 65, 301}) {
     const Forest f = random_forest(rng, 5, 7, 3, 0.75, max_nodes);
     CHECK_NOTHROW(f.view().validate(f.a.value.size(), f.a.tree_start.size()));
-    for (int n : {1, 63, 64, 65, 200}) {
+    for (int n : {1, 4, 5, 63, 64, 65, 200, 1499, 1500, 1601}) {  // few and many records are evaluated in other ways
       std::vector<double> x(static_cast<std::size_t>(n) * 3);
       for (double& v : x) {
         v = rng.uniform() < 0.15 ? bart::NaN : rng.uniform() < 0.1 ? f.a.value[0] : rng.gaussian();

@@ -31,7 +31,7 @@ test_that("prediction intervals are correct on a model reloaded in a fresh sessi
     X, y,
     num_trees = 20,
     num_burn_in = 50,
-    num_iterations_after_burn_in = 200,
+    num_samples = 200,
     seed = BART_TESTS$seed,
     verbose = FALSE
   )
@@ -40,7 +40,7 @@ test_that("prediction intervals are correct on a model reloaded in a fresh sessi
   script_path <- tempfile(fileext = ".R")
   on.exit(unlink(c(rds_path, out_path, script_path)), add = TRUE)
   saveRDS(model, rds_path)
-  pi_here <- calc_prediction_intervals(model, model$X[1:10, ], num_samples_per_data_point = 2000)
+  pi_here <- calc_prediction_intervals(model, model$X[1:10, ], num_draws_per_row = 2000)
 
   writeLines(c(
     sprintf(".libPaths(%s)", paste(deparse(.libPaths()), collapse = "")),
@@ -50,7 +50,7 @@ test_that("prediction intervals are correct on a model reloaded in a fresh sessi
     "res <- list(",
     "  pred = predict(mod, new_x, verbose = FALSE),",
     "  ci = calc_credible_intervals(mod, new_x),",
-    "  pi = calc_prediction_intervals(mod, new_x, num_samples_per_data_point = 2000),",
+    "  pi = calc_prediction_intervals(mod, new_x, num_draws_per_row = 2000),",
     "  sigma = mean(sqrt(get_sigsqs(mod)))",
     ")",
     sprintf("saveRDS(res, %s)", deparse(out_path))

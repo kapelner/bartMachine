@@ -42,6 +42,7 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
 | 2.0.0 | SIMD optimization of the C++ engine, after every other item: run-time dispatched kernels with results that do not depend on the instruction set | Yes, same results | Done | Low |
 | 2.0.0 | The other optimizations EDI did that apply to the sampler (aliasing, library calls, allocation, memory layout, opt-in PGO) | Yes, same results | Done | Low |
 | 2.0.0 | C++ tests of the whole core with libFuzzer harnesses and sanitizers, as the last step | Yes, tests only | Done | Low |
+| 2.1.0 | Move as much of the R code as possible into C++; R becomes a thin wrapper | Yes, no model change | Done | Medium |
 
 ## 1.4.5: investigations and options, no change to the model
 
@@ -908,9 +909,9 @@ libFuzzer harnesses for forests, sampler and kernels, and the sanitizers. They f
 and an overflow for responses near the largest double. Both are errors now.
 
 **The calibration study again** (`calibration/versions`)
-- 1.4.5 and 2.0.0 on the same data and folds: eight simulations (20 replicates), the approximate simulation-based calibration and the
-  repository's real datasets. Of 1,607 comparisons 4.0% had p < 0.05 and 0.5% p < 0.01: no difference. Not rerun: the other BART
-  packages, `bartMachineCV` and the downloaded collections, which the monthly CI run covers.
+- 1.4.5 and 2.0.0 on the same data and folds: eight simulations, the approximate simulation-based calibration, the repository's real datasets, the 92
+  datasets of OpenML-CTR23 and PMLB, and `bartMachineCV` on three simulations. Of 3,309 comparisons 3.8% had p < 0.05 and 0.7% p < 0.01: no difference. Not
+  rerun: the other BART packages and the rest of `bartMachineCV`, which the monthly CI run covers.
 
 **The grids of bartMachineCV** (`calibration/cv_grid_study`)
 - 92 runs of 31 problems (a part of the calibration battery: not the large, missing-data and downloaded datasets), up to 88 points each. The
@@ -1056,7 +1057,7 @@ How hard each part is to port, estimated from reading the code:
       no other code uses either package, and list the removals under the breaking changes in NEWS.
 - [x] Remove the JVM code: `java.parameters` handling, `bart_java_errors.R`, the JAR build (`build.xml`), rJava and
       bartMachineJARs in `DESCRIPTION`, and the memory functions that call `Runtime`.
-- [x] [bartMachine only, without `bartMachineCV` and the downloaded collections] Rerun the full calibration study and the speed benchmarks against 2.x before release.
+- [x] [Without the other BART packages, and `bartMachineCV` on three simulations only] Rerun the full calibration study and the speed benchmarks against 2.x before release.
 - [x] [Checked; the emails are drafted but not sent, see ROADMAP.md] **Check the packages that depend on bartMachine** before releasing: a reverse-dependency check with
       revdepcheck (`revdepcheck::revdep_check()`) against 1.4.5, and an email to each maintainer well ahead of the
       CRAN submission. The R API stays the same, but behaviour changes (results for a fixed seed, removed options,
@@ -1234,3 +1235,90 @@ The standalone suite of "Testing and release tooling" above, completed on the fi
       validation and prediction code, arbitrary data (missing values, infinities, ties, constant columns, one record) and
       arbitrary settings given to the sampler, and the SIMD kernels at every length and alignment. Keep a seed corpus.
 - [x] [All run locally; the CI workflow has not run yet] Run the suite under AddressSanitizer / UndefinedBehaviorSanitizer and ThreadSanitizer, with a short fuzzing run, in CI.
+
+## 2.1.0: move the R code into C++, R as a thin wrapper
+
+Done in December 2026, with a wider aim than planned: the core holds everything that is not about R, so that other languages can use it.
+
+### What was done, and where it differs from the plan
+
+- **All loops over fits** are in `src/bart_refits.cpp`. All their models share the threads chain by chain, so few models on many cores keep
+  every core busy. The grid search of `bartMachineCV()` runs all folds of all points together.
+- **Preparation of data** (`bart_preprocess`), **options with their defaults, checks and priors** (`bart_options`), **intervals, partial dependence,
+  interactions and descriptions of nodes** (`bart_summaries`), and, beyond the plan, **R-hat, effective sample sizes, Geweke's z-scores and the errors of
+  predictions** (`bart_diagnostics`) are in C++.
+- What has no random numbers equals 2.0.0: bit for bit for preparation, predictions, intervals, nodes and cross-validation, and to 1e-11 for
+  partial dependence, the diagnostics and the estimate of sigma^2 (other orders of summation). The exceptions are the corrections below.
+- **Every routine can be interrupted** (Ctrl+C): the calling thread asks about every 0.1 seconds, outside the inner loops. `scripts/check_interrupts.py`
+  checks every routine that R can call.
+- **Two interfaces for other languages** (`bindings/README.md`): C++ (`bart.hpp`) and, over it, C (`bart.h`), tested from C, Python's ctypes and
+  pybind11.
+
+**Errors found on the way** (NEWS.md lists them). Each had been there in 1.4.5 or longer, and the comparison of 2.0.0 with 1.4.5 could not show them, as
+both had them:
+- the omnibus test for regression rejected always (since 1.4.2), and so did `linearity_test()`;
+- `interaction_constraints`, `pd_plot()` with column numbers and the default weights with missingness dummies used the wrong columns if there
+  were factors;
+- `interaction_investigator()` halved interactions and had wrong standard errors;
+- covariate tests compared models with several chains to null models with one, which matters with few draws;
+- the covariate tests of classification models did not count ties, so a useless predictor next to a useful one was significant in about 15% of the
+  cases;
+- `cov_importance_test()` of several covariates shuffled each by itself (since the first commit), although the article says that their rows are permuted
+  as a unit;
+- only in 2.0.0: a fit in a forked process after one on several cores never ended.
+The lesson: comparing versions is not enough. `calibration/inference/null_rates.R` now measures the error rates of every test and selection rule
+on data without effects, and `tests/testthat/test-refits.R` has data with factors throughout.
+
+@@PERF@@
+
+### The plan of 2.1.0, as it was in ROADMAP.md
+
+Once the engine is C++, move as much of the R package's logic (about 5,200 lines of R, 1,500 of them plotting) into
+C++ as possible. The goal: each user-facing R function checks its arguments, turns the data frame into a numeric
+matrix, makes one call into C++ and wraps the result in an S3 object or a plot. Why: the loops that refit or
+re-predict many times (cross-validation, permutation tests, variable selection) stop crossing between R and C++ on
+every fit, can reuse the training data already in C++ and can run their fits in parallel; and there is one
+implementation of each computation instead of an R half and an engine half. No model change: the R-level API and
+the `testthat` suite stay as they are.
+
+What moves to C++ (to be confirmed function by function):
+
+- [x] **Loops over fits:** `k_fold_cv`, the grid search in `build_bart_machine_cv` / `bartMachineCV`,
+      `var_selection_by_permute` and `var_selection_by_permute_cv` (the null permutations), `cov_importance_test`
+      (permutation samples), `interaction_investigator` (replicates), `rmse_by_num_trees`, and the model arrays in
+      `bart_arrays.R`. One C++ entry point per loop, with the folds, grids and permutations generated in C++.
+- [x] **Prediction summaries:** posterior means, `calc_credible_intervals` and `calc_prediction_intervals`
+      (quantiles over the posterior matrix, the noise draws for prediction intervals), classification probabilities
+      and labels, and the grid predictions in `pd_plot`. Return only the summaries, not the full posterior matrix,
+      unless the user asks for it (`bart_machine_get_posterior`).
+- [x] **Numeric preprocessing:** building the dummy-variable matrix, the missing-data indicator columns, column-mean
+      / mode imputation (`imputeMatrixByXbarjContinuousOrModalForBinary`) and aligning new data's columns with the
+      training columns (`pre_process_new_data`). The data-frame and factor bookkeeping (column names, levels,
+      character-to-factor) stays in R.
+- [x] **Aggregations over the chain:** variable inclusion counts and proportions (`get_var_counts_over_chain`,
+      `get_var_props_over_chain`), interaction counts, MH acceptance rates, tree depths and node counts, sigma^2
+      draws: computed in C++, returned as finished vectors and matrices.
+- [x] **Node data:** `extract_raw_node_data`, `extract_node_data`, `node_prediction_training_data_indices` and
+      `get_projection_weights` build their data frames in C++ instead of recursive R lists.
+- [x] **`sigsq_est`:** the OLS estimate of sigma^2 for the prior, by a QR in C++ with Eigen
+      (RcppEigen, chosen for the whole package in 2.0.0).
+
+What stays in R:
+
+- Argument checking (checkmate), formula and data-frame handling, factor levels, error messages.
+- S3 methods (`print`, `summary`, `predict`) and the object structure.
+- All plotting (`bart_package_plots.R`, ggplot2): C++ returns the numbers, R draws them.
+- Documentation (roxygen) and examples.
+
+Checks:
+
+- [x] Results that use no randomness (intervals from a given posterior, preprocessing, counts) must equal 2.0.0's
+      exactly. Results that draw permutations, folds or noise in C++ use the engine's RNG instead of R's, so they
+      change for a fixed seed; check them against 2.0.0 in distribution (same seeds, many replicates), and document
+      that the `seed` argument now controls them. These draws use the engine's dqrng streams, like the sampler. Only
+      if a test needs the old R code's exact draws, use EDI's approach for that test (`src/RNG.h`): a standalone
+      port of R's own Mersenne-Twister and Inversion normal generator, seeded once per call from `unif_rand()` or
+      continuing R's `.Random.seed`. If C++ writes `.Random.seed`, call
+      `GetRNGstate()` right after: Rcpp's implicit `RNGScope` otherwise overwrites it with stale state on return.
+- [x] Time the calibration study's CV and variable-selection runs against 2.0.0, single- and multi-core.
+- [x] The full `testthat` suite and `R CMD check` pass unchanged.
