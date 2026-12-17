@@ -4,6 +4,7 @@
 # and leave them out of one push with git push --no-verify.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+python3 scripts/sync_version.py --check
 python3 scripts/check_core_no_rcpp.py
 python3 scripts/check_cpp_safety.py
 python3 scripts/check_thread_determinism.py

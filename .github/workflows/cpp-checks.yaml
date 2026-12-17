@@ -40,6 +40,7 @@ jobs:
       - run: install.packages(c("Rcpp", "RcppEigen", "dqrng", "BH"))
         shell: Rscript {0}
       - run: |
+          python3 scripts/sync_version.py --check
           python3 scripts/check_core_no_rcpp.py
           python3 scripts/check_cpp_safety.py
           python3 scripts/check_thread_determinism.py

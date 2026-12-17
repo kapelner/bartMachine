@@ -3,7 +3,14 @@
 #   cmake -S bindings/c -B build && cmake --build build -j 4 && cmake --install build --prefix <where>
 # cpp_tests/ includes this directory and gives its own build of the core.
 cmake_minimum_required(VERSION 3.18)
-project(bart VERSION 2.1.0 LANGUAGES CXX)
+# the version is that of the R package, from its DESCRIPTION; CMake runs again when that file changes
+set(BART_DESCRIPTION ${CMAKE_CURRENT_SOURCE_DIR}/../../bartMachine/DESCRIPTION)
+file(STRINGS ${BART_DESCRIPTION} BART_VERSION_LINE REGEX "^Version:")
+if(NOT BART_VERSION_LINE MATCHES "^Version: *([0-9]+(\\.[0-9]+)*)")
+  message(FATAL_ERROR "no version in ${BART_DESCRIPTION}")
+endif()
+project(bart VERSION ${CMAKE_MATCH_1} LANGUAGES CXX)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${BART_DESCRIPTION})
 
 if(NOT BART_CORE_TARGET)
   set(CMAKE_CXX_STANDARD 17)

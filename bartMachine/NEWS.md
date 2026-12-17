@@ -1,3 +1,7 @@
+# bartMachine 2.2.0
+
+In development.
+
 # bartMachine 2.1.0
 
 Everything that is computed is now computed in the C++ engine. The R functions check their arguments, make a call and shape the
