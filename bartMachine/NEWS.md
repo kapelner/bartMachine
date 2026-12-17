@@ -1,3 +1,56 @@
+# bartMachine 2.0.0
+
+The Java engine is replaced by a C++ engine. **Java, rJava and bartMachineJARs are no longer needed**, and
+`options(java.parameters = ...)` has no effect. The model is the same: with the random number generator of 1.x, the new
+engine gave the same trees, acceptances, counts, cross-validation and permutation results as the Java engine on 32 models
+that cover all settings, and the fitted values to 15 digits. Only then was the generator changed.
+
+## Breaking changes
+
+* Results for a fixed seed change: every chain draws from its own stream of the xoshiro256++ generator, with ziggurat
+  normals (the generators of the dqrng package). They still do not depend on the number of cores if `num_chains` is set.
+* Models saved by 1.x hold Java objects and cannot be read. Write them to a file with `bart_machine_export()` of version
+  1.4.5 and read that with the new `bart_machine_import()`, which needs no refitting.
+* Interaction constraints apply along the whole path from the root of a tree: a node can be split only on predictors that
+  share one component of `interaction_constraints` with every constrained predictor split on above it. Before, only the
+  split right above a node counted, so with overlapping components such as `list(c(1, 2), c(1, 3))` the predictors 2 and 3
+  could interact through 1. Results change only for models with overlapping components.
+* `calc_credible_intervals()` returns the columns `ci_lower` and `ci_upper`, and `calc_prediction_intervals()` `pi_lower` and
+  `pi_upper`, instead of the names ending in `_bd`.
+* Removed arguments: `replace_missing_data_with_x_j_bar` and `impute_missingness_with_rf_impute` (deprecated in 1.4.5; use
+  `use_missing_data = TRUE`) and `num_rand_samps_in_library` (ignored since 1.4.5). randomForest and missForest are no longer
+  imported.
+* Ignored, with a warning once per session: `use_xoshiro`, `debug_log` and the option `bartMachine.use_gpu`. There is no GPU
+  support in this version.
+* The component `java_bart_machine` of a model is gone. `fit` holds the trees and draws as plain R vectors, and
+  `extract_raw_node_data()` gives the nodes of the trees without the references to Java objects it used to include.
+* `var_selection_by_permute()`, `cov_importance_test()` and `k_fold_cv()` use the number of cores set by
+  `set_bart_machine_num_cores()`, as documented, for regression too. They used all cores of the machine before.
+
+## New features
+
+* Every model can be saved with `saveRDS()` or `save()` and used in later sessions. `serialize` is still accepted but not
+  needed.
+* `node_prediction_training_data_indices()` and `get_projection_weights()` work for every model, without
+  `flush_indices_to_save_RAM = FALSE`.
+* `bart_machine_import()` reads models written by `bart_machine_export()` of this version and of 1.4.5.
+* `change_any_node = TRUE` lets the CHANGE step of the sampler give a new rule to any split node, not only to those above two
+  leaves, as BayesTree and dbarts do. With 1,000 predictors it lowered the RMSE by about 4% together with more CHANGE steps; on
+  eight other datasets it made no difference.
+* `bart_machine_build_info()` reports how the installed package was compiled.
+* Building a model can be interrupted.
+
+## Other changes
+
+* The default grids of `bartMachineCV()` were checked against a wide grid on 31 problems and stay as they are (see
+  `?bartMachineCV`, "The default grids").
+* Faster than 1.4.5 on one core: 1.5-2 times for building a model, 3-6 times for predictions and credible intervals (four
+  datasets, `scripts/speed`). Starting the package takes no time for a Java virtual machine.
+* `bart_machine_upgrade()` returns its argument: there is no old format of models that this version could upgrade.
+* A response with infinite values is an error (1.4.5 failed with a Java exception), and a constant one is an error that says so.
+* `print_tree_illustrations = TRUE` draws the trees of the kept posterior samples with grid graphics.
+* Calling `calc_prediction_intervals()` again on a model with a seed gives the same intervals, not the next random draws.
+
 # bartMachine 1.4.5
 
 ## Results for a fixed seed change

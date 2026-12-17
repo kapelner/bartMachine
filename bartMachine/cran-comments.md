@@ -1,74 +1,48 @@
 ## Submission
 
-bartMachine 1.4.5. This is the last release with the Java engine: bartMachine 2.0.0 will replace it with a C++
-engine and no longer need Java or rJava. This release gives users notice of what 2.0.0 changes and a way to keep
-their saved models.
+bartMachine 2.0.0. The Java engine is replaced by a C++ engine, as announced in 1.4.5. The package no longer needs Java, rJava or
+bartMachineJARs.
 
-Main changes (details in NEWS.md):
+* Imports: Rcpp instead of rJava and bartMachineJARs; randomForest and missForest are no longer needed. LinkingTo: Rcpp,
+  RcppEigen, BH and dqrng. Of dqrng (AGPL-3) only the header `xoshiro.h` is included, which is under CC0 (see inst/COPYRIGHTS).
+* Two reverse dependencies are affected, bartMan and bartXViz (below).
+  <!-- TODO before submission: send the drafts in scripts/revdep/maintainer_notes_2.0.0.md at least two weeks ahead, then add:
+  "Their maintainers were told on DATE, with a fix." -->
+* After this version no package on CRAN uses bartMachineJARs (same maintainer), so it can be archived.
 
-* Correctness fixes to the sampler that intentionally change results for a fixed seed:
-    - the Metropolis-Hastings ratios of the grow, prune and change steps and the tree prior were corrected, so the
-      sampler now targets the BART posterior (on a problem whose posterior can be enumerated, the total variation
-      distance fell from 0.18 to 0.004);
-    - normal and chi-squared draws now come directly from each chain's generator instead of tables pre-drawn in R,
-      which reused values and were shared between models;
-    - the sigma^2 draws now line up with the kept trees, so prediction intervals are slightly narrower (4-6% in one
-      example);
-    - cross-validation and the permutation tests now build their internal models with the model's own settings.
-
-  Accuracy on held-out data is unchanged within MCMC noise. Where a change is not a correctness fix (for example
-  the many speedups and the more accurate chi-squared quantile), results are bit-identical to 1.4.4 for a fixed seed.
-* New features: `num_chains` (independent of the number of cores; seeded fits no longer depend on the core count),
-  `dispersed_starts`, `thin`, `bart_machine_convergence_diagnostics()` (split R-hat, effective sample sizes, Geweke
-  z-scores), `num_cuts` (split values on a grid), `alpha_cvs` and `loss_function` in `bartMachineCV()`, and
-  `bart_machine_export()`, which writes a model to a portable file for 2.0.0 to import. Models saved with
-  `serialize = TRUE` by releases 1.3.4 to 1.4.4 load again.
-* Deprecations, each with a warning: `replace_missing_data_with_x_j_bar` and `impute_missingness_with_rf_impute`
-  (removed in 2.0.0); `num_rand_samps_in_library` (already ignored). `use_xoshiro = TRUE` and
-  `options(bartMachine.use_gpu = FALSE)` warn once that 2.0.0 ignores them. No argument was removed.
-* The Java engine no longer ends the R session on invalid input (a very small `nu` used to crash the JVM or call
-  `System.exit()`); it now gives an R error.
-* R 4.1.0 or later is now required (ggplot2 and randomForest already require it).
-* The vignette is updated to 1.4.5, with every example rerun.
-
-bartMachineJARs is unchanged (1.2.4, already on CRAN); bartMachine requires bartMachineJARs (>= 1.2.4).
+Details are in NEWS.md.
 
 ## Test environments
 
-<!-- TODO: fill in once the checks of the final tree have run -->
+<!-- TODO: fill in the remote ones once they have run on the final tree -->
 
-* Local: Ubuntu 26.04, R-devel: `R CMD check --as-cran`
-* GitHub Actions (`R CMD check --as-cran`):
-  * Ubuntu: R-devel, release, oldrel-1
-  * macOS: R release
-  * Windows: R-devel, release
-  * Ubuntu, R release, with only hard dependencies installed (no Suggests)
-  * Ubuntu, R release, with CRAN incoming feasibility checks enabled
+* Local: Ubuntu, R-devel: `R CMD check --as-cran`; the tests also with AddressSanitizer, UndefinedBehaviorSanitizer and valgrind
+* GitHub Actions (`R CMD check --as-cran`): Ubuntu (R-devel, release, oldrel-1), macOS (release), Windows (R-devel, release),
+  and Ubuntu with only the hard dependencies
 * win-builder: R-devel
 
 ## R CMD check results
 
-<!-- TODO: fill in -->
+Local: 0 errors, 0 warnings, 1 note:
+
+* "Compilation used the following non-portable flag(s): '-march=native'": this flag is in the configuration of the R installation
+  used, not in the package.
+
+<!-- TODO: add the remote results -->
 
 ## Reverse dependencies
 
-<!-- TODO: rerun against 1.4.5 and fill in the table -->
+bartMachine has 7 reverse dependencies on CRAN. Each was checked with `R CMD check` against bartMachine 1.4.5 and this version, and
+every function in them that calls bartMachine was also run directly, as most of their own checks do not reach it.
 
-bartMachine has 7 reverse dependencies on CRAN: bartMan, bartXViz, condvis2, evalITR, MachineShop, SuperLearner and
-vivid. Each was checked with `R CMD check` against both bartMachine 1.4.4 (current CRAN) and this release.
-
-| Package | bartMachine 1.4.4 | bartMachine 1.4.5 |
+| Package | 1.4.5 | 2.0.0 |
 |---|---|---|
-| bartMan | | |
-| bartXViz | | |
-| condvis2 | | |
-| evalITR | | |
-| MachineShop | | |
-| SuperLearner | | |
-| vivid | | |
+| bartMan | 1 ERROR (example of `mdsBart()` with a dbarts model) | the same; `extractTreeData()` fails on 2.0.0 (no check runs it) |
+| bartXViz | OK | OK; `barps()` draws no intervals, as it reads the old column names (no check runs it) |
+| condvis2 | 1 WARNING | the same |
+| evalITR | 1 ERROR, 1 NOTE (vignettes that load a missing data file) | the same |
+| MachineShop | 5 WARNINGs, 5 NOTEs | the same |
+| SuperLearner | 1 ERROR, 1 NOTE (its tests of `method.*`, which do not use bartMachine) | the same |
+| vivid | OK | OK |
 
-As for 1.4.4, most of these packages' own checks do not run bartMachine (examples in `\dontrun`, or tests gated or
-commented out), so every function in them that calls bartMachine should also be run directly under both versions.
-The revdep-check workflow does these direct runs (its "direct" job, `scripts/revdep/direct_checks.R`) and compares
-them in its summary.
-No argument they use was removed in 1.4.5; the deprecated imputation arguments still work, with a warning.
+Suggested packages that were not installed were left out of the checks, alike for both versions.

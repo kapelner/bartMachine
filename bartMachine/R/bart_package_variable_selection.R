@@ -81,17 +81,19 @@ var_selection_by_permute = function(bart_machine, num_reps_for_avg = 10, num_per
   assert_number(bottom_margin, lower = 0)
   assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
+	need_training_data(bart_machine, "var_selection_by_permute()")
 
 	permute_mat = matrix(NA, nrow = num_permute_samples, ncol = bart_machine$p) ##set up permute mat
 	colnames(permute_mat) = bart_machine$training_data_features_with_missing_features
 
 	if (bart_machine$pred_type == "regression") {
-		# Java path: builds all numRepsForAvg + numPermuteSamples models in parallel
-		raw_mat = bart_java_call(.jcall(bart_machine$java_bart_machine, "[[D", "runVarImportancePermutations",
-				as.integer(num_reps_for_avg), as.integer(num_permute_samples),
-				as.integer(num_trees_for_permute), "splits", permutation_builds_estimate_mse(bart_machine),
-				isTRUE(bart_machine$impute_missingness_with_x_j_bar_for_lm), simplify = TRUE), "running the variable selection permutations")
+		# the engine builds all num_reps_for_avg + num_permute_samples models, one per core at a time
+		settings = permutation_engine_settings(bart_machine, short = TRUE)
+		settings$num_trees = as.integer(num_trees_for_permute)
+		raw_mat = bart_permuted_inclusion_cpp(training_predictors(bart_machine), as.numeric(bart_machine$y), settings,
+				as.integer(num_reps_for_avg), as.integer(num_permute_samples), FALSE, permutation_builds_estimate_mse(bart_machine),
+				isTRUE(bart_machine$impute_missingness_with_x_j_bar_for_lm), as.integer(bart_machine_num_cores()))
 		# raw_mat is (num_permute_samples+1) x p; row 1 = avg props, rows 2..end = permutations
 		var_true_props_avg = raw_mat[1, ]
 		names(var_true_props_avg) = bart_machine$training_data_features_with_missing_features
@@ -366,7 +368,8 @@ var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NU
   assert_int(num_trees_pred_cv, lower = 1)
   assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
+	need_training_data(bart_machine, "var_selection_by_permute_cv()")
 	
 	n = bart_machine$n
 	if (k_folds == Inf){ #leave-one-out
@@ -503,10 +506,25 @@ var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NU
 	list(best_method = min_var_selection_method, important_vars_cv = sort(bart_variables_select_obj[[min_var_selection_method]]))
 }
 
-##private: whether the builds on permuted data of the permutation tests of a regression model (run in Java) estimate the
+##private: whether the builds on permuted data of the permutation tests of a regression model (run in the engine) estimate the
 ##prior on the error variance from the MSE of an OLS fit to their data, as build_bart_machine (and thus
 ##bart_machine_duplicate) would with this model's settings: if s_sq_y is "mse" and no sig_sq_est was given. Otherwise
 ##every build uses the model's own estimate, which a permutation does not change.
 permutation_builds_estimate_mse = function(bart_machine){
 	identical(bart_machine$s_sq_y, "mse") && !isTRUE(bart_machine$sig_sq_est_given)
+}
+
+##private: the engine settings of the models that the permutation tests and k_fold_cv build from a model of the user's: the
+##model's own, with one chain unless the number of chains is to be kept. The permutation tests (short) use at most 250
+##burn-in and at least 100 further iterations.
+permutation_engine_settings = function(bart_machine, one_chain = TRUE, short = FALSE){
+	settings = bart_machine$engine_settings
+	if (one_chain){
+		settings$num_chains = 1L
+	}
+	if (short){
+		settings$num_burn_in = min(settings$num_burn_in, 250L)
+		settings$num_samples = max(settings$num_samples, 100L)
+	}
+	settings
 }

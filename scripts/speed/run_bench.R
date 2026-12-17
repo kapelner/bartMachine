@@ -52,7 +52,7 @@ for (required in c("lib", "label", "round")) {
 reps <- as.integer(opts$reps)
 datasets_dir <- if (is.null(opts$datasets)) file.path(script_dir(), "..", "..", "datasets") else opts$datasets
 
-# The heap must be set before the JVM starts, i.e. before bartMachine is loaded.
+# For versions before 2.0.0, whose engine is in Java (later ones ignore it). It must be set before bartMachine is loaded.
 options(java.parameters = c(paste0("-Xmx", Sys.getenv("BART_SPEED_JAVA_XMX", "2g")), "--add-modules=jdk.incubator.vector"))
 .libPaths(c(normalizePath(opts$lib), .libPaths()))
 suppressPackageStartupMessages(library(bartMachine, lib.loc = normalizePath(opts$lib)))

@@ -126,13 +126,13 @@
   both large sample sizes and high-dimensional data.
   This vignette updates the article published in the \emph{Journal of
   Statistical Software} \citep{bartMachine} to \pkg{bartMachine}
-  version 1.4.5: every example was rerun, and new sections cover
+  version 2.0.0: every example was rerun, and new sections cover
   multiple MCMC chains and convergence diagnostics, interaction
   constraints, reproducibility, saving and exporting models, and
   comparing and using \pkg{bartMachine} with other packages.
 \end{abstract}
 
-\noindent\textbf{Keywords:} Bayesian, machine learning, statistical learning, non-parametric, \proglang{R}, \proglang{Java}.
+\noindent\textbf{Keywords:} Bayesian, machine learning, statistical learning, non-parametric, \proglang{R}, \proglang{C++}.
 
 \noindent\textbf{How to cite:} To cite \pkg{bartMachine} or this vignette, please cite the original article in the \emph{Journal of Statistical Software}, \citet{bartMachine}, \url{https://doi.org/10.18637/jss.v070.i04}. In \proglang{R}, \code{citation("bartMachine")} gives the reference and its BibTeX entry.
 
@@ -140,7 +140,7 @@
 
 Ensemble-of-trees methods have become popular choices for forecasting in both regression and classification problems. Algorithms such as random forests \citep{Breiman2001} and stochastic gradient boosting \citep{Friedman2002} are two well-established and widely employed procedures. Recent advances in ensemble methods include dynamic trees \citep{Taddy2011} and Bayesian additive regression trees \citep[BART;][]{Chipman2010}, which depart from predecessors in that they rely on an underlying Bayesian probability model rather than a pure algorithm. BART has demonstrated substantial promise in a wide variety of simulations and real world applications such as predicting avalanches on mountain roads \citep{Blattenberger2014}, predicting how transcription factors interact with DNA \citep{Zhou2008} and predicting movie box office revenues \citep{Eliashberg2010}. This paper introduces \pkg{bartMachine} \citep{bartMachine}, a new \proglang{R} \citep{Rlang} package available from the Comprehensive \proglang{R} Archive Network (CRAN) at \url{https://CRAN.R-project.org/package=bartMachine} that significantly expands the capabilities of using BART for data analysis. 
 
-The goal of \pkg{bartMachine} is to provide a fast, easy-to-use, visualization-rich machine learning package for \proglang{R} users. Our implementation of BART is in \proglang{Java} (version 21 or later is required since \pkg{bartMachine} 1.4) and is integrated into \proglang{R} via \pkg{rJava} \citep{rJava}. Our algorithm is fast and parallelized, allowing computation on as many cores as desired. Not only is the model construction itself parallelized, but the additional features such as prediction, variable selection, and many others can be divided across cores as well.  
+The goal of \pkg{bartMachine} is to provide a fast, easy-to-use, visualization-rich machine learning package for \proglang{R} users. Our implementation of BART is in \proglang{C++} (until version 1.4.5 it was in \proglang{Java}) and is integrated into \proglang{R} via \pkg{Rcpp} \citep{Rcpp}. Our algorithm is fast and parallelized, allowing computation on as many cores as desired. Not only is the model construction itself parallelized, but the additional features such as prediction, variable selection, and many others can be divided across cores as well.  
 
 Additionally, we include a variety of expanded and new features. We implement the ability to save trees in memory and provide convenience functions for prediction on test data as well as the ability to save models across \proglang{R} sessions. We also include plotting functions for both posterior credible and predictive intervals and plots for visually inspecting the convergence of BART's MCMC chain. We expand variable importance exploration to include permutation tests and interaction detection. We implement recently developed features for BART including a formal approach to variable selection and the ability to incorporate prior information for covariates \citep{Bleich2014}. We also implement the strategy found in \citet{Kapelner2013} to incorporate missing data during training and handle missingness during prediction.
 
@@ -149,17 +149,18 @@ Section~\ref{subsec:whats_new} summarizes what has changed since the original pu
 
 \subsection{Changes since the Original Publication}\label{subsec:whats_new}
 
-This vignette was first published as \citet{bartMachine}, describing version 1.2.1. All of the examples below were rerun with version 1.4.5, so their output and figures differ from the published article: partly because of Monte Carlo variation, and partly because of the changes listed here. The package's \code{NEWS.md} file has the full record.
+This vignette was first published as \citet{bartMachine}, describing version 1.2.1. All of the examples below were rerun with version 2.0.0, so their output and figures differ from the published article: partly because of Monte Carlo variation, and partly because of the changes listed here. The package's \code{NEWS.md} file has the full record.
 %
 \begin{itemize}
-\item \textbf{Requirements.} \pkg{bartMachine} 1.4 and later requires \proglang{Java} 21 or later, and the \proglang{Java} options must be set \textit{before} the package is loaded (Section~\ref{subsec:computing_parameters}). The package is now under the MIT license.
-\item \textbf{Speed.} The \proglang{Java} engine has been rewritten for speed and memory (the \proglang{Java} Vector API, \pkg{fastutil} collections, in-place tree proposals, running sums and caches). Prediction, cross-validation and the permutation tests of Sections~\ref{subsec:variable_effects} and \ref{subsec:variable_selection_regression} run in parallel in \proglang{Java}. Prediction can optionally run on a graphics processing unit (GPU) through \pkg{TornadoVM} \citep{Fumero2019} (Section~\ref{subsec:gpu}).
+\item \textbf{A new engine.} Version 2.0.0 replaces the \proglang{Java} engine with one in \proglang{C++}. \proglang{Java}, \pkg{rJava} and the \proglang{Java} options are no longer needed, and options that are still set have no effect. The model is the same: before its random number generator was replaced, the new engine reproduced the trees of the \proglang{Java} engine exactly, on 32 models that cover all settings. The package is now under the MIT license.
+\item \textbf{Speed.} The engine has been rewritten for speed and memory (Section~\ref{subsec:speed_and_parallelization}). Prediction, cross-validation and the permutation tests of Sections~\ref{subsec:variable_effects} and \ref{subsec:variable_selection_regression} run in parallel.
 \item \textbf{Several MCMC chains and convergence diagnostics.} The number of chains, \code{num\_chains}, no longer has to equal the number of cores, and chains can start from trees drawn from the prior (\code{dispersed\_starts = TRUE}). The new function \code{bart\_machine\_convergence\_diagnostics} reports the split $\hat{R}$, the bulk and tail effective sample sizes \citep{Vehtari2021} and Geweke's \citeyearpar{Geweke1992} $z$-scores, and \code{print} and \code{summary} show the $\hat{R}$ of $\sigsq$ (Section~\ref{subsec:chains}).
-\item \textbf{Reproducibility.} The \code{seed} argument makes a model reproducible on any number of cores. Each chain has its own random number generator, and normal and gamma variates are drawn directly instead of from tables pre-drawn in \proglang{R} (so seeded results differ from earlier versions; Section~\ref{subsec:reproducibility}).
-\item \textbf{Interaction constraints.} \code{interaction\_constraints} restricts which predictors may interact (Section~\ref{subsec:interaction_constraints}).
+\item \textbf{Reproducibility.} The \code{seed} argument makes a model reproducible on any number of cores. Each chain has its own random number generator, and normal and gamma variates are drawn directly instead of from tables pre-drawn in \proglang{R} (so seeded results differ between versions; Section~\ref{subsec:reproducibility}).
+\item \textbf{Interaction constraints.} \code{interaction\_constraints} restricts which predictors may interact, along the whole path from the root of a tree to a leaf since version 2.0.0 (Section~\ref{subsec:interaction_constraints}).
 \item \textbf{Cross-validation.} For classification, \code{bartMachineCV} chooses hyperparameters by the out-of-fold Brier score by default (\code{loss\_function}), with a new default grid for $k$, and \code{k\_fold\_cv} also reports the Brier score and log loss. The tree prior's $\alpha$ can be cross-validated (\code{alpha\_cvs}, Section~\ref{subsec:model_building}). For regression, the fold models now use the same prior on $\sigsq$ as the final model.
-\item \textbf{Sampler options.} Chains can be thinned (\code{thin}, Section~\ref{subsec:chains}), and split values can be drawn from an evenly spaced grid (\code{num\_cuts}, Section~\ref{subsec:num_cuts}).
-\item \textbf{Saving models.} Models saved with \code{serialize = TRUE} by earlier versions (1.3.4 and later) load in the current version, and \code{bart\_machine\_upgrade} converts them once. \code{bart\_machine\_export} writes a model to a portable file of plain \proglang{R} objects (Section~\ref{subsec:persistence}).
+\item \textbf{Sampler options.} Chains can be thinned (\code{thin}, Section~\ref{subsec:chains}), and split values can be drawn from an evenly spaced grid (\code{num\_cuts}, Section~\ref{subsec:num_cuts}). With \code{change\_any\_node = TRUE}, the change proposal can alter any split of a tree (Appendix~\ref{app:implementation}).
+\item \textbf{Saving models.} Every model can be saved with \code{saveRDS} and used in a later session. \code{bart\_machine\_export} writes a model to a portable file of plain \proglang{R} objects, and \code{bart\_machine\_import} reads such files, also those written by version 1.4.5 (Section~\ref{subsec:persistence}).
+\item \textbf{Names of intervals.} Since version 2.0.0, the columns of \code{calc\_credible\_intervals} are called \code{ci\_lower} and \code{ci\_upper}, and those of \code{calc\_prediction\_intervals} \code{pi\_lower} and \code{pi\_upper}.
 \item \textbf{Tree proposals.} In 1.4.5 the Metropolis-Hastings ratios of the grow and prune steps and the tree prior were corrected (Appendix~\ref{app:implementation}): the grow step's leaf count is now the number of terminal nodes it can split, the probability of proposing a grow at a single root node is 1, and a terminal node that cannot be split has prior split probability zero. On a small problem whose posterior over trees can be enumerated, the total variation distance between the sampler's draws and the posterior fell from 0.18 to 0.004, and in an exact simulation-based calibration the share of extreme ranks of $f(\x)$ moved from 0.193 to 0.199 (0.200 expected), removing a small excess spread of the posterior draws.
 \item \textbf{Graphics.} All plots use \pkg{ggplot2}.
 \item \textbf{Interoperability.} Visualization packages can read \pkg{bartMachine} models directly (Section~\ref{sec:interoperability}).
@@ -264,7 +265,7 @@ Upon obtaining a sufficient number of samples from the posterior, inferences can
 
 \section[The bartMachine Package]{The \pkg{bartMachine} Package}\label{sec:package}
 
-The package \pkg{bartMachine} provides a novel implementation of Bayesian additive regression trees in \proglang{R}. Our implementation is parallelized at the MCMC iteration level during prediction.  Additionally, the interface with \pkg{rJava} allows for the entire posterior distribution of tree ensembles to persist throughout the \proglang{R} session, allowing for prediction and other calls to the trees without having to re-run the Gibbs sampler. The \pkg{bartMachine} object can be serialized, thereby persisting across \proglang{R} sessions as well (a feature discussed in Section~\ref{subsec:persistence}). Section~\ref{sec:calibration} reports its predictive accuracy on many datasets.
+The package \pkg{bartMachine} provides a novel implementation of Bayesian additive regression trees in \proglang{R}. Our implementation is parallelized at the MCMC iteration level during prediction.  Additionally, the model object holds the entire posterior distribution of tree ensembles, allowing for prediction and other calls to the trees without having to re-run the Gibbs sampler. The object can be saved like any other \proglang{R} object, thereby persisting across \proglang{R} sessions as well (a feature discussed in Section~\ref{subsec:persistence}). Section~\ref{sec:calibration} reports its predictive accuracy on many datasets.
 
 \subsection{Speed Improvements and Parallelization}\label{subsec:speed_and_parallelization}
 
@@ -320,18 +321,19 @@ Additionally, we take advantage of a number of additional computational shortcut
   and no longer require computing the sum of the responses squared.
 \end{enumerate}
 %
-Version 1.4 and later add many more optimizations: the \proglang{Java}
-Vector API for the inner loops (which is why the module
-\code{jdk.incubator.vector} must be enabled, Section~\ref{subsec:computing_parameters}),
-candidate split values found from ranks computed once per chain, a tree
-proposal made on the tree itself and undone if rejected (instead of on
-a copy), the in-sample fit accumulated during sampling, a cache that
-lets \code{predict}, \code{calc\_credible\_intervals},
-\code{calc\_prediction\_intervals} and \code{bart\_machine\_get\_posterior}
-on the same data share one evaluation of the posterior, and data passed
-between \proglang{R} and \proglang{Java} as flat arrays. Prediction can
-also run on a GPU (Section~\ref{subsec:gpu}). The timings in
-Figure~\ref{fig:time_plots} are from the original article (version 1.2.1) and are kept for the record; current
+Versions 1.4 to 2.0.0 add many more optimizations. A tree proposal is
+made on the tree itself and undone if rejected (instead of on a copy).
+Candidate split values are found from ranks computed once per model. The
+running vectors are updated for one tree and prepared for the next in a
+single pass over the data, for which each tree stores the leaf of every
+observation in two bytes. The inner loops use the vector instructions of
+the processor, chosen when the program runs, in a way that gives the same
+results on every processor. Prediction passes blocks of 64 records down a
+tree at a time, and a cache lets \code{predict},
+\code{calc\_credible\_intervals}, \code{calc\_prediction\_intervals} and
+\code{bart\_machine\_get\_posterior} on the same data share one evaluation
+of the posterior. The timings in Figure~\ref{fig:time_plots} are from the
+original article (version 1.2.1) and are kept for the record; current
 versions are considerably faster.
 %
 Figure~\ref{fig:time_plots} displays model creation speeds for
@@ -353,7 +355,6 @@ $1 - L2 / (\sum_{i=1}^{n_{\text{train}}} \squared{y_i - \bar{y}})$ and
 root mean squared error which is defined as
 $\sqrt{L2 / n_{\text{train}}}$.
 
-%R> options(java.parameters = c("-Xmx4g", "--add-modules=jdk.incubator.vector"))
 %R> library(bartMachine)
 %R> library(ggplot2)
 %R> set_bart_machine_num_cores(4)
@@ -446,25 +447,12 @@ We illustrate the package features by using both real and simulated data, focusi
 
 \subsection{Computing Parameters}\label{subsec:computing_parameters}
 
-We first set some computing parameters. In this exploration, we allow
-up to 20GB of RAM for the \proglang{Java} heap\footnote{Note that the maximum
-  amount of memory can be set only \textit{once} at the beginning of
-  the \proglang{R} session (a limitation of \pkg{rJava} since only one
-  \proglang{Java} Virtual Machine can be initiated per \proglang{R} session), but
-  the number of cores can be respecified at any time.} and we set the
-number of computing cores available for use to 4. Since version 1.4,
-the option \code{-{}-add-modules=jdk.incubator.vector} is also required,
-and \code{-XX:+UseZGC} (a low-pause garbage collector) is recommended.
-These options must be set \textit{before} the package is loaded;
-without the vector module, building a model fails with an error such as
-\code{java.lang.NoClassDefFoundError: jdk/incubator/vector/Vector}. On
-loading, \proglang{Java} prints the warning \qu{Using incubator modules:
-jdk.incubator.vector}, which can be ignored.
+We first load the package, which needs no other software, and set the
+number of computing cores available for use to 4. The number of cores can be
+changed at any time.
 %
 \begin{CodeChunk}
 \begin{CodeInput}
-R> options(java.parameters = c("-Xmx20g",
-+    "--add-modules=jdk.incubator.vector", "-XX:+UseZGC"))
 R> library("bartMachine")
 R> set_bart_machine_num_cores(4)
 \end{CodeInput}
@@ -473,31 +461,16 @@ bartMachine now using 4 cores.
 \end{CodeOutput}
 \end{CodeChunk}
 %
-A few further settings help when memory or processor time is short:
-%
-\begin{itemize}
-\item The \proglang{Java} objects of a model are freed only once \proglang{R}
-  garbage collects the model, and \proglang{R}'s garbage collector does not
-  see \proglang{Java}'s memory. So that building many models (for instance in
-  a loop) does not exhaust the heap, \pkg{bartMachine} runs \proglang{R}'s
-  garbage collector before building a model whenever the heap is at least
-  half full. The option \code{bartMachine.gc\_java\_heap\_fraction} (default
-  0.5) sets that fraction: 0 collects before every build and 1 never does.
-\item If a chain (or a parallel prediction, cross-validation or permutation
-  task) runs out of memory inside \proglang{Java}, the package stops with an
-  error that names the failing chain and suggests raising \code{-Xmx}.
-  Turning off \code{mem\_cache\_for\_speed} (Section~\ref{subsec:speed_and_parallelization})
-  also lowers the memory needed for large data.
-\item Even with \code{set\_bart\_machine\_num\_cores(1)}, the \proglang{Java}
-  garbage collector can use several cores, which can overload a machine
-  that runs several \proglang{R} processes with \pkg{bartMachine} at once
-  (e.g., in parallel ensembles). Setting
-  \code{Sys.setenv(JAVA\_TOOL\_OPTIONS = "-XX:ParallelGCThreads=1")}
-  before loading the package (and in every worker process) avoids this.
-\end{itemize}
+The trees of a model are kept in \proglang{R}'s own memory and are freed with
+the model. If memory is short while a model is built from large data,
+turning off \code{mem\_cache\_for\_speed}
+(Section~\ref{subsec:speed_and_parallelization}) lowers what is needed.
+Building a model can be interrupted at any time. When several \proglang{R}
+processes use \pkg{bartMachine} at once (e.g., in parallel ensembles), set
+one core in each of them.
 
 The output in this vignette was produced on a 12-core Linux machine
-with these settings (a 4 GB heap is plenty for these examples), and
+with these settings, and
 the code shown below sets the seeds: the argument \code{seed} for the
 models and \code{set.seed} for the random steps done in \proglang{R}
 (Section~\ref{subsec:reproducibility}).
@@ -554,19 +527,14 @@ R> bart_machine <- bartMachine(X, y, seed = 1)
 \begin{CodeOutput}
 bartMachine initializing with 50 trees...
 ...
-done building BART in 0.4 sec 
-
-burning and aggregating chains from all threads... done
+Iteration 500/500  chain: 4
 evaluating in sample data...done
 \end{CodeOutput}
 \end{CodeChunk}
 %
 The progress of the individual iterations
 of the Gibbs sampler of Equation~\ref{eq:gibbs_sampler} is printed while the
-flag \texttt{verbose} is \code{TRUE} by default (set it to \code{FALSE} to build silently). One can see more debug
-information from the \proglang{Java} program by setting the flag
-\texttt{debug\_log} to \code{TRUE} and the program will print to
-\texttt{unnamed.log} in the current working directory.
+flag \texttt{verbose} is \code{TRUE} by default (set it to \code{FALSE} to build silently).
 
 Below we inspect the model object to query its in-sample performance
 and to be reminded of the input data and model hyperparameters.
@@ -576,23 +544,23 @@ and to be reminded of the input data and model hyperparameters.
 R> bart_machine
 \end{CodeInput}
 \begin{CodeOutput}
-bartMachine v1.4.5 for regression
+bartMachine v2.0.0 for regression
 
 training data size: n = 160 and p = 41 
-built in 3.5 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
+built in 0.3 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
 
 sigsq est for y beforehand: 0.014 
-avg sigsq estimate after burn-in: 0.0076 
-split R-hat for sigsq: 1.277 (4 chains)  > 1.01: the chains disagree, see
+avg sigsq estimate after burn-in: 0.00813 
+split R-hat for sigsq: 1.158 (4 chains)  > 1.01: the chains disagree, see
 bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
- L1 = 7.88 
- L2 = 0.65 
- rmse = 0.06 
- Pseudo-Rsq = 0.979
-p-val for shapiro-wilk test of normality of residuals: 0.01572 
-p-val for zero-mean noise: 0.98881 
+ L1 = 8.38 
+ L2 = 0.72 
+ rmse = 0.07 
+ Pseudo-Rsq = 0.9769
+p-val for shapiro-wilk test of normality of residuals: 0.10516 
+p-val for zero-mean noise: 0.95877 
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -611,13 +579,11 @@ that the chains have not converged to the same distribution
 (Section~\ref{subsec:chains}). We are then given in-sample statistics
 on error in lines 11--14. The pseudo-$R^2$ is calculated via
 $1 - SSE/SST$. Also provided are outputs from tests of the error
-distribution being normal (line 15) and mean centered (line 16). Note
-that the \qu{p-val for shapiro-wilk test of normality of residuals} is
-less than 5\%. Thus we conclude that the noise of
-Equation~\ref{eq:bart} is not normally distributed. Just as when interpreting the results from a linear
-model, non-normality implies we should be circumspect concerning
-\pkg{bartMachine} output that relies on this distributional assumption
-such as the credible and prediction intervals of
+distribution being normal (line 15) and mean centered (line 16). Here
+neither is rejected at the 5\% level. Just as when interpreting the
+results from a linear model, non-normal residuals would imply that we
+should be circumspect concerning \pkg{bartMachine} output that relies on
+this distributional assumption such as the credible and prediction intervals of
 Section~\ref{subsec:credible_and_prediction_intervals}.
 
 We can also obtain out-of-sample statistics to assess level of
@@ -631,16 +597,16 @@ R> k_fold_cv(X, y, k_folds = 10, seed = 1)
 \end{CodeInput}
 \begin{CodeOutput}
 $L1_err
-[1] 16.31957
+[1] 16.55138
 
 $L2_err
-[1] 2.752574
+[1] 2.857496
 
 $rmse
-[1] 0.1311624
+[1] 0.1336389
 
 $PseudoRsq
-[1] 0.9110752
+[1] 0.9076856
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -649,7 +615,7 @@ above. This function also returns the $\yhat$ predictions as well as
 the vector of the fold indices (which are omitted in the output shown
 above). Any argument of \code{bartMachine} (e.g., \code{num\_trees} or
 \code{seed}) can be passed to \code{k\_fold\_cv}, and the fold models
-are built in parallel in \proglang{Java}. To choose the folds (e.g., to
+are built in parallel. To choose the folds (e.g., to
 keep related observations together or to compare models on the same
 folds), pass the fold number of each observation as \code{folds\_vec};
 \code{bartMachineCV} and \code{var\_selection\_by\_permute\_cv} accept it
@@ -709,7 +675,7 @@ R> bart_machine_cv <- bartMachineCV(X, y, seed = 1, verbose = TRUE)
 \end{CodeInput}
 \begin{CodeOutput}
 ...
-  bartMachine CV win: k: 2 nu, q: 10, 0.75 m: 200 
+  bartMachine CV win: k: 2 nu, q: 10, 0.75 m: 50 
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -719,17 +685,17 @@ cross-validation. The default grid crosses $m \in \braces{50, 200}$,
 $k \in \braces{2, 3, 5}$ and $(\nu, q) \in \braces{(3, 0.90), (3, 0.99), (10, 0.75)}$;
 the out-of-sample error of every grid point is kept in the model's
 \code{cv\_stats}. Here, the cross-validated \pkg{bartMachine} model
-has slightly better in-sample performance (L1 = 7.71, L2 = 0.62 and
-Pseudo-$R^2 = 0.980$) in comparison to the default model (output in
-this section, page~\pageref{code:default_bart_summary}) as well as
-slightly better out-of-sample performance (L1 = 16.02, L2 = 2.59 and
-Pseudo-$R^2 = 0.916$) in comparison to the vanilla BART performance
-above when assessed via:
+has slightly better in-sample performance (L1 = 8.21, L2 = 0.68 and
+Pseudo-$R^2 = 0.978$) in comparison to the default model (output in
+this section, page~\pageref{code:default_bart_summary}) and about the
+same out-of-sample performance (L1 = 16.26, L2 = 2.90 and
+Pseudo-$R^2 = 0.906$) as the default model above, when assessed via the
+code below. On these data the defaults are already good:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
 R> set.seed(1)
-R> k_fold_cv(X, y, k_folds = 10, k = 2, nu = 10, q = 0.75, num_trees = 200,
+R> k_fold_cv(X, y, k_folds = 10, k = 2, nu = 10, q = 0.75, num_trees = 50,
 +    seed = 1)
 \end{CodeInput}
 \end{CodeChunk}
@@ -752,7 +718,7 @@ R> tapply(cv_stats[, "oos_error"], cv_stats[, "alpha"], min)
 \end{CodeInput}
 \begin{CodeOutput}
       0.5      0.95 
-0.1338863 0.1292975 
+0.1320386 0.1296875 
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -767,7 +733,7 @@ number of models built (here 36 grid points instead of 18).
 R> predict(bart_machine_cv, X[1:7, ])
 \end{CodeInput}
 \begin{CodeOutput}
-[1]  9.485957  9.776453  9.810742 10.053172  9.664239  9.700522  9.900246
+[1]  9.486381  9.752650  9.814108 10.055363  9.655157  9.698582  9.890417
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -922,14 +888,14 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk /
 tail ESS; Vehtari et al. 2021)
 4 chains of 250 post burn-in draws each, started from trees drawn from the
 prior
-  sigsq       R-hat 1.405  ESS bulk 9  ESS tail 21  Geweke max|z| 10.40
+  sigsq       R-hat 1.169  ESS bulk 16  ESS tail 110  Geweke max|z| 7.03
               <-- R-hat > 1.01  <-- Geweke |z| > 1.96
-  num_leaves  R-hat 1.537  ESS bulk 7  ESS tail 23  Geweke max|z| 5.53
+  num_leaves  R-hat 1.214  ESS bulk 15  ESS tail 37  Geweke max|z| 5.03
               <-- R-hat > 1.01  <-- Geweke |z| > 1.96
   f(x) at 50 training rows (response scale; 4 chains of 250 draws):
-    R-hat: median 1.356, max 1.827;  ESS bulk: min 6;  ESS tail: min 13
-    50 of 50 rows with R-hat > 1.01: 480 (1.827), 235 (1.824), ...
-    Geweke max|z|: median 4.30, max 12.92;  46 of 50 rows with |z| > 1.96
+    R-hat: median 1.372, max 1.846;  ESS bulk: min 6;  ESS tail: min 12
+    50 of 50 rows with R-hat > 1.01: 11 (1.846), 347 (1.794), ...
+    Geweke max|z|: median 4.73, max 17.61;  48 of 50 rows with |z| > 1.96
 ...
 WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in
 (num_burn_in) or more iterations.
@@ -984,13 +950,13 @@ R> round(diagnostics$diagnostics[1:2, c("rhat", "ess_bulk", "ess_tail")], 2)
 \end{CodeInput}
 \begin{CodeOutput}
   rhat ess_bulk ess_tail
-1 1.12    22.67    59.44
-2 1.16    18.25    54.24
+1 1.11    23.94   212.36
+2 1.03   118.58   461.26
 \end{CodeOutput}
 \end{CodeChunk}
 %
 \noindent The rows are $\sigsq$ and the number of leaves. Their $\hat{R}$
-fell from 1.41 and 1.54 to 1.12 and 1.16, and the effective sample sizes
+fell from 1.17 and 1.21 to 1.11 and 1.03, and the effective sample sizes
 rose, with the same 1,000 draws. The chains still do not agree fully, so
 thinning does not replace a longer burn-in. The element
 \code{converged} of the returned object is \code{TRUE} when no
@@ -1047,16 +1013,16 @@ R> round(calc_credible_intervals(bart_machine_cv, X[100, ],
 +    ci_conf = 0.95), 2)
 \end{CodeInput}
 \begin{CodeOutput}
-     ci_lower_bd ci_upper_bd
-[1,]        8.73        8.99
+     ci_lower ci_upper
+[1,]     8.73     9.01
 \end{CodeOutput}
 \begin{CodeInput}
 R> round(calc_prediction_intervals(bart_machine_cv, X[100, ], 
 +    pi_conf = 0.95), 2)
 \end{CodeInput}
 \begin{CodeOutput}
-     pi_lower_bd pi_upper_bd
-[1,]        8.65        9.08
+     pi_lower pi_upper
+[1,]     8.63     9.08
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1094,13 +1060,13 @@ $f(\x)$, from which any posterior summary can be computed.
 \begin{subfigure}[t]{0.48\textwidth}
                 \centering
                 \includegraphics[width=\linewidth]{plot_y_vs_y_hat_cred_ints_5.png}
-                \caption{Credible intervals for $f(\x)$: 98.0\% empirical coverage, average width 3.54}
+                \caption{Credible intervals for $f(\x)$: 97.5\% empirical coverage, average width 3.48}
                 \label{fig:plot_y_vs_y_hat_with_credible_intervals}
         \end{subfigure}\hfill
 \begin{subfigure}[t]{0.48\textwidth}
                 \centering
                 \includegraphics[width=\linewidth]{plot_y_vs_y_hat_pred_ints_5.png}
-                \caption{Prediction intervals for $y$: 97.0\% empirical coverage, average width 5.67}
+                \caption{Prediction intervals for $y$: 97.5\% empirical coverage, average width 5.64}
                 \label{fig:plot_y_vs_y_hat_with_prediction_intervals}
         \end{subfigure}
         \caption{Fitted values for 200 new observations of the Friedman
@@ -1135,10 +1101,10 @@ R> plot_y_vs_yhat(bart_machine_fr, X_test, y_test,
 \end{CodeChunk}
 %
 Figure~\ref{fig:plot_y_vs_y_hat_with_credible_intervals} shows that the
-95\% credible intervals contain the true $f(\x)$ for 98.0\% of the
+95\% credible intervals contain the true $f(\x)$ for 97.5\% of the
 observations, and
 Figure~\ref{fig:plot_y_vs_y_hat_with_prediction_intervals} that the 95\%
-prediction intervals contain the new response for 97.0\%. (The titles
+prediction intervals contain the new response for 97.5\% too. (The titles
 and axis labels of the figures were edited for clarity.)
 Section~\ref{sec:calibration} reports the coverage over many data sets.
 Without test data, \code{plot\_y\_vs\_yhat} plots the training data.
@@ -1147,14 +1113,14 @@ Without test data, \code{plot\_y\_vs\_yhat} plots the training data.
 \code{num\_chains} or the number of cores is set, a model has a single
 chain, and with the default of 50 trees its credible intervals are too
 narrow. Over 40 simulated data sets of the Friedman function, 95\%
-credible intervals from one chain contained the true $f(\x)$ only 90\% of
-the time for $n = 250$ and 84\% for $n = 1{,}000$. With
+credible intervals from one chain contained the true $f(\x)$ only 89\% of
+the time for $n = 250$ and 85\% for $n = 1{,}000$. With
 \code{num\_chains = 4} and the same total number of posterior draws this
-rose to 96\% and 97\%. One chain explores only part of the posterior, and
+rose to 97\% for both. One chain explores only part of the posterior, and
 the larger the data set, the smaller that part. We therefore recommend
 \code{num\_chains = 4} or more whenever intervals are of interest; the
 chains do not need several cores, although they run faster on them. With
-one chain, prediction intervals also covered somewhat too little (92\% and
+one chain, prediction intervals also covered somewhat too little (91\% and
 94\%, against 96\% and 97\% with four chains).
 
 \subsection{Variable Importance}\label{subsec:variable_importance}
@@ -1205,8 +1171,8 @@ R> vi <- investigate_var_importance(bart_machine_cv, type = "trees",
 R> round(head(vi$avg_var_props, 5), 3)
 \end{CodeInput}
 \begin{CodeOutput}
-     length    city_mpg curb_weight       width  horsepower 
-      0.072       0.068       0.066       0.066       0.062 
+curb_weight       width    city_mpg  horsepower      length 
+      0.082       0.071       0.070       0.058       0.057 
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1261,7 +1227,7 @@ ordinary least squares regression.
 
 At $\alpha = 0.05$, Figure~\ref{fig:cov_test_width} demonstrates an
 insignificant effect of the variable \texttt{width} of car on
-price ($p = 0.96$). Even though \texttt{width} is among the \qu{most
+price ($p = 0.76$). Even though \texttt{width} is among the \qu{most
   important} variables as measured by proportions of splits in the
 posterior sum-of-trees model (Figure~\ref{fig:var_imp_automobile_cc}),
 note that this is largely an easy prediction problem with many
@@ -1272,17 +1238,17 @@ Figure~\ref{fig:cov_test_body_style} shows the
 results of a test of the putatively most important categorical
 variable, \texttt{body style} (which involves permuting the
 categories, then dummifying the levels to preserve the structure of
-the variable). Its effect is not significant either ($p = 0.23$).
-Neither is a test of the ten most important variables
-($p = 0.29$, Figure~\ref{fig:cov_test_top_10}), although it was
-significant in the original article. Since the test statistic is the in-sample Pseudo-$R^2$, which
-is close to 1 for every model here, permuting even ten of the 41
-predictors costs little fit when the remaining ones are strongly
-correlated with them. For the omnibus test,
+the variable). Its effect is not significant either ($p = 0.31$).
+A test of the ten most important variables together is
+($p = 0.01$, Figure~\ref{fig:cov_test_top_10}). The test statistic is the
+in-sample Pseudo-$R^2$, which is close to 1 for every model here, and the
+remaining 31 predictors are strongly correlated with those permuted, so
+the $p$ value of such a test varies from run to run (for factors the test
+draws new random numbers each time, Section~\ref{subsec:reproducibility}). For the omnibus test,
 Figure~\ref{fig:cov_test_omnibus} illustrates an extremely
 statistically significant result ($p < 0.01$), as would be expected.
 The code to run these tests is shown below (output suppressed). The
-permutations run in parallel in \proglang{Java}.
+permutations run in parallel.
 
 %R> cov_test_fig <- function(name, covariates = NULL)
 %R>   fig(name, cat(name, "p =", cov_importance_test(auto_cv, covariates = covariates)$pval, "\n"))
@@ -1395,7 +1361,7 @@ post-burn-in MCMC iterations for
 $\yhat$. Figure~\ref{fig:pdp_horsepower} plots the PDP along with the
 2.5\%ile and the 97.5\%ile for the variable \texttt{horsepower}. By
 varying over most of the range of \texttt{horsepower}, the price is
-predicted to increase by about \$1000, holding all else
+predicted to increase by about \$2,200 (from \$9,500 to \$11,700), holding all else
 constant. Figure~\ref{fig:pdp_stroke} plots the PDP along with the
 2.5\%ile and the 97.5\%ile for the variable \texttt{stroke}. This
 predictor seemed to be relatively unimportant according to
@@ -1440,24 +1406,24 @@ rows omitted (Section~\ref{subsec:model_building}).
 R> bart_machine
 \end{CodeInput}
 \begin{CodeOutput}
-bartMachine v1.4.5 for regression
+bartMachine v2.0.0 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
-built in 1.5 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
+built in 0.4 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
 
 sigsq est for y beforehand: 0.016 
-avg sigsq estimate after burn-in: 0.00864 
-split R-hat for sigsq: 1.332 (4 chains)  > 1.01: the chains disagree, see
+avg sigsq estimate after burn-in: 0.00852 
+split R-hat for sigsq: 1.356 (4 chains)  > 1.01: the chains disagree, see
 bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
- L1 = 10.81 
- L2 = 0.93 
+ L1 = 10.55 
+ L2 = 0.89 
  rmse = 0.07 
- Pseudo-Rsq = 0.9816
-p-val for shapiro-wilk test of normality of residuals: 0.39196 
-p-val for zero-mean noise: 0.96824 
+ Pseudo-Rsq = 0.9823
+p-val for shapiro-wilk test of normality of residuals: 0.45823 
+p-val for zero-mean noise: 0.99943 
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1506,25 +1472,23 @@ R> x_star <- X[20, ]
 R> round(calc_credible_intervals(bart_machine, x_star, ci_conf = 0.95), 2)
 \end{CodeInput}
 \begin{CodeOutput}
-     ci_lower_bd ci_upper_bd
-[1,]        8.65         8.9
+     ci_lower ci_upper
+[1,]     8.64     8.88
 \end{CodeOutput}
 \begin{CodeInput}
 R> is.na(x_star[c("curb_weight", "symboling")]) <- TRUE
 R> round(calc_credible_intervals(bart_machine, x_star, ci_conf = 0.95), 2)
 \end{CodeInput}
 \begin{CodeOutput}
-     ci_lower_bd ci_upper_bd
-[1,]        8.69        9.27
+     ci_lower ci_upper
+[1,]     8.69     9.24
 \end{CodeOutput}
 \end{CodeChunk}
 %
 
-The arguments \code{replace\_missing\_data\_with\_x\_j\_bar} and
-\code{impute\_missingness\_with\_rf\_impute}, which impute missing values
-before the model is built, are deprecated.
-Use \code{use\_missing\_data = TRUE} as above, or impute the data before
-calling \code{bartMachine}.
+To impute missing values instead, do so before calling \code{bartMachine}.
+(The arguments that imputed them, \code{replace\_missing\_data\_with\_x\_j\_bar} and
+\code{impute\_missingness\_with\_rf\_impute}, were removed in version 2.0.0.)
 
 \subsection{Variable Selection}\label{subsec:variable_selection_regression}
 
@@ -1578,24 +1542,24 @@ R> vs <- var_selection_by_permute(bart_machine,
 R> vs$important_vars_local_names
 \end{CodeInput}
 \begin{CodeOutput}
- [1] "curb_weight"            "peak_rpm"               "city_mpg"              
- [4] "engine_size"            "horsepower"             "length"                
- [7] "width"                  "body_style_convertible" "aspiration_turbo"      
-[10] "wheel_drive_rwd"        "engine_type_ohc"        "fuel_system_mpfi"      
+ [1] "horsepower"             "curb_weight"            "engine_size"           
+ [4] "peak_rpm"               "width"                  "city_mpg"              
+ [7] "stroke"                 "body_style_convertible" "wheel_drive_rwd"       
+[10] "engine_type_ohc"        "engine_type_l"         
 \end{CodeOutput}
 \begin{CodeInput}
 R> vs$important_vars_global_max_names
 \end{CodeInput}
 \begin{CodeOutput}
-[1] "curb_weight" "peak_rpm"    "city_mpg"   
+[1] "horsepower"  "curb_weight" "engine_size"
 \end{CodeOutput}
 \begin{CodeInput}
 R> vs$important_vars_global_se_names
 \end{CodeInput}
 \begin{CodeOutput}
-[1] "curb_weight"            "peak_rpm"               "city_mpg"              
-[4] "horsepower"             "width"                  "body_style_convertible"
-[7] "wheel_drive_rwd"        "engine_type_ohc"        "fuel_system_mpfi"      
+[1] "horsepower"             "curb_weight"            "engine_size"           
+[4] "peak_rpm"               "body_style_convertible" "wheel_drive_rwd"       
+[7] "engine_type_ohc"        "engine_type_l"         
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1616,17 +1580,15 @@ $best_method
 [1] "important_vars_local_names"
 
 $important_vars_cv
- [1] "aspiration_turbo"       "body_style_convertible" "city_mpg"              
- [4] "curb_weight"            "engine_size"            "engine_type_l"         
- [7] "engine_type_ohc"        "fuel_system_4bbl"       "fuel_system_mpfi"      
-[10] "horsepower"             "peak_rpm"               "wheel_drive_fwd"       
-[13] "wheel_drive_rwd"        "width"                 
+[1] "body_style_convertible" "bore"                   "curb_weight"           
+[4] "engine_size"            "engine_type_ohc"        "horsepower"            
+[7] "peak_rpm"               "stroke"                 "wheel_drive_rwd"       
 \end{CodeOutput}
 \end{CodeChunk}
 %
 On this dataset, the \qu{best} approach (as defined by out-of-sample
 prediction error) is the ``Local'' procedure. The builds on permuted
-responses run in parallel in \proglang{Java} and use the model's
+responses run in parallel and use the model's
 settings and its prior on $\sigsq$; with a \code{seed}, the selection
 is reproducible.
 
@@ -1702,13 +1664,13 @@ R> bart_machine_informed <- bartMachine(X, y, cov_prior_vec = prior, seed = 1)
 R> bart_predict_for_test_data(bart_machine, Xtest, ytest)$rmse
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 1.825387
+[1] 1.570589
 \end{CodeOutput}
 \begin{CodeInput}
 R> bart_predict_for_test_data(bart_machine_informed, Xtest, ytest)$rmse
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 1.249813
+[1] 1.247462
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1762,8 +1724,8 @@ Figure~\ref{fig:friedman_function_interactions} shows the ten most
 important interactions in the model. The illustration is averaged over
 25 model constructions to obtain stable estimates across many
 posterior modes in the sum-of-trees distribution. Notice that the
-interaction between $\x_1$ and $\x_2$ dominates all other interaction
-terms, as \pkg{bartMachine} is correctly capturing the single true
+interaction between $\x_1$ and $\x_2$ is the most important one and far
+ahead of all others between two different predictors, as \pkg{bartMachine} is correctly capturing the single true
 interaction effect: the $\sin\parens{\pi\x_1\x_2}$ term in
 Equation~\ref{eq:friedman}. Choosing which of these interactions
 \textit{significantly} affect the response is not addressed in this
@@ -1780,10 +1742,12 @@ and plotted (Section~\ref{sec:interoperability}).
 
 Since version 1.2.7, the argument \code{interaction\_constraints}
 restricts which predictors may interact. It is a list of groups of
-predictors (given by column name or index). Below a node that splits
-on a predictor of a group, the child nodes may only split on that
-predictor or on others of its group(s); predictors that belong to no
-group are unconstrained. Since interactions arise from splits along a
+predictors (given by column name or index). Below splits on predictors of
+the groups, a node may only split on a predictor that shares one group with
+all of them; predictors that belong to no group are unconstrained. (Before
+version 2.0.0 only the split right above a node counted, so with the
+overlapping groups $\{1,2\}$ and $\{1,3\}$ the predictors 2 and 3 could
+still interact through 1.) Since interactions arise from splits along a
 path from the root, a group of one predictor makes its effect
 additive. A predictor may appear in several groups. For instance,
 \code{interaction\_constraints = as.list(1:p)} fits a generalized
@@ -1802,13 +1766,13 @@ R> bart_machine_constrained <- bartMachine(X, y,
 R> bart_predict_for_test_data(bart_machine, Xtest, ytest)$rmse
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 1.279354
+[1] 1.255239
 \end{CodeOutput}
 \begin{CodeInput}
 R> bart_predict_for_test_data(bart_machine_constrained, Xtest, ytest)$rmse
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 1.19746
+[1] 1.198431
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1857,18 +1821,18 @@ R> bart_machine_grid <- bartMachine(train$X, train$y, num_cuts = 100,
 R> bart_predict_for_test_data(bart_machine_default, test$X, test$y)$rmse
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 42.40839
+[1] 42.22626
 \end{CodeOutput}
 \begin{CodeInput}
 R> bart_predict_for_test_data(bart_machine_grid, test$X, test$y)$rmse
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 36.96633
+[1] 36.53168
 \end{CodeOutput}
 \end{CodeChunk}
 %
 \noindent Over 20 such data sets (seeds 1 to 20) the grid had the lower
-RMSE in 19 and lowered the average RMSE by 18\%. The RMSE here is
+RMSE in all 20 and lowered the average RMSE by 22\%. The RMSE here is
 dominated by the few extreme observations, however: the median absolute
 error was 3\% \textit{higher} with the grid. For predictors without heavy
 tails we found the grid neutral or slightly worse, so it is not the
@@ -1893,11 +1857,11 @@ R> y_hat_arr <- predict_bartMachineArr(bart_machine_arr, Xtest)
 R> sqrt(mean((y_hat_arr - ytest)^2))
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 1.203865
+[1] 1.22473
 \end{CodeOutput}
 \end{CodeChunk}
 %
-\noindent compared with an RMSE of 1.279 for the single model
+\noindent compared with an RMSE of 1.255 for the single model
 (Section~\ref{subsec:interaction_constraints}), at ten times the cost.
 
 
@@ -1905,16 +1869,14 @@ R> sqrt(mean((y_hat_arr - ytest)^2))
 Sessions]{\pkg{bartMachine} Model Persistence across \proglang{R}
   Sessions}\label{subsec:persistence}
 
-A convenient feature of \pkg{bartMachine} is its ability to
-\qu{serialize} the model. Serialization allows the user to construct
-models and have them persist across \proglang{R} sessions. The cost is
-time during model creation and hard drive space. Thus, the serialize
-feature is defaulted to \qu{off.} We demonstrate the serialize feature
-using the code below (\code{saveRDS} works as well as \code{save.image}):
+A \pkg{bartMachine} model holds its trees and posterior draws as plain
+\proglang{R} vectors. It can therefore be saved like any other \proglang{R}
+object and used in later \proglang{R} sessions (\code{save.image} works as
+well as \code{saveRDS}):
 %
 \begin{CodeChunk}
 \begin{CodeInput}
-R> bart_machine <- bartMachine(X, y, serialize = TRUE, seed = 1)
+R> bart_machine <- bartMachine(X, y, seed = 1)
 R> saveRDS(bart_machine, "bart_demo.rds")
 R> q("no")
 \end{CodeInput}
@@ -1924,77 +1886,29 @@ Start a new \proglang{R} session:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
-R> options(java.parameters = c("-Xmx2g", "--add-modules=jdk.incubator.vector"))
 R> library("bartMachine")
 R> bart_machine <- readRDS("bart_demo.rds")
 R> predict(bart_machine, X[1:4, ])
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 11.539041 22.253802 17.598627  4.954119
+[1] 11.686036 23.123303 17.265304  5.085983
 \end{CodeOutput}
 \end{CodeChunk}
 %
 The training data is the same as in the previous section: $n=500$ and
 $p=10$. For the default \pkg{bartMachine} settings ($m=50$, 250
-burn-in MCMC iterations and 1,000 posterior samples), the serialization
-was almost instant and the \code{.rds} file took 5.2MB.
+burn-in MCMC iterations and 1,000 posterior samples), the \code{.rds}
+file took 2.4MB. (Before version 2.0.0 a model could be saved only
+if it was built with \code{serialize = TRUE}. The argument is still
+accepted but is not needed.)
 
-Note that the package throws an error if the user attempts to make use
-of a \pkg{bartMachine} object in another session which was not
-serialized:
+\textbf{Exporting models.} The function
+\code{bart\_machine\_export} writes a model to a portable \code{.rds} file
+in a documented format, which can be read with \code{readRDS} without
+\pkg{bartMachine}:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
-R> bart_machine <- bartMachine(X, y, seed = 1) #serialize is FALSE here
-R> saveRDS(bart_machine, "bart_demo.rds")
-R> q("no")
-\end{CodeInput}
-\end{CodeChunk}
-%
-Start a new \proglang{R} session:
-%
-\begin{CodeChunk}
-\begin{CodeInput}
-R> options(java.parameters = c("-Xmx2g", "--add-modules=jdk.incubator.vector"))
-R> library("bartMachine")
-R> bart_machine <- readRDS("bart_demo.rds")
-R> predict(bart_machine, X[1:4, ])
-\end{CodeInput}
-\begin{CodeOutput}
-Error in check_serialization(object) : 
-  This bartMachine object was loaded from an R image but was not serialized.
-  Please build bartMachine using the option "serialize = TRUE" next time.
-\end{CodeOutput}
-\end{CodeChunk}
-%
-A model built with \code{serialize = FALSE} can be made saveable during
-the session in which it was built with \code{bart\_machine\_upgrade}:
-\code{saveRDS(bart\_machine\_upgrade(bart\_machine), "bart\_demo.rds")}.
-
-\textbf{Models saved by earlier versions.} Since version 1.4.5,
-models saved with \code{serialize = TRUE} by versions 1.3.4 to 1.4.4
-load in the current version. A model saved by 1.3.4 to 1.4.3 is
-converted for the session when it is first used, with a message, and
-the conversion is used only if it reproduces the fit of the training
-data saved with the model. To avoid converting it in every session,
-convert it once and save it again:
-%
-\begin{CodeChunk}
-\begin{CodeInput}
-R> old_model <- readRDS("model_saved_by_1.4.3.rds")
-R> saveRDS(bart_machine_upgrade(old_model), "model_1.4.5.rds")
-\end{CodeInput}
-\end{CodeChunk}
-%
-\textbf{Exporting models.} Serialized models hold \proglang{Java}
-objects, which only \pkg{bartMachine} can read. The function \code{bart\_machine\_export} writes a
-model to a portable \code{.rds} file of plain \proglang{R} objects
-(no \proglang{Java} references), which can be read with
-\code{readRDS} without \pkg{bartMachine}:
-%
-\begin{CodeChunk}
-\begin{CodeInput}
-R> bart_machine <- bartMachine(X, y, serialize = TRUE, seed = 1)
 R> bart_machine_export(bart_machine, "bart_demo_export.rds")
 R> str(readRDS("bart_demo_export.rds"), max.level = 1)
 \end{CodeInput}
@@ -2010,7 +1924,7 @@ List of 11
  $ trees         :List of 2
  $ samples       :'data.frame':	1000 obs. of  2 variables:
  $ in_sample     :List of 6
- $ settings      :List of 24
+ $ settings      :List of 23
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -2026,16 +1940,36 @@ reads only the exported file
 (\code{system.file("export", "reference\_predictor.R", package =
 "bartMachine")}) and reproduces \code{predict},
 \code{bart\_machine\_get\_posterior} and \code{get\_var\_counts\_over\_chain}
-of the exported model. Here the export took 1.4MB, against 5.2MB for
-the serialized model. The exported file is therefore also a convenient
-way to use the posterior trees outside of \pkg{bartMachine}.
+of the exported model. The exported file is therefore a convenient way to
+use the posterior trees outside of \pkg{bartMachine}.
+
+\textbf{Importing models, and models of earlier versions.} The function
+\code{bart\_machine\_import} makes a model from an exported file without
+refitting. This is also the way to bring models from version 1.x: their
+saved \code{.rds} files hold \proglang{Java} objects, which version 2.0.0
+cannot read. Load such a model in version 1.4.5, export it there, and
+import the file here:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> # in version 1.4.5
+R> bart_machine_export(readRDS("old_model.rds"), "old_model_export.rds")
+R> # in version 2.0.0
+R> bart_machine <- bart_machine_import("old_model_export.rds")
+\end{CodeInput}
+\end{CodeChunk}
+%
+An exported file does not hold the training data. An imported model can
+therefore predict, give intervals and report its trees, but the functions
+that need the training data, such as \code{k\_fold\_cv},
+\code{cov\_importance\_test} and \code{pd\_plot}, stop with an error that
+says so.
 
 \subsection{Reproducibility}\label{subsec:reproducibility}
 
 The argument \code{seed} makes a model reproducible. Each chain has its
-own random number generator (the Mersenne Twister by default, or
-Xoshiro256++ with \code{use\_xoshiro = TRUE}), and chain $c$ is seeded
-with \code{seed} $+ c - 1$. When \code{num\_chains} is set, a seeded
+own stream of the xoshiro256++ random number generator
+\citep{Blackman2021}, started from \code{seed}. When \code{num\_chains} is set, a seeded
 model is identical for any number of cores: its posterior draws,
 predictions, intervals and classification probabilities are the same.
 Without \code{num\_chains}, there is one chain per core, so seeded
@@ -2062,177 +1996,14 @@ Note that \code{seed} does not set \proglang{R}'s seed, which is used
 only by the few steps done in \proglang{R}, such as the random folds of
 \code{k\_fold\_cv} and \code{bartMachineCV} and the imputation by
 \code{rfImpute}; call \code{set.seed} for those. Some functions draw
-new random numbers in \proglang{Java} at every call, and so give
-slightly different results each time whatever the seeds:
-\code{calc\_prediction\_intervals}, and the functions that build the
-model again several times from \proglang{R}, which are
+new random numbers at every call, and so give
+slightly different results each time whatever the seeds. These are the
+functions that build the model again several times from \proglang{R}:
 \code{rmse\_by\_num\_trees}, \code{investigate\_var\_importance},
 \code{interaction\_investigator}, \code{bartMachineArr} and the
 \code{cov\_importance\_test} of a factor or of a classification
-model. Since version 1.4.5,
-normal and gamma variates are drawn directly from each chain's
-generator instead of from tables drawn in \proglang{R} before the
-build, so results for a given seed differ from those of earlier
-versions. (The argument \code{num\_rand\_samps\_in\_library}, which set
-the size of those tables, is deprecated and ignored.)
-
-\subsection{Prediction on a GPU}\label{subsec:gpu}
-
-Prediction passes every record down every tree of every posterior draw,
-which suits a graphics processing unit (GPU). \pkg{bartMachine} can run
-it on one through \pkg{TornadoVM} \citep{Fumero2019, TornadoVM}, which
-compiles \proglang{Java} code for GPUs while the program runs. This is
-optional and takes some setup. Building a model always runs on the CPU, for
-the reasons given in Section~\ref{subsubsec:gpu_training}.
-
-\subsubsection{Installation}
-
-\begin{enumerate}[1.]
-\item Install a \proglang{Java} 21 development kit, the driver of the GPU and \pkg{TornadoVM} for \proglang{Java} 21, with the backend of the device: PTX for NVIDIA devices, OpenCL for AMD, Intel and others, SPIR-V for Intel, or Metal for Apple (experimental).
-\item Set the environment variable \code{TORNADO\_SDK} to the directory of \pkg{TornadoVM}, both where \pkg{bartMachine} is compiled and where \proglang{R} is started.
-\item Get the source code of \pkg{bartMachine} from its repository and compile it with \code{ant clean}. The line \qu{TornadoVM detected at: \ldots} in the output confirms that the GPU code is included; without it, the build has only the CPU code.
-\item Install the result with \code{R CMD INSTALL bartMachine}.
-\end{enumerate}
-%
-The \code{README} of the package has more detail on each step.
-
-\subsubsection{Java Options}
-
-\pkg{TornadoVM} needs many \proglang{Java} options, which depend on its
-version and backend. Its installation lists them in the file
-\code{tornado-argfile}. The following code reads that file and must run in
-a new \proglang{R} session, before the package is loaded:
-%
-\begin{CodeChunk}
-\begin{CodeInput}
-R> argfile <- file.path(Sys.getenv("TORNADO_SDK"), "tornado-argfile")
-R> flags <- trimws(readLines(argfile))
-R> flags <- flags[grepl("^-", flags) &
-+    !grepl("^-server|UseParallelGC|UseZGC|^-Xm", flags)]
-R> flags <- sub("^(--[a-z-]+) ", "\\1=", flags)
-R> bart_jar <- system.file("java", "bart_java.jar", package = "bartMachine")
-R> deps <- system.file("java", c("fastutil-core-8.5.18.jar",
-+    "commons-math-2.1.jar"), package = "bartMachineJARs")
-R> agent <- paste0("-javaagent:", bart_jar, "=",
-+    paste(deps, collapse = .Platform$path.sep))
-R> options(java.parameters = c("-Xmx8g",
-+    "--add-modules=jdk.incubator.vector", flags, agent))
-R> library("bartMachine")
-\end{CodeInput}
-\end{CodeChunk}
-%
-\noindent The first lines drop the options that \proglang{R} cannot pass on
-or that set the memory, and write the others in the form that
-\proglang{R} needs (\code{-{}-option=value}). The option
-\code{-javaagent} lets \pkg{TornadoVM} find the classes of
-\pkg{bartMachine} and of the libraries that it uses.
-
-\subsubsection{Checking That the GPU Is Found}
-
-If anything is missing, \pkg{bartMachine} uses the CPU without an error or
-a message, so check that it found the device:
-%
-\begin{CodeChunk}
-\begin{CodeInput}
-R> rJava::.jfield("bartMachine.GpuPredictorBridge", "Z", "GPU_AVAILABLE")
-\end{CodeInput}
-\begin{CodeOutput}
-[1] TRUE
-\end{CodeOutput}
-\end{CodeChunk}
-%
-\noindent If this is \code{FALSE}, the usual causes are that
-\pkg{bartMachine} was compiled without \pkg{TornadoVM}, that the
-\proglang{Java} options were set after \proglang{Java} had started (any
-package that uses \pkg{rJava} starts it), or that the driver of the device
-is missing. The command \code{tornado -{}-devices} lists the devices that
-\pkg{TornadoVM} itself finds.
-
-\subsubsection{Running Predictions}
-
-The usual functions then use the GPU, for regression and for
-classification and with missing data:
-%
-\begin{CodeChunk}
-\begin{CodeInput}
-R> set.seed(1)
-R> X_new <- data.frame(matrix(runif(50000 * 10), ncol = 10))
-R> bart_machine <- bartMachine(X, y, num_chains = 4, seed = 1)
-R> y_hat <- predict(bart_machine, X_new)
-R> ci <- calc_credible_intervals(bart_machine, X_new)
-\end{CodeInput}
-\end{CodeChunk}
-%
-\noindent To make good use of it:
-%
-\begin{itemize}
-\item Predict many records in one call. The GPU is used only for 1,000 or more records, as the cost of moving the data outweighs the gain for fewer.
-\item Ask only for what is needed. \code{predict} and \code{calc\_credible\_intervals} return a few numbers per record, whereas \code{bart\_machine\_get\_posterior} copies every posterior draw back from the GPU. It uses the CPU if there are more than 200 million draws in total (records times posterior draws), so split such data into batches.
-\item Do not expect a gain for prediction intervals: \code{calc\_prediction\_intervals} always runs on the CPU.
-\end{itemize}
-
-We compared the results of the GPU and the CPU for models of 50 trees and
-1,000 posterior draws and 5,000 new records, on an NVIDIA Quadro T2000 with
-\pkg{TornadoVM} 4.0.2. The largest difference was about $10^{-13}$ for
-regression, with and without missing data, and $10^{-7}$ for the
-probabilities of classification, for which the GPU code uses an
-approximation of the normal distribution function.
-
-\subsubsection{Turning It Off}
-
-The following option makes models use the CPU only. It is read when a
-model is built, so set it before building the model; it does not change
-existing models:
-%
-\begin{CodeChunk}
-\begin{CodeInput}
-R> options(bartMachine.use_gpu = FALSE)
-\end{CodeInput}
-\end{CodeChunk}
-
-\subsubsection{Speed}
-
-Table~\ref{tab:gpu} shows the speedups reported for version 1.4.2 in the
-package's \code{NEWS.md} and \code{README}. They were not measured again
-for this vignette, and they are from a laptop GPU, so other devices can
-differ a lot.
-
-\begin{table}[!htb]
-\centering
-\begin{tabular}{lrr}
-\hline
- & \multicolumn{2}{c}{Times faster than the CPU} \\
-Function & Regression & Classification \\
-\hline
-\code{predict} & $15.2\times$ & $19.9\times$ \\
-\code{calc\_credible\_intervals} & $4.1\times$ & $4.8\times$ \\
-\code{bart\_machine\_get\_posterior} & $2.2\times$ & $2.4\times$ \\
-\hline
-\end{tabular}
-\caption{How many times faster prediction is on a GPU (NVIDIA Quadro T2000) than on a CPU (Intel Core i7, 12 threads): the CPU time divided by the GPU time, so $15.2\times$ means that the GPU took 1/15.2 of the time. As reported for \pkg{bartMachine} 1.4.2: 50,000 records, 50 trees and 1,000 posterior draws.}
-\label{tab:gpu}
-\end{table}
-
-\subsubsection{Why Building a Model Does Not Use the GPU}\label{subsubsec:gpu_training}
-
-A GPU is fast when it does a large amount of identical, independent work
-at once. Prediction is such work, since every record passes down every
-tree independently of the others. The Gibbs sampler that builds the model
-is not. It updates one tree at a time, and each update needs the
-residuals left by the update before it (Section~\ref{subsec:posterior}),
-so the updates of a chain cannot run at the same time. Each update is also
-small: it proposes a change at a single node and then draws the leaf values
-and updates the residuals, a few passes over the data. On one core of the machine used here, building a
-model of 50 trees took about 4 microseconds per tree update for $n = 500$,
-33 for $n = 5{,}000$ and 350 for $n = 50{,}000$. Starting a computation on
-a GPU and moving its data there and back typically takes tens of
-microseconds, which would be repeated for each of the 62,500 updates of a
-default model, so for most data sets a GPU would make building slower.
-What does run in parallel is whole chains, and a CPU with several cores is
-well suited to that (Section~\ref{subsec:chains}). For very large $n$ a GPU
-can help, but only with a sampler designed for it: \citet{Petrillo2024}
-keeps the data on the GPU and restructures the trees and the updates, and
-reports large gains on large data sets. \pkg{bartMachine} does not do this.
+model. Results for a given seed differ between versions 1.4.4, 1.4.5 and
+2.0.0, as each changed how random numbers are drawn.
 
 
 \section[bartMachine Package Features for
@@ -2279,20 +2050,20 @@ R> bart_machine_cv <- bartMachineCV(X, y, seed = 1, verbose = TRUE)
 R> bart_machine_cv
 \end{CodeInput}
 \begin{CodeOutput}
-bartMachine v1.4.5 for classification
+bartMachine v2.0.0 for classification
 
 training data size: n = 332 and p = 7 
-built in 0.4 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
+built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
 
-split R-hat for num leaves: 1.047 (4 chains)  > 1.01: the chains disagree,
+split R-hat for num leaves: 1.039 (4 chains)  > 1.01: the chains disagree,
 see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No        209.00        14.000        0.063
+actual No        210.00        13.000        0.058
 actual Yes        37.00        72.000        0.339
-use errors         0.15         0.163        0.154
+use errors         0.15         0.153        0.151
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -2306,12 +2077,12 @@ R> round(bart_machine_cv$cv_stats[, c("k", "num_trees", "oos_error")], 4)
 \end{CodeInput}
 \begin{CodeOutput}
        k num_trees oos_error
-[1,] 2.0        50    0.1424
-[2,] 2.0       200    0.1443
-[3,] 1.0        50    0.1452
-[4,] 1.0       200    0.1498
-[5,] 0.5        50    0.1561
-[6,] 0.5       200    0.1572
+[1,] 2.0        50    0.1421
+[2,] 1.0        50    0.1439
+[3,] 2.0       200    0.1444
+[4,] 1.0       200    0.1491
+[5,] 0.5       200    0.1596
+[6,] 0.5        50    0.1602
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -2346,24 +2117,24 @@ increases the number of ``Yes'' labels predicted:
 R> bartMachine(X, y, prob_rule_class = 0.7, seed = 1)
 \end{CodeInput}
 \begin{CodeOutput}
-bartMachine v1.4.5 for classification
+bartMachine v2.0.0 for classification
 
 training data size: n = 332 and p = 7 
-built in 0.4 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
+built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
 
-split R-hat for num leaves: 1.047 (4 chains)  > 1.01: the chains disagree,
+split R-hat for num leaves: 1.039 (4 chains)  > 1.01: the chains disagree,
 see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No        173.00        50.000        0.224
-actual Yes        11.00        98.000        0.101
-use errors         0.06         0.338        0.184
+actual No       172.000        51.000        0.229
+actual Yes       12.000        97.000        0.110
+use errors        0.065         0.345        0.190
 \end{CodeOutput}
 \end{CodeChunk}
 %
-This lowers the model error to 10\% for the ``Yes'' class, but at the
+This lowers the model error to 11\% for the ``Yes'' class, but at the
 expense of increasing the error rate for the ``No'' class. We
 encourage the user to cross-validate this rule based on an appropriate
 objective function for the problem at hand.
@@ -2379,18 +2150,18 @@ R> oos_stats$confusion_matrix
 \begin{CodeOutput}
            predicted No predicted Yes model errors
 actual No       202.000        21.000        0.094
-actual Yes       44.000        65.000        0.404
-use errors        0.179         0.244        0.196
+actual Yes       45.000        64.000        0.413
+use errors        0.182         0.247        0.199
 \end{CodeOutput}
 \begin{CodeInput}
 R> oos_stats[c("brier_score", "log_loss")]
 \end{CodeInput}
 \begin{CodeOutput}
 $brier_score
-[1] 0.1437636
+[1] 0.1428247
 
 $log_loss
-[1] 0.4452666
+[1] 0.4426827
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -2407,7 +2178,7 @@ observations:
 R> round(predict(bart_machine_cv, X[1 : 2, ], type = "prob"), 3)
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 0.375 0.904
+[1] 0.400 0.895
 \end{CodeOutput}
 \begin{CodeInput}
 R> predict(bart_machine_cv, X[1:2, ], type = "class")
@@ -2425,9 +2196,9 @@ The $p$
 value is calculated now as the proportion of null samples with
 \textit{lower} misclassification
 error. Figure~\ref{fig:covariate_test_age} illustrates the test
-for the predictor \texttt{age}: there is only weak evidence that it
+for the predictor \texttt{age}: there is evidence that it
 matters in the prediction of \texttt{Diabetes}, controlling for other
-predictors ($p = 0.07$).
+predictors ($p = 0.01$).
 
 %R> data("Pima.te", package = "MASS")
 %R> set.seed(1)
@@ -2477,9 +2248,9 @@ model.
 R> round(calc_credible_intervals(bart_machine_cv, X[1:2, ]), 3)
 \end{CodeInput}
 \begin{CodeOutput}
-     ci_lower_bd ci_upper_bd
-[1,]       0.109       0.708
-[2,]       0.703       0.989
+     ci_lower ci_upper
+[1,]    0.123    0.721
+[2,]    0.704    0.987
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -2601,9 +2372,18 @@ lengths: the median $\hat{R}$ of $\sigsq$ was between 1.17 and 1.25, far
 above 1.01 (Section~\ref{subsec:chains}). \pkg{dbarts} was the fastest
 package, with \pkg{bartMachine} close behind.
 
+\textbf{Version 2.0.0.} The run described here used version 1.4.5. We
+repeated the simulations (20 replicates) and the repository's real data
+sets with versions 1.4.5 and 2.0.0 of \pkg{bartMachine} on the same data.
+The new engine did not change the results: of 1{,}607 comparisons of error,
+coverage, interval width and convergence, 4.0\% had $p < 0.05$ and 0.5\%
+$p < 0.01$, as expected by chance. On one core, version 2.0.0 built
+models 1.5 to 2.0 times faster than 1.4.5, and made predictions 3.2 to 6.0
+times faster, on four data sets with 9 to 1{,}000 predictors.
+
 \textbf{Limitations.} The comparisons in the simulations rest on 10
 replicates per setting, so differences of a few percent should not be
-over-interpreted. The run also used a development version of 1.4.5
+over-interpreted. The run of 1.4.5 also used a development version
 from before the corrections to the tree prior and the
 Metropolis-Hastings ratios (Section~\ref{subsec:whats_new}) and the new
 default grid of \code{bartMachineCV} for classification. The full tables
@@ -2639,11 +2419,11 @@ $\sigsq$ draws of each chain give the values that
 \code{bart\_machine\_convergence\_diagnostics} reports
 (Section~\ref{subsec:chains}). Two visualization packages on CRAN read
 \pkg{bartMachine} models directly, with no conversion: \pkg{bartMan}
-\citep{bartMan} and \pkg{bartXViz} \citep{bartXViz}. Both work with the
-models of the current version, including models with several chains
-(\code{num\_chains}), dispersed starts and serialized models reloaded in
-a new session (they read the model's \proglang{Java} object, so a model
-reloaded from disk must have been built with \code{serialize = TRUE}).
+\citep{bartMan} and \pkg{bartXViz} \citep{bartXViz}. Both work with models
+that have several chains (\code{num\_chains}) or dispersed starts and with
+models reloaded in a new session. \pkg{bartMan} must be a version that
+supports \pkg{bartMachine} 2.0.0, as earlier ones read the \proglang{Java}
+object that models used to have.
 We illustrate both on a small example: $n = 200$ observations of the
 first two terms of the Friedman function with four uniform predictors,
 the last of which is noise, and a model with 20 trees and 300
@@ -2651,8 +2431,6 @@ posterior draws.
 %
 \begin{CodeChunk}
 \begin{CodeInput}
-R> options(java.parameters = c("-Xmx2g",
-+    "--add-modules=jdk.incubator.vector"))
 R> library("bartMachine"); library("bartMan"); library("bartXViz")
 R> set.seed(1)
 R> n <- 200
@@ -2672,8 +2450,7 @@ importance and interactions \textit{with} their posterior uncertainty.
 Its function \code{extractTreeData} reads the trees straight out of the
 \pkg{bartMachine} model into a data frame with one row per node, per
 tree, per posterior draw. It also records which training observations
-fall in each node, which makes it slow for large models (a few minutes
-here).
+fall in each node, which makes it slow for large models.
 %
 \begin{CodeChunk}
 \begin{CodeInput}
@@ -2685,12 +2462,12 @@ R> head(trees$structure[, c("var", "splitValue", "terminal", "leafValue",
 # A tibble: 6 x 6
   var   splitValue terminal leafValue iteration treeNum
   <chr>      <dbl> <lgl>        <dbl>     <dbl>   <dbl>
-1 x1         0.511 FALSE      NA              1       1
-2 x2         0.762 FALSE      NA              1       1
-3 x4         0.314 FALSE      NA              1       1
-4 <NA>      NA     TRUE       -0.0384         1       1
-5 <NA>      NA     TRUE       -0.0123         1       1
-6 <NA>      NA     TRUE        0.107          1       1
+1 x1        0.716  FALSE      NA              1       1
+2 <NA>     NA      TRUE        0.0704         1       1
+3 <NA>     NA      TRUE        0.117          1       1
+4 x4        0.0794 FALSE      NA              1       2
+5 <NA>     NA      TRUE        0.0486         1       2
+6 <NA>     NA      TRUE        0.0329         1       2
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -2707,11 +2484,11 @@ R> vivi <- viviBart(trees, out = "vivi")
 R> vivi$Vimp[, c("variable", "propMean", "lowerQ", "median", "upperQ")]
 \end{CodeInput}
 \begin{CodeOutput}
-   variable   propMean     lowerQ     median    upperQ
-x1       x1 0.27609123 0.25000000 0.27777778 0.2979730
-x2       x2 0.41114012 0.38404977 0.41463415 0.4358974
-x3       x3 0.22362354 0.19444444 0.22222222 0.2500000
-x4       x4 0.08914511 0.05518018 0.08571429 0.1219512
+   variable  propMean    lowerQ    median    upperQ
+x1       x1 0.2985666 0.2578341 0.2963759 0.3333333
+x2       x2 0.3003461 0.2631579 0.2963759 0.3333333
+x3       x3 0.2654822 0.2278802 0.2631579 0.3055556
+x4       x4 0.1356050 0.0952381 0.1351351 0.1753676
 \end{CodeOutput}
 \begin{CodeInput}
 R> vivi$Vint[, c("var", "propMean", "lowerQ", "median", "upperQ")]
@@ -2720,21 +2497,21 @@ R> vivi$Vint[, c("var", "propMean", "lowerQ", "median", "upperQ")]
 # A tibble: 10 x 5
    var   propMean lowerQ median upperQ
    <chr>    <dbl>  <dbl>  <dbl>  <dbl>
- 1 x1:x1  0.0121  0      0      0.0280
- 2 x1:x2  0.280   0.25   0.273  0.308 
- 3 x1:x3  0.0173  0      0      0.0333
- 4 x1:x4  0.0251  0      0.0294 0.0374
- 5 x2:x2  0.124   0.1    0.121  0.147 
- 6 x2:x3  0.0481  0.0270 0.0446 0.0714
- 7 x2:x4  0.0232  0      0.0260 0.0370
- 8 x3:x3  0.0438  0.0331 0.0370 0.0526
- 9 x3:x4  0.0139  0      0      0.0303
-10 x4:x4  0.00531 0      0      0     
+ 1 x1:x1   0.0323 0      0.0290 0.0491
+ 2 x1:x2   0.218  0.179  0.212  0.25  
+ 3 x1:x3   0.0570 0.0333 0.0541 0.0755
+ 4 x1:x4   0.0303 0      0.0312 0.0513
+ 5 x2:x2   0.0337 0      0.0303 0.0556
+ 6 x2:x3   0.0663 0.0357 0.0625 0.0839
+ 7 x2:x4   0.0280 0      0.0263 0.0404
+ 8 x3:x3   0.0370 0      0.0318 0.0588
+ 9 x3:x4   0.0429 0      0.0357 0.0645
+10 x4:x4   0.0124 0      0      0.0278
 \end{CodeOutput}
 \end{CodeChunk}
 %
 \noindent The only interaction in the data generating process, between
-\code{x1} and \code{x2}, accounts for 28\% of the interacting splits,
+\code{x1} and \code{x2}, accounts for 22\% of the interacting splits,
 with a posterior interval (25\% to 75\% quantiles over the draws) far
 from the others. The figures are made by:
 %
@@ -2861,16 +2638,10 @@ versions and their order are a plan and may change; the file
 current state. New models will be optional: unless they are turned on, the
 package will keep fitting the model described in this article.
 
-\textbf{A new engine (2.0.0 and 2.1.0).} Version 2.0.0 replaces the
-\proglang{Java} engine with one in \proglang{C++}, so that neither
-\proglang{Java} nor its options are needed, and 2.1.0 moves most of the
+\textbf{More of the package in \proglang{C++} (2.1.0).} The engine is in
+\proglang{C++} since version 2.0.0, and 2.1.0 moves most of the
 \proglang{R} code into it as well. The functions described here stay the
-same. Two things will be lost. GPU prediction
-(Section~\ref{subsec:gpu}) is removed until it returns in version 3.1.0,
-as described below. Serialized models of version 1.x cannot be
-read, so models to keep should be saved with \code{bart\_machine\_export}
-(Section~\ref{subsec:persistence}), from which 2.0.0 is planned to import
-them.
+same.
 
 \textbf{More types of responses and questions (2.2.0 and 2.3.0).} Several
 extensions can be built on the models that exist today:
@@ -2915,19 +2686,33 @@ themselves: log-linear trees for counts and for many classes
 \citep{Deshpande2025}, and, as a research project, soft splits
 \citep{Linero2018soft}, which suit smooth functions better.
 
-\textbf{GPUs of all major vendors (3.1.0).} GPU prediction returns, written
-in \proglang{C++} instead of through \pkg{TornadoVM}, with the aim of
+\textbf{GPUs of all major vendors (3.1.0).} Prediction passes every record
+down every tree of every posterior draw, which suits a graphics processing
+unit (GPU). Version 1.4 could run it on one through \pkg{TornadoVM}
+\citep{Fumero2019}, which went with the \proglang{Java} engine. GPU
+prediction will return, written in \proglang{C++}, with the aim of
 supporting NVIDIA, AMD, Intel and Apple devices. The GPU code will be
 written once, in CUDA, the language of NVIDIA devices. The compiler
 \pkg{AdaptiveCpp} can translate the same code for AMD and Intel devices when
 the program runs \citep{Alpay2026}, so that one build of the package could
 serve all three. Apple devices will come last: they do not compute in
 double precision, so they need a version of the code in single precision,
-and the support for them in \pkg{AdaptiveCpp} is still experimental. Until
-then, and wherever no GPU is found, prediction runs on the CPU. We will also
-examine whether building models on a GPU is worthwhile for very large data
-sets \citep{Petrillo2024}; Section~\ref{subsubsec:gpu_training} explains why
-it is not for most.
+and the support for them in \pkg{AdaptiveCpp} is still experimental.
+
+Building a model suits a GPU less. The Gibbs sampler updates one tree at a
+time, and each update needs the residuals left by the one before it
+(Section~\ref{subsec:posterior}), so the updates of a chain cannot run at
+the same time. Each is also small: a few passes over the data, which for
+most data sets take less time than starting a computation on a GPU. What
+runs in parallel is whole chains, for which a CPU with several cores is
+well suited. For very large data sets a sampler designed for a GPU reports
+large gains \citep{Petrillo2024}, and we will examine whether that is
+worthwhile.
+
+\textbf{Other languages (4.0.0).} As the engine does not depend on
+\proglang{R}, it can be used from other languages. We plan packages for
+\proglang{Python}, \proglang{MATLAB}, \proglang{Julia}, \proglang{Java} and
+others.
 
 \section{Discussion}\label{sec:discussion}
 
@@ -2942,7 +2727,8 @@ we encourage the community to make innovations on this package.
 Since the original publication, the package has become much faster,
 gained several MCMC chains with numerical convergence diagnostics,
 interaction constraints, reproducible seeding on any number of cores,
-optional GPU prediction, and portable model export, and its models can
+a \proglang{C++} engine that needs no other software, and portable model
+export, and its models can
 be explored with \pkg{bartMan} and \pkg{bartXViz}.
 
 \section*{Replication}
@@ -2956,7 +2742,7 @@ under the MIT license (versions before 1.4.3 were released under the
 GPL-3). The results of the original article can be replicated via the
 scripts located in the \texttt{bart\_package\_paper} folder within the
 \texttt{git} repository. The output and figures of this vignette were
-produced with version 1.4.5 by the same code, with a \code{seed} for
+produced with version 2.0.0 by the same code, with a \code{seed} for
 every model.
 
 \section*{Acknowledgments}
@@ -2964,7 +2750,7 @@ every model.
 We thank Richard Berk, Andreas Buja, Zachary Cohen, Ed George, Alex
 Goldstein, Shane Jensen, Abba Krieger, and Robert DeRubeis for helpful
 discussions. We thank Simon Urbanek for his very generous help with
-\pkg{rJava} at many stages of this project. Adam Kapelner acknowledges
+\pkg{rJava}, on which the versions before 2.0.0 were built. Adam Kapelner acknowledges
 support from the National Science Foundation's Graduate Research
 Fellowship Program.
 
@@ -3145,7 +2931,7 @@ This is also simply the inverse of the tree structure ratio for the grow proposa
 
 \subsection{Change Proposal}\label{subapp:change_step}
 
-A change proposal involves picking an internal node and changing its rule by picking both a new available predictor to split on and a new valid split value among values of the selected predictor.  Although this could be implemented for use in any internal node in the tree, for simplicity we limit our implementation to singly internal nodes: those that have two terminal child nodes.
+A change proposal involves picking an internal node and changing its rule by picking both a new available predictor to split on and a new valid split value among values of the selected predictor.  Although this could be implemented for use in any internal node in the tree, for simplicity we limit our implementation to singly internal nodes: those that have two terminal child nodes. (Since version 2.0.0, \code{change\_any\_node = TRUE} lifts this limit; see the end of this section.)
 
 \subsubsection*{Transition Ratio}
 
@@ -3206,6 +2992,26 @@ The probability of splits remains the same because the child nodes are at the sa
 \eeqn
 %
 The first factor is the inverse of the transition ratio. Hence, for the change step, the Metropolis-Hastings ratio $r$ is the likelihood ratio times the second factor, which is 1 unless the change makes a child node growable or not growable (versions before 1.4.5 used the likelihood ratio alone).
+
+\subsubsection*{Changing Any Internal Node}
+
+With \code{change\_any\_node = TRUE} the node is picked among all internal
+nodes. Its new rule sends other observations to the two sides, so the split
+values that are available to the nodes below it change as well, and their
+rules must be carried over to their new observations. For the observations
+that a node had, every split value from its own up to just below the next
+larger value gives the same rule. We draw a value $u$ uniformly among the
+$g$ training values of the predictor in that stretch, and give the node the
+largest value of its new observations that is at most $u$. The reverse
+proposal with the same $u$ restores the old rule, because $u$ also lies in
+the corresponding stretch of the new one, which has $g^*$ training values.
+Each node carried over thus contributes the factor $g / g^*$ to the transition
+ratio. If one of them cannot be given a rule, the proposal is
+rejected. The likelihood and tree structure ratios are products over the
+whole subtree. On eight data sets this proposal made no difference with ten to
+100 predictors; with 1,000 predictors and more change proposals
+(\code{mh\_prob\_steps = c(0.15, 0.15, 0.7)}) it lowered the RMSE by about 4\%.
+It takes up to a third more time.
 
 \end{appendix}
 

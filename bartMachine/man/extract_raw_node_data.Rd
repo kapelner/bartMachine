@@ -20,7 +20,6 @@ in the list structure recursively.
 }
 \examples{
 \dontrun{
-options(java.parameters = c("-Xmx20g", "--add-modules=jdk.incubator.vector", "-XX:+UseZGC"))
 pacman::p_load(bartMachine)
 
 seed = 1984
@@ -33,8 +32,7 @@ y = x + rnorm(n, 0, sigma)
 num_trees = 200
 num_iterations_after_burn_in = 1000
 bart_mod = bartMachine(data.frame(x = x), y,
-	flush_indices_to_save_RAM = FALSE,
-	num_trees = num_trees,
+		num_trees = num_trees,
 	num_iterations_after_burn_in = num_iterations_after_burn_in,
 	seed = seed)
 

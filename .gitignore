@@ -88,7 +88,6 @@ r_scripts/examples/sample_code.R
 r_scripts/examples/working1.rdata
 bartMachine/install_instructions.txt
 /bin/
-bartMachine/vignettes/bartMachine.pdf
 bartMachine/vignettes/bartMachine.tex
 bartMachine/vignettes/bartMachine.Rmd
 bartMachine/pkgdown/assets/bartMachine.pdf
@@ -164,3 +163,8 @@ calibration/sbc_leafcount/**/log_*.txt
 ##################################################
 **/testthat-problems.rds
 bartMachine/revdep/
+
+# private planning note
+bartMachine_agent_awareness.md
+__pycache__/
+calibration/versions/results/

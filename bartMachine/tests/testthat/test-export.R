@@ -1,4 +1,4 @@
-# bart_machine_export() writes a model to a neutral file (inst/export_format.md) that bartMachine 2.0.0 is to import.
+# bart_machine_export() writes a model to a neutral file (inst/export_format.md) that bart_machine_import() reads (see test-import.R).
 # The format is validated with the base-R reference predictor (inst/export/reference_predictor.R), which reads only the
 # exported file: it must reproduce predict(), bart_machine_get_posterior() and get_var_counts_over_chain() exactly.
 
@@ -33,7 +33,7 @@ expect_export_reproduces <- function(bart_machine, new_data, mean_chunks = NULL)
   expect_identical(exported$format_version, 1L)
   expect_length(non_plain_elements(exported), 0)
   if (is.null(mean_chunks)) {
-    mean_chunks <- if (isFALSE(bart_machine$chains_follow_cores)) bart_machine$num_chains else bart_machine_num_cores()
+    mean_chunks <- 1L # the engine adds the draws in their order
   }
   # predict() warns about new-data features unknown to the model (e.g. unseen factor levels); the reference ignores them too
   model_says <- function(expr) suppressWarnings(expr)
@@ -96,7 +96,7 @@ test_that("a regression model with several chains and factors is reproduced exac
   ref <- export_reference()
   file <- export_to_file(m)
   expect_warning(pred_extra <- predict(m, X_extra), "not found in the original training data")
-  expect_identical(with_num_cores(2, ref$bart_export_predict(file, X_extra)), pred_extra)
+  expect_identical(ref$bart_export_predict(file, X_extra, mean_chunks = 1L), pred_extra)
 })
 
 test_that("classification models are reproduced from the exported file", {
@@ -110,14 +110,6 @@ test_that("classification models are reproduced from the exported file", {
   m01 <- with_num_cores(2, export_fit(d$X, factor(as.integer(d$y_class == "hi")), num_chains = 2))
   exported01 <- with_num_cores(2, expect_export_reproduces(m01, d$X[1:20, ]))
   expect_identical(exported01$response$y_levels, c("1", "0"))
-})
-
-test_that("one chain per core (num_chains not set): the means use the number of cores as chunks, as predict() does", {
-  d <- export_data()
-  m <- with_num_cores(2, export_fit(d$X, d$y))
-  expect_true(m$chains_follow_cores)
-  with_num_cores(2, expect_export_reproduces(m, d$X[1:25, ], mean_chunks = 2))
-  with_num_cores(1, expect_export_reproduces(m, d$X[1:25, ], mean_chunks = 1))
 })
 
 test_that("models with missing data are reproduced, with and without missingness dummies", {
@@ -143,15 +135,8 @@ test_that("models with missing data are reproduced, with and without missingness
   with_num_cores(2, expect_export_reproduces(mc, X_new))
 })
 
-test_that("models that replace missing data by averages, or drop rows with missing data, are reproduced", {
+test_that("models that drop rows with missing data are reproduced", {
   d <- export_data()
-  X <- d$X[, c("x1", "x2", "colour", "x4")]
-  set.seed(5)
-  X$x1[sample(nrow(X), 10)] <- NA
-  X$colour[sample(nrow(X), 10)] <- NA
-  m <- with_num_cores(2, export_fit(X, d$y, num_chains = 2, replace_missing_data_with_x_j_bar = TRUE))
-  exported <- with_num_cores(2, expect_export_reproduces(m, X[1:40, ]))
-  expect_identical(exported$missing_data$x_j_bar$colour, names(which.max(table(m$X$colour))))
   # without missing-data handling, rows with missing values are dropped (with a warning) by both
   m_plain <- with_num_cores(2, export_fit(d$X, d$y, num_chains = 2))
   X_new <- d$X[1:20, ]
@@ -159,7 +144,7 @@ test_that("models that replace missing data by averages, or drop rows with missi
   ref <- export_reference()
   file <- export_to_file(m_plain)
   expect_warning(pred <- predict(m_plain, X_new), "rows omitted")
-  expect_warning(pred_ref <- ref$bart_export_predict(file, X_new), "rows omitted")
+  expect_warning(pred_ref <- ref$bart_export_predict(file, X_new, mean_chunks = 1L), "rows omitted")
   expect_identical(pred_ref, pred)
 })
 
@@ -168,49 +153,4 @@ test_that("models with dispersed starting trees are reproduced", {
   m <- with_num_cores(2, export_fit(d$X, d$y, num_chains = 2, dispersed_starts = TRUE))
   exported <- with_num_cores(2, expect_export_reproduces(m, d$X[1:30, ]))
   expect_true(exported$settings$dispersed_starts)
-})
-
-test_that("models saved by earlier releases are exported and reproduced", {
-  skip_on_cran()
-  ref <- export_reference()
-  # 1.4.4 (loads directly) and 1.4.3 / 1.3.6 (converted by the lenient loader, with a message)
-  for (version in c("1.4.4", "1.4.3", "1.3.6")) {
-    fixture <- readRDS(test_path("fixtures", paste0("bartMachine_", version, "_serialized.rds")))
-    for (model in c("bm_reg", "bm_cls")) {
-      bm <- fixture[[model]]
-      file <- tempfile(fileext = ".rds")
-      suppressMessages(bart_machine_export(bm, file))
-      post <- suppressMessages(bart_machine_get_posterior(bm, fixture$X_new, verbose = FALSE))
-      post_ref <- ref$bart_export_posterior(file, fixture$X_new)
-      pred_ref <- ref$bart_export_predict(file, fixture$X_new, mean_chunks = 2) #saved with one chain per core on 2 cores
-      if (model == "bm_reg") {
-        expect_identical(post_ref$y_hat_posterior_samples, post$y_hat_posterior_samples)
-        # the predictions the release itself made when it saved the model
-        expect_equal(pred_ref, fixture$pred_reg, tolerance = 1e-10)
-      } else {
-        expect_equal(post_ref$y_hat_posterior_samples, post$y_hat_posterior_samples, tolerance = 1e-14)
-        # (releases before 1.4.5 computed the normal cdf differently, in the 8th decimal for 1.3.x, so compare with this one)
-        expect_equal(pred_ref, suppressMessages(predict(bm, fixture$X_new, type = "prob", verbose = FALSE)), tolerance = 1e-14)
-        expect_equal(pred_ref, fixture$prob_cls, tolerance = 1e-6)
-      }
-      unlink(file)
-    }
-  }
-})
-
-test_that("a model that imputes with rfImpute is exported with a warning, and the reference predictor refuses new data", {
-  skip_if_not_installed("randomForest")
-  skip_if_not_installed("missForest")
-  d <- export_data(n = 60)
-  X <- d$X[, c("x1", "x2", "x4")]
-  X$x1[1:6] <- NA
-  m <- with_num_cores(2, export_fit(X, d$y, num_chains = 2, use_missing_data = TRUE, impute_missingness_with_rf_impute = TRUE))
-  file <- tempfile(fileext = ".rds")
-  on.exit(unlink(file), add = TRUE)
-  expect_warning(exported <- bart_machine_export(m, file), "impute_missingness_with_rf_impute")
-  expect_true(exported$missing_data$impute_missingness_with_rf_impute)
-  expect_true(any(exported$features$model_matrix$kind == "rf_imputation"))
-  expect_error(export_reference()$bart_export_predict(file, X[1:5, ]), "missForest")
-  # what does not need new data still works
-  expect_identical(unname(export_reference()$bart_export_var_counts(file)), unname(get_var_counts_over_chain(m)))
 })

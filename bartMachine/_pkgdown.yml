@@ -8,7 +8,7 @@ home:
   title: bartMachine
   description: >
     Bayesian Additive Regression Trees for regression and classification,
-    implemented in R and Java.
+    with a C++ engine.
 
 navbar:
   structure:

@@ -1,0 +1,29 @@
+#ifndef BARTMACHINE_MATH_H
+#define BARTMACHINE_MATH_H
+
+#include "bart_core.h"
+
+namespace bart {
+
+double sample_variance(const double* x, int n);
+
+// The standard normal lower tail (Cody 1969, as R's pnorm), clamped to [1e-14, 1 - 1e-14]
+double normal_cdf(double x);
+// Acklam's approximation to the standard normal quantile
+double normal_quantile(double p);
+
+// The rounding error of s = a + b, so that a + b = s + error exactly (Knuth's TwoSum)
+inline double two_sum_error(double a, double b, double s) {
+  const double b_virtual = s - a;
+  return (a - (s - b_virtual)) + (b - b_virtual);
+}
+
+// (hi + lo) / d rounded to a double
+double double_double_divide(double hi, double lo, double d);
+
+// R's type-7 quantile; reorders the values
+double quantile_type7(std::vector<double>& values, double p);
+
+}  // namespace bart
+
+#endif

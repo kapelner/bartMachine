@@ -31,7 +31,7 @@ thin_outputs <- function(m, classification = FALSE) {
     num_nodes = bartMachine:::get_tree_num_nodes_and_leaves(m),
     depths = bartMachine:::get_tree_depths(m),
     var_counts = get_var_counts_over_chain(m),
-    mh_after = rJava::.jcall(m$java_bart_machine, "[[Z", "getAcceptRejectMHsAfterBurnIn", 1L, simplify = TRUE)
+    mh_after = bartMachine:::get_mh_acceptance_reject(m)$a_r_after_burn_in[[1]]
   )
   if (classification) {
     out$p_hat_train <- m$p_hat_train
@@ -70,13 +70,13 @@ test_that("thin = k keeps the right number of draws per chain and in total", {
   expect_equal(dim(bartMachine:::get_sigsqs_by_chain(m)), c(21L, 3L))
   expect_equal(dim(bartMachine:::get_sigsqs_by_chain(m, kept_only = FALSE)), c(63L, 3L))
   expect_equal(dim(bartMachine:::get_num_leaves_by_chain(m)), c(21L, 3L))
-  expect_equal(nrow(bartMachine:::get_tree_num_nodes_and_leaves(m)), 3L * 21L)
+  expect_equal(nrow(bartMachine:::get_tree_num_nodes_and_leaves(m)), 61L)
   # the Metropolis-Hastings record keeps every sweep after burn-in
-  mh <- rJava::.jcall(m$java_bart_machine, "[[Z", "getAcceptRejectMHsAfterBurnIn", 1L, simplify = TRUE)
+  mh <- bartMachine:::get_mh_acceptance_reject(m)$a_r_after_burn_in[[1]]
   expect_equal(nrow(mh), 3L * 21L)
   # the kept sigma^2 draws are the last of every 3 sweeps after burn-in and are those the Java getter returns
   expect_identical(get_sigsqs(m), as.vector(bartMachine:::get_sigsqs_by_chain(m))[1:61])
-  expect_equal(get_sigsqs(m), rJava::.jcall(m$java_bart_machine, "[D", "getGibbsSamplesSigsqsAfterBurnIn"))
+  expect_equal(get_sigsqs(m), m$fit$kept_sigsqs)
   all_post <- bartMachine:::get_sigsqs_by_chain(m, kept_only = FALSE)
   expect_identical(bartMachine:::get_sigsqs_by_chain(m), all_post[c(3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60, 63), ])
 })
@@ -160,18 +160,6 @@ test_that("models duplicated internally keep thin and models without it mean thi
   expect_identical(bartMachine:::bart_machine_duplicate(m)$thin, 1L)
 })
 
-test_that("a model saved by bartMachine 1.4.4 (without thin) loads as thin = 1", {
-  skip_on_cran()
-  fixture <- readRDS(test_path("fixtures", "bartMachine_1.4.4_serialized.rds"))
-  bm <- fixture$bm_reg
-  expect_null(bm$thin)
-  expect_identical(bartMachine:::bart_machine_get_thin(bm), 1L)
-  bm <- bartMachine:::check_serialization(bm)
-  expect_identical(rJava::.jcall(bm$java_bart_machine, "I", "getThin"), 1L)
-  expect_equal(predict(bm, fixture$X_new), fixture$pred_reg, tolerance = 1e-10)
-  expect_length(get_sigsqs(bm), bm$num_iterations_after_burn_in)
-  expect_s3_class(bart_machine_convergence_diagnostics(bm, num_rows = 3, verbose = FALSE), "bartMachine_convergence")
-})
 
 test_that("bartMachineCV and k_fold_cv pass thin on to their fits", {
   skip_on_cran()

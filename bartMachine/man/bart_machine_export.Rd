@@ -2,13 +2,12 @@
 % Please edit documentation in R/bart_package_export.R
 \name{bart_machine_export}
 \alias{bart_machine_export}
-\title{Export a Model to a Portable File (for bartMachine 2.0.0)}
+\title{Export a Model to a Portable File}
 \usage{
 bart_machine_export(bart_machine, file)
 }
 \arguments{
-\item{bart_machine}{An object of class ``bartMachine''. A model saved by an earlier release is converted first, as
-for prediction (see \code{\link{bart_machine_upgrade}}).}
+\item{bart_machine}{An object of class ``bartMachine''.}
 
 \item{file}{The file to write (by convention ending in \code{.rds}).}
 }
@@ -17,13 +16,14 @@ The exported list (invisibly), as written to \code{file}.
 }
 \description{
 Writes everything needed to predict with a bartMachine model and to summarise it, without refitting, to a file in a
-documented format that does not use Java serialization. bartMachine 2.0.0 replaces the Java engine with a C++ engine
-and cannot read the Java objects that models built with \code{serialize = TRUE} carry; it is planned to read this
-file instead (\code{bart_machine_import}). Export the models you want to keep before upgrading to 2.0.0.
+documented format that does not depend on the version of bartMachine. \code{\link{bart_machine_import}} reads it. Models
+built by bartMachine 2.0.0 or later can also simply be saved with \code{\link{saveRDS}}, which keeps everything; the file
+written here holds no training data, so it is smaller and can be given away, and other software can read it. bartMachine
+1.4.5 writes the same format, which is the way to bring models built by bartMachine 1.x to this version.
 }
 \details{
 The file is an \code{.rds} file (see \code{\link{saveRDS}}) holding a list of plain R objects only (vectors, lists,
-data frames, no Java references), so any R session can read it with \code{readRDS()}, with or without bartMachine.
+data frames), so any R session can read it with \code{readRDS()}, with or without bartMachine.
 It holds:
 \itemize{
   \item the trees of every posterior sample kept after burn-in, as flat arrays: per node the split attribute, split
@@ -33,8 +33,7 @@ It holds:
     levels of \code{y} and \code{prob_rule_class}, for classification);
   \item the columns of the training data (names, classes, factor levels) and how each column of the model matrix the
     trees split on is made from them (numeric columns, the dummy variables of factors, the missingness dummies);
-  \item the missing-data settings (and, for \code{replace_missing_data_with_x_j_bar}, the values that replace missing
-    entries);
+  \item the missing-data settings (and, for models of 1.x that replaced missing entries by means, these);
   \item the in-sample statistics of the fit (if \code{run_in_sample} was \code{TRUE}) and the other settings of the model.
 }
 The training data themselves (\code{X}, \code{y}) are not written.
@@ -68,14 +67,11 @@ What cannot, and needs the original model or a refit:
   \item what uses the draws during burn-in or the Metropolis-Hastings acceptances: \code{plot_convergence_diagnostics},
     and \code{get_sigsqs(after_burn_in = FALSE)} (only the kept \eqn{\sigma^2} draws are written); and the part of
     \code{bart_machine_convergence_diagnostics} on \eqn{f(x)} at training rows (it can be computed at any rows given);
-  \item reproducing the random draws of \code{calc_prediction_intervals} exactly (they come from the Java generator);
-  \item for a model built with \code{impute_missingness_with_rf_impute = TRUE}, predictions on new data, which need the
-    training data to impute with missForest. The file is still written, with a warning.
 }
 }
 \section{File format}{
 
-The file is a list with these components (format version 1; indices are 0-based, as in the Java and C++ engines):
+The file is a list with these components (format version 1; indices are 0-based, as in the C++ engine):
 \describe{
   \item{\code{format}}{The string \code{"bartMachine_export"}.}
   \item{\code{format_version}}{The integer 1.}
@@ -126,8 +122,6 @@ then \code{(sum + 0.5) * (y_max - y_min) + y_min}; for classification it is \cod
 
 \examples{
 \dontrun{
-options(java.parameters = c("-Xmx2g", "--add-modules=jdk.incubator.vector"))
-library(bartMachine)
 X = data.frame(x1 = runif(100), x2 = runif(100))
 y = 3 * X$x1 + rnorm(100)
 bart_machine = bartMachine(X, y)
@@ -143,7 +137,7 @@ all.equal(ref$bart_export_predict(exported, X), predict(bart_machine, X))
 }
 }
 \seealso{
-\code{\link{bart_machine_upgrade}}, \code{\link{saveRDS}}
+\code{\link{bart_machine_import}}, \code{\link{saveRDS}}
 }
 \author{
 Adam Kapelner

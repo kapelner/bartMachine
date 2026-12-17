@@ -39,6 +39,8 @@
 bartMachineArr = function(bart_machine, R = 10){
   assert_class(bart_machine, "bartMachine")
   assert_count(R, positive = TRUE)
+	check_model(bart_machine)
+	need_training_data(bart_machine, "bartMachineArr()")
 
 	arr = list()
 	arr[[1]] = bart_machine

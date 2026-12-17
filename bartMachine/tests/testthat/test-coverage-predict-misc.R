@@ -71,12 +71,16 @@ test_that("prediction intervals are not available for classification", {
   expect_error(calc_prediction_intervals(mc, d$X[1:3, ]), "not possible for classification")
 })
 
-test_that("an unserialized model that lost its Java object fails with a helpful message", {
+test_that("a model without fitted trees fails with a helpful message", {
   m <- cov_reg_model()
   d <- cov_data()
-  m$java_bart_machine <- rJava::.jnull("bartMachine/bartMachineRegressionMultThread")
-  expect_error(predict(m, d$X, verbose = FALSE), "was not serialized")
-  expect_error(get_sigsqs(m, verbose = FALSE), "was not serialized")
+  m["fit"] <- list(NULL)
+  expect_error(predict(m, d$X, verbose = FALSE), "holds no fitted trees")
+  expect_error(get_sigsqs(m, verbose = FALSE), "holds no fitted trees")
+  # a model saved by bartMachine 1.x holds a reference to a Java object
+  m$java_bart_machine <- "a Java reference"
+  expect_error(predict(m, d$X, verbose = FALSE), "bart_machine_import")
+  expect_error(summary(m), "bart_machine_import")
 })
 
 # ---- preprocessing -------------------------------------------------------------------------------------------
@@ -92,19 +96,6 @@ test_that("prediction fills in dummies for factor columns that are absent from n
   expect_true(all(is.finite(pred)))
 })
 
-test_that("prediction on a model that imputes with rf uses the training data to impute", {
-  set.seed(BART_TESTS$seed)
-  n <- 40
-  X <- data.frame(matrix(runif(n * 2), ncol = 2))
-  X[1:5, 1] <- NA
-  y <- ifelse(is.na(X[, 1]), 0.5, X[, 1]) + X[, 2] + rnorm(n, sd = 0.1)
-  m <- cov_fit(X, y, use_missing_data = TRUE, impute_missingness_with_rf_impute = TRUE)
-  new <- data.frame(X1 = c(0.3, NA), X2 = c(0.4, 0.6))
-  # the rf imputations for every predictor are appended, but only X1 had missingness in training
-  pred <- suppressWarnings(predict(m, new, verbose = FALSE))
-  expect_length(pred, 2)
-  expect_true(all(is.finite(pred)))
-})
 
 test_that("is.missing flags NA and NaN", {
   expect_true(bartMachine:::is.missing(NA))
@@ -169,11 +160,6 @@ test_that("set_bart_machine_num_cores reports the new setting", {
 
 # ---- node utilities ----------------------------------------------------------------------------------------
 
-test_that("node utilities need the training indices to have been kept", {
-  m <- cov_reg_model() # flush_indices_to_save_RAM defaults to TRUE
-  expect_error(node_prediction_training_data_indices(m), "flush_indices_to_save_RAM")
-  expect_error(get_projection_weights(m), "flush_indices_to_save_RAM")
-})
 
 test_that("extract_raw_node_data rejects out-of-range Gibbs samples", {
   m <- cov_reg_model()
@@ -183,61 +169,8 @@ test_that("extract_raw_node_data rejects out-of-range Gibbs samples", {
   expect_length(nodes, m$num_trees)
 })
 
-# ---- start-up messages ---------------------------------------------------------------------------------------
+# ---- start-up message ----------------------------------------------------------------------------------------
 
-test_that("Java feature versions are parsed from every runtime string format", {
-  parse <- bartMachine:::java_feature_version_from_runtime
-  expect_equal(parse("1.8.0_402-b06"), 8L)
-  expect_equal(parse("21.0.1+12-LTS"), 21L)
-  expect_equal(parse("17"), 17L)
-  expect_equal(parse("25-ea"), 25L)
-  expect_true(is.na(parse("1.x")))
-  expect_true(is.na(parse("unknown")))
-  expect_true(is.na(parse("")))
-  expect_true(is.na(parse(NA_character_)))
-})
-
-# .onAttach talks to the JVM through rJava's .jcall; swap in a stub so each start-up warning can be provoked
-attach_with <- function(java_version = "21.0.1+12", agent_active = "true", java_parameters = NULL) {
-  fake_jcall <- function(obj, returnSig = "V", method, ...) {
-    if (identical(method, "maxMemory")) {
-      return(32e9)
-    }
-    prop <- list(...)[[1]]
-    if (identical(prop, "java.runtime.version")) {
-      if (identical(java_version, "ERROR")) stop("no JVM") else java_version
-    } else {
-      agent_active
-    }
-  }
-  testthat::local_mocked_bindings(.jcall = fake_jcall, .package = "bartMachine")
-  withr::local_options(java.parameters = java_parameters)
-  bartMachine:::.onAttach(NULL, "bartMachine")
-}
-
-vector_flag <- "--add-modules=jdk.incubator.vector"
-
-test_that(".onAttach greets users with the memory available", {
-  expect_message(attach_with(java_parameters = vector_flag), "Welcome to bartMachine")
-})
-
-test_that(".onAttach complains when the Java version is too old or unknown", {
-  expect_message(attach_with(java_version = "17.0.2", java_parameters = vector_flag), "Java 21\\+ is required, but detected")
-  expect_message(attach_with(java_version = "garbage", java_parameters = vector_flag), "Could not determine Java version")
-  expect_message(attach_with(java_version = "ERROR", java_parameters = vector_flag), "Could not determine Java version")
-})
-
-test_that(".onAttach explains missing JVM options", {
-  expect_message(attach_with(java_parameters = "-Xmx1g"), "did not set `options` correctly")
-})
-
-test_that(".onAttach diagnoses a GPU java agent that did not activate or lacks its dependency jars", {
-  expect_message(
-    attach_with(agent_active = "false", java_parameters = c(vector_flag, "-javaagent:/opt/bart_java.jar=a.jar")),
-    "BartJarAgent did not activate"
-  )
-  expect_message(
-    attach_with(agent_active = "true", java_parameters = c(vector_flag, "-javaagent:/opt/bart_java.jar")),
-    "didn't pass dependency jars"
-  )
+test_that(".onAttach says which version is loaded", {
+  expect_message(bartMachine:::.onAttach(NULL, "bartMachine"), paste0("Welcome to bartMachine v", packageVersion("bartMachine")), fixed = TRUE)
 })

@@ -65,9 +65,7 @@ returned model and its \code{cv_stats}; use \code{k_cvs = c(2, 3)} when interval
 
 \item{folds_vec}{An integer vector of indices specifying which fold each observation belongs to.}
 
-\item{use_xoshiro}{if TRUE, use the Xoshiro256PlusPlus random number generator; if FALSE, use the legacy MersenneTwister
-random number generator (default is FALSE). Ignored from bartMachine 2.0.0, with a warning once per R session when set
-to \code{TRUE} (see \code{\link{bartMachine}}).}
+\item{use_xoshiro}{Ignored, with a warning when \code{TRUE} (see \code{\link{bartMachine}}).}
 
 \item{verbose}{Prints information about progress of the algorithm to the screen.}
 
@@ -111,6 +109,17 @@ Builds a BART-CV model by cross-validating over a grid of hyperparameter choices
 This function may require significant run-time.
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}} via calling \code{\link{bartMachine}}.
 }
+\section{The default grids}{
+
+For version 2.0.0 the default grids were compared with over 3,000 others of at most the same size, on 31 simulated and real
+problems (\code{calibration/cv_grid_study} in the package's repository). With them the held-out error (RMSE or Brier score) was on average
+7.2\% (regression) and 4.1\% (classification) above that of the best hyperparameters, which cannot be known in practice; with the
+defaults of \code{\link{bartMachine}}, without cross-validation, it was 8.8\% and 4.5\%. Grids with 2.5 times as many points
+gained at most 0.3 points, and no other grid of the same size did better on problems that were not used to choose it. What limits the
+choice is the noise of the out-of-fold error: for regression, two splits of one data set chose the same point in 17\% of the cases.
+For classification, \code{k} above 2 made the credible intervals for \eqn{f(x)} too narrow; for regression see \code{k_cvs}.
+}
+
 \examples{
 \dontrun{
 #generate Friedman data

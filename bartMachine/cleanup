@@ -1,0 +1,2 @@
+#!/bin/sh
+rm -f src/*.o src/*.so src/*.dll src/Makevars src/Makevars.win src/unity_*.cpp src/bartmachine_build_flags.h

@@ -53,6 +53,7 @@
 summary.bartMachine = function(object, verbose = TRUE, ...){	
   assert_class(object, "bartMachine")
   assert_flag(verbose)
+	check_model(object)
 
 	if (verbose){
 		cat(paste("bartMachine v", packageVersion("bartMachine"), ifelse(object$pred_type == "regression", " for regression", " for classification"), "\n\n", sep = ""))

@@ -1,6 +1,6 @@
 # bartMachine <img src="man/figures/logo.png" align="right" height="139" alt="bartMachine hex logo" />
 
-`bartMachine` is an R and Java implementation of Bayesian Additive Regression
+`bartMachine` is an implementation of Bayesian Additive Regression
 Trees (BART) for regression and classification.
 
 ## Installation
@@ -23,6 +23,5 @@ install.packages(
 )
 ```
 
-`bartMachine` 1.4 and later require Java 21 or newer. See the
-[repository README](https://github.com/kapelner/bartMachine#setup-instructions)
-for Java, memory, and optional GPU configuration.
+Versions 2.0.0 and later have a C++ engine and do not need Java. See the
+[repository README](https://github.com/kapelner/bartMachine#moving-from-1x) for moving from 1.x.

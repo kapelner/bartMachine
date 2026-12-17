@@ -1,18 +1,18 @@
 # The bartMachine export format, version 1
 
-`bart_machine_export(bart_machine, file)` (bartMachine 1.4.5) writes a fitted model to a file that a later bartMachine
-(2.0.0, whose engine is C++ instead of Java) can read to predict and summarise without refitting. This file is the
-specification; `inst/export/reference_predictor.R` implements it in base R and the package's tests check that the
+`bart_machine_export(bart_machine, file)` (bartMachine 1.4.5 and later) writes a fitted model to a file that
+`bart_machine_import(file)` (2.0.0 and later) reads to predict and summarise without refitting. This is also how models move
+from 1.x, whose engine was in Java, to the C++ engine of 2.0.0. This file is the specification; `inst/export/reference_predictor.R` implements it in base R and the package's tests check that the
 implementation reproduces the model's `predict()`, `bart_machine_get_posterior()` and `get_var_counts_over_chain()`.
 
 ## Container
 
 An `.rds` file (`saveRDS()`, serialization version 3, gzip compressed) holding one named list made of plain R objects
-only: atomic vectors (with the factor, matrix and data-frame classes of base R), lists and data frames; no Java
+only: atomic vectors (with the factor, matrix and data-frame classes of base R), lists and data frames; no
 references, no S4 objects, no environments, no functions. Any R session can read it with `readRDS()`, without
-bartMachine or Java.
+bartMachine.
 
-Why `.rds` and not JSON or similar: the reader is an R package (2.0.0), which reads `.rds` with one base-R call. The
+Why `.rds` and not JSON or similar: the reader is an R package, which reads `.rds` with one base-R call. The
 doubles (split values, leaf values, sigma^2 draws) survive bit for bit, while JSON would need care with the
 decimal representation of doubles and with `NA` / `NaN`. The file is compact (binary and compressed) and needs no
 extra package (jsonlite, arrow, ...) either to write or to read. A reader outside R would need an rds parser, which is
@@ -26,7 +26,7 @@ components that a reader can ignore do not need a bump, so readers must ignore c
 
 ## Conventions
 
-- All indices (split attributes, child positions, tree starts) are **0-based**, as in the Java and C++ engines.
+- All indices (split attributes, child positions, tree starts) are **0-based**, as in the engine.
 - The trees are on the **transformed scale** the engine fits them on (see "Response" below), not on the scale of `y`.
 - `NA` marks a field that does not apply to a node (for example the split value of a leaf).
 
@@ -63,7 +63,7 @@ components that a reader can ignore do not need a bump, so readers must ignore c
 
 | Field | Type | Content |
 |---|---|---|
-| `y_min`, `y_max` | double | Regression: the minimum and maximum of the training `y`, as the engine holds them (read from Java; for models saved by old releases, which sent the data to Java as text, they can differ from `min(y)` / `max(y)` in the last digits). `NA` for classification |
+| `y_min`, `y_max` | double | Regression: the minimum and maximum of the training `y`, as the engine holds them (for models built by releases before 1.4.5, which sent the data to Java as text, they can differ from `min(y)` / `max(y)` in the last digits). `NA` for classification |
 | `y_levels` | character or `NULL` | Classification: the two levels of `y`; the model predicts the probability of the first. `NULL` for regression |
 | `prob_rule_class` | double | Classification: a probability above it predicts the first level |
 

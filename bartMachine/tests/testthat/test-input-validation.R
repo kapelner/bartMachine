@@ -87,3 +87,19 @@ test_that("predict.bartMachine validates arguments via checkmate", {
   expect_error(predict(model, X, type = "foo", verbose = FALSE))
   expect_error(predict(model, X, prob_rule_class = 1.5, verbose = FALSE))
 })
+
+test_that("responses and predictors that cannot be modelled are errors or are handled, and never crash R", {
+  d <- cov_data()
+  expect_error(cov_fit(d$X, replace(d$y, 3, Inf)), "infinite")
+  expect_error(cov_fit(d$X, rep(1, nrow(d$X))), "constant")
+  # infinite predictors are ordinary split values when the prior on sigma^2 does not need a linear model
+  X <- d$X
+  X[1:2, 1] <- c(Inf, -Inf)
+  for (num_cuts in list(NULL, 5)) {
+    m <- cov_fit(X, d$y, s_sq_y = "var", num_cuts = num_cuts, num_burn_in = 50)
+    expect_true(all(is.finite(predict(m, X))))
+  }
+  # a fold with a constant response is reported by its number
+  y <- c(rep(0, 20), d$y[21:40])
+  expect_error(k_fold_cv(d$X, y, folds_vec = rep(1:2, each = 20), num_trees = 5, s_sq_y = "var"), "fold 2 of 2 failed: the response is constant")
+})

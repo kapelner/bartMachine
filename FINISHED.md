@@ -37,6 +37,11 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
 | 1.4.5 | Split points on a uniform grid, the `num_cuts` option (done; stationarity checked against the exact posterior, `calibration/sbc_leafcount/db_check_grid.R`) | Yes; off by default, bit-identical when off | Done | Low |
 | 1.4.5 | Accurate chi-squared quantile for the sigma^2 prior's λ at small `nu` (done) | Yes; λ changes only where commons-math was off by more than 1e-10 (`nu` of 1 or less on the test grid); defaults and CV grid bit-identical | Done | Low |
 | 1.4.5 | Fix: with `interaction_constraints`, `mem_cache_for_speed = FALSE` gave other draws than the cache on; the change step judged the old daughters under the proposed rule (done; stationarity checked, `calibration/sbc_leafcount/db_check_ic.R`) | Yes; only constrained models with the cache off change, default bit-identical | Done | Low |
+| 2.0.0 | Port the Java engine to C++, called through Rcpp; drop rJava, the JVM and the GPU support | Yes, same model, new language | Done | Medium-high |
+| 2.0.0 | Empirical study of the bartMachineCV grids: wide grids on the calibration battery, how often each value is picked, choose the default grids | Yes, only the defaults may change | Done | Low |
+| 2.0.0 | SIMD optimization of the C++ engine, after every other item: run-time dispatched kernels with results that do not depend on the instruction set | Yes, same results | Done | Low |
+| 2.0.0 | The other optimizations EDI did that apply to the sampler (aliasing, library calls, allocation, memory layout, opt-in PGO) | Yes, same results | Done | Low |
+| 2.0.0 | C++ tests of the whole core with libFuzzer harnesses and sanitizers, as the last step | Yes, tests only | Done | Low |
 
 ## 1.4.5: investigations and options, no change to the model
 
@@ -848,3 +853,384 @@ trees. The `dispersed_starts` option, which draws the starting trees from the pr
       0.01 with q = 0.99, still underflow and give the R error.
     - Tests in `tests/testthat/test-chisq-quantile.R`; `test-java-errors.R` now uses `nu = 0.001` and
       (`nu` = 0.01, q = 0.99) for the error.
+
+## 2.0.0: port the engine to C++ (Rcpp)
+
+Done in December 2026. The code is in `bartMachine/src` (`bart_core.h` names the parts). The last commit with the Java engine, the
+JAR build and the TornadoVM GPU code is 5173f8a; 3.1.0 starts from it.
+
+### What was done, and where it differs from the plan
+
+**Port and validation** (`calibration/java_vs_cpp`, `calibration/stationarity`)
+- A build with the Java generators gave the same trees, acceptances, counts, permutation tests and cross-validation as 1.4.5 on 32
+  models that cover all settings, with numbers within 7e-15. After the switch to xoshiro256++ 378 statistics agreed in
+  distribution (mean z^2 0.93).
+- An exact check against an enumerated posterior covers every option that changes the Metropolis-Hastings steps.
+- dqrng is AGPL-3 (a license the plan had not looked at), so only its header `xoshiro.h`, which is CC0, is used, with
+  Boost's ziggurat normals and an own Marsaglia-Tsang gamma. A script checks that nothing else of it gets in.
+
+**Behaviour changes**: constraints along the whole path, `change_any_node`, the names of the interval columns, the removed imputation
+options, as planned (NEWS.md).
+- `change_any_node` is off by default: RMSE 0.96 of the default's at p = 1000 with 70% change steps, no difference on eight other
+  datasets, 6-33% more time. Keeping the split values of the nodes below the changed one, as the prototype of 1.4.5 did, is not
+  a valid step; the exact check showed it (`Chain::carry_rule` is the fix).
+
+**Interface and saved models**: the trees are plain R vectors in the model (`bart_machine$fit`), not an `XPtr`, so every model can be saved and
+there is nothing to rebuild after loading. `bart_machine_import()` is tested on files written by 1.4.5.
+
+**Build setup**: as EDI's, with these differences: three unity groups (there are fewer files); the flags against fused multiply-adds are a
+pragma in `bart_core.h`, as `R CMD check` reports the `-f` flags; Eigen never calls BLAS, so the Windows job with OpenBLAS was
+not needed; revdepcheck is not available for this R version, so `scripts/revdep/check_packages.sh` compares the two
+`R CMD check`s itself.
+
+**SIMD and the other optimizations**
+- Kernels in three versions, picked at run time: scalar, vector (pairs of 128-bit registers, which is SSE2 on
+  x86-64 and NEON on arm64) and AVX2. All reductions have four lanes, so every version gives the same bits. No AVX-512 version: the
+  machine at hand cannot test one, and four lanes gain nothing from it.
+- What brought the time down was mostly the layout: the leaf of each record in two bytes per tree, so that removing one tree's fit and
+  adding the next's is one pass; ranks in two bytes; prediction by blocks of 64 records.
+- Cycles per fit relative to the validated port: 0.44-0.65 after the first round, then 0.86-0.96 and 0.88-1.10 (mean 0.96) of the
+  round before. The third round was at the limit of the keep rule; it was kept where its cases gained.
+- Portable and native builds are equally fast for fitting (0.95-1.03), a native build predicts in 0.82 of the time, a
+  profile-guided one fits in 0.79-0.96 (`BARTMACHINE_PGO`, `scripts/build_pgo.sh`). All give the same results.
+- Speed against 1.4.5 on one core, for the build that CRAN makes (`scripts/speed`, 10 timings each, alternating;
+  `timings_2.0.0_vs_1.4.5.csv`): building a model 1.5-2.0 times as fast, prediction 3.2-6.0, credible intervals 3.1-5.5 (class,
+  reg-small, reg-large, reg-highp).
+- What each version of the kernels is worth in the CRAN build (`scripts/benchmark_kernels.R`, time relative to the scalar version): for
+  fits from n = 1000 on vector 0.69-0.73 and AVX2 0.58-0.69, for predictions 0.34 and 0.22. At n = 200 vector gains nothing and AVX2 8%.
+  `cpp_tests/bench_kernels.cpp` times each kernel by itself: all gain except vector's sum of squares, which is the scalar one.
+- A mistake worth remembering: versions of the kernels must not be compared in a library built with `-march=native` (this machine's R adds it),
+  where "vector" becomes AVX2 code too. There it looked as good as AVX2. In the CRAN build it made fits 1.1-1.6 times *slower* than the
+  scalar version, because GCC moves vectors of four numbers through memory without AVX. It now uses pairs of 128-bit registers.
+
+**C++ tests with fuzzing** (`cpp_tests/README.md`): Catch2 tests that recompute the state of the sampler from scratch after every iteration,
+libFuzzer harnesses for forests, sampler and kernels, and the sanitizers. They found a crash of R with an infinite response
+and an overflow for responses near the largest double. Both are errors now.
+
+**The calibration study again** (`calibration/versions`)
+- 1.4.5 and 2.0.0 on the same data and folds: eight simulations (20 replicates), the approximate simulation-based calibration and the
+  repository's real datasets. Of 1,607 comparisons 4.0% had p < 0.05 and 0.5% p < 0.01: no difference. Not rerun: the other BART
+  packages, `bartMachineCV` and the downloaded collections, which the monthly CI run covers.
+
+**The grids of bartMachineCV** (`calibration/cv_grid_study`)
+- 92 runs of 31 problems (a part of the calibration battery: not the large, missing-data and downloaded datasets), up to 88 points each. The
+  default grids stay: other grids of their size are better only on the problems that chose them, and 0.4 to 0.6 points worse on
+  others. 2.5 times the points gain at most 0.3 points. Documented in `?bartMachineCV`.
+
+### The plan, as it was in ROADMAP.md
+
+Notes in brackets say where an item was done differently, in part or not at all.
+
+Replace the Java engine (about 9,900 lines; about 6,000 are the sampler itself) with C++ called through Rcpp, and
+remove rJava, the JVM and the bartMachineJARs dependency. The model does not change. What users gain: no JVM or rJava
+installation, which is the most common source of installation problems; no Java heap limit (`java.parameters`), as
+memory is managed by R and the OS; an easier path through CRAN. Speed should be similar or slightly better: Java's JIT
+is already fast, so most of the gain is in startup and the R-to-Java data transfer, not in the sampler. dbarts and
+BART already run BART in C++ through Rcpp, so the approach is known to work. Linear algebra and vectorised
+arithmetic use Eigen through RcppEigen (`LinkingTo: Rcpp, RcppEigen, dqrng`), for the whole package, including 2.1.0.
+
+Placed right after 1.4.5 so that the features in 2.2.0 and later are written once, in C++, instead of in Java and
+then ported. It is a major version because it rewrites the engine, drops the GPU support and changes the R object
+format.
+
+How hard each part is to port, estimated from reading the code:
+
+| Part | Lines | Port |
+|---|---|---|
+| Core sampler (`bartMachine_a`-`i`, `bartMachineTreeNode`, `Classifier`, `StatToolbox`, `SplitValueRanks`, `Tools`, `StatUtil`) | ~4,500 | Easy to medium: plain arrays and loops, close to line for line |
+| `bartMachineRegressionMultThread` / `ClassificationMultThread` | ~1,700 | Medium: thread pools become OpenMP through `$(SHLIB_OPENMP_CXXFLAGS)`, as in EDI (single-threaded where R has no OpenMP, e.g. CRAN macOS) |
+| `MersenneTwisterFast` and the Xoshiro option | ~1,450 | Easy; ported exactly only for the comparison with Java, then replaced by dqrng (see "Random numbers" below) |
+| `GpuForestPredictor` / `GpuPredictorBridge` (TornadoVM) | ~780 | Removed, not ported; translated to CUDA in 3.1.0 |
+| `jdk.incubator.vector` SIMD code | in 5 files | Easy: Eigen's vectorised arrays (RcppEigen), or plain loops compiled with `-O3` |
+| `TreeIllustration`, `TreeArrayIllustration` (AWT / ImageIO) | ~370 | Rewritten in R (grid or ggplot), not ported |
+| fastutil collections, `CustomLogging`, `AlgorithmTesting` | small | `std::vector` / `std::unordered_set` and `Rcpp::Rcout`; the test harness is dropped |
+
+- [x] Build a comparison harness first: the Java and C++ engines side by side on the calibration-study datasets with
+      the same seeds, comparing posterior means, sigma^2 draws, variable inclusion counts and MH acceptance rates.
+      Bit-identity on one core is the goal, but Java's `Math.exp` / `Math.log` may differ from the C library in the
+      last bit, so allow a tolerance if needed. Build with `-ffp-contract=off` and without `-ffast-math`, and keep
+      Java's order of summation.
+- [x] Port the RNG, the tree node and the single-threaded regression sampler; check them against the Java engine.
+- [x] Random numbers, in two steps:
+    1. **Until the comparison passes:** port the Java engine's random-number path exactly (`MersenneTwisterFast`,
+       its seeding, and how `StatToolbox` draws uniforms, normals and chi-squares), so that the C++ and Java
+       engines can be compared draw for draw. This generator exists only for the comparison harness.
+    2. **Once the comparison passes** (regression, classification and multithreading all match the Java engine):
+       switch to dqrng (`LinkingTo: dqrng`, header-only): xoshiro256++ for uniforms and its ziggurat sampler for
+       normals. xoshiro256++ is roughly 2-3x faster than Mersenne Twister in published benchmarks and keeps 32
+       bytes of state instead of 2.5 KB; ziggurat avoids the two uniforms and the `qnorm` call per normal that
+       inversion needs. sigma^2 keeps the direct Marsaglia-Tsang gamma draw that replaced the pre-drawn tables in 1.4.5 (see
+       "Direct random draws instead of the pre-drawn tables"), now fed by dqrng's normals and uniforms. Each chain gets its own stream by calling `jump()` (2^128 draws apart) chain-index times
+       from one seed, so results for a fixed seed do not depend on the number of cores. Draws change from the Java
+       engine at this point; from then on, check against the last Java-RNG C++ build in distribution (posterior
+       means, interval coverage, the calibration study), not draw for draw. Remove the Java-path generator after
+       the switch.
+    - Not EDI's `RNG.h` (a port of R's Mersenne Twister and inversion normals) inside the sampler: it exists to
+      match R's own draws, which the engine has never done (Java uses its own Mersenne Twister), and it is the
+      slower choice on both the generator and the normals.
+- [x] Classification (latent variables, `pnorm`, the rejection sampler from 1.4.5).
+- [x] λ of the sigma^2 prior from an accurate chi-squared quantile only (decided in 1.4.5): R's `qchisq(1 - q, nu)`
+      or a port of `ChiSquaredQuantile.java`, and no commons-math. 1.4.5 keeps commons-math's value wherever it agrees
+      with the accurate one to 1e-10 relative, only so that seeded results stay bit-identical; dropping it changes λ at
+      the defaults by about 2e-16 relative, so seeded chains diverge from 1.4.5 (expected in 2.0.0 anyway). Remove
+      commons-math from the dependencies with the JVM code.
+- [x] Multithreading: one RNG stream per chain, derived from the chain's index (dqrng's `jump()` after the switch)
+      and never from the thread number, so results for a fixed seed do not depend on the number of cores (see "Thread safety and determinism" below).
+- [x] k-fold CV, permutation variable importance, interaction counts, interaction constraints, `cov_prior_vec`,
+      missing data (MIA).
+- [x] **Interaction constraints along the whole path (decided in 1.4.5 to defer here).** In 1.x a node's allowed
+      predictors depend only on its immediate parent's split predictor (as the vignette and `?bartMachine` say), so
+      with overlapping groups such as `list(c(1, 2), c(1, 3))` a path x2 -> x1 -> x3 is allowed and x2 and x3
+      interact although they share no group (24 x2-x3 interaction counts in one run; see FINISHED.md "Interaction
+      constraints with `mem_cache_for_speed = FALSE`"). xgboost-style constraints apply to the whole path: a node may
+      split on a predictor only if it and every predictor already split on above it belong to one common group. For
+      non-overlapping groups and groups of one the two rules are the same. Implement the whole-path rule in the C++
+      engine (the allowed set is the union of the groups that contain every predictor on the path; keep the MH
+      counts consistent in grow, prune and change as in 1.4.5), update the vignette and docs, and list it under the
+      breaking changes in NEWS (results change only for models with overlapping groups).
+- [x] The split point grid (`num_cuts`, 1.4.5): the cuts lo + k (hi - lo) / (num_cuts + 1) of each predictor's
+      non-missing training range, drawn among those with min <= cut < max of the node's values (computed with the
+      same floating-point expression in the count and the draw), falling back to the node's distinct values; the count
+      cancels in the MH ratios as for the distinct values. Check it with `calibration/sbc_leafcount/db_check.R`'s
+      grid variant (FINISHED.md, 1.4.5) and serialize `num_cuts` with the model.
+- [x] **Change any internal node (deferred from 1.4.5): dbarts and BayesTree beat bartMachine on r_treemodel_high_p (9-11%)**, while bartMachine beats BART, stochtree and flexBART
+      there (0.92-0.94). On sim-highdim (p = 300) the gap of 4-7% at 50 trees is gone at 200 trees (0.99-1.03).
+      Compare how split variables and split values are proposed when p is large.
+      Investigated (calibration/investigate_high_p/; the study's 10 folds, 5 seeds each, 4 chains): the cause is
+      the change step. dbarts and BayesTree change the rule of any internal node, keeping the subtree; bartMachine
+      changes only nodes whose children are leaves. The signal is a depth-2 tree on 3 of the 1000 predictors, so
+      bartMachine must prune before it can move a root split. Gap 6.6% (10 of 10 folds). dbarts without its change
+      step is 9% worse than bartMachine. Its 100-point cutpoint grid is worth about 2% (in dbarts and when
+      emulated in bartMachine), and its swap step 1.4%. More change probability with bartMachine's change gains at
+      most 2%. The MH-ratio fix leaves the gap unchanged (0.999). A debug-only prototype that changes any internal
+      node (`change_any_node.patch`) gains 4.5% at the default `mh_prob_steps` and 7-8% with P(change) 0.6-0.8,
+      level with dbarts. On the dataset's generator the gap appears only at large p: at p = 10 dbarts is 12%
+      worse, and the prototype is neutral there and 5-13% better from p = 100 up. Proposed: change any internal
+      node, the "perturb" of the 2.4.0 rotate/perturb item. Check its stationarity first. Decided (1.4.5): not
+      in the Java engine; write it once, in the C++ engine of 2.0.0, as an option or after the port is validated
+      against the Java engine (it changes the sampler, so it cannot be part of the bit-for-bit comparison).
+      Addition (calibration/investigate_accuracy_seq/): with 2000 burn-in iterations per chain bartMachine is
+      1.36 +- 0.05 times better on all 10 folds (RMSE 4.64 vs 6.25; dbarts and BayesTree 1.06-1.07 on the current
+      build, 6 of 10 folds), so every package is still burning in at 250 iterations here and the change-any-node move
+      is a mixing improvement. On c_ionosphere the change step is not the cause (dbarts with birth/death only is
+      unchanged), so `change_any_node.patch` need not be tested there.
+- [x] Store kept trees in flat arrays, not node objects. In Java, the kept samples are about 1000 x `num_trees`
+      `bartMachineTreeNode` objects, about 135 MB of live heap per model whatever n is (measured at n = 100-506,
+      200 trees), and promoting them costs about 0.1 s of garbage collection per fit at n = 100, plus 0.13-0.33 s
+      when `free_unused_java_objects_if_heap_filling` fires `System.gc()`. When a Gibbs sample is kept, convert its
+      trees into primitive arrays (per tree: split attribute, split value, missing-data direction, child offsets,
+      leaf value), the layout of `GpuForestPredictor.FlatForest`. Only the current sample's trees stay as nodes.
+      Prediction, variable inclusion and interaction counts, `extract_raw_node_data`, node weights and
+      serialization all read the flat arrays. The flat arrays keep no training rows per node, so
+      `node_prediction_training_data_indices` and `get_projection_weights` find each training row's leaf by passing the
+      training data (kept on the R object) down the trees, for every model; `flush_indices_to_save_RAM` is then accepted
+      and has no effect, without a warning (decided in 1.4.5, see FINISHED.md "Preparing users for 2.0.0").
+- [x] Interval column names without "_bd": `calc_credible_intervals()` returns `ci_lower` / `ci_upper` instead of
+      `ci_lower_bd` / `ci_upper_bd`, and `calc_prediction_intervals()` `pi_lower` / `pi_upper` instead of
+      `pi_lower_bd` / `pi_upper_bd` (restored in 1.4.5 as the names before 1.4). A breaking change for code that
+      indexes the columns by name: list it in NEWS under the breaking changes, and update the vignette, tests and any
+      other code that uses the old names (grep `_lower_bd`, `_upper_bd`).
+- [x] R interface: the about 70 `.jcall` / `.jnew` / `J()` call sites (about 25 setters, `Build`, the getters for
+      posterior samples, counts, interactions and acceptance rates) become an Rcpp module or an `XPtr` to the model
+      with free functions. Mechanical work.
+- [x] Serialization (`serialize = TRUE`): an `XPtr` is a null pointer after `save()` / `readRDS()`. Write the
+      model to a raw vector kept on the R object (for example with cereal), and rebuild it on first use after loading.
+      1.4.5 promises that `serialize` is kept (no warning): `serialize = TRUE` must still give a model that loads in a
+      new session, whether it stays an opt-in or becomes automatic.
+      Old serialized Java models cannot be read; point users to
+      `bart_machine_export()` in 1.4.5 and `bart_machine_import()` here.
+- [x] `bart_machine_import(file)`: read the files of 1.4.5's `bart_machine_export()` (format version 1, specified in
+      `inst/export_format.md`) into a 2.0.0 model that predicts and summarises without refitting. The flat trees map
+      directly onto the flat tree storage above (0-based split attributes and child positions, leaves on the fitted
+      scale). `inst/export/reference_predictor.R` is the specification in base R: the importer must give its
+      predictions and posterior draws (the 1.4.5 tests check that it reproduces 1.4.5 exactly). Test the round trip
+      against 1.4.5 predictions on the calibration datasets: export there with 1.4.5, import here, compare. Refuse
+      other format versions, ignore unknown components, and say which functions need a refit (the list is in
+      `?bart_machine_export`).
+- [x] Remove the GPU support: `GpuForestPredictor`, `GpuPredictorBridge`, `setUseGpu` and the
+      `bartMachine.use_gpu` option (ignored with a warning for one release), the TornadoVM build target and the GPU
+      benchmark scripts. Record the last commit that has them so 3.1.0 can find them.
+- [x] Remove the imputation alternatives deprecated in 1.4.5, `replace_missing_data_with_x_j_bar` and
+      `impute_missingness_with_rf_impute` (they warn once per session in 1.4.5), and with them `randomForest` and
+      `missForest` from Imports (kept imported through 1.4.5). Also remove `num_rand_samps_in_library`. Check that
+      no other code uses either package, and list the removals under the breaking changes in NEWS.
+- [x] Remove the JVM code: `java.parameters` handling, `bart_java_errors.R`, the JAR build (`build.xml`), rJava and
+      bartMachineJARs in `DESCRIPTION`, and the memory functions that call `Runtime`.
+- [x] [bartMachine only, without `bartMachineCV` and the downloaded collections] Rerun the full calibration study and the speed benchmarks against 2.x before release.
+- [x] [Checked; the emails are drafted but not sent, see ROADMAP.md] **Check the packages that depend on bartMachine** before releasing: a reverse-dependency check with
+      revdepcheck (`revdepcheck::revdep_check()`) against 1.4.5, and an email to each maintainer well ahead of the
+      CRAN submission. The R API stays the same, but behaviour changes (results for a fixed seed, removed options,
+      no Java heap settings) can still break their tests or examples. Record the results in `cran-comments.md`.
+- [ ] [Open, see ROADMAP.md] **Retire bartMachineJARs.** Once 2.0.0 is on CRAN, ask CRAN to archive bartMachineJARs (and remove it from
+      `Imports`, which the port already does). Keep its repository read-only for anyone pinned to 1.x.
+
+#### Empirical study of the bartMachineCV grids
+
+The default grids were set by hand: regression `k_cvs = c(2, 3, 5)`, three (nu, q) pairs and `num_tree_cvs = c(50,
+200)`; classification `k_cvs = c(0.5, 1, 2)`; `alpha_cvs = c(0.95)`. The 1.4.5 investigations showed that the grid
+matters (k = 5 trades coverage of f for RMSE, k = 1 fixes most small classification gaps, alpha = 0.3 helps
+simulations and hurts real data), but each looked at one parameter at a time. With the C++ engine a much larger grid
+is affordable.
+
+- [x] [31 problems, not the whole battery] Fit a wide grid on the whole calibration battery (every simulation cell and real dataset in
+      `calibration/run_study.R`, regression and classification) and record, for every grid point, the out-of-fold
+      error of bartMachineCV's own folds and the held-out error, coverage of f and prediction intervals, and fit time.
+      A starting grid: k in {0.5, 1, 1.5, 2, 3, 4, 5, 6}, alpha in {0.3, 0.5, 0.8, 0.95, 0.99}, beta in {0.5, 1, 2, 3},
+      (nu, q) in {(3, 0.9), (3, 0.99), (10, 0.75), (5, 0.95)}, num_trees in {20, 50, 100, 200, 500}; thin it (or use a
+      space-filling design) if the full product is too slow.
+- [x] Report how often each value is picked, per parameter and jointly, by response type, n and dataset; which
+      values are never picked; and how stable the pick is across folds and repeated splits.
+- [x] Because every grid point is recorded, replay any sub-grid offline (as
+      `calibration/investigate_accuracy_seq/cv_alt.R` does): for each candidate default grid, the held-out RMSE /
+      Brier score of its pick, its coverage of f, and its fit time. Choose the default grids that lose least against
+      the full grid at a reasonable cost, and check them against the coverage gate (the k = 5 lesson: a pick by
+      out-of-fold RMSE alone can cost interval coverage, so also try an interval-aware score such as CRPS).
+- [x] **Score the credible intervals for f directly, on the simulated cells only** (where f is known). Out of fold,
+      any score of y (RMSE, CRPS, the interval score) judges only the predictive distribution of y, which cannot tell
+      a wide posterior for f with a small sigma from a narrow one with a large sigma; k = 5 shrinks f and moves the
+      rest into sigma, so its prediction intervals covered 0.94-0.97 while its intervals for f covered 0.65-0.90. On
+      the simulations, score the 95% credible interval against the true f with the interval score (a positively
+      weighted sum of it and a proper score of y is still proper, but the weight sets the trade-off, so use the
+      f-interval score as a gate: keep the settings whose intervals for f pass the coverage gate, then rank by the
+      score of y). Those are the coverage-safe settings. The default CV grids must stay inside that set, so that
+      bartMachineCV, which on real data can only score y, cannot pick a setting known to under-cover f. (On real data
+      with repeated x, such as the wine datasets, pairs of identical rows estimate sigma^2 directly, a partial check
+      only.)
+- [x] Change the default grids only where the study shows a clear gain (seeded results change in 2.0.0 anyway);
+      document the study in `?bartMachineCV` and keep the driver and results in `calibration/`.
+
+#### Build setup (taken from EDI)
+
+The EDI package (`../EDI`, `R/EDI/configure`, `R/EDI/src`, `scripts/`, `cpp_tests/`) already solved the Rcpp +
+RcppEigen + OpenMP build problems for CRAN; copy its setup rather than rediscover it.
+
+`configure` and the generated Makevars:
+
+- [x] A POSIX-sh `configure` (and a `configure.win` that just runs `sh ./configure`) resolves every build option and
+      writes `src/Makevars` and `src/Makevars.win` as plain assignments: no GNU Make extensions (`ifeq`, `+=`, `:=`)
+      and no non-portable flags in the default build, so `R CMD check` has nothing to flag. Both generated files
+      start with "do not edit by hand".
+- [x] Default flags: `PKG_CXXFLAGS = $(SHLIB_OPENMP_CXXFLAGS) -DNDEBUG -DEIGEN_NO_DEBUG` and
+      `PKG_LIBS = $(SHLIB_OPENMP_CXXFLAGS) $(LAPACK_LIBS) $(BLAS_LIBS) $(FLIBS)`. If R was built without OpenMP,
+      `SHLIB_OPENMP_CXXFLAGS` is empty and the package builds single-threaded (macOS CRAN), with no code change.
+- [x] Environment variables, each with a default chosen for CRAN, prefixed `BARTMACHINE_`:
+    - `PORTABLE` (default 1): the same flags on CRAN, r-universe, GitHub installs and CI, so results match
+      everywhere. Set it to 0 for a tuned local build: `-march=native -mtune=native -Wno-ignored-attributes`, and
+      `override CXXFLAGS += -O3 -g0`. The `override` is needed because R appends its own `CXXFLAGS` (for example
+      `-g -O2`) after `PKG_CXXFLAGS`, so the site default would otherwise win. `-march=native` turns on FMA, which changes the last bits of results, so
+      the comparison with the Java engine and every bit-identity check use the portable build.
+    - `NATIVE_SPEED` (default 1): whether the tuned build adds `-O3`.
+    - `NATIVE_LTO` (default 0): link-time optimisation. Opt-in only: GCC LTO builds with RcppEigen were much slower
+      in EDI's small kernels, so the tuned build passes `-fno-lto` unless asked.
+    - `DISABLE_VECTORIZATION` (default 0): `-DEIGEN_DONT_VECTORIZE -DEIGEN_UNALIGNED_VECTORIZE=0
+      -fno-tree-vectorize`, to measure what SIMD buys and to rule it out when chasing a numerical difference.
+    - `DEBUG_SYMBOLS` (default 0): `-g1 -fno-omit-frame-pointer` in the tuned build, for profiling.
+    - `UNITY` (default 1): see the unity build below.
+- [x] Do not silence Eigen's `-Wignored-attributes` warnings (`ignoring attributes on template argument '__m128d'`)
+      in the package: `R CMD check` reports any `-W` flag in `PKG_CXXFLAGS` and any diagnostic-suppressing pragma.
+      Document `CXXFLAGS += -Wno-ignored-attributes` (and `CXX17FLAGS` / `CXX20FLAGS`) in `~/.R/Makevars` for
+      developers instead.
+- [x] Build information compiled into the library: `configure` writes `src/bartmachine_build_flags.h` (timestamp,
+      host, R version, R's C++ compiler and flags, `SHLIB_OPENMP_CXXFLAGS`, every `BARTMACHINE_*` value, the final
+      `PKG_*` flags), and an exported `bart_machine_build_info()` returns it. Benchmarks and bug reports then say
+      exactly how the binary was built. `configure` deletes `build_info.o` on every run so it is never stale, and
+      that file stays out of the unity groups.
+
+Headers and Eigen:
+
+- [x] A common first header that every `.cpp` includes before anything else, which `#define`s `NDEBUG` before
+      `<RcppEigen.h>`. R's `CXXFLAGS` carry `-UNDEBUG`, which cancels `-DNDEBUG` on the command line; without the
+      source-level define, Eigen's internal `assert`s call `abort()` on numerical edge cases and crash R.
+- [x] Unity build: `configure` groups the `src/*.cpp` files (except `RcppExports.cpp` and `build_info.cpp`) into
+      about 10 `unity_NN.cpp` files that `#include` them, round-robin over the sorted file list, and sets `OBJECTS`
+      to those. Each RcppEigen translation unit spends most of its compile time parsing the same headers, so this cut
+      EDI's compile time about 10x. Details that matter: write a wrapper only when its content changes (so its mtime
+      and object survive); delete any `unity_NN.o` older than one of its member files or headers, because `make`
+      does not see changes to included files; never add `-MMD` / `-include *.d` to Makevars (it broke
+      `R CMD INSTALL` in EDI); `BARTMACHINE_UNITY=0` returns to one object per file for edit-compile loops.
+- [x] Unity builds break on name collisions between files (two anonymous-namespace helpers with the same name, a
+      default argument declared twice). Keep a check like EDI's `check_unity_build_safety.sh`, which runs
+      `configure` in a temporary copy and syntax-checks every wrapper.
+- [x] Keep the numerical core free of R and Rcpp (EDI's `_helper_functions_core.h` plus an `EDI_CORE_ONLY` guard,
+      enforced by `check_core_no_rcpp.py`): Eigen and the standard library only, with a thin Rcpp layer on top that
+      converts types (`Rcpp::Nullable` to `std::optional` at the top of each exported function). The core can then
+      be compiled and tested without R, and later bound to Python or another language.
+
+Thread safety and determinism (static checks run before every push, as in EDI):
+
+- [x] No R API inside an OpenMP region or in anything it calls: no R allocation, `Rcpp::stop` / `warning`,
+      printing or R RNG. No exception may escape a region (GCC terminates the process). No raw `new` / `delete` /
+      `malloc`. EDI enforces this with `check_cpp_safety.py`, with an allowlist that requires a written reason.
+- [x] Results must not depend on the number of threads (`check_thread_determinism.py`). Banned: `<random>`
+      engines and distributions and `std::shuffle` (their algorithms are implementation-defined, so results differ
+      between compilers; use dqrng and a Fisher-Yates shuffle written in the package), `rand()`, `std::random_device`, and seeds
+      derived from `omp_get_thread_num()`. Allowed only with a written reason: OpenMP floating-point reductions,
+      atomics or critical sections on doubles, and per-thread partial sums combined afterwards, since all of
+      them change the summation order with the thread count.
+
+Testing and release tooling:
+
+- [x] A standalone C++ test suite (CMake + Catch2 + CTest, as in EDI's `cpp_tests/`) that compiles the R-free core
+      without R, with options for AddressSanitizer / UndefinedBehaviorSanitizer, ThreadSanitizer and libFuzzer
+      harnesses. Each test target lists only the source files it needs.
+- [x] [Run locally; the CI jobs are written but have not run yet] Sanitizer and valgrind runs of the R package (EDI's `sanitizer_valgrind_check.sh`, and CI jobs for both), since
+      CRAN runs these checks on its own machines.
+- [x] Benchmark scripts that build the package several ways into throwaway libraries and time the same kernels:
+      portable vs native vs native + LTO (`benchmark_build_modes.sh`), and with vs without vectorisation and against
+      the last commit (`benchmark_simd_matrix.sh`).
+- [x] [Script written; nothing has been sent to win-builder or mac-builder] Release tarballs always built with `BARTMACHINE_PORTABLE=1` set on the `R CMD build` command, from a clean
+      checkout, then sent to win-builder and mac-builder (`submission_tar_build_and_win_mac_check.sh`).
+- [x] Git hooks (`core.hooksPath = scripts`): pre-push runs the static checks and the tests; post-merge and
+      post-rewrite reinstall the package when a pull changed `src/` (`rebuild_edi_after_pull.sh`), so the installed
+      build never lags the checkout.
+- [ ] [Not needed: Eigen does not call BLAS] Windows CI with OpenBLAS (`switch-windows-r-to-openblas.ps1`) if Eigen is set to call BLAS / LAPACK.
+- [x] A CRAN check that the package never changes the user's global state (`.Random.seed`, options, working
+      directory; `check_global_state_for_cran.R`).
+
+#### SIMD optimization (next-to-last step of 2.0.0)
+
+Done after every other 2.0.0 item except the one below, on the validated engine, so that each change can be checked against it bit for bit.
+
+- [x] Profile the sampler and the prediction code (small and large n, few and many trees, regression and
+      classification) and list the kernels where the time goes: the residual update per tree, the partition of a node's
+      records, the gather-and-sum of a node's responses, the leaf update of the fits, the sum of squared errors, the
+      tabulation of split values, and the evaluation of the flat trees.
+- [x] [No AVX-512 version; NEON compiles from the "vector" source but has not been run on arm64 yet] Vectorise those kernels, with AVX2 / AVX-512 versions chosen at run time on x86-64 (so the portable CRAN build
+      gets them too, with no non-portable flag in Makevars), NEON on arm64 and a scalar version everywhere else.
+- [x] Results must not depend on the instruction set: every reduction keeps one fixed number of lanes and one
+      order of summation in all versions, and no version fuses a multiply-add that the others do not. Test every version
+      the machine supports against the scalar one for bit-identity.
+- [x] Keep a vectorised kernel only where the benchmark (`benchmark_simd_matrix.sh`) shows a gain; record the
+      before / after times.
+
+#### The other optimizations EDI did (after the SIMD step)
+
+EDI's record of what it tried and kept is in `../EDI/R/package_metadata` (`new_feature_plans/v1_1_0/
+performance_profiling_and_upgrades.md`, `audits/further_optimizations.md`). Go through what applies to a tree sampler:
+
+- [x] The keep rule: time old and new interleaved (ABBA blocks) and keep a change only if the upper end of the 95%
+      interval of the time ratio is at least 2% faster and the results are identical. Record the reverted ones too.
+- [x] Compiler reports: ask GCC which hot loops it did not vectorise and why (`-fopt-info-vec-missed`), and fix the
+      reasons it gives: possible aliasing (`__restrict`, `.data()` hoisted out of the loop, no `mutable` vectors in
+      kernels), control flow in the loop (branch-free comparisons in the partition and in the tree walk), loop order.
+- [x] Library calls in hot loops: hoist or cache `log` / `exp` / `pow` (the per-depth split probabilities, the
+      logarithms of the MH ratios), so that none is repeated per record or per node without need.
+- [x] No allocation in the sampler after the first iterations: scratch buffers and nodes are reused, per-thread buffers
+      are made once per parallel region, and R's memory is mapped instead of copied.
+- [x] Memory access: no stride-n row access on column-major matrices in hot loops; compact types in the split tables and
+      the flat trees.
+- [x] Profile-guided optimisation as an opt-in build (`BARTMACHINE_PGO`, default off), with the gain measured.
+- [x] Not taken over, as EDI measured no gain or a risk: `-ffast-math`, another memory allocator, BOLT, LTO by default.
+
+#### C++ tests with fuzzing (last step of 2.0.0)
+
+The standalone suite of "Testing and release tooling" above, completed on the final, optimised engine as in EDI
+(`../EDI/cpp_tests`, its `fuzz/` directory and README).
+
+- [x] Catch2 tests of every part of the core: the generator, the numeric helpers, the split tables, the sampler (its
+      bookkeeping after every step against a recomputation from scratch), the flat trees, the permutation and
+      cross-validation builds, and every vectorised kernel against its scalar version.
+- [x] libFuzzer harnesses with AddressSanitizer and UndefinedBehaviorSanitizer: damaged or hostile forests given to the
+      validation and prediction code, arbitrary data (missing values, infinities, ties, constant columns, one record) and
+      arbitrary settings given to the sampler, and the SIMD kernels at every length and alignment. Keep a seed corpus.
+- [x] [All run locally; the CI workflow has not run yet] Run the suite under AddressSanitizer / UndefinedBehaviorSanitizer and ThreadSanitizer, with a short fuzzing run, in CI.

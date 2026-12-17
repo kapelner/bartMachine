@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Git hook (see pre-push): reinstall the package if a pull changed its compiled code
+exec "$(git rev-parse --show-toplevel)/scripts/rebuild_after_pull.sh" ORIG_HEAD HEAD

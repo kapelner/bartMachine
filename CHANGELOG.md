@@ -3,6 +3,14 @@
 Changes to this repository by release. Changes to the R package itself are also listed in
 [`bartMachine/NEWS.md`](bartMachine/NEWS.md), which CRAN and the pkgdown site show.
 
+## 2.0.0 (unreleased)
+
+- The Java engine (`bartMachine/java`), its JAR build (`build.xml`), the GPU code and the Java documentation are removed;
+  commit 5173f8a is the last one that has them. The engine is now C++, in `bartMachine/src`.
+- `calibration/java_vs_cpp/` holds the comparison of the two engines, `calibration/stationarity/` an exact test of the
+  sampler's stationary distribution for every option that changes its steps.
+- R package: see `bartMachine/NEWS.md`.
+
 ## 1.4.5 (unreleased)
 
 The package version is now 1.4.5, since 1.4.4 is on CRAN; the CRAN-incoming check fails when the repository's

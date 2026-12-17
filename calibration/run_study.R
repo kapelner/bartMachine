@@ -74,7 +74,6 @@
 #   cross-validation on the training data, on the same replicates / folds and data, and record only its _bartmachinecv
 #   metrics. In bench-missing it gets, like every other method, the mean-imputed design.
 
-options(java.parameters = c(paste0("-Xmx", Sys.getenv("BART_STUDY_JAVA_XMX", "5g")), "--add-modules=jdk.incubator.vector"))
 suppressPackageStartupMessages({
   library(bartMachine)
   library(randomForest)

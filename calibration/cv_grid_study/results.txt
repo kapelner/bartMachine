@@ -1,0 +1,105 @@
+92 runs of 31 problems
+
+====== regression 
+
+how often cross-validation over the whole factorial picks each value, and the mean held-out loss of fixing it
+  k     1       picked  10%   loss if fixed 10.3%  coverage of f 98.3% (worst 96.8%)
+  k     1.5     picked  16%   loss if fixed  8.9%  coverage of f 98.0% (worst 96.2%)
+  k     2       picked  13%   loss if fixed  8.2%  coverage of f 97.8% (worst 94.8%)
+  k     3       picked  19%   loss if fixed  8.8%  coverage of f 97.3% (worst 92.6%)
+  k     4       picked  15%   loss if fixed  9.4%  coverage of f 95.9% (worst 86.7%)
+  k     5       picked  27%   loss if fixed  9.9%  coverage of f 93.9% (worst 81.2%)
+  trees 50      picked  52%   loss if fixed  8.8%  coverage of f 96.6% (worst 93.7%)
+  trees 200     picked  48%   loss if fixed  8.4%  coverage of f 97.6% (worst 95.8%)
+  nuq   3 0.9   picked  27%   loss if fixed  7.5%  coverage of f 96.7% (worst 92.5%)
+  nuq   3 0.99  picked  26%   loss if fixed  7.2%  coverage of f 96.6% (worst 91.0%)
+  nuq   10 0.75 picked  23%   loss if fixed  8.0%  coverage of f 97.3% (worst 93.3%)
+  nuq   5 0.95  picked  24%   loss if fixed  7.1%  coverage of f 96.7% (worst 92.6%)
+
+grids (loss and score: excess over the oracle)
+  no cross-validation (bartMachine's defaults)   loss   8.8%  score   9.0%  f covered 97.3% (worst 95.2%)  y covered 94.6%  cv seconds      0
+  bartMachineCV's grid of 1.4.5                  loss   7.2%  score   9.8%  f covered 96.7% (worst 93.1%)  y covered 94.3%  cv seconds   5307
+  the whole factorial                            loss   6.9%  score   9.7%  f covered 96.9% (worst 93.7%)  y covered 94.4%  cv seconds  13977
+  factorial and fill (all parameters)            loss   7.2%  score   8.7%  f covered 96.7% (worst 91.1%)  y covered 94.4%  cv seconds  27736
+  the factorial and the tree prior's fill at 50 or 200 loss   6.9%  score   8.7%  f covered 96.6% (worst 91.1%)  y covered 94.3%  cv seconds  18329
+
+stability: two replicates or splits of a problem pick the same k in 84%, trees in 81%, (nu, q) in 22%, and the same point in 17% (current grid)
+
+best of 2617 grids of at most 18 points; 1930 of them keep the coverage of f
+  k 2,4,5 | 3/0.9,3/0.99,5/0.95 | 50,200         loss   6.4%  score   8.7%  f covered 96.6% (worst 92.4%)  y covered 94.3%  cv seconds   5320
+  k 1,2,3,4 | 10/0.75,5/0.95 | 50,200            loss   6.5%  score   9.4%  f covered 97.3% (worst 92.6%)  y covered 94.6%  cv seconds   4689
+  k 1,3,5 | 3/0.9,3/0.99 | 50,200                loss   6.5%  score   8.8%  f covered 96.4% (worst 92.7%)  y covered 94.3%  cv seconds   3483
+  k 2,3,4 | 3/0.99,10/0.75,5/0.95 | 50,200       loss   6.6%  score   9.7%  f covered 97.0% (worst 92.6%)  y covered 94.5%  cv seconds   5319
+  k 1,3,4,5 | 3/0.9,3/0.99 | 50,200              loss   6.6%  score   9.0%  f covered 96.6% (worst 93.1%)  y covered 94.3%  cv seconds   4670
+  k 1,3,5 | 3/0.99 | 50                          loss   6.6%  score   7.7%  f covered 96.4% (worst 92.9%)  y covered 94.8%  cv seconds    320
+  k 2,3,4 | 3/0.9,3/0.99,10/0.75 | 50,200        loss   6.7%  score   9.8%  f covered 96.8% (worst 93.1%)  y covered 94.4%  cv seconds   5286
+  k 1,2,4 | 3/0.99,10/0.75,5/0.95 | 50,200       loss   6.7%  score   9.6%  f covered 97.2% (worst 94.3%)  y covered 94.4%  cv seconds   5221
+chosen without the problem it is judged on: loss 7.9% against 7.2% of the current grid; difference 0.6% (standard error 0.4%), better on 8 of 21 problems
+the best grid against the current one by problem:
+                  real-r_cpu  sim-friedman-250-regression 
+                       -17.8                         -2.4 
+         real-r_concretedata    sim-linear-250-regression 
+                        -0.8                         -0.7 
+sim-friedman-1000-regression                real-r_boston 
+                        -0.4                         -0.3 
+                real-r_ozone                real-r_ankara 
+                        -0.2                         -0.2 
+          real-r_forestfires   sim-linear-1000-regression 
+                        -0.2                         -0.1 
+      real-r_parkinsonstotal    sim-hetero-250-regression 
+                         0.0                          0.1 
+    sim-step-1000-regression              real-r_wine_red 
+                         0.1                          0.2 
+             real-r_triazine   sim-hetero-1000-regression 
+                         0.2                          0.4 
+  sim-sparse-1000-regression        real-r_baseballsalary 
+                         0.4                          0.5 
+     sim-step-250-regression   sim-highdim-250-regression 
+                         0.6                          0.9 
+   sim-sparse-250-regression 
+                         1.7 
+
+====== classification 
+
+how often cross-validation over the whole factorial picks each value, and the mean held-out loss of fixing it
+  k     0.25    picked   3%   loss if fixed 11.4%  coverage of f 92.8% (worst 85.1%)
+  k     0.5     picked   7%   loss if fixed  7.9%  coverage of f 96.6% (worst 94.6%)
+  k     0.75    picked   3%   loss if fixed  6.0%  coverage of f 97.9% (worst 96.6%)
+  k     1       picked   3%   loss if fixed  4.8%  coverage of f 98.6% (worst 98.1%)
+  k     1.5     picked  20%   loss if fixed  4.0%  coverage of f 98.7% (worst 97.9%)
+  k     2       picked  33%   loss if fixed  4.3%  coverage of f 97.8% (worst 95.9%)
+  k     3       picked  30%   loss if fixed  5.8%  coverage of f 93.1% (worst 85.4%)
+  k     5       picked   0%   loss if fixed 10.7%  coverage of f 75.4% (worst 56.5%)
+  trees 50      picked  60%   loss if fixed  3.9%  coverage of f 97.0% (worst 95.2%)
+  trees 200     picked  40%   loss if fixed  5.0%  coverage of f 97.2% (worst 94.6%)
+
+grids (loss and score: excess over the oracle)
+  no cross-validation (bartMachine's defaults)   loss   4.5%  score   5.0%  f covered 97.8% (worst 95.6%)  y covered NaN%  cv seconds      0
+  bartMachineCV's grid of 1.4.5                  loss   4.1%  score   4.3%  f covered 97.9% (worst 96.0%)  y covered NaN%  cv seconds    737
+  the whole factorial                            loss   4.1%  score   4.2%  f covered 97.4% (worst 95.5%)  y covered NaN%  cv seconds   1993
+  factorial and fill (all parameters)            loss   2.9%  score   3.4%  f covered 96.2% (worst 91.9%)  y covered NaN%  cv seconds   8188
+  the factorial and the tree prior's fill at 50 or 200 loss   2.6%  score   3.1%  f covered 96.0% (worst 92.9%)  y covered NaN%  cv seconds   4020
+
+stability: two replicates or splits of a problem pick the same k in 87%, trees in 67%, (nu, q) in 100%, and the same point in 60% (current grid)
+
+best of 528 grids of at most 6 points; 126 of them keep the coverage of f
+  k 0.75,1,2 | 3/0.9 | 50,200                    loss   3.4%  score   3.9%  f covered 97.9% (worst 96.0%)  y covered NaN%  cv seconds    743
+  k 1,2 | 3/0.9 | 50,200                         loss   3.5%  score   3.9%  f covered 97.9% (worst 96.0%)  y covered NaN%  cv seconds    504
+  k 0.75,2 | 3/0.9 | 50,200                      loss   3.5%  score   4.0%  f covered 97.8% (worst 95.9%)  y covered NaN%  cv seconds    497
+  k 1.5,2,3 | 3/0.9 | 50,200                     loss   3.5%  score   4.2%  f covered 97.4% (worst 95.5%)  y covered NaN%  cv seconds    775
+  k 1,1.5,2 | 3/0.9 | 50,200                     loss   3.6%  score   4.0%  f covered 98.1% (worst 96.2%)  y covered NaN%  cv seconds    757
+  k 0.75,1.5,2 | 3/0.9 | 50,200                  loss   3.6%  score   4.1%  f covered 98.0% (worst 95.9%)  y covered NaN%  cv seconds    750
+  k 0.75,1,1.5 | 3/0.9 | 50,200                  loss   3.6%  score   4.0%  f covered 98.7% (worst 97.8%)  y covered NaN%  cv seconds    739
+  k 0.75,2 | 3/0.9 | 50                          loss   3.7%  score   4.0%  f covered 97.8% (worst 95.6%)  y covered NaN%  cv seconds     97
+chosen without the problem it is judged on: loss 4.5% against 4.1% of the current grid; difference 0.4% (standard error 0.3%), better on 0 of 10 problems
+the best grid against the current one by problem:
+             real-c_breastcancer sim-friedman-1000-classification 
+                            -7.0                              0.0 
+ sim-friedman-250-classification   sim-linear-1000-classification 
+                             0.0                              0.0 
+   sim-linear-250-classification   sim-sparse-1000-classification 
+                             0.0                              0.0 
+   sim-sparse-250-classification     sim-step-1000-classification 
+                             0.0                              0.0 
+     sim-step-250-classification                real-c_ionosphere 
+                             0.0                              0.3 

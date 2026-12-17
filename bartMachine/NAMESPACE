@@ -7,9 +7,11 @@ S3method(summary,bartMachine)
 export(bartMachine)
 export(bartMachineArr)
 export(bartMachineCV)
+export(bart_machine_build_info)
 export(bart_machine_convergence_diagnostics)
 export(bart_machine_export)
 export(bart_machine_get_posterior)
+export(bart_machine_import)
 export(bart_machine_num_cores)
 export(bart_machine_upgrade)
 export(bart_predict_for_test_data)
@@ -38,24 +40,14 @@ export(rmse_by_num_trees)
 export(set_bart_machine_num_cores)
 export(var_selection_by_permute)
 export(var_selection_by_permute_cv)
-import(bartMachineJARs)
 import(checkmate)
 import(grid)
 import(stats)
+importFrom(Rcpp,evalCpp)
 importFrom(grDevices,rgb)
-importFrom(rJava,
-  .jarray,
-  .jcache,
-  .jcall,
-  .jcast,
-  .jevalArray,
-  .jnew,
-  .jnull,
-  .jpackage,
-  is.jnull
-)
 importFrom(utils,
   head,
   packageVersion,
   tail
 )
+useDynLib(bartMachine, .registration = TRUE)

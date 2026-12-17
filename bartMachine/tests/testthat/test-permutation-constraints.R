@@ -1,6 +1,6 @@
 # The models that var_selection_by_permute (and so var_selection_by_permute_cv) and cov_importance_test build on the
-# model's data (permuted or not) have the model's interaction constraints. For regression they are built in Java
-# (runVarImportancePermutations, runCovariateImportancePermutations) with one chain; otherwise (classification, or a
+# model's data (permuted or not) have the model's interaction constraints. For regression they are built in the engine
+# with one chain; otherwise (classification, or a
 # regression cov_importance_test of a factor) by bart_machine_duplicate. Before 1.4.5 all of them dropped the
 # constraints.
 
@@ -17,7 +17,7 @@ perm_constraint_model <- function(d, y = d$y, ...) {
 }
 
 interaction_count_x1_x2 <- function(bart_machine) {
-  counts <- rJava::.jcall(bart_machine$java_bart_machine, "[[I", "getInteractionCounts", simplify = TRUE)
+  counts <- bartMachine:::bart_count_interactions_cpp(bart_machine$fit$forest)
   counts[1, 2] + counts[2, 1]
 }
 

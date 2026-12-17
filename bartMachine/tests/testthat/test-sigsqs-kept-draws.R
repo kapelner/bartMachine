@@ -36,7 +36,7 @@ for (cfg in list(c(1, 20), c(2, 20), c(2, 21), c(3, 21), c(3, 22), c(3, 23), c(4
     #the pooled per-chain draws of the convergence diagnostics, the last chain cut short like the trees
     expect_equal(s, as.vector(bartMachine:::get_sigsqs_by_chain(m_fit))[seq_len(N)])
     #the Java getter that the prediction intervals use returns the same draws
-    expect_equal(s, rJava::.jcall(m_fit$java_bart_machine, "[D", "getGibbsSamplesSigsqsAfterBurnIn"))
+    expect_equal(s, m_fit$fit$kept_sigsqs)
     expect_equal(bartMachine:::sigsq_est(m_fit), mean(s))
     out <- capture.output(summary(m_fit))
     expect_true(any(grepl(paste("avg sigsq estimate after burn-in:", round(mean(s), 5)), out, fixed = TRUE)))

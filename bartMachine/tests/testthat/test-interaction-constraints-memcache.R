@@ -32,7 +32,7 @@ test_that("mem_cache_for_speed on and off give the same draws with and without i
       if (!is.null(ic)) {
         # the constraints hold in both: x3 never interacts with x1 or x2 (columns 1 to 3 of the model matrix)
         for (m in list(on, off)) {
-          counts <- rJava::.jcall(m$java_bart_machine, "[[I", "getInteractionCounts", simplify = TRUE)
+          counts <- bartMachine:::bart_count_interactions_cpp(m$fit$forest)
           expect_equal(counts[1, 3] + counts[3, 1] + counts[2, 3] + counts[3, 2], 0, info = info)
           if (length(ic) == 3) {
             expect_equal(counts[1, 2] + counts[2, 1], 0, info = info)
@@ -49,4 +49,25 @@ test_that("mem_cache_for_speed on and off give the same draws with interaction c
   on <- ic_memcache_fit(d, num_cuts = 25L, interaction_constraints = ic)
   off <- ic_memcache_fit(d, num_cuts = 25L, interaction_constraints = ic, mem_cache_for_speed = FALSE)
   expect_identical(ic_memcache_outputs(off), ic_memcache_outputs(on))
+})
+
+test_that("constraints apply along the whole path: predictors that share no group never interact", {
+  d <- ic_memcache_data()
+  # x1 may interact with x2 and with x3, but x2 and x3 share no group (1.x checked a node's parent only, so a path
+  # x2 -> x1 -> x3 was allowed)
+  m <- ic_memcache_fit(d, interaction_constraints = list(c("x1", "x2"), c("x1", "x3")))
+  counts <- bartMachine:::bart_count_interactions_cpp(m$fit$forest)
+  expect_equal(counts[2, 3] + counts[3, 2], 0)
+  expect_gt(counts[1, 2], 0)
+  expect_gt(counts[1, 3], 0)
+  # a predictor in no group may be split on above the constrained ones but not below them
+  forest <- m$fit$forest
+  walk <- function(start, node, above) {
+    j <- forest$split_attribute[start + node]
+    if (j < 0) return(TRUE)
+    if (any(above < 3) && j >= 3) return(FALSE)
+    walk(start, forest$left_child[start + node], c(above, j)) && walk(start, forest$left_child[start + node] + 1L, c(above, j))
+  }
+  starts <- forest$tree_start[-length(forest$tree_start)] + 1L
+  expect_true(all(vapply(starts, walk, NA, node = 0L, above = integer(0))))
 })

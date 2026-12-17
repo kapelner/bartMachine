@@ -82,7 +82,8 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutation_
   assert_flag(plot)
   assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
+	need_training_data(bart_machine, "cov_importance_test()")
 	#be able to handle regular expressions to find the covariates
 	
 	all_covariates = bart_machine$training_data_features_with_missing_features
@@ -110,31 +111,31 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutation_
 		# Resolve covariates to 0-based column indices in the processed feature matrix
 		all_feats = bart_machine$training_data_features_with_missing_features
 		if (is.null(covariates)) {
-			java_cols = integer(0)  # empty = permute y (omnibus test)
-			use_java = TRUE
+			columns_to_permute = integer(0)  # empty = permute y (omnibus test)
+			in_engine = TRUE
 		} else if (is.numeric(covariates)) {
-			java_cols = as.integer(covariates) - 1L
-			use_java = TRUE
+			columns_to_permute = as.integer(covariates) - 1L
+			in_engine = TRUE
 		} else {
 			idxs = match(covariates, all_feats)
 			if (any(is.na(idxs))) {
-				use_java = FALSE  # factor expansion or unknown names — fall back to R
+				in_engine = FALSE  # factor expansion or unknown names — fall back to R
 			} else {
-				java_cols = as.integer(idxs) - 1L
-				use_java = TRUE
+				columns_to_permute = as.integer(idxs) - 1L
+				in_engine = TRUE
 			}
 		}
-		if (use_java) {
-			permutation_samples_of_error = bart_java_call(.jcall(bart_machine$java_bart_machine, "[D",
-					"runCovariateImportancePermutations",
-					.jarray(java_cols), as.integer(num_permutation_samples), permutation_builds_estimate_mse(bart_machine),
-					isTRUE(bart_machine$impute_missingness_with_x_j_bar_for_lm)), "running the covariate importance permutations")
+		if (in_engine) {
+			permutation_samples_of_error = bart_permuted_rsq_cpp(training_predictors(bart_machine), as.numeric(bart_machine$y),
+					permutation_engine_settings(bart_machine, short = TRUE), columns_to_permute, as.integer(num_permutation_samples),
+					permutation_builds_estimate_mse(bart_machine), isTRUE(bart_machine$impute_missingness_with_x_j_bar_for_lm),
+					as.integer(bart_machine_num_cores()))
 		}
 	} else {
-		use_java = FALSE
+		in_engine = FALSE
 	}
 
-	if (!use_java) {
+	if (!in_engine) {
 	for (nsim in 1 : num_permutation_samples){
 		if (verbose){
 			cat(".")

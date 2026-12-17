@@ -1,0 +1,33 @@
+# Fails when the vignette sources change but the prebuilt vignettes were not rebuilt with
+# scripts/vignette/build_web_vignette.R (or the prebuilt vignettes were changed by hand).
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'bartMachine/vignettes/**'
+      - 'scripts/vignette/**'
+      - '.github/scripts/vignette-manifest.sh'
+      - '.github/scripts/check-vignettes-fresh.sh'
+      - '.github/workflows/vignette-freshness.yaml'
+  pull_request:
+    paths:
+      - 'bartMachine/vignettes/**'
+      - 'scripts/vignette/**'
+      - '.github/scripts/vignette-manifest.sh'
+      - '.github/scripts/check-vignettes-fresh.sh'
+      - '.github/workflows/vignette-freshness.yaml'
+  workflow_dispatch:
+
+name: vignette-freshness
+
+permissions:
+  contents: read
+
+jobs:
+  vignette-freshness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compare the prebuilt vignettes with their sources
+        run: .github/scripts/check-vignettes-fresh.sh

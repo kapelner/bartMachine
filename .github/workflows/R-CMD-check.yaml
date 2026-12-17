@@ -10,11 +10,9 @@
 #   - R-CMD-check-nold:        R-hub's R built without long doubles, like CRAN's noLD check flavor.
 #                              Weekly and on dispatch.
 #
-# EDI's sanitizer, valgrind, rchk, lto and compile-only compiler flavors are deliberately not copied:
-# bartMachine has no src/ directory, so there is no compiled code for them to check, and running a JVM
-# under valgrind or ASAN only produces noise.
+# The sanitizers, valgrind, the tests of the engine without R and the static checks are in cpp-checks.yaml.
 #
-# All jobs run the full testthat suite (NOT_CRAN=true) with a heap that fits GitHub's runners.
+# All jobs run the full testthat suite (NOT_CRAN=true).
 
 on:
   push:
@@ -41,8 +39,6 @@ env:
   R_KEEP_PKG_SOURCE: yes
   # Run the full testthat suite (tests/testthat.R and skip_on_cran() honour this)
   NOT_CRAN: true
-  # GitHub runners have 7-16 GB of RAM; the suite defaults to a 20 GB heap
-  BART_TEST_JAVA_XMX: 3g
   # Log the time of every check step in 00check.log
   _R_CHECK_TIMINGS_: '0'
 
@@ -72,11 +68,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
-
       - uses: r-lib/actions/setup-pandoc@v2
 
       - uses: r-lib/actions/setup-r@v2
@@ -84,10 +75,6 @@ jobs:
           r-version: ${{ matrix.config.r }}
           http-user-agent: ${{ matrix.config.http-user-agent }}
           use-public-rspm: true
-
-      - name: Configure Java for R
-        if: runner.os != 'Windows'
-        run: sudo R CMD javareconf
 
       # The vignette (vignettes/bartMachine.Rnw) is pure LaTeX; R CMD build compiles it to PDF.
       # R ships Sweave.sty. The packages below are every TeX Live package the build reads, taken
@@ -124,8 +111,7 @@ jobs:
           working-directory: bartMachine
           extra-packages: |
             any::rcmdcheck
-            local::../bartMachineJARs
-            ${{ matrix.config.variant == 'devdeps' && 'github::s-u/rJava' || '' }}
+            ${{ matrix.config.variant == 'devdeps' && 'github::RcppCore/Rcpp' || '' }}
             ${{ matrix.config.variant == 'devdeps' && 'github::mllg/checkmate' || '' }}
             ${{ matrix.config.variant == 'devdeps' && 'github::tidyverse/ggplot2' || '' }}
             ${{ matrix.config.variant == 'devdeps' && 'github::HenrikBengtsson/matrixStats@develop' || '' }}
@@ -154,19 +140,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
-
       - uses: r-lib/actions/setup-pandoc@v2
 
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
-
-      - name: Configure Java for R
-        run: sudo R CMD javareconf
 
       # The vignette (vignettes/bartMachine.Rnw) is pure LaTeX; R CMD build compiles it to PDF.
       # R ships Sweave.sty. The packages below are every TeX Live package the build reads, taken
@@ -204,7 +182,6 @@ jobs:
           extra-packages: |
             any::rcmdcheck
             any::testthat
-            local::../bartMachineJARs
           dependencies: 'NA'
 
       - uses: r-lib/actions/check-r-package@v2
@@ -227,19 +204,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
-
       - uses: r-lib/actions/setup-pandoc@v2
 
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
-
-      - name: Configure Java for R
-        run: sudo R CMD javareconf
 
       # The vignette (vignettes/bartMachine.Rnw) is pure LaTeX; R CMD build compiles it to PDF.
       # R ships Sweave.sty. The packages below are every TeX Live package the build reads, taken
@@ -274,7 +243,7 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           working-directory: bartMachine
-          extra-packages: any::rcmdcheck, local::../bartMachineJARs
+          extra-packages: any::rcmdcheck
           needs: check
 
       - uses: r-lib/actions/check-r-package@v2
@@ -285,7 +254,7 @@ jobs:
           error-on: '"warning"'
 
   # CRAN's noLD flavor: R built without long doubles, where R-level numerics (quantiles, sums, the data
-  # preparation before the Java call) can round differently. R-hub's nold container. Weekly and dispatch.
+  # preparation before the engine) can round differently. R-hub's nold container. Weekly and dispatch.
   R-CMD-check-nold:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -306,19 +275,12 @@ jobs:
         shell: bash
         run: |
           cp -a repo/bartMachine/. .
-          cp -a repo/bartMachineJARs /tmp/bartMachineJARs
           rm -rf repo
           test -f DESCRIPTION
-
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
 
       - name: Configure this leg
         shell: bash
         run: |
-          R CMD javareconf
           {
             echo '_R_CHECK_FORCE_SUGGESTS_=false'
             echo '_R_CHECK_CRAN_INCOMING_=false'
@@ -336,7 +298,7 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           job-config: ${{ env.JOB_CONFIG }}
-          extra-packages: any::rcmdcheck, any::testthat, local::/tmp/bartMachineJARs
+          extra-packages: any::rcmdcheck, any::testthat
 
       - uses: r-hub/actions/run-check@v1
         with:

@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Tests of the static checks: each must pass on the sources and fail when a violation is added to a copy of them."""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+VIOLATIONS = {
+    "check_core_no_rcpp.py": [("bart_chain.cpp", '#include <Rcpp.h>'), ("bart_math.cpp", 'void f() { Rcpp::stop("x"); }'),
+                              ("bart_rng.h", "#include <dqrng_distribution.h>"), ("bart_data.h", "void f(SEXP x);")],
+    "check_cpp_safety.py": [("bart_chain.cpp", "#pragma omp parallel for"), ("bart_data.cpp", "double* p = new double[3];"),
+                            ("bart_math.cpp", "void f() { std::abort(); }"), ("bart_math.cpp", 'void f() { std::cout << 1; }'),
+                            ("rcpp_bart.cpp", "void g() { bart::parallel_blocks(1, 1, [] { return [](int) { Rcpp::stop(\"no\"); }; }); }")],
+    "check_thread_determinism.py": [("bart_rng.cpp", "#include <random>"), ("bart_chain.cpp", "std::shuffle(a, b, c);"),
+                                    ("bart_math.cpp", "int t = omp_get_thread_num();"), ("bart_jobs.cpp", "std::atomic<double> total;"),
+                                    ("bart_parallel.h", "#pragma omp parallel for reduction(+ : total)")],
+}
+failures = 0
+
+
+def run(check, src):
+    return subprocess.run([sys.executable, os.path.join(HERE, check)], env={**os.environ, "BARTMACHINE_SRC": src},
+                          capture_output=True, text=True)
+
+
+source = os.path.join(HERE, "..", "bartMachine", "src")
+for check, cases in VIOLATIONS.items():
+    result = run(check, source)
+    if result.returncode:
+        failures += 1
+        print(f"{check} fails on the sources:\n{result.stdout}")
+    for name, line in cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = os.path.join(tmp, "pkg", "src")
+            shutil.copytree(source, copy, ignore=shutil.ignore_patterns("*.o", "*.so"))
+            shutil.copy(os.path.join(source, "..", "configure"), os.path.join(tmp, "pkg"))
+            with open(os.path.join(copy, name), "a", encoding="utf-8") as f:
+                f.write("\n" + line + "\n")
+            result = run(check, copy)
+            if result.returncode == 0 or name not in result.stdout:
+                failures += 1
+                print(f"{check} misses in {name}: {line}")
+            # the same text in a comment is fine
+            shutil.copy(os.path.join(source, name), os.path.join(copy, name))
+            with open(os.path.join(copy, name), "a", encoding="utf-8") as f:
+                f.write("\n// " + line + "\n")
+            if not line.startswith("#") and run(check, copy).returncode:
+                failures += 1
+                print(f"{check} complains about a comment in {name}: {line}")
+print("test_checks:", "FAILED" if failures else "ok")
+sys.exit(1 if failures else 0)

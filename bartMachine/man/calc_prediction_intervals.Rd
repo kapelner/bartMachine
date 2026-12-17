@@ -22,7 +22,7 @@ calc_prediction_intervals(
 }
 \value{
 Returns a matrix of the lower and upper bounds of the prediction intervals for each observation in \code{new_data},
-with columns \code{pi_lower_bd} and \code{pi_upper_bd}.
+with columns \code{pi_lower} and \code{pi_upper} (\code{pi_lower_bd} and \code{pi_upper_bd} before version 2.0.0).
 }
 \description{
 Generates prediction intervals for \eqn{\hat{y}} for a specified set of observations.

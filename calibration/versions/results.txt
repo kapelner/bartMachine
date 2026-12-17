@@ -1,0 +1,131 @@
+rows in one version only, or errors: 0 
+the other methods' metrics agree: TRUE 
+
+1607 cells (component, setting, n, metric): 4.0% with p < 0.05, 0.5% with p < 0.01 (the metrics of a cell's fits are correlated)
+the smallest p-values (Bonferroni limit 3.1e-05 )
+      component                   setting    n                      metric reps
+     sim-linear classification-imbalanced 1000 share_f_test_rhat_over_1.01   20
+    bench-small          r_baseballsalary  337      share_f_rhat_over_1.01   10
+  bench-missing              r_airquality  153                 rhat_leaves   10
+ sim-correlated            classification  250    share_f_geweke_over_1.96   20
+  bench-missing              r_airquality  153                    rhat_max   10
+  sim-heavytail            classification  250      ess_bulk_f_test_median   20
+     sim-linear            classification  250          rhat_f_test_median   20
+ sim-correlated classification-imbalanced  250                  width_ci_p   20
+ sim-correlated classification-imbalanced  250    share_f_geweke_over_1.96   20
+  bench-missing              r_boston_MAR  506               rhat_f_median   10
+    sim-highdim                regression  250             ess_bulk_leaves   20
+ sim-correlated                regression 1000             geweke_f_median   20
+  bench-missing  r_concretedata_MNAR_self 1030             geweke_f_median   10
+   sim-friedman            classification  250                       mae_p   20
+  bench-missing        r_boston_MNAR_self  506        geweke_f_test_median   10
+     old     new      p
+   0.902   0.958 0.0043
+   0.660   0.735 0.0046
+   1.030   1.055 0.0047
+   0.468   0.370 0.0052
+   1.031   1.055 0.0058
+ 424.332 437.673 0.0058
+   1.006   1.007 0.0080
+   0.262   0.259 0.0088
+   0.650   0.525 0.0100
+   1.054   1.063 0.0110
+  44.539  56.719 0.0110
+   4.551   3.977 0.0120
+   3.673   3.358 0.0120
+   0.128   0.127 0.0120
+   3.560   3.043 0.0140
+
+by metric, the mean over the cells (change: new / old - 1 for errors, widths and times, new - old for coverage and R-hat)
+                                metric cells      old      new  change
+                                 brier    39   0.0995   0.0995  +0.17%
+                              cov_ci_f    16   0.9819   0.9819 -0.0001
+                              cov_ci_p    32   0.9807   0.9809 +0.0002
+                              cov_pi_y    37   0.9457   0.9456 -0.0001
+                         cov_pi_y_high     2   0.8560   0.8554 -0.0006
+                          cov_pi_y_low     2   0.9960   0.9958 -0.0001
+                          cov_pi_y_mid     2   0.9607   0.9565 -0.0042
+             cov_pi_y_missing_handling     9   0.9354   0.9373 +0.0019
+     cov_pi_y_missing_handling_dummies     9   0.9393   0.9351 -0.0042
+                                   ece    39   0.0434   0.0435  -0.01%
+                     ess_bulk_f_median    76 186.2853 186.9705 +0.6852
+                ess_bulk_f_test_median    76 153.3835 153.2384 -0.1452
+                       ess_bulk_leaves    76  60.9025  61.3879 +0.4854
+                        ess_bulk_sigsq    37  60.6621  60.6716 +0.0096
+                       geweke_f_median    76   2.7543   2.7195 -0.0348
+                  geweke_f_test_median    76   2.9607   2.9676 +0.0068
+                         geweke_leaves    76   3.2428   3.1269 -0.1159
+                          geweke_sigsq    37   5.5961   5.5760 -0.0201
+                              log_loss    39   0.3176   0.3177  +0.11%
+                                 mae_p    32   0.0766   0.0766  -0.00%
+                                rank_f     1  49.4190  49.2740 -0.1450
+            rel_brier_missing_handling     1   0.9898   0.9911  +0.14%
+    rel_brier_missing_handling_dummies     1   0.9875   0.9881  +0.10%
+         rel_log_loss_missing_handling     1   0.9956   0.9987  +0.31%
+ rel_log_loss_missing_handling_dummies     1   0.9934   0.9946  +0.13%
+                           rel_rmse_lm    34   0.6975   0.6960  -0.24%
+             rel_rmse_missing_handling     9   0.9781   0.9772  -0.09%
+     rel_rmse_missing_handling_dummies     9   0.9807   0.9822  +0.11%
+                       rel_rmse_ranger    37   0.7616   0.7597  -0.20%
+                           rel_rmse_rf    37   0.8468   0.8444  -0.20%
+                         rhat_f_median    76   1.0653   1.0646 -0.0007
+                    rhat_f_test_median    76   1.1042   1.1063 +0.0021
+                           rhat_leaves    76   1.1011   1.0977 -0.0034
+                              rhat_max    76   1.2265   1.2223 -0.0042
+                            rhat_sigsq    37   1.2451   1.2457 +0.0007
+                                rmse_f    16   0.7888   0.7871  -0.06%
+                      secs_bartmachine    76   1.7981   0.8739 -53.04%
+              share_f_geweke_over_1.96    76   0.6830   0.6750 -0.0080
+                share_f_rhat_over_1.01    76   0.7549   0.7540 -0.0008
+         share_f_test_geweke_over_1.96    76   0.7033   0.7059 +0.0026
+           share_f_test_rhat_over_1.01    76   0.7977   0.7958 -0.0019
+                              width_ci    16   3.8221   3.8150  -0.17%
+                            width_ci_p    32   0.4084   0.4084  +0.01%
+                              width_pi    16   4.9876   4.9787  -0.18%
+         z
+   1.60884
+  -0.16644
+   1.28037
+  -0.14344
+        NA
+        NA
+        NA
+   1.33502
+  -1.59432
+  -0.01745
+   0.96071
+  -0.25213
+   0.44000
+   0.00485
+  -2.18168
+   0.38176
+  -1.40647
+  -0.14474
+   1.72153
+  -0.03075
+        NA
+        NA
+        NA
+        NA
+        NA
+  -0.75630
+  -0.52883
+   0.26634
+  -0.68071
+  -0.68071
+  -0.67030
+   2.02438
+  -1.37821
+  -1.00954
+   0.08492
+  -0.34801
+ -26.57274
+  -1.95682
+  -0.30031
+   0.61884
+  -0.64954
+  -2.01146
+   0.13844
+  -2.01055
+
+sbc: share of extreme ranks (0.200 expected) 0.218 old, 0.219 new

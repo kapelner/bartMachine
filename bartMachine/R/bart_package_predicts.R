@@ -20,9 +20,8 @@
 #' @details
 #' \code{predict}, \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}} and
 #' \code{\link{bart_machine_get_posterior}} called with the same model on the same data (equal values) share one evaluation
-#' of the posterior, so calling several of them is faster; the results are the same as without it. Each model keeps at
-#' most one such evaluation (at most 10^7 values, 80 MB), which the Java virtual machine frees whenever it needs the
-#' memory, and which is freed with the model. Nothing needs to be done to manage it.
+#' of the posterior, so calling several of them is faster; the results are the same as without it. The evaluation for the last
+#' data set is kept (if it has at most 10^7 values, 80 MB). Nothing needs to be done to manage it.
 #'
 #' @return
 #' If regression, a numeric vector of \code{y_hat}, the best guess as to the response. If classification and \code{type = ``prob''},
@@ -77,7 +76,7 @@ predict.bartMachine = function(object, new_data, type = "prob", ..., prob_rule_c
   assert_number(prob_rule_class, lower = 0, upper = 1, null.ok = TRUE)
   assert_flag(verbose)
 
-	object = check_serialization(object) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(object)
 	
 	if(!(type %in% c("prob", "class"))){
 		stop("For classification, type must be either \"prob\" or \"class\". ")
@@ -104,35 +103,52 @@ labels_to_y_levels = function(bart_machine, labels){
 	factor(ifelse(labels == TRUE, bart_machine$y_levels[1], bart_machine$y_levels[2]), levels = bart_machine$y_levels)
 }
 
-##the prepared form of the last new_data predicted on (one model and one data set): predict(), the interval functions,
-##bart_machine_get_posterior() and the node functions on the same data then skip the preprocessing and pass Java the same
-##array, which lets Java reuse its cached posterior matrix for that array. The key is the model's Java identifier (not
-##the Java object, which would keep a removed model in memory) and the data's value (identical(), so an equal copy hits
-##and a modified data frame misses).
+##the last data set predicted on: one model and one data set, in the form the engine takes it, and (if it is not too large)
+##its posterior draws. predict(), the interval functions, bart_machine_get_posterior() and the node functions on the same data
+##then skip the preprocessing and the evaluation of the trees. The key is the fit's identifier and the data's value
+##(identical(), so an equal copy hits and a modified data frame misses), so the cache never keeps a removed model in memory.
 .bartMachine_pred_cache <- new.env(parent = emptyenv())
 
-prediction_cache_id = function(bart_machine){
-	.jcall(bart_machine$java_bart_machine, "J", "getPredictionCacheId")
+##the largest matrix of posterior draws that is kept between calls: 10^7 doubles, 80 MB
+MAX_CACHED_DRAWS = 1e7
+
+##private function: forget the cached data and draws. Predictions afterwards are computed again and are identical. Not
+##exported, since results do not depend on the cache: it is for tests, and for timing predictions from scratch.
+clear_prediction_cache = function(){
+	rm(list = ls(.bartMachine_pred_cache, all.names = TRUE), envir = .bartMachine_pred_cache)
+	invisible(NULL)
 }
 
-##private function: forget the cached prepared data and this model's cached posterior matrix. Predictions afterwards are
-##computed again and are identical. Not exported, since users have no need for it: results do not depend on the caches,
-##the posterior matrix is softly held (the JVM frees it before running out of memory) and goes with its model, and the
-##prepared data is one data set at most. It is for tests, and for timing predictions from scratch.
-clear_prediction_cache = function(bart_machine = NULL){
-	rm(list = ls(.bartMachine_pred_cache, all.names = TRUE), envir = .bartMachine_pred_cache)
-	if (!is.null(bart_machine) && !is.jnull(bart_machine$java_bart_machine)){
-		.jcall(bart_machine$java_bart_machine, "V", "clearPosteriorCache")
+##private function: the posterior draws (a row per record, a column per kept sample) at prepared data. With
+##only_if_cacheable, NULL if there are too many to keep, so that a caller who needs only their means can compute these
+##without holding the draws.
+posterior_draws = function(bart_machine, processed_data, only_if_cacheable = FALSE){
+	cache = .bartMachine_pred_cache
+	from_cache = identical(cache$model_id, bart_machine$fit$id) && identical(cache$processed_data, processed_data)
+	if (from_cache && !is.null(cache$draws)){
+		return(cache$draws)
 	}
-	invisible(NULL)
+	num_samples = (length(bart_machine$fit$forest$tree_start) - 1) / bart_machine$fit$forest$num_trees
+	cacheable = as.numeric(nrow(processed_data)) * num_samples <= MAX_CACHED_DRAWS
+	if (only_if_cacheable && !cacheable){
+		return(NULL)
+	}
+	draws = bart_posterior_cpp(bart_machine$fit$forest, processed_data, as.integer(bart_machine_num_cores()))
+	if (from_cache && cacheable){
+		cache$draws = draws
+	}
+	draws
 }
 
 prepare_prediction_data = function(bart_machine, new_data){
 	if (!"data.frame"%in%class(new_data)){		
 		stop("\"new_data\" needs to be a data frame with the same column names as the training data.")
 	}
+	if (isTRUE(bart_machine$imputed_with_rf)){
+		stop("This model, imported from bartMachine 1.x, imputed missing values with random forests fitted to the training data, which an imported model does not have, so it cannot predict on new data: rebuild the model.", call. = FALSE)
+	}
 	clean_data = new_data
-	if (!bart_machine$use_missing_data && !bart_machine$replace_missing_data_with_x_j_bar){
+	if (!bart_machine$use_missing_data && is.null(bart_machine$x_j_bar)){
 		if (anyNA(clean_data)){
 			nrow_before = nrow(clean_data)
 			clean_data = na.omit(clean_data)
@@ -147,30 +163,23 @@ prepare_prediction_data = function(bart_machine, new_data){
 	}
 	
 	cache = .bartMachine_pred_cache
-	model_id = prediction_cache_id(bart_machine)
-	if (identical(cache$model_id, model_id) &&
-		!is.null(cache$raw_data) &&
-		identical(cache$raw_data, clean_data)) {
-		return(list(data = cache$processed_data, array = cache$processed_data_array))
+	if (identical(cache$model_id, bart_machine$fit$id) && !is.null(cache$raw_data) && identical(cache$raw_data, clean_data)){
+		return(cache$processed_data)
 	}
 	
 	if (identical(clean_data, bart_machine$X) &&
-		(bart_machine$use_missing_data || bart_machine$replace_missing_data_with_x_j_bar || !anyNA(clean_data))) {
+		!isTRUE(bart_machine$imported)) {
 		processed_data = bart_machine$model_matrix_training_data[, 1 : bart_machine$p, drop = FALSE]
 	} else {
 		processed_data = pre_process_new_data(clean_data, bart_machine)
 	}
 	
-	cache$model_id = NULL #drop the old entry (and its Java array) before making the new one
-	cache$raw_data = NULL
-	cache$processed_data = NULL
-	cache$processed_data_array = NULL
-	processed_data_array = .jarray(processed_data, dispatch = TRUE)
-	cache$model_id = model_id
+	storage.mode(processed_data) = "double"
+	cache$draws = NULL
+	cache$model_id = bart_machine$fit$id
 	cache$raw_data = clean_data
 	cache$processed_data = processed_data
-	cache$processed_data_array = processed_data_array
-	list(data = processed_data, array = processed_data_array)
+	processed_data
 }
 
 bart_machine_get_posterior_mean = function(bart_machine, new_data, verbose = TRUE){
@@ -179,18 +188,14 @@ bart_machine_get_posterior_mean = function(bart_machine, new_data, verbose = TRU
   assert_data_frame(new_data)
   assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
-	prepared_data = prepare_prediction_data(bart_machine, new_data)
-	new_data = prepared_data$data
-		
-	y_hat = bart_java_call(.jcall(
-		bart_machine$java_bart_machine,
-		"[D",
-		"getPosteriorMeanForPrediction",
-		prepared_data$array,
-		as.integer(bart_machine_num_cores()),
-		simplify = TRUE
-	), "predicting")
+	check_model(bart_machine)
+	new_data = prepare_prediction_data(bart_machine, new_data)
+	draws = posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE)
+	y_hat = if (is.null(draws)){
+		bart_posterior_mean_cpp(bart_machine$fit$forest, new_data, as.integer(bart_machine_num_cores()))
+	} else {
+		bart_draws_mean_cpp(draws)
+	}
 	list(y_hat = y_hat, X = new_data)
 }
 
@@ -257,7 +262,7 @@ bart_predict_for_test_data = function(bart_machine, Xtest, ytest, prob_rule_clas
   assert_number(prob_rule_class, lower = 0, upper = 1, null.ok = TRUE)
   assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
 	
 	if (bart_machine$pred_type == "regression"){ #regression list
 	  ytest_hat = predict(bart_machine, Xtest, verbose = verbose)
@@ -363,22 +368,12 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = TRUE){
   assert_data_frame(new_data)
   assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
-	prepared_data = prepare_prediction_data(bart_machine, new_data)
-	new_data = prepared_data$data
+	check_model(bart_machine)
+	new_data = prepare_prediction_data(bart_machine, new_data)
+	y_hat_posterior_samples = posterior_draws(bart_machine, new_data)
 	
-	#the n_star x num_samples_after_burn_in matrix comes from Java as one column-major vector (much faster than a double[][])
-	y_hat_posterior_samples = bart_java_matrix(
-		bart_java_call(.jcall(
-			bart_machine$java_bart_machine,
-			"[D",
-			"getGibbsSamplesForPredictionColumnMajor",
-			prepared_data$array,
-			as.integer(bart_machine_num_cores())
-		), "predicting"), nrow = nrow(new_data))
-	
-	#to get y_hat.. just take straight mean of posterior samples, alternatively, we can let java do it if we want more bells and whistles
-	y_hat = rowMeans(y_hat_posterior_samples)
+	#to get y_hat.. just take straight mean of posterior samples
+	y_hat = bart_draws_mean_cpp(y_hat_posterior_samples)
 	
 	list(y_hat = y_hat, X = new_data, y_hat_posterior_samples = y_hat_posterior_samples)
 }
@@ -398,7 +393,7 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = TRUE){
 #'
 #' @return
 #' Returns a matrix of the lower and upper bounds of the credible intervals for each observation in \code{new_data}, with
-#' columns \code{ci_lower_bd} and \code{ci_upper_bd}.
+#' columns \code{ci_lower} and \code{ci_upper} (\code{ci_lower_bd} and \code{ci_upper_bd} before version 2.0.0).
 #'
 #' @seealso
 #' \code{\link{calc_prediction_intervals}}, \code{\link{bart_machine_get_posterior}}
@@ -431,18 +426,10 @@ calc_credible_intervals = function(bart_machine, new_data, ci_conf = 0.95){
   assert_data_frame(new_data)
   assert_number(ci_conf, lower = 0, upper = 1)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
-	prepared_data = prepare_prediction_data(bart_machine, new_data)
-
-	intervals = bart_java_matrix(bart_java_call(.jcall(
-		bart_machine$java_bart_machine,
-		"[D",
-		"getCredibleIntervalsForPredictionColumnMajor",
-		prepared_data$array,
-		as.double(ci_conf),
-		as.integer(bart_machine_num_cores())
-	), "predicting"), nrow = nrow(prepared_data$data))
-	colnames(intervals) = c("ci_lower_bd", "ci_upper_bd") #the names the columns had before 1.4
+	check_model(bart_machine)
+	draws = posterior_draws(bart_machine, prepare_prediction_data(bart_machine, new_data))
+	intervals = bart_credible_intervals_cpp(draws, as.double(ci_conf), as.integer(bart_machine_num_cores()))
+	colnames(intervals) = c("ci_lower", "ci_upper")
 	intervals
 }
 
@@ -467,7 +454,7 @@ calc_credible_intervals = function(bart_machine, new_data, ci_conf = 0.95){
 #'
 #' @return
 #' Returns a matrix of the lower and upper bounds of the prediction intervals for each observation in \code{new_data},
-#' with columns \code{pi_lower_bd} and \code{pi_upper_bd}.
+#' with columns \code{pi_lower} and \code{pi_upper} (\code{pi_lower_bd} and \code{pi_upper_bd} before version 2.0.0).
 #'
 #' @references
 #' Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
@@ -506,22 +493,15 @@ calc_prediction_intervals = function(bart_machine, new_data, pi_conf = 0.95, num
   assert_number(pi_conf, lower = 0, upper = 1)
   assert_int(num_samples_per_data_point, lower = 1)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
 	
 	if (bart_machine$pred_type == "classification"){
 		stop("Prediction intervals are not possible for classification.")
 	}
   
-	prepared_data = prepare_prediction_data(bart_machine, new_data)
-	intervals = bart_java_matrix(bart_java_call(.jcall(
-		bart_machine$java_bart_machine,
-		"[D",
-		"getPredictionIntervalsForPredictionColumnMajor",
-		prepared_data$array,
-		as.double(pi_conf),
-		as.integer(num_samples_per_data_point),
-		as.integer(bart_machine_num_cores())
-	), "predicting"), nrow = nrow(prepared_data$data))
-	colnames(intervals) = c("pi_lower_bd", "pi_upper_bd") #the names the columns had before 1.4
+	draws = posterior_draws(bart_machine, prepare_prediction_data(bart_machine, new_data))
+	intervals = bart_prediction_intervals_cpp(draws, bart_machine$fit$kept_sigsqs, as.double(pi_conf),
+		as.integer(num_samples_per_data_point), bart_machine$engine_settings$seed, as.integer(bart_machine_num_cores()))
+	colnames(intervals) = c("pi_lower", "pi_upper")
 	intervals
 }

@@ -35,13 +35,12 @@ grid_outputs <- function(m) {
 
 # the split rules of all kept trees: the (1-based) model-matrix column and the split value
 grid_split_rules <- function(m) {
-  flat <- lapply(rJava::.jcall(m$java_bart_machine, "[[D", "getKeptTreesFlat", simplify = FALSE), rJava::.jevalArray)
-  j <- as.integer(flat[[2]])
-  internal <- j >= 0L
-  data.frame(j = j[internal] + 1L, v = flat[[3]][internal])
+  forest <- m$fit$forest
+  internal <- forest$split_attribute >= 0L
+  data.frame(j = forest$split_attribute[internal] + 1L, v = forest$value[internal])
 }
 
-# is each split value a cut of its predictor's grid (computed as the Java does)?
+# is each split value a cut of its predictor's grid (computed as the engine does)?
 on_grid <- function(m, rules, num_cuts) {
   Xm <- m$model_matrix_training_data
   vapply(seq_len(nrow(rules)), function(r) {
@@ -63,7 +62,7 @@ test_that("num_cuts = NULL is the default and gives the same model as not giving
     m0 <- grid_fit(classification)
     expect_null(m0$num_cuts)
     expect_identical(grid_outputs(grid_fit(classification, num_cuts = NULL)), grid_outputs(m0))
-    expect_identical(rJava::.jcall(m0$java_bart_machine, "I", "getNumCuts"), 0L)
+    expect_identical(m0$engine_settings$num_cuts, 0L)
     expect_false(any(grepl("grid", capture.output(summary(m0)))))
     # the split values are the training values
     expect_true(all(is_training_value(m0, grid_split_rules(m0))))
@@ -74,7 +73,7 @@ test_that("with num_cuts the split values are cuts of the grid (or training valu
   for (classification in c(FALSE, TRUE)) {
     m <- grid_fit(classification, num_cuts = 20L)
     expect_identical(m$num_cuts, 20L)
-    expect_identical(rJava::.jcall(m$java_bart_machine, "I", "getNumCuts"), 20L)
+    expect_identical(m$engine_settings$num_cuts, 20L)
     expect_true(any(grepl("Split point grid ON: 20", capture.output(summary(m)))))
     rules <- grid_split_rules(m)
     grid <- on_grid(m, rules, 20L)
@@ -150,25 +149,16 @@ test_that("the grid works with missing data, with mem_cache_for_speed off and wi
   expect_identical(grid_outputs(mi_nocache), grid_outputs(mi))
 })
 
-test_that("num_cuts survives duplication, serialization of the Java model and export", {
-  m <- grid_fit(num_cuts = 30L, serialize = TRUE)
+test_that("num_cuts survives duplication, saving and export", {
+  m <- grid_fit(num_cuts = 30L)
   dup <- bartMachine:::bart_machine_duplicate(m)
   expect_identical(dup$num_cuts, 30L)
-  expect_identical(rJava::.jcall(dup$java_bart_machine, "I", "getNumCuts"), 30L)
+  expect_identical(dup$engine_settings$num_cuts, 30L)
   expect_null(bartMachine:::bart_machine_duplicate(grid_fit())$num_cuts)
-  # the R object and the Java model's field
   tmp <- tempfile(fileext = ".rds")
   on.exit(unlink(tmp), add = TRUE)
   saveRDS(m, tmp)
   expect_identical(readRDS(tmp)$num_cuts, 30L)
-  bytes_out <- rJava::.jnew("java/io/ByteArrayOutputStream")
-  oos <- rJava::.jnew("java/io/ObjectOutputStream", rJava::.jcast(bytes_out, "java/io/OutputStream"))
-  rJava::.jcall(oos, "V", "writeObject", rJava::.jcast(m$java_bart_machine, "java/lang/Object"))
-  rJava::.jcall(oos, "V", "close")
-  bytes <- rJava::.jcall(bytes_out, "[B", "toByteArray")
-  restored <- rJava::.jcall("bartMachine/LenientDeserializer", "Ljava/lang/Object;", "deserializeLegacyModel", bytes)
-  restored <- rJava::.jcast(restored, "bartMachine/bartMachineRegressionMultThread")
-  expect_identical(rJava::.jcall(restored, "I", "getNumCuts"), 30L)
   # export records the setting
   file <- tempfile(fileext = ".rds")
   on.exit(unlink(file), add = TRUE)

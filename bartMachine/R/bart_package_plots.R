@@ -38,7 +38,8 @@ check_bart_error_assumptions = function(bart_machine, hetero_plot = "yhats", ver
   assert_choice(hetero_plot, c("yhats", "ys"))
   assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
+	need_training_data(bart_machine, "check_bart_error_assumptions()")
 	
 	if (!(hetero_plot %in% c("ys", "yhats"))){
 		stop("You must specify the parameter \"hetero_plot\" as \"ys\" or \"yhats\"")
@@ -186,14 +187,8 @@ bart_machine_get_thin = function(bart_machine){
 
 #private function for getting tree depths to plot
 get_tree_depths = function(bart_machine){
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
-	num_chains = bart_machine_get_num_chains(bart_machine)
-	tree_depths_list = vector("list", num_chains)
-	for (c in 1 : num_chains){
-		tree_depths_list[[c]] = 
-			.jcall(bart_machine$java_bart_machine, "[[I", "getDepthsForTreesInGibbsSampAfterBurnIn", as.integer(c), simplify = TRUE)
-	}
-	do.call(rbind, tree_depths_list)
+	check_model(bart_machine)
+	bart_tree_shapes_cpp(bart_machine$fit$forest)$depths #a row per kept sample (in chain order), a column per tree
 }
 
 #private function for plotting number of nodes in the trees
@@ -256,14 +251,8 @@ plot_tree_num_nodes = function(bart_machine){
 }
 ##private function for getting the number of nodes in the trees
 get_tree_num_nodes_and_leaves = function(bart_machine){
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
-	num_chains = bart_machine_get_num_chains(bart_machine)
-	tree_num_nodes_and_leaves_list = vector("list", num_chains)
-	for (c in 1 : num_chains){
-		tree_num_nodes_and_leaves_list[[c]] = 
-			.jcall(bart_machine$java_bart_machine, "[[I", "getNumNodesAndLeavesForTreesInGibbsSampAfterBurnIn", as.integer(c), simplify = TRUE)
-	}
-	do.call(rbind, tree_num_nodes_and_leaves_list)
+	check_model(bart_machine)
+	bart_tree_shapes_cpp(bart_machine$fit$forest)$num_nodes #a row per kept sample (in chain order), a column per tree
 }
 
 #private function for plotting the MH acceptance proportions by chain
@@ -366,15 +355,19 @@ plot_mh_acceptance_smooth <- function(after_df) {
 
 ##private function for getting the MH acceptance proportions by chain
 get_mh_acceptance_reject = function(bart_machine){
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
-	a_r_before_burn_in = 
-		.jcall(bart_machine$java_bart_machine, "[[Z", "getAcceptRejectMHsBurnin", simplify = TRUE) * 1
-	
-	a_r_after_burn_in = list()
-	for (c in 1 : bart_machine_get_num_chains(bart_machine)){
-		a_r_after_burn_in[[c]] = 
-			.jcall(bart_machine$java_bart_machine, "[[Z", "getAcceptRejectMHsAfterBurnIn", as.integer(c), simplify = TRUE) * 1
+	check_model(bart_machine)
+	mh_record = bart_machine$fit$mh_record #iterations 0, 1, ... x trees x chains: 2 * step + (1 if the proposal was accepted)
+	if (is.null(mh_record)){
+		stop("An imported model has no record of the Metropolis-Hastings acceptances.", call. = FALSE)
 	}
+	num_burn_in = bart_machine$num_burn_in
+	accepted = function(iterations, chain){
+		matrix(as.integer(mh_record[iterations + 1, , chain]) %% 2, nrow = length(iterations))
+	}
+	a_r_before_burn_in = accepted(seq_len(num_burn_in), 1)
+	#the iterations num_burn_in, ..., i.e. without the last one, whose trees are never kept
+	after = seq.int(num_burn_in, length.out = dim(mh_record)[1] - 1 - num_burn_in)
+	a_r_after_burn_in = lapply(seq_len(bart_machine_get_num_chains(bart_machine)), function(c) accepted(after, c))
 	
 	list(
 			a_r_before_burn_in = a_r_before_burn_in,
@@ -435,7 +428,10 @@ plot_y_vs_yhat = function(bart_machine, Xtest = NULL, ytest = NULL, credible_int
   assert_number(interval_confidence_level, lower = 0, upper = 1)
   assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
+	if (is.null(Xtest)){
+		need_training_data(bart_machine, "plot_y_vs_yhat()")
+	}
 	
 	if( (!bart_machine$run_in_sample) & (is.null(Xtest) | is.null(ytest)) ){
 		stop("To run on training data, you must set \"run_in_sample\" option to TRUE in \"build_bart_machine\"")
@@ -650,7 +646,7 @@ get_sigsqs = function(bart_machine, after_burn_in = TRUE, plot_hist = FALSE, plo
   assert_flag(plot_sigma)
   assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
 	
 	if (bart_machine$pred_type == "classification"){
 		stop("There are no sigsq's for classification.")
@@ -696,7 +692,7 @@ get_sigsqs = function(bart_machine, after_burn_in = TRUE, plot_hist = FALSE, plo
 	if (after_burn_in){
 		sigsqs_out = sigsqs_after_burnin
 	} else {
-		sigsqs_out = .jcall(bart_machine$java_bart_machine, "[D", "getGibbsSamplesSigsqs") #the whole record (see Value)
+		sigsqs_out = get_sigsqs_record(bart_machine) #the whole record (see Value)
 	}
 	if (plot_hist){
 		attr(sigsqs_out, "plot") = p
@@ -823,7 +819,8 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
   assert_number(bottom_margin, lower = 0)
   assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
+	need_training_data(bart_machine, "investigate_var_importance()")
 	
 	var_props = array(0, c(num_replicates_for_avg, bart_machine$p))
 	for (i in 1 : num_replicates_for_avg){
@@ -955,7 +952,7 @@ plot_convergence_diagnostics = function(bart_machine, plots = c("sigsqs", "mh_ac
   assert_subset(plots, c("sigsqs", "mh_acceptance", "num_nodes", "tree_depths"))
   assert_flag(verbose)
 
-  bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+  check_model(bart_machine)
   plot_list = list()
   if ("sigsqs" %in% plots){
     if (bart_machine$pred_type == "regression"){
@@ -1083,16 +1080,19 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates_fo
   assert_number(bottom_margin, lower = 0)
   assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
+	if (num_replicates_for_avg > 1 || num_trees_bottleneck != bart_machine$num_trees){ #otherwise no model is built
+		need_training_data(bart_machine, "interaction_investigator()")
+	}
 	
 	interaction_counts = array(NA, c(bart_machine$p, bart_machine$p, num_replicates_for_avg))
 	
 	for (r in 1 : num_replicates_for_avg){
 		if (r == 1 & num_trees_bottleneck == bart_machine$num_trees){
-			interaction_counts[, , r] = .jcall(bart_machine$java_bart_machine, "[[I", "getInteractionCounts", simplify = TRUE)
+			interaction_counts[, , r] = bart_count_interactions_cpp(bart_machine$fit$forest)
 		} else {
 			bart_machine_dup = bart_machine_duplicate(bart_machine, num_trees = num_trees_bottleneck)			
-			interaction_counts[, , r] = .jcall(bart_machine_dup$java_bart_machine, "[[I", "getInteractionCounts", simplify = TRUE)
+			interaction_counts[, , r] = bart_count_interactions_cpp(bart_machine_dup$fit$forest)
 			if (verbose){
 				cat(".")
 				if (r %% 40 == 0){
@@ -1297,7 +1297,8 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
   assert_number(prop_data, lower = 0, upper = 1)
   assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
+	need_training_data(bart_machine, "pd_plot()")
 	if (inherits(j, "integer")){
 		j = as.numeric(j)
 	}
@@ -1329,7 +1330,7 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 	
 	for (q in 1 : length(x_j_quants)){
 		#pull out a certain proportion of the data randomly
-		indices = sample(1 : bart_machine$n, n_pd_plot)
+		indices = if (n_pd_plot < bart_machine$n) sample(1 : bart_machine$n, n_pd_plot) else seq_len(bart_machine$n)
 		#now create test data matrix
 		test_data = bart_machine$X[indices, ]
 		test_data[, j] = rep(x_j_quants[q], n_pd_plot)
@@ -1445,7 +1446,8 @@ rmse_by_num_trees = function(bart_machine, tree_list = c(5, seq(10, 50, 10), 100
   assert_int(num_replicates, lower = 1)
   assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
+	need_training_data(bart_machine, "rmse_by_num_trees()")
 	
 	if (bart_machine$pred_type == "classification"){
 		stop("This function does not work for classification.")

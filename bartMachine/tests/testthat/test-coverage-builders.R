@@ -3,16 +3,12 @@
 
 test_that("verbose regression builds narrate each stage", {
   d <- cov_data()
-  tmp <- withr::local_tempdir()
-  withr::local_dir(tmp) # debug_log may write a log file to the working directory
   out <- capture.output(
     m <- build_bart_machine(
       d$X, d$y,
       num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 10,
       cov_prior_vec = rep(1, ncol(d$X)),
       sig_sq_est = 1,
-      debug_log = TRUE,
-      serialize = TRUE,
       verbose = TRUE
     )
   )
@@ -20,13 +16,10 @@ test_that("verbose regression builds narrate each stage", {
   txt <- paste(out, collapse = "\n")
   expect_match(txt, "bartMachine initializing with 5 trees")
   expect_match(txt, "bartMachine vars checked")
-  expect_match(txt, "printing out the log file will slow down")
   expect_match(txt, "using previous sigsq estimated")
-  expect_match(txt, "training data finalized")
   expect_match(txt, "Now building bartMachine for regression")
   expect_match(txt, "Covariate importance prior ON")
   expect_match(txt, "evaluating in sample data")
-  expect_match(txt, "serializing in order to be saved")
 })
 
 test_that("verbose classification builds name the target level", {
@@ -40,49 +33,6 @@ test_that("verbose classification builds name the target level", {
   )
   expect_equal(m$pred_type, "classification")
   expect_match(paste(out, collapse = "\n"), "is considered the target level")
-})
-
-test_that("verbose builds describe the missing-data options and rf imputation", {
-  skip_if_not_installed("randomForest")
-  skip_if_not_installed("missForest")
-  set.seed(BART_TESTS$seed)
-  X <- data.frame(matrix(runif(40 * 2), ncol = 2))
-  X[1:5, 1] <- NA
-  y <- X[, 2] + rnorm(40, sd = 0.1)
-  out <- capture.output(
-    m <- build_bart_machine(
-      X, y,
-      num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 10,
-      use_missing_data = TRUE,
-      use_missing_data_dummies_as_covars = TRUE,
-      impute_missingness_with_rf_impute = TRUE,
-      verbose = TRUE
-    )
-  )
-  txt <- paste(out, collapse = "\n")
-  expect_match(txt, "after rf imputations")
-  expect_match(txt, "Missing data feature ON")
-  expect_match(txt, "Missingness used as covariates")
-  expect_match(txt, "Missing values imputed via rfImpute")
-  # original columns + rf imputation of the column with missingness + its missingness dummy
-  expect_true(any(grepl("^M_", m$training_data_features_with_missing_features)))
-  expect_true(any(grepl("_imp$", m$training_data_features_with_missing_features)))
-})
-
-test_that("verbose builds report mean imputation", {
-  set.seed(BART_TESTS$seed)
-  X <- data.frame(matrix(runif(40 * 2), ncol = 2))
-  X[1:5, 1] <- NA
-  y <- X[, 2] + rnorm(40, sd = 0.1)
-  out <- capture.output(
-    build_bart_machine(
-      X, y,
-      num_trees = 5, num_burn_in = 5, num_iterations_after_burn_in = 10,
-      replace_missing_data_with_x_j_bar = TRUE,
-      verbose = TRUE
-    )
-  )
-  expect_match(paste(out, collapse = "\n"), "Imputed missing data using attribute averages")
 })
 
 test_that("integer responses run regression and say so when verbose", {
@@ -123,9 +73,11 @@ test_that("tree illustrations and p > n are announced when verbose", {
     )
   )
   txt <- paste(out, collapse = "\n")
-  expect_match(txt, "printing tree illustrations is excruciatingly slow")
+  expect_match(txt, "printing the illustrations of the trees of 2 posterior samples")
   expect_match(txt, "cannot use MSE of linear model for s_sq_y if p > n")
   expect_equal(m$s_sq_y, "var")
+  expect_setequal(list.files(tmp), c("BART_sample_00001.png", "BART_sample_00002.png"))
+  expect_gt(min(file.size(list.files(tmp, full.names = TRUE))), 500)
 })
 
 test_that("Xy input is split into predictors and response, naming blank columns", {
@@ -144,11 +96,6 @@ test_that("build_bart_machine rejects inconsistent data specifications", {
   expect_error(build_bart_machine(verbose = FALSE), "need to give bartMachine a training set")
   expect_error(build_bart_machine(X = d$X, verbose = FALSE), "need to give bartMachine a training set")
   expect_error(build_bart_machine(X = d$X, y = d$y, Xy = Xy, verbose = FALSE), "cannot specify both")
-  expect_error(
-    build_bart_machine(d$X, d$y, use_missing_data_dummies_as_covars = TRUE,
-                       replace_missing_data_with_x_j_bar = TRUE, verbose = FALSE),
-    "cannot impute by averages"
-  )
 })
 
 test_that("build_bart_machine rejects unusable responses and empty or mismatched data", {
@@ -184,17 +131,6 @@ test_that("missing predictors need an explicit strategy", {
                        impute_missingness_with_x_j_bar_for_lm = FALSE, verbose = FALSE),
     "not have enough full records"
   )
-})
-
-test_that("rf imputation with nothing to impute warns", {
-  skip_if_not_installed("randomForest")
-  skip_if_not_installed("missForest")
-  d <- cov_data()
-  expect_warning(
-    m <- cov_fit(d$X, d$y, impute_missingness_with_rf_impute = TRUE),
-    "No missing entries in the training data to impute"
-  )
-  expect_s3_class(m, "bartMachine")
 })
 
 test_that("covariate prior vectors of the wrong length are repaired with a warning", {

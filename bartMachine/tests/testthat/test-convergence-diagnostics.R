@@ -160,7 +160,7 @@ test_that("convergence diagnostics work for a regression model with several chai
   #the number of leaves follows from the number of nodes of each tree
   leaves <- bartMachine:::get_num_leaves_by_chain(m)
   nodes <- bartMachine:::get_tree_num_nodes_and_leaves(m)
-  expect_equal(as.vector(leaves), (rowSums(nodes) + m$num_trees) / 2)
+  expect_equal(as.vector(leaves)[seq_len(nrow(nodes))], (rowSums(nodes) + m$num_trees) / 2)
 
   #explicit rows, no rows, threshold
   d2 <- bart_machine_convergence_diagnostics(m, rows = c(2, 5), verbose = FALSE)
@@ -239,26 +239,6 @@ test_that("too few draws per chain give NA without failing", {
   expect_true(any(grepl("split R-hat for sigsq: NA", capture.output(summary(m)))))
 })
 
-test_that("models without a num_chains field (built before 1.4.5) use one chain per core", {
-  skip_on_cran()
-  m <- with_num_cores(2, cov_reg_model(num_iterations_after_burn_in = 20))
-  m$num_chains <- NULL
-  m$chains_follow_cores <- NULL
-  m$dispersed_starts <- NULL
-  d <- bart_machine_convergence_diagnostics(m, num_rows = 3, verbose = FALSE)
-  expect_equal(d$num_chains, 2)
-  expect_equal(d$draws_per_chain, 10)
-  expect_false(d$dispersed_starts)
-  expect_true(all(is.finite(d$diagnostics$rhat)))
-
-  #a model saved by bartMachine 1.4.4 (2 cores, 10 draws: 5 per chain)
-  fixture <- readRDS(test_path("fixtures", "bartMachine_1.4.4_serialized.rds"))
-  d144 <- bart_machine_convergence_diagnostics(fixture$bm_reg, num_rows = 3, verbose = FALSE)
-  expect_equal(d144$num_chains, 2)
-  expect_equal(d144$draws_per_chain, 5)
-  expect_true(all(is.finite(d144$diagnostics$rhat)))
-  expect_true(any(grepl("split R-hat for sigsq", capture.output(summary(fixture$bm_reg)))))
-})
 
 test_that("the sigsq convergence plot shows R-hat", {
   skip_on_cran()

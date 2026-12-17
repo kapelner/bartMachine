@@ -1,6 +1,7 @@
-# bartMan and bartXViz (CRAN) read bartMachine models through the fields, functions and Java members below, without
-# going through extract_raw_node_data(). They are not dependencies of bartMachine, so these tests check the surface they
-# use directly: renaming or removing any of it breaks those packages.
+# bartMan and bartXViz (CRAN) read bartMachine models through the fields and functions below. They are not dependencies of
+# bartMachine, so these tests check the surface they use directly: renaming or removing any of it breaks those packages.
+# bartMan also calls the Java object of 1.x models for the raw trees, which 2.0.0 cannot keep: extract_raw_node_data() gives
+# the same fields.
 
 downstream_fit <- function(classification = FALSE) {
   set.seed(BART_TESTS$seed)
@@ -16,9 +17,10 @@ downstream_fit <- function(classification = FALSE) {
 
 test_that("the model fields bartMan and bartXViz read exist", {
   m <- downstream_fit()
-  for (field in c("java_bart_machine", "num_iterations_after_burn_in", "num_burn_in", "num_trees", "p", "X",
+  for (field in c("fit", "num_iterations_after_burn_in", "num_burn_in", "num_trees", "p", "X",
                   "training_data_features", "training_data_features_with_missing_features",
-                  "model_matrix_training_data", "pred_type", "y_hat_train")) {
+                  "model_matrix_training_data", "pred_type", "y_hat_train",
+                  "replace_missing_data_with_x_j_bar", "impute_missingness_with_rf_impute")) {
     expect_false(is.null(m[[field]]), info = field)
   }
   #bartMan drops the last column of model_matrix_training_data as the response
@@ -29,23 +31,38 @@ test_that("the model fields bartMan and bartXViz read exist", {
   expect_length(mc$p_hat_train, length(mc$y_hat_train))
 })
 
-test_that("extractRawNodeInformation and the tree node members bartMan reads work for every kept sample", {
+test_that("extract_raw_node_data gives the node fields bartMan reads for every kept sample", {
   m <- downstream_fit()
   for (g in c(1, m$num_iterations_after_burn_in)) {
-    #bartMan's extract_raw_node_dataSP() makes this exact call
-    trees <- rJava::.jcall(m$java_bart_machine, "[LbartMachine/bartMachineTreeNode;", "extractRawNodeInformation",
-                           as.integer(g - 1), simplify = TRUE)
+    trees <- extract_raw_node_data(m, g)
     expect_length(trees, m$num_trees)
-    root <- trees[[1]]
-    expect_type(root$depth, "integer")
-    expect_type(root$isLeaf, "logical")
-    expect_type(root$n_eta, "integer")
-    expect_type(root$splitAttributeM, "integer")
-    expect_type(root$splitValue, "double")
-    expect_type(root$y_pred, "double")
-    expect_type(root$isStump(), "logical")
-    expect_type(root$stringLocation(), "character")
-    expect_true(rJava::is.jnull(root$left) || methods::is(root$left, "jobjRef"))
+    count <- c(0, 0)
+    walk <- function(node, depth) {
+      expect_identical(node$depth, depth)
+      expect_type(node$isLeaf, "logical")
+      expect_type(node$n_eta, "integer")
+      expect_type(node$string_location, "character")
+      expect_identical(node$is_stump, node$isLeaf && depth == 0L)
+      if (node$isLeaf) {
+        expect_type(node$y_pred, "double")
+        # the leaf values are draws from the normal with these moments
+        expect_lt(abs(node$y_pred - node$posterior_mean) / sqrt(node$posterior_var), 6)
+        count[1] <<- count[1] + 1
+      } else {
+        expect_type(node$splitAttributeM, "integer")
+        expect_type(node$splitValue, "double")
+        expect_identical(node$n_eta, node$left$n_eta + node$right$n_eta)
+        count[2] <<- count[2] + 1
+        walk(node$left, depth + 1L)
+        walk(node$right, depth + 1L)
+      }
+    }
+    for (tree in trees) {
+      expect_identical(tree$n_eta, m$n)
+      walk(tree, 0L)
+    }
+    expect_equal(sum(count), sum(bartMachine:::get_tree_num_nodes_and_leaves(m)[g, ]))
+    expect_equal(count[2], sum(get_var_counts_over_chain(m)[g, ]))
   }
 })
 

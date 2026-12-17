@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Git hook (see pre-push): as post-merge, for git pull --rebase
+[ "${1:-}" = rebase ] || exit 0
+exec "$(git rev-parse --show-toplevel)/scripts/rebuild_after_pull.sh" ORIG_HEAD HEAD

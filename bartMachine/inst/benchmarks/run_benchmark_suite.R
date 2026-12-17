@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 
-#Rscript bartMachine/inst/benchmarks/run_benchmark_suite.R  --java-params="-Xmx10g"  --cores=4  --folds=5  --repeats=3
+#Rscript bartMachine/inst/benchmarks/run_benchmark_suite.R  --cores=4  --folds=5  --repeats=3
 
 
 opts <- list(
@@ -15,8 +15,6 @@ opts <- list(
   skip_tags = character(0),
   list = FALSE,
   dry_run = FALSE,
-  java_params = Sys.getenv("BART_JAVA_PARAMS", ""),
-  use_xoshiro = FALSE,
   bart_num_trees = 200,
   bart_burn_in = 800,
   bart_iter = 500,
@@ -37,10 +35,6 @@ parse_args <- function(args) {
     }
     if (arg == "--help") {
       opts$help <- TRUE
-      next
-    }
-    if (arg == "--use-xoshiro") {
-      opts$use_xoshiro <- TRUE
       next
     }
     if (grepl("^--", arg)) {
@@ -79,8 +73,6 @@ print_usage <- function() {
   cat("  --max-datasets=N          Limit the number of datasets\n")
   cat("  --skip-tags=A,B           Skip datasets with these tags\n")
   cat("  --cores=N                 bartMachine cores (default: 1)\n")
-  cat("  --java-params=STRING      Set options(java.parameters)\n")
-  cat("  --use-xoshiro             Use Xoshiro256PlusPlus RNG (JDK 17+)\n")
   cat("  --bart-num-trees=N        bartMachine num_trees\n")
   cat("  --bart-burn-in=N          bartMachine num_burn_in\n")
   cat("  --bart-iter=N             bartMachine num_iterations_after_burn_in\n")
@@ -126,16 +118,12 @@ opts$datasets <- as_char_vec(raw_opts$datasets)
 opts$packages <- as_char_vec(raw_opts$packages)
 opts$max_datasets <- as_int(raw_opts$`max-datasets`, opts$max_datasets)
 opts$skip_tags <- as_char_vec(raw_opts$`skip-tags`)
-opts$java_params <- if (!is.null(raw_opts$`java-params`)) raw_opts$`java-params` else opts$java_params
 opts$bart_num_trees <- as_int(raw_opts$`bart-num-trees`, opts$bart_num_trees)
 opts$bart_burn_in <- as_int(raw_opts$`bart-burn-in`, opts$bart_burn_in)
 opts$bart_iter <- as_int(raw_opts$`bart-iter`, opts$bart_iter)
 opts$rf_ntree <- as_int(raw_opts$`rf-ntree`, opts$rf_ntree)
 if (!is.null(raw_opts$`rf-mtry`) && nzchar(raw_opts$`rf-mtry`)) {
   opts$rf_mtry <- as.numeric(raw_opts$`rf-mtry`)
-}
-if (!is.null(raw_opts$use_xoshiro)) {
-  opts$use_xoshiro <- isTRUE(raw_opts$use_xoshiro)
 }
 opts$list <- isTRUE(raw_opts$list)
 opts$dry_run <- isTRUE(raw_opts$dry_run)
@@ -182,10 +170,6 @@ if (opts$dry_run) {
 }
 
 
-
-if (nzchar(opts$java_params)) {
-  options(java.parameters = c(opts$java_params, "--add-modules=jdk.incubator.vector"))
-}
 
 suppressPackageStartupMessages({
   if (!requireNamespace("bartMachine", quietly = TRUE)) {
@@ -537,7 +521,6 @@ for (dataset_index in seq_along(registry)) {
         num_trees = opts$bart_num_trees,
         num_burn_in = opts$bart_burn_in,
         num_iterations_after_burn_in = opts$bart_iter,
-        use_xoshiro = opts$use_xoshiro,
         verbose = FALSE
       )
       rf_params <- list(

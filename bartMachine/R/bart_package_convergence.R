@@ -176,7 +176,7 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 	assert_number(geweke_z_threshold, lower = 0, finite = TRUE)
 	assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
 
 	num_chains = bart_machine_get_num_chains(bart_machine)
 	stats = list()
@@ -189,18 +189,22 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 		z
 	}
 
+	f_layout = kept_draws_chain_layout(bart_machine)
+	#an imported model's chains are cut as those of f(x) are
+	chain_ids = if (isTRUE(bart_machine$imported)) f_layout$chains else seq_len(num_chains)
+
 	#sigma^2 and the number of leaves: every chain's full share of the kept post burn-in iterations (with thinning, the
 	#kept sweeps only, as for f(x_i) below)
 	if (bart_machine$pred_type == "regression"){
 		sigsq_chains = get_sigsqs_by_chain(bart_machine)
 		stats[[length(stats) + 1]] = convergence_stats(sigsq_chains)
-		geweke_rows[[length(geweke_rows) + 1]] = geweke_row(sigsq_chains)
+		geweke_rows[[length(geweke_rows) + 1]] = geweke_row(sigsq_chains, chain_ids)
 		labels = c(labels, "sigsq")
 		row_ids = c(row_ids, NA_integer_)
 	}
 	leaves_chains = get_num_leaves_by_chain(bart_machine)
 	stats[[length(stats) + 1]] = convergence_stats(leaves_chains)
-	geweke_rows[[length(geweke_rows) + 1]] = geweke_row(leaves_chains)
+	geweke_rows[[length(geweke_rows) + 1]] = geweke_row(leaves_chains, chain_ids)
 	labels = c(labels, "num_leaves")
 	row_ids = c(row_ids, NA_integer_)
 	draws_per_chain = nrow(leaves_chains)
@@ -210,8 +214,8 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 		rows = if (num_rows == 0) integer(0) else unique(round(seq(1, bart_machine$n, length.out = min(num_rows, bart_machine$n))))
 	}
 	rows = as.integer(rows)
-	f_layout = kept_draws_chain_layout(bart_machine)
 	if (length(rows) > 0){
+		need_training_data(bart_machine, "The check of f(x) at training rows (use num_rows = 0 to leave it out)")
 		f_draws = bart_machine_get_posterior(bart_machine, bart_machine$X[rows, , drop = FALSE], verbose = FALSE)$y_hat_posterior_samples
 		if (bart_machine$pred_type == "classification"){
 			f_draws = qnorm(pmin(pmax(f_draws, 1e-15), 1 - 1e-15))
@@ -384,49 +388,53 @@ convergence_summary_line = function(bart_machine, rhat_threshold = 1.01){
 }
 
 #private function: the draws of sigma^2 after burn-in as an iterations x chains matrix, aligned with the kept trees.
-#Each chain records iterations 0 (its start), 1, ..., num_burn_in + L, where m = ceiling(num_iterations_after_burn_in /
-#num_chains) is its number of kept draws, thin its thinning and L = thin * m, and the model keeps the trees of iterations
-#num_burn_in + thin - 1, num_burn_in + 2 thin - 1, ..., num_burn_in + L - 1 (the last of every thin; without thinning
-#num_burn_in, ..., num_burn_in + m - 1; see ConstructBurnedChainForTreesAndOtherInformation). getGibbsSamplesSigsqs
-#returns the first chain's whole record followed by the L post burn-in iterations num_burn_in, ..., num_burn_in + L - 1
-#of every other chain, so its length is 1 + num_burn_in + num_chains * L. With kept_only = FALSE, all L post burn-in
-#draws of each chain are returned (an L x num_chains matrix) instead of the m kept ones.
+#fit$sigsqs has a column per chain with iterations 0 (its start), 1, ..., num_burn_in + L, where m =
+#ceiling(num_iterations_after_burn_in / num_chains) is its number of kept draws, thin its thinning and L = thin * m. The
+#model keeps the trees of iterations num_burn_in + thin - 1, num_burn_in + 2 thin - 1, ..., num_burn_in + L - 1 (the last of
+#every thin; without thinning num_burn_in, ..., num_burn_in + m - 1). With kept_only = FALSE, all L post burn-in draws of
+#each chain are returned (an L x num_chains matrix) instead of the m kept ones.
 get_sigsqs_by_chain = function(bart_machine, kept_only = TRUE){
-	sigsqs = .jcall(bart_machine$java_bart_machine, "[D", "getGibbsSamplesSigsqs")
-	num_chains = bart_machine_get_num_chains(bart_machine)
-	num_burn_in = bart_machine$num_burn_in
+	check_model(bart_machine)
+	if (is.null(bart_machine$fit$sigsqs)){ #an imported model has the kept draws only, the last chain's perhaps cut short
+		return(kept_draws_to_chains(bart_machine$fit$kept_sigsqs, kept_draws_chain_layout(bart_machine)))
+	}
+	after_burn_in_by_chain(bart_machine, bart_machine$fit$sigsqs, kept_only)
+}
+
+#private function: the rows of a record with a row per iteration (0, 1, ...) and a column per chain that belong to the kept
+#draws, or with kept_only = FALSE to all post burn-in iterations (see get_sigsqs_by_chain)
+after_burn_in_by_chain = function(bart_machine, record, kept_only = TRUE){
 	thin = bart_machine_get_thin(bart_machine)
-	m = ceiling(bart_machine$num_iterations_after_burn_in / num_chains)
-	L = thin * m
-	if (length(sigsqs) != 1 + num_burn_in + num_chains * L){
-		stop("unexpected number of sigma^2 draws: ", length(sigsqs), " (expected ", 1 + num_burn_in + num_chains * L, ")")
-	}
-	first = sigsqs[num_burn_in + seq_len(L)] #1-based, so entry g + 1 is iteration g (entry 1 is the initial value): iterations num_burn_in, ..., num_burn_in + L - 1
-	others = sigsqs[-seq_len(1 + num_burn_in + L)]
-	all_post_burn_in = matrix(c(first, others), nrow = L, ncol = num_chains)
-	if (!kept_only || thin == 1){
-		return(all_post_burn_in)
-	}
-	all_post_burn_in[seq(thin, L, by = thin), , drop = FALSE] #the last of every thin iterations
+	L = thin * ceiling(bart_machine$num_iterations_after_burn_in / bart_machine_get_num_chains(bart_machine))
+	iterations = if (kept_only) seq(thin, L, by = thin) else seq_len(L)
+	record[bart_machine$num_burn_in + iterations, , drop = FALSE] #row i is iteration i - 1
 }
 
-#private function: the num_iterations_after_burn_in draws of sigma^2 that go with the kept trees, pooled in chain order
-#(the first chain's kept draws, then the second's, ...), the last chain cut short as the kept trees are
-#(ConstructBurnedChainForTreesAndOtherInformation). Entry g is the draw of the same Gibbs iteration of the same chain as
-#the trees of kept sample g; the Java getter getGibbsSamplesSigsqsAfterBurnIn returns the same vector.
+#private function: the whole record of sigma^2 as one vector: the first chain's iterations 0, ..., num_burn_in + L, then the
+#post burn-in iterations num_burn_in, ..., num_burn_in + L - 1 of every other chain
+get_sigsqs_record = function(bart_machine){
+	if (is.null(bart_machine$fit$sigsqs)){
+		stop("An imported model has no record of the burn-in: use after_burn_in = TRUE.", call. = FALSE)
+	}
+	c(bart_machine$fit$sigsqs[, 1], get_sigsqs_by_chain(bart_machine, kept_only = FALSE)[, -1])
+}
+
+#private function: the num_iterations_after_burn_in draws of sigma^2 that go with the kept trees, pooled in chain order.
+#Entry g is the draw of the same Gibbs iteration of the same chain as the trees of kept sample g.
 get_sigsqs_after_burn_in = function(bart_machine){
-	as.vector(get_sigsqs_by_chain(bart_machine))[seq_len(bart_machine$num_iterations_after_burn_in)]
+	check_model(bart_machine)
+	bart_machine$fit$kept_sigsqs
 }
 
-#private function: the total number of leaves of the sum of trees per post burn-in iteration, as an iterations x chains matrix
+#private function: the total number of leaves of the sum of trees per kept draw, as an iterations x chains matrix
 get_num_leaves_by_chain = function(bart_machine){
-	num_chains = bart_machine_get_num_chains(bart_machine)
-	per_chain = lapply(1 : num_chains, function(c){
-		num_nodes = .jcall(bart_machine$java_bart_machine, "[[I", "getNumNodesAndLeavesForTreesInGibbsSampAfterBurnIn", as.integer(c), simplify = TRUE)
-		num_nodes = matrix(num_nodes, ncol = bart_machine$num_trees) #a binary tree with k nodes has (k + 1) / 2 leaves
-		(rowSums(num_nodes) + bart_machine$num_trees) / 2
-	})
-	do.call(cbind, per_chain)
+	check_model(bart_machine)
+	if (!is.null(bart_machine$fit$num_leaves)){
+		return(after_burn_in_by_chain(bart_machine, bart_machine$fit$num_leaves))
+	}
+	num_nodes = rowSums(get_tree_num_nodes_and_leaves(bart_machine)) #an imported model has the kept trees only
+	num_leaves = (num_nodes + bart_machine$num_trees) / 2 #a binary tree with k nodes has (k + 1) / 2 leaves
+	kept_draws_to_chains(num_leaves, kept_draws_chain_layout(bart_machine))
 }
 
 #private function: which chains and how many draws per chain are used for quantities computed from the kept draws

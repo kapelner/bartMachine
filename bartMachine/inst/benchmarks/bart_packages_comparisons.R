@@ -3,8 +3,6 @@
 # bartMachine vs BART vs dbarts benchmark
 # Accuracy and Speed comparison
 
-options(java.parameters = c("-Xmx20g", "--add-modules=jdk.incubator.vector"))
-
 suppressPackageStartupMessages({
   library(bartMachine)
   library(BART)
@@ -87,8 +85,7 @@ run_benchmark <- function(data, task = "regression", dataset_name = "data") {
     
     if (m == "bartMachine") {
       fit <- bartMachine(X_train, y_train, num_trees = N_TREES, num_burn_in = N_BURN, 
-                         num_iterations_after_burn_in = N_POST, verbose = FALSE, seed = 1,
-                         use_xoshiro = TRUE)
+                         num_iterations_after_burn_in = N_POST, verbose = FALSE, seed = 1)
       train_time <- as.numeric(difftime(Sys.time(), start_time, units = "secs"))
       
       start_pred <- Sys.time()

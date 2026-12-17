@@ -1,0 +1,97 @@
+# Checks of the C++ engine beyond R CMD check:
+#   static:      the rules of scripts/check_*.py (R-free core, no exception or R call in a parallel region, determinism) and the
+#                unity build with several groupings
+#   engine:      cpp_tests/ (Catch2, no R) with GCC and clang, plain and under AddressSanitizer / UndefinedBehaviorSanitizer
+#                and ThreadSanitizer, and a short run of the libFuzzer harnesses
+#   sanitizers:  the R package's tests under AddressSanitizer / UndefinedBehaviorSanitizer, and under valgrind
+#   macos-arm64: the engine's tests with the NEON code
+on:
+  push:
+    branches: [master]
+    paths: ['bartMachine/src/**', 'bartMachine/configure', 'bartMachine/tests/**', 'cpp_tests/**', 'scripts/**', '.github/workflows/cpp-checks.yaml']
+  pull_request:
+    branches: [master]
+    paths: ['bartMachine/src/**', 'bartMachine/configure', 'bartMachine/tests/**', 'cpp_tests/**', 'scripts/**', '.github/workflows/cpp-checks.yaml']
+  # Longer fuzzing on Sundays, 04:17 UTC
+  schedule:
+    - cron: '17 4 * * 0'
+  workflow_dispatch:
+
+name: cpp-checks
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+env:
+  GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - run: install.packages(c("Rcpp", "RcppEigen", "dqrng", "BH"))
+        shell: Rscript {0}
+      - run: |
+          python3 scripts/check_core_no_rcpp.py
+          python3 scripts/check_cpp_safety.py
+          python3 scripts/check_thread_determinism.py
+          python3 scripts/test_checks.py
+          scripts/check_unity_build_safety.sh
+
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, name: gcc, cxx: g++}
+          - {os: ubuntu-latest, name: clang, cxx: clang++}
+          - {os: ubuntu-latest, name: asan-ubsan, cxx: clang++, sanitize: 'address,undefined'}
+          - {os: ubuntu-latest, name: tsan, cxx: clang++, sanitize: thread}
+          - {os: ubuntu-latest, name: fuzz, cxx: clang++, fuzz: 'ON'}
+          - {os: macos-latest, name: macos-arm64, cxx: clang++}
+    runs-on: ${{ matrix.os }}
+    name: engine (${{ matrix.name }})
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install OpenMP for clang
+        if: runner.os == 'Linux' && matrix.cxx == 'clang++'
+        run: sudo apt-get update && sudo apt-get install -y libomp-dev
+      - name: Build
+        run: |
+          cmake -S cpp_tests -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
+            -DBART_SANITIZE=${{ matrix.sanitize }} -DBART_FUZZ=${{ matrix.fuzz || 'OFF' }}
+          cmake --build build -j 4
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -j 4
+      - name: Fuzz
+        if: matrix.fuzz == 'ON'
+        run: cpp_tests/fuzz/run.sh build ${{ github.event_name == 'schedule' && 1800 || 120 }}
+
+  sanitizers:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [asan, valgrind]
+    name: R package (${{ matrix.mode }})
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+      - if: matrix.mode == 'valgrind'
+        run: sudo apt-get update && sudo apt-get install -y valgrind
+      - run: scripts/sanitizer_valgrind_check.sh ${{ matrix.mode }}

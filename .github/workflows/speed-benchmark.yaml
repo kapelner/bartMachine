@@ -5,23 +5,19 @@
 #   - Base: the pull request's base commit for a pull request (the head is the merge commit GitHub checks out, so the
 #     difference is exactly the pull request's effect); the previous tip of master (github.event.before, or HEAD~1
 #     if that commit is unknown, e.g. after a force push) for a push; the `base` input for a manual run.
-#   - Both commits are installed side by side into separate libraries, each with its own committed bart_java.jar and
-#     bartMachineJARs, and timed alternately in fresh R processes (base-head, head-base, ...): 5 rounds x 2 timings of
+#   - Both commits are installed side by side into separate libraries, and timed alternately in fresh R processes (base-head, head-base, ...): 5 rounds x 2 timings of
 #     each operation per commit. Stored numbers from other runs are never used, since runners differ by more than
 #     the regressions worth catching.
 #   - Workloads (scripts/speed/run_bench.R): fit, predict and calc_credible_intervals on a small regression (Boston), a
 #     larger regression (pole, n 2000), a high-p regression (p 1000) and a binary classification (breast cancer),
-#     num_cores = 1, fixed seeds, JVM warmed up first. Only R-level calls are timed, so the benchmark carries over
-#     unchanged to the planned C++ port.
+#     num_cores = 1, fixed seeds. Only R-level calls are timed.
 #   - Verdict (scripts/speed/compare.R): change of the median, flagged only when significant (one-sided Wilcoxon rank-sum,
 #     p < 0.05). A slowdown above BART_SPEED_WARN_PCT (15%) is a warning annotation and the run stays green; above
 #     BART_SPEED_FAIL_PCT (30%) the run fails. Runner noise on medians is a few percent even with alternation, so
 #     failing at 15% would make the check flaky; a 30% slowdown is large enough to stop and look at. The table is on
 #     the run's summary page; the raw timings are the speed-benchmark artifact.
 #
-# The jar is committed and the package loads it as is, so each commit is timed with its own committed jar: that is
-# what installs from that commit and what R-CMD-check tests. A commit whose Java sources changed without a rebuilt jar
-# is caught by jar-freshness; this job adds a warning that its timings then do not reflect the Java change.
+# A base commit with the Java engine (before 2.0.0) is not timed: the job then ends with a notice.
 #
 # Runs only when code that affects speed changes (paths below); a documentation-only change does not spend runner time.
 on:
@@ -29,22 +25,20 @@ on:
     branches: [master]
     paths:
       - 'bartMachine/R/**'
-      - 'bartMachine/java/**'
-      - 'bartMachine/inst/java/**'
+      - 'bartMachine/src/**'
+      - 'bartMachine/configure'
       - 'bartMachine/DESCRIPTION'
       - 'bartMachine/NAMESPACE'
-      - 'bartMachineJARs/**'
       - 'scripts/speed/**'
       - '.github/workflows/speed-benchmark.yaml'
   pull_request:
     branches: [master]
     paths:
       - 'bartMachine/R/**'
-      - 'bartMachine/java/**'
-      - 'bartMachine/inst/java/**'
+      - 'bartMachine/src/**'
+      - 'bartMachine/configure'
       - 'bartMachine/DESCRIPTION'
       - 'bartMachine/NAMESPACE'
-      - 'bartMachineJARs/**'
       - 'scripts/speed/**'
       - '.github/workflows/speed-benchmark.yaml'
   workflow_dispatch:
@@ -76,7 +70,6 @@ env:
   BART_SPEED_ALPHA: 0.05
   # Timings of each operation per process; rounds are set in the run step
   BART_SPEED_REPS: 2
-  BART_SPEED_JAVA_XMX: 3g
 
 jobs:
   speed-benchmark:
@@ -121,51 +114,40 @@ jobs:
           for c in base head; do
             mkdir -p "$RUNNER_TEMP/src-$c"
           done
-          git archive "$BASE" bartMachine bartMachineJARs | tar -x -C "$RUNNER_TEMP/src-base"
-          git archive "$HEAD_SHA" bartMachine bartMachineJARs | tar -x -C "$RUNNER_TEMP/src-head"
-          # Java sources changed but the committed jar did not: the head is timed with the old engine.
-          if ! git diff --quiet "$BASE" "$HEAD_SHA" -- bartMachine/java && git diff --quiet "$BASE" "$HEAD_SHA" -- bartMachine/inst/java/bart_java.jar; then
-            msg="bartMachine/java/ changed but bartMachine/inst/java/bart_java.jar did not, so these timings measure the old jar. Rebuild it with 'ant' (see the jar-freshness check)."
-            echo "::warning title=Jar not rebuilt::$msg"
-            printf '> [!WARNING]\n> %s\n\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+          git archive "$BASE" bartMachine | tar -x -C "$RUNNER_TEMP/src-base"
+          git archive "$HEAD_SHA" bartMachine | tar -x -C "$RUNNER_TEMP/src-head"
+          if [ -d "$RUNNER_TEMP/src-base/bartMachine/java" ]; then
+            echo "::notice::The base commit has the Java engine, so there is nothing comparable to time."
+            echo "SKIP=true" >> "$GITHUB_ENV"
           fi
-
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
 
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
 
-      - name: Configure Java for R
-        run: sudo R CMD javareconf
-
-      # bartMachine's own dependencies, from the head commit's DESCRIPTION (bartMachineJARs from the repository, as in
-      # R-CMD-check, in case it is ahead of CRAN). bartMachineJARs and bartMachine are installed again per commit below,
-      # and those copies come first on the library path.
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           working-directory: bartMachine
           dependencies: '"hard"'
-          extra-packages: local::../bartMachineJARs
 
       - name: Install the base and head versions side by side
+        if: env.SKIP != 'true'
         run: |
           for c in base head; do
             lib="$RUNNER_TEMP/lib-$c"
             mkdir -p "$lib"
             R_LIBS="$lib" R CMD INSTALL --no-docs --no-multiarch --library="$lib" \
-              "$RUNNER_TEMP/src-$c/bartMachineJARs" "$RUNNER_TEMP/src-$c/bartMachine"
+              "$RUNNER_TEMP/src-$c/bartMachine"
           done
 
       - name: Time base and head alternately
+        if: env.SKIP != 'true'
         env:
           ROUNDS: ${{ inputs.rounds || '5' }}
         run: scripts/speed/run_ab.sh "$RUNNER_TEMP/lib-base" "$RUNNER_TEMP/lib-head" speed-timings.csv "$ROUNDS"
 
       - name: Compare
+        if: env.SKIP != 'true'
         env:
           BASE_DESC: ${{ steps.commits.outputs.base_desc }}
           HEAD_DESC: ${{ steps.commits.outputs.head_desc }}

@@ -1,5 +1,5 @@
-# predict(), the interval functions and bart_machine_get_posterior() on the same data share the prepared data (R) and
-# one evaluation of the posterior (Java). A cache hit must give exactly what a computation from scratch gives.
+# predict(), the interval functions and bart_machine_get_posterior() on the same data share the prepared data and
+# one evaluation of the posterior. A cache hit must give exactly what a computation from scratch gives.
 
 cache_data <- function(classification = FALSE, n = 60) {
   set.seed(BART_TESTS$seed)
@@ -13,7 +13,6 @@ cache_data <- function(classification = FALSE, n = 60) {
 
 cache_fit <- function(classification = FALSE) {
   d <- cache_data(classification)
-  set.seed(BART_TESTS$seed) #the libraries of random draws come from R's generator
   bartMachine(d$X, d$y, num_trees = 10, num_burn_in = 20, num_iterations_after_burn_in = 50,
               seed = BART_TESTS$seed, verbose = FALSE)
 }
@@ -24,12 +23,12 @@ new_rows <- function() {
 }
 
 pred_cache <- function() bartMachine:::.bartMachine_pred_cache
-cached_entries <- function(m) rJava::.jcall(m$java_bart_machine, "J", "getPosteriorCacheEntries")
+cached_entries <- function(m) if (identical(pred_cache()$model_id, m$fit$id)) length(pred_cache()$draws) else 0
 
 # every prediction quantity, computed from scratch: both caches are cleared before each call
 from_scratch <- function(m, X, classification = FALSE) {
   fresh <- function(expr) {
-    bartMachine:::clear_prediction_cache(m)
+    bartMachine:::clear_prediction_cache()
     expr
   }
   out <- list(
@@ -47,7 +46,7 @@ from_scratch <- function(m, X, classification = FALSE) {
 
 # the same quantities with the caches in use: the first call fills them and the others hit
 with_cache <- function(m, X, classification = FALSE) {
-  bartMachine:::clear_prediction_cache(m)
+  bartMachine:::clear_prediction_cache()
   out <- list(mean = predict(m, X, verbose = FALSE))
   expect_gt(cached_entries(m), 0)
   out$posterior <- bart_machine_get_posterior(m, X)$y_hat_posterior_samples
@@ -81,19 +80,19 @@ test_that("an equal copy of the data hits the cache and a modified data frame do
   X <- new_rows()
   credible <- from_scratch(m, X)$credible
   y_hat <- predict(m, X, verbose = FALSE)
-  array_before <- pred_cache()$processed_data_array
+  prepared_before <- pred_cache()$processed_data
 
   # an equal copy (a different object with the same values) is the same data: same prepared array, same posterior
   X_copy <- data.frame(x1 = X$x1 + 0, x2 = X$x2, x3 = X$x3)
   expect_identical(calc_credible_intervals(m, X_copy), credible)
-  expect_true(rJava::.jequals(pred_cache()$processed_data_array, array_before))
+  expect_identical(pred_cache()$processed_data, prepared_before)
 
   # modifying the data frame in place must not reuse the posterior of the old values
   predict(m, X, verbose = FALSE)
   X[1, "x1"] <- 1 - X[1, "x1"]
   X$x3[2] <- setdiff(c("a", "b", "c"), as.character(X$x3[2]))[1]
   y_hat_modified <- predict(m, X, verbose = FALSE)
-  expect_false(rJava::.jequals(pred_cache()$processed_data_array, array_before))
+  expect_false(identical(pred_cache()$processed_data, prepared_before))
   scratch <- from_scratch(m, X)
   expect_identical(y_hat_modified, scratch$mean)
   expect_identical(y_hat_modified[-(1:2)], y_hat[-(1:2)])
@@ -138,15 +137,14 @@ test_that("the R cache does not keep the model alive and the posterior can be re
   X <- new_rows()
   predict(m, X, verbose = FALSE)
   # the cache is keyed on the model's identifier, not the model object
-  is_model <- vapply(as.list(pred_cache()), function(v) inherits(v, "jobjRef") && rJava::.jequals(v, m$java_bart_machine), logical(1))
-  expect_false(any(is_model))
-  expect_identical(pred_cache()$model_id, rJava::.jcall(m$java_bart_machine, "J", "getPredictionCacheId"))
-  expect_false(identical(pred_cache()$model_id, rJava::.jcall(cache_fit()$java_bart_machine, "J", "getPredictionCacheId")))
+  expect_false(any(vapply(as.list(pred_cache()), function(v) inherits(v, "bartMachine") || is.list(v) && !is.data.frame(v), NA)))
+  expect_identical(pred_cache()$model_id, m$fit$id)
+  expect_false(identical(m$fit$id, cache_fit()$fit$id))
 
   expect_equal(cached_entries(m), nrow(X) * 50)
-  bartMachine:::clear_prediction_cache(m)
+  bartMachine:::clear_prediction_cache()
   expect_equal(cached_entries(m), 0)
-  expect_null(pred_cache()$processed_data_array)
+  expect_null(pred_cache()$processed_data)
   # predictions on new data replace (not add to) the cached posterior
   predict(m, X, verbose = FALSE)
   predict(m, X[1:3, ], verbose = FALSE)
@@ -156,22 +154,20 @@ test_that("the R cache does not keep the model alive and the posterior can be re
 test_that("predictions on the training data use the cache too and match the in-sample fit", {
   m <- cache_fit()
   d <- cache_data()
-  bartMachine:::clear_prediction_cache(m)
+  bartMachine:::clear_prediction_cache()
   y_hat <- predict(m, d$X, verbose = FALSE)
   expect_equal(y_hat, m$y_hat_train, tolerance = 1e-12)
   expect_identical(calc_credible_intervals(m, d$X), from_scratch(m, d$X)$credible)
 })
 
-test_that("the cached posterior is let go once R no longer holds the data it was computed for", {
+test_that("posteriors that are too large to keep are not cached, and the means are the same", {
   m <- cache_fit()
-  predict(m, new_rows(), verbose = FALSE)
-  expect_gt(cached_entries(m), 0)
-  # drop R's cached prepared data (the only reference to the Java array the posterior is keyed on), but not Java's cache
-  rm(list = ls(pred_cache(), all.names = TRUE), envir = pred_cache())
-  for (attempt in 1:5) {
-    gc() #finalizes R's reference to the Java array
-    rJava::J("java.lang.System")$gc()
-    if (cached_entries(m) == 0) break
-  }
+  X <- new_rows()
+  y_hat <- predict(m, X, verbose = FALSE)
+  bartMachine:::clear_prediction_cache()
+  testthat::local_mocked_bindings(MAX_CACHED_DRAWS = 10, .package = "bartMachine")
+  expect_identical(predict(m, X, verbose = FALSE), y_hat)
+  expect_equal(cached_entries(m), 0)
+  expect_identical(rowMeans(bart_machine_get_posterior(m, X)$y_hat_posterior_samples) - y_hat < 1e-12, rep(TRUE, nrow(X)))
   expect_equal(cached_entries(m), 0)
 })

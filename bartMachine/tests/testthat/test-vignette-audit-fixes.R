@@ -5,15 +5,15 @@ test_that("calc_credible_intervals() and calc_prediction_intervals() name their 
   m <- cov_fit(d$X, d$y, seed = 1)
   ci <- calc_credible_intervals(m, d$X[1:3, ])
   pi <- calc_prediction_intervals(m, d$X[1:3, ])
-  expect_identical(colnames(ci), c("ci_lower_bd", "ci_upper_bd"))
-  expect_identical(colnames(pi), c("pi_lower_bd", "pi_upper_bd"))
+  expect_identical(colnames(ci), c("ci_lower", "ci_upper"))
+  expect_identical(colnames(pi), c("pi_lower", "pi_upper"))
   expect_equal(dim(ci), c(3L, 2L))
-  expect_true(all(ci[, "ci_lower_bd"] <= ci[, "ci_upper_bd"]))
-  expect_true(all(pi[, "pi_lower_bd"] <= pi[, "pi_upper_bd"]))
+  expect_true(all(ci[, "ci_lower"] <= ci[, "ci_upper"]))
+  expect_true(all(pi[, "pi_lower"] <= pi[, "pi_upper"]))
 
   dc <- cov_data(classification = TRUE)
   mc <- cov_fit(dc$X, dc$y, seed = 1)
-  expect_identical(colnames(calc_credible_intervals(mc, dc$X[1:3, ])), c("ci_lower_bd", "ci_upper_bd"))
+  expect_identical(colnames(calc_credible_intervals(mc, dc$X[1:3, ])), c("ci_lower", "ci_upper"))
 })
 
 test_that("var_selection_by_permute_cv() works on a model with missingness dummies as covariates", {
@@ -37,14 +37,14 @@ test_that("interaction constraints are enforced with mem_cache_for_speed = FALSE
     # additive model: no predictor may interact with another, so a split's children only split on the same predictor
     m <- cov_fit(d$X, d$y, num_trees = 10, num_burn_in = 20, num_iterations_after_burn_in = 50,
       interaction_constraints = as.list(1:4), mem_cache_for_speed = mem_cache, seed = 1)
-    counts <- rJava::.jcall(m$java_bart_machine, "[[I", "getInteractionCounts", simplify = TRUE)
+    counts <- bartMachine:::bart_count_interactions_cpp(m$fit$forest)
     expect_true(sum(diag(counts)) > 0, info = paste("mem_cache_for_speed =", mem_cache))
     expect_equal(sum(counts) - sum(diag(counts)), 0, info = paste("mem_cache_for_speed =", mem_cache))
   }
   # without constraints, predictors do interact (so the check above is not vacuous)
   m <- cov_fit(d$X, d$y, num_trees = 10, num_burn_in = 20, num_iterations_after_burn_in = 50,
     mem_cache_for_speed = FALSE, seed = 1)
-  counts <- rJava::.jcall(m$java_bart_machine, "[[I", "getInteractionCounts", simplify = TRUE)
+  counts <- bartMachine:::bart_count_interactions_cpp(m$fit$forest)
   expect_true(sum(counts) - sum(diag(counts)) > 0)
 })
 

@@ -8,3 +8,6 @@
 ^unnamed\.log
 \.log$
 \.log\.lck$
+^vignettes/bartMachine\.Rnw$
+^vignettes/.*\.png$
+^vignettes/.*\.bib$

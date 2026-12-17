@@ -3,17 +3,18 @@
 ##need a bump.
 BART_EXPORT_FORMAT_VERSION = 1L
 
-#' Export a Model to a Portable File (for bartMachine 2.0.0)
+#' Export a Model to a Portable File
 #'
 #' @description
 #' Writes everything needed to predict with a bartMachine model and to summarise it, without refitting, to a file in a
-#' documented format that does not use Java serialization. bartMachine 2.0.0 replaces the Java engine with a C++ engine
-#' and cannot read the Java objects that models built with \code{serialize = TRUE} carry; it is planned to read this
-#' file instead (\code{bart_machine_import}). Export the models you want to keep before upgrading to 2.0.0.
+#' documented format that does not depend on the version of bartMachine. \code{\link{bart_machine_import}} reads it. Models
+#' built by bartMachine 2.0.0 or later can also simply be saved with \code{\link{saveRDS}}, which keeps everything; the file
+#' written here holds no training data, so it is smaller and can be given away, and other software can read it. bartMachine
+#' 1.4.5 writes the same format, which is the way to bring models built by bartMachine 1.x to this version.
 #'
 #' @details
 #' The file is an \code{.rds} file (see \code{\link{saveRDS}}) holding a list of plain R objects only (vectors, lists,
-#' data frames, no Java references), so any R session can read it with \code{readRDS()}, with or without bartMachine.
+#' data frames), so any R session can read it with \code{readRDS()}, with or without bartMachine.
 #' It holds:
 #' \itemize{
 #'   \item the trees of every posterior sample kept after burn-in, as flat arrays: per node the split attribute, split
@@ -23,8 +24,7 @@ BART_EXPORT_FORMAT_VERSION = 1L
 #'     levels of \code{y} and \code{prob_rule_class}, for classification);
 #'   \item the columns of the training data (names, classes, factor levels) and how each column of the model matrix the
 #'     trees split on is made from them (numeric columns, the dummy variables of factors, the missingness dummies);
-#'   \item the missing-data settings (and, for \code{replace_missing_data_with_x_j_bar}, the values that replace missing
-#'     entries);
+#'   \item the missing-data settings (and, for models of 1.x that replaced missing entries by means, these);
 #'   \item the in-sample statistics of the fit (if \code{run_in_sample} was \code{TRUE}) and the other settings of the model.
 #' }
 #' The training data themselves (\code{X}, \code{y}) are not written.
@@ -58,13 +58,10 @@ BART_EXPORT_FORMAT_VERSION = 1L
 #'   \item what uses the draws during burn-in or the Metropolis-Hastings acceptances: \code{plot_convergence_diagnostics},
 #'     and \code{get_sigsqs(after_burn_in = FALSE)} (only the kept \eqn{\sigma^2} draws are written); and the part of
 #'     \code{bart_machine_convergence_diagnostics} on \eqn{f(x)} at training rows (it can be computed at any rows given);
-#'   \item reproducing the random draws of \code{calc_prediction_intervals} exactly (they come from the Java generator);
-#'   \item for a model built with \code{impute_missingness_with_rf_impute = TRUE}, predictions on new data, which need the
-#'     training data to impute with missForest. The file is still written, with a warning.
 #' }
 #'
 #' @section File format:
-#' The file is a list with these components (format version 1; indices are 0-based, as in the Java and C++ engines):
+#' The file is a list with these components (format version 1; indices are 0-based, as in the C++ engine):
 #' \describe{
 #'   \item{\code{format}}{The string \code{"bartMachine_export"}.}
 #'   \item{\code{format_version}}{The integer 1.}
@@ -112,23 +109,20 @@ BART_EXPORT_FORMAT_VERSION = 1L
 #' then \code{(sum + 0.5) * (y_max - y_min) + y_min}; for classification it is \code{pnorm(sum)}, kept within
 #' [1e-14, 1 - 1e-14].
 #'
-#' @param bart_machine	An object of class ``bartMachine''. A model saved by an earlier release is converted first, as
-#'   for prediction (see \code{\link{bart_machine_upgrade}}).
+#' @param bart_machine	An object of class ``bartMachine''.
 #' @param file			The file to write (by convention ending in \code{.rds}).
 #'
 #' @return
 #' The exported list (invisibly), as written to \code{file}.
 #'
 #' @seealso
-#' \code{\link{bart_machine_upgrade}}, \code{\link{saveRDS}}
+#' \code{\link{bart_machine_import}}, \code{\link{saveRDS}}
 #'
 #' @author
 #' Adam Kapelner
 #'
 #' @examples
 #' \dontrun{
-#' options(java.parameters = c("-Xmx2g", "--add-modules=jdk.incubator.vector"))
-#' library(bartMachine)
 #' X = data.frame(x1 = runif(100), x2 = runif(100))
 #' y = 3 * X$x1 + rnorm(100)
 #' bart_machine = bartMachine(X, y)
@@ -147,45 +141,31 @@ bart_machine_export = function(bart_machine, file){
 	assert_class(bart_machine, "bartMachine")
 	assert_string(file)
 
-	bart_machine = check_serialization(bart_machine) #converts a model saved by an older release, and stops if there is no Java object
-	java_bart_machine = bart_machine$java_bart_machine
-	if (isTRUE(bart_machine$impute_missingness_with_rf_impute)){
-		warning("This model was built with impute_missingness_with_rf_impute = TRUE: its predictions on new data impute them ",
-			"with missForest together with the training data, which the exported file does not hold, so the file cannot ",
-			"be used to predict on new data. Everything else in the file can be used.", call. = FALSE)
-	}
-
-	#the kept trees, flattened in Java (one array each, as doubles; the integers are exact)
-	flat = lapply(.jcall(java_bart_machine, "[[D", "getKeptTreesFlat", simplify = FALSE), .jevalArray)
-	tree_start = as.integer(flat[[1]])
+	check_model(bart_machine)
+	forest = bart_machine$fit$forest
 	num_trees = bart_machine$num_trees
-	num_samples = (length(tree_start) - 1L) %/% num_trees
-	split_attribute = as.integer(flat[[2]])
-	is_leaf = split_attribute < 0L
+	num_samples = (length(forest$tree_start) - 1L) %/% num_trees
+	is_leaf = forest$split_attribute < 0L
 	nodes = data.frame(
-		split_attribute = split_attribute,
-		split_value = ifelse(is_leaf, NA_real_, flat[[3]]),
-		missing_right = ifelse(is_leaf, NA, flat[[4]] == 1),
-		left_child = as.integer(flat[[5]]),
-		right_child = as.integer(flat[[6]]),
-		leaf_value = ifelse(is_leaf, flat[[7]], NA_real_)
+		split_attribute = forest$split_attribute,
+		split_value = ifelse(is_leaf, NA_real_, forest$value),
+		missing_right = ifelse(is_leaf, NA, forest$missing_right == 1),
+		left_child = forest$left_child,
+		right_child = ifelse(is_leaf, -1L, forest$left_child + 1L),
+		leaf_value = ifelse(is_leaf, forest$value, NA_real_)
 	)
 
 	#each kept sample's chain and sigma^2 draw (the draw of the same Gibbs iteration as its trees)
 	num_chains = bart_machine_get_num_chains(bart_machine)
 	samples_per_chain = ceiling(num_samples / num_chains)
+	regression = bart_machine$pred_type == "regression"
 	samples = data.frame(
 		chain = as.integer((seq_len(num_samples) - 1) %/% samples_per_chain + 1),
-		sigsq = if (bart_machine$pred_type == "regression"){
-			.jcall(java_bart_machine, "[D", "getGibbsSamplesSigsqsAfterBurnIn")
-		} else {
-			rep(NA_real_, num_samples)
-		}
+		sigsq = if (regression) bart_machine$fit$kept_sigsqs else rep(NA_real_, num_samples)
 	)
 
-	#the range the engine scales the regression trees to, read from Java: models saved by old releases (which sent the
-	#data to Java as text) can hold a range that differs in the last digits from that of the y the R object keeps
-	y_range = if (bart_machine$pred_type == "regression") .jcall(java_bart_machine, "[D", "getResponseRange") else c(NA_real_, NA_real_)
+	#the range the trees are scaled to
+	y_range = if (regression) c(forest$y_min, forest$y_max) else c(NA_real_, NA_real_)
 	response = list(
 		y_min = y_range[1],
 		y_max = y_range[2],
@@ -201,8 +181,8 @@ bart_machine_export = function(bart_machine, file){
 	in_sample = if (isTRUE(bart_machine$run_in_sample)) bart_machine[intersect(in_sample_names, names(bart_machine))] else NULL
 
 	setting_names = c("alpha", "beta", "k", "q", "nu", "mh_prob_steps", "s_sq_y", "sig_sq_est", "sig_sq_est_given",
-		"cov_prior_vec", "interaction_constraints", "seed", "use_xoshiro", "dispersed_starts", "thin", "num_cuts", "mem_cache_for_speed",
-		"flush_indices_to_save_RAM", "serialize", "run_in_sample", "debug_log", "verbose", "num_cores", "covariates_to_permute")
+		"cov_prior_vec", "interaction_constraints", "seed", "dispersed_starts", "thin", "num_cuts", "change_any_node", "mem_cache_for_speed",
+		"flush_indices_to_save_RAM", "serialize", "run_in_sample", "verbose", "num_cores", "covariates_to_permute")
 	settings = bart_machine[intersect(setting_names, names(bart_machine))]
 	settings$time_to_build_secs = as.numeric(bart_machine$time_to_build, units = "secs")
 
@@ -227,16 +207,16 @@ bart_machine_export = function(bart_machine, file){
 			num_iterations_after_burn_in = bart_machine$num_iterations_after_burn_in
 		),
 		response = response,
-		features = export_feature_map(bart_machine),
+		features = if (isTRUE(bart_machine$imported)) bart_machine$exported_features else export_feature_map(bart_machine),
 		missing_data = list(
 			use_missing_data = bart_machine$use_missing_data,
 			use_missing_data_dummies_as_covars = bart_machine$use_missing_data_dummies_as_covars,
-			replace_missing_data_with_x_j_bar = bart_machine$replace_missing_data_with_x_j_bar,
-			x_j_bar = if (isTRUE(bart_machine$replace_missing_data_with_x_j_bar)) export_x_j_bar(bart_machine$X) else NULL,
-			impute_missingness_with_rf_impute = bart_machine$impute_missingness_with_rf_impute,
+			replace_missing_data_with_x_j_bar = !is.null(bart_machine$x_j_bar), #only models imported from 1.x
+			x_j_bar = bart_machine$x_j_bar,
+			impute_missingness_with_rf_impute = FALSE,
 			impute_missingness_with_x_j_bar_for_lm = bart_machine$impute_missingness_with_x_j_bar_for_lm
 		),
-		trees = list(tree_start = tree_start, nodes = nodes),
+		trees = list(tree_start = forest$tree_start, nodes = nodes),
 		samples = samples,
 		in_sample = in_sample,
 		settings = settings
@@ -247,7 +227,7 @@ bart_machine_export = function(bart_machine, file){
 
 ##private: how each column of the model matrix the trees split on is made from the training data (X), rebuilt the way
 ##pre_process_training_data builds it: the columns that are not factors (in the order of X), then the dummies of each
-##factor or character column (named column_level, in level order), then the rfImpute columns (named column_imp) and the
+##factor or character column (named column_level, in level order), then the
 ##missingness dummies (named M_column). Stops if the names do not match the model's, which would be a bug.
 export_feature_map = function(bart_machine){
 	X = bart_machine$X
@@ -273,9 +253,6 @@ export_feature_map = function(bart_machine){
 		if (startsWith(feature, "M_") && substring(feature, 3) %in% map$name){
 			map = rbind(map, data.frame(name = feature, kind = "missing_dummy", source = substring(feature, 3), level = NA_character_,
 				stringsAsFactors = FALSE))
-		} else if (endsWith(feature, "_imp")){
-			map = rbind(map, data.frame(name = feature, kind = "rf_imputation", source = sub("_imp$", "", feature), level = NA_character_,
-				stringsAsFactors = FALSE))
 		} else {
 			stop("Cannot export: the model-matrix column \"", feature, "\" is not made from the training data in a known way.")
 		}
@@ -292,19 +269,140 @@ export_feature_map = function(bart_machine){
 	)
 }
 
-##private: the values that replace missing entries of new data for replace_missing_data_with_x_j_bar, by training column,
-##computed as imputeMatrixByXbarjContinuousOrModalForBinary computes them from the training data: the most frequent
-##level of a factor, else the mean
-export_x_j_bar = function(X){
-	replacements = lapply(X, function(x){
-		if (is.factor(x)){
-			names(which.max(table(x)))
-		} else if (is.numeric(x) || is.logical(x)){
-			mean(x, na.rm = TRUE)
+#' Import a Model Written by bart_machine_export
+#'
+#' @description
+#' Reads a file written by \code{\link{bart_machine_export}}, by this version or by bartMachine 1.4.5, into a model that
+#' predicts and summarises without refitting. This is how to keep models built by bartMachine 1.x, whose saved Java objects
+#' this version cannot read: export them with bartMachine 1.4.5 and import the files here.
+#'
+#' @details
+#' The predictions, posterior draws, credible intervals, variable inclusion counts and \eqn{\sigma^2} draws of the kept
+#' samples are those of the exported model. (The posterior means of \code{predict} can differ from those of bartMachine 1.x
+#' in the last digits, since 1.x added up the draws in as many parts as it had cores.)
+#'
+#' The file holds no training data, so these need the model to be built again: anything that refits it or uses its training
+#' data (\code{\link{k_fold_cv}}, \code{\link{var_selection_by_permute}}, \code{\link{cov_importance_test}},
+#' \code{\link{investigate_var_importance}}, \code{\link{interaction_investigator}} with new builds,
+#' \code{\link{rmse_by_num_trees}}, \code{\link{bartMachineArr}}, \code{\link{pd_plot}}, \code{\link{plot_y_vs_yhat}} without test
+#' data, \code{\link{check_bart_error_assumptions}}, \code{\link{node_prediction_training_data_indices}},
+#' \code{\link{get_projection_weights}}, the diagnostics of \eqn{f(x)} at training rows) and what concerns the burn-in
+#' (\code{\link{plot_convergence_diagnostics}}, \code{get_sigsqs(after_burn_in = FALSE)}).
+#' \code{\link{extract_raw_node_data}} gives the trees without the numbers of training records in the nodes.
+#'
+#' A model that 1.x built with \code{impute_missingness_with_rf_impute = TRUE} can be summarised but cannot predict on new
+#' data, as that needs the training data.
+#'
+#' @param file			The file to read, or the list that \code{\link{readRDS}} gives for it.
+#'
+#' @return
+#' An object of class ``bartMachine''. It can be saved with \code{\link{saveRDS}} and exported again.
+#'
+#' @seealso
+#' \code{\link{bart_machine_export}}
+#'
+#' @author
+#' Adam Kapelner
+#'
+#' @examples
+#' X = data.frame(x1 = runif(100), x2 = runif(100))
+#' y = 3 * X$x1 + rnorm(100)
+#' bart_machine = bartMachine(X, y, num_trees = 10, verbose = FALSE)
+#' file = tempfile(fileext = ".rds")
+#' bart_machine_export(bart_machine, file)
+#' imported = bart_machine_import(file)
+#' all.equal(predict(imported, X), predict(bart_machine, X))
+#' @export
+bart_machine_import = function(file){
+	if (!is.list(file)){
+		assert_string(file)
+		file = readRDS(file)
+	}
+	exported = file
+	if (!is.list(exported) || !identical(exported$format, "bartMachine_export")){
+		stop("This is not a file written by bart_machine_export().", call. = FALSE)
+	}
+	if (!identical(as.integer(exported$format_version), BART_EXPORT_FORMAT_VERSION)){
+		stop("The file has version ", exported$format_version, " of the export format, but this version of bartMachine reads version ",
+			BART_EXPORT_FORMAT_VERSION, " only.", call. = FALSE)
+	}
+	for (component in c("model", "response", "features", "missing_data", "trees", "samples", "settings")){
+		if (is.null(exported[[component]])){
+			stop("The file is incomplete: it has no \"", component, "\".", call. = FALSE)
+		}
+	}
+	model = exported$model
+	missing_data = exported$missing_data
+	settings = exported$settings
+	nodes = exported$trees$nodes
+	regression = model$pred_type == "regression"
+	is_leaf = nodes$split_attribute < 0L
+	if (any(nodes$right_child[!is_leaf] != nodes$left_child[!is_leaf] + 1L)){
+		stop("The file is damaged: the two children of a node must be next to each other.", call. = FALSE)
+	}
+	forest = list(
+		num_trees = as.integer(model$num_trees),
+		p = as.integer(model$p),
+		classification = !regression,
+		y_min = if (regression) exported$response$y_min else 0,
+		y_max = if (regression) exported$response$y_max else 1,
+		tree_start = as.integer(exported$trees$tree_start),
+		split_attribute = as.integer(nodes$split_attribute),
+		value = ifelse(is_leaf, nodes$leaf_value, nodes$split_value),
+		left_child = as.integer(nodes$left_child),
+		missing_right = as.raw(!is_leaf & nodes$missing_right %in% TRUE),
+		leaf_y_avg = rep(NA_real_, sum(is_leaf)) #not in the file
+	)
+	bart_tree_shapes_cpp(forest) #stops if the arrays are not trees
+
+	map = exported$features$model_matrix
+	features = map$name
+	#a data frame without rows stands in for the training data: new data are made into the model matrix by its columns
+	training = exported$features$training_columns
+	X = lapply(seq_len(nrow(training)), function(j){
+		if (training$is_factor[j]){
+			factor(character(0), levels = exported$features$factor_levels[[training$name[j]]])
+		} else if (training$is_character[j]){
+			character(0)
 		} else {
-			NA
+			numeric(0)
 		}
 	})
-	names(replacements) = names(X)
-	replacements
+	names(X) = training$name
+	X = as.data.frame(X, stringsAsFactors = FALSE, optional = TRUE)
+	is_missing_dummy = map$kind == "missing_dummy"
+
+	seed = settings$seed
+	bart_machine = c(list(
+		fit = list(
+			forest = forest,
+			sigsqs = NULL,
+			num_leaves = NULL,
+			kept_sigsqs = if (regression) exported$samples$sigsq else rep(1, model$num_samples),
+			mh_record = NULL,
+			id = bart_fresh_id_cpp()
+		),
+		engine_settings = list(k = settings$k, num_trees = as.integer(model$num_trees), seed = if (is.null(seed)) NULL else as.integer(seed)),
+		imported = TRUE,
+		exported_features = exported$features,
+		written_by = exported$written_by,
+		training_data_features = if (isTRUE(missing_data$use_missing_data)) features[!is_missing_dummy] else features,
+		training_data_features_with_missing_features = features,
+		X = X,
+		y_levels = exported$response$y_levels,
+		prob_rule_class = exported$response$prob_rule_class,
+		x_j_bar = if (isTRUE(missing_data$replace_missing_data_with_x_j_bar)) missing_data$x_j_bar else NULL,
+		imputed_with_rf = isTRUE(missing_data$impute_missingness_with_rf_impute),
+		use_missing_data = missing_data$use_missing_data,
+		use_missing_data_dummies_as_covars = missing_data$use_missing_data_dummies_as_covars,
+		impute_missingness_with_x_j_bar_for_lm = missing_data$impute_missingness_with_x_j_bar_for_lm,
+		num_gibbs = model$num_burn_in + model$num_iterations_after_burn_in,
+		time_to_build = as.difftime(if (is.null(settings$time_to_build_secs)) NA_real_ else settings$time_to_build_secs, units = "secs")
+	), model[setdiff(names(model), c("num_samples"))], settings[setdiff(names(settings), c("time_to_build_secs", names(model)))], exported$in_sample)
+	bart_machine = bart_machine[!duplicated(names(bart_machine))]
+	if (is.null(bart_machine$run_in_sample)){
+		bart_machine$run_in_sample = !is.null(exported$in_sample)
+	}
+	class(bart_machine) = "bartMachine"
+	bart_machine
 }

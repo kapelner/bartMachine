@@ -70,12 +70,7 @@ k_fold_cv = function(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...){
   assert_integerish(folds_vec, null.ok = TRUE)
   assert_flag(verbose)
 
-	#we cannot afford the time sink of serialization during the grid search, so shut it off manually
-	args = drop_num_rand_samps_in_library(list(...))
-	args$serialize = FALSE
-	#the fold models (built internally below) all get these arguments: warn about settings 2.0.0 ignores once, here
-	warn_settings_ignored_from_2_0_0(args)
-
+	args = list(...)
 	
 	if (!inherits(X, "data.frame")){
 		stop("The training data X must be a data frame.")
@@ -132,21 +127,21 @@ k_fold_cv = function(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...){
 	Xy = data.frame(Xpreprocess, y) ##set up data
 
 	if (pred_type == "regression") {
-		# Java path: builds all k fold models in parallel, returns out-of-fold predictions. The template model of all the
+		# The engine builds all k fold models in parallel, returns out-of-fold predictions. The template model of all the
 		# rows only hands its data (after build_bart_machine's preprocessing) and settings to the fold builds, so it is
 		# set up without its Gibbs sampling (which the fold builds never read and which used to double the run time)
-		bart_machine_template = as_internal_build(do.call(build_bart_machine_without_gibbs_sampling, c(list(
+		bart_machine_template = do.call(build_bart_machine_without_gibbs_sampling, c(list(
 				X = as.data.frame(Xpreprocess[, 1 : p, drop = FALSE]),
 				y = as.numeric(y),
 				run_in_sample = FALSE,
-				verbose = FALSE), args)))
+				verbose = FALSE), args))
 		#the prior on the error variance of each fold model is computed exactly as build_bart_machine computes it for a
 		#model of the fold's training rows (by default from the MSE of an OLS fit to them, see s_sq_y); a sig_sq_est
 		#given in ... is used as given by every fold model, as by the model built on all the data
 		fold_sample_var_ys = fold_sample_var_y_estimates(bart_machine_template, folds_vec, k_folds)
-		yhat_cv = bart_java_call(.jcall(bart_machine_template$java_bart_machine, "[D", "runKFoldCV",
-				.jarray(as.integer(folds_vec)), as.integer(k_folds), .jarray(as.numeric(fold_sample_var_ys))),
-				"running the cross-validation")
+		yhat_cv = bart_cross_validate_cpp(training_predictors(bart_machine_template), as.numeric(bart_machine_template$y),
+				permutation_engine_settings(bart_machine_template, one_chain = bart_machine_template$chains_follow_cores),
+				as.integer(folds_vec), as.integer(k_folds), as.numeric(fold_sample_var_ys), as.integer(bart_machine_num_cores()))
 		y_num = as.numeric(y)
 		L1_err = sum(abs(y_num - yhat_cv))
 		L2_err = sum((y_num - yhat_cv)^2)
@@ -163,11 +158,11 @@ k_fold_cv = function(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...){
 		training_data_k = Xy[-test_idx, ]
 
    		#build bart object
-		bart_machine_cv = as_internal_build(do.call(build_bart_machine, c(list(
+		bart_machine_cv = do.call(build_bart_machine, c(list(
 							X = training_data_k[, 1 : p, drop = FALSE],
 							y = training_data_k[, (p + 1)],
 							run_in_sample = FALSE,
-							verbose = verbose), args)))
+							verbose = verbose), args))
 		predict_obj = bart_predict_for_test_data(
 			bart_machine_cv,
 			test_data_k[, 1 : p, drop = FALSE],

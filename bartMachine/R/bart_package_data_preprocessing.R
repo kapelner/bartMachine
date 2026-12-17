@@ -37,7 +37,7 @@ dummify_data = function(data){
 }
 
 ##private function that handles all pre-processing (dummification, missing data, etc.)
-pre_process_training_data = function(data, use_missing_data_dummies_as_covars = FALSE, imputations = NULL){
+pre_process_training_data = function(data, use_missing_data_dummies_as_covars = FALSE){
 
 	#first convert characters to factors
 	character_vars = names(which(sapply(data, class) == "character"))
@@ -77,15 +77,9 @@ pre_process_training_data = function(data, use_missing_data_dummies_as_covars = 
 			M = is.na(data[, predictor_columns_with_missingness, drop = FALSE]) + 0
 			colnames(M) = paste("M_", colnames(data)[predictor_columns_with_missingness], sep = "")
 			
-			#now we may want to add imputations before the missingness dummies
-			if (!is.null(imputations)){
-				data = cbind(data, imputations)
-			}
 			#append the missing dummy columns to data as if they're real attributes themselves
 			data = cbind(data, M)			
 		}
-	} else if (!is.null(imputations)){ #now we may want to add imputations
-		data = cbind(data, imputations) 
 	}
 	#make sure to cast it as a data matrix and return it along with the factor_lengths
 	list(data = data.matrix(data), factor_lengths = factor_lengths)
@@ -97,20 +91,14 @@ is.missing = function(x){
 
 pre_process_new_data = function(new_data, bart_machine){
 	new_data = as.data.frame(new_data)
-	if (bart_machine$replace_missing_data_with_x_j_bar){
-		new_data = imputeMatrixByXbarjContinuousOrModalForBinary(new_data, bart_machine$X)
+	#only models imported from 1.x can have been built with missing values replaced by the column's mean or modal level
+	for (column in intersect(names(bart_machine$x_j_bar), names(new_data))){
+		missing = is.na(new_data[[column]])
+		if (any(missing)){
+			new_data[missing, column] = bart_machine$x_j_bar[[column]]
+		}
 	}
 	n = nrow(new_data)
-	
-	imputations = NULL #global namespace?
-	if (bart_machine$impute_missingness_with_rf_impute){
-		#we ahve to impute with missForest since we don't have y's for the test data we want to predict
-		imputations = missForest::missForest(rbind(new_data, bart_machine$X), verbose = bart_machine$verbose)$ximp
-		imputations = imputations[1 : nrow(new_data), , drop = FALSE]
-		colnames(imputations) = paste(colnames(imputations), "_imp", sep = "")
-		#the training data has imputed copies only of the columns that had missing values there
-		imputations = imputations[, colnames(imputations) %in% bart_machine$training_data_features_with_missing_features, drop = FALSE]
-	}
 	
 	#ensure factor levels include training levels to match dummies without binding all rows
 	training_factors = names(which(sapply(bart_machine$X, is.factor)))
@@ -126,7 +114,7 @@ pre_process_new_data = function(new_data, bart_machine){
 		}
 	}
 	
-	new_data = pre_process_training_data(new_data, bart_machine$use_missing_data_dummies_as_covars, imputations)$data
+	new_data = pre_process_training_data(new_data, bart_machine$use_missing_data_dummies_as_covars)$data
 		
 	if (bart_machine$use_missing_data){
 		training_data_features = bart_machine$training_data_features_with_missing_features

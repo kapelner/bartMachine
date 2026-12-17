@@ -1,70 +1,25 @@
-test_that("bartMachine serialization works when serialize = TRUE", {
-  skip_on_cran() # Serialization tests can be slow or problematic on CRAN
-  
-  set.seed(BART_TESTS$seed)
-  X <- data.frame(matrix(runif(BART_TESTS$small_data_n * 2), ncol = 2))
-  y <- X[, 1] + rnorm(BART_TESTS$small_data_n, sd = 0.1)
-  
-  # Build model with serialization enabled
-  model <- bartMachine(
-    X, y,
-    num_trees = 10,
-    num_burn_in = 5,
-    num_iterations_after_burn_in = 5,
-    serialize = TRUE,
-    verbose = FALSE
-  )
-  
-  # Save to a temporary file
-  tmp_path <- tempfile(fileext = ".rds")
-  saveRDS(model, tmp_path)
-  
-  # Load it back
-  model_loaded <- readRDS(tmp_path)
-  
-  # Check if the loaded model can predict
-  # This verifies that the Java object was correctly restored
-  pred <- predict(model_loaded, X, verbose = FALSE)
-  expect_length(pred, nrow(X))
-  expect_false(is.null(model_loaded$java_bart_machine))
-  
-  unlink(tmp_path)
+# A model is plain R data, so saving and loading it keeps everything. (In bartMachine 1.x its trees were a Java object, which
+# survived only with serialize = TRUE.)
+
+test_that("a saved and reloaded model is the same model, whatever serialize is", {
+  d <- cov_data()
+  for (serialize in c(FALSE, TRUE)) {
+    m <- expect_no_warning(cov_fit(d$X, d$y, seed = 1, serialize = serialize))
+    path <- tempfile(fileext = ".rds")
+    saveRDS(m, path)
+    loaded <- readRDS(path)
+    unlink(path)
+    expect_identical(loaded$fit, m$fit)
+    bartMachine:::clear_prediction_cache()
+    y_hat <- predict(m, d$X, verbose = FALSE)
+    bartMachine:::clear_prediction_cache()
+    expect_identical(predict(loaded, d$X, verbose = FALSE), y_hat)
+    expect_identical(get_var_counts_over_chain(loaded), get_var_counts_over_chain(m))
+    expect_identical(bart_machine_upgrade(loaded), loaded)
+  }
 })
 
-test_that("bartMachine serialization fails/warns when serialize = FALSE", {
-  skip_on_cran()
-  
-  set.seed(BART_TESTS$seed)
-  X <- data.frame(matrix(runif(BART_TESTS$small_data_n * 2), ncol = 2))
-  y <- X[, 1] + rnorm(BART_TESTS$small_data_n, sd = 0.1)
-  
-  # Build model with serialization disabled (default)
-  model <- bartMachine(
-    X, y,
-    num_trees = 10,
-    num_burn_in = 5,
-    num_iterations_after_burn_in = 5,
-    serialize = FALSE,
-    verbose = FALSE
-  )
-  
-  # Save to a temporary file
-  tmp_path <- tempfile(fileext = ".rds")
-  saveRDS(model, tmp_path)
-  
-  # Load it back
-  model_loaded <- readRDS(tmp_path)
-  
-  # The Java object pointer should be dead or null, or prediction should fail
-  # Note: rJava objects that are not serialized become null or invalid pointers upon reload
-  # attempting to use them usually throws an error.
-  
-  expect_error(predict(model_loaded, X, verbose = FALSE))
-  
-  unlink(tmp_path)
-})
-
-test_that("prediction intervals are correct on a model reloaded in a fresh JVM (issue #63)", {
+test_that("prediction intervals are correct on a model reloaded in a fresh session (issue #63)", {
   skip_on_cran()
 
   set.seed(BART_TESTS$seed)
@@ -77,7 +32,6 @@ test_that("prediction intervals are correct on a model reloaded in a fresh JVM (
     num_trees = 20,
     num_burn_in = 50,
     num_iterations_after_burn_in = 200,
-    serialize = TRUE,
     seed = BART_TESTS$seed,
     verbose = FALSE
   )
@@ -86,14 +40,9 @@ test_that("prediction intervals are correct on a model reloaded in a fresh JVM (
   script_path <- tempfile(fileext = ".R")
   on.exit(unlink(c(rds_path, out_path, script_path)), add = TRUE)
   saveRDS(model, rds_path)
-  # the model's first prediction intervals here: its generator is seeded from `seed` on first use (and not saved), so
-  # the reloaded model's first intervals must be the same draws (the noise is drawn directly from that generator)
   pi_here <- calc_prediction_intervals(model, model$X[1:10, ], num_samples_per_data_point = 2000)
 
-  # The fresh session must not build a model before predicting: the normal draws used to come from one JVM-wide
-  # table, which building a model filled (hiding the bug); there are no tables since 1.4.5.
   writeLines(c(
-    "options(java.parameters = c('-Xmx1g', '--add-modules=jdk.incubator.vector'))",
     sprintf(".libPaths(%s)", paste(deparse(.libPaths()), collapse = "")),
     "suppressMessages(library(bartMachine))",
     sprintf("mod <- readRDS(%s)", deparse(rds_path)),

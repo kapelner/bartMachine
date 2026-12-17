@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Git hook: the static checks and the package's tests before every push. Turn the hooks on once per clone with
+#   git config core.hooksPath scripts
+# and leave them out of one push with git push --no-verify.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+python3 scripts/check_core_no_rcpp.py
+python3 scripts/check_cpp_safety.py
+python3 scripts/check_thread_determinism.py
+python3 scripts/test_checks.py
+scripts/check_unity_build_safety.sh
+work="$(mktemp -d)"
+mkdir "$work/lib"
+scripts/copy_package.sh "$work"
+R CMD INSTALL --no-docs -l "$work/lib" "$work/bartMachine" > "$work/install.log" 2>&1 || { tail -40 "$work/install.log"; exit 1; }
+NOT_CRAN=true Rscript -e '
+  lib <- commandArgs(TRUE)[1]
+  .libPaths(c(lib, .libPaths()))
+  library(testthat)
+  library(bartMachine)
+  test_dir("bartMachine/tests/testthat", package = "bartMachine", load_package = "installed", reporter = "summary")' "$work/lib"

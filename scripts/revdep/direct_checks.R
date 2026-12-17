@@ -24,7 +24,7 @@ if (length(args) < 1) {
 }
 out_file = args[1]
 
-options(java.parameters = c("-Xmx2g", "--add-modules=jdk.incubator.vector"))
+options(java.parameters = c("-Xmx2g", "--add-modules=jdk.incubator.vector")) #for bartMachine 1.x
 options(warn = 1)
 suppressPackageStartupMessages(library(bartMachine))
 set_bart_machine_num_cores(1)

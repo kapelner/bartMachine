@@ -15,45 +15,19 @@
 #' n = 50
 #' X = data.frame(x1 = rnorm(n), x2 = runif(n))
 #' y = X$x1 + rnorm(n)
-#' bart_machine = bartMachine(X, y, flush_indices_to_save_RAM = FALSE)
+#' bart_machine = bartMachine(X, y)
 #' idx = node_prediction_training_data_indices(bart_machine)
 #' }
 #' @export
 node_prediction_training_data_indices = function(bart_machine, new_data = NULL){
   assert_class(bart_machine, "bartMachine")
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
   assert_data_frame(new_data, null.ok = TRUE)
 
-	if (bart_machine$flush_indices_to_save_RAM){
-		stop("Node prediction training data indices cannot be computed if \"flush_indices_to_save_RAM\" was used to construct the BART model.")
-	}
-	
-	call_java <- function(arg){
-		res <- .jcall(
-			bart_machine$java_bart_machine,
-			"[[[[Z",
-			"getNodePredictionTrainingIndicies",
-			arg,
-			simplify = TRUE
-		)
-		if (is.null(res)){
-			stop(
-				"Java failed to produce node prediction training data indices. ",
-				"Ensure the model was built with flush_indices_to_save_RAM = FALSE ",
-				"and that the Java object is still valid.",
-				call. = FALSE
-			)
-		}
-		res
-	}
-
-	if (is.null(new_data)){
-		double_vec_null = .jcast(.jnull(), new.class = "[[D", check = FALSE, convert.array = FALSE)
-		call_java(double_vec_null)
-	} else {
-		#java needs the numeric design matrix the model was trained on (dummies, missing-data columns), not the raw data frame
-		call_java(prepare_prediction_data(bart_machine, new_data)$array)
-	}	
+	need_training_data(bart_machine, "node_prediction_training_data_indices()")
+	x_train = training_predictors(bart_machine)
+	x_star = if (is.null(new_data)) x_train else prepare_prediction_data(bart_machine, new_data)
+	bart_same_leaf_cpp(bart_machine$fit$forest, x_train, x_star)
 }
 
 #' Gets Training Sample Projection / Weights
@@ -75,7 +49,6 @@ node_prediction_training_data_indices = function(bart_machine, new_data = NULL){
 #'
 #' @examples
 #' \dontrun{
-#' options(java.parameters = c("-Xmx20g", "--add-modules=jdk.incubator.vector", "-XX:+UseZGC"))
 #' pacman::p_load(bartMachine, tidyverse)
 #' 
 #' seed = 1984
@@ -88,8 +61,7 @@ node_prediction_training_data_indices = function(bart_machine, new_data = NULL){
 #' num_trees = 200
 #' num_iterations_after_burn_in = 1000
 #' bart_mod = bartMachine(data.frame(x = x), y,
-#' 	flush_indices_to_save_RAM = FALSE,
-#' 	num_trees = num_trees,
+#' 		num_trees = num_trees,
 #' 	num_iterations_after_burn_in = num_iterations_after_burn_in,
 #' 	seed = seed)
 #' bart_mod
@@ -125,26 +97,20 @@ node_prediction_training_data_indices = function(bart_machine, new_data = NULL){
 #' @export
 get_projection_weights = function(bart_machine, new_data = NULL, regression_kludge = FALSE){
   assert_class(bart_machine, "bartMachine")
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
   assert_data_frame(new_data, null.ok = TRUE)
   assert_flag(regression_kludge)
 
-	if (bart_machine$flush_indices_to_save_RAM){
-		stop("Node prediction training data indices cannot be computed if \"flush_indices_to_save_RAM\" was used to construct the BART model.")
-	}
+	need_training_data(bart_machine, "get_projection_weights()")
 	if (regression_kludge){
 		if (is.null(new_data)){
 			new_data = bart_machine$X
 		}
 		yhats = predict(bart_machine, new_data)
 	}
-	if (is.null(new_data)){
-		double_vec_null = .jcast(.jnull(), new.class = "[[D", check = FALSE, convert.array = FALSE)
-		weights = bart_java_matrix(.jcall(bart_machine$java_bart_machine, "[D", "getProjectionWeightsColumnMajor", double_vec_null), nrow = bart_machine$n)
-	} else {
-		prepared_data = prepare_prediction_data(bart_machine, new_data)
-		weights = bart_java_matrix(.jcall(bart_machine$java_bart_machine, "[D", "getProjectionWeightsColumnMajor", prepared_data$array), nrow = nrow(prepared_data$data))
-	}	
+	x_train = training_predictors(bart_machine)
+	x_star = if (is.null(new_data)) x_train else prepare_prediction_data(bart_machine, new_data)
+	weights = bart_projection_weights_cpp(bart_machine$fit$forest, x_train, x_star)
 	if (regression_kludge){
 		yhat_star_projection = as.numeric(weights %*% bart_machine$y)
 		weights * as.numeric(coef(lm(yhats ~ yhat_star_projection))[2]) #scale it back
@@ -153,8 +119,6 @@ get_projection_weights = function(bart_machine, new_data = NULL, regression_klud
 	}
 }
 
-BAD_FLAG_INT = -2147483647
-BAD_FLAG_DOUBLE = -1.7976931348623157e+308
 #' Gets Raw Node data
 #'
 #' @description
@@ -168,7 +132,6 @@ BAD_FLAG_DOUBLE = -1.7976931348623157e+308
 #'
 #' @examples
 #' \dontrun{
-#' options(java.parameters = c("-Xmx20g", "--add-modules=jdk.incubator.vector", "-XX:+UseZGC"))
 #' pacman::p_load(bartMachine)
 #' 
 #' seed = 1984
@@ -181,8 +144,7 @@ BAD_FLAG_DOUBLE = -1.7976931348623157e+308
 #' num_trees = 200
 #' num_iterations_after_burn_in = 1000
 #' bart_mod = bartMachine(data.frame(x = x), y,
-#' 	flush_indices_to_save_RAM = FALSE,
-#' 	num_trees = num_trees,
+#' 		num_trees = num_trees,
 #' 	num_iterations_after_burn_in = num_iterations_after_burn_in,
 #' 	seed = seed)
 #' 
@@ -192,88 +154,79 @@ BAD_FLAG_DOUBLE = -1.7976931348623157e+308
 #' @export
 extract_raw_node_data = function(bart_machine, g = 1){
   assert_class(bart_machine, "bartMachine")
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
   assert_int(g, lower = 1)
   
 	if (g < 1 | g > bart_machine$num_iterations_after_burn_in){
 		stop("g is the gibbs sample number i.e. it must be a natural number between 1 and the number of iterations after burn in")
 	}
-	raw_data_java = .jcall(bart_machine$java_bart_machine, "[LbartMachine/bartMachineTreeNode;", "extractRawNodeInformation", as.integer(g - 1), simplify = TRUE)
-	raw_data = list()
-	for (m in 1 : bart_machine$num_trees){
-		raw_data[[m]] = extract_node_data(raw_data_java[[m]])	
-	}
-	raw_data
+	forest = bart_machine$fit$forest
+	#the number of training records in every node (an imported model has no training data)
+	leaves = if (isTRUE(bart_machine$imported)) NULL else bart_find_leaves_cpp(forest, training_predictors(bart_machine), as.integer(g - 1))
+	#sigma^2 when the leaf values of sample g were drawn (on the scale of the trees), for the moments of their posterior
+	sigsq_before = sigsq_before_kept_sample(bart_machine, g)
+	first_leaf = cumsum(forest$split_attribute < 0) #the index of each leaf in leaf_y_avg
+	lapply(seq_len(bart_machine$num_trees), function(m){
+		k = (g - 1) * bart_machine$num_trees + m
+		nodes = (forest$tree_start[k] + 1) : forest$tree_start[k + 1]
+		extract_node_data(bart_machine, m, nodes, first_leaf, if (is.null(leaves)) NULL else tabulate(leaves[, m] + 1L, length(nodes)), sigsq_before)
+	})
 }
 
-extract_node_data = function(node_java){
-	node_data = list()
-	node_data$java_obj = node_java
-	node_data$left_java_obj = node_java$left
-	node_data$right_java_obj = node_java$right
-	node_data$depth = node_java$depth
-	node_data$isLeaf = node_java$isLeaf
-
-	node_data$sendMissingDataRight = node_java$sendMissingDataRight
-
-	node_data$n_eta = node_java$n_eta
-	node_data$string_id = node_java$stringID()
-	node_data$is_stump = node_java$isStump()
-	node_data$string_location = node_java$stringLocation()
-	
-	if (node_java$splitAttributeM == BAD_FLAG_INT){
-		node_data$splitAttributeM = NA
-	} else {
-		node_data$splitAttributeM = node_java$splitAttributeM
+##private: sigma^2 of the Gibbs iteration before that of kept sample g, on the scale the trees are fitted on (NA if unknown)
+sigsq_before_kept_sample = function(bart_machine, g){
+	if (bart_machine$pred_type == "classification"){
+		return(1)
 	}
-	
-	if (node_java$splitValue == BAD_FLAG_DOUBLE){
-		node_data$splitValue = NA
-	} else {
-		node_data$splitValue = node_java$splitValue
+	if (is.null(bart_machine$fit$sigsqs)){
+		return(NA_real_)
 	}
-	
-	if (node_java$y_pred == BAD_FLAG_DOUBLE){
-		node_data$y_pred = NA
-	} else {
-		node_data$y_pred = node_java$y_pred
+	per_chain = ceiling(bart_machine$num_iterations_after_burn_in / bart_machine_get_num_chains(bart_machine))
+	iteration = bart_machine$num_burn_in + ((g - 1) %% per_chain + 1) * bart_machine_get_thin(bart_machine) - 1
+	if (iteration == 0){
+		return(NA_real_) #the starting trees, whose leaf values were not drawn from a posterior
 	}
-	
-	if (node_java$y_avg == BAD_FLAG_DOUBLE){
-		node_data$y_avg = NA
-	} else {
-		node_data$y_avg = node_java$y_avg
-	}
-	
-	if (node_java$posterior_var == BAD_FLAG_DOUBLE){
-		node_data$posterior_var = NA
-	} else {
-		node_data$posterior_var = node_java$posterior_var
-	}
-	
-	if (node_java$posterior_mean == BAD_FLAG_DOUBLE){
-		node_data$posterior_mean = NA
-	} else {
-		node_data$posterior_mean = node_java$posterior_mean
-	}
-	
-	if (!is.jnull(node_java$parent)){
-		node_data$parent_java_obj = node_java$parent
-	} else {
-		node_data$parent_java_obj = NA	
-	}
-	
-	if (!is.jnull(node_java$left)){
-		node_data$left = extract_node_data(node_java$left)
-	} else {
-		node_data$left = NA
-	}
-	if (!is.jnull(node_java$right)){
-		node_data$right = extract_node_data(node_java$right)
-	} else {
-		node_data$right = NA
-	}
-	node_data
+	bart_machine$fit$sigsqs[iteration, (g - 1) %/% per_chain + 1] / (bart_machine$fit$forest$y_max - bart_machine$fit$forest$y_min)^2
 }
-		
-		
+
+##private: the nested list of extract_raw_node_data for one tree, whose nodes are at the positions "nodes" of the forest's arrays
+extract_node_data = function(bart_machine, m, nodes, first_leaf, n_in_leaf, sigsq){
+	forest = bart_machine$fit$forest
+	s = bart_machine$engine_settings
+	sigsq_mu = ((if (bart_machine$pred_type == "classification") 3 else 0.5) / (s$k * sqrt(s$num_trees)))^2
+	build = function(i, depth, location){ #i: the node's position counted from the root (0-based)
+		at = nodes[i + 1]
+		is_leaf = forest$split_attribute[at] < 0
+		node_data = list(
+			depth = depth,
+			isLeaf = is_leaf,
+			sendMissingDataRight = forest$missing_right[at] == 1,
+			n_eta = if (is.null(n_in_leaf)) NA_integer_ else n_in_leaf[i + 1],
+			string_id = paste0("tree", m, "_node", i),
+			is_stump = is_leaf && depth == 0,
+			string_location = if (location == "") "P" else location,
+			splitAttributeM = if (is_leaf) NA else forest$split_attribute[at],
+			splitValue = if (is_leaf) NA else forest$value[at],
+			y_pred = if (is_leaf) forest$value[at] else NA,
+			y_avg = NA, posterior_var = NA, posterior_mean = NA,
+			left = NA, right = NA
+		)
+		if (is_leaf){
+			y_avg = forest$leaf_y_avg[first_leaf[at]]
+			if (length(y_avg) == 1 && !is.na(y_avg)){
+				node_data$y_avg = y_avg
+				if (!is.na(node_data$n_eta) && !is.na(sigsq)){
+					node_data$posterior_var = 1 / (1 / sigsq_mu + node_data$n_eta / sigsq)
+					node_data$posterior_mean = node_data$n_eta / sigsq * y_avg * node_data$posterior_var
+				}
+			}
+		} else {
+			left = forest$left_child[at]
+			node_data$left = build(left, depth + 1L, paste0(location, "L"))
+			node_data$right = build(left + 1L, depth + 1L, paste0(location, "R"))
+			node_data$n_eta = node_data$left$n_eta + node_data$right$n_eta
+		}
+		node_data
+	}
+	build(0L, 0L, "")
+}

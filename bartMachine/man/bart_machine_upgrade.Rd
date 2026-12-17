@@ -10,37 +10,15 @@ bart_machine_upgrade(bart_machine)
 \item{bart_machine}{An object of class ``bartMachine''.}
 }
 \value{
-The same model, with its Java object saved in the current format and \code{serialize} set to \code{TRUE}. Use the
-returned object: the model passed in is left as it was.
+The model.
 }
 \description{
-Returns the model with its Java object saved again in the format of the installed bartMachine, so that, saved with
-\code{saveRDS} or \code{save}, it loads directly in later sessions.
-}
-\details{
-A model built with \code{serialize = TRUE} carries its Java object as saved bytes. Models saved by bartMachine
-releases before 1.4.4 cannot be read directly by later releases: they are converted when first used in each session
-(with a message), and kept converted for the session in a cache of limited size. \code{bart_machine_upgrade} converts
-such a model once and stores the converted Java object in the current format in the returned model; after saving the
-returned model, it loads without the conversion, and its predictions are those of the original model. The converted
-model must reproduce the fit of the training data that the original release saved; models that cannot be converted
-(e.g. classification models built by bartMachine 1.4 or 1.4.1, which those releases fit incorrectly) give an error and
-must be rebuilt.
-
-The function can also be used on a model built in this session with \code{serialize = FALSE}, to make it saveable;
-on a model already in the current format it only saves the Java object again. A model built with
-\code{serialize = FALSE} and then loaded from disk has no Java object, so it cannot be upgraded and must be rebuilt.
-}
-\examples{
-\dontrun{
-#a model saved with serialize = TRUE by an older bartMachine release
-bart_machine = readRDS("old_model.rds")
-bart_machine = bart_machine_upgrade(bart_machine) #converts it (once)
-saveRDS(bart_machine, "old_model.rds") #loads directly from now on
-}
+Kept so that scripts written for bartMachine 1.x run. Models built by version 2.0.0 or later can always be saved and
+loaded, so there is nothing to upgrade and the model is returned as it is. Models saved by 1.x cannot be read: see
+\code{\link{bart_machine_import}}.
 }
 \seealso{
-\code{\link{bartMachine}} (argument \code{serialize})
+\code{\link{bart_machine_export}}, \code{\link{bart_machine_import}}
 }
 \author{
 Adam Kapelner

@@ -54,28 +54,19 @@ jobs:
         arm: [default, variant]
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-      BART_STUDY_JAVA_XMX: 5g
 
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
 
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
 
-      - name: Configure Java for R
-        run: sudo R CMD javareconf
-
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           working-directory: bartMachine
           extra-packages: >-
-            local::../bartMachineJARs, local::., any::randomForest, any::ranger, any::jsonlite, any::foreign
+            local::., any::randomForest, any::ranger, any::jsonlite, any::foreign
           dependencies: '"hard"'
 
       - name: Run ${{ matrix.component }} (${{ matrix.arm }})

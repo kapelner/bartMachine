@@ -8,7 +8,8 @@
 #   Rscript scripts/vignette/make_figures.R pdp_stroke_5 ...     # only these
 #
 # Consecutive "%R> " lines are a block. A block without fig() is setup and always runs; a block with fig() runs if one of
-# its figures was asked for. Needs bartMachine installed, and bartMan and bartXViz for the figures that use them.
+# its figures was asked for. Needs bartMachine installed, bartMan and bartXViz for the figures that use them, and
+# python3 with Pillow, as each figure is saved with 256 colours (quantize_png.py).
 
 root <- normalizePath(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])), "..", ".."))
 setwd(root)
@@ -44,9 +45,14 @@ fig <- function(name, expr, width = 7, height = 5, res = 150) {
   if (value$visible && ggplot2::is_ggplot(value$value)) print(value$value)
   grDevices::dev.off(device)
   if (!file.exists(path)) stop("the code of ", name, " drew nothing")
+  # 256 colours: looks the same and halves the size of the figure, which is in the package tarball three times
+  if (system2("python3", c(shQuote(file.path(root, "scripts", "vignette", "quantize_png.py")), shQuote(path))) != 0) {
+    stop("could not quantize ", name, " (quantize_png.py needs python3 with Pillow)")
+  }
   invisible(value$value)
 }
 
+source(file.path(root, "scripts", "vignette", "patch_bartman.R"))
 env <- new.env(parent = globalenv())
 env$fig <- fig
 for (i in seq_along(blocks)) {

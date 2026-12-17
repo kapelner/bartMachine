@@ -35,32 +35,6 @@ test_that("bartMachine handles missing data in both training and prediction", {
   expect_false(any(is.na(preds)))
 })
 
-test_that("bartMachine handles missing data with mean imputation", {
-  set.seed(BART_TESTS$seed)
-  n <- 100
-  X <- data.frame(matrix(runif(n * 3), ncol = 3))
-  X[1:10, 1] <- NA
-  y <- 3 * X[, 2] + rnorm(n, sd = 0.1)
-  
-  model <- bartMachine(
-    X, 
-    y,
-    num_trees = 5,
-    num_burn_in = 20,
-    num_iterations_after_burn_in = 20,
-    replace_missing_data_with_x_j_bar = TRUE,
-    verbose = FALSE
-  )
-  
-  expect_s3_class(model, "bartMachine")
-  
-  X_pred <- data.frame(matrix(runif(10 * 3), ncol = 3))
-  colnames(X_pred) <- colnames(X)
-  X_pred[1, 1] <- NA
-  
-  preds <- predict(model, X_pred)
-  expect_length(preds, 10)
-})
 
 test_that("bartMachine warns on missing data in prediction when feature is off", {
   set.seed(BART_TESTS$seed)

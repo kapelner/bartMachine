@@ -24,7 +24,7 @@ set.seed(11)
 n = 50
 X = data.frame(x1 = rnorm(n), x2 = runif(n))
 y = X$x1 + rnorm(n)
-bart_machine = bartMachine(X, y, flush_indices_to_save_RAM = FALSE)
+bart_machine = bartMachine(X, y)
 idx = node_prediction_training_data_indices(bart_machine)
 }
 }
