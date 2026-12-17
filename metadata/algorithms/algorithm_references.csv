@@ -1,0 +1,46 @@
+url,kind,title
+https://cran.r-project.org/web/packages/coda/refman/coda.html,cran,CRAN: coda/refman/coda.html
+https://cran.r-project.org/web/packages/posterior/refman/posterior.html,cran,CRAN: posterior/refman/posterior.html
+https://doi.org/10.1002/cjs.11248,doi,"Kapelner 2015, Prediction with missing data via Bayesian Additive Regression Trees"
+https://doi.org/10.1007/BF00143942,doi,"Robert 1995, Simulation of truncated normal variables"
+https://doi.org/10.1007/BF01436075,doi,"Golub 1965, Numerical methods for solving linear least squares problems"
+https://doi.org/10.1016/j.patrec.2008.01.010,doi,"Twala 2008, Good methods for coping with missing data in decision trees"
+https://doi.org/10.1080/00031305.1996.10473566,doi,"Hyndman 1996, Sample Quantiles in Statistical Packages"
+https://doi.org/10.1080/01621459.1993.10476321,doi,"Albert 1993, Bayesian Analysis of Binary and Polychotomous Response Data"
+https://doi.org/10.1090/S0025-5718-1969-0247736-4,doi,"Cody 1969, Rational Chebyshev approximations for the error function"
+https://doi.org/10.1145/2766462.2767733,doi,"Lucchese 2015, QuickScorer"
+https://doi.org/10.1145/3460772,doi,"Blackman 2021, Scrambled Linear Pseudorandom Number Generators"
+https://doi.org/10.1145/358407.358414,doi,"Marsaglia 2000, A simple method for generating gamma variables"
+https://doi.org/10.1214/09-AOAS285,doi,"Chipman 2010, BART: Bayesian additive regression trees"
+https://doi.org/10.1214/14-AOAS755,doi,"Bleich 2014, Variable selection for BART: An application to gene regulation"
+https://doi.org/10.1214/16-BA999,doi,"Pratola 2016, Efficient Metropolis–Hastings Proposal Mechanisms for Bayesian Regression Tree Models"
+https://doi.org/10.1214/20-BA1221,doi,"Vehtari 2021, Rank-Normalization, Folding, and Localization: An Improved Rˆ for Assessing Convergence of MCMC (with Discussion)"
+https://doi.org/10.1214/aos/1013203451,doi,"Friedman 2001, Greedy function approximation: A gradient boosting machine."
+https://doi.org/10.1214/ss/1177011137,doi,"Geyer 1992, Practical Markov Chain Monte Carlo"
+https://doi.org/10.18637/jss.v005.i08,doi,"Marsaglia 2000, The Ziggurat Method for Generating Random Variables"
+https://doi.org/10.18637/jss.v070.i04,doi,"Kapelner 2016, bartMachine: Machine Learning with Bayesian Additive Regression Trees"
+https://en.wikipedia.org/wiki/Autoregressive_model,wikipedia,Autoregressive model
+https://en.wikipedia.org/wiki/Branch_predictor,wikipedia,Branch predictor
+https://en.wikipedia.org/wiki/Counting_sort,wikipedia,Counting sort
+https://en.wikipedia.org/wiki/Cross-validation_(statistics),wikipedia,Cross-validation (statistics)
+https://en.wikipedia.org/wiki/Decision_tree_learning,wikipedia,Decision tree learning
+https://en.wikipedia.org/wiki/Fisher%E2%80%93Yates_shuffle,wikipedia,Fisher–Yates shuffle
+https://en.wikipedia.org/wiki/Gamma_function,wikipedia,Gamma function
+https://en.wikipedia.org/wiki/Halley%27s_method,wikipedia,Halley's method
+https://en.wikipedia.org/wiki/Hyperparameter_optimization,wikipedia,Hyperparameter optimization
+https://en.wikipedia.org/wiki/Incomplete_gamma_function,wikipedia,Incomplete gamma function
+https://en.wikipedia.org/wiki/Levinson_recursion,wikipedia,Levinson recursion
+https://en.wikipedia.org/wiki/Mixture_distribution,wikipedia,Mixture distribution
+https://en.wikipedia.org/wiki/Newton%27s_method,wikipedia,Newton's method
+https://en.wikipedia.org/wiki/One-hot,wikipedia,One-hot
+https://en.wikipedia.org/wiki/OpenMP,wikipedia,OpenMP
+https://en.wikipedia.org/wiki/Permutation_test,wikipedia,Permutation test
+https://en.wikipedia.org/wiki/Probit,wikipedia,Probit
+https://en.wikipedia.org/wiki/QR_decomposition,wikipedia,QR decomposition
+https://en.wikipedia.org/wiki/Quickselect,wikipedia,Quickselect
+https://en.wikipedia.org/wiki/Random_forest,wikipedia,Random forest
+https://en.wikipedia.org/wiki/Riemann_zeta_function,wikipedia,Riemann zeta function
+"https://en.wikipedia.org/wiki/Single_instruction,_multiple_data",wikipedia,"Single instruction, multiple data"
+https://en.wikipedia.org/wiki/Sorting_algorithm,wikipedia,Sorting algorithm
+https://en.wikipedia.org/wiki/Stirling%27s_approximation,wikipedia,Stirling's approximation
+https://en.wikipedia.org/wiki/Thread_pool,wikipedia,Thread pool

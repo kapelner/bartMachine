@@ -488,7 +488,8 @@ PermutationTest permutation_test(const Table& data, const double* y, const FitOp
   // ties count: misclassification errors take few values
   const auto at_least_as_good = std::count_if(out.permuted_fits.begin(), out.permuted_fits.end(),
                                               [&](double v) { return options.classification ? v <= out.fit : v >= out.fit; });
-  out.p_value = static_cast<double>(at_least_as_good) / (num_permutations + 1);
+  // the model counts as one of the samples, so the p-value is never 0 (Phipson and Smyth 2010)
+  out.p_value = static_cast<double>(at_least_as_good + 1) / (num_permutations + 1);
   return out;
 }
 

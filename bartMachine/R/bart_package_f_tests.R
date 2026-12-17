@@ -13,10 +13,11 @@
 #' (before version 2.1.0 each covariate was permuted by itself).
 #' On each run, a measure of fit is recorded. For regression, the metric is Pseudo-Rsq; for classification, it is
 #' total misclassification error.\cr A
-#' p-value can then be generated as follows. For regression, the p-value is the number of
-#' permutation-sampled Pseudo-Rsq's at least as large as the observed Pseudo-Rsq divided by
-#' \code{num_permutations + 1}. For classification, the p-value is the number of permutation-sampled
-#' total misclassification errors at most as large as the observed total misclassification error divided by \code{num_permutations + 1}.
+#' p-value can then be generated as follows. Let \eqn{b} be the number of permutation samples that fit at least as well as the
+#' model: for regression, those with a Pseudo-Rsq at least as large as the observed Pseudo-Rsq; for classification, those with a
+#' total misclassification error at most as large as the observed one. The p-value is \code{(b + 1) / (num_permutations + 1)}: the
+#' model itself counts as one of the samples (Phipson and Smyth 2010). The smallest possible p-value is therefore
+#' \code{1 / (num_permutations + 1)}, never 0. (Before version 2.1.0 it was \code{b / (num_permutations + 1)}.)
 #'
 #' The models built on permuted data have all the settings of \code{bart_machine}, also its number of chains and draws and its
 #' \code{interaction_constraints}.
@@ -44,6 +45,10 @@
 #' Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
 #' with Bayesian Additive Regression Trees. Journal of Statistical
 #' Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
+#'
+#' Belinda Phipson, Gordon K. Smyth (2010). Permutation P-values Should Never Be Zero: Calculating Exact P-values When
+#' Permutations Are Randomly Drawn. Statistical Applications in Genetics and Molecular Biology, 9(1), Article 39.
+#' \doi{10.2202/1544-6115.1585}
 #'
 #' @author
 #' Adam Kapelner and Justin Bleich
@@ -124,14 +129,15 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutations
 	}
 
 	##compute p-value
-	#the share of the null models that fit at least as well as the model. Misclassification errors take few values, so ties are common and leaving
-	#them out would make the test reject too often
+	#the share of the models, the null models and the model itself, that fit at least as well as the model. Counting the model itself keeps the
+	#p-value above 0 and the test at its level (Phipson and Smyth 2010). Misclassification errors take few values, so ties are common and
+	#leaving them out would make the test reject too often
 	at_least_as_good = if (bart_machine$pred_type == "regression"){
 		permutation_samples_of_error >= observed_error_estimate
 	} else {
 		permutation_samples_of_error <= observed_error_estimate
 	}
-	pval = sum(at_least_as_good) / (num_permutations + 1)
+	pval = (sum(at_least_as_good) + 1) / (num_permutations + 1)
 	
 	plot_obj = NULL
 	if (plot){

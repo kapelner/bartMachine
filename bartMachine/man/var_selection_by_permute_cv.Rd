@@ -26,7 +26,7 @@ var_selection_by_permute_cv(
 
 \item{num_replicates}{Number of replicates to over over to for the BART model's variable inclusion proportions.}
 
-\item{num_permutations}{Number of permutations of the response to be made to generate the ``null'' permutation distribution.}
+\item{num_permutations}{Number of permutations of the response to be made to generate the ``null'' permutation distribution. At least \code{1 / alpha - 1} are needed to select anything.}
 
 \item{num_trees}{Number of trees to use in the variable selection procedure. As with \cr \code{\link{investigate_var_importance}}, a small number of trees should be used to force variables to compete for entry into the model. Note that this number is used to estimate both the ``true'' and ``null'' variable inclusion proportions.}
 
@@ -53,6 +53,9 @@ See Bleich et al. (2014) for a complete description of the procedures outlined a
 Every model built has the \code{interaction_constraints} of \code{bart_machine} (see \code{\link{var_selection_by_permute}}).
 The model of a fold built on the selected variables only keeps the constraints among those variables (a variable not
 selected is dropped from its constraint, and a constraint with no selected variable is dropped).
+
+The cutoffs are those of \code{\link{var_selection_by_permute}}, so with \code{num_permutations} below \code{1 / alpha - 1} (19 for
+\code{alpha = 0.05}) no variable can be selected, and there is a warning.
 }
 \note{
 This function can have substantial run-time. Both regression and classification models are supported.

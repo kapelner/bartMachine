@@ -22,7 +22,7 @@ var_selection_by_permute(
 
 \item{num_replicates}{Number of replicates to over over to for the BART model's variable inclusion proportions.}
 
-\item{num_permutations}{Number of permutations of the response to be made to generate the ``null'' permutation distribution.}
+\item{num_permutations}{Number of permutations of the response to be made to generate the ``null'' permutation distribution. At least \code{1 / alpha - 1} are needed to select anything.}
 
 \item{num_trees}{Number of trees to use in the variable selection procedure. As with \cr \code{\link{investigate_var_importance}}, a small number of trees should be used to force variables to compete for entry into the model. Note that this number is used to estimate both the ``true'' and ``null'' variable inclusion proportions.}
 
@@ -61,6 +61,23 @@ Every model built to estimate the ``true'' and ``null'' variable inclusion propo
 of \code{bart_machine}. For regression these models are built many at a time, each with one Gibbs chain. For
 classification they are built one after another, each with one chain per core (see
 \code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}.
+
+A variable is selected if its inclusion proportion on the data is above a cutoff from the \eqn{B} = \code{num_permutations} null models.
+The Local cutoff is the \eqn{k}-th largest null proportion of the variable itself and the Global Max cutoff the \eqn{k}-th largest of the
+null models' maxima over all variables, where \eqn{k} is \eqn{\alpha (B + 1)} rounded down. For the Global SE procedure the cutoffs are
+the mean plus \eqn{C} standard deviations of each variable's null proportions, and \eqn{C} is the \eqn{k}-th largest of the null models'
+maxima of the standardized proportions. With the defaults, \eqn{k = 5}: at most 4 of the 100 null values can be as large as that of a selected
+variable. This counts the observed value among the null ones, as a valid permutation test must (Phipson and Smyth 2010): if it is as likely
+as any of them to be the largest, the second largest and so on, the Local procedure selects a useless variable with probability at
+most \code{alpha}, and the Global Max procedure selects any with probability at most \code{alpha}. For the Global SE procedure this
+probability is above \code{alpha}, the more so with many variables and few permutations, because the means and standard deviations are
+those of the null models alone. (The proportions on the data are averages over \code{num_replicates} models and vary less than those of a single
+null model, which makes all three procedures more careful.)
+
+Bleich et al. (2014) use the \eqn{1 - \alpha} quantile of the null values without counting the observed one, as did this function before version
+2.1.0. Selections can therefore be smaller than by the article's definition. With \code{num_permutations} below \code{1 / alpha - 1} (19 for
+\code{alpha = 0.05}) no variable can be selected; there is a warning, and the plots show the
+cutoffs at their upper edge.
 }
 \note{
 Although the reference only explores regression settings, this procedure is applicable to both regression and classification problems.
@@ -91,6 +108,10 @@ Gene Regulation. The Annals of Applied Statistics, 8(3): 1750--1781, 2014. \doi{
 Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
 with Bayesian Additive Regression Trees. Journal of Statistical
 Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
+
+Belinda Phipson, Gordon K. Smyth (2010). Permutation P-values Should Never Be Zero: Calculating Exact P-values When
+Permutations Are Randomly Drawn. Statistical Applications in Genetics and Molecular Biology, 9(1), Article 39.
+\doi{10.2202/1544-6115.1585}
 }
 \seealso{
 \code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}

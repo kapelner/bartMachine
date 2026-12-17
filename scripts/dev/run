@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# scripts/dev/run <task> [arguments]: one entry point per common development task. Every task builds from a clean copy (never
+# in the working tree), holds a compute slot for heavy work (compute_slot.sh), and ends with one line
+#   RESULT <task> ok|fail <details>
+# that an agent can read instead of parsing the log. Run with no task for the list.
+set -uo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+dev="$root/scripts/dev"
+slot="$dev/compute_slot.sh"
+build_root="${BARTMACHINE_BUILD_DIR:-$root/build}"   # CMake build directories, one set per worktree (git-ignored)
+
+usage() {
+  cat <<'EOF'
+usage: scripts/dev/run <task> [arguments]
+
+  checks                      static checks of the C++ sources (scripts/check_*.py, their own tests, unity build safety)
+  build                       compile the package from a copy into a throw-away library, for compiler errors only
+  install LIB [REF]           install into the private library LIB (the working tree, or the commit REF)
+  test [FILE...]              the R tests (all, or the named files in bartMachine/tests/testthat); uses the package in
+                              R_LIBS if set, else installs the working tree into a throw-away library first
+  test-cpp                    cpp_tests/ with CMake and ctest (no R)
+  sanitize [address|thread]   cpp_tests/ under AddressSanitizer + UBSan (default) or ThreadSanitizer, with clang++
+  fuzz [SECONDS]              the libFuzzer harnesses, SECONDS each (default 60), with clang++
+  check                       R CMD build and R CMD check --as-cran on a copy of the package, vignette included
+  bit-identity BEFORE AFTER [SCRIPT]
+                              install two versions (a commit, or "tree" for the working tree), run the same seeded fits
+                              in each (SCRIPT, default scripts/dev/bit_identity_fits.R) and compare them with identical()
+  bench [ARGS]                time one fit with cpp_tests' bench (records predictors trees iterations [class] [ties])
+  calibration-smoke           a two-minute run of calibration/run_study.R (bench-missing, 10 trees, 2 folds, 1 rep)
+  revdep-direct OUT.rds       call the reverse dependencies' bartMachine functions (scripts/revdep/direct_checks.R)
+  llms-txt OUTDIR             write llms.txt and llms-full.txt (scripts/dev/build_llms_txt.R)
+  skill-recipes               run every recipe of skills/bartmachine/references/recipes.md
+  mcp-test                    test the MCP server in mcp/ over stdio (python3 mcp/test_server.py)
+EOF
+}
+
+result() { echo "RESULT $1"; }
+
+# A throw-away library with the working tree installed, unless R_LIBS already points to one with bartMachine.
+ensure_lib() {
+  if [ -n "${R_LIBS:-}" ] && Rscript -e 'quit(status = !nzchar(system.file(package = "bartMachine")))' 2>/dev/null; then
+    return 0
+  fi
+  local lib; lib="$(mktemp -d)/lib"
+  "$dev/install_private.sh" "$lib" > "$lib.log" 2>&1 || { tail -40 "$lib.log"; return 1; }
+  export R_LIBS="$lib"
+}
+
+cmake_tests() { # build directory, extra cmake arguments...
+  local dir="$1"; shift
+  "$slot" cmake -S "$root/cpp_tests" -B "$dir" "$@" > "$dir.configure.log" 2>&1 || { tail -30 "$dir.configure.log"; return 1; }
+  "$slot" cmake --build "$dir" > "$dir.build.log" 2>&1 || { grep -m 20 -E "error|Error" "$dir.build.log"; return 1; }
+}
+
+task="${1:-}"; [ -n "$task" ] && shift
+case "$task" in
+  checks)
+    cd "$root" || exit 1
+    failed=""
+    for c in scripts/check_core_no_rcpp.py scripts/check_cpp_safety.py scripts/check_thread_determinism.py \
+             scripts/check_interrupts.py scripts/test_checks.py; do
+      [ -f "$c" ] || continue
+      python3 "$c" || failed="$failed $(basename "$c")"
+    done
+    "$slot" scripts/check_unity_build_safety.sh > /dev/null || failed="$failed check_unity_build_safety.sh"
+    if [ -z "$failed" ]; then result "checks ok"; else result "checks fail$failed"; exit 1; fi ;;
+
+  build)
+    lib="$(mktemp -d)/lib"
+    if "$dev/install_private.sh" "$lib"; then result "build ok"; else result "build fail"; exit 1; fi ;;
+
+  install)
+    "$dev/install_private.sh" "$@" ;;
+
+  test)
+    ensure_lib || { result "test fail (installation)"; exit 1; }
+    files=("$@")
+    out="$(mktemp)"
+    cd "$root" || exit 1
+    NOT_CRAN=true "$slot" Rscript -e '
+      files <- commandArgs(TRUE)
+      suppressMessages({ library(testthat); library(bartMachine) })
+      dir <- "bartMachine/tests/testthat"
+      r <- if (length(files)) {
+        do.call(rbind, lapply(files, function(f) as.data.frame(test_file(file.path(dir, basename(f)), package = "bartMachine",
+          load_package = "installed", reporter = "summary"))))
+      } else as.data.frame(test_dir(dir, package = "bartMachine", load_package = "installed", reporter = "summary", stop_on_failure = FALSE))
+      cat(sprintf("\nTESTS passed=%d failed=%d errors=%d skipped=%d\n", sum(r$passed), sum(r$failed), sum(r$error), sum(r$skipped)))' \
+      "${files[@]}" 2>&1 | tee "$out"
+    line="$(grep -E '^TESTS ' "$out" | tail -1)"
+    if [ -n "$line" ] && echo "$line" | grep -q 'failed=0 errors=0'; then result "test ok ${line#TESTS } lib=$R_LIBS"
+    else result "test fail ${line#TESTS } lib=$R_LIBS"; exit 1; fi ;;
+
+  test-cpp)
+    dir="$build_root/cpp"; mkdir -p "$build_root"
+    cmake_tests "$dir" || { result "test-cpp fail (build) $dir"; exit 1; }
+    if "$slot" ctest --test-dir "$dir" --output-on-failure; then result "test-cpp ok $dir"; else result "test-cpp fail $dir"; exit 1; fi ;;
+
+  sanitize)
+    kind="${1:-address}"
+    case "$kind" in address) flags="address,undefined" ;; thread) flags="thread" ;; *) echo "address or thread" >&2; exit 2 ;; esac
+    dir="$build_root/$kind"; mkdir -p "$build_root"
+    cmake_tests "$dir" -DCMAKE_CXX_COMPILER=clang++ -DBART_SANITIZE="$flags" || { result "sanitize fail (build) $dir"; exit 1; }
+    if "$slot" ctest --test-dir "$dir" --output-on-failure; then result "sanitize ok $kind"; else result "sanitize fail $kind"; exit 1; fi ;;
+
+  fuzz)
+    seconds="${1:-60}"; dir="$build_root/fuzz"; mkdir -p "$build_root"
+    cmake_tests "$dir" -DCMAKE_CXX_COMPILER=clang++ -DBART_FUZZ=ON || { result "fuzz fail (build) $dir"; exit 1; }
+    if "$slot" "$root/cpp_tests/fuzz/run.sh" "$dir" "$seconds"; then result "fuzz ok ${seconds}s each"; else result "fuzz fail"; exit 1; fi ;;
+
+  check)
+    work="$(mktemp -d)"
+    # unlike copy_package.sh this keeps the vignettes, so that the check covers them: every file git knows or would add
+    (cd "$root" && git ls-files -co --exclude-standard -- bartMachine | grep -v -E '\.(o|so)$|/docs/' | tar -cf - -T -) | tar -C "$work" -xf -
+    cd "$work" || exit 1
+    "$slot" R CMD build bartMachine > build.log 2>&1 || { tail -30 build.log; result "check fail (build) $work"; exit 1; }
+    tarball="$(ls bartMachine_*.tar.gz)"
+    NOT_CRAN=false "$slot" R CMD check --as-cran "$tarball" > check.log 2>&1
+    status="$(grep -E '^Status:' check.log | tail -1)"
+    tail -25 check.log
+    case "$status" in *WARNING*|*ERROR*|"") result "check fail (${status:-no status}) $work/bartMachine.Rcheck"; exit 1 ;;
+      *) result "check ok ($status) $work/bartMachine.Rcheck" ;; esac ;;
+
+  bit-identity)
+    before="${1:?BEFORE: a commit or tree}"; after="${2:?AFTER: a commit or tree}"; fits="${3:-$dev/bit_identity_fits.R}"
+    work="$(mktemp -d)"
+    for side in before after; do
+      ref="${!side}"; [ "$ref" = tree ] && ref=""
+      "$dev/install_private.sh" "$work/$side" $ref > "$work/$side.install.log" 2>&1 ||
+        { tail -30 "$work/$side.install.log"; result "bit-identity fail (install $side)"; exit 1; }
+      R_LIBS="$work/$side" "$slot" Rscript "$fits" "$work/$side.rds" > "$work/$side.log" 2>&1 ||
+        { tail -30 "$work/$side.log"; result "bit-identity fail (fits $side)"; exit 1; }
+    done
+    Rscript -e 'a <- readRDS(commandArgs(TRUE)[1]); b <- readRDS(commandArgs(TRUE)[2])
+      same <- mapply(identical, a, b[names(a)]); print(same)
+      cat("DIFFERENT:", if (all(same)) "none" else paste(names(same)[!same], collapse = ","), "\n")
+      quit(status = !all(same))' "$work/before.rds" "$work/after.rds"
+    if [ $? = 0 ]; then result "bit-identity ok $before $after"; else result "bit-identity fail $before $after $work"; exit 1; fi ;;
+
+  bench)
+    dir="$build_root/cpp"; mkdir -p "$build_root"
+    cmake_tests "$dir" -DCMAKE_BUILD_TYPE=Release || { result "bench fail (build)"; exit 1; }
+    "$slot" "$dir/bench" "${@:-2000 20 50 1000}" && result "bench ok" ;;
+
+  calibration-smoke)
+    ensure_lib || { result "calibration-smoke fail (installation)"; exit 1; }
+    out="$(mktemp -d)"
+    cd "$root" || exit 1
+    BART_STUDY_NUM_TREES=10 BART_STUDY_FOLDS=2 "$dev/run_copy.sh" "$out" calibration/run_study.R \
+      --component bench-missing --reps 1 --competitors none --out "$out/results.csv" --cores "${BARTMACHINE_THREADS:-2}" &&
+      Rscript calibration/analyze_study.R --in "$out" --report "$out/report.md" > /dev/null 2>&1
+    if [ $? = 0 ]; then result "calibration-smoke ok $out/report.md"; else result "calibration-smoke fail $out"; exit 1; fi ;;
+
+  revdep-direct)
+    ensure_lib || { result "revdep-direct fail (installation)"; exit 1; }
+    out="${1:?OUT.rds}"
+    cd "$root" || exit 1
+    if "$slot" Rscript scripts/revdep/direct_checks.R "$out"; then result "revdep-direct ok $out"; else result "revdep-direct fail"; exit 1; fi ;;
+
+  llms-txt)
+    out="${1:?OUTDIR}"
+    if Rscript "$dev/build_llms_txt.R" "$root/bartMachine" "$out"; then result "llms-txt ok $out"; else result "llms-txt fail"; exit 1; fi ;;
+
+  skill-recipes)
+    ensure_lib || { result "skill-recipes fail (installation)"; exit 1; }
+    cd "$root" || exit 1
+    "$slot" Rscript scripts/dev/check_skill_recipes.R skills/bartmachine/references/recipes.md || exit 1 ;;
+
+  mcp-test)
+    ensure_lib || { result "mcp-test fail (installation)"; exit 1; }
+    cd "$root" || exit 1
+    "$slot" python3 mcp/test_server.py || { result "mcp-test fail"; exit 1; } ;;
+
+  ""|-h|--help|help) usage ;;
+  *) echo "unknown task: $task" >&2; usage >&2; exit 2 ;;
+esac

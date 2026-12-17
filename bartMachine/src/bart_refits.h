@@ -53,6 +53,11 @@ std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& da
 // ---------------------------------------------------------------------------------------------------------------------
 // Variable selection (Bleich, Kapelner, George and Jensen 2014)
 
+// Every rule selects what is above its cutoff; one equal to it is not selected. The cutoffs are order statistics of the B permutations, so that
+// at most alpha (B + 1) - 1 of them are at least as large as a selected proportion: counting the observed value as well, the local and the
+// global max rule then select a useless predictor with probability at most alpha. (Not exactly the global SE rule,
+// whose means and standard deviations are of the permutations alone. The paper takes the 1 - alpha quantile of the B
+// null values; versions before 2.1.0 did that.) All are infinite if 1 / (B + 1) > alpha, where nothing can be selected.
 struct Selection {
   std::vector<double> local_cutoff;            // of every predictor
   double global_max_cutoff = NaN;

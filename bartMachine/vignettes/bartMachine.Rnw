@@ -163,7 +163,7 @@ This vignette was first published as \citet{bartMachine}, describing version 1.2
 \item \textbf{Interaction constraints.} \code{interaction\_constraints} restricts which predictors may interact, along the whole path from the root of a tree to a leaf in \pkg{bartMachine} $\geq 2.0$ (Section~\ref{subsec:interaction_constraints}).
 \item \textbf{Cross-validation.} For classification, \code{bartMachineCV} chooses hyperparameters by the out-of-fold Brier score by default (\code{loss\_function}), with a new default grid for $k$, and \code{k\_fold\_cv} also reports the Brier score and log loss. The tree prior's $\alpha$ can be cross-validated (\code{alpha\_cvs}, Section~\ref{subsec:model_building}). For regression, the fold models now use the same prior on $\sigsq$ as the final model.
 \item \textbf{Sampler options.} Chains can be thinned (\code{thin}, Section~\ref{subsec:chains}), and split values can be drawn from an evenly spaced grid (\code{num\_cuts}, Section~\ref{subsec:num_cuts}). With \code{change\_any\_node = TRUE}, the change proposal can alter any split of a tree (Appendix~\ref{app:implementation}).
-\item \textbf{Saving models.} Every model can be saved with \code{saveRDS} and used in a later session. \code{bart\_machine\_export} writes a model to a portable file of plain \proglang{R} objects, and \code{bart\_machine\_import} reads such files, also those written by version 1.4.5 (Section~\ref{subsec:persistence}).
+\item \textbf{Saving models.} Every model can be saved with \code{saveRDS} and used in a later session. \code{bart\_machine\_export} writes a model to a portable file of plain \proglang{R} objects, and \code{bart\_machine\_import} reads such files, also those written by version 1.4.5 (Sections~\ref{subsec:persistence} and \ref{subsec:backwards_compatibility}).
 \item \textbf{Names of intervals.} In \pkg{bartMachine} $\geq 2.0$, the columns of \code{calc\_credible\_intervals} are called \code{ci\_lower} and \code{ci\_upper}, and those of \code{calc\_prediction\_intervals} \code{pi\_lower} and \code{pi\_upper}.
 \item \textbf{Tree proposals.} In 1.4.5 the Metropolis-Hastings ratios of the grow and prune steps and the tree prior were corrected (Appendix~\ref{app:implementation}): the grow step's leaf count is now the number of terminal nodes it can split, the probability of proposing a grow at a single root node is 1, and a terminal node that cannot be split has prior split probability zero. On a small problem whose posterior over trees can be enumerated, the total variation distance between the sampler's draws and the posterior fell from 0.18 to 0.004, and in an exact simulation-based calibration the share of extreme ranks of $f(\x)$ moved from 0.193 to 0.199 (0.200 expected), removing a small excess spread of the posterior draws.
 \item \textbf{Graphics.} All plots use \pkg{ggplot2}.
@@ -451,12 +451,14 @@ Our package also implements the variable selection procedures developed in \cite
 \item Permute the response vector, thereby breaking the relationship between the covariates and the response. Rebuild the model and compute the \qu{null} variable inclusion proportions. Repeat this a number of times to create a null permutation distribution. 
 \item Three selection rules can be used depending on the desired stringency of selection:
 \begin{enumerate}
-\item Local Threshold: Include a predictor $\x_k$ if its variable inclusion proportion exceeds the $1-\alpha$ quantile of its own null distribution.
-\item Global Max Threshold: Include a predictor $\x_k$ if its variable inclusion proportion exceeds the $1-\alpha$ quantile of the distribution of the maximum of the null variable inclusion proportions from each permutation of the response.
+\item Local Threshold: Include a predictor $\x_k$ if its variable inclusion proportion exceeds the $1-\alpha$ quantile of its own null distribution, the observed proportion counted as one of its values.
+\item Global Max Threshold: Include a predictor $\x_k$ if its variable inclusion proportion exceeds the $1-\alpha$ quantile of the distribution of the maximum of the null variable inclusion proportions from each permutation of the response, the observed proportion again counted as one of its values.
 \item Global SE Threshold: Select $\x_k$ if its variable inclusion proportion exceeds a threshold based from its own null distribution mean and SD with a global multiplier shared by all predictors.
 \end{enumerate}
 \end{enumerate}
 %
+With $B$ permutations, the first two rules select a proportion if at most $\alpha(B+1) - 1$ of the null values are at least as large, e.g., 4 of 100 for $\alpha = 0.05$. At least $1/\alpha - 1$ permutations are therefore needed to select anything, 19 for $\alpha = 0.05$. \citet{Bleich2014} and versions before 2.1.0 use the quantile of the null values alone, which can select a useless predictor slightly more often than $\alpha$ \citep{Phipson2010}.
+
 The Local procedure is the least stringent in terms of selection and the Global Max procedure the most. The Global SE procedure is a compromise, but behaves more similarly to the Global Max. \citet{Bleich2014} demonstrate that the best procedure depends on the underlying sparsity of the problem, which is often unknown. Therefore, the authors include an additional procedure that chooses the best of these thresholds via cross-validation and this method is also implemented in \pkg{bartMachine}.  As highlighted in \citet{Bleich2014}, this method performs favorably compared to variable selection using random forests' \qu{importance scores}, which rely on the reduction in out-of-bag forecasting accuracy that occurs from shuffling the values for a particular predictor and dropping the out-of-bag observations down each tree.  Examples of these procedures for variable selection are provided in Section~\ref{subsec:variable_selection_regression}.
 
 \section[bartMachine Package Features for Regression]{\pkg{bartMachine} Package Features for Regression}\label{sec:regression_features}
@@ -660,10 +662,11 @@ R> attr(rmses, "plot") + ggplot2::scale_x_log10()
 %
 \noindent which takes about an hour because of the largest models (by default,
 at most 200 trees are tried). The output is shown in
-Figure~\ref{fig:rmse_by_trees}, with $m$ on a log scale. This illustration
-suggests that predictive performance levels off around $m=50$: a hundred times
-as many trees bring no further gain, but they do no harm either, as the prior
-shrinks each tree more when there are more of them. We observe similar
+Figure~\ref{fig:rmse_by_trees}, with $m$ on a log scale. The error
+falls quickly up to about $m=50$ and only slowly after that: with 5,000 trees
+the RMSE is about 3\% lower than with 50, at roughly a hundred times the
+computing time. Large values of $m$ do no harm, as the prior shrinks each tree more
+when there are more of them, but they bring little. We observe similar
 illustrations across a wide variety of datasets and hyperparameter
 choices which is the reason we have set $m=50$ as the default value in
 the package.
@@ -688,8 +691,7 @@ the package.
 \label{fig:rmse_by_trees}
 \end{figure}
 
-The differences among the larger values of $m$ are within the error
-bars. There may be improvement if other hyperparameters are varied. We can attempt to
+There may be improvement if other hyperparameters are varied. We can attempt to
 build a better \pkg{bartMachine} model using the procedure
 \code{bartMachineCV} by grid-searching over a set of hyperparameter
 combinations, including $m$ \citep[for more details, see BART-cv
@@ -822,13 +824,13 @@ can be predicted from the predictors, the relationship is not linear.
 R> linearity_test(X = X, y = y, seed = 1)$pval
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 0
+[1] 0.00990099
 \end{CodeOutput}
 \end{CodeChunk}
 %
 \noindent None of the 100 models built on permuted residuals predicted
-them as well as the model built on the actual residuals ($p < 0.01$),
-so a linear model misses part of the relationship between the
+them as well as the model built on the actual residuals, which gives the
+smallest $p$ value possible with 100 permutations, $1/101 < 0.01$. So a linear model misses part of the relationship between the
 automobile features and the log price. A fitted linear model can be
 passed instead of \code{X} and \code{y} (argument \code{lin\_mod}), and
 other arguments are passed to \code{bartMachine}.
@@ -1247,9 +1249,12 @@ from this permuted design matrix and record a ``null''
 Pseudo-$R^2$. We then repeat this process to obtain a null
 distribution of Pseudo-$R^2$'s. Since the alternative hypothesis is
 that $\x_j$ has an effect on $\y$ in terms of predictive power, our
-$p$ value is the proportion of null Pseudo-$R^2$'s at least as large as the
-observed Pseudo-$R^2$, making our procedure a natural one-sided
-test. Note, however, that this test is conditional on the BART model
+$p$ value is the proportion of Pseudo-$R^2$'s at least as large as the
+observed one, making our procedure a natural one-sided
+test. The observed Pseudo-$R^2$ itself is counted along with the null
+ones: if $b$ of $B$ null samples are at least as large,
+$p = (b + 1) / (B + 1)$, which is never zero \citep{Phipson2010}.
+(Versions before 2.1.0 used $b / (B + 1)$.) Note, however, that this test is conditional on the BART model
 and its selected priors being true, similar to the assumptions of the
 linear model.
 
@@ -1272,7 +1277,7 @@ ordinary least squares regression.
 
 At $\alpha = 0.05$, Figure~\ref{fig:cov_test_width} demonstrates an
 insignificant effect of the variable \texttt{width} of car on
-price ($p = 0.99$). Even though \texttt{width} is among the \qu{most
+price ($p = 1$). Even though \texttt{width} is among the \qu{most
   important} variables as measured by proportions of splits in the
 posterior sum-of-trees model (Figure~\ref{fig:var_imp_automobile_cc}),
 note that this is largely an easy prediction problem with many
@@ -1282,9 +1287,9 @@ recovers its information from \texttt{length}, \texttt{curb\_weight},
 Figure~\ref{fig:cov_test_body_style} shows the
 results of a test of the putatively most important categorical
 variable, \texttt{body style} (whose dummies are permuted together, to
-preserve the structure of the variable). Its effect is not significant either ($p = 0.59$).
+preserve the structure of the variable). Its effect is not significant either ($p = 0.60$).
 A test of the ten most important variables together finds an effect
-($p = 0.04$, Figure~\ref{fig:cov_test_top_10}), but only just, although these
+($p = 0.0495$, Figure~\ref{fig:cov_test_top_10}), but only just, although these
 variables clearly matter. The reason is the test statistic, the
 \textit{in-sample} Pseudo-$R^2$. A model with 200 trees fits its
 training data closely whatever its predictors are: with the ten variables
@@ -1350,7 +1355,7 @@ R> cov_importance_test(bart_machine_cv)
                 \caption{All covariates}
                 \label{fig:cov_test_omnibus}
         \end{subfigure}
-\caption{Tests of covariate importance conditional on the cross-validated \pkg{bartMachine} model. The bars show the Pseudo-$R^2$ of 100 null samples and the blue line that of the model itself. The $p$ value is the share of null samples at or to the right of the line, so a line at the far right is evidence of an effect and one at the left is not.}
+\caption{Tests of covariate importance conditional on the cross-validated \pkg{bartMachine} model. The bars show the Pseudo-$R^2$ of 100 null samples and the blue line that of the model itself. The $p$ value is the share of samples, the null ones and the model itself, at or to the right of the line, so a line at the far right is evidence of an effect and one at the left is not.}
 \label{fig:cov_tests}
 \end{figure}
 
@@ -1557,36 +1562,32 @@ Figure~\ref{fig:var_selection_plot}.\footnote{By default, variable
 %
 \begin{CodeChunk}
 \begin{CodeInput}
-R> vs <- var_selection_by_permute(bart_machine, 
-+    bottom_margin = 10, num_permutations = 10)
+R> vs <- var_selection_by_permute(bart_machine, bottom_margin = 10)
 R> vs$important_vars_local_names
 \end{CodeInput}
 \begin{CodeOutput}
- [1] "horsepower"             "curb_weight"            "engine_size"           
- [4] "peak_rpm"               "width"                  "city_mpg"              
- [7] "stroke"                 "body_style_convertible" "wheel_drive_rwd"       
-[10] "engine_type_ohc"        "engine_type_l"         
+[1] "horsepower"             "curb_weight"            "engine_size"           
+[4] "length"                 "peak_rpm"               "width"                 
+[7] "body_style_convertible" "wheel_drive_rwd"        "engine_type_ohc"       
 \end{CodeOutput}
 \begin{CodeInput}
 R> vs$important_vars_global_max_names
 \end{CodeInput}
 \begin{CodeOutput}
-[1] "horsepower"  "curb_weight" "engine_size"
+[1] "horsepower"  "curb_weight"
 \end{CodeOutput}
 \begin{CodeInput}
 R> vs$important_vars_global_se_names
 \end{CodeInput}
 \begin{CodeOutput}
-[1] "horsepower"             "curb_weight"            "engine_size"           
-[4] "peak_rpm"               "body_style_convertible" "wheel_drive_rwd"       
-[7] "engine_type_ohc"        "engine_type_l"         
+[1] "horsepower"             "curb_weight"            "body_style_convertible"
 \end{CodeOutput}
 \end{CodeChunk}
 
 %R> fig("var_selection_plot_5", {
 %R>   auto_all_X <- automobile; auto_all_X$log_price <- NULL
 %R>   auto_missing <- bartMachine(auto_all_X, automobile$log_price, use_missing_data = TRUE, seed = 1, verbose = FALSE)
-%R>   vs <- var_selection_by_permute(auto_missing, bottom_margin = 10, num_permutations = 10)
+%R>   vs <- var_selection_by_permute(auto_missing, bottom_margin = 10)
 %R>   print(vs[c("important_vars_local_names", "important_vars_global_max_names", "important_vars_global_se_names")])
 %R>   invisible()
 %R> }, width = 10, height = 8)
@@ -1600,7 +1601,7 @@ R> vs$important_vars_global_se_names
   lines are the threshold levels determined from the permutation
   distributions that must be exceeded for a variable to be
   selected. The plotted points are the variable inclusion proportions
-  for the observed data (averaged over five duplicate
+  for the observed data (averaged over ten duplicate
   \pkg{bartMachine} models). If the observed value is higher than the
   green bar, the variable is included and is displayed as a solid dot;
   if not, it is not included and it is displayed as an open dot. The
@@ -1623,16 +1624,16 @@ classification) as follows:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
-R> var_selection_by_permute_cv(bart_machine, num_permutations = 10)
+R> var_selection_by_permute_cv(bart_machine)
 \end{CodeInput}
 \begin{CodeOutput}
 $best_method
 [1] "important_vars_local_names"
 
 $important_vars_cv
-[1] "body_style_convertible" "bore"                   "curb_weight"           
-[4] "engine_size"            "engine_type_ohc"        "horsepower"            
-[7] "peak_rpm"               "stroke"                 "wheel_drive_rwd"       
+[1] "body_style_convertible" "curb_weight"            "engine_size"           
+[4] "engine_type_ohc"        "horsepower"             "length"                
+[7] "peak_rpm"              
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1995,26 +1996,57 @@ reads only the exported file
 of the exported model. The exported file is therefore a convenient way to
 use the posterior trees outside of \pkg{bartMachine}.
 
-\textbf{Importing models, and models of earlier versions.} The function
-\code{bart\_machine\_import} makes a model from an exported file without
-refitting. This is also the way to bring models from versions before
-\pkg{bartMachine} 2.0, whose saved \code{.rds} files cannot be read by the current engine. Load such a
-model in version 1.4.5, export it there, and import the file here:
+\textbf{Importing models.} The function \code{bart\_machine\_import} makes a
+model from an exported file without refitting. An exported file does not
+hold the training data. An imported model can therefore predict, give
+credible and prediction intervals, and report its \code{summary}, its
+$\sigsq$ draws and its trees. The functions that need the training data,
+such as \code{pd\_plot}, \code{investigate\_var\_importance},
+\code{cov\_importance\_test} and \code{k\_fold\_cv}, stop with an error that
+says so.
+
+\subsection{Backwards Compatibility}\label{subsec:backwards_compatibility}
+
+Before \pkg{bartMachine} 2.0 the trees of a model were \proglang{Java}
+objects. The current engine is written in \proglang{C++} and cannot read
+them: \code{readRDS} opens such a file, but every function that uses the
+model stops with an error that explains what to do. Models of earlier
+versions can be converted without refitting. Export the model in version
+1.4.5, the last one with the \proglang{Java} engine, and import the file in
+the current version:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
-R> # in version 1.4.5
-R> bart_machine_export(readRDS("old_model.rds"), "old_model_export.rds")
-R> # in bartMachine >= 2.0
-R> bart_machine <- bart_machine_import("old_model_export.rds")
+R> # in an R library with bartMachine 1.4.5 (needs Java)
+R> bart_machine <- readRDS("old_model.rds")
+R> bart_machine_export(bart_machine, "portable.rds")
 \end{CodeInput}
 \end{CodeChunk}
 %
-An exported file does not hold the training data. An imported model can
-therefore predict, give intervals and report its trees, but the functions
-that need the training data, such as \code{k\_fold\_cv},
-\code{cov\_importance\_test} and \code{pd\_plot}, stop with an error that
-says so.
+\begin{CodeChunk}
+\begin{CodeInput}
+R> # in bartMachine >= 2.0 (no Java)
+R> bart_machine <- bart_machine_import("portable.rds")
+\end{CodeInput}
+\end{CodeChunk}
+%
+For a regression and a classification model with a factor and missing
+values, the predictions, probabilities and credible intervals after the
+conversion were exactly those of version 1.4.5. There are three limits:
+%
+\begin{itemize}
+\item \textbf{Which models.} The model must have been built with
+\code{serialize = TRUE}. Otherwise its trees were never in the saved file,
+and it has to be rebuilt. Version 1.4.5 also reads the models saved by
+versions 1.3.4 to 1.4.4.
+\item \textbf{What a converted model can do.} It is an imported model
+(Section~\ref{subsec:persistence}): it predicts and gives intervals, but the
+functions that need the training data do not work.
+\item \textbf{What the conversion needs.} Version 1.4.5 and the package
+\pkg{bartMachineJARs}, which holds its \proglang{Java} code, are needed for
+the export only. Where they are no longer offered by CRAN directly, install
+both from the CRAN archive, in a library of their own.
+\end{itemize}
 
 \subsection{Reproducibility}\label{subsec:reproducibility}
 
@@ -2246,13 +2278,13 @@ When using the covariate tests of
 Section~\ref{subsec:variable_effects}, total misclassification error
 becomes the statistic of interest instead of Pseudo-$R^2$.
 The $p$
-value is calculated now as the proportion of null samples with
-\textit{lower or equal} misclassification error. (Equal errors are common
+value is calculated now as the proportion of samples, again counting the
+model itself, with \textit{lower or equal} misclassification error. (Equal errors are common
 and count since version 2.1.0; leaving them out made the test reject too
 often.) Figure~\ref{fig:covariate_test_age} illustrates the test
-for the predictor \texttt{age}: there is evidence that it
-matters in the prediction of \texttt{Diabetes}, controlling for other
-predictors, although it is borderline at the 5\% level ($p = 0.05$). The code is:
+for the predictor \texttt{age}: its effect on the prediction of
+\texttt{Diabetes}, controlling for other predictors, is not significant
+at the 5\% level, although it comes close ($p = 0.059$). The code is:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
@@ -2267,7 +2299,7 @@ R> cov_importance_test(bart_machine_cv, covariates = "age")
 \begin{figure}[!htb]
 \centering
 \includegraphics[width=3.9in]{covariate_test_age_5.png}
-\caption{Test of covariate importance for predictor \texttt{age} on whether or not the subject will contract \texttt{Diabetes}. The bars show the misclassification error of 100 null samples and the blue line that of the model itself. Here, the $p$ value is the share of null samples at or to the \textit{left} of the line, as lower errors are better.}
+\caption{Test of covariate importance for predictor \texttt{age} on whether or not the subject will contract \texttt{Diabetes}. The bars show the misclassification error of 100 null samples and the blue line that of the model itself. Here, the $p$ value is the share of samples, the null ones and the model itself, at or to the \textit{left} of the line, as lower errors are better.}
 \label{fig:covariate_test_age}
 \end{figure}
 

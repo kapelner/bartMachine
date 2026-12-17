@@ -112,6 +112,7 @@
 #'   was about 4\% lower together with more CHANGE steps (\code{mh_prob_steps = c(0.15, 0.15, 0.7)}), while on eight other datasets it made
 #'   no difference. It takes 5--20\% more time.
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
+#' @param num_iterations_after_burn_in The name of \code{num_samples} before version 2.1.0. It works with a warning and becomes an error in 4.0.0.
 #'
 #' @return
 #' Returns an object of class ``bartMachine''. The ``bartMachine'' object contains a list of the following components:
@@ -289,8 +290,9 @@ bartMachine = function(
 	thin = 1L,
 	num_cuts = NULL,
 	change_any_node = FALSE,
-		...){
-  accept_old_names(list(...))
+		...,
+		num_iterations_after_burn_in){ #the old name of num_samples: bartXViz looks for it in the list of arguments
+  accept_old_names(c(list(...), if (!missing(num_iterations_after_burn_in)) list(num_iterations_after_burn_in = num_iterations_after_burn_in)))
   # Validate arguments
   assert_data_frame(X, null.ok = TRUE)
   if (!is.null(y)) assert_atomic_vector(y)

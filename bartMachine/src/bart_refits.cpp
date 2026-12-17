@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <mutex>
 #include <numeric>
 
@@ -360,13 +361,41 @@ std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& da
   return out;
 }
 
+namespace {
+
+// How many of num_permuted null values may be at least as large as a selected one. The observed value is one of num_permuted + 1 that are
+// equally likely in any order under the null hypothesis, so (1 + this) / (num_permuted + 1) may not be above alpha (Phipson and Smyth 2010). -1 if
+// there are too few permutations for any selection at this alpha. The small number added is for an alpha * (num_permuted + 1) that is
+// a whole number but for rounding.
+int max_null_as_large(int num_permuted, double alpha) {
+  return std::min(static_cast<int>(std::floor(alpha * (num_permuted + 1.0) + 1e-8)) - 1, num_permuted);
+}
+
+// The value that another one must exceed for at most max_as_large of these to be at least as large: the (max_as_large + 1)-th largest
+double cutoff_above(std::vector<double> null_values, int max_as_large) {
+  if (max_as_large < 0) {
+    return INF;
+  }
+  if (max_as_large >= static_cast<int>(null_values.size())) {
+    return 0;  // anything goes; proportions and the constant of the global SE rule are not negative
+  }
+  const auto at = null_values.begin() + max_as_large;
+  std::nth_element(null_values.begin(), at, null_values.end(), std::greater<double>());
+  return *at;
+}
+
+}  // namespace
+
 Selection select_variables(const std::vector<double>& proportions, int p, double alpha) {
   const int rows = static_cast<int>(proportions.size()) / p, num_permuted = rows - 1;
+  const int max_as_large = max_null_as_large(num_permuted, alpha);
   const auto of_data = [&](int j) { return proportions[static_cast<std::size_t>(j) * rows]; };
   const auto permuted = [&](int b, int j) { return proportions[static_cast<std::size_t>(j) * rows + b + 1]; };
   Selection s;
   s.permuted_mean.resize(p);
   s.permuted_se.resize(p);
+  const auto varies = [&](int j) { return std::isfinite(s.permuted_se[j]) && s.permuted_se[j] > 0; };
+  const auto standardized = [&](double v, int j) { return (v - s.permuted_mean[j]) / s.permuted_se[j]; };
   std::vector<double> largest(num_permuted, -INF), largest_standardized(num_permuted, -INF);
   for (int j = 0; j < p; j++) {
     check_for_interrupt();
@@ -380,28 +409,16 @@ Selection select_variables(const std::vector<double>& proportions, int p, double
     s.permuted_mean[j] = sum / num_permuted;
     s.permuted_se[j] = std::sqrt(sample_variance(col.data(), num_permuted));
     // a predictor whose proportion never varies (one that cannot be split on) cannot constrain the simultaneous band
-    if (std::isfinite(s.permuted_se[j]) && s.permuted_se[j] > 0) {
+    if (varies(j)) {
       for (int b = 0; b < num_permuted; b++) {
-        largest_standardized[b] = std::max(largest_standardized[b], (col[b] - s.permuted_mean[j]) / s.permuted_se[j]);
+        largest_standardized[b] = std::max(largest_standardized[b], standardized(col[b], j));
       }
     }
-    s.local_cutoff.push_back(quantile_type7(col, 1 - alpha));
+    s.local_cutoff.push_back(cutoff_above(std::move(col), max_as_large));
   }
-  std::vector<double> copy = largest;
-  s.global_max_cutoff = quantile_type7(copy, 1 - alpha);
-  // by bisection: the smallest constant between 1 and 20 with which the band holds a share 1 - alpha of the permutations
-  double low = 1, high = 20;
-  s.global_se_constant = (low + high) / 2;
-  for (int count = 0; (high - low) / 2 >= 0.01 && count < 100; count++) {
-    const auto inside = [&](double v) { return v <= s.global_se_constant; };
-    const double coverage =
-        std::count_if(largest_standardized.begin(), largest_standardized.end(), inside) / static_cast<double>(num_permuted);
-    if (coverage == 1 - alpha) {
-      break;
-    }
-    (coverage < 1 - alpha ? low : high) = s.global_se_constant;
-    s.global_se_constant = (low + high) / 2;
-  }
+  s.global_max_cutoff = cutoff_above(largest, max_as_large);
+  // the smallest constant, not below 0, whose band holds enough of the permutations
+  s.global_se_constant = std::max(0.0, cutoff_above(largest_standardized, max_as_large));
   std::vector<int> order(p);
   std::iota(order.begin(), order.end(), 0);
   std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return of_data(a) > of_data(b); });
@@ -412,10 +429,12 @@ Selection select_variables(const std::vector<double>& proportions, int p, double
     if (of_data(j) > s.local_cutoff[j]) {
       s.chosen[0].push_back(j);
     }
-    if (of_data(j) >= s.global_max_cutoff) {
+    if (of_data(j) > s.global_max_cutoff) {
       s.chosen[1].push_back(j);
     }
-    if (of_data(j) >= s.permuted_mean[j] + s.global_se_constant * s.permuted_se[j]) {
+    // on the standardized scale, where the null value that gave the constant equals it exactly
+    if (varies(j) ? standardized(of_data(j), j) > s.global_se_constant
+                  : max_as_large >= 0 && s.permuted_se[j] == 0 && of_data(j) > s.permuted_mean[j]) {
       s.chosen[2].push_back(j);
     }
   }

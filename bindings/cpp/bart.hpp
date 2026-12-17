@@ -98,7 +98,7 @@ std::vector<double> cross_validate(const Table& data, const double* y, const Fit
 struct PermutationTest {
   double fit = NaN;                   // of the model to its training data: the pseudo R^2, or the share misclassified at the probability 1/2
   std::vector<double> permuted_fits;  // of models of permuted data
-  double p_value = NaN;               // the share of these that fit at least as well
+  double p_value = NaN;               // (b + 1) / (number of them + 1), where b of them fit at least as well
 };
 PermutationTest permutation_test(const Table& data, const double* y, const FitOptions& options, const std::vector<int>& columns,
                                  int num_permutations, int num_threads, const ShareDone& progress = nullptr);
@@ -106,7 +106,8 @@ PermutationTest permutation_test(const Table& data, const double* y, const FitOp
 // The names of the columns that the trees of a model of this data would split on
 std::vector<std::string> features_of(const Table& data, const FitOptions& options);
 
-// Variable selection by permutation of the response (Bleich et al. 2014), by the local, the global max and the global SE rule
+// Variable selection by permutation of the response (Bleich et al. 2014), by the local, the global max and the global SE rule. Nothing can be
+// chosen if 1 / (num_permutations + 1) > alpha.
 struct SelectedVariables {
   std::vector<std::string> features;
   std::vector<double> inclusion;  // the average share of the splits of every feature

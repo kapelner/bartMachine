@@ -38,14 +38,14 @@ test_that("var_selection_by_permute's regression models have the model's interac
   d <- perm_constraint_data()
   # the builds start from the data, settings and seed of the model, so without the constraints they would be the same
   # for both models
-  free <- var_selection_by_permute(perm_constraint_model(d), num_replicates = 2, num_permutations = 3,
+  free <- var_selection_by_permute(perm_constraint_model(d), num_replicates = 2, num_permutations = 3, alpha = 0.25,
                                    plot = FALSE, verbose = FALSE)
   constrained <- var_selection_by_permute(perm_constraint_model(d, interaction_constraints = list(1, 2, 3)),
-                                          num_replicates = 2, num_permutations = 3, plot = FALSE, verbose = FALSE)
+                                          num_replicates = 2, num_permutations = 3, alpha = 0.25, plot = FALSE, verbose = FALSE)
   expect_false(identical(free$var_true_props_avg, constrained$var_true_props_avg))
   expect_false(identical(free$permute_mat, constrained$permute_mat))
   # with no constraints the result is reproducible with the seed
-  expect_identical(var_selection_by_permute(perm_constraint_model(d), num_replicates = 2, num_permutations = 3,
+  expect_identical(var_selection_by_permute(perm_constraint_model(d), num_replicates = 2, num_permutations = 3, alpha = 0.25,
                                             plot = FALSE, verbose = FALSE), free)
 })
 
@@ -79,10 +79,10 @@ test_that("permutation models have one chain (regression) or one per core (class
 test_that("var_selection_by_permute_cv's models of the selected variables keep what is left of the constraints", {
   d <- perm_constraint_data(n = 60)
   bm <- perm_constraint_model(d, interaction_constraints = list(c(1, 2), 3))
-  cv <- var_selection_by_permute_cv(bm, k_folds = 2, num_replicates = 1, num_permutations = 3,
+  cv <- var_selection_by_permute_cv(bm, k_folds = 2, num_replicates = 1, num_permutations = 3, alpha = 0.25,
                                     num_trees_final = 10, verbose = FALSE)
   expect_true(all(cv$important_vars_cv %in% names(d$X)))
-  expect_identical(cv, var_selection_by_permute_cv(bm, k_folds = 2, num_replicates = 1, num_permutations = 3,
+  expect_identical(cv, var_selection_by_permute_cv(bm, k_folds = 2, num_replicates = 1, num_permutations = 3, alpha = 0.25,
                                                    num_trees_final = 10, verbose = FALSE)) # reproducible with the model's seed
 })
 

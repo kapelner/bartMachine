@@ -1,0 +1,29 @@
+# Seeded fits for scripts/dev/run bit-identity: Rscript bit_identity_fits.R <out.rds>. Saves a named list of numbers; the two
+# versions compared must give identical() lists. Uses only argument names that 1.4.5 and 2.x both accept, so it can compare
+# across releases (where differences are expected only for documented fixes). Add a fit here when an option needs guarding.
+suppressMessages(library(bartMachine))
+if (packageVersion("bartMachine") < "2.0.0") set_bart_machine_num_cores(1) # the Java engine was reproducible on one core only
+out <- commandArgs(TRUE)[1]
+set.seed(1)
+n <- 200
+X <- data.frame(x1 = runif(n), x2 = runif(n), x3 = runif(n), x4 = factor(sample(c("a", "b", "c"), n, TRUE)))
+y <- 10 * sin(pi * X$x1 * X$x2) + 5 * X$x3 + (X$x4 == "b") + rnorm(n)
+y_class <- factor(ifelse(y > median(y), "yes", "no"))
+X_missing <- X
+X_missing$x1[sample(n, 30)] <- NA
+X_missing$x3[X$x3 > 0.8 & runif(n) < 0.5] <- NA
+fit <- function(X, y, ...) bartMachine(X, y, num_trees = 20, num_burn_in = 50, seed = 7, verbose = FALSE, ...)
+summarise <- function(m, X) {
+  p <- predict(m, X)
+  list(predictions = p, sigsqs = if (!m$pred_type == "classification") get_sigsqs(m) else NULL)
+}
+res <- list()
+add <- function(name, m, X) { s <- summarise(m, X); res[paste0(name, "_", names(s))] <<- s }
+add("regression", fit(X, y), X)
+add("classification", fit(X, y_class), X)
+add("missing", fit(X_missing, y, use_missing_data = TRUE), X_missing)
+add("constraints", fit(X[, 1:3], y, interaction_constraints = list(c("x1", "x2"), "x3")), X[, 1:3])
+add("chains", fit(X, y, num_chains = 2), X)
+res <- res[!vapply(res, is.null, TRUE)]
+saveRDS(res, out)
+cat("saved", length(res), "results to", out, "\n")

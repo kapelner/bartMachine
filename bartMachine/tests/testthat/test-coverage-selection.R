@@ -1,7 +1,7 @@
 # Cross-validation, variable selection and the permutation F-like tests: classification branches,
 # input validation, verbose output and the plots they build.
 
-quick_sel <- list(num_replicates = 1, num_permutations = 5, num_trees = 5)
+quick_sel <- list(num_replicates = 1, num_permutations = 5, num_trees = 5, alpha = 0.2)
 
 # ---- k_fold_cv ---------------------------------------------------------------------------------------
 
@@ -88,17 +88,93 @@ test_that("var_selection_by_permute plots a classification model too", {
   expect_true(is.numeric(res$var_true_props_avg))
 })
 
-test_that("the constant of the simultaneous band is inside its bracket and has the coverage asked for", {
+# The cutoffs on matrices of made-up proportions: row 1 holds those of the data, the others those of permuted responses
+select_from <- function(props, alpha = 0.05) bartMachine:::bart_select_variables_cpp(props, alpha)
+
+test_that("a predictor is selected if few enough null proportions are at least as large, counting the observed one", {
+  set.seed(BART_TESTS$seed)
+  # (1 + b) / (B + 1) <= alpha, with b of the B null values at least as large. The shares with a rounding error on either side of a
+  # whole number (0.07 * 100 > 7, 0.29 * 100 < 29) are among the cases
+  for (case in list(c(100, 0.05, 4), c(99, 0.05, 4), c(19, 0.05, 0), c(40, 0.05, 1), c(99, 0.07, 6), c(99, 0.29, 28), c(19, 0.1, 1), c(9, 0.1, 0))) {
+    B <- case[1]; alpha <- case[2]; largest_b <- case[3]
+    null <- sample(B) / (B + 1)
+    for (b in 0:(largest_b + 2)) {
+      # between the b-th and the next largest null value, or equal to the b-th: ties count against the predictor
+      for (observed in c((B + 0.5 - b) / (B + 1), if (b > 0) (B + 1 - b) / (B + 1))) {
+        s <- select_from(cbind(c(observed, null)), alpha)
+        label <- sprintf("B = %d, alpha = %g, b = %d", B, alpha, b)
+        expect_identical(length(s$local) == 1, b <= largest_b, label = label)
+        expect_identical(length(s$global_max) == 1, b <= largest_b, label = label)
+        expect_identical(length(s$global_se) == 1, b <= largest_b && observed > mean(null), label = label)
+      }
+    }
+  }
+})
+
+test_that("the cutoffs are order statistics of the null values", {
   set.seed(BART_TESTS$seed)
   permuted <- matrix(abs(rnorm(800)), nrow = 200)
-  s <- bartMachine:::bart_select_variables_cpp(rbind(colMeans(permuted), permuted), 0.05)
-  expect_gt(s$global_se_constant, 1)
-  expect_lt(s$global_se_constant, 20)
-  standardized <- scale(permuted)
-  expect_equal(mean(apply(standardized, 1, max) <= s$global_se_constant), 0.95, tolerance = 0.02)
+  s <- select_from(rbind(colMeans(permuted), permuted))
+  # alpha (B + 1) = 10.05: at most 9 null values are as large as a selected one, so the 10th largest is the cutoff
+  tenth_largest <- function(v) sort(v, decreasing = TRUE)[10]
+  expect_identical(s$local_cutoff, apply(permuted, 2, tenth_largest))
+  expect_identical(s$global_max_cutoff, tenth_largest(apply(permuted, 1, max)))
+  expect_equal(s$global_se_constant, tenth_largest(apply(scale(permuted), 1, max)))
+  expect_equal(s$permuted_mean, colMeans(permuted))
   expect_equal(s$permuted_se, matrixStats::colSds(permuted))
-  expect_equal(s$local_cutoff, unname(apply(permuted, 2, quantile, 0.95)))
-  expect_equal(s$global_max_cutoff, unname(quantile(apply(permuted, 1, max), 0.95)))
+})
+
+test_that("the rules select useless predictors at most at the rate alpha", {
+  # Under the null hypothesis each of the B + 1 rows is equally likely to be the one of the data. So each row of a matrix plays the data once:
+  # the share of the rows for which a rule selects is its exact error rate, given the values
+  set.seed(BART_TESTS$seed)
+  alpha <- 0.05
+  error_rates <- function(props) {
+    chosen <- lapply(seq_len(nrow(props)), function(i) select_from(rbind(props[i, ], props[-i, , drop = FALSE]), alpha))
+    c(local = max(tabulate(unlist(lapply(chosen, `[[`, "local")) + 1, ncol(props))) / nrow(props),
+      global_max = mean(lengths(lapply(chosen, `[[`, "global_max")) > 0))
+  }
+  for (B in c(19, 40, 99, 100)) for (kind in c("continuous", "ties", "equal")) {
+    rates <- replicate(5, {
+      splits <- matrix(rexp((B + 1) * 6), ncol = 6)
+      if (kind == "ties") splits <- matrix(rpois((B + 1) * 6, 3) + 1, ncol = 6)
+      if (kind == "equal") splits[] <- 1
+      error_rates(if (kind == "ties") splits / 50 else splits / rowSums(splits))
+    })
+    expect_lte(max(rates["local", ]), alpha, label = paste("local rule,", kind, "values, B =", B))
+    expect_lte(max(rates["global_max", ]), alpha, label = paste("global max rule,", kind, "values, B =", B))
+    if (kind == "continuous") {  # and no lower than it needs to be
+      expect_equal(unname(rates["global_max", ]), rep(floor(alpha * (B + 1) + 1e-8) / (B + 1), 5))
+    }
+  }
+})
+
+test_that("with too few permutations for alpha nothing is selected, and the cutoffs say so", {
+  props <- rbind(c(0.9, 0.1, 0), cbind((1:18) / 100, (18:1) / 100, 0))  # 1 / (18 + 1) > 0.05
+  s <- select_from(props)
+  expect_length(c(s$local, s$global_max, s$global_se), 0)
+  expect_identical(c(s$local_cutoff, s$global_max_cutoff, s$global_se_constant), rep(Inf, 5))
+  # also a predictor that no permuted model splits on
+  expect_length(unlist(select_from(rbind(0.5, matrix(0, 18, 1)))[c("local", "global_max", "global_se")]), 0)
+  # alpha = 1 and 0
+  expect_setequal(select_from(props, 1)$local, 0:1)
+  expect_length(select_from(props, 0)$local, 0)
+})
+
+test_that("var_selection_by_permute and its cross-validation warn about too few permutations, and still plot", {
+  m <- cov_reg_model()
+  few <- list(m, num_replicates = 1, num_permutations = 5, num_trees = 5)
+  warnings <- testthat::capture_warnings(with_plot_device({
+    res <- do.call(var_selection_by_permute, c(few, verbose = TRUE))
+  }))
+  expect_match(warnings, "no variable can be selected with num_permutations = 5 and alpha = 0.05: use at least 19", all = FALSE)
+  expect_true(all(grepl("no variable can be selected|omitted from plots", warnings)))
+  expect_length(unlist(res[1:6]), 0)
+  # once, though the cross-validation calls the selection at its end
+  warnings <- testthat::capture_warnings(cv <- do.call(var_selection_by_permute_cv, c(few, k_folds = 2, num_trees_final = 5, verbose = FALSE)))
+  expect_length(warnings, 1)
+  expect_match(warnings, "no variable can be selected")
+  expect_length(cv$important_vars_cv, 0)
 })
 
 # ---- var_selection_by_permute_cv ---------------------------------------------------------------------

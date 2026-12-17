@@ -155,7 +155,7 @@ BART_API bart_status bart_cross_validate(const bart_table* data, const double* y
 
 /* Permutation test of some columns of the table, whose rows are permuted together (none: of all, by permuting the response). fit: the fit to the
  * training data (the pseudo R^2, or the share of records misclassified at the probability 1/2) of the model; permuted_fits: that of
- * num_permutations models; p_value: the share of them that fit at least as well. */
+ * num_permutations models; p_value: (b + 1) / (num_permutations + 1), where b of them fit at least as well. */
 BART_API bart_status bart_permutation_test(const bart_table* data, const double* y, const bart_options* options, const int32_t* columns,
                                            int32_t num_columns, int32_t num_permutations, int32_t num_threads, bart_progress progress,
                                            void* user, double* fit, double* permuted_fits, double* p_value);
@@ -165,7 +165,7 @@ BART_API bart_status bart_count_features(const bart_table* data, const bart_opti
 
 /* Variable selection by permutation of the response (Bleich et al. 2014). inclusion: num_features, the average share of the splits; chosen:
  * num_features x 3, 1 for the features chosen by the local, the global max and the global SE rule. The features are those of a model
- * of this data. */
+ * of this data. Nothing can be chosen if 1 / (num_permutations + 1) > alpha: alpha = 0.05 needs at least 19 permutations. */
 BART_API bart_status bart_select_variables(const bart_table* data, const double* y, const bart_options* options, int32_t num_for_average,
                                            int32_t num_permutations, int32_t num_trees, double alpha, int32_t num_threads,
                                            bart_progress progress, void* user, double* inclusion, int32_t* chosen);

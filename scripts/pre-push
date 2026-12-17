@@ -13,8 +13,8 @@ scripts/check_unity_build_safety.sh
 work="$(mktemp -d)"
 mkdir "$work/lib"
 scripts/copy_package.sh "$work"
-R CMD INSTALL --no-docs -l "$work/lib" "$work/bartMachine" > "$work/install.log" 2>&1 || { tail -40 "$work/install.log"; exit 1; }
-NOT_CRAN=true Rscript -e '
+scripts/dev/compute_slot.sh R CMD INSTALL --no-docs -l "$work/lib" "$work/bartMachine" > "$work/install.log" 2>&1 || { tail -40 "$work/install.log"; exit 1; }
+NOT_CRAN=true scripts/dev/compute_slot.sh Rscript -e '
   lib <- commandArgs(TRUE)[1]
   .libPaths(c(lib, .libPaths()))
   library(testthat)

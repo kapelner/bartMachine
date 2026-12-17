@@ -7,6 +7,7 @@ test_that("variable selection helpers return expected structures", {
     reg_model,
     num_replicates = BART_TESTS$var_sel_num_reps_for_avg,
     num_permutations = BART_TESTS$var_sel_num_permute_samples,
+    alpha = 0.2, # the fewest permutations that can select anything at this level are 4
     num_trees = BART_TESTS$var_sel_num_trees_for_permute,
     plot = FALSE,
     verbose = BART_TESTS$verbose
@@ -19,6 +20,7 @@ test_that("variable selection helpers return expected structures", {
     k_folds = BART_TESTS$var_sel_k_folds,
     num_replicates = BART_TESTS$var_sel_num_reps_for_avg,
     num_permutations = BART_TESTS$var_sel_num_permute_samples,
+    alpha = 0.2, # the fewest permutations that can select anything at this level are 4
     num_trees = BART_TESTS$var_sel_num_trees_for_permute,
     num_trees_final = BART_TESTS$var_sel_num_trees_pred_cv,
     verbose = BART_TESTS$verbose

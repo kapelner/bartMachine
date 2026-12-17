@@ -15,6 +15,13 @@ permutations, short chains):
 | `var_selection_by_permute()`, local rule, share of useless predictors selected | - | 3.5-3.9% |
 | `var_selection_by_permute()`, global rules | - | at most 2.5% |
 
+The p-value was b / (B + 1) when these were run, with b of the B permuted models at least as good as the model, and is (b + 1) / (B + 1) now. The scripts' cutoff
+moved with it, from 1/40 to 2/40, so both reject for b <= 1 and the rates in the tables stay as they are.
+
+The rates of `var_selection_by_permute()` were measured with the cutoffs before 2.1.0's correction, the 1 - alpha quantiles of the 40 null values alone, with which a
+useless predictor could be selected at up to 3/41 = 7.3%. The cutoffs now count the observed value among the null ones (at most 2/41 = 4.9% for the local and
+global max rules), so a new run should give lower rates. It has not been done yet.
+
 ## Several covariates: permuted together or each by itself
 
 Since 2.1.0, `cov_importance_test()` permutes the rows of all tested covariates together. `group_permutation.R` tests three collinear covariates (correlation

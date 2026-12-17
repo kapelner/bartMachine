@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# scripts/dev/claims [PATH...]: lists the claims in .agents/claims/ (see its README), or says which claim covers each PATH.
+set -uo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+dir="$root/.agents/claims"
+shopt -s nullglob
+files=()
+for f in "$dir"/*.md; do [ "$(basename "$f")" = README.md ] || files+=("$f"); done
+if [ "${#files[@]}" = 0 ]; then echo "no claims"; exit 0; fi
+if [ "$#" = 0 ]; then for f in "${files[@]}"; do echo "== $(basename "$f" .md)"; cat "$f"; echo; done; exit 0; fi
+status=0
+for p in "$@"; do
+  rel="$(realpath -m --relative-to="$root" "$p")"
+  hit=""
+  for f in "${files[@]}"; do
+    while read -r owned; do
+      owned="${owned#- }"; owned="${owned%/}"
+      [ -n "$owned" ] || continue
+      case "$rel" in "$owned"|"$owned"/*) hit="$hit $(basename "$f" .md)";; esac
+    done < <(sed -n '/^owns:/,/^[a-z ]*:/p' "$f" | grep -E '^\s*- ' | sed 's/^\s*//')
+  done
+  if [ -n "$hit" ]; then echo "$rel: claimed by$hit"; status=1; else echo "$rel: free"; fi
+done
+exit "$status"

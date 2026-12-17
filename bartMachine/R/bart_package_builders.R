@@ -670,6 +670,7 @@ accept_old_names = function(dots, pass_on = FALSE, also = NULL){
 		stop("An argument is given by its position only. Write its name, e.g. k_folds = 10.", call. = FALSE)
 	}
 	left = list()
+	names(dots) = given = complete_old_names(given, arguments, pass_on)
 	for (old in given){
 		new = unname(RENAMED_ARGUMENTS[old])
 		if (!is.na(new) && new %in% arguments){
@@ -688,6 +689,17 @@ accept_old_names = function(dots, pass_on = FALSE, also = NULL){
 		}
 	}
 	left
+}
+
+##private: R completed abbreviated names, so num_iter was num_iterations_after_burn_in (MachineShop calls it that). Completes the names that begin
+##exactly one old name of the function's arguments; not those that are for another function
+complete_old_names = function(given, arguments, pass_on){
+	if (pass_on || length(given) == 0){
+		return(given)
+	}
+	old_names = names(RENAMED_ARGUMENTS)[RENAMED_ARGUMENTS %in% arguments]
+	full = old_names[pmatch(given, old_names, duplicates.ok = TRUE)]
+	ifelse(is.na(full), given, full)
 }
 
 warn_old_name = function(old, advice){

@@ -164,13 +164,13 @@ int main(void) {
     int32_t chosen[15];
     CHECK(bart_cross_validate(table, y, &options, &grid, NULL, 4, 2, NULL, NULL, out) == BART_OK);
     CHECK(fabs(out[0] - y[0]) < 2 && fabs(out[N] - y[0]) < 2 && out[0] != out[N]);
-    CHECK(bart_permutation_test(table, y, &options, &column, 1, 19, 2, NULL, NULL, &fit, null, &p) == BART_OK && p == 0 && fit > 0.9);
+    CHECK(bart_permutation_test(table, y, &options, &column, 1, 19, 2, NULL, NULL, &fit, null, &p) == BART_OK && fabs(p - 1.0 / 20) < 1e-12 && fit > 0.9);
     CHECK(bart_permutation_test(table, y, &options, &noise, 1, 19, 2, NULL, NULL, &fit, null, &p) == BART_OK);
     for (i = 0; i < 19; i++) {
       CHECK(null[i] > 0.9); /* permuting a useless column changes little */
     }
     CHECK(bart_count_features(table, &options, &i) == BART_OK && i == 5);
-    CHECK(bart_select_variables(table, y, &options, 2, 10, 10, 0.05, 2, NULL, NULL, inclusion, chosen) == BART_OK);
+    CHECK(bart_select_variables(table, y, &options, 2, 19, 10, 0.05, 2, NULL, NULL, inclusion, chosen) == BART_OK);
     CHECK(inclusion[0] > inclusion[1] && chosen[0] == 1);
   }
   /* constraints are on columns of the table */

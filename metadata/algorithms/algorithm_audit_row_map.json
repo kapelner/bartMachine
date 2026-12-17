@@ -1,0 +1,68 @@
+{
+ "_comment": "Audit rows: title and `reviewed`, the date a person last checked the row's verdicts (change it after a review). The files of a row are the `watch` column of algorithm_inventory.csv. `exempt` gives the reason why a file needs no inventory entry. See README.md.",
+ "max_age_days": 180,
+ "rows": {
+  "A": {
+   "title": "Sampling the trees (Markov chain Monte Carlo)",
+   "reviewed": "2026-12-17"
+  },
+  "B": {
+   "title": "Work per node and per record in a sweep",
+   "reviewed": "2026-12-17"
+  },
+  "C": {
+   "title": "Random draws and special functions",
+   "reviewed": "2026-12-17"
+  },
+  "D": {
+   "title": "Prediction from the kept trees",
+   "reviewed": "2026-12-17"
+  },
+  "E": {
+   "title": "Posterior summaries and intervals",
+   "reviewed": "2026-12-17"
+  },
+  "F": {
+   "title": "Convergence diagnostics",
+   "reviewed": "2026-12-17"
+  },
+  "G": {
+   "title": "Least squares for the variance prior",
+   "reviewed": "2026-12-17"
+  },
+  "H": {
+   "title": "Tuning, variable selection and tests by refitting",
+   "reviewed": "2026-12-17"
+  },
+  "I": {
+   "title": "Threads",
+   "reviewed": "2026-12-17"
+  },
+  "J": {
+   "title": "Encoding of the predictors",
+   "reviewed": "2026-12-17"
+  }
+ },
+ "exempt": {
+  "bartMachine/src/RcppExports.cpp": "generated",
+  "bartMachine/R/RcppExports.R": "generated",
+  "bartMachine/src/rcpp_bart.cpp": "converts between R objects and the engine",
+  "bartMachine/src/build_info.cpp": "reports how the package was compiled",
+  "bartMachine/src/bart_core.h": "common includes and constants",
+  "bartMachine/src/bart_options.cpp": "checks and translates settings",
+  "bartMachine/src/bart_options.h": "declarations",
+  "bartMachine/src/bart_preprocess.h": "declarations",
+  "bartMachine/R/bartMachine.R": "interface and documentation of the main functions",
+  "bartMachine/R/bartMachine-package.R": "package documentation",
+  "bartMachine/R/bart_arrays.R": "interface to replicate models",
+  "bartMachine/R/bart_node_related_methods.R": "interface to nodes and weights",
+  "bartMachine/R/bart_package_export.R": "writes and reads models",
+  "bartMachine/R/bart_package_inits.R": "settings, checks and accessors",
+  "bartMachine/R/bart_package_predicts.R": "interface to prediction",
+  "bartMachine/R/bart_package_summaries.R": "printing",
+  "bartMachine/R/bart_tree_illustrations.R": "drawings of trees",
+  "bartMachine/R/data.R": "documentation of data",
+  "bartMachine/R/ggplot_globals.R": "names for R CMD check",
+  "bartMachine/R/zzz.R": "package hooks"
+ }
+}

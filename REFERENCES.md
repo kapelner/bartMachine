@@ -164,6 +164,9 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   arXiv:2509.03317. https://doi.org/10.48550/arXiv.2509.03317 — Cited in: roadmap.
 - Petrillo, G. (2024). Very fast Bayesian additive regression trees on GPU. arXiv:2410.23244.
   https://doi.org/10.48550/arXiv.2410.23244 — Cited in: roadmap, vignette.
+- Phipson, B. & Smyth, G. K. (2010). Permutation p-values should never be zero: calculating exact p-values when
+  permutations are randomly drawn. *Statistical Applications in Genetics and Molecular Biology*, 9(1), Article 39.
+  https://doi.org/10.2202/1544-6115.1585 — Cited in: vignette, Rd.
 - Prado, E. B., Moral, R. A. & Parnell, A. C. (2021). Bayesian additive regression trees with model trees.
   *Statistics and Computing*, 31(3), 20. https://doi.org/10.1007/s11222-021-09997-3 — Cited in: roadmap.
 - Pratola, M. T. (2016). Efficient Metropolis–Hastings proposal mechanisms for Bayesian regression tree models.

@@ -6,7 +6,9 @@
 #include "catch_amalgamated.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
+#include <tuple>
 
 // The functions that build many models: their results may not depend on the number of threads, and must do what they say
 
@@ -97,8 +99,8 @@ TEST_CASE("permuted responses and selection") {
   for (const bool classes : {false, true}) {
     const bart::TrainingData d = data(120, 4, classes);
     const bart::ModelSpec s = spec(d, classes, 1);
-    const std::vector<double> props = bart::permuted_inclusion_proportions(s, d, 2, 10, 1, SILENT);
-    CHECK(props == bart::permuted_inclusion_proportions(s, d, 2, 10, 3, SILENT));
+    const std::vector<double> props = bart::permuted_inclusion_proportions(s, d, 2, 19, 1, SILENT);
+    CHECK(props == bart::permuted_inclusion_proportions(s, d, 2, 19, 3, SILENT));
     const bart::Selection chosen = bart::select_variables(props, 4, 0.05);
     REQUIRE_FALSE(chosen.chosen[0].empty());
     for (const std::vector<int>& rule : chosen.chosen) {
@@ -109,6 +111,7 @@ TEST_CASE("permuted responses and selection") {
     cv.final = s;
     cv.num_for_average = 1;
     cv.num_permuted = 5;
+    cv.alpha = 0.2;  // the smallest alpha at which 5 permutations can select is 1/6
     const std::vector<int> fold = bart::random_folds(120, 3, 1);
     const std::vector<double> loss = bart::cross_validate_selection(cv, d, fold, 3, 1, SILENT);
     CHECK(loss == bart::cross_validate_selection(cv, d, fold, 3, 4, SILENT));
@@ -121,14 +124,40 @@ TEST_CASE("permuted responses and selection") {
 TEST_CASE("the rules of variable selection on a small example") {
   // 1 + 4 rows (the data and four permutations), 3 predictors; the last one is never split on
   const std::vector<double> props = {0.7, 0.4, 0.5, 0.6, 0.5, 0.3, 0.6, 0.5, 0.4, 0.5, 0, 0, 0, 0, 0};
-  const bart::Selection s = bart::select_variables(props, 3, 0.05);
-  CHECK(s.local_cutoff[0] == Catch::Approx(0.585));
-  CHECK(s.global_max_cutoff == Catch::Approx(0.6));
+  const bart::Selection s = bart::select_variables(props, 3, 0.2);
+  // alpha (4 + 1) = 1: nothing but the observed value itself may be as large, so the cutoffs are the largest of the permutations
+  CHECK(s.local_cutoff == std::vector<double>{0.6, 0.6, 0});
+  CHECK(s.global_max_cutoff == 0.6);
   CHECK(s.permuted_mean[1] == Catch::Approx(0.5));
   CHECK(s.permuted_se[2] == 0);
   CHECK(s.chosen[0] == std::vector<int>{0});
   CHECK(s.chosen[1] == std::vector<int>{0});
-  CHECK((s.global_se_constant > 1 && s.global_se_constant < 1.3));  // the largest standardized value is 1.22
+  CHECK(s.chosen[2] == std::vector<int>{0});
+  CHECK(s.global_se_constant == Catch::Approx(0.1 / std::sqrt(0.02 / 3)));
+  // a smaller alpha would need more permutations
+  const bart::Selection none = bart::select_variables(props, 3, 0.05);
+  CHECK((none.chosen[0].empty() && none.chosen[1].empty() && none.chosen[2].empty()));
+  CHECK((std::isinf(none.local_cutoff[0]) && std::isinf(none.global_max_cutoff) && std::isinf(none.global_se_constant)));
+}
+
+TEST_CASE("a value equal to the cutoff of variable selection is not selected, with whole numbers alpha (B + 1) whatever their rounding") {
+  for (const auto& [num_permuted, alpha, max_as_large] :
+       {std::tuple{100, 0.05, 4}, std::tuple{99, 0.05, 4}, std::tuple{19, 0.05, 0}, std::tuple{99, 0.07, 6}, std::tuple{99, 0.29, 28}}) {
+    std::vector<double> props(1 + num_permuted);
+    for (int b = 1; b <= num_permuted; b++) {
+      props[b] = b / 200.0;
+    }
+    for (const bool above : {false, true}) {
+      // the cutoff is the (max_as_large + 1)-th largest null value
+      props[0] = (num_permuted - max_as_large + (above ? 0.5 : 0)) / 200;
+      const bart::Selection s = bart::select_variables(props, 1, alpha);
+      CHECK(s.local_cutoff[0] == (num_permuted - max_as_large) / 200.0);
+      CHECK(s.global_max_cutoff == s.local_cutoff[0]);
+      for (const std::vector<int>& rule : s.chosen) {
+        CHECK(rule.size() == (above ? 1 : 0));
+      }
+    }
+  }
 }
 
 TEST_CASE("the null distribution of the omnibus test is that of fits to a permuted response") {

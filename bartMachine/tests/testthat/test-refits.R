@@ -18,7 +18,7 @@ test_that("the omnibus test does not reject when there is no signal", {
   }, 0)
   expect_gt(mean(p), 0.2)
   d <- refit_data()
-  expect_identical(cov_importance_test(refit_model(d, seed = 1), num_permutations = 15, plot = FALSE, verbose = FALSE)$pval, 0)
+  expect_identical(cov_importance_test(refit_model(d, seed = 1), num_permutations = 15, plot = FALSE, verbose = FALSE)$pval, 1 / 16)
 })
 
 test_that("a covariate brings all its columns to a permutation test", {
@@ -61,7 +61,7 @@ test_that("results do not depend on the number of cores when num_chains is set",
   m <- refit_model(d, seed = 7, num_chains = 2)
   on_both <- function(f) expect_identical(with_num_cores(1, f()), with_num_cores(3, f()))
   on_both(function() investigate_var_importance(m, num_replicates = 3, plot = FALSE, verbose = FALSE)$avg_var_props)
-  on_both(function() var_selection_by_permute(m, num_replicates = 2, num_permutations = 4, plot = FALSE, verbose = FALSE)$permute_mat)
+  on_both(function() var_selection_by_permute(m, num_replicates = 2, num_permutations = 4, alpha = 0.2, plot = FALSE, verbose = FALSE)$permute_mat)
   on_both(function() k_fold_cv(d$X, d$y, k_folds = 3, num_trees = 5, num_burn_in = 10, num_samples = 20, seed = 3, num_chains = 2))
 })
 
@@ -136,8 +136,27 @@ test_that("equally good models count in the p-value of a permutation test", {
   yc <- factor(ifelse(d$X$x1 > 0.5, "yes", "no"))
   m <- bartMachine(d$X, yc, num_trees = 10, num_burn_in = 50, num_samples = 100, verbose = FALSE, seed = 1)
   test <- cov_importance_test(m, covariates = "x2", num_permutations = 19, plot = FALSE, verbose = FALSE)
-  expect_equal(test$pval, sum(test$permutation_samples_of_error <= test$observed_error_estimate) / 20)
+  expect_equal(test$pval, (sum(test$permutation_samples_of_error <= test$observed_error_estimate) + 1) / 20)
   expect_gt(test$pval, 0.2)
+})
+
+test_that("the p-value of a permutation test counts the model itself, so it is never 0", {
+  # (b + 1) / (B + 1) (Phipson and Smyth 2010); up to 2.0.0 it was b / (B + 1). The fits of the null models are made up here
+  d <- refit_data(n = 30)
+  p_value <- function(m, fits) {
+    testthat::local_mocked_bindings(bart_permuted_fit_cpp = function(...) fits, .package = "bartMachine")
+    cov_importance_test(m, covariates = "x1", num_permutations = length(fits), plot = FALSE, verbose = FALSE)$pval
+  }
+  m <- refit_model(d, seed = 1)
+  fit <- m$PseudoRsq
+  expect_equal(p_value(m, fit - (1:9) / 100), 1 / 10)                  # no null model is as good
+  expect_equal(p_value(m, c(fit, fit + 0.01, fit - (1:7) / 100)), 3 / 10)  # one ties, one is better
+  expect_equal(p_value(m, fit + (1:9) / 100), 1)                       # all are better
+  # classification: lower errors are better
+  m <- refit_model(list(X = d$X, y = factor(ifelse(d$y > median(d$y), "yes", "no"))), seed = 1)
+  error <- m$misclassification_error
+  expect_equal(p_value(m, error + (1:9) / 100), 1 / 10)
+  expect_equal(p_value(m, c(error, error - 0.01, error + (1:7) / 100)), 3 / 10)
 })
 
 test_that("models can be built in forked processes after one was built on several cores", {

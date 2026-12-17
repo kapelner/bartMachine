@@ -12,7 +12,8 @@ test_that("every old name is the old name of an argument that exists", {
     if (is.function(f)) names(formals(f))
   }))
   expect_true(all(renamed %in% arguments))
-  expect_false(any(names(renamed) %in% arguments))
+  # but for one, which bartXViz looks for in the list of bartMachine()'s arguments
+  expect_identical(intersect(names(renamed), arguments), "num_iterations_after_burn_in")
 })
 
 test_that("old names do what the new ones do and warn once", {
@@ -33,8 +34,8 @@ test_that("old names do what the new ones do and warn once", {
   same(bart_predict_for_test_data(new, Xtest = d$X, ytest = d$y), bart_predict_for_test_data(new, d$X, d$y))
   same(investigate_var_importance(new, num_replicates_for_avg = 2, num_trees_bottleneck = 3, plot = FALSE, verbose = FALSE)$avg_var_props,
        investigate_var_importance(new, num_replicates = 2, num_trees = 3, plot = FALSE, verbose = FALSE)$avg_var_props)
-  same(var_selection_by_permute(new, num_reps_for_avg = 2, num_permute_samples = 3, num_trees_for_permute = 4, plot = FALSE, verbose = FALSE),
-       var_selection_by_permute(new, num_replicates = 2, num_permutations = 3, num_trees = 4, plot = FALSE, verbose = FALSE))
+  same(var_selection_by_permute(new, num_reps_for_avg = 2, num_permute_samples = 3, num_trees_for_permute = 4, alpha = 0.25, plot = FALSE, verbose = FALSE),
+       var_selection_by_permute(new, num_replicates = 2, num_permutations = 3, num_trees = 4, alpha = 0.25, plot = FALSE, verbose = FALSE))
   same(cov_importance_test(new, num_permutation_samples = 3, plot = FALSE, verbose = FALSE)$pval,
        cov_importance_test(new, num_permutations = 3, plot = FALSE, verbose = FALSE)$pval)
   same(as.numeric(rmse_by_num_trees(new, tree_list = c(2, 4), holdout_pctg = 0.4, num_replicates = 2, plot = FALSE, verbose = FALSE)),
@@ -45,6 +46,17 @@ test_that("old names do what the new ones do and warn once", {
   same(do.call(k_fold_cv, c(quick, num_iterations_after_burn_in = 20)), do.call(k_fold_cv, c(quick, num_samples = 20)))
   same(do.call(bartMachineCV, c(quick, num_iterations_after_burn_in = 20, num_tree_cvs = 5, k_cvs = 2))$cv_stats,
        do.call(bartMachineCV, c(quick, num_samples = 20, num_trees_cvs = 5, k_cvs = 2))$cv_stats)
+})
+
+test_that("abbreviated old names work as R completed them before", {
+  forget_warnings()
+  on.exit(forget_warnings())
+  d <- cov_data()
+  # MachineShop calls build_bart_machine() like this
+  expect_warning(m <- build_bart_machine(d$X, d$y, num_trees = 5, num_burn_in = 5, num_iter = 12, verbose = FALSE), "use \"num_samples\"")
+  expect_equal(m$num_iterations_after_burn_in, 12)
+  expect_equal(suppressWarnings(bartMachine(d$X, d$y, num_trees = 5, num_burn_in = 5, num_iter = 12, verbose = FALSE))$num_iterations_after_burn_in, 12)
+  expect_error(var_selection_by_permute(m, num_xyz = 3), "unused argument (num_xyz)", fixed = TRUE)
 })
 
 test_that("arguments that do not exist, and extra ones without a name, are errors", {

@@ -127,7 +127,7 @@ jobs:
 
   # CRAN also checks that the package works with only Depends/Imports installed. The matrix above always
   # has every Suggests package, so it cannot see an unguarded use of one. testthat is installed anyway so
-  # the tests still run; every other Suggests package (withr) is absent.
+  # the tests still run, and R.rsp because R CMD build needs the vignette builder; every other Suggests package is absent.
   R-CMD-check-no-suggests:
     runs-on: ubuntu-latest
     name: ubuntu-latest (release, no Suggests)
@@ -181,6 +181,7 @@ jobs:
           working-directory: bartMachine
           extra-packages: |
             any::rcmdcheck
+            any::R.rsp
             any::testthat
           dependencies: 'NA'
 

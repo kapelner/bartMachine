@@ -168,3 +168,11 @@ bartMachine/revdep/
 bartMachine_agent_awareness.md
 __pycache__/
 calibration/versions/results/
+
+# claims of the sessions working in this checkout now (.agents/claims/README.md) and the CMake build directories of scripts/dev/run #
+.agents/claims/*.md
+!.agents/claims/README.md
+/build/
+
+# Draft notes to the maintainers of the packages that use bartMachine (private) #
+metadata/maintainer_notes/

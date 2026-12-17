@@ -1,0 +1,18 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "bartMachine",
+  "description": "Bayesian additive regression trees (BART) in R with a C++ engine: regression and classification with posterior inference, credible and prediction intervals, variable selection, partial dependence and cross-validation.",
+  "folders": ["bartMachine/man", "bartMachine/vignettes", "bartMachine/inst", "skills", "mcp"],
+  "excludeFolders": ["bartMachine/src", "bartMachine/tests", "cpp_tests", "calibration", "scripts", "bart_package_paper", "missing_data_paper", "bartMachineJARs", "datasets", "graft"],
+  "excludeFiles": ["ROADMAP.md", "FINISHED.md", "CHANGELOG.md"],
+  "rules": [
+    "Call set_bart_machine_num_cores(n) once per session; the default is one thread. With seed set, results are identical for any thread count.",
+    "Pass seed to bartMachine() for reproducible fits, and num_chains > 1 to check convergence with bart_machine_convergence_diagnostics().",
+    "For classification, y must be a factor with two levels; predict() returns the probability of the first level unless type = \"class\".",
+    "For missing predictor values use use_missing_data = TRUE, and missing_indicators = TRUE when missingness may carry information; do not impute first.",
+    "Use the argument names of 2.1.0 (num_samples, conf_level, num_permutations, num_draws_per_row, new_data, new_y); the old names only work with a warning until 4.0.0.",
+    "Arguments after ... must be written in full.",
+    "Intervals: calc_credible_intervals() for f(x), calc_prediction_intervals() for a new y; columns ci_lower/ci_upper and pi_lower/pi_upper.",
+    "Save a fitted model with saveRDS() and load it with readRDS(). bart_machine_export() writes a portable file (also the way to move a 1.x model to 2.x); bart_machine_import() reads it for prediction, without the training data."
+  ]
+}

@@ -6,7 +6,7 @@ bartMachineJARs.
 * Imports: Rcpp instead of rJava and bartMachineJARs; randomForest and missForest are no longer needed. LinkingTo: Rcpp,
   RcppEigen, BH and dqrng. Of dqrng (AGPL-3) only the header `xoshiro.h` is included, which is under CC0 (see inst/COPYRIGHTS).
 * Two reverse dependencies are affected, bartMan and bartXViz (below).
-  <!-- TODO before submission: send the drafts in scripts/revdep/maintainer_notes_2.0.0.md at least two weeks ahead, then add:
+  <!-- TODO before submission: send the drafts in metadata/maintainer_notes/ at least two weeks ahead, then add:
   "Their maintainers were told on DATE, with a fix." -->
 * After this version no package on CRAN uses bartMachineJARs (same maintainer), so it can be archived.
 

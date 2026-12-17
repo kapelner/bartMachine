@@ -61,6 +61,10 @@ jobs:
           writeLines(sub("<code>vignettes/bartMachine.Rmd", "<code>vignettes/bartMachine.Rnw", html, fixed = TRUE), page)
         shell: Rscript {0}
 
+      # llms.txt and llms-full.txt at the site root, the documentation coding assistants fetch first (https://llmstxt.org)
+      - name: Write llms.txt
+        run: Rscript scripts/dev/build_llms_txt.R bartMachine bartMachine/docs
+
       - name: Upload GitHub Pages artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5

@@ -1,0 +1,13 @@
+{
+  "name": "bartmachine",
+  "owner": { "name": "Adam Kapelner" },
+  "metadata": { "description": "bartMachine for AI agents: Bayesian additive regression trees in R" },
+  "plugins": [
+    {
+      "name": "bartmachine",
+      "source": "./",
+      "description": "BART regression and classification with uncertainty: a skill with tested R recipes and an MCP server (needs R and bartMachine >= 2.1.0).",
+      "category": "data-science"
+    }
+  ]
+}

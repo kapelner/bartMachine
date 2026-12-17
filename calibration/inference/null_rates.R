@@ -8,12 +8,13 @@ a <- commandArgs(TRUE)
 suppressPackageStartupMessages(library(bartMachine, lib.loc = c(a[1], .libPaths())))
 reps <- if (length(a) > 1) as.integer(a[2]) else 100L
 set_bart_machine_num_cores(if (length(a) > 2) as.integer(a[3]) else 4L, verbose = FALSE)
-B <- 39  # permutations: the smallest p-values are 0, 1/40, 2/40
+B <- 39  # permutations: the smallest p-values are 1/40, 2/40, 3/40
 failed <- FALSE
 report <- function(name, p, chains) {
-  # p = #(at least as good) / (B + 1): under the null uniform on 0, 1, ..., B over B + 1, or larger with ties
-  rate <- mean(p <= 1 / 40)  # expected 2 / 40
-  bad <- pbinom(sum(p <= 1 / 40) - 1, length(p), 0.05, lower.tail = FALSE) < 0.001
+  # p = (#(at least as good) + 1) / (B + 1): under the null uniform on 1, 2, ..., B + 1 over B + 1, or larger with ties. (Versions before
+  # 2.1.0 leave out the + 1, so for them this cutoff is one step too high: use 1 / 40.)
+  rate <- mean(p <= 2 / 40)  # expected 2 / 40
+  bad <- pbinom(sum(p <= 2 / 40) - 1, length(p), 0.05, lower.tail = FALSE) < 0.001
   failed <<- failed || bad
   cat(sprintf("%-58s chains %d: rejects at 5%% in %4.1f%%, mean p %.2f%s\n", name, chains, 100 * rate, mean(p), if (bad) "   <-- TOO OFTEN" else ""))
 }

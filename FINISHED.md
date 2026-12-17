@@ -1309,6 +1309,8 @@ What was done:
   (`RENAMED_ARGUMENTS` in `R/bart_package_builders.R`, table in NEWS.md). `pd_plot()` takes `conf_level` instead of `lower_ci` and `upper_ci`.
 - The old names work with a warning once per session until version 4.0.0, not only for one release. Model objects keep the names of their components, which
   other packages read.
+- Abbreviations of old names work as before (MachineShop passes `num_iter`), and `bartMachine()` still lists `num_iterations_after_burn_in` among its
+  arguments, as bartXViz looks for it there. `R CMD check` of the two packages did not show that they needed this, only `scripts/revdep/direct_checks.R` did.
 - In the functions whose `...` goes on to the model builds (`k_fold_cv()`, `bartMachineCV()`, `linearity_test()`) and in `rmse_by_num_trees()`, all arguments but
   the data or the model come after `...` and must be named. In the others `...` takes only the old names, and anything unknown is an error.
 - The C and C++ interfaces, the help pages and the README use the new names.

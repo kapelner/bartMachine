@@ -1,6 +1,6 @@
 # Regression tests for bugs found while writing the coverage tests.
 
-quick_sel <- list(num_replicates = 1, num_permutations = 5, num_trees = 5, num_trees_final = 5)
+quick_sel <- list(num_replicates = 1, num_permutations = 5, num_trees = 5, num_trees_final = 5, alpha = 0.2)
 sel_methods <- c("important_vars_local_names", "important_vars_global_max_names", "important_vars_global_se_names")
 
 test_that("var_selection_by_permute_cv accepts preset folds (n was undefined)", {
@@ -26,7 +26,7 @@ test_that("var_selection_by_permute_cv works for classification models", {
 test_that("the simultaneous band ignores columns with zero permutation sd", {
   set.seed(BART_TESTS$seed)
   permuted <- matrix(abs(rnorm(200)), nrow = 50)
-  select <- function(m) bartMachine:::bart_select_variables_cpp(rbind(colMeans(m), m), 0.05)
+  select <- function(m) bartMachine:::bart_select_variables_cpp(rbind(colMeans(m), m), 0.1)
   expect_equal(select(cbind(permuted, 0))$global_se_constant, select(permuted)$global_se_constant)
   nothing <- select(matrix(0, nrow = 10, ncol = 3))
   expect_true(is.finite(nothing$global_se_constant))
@@ -38,7 +38,7 @@ test_that("var_selection_by_permute copes with a constant covariate and never se
   X <- d$X
   X$const <- 1
   m <- cov_fit(X, d$y)
-  res <- var_selection_by_permute(m, num_replicates = 1, num_permutations = 5, num_trees = 5,
+  res <- var_selection_by_permute(m, num_replicates = 1, num_permutations = 5, num_trees = 5, alpha = 0.2,
                                   plot = FALSE, verbose = FALSE)
   expect_equal(unname(res$var_true_props_avg["const"]), 0)
   expect_false("const" %in% res$important_vars_local_names)

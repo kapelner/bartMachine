@@ -50,7 +50,7 @@ test_that("covariate tests and linearity test return p-values", {
   cov_test <- cov_importance_test(
     reg_model,
     covariates = BART_TESTS$covariate_index,
-    num_permutations = BART_TESTS$num_permute_samples,
+    num_permutations = BART_TESTS$num_permutations,
     plot = FALSE,
     verbose = BART_TESTS$verbose
   )
@@ -60,7 +60,7 @@ test_that("covariate tests and linearity test return p-values", {
   lin_test <- linearity_test(
     X = reg_model$X,
     y = reg_model$y,
-    num_permutations = BART_TESTS$num_permute_samples,
+    num_permutations = BART_TESTS$num_permutations,
     plot = FALSE,
     num_trees = BART_TESTS$linearity_num_trees,
     num_burn_in = BART_TESTS$linearity_num_burn_in,
@@ -98,8 +98,8 @@ test_that("plotting diagnostics return ggplot objects or lists", {
     var_imp <- investigate_var_importance(
       reg_model,
       plot = TRUE,
-      num_replicates = BART_TESTS$num_replicates_for_avg,
-      num_trees = BART_TESTS$num_trees_bottleneck,
+      num_replicates = BART_TESTS$num_replicates,
+      num_trees = BART_TESTS$num_trees,
       num_var_plot = BART_TESTS$num_var_plot,
       verbose = BART_TESTS$verbose
     )
@@ -115,8 +115,8 @@ test_that("plotting diagnostics return ggplot objects or lists", {
     inter <- interaction_investigator(
       reg_model,
       plot = TRUE,
-      num_replicates = BART_TESTS$num_replicates_for_avg,
-      num_trees = BART_TESTS$num_trees_bottleneck,
+      num_replicates = BART_TESTS$num_replicates,
+      num_trees = BART_TESTS$num_trees,
       num_var_plot = BART_TESTS$num_var_plot,
       verbose = BART_TESTS$verbose
     )

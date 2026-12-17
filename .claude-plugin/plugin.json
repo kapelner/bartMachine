@@ -1,0 +1,18 @@
+{
+  "name": "bartmachine",
+  "version": "0.1.0",
+  "description": "Bayesian additive regression trees (BART) with bartMachine: a skill with tested recipes for R code, and an MCP server to fit and predict without writing R.",
+  "author": { "name": "Adam Kapelner" },
+  "homepage": "https://kapelner.github.io/bartMachine/",
+  "repository": "https://github.com/kapelner/bartMachine",
+  "license": "MIT",
+  "keywords": ["bart", "bayesian", "machine-learning", "regression", "classification", "uncertainty", "r"],
+  "skills": ["./skills/bartmachine"],
+  "mcpServers": {
+    "bartmachine": {
+      "command": "Rscript",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/mcp/bartmachine_mcp.R"],
+      "env": { "BARTMACHINE_MCP_THREADS": "2" }
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "@context": "https://w3id.org/codemeta/3.0",
+  "@type": "SoftwareSourceCode",
+  "identifier": "bartMachine",
+  "name": "bartMachine: Bayesian Additive Regression Trees",
+  "description": "Fits Bayesian additive regression trees (BART), a Bayesian nonparametric machine-learning method, for regression and classification. Provides posterior inference, credible and prediction intervals, variable selection, interaction analysis, partial-dependence plots and cross-validation. The sampler is written in C++ and runs its chains in parallel.",
+  "version": "2.1.0",
+  "license": "https://spdx.org/licenses/MIT",
+  "codeRepository": "https://github.com/kapelner/bartMachine",
+  "issueTracker": "https://github.com/kapelner/bartMachine/issues",
+  "url": ["https://kapelner.github.io/bartMachine/", "https://kapelner.r-universe.dev/bartMachine"],
+  "programmingLanguage": [
+    {"@type": "ComputerLanguage", "name": "R", "url": "https://www.r-project.org"},
+    {"@type": "ComputerLanguage", "name": "C++"}
+  ],
+  "runtimePlatform": "R (>= 4.1.0)",
+  "author": [
+    {"@type": "Person", "givenName": "Adam", "familyName": "Kapelner", "@id": "https://orcid.org/0000-0001-5985-6792"},
+    {"@type": "Person", "givenName": "Justin", "familyName": "Bleich"}
+  ],
+  "maintainer": [
+    {"@type": "Person", "givenName": "Adam", "familyName": "Kapelner", "@id": "https://orcid.org/0000-0001-5985-6792"}
+  ],
+  "copyrightHolder": [
+    {"@type": "Person", "givenName": "Adam", "familyName": "Kapelner"},
+    {"@type": "Person", "givenName": "Justin", "familyName": "Bleich"}
+  ],
+  "keywords": ["Bayesian additive regression trees", "BART", "Bayesian machine learning", "Bayesian nonparametrics",
+    "machine learning", "ensemble learning", "decision trees", "regression", "classification", "posterior inference", "MCMC",
+    "variable selection", "uncertainty quantification", "interpretable machine learning", "partial dependence", "cross-validation"],
+  "softwareRequirements": [
+    {"@type": "SoftwareApplication", "identifier": "Rcpp", "name": "Rcpp", "provider": {"@type": "Organization", "name": "CRAN", "url": "https://cran.r-project.org"}},
+    {"@type": "SoftwareApplication", "identifier": "ggplot2", "name": "ggplot2", "provider": {"@type": "Organization", "name": "CRAN", "url": "https://cran.r-project.org"}},
+    {"@type": "SoftwareApplication", "identifier": "checkmate", "name": "checkmate", "provider": {"@type": "Organization", "name": "CRAN", "url": "https://cran.r-project.org"}},
+    {"@type": "SoftwareApplication", "identifier": "matrixStats", "name": "matrixStats", "provider": {"@type": "Organization", "name": "CRAN", "url": "https://cran.r-project.org"}}
+  ],
+  "referencePublication": {
+    "@type": "ScholarlyArticle",
+    "name": "bartMachine: Machine Learning with Bayesian Additive Regression Trees",
+    "author": [{"@type": "Person", "givenName": "Adam", "familyName": "Kapelner"}, {"@type": "Person", "givenName": "Justin", "familyName": "Bleich"}],
+    "isPartOf": {"@type": "PublicationIssue", "issueNumber": "4", "isPartOf": {"@type": "PublicationVolume", "volumeNumber": "70", "isPartOf": {"@type": "Periodical", "name": "Journal of Statistical Software"}}},
+    "datePublished": "2016",
+    "identifier": "https://doi.org/10.18637/jss.v070.i04"
+  },
+  "readme": "https://github.com/kapelner/bartMachine/blob/master/README.md",
+  "developmentStatus": "https://www.repostatus.org/#active"
+}

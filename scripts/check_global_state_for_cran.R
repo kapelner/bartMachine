@@ -42,7 +42,7 @@ check("bart_machine_convergence_diagnostics", bart_machine_convergence_diagnosti
 check("pd_plot", pd_plot(m, "a"))
 check("check_bart_error_assumptions", check_bart_error_assumptions(m))
 check("investigate_var_importance", investigate_var_importance(m, num_replicates = 2))
-check("var_selection_by_permute", var_selection_by_permute(m, num_permutations = 3))
+check("var_selection_by_permute", var_selection_by_permute(m, num_permutations = 3, alpha = 0.25))
 check("cov_importance_test", cov_importance_test(m, "a", num_permutations = 3))
 check("export and import", bart_machine_import({bart_machine_export(m, file); file}))
 check("k_fold_cv", k_fold_cv(X, y, k_folds = 2, num_trees = 5), uses_r_generator = TRUE)

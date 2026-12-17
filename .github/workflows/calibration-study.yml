@@ -92,7 +92,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: r-lib/actions/setup-r@v2
+      # Installing R can fail when the runner's apt mirror is briefly unreachable (apt exit code 100): try again once
+      # after a pause instead of losing the shard
+      - id: setup_r
+        uses: r-lib/actions/setup-r@v2
+        continue-on-error: true
+        with:
+          use-public-rspm: true
+
+      - if: steps.setup_r.outcome == 'failure'
+        run: sleep 60
+
+      - if: steps.setup_r.outcome == 'failure'
+        uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
 
@@ -131,7 +143,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: r-lib/actions/setup-r@v2
+      - id: setup_r
+        uses: r-lib/actions/setup-r@v2
+        continue-on-error: true
+
+      - if: steps.setup_r.outcome == 'failure'
+        run: sleep 60
+
+      - if: steps.setup_r.outcome == 'failure'
+        uses: r-lib/actions/setup-r@v2
 
       - uses: actions/download-artifact@v8
         with:

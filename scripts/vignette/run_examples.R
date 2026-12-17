@@ -19,7 +19,7 @@ env <- globalenv()
 source(file.path(root, "scripts", "vignette", "patch_bartman.R"))
 for (b in seq_along(starts)) {
   code <- lines[seq(starts[b] + 1, ends[b] - 1)]
-  if (any(grepl("old_model", code))) next
+  if (any(grepl("old_model|portable\\.rds", code))) next
   code <- sub("^(R> |\\+)", "", code)
   code <- code[!grepl('^q\\("no"\\)', code)]
   shown <- character()

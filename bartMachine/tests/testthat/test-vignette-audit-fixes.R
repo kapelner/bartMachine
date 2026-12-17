@@ -25,7 +25,7 @@ test_that("var_selection_by_permute_cv() works on a model with missingness dummi
   # used to fail with "duplicated name 'M_X1' in data frame using '.'": the fold models were built from the model
   # matrix, which already holds the dummies, and the dummies were added again
   set.seed(1)
-  res <- var_selection_by_permute_cv(m, k_folds = 2, num_replicates = 1, num_permutations = 3,
+  res <- var_selection_by_permute_cv(m, k_folds = 2, num_replicates = 1, num_permutations = 3, alpha = 0.25,
     num_trees = 5, num_trees_final = 5, verbose = FALSE)
   expect_named(res, c("best_method", "important_vars_cv"))
   expect_true(all(res$important_vars_cv %in% colnames(m$model_matrix_training_data)))

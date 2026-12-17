@@ -11,9 +11,26 @@
 #' of \code{bart_machine}. For regression these models are built many at a time, each with one Gibbs chain. For
 #' classification they are built one after another, each with one chain per core (see
 #' \code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}.
+#'
+#' A variable is selected if its inclusion proportion on the data is above a cutoff from the \eqn{B} = \code{num_permutations} null models.
+#' The Local cutoff is the \eqn{k}-th largest null proportion of the variable itself and the Global Max cutoff the \eqn{k}-th largest of the
+#' null models' maxima over all variables, where \eqn{k} is \eqn{\alpha (B + 1)} rounded down. For the Global SE procedure the cutoffs are
+#' the mean plus \eqn{C} standard deviations of each variable's null proportions, and \eqn{C} is the \eqn{k}-th largest of the null models'
+#' maxima of the standardized proportions. With the defaults, \eqn{k = 5}: at most 4 of the 100 null values can be as large as that of a selected
+#' variable. This counts the observed value among the null ones, as a valid permutation test must (Phipson and Smyth 2010): if it is as likely
+#' as any of them to be the largest, the second largest and so on, the Local procedure selects a useless variable with probability at
+#' most \code{alpha}, and the Global Max procedure selects any with probability at most \code{alpha}. For the Global SE procedure this
+#' probability is above \code{alpha}, the more so with many variables and few permutations, because the means and standard deviations are
+#' those of the null models alone. (The proportions on the data are averages over \code{num_replicates} models and vary less than those of a single
+#' null model, which makes all three procedures more careful.)
+#'
+#' Bleich et al. (2014) use the \eqn{1 - \alpha} quantile of the null values without counting the observed one, as did this function before version
+#' 2.1.0. Selections can therefore be smaller than by the article's definition. With \code{num_permutations} below \code{1 / alpha - 1} (19 for
+#' \code{alpha = 0.05}) no variable can be selected; there is a warning, and the plots show the
+#' cutoffs at their upper edge.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param num_replicates Number of replicates to over over to for the BART model's variable inclusion proportions.
-#' @param num_permutations Number of permutations of the response to be made to generate the ``null'' permutation distribution.
+#' @param num_permutations Number of permutations of the response to be made to generate the ``null'' permutation distribution. At least \code{1 / alpha - 1} are needed to select anything.
 #' @param num_trees Number of trees to use in the variable selection procedure. As with \cr \code{\link{investigate_var_importance}}, a small number of trees should be used to force variables to compete for entry into the model. Note that this number is used to estimate both the ``true'' and ``null'' variable inclusion proportions.
 #' @param alpha Cut-off level for the thresholds.
 #' @param plot If TRUE, a plot showing which variables are selected by each of the procedures is generated.
@@ -42,6 +59,10 @@
 #' Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
 #' with Bayesian Additive Regression Trees. Journal of Statistical
 #' Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
+#'
+#' Belinda Phipson, Gordon K. Smyth (2010). Permutation P-values Should Never Be Zero: Calculating Exact P-values When
+#' Permutations Are Randomly Drawn. Statistical Applications in Genetics and Molecular Biology, 9(1), Article 39.
+#' \doi{10.2202/1544-6115.1585}
 #'
 #' @seealso
 #' \code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}
@@ -85,6 +106,7 @@ var_selection_by_permute = function(bart_machine, num_replicates = 10, num_permu
 
 	check_model(bart_machine)
 	need_training_data(bart_machine, "var_selection_by_permute()")
+	warn_if_too_few_permutations(num_permutations, alpha)
 
 	features = bart_machine$training_data_features_with_missing_features
 	#the engine builds all num_replicates + num_permutations models
@@ -124,15 +146,20 @@ var_selection_by_permute = function(bart_machine, num_replicates = 10, num_permu
 				perm_mean = as.numeric(perm_mean[non_zero_idx]),
 				perm_se = as.numeric(perm_se[non_zero_idx])
 			)
-			plot_df$pointwise_selected = plot_df$prop > plot_df$pointwise_cutoff
-			plot_df$simul_threshold = plot_df$perm_mean + cover_constant * plot_df$perm_se
+			#the engine's selections, numbered by the columns of the plot
+			col_nums = high_to_low[non_zero_idx] - 1
+			plot_df$pointwise_selected = col_nums %in% selection$local
+			#an infinite constant (too few permutations) times a standard error of 0 is not a number
+			plot_df$simul_threshold = if (is.finite(cover_constant)) plot_df$perm_mean + cover_constant * plot_df$perm_se else Inf
 			plot_df$simul_marker = ifelse(
-				plot_df$prop >= max_cut,
+				col_nums %in% selection$global_max,
 				"global_max",
-				ifelse(plot_df$prop > plot_df$simul_threshold, "global_se", "none")
+				ifelse(col_nums %in% selection$global_se, "global_se", "none")
 			)
 
-			y_max = max(c(plot_df$prop, plot_df$pointwise_cutoff, plot_df$simul_threshold, max_cut * 1.1), na.rm = TRUE)
+			#infinite cutoffs are drawn up to the top of the plot
+			y_values = c(plot_df$prop, plot_df$pointwise_cutoff, plot_df$simul_threshold, max_cut * 1.1)
+			y_max = max(y_values[is.finite(y_values)])
 			margin_cfg = ggplot2::margin(t = 5.5, r = 5.5, b = bottom_margin, l = 5.5)
 
 			local_plot = ggplot2::ggplot(plot_df, ggplot2::aes(x = index, y = prop)) +
@@ -210,11 +237,14 @@ var_selection_by_permute = function(bart_machine, num_replicates = 10, num_permu
 #' Every model built has the \code{interaction_constraints} of \code{bart_machine} (see \code{\link{var_selection_by_permute}}).
 #' The model of a fold built on the selected variables only keeps the constraints among those variables (a variable not
 #' selected is dropped from its constraint, and a constraint with no selected variable is dropped).
+#'
+#' The cutoffs are those of \code{\link{var_selection_by_permute}}, so with \code{num_permutations} below \code{1 / alpha - 1} (19 for
+#' \code{alpha = 0.05}) no variable can be selected, and there is a warning.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param k_folds Number of folds to be used in cross-validation.
 #' @param folds_vec An integer vector of indices specifying which fold each observation belongs to.
 #' @param num_replicates Number of replicates to over over to for the BART model's variable inclusion proportions.
-#' @param num_permutations Number of permutations of the response to be made to generate the ``null'' permutation distribution.
+#' @param num_permutations Number of permutations of the response to be made to generate the ``null'' permutation distribution. At least \code{1 / alpha - 1} are needed to select anything.
 #' @param num_trees Number of trees to use in the variable selection procedure. As with \cr \code{\link{investigate_var_importance}}, a small number of trees should be used to force variables to compete for entry into the model. Note that this number is used to estimate both the ``true'' and ``null'' variable inclusion proportions.
 #' @param alpha Cut-off level for the thresholds.
 #' @param num_trees_final Number of trees to use for prediction on the hold-out portion of each fold. Once variables have been selected using the training portion of each fold, a new model is built using only those variables with \code{num_trees_final} trees in the sum-of-trees model. Forecasts for the holdout sample are made using this model. A larger number of trees is recommended to exploit the full forecasting power of BART.
@@ -277,6 +307,7 @@ var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NU
 
 	check_model(bart_machine)
 	need_training_data(bart_machine, "var_selection_by_permute_cv()")
+	warn_if_too_few_permutations(num_permutations, alpha)
 	
 	n = bart_machine$n
 	if (k_folds == Inf){ #leave-one-out
@@ -305,8 +336,18 @@ var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NU
 	if (verbose){
 		cat("\nfinal\n")
 	}
-	selected = var_selection_by_permute(bart_machine, num_permutations = num_permutations, num_trees = num_trees,
-			num_replicates = num_replicates, alpha = alpha, plot = FALSE, verbose = verbose)
+	#(the user has already been warned about too few permutations)
+	selected = suppressWarnings(var_selection_by_permute(bart_machine, num_permutations = num_permutations, num_trees = num_trees,
+			num_replicates = num_replicates, alpha = alpha, plot = FALSE, verbose = verbose), classes = "bartMachine_too_few_permutations")
 	list(best_method = best_method, important_vars_cv = sort(selected[[best_method]]))
 }
 
+#An observed proportion larger than all of the null ones has the p-value 1 / (num_permutations + 1). If that is above alpha, nothing can be selected.
+#The small number is for a whole 1 / alpha that rounding leaves just above it, as in the engine.
+warn_if_too_few_permutations = function(num_permutations, alpha){
+	if (alpha * (num_permutations + 1) + 1e-8 < 1){
+		advice = if (alpha > 0) paste0("use at least ", format(ceiling(1 / alpha - 1e-6) - 1, scientific = FALSE), " permutations") else "use a larger alpha"
+		warning(warningCondition(paste0("no variable can be selected with num_permutations = ", num_permutations, " and alpha = ", alpha, ": ", advice, "."),
+				class = "bartMachine_too_few_permutations", call = NULL))
+	}
+}

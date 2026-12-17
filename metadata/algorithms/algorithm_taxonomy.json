@@ -1,0 +1,928 @@
+{
+ "problems": {
+  "tree-ensemble-mcmc": {
+   "title": "Posterior sampling for sums of trees",
+   "description": "Draw from the posterior of a BART model (sum of about 50-200 small trees, conjugate normal leaves, probit for classification). Typical data: n from 100 to 100,000, p from 5 to 500; 4 to 12 chains on a laptop. What counts is time per effective draw, not only time per sweep. Exact posterior sampling must be kept; approximations are estimator changes.",
+   "search_terms": [
+    "BART MCMC faster mixing",
+    "Bayesian additive regression trees scalable sampler",
+    "XBART warm start grow-from-root",
+    "parallel tempering BART",
+    "BART effective sample size per second"
+   ],
+   "software": [
+    "dbarts",
+    "BART",
+    "stochtree",
+    "flexBART",
+    "bartz",
+    "faststochtree",
+    "PyMC-BART"
+   ]
+  },
+  "split-candidates": {
+   "title": "Candidate split rules of a node",
+   "description": "For a node with a list of records: which predictors can split it, how many distinct split values a predictor has there, and a uniform draw of one. Needed several times per tree and sweep; nodes have 10 to 100,000 records, columns are coded as 16-bit ranks.",
+   "search_terms": [
+    "count distinct values in subset fast",
+    "decision tree split candidate enumeration",
+    "histogram-based split finding",
+    "bitset distinct count",
+    "random sampling of a distinct value"
+   ],
+   "software": [
+    "LightGBM",
+    "dbarts",
+    "bartz",
+    "ranger"
+   ]
+  },
+  "node-statistics": {
+   "title": "Residuals, partitions and sums of a node",
+   "description": "The per-record work of a sweep: residuals for the next tree, sending a node's records left or right, and sums of residuals per leaf. O(m n) per sweep and most of the run time; results must not depend on the instruction set.",
+   "search_terms": [
+    "fast decision tree partition SIMD",
+    "vectorized gather scatter sum by group",
+    "BART residual update cache efficiency",
+    "stable partition AVX2",
+    "gradient boosting histogram building speed"
+   ],
+   "software": [
+    "bartz",
+    "LightGBM",
+    "dbarts",
+    "faststochtree",
+    "flexBART"
+   ]
+  },
+  "truncated-normal": {
+   "title": "One-sided truncated normal draws",
+   "description": "n draws per sweep from a normal with variance 1 truncated at 0, the truncation point different for every draw, for probit classification.",
+   "search_terms": [
+    "fast truncated normal sampling",
+    "truncated normal ziggurat",
+    "simulate truncated normal one-sided benchmark",
+    "vectorized truncated normal generator"
+   ],
+   "software": [
+    "truncnorm",
+    "RcppTN",
+    "TruncatedNormal",
+    "tmvmixnorm",
+    "rtnorm (vincmazet)"
+   ]
+  },
+  "random-numbers": {
+   "title": "Uniform, normal and gamma random numbers",
+   "description": "Reproducible streams for chains and tasks, independent of platform and threads. Normals: one per leaf and sweep and 1000 per row for prediction intervals; gamma: one per sweep.",
+   "search_terms": [
+    "fastest normal random number generator",
+    "ziggurat modified McFarland",
+    "vectorized pseudorandom generator C++",
+    "random number generator benchmark R",
+    "cross-platform reproducible random number generation"
+   ],
+   "software": [
+    "dqrng",
+    "RcppZiggurat",
+    "Boost.Random",
+    "randompack"
+   ]
+  },
+  "special-functions": {
+   "title": "Normal and chi-squared distribution functions",
+   "description": "Normal distribution function for rows x kept draws in classification prediction (10^6 to 10^9 evaluations); normal quantiles for rank normalization; a chi-squared quantile per model.",
+   "search_terms": [
+    "fast vectorized normal CDF",
+    "erfc SIMD implementation",
+    "normal quantile algorithm accuracy speed",
+    "inverse incomplete gamma algorithm"
+   ],
+   "software": [
+    "SLEEF",
+    "Boost.Math",
+    "Rmath"
+   ]
+  },
+  "forest-prediction": {
+   "title": "Evaluating many small trees on many rows",
+   "description": "Predictions of every kept draw: 1000 draws x 50 trees of 2 to 8 leaves, for 1 to 10^6 rows, all draws kept (a rows x draws matrix), not only their mean.",
+   "search_terms": [
+    "fast tree ensemble inference",
+    "QuickScorer",
+    "RapidScorer vectorized tree traversal",
+    "decision tree ensemble inference SIMD benchmark",
+    "merge identical trees consecutive MCMC draws prediction",
+    "leaf index caching BART"
+   ],
+   "software": [
+    "treelite",
+    "lleaves",
+    "FastForest",
+    "stochtree",
+    "TreeWalker",
+    "bartz"
+   ]
+  },
+  "posterior-intervals": {
+   "title": "Quantiles of posterior and predictive draws",
+   "description": "Credible intervals: two quantiles of 1000 to 10,000 draws per row. Prediction intervals: quantiles of an equal mixture of normals, one per kept draw.",
+   "search_terms": [
+    "quantiles of normal mixture root finding",
+    "fast multiple quantile selection algorithm",
+    "predictive quantiles MCMC Rao-Blackwellized",
+    "Floyd-Rivest selection benchmark"
+   ],
+   "software": [
+    "matrixStats",
+    "Rfast",
+    "posterior"
+   ]
+  },
+  "partial-dependence": {
+   "title": "Partial dependence of tree ensembles",
+   "description": "The average prediction over the rows with one predictor set to each of about 10 values, for every kept draw, with credible bands.",
+   "search_terms": [
+    "fast partial dependence tree ensembles",
+    "weighted tree traversal partial dependence",
+    "exact partial dependence decision trees algorithm",
+    "interventional tree path-dependent speedup",
+    "Background SHAP partial dependence interaction values"
+   ],
+   "software": [
+    "scikit-learn",
+    "fastPD",
+    "pdp",
+    "treeshap"
+   ]
+  },
+  "forest-summaries": {
+   "title": "Counts and weights from the kept trees",
+   "description": "Splits per predictor, pairs of predictors on a path, and the weights that training records have in a prediction (forest kernel).",
+   "search_terms": [
+    "random forest proximity matrix fast computation",
+    "tree ensemble kernel weights sparse",
+    "interaction counts tree ensemble algorithm"
+   ],
+   "software": [
+    "ranger",
+    "grf",
+    "RFGAP"
+   ]
+  },
+  "mcmc-diagnostics": {
+   "title": "Convergence diagnostics of chains",
+   "description": "Rank-normalized split R-hat, bulk and tail effective sample size and Geweke's z for about 50 quantities of 1000 to 10,000 draws.",
+   "search_terms": [
+    "effective sample size computation fast",
+    "autocovariance FFT MCMC diagnostics",
+    "rank-normalized R-hat implementation",
+    "nested R-hat many short chains"
+   ],
+   "software": [
+    "posterior",
+    "coda",
+    "arviz",
+    "mcmcsae"
+   ]
+  },
+  "least-squares-variance": {
+   "title": "Residual variance of a linear regression",
+   "description": "Once per model, and again for every fold and permuted response: residual variance of y on p predictors, n > p, with aliased columns dropped. n up to 100,000, p up to 500.",
+   "search_terms": [
+    "fast least squares residual variance",
+    "blocked Householder QR",
+    "Cholesky normal equations rank deficient regression",
+    "multiple right-hand sides least squares reuse factorization",
+    "refitting lm with same x different y",
+    "fast partition-based cross-validation least squares"
+   ],
+   "software": [
+    "Eigen",
+    "LAPACK",
+    "fastLm",
+    "fixest"
+   ]
+  },
+  "hyperparameter-tuning": {
+   "title": "Choosing hyperparameters by refitting",
+   "description": "Choose k, (nu, q), the number of trees and alpha. Each evaluation is a full set of chains on a fold; the default grid has tens of points.",
+   "search_terms": [
+    "hyperparameter optimization successive halving",
+    "BART hyperparameter tuning cross-validation",
+    "approximate leave-one-out cross-validation MCMC",
+    "importance sampling refit cross-validation Bayesian",
+    "prior sensitivity importance reweighting posterior draws without refitting"
+   ],
+   "software": [
+    "loo",
+    "mlr3hyperband",
+    "optuna",
+    "dbarts xbart"
+   ]
+  },
+  "permutation-selection": {
+   "title": "Variable selection and tests with a permutation null",
+   "description": "Null distributions from 100 permutations, each a refit of a 20-tree model, for variable inclusion proportions and for covariate importance.",
+   "search_terms": [
+    "BART variable selection permutation faster",
+    "sequential permutation test early stopping",
+    "variable selection Bayesian trees without permutation",
+    "sequential Monte Carlo p-values"
+   ],
+   "software": [
+    "bartMan",
+    "BartMixVs",
+    "vita"
+   ]
+  },
+  "parallel-scheduling": {
+   "title": "Parallel chains and refits",
+   "description": "Independent chains and refits on 4 to 32 cores; within a chain one thread. Results must not depend on the number of threads.",
+   "search_terms": [
+    "parallel BART within-chain parallelism",
+    "OpenMP thread pool overhead",
+    "parallel Bayesian additive regression trees distributed",
+    "nested parallelism MCMC chains"
+   ],
+   "software": [
+    "BART",
+    "RcppParallel",
+    "oneTBB",
+    "dbarts",
+    "stochtree",
+    "bartz"
+   ]
+  },
+  "predictor-encoding": {
+   "title": "Encoding of factors and missing values",
+   "description": "Model matrix with an indicator per level; missing values follow a drawn side of each split.",
+   "search_terms": [],
+   "software": [],
+   "skip_research": true,
+   "skip_reason": "one linear pass per model; splits on subsets of levels are a separate roadmap item (2.2.0)"
+  }
+ },
+ "methods": {
+  "bayesian-backfitting": {
+   "title": "Bayesian backfitting",
+   "synonyms": [
+    "Gibbs sampler for sum-of-trees",
+    "BART backfitting MCMC"
+   ],
+   "broader": [
+    "blocked Gibbs sampling",
+    "ensemble MCMC",
+    "marginal data augmentation"
+   ],
+   "narrower": [
+    "leaf-value updates",
+    "thinning of draws",
+    "multiple chains",
+    "ancillarity-sufficiency interweaving (ASIS)",
+    "tempered likelihood / annealed burn-in"
+   ],
+   "software": [
+    "dbarts",
+    "BART"
+   ]
+  },
+  "mh-grow-prune-change": {
+   "title": "Grow, prune and change proposals",
+   "synonyms": [
+    "birth-death tree proposals",
+    "tree MCMC moves"
+   ],
+   "broader": [
+    "reversible jump MCMC",
+    "particle Gibbs"
+   ],
+   "narrower": [
+    "informed proposals",
+    "rotate and perturb moves",
+    "change of any node",
+    "multiple-try Metropolis",
+    "informed importance tempering",
+    "locally balanced proposals"
+   ],
+   "software": [
+    "dbarts",
+    "OpenBT"
+   ]
+  },
+  "prior-forest-start": {
+   "title": "Starting trees from the prior",
+   "synonyms": [
+    "overdispersed starting trees"
+   ],
+   "broader": [
+    "MCMC initialization"
+   ],
+   "narrower": [
+    "grow-from-root warm start"
+   ],
+   "software": [
+    "XBART",
+    "stochtree"
+   ]
+  },
+  "split-predictor-lists": {
+   "title": "Cached lists of usable predictors",
+   "synonyms": [
+    "available splitting variables"
+   ],
+   "broader": [
+    "memoization in tree growing"
+   ],
+   "narrower": [
+    "constant feature tracking",
+    "rejection sampling of the split variable"
+   ],
+   "software": [
+    "scikit-learn"
+   ]
+  },
+  "marked-distinct-count": {
+   "title": "Distinct values with a mark array",
+   "synonyms": [
+    "timestamp array distinct count",
+    "sparse set"
+   ],
+   "broader": [
+    "distinct counting"
+   ],
+   "narrower": [
+    "bitmap with popcount",
+    "SIMD histogram",
+    "early termination of a distinct scan",
+    "rank and select on bitmaps"
+   ],
+   "software": [
+    "roaring bitmap"
+   ]
+  },
+  "uniform-cut-grid": {
+   "title": "Uniform grid of cuts",
+   "synonyms": [
+    "uniform cutpoints",
+    "numcut"
+   ],
+   "broader": [
+    "feature binning"
+   ],
+   "narrower": [
+    "quantile binning"
+   ],
+   "software": [
+    "BART",
+    "dbarts"
+   ]
+  },
+  "rank-coding": {
+   "title": "Rank coding of predictors",
+   "synonyms": [
+    "ordinal encoding of feature values",
+    "coordinate compression"
+   ],
+   "broader": [
+    "feature quantization"
+   ],
+   "narrower": [
+    "radix sort of doubles",
+    "presorting"
+   ],
+   "software": [
+    "LightGBM",
+    "vqsort",
+    "Boost spreadsort"
+   ]
+  },
+  "branchless-partition": {
+   "title": "Partition without branches",
+   "synonyms": [
+    "branch-free partition"
+   ],
+   "broader": [
+    "SIMD partition"
+   ],
+   "narrower": [
+    "compress-store left-packing",
+    "bitmask partition",
+    "range partition at the root"
+   ],
+   "software": [
+    "Highway vqsort",
+    "dbarts"
+   ]
+  },
+  "indexed-sums": {
+   "title": "Sums through lists of records",
+   "synonyms": [
+    "gather sum",
+    "sufficient statistics of a leaf",
+    "indexed reduce"
+   ],
+   "broader": [
+    "sparse group-by aggregation"
+   ],
+   "narrower": [
+    "software prefetching",
+    "sums by leaf label",
+    "sibling subtraction trick",
+    "leaf sums fused into the residual pass (privatized accumulators)"
+   ],
+   "software": [
+    "LightGBM",
+    "dbarts",
+    "faststochtree"
+   ]
+  },
+  "incremental-residuals": {
+   "title": "Running sum of fits",
+   "synonyms": [
+    "partial residual update",
+    "residual roll"
+   ],
+   "broader": [
+    "incremental computation in backfitting"
+   ],
+   "narrower": [
+    "single-precision residuals",
+    "table lookup by shuffle",
+    "loop fusion"
+   ],
+   "software": [
+    "bartz",
+    "dbarts"
+   ]
+  },
+  "truncated-normal-rejection": {
+   "title": "Rejection sampling of a truncated normal",
+   "synonyms": [
+    "Robert 1995 exponential rejection",
+    "Geweke-Robert sampler",
+    "translated exponential rejection"
+   ],
+   "broader": [
+    "accept-reject sampling"
+   ],
+   "narrower": [
+    "Chopin table method",
+    "inverse CDF truncated normal",
+    "minimax tilting",
+    "Rayleigh proposal",
+    "half-normal rejection",
+    "ziggurat exponential variates"
+   ],
+   "software": [
+    "truncnorm",
+    "RcppTN"
+   ]
+  },
+  "gamma-marsaglia-tsang": {
+   "title": "Marsaglia-Tsang gamma draws",
+   "synonyms": [],
+   "broader": [],
+   "narrower": [],
+   "software": [],
+   "trivial": true,
+   "trivial_reason": "one draw per sweep"
+  },
+  "xoshiro256pp": {
+   "title": "xoshiro256++",
+   "synonyms": [
+    "xoshiro generator"
+   ],
+   "broader": [
+    "pseudorandom number generator"
+   ],
+   "narrower": [
+    "vectorized xoshiro",
+    "buffered generation"
+   ],
+   "software": [
+    "dqrng",
+    "simdrng"
+   ]
+  },
+  "ziggurat-normal": {
+   "title": "Ziggurat normals",
+   "synonyms": [
+    "ziggurat algorithm"
+   ],
+   "broader": [
+    "normal random variate generation"
+   ],
+   "narrower": [
+    "modified ziggurat McFarland",
+    "vectorized ziggurat"
+   ],
+   "software": [
+    "RcppZiggurat",
+    "Boost.Random",
+    "fast_prng",
+    "zigg",
+    "Zest"
+   ]
+  },
+  "fisher-yates": {
+   "title": "Fisher-Yates shuffle",
+   "synonyms": [],
+   "broader": [],
+   "narrower": [],
+   "software": [],
+   "trivial": true,
+   "trivial_reason": "one linear pass before a model fit"
+  },
+  "normal-cdf-cody": {
+   "title": "Cody's normal distribution function",
+   "synonyms": [
+    "error function rational approximation",
+    "pnorm"
+   ],
+   "broader": [
+    "minimax approximation of special functions"
+   ],
+   "narrower": [
+    "vectorized erfc",
+    "lookup table normal cdf",
+    "global approximation to the error function"
+   ],
+   "software": [
+    "SLEEF",
+    "Intel SVML",
+    "Eigen SpecialFunctions generic_fast_erfc",
+    "Arm optimized-routines",
+    "CORE-MATH"
+   ]
+  },
+  "normal-quantile-rational": {
+   "title": "Rational normal quantile with Halley steps",
+   "synonyms": [
+    "probit approximation",
+    "qnorm Wichura AS241"
+   ],
+   "broader": [
+    "inverse distribution function"
+   ],
+   "narrower": [
+    "Giles approximation erfinv",
+    "rank normalization normal scores"
+   ],
+   "software": [
+    "Boost.Math"
+   ]
+  },
+  "chisq-quantile-newton": {
+   "title": "Chi-squared quantile by Newton's method",
+   "synonyms": [],
+   "broader": [],
+   "narrower": [],
+   "software": [],
+   "trivial": true,
+   "trivial_reason": "one evaluation per model, microseconds"
+  },
+  "ranked-block-evaluation": {
+   "title": "Block evaluation with ranked splits",
+   "synonyms": [
+    "quantized split thresholds inference"
+   ],
+   "broader": [
+    "vectorized tree ensemble inference"
+   ],
+   "narrower": [
+    "QuickScorer bitvectors",
+    "RapidScorer epitome",
+    "feature binarization",
+    "branchless binary search"
+   ],
+   "software": [
+    "treelite",
+    "lleaves"
+   ]
+  },
+  "mask-block-evaluation": {
+   "title": "Block evaluation with masks",
+   "synonyms": [
+    "predicated tree evaluation"
+   ],
+   "broader": [
+    "SIMD tree traversal"
+   ],
+   "narrower": [
+    "AVX-512 masks"
+   ],
+   "software": [
+    "QuickScorer"
+   ]
+  },
+  "tree-walk": {
+   "title": "Walking the tree",
+   "synonyms": [
+    "pointer chasing tree traversal"
+   ],
+   "broader": [
+    "decision tree inference"
+   ],
+   "narrower": [
+    "branchless traversal",
+    "interleaved traversal",
+    "van Emde Boas layout"
+   ],
+   "software": [
+    "ranger",
+    "FastForest",
+    "Yggdrasil Decision Forests"
+   ]
+  },
+  "selection-quantile": {
+   "title": "Quantiles by selection",
+   "synonyms": [
+    "quickselect quantile",
+    "nth_element"
+   ],
+   "broader": [
+    "order statistics"
+   ],
+   "narrower": [
+    "multiselect for two quantiles",
+    "Floyd-Rivest",
+    "multiple quickselect"
+   ],
+   "software": [
+    "miniselect",
+    "matrixStats",
+    "x86-simd-sort"
+   ]
+  },
+  "monte-carlo-mixture-quantile": {
+   "title": "Quantiles of simulated predictions",
+   "synonyms": [
+    "posterior predictive simulation quantile"
+   ],
+   "broader": [
+    "Monte Carlo integration"
+   ],
+   "narrower": [
+    "mixture CDF inversion",
+    "Rao-Blackwellized quantile",
+    "stratified draws per component",
+    "conditional Monte Carlo quantile estimation",
+    "mixture-of-parameters estimator"
+   ],
+   "software": [
+    "nor1mix",
+    "posterior",
+    "mice",
+    "RBesT"
+   ]
+  },
+  "brute-force-pd": {
+   "title": "Partial dependence by repeated prediction",
+   "synonyms": [
+    "brute force partial dependence",
+    "VanillaPD"
+   ],
+   "broader": [
+    "model-agnostic explanations"
+   ],
+   "narrower": [
+    "weighted tree traversal recursion method",
+    "fast interventional PD"
+   ],
+   "software": [
+    "scikit-learn",
+    "fastPD",
+    "woodelf",
+    "glex"
+   ]
+  },
+  "leaf-cooccurrence-weights": {
+   "title": "Weights from shared leaves",
+   "synonyms": [
+    "random forest proximity",
+    "forest kernel weights",
+    "leaf-collision kernel",
+    "KeRF kernel random forest"
+   ],
+   "broader": [
+    "adaptive nearest neighbours"
+   ],
+   "narrower": [
+    "sparse matrix product of leaf indicators",
+    "sparse leaf-incidence factorization"
+   ],
+   "software": [
+    "grf",
+    "RFGAP",
+    "ForestGeom",
+    "RFX",
+    "stochtree"
+   ]
+  },
+  "split-counts": {
+   "title": "Split counts per predictor",
+   "synonyms": [],
+   "broader": [],
+   "narrower": [],
+   "software": [],
+   "trivial": true,
+   "trivial_reason": "one pass over the nodes"
+  },
+  "interaction-pair-counts": {
+   "title": "Pairs of predictors on a path",
+   "synonyms": [],
+   "broader": [],
+   "narrower": [],
+   "software": [],
+   "trivial": true,
+   "trivial_reason": "trees have a handful of splits; far cheaper than the fits"
+  },
+  "rank-normalized-rhat": {
+   "title": "Rank-normalized split R-hat",
+   "synonyms": [
+    "improved R-hat Vehtari"
+   ],
+   "broader": [
+    "potential scale reduction factor"
+   ],
+   "narrower": [
+    "folded R-hat",
+    "nested R-hat",
+    "R*"
+   ],
+   "software": [
+    "posterior",
+    "arviz"
+   ]
+  },
+  "geyer-ess": {
+   "title": "Effective sample size by Geyer's sequences",
+   "synonyms": [
+    "initial monotone sequence estimator",
+    "initial sequence estimator"
+   ],
+   "broader": [
+    "integrated autocorrelation time"
+   ],
+   "narrower": [
+    "FFT autocovariance",
+    "batch means ESS"
+   ],
+   "software": [
+    "posterior",
+    "mcmcse",
+    "MCMCDiagnosticTools.jl"
+   ]
+  },
+  "geweke-ar-spectrum": {
+   "title": "Geweke's z with an autoregressive spectrum",
+   "synonyms": [
+    "Geweke diagnostic"
+   ],
+   "broader": [
+    "spectral density at zero"
+   ],
+   "narrower": [
+    "Levinson-Durbin Yule-Walker"
+   ],
+   "software": [
+    "coda",
+    "bgms"
+   ]
+  },
+  "householder-qr": {
+   "title": "Householder QR, column by column",
+   "synonyms": [
+    "unblocked QR",
+    "dqrls"
+   ],
+   "broader": [
+    "orthogonal factorization least squares",
+    "sketch-and-precondition least squares"
+   ],
+   "narrower": [
+    "blocked compact WY QR",
+    "Cholesky of the normal equations",
+    "TSQR",
+    "QR updating add block of columns",
+    "CholeskyQR"
+   ],
+   "software": [
+    "LAPACK",
+    "Eigen",
+    "RandLAPACK",
+    "fastglm"
+   ]
+  },
+  "grid-search-cv": {
+   "title": "Grid search with cross-validation",
+   "synonyms": [
+    "full factorial tuning"
+   ],
+   "broader": [
+    "hyperparameter optimization"
+   ],
+   "narrower": [
+    "racing",
+    "successive halving",
+    "Pareto smoothed importance sampling",
+    "early stopping cross-validation",
+    "sampling importance resampling"
+   ],
+   "software": [
+    "loo",
+    "mlr3tuning",
+    "finetune",
+    "irace"
+   ]
+  },
+  "permutation-null-inclusion": {
+   "title": "Permutation null of inclusion proportions",
+   "synonyms": [
+    "permutation variable selection BART"
+   ],
+   "broader": [
+    "permutation importance test"
+   ],
+   "narrower": [
+    "early stopping of permutations",
+    "sparse Dirichlet prior selection",
+    "VC-measure (clustering of split counts)"
+   ],
+   "software": [
+    "bartMan",
+    "BartMixVs",
+    "BayesVC"
+   ]
+  },
+  "selection-thresholds": {
+   "title": "Cutoffs from the null distribution",
+   "synonyms": [],
+   "broader": [],
+   "narrower": [],
+   "software": [],
+   "trivial": true,
+   "trivial_reason": "arithmetic on a small matrix"
+  },
+  "permutation-test-fit": {
+   "title": "Permutation tests of fit",
+   "synonyms": [
+    "permutation F-test covariate importance"
+   ],
+   "broader": [
+    "Monte Carlo hypothesis test"
+   ],
+   "narrower": [
+    "Besag-Clifford sequential p-values",
+    "conditional randomization",
+    "anytime-valid permutation test (testing by betting)"
+   ],
+   "software": [
+    "permuco",
+    "rfvimptest",
+    "simctest",
+    "MChtest"
+   ]
+  },
+  "dynamic-job-queue": {
+   "title": "Dynamic queue of jobs on threads",
+   "synonyms": [
+    "task pool",
+    "list scheduling"
+   ],
+   "broader": [
+    "dynamic load balancing",
+    "bulk synchronous parallel barrier idle time"
+   ],
+   "narrower": [
+    "persistent worker threads",
+    "within-chain parallel residual updates",
+    "longest processing time first (LPT) scheduling"
+   ],
+   "software": [
+    "RcppParallel",
+    "oneTBB",
+    "RcppThread"
+   ]
+  },
+  "one-hot": {
+   "title": "Indicator columns for factors",
+   "synonyms": [],
+   "broader": [],
+   "narrower": [],
+   "software": [],
+   "trivial": true,
+   "trivial_reason": "one linear pass"
+  },
+  "missingness-in-splits": {
+   "title": "Missing values routed by the split",
+   "synonyms": [],
+   "broader": [],
+   "narrower": [],
+   "software": [],
+   "trivial": true,
+   "trivial_reason": "part of the comparison"
+  }
+ }
+}

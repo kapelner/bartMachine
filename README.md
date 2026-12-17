@@ -12,6 +12,8 @@
 [![Last commit](https://img.shields.io/github/last-commit/kapelner/bartMachine)](https://github.com/kapelner/bartMachine/commits/master)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![DOI](https://img.shields.io/badge/DOI-10.18637%2Fjss.v070.i04-blue)](https://doi.org/10.18637/jss.v070.i04)
+[![Try it in your browser](https://img.shields.io/badge/try%20it-in%20your%20browser-2f5d9b)](https://kapelner.github.io/bartMachine/try.html)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/kapelner/bartMachine)
 
 A Bayesian Additive Regression Trees (BART) implementation for R, with a C++ engine
 Software for Supervised Statistical Learning
@@ -117,18 +119,29 @@ BARTMACHINE_PORTABLE=0 R CMD INSTALL bartMachine
 
 #### Number of chains for large n
 
-When the training set is large, prefer several MCMC chains with fewer draws each to one long chain. Tan, Ronen, Saarinen & Yu ([2024](https://doi.org/10.48550/arXiv.2406.19958)) show that the number of iterations the BART sampler needs to reach the region of high posterior probability grows with n, and in their simulations splitting a fixed budget of posterior draws among 2 to 10 chains (each with its own burn-in) lowered the RMSE and improved credible-interval coverage, more so as n grew. In bartMachine, set `num_chains` in `bartMachine()` and keep `num_samples`, which is the total number of draws over all chains, e.g. `bartMachine(X, y, num_chains = 8, seed = 1)`. Every chain repeats the `num_burn_in` burn-in iterations, so chains beyond the number of cores add build time. With a `seed` and `num_chains` the model is the same for any number of cores, and `dispersed_starts = TRUE` starts the chains from different trees. By default there is one chain per core, as before.
+When the training set is large, prefer several MCMC chains with fewer draws each to one long chain. Tan, Ronen, Saarinen & Yu ([2024](https://doi.org/10.48550/arXiv.2406.19958)) show that the number of iterations the BART sampler needs to reach the region of high posterior probability grows with n, and in their simulations splitting a fixed budget of posterior draws among 2 to 10 chains (each with its own burn-in) lowered the RMSE and improved credible-interval coverage, more so as n grew. In bartMachine, set `num_chains` in `bartMachine()` and keep `num_samples`, which is the total number of draws over all chains, e.g. `bartMachine(X, y, num_chains = 8, seed = 1)`. Every chain repeats the `num_burn_in` burn-in iterations, so chains beyond the number of cores add build time. With a `seed` and `num_chains` the model is the same for any number of cores. By default there is one chain per core, as before.
 
 #### Checking convergence across chains (R-hat)
 
-`bart_machine_convergence_diagnostics()` compares the chains of a model by the rank-normalised split R-hat and the bulk and tail effective sample sizes (ESS) of Vehtari, Gelman, Simpson, Carpenter & Bürkner ([2021](https://doi.org/10.1214/20-BA1221)), for sigma^2 (regression), the number of leaves of the sum of trees, and f(x) at a sample of training rows, and it flags R-hat above 1.01. It is written in base R and agrees with the [posterior](https://cran.r-project.org/package=posterior) package. `summary()` shows the R-hat of sigma^2 (the number of leaves for classification) and `plot_convergence_diagnostics()` puts it in the sigma^2 plot. Among the BART packages on CRAN, none of BART, dbarts, BayesTree, stochtree and flexBART computes R-hat or ESS (BART has the within-chain Geweke test, `gewekediag()`). Chains that all start from stumps can agree and still share a bias, so for a stronger check build the model with several chains and dispersed starts:
+`bart_machine_convergence_diagnostics()` compares the chains of a model by the rank-normalised split R-hat and the bulk and tail effective sample sizes (ESS) of Vehtari, Gelman, Simpson, Carpenter & Bürkner ([2021](https://doi.org/10.1214/20-BA1221)), for sigma^2 (regression), the number of leaves of the sum of trees, and f(x) at a sample of training rows, and it flags R-hat above 1.01. It is written in base R and agrees with the [posterior](https://cran.r-project.org/package=posterior) package. `summary()` shows the R-hat of sigma^2 (the number of leaves for classification) and `plot_convergence_diagnostics()` puts it in the sigma^2 plot. Among the BART packages on CRAN, none of BART, dbarts, BayesTree, stochtree and flexBART computes R-hat or ESS (BART has the within-chain Geweke test, `gewekediag()`). Build the model with several chains to check it:
 
 ```r
-bart_machine = bartMachine(X, y, num_chains = 4, dispersed_starts = TRUE, seed = 1)
+bart_machine = bartMachine(X, y, num_chains = 4, seed = 1)
 bart_machine_convergence_diagnostics(bart_machine)
 ```
 
+The chains all start from stumps (`dispersed_starts = FALSE`). Chains with a common start could in principle agree and share a bias, but the package's study on the calibration datasets (summarised in [FINISHED.md](FINISHED.md)) found no such bias: chains forgot their start within about 25 iterations. `dispersed_starts = TRUE` did not make non-convergence easier to see (it raised R-hat in about half the fits and lowered it in the rest), did not improve accuracy, and was 3 to 9% worse with 1000 predictors.
+
 BART chains mix slowly, so R-hat is often above 1.01 at the default chain lengths; more burn-in (`num_burn_in`) and more draws per chain bring it down. The same function also reports, for each quantity, the largest Geweke (1992) |z| over the chains (column `geweke_z_max`, flagged above 1.96 in `geweke_flag`), a within-chain test comparing the first 10% of each chain's draws with the last 50% that works even with one chain and agrees with `coda::geweke.diag()`.
+
+For AI agents and assistants
+------------------
+
+* **Docs for language models**: [llms.txt](https://kapelner.github.io/bartMachine/llms.txt) and every help page as plain text in [llms-full.txt](https://kapelner.github.io/bartMachine/llms-full.txt).
+* **Agent Skill**: [`skills/bartmachine/SKILL.md`](skills/bartmachine/SKILL.md), with [tested recipes](skills/bartmachine/references/recipes.md) for the common tasks.
+* **MCP server**: [`mcp/`](mcp/) lets agents that don't write R fit models and predict with intervals.
+* **Claude Code plugin** (the skill and the MCP server): `/plugin marketplace add kapelner/bartMachine`, then `/plugin install bartmachine@bartmachine`.
+* **Working on this repository**: read [`AGENTS.md`](AGENTS.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 Acknowledgements
 ------------------
