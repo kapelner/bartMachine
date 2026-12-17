@@ -31,7 +31,8 @@
 #' @param use_missing_data If TRUE, the missing data feature is used to automatically handle missing data without imputation. See Kapelner and Bleich (2015) for details.
 #'   It helps most when whether a value is missing carries information about the response. When values go missing because of
 #'   their own size (self-masking), mean imputation does nearly as well, since the trees can split off the imputed value; in
-#'   the package's benchmarks the two were within about 2\%.
+#'   the package's benchmarks the two were within about 2\%. Imputations that fill in varying values, such as missForest,
+#'   lose that signal, and there the native handling is better (Kapelner and Bleich 2015).
 #' @param covariates_to_permute Private argument for \code{\link{cov_importance_test}}. Not needed by user.
 #' @param num_rand_samps_in_library Deprecated and ignored (with a warning if set); it will be removed in bartMachine 2.0.0. Before 1.4.5,
 #'   this many draws from the Standard Normal and \eqn{\chi^2} distributions were made in R before building the model and the MCMC

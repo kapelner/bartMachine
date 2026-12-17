@@ -49,7 +49,7 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   trees. arXiv:2602.07767. https://doi.org/10.48550/arXiv.2602.07767 — Cited in: roadmap.
 - Deshpande, S. K. (2025). flexBART: flexible Bayesian regression trees with categorical predictors. *Journal of
   Computational and Graphical Statistics*, 34(3), 1117–1126. https://doi.org/10.1080/10618600.2024.2431072
-  — Cited in: roadmap.
+  — Cited in: roadmap, vignette.
 - Ding, Y. & Simonoff, J. S. (2010). An investigation of missing data methods for classification trees applied to
   binary response data. *Journal of Machine Learning Research*, 11, 131–170.
   https://jmlr.org/papers/v11/ding10a.html (no DOI) — Cited in: vignette.
@@ -59,6 +59,9 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   Eliashberg, J., Hui, S. K. & Zhang, Z. J. (2014). Assessing box office performance using movie scripts: a
   kernel-based approach. *IEEE Transactions on Knowledge and Data Engineering*, 26(11), 2639–2648.
   https://doi.org/10.1109/TKDE.2014.2306681 — Cited in: vignette (as a 2010 Ph.D. thesis by Eliashberg alone).
+- Fischer, S. F., Harutyunyan, L., Feurer, M. & Bischl, B. (2023). OpenML-CTR23 – a curated tabular regression
+  benchmarking suite. In *AutoML Conference 2023 (Workshop)*. https://www.openml.org/s/353 (no DOI) — Cited in:
+  vignette.
 - Friedman, J. H. (1991). Multivariate adaptive regression splines. *Annals of Statistics*, 19(1), 1–67.
   https://doi.org/10.1214/aos/1176347963 — Cited in: vignette.
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *Annals of Statistics*, 29(5),
@@ -87,7 +90,8 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   — Cited in: roadmap.
 - He, J., Yalov, S. & Hahn, P. R. (2019). XBART: accelerated Bayesian additive regression trees. In *Proceedings of
   the 22nd International Conference on Artificial Intelligence and Statistics (AISTATS 2019)*, PMLR 89, 1130–1138.
-  https://proceedings.mlr.press/v89/he19a.html (no DOI; preprint arXiv:1810.02215) — Cited in: roadmap.
+  https://proceedings.mlr.press/v89/he19a.html (no DOI; preprint arXiv:1810.02215) — Cited in: roadmap,
+  vignette.
 - Hill, J. L. (2011). Bayesian nonparametric modeling for causal inference. *Journal of Computational and Graphical
   Statistics*, 20(1), 217–240. https://doi.org/10.1198/jcgs.2010.08162 — Cited in: roadmap.
 - Jeong, S. & Ročková, V. (2023). The art of BART: minimax optimality over nonhomogeneous smoothness in high
@@ -144,6 +148,9 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
 - Nguyen, P.-H. V., Yee, R. & Deshpande, S. K. (2025). Oblique Bayesian additive regression trees. *Transactions on
   Machine Learning Research*. https://openreview.net/forum?id=l4Qnj4tHBx (no DOI; preprint arXiv:2411.08849,
   https://doi.org/10.48550/arXiv.2411.08849) — Cited in: roadmap.
+- Olson, R. S., La Cava, W., Orzechowski, P., Urbanowicz, R. J. & Moore, J. H. (2017). PMLB: a large benchmark suite
+  for machine learning evaluation and comparison. *BioData Mining*, 10, 36.
+  https://doi.org/10.1186/s13040-017-0154-4 — Cited in: vignette.
 - Orlandi, V., Murray, J. S., Linero, A. R. & Volfovsky, A. (2021). Density regression with Bayesian additive
   regression trees. arXiv:2112.12259. https://doi.org/10.48550/arXiv.2112.12259 — Cited in: roadmap.
 - Park, S., Kong, I. & Kim, Y. (2025). Bayesian additive regression trees for functional ANOVA model.
@@ -204,6 +211,8 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   667–718. https://doi.org/10.1214/20-BA1221 — Cited in: roadmap.
 - Wenkel, J. M., Smith, M. S. & Klein, N. (2026). Bayesian additive regression tree copula processes for scalable
   distributional prediction. arXiv:2601.04913. https://doi.org/10.48550/arXiv.2601.04913 — Cited in: roadmap.
+- Wright, M. N. & Ziegler, A. (2017). ranger: a fast implementation of random forests for high dimensional data in C++
+  and R. *Journal of Statistical Software*, 77(1), 1–17. https://doi.org/10.18637/jss.v077.i01 — Cited in: vignette.
 - Xu, Y., Hogan, J., Daniels, M., Kantor, R. & Mwangi, A. (2025). Augmentation samplers for multinomial probit
   Bayesian additive regression trees. *Journal of Computational and Graphical Statistics*, 34(2), 498–508.
   https://doi.org/10.1080/10618600.2024.2388605 (online 2024) — Cited in: roadmap.

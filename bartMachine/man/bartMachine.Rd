@@ -135,7 +135,8 @@ is the number of columns in the design matrix \code{X}.}
 \item{use_missing_data}{If TRUE, the missing data feature is used to automatically handle missing data without imputation. See Kapelner and Bleich (2015) for details.
 It helps most when whether a value is missing carries information about the response. When values go missing because of
 their own size (self-masking), mean imputation does nearly as well, since the trees can split off the imputed value; in
-the package's benchmarks the two were within about 2\%.}
+the package's benchmarks the two were within about 2\%. Imputations that fill in varying values, such as missForest,
+lose that signal, and there the native handling is better (Kapelner and Bleich 2015).}
 
 \item{covariates_to_permute}{Private argument for \code{\link{cov_importance_test}}. Not needed by user.}
 

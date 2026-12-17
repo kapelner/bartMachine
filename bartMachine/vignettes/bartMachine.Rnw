@@ -116,16 +116,14 @@
   many new features for data analysis using BART such as variable
   selection, interaction detection, model diagnostic plots,
   incorporation of missing data and the ability to save trees for
-  future prediction. It is significantly faster than the current
-  \proglang{R} implementation, parallelized, and capable of handling
+  future prediction. It is parallelized and capable of handling
   both large sample sizes and high-dimensional data.
   This vignette updates the article published in the \emph{Journal of
   Statistical Software} \citep{bartMachine} to \pkg{bartMachine}
   version 1.4.5: every example was rerun, and new sections cover
   multiple MCMC chains and convergence diagnostics, interaction
   constraints, reproducibility, saving and exporting models, and
-  using \pkg{bartMachine} models with the visualization packages
-  \pkg{bartMan} and \pkg{bartXViz}.
+  comparing and using \pkg{bartMachine} with other packages.
 \end{abstract}
 
 \noindent\textbf{Keywords:} Bayesian, machine learning, statistical learning, non-parametric, \proglang{R}, \proglang{Java}.
@@ -134,41 +132,11 @@
 
 Ensemble-of-trees methods have become popular choices for forecasting in both regression and classification problems. Algorithms such as random forests \citep{Breiman2001} and stochastic gradient boosting \citep{Friedman2002} are two well-established and widely employed procedures. Recent advances in ensemble methods include dynamic trees \citep{Taddy2011} and Bayesian additive regression trees \citep[BART;][]{Chipman2010}, which depart from predecessors in that they rely on an underlying Bayesian probability model rather than a pure algorithm. BART has demonstrated substantial promise in a wide variety of simulations and real world applications such as predicting avalanches on mountain roads \citep{Blattenberger2014}, predicting how transcription factors interact with DNA \citep{Zhou2008} and predicting movie box office revenues \citep{Eliashberg2010}. This paper introduces \pkg{bartMachine} \citep{bartMachine}, a new \proglang{R} \citep{Rlang} package available from the Comprehensive \proglang{R} Archive Network (CRAN) at \url{https://CRAN.R-project.org/package=bartMachine} that significantly expands the capabilities of using BART for data analysis. 
 
-When this package was first published, there existed one other implementation of BART on CRAN: \pkg{BayesTree} \citep{BayesTree}, the package developed by the algorithm's original authors. One of the major drawbacks of this implementation is its lack of a \code{predict} function. Test data must be provided as an argument during the training phase of the model. Hence it is impossible to generate forecasts on future data without re-fitting the entire model. Since the run time is not trivial, forecasting becomes an arduous exercise. A significantly faster implementation of BART that contains master-slave parallelization was introduced in \citet{Pratola2013}, but this is only available as standalone \proglang{C++} source code and not integrated with \proglang{R}. Additionally, a recent package \pkg{dbarts} \citep{dbarts} allows updating of BART with new predictors and response values to incorporate BART into a larger Bayesian model. At the time, \pkg{dbarts} relied on \pkg{BayesTree} as its BART engine; it now has its own \proglang{C++} sampler. Since then, several other BART packages have appeared on CRAN, among them \pkg{BART} \citep{BART}, \pkg{stochtree} \citep{stochtree} and \pkg{flexBART} \citep{flexBART}.
+The goal of \pkg{bartMachine} is to provide a fast, easy-to-use, visualization-rich machine learning package for \proglang{R} users. Our implementation of BART is in \proglang{Java} (version 21 or later is required since \pkg{bartMachine} 1.4) and is integrated into \proglang{R} via \pkg{rJava} \citep{rJava}. Our algorithm is fast and parallelized, allowing computation on as many cores as desired. Not only is the model construction itself parallelized, but the additional features such as prediction, variable selection, and many others can be divided across cores as well.  
 
-The goal of \pkg{bartMachine} is to provide a fast, easy-to-use, visualization-rich machine learning package for \proglang{R} users. Our implementation of BART is in \proglang{Java} (version 21 or later is required since \pkg{bartMachine} 1.4) and is integrated into \proglang{R} via \pkg{rJava} \citep{rJava}. From a run time perspective, our algorithm is significantly faster and is parallelized, allowing computation on as many cores as desired. Not only is the model construction itself parallelized, but the additional features such as prediction, variable selection, and many others can be divided across cores as well.  
+Additionally, we include a variety of expanded and new features. We implement the ability to save trees in memory and provide convenience functions for prediction on test data as well as the ability to save models across \proglang{R} sessions. We also include plotting functions for both posterior credible and predictive intervals and plots for visually inspecting the convergence of BART's MCMC chain. We expand variable importance exploration to include permutation tests and interaction detection. We implement recently developed features for BART including a formal approach to variable selection and the ability to incorporate prior information for covariates \citep{Bleich2014}. We also implement the strategy found in \citet{Kapelner2013} to incorporate missing data during training and handle missingness during prediction.
 
-Additionally, we include a variety of expanded and new features. We implement the ability to save trees in memory and provide convenience functions for prediction on test data as well as the ability to save models across \proglang{R} sessions. We also include plotting functions for both posterior credible and predictive intervals and plots for visually inspecting the convergence of BART's MCMC chain. We expand variable importance exploration to include permutation tests and interaction detection. We implement recently developed features for BART including a formal approach to variable selection and the ability to incorporate prior information for covariates \citep{Bleich2014}. We also implement the strategy found in \citet{Kapelner2013} to incorporate missing data during training and handle missingness during prediction.  Table~\ref{tab:bartcomp} emphasizes the differences in features between \pkg{bartMachine} and \pkg{BayesTree}, the two \proglang{R} implementations of BART that existed when this package was first published. The \pkg{bartMachine} column reflects version 1.4.5.
-
-\begin{table}[t!]
-\centering
-\begin{tabular}{lll}
-  \hline
-Feature & \pkg{bartMachine} & \pkg{BayesTree} \\ 
-  \hline
-Implementation language &  \proglang{Java} &  \proglang{C++} \\
-External predict function & Yes & No \\
-Model persistence across sessions & Yes & No \\ 
-Parallelization & Yes & No \\ 
-Native missing data mechanism & Yes & No \\
-Built-in cross-validation & Yes & No \\
-Variable importance & Statistical tests & Exploratory \\
-Tree proposal types & 3 types & 4 types \\
-Partial dependence plots & Yes & Yes \\
-Convergence plots & Assess trees and $\sigsq$ & Assess $\sigsq$ \\
-Convergence diagnostics & $\hat{R}$, ESS, Geweke & No \\
-Multiple MCMC chains & Yes & No \\
-Interaction constraints & Yes & No \\
-GPU-accelerated prediction & Optional & No \\
-Model diagnostics & Yes & No \\
-Incorporation into larger model & No & Through \pkg{dbarts} \\ 
-\hline
-\end{tabular}
-\caption{Comparison of features between \pkg{bartMachine} and \pkg{BayesTree}.}
-\label{tab:bartcomp}
-\end{table}
-
-Section~\ref{subsec:whats_new} summarizes what has changed since the original publication. In Section~\ref{sec:background}, we provide an overview of BART with a special emphasis on the features that have been extended. In Section~\ref{sec:package} we provide a general introduction to the package, highlighting the novel features. Section~\ref{sec:regression_features} provides step-by-step examples of the regression capabilities and Section~\ref{sec:classification_features} introduces additional step-by-step examples of features unique to classification problems. Section~\ref{sec:interoperability} shows how to use \pkg{bartMachine} models with other packages, in particular the visualization packages \pkg{bartMan} and \pkg{bartXViz}. We conclude in Section \ref{sec:discussion}. Appendix~\ref{app:implementation} discusses the details of our algorithm implementation and how it differs from \pkg{BayesTree}. Appendix~\ref{app:bakeoff} offers predictive performance comparisons.
+Section~\ref{subsec:whats_new} summarizes what has changed since the original publication. In Section~\ref{sec:background}, we provide an overview of BART with a special emphasis on the features that have been extended. In Section~\ref{sec:package} we provide a general introduction to the package, highlighting the novel features. Section~\ref{sec:regression_features} provides step-by-step examples of the regression capabilities and Section~\ref{sec:classification_features} introduces additional step-by-step examples of features unique to classification problems. Section~\ref{sec:calibration} introduces other BART packages and summarizes a study of calibration that compares them. Section~\ref{sec:interoperability} shows how to use \pkg{bartMachine} models with visualization packages. We conclude in Section \ref{sec:discussion}. Appendix~\ref{app:implementation} discusses the details of our algorithm implementation.
 
 
 \subsection{Changes since the original publication}\label{subsec:whats_new}
@@ -186,7 +154,7 @@ This vignette was first published as \citet{bartMachine}, describing version 1.2
 \item \textbf{Saving models.} Models saved with \code{serialize = TRUE} by earlier versions (1.3.4 and later) load in the current version, and \code{bart\_machine\_upgrade} converts them once. \code{bart\_machine\_export} writes a model to a portable file of plain \proglang{R} objects (Section~\ref{subsec:persistence}).
 \item \textbf{Tree proposals.} In 1.4.5 the Metropolis-Hastings ratios of the grow and prune steps and the tree prior were corrected (Appendix~\ref{app:implementation}): the grow step's leaf count is now the number of terminal nodes it can split, the probability of proposing a grow at a single root node is 1, and a terminal node that cannot be split has prior split probability zero. On a small problem whose posterior over trees can be enumerated, the total variation distance between the sampler's draws and the posterior fell from 0.18 to 0.004, and in an exact simulation-based calibration the share of extreme ranks of $f(\x)$ moved from 0.193 to 0.199 (0.200 expected), removing a small excess spread of the posterior draws.
 \item \textbf{Graphics.} All plots use \pkg{ggplot2}.
-\item \textbf{Interoperability.} \pkg{bartMan} \citep{bartMan} and \pkg{bartXViz} \citep{bartXViz} read \pkg{bartMachine} models directly (Section~\ref{sec:interoperability}).
+\item \textbf{Interoperability.} Visualization packages can read \pkg{bartMachine} models directly (Section~\ref{sec:interoperability}).
 \item \textbf{Renamed function.} The cross-validated variable selection of Section~\ref{subsec:variable_selection_regression} is \code{var\_selection\_by\_permute\_cv}.
 \item \textbf{bartMachine 2.0.0.} Version 1.4.5 is the last release with the \proglang{Java} engine. Version 2.0.0 is planned to replace it with a \proglang{C++} engine that needs neither \proglang{Java}, \pkg{rJava} nor \code{options(java.parameters = ...)}. It cannot read the \proglang{Java} objects of serialized 1.x models, so models to keep should be exported with \code{bart\_machine\_export}. It also ignores \code{use\_xoshiro} and the \code{bartMachine.use\_gpu} option, which 1.4.5 warns about when they are set.
 \end{itemize}
@@ -289,11 +257,11 @@ Upon obtaining a sufficient number of samples from the posterior, inferences can
 
 \section[The bartMachine package]{The \pkg{bartMachine} package}\label{sec:package}
 
-The package \pkg{bartMachine} provides a novel implementation of Bayesian additive regression trees in \proglang{R}. The algorithm is substantially faster than the current \proglang{R} package \pkg{BayesTree} and our implementation is parallelized at the MCMC iteration level during prediction.  Additionally, the interface with \pkg{rJava} allows for the entire posterior distribution of tree ensembles to persist throughout the \proglang{R} session, allowing for prediction and other calls to the trees without having to re-run the Gibbs sampler (a limitation in the current \pkg{BayesTree} implementation). The \pkg{bartMachine} object can be serialized, thereby persisting across \proglang{R} sessions as well (a feature discussed in Section~\ref{subsec:persistence}). Since our implementation is different from \pkg{BayesTree}, we provide a predictive accuracy bakeoff on different datasets in Appendix~\ref{app:bakeoff} which illustrates that the two exhibit similar performance.
+The package \pkg{bartMachine} provides a novel implementation of Bayesian additive regression trees in \proglang{R}. Our implementation is parallelized at the MCMC iteration level during prediction.  Additionally, the interface with \pkg{rJava} allows for the entire posterior distribution of tree ensembles to persist throughout the \proglang{R} session, allowing for prediction and other calls to the trees without having to re-run the Gibbs sampler. The \pkg{bartMachine} object can be serialized, thereby persisting across \proglang{R} sessions as well (a feature discussed in Section~\ref{subsec:persistence}). Section~\ref{sec:calibration} reports its predictive accuracy on many datasets.
 
 \subsection{Speed improvements and parallelization}\label{subsec:speed_and_parallelization}
 
-We make a number of significant speed improvements over the original implementation. 
+We make a number of significant speed improvements over a direct implementation of the algorithm. 
 
 First, \pkg{bartMachine} is fully parallelized (with the number of
 cores customizable) during model creation, prediction, and many of the
@@ -363,8 +331,7 @@ compiled from source against it. On a CUDA, OpenCL or Metal device,
 records run on the GPU, and the package falls back to the CPU when no
 device is found. The installation instructions and the \proglang{Java}
 options this needs are in the package's \code{README}. The timings in
-Figure~\ref{fig:time_plots} and Appendix~\ref{app:bakeoff} are from the
-original article (version 1.2.1) and are kept for the record; current
+Figure~\ref{fig:time_plots} are from the original article (version 1.2.1) and are kept for the record; current
 versions are considerably faster.
 %
 Figure~\ref{fig:time_plots} displays model creation speeds for
@@ -373,8 +340,8 @@ normally distributed covariates,
 $\beta_1, \ldots, \beta_{20} \iid \uniform{-1}{1}$, and standard
 normal noise. Note that we do not vary $p$ as it was already shown in
 \citet{Chipman2010} that BART's computation time is largely unaffected
-by the dimensionality of the problem. We include results for BART
-using \pkg{BayesTree}, \pkg{bartMachine} with one and four cores, the
+by the dimensionality of the problem. We include results for
+\pkg{bartMachine} with one and four cores, the
 \textit{memcache} option on and off, as well as four cores,
 \textit{memcache} off and computation of in-sample statistics off (all
 with $m=50$ trees). In-sample statistics by default are computed consisting of 
@@ -384,9 +351,7 @@ error which is defined as $\sum_{i=1}^{n_{\text{train}}} e_i^2$,
 pseudo-$R^2$ which is defined as
 $1 - L2 / (\sum_{i=1}^{n_{\text{train}}} \squared{y_i - \bar{y}})$ and
 root mean squared error which is defined as
-$\sqrt{L2 / n_{\text{train}}}$. We also include random forests model
-creation times via the package \pkg{randomForest} \citep{Liaw2002}
-with its default settings.
+$\sqrt{L2 / n_{\text{train}}}$.
 
 %R> options(java.parameters = c("-Xmx4g", "--add-modules=jdk.incubator.vector"))
 %R> library(bartMachine)
@@ -398,15 +363,16 @@ with its default settings.
 %R> load("bart_package_paper/time_mat.RData")
 %R> minutes <- c("Us4coremem", "Us4core_no_run")
 %R> time_mat["10000", minutes] <- 60 * time_mat["10000", minutes]
-%R> settings <- c("BayesTree", "bartMachine (1 core, memcache)", "bartMachine (1 core)",
-%R>   "bartMachine (4 cores, memcache)", "bartMachine (4 cores)", "bartMachine (4 cores, no in-sample)", "randomForest")
+%R> time_mat <- time_mat[, !(colnames(time_mat) %in% c("Him", "rf"))] # without BayesTree and randomForest
+%R> settings <- c("bartMachine (1 core, memcache)", "bartMachine (1 core)",
+%R>   "bartMachine (4 cores, memcache)", "bartMachine (4 cores)", "bartMachine (4 cores, no in-sample)")
 %R> times <- data.frame(n = rep(as.numeric(rownames(time_mat)), times = ncol(time_mat)), seconds = c(time_mat),
 %R>   setting = factor(rep(settings, each = nrow(time_mat)), levels = settings))
 %R> speed_plot <- function(times, x, y, xlab, ylab)
 %R>   ggplot(times, aes({{ x }}, {{ y }}, color = setting, linetype = setting, shape = setting)) +
 %R>     geom_line(linewidth = 0.8) + geom_point(size = 2.5) +
-%R>     scale_color_manual(values = c("red", "darkblue", "darkblue", "darkviolet", "darkviolet", "darkgreen", "darkorange")) +
-%R>     scale_linetype_manual(values = c(1, 1, 2, 1, 2, 3, 4)) + scale_shape_manual(values = c(0, 1, 2, 4, 10, 12, 11)) +
+%R>     scale_color_manual(values = c("darkblue", "darkblue", "darkviolet", "darkviolet", "darkgreen")) +
+%R>     scale_linetype_manual(values = c(1, 2, 1, 2, 3)) + scale_shape_manual(values = c(1, 2, 4, 10, 12)) +
 %R>     labs(x = xlab, y = ylab, color = NULL, linetype = NULL, shape = NULL) +
 %R>     guides(color = guide_legend(ncol = 2)) +
 %R>     theme(legend.position = "bottom", legend.key.width = unit(2, "lines"))
@@ -426,11 +392,11 @@ with its default settings.
                 \caption{Small sample sizes}
                 \label{fig:time_plots_small_sample}
         \end{subfigure}
-\caption{Model creation times as a function of sample size for a number of settings of \pkg{bartMachine} (version 1.2.1, as published in the original article), \pkg{BayesTree} and \pkg{randomForest}. Simulations were run on a quad-core 3.4GHz Intel i5 desktop with 24GB of RAM running the Windows 7 64bit operating system.}
+\caption{Model creation times as a function of sample size for a number of settings of \pkg{bartMachine} (version 1.2.1, as published in the original article). Simulations were run on a quad-core 3.4GHz Intel i5 desktop with 24GB of RAM running the Windows 7 64bit operating system.}
 \label{fig:time_plots}
 \end{figure}
 
-We first note that Figure~\ref{fig:time_plots_large_sample} demonstrates that the \pkg{bartMachine} model creation run time is approximately linear in $n$ (without in-sample statistics computed). There is about a 30\% speed-up when using four cores instead of one. The \textit{memcache} enhancement should only be turned off when regressing \qu{large} sample sizes. (We cannot give general advice here; the user should experiment on their specific dataset and specific hardware to find when the RAM requirement of this feature exceeds capacity). Noteworthy is the 50\% reduction in time of constructing the model when not computing in-sample statistics. In-sample statistics are computed by default because the user generally wishes to see them. Also, for the purposes of this comparison, \pkg{BayesTree} models compute the in-sample statistics by necessity since the trees are not saved. The \pkg{randomForest} implementation becomes slower just after $n=1,000$ due to its reliance on greedy exhaustive search at each node.
+We first note that Figure~\ref{fig:time_plots_large_sample} demonstrates that the \pkg{bartMachine} model creation run time is approximately linear in $n$ (without in-sample statistics computed). There is about a 30\% speed-up when using four cores instead of one. The \textit{memcache} enhancement should only be turned off when regressing \qu{large} sample sizes. (We cannot give general advice here; the user should experiment on their specific dataset and specific hardware to find when the RAM requirement of this feature exceeds capacity). Noteworthy is the 50\% reduction in time of constructing the model when not computing in-sample statistics. In-sample statistics are computed by default because the user generally wishes to see them.
 
 Figure~\ref{fig:time_plots_small_sample} displays results for smaller sample sizes ($n \leq 2,000$) that are often encountered in practice. We observe the \textit{memcache} enhancement provides about a 10\% speed improvement. Thus, if memory is an issue, it can be turned off with little performance degradation.
 
@@ -870,10 +836,10 @@ other arguments are passed to \code{bartMachine}.
 %R>   print(checks$qq_plot, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
 %R>   print(checks$hetero_plot, vp = grid::viewport(layout.pos.row = 2, layout.pos.col = 1))
 %R>   invisible()
-%R> }, width = 6, height = 9)
+%R> }, width = 5.4, height = 8)
 \begin{figure}[t!]
 \centering
-\includegraphics[width=0.6\textwidth]{bart_normality_heteroskedasticity_5.png}
+\includegraphics[width=0.5\textwidth]{bart_normality_heteroskedasticity_5.png}
 \caption{Test of normality of errors using QQ-plot and the Shapiro-Wilk test (top), residual plot to assess heteroskedasticity (bottom).}
 \label{fig:bart_normality_heteroskedasticity}
 \end{figure}
@@ -980,8 +946,7 @@ default, on the probit scale for classification). It also reports, for
 each quantity, the largest Geweke \citeyearpar{Geweke1992} $|z|$ over
 the chains, a within-chain test that compares the mean of the first
 10\% of a chain's draws with the mean of its last 50\% and so works
-even with a single chain. The computations are in base \proglang{R}
-and agree with the packages \pkg{posterior} and \pkg{coda}. The
+even with a single chain. The computations are in base \proglang{R}. The
 returned object holds the full table of diagnostics and the per-chain
 Geweke $z$-scores.
 
@@ -989,7 +954,8 @@ Here the chains clearly disagree: the default 250 burn-in
 iterations are not enough for chains that start far apart, and the
 diagnostics recommend a longer burn-in or more draws. BART chains mix
 slowly, so $\hat{R}$ is often above 1.01 at the default chain lengths
-(\pkg{dbarts} gives similar values). Chains that all
+(this holds for other BART implementations as well, see
+Section~\ref{subsec:calibration_results}). Chains that all
 start from stumps could in principle agree and still share the same
 bias; in the package's study on the calibration datasets, however,
 chains started from stumps forgot their start within about 25
@@ -1107,47 +1073,91 @@ from the error term. The posterior draws themselves are returned by
 \code{y\_hat\_posterior\_samples} of the $G$ (here 1,000) draws of
 $f(\x)$, from which any posterior summary can be computed.
 %
-%R> fig("plot_y_vs_y_hat_cred_ints_5", invisible(plot_y_vs_yhat(auto_cv, credible_intervals = TRUE)))
-%R> fig("plot_y_vs_y_hat_pred_ints_5", invisible(plot_y_vs_yhat(auto_cv, prediction_intervals = TRUE)))
+%R> bm_intervals <- bartMachine(friedman[, -1], friedman$y, num_chains = 4, dispersed_starts = TRUE, seed = 1, verbose = FALSE)
+%R> set.seed(13)
+%R> X_test <- data.frame(matrix(runif(200 * 10), ncol = 10))
+%R> f_test <- 10 * sin(pi * X_test$X1 * X_test$X2) + 20 * (X_test$X3 - .5)^2 + 10 * X_test$X4 + 5 * X_test$X5
+%R> y_test <- f_test + rnorm(200)
+%R> relabel <- function(p, xlab) { # prints the numbers for the subcaptions, which replace the coverage in the title
+%R>   message(sprintf("%.1f%% empirical coverage, average width %.2f", 100 * mean(p$data$in_interval == "TRUE"),
+%R>     mean(p$data$upper - p$data$lower)))
+%R>   p + ggplot2::labs(title = sub(" \\(.*coverage\\)", "", p$labels$title), x = xlab)
+%R> }
+%R> fig("plot_y_vs_y_hat_cred_ints_5", {
+%R>   p <- plot_y_vs_yhat(bm_intervals, X_test, f_test, credible_intervals = TRUE, verbose = FALSE)
+%R>   relabel(p, "True f(x)")
+%R> })
+%R> fig("plot_y_vs_y_hat_pred_ints_5", {
+%R>   p <- plot_y_vs_yhat(bm_intervals, X_test, y_test, prediction_intervals = TRUE, verbose = FALSE)
+%R>   relabel(p, "Actual y")
+%R> })
 \begin{figure}[t!]
 \centering
 \begin{subfigure}[c]{\textwidth}
                 \centering
                 \includegraphics[width=3.5in]{plot_y_vs_y_hat_cred_ints_5.png}
-                \caption{Segments illustrate credible intervals}
+                \caption{Credible intervals for $f(\x)$: 98.0\% empirical coverage, average width 3.54}
                 \label{fig:plot_y_vs_y_hat_with_credible_intervals}
         \end{subfigure}\\
 \begin{subfigure}[c]{\textwidth}
                 \centering
                 \includegraphics[width=3.5in]{plot_y_vs_y_hat_pred_ints_5.png}
-                \caption{Segments illustrate prediction intervals}
+                \caption{Prediction intervals for $y$: 97.0\% empirical coverage, average width 5.67}
                 \label{fig:plot_y_vs_y_hat_with_prediction_intervals}
         \end{subfigure}
-        \caption{Fitted versus actual response values for the
-          automobile dataset. Segments are 95\% credible intervals (a)
-          or 95\% prediction intervals (b). Blue dots indicate the
-          true response is within the stated interval and red crosses
-          indicate otherwise. Note that the percent coverage in (a) is
-          not expected to be 95\% because the response includes a
-          noise term.}
+        \caption{Fitted values for 200 new observations of the Friedman
+          function, (a) versus the true $f(\x)$ with 95\% credible
+          intervals and (b) versus the response $y$ with 95\%
+          prediction intervals. Blue dots indicate that the interval
+          contains the value on the horizontal axis and red crosses
+          that it does not.}
 \label{fig:plot_y_vs_y_hat}
 \end{figure}
-%
-We can then plot these intervals in-sample:
+
+How often the intervals contain their target can be checked when $f$ is
+known. A credible interval is for $f(\x)$, so it should be compared with
+the true $f(\x)$, and a prediction interval is for a new response, so it
+should be compared with responses that were not used to build the model.
+(In-sample, prediction intervals cover too often, since the model was
+fit to the same responses.) We use the model of the Friedman function of
+Section~\ref{subsec:chains} and 200 new observations:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
-R> plot_y_vs_yhat(bart_machine_cv, credible_intervals = TRUE)
-R> plot_y_vs_yhat(bart_machine_cv, prediction_intervals = TRUE)
+R> set.seed(13)
+R> X_test <- data.frame(matrix(runif(200 * 10), ncol = 10))
+R> f_test <- 10 * sin(pi * X_test$X1 * X_test$X2) +
++    20 * (X_test$X3 - .5)^2 + 10 * X_test$X4 + 5 * X_test$X5
+R> y_test <- f_test + rnorm(200)
+R> plot_y_vs_yhat(bart_machine_fr, X_test, f_test,
++    credible_intervals = TRUE)
+R> plot_y_vs_yhat(bart_machine_fr, X_test, y_test,
++    prediction_intervals = TRUE)
 \end{CodeInput}
 \end{CodeChunk}
 %
-Figure~\ref{fig:plot_y_vs_y_hat_with_credible_intervals} shows how our
-prediction fared against the original response (in-sample) with 95\%
-credible intervals.
-Figure~\ref{fig:plot_y_vs_y_hat_with_prediction_intervals} shows the
-same prediction versus the original response plot now with 95\%
-prediction intervals.
+Figure~\ref{fig:plot_y_vs_y_hat_with_credible_intervals} shows that the
+95\% credible intervals contain the true $f(\x)$ for 98.0\% of the
+observations, and
+Figure~\ref{fig:plot_y_vs_y_hat_with_prediction_intervals} that the 95\%
+prediction intervals contain the new response for 97.0\%. (The titles
+and axis labels of the figures were edited for clarity.)
+Section~\ref{sec:calibration} reports the coverage over many data sets.
+Without test data, \code{plot\_y\_vs\_yhat} plots the training data.
+
+\textbf{Warning: use several chains for intervals.} Unless
+\code{num\_chains} or the number of cores is set, a model has a single
+chain, and with the default of 50 trees its credible intervals are too
+narrow. Over 40 simulated data sets of the Friedman function, 95\%
+credible intervals from one chain contained the true $f(\x)$ only 90\% of
+the time for $n = 250$ and 84\% for $n = 1{,}000$. With
+\code{num\_chains = 4} and the same total number of posterior draws this
+rose to 96\% and 97\%. One chain explores only part of the posterior, and
+the larger the data set, the smaller that part. We therefore recommend
+\code{num\_chains = 4} or more whenever intervals are of interest; the
+chains do not need several cores, although they run faster on them. With
+one chain, prediction intervals also covered somewhat too little (92\% and
+94\%, against 96\% and 97\% with four chains).
 
 \subsection{Variable importance}\label{subsec:variable_importance}
 
@@ -1766,7 +1776,7 @@ consider this to be fruitful future work. The returned element
 predictors with their average counts and standard errors as a data
 frame, in decreasing order. Interactions with
 uncertainty estimates from the posterior draws can also be computed
-and plotted with \pkg{bartMan} (Section~\ref{sec:interoperability}).
+and plotted (Section~\ref{sec:interoperability}).
 
 \subsection{Interaction constraints}\label{subsec:interaction_constraints}
 
@@ -1829,7 +1839,7 @@ By default, the split value of a rule is drawn uniformly from the
 distinct values of the predictor in the node. With \code{num\_cuts}
 (since version 1.4.5) it is drawn from a grid of that many evenly spaced
 cuts over the range of the predictor in the training data, as
-\pkg{BayesTree} and \pkg{dbarts} do (100 cuts is their default). Such a
+some other BART implementations do, usually with 100 cuts. Such a
 grid has few cuts where the values are dense and many among the extreme
 values, so it can help when predictors are heavy-tailed. We illustrate
 with three log-normal predictors, two of which have a linear effect:
@@ -2325,6 +2335,124 @@ the responses and those that explicitly depend on RMSE as an error
 metric. \code{bart\_machine\_get\_posterior} returns the posterior draws
 of the probabilities.
 
+\section{Calibration and other packages}\label{sec:calibration}
+
+A Bayesian model should be accurate and its intervals should cover at
+their stated rate. The \texttt{calibration} folder of the package's
+\texttt{git} repository holds a study that checks both and compares
+\pkg{bartMachine} with other packages. This section introduces those
+packages and summarizes the most recent full run, of December 16, 2026.
+
+\subsection{The packages compared}\label{subsec:other_packages}
+
+The study fits five other general-purpose \proglang{R} packages that
+implement the model of \citet{Chipman2010}:
+%
+\begin{itemize}
+\item \pkg{BayesTree} \citep{BayesTree} is the original implementation, by the authors of the method. It does not keep the trees, so the test data must be given when the model is built.
+\item \pkg{BART} \citep{BART} covers continuous, binary, categorical and time-to-event outcomes.
+\item \pkg{dbarts} \citep{dbarts} has a fast \proglang{C++} sampler that can be updated from \proglang{R} and so embedded in larger Bayesian models.
+\item \pkg{stochtree} \citep{stochtree} supports supervised learning and causal inference, and can start its chains with the fast \qu{grow-from-root} algorithm of XBART \citep{He2019}.
+\item \pkg{flexBART} \citep{flexBART} splits on sets of levels of a categorical predictor instead of on dummy variables \citep{Deshpande2025}.
+\end{itemize}
+%
+Packages that fit a different model, such as soft trees,
+are not part of the study. Linear regression and the random forests of
+\pkg{randomForest} \citep{Liaw2002} and \pkg{ranger} \citep{ranger} serve
+as references from outside BART.
+
+\subsection{Design}\label{subsec:calibration_design}
+
+Every BART package used 200 trees and four chains of 250 burn-in
+iterations and 250 kept draws, and otherwise its default settings.
+(The exceptions: \pkg{bartMachine} used
+\code{dispersed\_starts = TRUE}, and the grow-from-root start of
+\pkg{stochtree} and the sparse splitting prior of \pkg{flexBART} were
+turned off.) The data were:
+%
+\begin{itemize}
+\item \textbf{Simulations} with a known $f$: the Friedman function (also with correlated predictors, many noise predictors, noise whose variance changes with a predictor, and heavy-tailed noise), and linear, step and sparse functions, for $n = 250$ and $n = 1{,}000$. There are versions for regression and for balanced and imbalanced classification. \pkg{bartMachine} was fit to 100 replicates of each setting and the other BART packages to the first 10 of them.
+\item \textbf{Real data}, by 10-fold cross-validation: 28 data sets of the repository, the 35 regression tasks of OpenML-CTR23 \citep{Fischer2023} and 57 binary classification tasks of PMLB \citep{Olson2017}. The other BART packages were run on the 28 repository data sets only, on some of them for fewer folds.
+\end{itemize}
+
+\subsection{Results}\label{subsec:calibration_results}
+
+\textbf{Interval coverage.} In the 12 regression settings that satisfy
+the model's assumptions, the 95\% prediction intervals of
+\pkg{bartMachine} covered 94.3\% to 97.8\% of new responses. Its 95\%
+credible intervals for $f(\x)$ covered 95.5\% to 99.8\%, so they are
+conservative. On the real regression data the prediction intervals
+covered 91.2\% to 99.3\%, with medians of 94.3\% on the repository data
+sets and 95.1\% on OpenML-CTR23. When the variance
+of the noise is not constant, a single $\sigsq$ cannot be right
+everywhere: at $n = 1{,}000$ the intervals covered 99.8\% where the noise
+was low and 85.4\% where it was high, although 93.6\% overall.
+%
+\begin{table}[t!]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrrrr}
+\hline
+ & \pkg{bartMachine} & \pkg{BayesTree} & \pkg{BART} & \pkg{dbarts} & \pkg{stochtree} & \pkg{flexBART} \\
+\hline
+\multicolumn{7}{l}{\textit{Error of \pkg{bartMachine} divided by the package's (below 1: \pkg{bartMachine} is better)}} \\
+RMSE, 16 simulations & & 1.01 & 1.01 & 1.01 & 1.04 & 1.04 \\
+RMSE, 21 real data sets & & 0.99 & 0.99 & 0.99 & 0.99 & 0.99 \\
+\quad \pkg{bartMachine} better & & 15 of 21 & 18 of 21 & 15 of 21 & 16 of 21 & 14 of 21 \\
+Brier score, 32 simulations & & 1.00 & 1.00 & 1.00 & 1.00 & 0.99 \\
+Brier score, 7 real data sets & & 0.98 & 0.99 & 0.99 & 1.12 & 0.90 \\
+\quad \pkg{bartMachine} better & & 4 of 7 & 5 of 7 & 4 of 7 & 1 of 7 & 7 of 7 \\
+\multicolumn{7}{l}{\textit{Each package}} \\
+95\% prediction interval coverage & 95.2\% & 95.2\% & 94.8\% & 95.0\% & 94.3\% & 95.4\% \\
+$\hat{R}$ of $\sigsq$, simulations & 1.22 & 1.17 & 1.18 & 1.17 & 1.25 & 1.20 \\
+Seconds per fit, $n = 1{,}000$ & 1.2 & 58.1 & 13.2 & 1.1 & 17.3 & 4.8 \\
+\hline
+\end{tabular}
+\caption{\pkg{bartMachine} and five other BART packages with matched settings. The error ratios are medians over the settings or data sets. RMSE is against the true $f$ in the simulations and out-of-sample on the real data. Coverage and seconds are medians over the well-specified regression simulations, and $\hat{R}$ is the median over all regression simulations. The chains of \pkg{BayesTree} and \pkg{BART} were run one after another and so did not use several cores.}
+\label{tab:packages}
+\end{table}
+
+\textbf{Accuracy against other BART packages.} Table~\ref{tab:packages}
+shows that the packages, which fit the same model, are close. In the
+simulations the RMSE of \pkg{bartMachine} was typically 1\% to 4\%
+higher, and on the real data typically 1\% lower. The larger differences
+were:
+%
+\begin{itemize}
+\item For a linear $f$, \pkg{stochtree} was more accurate: the RMSE of \pkg{bartMachine} was 17\% higher at $n = 250$ and 35\% higher at $n = 1{,}000$. With many noise predictors and $n = 250$ it was 14\% lower than that of \pkg{stochtree}.
+\item On the small \texttt{cpu} data set ($n = 209$), whose predictors are heavy-tailed, the packages differed most: averaged over the folds, the ratio of the RMSE of \pkg{bartMachine} to the package's was 2.8 for \pkg{dbarts}, 2.4 for \pkg{BayesTree} and \pkg{flexBART}, 1.0 for \pkg{BART} and 0.75 for \pkg{stochtree}. In a separate benchmark, \code{num\_cuts = 100} (Section~\ref{subsec:num_cuts}) lowered the RMSE of \pkg{bartMachine} on these data 1.6 times.
+\item On the real classification data \pkg{stochtree} had the lower Brier score on six of the seven data sets, while \pkg{bartMachine} had a lower one than \pkg{flexBART} on all seven.
+\end{itemize}
+
+\textbf{Accuracy against random forests.} In all 16 regression
+simulations \pkg{bartMachine} had a lower RMSE than
+\pkg{randomForest}, with a median ratio of 0.51, and in all 32
+classification simulations a lower Brier score than \pkg{ranger}. On real
+data the methods are closer. \pkg{bartMachine} had a lower RMSE than
+\pkg{randomForest} on 26 of the 35 OpenML-CTR23 tasks (median ratio 0.92)
+and on 10 of the 21 repository regression data sets (median ratio 1.00),
+and a lower Brier score than \pkg{ranger} on 32 of the 57 PMLB tasks
+(median ratio 0.99).
+
+\textbf{Tuning.} Choosing the hyperparameters with \code{bartMachineCV}
+lowered the RMSE in the simulations by a median of 6\%. On the real
+regression data it made no difference in the median.
+
+\textbf{Convergence and speed.} No package mixes well at these chain
+lengths: the median $\hat{R}$ of $\sigsq$ was between 1.17 and 1.25, far
+above 1.01 (Section~\ref{subsec:chains}). \pkg{dbarts} was the fastest
+package, with \pkg{bartMachine} close behind.
+
+\textbf{Limitations.} The comparisons in the simulations rest on 10
+replicates per setting, so differences of a few percent should not be
+over-interpreted. The run also used a development version of 1.4.5
+from before the corrections to the tree prior and the
+Metropolis-Hastings ratios (Section~\ref{subsec:whats_new}) and the new
+default grid of \code{bartMachineCV} for classification. The full tables
+are in \texttt{calibration/REPORT.md} in the repository, and the study is
+rerun every month.
+
 \section{Interoperability with other packages}\label{sec:interoperability}
 
 A \pkg{bartMachine} model keeps its whole posterior: every tree of every
@@ -2552,10 +2680,10 @@ predictions.
 %R>   pfun <- function(object, newdata) bart_machine_get_posterior(object, newdata)$y_hat_posterior_samples
 %R>   shap <- Explain(bm, X = bm_X, pred_wrapper = pfun)
 %R>   invisible(plot(shap, average = "obs"))
-%R> }, width = 6, height = 4)
+%R> }, width = 5, height = 4)
 \begin{figure}[t!]
 \centering
-\includegraphics[width=3.6in]{bartxviz_shap_5.png}
+\includegraphics[width=0.5\textwidth]{bartxviz_shap_5.png}
 \caption{Mean absolute Shapley values from \pkg{bartXViz} for the
   example model, with 95\% intervals over the 300 posterior draws.}
 \label{fig:bartxviz}
@@ -2852,55 +2980,6 @@ The probability of splits remains the same because the child nodes are at the sa
 \eeqn
 %
 The first factor is the inverse of the transition ratio. Hence, for the change step, the Metropolis-Hastings ratio $r$ is the likelihood ratio times the second factor, which is 1 unless the change makes a child node growable or not growable (versions before 1.4.5 used the likelihood ratio alone).
-
-\section{Bakeoff}\label{app:bakeoff}
-
-We baked off nine regression data sets and assessed out-of-sample RMSE using 10-fold cross-validation. We average the results across 20 replications of cross-validation. The results are displayed in Table~\ref{tab:bakeoff}.
-\begin{table}[t!]
-\centering
-\begin{tabular}{rrrr}
-  \hline
- & \pkg{bartMachine} & \pkg{BayesTree} & \pkg{randomForest} \\ 
-  \hline
-boston & 3.003* & 4.506~ & 4.581 \\ 
-  triazine & 0.130~ & 0.130~ & 0.119 \\ 
-  ozone & 4.105~ & 4.129~ & 4.068 \\ 
-  baseball & 700.453* & 713.488~ & 730.359 \\ 
-  wine.red & 0.627* & 0.653~ & 0.641 \\ 
-  ankara & 1.303* & 1.462~ & 1.571 \\ 
-  wine.white & 0.715* & 0.764~ & 0.745 \\ 
-  pole & 11.731* & 12.764~ & 10.699 \\ 
-  compactiv & 3.261~ & 2.820* & 2.994 \\ 
-   \hline
-\end{tabular}
-\caption{RMSE values for three machine learning algorithms averaged across 20 replicates. Asterisks indicate a significant difference between \pkg{bartMachine} and \pkg{BayesTree} at a significance level of 5\% with a Bonferroni correction. Comparisons with \pkg{randomForest}'s performance were not conducted.}
-\label{tab:bakeoff}
-\end{table}
-We conclude that the implementation outlined in this paper performs
-approximately the same as the previous implementation with regards to
-predictive accuracy.  Table~\ref{tab:times} shows the average run time
-for each algorithm. Note that \pkg{bartMachine} is run using 4 cores.
-
-\begin{table}[t!]
-\centering
-\begin{tabular}{rrrr}
-  \hline
- & \pkg{bartMachine} & \pkg{BayesTree} & \pkg{randomForest} \\ 
-  \hline
-boston & 7.8 & 28.5 & 5.1 \\ 
-  triazine & 5.7 & 10.7 & 2.6 \\ 
-  ozone & 4.7 & 17.6 & 2.1 \\ 
-  baseball & 5.6 & 18.6 & 3.3 \\ 
-  wine.red & 13.5 & 51.1 & 10.6 \\ 
-  ankara & 12.8 & 27.0 & 10.9 \\ 
-  wine.white & 13.5 & 56.0 & 11.0 \\ 
-  pole & 18.2 & 7.0 & 12.0 \\ 
-  compactiv & 16.3 & 18.4 & 19.2 \\ 
-   \hline
-\end{tabular}
-\caption{Average run times (in seconds) for each complete $k$-fold estimation for three machine learning algorithms on a Windows 7 desktop with four cores at 3.4GHz, 24GB RAM, running \proglang{R} 3.3.0 development build.}
-\label{tab:times}
-\end{table}
 
 \end{appendix}
 

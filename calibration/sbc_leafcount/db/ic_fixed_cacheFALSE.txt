@@ -1,0 +1,4 @@
+fixed [default, cache FALSE]: 10 runs x 100000 draws, 78 s
+vs exact_cgm TV 0.0101  max|z| (cells >= 0.5%) 2.5  cells |z|>3: 0 of 40  sum z^2 42.8
+vs exact_all TV 0.3952  max|z| (cells >= 0.5%) 321.9  cells |z|>3: 39 of 45  sum z^2 358050.9
+P(stump): mcmc 0.0241 (SE 0.0003)  exact_cgm 0.0238  exact_all 0.1183

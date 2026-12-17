@@ -96,24 +96,7 @@ Untuned bartMachine is tied with BART, dbarts and BayesTree in most cells (ratio
 
 (The r_treemodel_high_p gap to dbarts and BayesTree, caused by the change step, is deferred to 2.0.0: see the
 change-any-node item there.)
-- [ ] **250 burn-in iterations are too few on some large or sparse problems:** 2000 per chain make bartMachine 30%
-      better on r_pole (n = 4500) and 36% on r_treemodel_high_p (p = 1000), but 7-10% worse on smooth simulations at
-      n = 1000 (`calibration/investigate_smooth_signals/`), and neutral on the larger CTR23 datasets. The
-      convergence diagnostics cannot tell these apart (`calibration/investigate_accuracy_seq/conv_check.R`): `bart_machine_convergence_diagnostics`
-      flags every one of these fits, at 250 and at 2000 burn-in iterations alike (max R-hat of f 1.4-2.8; r_pole fold
-      1: 2.46 at 250 and 2.83 at 2000 burn-in, though the RMSE falls from 7.24 to 5.53; sim-friedman n = 1000: 1.69
-      and 1.52, though the RMSE rises from 0.571 to 0.601). So neither a default burn-in nor an R-hat rule settles
-      it; document that large or sparse problems may need a longer burn-in (check against held-out data), and treat
-      it as a motivation for the 2.4.0 warm start / perturb item.
-      Done in 1.4.5: documented in `?bartMachine` (`num_burn_in` and the section "Length of the burn-in").
-- [ ] **A data-based default for `num_burn_in`** (later, after the documentation above): investigate whether the
-      burn-in can be chosen from X and y before fitting, e.g. from n, p, the number of distinct values per
-      predictor, an estimate of sparsity (how few predictors matter) or of smoothness, instead of a fixed 250. Use
-      the calibration datasets where 2000 burn-in iterations help (r_pole, r_treemodel_high_p), hurt (the smooth
-      simulations at n = 1000) and make no difference (larger CTR23 datasets) to see which features separate them;
-      R-hat does not (see the item above). Alternatives: an adaptive burn-in that stops when a held-out or
-      in-sample criterion stops improving. Any new default changes seeded results, so it needs the calibration
-      study rerun before it replaces 250.
+The burn-in length is documented in 1.4.5 (see FINISHED.md); a data-based default for `num_burn_in` is a 2.4.0 item.
 
 #### Tuning (bartMachineCV)
 
@@ -191,7 +174,16 @@ covers 0.921 there).
         - This answers the item except confirming the numbers on the next CI calibration run, which reports the
           same datasets and seeds.
         - Done in 1.4.5: `?bartMachine` (`use_missing_data`) says the native handling helps most when missingness
-          carries information about y, and that under self-masking mean imputation does nearly as well (within about 2%).
+          carries information about y, and that under self-masking mean imputation does nearly as well (within about 2%),
+          while imputations that fill in varying values (missForest) lose the signal and the native handling is better.
+        - The calibration study now also measures the dummies setting on every bench-missing dataset, as a second
+          variant next to `use_missing_data = TRUE` alone (`rel_rmse_missing_handling_dummies`,
+          `cov_pi_y_missing_handling_dummies`, and the Brier / log-loss pair for classification; `run_study.R`,
+          reported by `analyze_study.R`). Expected to help where missingness is informative (MNAR); the 1.4.5 local
+          run found 0.936 vs 0.944 on r_boston MNAR_y and mixed results under self-masking. Read it in the next CI run.
+        - Consistent with Kapelner and Bleich (2015): their NMAR comparisons (`missing_data_paper/sec_4_nmar.R`,
+          `sec_5_nmar.R`) were against complete-case BART and missForest imputation, not mean imputation, and both
+          lose the missingness signal (the hot-deck run here shows the same: 18-55% worse than mean imputation).
 
 ### Direct random draws instead of the pre-drawn tables
 
@@ -271,6 +263,16 @@ How hard each part is to port, estimated from reading the code:
       and never from the thread number, so results for a fixed seed do not depend on the number of cores (see "Thread safety and determinism" below).
 - [ ] k-fold CV, permutation variable importance, interaction counts, interaction constraints, `cov_prior_vec`,
       missing data (MIA).
+- [ ] **Interaction constraints along the whole path (decided in 1.4.5 to defer here).** In 1.x a node's allowed
+      predictors depend only on its immediate parent's split predictor (as the vignette and `?bartMachine` say), so
+      with overlapping groups such as `list(c(1, 2), c(1, 3))` a path x2 -> x1 -> x3 is allowed and x2 and x3
+      interact although they share no group (24 x2-x3 interaction counts in one run; see FINISHED.md "Interaction
+      constraints with `mem_cache_for_speed = FALSE`"). xgboost-style constraints apply to the whole path: a node may
+      split on a predictor only if it and every predictor already split on above it belong to one common group. For
+      non-overlapping groups and groups of one the two rules are the same. Implement the whole-path rule in the C++
+      engine (the allowed set is the union of the groups that contain every predictor on the path; keep the MH
+      counts consistent in grow, prune and change as in 1.4.5), update the vignette and docs, and list it under the
+      breaking changes in NEWS (results change only for models with overlapping groups).
 - [ ] The split point grid (`num_cuts`, 1.4.5): the cuts lo + k (hi - lo) / (num_cuts + 1) of each predictor's
       non-missing training range, drawn among those with min <= cut < max of the node's values (computed with the
       same floating-point expression in the count and the draw), falling back to the node's distinct values; the count
@@ -308,6 +310,11 @@ How hard each part is to port, estimated from reading the code:
       `node_prediction_training_data_indices` and `get_projection_weights` find each training row's leaf by passing the
       training data (kept on the R object) down the trees, for every model; `flush_indices_to_save_RAM` is then accepted
       and has no effect, without a warning (decided in 1.4.5, see FINISHED.md "Preparing users for 2.0.0").
+- [ ] Interval column names without "_bd": `calc_credible_intervals()` returns `ci_lower` / `ci_upper` instead of
+      `ci_lower_bd` / `ci_upper_bd`, and `calc_prediction_intervals()` `pi_lower` / `pi_upper` instead of
+      `pi_lower_bd` / `pi_upper_bd` (restored in 1.4.5 as the names before 1.4). A breaking change for code that
+      indexes the columns by name: list it in NEWS under the breaking changes, and update the vignette, tests and any
+      other code that uses the old names (grep `_lower_bd`, `_upper_bd`).
 - [ ] R interface: the about 70 `.jcall` / `.jnew` / `J()` call sites (about 25 setters, `Build`, the getters for
       posterior samples, counts, interactions and acceptance rates) become an Rcpp module or an `XPtr` to the model
       with free functions. Mechanical work.
@@ -597,6 +604,22 @@ nftbart adds nonparametric (Dirichlet-process) errors; ShrinkageTrees and uddbar
       predictive draws, as in Linero, Sinha & Lipsitz (2020) and HOBZ-BART (Solano et al. 2025). Try it on
       ctr23_forest_fires.
 
+### Missing not at random (MNAR): what is and is not covered
+
+From the 1.4.5 missing-data work (FINISHED.md and `calibration/investigate_mnar_self/`):
+
+- Missingness that depends on y (r_boston MNAR_y) needs no investigation: the native handling
+  (`use_missing_data = TRUE`) is clearly better than mean imputation there, 7.5% in the calibration study run and
+  5.6% in the 1.4.5 investigation.
+- Self-masking MNAR (missingness that depends on the value itself) is level with mean imputation, because the trees
+  can split off the imputed mean, which acts as a missingness indicator; imputations that fill in varying values
+  (missForest, hot-deck) lose that signal, and there the native handling is better (Kapelner and Bleich 2015;
+  hot-deck was 18-55% worse in 1.4.5).
+- [ ] Not yet considered: methods aimed at MNAR itself, such as selection models, pattern-mixture models or a
+      sensitivity analysis (predictions and intervals under assumed departures from MAR). Nothing in the 1.4.5
+      findings called for one; decide whether any belongs in the package (as a wrapper on the existing fits, like the
+      other 2.2.0 items) before planning work.
+
 ## 2.3.0: additions to the sampler that keep the core assumption
 
 Each adds one Gibbs step or changes one prior; the trees, their caches and prediction are unchanged.
@@ -729,6 +752,21 @@ stochtree sampling the leaf variance (2.3.0). So the case for a warm start rests
       particle. It mixes much better per iteration but costs a particle system per tree per sweep, so it is judged on
       effective samples per second, not per iteration. Start it only after the warm start and rotate/perturb results,
       and only if the mixing gaps they leave are large enough to justify the cost.
+
+### Data-based burn-in
+
+- [ ] **A data-based default for `num_burn_in`** (moved from 1.4.5, where the burn-in length was documented): investigate whether the
+      burn-in can be chosen from X and y before fitting, e.g. from n, p, the number of distinct values per
+      predictor, an estimate of sparsity (how few predictors matter) or of smoothness, instead of a fixed 250. Use
+      the calibration datasets where 2000 burn-in iterations help (r_pole, r_treemodel_high_p), hurt (the smooth
+      simulations at n = 1000) and make no difference (larger CTR23 datasets) to see which features separate them;
+      R-hat does not (FINISHED.md, 1.4.5 "Length of the burn-in"). Alternatives: an adaptive burn-in that stops when a held-out or
+      in-sample criterion stops improving. Any new default changes seeded results, so it needs the calibration
+      study rerun before it replaces 250.
+      The dispersed-starts study (`calibration/investigate_dispersed_starts/`) adds evidence: from 250 to 2000
+      burn-in RMSE fell on r_pole (7.70 -> 6.13), r_treemodel_high_p (6.08 -> 4.26) and sim-highdim (1.33 -> 1.02)
+      and rose on sim-friedman n = 1000 (0.597 -> 0.641), with either start; sigma^2 was still about 3x its final
+      level at sweep 250 on r_pole and r_treemodel_high_p.
 
 ## 2.5.0: second forests (variance, treatment effect)
 

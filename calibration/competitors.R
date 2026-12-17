@@ -273,6 +273,8 @@ competitor_failure <- function(r, key) {
   out
 }
 
+# The intervals are the quantiles of the draws. stochtree is the only package here with its own function for the credible
+# interval, computeBARTPosteriorInterval(), which gives the same numbers (checked to 1e-14).
 intervals_from <- function(res, seed) {
   if (!is.null(res$f_draws)) {
     q <- function(M) t(apply(M, 1, quantile, probs = c(0.025, 0.975), names = FALSE))
@@ -351,6 +353,7 @@ competitor_regression <- function(X, y, X_test, y_test, seed, cores, rmse_bart_m
     out[[paste0("rel_rmse_", key)]] <- rmse_bart_machine / rmse
     iv <- intervals_from(res, seed)
     if (!is.null(truth) && !is.null(iv$ci)) out[[paste0("cov_ci_f_", key)]] <- mean(truth >= iv$ci[, 1] & truth <= iv$ci[, 2])
+    if (!is.null(iv$ci)) out[[paste0("width_ci_", key)]] <- mean(iv$ci[, 2] - iv$ci[, 1])
     if (!is.null(iv$pi)) {
       out[[paste0("cov_pi_y_", key)]] <- mean(y_test >= iv$pi[, 1] & y_test <= iv$pi[, 2])
       out[[paste0("width_pi_", key)]] <- mean(iv$pi[, 2] - iv$pi[, 1])
@@ -362,8 +365,9 @@ competitor_regression <- function(X, y, X_test, y_test, seed, cores, rmse_bart_m
   out
 }
 
-# Classification metrics (brier_*, log_loss_*, ece_*, secs_*) for every installed competitor; y01 0/1 integer
-competitor_classification <- function(X, y01, X_test, y_test01, seed, cores, packages = COMPETITORS) {
+# Classification metrics (brier_*, log_loss_*, ece_*, secs_*) for every installed competitor; y01 0/1 integer.
+# p_true: P(y = 1 | X_test) in simulations, for the 95% credible interval of it (cov_ci_p_*, width_ci_p_*)
+competitor_classification <- function(X, y01, X_test, y_test01, seed, cores, packages = COMPETITORS, p_true = NULL) {
   d <- numeric_design(X, X_test)
   clip <- function(p) pmin(pmax(p, 1e-6), 1 - 1e-6)
   out <- list()
@@ -378,6 +382,11 @@ competitor_classification <- function(X, y01, X_test, y_test01, seed, cores, pac
     out[[paste0("log_loss_", key)]] <- -mean(y_test01 * log(clip(p)) + (1 - y_test01) * log(1 - clip(p)))
     out[[paste0("ece_", key)]] <- sum(tapply(seq_along(y_test01), bins,
       function(i) length(i) * abs(mean(y_test01[i]) - mean(p[i]))), na.rm = TRUE) / length(y_test01)
+    if (!is.null(p_true) && !is.null(r$result$latent)) {
+      ci <- pnorm(t(apply(r$result$latent, 1, quantile, probs = c(0.025, 0.975), names = FALSE)))
+      out[[paste0("cov_ci_p_", key)]] <- mean(p_true >= ci[, 1] & p_true <= ci[, 2])
+      out[[paste0("width_ci_p_", key)]] <- mean(ci[, 2] - ci[, 1])
+    }
     out <- c(out, suffixed(convergence_from_draws(r$result$latent, r$result$chain), key))
     out <- c(out, suffixed(r$result$extra, key))  # adapter-specific extras (only the alpha_cvs variant has any)
     out[[paste0("secs_", key)]] <- r$secs

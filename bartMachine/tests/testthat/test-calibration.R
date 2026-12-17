@@ -45,6 +45,8 @@ calibration_fits <- local({
         lm_pred = predict(lm(y ~ ., data = cbind(X, y = y)), X_test),
         ci = calc_credible_intervals(reg, X_test),
         pi = calc_prediction_intervals(reg, X_test),
+        ci_4_chains = calc_credible_intervals(bartMachine(X, y, num_trees = 50, num_burn_in = 250,
+          num_iterations_after_burn_in = 1000, num_chains = 4, seed = s, verbose = FALSE), X_test),
         sigma = mean(sqrt(get_sigsqs(reg))),
         p_true_test = p_true(f_test),
         y_class_test = y_class_test,
@@ -89,9 +91,18 @@ test_that("prediction intervals are centred on the prediction and wider than cre
 
 test_that("95% credible intervals cover the true f(x) most of the time", {
   skip_on_cran()
-  # BART credible intervals for f are known to under-cover somewhat, so this bound is the loosest.
+  # One chain of 50 trees under-covers f (about 0.90 here, less for larger n), so this bound is the loosest.
   covered <- pooled(function(fit) fit$f_test >= fit$ci[, 1] & fit$f_test <= fit$ci[, 2])
   expect_gt(mean(covered), 0.75)
+})
+
+test_that("95% credible intervals from 4 chains cover the true f(x) about 95% of the time", {
+  skip_on_cran()
+  # Over 40 such datasets the coverage was 0.961 on average and 0.926 at the lowest. The fits are seeded, with the
+  # number of chains fixed, so this does not vary between runs or with the number of cores.
+  covered <- pooled(function(fit) fit$f_test >= fit$ci_4_chains[, 1] & fit$f_test <= fit$ci_4_chains[, 2])
+  expect_gt(mean(covered), 0.92)
+  expect_lt(mean(covered), 0.995)
 })
 
 test_that("classification probabilities are accurate and calibrated", {

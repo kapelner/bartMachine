@@ -27,9 +27,11 @@
 #   Metrics: rmse_f; rel_rmse_lm / rel_rmse_rf / rel_rmse_ranger (ratio of bartMachine's RMSE to lm's /
 #   randomForest's / ranger's; lm is NA when p >= n); cov_ci_f and cov_pi_y (95% credible-interval coverage of f(x),
 #   95% prediction-interval coverage of a new y); width_ci, width_pi; for sim-hetero cov_pi_y_low/mid/high.
+#   cov_ci_f_ranger and width_ci_ranger: ranger's 95% confidence interval, prediction +- 1.96 standard errors from the
+#   infinitesimal jackknife (predict(type = "se")). randomForest has no interval for f.
 #   Each replicate also fits two classification problems from the same f: "classification" (balanced) and
 #   "classification-imbalanced" (about 7% positives). Metrics: brier, log_loss, ece (10-bin expected calibration
-#   error), mae_p (vs the true probability), and the same for a constant predictor (*_const) and a ranger
+#   error), mae_p (vs the true probability), cov_ci_p and width_ci_p (95% credible interval of P(y = 1 | x)), and the same for a constant predictor (*_const) and a ranger
 #   probability forest (*_ranger).
 #
 # sbc: simulation-based-calibration-style check. f is drawn from the BART tree prior itself and the rank of each true
@@ -50,7 +52,8 @@
 #                  bartMachine's own handling (use_missing_data = TRUE) is measured separately:
 #                  rel_rmse_missing_handling (its RMSE / bartMachine's on the imputed data) and
 #                  cov_pi_y_missing_handling, or for classification rel_brier_missing_handling and
-#                  rel_log_loss_missing_handling
+#                  rel_log_loss_missing_handling; the same with the suffix _dummies for a second variant that also
+#                  adds the missingness dummies (use_missing_data_dummies_as_covars = TRUE)
 #   bench-letters  c_letterrecognition as one-vs-rest tasks for 4 letters (about 4% positives each), 2000 rows each
 #   bench-ctr23-1..4  OpenML-CTR23, the curated suite of 35 regression tasks (OpenML study 353), downloaded at run
 #                  time, split over 4 shards, each dataset capped at 3000 rows
@@ -63,8 +66,8 @@
 #   flexBART, whichever are installed, are fit on the same data in the simulations (first
 #   --competitor-reps replicates of each n) and in the repository bench-* components (the first 5 folds of bench-small
 #   and bench-letters, 3 of bench-large, all of bench-highdim and bench-missing; see competitors.R), recording
-#   rmse_f_<pkg> / rmse_<pkg>, rel_rmse_<pkg> (bartMachine's RMSE / the package's), cov_ci_f_<pkg>, cov_pi_y_<pkg>,
-#   width_pi_<pkg>, brier_<pkg>, log_loss_<pkg>, ece_<pkg> and secs_<pkg> (bartMachine's own time: secs_bartmachine).
+#   rmse_f_<pkg> / rmse_<pkg>, rel_rmse_<pkg> (bartMachine's RMSE / the package's), cov_ci_f_<pkg>, width_ci_<pkg>, cov_pi_y_<pkg>,
+#   width_pi_<pkg>, cov_ci_p_<pkg>, width_ci_p_<pkg>, brier_<pkg>, log_loss_<pkg>, ece_<pkg> and secs_<pkg> (bartMachine's own time: secs_bartmachine).
 #   A package that fails records error_<pkg> and the shard carries on. --competitors none turns them off; a comma list
 #   picks some. Reported only, never gated. Not run in sbc or the downloaded collections (cost).
 #   <component>-cv shards (any component above that has competitors) fit bartMachineCV instead, tuned by 5-fold
@@ -214,6 +217,14 @@ ranger_fit <- function(X, y, seed) {
   ranger(x = X, y = y, num.threads = cores, seed = seed)
 }
 
+# ranger's 95% confidence interval for f(X_new). Same forest as ranger_fit() with the same seed (keep.inbag only stores
+# the bootstrap counts that the standard errors need). Points whose standard error is not available are left out.
+ranger_ci <- function(X, y, X_new, seed) {
+  fit <- ranger(x = X, y = y, num.threads = cores, seed = seed, keep.inbag = TRUE)
+  p <- suppressWarnings(predict(fit, X_new, type = "se", se.method = "infjack", num.threads = cores))
+  p$predictions + outer(p$se, c(-1, 1) * qnorm(0.975))
+}
+
 ranger_prob_of_one <- function(X, y, X_new, seed) {
   fit <- ranger(x = X, y = y, probability = TRUE, num.threads = cores, seed = seed)
   predict(fit, X_new)$predictions[, "1"]
@@ -222,6 +233,12 @@ ranger_prob_of_one <- function(X, y, X_new, seed) {
 prob_of_one <- function(model, X) {
   p_first <- predict(model, X, type = "prob", verbose = FALSE)
   if (model$y_levels[1] == "1") p_first else 1 - p_first
+}
+
+# bartMachine's 95% credible interval for P(y = 1 | x) (its intervals are for the first level of y)
+ci_of_prob_of_one <- function(model, X) {
+  ci <- calc_credible_intervals(model, X)
+  if (model$y_levels[1] == "1") ci else 1 - ci[, 2:1, drop = FALSE]
 }
 
 # lm's RMSE, or NA when lm cannot be fit meaningfully (p >= n)
@@ -281,13 +298,16 @@ run_simulation <- function(dgp) {
       lm_pred <- lm_predict(X, y, X_test)
       rf_pred <- predict(randomForest(X, y), X_test)
       ranger_pred <- predict(ranger_fit(X, y, seed), X_test)$predictions
+      ranger_int <- ranger_ci(X, y, X_test, seed)
       rmse <- function(a) sqrt(mean((a - f_test)^2))
       covered <- y_test >= pi[, 1] & y_test <= pi[, 2]
       metrics <- list(
         rmse_f = rmse(pred), rel_rmse_lm = rmse(pred) / rmse(lm_pred), rel_rmse_rf = rmse(pred) / rmse(rf_pred),
         rel_rmse_ranger = rmse(pred) / rmse(ranger_pred),
         cov_ci_f = mean(f_test >= ci[, 1] & f_test <= ci[, 2]), cov_pi_y = mean(covered),
-        width_ci = mean(ci[, 2] - ci[, 1]), width_pi = mean(pi[, 2] - pi[, 1]), secs_bartmachine = secs_bm)
+        width_ci = mean(ci[, 2] - ci[, 1]), width_pi = mean(pi[, 2] - pi[, 1]),
+        cov_ci_f_ranger = mean(f_test >= ranger_int[, 1] & f_test <= ranger_int[, 2], na.rm = TRUE),
+        width_ci_ranger = mean(ranger_int[, 2] - ranger_int[, 1], na.rm = TRUE), secs_bartmachine = secs_bm)
       metrics <- c(metrics, convergence_metrics(m), bartMachine_test_convergence(m, X_test))
       if (is.function(dgp$sd)) {
         # coverage where the true noise is low / middling / high; a single sigma over-covers the first, under-covers the last
@@ -315,11 +335,14 @@ run_simulation <- function(dgp) {
       mc <- fit_bart(X, yc, seed)
       p_bm <- prob_of_one(mc, X_test)
       secs_bm <- elapsed() - t_bm
+      ci_p <- ci_of_prob_of_one(mc, X_test)
+      record(setting, n, r, list(cov_ci_p = mean(p_true_test >= ci_p[, 1] & p_true_test <= ci_p[, 2]),
+        width_ci_p = mean(ci_p[, 2] - ci_p[, 1])))
       record(setting, n, r, c(classification_metrics(p_bm, yc_test, mean(yc == "1"), p_true_test,
         ranger_prob_of_one(X, yc, X_test, seed)), secs_bartmachine = secs_bm, convergence_metrics(mc),
         bartMachine_test_convergence(mc, X_test)))
       if (run_comp) record(setting, n, r, competitor_classification(X, as.integer(yc == "1"), X_test, yc_test, seed, cores,
-        packages = competitors_here))
+        packages = competitors_here, p_true = p_true_test))
       rm(mc)
     }
     gc(verbose = FALSE)
@@ -434,6 +457,14 @@ cv_regression <- function(name, X, y, use_missing_data = FALSE) {
       metrics$rel_rmse_missing_handling <- rmse(predict(m_na, X[!tr, , drop = FALSE])) / rmse(pred)
       metrics$cov_pi_y_missing_handling <- mean(y[!tr] >= pi_na[, 1] & y[!tr] <= pi_na[, 2])
       rm(m_na)
+      # a second variant: also the missingness dummies (use_missing_data_dummies_as_covars = TRUE, the setting of the
+      # missing-data paper), which can help when whether a value is missing carries information (MNAR)
+      m_dum <- fit_bart(X[tr, , drop = FALSE], y[tr], 700000L + k, use_missing_data = TRUE,
+        use_missing_data_dummies_as_covars = TRUE)
+      pi_dum <- calc_prediction_intervals(m_dum, X[!tr, , drop = FALSE])
+      metrics$rel_rmse_missing_handling_dummies <- rmse(predict(m_dum, X[!tr, , drop = FALSE])) / rmse(pred)
+      metrics$cov_pi_y_missing_handling_dummies <- mean(y[!tr] >= pi_dum[, 1] & y[!tr] <= pi_dum[, 2])
+      rm(m_dum)
     }
     record(name, length(y), k, metrics)
     # competitors get the baselines' design (dummy-coded, training-mean imputed)
@@ -470,6 +501,13 @@ cv_classification <- function(name, X, y, use_missing_data = FALSE) {
       metrics$rel_brier_missing_handling <- m_hand$brier / metrics$brier
       metrics$rel_log_loss_missing_handling <- m_hand$log_loss / metrics$log_loss
       rm(m_na)
+      # the second variant, with the missingness dummies (see cv_regression)
+      m_dum <- fit_bart(X[tr, , drop = FALSE], y[tr], 800000L + k, use_missing_data = TRUE,
+        use_missing_data_dummies_as_covars = TRUE)
+      m_hand_dum <- classification_metrics(prob_of_one(m_dum, X[!tr, , drop = FALSE]), y01_te, mean(y[tr] == "1"))
+      metrics$rel_brier_missing_handling_dummies <- m_hand_dum$brier / metrics$brier
+      metrics$rel_log_loss_missing_handling_dummies <- m_hand_dum$log_loss / metrics$log_loss
+      rm(m_dum)
     }
     record(name, length(y), k, metrics)
     if (length(competitors_here) && k <= competitor_folds) record(name, length(y), k, competitor_classification(base$train,

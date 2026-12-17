@@ -67,8 +67,10 @@ local function number_figure(f)
   end
   return f:walk({Image = function(i)
     if #i.caption == 0 then i.caption = {pandoc.Str(alt)} end
+    -- A width given as a share of the text width is kept; one in inches fills the column.
+    local share = (i.attributes.width or ""):match("^[%d.]+%%$")
     i.attributes.width, i.attributes.height = nil, nil
-    i.attributes.style = "max-width: 100%"
+    i.attributes.style = share and ("width: " .. share) or "max-width: 100%"
     return i
   end})
 end

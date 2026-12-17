@@ -25,6 +25,7 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
 | 1.4.5 | Timing of the grow/prune/change fix: no separate study; the speed-benchmark workflow (`.github/workflows/speed-benchmark.yaml`) times the 1.4.5 push against cfc6d7c on one runner, alternating, and flags significant slowdowns (warning above 15%, failure above 30%). It times all of 1.4.5 together, at 50 trees; profile `growableLeaves` / `numGrowableDaughters` only if it flags a slowdown (dropped as a separate item) | Yes, no engine change | Done | Low |
 | 1.4.5 | bartMachineCV grid decisions: keep `k_cvs = c(2, 3, 5)` with a `?bartMachineCV` note on the coverage of f when k = 5 is chosen; keep `alpha_cvs = c(0.95)` (alpha = 0.3 helped simulations only and cost coverage) | Yes, defaults unchanged | Done | Low |
 | 1.4.5 | Over-dispersed starting trees: studied on the calibration datasets (`calibration/investigate_dispersed_starts/`); no bias from stump starts, no accuracy or R-hat gain, 3-9% worse at p = 1000; default stays FALSE, docs no longer recommend it as a convergence check, the calibration study switched to FALSE (done) | Yes, default unchanged | Done | Low |
+| 1.4.5 | Length of the burn-in: 250 is too few on some large or sparse problems and R-hat cannot tell; documented in `?bartMachine` (`num_burn_in`, section "Length of the burn-in"); a data-based default moved to 2.4.0 (done) | Yes, default unchanged | Done | Low |
 | 1.4.5 | `bart_machine_export()`: saved Java models in a neutral file 2.0.0 can import (done; `bart_machine_import()` is a 2.0.0 item) | Yes, no engine change | Done | Low-medium |
 | 1.4.5 | Fix: `get_var_counts_over_chain(type = "trees")` counts the trees that use each predictor (it gave at most 2) (done) | Yes; only the "trees" counts and proportions change | Done | Low |
 | 1.4.5 | `bartMachineCV` fold models use `use_xoshiro` (done) | Yes; CV results with `use_xoshiro = TRUE` change | Done | Low |
@@ -35,6 +36,7 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
 | 1.4.5 | Depth-decaying tree prior from the theory: tried and rejected, no gain over the default prior (only the root split probability `alpha` matters, already an option) | Yes | Done | Low |
 | 1.4.5 | Split points on a uniform grid, the `num_cuts` option (done; stationarity checked against the exact posterior, `calibration/sbc_leafcount/db_check_grid.R`) | Yes; off by default, bit-identical when off | Done | Low |
 | 1.4.5 | Accurate chi-squared quantile for the sigma^2 prior's λ at small `nu` (done) | Yes; λ changes only where commons-math was off by more than 1e-10 (`nu` of 1 or less on the test grid); defaults and CV grid bit-identical | Done | Low |
+| 1.4.5 | Fix: with `interaction_constraints`, `mem_cache_for_speed = FALSE` gave other draws than the cache on; the change step judged the old daughters under the proposed rule (done; stationarity checked, `calibration/sbc_leafcount/db_check_ic.R`) | Yes; only constrained models with the cache off change, default bit-identical | Done | Low |
 
 ## 1.4.5: investigations and options, no change to the model
 
@@ -534,6 +536,19 @@ Roadmap items that are done, moved here from ROADMAP.md. They keep the release a
       alternately on the same runner (fit, predict and credible intervals on four workloads) and flags significant
       slowdowns: a warning above 15%, a failure above 30%. Done in 1.4.5.
 
+### Length of the burn-in
+
+- [x] **250 burn-in iterations are too few on some large or sparse problems:** 2000 per chain make bartMachine 30%
+      better on r_pole (n = 4500) and 36% on r_treemodel_high_p (p = 1000), but 7-10% worse on smooth simulations at
+      n = 1000 (`calibration/investigate_smooth_signals/`), and neutral on the larger CTR23 datasets. The
+      convergence diagnostics cannot tell these apart (`calibration/investigate_accuracy_seq/conv_check.R`): `bart_machine_convergence_diagnostics`
+      flags every one of these fits, at 250 and at 2000 burn-in iterations alike (max R-hat of f 1.4-2.8; r_pole fold
+      1: 2.46 at 250 and 2.83 at 2000 burn-in, though the RMSE falls from 7.24 to 5.53; sim-friedman n = 1000: 1.69
+      and 1.52, though the RMSE rises from 0.571 to 0.601). So neither a default burn-in nor an R-hat rule settles
+      it; document that large or sparse problems may need a longer burn-in (check against held-out data), and treat
+      it as a motivation for the 2.4.0 warm start / perturb item.
+      Done in 1.4.5: documented in `?bartMachine` (`num_burn_in` and the section "Length of the burn-in").
+
 ### bartMachineCV grid: k = 5 and alpha = 0.3
 
 - [x] **k = 5 in the regression grid buys RMSE with interval coverage:** bartMachineCV chooses by out-of-fold RMSE of
@@ -631,6 +646,29 @@ trees. The `dispersed_starts` option, which draws the starting trees from the pr
           (`?bart_machine_convergence_diagnostics`, `?bartMachine`'s `dispersed_starts` and chains section, the
           vignette's chains subsection, whose example still uses it); the default stays FALSE.
 
+
+### Interaction constraints with `mem_cache_for_speed = FALSE`
+
+- [x] **With `interaction_constraints`, the cache on and off gave different draws for the same seed** (found while
+      testing `num_cuts`; also without the grid). `mem_cache_for_speed` is meant to save work only, and without
+      constraints the two were already identical.
+    - Cause: `bartMachine_g_mh.doMHChangeAndCalcLnR` changes the node's split rule in place and then computed
+      `isGrowableLeaf(old_left)` / `isGrowableLeaf(old_right)` for the move's tree prior factor. With constraints, the
+      predictors a leaf may split on depend on its parent's split predictor. So the original daughters were judged
+      under the proposed rule. The cache off always recomputed the daughter's predictors (`pAdj` caches only the count,
+      which a clone resets every sweep). The cache on used the daughter's cached list, which was computed under the
+      right rule. When the change was rejected, the wrong count also stayed cached on the restored daughter. Without
+      constraints a leaf's predictors depend only on its records, so the order did not matter.
+    - Fix: the old daughters' growability is computed before the rule is changed. Done in 1.4.5. Default (cache on)
+      and every model without constraints are bit-identical for a fixed seed: checked on regression, classification,
+      missing data, all-discrete predictors and three constraint sets. Constrained models with the cache off change.
+    - Stationarity (`calibration/sbc_leafcount/db_check_ic.R`, `db/ic_*`: the `db_check.R` problem with constraints
+      `list(1, 2)` and data where a daughter of the root can be split on x2 but not on x1; exact posterior over the 47
+      partitions the constraints allow; 10 x 100,000 draws). TV to the exact posterior: before, cache on 0.0101 (max
+      abs(z) 2.5, 0 of 40 cells abs(z) > 3), cache off 0.0225 (max abs(z) 7.9, 7 of 40). After, both 0.0101 and
+      identical draws. No sampled partition violated the constraints.
+    - Tests: `tests/testthat/test-interaction-constraints-memcache.R` (cache on vs off, 1 and 2 cores, with and
+      without the grid; forbidden interaction counts are 0); `test-grid-split-points.R` now checks identity.
 
 ### Split points on a uniform grid (`num_cuts`)
 

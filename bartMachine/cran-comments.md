@@ -1,58 +1,72 @@
 ## Submission
 
-bartMachine 1.4.4. This is the first CRAN release since 1.4.2: version 1.4.3 was released on GitHub and R-universe
-only, so NEWS.md lists its changes under 1.4.4.
+bartMachine 1.4.5. This is the last release with the Java engine: bartMachine 2.0.0 will replace it with a C++
+engine and no longer need Java or rJava. This release gives users notice of what 2.0.0 changes and a way to keep
+their saved models.
 
 Main changes (details in NEWS.md):
 
-* Bug fixes: `calc_prediction_intervals()` gave intervals that were too narrow on models reloaded in a new R session
-  (GitHub issue #63); `print_tree_illustrations = TRUE` failed when no display was reachable; failures inside the
-  Java engine's parallel chains were lost and surfaced as an unrelated `jobjRef` error.
-* Training data is now passed to Java as exact numbers instead of 15-digit text. This intentionally changes
-  in-sample results (`y_hat_train`, residuals, training RMSE) for a given seed compared with 1.4.2, so that they
-  match the fitted trees; predictions on new data change only negligibly.
-* Faster fitting with much less memory use. For a fixed seed on one core all results other than the in-sample
-  change above are bit-identical to before.
+* Correctness fixes to the sampler that intentionally change results for a fixed seed:
+    - the Metropolis-Hastings ratios of the grow, prune and change steps and the tree prior were corrected, so the
+      sampler now targets the BART posterior (on a problem whose posterior can be enumerated, the total variation
+      distance fell from 0.18 to 0.004);
+    - normal and chi-squared draws now come directly from each chain's generator instead of tables pre-drawn in R,
+      which reused values and were shared between models;
+    - the sigma^2 draws now line up with the kept trees, so prediction intervals are slightly narrower (4-6% in one
+      example);
+    - cross-validation and the permutation tests now build their internal models with the model's own settings.
 
-The companion package bartMachineJARs 1.2.4 (removing an unused LGPL-licensed JAR) was accepted on CRAN beforehand.
-bartMachine itself only needs bartMachineJARs (>= 1.2.2): 1.2.2 ships byte-identical copies of the two JARs it uses
-(commons-math 2.1 and fastutil 8.5.18), and the full test suite passes against it, so users need not upgrade.
+  Accuracy on held-out data is unchanged within MCMC noise. Where a change is not a correctness fix (for example
+  the many speedups and the more accurate chi-squared quantile), results are bit-identical to 1.4.4 for a fixed seed.
+* New features: `num_chains` (independent of the number of cores; seeded fits no longer depend on the core count),
+  `dispersed_starts`, `thin`, `bart_machine_convergence_diagnostics()` (split R-hat, effective sample sizes, Geweke
+  z-scores), `num_cuts` (split values on a grid), `alpha_cvs` and `loss_function` in `bartMachineCV()`, and
+  `bart_machine_export()`, which writes a model to a portable file for 2.0.0 to import. Models saved with
+  `serialize = TRUE` by releases 1.3.4 to 1.4.4 load again.
+* Deprecations, each with a warning: `replace_missing_data_with_x_j_bar` and `impute_missingness_with_rf_impute`
+  (removed in 2.0.0); `num_rand_samps_in_library` (already ignored). `use_xoshiro = TRUE` and
+  `options(bartMachine.use_gpu = FALSE)` warn once that 2.0.0 ignores them. No argument was removed.
+* The Java engine no longer ends the R session on invalid input (a very small `nu` used to crash the JVM or call
+  `System.exit()`); it now gives an R error.
+* R 4.1.0 or later is now required (ggplot2 and randomForest already require it).
+* The vignette is updated to 1.4.5, with every example rerun.
+
+bartMachineJARs is unchanged (1.2.4, already on CRAN); bartMachine requires bartMachineJARs (>= 1.2.4).
 
 ## Test environments
 
-* Local: Ubuntu 26.04, R-devel (2026-10-13 r90668): `R CMD check --as-cran`
+<!-- TODO: fill in once the checks of the final tree have run -->
+
+* Local: Ubuntu 26.04, R-devel: `R CMD check --as-cran`
 * GitHub Actions (`R CMD check --as-cran`):
   * Ubuntu: R-devel, release, oldrel-1
   * macOS: R release
   * Windows: R-devel, release
   * Ubuntu, R release, with only hard dependencies installed (no Suggests)
   * Ubuntu, R release, with CRAN incoming feasibility checks enabled
-* win-builder: R-devel (2026-12-14 r91093 ucrt)
+* win-builder: R-devel
 
 ## R CMD check results
 
-0 errors | 0 warnings | 0 notes
+<!-- TODO: fill in -->
 
 ## Reverse dependencies
 
+<!-- TODO: rerun against 1.4.5 and fill in the table -->
+
 bartMachine has 7 reverse dependencies on CRAN: bartMan, bartXViz, condvis2, evalITR, MachineShop, SuperLearner and
-vivid. Each was checked with `R CMD check` against both bartMachine 1.4.2 (current CRAN) and this release.
+vivid. Each was checked with `R CMD check` against both bartMachine 1.4.4 (current CRAN) and this release.
 
-No package is broken by this release: every check gives the same status with both versions.
-
-| Package | bartMachine 1.4.2 | bartMachine 1.4.4 |
+| Package | bartMachine 1.4.4 | bartMachine 1.4.5 |
 |---|---|---|
-| bartMan 0.2.1 | OK | OK |
-| bartXViz 1.0.11 | OK | OK |
-| condvis2 0.1.2 | OK | OK |
-| evalITR 1.1.0 | OK | OK |
-| MachineShop 3.9.4 | OK | OK |
-| SuperLearner 2.0-43 | OK | OK |
-| vivid 0.3.0 | OK | OK |
+| bartMan | | |
+| bartXViz | | |
+| condvis2 | | |
+| evalITR | | |
+| MachineShop | | |
+| SuperLearner | | |
+| vivid | | |
 
-Most of these packages' own checks do not run bartMachine (its examples are in `\dontrun`, or the tests are gated or
-commented out), so every function in them that calls bartMachine was also run directly under both versions,
-including bartMan's tree extraction, bartXViz's Shapley explanations, SuperLearner's `SL.bartMachine`,
-MachineShop's `BARTMachineModel` and condvis2's `CVpredict.bartMachine`. All ran under both versions with
-identical structure; predictions on new data agree to about 1e-13, and the only differences are the documented
-in-sample ones. No maintainer action is needed.
+As for 1.4.4, most of these packages' own checks do not run bartMachine (examples in `\dontrun`, or tests gated or
+commented out), so every function in them that calls bartMachine should also be run directly under both versions.
+No argument they use was removed in 1.4.5; the deprecated imputation arguments still work, with a warning.

@@ -80,8 +80,9 @@ emit("")
 
 sims <- d[startsWith(d$component, "sim-"), ]
 reg_metrics <- c("rmse_f", "rel_rmse_lm", "rel_rmse_rf", "rel_rmse_ranger")
-cov_metrics <- c("cov_pi_y", "cov_ci_f", "width_pi", "width_ci")
-cls_metrics <- c("brier", "brier_const", "brier_ranger", "log_loss", "log_loss_const", "log_loss_ranger", "ece", "mae_p")
+cov_metrics <- c("cov_pi_y", "cov_ci_f", "width_pi", "width_ci", "cov_ci_f_ranger", "width_ci_ranger")
+cls_metrics <- c("brier", "brier_const", "brier_ranger", "log_loss", "log_loss_const", "log_loss_ranger", "ece", "mae_p",
+  "cov_ci_p", "width_ci_p")
 
 emit("## Simulations: point accuracy (true f known)")
 emit("")
@@ -89,7 +90,8 @@ table_of(sims[sims$setting %in% c("regression", "regression-misspecified"), ], r
 
 emit("## Simulations: uncertainty calibration, well specified (gated)")
 emit("")
-emit("Constant-variance Gaussian noise, as BART assumes. Nominal coverage 0.95 for both intervals.")
+emit("Constant-variance Gaussian noise, as BART assumes. Nominal coverage 0.95 for both intervals. `cov_ci_f_ranger` is",
+  " the coverage of ranger's 95% confidence interval (prediction ± 1.96 infinitesimal-jackknife standard errors).")
 emit("")
 table_of(sims[sims$setting == "regression", ], cov_metrics)
 
@@ -206,7 +208,8 @@ if (nrow(conv)) {
 # bench-missing, since no other method handles missing values)
 mh_metrics <- c("rel_rmse_missing_handling", "cov_pi_y_missing_handling", "rel_brier_missing_handling",
   "rel_log_loss_missing_handling")
-mh <- d[d$metric %in% mh_metrics, ]
+mh_dummies_metrics <- paste0(mh_metrics, "_dummies")  # the variant with use_missing_data_dummies_as_covars = TRUE
+mh <- d[d$metric %in% c(mh_metrics, mh_dummies_metrics), ]
 if (nrow(mh)) {
   emit("## bartMachine's missing-data handling")
   emit("")
@@ -216,10 +219,12 @@ if (nrow(mh)) {
     " more accurate than imputation; `cov_pi_y_missing_handling` is its 95% prediction-interval coverage. Datasets",
     " named `_MCAR`, `_MAR`, `_MNAR_self` (a value more likely missing the higher it is) and `_MNAR_y` (more likely",
     " missing the higher the response) have missingness added to complete data; the others have real missing values",
-    " (see `bench_missing()` in run_study.R).")
+    " (see `bench_missing()` in run_study.R). The `_dummies` columns are a second variant that also adds the",
+    " missingness dummies (`use_missing_data_dummies_as_covars = TRUE`), against the same imputed fit; they are",
+    " expected to help most where missingness is informative (`_MNAR_y`, `_MNAR_self`).")
   emit("")
-  table_of(mh, mh_metrics[1:2], by = c("setting", "n"))
-  table_of(mh, mh_metrics[3:4], by = c("setting", "n"))
+  table_of(mh, c(mh_metrics[1], mh_dummies_metrics[1], mh_metrics[2], mh_dummies_metrics[2]), by = c("setting", "n"))
+  table_of(mh, c(mh_metrics[3], mh_dummies_metrics[3], mh_metrics[4], mh_dummies_metrics[4]), by = c("setting", "n"))
 }
 
 # ---- other BART packages (competitors.R): reported only, never gated ----
@@ -327,6 +332,9 @@ if (length(comp_keys)) {
     emit("### Simulations (", st, "): 95% credible-interval coverage of f")
     emit("")
     comp_table(s, "cov_ci_f", "cov_ci_f")
+    emit("### Simulations (", st, "): mean credible-interval width")
+    emit("")
+    comp_table(s, "width_ci", "width_ci")
     emit("### Simulations (", st, "): mean prediction-interval width")
     emit("")
     comp_table(s, "width_pi", "width_pi")
@@ -340,6 +348,12 @@ if (length(comp_keys)) {
     emit("### Simulations (", st, "): Brier score")
     emit("")
     comp_table(s, "brier", "brier", digits = 4)
+    emit("### Simulations (", st, "): 95% credible-interval coverage of P(y = 1 | x)")
+    emit("")
+    comp_table(s, "cov_ci_p", "cov_ci_p")
+    emit("### Simulations (", st, "): mean credible-interval width of P(y = 1 | x)")
+    emit("")
+    comp_table(s, "width_ci_p", "width_ci_p")
     emit("### Simulations (", st, "): seconds per fit")
     emit("")
     comp_table(s, "secs", "secs_bartmachine", digits = 1)
