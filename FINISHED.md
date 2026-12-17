@@ -1366,3 +1366,14 @@ Checks:
       `GetRNGstate()` right after: Rcpp's implicit `RNGScope` otherwise overwrites it with stale state on return.
 - [x] Time the calibration study's CV and variable-selection runs against 2.0.0, single- and multi-core.
 - [x] The full `testthat` suite and `R CMD check` pass unchanged.
+
+### Permutation tests that count the observed value
+
+- [x] The permutation p-value of `cov_importance_test()` and `linearity_test()` is (b + 1) / (B + 1) instead of b / (B + 1), which could be 0
+      (Phipson and Smyth 2010), in R and in the C and C++ interfaces. Found by the algorithm audit (`permutation-selection#local-20261217.4`). Test in `test-refits.R`; the cutoffs
+      of `calibration/inference/` moved with it, so its tables stay. The vignette's numbers, text and five figures were redone: `age` (Pima) is
+      now p = 0.059, no longer significant at 5%.
+- [x] The cutoffs of `var_selection_by_permute()` are order statistics that count the observed proportion among the null ones: the 5th largest of 100 null
+      values instead of their interpolated 95% quantile. Tests in `test-coverage-selection.R` (each row of a matrix plays the data once, which gives
+      the exact error rates of the Local and Global Max rules) and `cpp_tests/test_refits.cpp`. The vignette's
+      selection section uses the default 100 permutations now; its text, output and figure were redone.

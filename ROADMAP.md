@@ -74,6 +74,8 @@ done (FINISHED.md). Open are the steps that go outside the repository:
 - [ ] Finish the remote checks. Done on the branch on December 17 (started by hand): macOS, Windows, R-devel, the previous R and CRAN's incoming checks
       pass. Open: the job without suggested packages (it lacked R.rsp, fixed in the workflow), `cpp-checks` (sanitizers, valgrind, fuzzing), which has not run on
       GitHub yet, and win-builder and mac-builder (`scripts/release_tarball.sh --submit`). Then merge the branch into `master`.
+- [ ] Rerun the selection part of `calibration/inference/null_rates.R` with the new cutoffs of `var_selection_by_permute()`, and renew its two rows
+      in `calibration/inference/README.md`.
 - [ ] Send the notes to the maintainers of the seven packages that use bartMachine
       (written, in `metadata/maintainer_notes/`, not in the repository), at least two weeks before the submission. bartMan needs a new version: its
       `extractTreeData()` calls the Java object of 1.x. bartXViz's `barps()` reads the old names of the interval columns.
@@ -236,9 +238,6 @@ start with these.
 
 **Correctness**
 
-- [x] **The permutation p-value can be 0.** `cov_importance_test()` (and `linearity_test()` through it) divides b by B + 1; the
-      standard p-value is (b + 1) / (B + 1). Fixed: `changes/permutation-p-value.md`.
-      (`permutation-selection#local-20261217.4`)
 - [ ] **The same bits on every platform.** The random-number and classification code calls the system's `log`, `exp`, `pow` and
       `erfc`, which differ between C libraries and processors. Pin normal and gamma draws in `cpp_tests/test_rng.cpp` on all CI
       platforms; if they differ, bundle one `log` and `exp` or soften the promise in AGENTS.md.
@@ -258,7 +257,7 @@ start with these.
       200-tree fit. Same results. (`parallel-scheduling#local-20261217.2`)
 - [ ] Optional early stopping of `cov_importance_test()` and `linearity_test()` once the decision at alpha cannot change.
       (`permutation-selection#local-20261217.1`)
-- [ ] With DART (above): compare selection by about 10 DART fits (the VC-measure of Ye & Li 2025) with
+- [ ] With DART (below): compare selection by about 10 DART fits (the VC-measure of Ye & Li 2025) with
       `var_selection_by_permute()`, which needs 110 fits. (`permutation-selection#local-20261217.3`)
 - [ ] **Factor the predictors once for the variance estimate** and apply the factor to every permuted response, instead of a new
       QR decomposition for each; it matters when p is large. In the same change, compute each reflector's squared norm once (now
@@ -339,8 +338,10 @@ start with these.
 - [ ] Vectorized random numbers for prediction intervals: a fixed number of interleaved xoshiro256++ streams filled in blocks, the
       same on every processor. Only useful if the simulation stays, so after the mixture's quantiles are decided. Changes the
       draws. (`random-numbers#local-20261217.2`)
-- [ ] Merge equal trees for posterior means; smaller marks or bitmaps for counting split values; a vectorized quickselect.
-      (`forest-prediction#local-20261217.3`, `split-candidates#local-20261217.4`, `posterior-intervals#local-20261217.3`)
+- [ ] Merge equal trees for posterior means; smaller marks or bitmaps for counting split values.
+      (`forest-prediction#local-20261217.3`, `split-candidates#local-20261217.4`)
+- [ ] Vectorized quantile selection for `credible_intervals()` (x86-simd-sort or Highway) instead of `std::nth_element`, if it is
+      still a large share of the time after both quantiles come from one selection. (`posterior-intervals#local-20261217.3`)
 
 
 ### Sampling the hyperparameters

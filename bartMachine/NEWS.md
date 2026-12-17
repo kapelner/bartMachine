@@ -54,6 +54,17 @@ Arguments that mean the same now have the same name everywhere. **The old names 
 * A model built in a forked process (`parallel::mclapply()`) after one was built on several cores no longer waits for ever (2.0.0 only).
 * `pd_plot()` with a column number, or the name of a dummy, changed another column if the data have factors.
 * The fold models of `k_fold_cv()` and `bartMachineCV()` give factors the same prior weight as the final model does.
+* The p-values of `cov_importance_test()` and `linearity_test()` are `(b + 1) / (num_permutations + 1)`, where `b` is the number of permuted
+  models that fit at least as well as the model. Until now they were `b / (num_permutations + 1)`, which could be 0 and made the tests reject slightly
+  too often (Phipson and Smyth 2010). Every p-value is larger by `1 / (num_permutations + 1)`, about 0.0099 with the default 100 permutations, so results
+  just below a significance level can now be above it. The smallest possible p-value is that same `1 / (num_permutations + 1)`.
+* `var_selection_by_permute()` and `var_selection_by_permute_cv()` count the observed inclusion proportion among the null ones, as the p-values of
+  `cov_importance_test()` now do (Phipson and Smyth 2010). A variable is selected if at most `alpha * (num_permutations + 1) - 1` null values are at least as
+  large as its own: at most 4 of 100 with the defaults. Until now the cutoff was the `1 - alpha` quantile of the null values alone (the definition of Bleich et
+  al. 2014), so that the Local and the Global Max procedure could select useless variables at up to 5.9% instead of 5%, and more often with
+  fewer permutations; a tie with the Global Max cutoff also selected. The constant of the Global SE procedure is now exact instead of
+  found by bisection between 1 and 20, but its error rate is still not bounded by `alpha`. Selections can be smaller than before, also for a given `seed`.
+* Both functions warn when `num_permutations` is below `1 / alpha - 1` (19 for `alpha = 0.05`): no variable can then be selected.
 
 ## New
 
