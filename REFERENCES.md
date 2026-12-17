@@ -18,10 +18,13 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
 
 - Alam, E. & Linero, A. R. (2025). A unified Bayesian nonparametric framework for ordinal, survival, and density
   regression using the complementary log-log link. arXiv:2502.00606. https://doi.org/10.48550/arXiv.2502.00606
-  — Cited in: roadmap.
+  — Cited in: roadmap, vignette.
 - Albert, J. H. & Chib, S. (1993). Bayesian analysis of binary and polychotomous response data. *Journal of the
   American Statistical Association*, 88(422), 669–679. https://doi.org/10.1080/01621459.1993.10476321
   — Cited in: vignette.
+- Alpay, A. & Heuveline, V. (2026). AdaptiveCpp Portable CUDA: a SYCL-compatible CUDA compiler for CPUs and GPUs from
+  multiple vendors. In *Proceedings of the International Workshop on OpenCL and SYCL (IWOCL 2026)*, article 1, 1–12.
+  https://doi.org/10.1145/3811257.3811262 — Cited in: roadmap, vignette.
 - Basu, T., Leisen, F., Villa, C. & Wilson, K. (2025). Conditional copula models using loss-based Bayesian additive
   regression trees. arXiv:2512.11427. https://doi.org/10.48550/arXiv.2512.11427 — Cited in: roadmap.
 - Battiston, M. & Luo, Y. (2026). An infinite BART model. *Statistics and Computing*, 36(6), 244.
@@ -68,6 +71,10 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   1189–1232. https://doi.org/10.1214/aos/1013203451 — Cited in: vignette.
 - Friedman, J. H. (2002). Stochastic gradient boosting. *Computational Statistics & Data Analysis*, 38(4), 367–378.
   https://doi.org/10.1016/S0167-9473(01)00065-2 — Cited in: vignette.
+- Fumero, J., Papadimitriou, M., Zakkak, F. S., Xekalaki, M., Clarkson, J. & Kotselidis, C. (2019). Dynamic application
+  reconfiguration on heterogeneous hardware. In *Proceedings of the 15th ACM SIGPLAN/SIGOPS International Conference on
+  Virtual Execution Environments (VEE 2019)*, 165–178. https://doi.org/10.1145/3313808.3313819 (the paper TornadoVM asks
+  to cite) — Cited in: vignette.
 - Gelman, A., Carlin, J. B., Stern, H. S. & Rubin, D. B. (2004). *Bayesian Data Analysis* (2nd ed.). Chapman &
   Hall/CRC. https://doi.org/10.1201/9780429258480 (Crossref dates the edition 2003; the book carries a 2004
   copyright) — Cited in: vignette.
@@ -80,20 +87,20 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   https://doi.org/10.1108/S0731-90532019000040B006 — Cited in: roadmap.
 - Hahn, P. R., Murray, J. S. & Carvalho, C. M. (2020). Bayesian regression tree models for causal inference:
   regularization, confounding, and heterogeneous effects (with discussion). *Bayesian Analysis*, 15(3), 965–1056.
-  https://doi.org/10.1214/19-BA1195 — Cited in: roadmap.
+  https://doi.org/10.1214/19-BA1195 — Cited in: roadmap, vignette.
 - Hastie, T. & Tibshirani, R. (2000). Bayesian backfitting (with comments and a rejoinder by the authors).
   *Statistical Science*, 15(3), 196–223. https://doi.org/10.1214/ss/1009212815 — Cited in: vignette.
 - Hastings, W. K. (1970). Monte Carlo sampling methods using Markov chains and their applications. *Biometrika*,
   57(1), 97–109. https://doi.org/10.2307/2334940 — Cited in: vignette.
 - He, J. & Hahn, P. R. (2023). Stochastic tree ensembles for regularized nonlinear regression. *Journal of the
   American Statistical Association*, 118(541), 551–570. https://doi.org/10.1080/01621459.2021.1942012
-  — Cited in: roadmap.
+  — Cited in: roadmap, vignette.
 - He, J., Yalov, S. & Hahn, P. R. (2019). XBART: accelerated Bayesian additive regression trees. In *Proceedings of
   the 22nd International Conference on Artificial Intelligence and Statistics (AISTATS 2019)*, PMLR 89, 1130–1138.
   https://proceedings.mlr.press/v89/he19a.html (no DOI; preprint arXiv:1810.02215) — Cited in: roadmap,
   vignette.
 - Hill, J. L. (2011). Bayesian nonparametric modeling for causal inference. *Journal of Computational and Graphical
-  Statistics*, 20(1), 217–240. https://doi.org/10.1198/jcgs.2010.08162 — Cited in: roadmap.
+  Statistics*, 20(1), 217–240. https://doi.org/10.1198/jcgs.2010.08162 — Cited in: roadmap, vignette.
 - Jeong, S. & Ročková, V. (2023). The art of BART: minimax optimality over nonhomogeneous smoothness in high
   dimension. *Journal of Machine Learning Research*, 24(337), 1–65. https://jmlr.org/papers/v24/22-0382.html
   (no DOI; preprint arXiv:2008.06620) — Cited in: roadmap.
@@ -110,13 +117,13 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   arXiv:1607.02676. https://doi.org/10.48550/arXiv.1607.02676 — Cited in: roadmap.
 - Kindo, B. P., Wang, H. & Peña, E. A. (2016). Multinomial probit Bayesian additive regression trees. *Stat*, 5(1),
   119–131. https://doi.org/10.1002/sta4.110 (preprint arXiv:1309.7821, first titled "MBACT – multiclass Bayesian
-  additive classification trees") — Cited in: roadmap, vignette (as the 2013 preprint).
+  additive classification trees") — Cited in: roadmap, vignette.
 - Krantsevich, N., He, J. & Hahn, P. R. (2023). Stochastic tree ensembles for estimating heterogeneous effects. In
   *Proceedings of the 26th International Conference on Artificial Intelligence and Statistics (AISTATS 2023)*,
   PMLR 206, 6120–6131. https://proceedings.mlr.press/v206/krantsevich23a.html (no DOI) — Cited in: roadmap.
 - Lakshminarayanan, B., Roy, D. M. & Teh, Y. W. (2015). Particle Gibbs for Bayesian additive regression trees. In
   *Proceedings of the 18th International Conference on Artificial Intelligence and Statistics (AISTATS 2015)*,
-  PMLR 38, 553–561. https://proceedings.mlr.press/v38/lakshminarayanan15.html (no DOI) — Cited in: roadmap.
+  PMLR 38, 553–561. https://proceedings.mlr.press/v38/lakshminarayanan15.html (no DOI) — Cited in: roadmap, vignette.
 - Li, Y., Linero, A. R. & Murray, J. S. (2023). Adaptive conditional distribution estimation with Bayesian decision
   tree ensembles. *Journal of the American Statistical Association*, 118(543), 2129–2142.
   https://doi.org/10.1080/01621459.2022.2037431 — Cited in: roadmap.
@@ -124,17 +131,17 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   https://journal.r-project.org/articles/RN-2002-022/ (no DOI) — Cited in: vignette.
 - Linero, A. R. (2018). Bayesian regression trees for high-dimensional prediction and variable selection. *Journal
   of the American Statistical Association*, 113(522), 626–636. https://doi.org/10.1080/01621459.2016.1264957
-  — Cited in: roadmap.
+  — Cited in: roadmap, vignette.
 - Linero, A. R. (2025). Generalized Bayesian additive regression trees models: beyond conditional conjugacy.
   *Journal of the American Statistical Association*, 120(549), 356–369.
   https://doi.org/10.1080/01621459.2024.2337156 (online 2024) — Cited in: roadmap.
 - Linero, A. R., Bose, S. & Murray, J. S. (2026). Bayesian additive distribution regression. arXiv:2603.06462.
   https://doi.org/10.48550/arXiv.2603.06462 — Cited in: roadmap (as DistBART).
 - Linero, A. R., Sinha, D. & Lipsitz, S. R. (2020). Semiparametric mixed-scale models using shared Bayesian forests.
-  *Biometrics*, 76(1), 131–144. https://doi.org/10.1111/biom.13107 — Cited in: roadmap.
+  *Biometrics*, 76(1), 131–144. https://doi.org/10.1111/biom.13107 — Cited in: roadmap, vignette.
 - Linero, A. R. & Yang, Y. (2018). Bayesian regression tree ensembles that adapt to smoothness and sparsity.
   *Journal of the Royal Statistical Society, Series B*, 80(5), 1087–1110. https://doi.org/10.1111/rssb.12293
-  — Cited in: roadmap.
+  — Cited in: roadmap, vignette.
 - Liu, Y., Ročková, V. & Wang, Y. (2021). Variable selection with ABC Bayesian forests. *Journal of the Royal
   Statistical Society, Series B*, 83(3), 453–481. https://doi.org/10.1111/rssb.12423 — Cited in: roadmap.
 - Maia, M., Murphy, K. & Parnell, A. C. (2024). GP-BART: a novel Bayesian additive regression trees approach using
@@ -144,7 +151,7 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   Mathematical Software*, 26(3), 363–372. https://doi.org/10.1145/358407.358414 — Cited in: roadmap, NEWS.
 - Murray, J. S. (2021). Log-linear Bayesian additive regression trees for multinomial logistic and count regression
   models. *Journal of the American Statistical Association*, 116(534), 756–769.
-  https://doi.org/10.1080/01621459.2020.1813587 — Cited in: roadmap.
+  https://doi.org/10.1080/01621459.2020.1813587 — Cited in: roadmap, vignette.
 - Nguyen, P.-H. V., Yee, R. & Deshpande, S. K. (2025). Oblique Bayesian additive regression trees. *Transactions on
   Machine Learning Research*. https://openreview.net/forum?id=l4Qnj4tHBx (no DOI; preprint arXiv:2411.08849,
   https://doi.org/10.48550/arXiv.2411.08849) — Cited in: roadmap.
@@ -155,17 +162,19 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   regression trees. arXiv:2112.12259. https://doi.org/10.48550/arXiv.2112.12259 — Cited in: roadmap.
 - Park, S., Kong, I. & Kim, Y. (2025). Bayesian additive regression trees for functional ANOVA model.
   arXiv:2509.03317. https://doi.org/10.48550/arXiv.2509.03317 — Cited in: roadmap.
+- Petrillo, G. (2024). Very fast Bayesian additive regression trees on GPU. arXiv:2410.23244.
+  https://doi.org/10.48550/arXiv.2410.23244 — Cited in: roadmap, vignette.
 - Prado, E. B., Moral, R. A. & Parnell, A. C. (2021). Bayesian additive regression trees with model trees.
   *Statistics and Computing*, 31(3), 20. https://doi.org/10.1007/s11222-021-09997-3 — Cited in: roadmap.
 - Pratola, M. T. (2016). Efficient Metropolis–Hastings proposal mechanisms for Bayesian regression tree models.
-  *Bayesian Analysis*, 11(3), 885–911. https://doi.org/10.1214/16-BA999 — Cited in: roadmap.
+  *Bayesian Analysis*, 11(3), 885–911. https://doi.org/10.1214/16-BA999 — Cited in: roadmap, vignette.
 - Pratola, M. T., Chipman, H. A., Gattiker, J. R., Higdon, D. M., McCulloch, R. & Rust, W. N. (2014). Parallel
   Bayesian additive regression trees. *Journal of Computational and Graphical Statistics*, 23(3), 830–852.
   https://doi.org/10.1080/10618600.2013.841584 — Cited in: vignette (as a 2013 University of Chicago technical
   report by Pratola, Chipman, Higdon, McCulloch & Rust).
 - Pratola, M. T., Chipman, H. A., George, E. I. & McCulloch, R. E. (2020). Heteroscedastic BART via multiplicative
   regression trees. *Journal of Computational and Graphical Statistics*, 29(2), 405–417.
-  https://doi.org/10.1080/10618600.2019.1677243 — Cited in: roadmap.
+  https://doi.org/10.1080/10618600.2019.1677243 — Cited in: roadmap, vignette.
 - Ročková, V. & Saha, E. (2019). On theory for BART. In *Proceedings of the 22nd International Conference on
   Artificial Intelligence and Statistics (AISTATS 2019)*, PMLR 89, 2839–2848.
   https://proceedings.mlr.press/v89/rockova19a.html (no DOI) — Cited in: roadmap.
@@ -182,13 +191,13 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   roadmap (as HOBZ-BART).
 - Sparapani, R. A., Logan, B. R., McCulloch, R. E. & Laud, P. W. (2016). Nonparametric survival analysis using
   Bayesian additive regression trees (BART). *Statistics in Medicine*, 35(16), 2741–2753.
-  https://doi.org/10.1002/sim.6893 — Cited in: roadmap.
+  https://doi.org/10.1002/sim.6893 — Cited in: roadmap, vignette.
 - Sparapani, R. A., Logan, B. R., McCulloch, R. E. & Laud, P. W. (2020). Nonparametric competing risks analysis
   using Bayesian additive regression trees. *Statistical Methods in Medical Research*, 29(1), 57–77.
-  https://doi.org/10.1177/0962280218822140 — Cited in: roadmap.
+  https://doi.org/10.1177/0962280218822140 — Cited in: roadmap, vignette.
 - Sparapani, R. A., Rein, L. E., Tarima, S. S., Jackson, T. A. & Meurer, J. R. (2020). Non-parametric recurrent
   events analysis with BART and an application to the hospital admissions of patients with diabetes.
-  *Biostatistics*, 21(1), 69–85. https://doi.org/10.1093/biostatistics/kxy032 — Cited in: roadmap.
+  *Biostatistics*, 21(1), 69–85. https://doi.org/10.1093/biostatistics/kxy032 — Cited in: roadmap, vignette.
 - Starling, J. E., Murray, J. S., Carvalho, C. M., Bukowski, R. K. & Scott, J. G. (2020). BART with targeted
   smoothing: an analysis of patient-specific stillbirth risk. *Annals of Applied Statistics*, 14(1), 28–50.
   https://doi.org/10.1214/19-AOAS1268 — Cited in: roadmap.

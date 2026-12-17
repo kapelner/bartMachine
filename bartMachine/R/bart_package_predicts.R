@@ -14,7 +14,8 @@
 #'   defaults to what was originally specified in the \code{bart_machine} object.
 #' @param verbose Prints out prediction-related messages. Currently in use only for probability predictions to let the user know which class
 #'   is being predicted. Default is \code{TRUE}.
-#' @param ... Parameters that are ignored.
+#' @param ... Parameters that are ignored. \code{prob_rule_class} and \code{verbose} come after \code{...}, so they must be
+#'   given by their full names (since 1.4.5; other packages' arguments such as \code{prob = TRUE} no longer partially match them).
 #'
 #' @details
 #' \code{predict}, \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}} and
@@ -66,7 +67,9 @@
 #' y_hat_class_conservative = predict(bart_machine, X, type = "class", prob_rule_class = 0.9)
 #' }
 #' @export
-predict.bartMachine = function(object, new_data, type = "prob", prob_rule_class = NULL, verbose = TRUE, ...){
+#prob_rule_class and verbose come after ... so that they are matched only by their full names: other packages pass
+#arguments of their own through predict(), e.g. vivid's prob = TRUE, which would partially match prob_rule_class
+predict.bartMachine = function(object, new_data, type = "prob", ..., prob_rule_class = NULL, verbose = TRUE){
   # Validate arguments
   assert_class(object, "bartMachine")
   assert_data_frame(new_data)

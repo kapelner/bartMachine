@@ -8,9 +8,9 @@
   object,
   new_data,
   type = "prob",
+  ...,
   prob_rule_class = NULL,
-  verbose = TRUE,
-  ...
+  verbose = TRUE
 )
 }
 \arguments{
@@ -24,13 +24,14 @@ return the estimate of \eqn{P(Y = 1)}(the ``positive'' class) or ``class'' which
 class of the object, in the original label, based on if the probability estimate is greater
 than \code{prob_rule_class}. Default is ``prob.''}
 
+\item{...}{Parameters that are ignored. \code{prob_rule_class} and \code{verbose} come after \code{...}, so they must be
+given by their full names (since 1.4.5; other packages' arguments such as \code{prob = TRUE} no longer partially match them).}
+
 \item{prob_rule_class}{The rule to determine when the class estimate is \eqn{Y = 1} (the ``positive'' class) based on the probability estimate. This
 defaults to what was originally specified in the \code{bart_machine} object.}
 
 \item{verbose}{Prints out prediction-related messages. Currently in use only for probability predictions to let the user know which class
 is being predicted. Default is \code{TRUE}.}
-
-\item{...}{Parameters that are ignored.}
 }
 \value{
 If regression, a numeric vector of \code{y_hat}, the best guess as to the response. If classification and \code{type = ``prob''},

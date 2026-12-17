@@ -90,3 +90,17 @@ test_that("bartMachineArr() has class bartMachineArr and builds exactly R models
   expect_equal(predict_bartMachineArr(old, d$X[1:4, ]), predict_bartMachineArr(arr3, d$X[1:4, ]))
   expect_error(predict_bartMachineArr(list(m), d$X[1:4, ]))
 })
+
+test_that("predict() matches prob_rule_class and verbose only by full name, so other packages' arguments pass through", {
+  set.seed(BART_TESTS$seed)
+  X <- data.frame(x1 = runif(80), x2 = runif(80))
+  y <- X$x1 + rnorm(80, sd = 0.1)
+  m <- bartMachine(X, y, num_trees = 5, num_burn_in = 10, num_iterations_after_burn_in = 20, seed = 1, verbose = FALSE)
+  # vivid passes prob = TRUE; before 1.4.5 it partially matched prob_rule_class and failed its check
+  expect_identical(predict(m, X[1:5, ], prob = TRUE), predict(m, X[1:5, ]))
+  yc <- factor(ifelse(X$x1 > 0.5, "a", "b"))
+  mc <- bartMachine(X, yc, num_trees = 5, num_burn_in = 10, num_iterations_after_burn_in = 20, seed = 1, verbose = FALSE)
+  expect_identical(predict(mc, X[1:5, ], type = "class", prob_rule_class = 0.3, verbose = FALSE),
+                   predict(mc, X[1:5, ], type = "class", prob_rule_class = 0.3, verbose = FALSE, prob = TRUE))
+  expect_silent(predict(mc, X[1:5, ], verbose = FALSE))
+})

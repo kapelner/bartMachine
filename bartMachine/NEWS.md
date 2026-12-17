@@ -101,6 +101,9 @@ These results are bit-identical for a fixed seed:
     - `bartMachineArr()` had a misspelled class name and built three models when `R = 1`;
     - interval columns had lost their names;
     - predictions from `impute_missingness_with_rf_impute` models dropped columns.
+    - `predict()` now matches `prob_rule_class` and `verbose` only by their full names (they come after `...`), so
+      arguments other packages pass through it no longer partially match them: vivid's default `vivi()` on a
+      bartMachine regression model failed because its `prob = TRUE` was taken for `prob_rule_class`.
 
 ## Deprecations and bartMachine 2.0.0
 

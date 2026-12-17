@@ -69,4 +69,6 @@ vivid. Each was checked with `R CMD check` against both bartMachine 1.4.4 (curre
 
 As for 1.4.4, most of these packages' own checks do not run bartMachine (examples in `\dontrun`, or tests gated or
 commented out), so every function in them that calls bartMachine should also be run directly under both versions.
+The revdep-check workflow does these direct runs (its "direct" job, `scripts/revdep/direct_checks.R`) and compares
+them in its summary.
 No argument they use was removed in 1.4.5; the deprecated imputation arguments still work, with a warning.

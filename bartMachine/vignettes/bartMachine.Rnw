@@ -7,6 +7,11 @@
 \usepackage[round]{natbib}
 \usepackage[colorlinks,allcolors=blue!50!black]{hyperref}
 \setlength{\emergencystretch}{3em}
+% Figures share their pages with text: see also the [!htb] (no p) of every figure and table.
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\bottomfraction}{0.7}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.85}
 
 % This file is the only source of the vignette. R CMD build makes the PDF from it, and
 % scripts/vignette/build_web_vignette.R makes the web page of the pkgdown site from it.
@@ -17,14 +22,15 @@
 \newcommand{\pkg}[1]{\textbf{#1}}
 \newcommand{\proglang}[1]{\textsf{#1}}
 \newcommand{\code}[1]{\texttt{#1}}
+\renewcommand{\_}{\textunderscore\penalty5000} % long function names can break after an underscore
 \newenvironment{CodeChunk}{}{}
 \DefineVerbatimEnvironment{CodeInput}{Verbatim}{fontsize=\small,fontshape=sl}
 \DefineVerbatimEnvironment{CodeOutput}{Verbatim}{fontsize=\small}
 
 \title{\pkg{bartMachine}: Machine Learning with Bayesian Additive Regression Trees}
-\author{Adam Kapelner\thanks{Department of Mathematics, Queens College, City University of New York,
-  65-30 Kissena Blvd Room 604, Flushing, NY, 11367. E-mail: \href{mailto:kapelner@qc.cuny.edu}{kapelner@qc.cuny.edu}.
-  URL: \url{https://kapelner.com/}} \\ Queens College, City University of New York
+\author{Adam Kapelner\thanks{Department of Statistics and Data Science, The Hebrew University of Jerusalem, Jerusalem, Israel.
+  E-mail: \href{mailto:adam.kapelner@mail.huji.ac.il}{adam.kapelner@mail.huji.ac.il}.
+  URL: \url{https://kapelner.com/}} \\ The Hebrew University of Jerusalem
   \and Justin Bleich \\ The Wharton School of the University of Pennsylvania}
 \date{}
 
@@ -128,6 +134,8 @@
 
 \noindent\textbf{Keywords:} Bayesian, machine learning, statistical learning, non-parametric, \proglang{R}, \proglang{Java}.
 
+\noindent\textbf{How to cite:} To cite \pkg{bartMachine} or this vignette, please cite the original article in the \emph{Journal of Statistical Software}, \citet{bartMachine}, \url{https://doi.org/10.18637/jss.v070.i04}. In \proglang{R}, \code{citation("bartMachine")} gives the reference and its BibTeX entry.
+
 \section{Introduction}
 
 Ensemble-of-trees methods have become popular choices for forecasting in both regression and classification problems. Algorithms such as random forests \citep{Breiman2001} and stochastic gradient boosting \citep{Friedman2002} are two well-established and widely employed procedures. Recent advances in ensemble methods include dynamic trees \citep{Taddy2011} and Bayesian additive regression trees \citep[BART;][]{Chipman2010}, which depart from predecessors in that they rely on an underlying Bayesian probability model rather than a pure algorithm. BART has demonstrated substantial promise in a wide variety of simulations and real world applications such as predicting avalanches on mountain roads \citep{Blattenberger2014}, predicting how transcription factors interact with DNA \citep{Zhou2008} and predicting movie box office revenues \citep{Eliashberg2010}. This paper introduces \pkg{bartMachine} \citep{bartMachine}, a new \proglang{R} \citep{Rlang} package available from the Comprehensive \proglang{R} Archive Network (CRAN) at \url{https://CRAN.R-project.org/package=bartMachine} that significantly expands the capabilities of using BART for data analysis. 
@@ -136,16 +144,16 @@ The goal of \pkg{bartMachine} is to provide a fast, easy-to-use, visualization-r
 
 Additionally, we include a variety of expanded and new features. We implement the ability to save trees in memory and provide convenience functions for prediction on test data as well as the ability to save models across \proglang{R} sessions. We also include plotting functions for both posterior credible and predictive intervals and plots for visually inspecting the convergence of BART's MCMC chain. We expand variable importance exploration to include permutation tests and interaction detection. We implement recently developed features for BART including a formal approach to variable selection and the ability to incorporate prior information for covariates \citep{Bleich2014}. We also implement the strategy found in \citet{Kapelner2013} to incorporate missing data during training and handle missingness during prediction.
 
-Section~\ref{subsec:whats_new} summarizes what has changed since the original publication. In Section~\ref{sec:background}, we provide an overview of BART with a special emphasis on the features that have been extended. In Section~\ref{sec:package} we provide a general introduction to the package, highlighting the novel features. Section~\ref{sec:regression_features} provides step-by-step examples of the regression capabilities and Section~\ref{sec:classification_features} introduces additional step-by-step examples of features unique to classification problems. Section~\ref{sec:calibration} introduces other BART packages and summarizes a study of calibration that compares them. Section~\ref{sec:interoperability} shows how to use \pkg{bartMachine} models with visualization packages. We conclude in Section \ref{sec:discussion}. Appendix~\ref{app:implementation} discusses the details of our algorithm implementation.
+Section~\ref{subsec:whats_new} summarizes what has changed since the original publication. In Section~\ref{sec:background}, we provide an overview of BART with a special emphasis on the features that have been extended. In Section~\ref{sec:package} we provide a general introduction to the package, highlighting the novel features. Section~\ref{sec:regression_features} provides step-by-step examples of the regression capabilities and Section~\ref{sec:classification_features} introduces additional step-by-step examples of features unique to classification problems. Section~\ref{sec:calibration} introduces other BART packages and summarizes a study of calibration that compares them. Section~\ref{sec:interoperability} shows how to use \pkg{bartMachine} models with visualization packages. Section~\ref{sec:roadmap} outlines future plans. We conclude in Section~\ref{sec:discussion}. Appendix~\ref{app:implementation} discusses the details of our algorithm implementation.
 
 
-\subsection{Changes since the original publication}\label{subsec:whats_new}
+\subsection{Changes since the Original Publication}\label{subsec:whats_new}
 
 This vignette was first published as \citet{bartMachine}, describing version 1.2.1. All of the examples below were rerun with version 1.4.5, so their output and figures differ from the published article: partly because of Monte Carlo variation, and partly because of the changes listed here. The package's \code{NEWS.md} file has the full record.
 %
 \begin{itemize}
 \item \textbf{Requirements.} \pkg{bartMachine} 1.4 and later requires \proglang{Java} 21 or later, and the \proglang{Java} options must be set \textit{before} the package is loaded (Section~\ref{subsec:computing_parameters}). The package is now under the MIT license.
-\item \textbf{Speed.} The \proglang{Java} engine has been rewritten for speed and memory (the \proglang{Java} Vector API, \pkg{fastutil} collections, in-place tree proposals, running sums and caches). Prediction, cross-validation and the permutation tests of Sections~\ref{subsec:variable_effects} and \ref{subsec:variable_selection_regression} run in parallel in \proglang{Java}. Prediction can optionally run on a graphics processing unit (GPU) through \pkg{TornadoVM} (Section~\ref{subsec:speed_and_parallelization}).
+\item \textbf{Speed.} The \proglang{Java} engine has been rewritten for speed and memory (the \proglang{Java} Vector API, \pkg{fastutil} collections, in-place tree proposals, running sums and caches). Prediction, cross-validation and the permutation tests of Sections~\ref{subsec:variable_effects} and \ref{subsec:variable_selection_regression} run in parallel in \proglang{Java}. Prediction can optionally run on a graphics processing unit (GPU) through \pkg{TornadoVM} \citep{Fumero2019} (Section~\ref{subsec:gpu}).
 \item \textbf{Several MCMC chains and convergence diagnostics.} The number of chains, \code{num\_chains}, no longer has to equal the number of cores, and chains can start from trees drawn from the prior (\code{dispersed\_starts = TRUE}). The new function \code{bart\_machine\_convergence\_diagnostics} reports the split $\hat{R}$, the bulk and tail effective sample sizes \citep{Vehtari2021} and Geweke's \citeyearpar{Geweke1992} $z$-scores, and \code{print} and \code{summary} show the $\hat{R}$ of $\sigsq$ (Section~\ref{subsec:chains}).
 \item \textbf{Reproducibility.} The \code{seed} argument makes a model reproducible on any number of cores. Each chain has its own random number generator, and normal and gamma variates are drawn directly instead of from tables pre-drawn in \proglang{R} (so seeded results differ from earlier versions; Section~\ref{subsec:reproducibility}).
 \item \textbf{Interaction constraints.} \code{interaction\_constraints} restricts which predictors may interact (Section~\ref{subsec:interaction_constraints}).
@@ -156,7 +164,6 @@ This vignette was first published as \citet{bartMachine}, describing version 1.2
 \item \textbf{Graphics.} All plots use \pkg{ggplot2}.
 \item \textbf{Interoperability.} Visualization packages can read \pkg{bartMachine} models directly (Section~\ref{sec:interoperability}).
 \item \textbf{Renamed function.} The cross-validated variable selection of Section~\ref{subsec:variable_selection_regression} is \code{var\_selection\_by\_permute\_cv}.
-\item \textbf{bartMachine 2.0.0.} Version 1.4.5 is the last release with the \proglang{Java} engine. Version 2.0.0 is planned to replace it with a \proglang{C++} engine that needs neither \proglang{Java}, \pkg{rJava} nor \code{options(java.parameters = ...)}. It cannot read the \proglang{Java} objects of serialized 1.x models, so models to keep should be exported with \code{bart\_machine\_export}. It also ignores \code{use\_xoshiro} and the \code{bartMachine.use\_gpu} option, which 1.4.5 warns about when they are set.
 \end{itemize}
 
 \section{Overview of BART}\label{sec:background}
@@ -175,7 +182,7 @@ BART can be distinguished from other ensemble-of-trees models due to its underly
 
 We provide an overview of the BART priors and likelihood and then discuss how draws from the posterior distribution are made. A more complete exposition can be found in \citet{Chipman2010}. 
 
-\subsection{Priors and likelihood}\label{subsec:prior_likelihood}
+\subsection{Priors and Likelihood}\label{subsec:prior_likelihood}
 
 The prior for the BART model has three components: (1) the tree structure itself, (2) the leaf parameters given the tree structure, and (3) the error variance $\sigsq$ which is independent of the tree structure and leaf parameters
 \beqn 
@@ -199,7 +206,7 @@ Note that the adjustable hyperparameters are $\alpha$, $\beta$, $k$, $\nu$ and $
 
 Along with a set of priors, BART specifies the likelihood of responses in the terminal nodes. They are assumed a priori normal with the mean being the \qu{best guess} in the leaf at the moment (i.e., in the current MCMC iteration) and variance being the best guess of the variance at the moment, $y_\ell \sim \normnot{\mu_\ell}{\sigsq}$.
 
-\subsection{Posterior distribution and prediction} \label{subsec:posterior}
+\subsection{Posterior Distribution and Prediction} \label{subsec:posterior}
 
 A Metropolis-within-Gibbs sampler \citep{Geman1984, Hastings1970} is employed to generate draws from the posterior distribution of $\mathbb{P}(\treeleaft{1}, \ldots, \treeleaft{m}, \sigsq ~|~\y)$. A key feature of this sampler for BART is to employ a form of ``Bayesian backfitting'' \citep{Hastie2000} where the $j$th tree is fit iteratively, holding all other $m-1$ trees constant by exposing only the residual response that remains unfitted: 
 %
@@ -230,7 +237,7 @@ Lines $1,~3,\ldots,~2m-1$ in Equation set~\ref{eq:gibbs_sampler} rely on Metropo
 
 All $2m+1$ steps represent a \textit{single} Gibbs iteration. We have observed that generally no more than 1,000 iterations are needed as ``burn-in'' (the default package setting is 250). See Section~\ref{subsec:assumption_checking} for the use of convergence diagnostics. An additional 1,000 iterations are usually sufficient to serve as draws from the posterior for $f(\x)$. A single predicted value $\hat{f}(\x)$ can be obtained by taking the average of the posterior values and a quantile estimate can be obtained by computing the appropriate quantile of the posterior values. Additional features of the posterior distribution will be discussed in Section~\ref{sec:regression_features}.
 
-\subsection{BART for classification} \label{subsec:probit_bart}
+\subsection{BART for Classification} \label{subsec:probit_bart}
 
 BART can easily be modified to handle classification problems for categorical response variables. In \citet{Chipman2010}, only binary outcomes were explored but recent work has extended BART to the multiclass problem \citep{Kindo2013}. Our implementation handles binary classification and we plan to implement multiclass outcomes in a future release.
 
@@ -255,11 +262,11 @@ Upon obtaining a sufficient number of samples from the posterior, inferences can
 
 
 
-\section[The bartMachine package]{The \pkg{bartMachine} package}\label{sec:package}
+\section[The bartMachine Package]{The \pkg{bartMachine} Package}\label{sec:package}
 
 The package \pkg{bartMachine} provides a novel implementation of Bayesian additive regression trees in \proglang{R}. Our implementation is parallelized at the MCMC iteration level during prediction.  Additionally, the interface with \pkg{rJava} allows for the entire posterior distribution of tree ensembles to persist throughout the \proglang{R} session, allowing for prediction and other calls to the trees without having to re-run the Gibbs sampler. The \pkg{bartMachine} object can be serialized, thereby persisting across \proglang{R} sessions as well (a feature discussed in Section~\ref{subsec:persistence}). Section~\ref{sec:calibration} reports its predictive accuracy on many datasets.
 
-\subsection{Speed improvements and parallelization}\label{subsec:speed_and_parallelization}
+\subsection{Speed Improvements and Parallelization}\label{subsec:speed_and_parallelization}
 
 We make a number of significant speed improvements over a direct implementation of the algorithm. 
 
@@ -323,14 +330,7 @@ lets \code{predict}, \code{calc\_credible\_intervals},
 \code{calc\_prediction\_intervals} and \code{bart\_machine\_get\_posterior}
 on the same data share one evaluation of the posterior, and data passed
 between \proglang{R} and \proglang{Java} as flat arrays. Prediction can
-also run on a GPU through \pkg{TornadoVM}
-(\url{https://tornadovm.readthedocs.io/}) when \pkg{bartMachine} is
-compiled from source against it. On a CUDA, OpenCL or Metal device,
-\code{predict}, \code{bart\_machine\_get\_posterior} and
-\code{calc\_credible\_intervals} for regression on 1,000 or more
-records run on the GPU, and the package falls back to the CPU when no
-device is found. The installation instructions and the \proglang{Java}
-options this needs are in the package's \code{README}. The timings in
+also run on a GPU (Section~\ref{subsec:gpu}). The timings in
 Figure~\ref{fig:time_plots} are from the original article (version 1.2.1) and are kept for the record; current
 versions are considerably faster.
 %
@@ -378,17 +378,17 @@ $\sqrt{L2 / n_{\text{train}}}$.
 %R>     theme(legend.position = "bottom", legend.key.width = unit(2, "lines"))
 %R> fig("speed_full4", speed_plot(times, n / 1000, seconds / 60, "Sample Size (1000's)", "Minutes"), width = 6, height = 6)
 %R> fig("speed_zoomed4", speed_plot(subset(times, n <= 2000), n, seconds, "Sample Size", "Seconds"), width = 6, height = 6)
-\begin{figure}[t!]
+\begin{figure}[!htb]
 \centering
 \begin{subfigure}[c]{.48\textwidth}
                 \centering
-                \includegraphics[width=3.2in]{speed_full4.png}
+                \includegraphics[width=\linewidth]{speed_full4.png}
                 \caption{Large sample sizes}
                 \label{fig:time_plots_large_sample}
         \end{subfigure}
 \begin{subfigure}[c]{.48\textwidth}
                 \centering
-                \includegraphics[width=3.2in]{speed_zoomed4.png}
+                \includegraphics[width=\linewidth]{speed_zoomed4.png}
                 \caption{Small sample sizes}
                 \label{fig:time_plots_small_sample}
         \end{subfigure}
@@ -400,7 +400,7 @@ We first note that Figure~\ref{fig:time_plots_large_sample} demonstrates that th
 
 Figure~\ref{fig:time_plots_small_sample} displays results for smaller sample sizes ($n \leq 2,000$) that are often encountered in practice. We observe the \textit{memcache} enhancement provides about a 10\% speed improvement. Thus, if memory is an issue, it can be turned off with little performance degradation.
 
-\subsection[Missing data in bartMachine]{Missing data in \pkg{bartMachine}}\label{subsec:missing_data}
+\subsection[Missing Data in bartMachine]{Missing Data in \pkg{bartMachine}}\label{subsec:missing_data}
 
 \pkg{bartMachine} implements a native method for incorporating missing data into both model creation and future prediction with test data. The details are given in \citet{Kapelner2013} but we provide a brief summary here.
 
@@ -408,7 +408,7 @@ There are a number of ways to incorporate missingness into tree-based methods (s
 
 Implementing MIA into the BART procedure is straightforward. These new splitting rules are sampled uniformly during the GROW or CHANGE steps. For example, a splitting rule might be \qu{$\x_j < c$ or $\x_j$ is missing.} To account for splitting on missingness itself, we create dummy vectors of length $n$ for each of the $p$ attributes, denoted $\M_1, \ldots, \M_p$, which assume the value 1 when the entry is missing and 0 when the entry is present. The original training matrix is then augmented with these dummies, giving the opportunity to select missingness \textit{itself} when choosing a new splitting rule during the grow or change steps. Note that this can increase the number of predictors by up to a factor of 2. We illustrate building a \pkg{bartMachine} model with missing data in Section~\ref{subsec:incorporating_missing_data}. As described in \citet[][Section 6]{Chipman2010}, BART's run time increases negligibly in the number of covariates and this has been our experience using the augmented training matrix.
 
-\begin{table}[t!]
+\begin{table}[!htb]
 \centering
 \begin{tabular}{ll}
 \hline
@@ -421,7 +421,7 @@ Implementing MIA into the BART procedure is straightforward. These new splitting
 \label{tab:mia}
 \end{table}
 
-\subsection{Variable selection}\label{subsec:variable_selection}
+\subsection{Variable Selection}\label{subsec:variable_selection}
 
 Our package also implements the variable selection procedures developed in \citet{Bleich2014}, which are best applied to data problems where the number of covariates influencing the response is small relative to the total number of covariates. We give a brief summary of the procedures here. 
 
@@ -440,11 +440,11 @@ Our package also implements the variable selection procedures developed in \cite
 %
 The Local procedure is the least stringent in terms of selection and the Global Max procedure the most. The Global SE procedure is a compromise, but behaves more similarly to the Global Max. \citet{Bleich2014} demonstrate that the best procedure depends on the underlying sparsity of the problem, which is often unknown. Therefore, the authors include an additional procedure that chooses the best of these thresholds via cross-validation and this method is also implemented in \pkg{bartMachine}.  As highlighted in \citet{Bleich2014}, this method performs favorably compared to variable selection using random forests' \qu{importance scores}, which rely on the reduction in out-of-bag forecasting accuracy that occurs from shuffling the values for a particular predictor and dropping the out-of-bag observations down each tree.  Examples of these procedures for variable selection are provided in Section~\ref{subsec:variable_selection_regression}.
 
-\section[bartMachine package features for regression]{\pkg{bartMachine} package features for regression}\label{sec:regression_features}
+\section[bartMachine Package Features for Regression]{\pkg{bartMachine} Package Features for Regression}\label{sec:regression_features}
 
 We illustrate the package features by using both real and simulated data, focusing first on regression problems.
 
-\subsection{Computing parameters}\label{subsec:computing_parameters}
+\subsection{Computing Parameters}\label{subsec:computing_parameters}
 
 We first set some computing parameters. In this exploration, we allow
 up to 20GB of RAM for the \proglang{Java} heap\footnote{Note that the maximum
@@ -453,14 +453,13 @@ up to 20GB of RAM for the \proglang{Java} heap\footnote{Note that the maximum
   \proglang{Java} Virtual Machine can be initiated per \proglang{R} session), but
   the number of cores can be respecified at any time.} and we set the
 number of computing cores available for use to 4. Since version 1.4,
-the option \code{--add-modules=jdk.incubator.vector} is also required,
+the option \code{-{}-add-modules=jdk.incubator.vector} is also required,
 and \code{-XX:+UseZGC} (a low-pause garbage collector) is recommended.
 These options must be set \textit{before} the package is loaded;
 without the vector module, building a model fails with an error such as
 \code{java.lang.NoClassDefFoundError: jdk/incubator/vector/Vector}. On
 loading, \proglang{Java} prints the warning \qu{Using incubator modules:
-jdk.incubator.vector}, which can be ignored. (bartMachine 2.0.0 will not
-need these options.)
+jdk.incubator.vector}, which can be ignored.
 %
 \begin{CodeChunk}
 \begin{CodeInput}
@@ -528,7 +527,7 @@ R> X <- automobile; X$log_price <- NULL
 \end{CodeInput}
 \end{CodeChunk}
 %
-\subsection{Model building}\label{subsec:model_building}
+\subsection{Model Building}\label{subsec:model_building}
 We are now ready to construct a \pkg{bartMachine} model. The default
 hyperparameters generally follow the recommendations of
 \citet{Chipman2010} and provide a ready-to-use algorithm for many data
@@ -688,7 +687,7 @@ the package.
 %R>   auto_bm <- bartMachine(auto_X, auto_y, seed = 1, verbose = FALSE)
 %R>   rmse_by_num_trees(auto_bm, num_replicates = 20)
 %R> })
-\begin{figure}[t!]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=3.5in]{rmse_num_trees_5.png}
 \caption{Out-of-sample predictive performance by number of trees.}
@@ -776,7 +775,7 @@ R> predict(bart_machine_cv, X[1:7, ])
 \texttt{bart\_predict\_for\_test\_data} that will predict and return
 out-of-sample error metrics when the test outcomes are known.
 
-\subsection{Assumption checking}\label{subsec:assumption_checking}
+\subsection{Assumption Checking}\label{subsec:assumption_checking}
 
 The package includes features that assess the plausibility of the BART
 model assumptions. Checking the mean-centeredness of the noise is
@@ -837,7 +836,7 @@ other arguments are passed to \code{bartMachine}.
 %R>   print(checks$hetero_plot, vp = grid::viewport(layout.pos.row = 2, layout.pos.col = 1))
 %R>   invisible()
 %R> }, width = 5.4, height = 8)
-\begin{figure}[t!]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=0.5\textwidth]{bart_normality_heteroskedasticity_5.png}
 \caption{Test of normality of errors using QQ-plot and the Shapiro-Wilk test (top), residual plot to assess heteroskedasticity (bottom).}
@@ -862,7 +861,7 @@ complemented by numerical diagnostics that compare several chains;
 these are the subject of Section~\ref{subsec:chains}.
 
 %R> fig("convergence_diagnostics_5", invisible(plot_convergence_diagnostics(auto_cv)), width = 12, height = 8.4)
-\begin{figure}[t!]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=0.98\textwidth]{convergence_diagnostics_5.png}
 \caption{Convergence diagnostics for the cross-validated
@@ -887,7 +886,7 @@ these are the subject of Section~\ref{subsec:chains}.
 \end{figure}
 
 
-\subsection{Multiple chains and convergence diagnostics}\label{subsec:chains}
+\subsection{Multiple Chains and Convergence Diagnostics}\label{subsec:chains}
 
 Version 1.4.5 decouples the number of MCMC chains from the number of
 cores and adds numerical convergence diagnostics. The argument
@@ -1009,7 +1008,7 @@ $\hat{R}$ exceeds the threshold, which is convenient in scripts.
 %R>   bm_chains <- bartMachine(friedman[, -1], friedman$y, num_chains = 4, dispersed_starts = TRUE, seed = 1, verbose = FALSE)
 %R>   invisible(plot_convergence_diagnostics(bm_chains))
 %R> }, width = 12, height = 8.4)
-\begin{figure}[t!]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=0.98\textwidth]{convergence_diagnostics_chains_5.png}
 \caption{Convergence diagnostics (as in
@@ -1020,9 +1019,8 @@ $\hat{R}$ exceeds the threshold, which is convenient in scripts.
 \label{fig:convergence_diagnostics_chains}
 \end{figure}
 
-\pagebreak
 
-\subsection{Credible intervals and prediction intervals}\label{subsec:credible_and_prediction_intervals}
+\subsection{Credible Intervals and Prediction Intervals}\label{subsec:credible_and_prediction_intervals}
 
 An advantage of BART is that if we believe the priors and model
 assumptions, the Bayesian probability model and corresponding
@@ -1091,17 +1089,17 @@ $f(\x)$, from which any posterior summary can be computed.
 %R>   p <- plot_y_vs_yhat(bm_intervals, X_test, y_test, prediction_intervals = TRUE, verbose = FALSE)
 %R>   relabel(p, "Actual y")
 %R> })
-\begin{figure}[t!]
+\begin{figure}[!htb]
 \centering
-\begin{subfigure}[c]{\textwidth}
+\begin{subfigure}[t]{0.48\textwidth}
                 \centering
-                \includegraphics[width=3.5in]{plot_y_vs_y_hat_cred_ints_5.png}
+                \includegraphics[width=\linewidth]{plot_y_vs_y_hat_cred_ints_5.png}
                 \caption{Credible intervals for $f(\x)$: 98.0\% empirical coverage, average width 3.54}
                 \label{fig:plot_y_vs_y_hat_with_credible_intervals}
-        \end{subfigure}\\
-\begin{subfigure}[c]{\textwidth}
+        \end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\textwidth}
                 \centering
-                \includegraphics[width=3.5in]{plot_y_vs_y_hat_pred_ints_5.png}
+                \includegraphics[width=\linewidth]{plot_y_vs_y_hat_pred_ints_5.png}
                 \caption{Prediction intervals for $y$: 97.0\% empirical coverage, average width 5.67}
                 \label{fig:plot_y_vs_y_hat_with_prediction_intervals}
         \end{subfigure}
@@ -1159,7 +1157,7 @@ chains do not need several cores, although they run faster on them. With
 one chain, prediction intervals also covered somewhat too little (92\% and
 94\%, against 96\% and 97\% with four chains).
 
-\subsection{Variable importance}\label{subsec:variable_importance}
+\subsection{Variable Importance}\label{subsec:variable_importance}
 
 After a \pkg{bartMachine} model is built, it is natural to ask the
 question: which variables are most important? This is assessed by
@@ -1179,7 +1177,7 @@ R> investigate_var_importance(bart_machine_cv, num_replicates_for_avg = 20)
 %
 %R> fig("var_imp_automobile_cc_5", invisible(investigate_var_importance(auto_cv, num_replicates_for_avg = 20)),
 %R>   width = 10, height = 5)
-\begin{figure}[t!]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=5.9in]{var_imp_automobile_cc_5.png}
 \caption{Average variable inclusion proportions in the cross-validated
@@ -1223,7 +1221,7 @@ Section~\ref{subsec:variable_selection}, examples are provided in
 Section~\ref{subsec:variable_selection_regression} but for full
 treatment of this feature, please see \citet{Bleich2014}.
 
-\subsection{Variable effects}\label{subsec:variable_effects}
+\subsection{Variable Effects}\label{subsec:variable_effects}
 
 It is also natural to ask: does $\x_j$ affect the response,
 controlling for other variables in the model? This is roughly
@@ -1294,29 +1292,29 @@ permutations run in parallel in \proglang{Java}.
 %R> cov_test_fig("cov_test_top_10_5", c("width", "curb_weight", "city_mpg", "length", "horsepower", "body_style",
 %R>   "engine_size", "highway_mpg", "peak_rpm", "normalized_losses"))
 %R> cov_test_fig("cov_test_omnibus_5")
-\begin{figure}[t!]
+\begin{figure}[!htb]
 \centering
 \begin{subfigure}[c]{0.48\textwidth}
                 \centering
-                \includegraphics[width=3.2in]{cov_test_width_5.png}
+                \includegraphics[width=\linewidth]{cov_test_width_5.png}
                 \caption{\texttt{width}}
                 \label{fig:cov_test_width}
         \end{subfigure}~~
 \begin{subfigure}[c]{0.48\textwidth}
                 \centering
-                \includegraphics[width=3.2in]{cov_test_body_style_5.png}
+                \includegraphics[width=\linewidth]{cov_test_body_style_5.png}
                 \caption{\texttt{body style}}
                 \label{fig:cov_test_body_style}
         \end{subfigure}\\
 \begin{subfigure}[b]{0.48\textwidth}
                 \centering
-                \includegraphics[width=3.2in]{cov_test_top_10_5.png}
+                \includegraphics[width=\linewidth]{cov_test_top_10_5.png}
                 \caption{The 10 most split-on variables}
                 \label{fig:cov_test_top_10}
         \end{subfigure}~~
 \begin{subfigure}[b]{0.48\textwidth}
                 \centering
-                \includegraphics[width=3.2in]{cov_test_omnibus_5.png}
+                \includegraphics[width=\linewidth]{cov_test_omnibus_5.png}
                 \caption{All covariates}
                 \label{fig:cov_test_omnibus}
         \end{subfigure}
@@ -1340,7 +1338,7 @@ R> cov_importance_test(bart_machine_cv)
 \end{CodeInput}
 \end{CodeChunk}
 
-\subsection{Partial dependence}\label{subsec:partial_dependence}
+\subsection{Partial Dependence}\label{subsec:partial_dependence}
 
 A data analyst may also be interested in understanding how $\x_j$
 affects the response on average, after controlling for other
@@ -1360,17 +1358,17 @@ Equation~\ref{eq:true_pdp} by computing
 %
 %R> fig("pdp_horsepower_5", invisible(pd_plot(auto_cv, j = "horsepower")))
 %R> fig("pdp_stroke_5", invisible(pd_plot(auto_cv, j = "stroke")))
-\begin{figure}[t!]
+\begin{figure}[!htb]
 \centering
 \begin{subfigure}[c]{0.48\textwidth}
                 \centering
-                \includegraphics[width=3.2in]{pdp_horsepower_5.png}
+                \includegraphics[width=\linewidth]{pdp_horsepower_5.png}
                 \caption{\texttt{horsepower}}
                 \label{fig:pdp_horsepower}
         \end{subfigure}~~
 \begin{subfigure}[c]{0.48\textwidth}
                 \centering
-                \includegraphics[width=3.2in]{pdp_stroke_5.png}
+                \includegraphics[width=\linewidth]{pdp_stroke_5.png}
                 \caption{\texttt{stroke}}
                 \label{fig:pdp_stroke}
         \end{subfigure}
@@ -1418,7 +1416,7 @@ each posterior draw) for use in custom plots. For large data sets, the
 argument \code{prop\_data} computes the PDP from a random share of the
 observations.
 
-\subsection{Incorporating missing data}\label{subsec:incorporating_missing_data}
+\subsection{Incorporating Missing Data}\label{subsec:incorporating_missing_data}
 
 The procedure for incorporating missing data was introduced in
 Section~\ref{subsec:missing_data}. We now build a \pkg{bartMachine}
@@ -1524,11 +1522,11 @@ R> round(calc_credible_intervals(bart_machine, x_star, ci_conf = 0.95), 2)
 
 The arguments \code{replace\_missing\_data\_with\_x\_j\_bar} and
 \code{impute\_missingness\_with\_rf\_impute}, which impute missing values
-before the model is built, are deprecated and will be removed in 2.0.0.
+before the model is built, are deprecated.
 Use \code{use\_missing\_data = TRUE} as above, or impute the data before
 calling \code{bartMachine}.
 
-\subsection{Variable selection}\label{subsec:variable_selection_regression}
+\subsection{Variable Selection}\label{subsec:variable_selection_regression}
 
 %R> fig("var_selection_plot_5", {
 %R>   auto_all_X <- automobile; auto_all_X$log_price <- NULL
@@ -1537,7 +1535,7 @@ calling \code{bartMachine}.
 %R>   print(vs[c("important_vars_local_names", "important_vars_global_max_names", "important_vars_global_se_names")])
 %R>   invisible()
 %R> }, width = 10, height = 8)
-\begin{figure}[p!]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=5.6in]{var_selection_plot_5.png}
 \caption{Visualization of the three variable selection procedures
@@ -1632,7 +1630,7 @@ responses run in parallel in \proglang{Java} and use the model's
 settings and its prior on $\sigsq$; with a \code{seed}, the selection
 is reproducible.
 
-\subsection{Informed prior information on covariates}\label{subsec:cov_prior}
+\subsection{Informed Prior Information on Covariates}\label{subsec:cov_prior}
 
 \citet{Bleich2014} propose a method for incorporating informed prior
 information about the predictors into the BART model. This can be
@@ -1721,7 +1719,7 @@ Note that by default the prior vector down-weights the indicator
 variables that result from dummifying factors so that the total set of
 dummy variables has the same weight as a continuous covariate.
 
-\subsection{Interaction effect detection}\label{subsec:interaction_detection}
+\subsection{Interaction Effect Detection}\label{subsec:interaction_detection}
 
 In Section~\ref{subsec:variable_importance}, we explored using
 variable inclusion proportions to understand the relative influences
@@ -1778,7 +1776,7 @@ frame, in decreasing order. Interactions with
 uncertainty estimates from the posterior draws can also be computed
 and plotted (Section~\ref{sec:interoperability}).
 
-\subsection{Interaction constraints}\label{subsec:interaction_constraints}
+\subsection{Interaction Constraints}\label{subsec:interaction_constraints}
 
 Since version 1.2.7, the argument \code{interaction\_constraints}
 restricts which predictors may interact. It is a list of groups of
@@ -1823,7 +1821,7 @@ does.
 %R>   bm_friedman <- bartMachine(friedman[, -1], friedman$y, seed = 1, verbose = FALSE)
 %R>   invisible(interaction_investigator(bm_friedman, num_replicates_for_avg = 25, num_var_plot = 10, bottom_margin = 5))
 %R> }, width = 10, height = 5)
-\begin{figure}[t!]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=\textwidth]{friedman_function_interactions_5.png}
 \caption{The top 10 average variable interaction counts (termed
@@ -1833,7 +1831,7 @@ does.
 \label{fig:friedman_function_interactions}
 \end{figure}
 
-\subsection{Split values from a grid}\label{subsec:num_cuts}
+\subsection{Split Values from a Grid}\label{subsec:num_cuts}
 
 By default, the split value of a rule is drawn uniformly from the
 distinct values of the predictor in the node. With \code{num\_cuts}
@@ -1876,7 +1874,7 @@ error was 3\% \textit{higher} with the grid. For predictors without heavy
 tails we found the grid neutral or slightly worse, so it is not the
 default.
 
-\subsection{Averaging several models}\label{subsec:bart_arrays}
+\subsection{Averaging Several Models}\label{subsec:bart_arrays}
 
 The Gibbs sampler can spend a long time near one mode of the posterior
 of the sum of trees, so models built on the same data can differ
@@ -1903,9 +1901,9 @@ R> sqrt(mean((y_hat_arr - ytest)^2))
 (Section~\ref{subsec:interaction_constraints}), at ten times the cost.
 
 
-\subsection[bartMachine model persistence across R
-sessions]{\pkg{bartMachine} model persistence across \proglang{R}
-  sessions}\label{subsec:persistence}
+\subsection[bartMachine Model Persistence across R
+Sessions]{\pkg{bartMachine} Model Persistence across \proglang{R}
+  Sessions}\label{subsec:persistence}
 
 A convenient feature of \pkg{bartMachine} is its ability to
 \qu{serialize} the model. Serialization allows the user to construct
@@ -1989,12 +1987,10 @@ R> saveRDS(bart_machine_upgrade(old_model), "model_1.4.5.rds")
 \end{CodeChunk}
 %
 \textbf{Exporting models.} Serialized models hold \proglang{Java}
-objects, which bartMachine 2.0.0 (with its \proglang{C++} engine) will
-not be able to read. The function \code{bart\_machine\_export} writes a
+objects, which only \pkg{bartMachine} can read. The function \code{bart\_machine\_export} writes a
 model to a portable \code{.rds} file of plain \proglang{R} objects
 (no \proglang{Java} references), which can be read with
-\code{readRDS} without \pkg{bartMachine} and which 2.0.0 is planned to
-import:
+\code{readRDS} without \pkg{bartMachine}:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
@@ -2078,13 +2074,170 @@ normal and gamma variates are drawn directly from each chain's
 generator instead of from tables drawn in \proglang{R} before the
 build, so results for a given seed differ from those of earlier
 versions. (The argument \code{num\_rand\_samps\_in\_library}, which set
-the size of those tables, is ignored and will be removed in 2.0.0.)
+the size of those tables, is deprecated and ignored.)
 
-\pagebreak
+\subsection{Prediction on a GPU}\label{subsec:gpu}
 
-\section[bartMachine package features for
-classification]{\pkg{bartMachine} package features for
-  classification}\label{sec:classification_features}
+Prediction passes every record down every tree of every posterior draw,
+which suits a graphics processing unit (GPU). \pkg{bartMachine} can run
+it on one through \pkg{TornadoVM} \citep{Fumero2019, TornadoVM}, which
+compiles \proglang{Java} code for GPUs while the program runs. This is
+optional and takes some setup. Building a model always runs on the CPU, for
+the reasons given in Section~\ref{subsubsec:gpu_training}.
+
+\subsubsection{Installation}
+
+\begin{enumerate}[1.]
+\item Install a \proglang{Java} 21 development kit, the driver of the GPU and \pkg{TornadoVM} for \proglang{Java} 21, with the backend of the device: PTX for NVIDIA devices, OpenCL for AMD, Intel and others, SPIR-V for Intel, or Metal for Apple (experimental).
+\item Set the environment variable \code{TORNADO\_SDK} to the directory of \pkg{TornadoVM}, both where \pkg{bartMachine} is compiled and where \proglang{R} is started.
+\item Get the source code of \pkg{bartMachine} from its repository and compile it with \code{ant clean}. The line \qu{TornadoVM detected at: \ldots} in the output confirms that the GPU code is included; without it, the build has only the CPU code.
+\item Install the result with \code{R CMD INSTALL bartMachine}.
+\end{enumerate}
+%
+The \code{README} of the package has more detail on each step.
+
+\subsubsection{Java Options}
+
+\pkg{TornadoVM} needs many \proglang{Java} options, which depend on its
+version and backend. Its installation lists them in the file
+\code{tornado-argfile}. The following code reads that file and must run in
+a new \proglang{R} session, before the package is loaded:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> argfile <- file.path(Sys.getenv("TORNADO_SDK"), "tornado-argfile")
+R> flags <- trimws(readLines(argfile))
+R> flags <- flags[grepl("^-", flags) &
++    !grepl("^-server|UseParallelGC|UseZGC|^-Xm", flags)]
+R> flags <- sub("^(--[a-z-]+) ", "\\1=", flags)
+R> bart_jar <- system.file("java", "bart_java.jar", package = "bartMachine")
+R> deps <- system.file("java", c("fastutil-core-8.5.18.jar",
++    "commons-math-2.1.jar"), package = "bartMachineJARs")
+R> agent <- paste0("-javaagent:", bart_jar, "=",
++    paste(deps, collapse = .Platform$path.sep))
+R> options(java.parameters = c("-Xmx8g",
++    "--add-modules=jdk.incubator.vector", flags, agent))
+R> library("bartMachine")
+\end{CodeInput}
+\end{CodeChunk}
+%
+\noindent The first lines drop the options that \proglang{R} cannot pass on
+or that set the memory, and write the others in the form that
+\proglang{R} needs (\code{-{}-option=value}). The option
+\code{-javaagent} lets \pkg{TornadoVM} find the classes of
+\pkg{bartMachine} and of the libraries that it uses.
+
+\subsubsection{Checking That the GPU Is Found}
+
+If anything is missing, \pkg{bartMachine} uses the CPU without an error or
+a message, so check that it found the device:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> rJava::.jfield("bartMachine.GpuPredictorBridge", "Z", "GPU_AVAILABLE")
+\end{CodeInput}
+\begin{CodeOutput}
+[1] TRUE
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent If this is \code{FALSE}, the usual causes are that
+\pkg{bartMachine} was compiled without \pkg{TornadoVM}, that the
+\proglang{Java} options were set after \proglang{Java} had started (any
+package that uses \pkg{rJava} starts it), or that the driver of the device
+is missing. The command \code{tornado -{}-devices} lists the devices that
+\pkg{TornadoVM} itself finds.
+
+\subsubsection{Running Predictions}
+
+The usual functions then use the GPU, for regression and for
+classification and with missing data:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(1)
+R> X_new <- data.frame(matrix(runif(50000 * 10), ncol = 10))
+R> bart_machine <- bartMachine(X, y, num_chains = 4, seed = 1)
+R> y_hat <- predict(bart_machine, X_new)
+R> ci <- calc_credible_intervals(bart_machine, X_new)
+\end{CodeInput}
+\end{CodeChunk}
+%
+\noindent To make good use of it:
+%
+\begin{itemize}
+\item Predict many records in one call. The GPU is used only for 1,000 or more records, as the cost of moving the data outweighs the gain for fewer.
+\item Ask only for what is needed. \code{predict} and \code{calc\_credible\_intervals} return a few numbers per record, whereas \code{bart\_machine\_get\_posterior} copies every posterior draw back from the GPU. It uses the CPU if there are more than 200 million draws in total (records times posterior draws), so split such data into batches.
+\item Do not expect a gain for prediction intervals: \code{calc\_prediction\_intervals} always runs on the CPU.
+\end{itemize}
+
+We compared the results of the GPU and the CPU for models of 50 trees and
+1,000 posterior draws and 5,000 new records, on an NVIDIA Quadro T2000 with
+\pkg{TornadoVM} 4.0.2. The largest difference was about $10^{-13}$ for
+regression, with and without missing data, and $10^{-7}$ for the
+probabilities of classification, for which the GPU code uses an
+approximation of the normal distribution function.
+
+\subsubsection{Turning It Off}
+
+The following option makes models use the CPU only. It is read when a
+model is built, so set it before building the model; it does not change
+existing models:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> options(bartMachine.use_gpu = FALSE)
+\end{CodeInput}
+\end{CodeChunk}
+
+\subsubsection{Speed}
+
+Table~\ref{tab:gpu} shows the speedups reported for version 1.4.2 in the
+package's \code{NEWS.md} and \code{README}. They were not measured again
+for this vignette, and they are from a laptop GPU, so other devices can
+differ a lot.
+
+\begin{table}[!htb]
+\centering
+\begin{tabular}{lrr}
+\hline
+ & \multicolumn{2}{c}{Times faster than the CPU} \\
+Function & Regression & Classification \\
+\hline
+\code{predict} & $15.2\times$ & $19.9\times$ \\
+\code{calc\_credible\_intervals} & $4.1\times$ & $4.8\times$ \\
+\code{bart\_machine\_get\_posterior} & $2.2\times$ & $2.4\times$ \\
+\hline
+\end{tabular}
+\caption{How many times faster prediction is on a GPU (NVIDIA Quadro T2000) than on a CPU (Intel Core i7, 12 threads): the CPU time divided by the GPU time, so $15.2\times$ means that the GPU took 1/15.2 of the time. As reported for \pkg{bartMachine} 1.4.2: 50,000 records, 50 trees and 1,000 posterior draws.}
+\label{tab:gpu}
+\end{table}
+
+\subsubsection{Why Building a Model Does Not Use the GPU}\label{subsubsec:gpu_training}
+
+A GPU is fast when it does a large amount of identical, independent work
+at once. Prediction is such work, since every record passes down every
+tree independently of the others. The Gibbs sampler that builds the model
+is not. It updates one tree at a time, and each update needs the
+residuals left by the update before it (Section~\ref{subsec:posterior}),
+so the updates of a chain cannot run at the same time. Each update is also
+small: it proposes a change at a single node and then draws the leaf values
+and updates the residuals, a few passes over the data. On one core of the machine used here, building a
+model of 50 trees took about 4 microseconds per tree update for $n = 500$,
+33 for $n = 5{,}000$ and 350 for $n = 50{,}000$. Starting a computation on
+a GPU and moving its data there and back typically takes tens of
+microseconds, which would be repeated for each of the 62,500 updates of a
+default model, so for most data sets a GPU would make building slower.
+What does run in parallel is whole chains, and a CPU with several cores is
+well suited to that (Section~\ref{subsec:chains}). For very large $n$ a GPU
+can help, but only with a sampler designed for it: \citet{Petrillo2024}
+keeps the data on the GPU and restructures the trees and the updates, and
+reports large gains on large data sets. \pkg{bartMachine} does not do this.
+
+
+\section[bartMachine Package Features for
+Classification]{\pkg{bartMachine} Package Features for
+  Classification}\label{sec:classification_features}
 
 In this section we highlight the features that differ from
 \pkg{bartMachine} for regression when the response is dichotomous and
@@ -2281,7 +2434,7 @@ predictors ($p = 0.07$).
 %R> pima_cv <- bartMachineCV(data.frame(Pima.te[, -8]), Pima.te[, 8], seed = 1, verbose = FALSE)
 %
 %R> fig("covariate_test_age_5", cat("age p =", cov_importance_test(pima_cv, covariates = "age")$pval, "\n"))
-\begin{figure}[t!]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=3.9in]{covariate_test_age_5.png}
 \caption{Test of covariate importance for predictor \texttt{age} on whether or not the subject will contract \texttt{Diabetes}.}
@@ -2305,7 +2458,7 @@ the target level is ``No'', the probit plotted is that of not having
 diabetes, which decreases with glucose.)
 
 %R> fig("glucose_partial_dependence_5", invisible(pd_plot(pima_cv, j = "glu")))
-\begin{figure}[t!]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=3.4in]{glucose_partial_dependence_5.png}
 \caption{PDP for predictor \texttt{glu} on the probit scale of the target level ``No'', with 95\% credible bands.}
@@ -2335,7 +2488,7 @@ the responses and those that explicitly depend on RMSE as an error
 metric. \code{bart\_machine\_get\_posterior} returns the posterior draws
 of the probabilities.
 
-\section{Calibration and other packages}\label{sec:calibration}
+\section{Calibration and Other Packages}\label{sec:calibration}
 
 A Bayesian model should be accurate and its intervals should cover at
 their stated rate. The \texttt{calibration} folder of the package's
@@ -2343,7 +2496,7 @@ their stated rate. The \texttt{calibration} folder of the package's
 \pkg{bartMachine} with other packages. This section introduces those
 packages and summarizes the most recent full run, of December 16, 2026.
 
-\subsection{The packages compared}\label{subsec:other_packages}
+\subsection{The Packages Compared}\label{subsec:other_packages}
 
 The study fits five other general-purpose \proglang{R} packages that
 implement the model of \citet{Chipman2010}:
@@ -2391,11 +2544,11 @@ of the noise is not constant, a single $\sigsq$ cannot be right
 everywhere: at $n = 1{,}000$ the intervals covered 99.8\% where the noise
 was low and 85.4\% where it was high, although 93.6\% overall.
 %
-\begin{table}[t!]
+\begin{table}[!htb]
 \centering
 \small
 \setlength{\tabcolsep}{3pt}
-\begin{tabular}{lrrrrrr}
+\begin{tabular}{@{}lrrrrrr@{}}
 \hline
  & \pkg{bartMachine} & \pkg{BayesTree} & \pkg{BART} & \pkg{dbarts} & \pkg{stochtree} & \pkg{flexBART} \\
 \hline
@@ -2457,7 +2610,7 @@ default grid of \code{bartMachineCV} for classification. The full tables
 are in \texttt{calibration/REPORT.md} in the repository, and the study is
 rerun every month.
 
-\section{Interoperability with other packages}\label{sec:interoperability}
+\section{Interoperability with Other Packages}\label{sec:interoperability}
 
 A \pkg{bartMachine} model keeps its whole posterior: every tree of every
 kept MCMC iteration, and the $\sigsq$ draws. Besides the functions of
@@ -2511,7 +2664,7 @@ R> bm <- bartMachine(X, y, num_trees = 20, num_burn_in = 200,
 \end{CodeInput}
 \end{CodeChunk}
 
-\subsection[Visualizing the trees with bartMan]{Visualizing the trees with \pkg{bartMan}}\label{subsec:bartman}
+\subsection[Visualizing the Trees with bartMan]{Visualizing the Trees with \pkg{bartMan}}\label{subsec:bartman}
 
 \pkg{bartMan} \citep{bartMan} implements the visualizations of
 \citet{Inglis2024}: plots of the trees themselves and of variable
@@ -2613,7 +2766,7 @@ variation over the draws).
 %R> delayedAssign("bm_trees", extractTreeData(model = bm, data = bm_X)) # takes minutes, so only when needed
 %
 %R> fig("bartman_trees_5", print(plotTrees(bm_trees, iter = 300)), width = 9, height = 6)
-\begin{figure}[t!]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=0.85\textwidth]{bartman_trees_5.png}
 \caption{The 20 trees of the last posterior draw of the model, plotted
@@ -2625,7 +2778,7 @@ variation over the draws).
 %R> fig("bartman_vimp_5", print(vimpPlot(bm_trees, plotType = "point")), width = 6, height = 4)
 %R> fig("bartman_vivi_5", print(viviBartPlot(viviBartMatrix(bm_trees, type = "vsup", metric = "propMean"))),
 %R>   width = 7, height = 5)
-\begin{figure}[t!]
+\begin{figure}[!htb]
 \centering
 \begin{subfigure}[c]{0.48\textwidth}
                 \centering
@@ -2648,7 +2801,7 @@ variation over the draws).
 \label{fig:bartman}
 \end{figure}
 
-\subsection[Shapley values with bartXViz]{Shapley values with \pkg{bartXViz}}\label{subsec:bartxviz}
+\subsection[Shapley Values with bartXViz]{Shapley Values with \pkg{bartXViz}}\label{subsec:bartxviz}
 
 \pkg{bartXViz} \citep{bartXViz} computes Shapley values for each
 posterior draw of a BART model, so that each predictor's contribution
@@ -2685,7 +2838,7 @@ predictions.
 %R>   shap <- Explain(bm, X = bm_X, pred_wrapper = pfun)
 %R>   invisible(plot(shap, average = "obs"))
 %R> }, width = 5, height = 4)
-\begin{figure}[t!]
+\begin{figure}[!htb]
 \centering
 \includegraphics[width=0.5\textwidth]{bartxviz_shap_5.png}
 \caption{Mean absolute Shapley values from \pkg{bartXViz} for the
@@ -2699,6 +2852,82 @@ For classification models, two limitations of these packages (as of
 model's predicted class labels instead of its probabilities, and the
 ROC and precision-recall summaries of \pkg{bartMan} are computed from
 hard class labels.
+
+\section{Roadmap}\label{sec:roadmap}
+
+This section outlines what we plan to add to \pkg{bartMachine}. The
+versions and their order are a plan and may change; the file
+\code{ROADMAP.md} in the repository of the package has the details and the
+current state. New models will be optional: unless they are turned on, the
+package will keep fitting the model described in this article.
+
+\textbf{A new engine (2.0.0 and 2.1.0).} Version 2.0.0 replaces the
+\proglang{Java} engine with one in \proglang{C++}, so that neither
+\proglang{Java} nor its options are needed, and 2.1.0 moves most of the
+\proglang{R} code into it as well. The functions described here stay the
+same. Two things will be lost. GPU prediction
+(Section~\ref{subsec:gpu}) is removed until it returns in version 3.1.0,
+as described below. Serialized models of version 1.x cannot be
+read, so models to keep should be saved with \code{bart\_machine\_export}
+(Section~\ref{subsec:persistence}), from which 2.0.0 is planned to import
+them.
+
+\textbf{More types of responses and questions (2.2.0 and 2.3.0).} Several
+extensions can be built on the models that exist today:
+%
+\begin{itemize}
+\item causal effects of a treatment, with credible intervals for average and individual effects \citep{Hill2011};
+\item classification with more than two classes \citep{Kindo2013};
+\item survival times in discrete time \citep{Sparapani2016}, competing risks \citep{Sparapani2020risks} and recurrent events \citep{Sparapani2020events};
+\item responses with many zeros, by combining a model for whether the response is zero with one for its size \citep{Linero2020}.
+\end{itemize}
+%
+Others need additions to the sampler: ordinal responses
+\citep{Alam2025}, censored survival times on a continuous scale, and a
+linear part with random effects for grouped data next to the trees.
+
+\textbf{Better priors and less tuning (2.2.0 and 2.3.0).} A sparse
+Dirichlet prior on the split variables \citep{Linero2018} is meant for data
+with many irrelevant predictors. Hyperparameters such as $k$ will be
+sampled along with the trees instead of chosen by cross-validation. In a
+prototype, sampling the variance of the leaf values lowered the Brier score
+by a median of 20\% on the six real classification data sets we tried.
+\code{bartMachineCV} will get search methods that need fewer models than a
+grid.
+
+\textbf{Samplers that mix better (2.4.0).} BART chains mix slowly
+(Section~\ref{subsec:chains}). We plan to start chains from trees grown
+recursively from the root \citep{He2019, He2023}, to add proposals that rotate
+a tree or perturb its split rules \citep{Pratola2016}, and, if that is not
+enough, to propose whole trees by particle Gibbs
+\citep{Lakshminarayanan2015}.
+
+\textbf{Models with a second set of trees (2.5.0).} Heteroskedastic BART
+\citep{Pratola2020} models the variance of the noise by its own trees. It
+addresses the main weakness that we found in the coverage of the prediction
+intervals, which are too narrow where the noise is high
+(Section~\ref{subsec:calibration_results}). Bayesian causal forests
+\citep{Hahn2020} use separate trees for the effect of a treatment.
+
+\textbf{Other kinds of trees (3.0.0).} The last group changes the trees
+themselves: log-linear trees for counts and for many classes
+\citep{Murray2021}, splits on sets of levels of a categorical predictor
+\citep{Deshpande2025}, and, as a research project, soft splits
+\citep{Linero2018soft}, which suit smooth functions better.
+
+\textbf{GPUs of all major vendors (3.1.0).} GPU prediction returns, written
+in \proglang{C++} instead of through \pkg{TornadoVM}, with the aim of
+supporting NVIDIA, AMD, Intel and Apple devices. The GPU code will be
+written once, in CUDA, the language of NVIDIA devices. The compiler
+\pkg{AdaptiveCpp} can translate the same code for AMD and Intel devices when
+the program runs \citep{Alpay2026}, so that one build of the package could
+serve all three. Apple devices will come last: they do not compute in
+double precision, so they need a version of the code in single precision,
+and the support for them in \pkg{AdaptiveCpp} is still experimental. Until
+then, and wherever no GPU is found, prediction runs on the CPU. We will also
+examine whether building models on a GPU is worthwhile for very large data
+sets \citep{Petrillo2024}; Section~\ref{subsubsec:gpu_training} explains why
+it is not for most.
 
 \section{Discussion}\label{sec:discussion}
 
@@ -2714,11 +2943,7 @@ Since the original publication, the package has become much faster,
 gained several MCMC chains with numerical convergence diagnostics,
 interaction constraints, reproducible seeding on any number of cores,
 optional GPU prediction, and portable model export, and its models can
-be explored with \pkg{bartMan} and \pkg{bartXViz}. Version 1.4.5 is the
-last release with the \proglang{Java} engine. Version 2.0.0 is planned
-to replace it with a \proglang{C++} engine that keeps the interface
-described here but needs neither \proglang{Java} nor \pkg{rJava}; models
-to be carried over should be written with \code{bart\_machine\_export}.
+be explored with \pkg{bartMan} and \pkg{bartXViz}.
 
 \section*{Replication}
 
@@ -2747,11 +2972,10 @@ Fellowship Program.
 \bibliography{v70i04}
 
 
-\newpage
 
 \begin{appendix}
 
-\section{Sampling to modify tree structure}\label{app:implementation}
+\section{Sampling to Modify Tree Structure}\label{app:implementation}
 
 This section provides details on the implementation of Equation~\ref{eq:gibbs_sampler} (steps 1, 3, \ldots, $2m-1$), the Metropolis-Hastings step for sampling new trees.  Recall from Section~\ref{subsec:posterior} that trees can be altered via growing new child nodes from an existing terminal node, pruning two terminal nodes such that their parent becomes terminal, or changing the splitting rule in a node. 
 
@@ -2777,9 +3001,9 @@ r &=& \underbrace{\frac{\prob{\treet{*} \rightarrow \treet{}}}{\prob{\treet{} \r
 
 The goal of this section is to explicitly calculate $r$ for all possible tree proposals --- GROW, PRUNE and CHANGE. For each proposal, the calculations are organized into separate sections detailing each of the three ratios --- transition, likelihood and tree structure. Note that our actual implementation uses the following expressions in log form for numerical accuracy.
 
-\subsection{Grow proposal}\label{subapp:grow_step}
+\subsection{Grow Proposal}\label{subapp:grow_step}
 
-\subsubsection*{Transition ratio}
+\subsubsection*{Transition Ratio}
 
 Transitioning from the original tree to a new tree involves growing two child nodes from a current terminal node:
 %
@@ -2806,7 +3030,7 @@ Transitioning from the new tree back to the original tree involves pruning that 
 %
 Here $\prob{\text{GROW}}$ is the probability of proposing a GROW step at $\treet{}$: a tree that is a single root node always proposes GROW, so $\prob{\text{GROW}} = 1$ there, and otherwise it is the first element of \code{mh\_prob\_steps}; $\prob{\text{PRUNE}}$ is the second element. Note that when no terminal node is growable, the step is automatically rejected.
 
-\subsubsection*{Likelihood ratio}
+\subsubsection*{Likelihood Ratio}
 
 To calculate the likelihood, the tree structure determines which responses fall into which of the $b$ terminal nodes. Thus,
 %
@@ -2847,7 +3071,7 @@ Plugging Equation~\ref{eq:likelihood_margined} into Equation~\ref{eq:grow_likeli
 %
 \noindent where $n_{\ell_L}$ and $n_{\ell_R}$ denote the number of data points in the newly grown left and right child nodes.
 
-\subsubsection*{Tree structure ratio}
+\subsubsection*{Tree Structure Ratio}
 
 In Section~\ref{subsec:prior_likelihood} we discussed the prior on the tree structure (where the splits occur) as well as the tree rules. For the entire tree,
 %
@@ -2874,13 +3098,12 @@ Once again, the original tree features a node $\eta$ that was selected to be gro
 %
 \noindent Versions before 1.4.5 used $b$, the number of all terminal nodes, in the transition ratio (and $b - 1$ in the prune step below), omitted $\prob{\text{PRUNE}} / \prob{\text{GROW}}$ (which matters at a single root node and when the two probabilities differ), and gave every terminal node the factor $1 - \probsplit{\eta}$, also one that cannot be split, using the closed form above for every grow step. That sampler targeted a slightly different distribution over trees; the difference matters most when trees have terminal nodes that cannot be split, e.g., with one observation.
 
-\pagebreak
 
-\subsection{Prune proposal}\label{subapp:prune_step}
+\subsection{Prune Proposal}\label{subapp:prune_step}
 
 A prune proposal is the \qu{opposite} of a grow proposal. Prune selects a singly internal node (a node whose children are both terminal) and removes both of its children. Thus, each ratio will be approximately the inverse of the ratios found in the previous section concerning the grow proposal. Note also that prune steps are not considered in trees that consist of a single root node.
 
-\subsubsection*{Transition ratio}
+\subsubsection*{Transition Ratio}
 
 We begin with transitioning from the original tree to the proposal tree:
 %
@@ -2900,7 +3123,7 @@ We begin with transitioning from the original tree to the proposal tree:
 \frac{\prob{\treet{*} \rightarrow \treet{}}}{\prob{\treet{} \rightarrow \treet{*}}} = \frac{\prob{\text{GROW}}}{\prob{\text{PRUNE}}} \frac{w_2 }{|\mathcal{G}(\treet{*})| \padjetastar \nadjetastar}.
 \eeqn
 
-\subsubsection*{Likelihood ratio}
+\subsubsection*{Likelihood Ratio}
 
 This is simply the inverse of the likelihood ratio for the grow proposal:
 %
@@ -2909,7 +3132,7 @@ This is simply the inverse of the likelihood ratio for the grow proposal:
 && \exp{\frac{\sigsq_\mu}{2\sigsq} \parens{\frac{\squared{\sum_{i=1}^{n_{\ell_{~}}} R_{\ell, i}}}{\sigsq + n_\ell \sigsq_\mu} - \frac{\squared{\sum_{i=1}^{n_{\ell_L}} R_{\ell_L, i}}}{\sigsq + n_{\ell_L}\sigsq_\mu} - \frac{\squared{\sum_{i=1}^{n_{\ell_R}} R_{\ell_R, i}}}{\sigsq + n_{\ell_R}\sigsq_\mu}}}. \\
 \eeqn
 
-\subsubsection*{Tree structure ratio}
+\subsubsection*{Tree Structure Ratio}
 
 This is also simply the inverse of the tree structure ratio for the grow proposal, with $\eta_L$ and $\eta_R$ the child nodes that are pruned:
 %
@@ -2919,13 +3142,12 @@ This is also simply the inverse of the tree structure ratio for the grow proposa
 %
 \noindent which is $\parens{\tothepow{1+d_\eta}{\beta} - \alpha} \padjetastar \nadjetastar / \alpha\squared{1 - \alpha / \tothepow{2 + d_\eta}{\beta}}$ when both child nodes are growable.
 
-\pagebreak
 
-\subsection{Change proposal}\label{subapp:change_step}
+\subsection{Change Proposal}\label{subapp:change_step}
 
 A change proposal involves picking an internal node and changing its rule by picking both a new available predictor to split on and a new valid split value among values of the selected predictor.  Although this could be implemented for use in any internal node in the tree, for simplicity we limit our implementation to singly internal nodes: those that have two terminal child nodes.
 
-\subsubsection*{Transition ratio}
+\subsubsection*{Transition Ratio}
 
 The transition to a proposal tree is below:
 %
@@ -2944,7 +3166,7 @@ When calculating the ratio, the first three terms are shared in both numerator a
 \noindent where $\nadjetastar$ is the number of split values available under the proposal tree's splitting rule and $\nadjeta$ is the number of split values available under the original tree's splitting rule.
 
 
-\subsubsection*{Likelihood ratio}
+\subsubsection*{Likelihood Ratio}
 
 The proposal tree differs from the original tree only in the two child nodes of the selected change node. These two terminal nodes have the unexplained responses apportioned differently. Denote $R_{1\cdot}$ as the residuals of the first child node and $R_{2\cdot}$ as the unexplained responses in the second child node. Thus we begin with:
 %
@@ -2969,7 +3191,7 @@ Substituting Equation~\ref{eq:likelihood_margined} four times and using some alg
 %
 \noindent if the number of responses in the children do not change in the proposal ($n_1 = n_1^*$ and $n_2 = n_2^*$).
 
-\subsubsection*{Tree structure ratio}
+\subsubsection*{Tree Structure Ratio}
 
 The proposal tree has the same structure as the original tree. Thus we only need to take into account the changed node's children:
 %

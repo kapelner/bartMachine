@@ -9,10 +9,19 @@
 # with this checkout; that is what cran-comments.md must report.
 #
 # Java: by default the checks see no java.parameters option and no JAVA_TOOL_OPTIONS, as on CRAN's machines, so the
-# results match what CRAN will see. Most of these packages' checks never call bartMachine (examples in \dontrun,
-# gated tests), so a clean result is weak evidence on its own: also run their bartMachine-facing functions directly
-# (see cran-comments.md). The java_opts input sets JAVA_TOOL_OPTIONS for every check (for example
+# results match what CRAN will see. The java_opts input sets JAVA_TOOL_OPTIONS for every check (for example
 # "--add-modules=jdk.incubator.vector -Xmx2g") to see whether code that does call bartMachine then runs.
+#
+# Direct runs (job "direct", in parallel with the checks): most of these packages' checks never call bartMachine
+# (examples in \dontrun, gated tests), so a clean revdepcheck result is weak evidence on its own. The job installs the
+# CRAN bartMachine into one library and this checkout into another, runs scripts/revdep/direct_checks.R under each
+# (every function of the reverse dependencies that reaches bartMachine, on small seeded data: bartMan's tree
+# extraction and diagnostics, bartXViz's Shapley explanations and barps, condvis2's CVpredict, evalITR's
+# run_bartmachine, MachineShop's BARTMachineModel, SuperLearner's SL.bartMachine, vivid's vivi and pdp plots) and
+# compares them with scripts/revdep/compare_direct.R: whether each call still succeeds, whether its result has the
+# same structure, whether predictions agree within MCMC noise (seeded draws differ between versions by design) and
+# which warnings are new. The table is on the run's summary page and in the revdep-direct artifact, with both
+# runs' .rds files and logs; a regression is flagged with a warning and the run stays green.
 #
 # It never pushes, comments or opens a pull request.
 on:
@@ -127,4 +136,83 @@ jobs:
         with:
           name: revdep-results
           path: revdep-results
+          retention-days: 30
+
+  direct:
+    runs-on: ubuntu-latest
+    name: revdep-direct
+    timeout-minutes: 120
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      NOT_CRAN: false
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+
+      - name: Configure Java for R
+        run: sudo R CMD javareconf
+
+      # bartMachine's own dependencies, the reverse dependencies with their dependencies (which also puts the CRAN
+      # bartMachine in the default library; both libraries below come before it on .libPaths()) and the suggested
+      # packages the direct runs need (ROCR for bartMan's classification diagnostics)
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          extra-packages: |
+            local::../bartMachineJARs
+            any::bartMan
+            any::bartXViz
+            any::condvis2
+            any::evalITR
+            any::MachineShop
+            any::SuperLearner
+            any::vivid
+            any::ROCR
+
+      - name: Install the CRAN bartMachine (old) and this checkout (new) into separate libraries
+        run: |
+          mkdir -p "$RUNNER_TEMP/lib_old" "$RUNNER_TEMP/lib_new" revdep-direct
+          Rscript -e 'install.packages("bartMachine", lib = Sys.getenv("LIB_OLD"), dependencies = FALSE)'
+          R CMD INSTALL --no-test-load -l "$RUNNER_TEMP/lib_new" bartMachine
+          R_LIBS="$RUNNER_TEMP/lib_old" Rscript -e 'cat("old:", format(packageVersion("bartMachine")), "\n")'
+          R_LIBS="$RUNNER_TEMP/lib_new" Rscript -e 'cat("new:", format(packageVersion("bartMachine")), "\n")'
+        env:
+          LIB_OLD: ${{ runner.temp }}/lib_old
+
+      - name: Run the reverse dependencies' bartMachine functions under the CRAN bartMachine
+        run: R_LIBS="$RUNNER_TEMP/lib_old" Rscript scripts/revdep/direct_checks.R revdep-direct/old.rds 2>&1 | tee revdep-direct/old.log
+
+      - name: Run them under this checkout
+        if: always()
+        run: R_LIBS="$RUNNER_TEMP/lib_new" Rscript scripts/revdep/direct_checks.R revdep-direct/new.rds 2>&1 | tee revdep-direct/new.log
+
+      - name: Compare
+        if: always()
+        run: |
+          if [ ! -f revdep-direct/old.rds ] || [ ! -f revdep-direct/new.rds ]; then
+            echo "::warning::a direct run did not finish; see old.log and new.log in the revdep-direct artifact"
+            exit 0
+          fi
+          # A regression (a call that worked with the CRAN bartMachine and fails now, or a result whose structure
+          # changed) is flagged on the run, which stays green, as for revdepcheck's problems
+          if ! Rscript scripts/revdep/compare_direct.R revdep-direct/old.rds revdep-direct/new.rds revdep-direct/direct.md; then
+            echo "::warning::a reverse dependency's bartMachine function regressed with this checkout; see direct.md"
+          fi
+          cat revdep-direct/direct.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: revdep-direct
+          path: revdep-direct
           retention-days: 30

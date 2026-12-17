@@ -145,63 +145,44 @@ GPU acceleration is available via [TornadoVM](https://tornadovm.readthedocs.io/)
 
 4. Install into R using `R CMD INSTALL bartMachine`. **IMPORTANT: You must run this command after building with `ant` to ensure the updated `bart_java.jar` is moved into your R library.**
 
-5. Before loading the package in R, set the JVM flags for your GPU hardware. The five base flags are always required; the rest are TornadoVM backend flags.
+5. In a new R session, set the Java options before loading the package. TornadoVM needs many options, which depend on its version and backend; its installation lists them in the file `$TORNADO_SDK/tornado-argfile`, and this code reads them from there:
 
-   - `-Xmx20g` — heap size
-   - `--add-modules=jdk.incubator.vector` — Vector API (required by bartMachine ≥ 1.4)
-   - `-XX:+UseZGC` — low-pause GC recommended for real-time workloads
-   - `--enable-preview` — TornadoVM's JARs are compiled with Java preview features
-   - `-javaagent:/path/to/bart_java.jar=deps` — TornadoVM's kernel compiler reads class bytes via `ClassLoader.getSystemClassLoader()`; rJava adds this jar to a child class loader after JVM startup, so the system loader cannot see it. Using the jar as a Java agent causes the JVM to append it to the system classpath before any user classes load (Java SE specification guarantee). Since `bart_java.jar` is then on the system classpath, its dependencies (from `bartMachineJARs`) must also be added to the system classpath search; we pass them as agent arguments.
-
-   **Recommended setup snippet for GPU:**
    ```r
-   # 1. Locate the main jar and dependency jars
+   # 1. The options TornadoVM needs, without those that R cannot pass on or that set the memory,
+   #    written as --option=value
+   argfile <- file.path(Sys.getenv("TORNADO_SDK"), "tornado-argfile")
+   flags <- trimws(readLines(argfile))
+   flags <- flags[grepl("^-", flags) & !grepl("^-server|UseParallelGC|UseZGC|^-Xm", flags)]
+   flags <- sub("^(--[a-z-]+) ", "\\1=", flags)
+
+   # 2. The agent that puts bartMachine's jar and its dependencies on the system class path
    bart_jar <- system.file("java", "bart_java.jar", package = "bartMachine")
-   deps     <- c(
-     system.file("java", "fastutil-core-8.5.18.jar", package = "bartMachineJARs"),
-     system.file("java", "commons-math-2.1.jar",     package = "bartMachineJARs")
-   )
-   deps <- deps[nzchar(deps) & file.exists(deps)]
-   agent_flag <- paste0("-javaagent:", bart_jar, "=", paste(deps, collapse = .Platform$path.sep))
+   deps <- system.file("java", c("fastutil-core-8.5.18.jar", "commons-math-2.1.jar"), package = "bartMachineJARs")
+   agent <- paste0("-javaagent:", bart_jar, "=", paste(deps, collapse = .Platform$path.sep))
 
-   # 2. Set JVM flags (change backend as needed: ptx-backend, spirv-backend, opencl-backend, metal-backend)
-   options(java.parameters = c("-Xmx20g", "--add-modules=jdk.incubator.vector", "-XX:+UseZGC",
-       "--enable-preview",
-       agent_flag,
-       "-Dtornado.backends=ptx-backend", #this is for Nvidia (for other hardware, see next five sections below)
-       "--add-opens=java.base/jdk.internal.misc=ALL-UNNAMED",
-       "--add-opens=java.base/jdk.internal.loader=ALL-UNNAMED"))
-
-   # 3. Load the package
+   # 3. Set the options and load the package
+   options(java.parameters = c("-Xmx8g", "--add-modules=jdk.incubator.vector", flags, agent))
    library(bartMachine)
    ```
 
-   **NVIDIA GPU (CUDA/PTX backend):**
-   Keep `-Dtornado.backends=ptx-backend` in the snippet above.
+   `TORNADO_SDK` must also be set in the environment that R runs in (check `Sys.getenv("TORNADO_SDK")`). The `-javaagent` option is needed because TornadoVM's kernel compiler looks for class files on the system class path, while rJava loads `bart_java.jar` through a child class loader.
 
-   **Intel GPU (Level Zero / SPIR-V backend):**
-   Use `-Dtornado.backends=spirv-backend` in the snippet above instead of `-Dtornado.backends=ptx-backend`.
+   The backend is chosen when TornadoVM is installed: PTX for NVIDIA GPUs, SPIR-V for Intel GPUs, OpenCL for AMD, Intel and others (and Macs), or Metal for Apple Silicon (experimental). The options in `tornado-argfile` match it.
 
-   **AMD GPU or Intel GPU (OpenCL backend):**
-   Use `-Dtornado.backends=opencl-backend` in the snippet above instead of `-Dtornado.backends=ptx-backend`.
+   **Check that the GPU is found.** If anything is missing, bartMachine uses the CPU without an error or a message:
+   ```r
+   rJava::.jfield("bartMachine.GpuPredictorBridge", "Z", "GPU_AVAILABLE")  # should be TRUE
+   ```
+   If it is `FALSE`, the usual causes are that bartMachine was compiled without TornadoVM (step 3), that the options were set after Java had started (any package that uses rJava starts it), or a missing GPU driver. `$TORNADO_SDK/bin/tornado --devices` lists the devices TornadoVM itself finds.
 
-   **Mac — Apple Silicon or Intel Mac (OpenCL backend, supported):**
-   Use `-Dtornado.backends=opencl-backend` in the snippet above instead of `-Dtornado.backends=ptx-backend`.
-   Note: macOS ships with OpenCL (deprecated but functional) and is the recommended path. TornadoVM's Metal backend is still experimental but can be tried on Apple Silicon:
-
-   **Mac — Apple Silicon (Metal backend, experimental):**
-   Use `-Dtornado.backends=metal-backend` in the snippet above instead of `-Dtornado.backends=ptx-backend`.
-
-   For the authoritative, version-specific list of all required flags for your TornadoVM build, run `$TORNADO_SDK/bin/tornado --printJVMFlags` and append any additional flags it emits to the `java.parameters` vector above.
-
-6. GPU acceleration is enabled by default. You can toggle it per-session:
+6. GPU acceleration is enabled by default. The option is read when a model is built, so set it before building:
    ```r
    options(bartMachine.use_gpu = TRUE)   # default — use GPU when available
    options(bartMachine.use_gpu = FALSE)  # force CPU path
    ```
    At runtime the GPU path activates only when a real CUDA/OpenCL device is found; it falls back to CPU transparently if no GPU is available or if `GpuForestPredictor` cannot be loaded.
 
-The following regression operations dispatch directly to the GPU when the number of test records is ≥ 1,000:
+The following operations, for both regression and classification, dispatch directly to the GPU when the number of test records is ≥ 1,000:
 
 - **Posterior mean prediction** (`predict`)
 - **Posterior samples** (`bart_machine_get_posterior`)
@@ -213,7 +194,7 @@ The following regression operations are Java-parallelized (CPU thread pool) and 
 - **Covariate importance tests** (`cov_importance_test`)
 - **k-fold cross-validation** (`k_fold_cv`)
 
-Classification and prediction batches with fewer than 1,000 records always use the CPU path.
+Prediction batches with fewer than 1,000 records, and `calc_prediction_intervals` for any number of records, always use the CPU path.
 
 
 #### Limiting CPU core usage

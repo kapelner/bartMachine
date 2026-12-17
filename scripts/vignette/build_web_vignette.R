@@ -32,7 +32,7 @@ writeLines(paste(names(numbers), numbers, sep = "\t"), "numbers.tsv")
 # Code: R input without the prompts, so that it can be copied, highlighted and linked to the help pages.
 in_input <- cumsum(grepl("^\\\\begin\\{CodeInput\\}", tex)) > cumsum(grepl("^\\\\end\\{CodeInput\\}", tex))
 tex[in_input] <- sub("^(R> |R>$|\\+ {0,1})", "", tex[in_input])
-tex <- tex[!grepl("^\\\\(begin|end)\\{CodeChunk\\}|^\\\\DefineVerbatimEnvironment|^%", tex)]
+tex <- tex[!grepl("^\\\\(begin|end)\\{CodeChunk\\}|^\\\\DefineVerbatimEnvironment|^\\\\renewcommand\\{\\\\_\\}|^%", tex)]
 tex <- sub("\\begin{CodeInput}", "\\begin{lstlisting}[language=R]", tex, fixed = TRUE)
 tex <- sub("\\end{CodeInput}", "\\end{lstlisting}", tex, fixed = TRUE)
 tex <- gsub("{CodeOutput}", "{verbatim}", tex, fixed = TRUE)

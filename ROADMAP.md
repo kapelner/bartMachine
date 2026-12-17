@@ -10,7 +10,7 @@ reimplementing them. Full citations with DOIs are in [REFERENCES.md](REFERENCES.
 The engine is ported from Java to C++ (2.0.0) right after the 1.4.5 investigations, so that every later feature is
 written once, in C++, and then most of the R code moves into C++ too (2.1.0), leaving R a thin wrapper. After that,
 releases are ordered by how much of the engine they touch: pure-R wrappers, then additions to the sampler that keep
-its core assumption, then the changes that break it, and last a CUDA backend (3.1.0). Class and file names below are
+its core assumption, then the changes that break it, and last a GPU backend (3.1.0). Class and file names below are
 the Java engine's; from 2.0.0 on they mean their C++ counterparts. Version numbers are a plan, not a promise; an item
 moves if its investigation says so. Checked items (`- [x]`) move out of this file into FINISHED.md.
 
@@ -48,7 +48,7 @@ work).
 | 3.0.0 | Log-linear multinomial and count regression (Murray 2021), if the multiclass wrapper disappoints | Leaf family changes (log-linear) | 1-2 months | Medium |
 | 3.0.0 | Categorical splits on level subsets (flexBART; Deshpande 2025) | Partitions stay hard; the split rule changes | 1-2 months | Medium-high |
 | 3.0.0 | Soft splits (as in bartisan), research project behind an option | No, every row reaches every leaf | 2-4 months | High |
-| 3.1.0 | CUDA backend, translated from the removed TornadoVM kernels (prediction first, then the sampler's per-row work) | Yes | 1-2 months | High |
+| 3.1.0 | GPU backend in CUDA, translated from the removed TornadoVM kernels (prediction first; training only if a feasibility test shows a gain at large n), with AdaptiveCpp tried for AMD and Intel GPUs | Yes for prediction; training may need a depth limit and binned predictors | 1-2 months for prediction; training not estimated | High |
 | later | Possibly: a Python package over the same C++ core (not a plan) | Yes, no engine change | Weeks, if the core stays R-free | Low-medium |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
@@ -849,7 +849,7 @@ loss on a step function and well-calibrated intervals. It was also 3-6x slower.
 - [ ] Before committing to a full implementation, prototype on regression only and compare with bartisan in the
       calibration study (accuracy, coverage, time per fit).
 
-## 3.1.0: CUDA backend
+## 3.1.0: GPU backend (CUDA, portable to AMD and Intel)
 
 The GPU support is removed in the port (2.0.0). After 3.0.0, bring it back as CUDA: take the TornadoVM kernels from
 the last 1.4.x release on GitHub (`bartMachine/java/bartMachine/GpuForestPredictor.java` and
@@ -857,16 +857,71 @@ the last 1.4.x release on GitHub (`bartMachine/java/bartMachine/GpuForestPredict
 explicit thread IDs, over flat arrays like those the C++ engine keeps, so the kernels translate almost directly. The
 backend is optional at build time and at run time, with the CPU path as the fallback when no GPU is found.
 
+Which GPUs: the goal is all major vendors, NVIDIA first, then AMD and Intel, then Apple. TornadoVM supports NVIDIA, AMD, Intel and Apple devices (bartMachine was tested on NVIDIA). The closest C++ counterpart is AdaptiveCpp
+(https://github.com/AdaptiveCpp/AdaptiveCpp), which also compiles the kernels at run time. Its portable CUDA mode (PCUDA;
+Alpay & Heuveline 2026) compiles CUDA code into one binary for CPUs and NVIDIA, AMD and Intel GPUs, so the kernels can be written once, in CUDA.
+Alternatives considered: Kokkos and Intel's oneAPI (SYCL; no Apple GPUs, to be confirmed) and WebGPU (covers Apple, but has
+no standard double precision and the kernels would have to be rewritten in its own shading language).
+
 - [ ] Prediction first: translate `gpuPredictMeans` and `gpuPredictPosteriorSamples` (one thread per test row
       over the flat forest). Measure where it pays off against the multithreaded CPU path (the
       current threshold is 1,000 rows).
-- [ ] Then the sampler's per-row work, the costly parts of each Gibbs iteration: building residuals, the per-leaf
-      sums of responses, the latent-variable draws for classification. The tree proposals stay on the CPU. Only
-      worth it at large n; measure the transfer cost per iteration first.
+- [ ] Write the kernels in plain CUDA, with the number type as a template parameter (`double` now, `float` possible later).
+- [ ] Build the same kernels with AdaptiveCpp's PCUDA and test them on an AMD and an Intel GPU. Keep it only if the results
+      match and the speed is close to the native CUDA build on NVIDIA.
+- [ ] Macs stay on the CPU for now. AdaptiveCpp's Metal backend is experimental (tested only on macOS 26 with Apple Silicon)
+      and supports only SYCL, not PCUDA, and Apple GPUs have no double precision, so it needs `float` kernels and a
+      looser tolerance. Look again when that backend matures.
+- [ ] Then training, for large n only: see "Training on the GPU" below.
 - [ ] Results must match the CPU path within floating-point tolerance (summation order differs on the GPU), checked
-      by the comparison harness from 2.0.0.
-- [ ] Packaging: CRAN cannot build CUDA, so ship it as a separate build option or package, with installation
-      instructions. Test on Linux and on Windows (including WSL2, where the current benchmark found no GPU).
+      by the comparison harness from 2.0.0. For reference, the TornadoVM path of 1.4.5 agrees with the CPU to about 1e-13
+      for regression (with and without missing data) and 1e-7 for classification, whose GPU code approximates the normal
+      cdf (Quadro T2000, 2026-12-17).
+- [ ] Report which device is used. The TornadoVM path falls back to the CPU without a message, which hid setup errors.
+- [ ] Packaging: CRAN can build neither CUDA nor AdaptiveCpp, so ship it as a separate build option or package, with
+      installation instructions. Test on Linux and on Windows, including WSL2. (The GPU does work under WSL2: TornadoVM
+      finds it when its options are read from `$TORNADO_SDK/tornado-argfile`, see the README. The earlier benchmark found no
+      GPU, probably because those options were missing.)
+
+### Training on the GPU
+
+Training is much harder to speed up than prediction, and for most datasets a GPU would make it slower. A chain updates one
+tree at a time, each update needs the residuals of the one before, and each update is small. Measured on one core
+(1.4.5, 50 trees, p = 10, 2026-12-17):
+
+| n | time per tree update |
+|---|---|
+| 500 | 4 us |
+| 5,000 | 33 us |
+| 50,000 | 350 us |
+
+Starting a GPU kernel and moving data typically costs tens of microseconds (not measured here), and a default fit makes
+62,500 updates. So there is nothing to gain at n in the thousands, and possibly something from n of about 50,000 up.
+
+It can be done with a sampler designed for it. Petrillo (2024, arXiv:2410.23244; full entry in `REFERENCES.md`) reports up
+to 200x over one Apple M1 Pro core on an Nvidia A100, the full gain only at n of about 1,000,000 or more. That sampler stores
+each tree as fixed-size arrays with a maximum depth (6 by default), replaces each predictor by its one-byte index in a
+grid of at most 255 cuts, avoids branches, and is written as operations on whole matrices.
+
+Two ways to do it:
+
+- **Offload the per-row work** (residuals, per-leaf sums, the latent draws for classification) and keep the proposals on the
+  CPU. The model stays the same, but every tree update still costs at least one round trip to the GPU.
+- **Run the whole chain on the GPU**, as in Petrillo (2024). No round trips, but a second sampler to maintain, and the model
+  changes slightly: a maximum tree depth and split values from a grid (as `num_cuts` does now). Interaction
+  constraints, missing data and the covariate prior would each need a GPU version.
+
+- [ ] Decide whether it is worth doing before writing a sampler. Measure the round-trip time of an empty kernel and of the
+      per-leaf sums at n = 10,000, 100,000 and 1,000,000, and compare it with the C++ engine on all cores, not with one
+      core. Stop here if the gain at n = 100,000 is below about 3x.
+- [ ] Benchmark Petrillo's implementation on the same data and GPU. If it already serves users with very large n, pointing
+      to it may be better than maintaining a second sampler.
+- [ ] If it goes ahead, start with offloading the per-row work, with the residuals and the row-to-leaf assignments kept on
+      the GPU between updates so that only the proposal and the leaf sums are exchanged.
+- [ ] Keep the CPU as the default, use the GPU only above a threshold of n, and make it an explicit choice: draws for a given
+      seed will differ between the two.
+- [ ] Validate against the CPU sampler in distribution, not draw by draw: the exact-posterior check of
+      `calibration/sbc_leafcount/`, then the calibration study (RMSE, interval coverage, R-hat).
 
 ## Possibly later: a Python package
 
