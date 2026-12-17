@@ -24,6 +24,9 @@
   drawn by rejection sampling, as in dbarts. This changes classification draws but not regression draws.
 * `get_var_counts_over_chain(type = "trees")` now counts the trees that use each predictor; before, every count was
   at most 2. The `"trees"` results of `get_var_props_over_chain()` and `investigate_var_importance()` change with it.
+* Some bug fixes below also change results for a fixed seed: cross-validation for regression, the permutation tests,
+  the σ² draws used by `get_sigsqs()` and the prediction intervals, and constrained models with
+  `mem_cache_for_speed = FALSE`.
 
 ## New features
 
@@ -54,11 +57,6 @@
 * `k_fold_cv()` also returns `brier_score` and `log_loss` for classification.
 * `seed` now also makes `var_selection_by_permute()`, `cov_importance_test()` and `k_fold_cv()` reproducible for
   regression.
-* `interaction_constraints` works with `mem_cache_for_speed = FALSE`, and gives the same draws as with the cache on
-  for a fixed seed. Before, with the cache off, the change step decided whether a node's daughters could be split
-  using the split rule it was proposing instead of the node's current rule. This mattered only with constraints,
-  because which predictors a daughter may split on depends on its parent's rule, and it changed the move's tree prior
-  factor. Seeded results change only for constrained models with `mem_cache_for_speed = FALSE`.
 
 ## Speed
 
@@ -80,6 +78,11 @@ These results are bit-identical for a fixed seed:
 
   The CV errors and the settings `bartMachineCV()` chooses can change.
 * A `sig_sq_est` passed to `bartMachine()` is now used.
+* `interaction_constraints` now works with `mem_cache_for_speed = FALSE` (before, it gave an error) and gives the
+  same draws as with the cache on for a fixed seed. With the cache off, the change step decided whether a node's
+  daughters could be split using the split rule it was proposing instead of the node's current rule; with
+  constraints, which predictors a daughter may split on depends on its parent's rule, so the move's tree prior factor
+  was wrong. Seeded results change only for constrained models with `mem_cache_for_speed = FALSE`.
 * The permutation tests `var_selection_by_permute()` and `cov_importance_test()` now build their null models with the
   tested model's settings: its σ² prior for regression, its `interaction_constraints`, and for classification its
   `alpha`, `beta`, `k`, `q`, `nu`, `cov_prior_vec`, `mh_prob_steps` and `dispersed_starts`. Results
@@ -112,6 +115,10 @@ These results are bit-identical for a fixed seed:
 * R 4.1.0 or later is now required.
 * The vignette is updated to 1.4.5, with every example rerun and new sections on what changed since the JSS paper.
 * New help sections on the length of the burn-in and on using several chains when n is large.
+* New notes in the help: `?bartMachineCV` (`k_cvs`) on the under-coverage of the credible intervals for f when
+  cross-validation picks k = 5, and `?bartMachine` (`use_missing_data`) on when the native missing-data handling
+  helps most. The help no longer recommends `dispersed_starts = TRUE` as a stronger convergence check: in the
+  package's study it neither improved accuracy nor made non-convergence easier to see.
 * Citations in the help pages are corrected.
 
 # bartMachine 1.4.4

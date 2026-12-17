@@ -335,6 +335,10 @@ How hard each part is to port, estimated from reading the code:
 - [ ] Remove the GPU support: `GpuForestPredictor`, `GpuPredictorBridge`, `setUseGpu` and the
       `bartMachine.use_gpu` option (ignored with a warning for one release), the TornadoVM build target and the GPU
       benchmark scripts. Record the last commit that has them so 3.1.0 can find them.
+- [ ] Remove the imputation alternatives deprecated in 1.4.5, `replace_missing_data_with_x_j_bar` and
+      `impute_missingness_with_rf_impute` (they warn once per session in 1.4.5), and with them `randomForest` and
+      `missForest` from Imports (kept imported through 1.4.5). Also remove `num_rand_samps_in_library`. Check that
+      no other code uses either package, and list the removals under the breaking changes in NEWS.
 - [ ] Remove the JVM code: `java.parameters` handling, `bart_java_errors.R`, the JAR build (`build.xml`), rJava and
       bartMachineJARs in `DESCRIPTION`, and the memory functions that call `Runtime`.
 - [ ] Rerun the full calibration study and the speed benchmarks against 2.x before release.

@@ -1,0 +1,130 @@
+# Reverse-dependency check before a CRAN release, by hand only.
+#
+# revdepcheck (r-lib) runs R CMD check on every CRAN package that depends on bartMachine twice: once against the
+# bartMachine currently on CRAN ("old") and once against this checkout ("new"), and reports what differs. The 1.4.4
+# release had 7 reverse dependencies: bartMan, bartXViz, condvis2, evalITR, MachineShop, SuperLearner and vivid.
+#
+# Results: the run's summary page (revdep/README.md and revdep/problems.md) and the revdep-results artifact (those
+# files, failures.md, cran.md and every 00check.log / 00install.out). problems.md lists only checks that got worse
+# with this checkout; that is what cran-comments.md must report.
+#
+# Java: by default the checks see no java.parameters option and no JAVA_TOOL_OPTIONS, as on CRAN's machines, so the
+# results match what CRAN will see. Most of these packages' checks never call bartMachine (examples in \dontrun,
+# gated tests), so a clean result is weak evidence on its own: also run their bartMachine-facing functions directly
+# (see cran-comments.md). The java_opts input sets JAVA_TOOL_OPTIONS for every check (for example
+# "--add-modules=jdk.incubator.vector -Xmx2g") to see whether code that does call bartMachine then runs.
+#
+# It never pushes, comments or opens a pull request.
+on:
+  workflow_dispatch:
+    inputs:
+      num_workers:
+        description: 'Packages checked in parallel (each check may start a JVM)'
+        default: '2'
+        type: string
+      timeout_minutes:
+        description: 'Timeout of one package check, in minutes'
+        default: '60'
+        type: string
+      java_opts:
+        description: 'JAVA_TOOL_OPTIONS for the checks (empty = as on CRAN)'
+        default: ''
+        type: string
+
+name: revdep-check
+
+permissions:
+  contents: read
+
+jobs:
+  revdep:
+    runs-on: ubuntu-latest
+    name: revdep-check
+    timeout-minutes: 360  # GitHub's maximum for hosted runners
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      NOT_CRAN: false
+      R_KEEP_PKG_SOURCE: yes
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      # Public Posit Package Manager: Linux binaries for the reverse dependencies' own dependencies, which keeps
+      # the install time and the system libraries needed down
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+
+      - name: Configure Java for R
+        run: sudo R CMD javareconf
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          extra-packages: |
+            local::../bartMachineJARs
+            github::r-lib/revdepcheck
+          needs: check
+
+      - name: Run revdepcheck
+        working-directory: bartMachine
+        env:
+          JAVA_TOOL_OPTIONS: ${{ inputs.java_opts }}
+        run: |
+          revdepcheck::revdep_check(
+            num_workers = as.integer("${{ inputs.num_workers }}"),
+            timeout = as.difftime(as.numeric("${{ inputs.timeout_minutes }}"), units = "mins"),
+            quiet = FALSE,
+            bioc = FALSE
+          )
+          revdepcheck::revdep_report(all = TRUE)
+          revdepcheck::revdep_report_cran()
+        shell: Rscript {0}
+
+      - name: Summary
+        if: always()
+        working-directory: bartMachine/revdep
+        run: |
+          for f in README.md problems.md failures.md; do
+            if [ -f "$f" ]; then
+              echo "## $f" >> "$GITHUB_STEP_SUMMARY"
+              cat "$f" >> "$GITHUB_STEP_SUMMARY"
+              echo "" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          # A new problem is flagged on the run, which stays green: whether it matters is for whoever prepares the
+          # release to judge (and report in cran-comments.md)
+          if [ -f problems.md ] && ! grep -q "no problems" problems.md; then
+            echo "::warning::revdepcheck found checks that are worse with this checkout; see problems.md"
+          fi
+          # revdepcheck writes "*Wow, no problems at all. :)*" into problems.md and failures.md when there are none
+          if [ -f failures.md ] && ! grep -q "no problems" failures.md; then
+            echo "::warning::some reverse dependencies could not be checked; see failures.md"
+          fi
+
+      - name: Collect logs
+        if: always()
+        run: |
+          mkdir -p revdep-results
+          cp bartMachine/revdep/*.md revdep-results/ 2>/dev/null || true
+          # each package's check logs, old and new, without the libraries revdepcheck installed
+          if [ -d bartMachine/revdep/checks ]; then
+            cd bartMachine/revdep/checks
+            find . \( -name 00check.log -o -name 00install.out \) -print0 |
+              while IFS= read -r -d '' f; do mkdir -p "../../../revdep-results/checks/$(dirname "$f")"; cp "$f" "../../../revdep-results/checks/$f"; done
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: revdep-results
+          path: revdep-results
+          retention-days: 30

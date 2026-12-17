@@ -163,3 +163,4 @@ calibration/sbc_leafcount/**/log_*.txt
 # testthat writes this after a run with failures #
 ##################################################
 **/testthat-problems.rds
+bartMachine/revdep/

@@ -4,3 +4,7 @@
 ^docs$
 ^cran-comments\.md$
 ^vignettes/bartMachine\.Rmd$
+^revdep$
+^unnamed\.log
+\.log$
+\.log\.lck$

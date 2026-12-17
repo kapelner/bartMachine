@@ -124,11 +124,12 @@ test_that("a nu too small for the sigsq prior gives a clear error instead of end
 })
 
 test_that("the Java engine never calls System.exit", {
+	#the sources are in the source tree only: covr runs the tests from the installed package, whose java/ folder
+	#holds just bart_java.jar
 	java_dir = test_path("..", "..", "java")
-	skip_if_not(dir.exists(java_dir), "the Java sources are not available")
 	java_files = list.files(java_dir, pattern = "\\.java$", recursive = TRUE, full.names = TRUE)
 	java_files = java_files[grepl("/bartMachine/", java_files, fixed = TRUE)]
-	expect_gt(length(java_files), 0)
+	skip_if(length(java_files) == 0, "the Java sources are not available")
 	uses_exit = vapply(java_files, function(f){any(grepl("System.exit(", readLines(f, warn = FALSE), fixed = TRUE))}, logical(1))
 	expect_equal(basename(java_files[uses_exit]), character(0))
 })

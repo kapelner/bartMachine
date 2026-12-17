@@ -2381,7 +2381,10 @@ turned off.) The data were:
 the model's assumptions, the 95\% prediction intervals of
 \pkg{bartMachine} covered 94.3\% to 97.8\% of new responses. Its 95\%
 credible intervals for $f(\x)$ covered 95.5\% to 99.8\%, so they are
-conservative. On the real regression data the prediction intervals
+conservative at these settings (but see the warning about one chain in
+Section~\ref{subsec:credible_and_prediction_intervals}). The credible
+intervals of the other BART packages behave the same way
+(Table~\ref{tab:packages}). On the real regression data the prediction intervals
 covered 91.2\% to 99.3\%, with medians of 94.3\% on the repository data
 sets and 95.1\% on OpenML-CTR23. When the variance
 of the noise is not constant, a single $\sigsq$ cannot be right
@@ -2404,6 +2407,7 @@ Brier score, 32 simulations & & 1.00 & 1.00 & 1.00 & 1.00 & 0.99 \\
 Brier score, 7 real data sets & & 0.98 & 0.99 & 0.99 & 1.12 & 0.90 \\
 \quad \pkg{bartMachine} better & & 4 of 7 & 5 of 7 & 4 of 7 & 1 of 7 & 7 of 7 \\
 \multicolumn{7}{l}{\textit{Each package}} \\
+95\% credible interval coverage of $f$ & 98.4\% & 98.0\% & 97.4\% & 98.0\% & 97.6\% & 98.0\% \\
 95\% prediction interval coverage & 95.2\% & 95.2\% & 94.8\% & 95.0\% & 94.3\% & 95.4\% \\
 $\hat{R}$ of $\sigsq$, simulations & 1.22 & 1.17 & 1.18 & 1.17 & 1.25 & 1.20 \\
 Seconds per fit, $n = 1{,}000$ & 1.2 & 58.1 & 13.2 & 1.1 & 17.3 & 4.8 \\

@@ -55,6 +55,7 @@ importFrom(rJava,
   is.jnull
 )
 importFrom(utils,
+  head,
   packageVersion,
   tail
 )
