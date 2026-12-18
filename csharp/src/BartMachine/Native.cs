@@ -1,0 +1,380 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+[assembly: DisableRuntimeMarshalling]
+
+namespace BartMachine;
+
+/// <summary>The functions of bindings/c/bart.h. Strings are UTF-8.</summary>
+internal static unsafe partial class Native
+{
+    private const string Library = "bart";
+
+    private const int Ok = 0, Invalid = 1, Interrupted = 3;
+
+    /// <summary>bart_options</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Options
+    {
+        public nuint Size;
+        public int Classification, NumTrees, NumBurnIn, NumSamples;
+        public double Alpha, Beta, K, Q, Nu;
+        public double GrowStep, PruneStep, ChangeStep;
+        public int NumChains, Thin, NumCuts, DispersedStarts, ChangeAnyNode, SampleK, Sparse, NumWarmStart, FactorOrders, UseMissingData, MissingIndicators, SSqY;
+        public double SigSqEst;
+        public int HasSeed, Seed;
+        public double* CovPriorVec;
+        public int NumInteractionGroups;
+        public int* InteractionGroupStarts;
+        public int* InteractionColumns;
+    }
+
+    /// <summary>bart_grid</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NativeGrid
+    {
+        public int NumPoints;
+        public double* K, Q, Nu, Alpha;
+        public int* NumTrees;
+    }
+
+    /// <summary>bart_wrapper_options</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct WrapperOptions
+    {
+        public nuint Size;
+        public double Coverage;
+        public double* AddedWeights;
+        public int NumAddedWeights;
+        public int Binary;
+        public int Propensity;
+        public double* PropensityScores;
+        public int OverlapChisq;
+        public double OverlapCut;
+        public int ExcludeFlagged;
+        public byte* EventLevel;
+        public int NumTimePoints;
+        public int LogTransform;
+    }
+
+    /// <summary>bart_multiclass_options</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MulticlassOptions
+    {
+        public nuint Size;
+        public int Method;
+        public int* ClassOrder;
+        public int NumClassOrder;
+        public int ReferenceClass;
+        public double GammaVariance, PhiDf, PhiScale;
+        public int NumMc;
+    }
+
+    static Native() => NativeLibrary.SetDllImportResolver(typeof(Native).Assembly, Find);
+
+    /// <summary>BARTMACHINE_LIBRARY, the copy in the package, the system's library path</summary>
+    private static nint Find(string name, Assembly assembly, DllImportSearchPath? path)
+    {
+        if (name != Library)
+        {
+            return 0;
+        }
+        string? given = Environment.GetEnvironmentVariable("BARTMACHINE_LIBRARY");
+        if (!string.IsNullOrEmpty(given))
+        {
+            return NativeLibrary.Load(Path.GetFullPath(given));
+        }
+        // an application gets its platform's copy from the package through .NET; a project that refers to this one has all platforms beside it
+        string file = OperatingSystem.IsWindows() ? "bart.dll" : OperatingSystem.IsMacOS() ? "libbart.dylib" : "libbart.so";
+        string os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux";
+        string arch = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
+        string beside = Path.Combine(AppContext.BaseDirectory, "runtimes", $"{os}-{arch}", "native", file);
+        if ((File.Exists(beside) && NativeLibrary.TryLoad(beside, out nint library)) || NativeLibrary.TryLoad(Library, assembly, path, out library))
+        {
+            return library;
+        }
+        throw new DllNotFoundException($"This package has no native library for {os}-{arch}, and the system has no {file}: build it (see the README) and set the "
+            + "environment variable BARTMACHINE_LIBRARY to its path.");
+    }
+
+    [LibraryImport(Library)] internal static partial byte* bart_last_error();
+    [LibraryImport(Library)] internal static partial byte* bart_version();
+    [LibraryImport(Library)] internal static partial nint bart_table_new(int numRows);
+    [LibraryImport(Library)] internal static partial void bart_table_free(nint table);
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)] internal static partial int bart_table_add_numbers(TableHandle table, string name, double* numbers);
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)] internal static partial int bart_table_add_factor(TableHandle table, string name, int* codes, byte** levels, int numLevels);
+    [LibraryImport(Library)] internal static partial void bart_options_default(Options* options, nuint size);
+    [LibraryImport(Library)] internal static partial void bart_set_interrupt(delegate* unmanaged[Cdecl]<nint, int> stop, nint user);
+    [LibraryImport(Library)] internal static partial int bart_fit(TableHandle data, double* y, Options* options, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
+    [LibraryImport(Library)] internal static partial void bart_free(nint model);
+    [LibraryImport(Library)] internal static partial int bart_serialize(ModelHandle model, byte* buffer, nuint* size);
+    [LibraryImport(Library)] internal static partial int bart_deserialize(byte* buffer, nuint size, nint* model);
+    [LibraryImport(Library)] internal static partial int bart_serialize_version(ModelHandle model, int version, byte* buffer, nuint* size);
+    [LibraryImport(Library)] internal static partial int bart_is_classification(ModelHandle model);
+    [LibraryImport(Library)] internal static partial int bart_num_samples(ModelHandle model);
+    [LibraryImport(Library)] internal static partial int bart_num_trees(ModelHandle model);
+    [LibraryImport(Library)] internal static partial int bart_num_features(ModelHandle model);
+    [LibraryImport(Library)] internal static partial byte* bart_feature_name(ModelHandle model, int feature);
+    [LibraryImport(Library)] internal static partial int bart_num_columns(ModelHandle model);
+    [LibraryImport(Library)] internal static partial byte* bart_column_name(ModelHandle model, int column);
+    [LibraryImport(Library)] internal static partial int bart_column_num_levels(ModelHandle model, int column);
+    [LibraryImport(Library)] internal static partial byte* bart_column_level(ModelHandle model, int column, int level);
+    [LibraryImport(Library)] internal static partial int bart_predict(ModelHandle model, TableHandle data, int numThreads, double* result);
+    [LibraryImport(Library)] internal static partial int bart_posterior(ModelHandle model, TableHandle data, int numThreads, double* result);
+    [LibraryImport(Library)] internal static partial int bart_credible_intervals(ModelHandle model, TableHandle data, double coverage, int numThreads, double* result);
+    [LibraryImport(Library)] internal static partial int bart_prediction_intervals(ModelHandle model, TableHandle data, double coverage, int drawsPerRow, int numThreads, double* result);
+    [LibraryImport(Library)] internal static partial int bart_partial_dependence(ModelHandle model, TableHandle data, int feature, double* values, int numValues, int numThreads, double* result);
+    [LibraryImport(Library)] internal static partial int bart_sigsqs(ModelHandle model, double* result);
+    [LibraryImport(Library)] internal static partial int bart_split_counts(ModelHandle model, int* result);
+    [LibraryImport(Library)] internal static partial int bart_interaction_counts(ModelHandle model, int* result);
+    [LibraryImport(Library)] internal static partial int bart_convergence(ModelHandle model, double* result);
+    [LibraryImport(Library)] internal static partial int bart_cross_validate(TableHandle data, double* y, Options* options, NativeGrid* grid, int* fold, int numFolds, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* result);
+    [LibraryImport(Library)] internal static partial int bart_permutation_test(TableHandle data, double* y, Options* options, int* columns, int numColumns, int numPermutations, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* fit, double* permutedFits, double* pValue);
+    [LibraryImport(Library)] internal static partial int bart_select_variables(TableHandle data, double* y, Options* options, int numForAverage, int numPermutations, int numTrees, double alpha, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* inclusion, int* chosen);
+
+    [LibraryImport(Library)] internal static partial int bart_tree_shapes(ModelHandle model, int* depths, int* numNodes);
+    [LibraryImport(Library)] internal static partial int bart_num_iterations(ModelHandle model);
+    [LibraryImport(Library)] internal static partial int bart_num_chains(ModelHandle model);
+    [LibraryImport(Library)] internal static partial int bart_num_burn_in(ModelHandle model);
+    [LibraryImport(Library)] internal static partial int bart_sigsq_record(ModelHandle model, double* result);
+    [LibraryImport(Library)] internal static partial int bart_acceptance_record(ModelHandle model, double* result);
+    [LibraryImport(Library)] internal static partial int bart_feature_names_of(TableHandle data, Options* options, byte* names, nuint* size);
+    [LibraryImport(Library)] internal static partial int bart_replicate_inclusion(TableHandle data, double* y, Options* options, int numModels, int countTrees, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* result);
+    [LibraryImport(Library)] internal static partial int bart_replicate_interactions(TableHandle data, double* y, Options* options, int numModels, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* mean, double* sd);
+    [LibraryImport(Library)] internal static partial int bart_rmse_by_num_trees(TableHandle data, double* y, Options* options, int* numTrees, int numSizes, int numReplicates, int inSample, double heldOut, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* result);
+    [LibraryImport(Library)] internal static partial int bart_select_variables_with_cutoffs(TableHandle data, double* y, Options* options, int numForAverage, int numPermutations, int numTrees, double alpha, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* inclusion, int* chosen, double* localCutoffs, double* globalMaxCutoff, double* globalSeCutoffs);
+    [LibraryImport(Library)] internal static partial int bart_shapiro_wilk(double* x, int n, double* w, double* pValue);
+    [LibraryImport(Library)] internal static partial void bart_figure_free(nint figure);
+    [LibraryImport(Library)] internal static partial int bart_figure_render(FigureHandle figure, int width, int height, double scale, byte* result);
+    [LibraryImport(Library)] internal static partial int bart_figure_png(FigureHandle figure, int width, int height, double scale, byte* buffer, nuint* size);
+    [LibraryImport(Library)] internal static partial int bart_figure_json(FigureHandle figure, byte* buffer, nuint* size);
+    [LibraryImport(Library)] internal static partial int bart_plot_residuals_qq(double* residuals, int n, nint* figure);
+    [LibraryImport(Library)] internal static partial int bart_plot_residuals_vs(double* x, double* residuals, int n, int xIsFitted, nint* figure);
+    [LibraryImport(Library)] internal static partial int bart_plot_sigsqs(ModelHandle model, nint* figure);
+    [LibraryImport(Library)] internal static partial int bart_plot_acceptance(ModelHandle model, nint* figure);
+    [LibraryImport(Library)] internal static partial int bart_plot_tree_num_nodes(ModelHandle model, nint* figure);
+    [LibraryImport(Library)] internal static partial int bart_plot_tree_depths(ModelHandle model, nint* figure);
+    [LibraryImport(Library)] internal static partial int bart_plot_y_vs_yhat(double* y, double* yHat, double* lower, double* upper, int n, int intervals, double confLevel, int inSample, nint* figure);
+    [LibraryImport(Library)] internal static partial int bart_plot_sigsq_histogram(ModelHandle model, double confLevel, int sigma, nint* figure);
+    [LibraryImport(Library)] internal static partial int bart_plot_var_importance(byte** features, double* mean, double* sd, int numFeatures, int numReplicates, int numPlot, nint* figure);
+    [LibraryImport(Library)] internal static partial int bart_plot_interactions(byte** features, double* mean, double* sd, int numFeatures, int numReplicates, int numPlot, nint* figure);
+    [LibraryImport(Library)] internal static partial int bart_plot_partial_dependence(double* values, int numValues, double* averages, int numSamples, double confLevel, byte* feature, int classification, nint* figure);
+    [LibraryImport(Library)] internal static partial int bart_plot_rmse_by_num_trees(int* numTrees, int numSizes, double* rmses, int numReplicates, int inSample, nint* figure);
+    [LibraryImport(Library)] internal static partial int bart_plot_permutation_test(double fit, double* permutedFits, int numPermutations, double pValue, int classification, int numRows, byte* title, nint* figure);
+    [LibraryImport(Library)] internal static partial int bart_plot_variable_selection(byte** features, int numFeatures, double* inclusion, int* chosen, double* localCutoffs, double globalMaxCutoff, double* globalSeCutoffs, int numPlot, nint* figure);
+
+    [LibraryImport(Library)] internal static partial void bart_results_free(nint results);
+    [LibraryImport(Library)] internal static partial int bart_results_count(nint results);
+    [LibraryImport(Library)] internal static partial byte* bart_results_name(nint results, int i);
+    [LibraryImport(Library)] internal static partial int bart_results_num_dims(nint results, int i);
+    [LibraryImport(Library)] internal static partial long bart_results_dim(nint results, int i, int dim);
+    [LibraryImport(Library)] internal static partial long bart_results_length(nint results, int i);
+    [LibraryImport(Library)] internal static partial double* bart_results_values(nint results, int i);
+    [LibraryImport(Library)] internal static partial void bart_wrapper_options_default(WrapperOptions* options, nuint size);
+    [LibraryImport(Library)] internal static partial int bart_fit_causal(TableHandle covariates, double* treatment, double* y, Options* options, WrapperOptions* wrapperOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
+    [LibraryImport(Library)] internal static partial int bart_fit_events(TableHandle covariates, double* time, int* events, Options* options, WrapperOptions* wrapperOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
+    [LibraryImport(Library)] internal static partial int bart_fit_recurrent(TableHandle covariates, int* offsets, double* eventTimes, double* endTime, Options* options, WrapperOptions* wrapperOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
+    [LibraryImport(Library)] internal static partial int bart_fit_hurdle(TableHandle covariates, double* y, Options* options, WrapperOptions* wrapperOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
+    [LibraryImport(Library)] internal static partial void bart_wrapper_free(nint model);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_serialize(WrapperHandle model, byte* buffer, nuint* size);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_deserialize(byte* buffer, nuint size, nint* model);
+    [LibraryImport(Library)] internal static partial int bart_kind_of(byte* buffer, nuint size, int* kind);
+    [LibraryImport(Library)] internal static partial byte* bart_kind_name(int kind);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_kind(WrapperHandle model);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_use_missing_data(WrapperHandle model);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_num_samples(WrapperHandle model);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_num_roles(WrapperHandle model);
+    [LibraryImport(Library)] internal static partial byte* bart_wrapper_role(WrapperHandle model, int role);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_num_trees(WrapperHandle model, int role);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_num_columns(WrapperHandle model);
+    [LibraryImport(Library)] internal static partial byte* bart_wrapper_column_name(WrapperHandle model, int column);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_column_num_levels(WrapperHandle model, int column);
+    [LibraryImport(Library)] internal static partial byte* bart_wrapper_column_level(WrapperHandle model, int column, int level);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_num_features(WrapperHandle model);
+    [LibraryImport(Library)] internal static partial byte* bart_wrapper_feature_name(WrapperHandle model, int feature);
+    [LibraryImport(Library)] internal static partial byte* bart_wrapper_event_level(WrapperHandle model);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_summary(WrapperHandle model, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_fit_results(WrapperHandle model, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_causal_effects(WrapperHandle model, TableHandle covariates, double* propensityScores, double coverage, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_event_curves(WrapperHandle model, TableHandle covariates, double horizon, double coverage, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_hazard_ratio(WrapperHandle model, TableHandle rows1, TableHandle rows0, int @event, double coverage, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_recurrent(WrapperHandle model, TableHandle covariates, int* offsets, double* eventTimes, double* endTime, double coverage, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_hurdle(WrapperHandle model, TableHandle covariates, double coverage, int* seed, int keepDraws, int numThreads, nint* results);
+
+    [LibraryImport(Library)] internal static partial void bart_multiclass_options_default(MulticlassOptions* options, nuint size);
+    [LibraryImport(Library)] internal static partial int bart_fit_multiclass(TableHandle data, int* y, byte** classLabels, int numClasses, Options* options, MulticlassOptions* multiclassOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
+    [LibraryImport(Library)] internal static partial void bart_multiclass_free(nint model);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_serialize(MulticlassHandle model, byte* buffer, nuint* size);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_deserialize(byte* buffer, nuint size, nint* model);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_kind(MulticlassHandle model);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_method(MulticlassHandle model);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_num_classes(MulticlassHandle model);
+    [LibraryImport(Library)] internal static partial byte* bart_multiclass_class_label(MulticlassHandle model, int k);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_num_samples(MulticlassHandle model);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_num_trees(MulticlassHandle model);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_class_order(MulticlassHandle model, int* result);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_reference_class(MulticlassHandle model);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_num_columns(MulticlassHandle model);
+    [LibraryImport(Library)] internal static partial byte* bart_multiclass_column_name(MulticlassHandle model, int column);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_column_num_levels(MulticlassHandle model, int column);
+    [LibraryImport(Library)] internal static partial byte* bart_multiclass_column_level(MulticlassHandle model, int column, int level);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_num_features(MulticlassHandle model);
+    [LibraryImport(Library)] internal static partial byte* bart_multiclass_feature_name(MulticlassHandle model, int feature);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_probabilities(MulticlassHandle model, TableHandle data, int numThreads, double* mean, double* draws);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_credible_intervals(MulticlassHandle model, TableHandle data, double coverage, int numThreads, double* intervals);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_fit_results(MulticlassHandle model, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_errors(int* y, double* prob, int numRows, int numClasses, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_covariances(MulticlassHandle model, double* result);
+
+    internal static string? Text(byte* s) => Marshal.PtrToStringUTF8((nint)s);
+
+    /// <summary>Turns a bad status of a function that cannot take long into an exception</summary>
+    internal static void Check(int status) => Check(status, null, default);
+
+    private static void Check(int status, Exception? thrown, CancellationToken cancel)
+    {
+        if (status == Ok)
+        {
+            return;
+        }
+        string message = Text(bart_last_error()) ?? "";
+        throw thrown ?? status switch
+        {
+            Invalid => new ArgumentException(message),
+            Interrupted => new OperationCanceledException(message, cancel),
+            _ => new BartException(message),
+        };
+    }
+
+    /// <summary>A call that a token can stop and that may tell its progress. C gets a handle to this object.</summary>
+    internal sealed class Run(IProgress<double>? progress, CancellationToken cancel)
+    {
+        [ThreadStatic] private static nint current;
+        private Exception? thrown;
+
+        internal delegate* unmanaged[Cdecl]<double, nint, int> Progress => progress == null ? null : &OnProgress;
+
+        internal delegate int Call(nint user);
+
+        internal void Make(Call call)
+        {
+            cancel.ThrowIfCancellationRequested();
+            GCHandle self = GCHandle.Alloc(this);
+            nint outer = current; // not 0 in a call from the progress function of another one
+            try
+            {
+                current = GCHandle.ToIntPtr(self);
+                bart_set_interrupt(&OnAsked, current);
+                Check(call(current), thrown, cancel);
+            }
+            finally
+            {
+                current = outer;
+                bart_set_interrupt(outer == 0 ? null : &OnAsked, outer);
+                self.Free();
+            }
+        }
+
+        // No exception may leave these two: the process would end.
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static int OnAsked(nint user) => ((Run)GCHandle.FromIntPtr(user).Target!).Cancelled ? 1 : 0;
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static int OnProgress(double share, nint user)
+        {
+            Run run = (Run)GCHandle.FromIntPtr(user).Target!;
+            try
+            {
+                run.Report(share);
+                return run.Cancelled ? 1 : 0;
+            }
+            catch (Exception e)
+            {
+                run.thrown = e;
+                return 1;
+            }
+        }
+
+        private bool Cancelled => cancel.IsCancellationRequested;
+
+        private void Report(double share) => progress!.Report(share);
+    }
+
+    /// <summary>A bart_table</summary>
+    internal sealed class TableHandle : SafeHandle
+    {
+        public TableHandle(int numRows) : base(0, true)
+        {
+            SetHandle(bart_table_new(numRows));
+            if (IsInvalid)
+            {
+                throw new BartException(Text(bart_last_error()) ?? "");
+            }
+        }
+
+        public override bool IsInvalid => handle == 0;
+
+        protected override bool ReleaseHandle()
+        {
+            bart_table_free(handle);
+            return true;
+        }
+    }
+
+    /// <summary>A bart_model. It is freed when it is disposed of and no call uses it.</summary>
+    internal sealed class ModelHandle : SafeHandle
+    {
+        public ModelHandle(nint model) : base(0, true) => SetHandle(model);
+
+        public override bool IsInvalid => handle == 0;
+
+        protected override bool ReleaseHandle()
+        {
+            bart_free(handle);
+            return true;
+        }
+    }
+
+    /// <summary>A bart_wrapper. It is freed when it is disposed of and no call uses it.</summary>
+    internal sealed class WrapperHandle : SafeHandle
+    {
+        public WrapperHandle(nint model) : base(0, true) => SetHandle(model);
+
+        public override bool IsInvalid => handle == 0;
+
+        protected override bool ReleaseHandle()
+        {
+            bart_wrapper_free(handle);
+            return true;
+        }
+    }
+
+    /// <summary>A bart_multiclass. It is freed when it is disposed of and no call uses it.</summary>
+    internal sealed class MulticlassHandle : SafeHandle
+    {
+        public MulticlassHandle(nint model) : base(0, true) => SetHandle(model);
+
+        public override bool IsInvalid => handle == 0;
+
+        protected override bool ReleaseHandle()
+        {
+            bart_multiclass_free(handle);
+            return true;
+        }
+    }
+
+    /// <summary>A bart_figure</summary>
+    internal sealed class FigureHandle : SafeHandle
+    {
+        public FigureHandle(nint figure) : base(0, true) => SetHandle(figure);
+
+        public override bool IsInvalid => handle == 0;
+
+        protected override bool ReleaseHandle()
+        {
+            bart_figure_free(handle);
+            return true;
+        }
+    }
+}

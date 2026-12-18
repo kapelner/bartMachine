@@ -1,0 +1,104 @@
+# What was tested
+
+Last run: 2026-12-18, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing here was run on macOS, Windows or ARM.
+
+| | Version |
+|---|---|
+| Engine | bartMachine 2.2.0, built from the working tree of that day with g++ 15.2.0 and CMake (`python3 bindings/vendor.py --check`), with OpenMP |
+| PHP | 8.5.4 (cli, NTS), with ext-ffi and OPcache; `ffi.enable=preload`, PHP's default |
+| Tests | PHPUnit 12.5.50, installed by Composer 2.9.5 |
+
+## Run, and passed
+
+- `vendor/bin/phpunit` with the engine built from the working tree of 2026-12-18 after the model-file merge and the addition of multiclass
+  models, with the defaults of 2.3.0 (sparse prior, `sample_k` for classification) and the regenerated reference files (`python3 bindings/vendor.py` and CMake; through `BARTMACHINE_LIBRARY`, the same file as in
+  `lib/linux-x86_64/`): **68 tests, 2760 assertions, no failures, warnings, notices or deprecations** (each of which would fail the run).
+  - `ReferenceTest` (8): both reference models of `bindings/reference` fitted with 1 and with 4 threads; predictions, credible and prediction
+    intervals, the posterior draws of the first row, sigma^2 and the split counts compared with `===`; the model's bytes equal to
+    `model.bart` (version 2) and to its SHA-256 in `SHA256SUMS`, and `toBytes(1)` / `save($file, 1)` equal to `model_v1.bart`; `model.bart`
+    and `model_v1.bart` (through `Bart::load()`) loaded and compared the same way.
+  - `WrapperTest` (19): the five models of `bindings/reference/wrappers` (causal, survival, competing risks, recurrent, hurdle) fitted with
+    `data.csv` and `options.txt` with 1 and with 4 threads, with a progress function: the bytes of `<kind>.bart`; each file loaded with
+    `Bart::load()` and every number of `<kind>_predictions.txt` compared with `===` (`inf` parsed), with 1 and 4 threads; the summary, the
+    results of fitting, columns, features, roles, the default coverage and horizon, `serialize()`; refusals (a function of another kind, a
+    missing column, a missing value without `useMissingData`, a bad number of grid points, coverage, propensity mode, overlap rule and number of
+    trees, event codes as R checks them, a file of another kind, a cut file, writing into results, use after `close()`); a progress function
+    that stops a fit; every option of `WrapperOptions` changes the model (also added weights and interaction groups that name the added
+    `treatment` column); the hurdle model's predictive draws with a seed the same with 1 and 4 threads.
+  - `MulticlassTest` (11): the three multiclass models of `bindings/reference/multiclass` (sequential with the class order lo, mid, hi;
+    probit_independent; probit with the reference class lo) fitted with 1 and 4 threads: the bytes of the files, and the results of fitting
+    (`p_hat_train`, `counts`, `misclassified`, `brier`, `log_loss`) equal to the file; `MulticlassModel::errors()` of `p_hat_train` gives the
+    same; each file loaded with `Bart::load()`: the probabilities, their draws and the credible intervals equal to the file with 1 and 4
+    threads, labels, class order, reference class, covariances of the probit; `Bart::fit()` of three classes gives the probit_independent file
+    (the default method); refusals.
+  - `ModelTest` (22): every option reaches the engine, interaction constraints, cross-validation, the permutation test, variable selection,
+    partial dependence against predictions computed by hand, columns matched by name and tables from rows, missing and unseen levels, class
+    labels, `serialize()`, levels sorted by bytes, wrong arguments, damaged files, progress functions (also one that throws, and one that calls
+    the engine), **time limits** on a fit, a permutation test and a prediction of two million rows, that a timer of one call does not stop the
+    next, use after `close()`, that `clone` is refused, that models are freed (about 5 GB of them, with the process staying under 3 GB), and
+    that `resources/bart.h` is the engine's header.
+  - `PlotsTest` (5): every plot as PNG (signature and size), pixels and JSON; the record of the sampler; tree shapes; the Shapiro-Wilk test
+    against the value of R's `shapiro.test()`.
+  - `PreloadTest` (2): PHP's built-in web server (`cli-server`, where FFI is restricted) with `ffi.enable=preload`: without preloading the
+    package refuses with its own message; with `opcache.preload=preload.php` a fit gives the predictions and the file of the same fit on the
+    command line, with and without a progress function.
+- `composer validate --strict`: valid.
+- `python3 docs/run_guide.py --check`: the 21 code blocks of `docs/guide.md` ran, and the outputs in the guide are what they printed.
+
+## The vignette
+
+**The round of the 2.3.0 defaults (2026-12-18, the latest).** docs/vignette.md was run again by `python3 docs/run_vignette.py` with the engine of the tree of that time
+(the 2.3.0 defaults, multiclass, the models built on the fits), against `bindings/vignette/r_outputs.txt` of R with the same defaults (177
+blocks). Added: the section "Models Built on the Fits" (causal effects, the estimates as a table, survival on `lung` with curves, median, RMST to
+365 and the hazard ratio, competing risks, recurrent events, the hurdle model, and prior weights, constraints naming the added columns and missing
+values), one sentence for each of R's sampler additions that the package lacks, and one for R's multiclass example (`iris` is not among the
+vignette's data). Changed with R's vignette: the informed-prior fits fix the weights (`sparse` off), the classification grid is `k = 2` with 50 and
+200 trees, the example of `prob_rule_class = 0.7` is a default model; the markers of R's blocks follow the new line numbers of the `.Rnw`; the prose
+quotes the new numbers.
+
+- **Ran:** all 64 code blocks; `--check` then ran them again: the outputs in the vignette are the program's.
+- **Equal to R:** 43 blocks are marked with a block of R's vignette (33 before, and 11 in the new section, less the saved-model example, whose
+  model R now builds on the data of its section on Bayesian causal forests, which is left out). Every number they print is R's, to R's printed
+  digits, **when `r_outputs.txt` is read without its 88 empty repeated headers** (lines 706 to 794 of the file, `##### line N (0.1 s)` with nothing
+  after them, which in the shared comparison replace 23 of the blocks before them by empty ones): checked with a copy of the comparison that keeps
+  the first block of each line. The runner's own comparison therefore exits with an error for those 23 blocks ("is not among R's numbers ...", with
+  an empty list) until the file is regenerated without them.
+
+**Earlier runs.** [docs/vignette.md](docs/vignette.md) is the counterpart of R's vignette. It was first run by `python3 docs/run_vignette.py` on 2026-12-18 with the
+engine built from the working tree at 02:16 that day, on one thread (the shared compute slot gave one). It was run again later that day, after
+`bindings/vignette/theory.md` was regenerated, with the engine of the model-file merge and the multiclass models but still the old defaults
+(not sparse, `sample_k` off): the only change was the theory; every output and figure stayed the same (5 minutes 19 seconds on one thread).
+
+- **Ran:** all 53 code blocks, in 5 minutes 5 seconds on one thread; the figures in `docs/vignette-figures/` are theirs.
+- **Equal to R:** `--compare` compared the 33 blocks marked with a line of R's vignette with the complete `bindings/vignette/r_outputs.txt`
+  (76 blocks): every number they print is R's, to R's printed digits. Compared by eye, not by the script (they print names, not numbers): the
+  three variable selections (R's lines 1627, 1636, 1642), the nine new predictors with missing data, the class labels `Yes No`, and the equal
+  predictions with 4 and 1 threads.
+- **Not R's numbers, and the text says why:** the RMSE by number of trees (R's vignette goes to 5,000 trees with 200 replicates, about an hour on
+  ten cores; here R's defaults: up to 200 trees, 4 replicates; a figure only), and the inclusion proportions counted by trees (R's first model is
+  the model itself, whose counts by trees the C interface does not give; the other four models are R's).
+- **Left out, as the package lacks them:** `linearity_test` (no linear model), the diagnostics of `bart_machine_convergence_diagnostics` beyond
+  those of sigma^2, `var_selection_by_permute_cv`, `bartMachineArr`, the posterior split probabilities of the sparse prior, R's estimate of
+  sigma^2 by least squares and its t-test of zero-mean residuals.
+- **No stored outputs:** every block runs at every build; none takes more than about two minutes on one thread (the four permutation tests of
+  the automobile model about one minute each).
+- `--check` ran everything again with that engine (old defaults) after the last change of code: the outputs are what the code prints, and the 33 blocks equal R's.
+- **Added for the vignette:** a list of grids in `Bart::crossValidate` (R's default grid has pairs of nu and q that no product of values gives, and the models of such points are shared, so they must be in one grid; and results of new models combined with those of the model itself, as R does). Their tests: `phpunit --filter 'testListOfGrids|testCrossValidation'`: 2 tests, 19 assertions, OK. The whole test suite ran again later (above).
+
+
+## Not run
+
+- **PHP 8.1 to 8.4**: only 8.5 was used. `composer.json` says `>=8.1`, and the code uses nothing newer than 8.1 that I know of (first-class
+  callable syntax, enums, readonly properties, `never`), but no test ran on those versions.
+- **PHP-FPM, Apache and nginx**: preloading was tested with the built-in server only. That a forked worker uses one thread comes from the
+  engine's header, not from a test.
+- **`Figure::image()` (GdImage)**: the extension gd is not installed here; the test checked only that the method says so. With gd the image
+  is made by `imagecreatefromstring()` from the PNG, which was not run.
+- **Time limits without the system's timer** (macOS, Windows, other processors), where the limit is checked in the progress callback: not run.
+  The timer itself (`timer_create` with `SIGEV_THREAD`, calling `bart_stop_request` through a function pointer of another signature) was run
+  on Linux x86-64 with glibc only; on ARM64 and with musl it is believed to work and was not run.
+- **macOS and Windows**: no native library was built; PHP has no preloading on Windows.
+- `vendor/bin/bartmachine-build`, and the package installed from Packagist or from a split repository: not run; nothing was published.
+- phpDocumentor: not installed; the PHPDoc comments were not rendered.
+- ZTS builds of PHP (threads): not run.
+- The tests used one thread except where they compare 1 and 4 threads, because the machine was shared.

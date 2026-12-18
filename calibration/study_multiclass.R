@@ -1,0 +1,248 @@
+# Multiclass classification in the calibration study (sourced by run_study.R, which provides record(), reps, cores,
+# datasets_dir, competitors, NUM_TREES, BURN_IN, ITER, NUM_CHAINS, FOLDS and guarded()). Components:
+#
+# sim-multiclass   simulations with known class probabilities, n = 500 training and 500 test rows, 10 uniform predictors:
+#   mnp-indep-3      3 classes, multinomial probit with independent utilities (the model of "probit_independent")
+#   mnp-corr-3       3 classes, utilities relative to class 3 correlated (rho = 0.8 between the two; the model of "probit")
+#   ordinal-4        4 ordered classes, a cumulative probit: a natural sequence of the classes (favours "sequential")
+#   rare-6           6 classes with independent utilities, two of them rare (about 4% each)
+#   sparse-26        26 classes with independent utilities (many classes; "probit" is not fit there)
+# bench-multiclass        real data, FOLDS-fold cross-validation (at most 2000 rows): iris (3 classes), waveform (3), vehicle
+#                         (mlbench, 4), glass (6), wine_red quality (6, ordered), digit_rec (10)
+# bench-multiclass-letters c_letterrecognition as one 26-class task (2000 rows; "probit" is not fit)
+#
+# Methods: bartMachine's three multiclass methods ("sequential" in the level order, "probit_independent", "probit" with the
+# last class as reference), BART::mbart (sequential binary probit), BART::mbart2 (multinomial logit via Poisson trees) and a
+# ranger probability forest, whichever are installed (mbart2 only up to 10 classes: with 26 classes, 300 rows and 50 trees it took 173 s for 55 iterations locally, against 7 s for mbart); mpbart (Kindo et al.'s own package, archived from CRAN) if it is installed.
+# Metrics, by method suffix (seq, mnpi, mnp, mbart, mbart2, ranger, mpbart): brier_ (multiclass Brier score: the mean over rows of
+# the summed squared differences between the probabilities and the class indicators), log_loss_, accuracy_, secs_; in the
+# simulations also mae_p_ (mean absolute error of the probabilities against the true ones), cov_ci_p_ and width_ci_p_ (95%
+# credible intervals of the true class probabilities, Bayesian methods), ess_p_ (median bulk effective sample size of the
+# probability of class 1 at 20 test rows; bartMachine's chains, posterior::ess_bulk on the pooled draws as one chain for BART).
+# Sensitivity: order_mad_seq, the mean absolute difference of the sequential method's probabilities between the level order
+# and the reversed order; ref_mad_mnp, the same for "probit" between the last and the first class as the reference.
+
+MULTICLASS_N <- as.integer(Sys.getenv("BART_STUDY_MULTICLASS_N", "500"))
+MULTICLASS_ROWS <- as.integer(Sys.getenv("BART_STUDY_MULTICLASS_ROWS", "2000"))
+
+multiclass_fit_bart <- function(X, y, method, seed, ...) {
+  set_bart_machine_num_cores(cores, verbose = FALSE)
+  bartMachine(X, y, multiclass_method = method, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_samples = ITER,
+    num_chains = NUM_CHAINS, seed = seed, verbose = FALSE, run_in_sample = FALSE, ...)
+}
+
+multiclass_scores <- function(p, y) {
+  k <- match(as.character(y), colnames(p))
+  indicator <- matrix(0, nrow(p), ncol(p))
+  indicator[cbind(seq_along(k), k)] <- 1
+  list(brier = mean(rowSums((p - indicator)^2)), log_loss = -mean(log(pmax(p[cbind(seq_along(k), k)], 1e-15))),
+    accuracy = mean(max.col(p, ties.method = "first") == k))
+}
+
+# metrics of one method: p (n x K means), draws (n x S x K or NULL), the true probabilities or NULL
+multiclass_metrics <- function(tag, p, y, secs, draws = NULL, p_true = NULL, chains = 1L) {
+  s <- multiclass_scores(p, y)
+  out <- list(s$brier, s$log_loss, s$accuracy, secs)
+  names(out) <- paste0(c("brier_", "log_loss_", "accuracy_", "secs_"), tag)
+  if (!is.null(p_true)) {
+    out[[paste0("mae_p_", tag)]] <- mean(abs(p - p_true))
+    if (!is.null(draws)) {
+      lo <- apply(draws, c(1, 3), quantile, 0.025)
+      hi <- apply(draws, c(1, 3), quantile, 0.975)
+      out[[paste0("cov_ci_p_", tag)]] <- mean(p_true >= lo & p_true <= hi)
+      out[[paste0("width_ci_p_", tag)]] <- mean(hi - lo)
+      rows <- seq_len(min(20, dim(draws)[1]))
+      S <- dim(draws)[2]
+      ess <- vapply(rows, function(i) {
+        x <- matrix(draws[i, , 1], ncol = chains)  # the kept draws are in chain order
+        if (S %% chains != 0) x <- matrix(draws[i, , 1], ncol = 1)
+        posterior::ess_bulk(x)
+      }, 0)
+      out[[paste0("ess_p_", tag)]] <- median(ess, na.rm = TRUE)
+    }
+  }
+  out
+}
+
+# BART::mbart / mbart2: probabilities of the test rows, means and draws (n x S x K)
+multiclass_bart_package <- function(fun, X, y, X_test, seed) {
+  set.seed(seed)
+  K <- nlevels(y)
+  fit <- utils::capture.output(f <- fun(x.train = as.matrix(X), y.train = as.integer(y), x.test = as.matrix(X_test), ntree = NUM_TREES,
+    ndpost = ITER, nskip = BURN_IN, printevery = 1e9, mc.cores = 1))
+  n <- nrow(X_test)
+  draws <- array(f$prob.test, c(ITER, K, n))  # columns: K per row, row after row
+  draws <- aperm(draws, c(3, 1, 2))
+  p <- apply(draws, c(1, 3), mean)
+  colnames(p) <- levels(y)
+  list(p = p, draws = draws)
+}
+
+# every method on one split; records under (setting, n, rep)
+run_multiclass_methods <- function(setting, X, y, X_test, y_test, rep, seed, p_true = NULL, full_probit = TRUE, sensitivity = FALSE) {
+  K <- nlevels(y)
+  y_levels <- levels(y)
+  metrics <- list()
+  timed <- function(expr) { t <- proc.time()[["elapsed"]]; v <- expr; list(value = v, secs = proc.time()[["elapsed"]] - t) }
+  methods <- c(seq = "sequential", mnpi = "probit_independent", mnp = "probit")
+  if (!full_probit) methods <- methods[1 : 2]
+  fits <- list()
+  for (tag in names(methods)) {
+    r <- tryCatch(timed({
+      m <- multiclass_fit_bart(X, y, methods[[tag]], seed)
+      bart_machine_get_posterior(m, X_test)
+    }), error = function(e) { message(tag, " failed: ", conditionMessage(e)); NULL })
+    if (is.null(r)) { metrics[[paste0("error_", tag)]] <- 1; next }
+    fits[[tag]] <- r$value$y_hat
+    metrics <- c(metrics, multiclass_metrics(tag, r$value$y_hat, y_test, r$secs, r$value$y_hat_posterior_samples, p_true, NUM_CHAINS))
+  }
+  if (sensitivity && !is.null(fits[["seq"]])) {
+    reversed <- tryCatch(predict(multiclass_fit_bart(X, y, "sequential", seed, class_order = rev(y_levels)), X_test), error = function(e) NULL)
+    if (!is.null(reversed)) metrics$order_mad_seq <- mean(abs(reversed - fits[["seq"]]))
+  }
+  if (sensitivity && !is.null(fits[["mnp"]])) {  # [[ ]]: fits$mnp would partially match mnpi
+    other <- tryCatch(predict(multiclass_fit_bart(X, y, "probit", seed, reference_class = y_levels[1]), X_test), error = function(e) NULL)
+    if (!is.null(other)) metrics$ref_mad_mnp <- mean(abs(other - fits[["mnp"]]))
+  }
+  for (pkg in intersect(c("mbart", "mbart2"), if (requireNamespace("BART", quietly = TRUE)) c("mbart", "mbart2") else character())) {
+    if (!"BART" %in% competitors) next
+    if (pkg == "mbart2" && K > 10) next  # its multinomial-logit sampler is single-threaded and too slow for 26 classes
+    r <- tryCatch(timed(multiclass_bart_package(getExportedValue("BART", pkg), X, y, X_test, seed)),
+      error = function(e) { message(pkg, " failed: ", conditionMessage(e)); NULL })
+    if (is.null(r)) { metrics[[paste0("error_", pkg)]] <- 1; next }
+    metrics <- c(metrics, multiclass_metrics(pkg, r$value$p, y_test, r$secs, r$value$draws, p_true, 1L))
+  }
+  if (requireNamespace("ranger", quietly = TRUE)) {
+    r <- timed({
+      f <- ranger::ranger(x = X, y = y, probability = TRUE, num.trees = 500, seed = seed, num.threads = cores)
+      predict(f, X_test)$predictions[, y_levels, drop = FALSE]
+    })
+    metrics <- c(metrics, multiclass_metrics("ranger", r$value, y_test, r$secs, NULL, p_true))
+  }
+  if (requireNamespace("mpbart", quietly = TRUE) && K <= 4) {
+    r <- tryCatch(timed(mpbart_probabilities(X, y, X_test, seed)), error = function(e) { message("mpbart failed: ", conditionMessage(e)); NULL })
+    if (is.null(r)) metrics$error_mpbart <- 1 else metrics <- c(metrics, multiclass_metrics("mpbart", r$value, y_test, r$secs, NULL, p_true))
+  }
+  record(setting, nrow(X), rep, metrics)
+}
+
+# mpbart (Kindo et al.): its predictions are classes only, so its "probabilities" are the share of its posterior draws of the class
+mpbart_probabilities <- function(X, y, X_test, seed) {
+  set.seed(seed)
+  train <- data.frame(y = y, X)
+  test <- data.frame(y = factor(rep(levels(y)[1], nrow(X_test)), levels = levels(y)), X_test)
+  formula <- stats::as.formula(paste("y ~ 1 |", paste(names(X), collapse = " + ")))
+  f <- mpbart::mpbart(formula, train.data = train, test.data = test, base = levels(y)[nlevels(y)], varying = NULL, sep = NULL,
+    Prior = list(nu = nlevels(y) + 1, V = diag(nlevels(y) - 1), ntrees = NUM_TREES, kfac = 2, pbd = 1, pb = 0.5, beta = 2, alpha = 0.95,
+      nc = 100, priorindep = FALSE, minobsnode = 10),
+    Mcmc = list(sigma0 = diag(nlevels(y) - 1), keep = 1, burn = BURN_IN, ndraws = ITER, keep_sigma_draws = FALSE), seedvalue = seed)
+  t(apply(f$predicted_class_prob_test, 1, function(r) r / sum(r)))[, , drop = FALSE]
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Simulations
+
+# P(class k) with independent utilities N(g_k, 1): one-dimensional integrals on a fine grid
+independent_probabilities_true <- function(G) {
+  u <- seq(-10, 10, by = 0.01)
+  t(apply(G, 1, function(g) {
+    cdf <- vapply(g, function(gk) pnorm(u + max(g) - gk), numeric(length(u)))
+    dens <- vapply(g, function(gk) dnorm(u + max(g) - gk), numeric(length(u)))
+    log_cdf <- log(pmax(cdf, 1e-300))
+    p <- colSums(dens * exp(rowSums(log_cdf) - log_cdf)) * 0.01  # the product of the other classes' cdfs
+    p / sum(p)
+  }))
+}
+
+multiclass_dgps <- list(
+  "mnp-indep-3" = function(X) {
+    G <- cbind(2 * sin(pi * X[, 1] * X[, 2]), 2 * (X[, 3] - 0.5)^2 * 4 - 0.5, 1.5 * X[, 4])
+    list(probs = independent_probabilities_true(G), levels = c("a", "b", "c"))
+  },
+  "mnp-corr-3" = function(X) {
+    G <- cbind(2 * sin(pi * X[, 1] * X[, 2]) - 0.5, 3 * (X[, 3] - 0.5))  # utilities of a and b; c has utility 0
+    S <- matrix(c(1, 0.8, 0.8, 1), 2)
+    orthant <- function(A, g) mvtnorm::pmvnorm(upper = c(0, 0), mean = as.numeric(A %*% g), sigma = A %*% S %*% t(A))[1]
+    probs <- t(apply(G, 1, function(g) {
+      # a: W_b - W_a < 0 and -W_a < 0; b: W_a - W_b < 0 and -W_b < 0; c: W_a < 0 and W_b < 0
+      c(orthant(rbind(c(-1, 1), c(-1, 0)), g), orthant(rbind(c(1, -1), c(0, -1)), g), orthant(diag(2), g))
+    }))
+    list(probs = pmax(probs, 0) / rowSums(pmax(probs, 0)), levels = c("a", "b", "c"))
+  },
+  "ordinal-4" = function(X) {
+    f <- 2 * sin(pi * X[, 1] * X[, 2]) + 2 * X[, 3]
+    cuts <- c(-Inf, 0.8, 1.6, 2.4, Inf)
+    probs <- sapply(1 : 4, function(k) pnorm(cuts[k + 1] - f) - pnorm(cuts[k] - f))
+    list(probs = probs, levels = c("first", "second", "third", "fourth"))
+  },
+  "rare-6" = function(X) {
+    G <- cbind(1.5 * X[, 1], 1.5 * X[, 2], 1.5 * X[, 3], 1.5 * X[, 4], 1.5 * X[, 5] - 1.4, 1.5 * X[, 6] - 1.4)
+    list(probs = independent_probabilities_true(G), levels = paste0("c", 1 : 6))
+  },
+  "sparse-26" = function(X) {
+    G <- sapply(1 : 26, function(k) 1.2 * sin(2 * pi * (X[, 1 + (k %% 5)] + k / 26)))
+    list(probs = independent_probabilities_true(G), levels = LETTERS)
+  }
+)
+
+run_sim_multiclass <- function() {
+  for (setting in names(multiclass_dgps)) {
+    for (r in seq_len(reps)) {
+      seed <- 970000L + 1000L * match(setting, names(multiclass_dgps)) + r
+      set.seed(seed)
+      n <- MULTICLASS_N
+      X <- as.data.frame(matrix(runif(2 * n * 10), 2 * n))
+      truth <- multiclass_dgps[[setting]](as.matrix(X))
+      y <- factor(truth$levels[apply(truth$probs, 1, function(p) sample.int(length(p), 1, prob = p))], levels = truth$levels)
+      train <- seq_len(n)
+      if (any(table(y[train]) == 0)) { record(setting, n, r, list(skipped_empty_class = 1)); next }
+      guarded(setting, run_multiclass_methods(setting, X[train, ], y[train], X[-train, ], y[-train], r, seed,
+        p_true = truth$probs[-train, ], full_probit = setting != "sparse-26", sensitivity = r <= 5))
+    }
+  }
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Real data
+
+read_multiclass <- function(name) {
+  if (name == "vehicle") {
+    e <- new.env(); utils::data("Vehicle", package = "mlbench", envir = e)
+    d <- e$Vehicle
+    return(list(X = d[, setdiff(names(d), "Class")], y = droplevels(d$Class)))
+  }
+  if (name == "c_letterrecognition") {
+    d <- read.csv(file.path(datasets_dir, "c_letterrecognition.csv"), header = FALSE)
+    return(list(X = d[, -ncol(d)], y = factor(d[[ncol(d)]])))
+  }
+  d <- read.csv(file.path(datasets_dir, paste0(name, ".csv")), header = TRUE)
+  response <- c(r_iris = "class", r_glass = "Type", r_waveform = "Wave", r_digit_rec = "Digit", r_wine_red = "quality")[[name]]
+  list(X = d[, setdiff(names(d), response)], y = factor(d[[response]]))
+}
+
+bench_multiclass_task <- function(name, full_probit = TRUE) {
+  guarded(name, {
+    d <- read_multiclass(name)
+    set.seed(980000L + sum(utf8ToInt(name)))
+    if (nrow(d$X) > MULTICLASS_ROWS) {
+      keep <- sort(sample.int(nrow(d$X), MULTICLASS_ROWS))
+      d$X <- d$X[keep, , drop = FALSE]
+      d$y <- d$y[keep]
+    }
+    d$y <- droplevels(d$y)
+    folds <- sample(rep(seq_len(FOLDS), length.out = nrow(d$X)))
+    for (f in seq_len(FOLDS)) {
+      train <- folds != f
+      y_train <- d$y[train]
+      if (any(table(y_train) == 0)) next  # a class only in the test fold: no method can learn it
+      guarded(name, run_multiclass_methods(name, d$X[train, , drop = FALSE], y_train, d$X[!train, , drop = FALSE],
+        factor(d$y[!train], levels = levels(d$y)), f, 990000L + f, full_probit = full_probit && nlevels(d$y) <= 6, sensitivity = f <= 2))
+    }
+  })
+}
+
+run_bench_multiclass <- function() {
+  for (name in c("r_iris", "r_waveform", "vehicle", "r_glass", "r_wine_red", "r_digit_rec")) bench_multiclass_task(name)
+}
+
+run_bench_multiclass_letters <- function() bench_multiclass_task("c_letterrecognition", full_probit = FALSE)

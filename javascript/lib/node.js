@@ -1,0 +1,24 @@
+// The package in Node: the compiled addon, whose long calls run on a thread of Node's pool
+import { readFile, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { availableParallelism } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { createApi } from "./api.js";
+
+const require = createRequire(import.meta.url);
+const core = require("node-gyp-build")(join(dirname(fileURLToPath(import.meta.url)), ".."));
+
+const api = createApi(core, {
+  numThreads: availableParallelism,
+  read: (path) => readFile(path),
+  write: (path, bytes) => writeFile(path, bytes),
+});
+
+export const {
+  BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion, fit, load, fromBytes, crossValidate, permutationTest, selectVariables,
+  varImportance, interactions, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel, fitCausal, fitSurvival,
+  fitCompetingRisks, fitRecurrent, fitHurdle, MulticlassModel, fitMulticlass,
+} = api;
+export default api;

@@ -1,0 +1,417 @@
+package io.github.kapelner.bartmachine;
+
+import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_DOUBLE;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.Linker;
+import java.lang.foreign.MemoryLayout;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.SymbolLookup;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Locale;
+
+/** The functions of bindings/c/bart.h. Strings are UTF-8. */
+final class Native {
+    private Native() {}
+
+    static final int OK = 0;
+    static final int INVALID = 1;
+    static final int INTERRUPTED = 3;
+
+    /** bart_options; size_t is 64 bits on every platform that Java's linker supports. */
+    static final MemoryLayout OPTIONS = MemoryLayout.structLayout(
+            JAVA_LONG.withName("size"),
+            JAVA_INT.withName("classification"), JAVA_INT.withName("num_trees"), JAVA_INT.withName("num_burn_in"), JAVA_INT.withName("num_samples"),
+            JAVA_DOUBLE.withName("alpha"), JAVA_DOUBLE.withName("beta"), JAVA_DOUBLE.withName("k"), JAVA_DOUBLE.withName("q"),
+            JAVA_DOUBLE.withName("nu"),
+            MemoryLayout.sequenceLayout(3, JAVA_DOUBLE).withName("mh_prob_steps"),
+            JAVA_INT.withName("num_chains"), JAVA_INT.withName("thin"), JAVA_INT.withName("num_cuts"), JAVA_INT.withName("dispersed_starts"),
+            JAVA_INT.withName("change_any_node"), JAVA_INT.withName("sample_k"), JAVA_INT.withName("sparse"), JAVA_INT.withName("num_warm_start"),
+            JAVA_INT.withName("factor_orders"), JAVA_INT.withName("use_missing_data"), JAVA_INT.withName("missing_indicators"),
+            JAVA_INT.withName("s_sq_y"),
+            JAVA_DOUBLE.withName("sig_sq_est"),
+            JAVA_INT.withName("has_seed"), JAVA_INT.withName("seed"),
+            ADDRESS.withName("cov_prior_vec"),
+            JAVA_INT.withName("num_interaction_groups"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("interaction_group_starts"), ADDRESS.withName("interaction_columns"));
+
+    /** bart_grid */
+    static final MemoryLayout GRID = MemoryLayout.structLayout(
+            JAVA_INT.withName("num_points"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("k"), ADDRESS.withName("q"), ADDRESS.withName("nu"), ADDRESS.withName("alpha"), ADDRESS.withName("num_trees"));
+
+    /** bart_wrapper_options */
+    static final MemoryLayout WRAPPER_OPTIONS = MemoryLayout.structLayout(
+            JAVA_LONG.withName("size"), JAVA_DOUBLE.withName("coverage"), ADDRESS.withName("added_weights"),
+            JAVA_INT.withName("num_added_weights"), JAVA_INT.withName("binary"), JAVA_INT.withName("propensity"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("propensity_scores"), JAVA_INT.withName("overlap_chisq"), MemoryLayout.paddingLayout(4),
+            JAVA_DOUBLE.withName("overlap_cut"), JAVA_INT.withName("exclude_flagged"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("event_level"), JAVA_INT.withName("num_time_points"), JAVA_INT.withName("log_transform"));
+
+    /** bart_multiclass_options */
+    static final MemoryLayout MULTICLASS_OPTIONS = MemoryLayout.structLayout(
+            JAVA_LONG.withName("size"), JAVA_INT.withName("method"), MemoryLayout.paddingLayout(4), ADDRESS.withName("class_order"),
+            JAVA_INT.withName("num_class_order"), JAVA_INT.withName("reference_class"), JAVA_DOUBLE.withName("gamma_variance"),
+            JAVA_DOUBLE.withName("phi_df"), JAVA_DOUBLE.withName("phi_scale"), JAVA_INT.withName("num_mc"), MemoryLayout.paddingLayout(4));
+
+    private static final Linker LINKER = Linker.nativeLinker();
+    private static final SymbolLookup LIBRARY = findLibrary();
+
+    static final MethodHandle LAST_ERROR = function("bart_last_error", FunctionDescriptor.of(ADDRESS));
+    static final MethodHandle VERSION = function("bart_version", FunctionDescriptor.of(ADDRESS));
+    static final MethodHandle TABLE_NEW = function("bart_table_new", FunctionDescriptor.of(ADDRESS, JAVA_INT));
+    static final MethodHandle TABLE_FREE = function("bart_table_free", FunctionDescriptor.ofVoid(ADDRESS));
+    static final MethodHandle TABLE_ADD_NUMBERS = returnsInt("bart_table_add_numbers", ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle TABLE_ADD_FACTOR = returnsInt("bart_table_add_factor", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT);
+    static final MethodHandle OPTIONS_DEFAULT = function("bart_options_default", FunctionDescriptor.ofVoid(ADDRESS, JAVA_LONG));
+    static final MethodHandle SET_INTERRUPT = function("bart_set_interrupt", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS));
+    static final MethodHandle FIT = returnsInt("bart_fit", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle FREE = function("bart_free", FunctionDescriptor.ofVoid(ADDRESS));
+    static final MethodHandle SERIALIZE = returnsInt("bart_serialize", ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle SERIALIZE_VERSION = returnsInt("bart_serialize_version", ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
+    static final MethodHandle DESERIALIZE = returnsInt("bart_deserialize", ADDRESS, JAVA_LONG, ADDRESS);
+    static final MethodHandle IS_CLASSIFICATION = returnsInt("bart_is_classification", ADDRESS);
+    static final MethodHandle NUM_SAMPLES = returnsInt("bart_num_samples", ADDRESS);
+    static final MethodHandle NUM_TREES = returnsInt("bart_num_trees", ADDRESS);
+    static final MethodHandle NUM_FEATURES = returnsInt("bart_num_features", ADDRESS);
+    static final MethodHandle FEATURE_NAME = function("bart_feature_name", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+    static final MethodHandle NUM_COLUMNS = returnsInt("bart_num_columns", ADDRESS);
+    static final MethodHandle COLUMN_NAME = function("bart_column_name", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+    static final MethodHandle COLUMN_NUM_LEVELS = returnsInt("bart_column_num_levels", ADDRESS, JAVA_INT);
+    static final MethodHandle COLUMN_LEVEL = function("bart_column_level", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT, JAVA_INT));
+    static final MethodHandle PREDICT = returnsInt("bart_predict", ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle POSTERIOR = returnsInt("bart_posterior", ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle CREDIBLE_INTERVALS = returnsInt("bart_credible_intervals", ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, ADDRESS);
+    static final MethodHandle PREDICTION_INTERVALS =
+            returnsInt("bart_prediction_intervals", ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, JAVA_INT, ADDRESS);
+    static final MethodHandle PARTIAL_DEPENDENCE =
+            returnsInt("bart_partial_dependence", ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS);
+    static final MethodHandle SIGSQS = returnsInt("bart_sigsqs", ADDRESS, ADDRESS);
+    static final MethodHandle SPLIT_COUNTS = returnsInt("bart_split_counts", ADDRESS, ADDRESS);
+    static final MethodHandle INTERACTION_COUNTS = returnsInt("bart_interaction_counts", ADDRESS, ADDRESS);
+    static final MethodHandle CONVERGENCE = returnsInt("bart_convergence", ADDRESS, ADDRESS);
+    static final MethodHandle CROSS_VALIDATE =
+            returnsInt("bart_cross_validate", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle PERMUTATION_TEST = returnsInt("bart_permutation_test", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT,
+            JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle SELECT_VARIABLES = returnsInt("bart_select_variables", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT,
+            JAVA_DOUBLE, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+
+    static final MethodHandle TREE_SHAPES = returnsInt("bart_tree_shapes", ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle NUM_ITERATIONS = returnsInt("bart_num_iterations", ADDRESS);
+    static final MethodHandle NUM_CHAINS = returnsInt("bart_num_chains", ADDRESS);
+    static final MethodHandle NUM_BURN_IN = returnsInt("bart_num_burn_in", ADDRESS);
+    static final MethodHandle SIGSQ_RECORD = returnsInt("bart_sigsq_record", ADDRESS, ADDRESS);
+    static final MethodHandle ACCEPTANCE_RECORD = returnsInt("bart_acceptance_record", ADDRESS, ADDRESS);
+    static final MethodHandle FEATURE_NAMES_OF = returnsInt("bart_feature_names_of", ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle REPLICATE_INCLUSION =
+            returnsInt("bart_replicate_inclusion", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle REPLICATE_INTERACTIONS =
+            returnsInt("bart_replicate_interactions", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle RMSE_BY_NUM_TREES = returnsInt("bart_rmse_by_num_trees", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT,
+            JAVA_INT, JAVA_DOUBLE, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle SELECT_VARIABLES_WITH_CUTOFFS = returnsInt("bart_select_variables_with_cutoffs", ADDRESS, ADDRESS, ADDRESS, JAVA_INT,
+            JAVA_INT, JAVA_INT, JAVA_DOUBLE, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle SHAPIRO_WILK = returnsInt("bart_shapiro_wilk", ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
+    static final MethodHandle FIGURE_FREE = function("bart_figure_free", FunctionDescriptor.ofVoid(ADDRESS));
+    static final MethodHandle FIGURE_RENDER = returnsInt("bart_figure_render", ADDRESS, JAVA_INT, JAVA_INT, JAVA_DOUBLE, ADDRESS);
+    static final MethodHandle FIGURE_PNG = returnsInt("bart_figure_png", ADDRESS, JAVA_INT, JAVA_INT, JAVA_DOUBLE, ADDRESS, ADDRESS);
+    static final MethodHandle FIGURE_JSON = returnsInt("bart_figure_json", ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle PLOT_RESIDUALS_QQ = returnsInt("bart_plot_residuals_qq", ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle PLOT_RESIDUALS_VS = returnsInt("bart_plot_residuals_vs", ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS);
+    static final MethodHandle PLOT_SIGSQS = returnsInt("bart_plot_sigsqs", ADDRESS, ADDRESS);
+    static final MethodHandle PLOT_ACCEPTANCE = returnsInt("bart_plot_acceptance", ADDRESS, ADDRESS);
+    static final MethodHandle PLOT_TREE_NUM_NODES = returnsInt("bart_plot_tree_num_nodes", ADDRESS, ADDRESS);
+    static final MethodHandle PLOT_TREE_DEPTHS = returnsInt("bart_plot_tree_depths", ADDRESS, ADDRESS);
+    static final MethodHandle PLOT_Y_VS_YHAT =
+            returnsInt("bart_plot_y_vs_yhat", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_DOUBLE, JAVA_INT, ADDRESS);
+    static final MethodHandle PLOT_SIGSQ_HISTOGRAM = returnsInt("bart_plot_sigsq_histogram", ADDRESS, JAVA_DOUBLE, JAVA_INT, ADDRESS);
+    static final MethodHandle PLOT_VAR_IMPORTANCE =
+            returnsInt("bart_plot_var_importance", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS);
+    static final MethodHandle PLOT_INTERACTIONS =
+            returnsInt("bart_plot_interactions", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS);
+    static final MethodHandle PLOT_PARTIAL_DEPENDENCE =
+            returnsInt("bart_plot_partial_dependence", ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, JAVA_DOUBLE, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle PLOT_RMSE_BY_NUM_TREES =
+            returnsInt("bart_plot_rmse_by_num_trees", ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS);
+    static final MethodHandle PLOT_PERMUTATION_TEST =
+            returnsInt("bart_plot_permutation_test", JAVA_DOUBLE, ADDRESS, JAVA_INT, JAVA_DOUBLE, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS);
+    static final MethodHandle PLOT_VARIABLE_SELECTION = returnsInt("bart_plot_variable_selection", ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS,
+            JAVA_DOUBLE, ADDRESS, JAVA_INT, ADDRESS);
+
+    static final MethodHandle RESULTS_FREE = function("bart_results_free", FunctionDescriptor.ofVoid(ADDRESS));
+    static final MethodHandle RESULTS_COUNT = returnsInt("bart_results_count", ADDRESS);
+    static final MethodHandle RESULTS_NAME = function("bart_results_name", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+    static final MethodHandle RESULTS_NUM_DIMS = returnsInt("bart_results_num_dims", ADDRESS, JAVA_INT);
+    static final MethodHandle RESULTS_DIM = function("bart_results_dim", FunctionDescriptor.of(JAVA_LONG, ADDRESS, JAVA_INT, JAVA_INT));
+    static final MethodHandle RESULTS_LENGTH = function("bart_results_length", FunctionDescriptor.of(JAVA_LONG, ADDRESS, JAVA_INT));
+    static final MethodHandle RESULTS_VALUES = function("bart_results_values", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+    static final MethodHandle WRAPPER_OPTIONS_DEFAULT = function("bart_wrapper_options_default", FunctionDescriptor.ofVoid(ADDRESS, JAVA_LONG));
+    static final MethodHandle FIT_CAUSAL = returnsInt("bart_fit_causal", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS,
+            ADDRESS);
+    static final MethodHandle FIT_EVENTS = returnsInt("bart_fit_events", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS,
+            ADDRESS);
+    static final MethodHandle FIT_RECURRENT = returnsInt("bart_fit_recurrent", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT,
+            ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle FIT_HURDLE = returnsInt("bart_fit_hurdle", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle WRAPPER_FREE = function("bart_wrapper_free", FunctionDescriptor.ofVoid(ADDRESS));
+    static final MethodHandle WRAPPER_SERIALIZE = returnsInt("bart_wrapper_serialize", ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle WRAPPER_DESERIALIZE = returnsInt("bart_wrapper_deserialize", ADDRESS, JAVA_LONG, ADDRESS);
+    static final MethodHandle KIND_OF = returnsInt("bart_kind_of", ADDRESS, JAVA_LONG, ADDRESS);
+    static final MethodHandle KIND_NAME = function("bart_kind_name", FunctionDescriptor.of(ADDRESS, JAVA_INT));
+    static final MethodHandle WRAPPER_KIND = returnsInt("bart_wrapper_kind", ADDRESS);
+    static final MethodHandle WRAPPER_USE_MISSING_DATA = returnsInt("bart_wrapper_use_missing_data", ADDRESS);
+    static final MethodHandle WRAPPER_NUM_SAMPLES = returnsInt("bart_wrapper_num_samples", ADDRESS);
+    static final MethodHandle WRAPPER_NUM_ROLES = returnsInt("bart_wrapper_num_roles", ADDRESS);
+    static final MethodHandle WRAPPER_ROLE = function("bart_wrapper_role", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+    static final MethodHandle WRAPPER_NUM_TREES = returnsInt("bart_wrapper_num_trees", ADDRESS, JAVA_INT);
+    static final MethodHandle WRAPPER_NUM_COLUMNS = returnsInt("bart_wrapper_num_columns", ADDRESS);
+    static final MethodHandle WRAPPER_COLUMN_NAME = function("bart_wrapper_column_name", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+    static final MethodHandle WRAPPER_COLUMN_NUM_LEVELS = returnsInt("bart_wrapper_column_num_levels", ADDRESS, JAVA_INT);
+    static final MethodHandle WRAPPER_COLUMN_LEVEL =
+            function("bart_wrapper_column_level", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT, JAVA_INT));
+    static final MethodHandle WRAPPER_NUM_FEATURES = returnsInt("bart_wrapper_num_features", ADDRESS);
+    static final MethodHandle WRAPPER_FEATURE_NAME = function("bart_wrapper_feature_name", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+    static final MethodHandle WRAPPER_EVENT_LEVEL = function("bart_wrapper_event_level", FunctionDescriptor.of(ADDRESS, ADDRESS));
+    static final MethodHandle WRAPPER_SUMMARY = returnsInt("bart_wrapper_summary", ADDRESS, ADDRESS);
+    static final MethodHandle WRAPPER_FIT_RESULTS = returnsInt("bart_wrapper_fit_results", ADDRESS, ADDRESS);
+    static final MethodHandle WRAPPER_CAUSAL_EFFECTS =
+            returnsInt("bart_wrapper_causal_effects", ADDRESS, ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, ADDRESS);
+    static final MethodHandle WRAPPER_EVENT_CURVES = returnsInt("bart_wrapper_event_curves", ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_DOUBLE, JAVA_INT,
+            ADDRESS);
+    static final MethodHandle WRAPPER_HAZARD_RATIO = returnsInt("bart_wrapper_hazard_ratio", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_DOUBLE,
+            JAVA_INT, ADDRESS);
+    static final MethodHandle WRAPPER_RECURRENT = returnsInt("bart_wrapper_recurrent", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_DOUBLE,
+            JAVA_INT, ADDRESS);
+    static final MethodHandle WRAPPER_HURDLE = returnsInt("bart_wrapper_hurdle", ADDRESS, ADDRESS, JAVA_DOUBLE, ADDRESS, JAVA_INT, JAVA_INT,
+            ADDRESS);
+
+    static final MethodHandle MULTICLASS_OPTIONS_DEFAULT =
+            function("bart_multiclass_options_default", FunctionDescriptor.ofVoid(ADDRESS, JAVA_LONG));
+    static final MethodHandle FIT_MULTICLASS = returnsInt("bart_fit_multiclass", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, JAVA_INT,
+            ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle MULTICLASS_FREE = function("bart_multiclass_free", FunctionDescriptor.ofVoid(ADDRESS));
+    static final MethodHandle MULTICLASS_SERIALIZE = returnsInt("bart_multiclass_serialize", ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle MULTICLASS_DESERIALIZE = returnsInt("bart_multiclass_deserialize", ADDRESS, JAVA_LONG, ADDRESS);
+    static final MethodHandle MULTICLASS_KIND = returnsInt("bart_multiclass_kind", ADDRESS);
+    static final MethodHandle MULTICLASS_METHOD = returnsInt("bart_multiclass_method", ADDRESS);
+    static final MethodHandle MULTICLASS_NUM_CLASSES = returnsInt("bart_multiclass_num_classes", ADDRESS);
+    static final MethodHandle MULTICLASS_CLASS_LABEL = function("bart_multiclass_class_label", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+    static final MethodHandle MULTICLASS_NUM_SAMPLES = returnsInt("bart_multiclass_num_samples", ADDRESS);
+    static final MethodHandle MULTICLASS_NUM_TREES = returnsInt("bart_multiclass_num_trees", ADDRESS);
+    static final MethodHandle MULTICLASS_CLASS_ORDER = returnsInt("bart_multiclass_class_order", ADDRESS, ADDRESS);
+    static final MethodHandle MULTICLASS_REFERENCE_CLASS = returnsInt("bart_multiclass_reference_class", ADDRESS);
+    static final MethodHandle MULTICLASS_NUM_COLUMNS = returnsInt("bart_multiclass_num_columns", ADDRESS);
+    static final MethodHandle MULTICLASS_COLUMN_NAME = function("bart_multiclass_column_name", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+    static final MethodHandle MULTICLASS_COLUMN_NUM_LEVELS = returnsInt("bart_multiclass_column_num_levels", ADDRESS, JAVA_INT);
+    static final MethodHandle MULTICLASS_COLUMN_LEVEL =
+            function("bart_multiclass_column_level", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT, JAVA_INT));
+    static final MethodHandle MULTICLASS_NUM_FEATURES = returnsInt("bart_multiclass_num_features", ADDRESS);
+    static final MethodHandle MULTICLASS_FEATURE_NAME = function("bart_multiclass_feature_name", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+    static final MethodHandle MULTICLASS_PROBABILITIES = returnsInt("bart_multiclass_probabilities", ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
+    static final MethodHandle MULTICLASS_CREDIBLE_INTERVALS =
+            returnsInt("bart_multiclass_credible_intervals", ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, ADDRESS);
+    static final MethodHandle MULTICLASS_FIT_RESULTS = returnsInt("bart_multiclass_fit_results", ADDRESS, ADDRESS);
+    static final MethodHandle MULTICLASS_ERRORS = returnsInt("bart_multiclass_errors", ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS);
+    static final MethodHandle MULTICLASS_COVARIANCES = returnsInt("bart_multiclass_covariances", ADDRESS, ADDRESS);
+
+    private static final FunctionDescriptor PROGRESS = FunctionDescriptor.of(JAVA_INT, JAVA_DOUBLE, ADDRESS);
+    /** Lives as long as the program, so it can stay set for every thread that ever called the engine. */
+    private static final MemorySegment ASK_INTERRUPTED = interruptStub();
+
+    /** A call of the engine, which returns a bart_status. */
+    @FunctionalInterface
+    interface Call {
+        int run() throws Throwable;
+    }
+
+    /** A call of the engine, which returns something else and does not fail. */
+    @FunctionalInterface
+    interface Get<T> {
+        T run() throws Throwable;
+    }
+
+    /** Makes the call, which ends early if this thread is interrupted, and turns a bad status into an exception. */
+    static void call(Call call) {
+        call(call, null);
+    }
+
+    static void call(Call call, ProgressCall progress) {
+        int status;
+        String message = null;
+        try {
+            SET_INTERRUPT.invokeExact(ASK_INTERRUPTED, MemorySegment.NULL);
+            status = call.run();
+            if (status != OK) {
+                message = string((MemorySegment) LAST_ERROR.invokeExact());
+            }
+        } catch (Throwable e) {
+            throw unexpected(e);
+        }
+        if (progress != null && progress.thrown != null) {
+            throw unexpected(progress.thrown);
+        }
+        switch (status) {
+            case OK -> { }
+            case INVALID -> throw new IllegalArgumentException(message);
+            case INTERRUPTED -> throw new BartInterruptedException(message);
+            default -> throw new BartException(message);
+        }
+    }
+
+    static <T> T get(Get<T> get) {
+        try {
+            return get.run();
+        } catch (Throwable e) {
+            throw unexpected(e);
+        }
+    }
+
+    private static RuntimeException unexpected(Throwable e) {
+        if (e instanceof Error error) {
+            throw error;
+        }
+        return e instanceof RuntimeException r ? r : new IllegalStateException(e);
+    }
+
+    static String string(MemorySegment s) {
+        return s.equals(MemorySegment.NULL) ? null : s.reinterpret(Long.MAX_VALUE).getString(0);
+    }
+
+    /** A progress function for C. No exception may leave it: the JVM would end. */
+    static final class ProgressCall {
+        private final Progress progress;
+        private Throwable thrown;
+
+        private ProgressCall(Progress progress) {
+            this.progress = progress;
+        }
+
+        static ProgressCall of(RunOptions run) {
+            return run.progress() == null ? null : new ProgressCall(run.progress());
+        }
+
+        static MemorySegment stub(ProgressCall call, Arena arena) {
+            if (call == null) {
+                return MemorySegment.NULL;
+            }
+            try {
+                MethodHandle update = MethodHandles.lookup()
+                        .findVirtual(ProgressCall.class, "update", MethodType.methodType(int.class, double.class, MemorySegment.class));
+                return LINKER.upcallStub(update.bindTo(call), PROGRESS, arena);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        }
+
+        private int update(double share, MemorySegment user) {
+            try {
+                return progress.update(share) ? 0 : 1;
+            } catch (Throwable e) {
+                thrown = e;
+                return 1;
+            }
+        }
+    }
+
+    private static int askInterrupted(MemorySegment user) {
+        try {
+            return Thread.currentThread().isInterrupted() ? 1 : 0;
+        } catch (Throwable e) {
+            return 1;
+        }
+    }
+
+    private static MemorySegment interruptStub() {
+        try {
+            MethodHandle ask = MethodHandles.lookup()
+                    .findStatic(Native.class, "askInterrupted", MethodType.methodType(int.class, MemorySegment.class));
+            return LINKER.upcallStub(ask, FunctionDescriptor.of(JAVA_INT, ADDRESS), Arena.global());
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static MethodHandle returnsInt(String name, MemoryLayout... arguments) {
+        return function(name, FunctionDescriptor.of(JAVA_INT, arguments));
+    }
+
+    private static MethodHandle function(String name, FunctionDescriptor descriptor) {
+        MemorySegment address = LIBRARY.find(name)
+                .orElseThrow(() -> new UnsatisfiedLinkError("the library of bartMachine has no function " + name + ": it is of another version"));
+        return LINKER.downcallHandle(address, descriptor);
+    }
+
+    /** BARTMACHINE_LIBRARY, the copy in the jar, the system's library path. */
+    private static SymbolLookup findLibrary() {
+        String given = System.getenv("BARTMACHINE_LIBRARY");
+        if (given != null && !given.isEmpty()) {
+            Path path = Path.of(given).toAbsolutePath();
+            try {
+                return SymbolLookup.libraryLookup(path, Arena.global());
+            } catch (IllegalArgumentException e) {
+                throw linkError("cannot load the library " + path + " that BARTMACHINE_LIBRARY names", e);
+            }
+        }
+        String file = System.mapLibraryName("bart");
+        String platform = platform();
+        try (InputStream in = Native.class.getResourceAsStream("native/" + platform + "/" + file)) {
+            if (in != null) {
+                return extract(in, file);
+            }
+        } catch (IOException | IllegalArgumentException e) {
+            throw linkError("cannot load the native library for " + platform + " from the jar: " + e.getMessage(), e);
+        }
+        try {
+            return SymbolLookup.libraryLookup(file, Arena.global());
+        } catch (IllegalArgumentException e) {
+            throw linkError("this jar has no native library for " + platform + ", and the system has no " + file
+                    + ": build it (see the README) and set the environment variable BARTMACHINE_LIBRARY to its path", e);
+        }
+    }
+
+    private static UnsatisfiedLinkError linkError(String message, Throwable cause) {
+        UnsatisfiedLinkError error = new UnsatisfiedLinkError(message);
+        error.initCause(cause);
+        return error;
+    }
+
+    private static SymbolLookup extract(InputStream in, String file) throws IOException {
+        Path directory = Files.createTempDirectory("bartmachine");
+        Path library = directory.resolve(file);
+        try {
+            Files.copy(in, library, StandardCopyOption.REPLACE_EXISTING);
+            return SymbolLookup.libraryLookup(library, Arena.global());
+        } finally {
+            try { // a loaded library can be deleted, except on Windows, where it stays in the directory for temporary files
+                Files.deleteIfExists(library);
+                Files.deleteIfExists(directory);
+            } catch (IOException e) {
+                library.toFile().deleteOnExit();
+            }
+        }
+    }
+
+    /** Such as linux-x86_64, macos-aarch64 or windows-x86_64. */
+    static String platform() {
+        String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
+        String arch = System.getProperty("os.arch").toLowerCase(Locale.ROOT);
+        return (os.startsWith("win") ? "windows" : os.startsWith("mac") ? "macos" : os.replace(' ', '_')) + "-"
+                + switch (arch) {
+                    case "amd64", "x86_64" -> "x86_64";
+                    case "aarch64", "arm64" -> "aarch64";
+                    default -> arch;
+                };
+    }
+}

@@ -1,0 +1,45 @@
+require "rake/extensiontask"
+require "rake/testtask"
+
+ENGINE = "ext/bartmachine/engine".freeze
+
+desc "Copy the engine from the repository (needs python3, g++ and R with RcppEigen, BH and dqrng)"
+task :vendor do
+  sh "python3", "../bindings/vendor.py", ENGINE
+end
+
+file("#{ENGINE}/VERSION") { Rake::Task[:vendor].invoke }
+
+spec = Gem::Specification.load("bartmachine.gemspec")
+Rake::ExtensionTask.new("bartmachine", spec) { |ext| ext.lib_dir = "lib/bartmachine" }
+task compile: "#{ENGINE}/VERSION"
+
+Rake::TestTask.new(test: :compile) do |t|
+  t.libs = ["lib", "test"]
+  t.pattern = "test/test_*.rb"
+end
+
+desc "Build the gem into pkg/"
+task build: "#{ENGINE}/VERSION" do
+  mkdir_p "pkg"
+  sh "gem", "build", "bartmachine.gemspec", "--output", "pkg/#{spec.full_name}.gem"
+end
+
+desc "Run the guide and write guide/guide.md with its outputs"
+task guide: :compile do
+  ruby "-Ilib", "guide/build.rb"
+end
+
+desc "Run the vignette and write guide/vignette.md with its outputs (guide/check_vignette.py also compares its numbers with R's)"
+task vignette: :compile do
+  ruby "-Ilib", "guide/build_vignette.rb"
+end
+
+begin
+  require "yard"
+  YARD::Rake::YardocTask.new(:doc)
+rescue LoadError
+  nil
+end
+
+task default: :test

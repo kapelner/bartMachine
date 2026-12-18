@@ -1,0 +1,86 @@
+# bartmachine for MATLAB and GNU Octave
+
+Bayesian additive regression trees (BART) for regression and classification, with credible and prediction intervals, missing values, variable
+selection, cross-validation, partial dependence and the plots of the R package. The toolbox is the C++ engine of the R package
+[bartMachine](https://github.com/kapelner/bartMachine) behind a MEX file: the same data, options and seed give the same model, bit for bit, as in R,
+Python, JavaScript, Ruby and the other languages, and a model saved in one is read by all.
+
+```matlab
+X = rand(200, 3);  y = 10 * sin(pi * X(:, 1) .* X(:, 2)) + randn(200, 1);
+model = bartmachine.fit(X, y, 'Seed', 1, 'NumChains', 4);
+
+yhat = predict(model, X);                                   % the posterior mean
+ends = predictionIntervals(model, X, 'Coverage', 0.9);      % for new responses
+plotConvergenceDiagnostics(model);
+save(model, 'model.bart');                                  % for any language
+```
+
+## Installing
+
+1. Put this folder (the one that holds `+bartmachine`) on the path: `addpath('/path/to/bartMachine/matlab')`.
+2. Compile the MEX file once: `make`. It needs a C++17 compiler: `mex -setup C++` in MATLAB (R2018a or later); Octave (7 or later) uses the
+   compiler it was built with. In a checkout of the repository, copy the engine first: `python3 bindings/vendor.py matlab/engine`.
+
+`make('noopenmp')` builds without OpenMP (one thread, same results), which is also what happens on macOS. In MATLAB, Ctrl+C stops a running call
+through `utIsInterruptPending`, an undocumented function of MATLAB's own library; `make('nointerrupt')` builds without it.
+
+## Documentation
+
+- `doc/GettingStarted.m`, the guide: a worked regression with intervals and checks of convergence, classification, missing values, variable
+  importance and selection, cross-validation, partial dependence, saving models, more than two classes, causal effects, survival and
+  hurdle models, speed and how to cite. With `doc` on the path,
+  `publish('GettingStarted.m')` makes a page with its output and figures.
+- `doc/Vignette.m`, the counterpart of the vignette of the R package: its sections, data, settings and seeds, with the theory of BART and its
+  appendix, and every number R's vignette prints (`doc/check_vignette.py` runs it in Octave and compares them). Run `publish('Vignette.m')` or
+  `run('Vignette.m')` from the folder `doc`; it reads the data in `bindings/vignette/data` of the repository and downloads `Pima.te` once.
+- `Contents.m` lists every function; `help bartmachine.fit`, `help bartmachine.BartMachine` and the help of every function and method say the rest.
+
+## Data and options
+
+Data are a numeric matrix, a table (MATLAB), or a struct with a field per column (MATLAB and Octave). Columns of texts (cellstr, string,
+categorical) are factors; `NaN`, `<undefined>`, `<missing>` and `''` are missing values, which need `'UseMissingData', true`. Options are name-value
+pairs in the manner of MathWorks' functions, such as `'NumTrees', 100`; names are taken without regard to case and underscores, so R's
+`num_trees` works too. Their defaults are the engine's: `bartmachine.defaultOptions()`.
+
+## More than two classes, and the models built on the fits
+
+A response with three or more classes makes a `bartmachine.MulticlassModel`, as R's `bartMachine` does (`'Method'`: `'probit_independent'`, the
+default, `'sequential'` with `'ClassOrder'`, `'probit'` with `'ReferenceClass'`); `predict` gives rows x classes of probabilities, and the file holds
+the labels. `bartmachine.fitCausal`, `fitSurvival`, `fitCompetingRisks`, `fitRecurrent` and `fitHurdle` are R's `bart_machine_causal`,
+`bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent` and `bart_machine_hurdle`, computed by the same engine; they return
+a `bartmachine.WrapperModel`, whose `predict` gives a struct of results under R's names. `bartmachine.load` returns the class of a file's kind.
+`toBytes(model, 1)` and `save(model, path, 'Version', 1)` write the layout of bartMachine 2.2.
+
+```matlab
+causal = bartmachine.fitCausal(X, treatment, y, 'Seed', 1, 'NumChains', 4);
+s = summary(causal);              % s.estimates: ATE, ATT, ATC by estimate, sd, lower, upper
+r = predict(causal, Xnew);        % r.cate_mean, r.cate_lower, ...
+survival = bartmachine.fitSurvival(X, time, event, 'NumTimePoints', 20, 'Seed', 1);
+curves = predict(survival, Xnew); % curves.survival_mean (times x rows), curves.rmst_mean, ...
+```
+
+## MATLAB and Octave
+
+The same code runs in both. The MEX file uses the classic C interface of MEX (`mex.h`), which Octave has, and the helpers are in the subpackage
+`+bartmachine/+internal`, because Octave does not look into `private` folders of a package. What differs:
+
+- Tables, categorical and string arrays exist only in MATLAB; in Octave use a struct of columns and cellstr.
+- Storing a model in a MAT-file with the built-in `save` works in MATLAB (`saveobj` and `loadobj`). In both, `save(model, path)` writes the engine's
+  file.
+- Octave draws the plots with its own graphics; without a display it uses gnuplot.
+
+## Tests
+
+```matlab
+addpath('tests'); runTests
+```
+
+runs every test in MATLAB or Octave, the reference models of `../bindings/reference` included, which are compared exactly.
+[TESTED.md](TESTED.md) says what was run, and where.
+
+## Citing
+
+Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
+70(4), 1-40. [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)
+
+MIT license. The compiled engine contains parts of Eigen (MPL 2.0), Boost (BSL 1.0) and xoshiro (public domain): see `engine/LICENSES`.

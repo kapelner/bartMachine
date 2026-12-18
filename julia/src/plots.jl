@@ -1,0 +1,331 @@
+# The plots of the R package. The engine makes each figure; here it becomes a PNG picture, pixels, or a description that Plots.jl draws.
+
+"""
+    Figure
+
+One of the plots of the R package bartMachine, made by a `plot_...` function. It has no size until it is drawn.
+
+- In a notebook, VS Code or Pluto it shows itself, as a PNG picture.
+- `png_bytes(figure; width = 800, height = 600, scale = 1)` gives the bytes of a PNG file: `write("fit.png", png_bytes(figure))`.
+- `pixels(figure; ...)` gives the picture as a `height x width x 4` array of `UInt8` (red, green, blue, alpha).
+- With Plots.jl loaded, `plot(figure)` draws it with the backend of Plots, from [`description`](@ref), and it can be changed like any other plot.
+"""
+mutable struct Figure
+    pointer::Ptr{Cvoid}
+    function Figure(build)
+        out = Ref{Ptr{Cvoid}}(C_NULL)
+        engine() do _, _
+            build(out)
+        end
+        return finalizer(f -> ccall(sym(:bart_figure_free), Cvoid, (Ptr{Cvoid},), f.pointer), new(out[]))
+    end
+end
+
+"""
+    png_bytes(figure; width = 800, height = 600, scale = 1)
+
+The bytes of a PNG file of the figure. `scale` enlarges text, marks and lines: 2 for screens of high density. The file is not compressed.
+"""
+function png_bytes(figure::Figure; width::Integer = 800, height::Integer = 600, scale::Real = 1)
+    GC.@preserve figure begin
+        size = Ref{Csize_t}(0)
+        engine() do _, _
+            ccall(sym(:bart_figure_png), Int32, (Ptr{Cvoid}, Int32, Int32, Float64, Ptr{UInt8}, Ref{Csize_t}), figure.pointer, width, height, scale, C_NULL, size)
+        end
+        out = Vector{UInt8}(undef, size[])
+        engine() do _, _
+            ccall(sym(:bart_figure_png), Int32, (Ptr{Cvoid}, Int32, Int32, Float64, Ptr{UInt8}, Ref{Csize_t}), figure.pointer, width, height, scale, out, size)
+        end
+        return resize!(out, size[])
+    end
+end
+
+"""
+    pixels(figure; width = 800, height = 600, scale = 1)
+
+The picture as an array of `UInt8` with `height` rows, `width` columns and the four channels red, green, blue and alpha.
+"""
+function pixels(figure::Figure; width::Integer = 800, height::Integer = 600, scale::Real = 1)
+    width > 0 && height > 0 || throw(ArgumentError("a figure needs a positive width and height"))
+    by_row = Array{UInt8}(undef, 4, width, height)  # as the engine writes them: row by row from the top
+    GC.@preserve figure engine() do _, _
+        ccall(sym(:bart_figure_render), Int32, (Ptr{Cvoid}, Int32, Int32, Float64, Ptr{UInt8}), figure.pointer, width, height, scale, by_row)
+    end
+    return permutedims(by_row, (3, 2, 1))
+end
+
+Base.show(io::IO, ::MIME"image/png", figure::Figure) = write(io, png_bytes(figure))
+Base.show(io::IO, figure::Figure) = print(io, "Figure \"", replace(get(first(description(figure)["panels"]), "title", ""), '\n' => ' '), "\"")
+
+"""
+    description(figure)
+
+What the figure shows, as dictionaries and vectors: `"panels"`, each with `"title"`, `"x_label"`, `"y_label"`, `"layers"` of points, lines and bars, and
+more. The format is in `bindings/plot/README.md` of the repository. Numbers that are not finite are `nothing`.
+"""
+function description(figure::Figure)
+    GC.@preserve figure begin
+        size = Ref{Csize_t}(0)
+        engine() do _, _
+            ccall(sym(:bart_figure_json), Int32, (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), figure.pointer, C_NULL, size)
+        end
+        text = Vector{UInt8}(undef, size[])
+        engine() do _, _
+            ccall(sym(:bart_figure_json), Int32, (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), figure.pointer, text, size)
+        end
+        return parse_json(String(text[1:findlast(!=(0x00), text)]))
+    end
+end
+
+# ---- JSON, as much of it as the engine writes: so that the package needs no other for it
+
+function parse_json(text::String)
+    value, at = json_value(text, 1)
+    at = json_space(text, at)
+    at > ncodeunits(text) || error("bartMachine: the description of the figure has text after its end")
+    return value
+end
+
+function json_space(s, i)
+    while i <= ncodeunits(s) && codeunit(s, i) in (0x20, 0x0a, 0x0d, 0x09)
+        i += 1
+    end
+    return i
+end
+
+function json_value(s::String, i::Int)
+    i = json_space(s, i)
+    i <= ncodeunits(s) || error("bartMachine: the description of the figure ends early")
+    c = codeunit(s, i)
+    if c == UInt8('{')
+        out = Dict{String, Any}()
+        i = json_space(s, i + 1)
+        codeunit(s, i) == UInt8('}') && return out, i + 1
+        while true
+            key, i = json_string(s, json_space(s, i))
+            i = json_space(s, i)
+            codeunit(s, i) == UInt8(':') || error("bartMachine: the description of the figure lacks a colon")
+            out[key], i = json_value(s, i + 1)
+            i = json_space(s, i)
+            codeunit(s, i) == UInt8('}') && return out, i + 1
+            codeunit(s, i) == UInt8(',') || error("bartMachine: the description of the figure lacks a comma")
+            i += 1
+        end
+    elseif c == UInt8('[')
+        out = Any[]
+        i = json_space(s, i + 1)
+        codeunit(s, i) == UInt8(']') && return out, i + 1
+        while true
+            value, i = json_value(s, i)
+            push!(out, value)
+            i = json_space(s, i)
+            codeunit(s, i) == UInt8(']') && return out, i + 1
+            codeunit(s, i) == UInt8(',') || error("bartMachine: the description of the figure lacks a comma")
+            i += 1
+        end
+    elseif c == UInt8('"')
+        return json_string(s, i)
+    elseif startswith(SubString(s, i), "true")
+        return true, i + 4
+    elseif startswith(SubString(s, i), "false")
+        return false, i + 5
+    elseif startswith(SubString(s, i), "null")
+        return nothing, i + 4
+    end
+    j = i
+    while j <= ncodeunits(s) && (codeunit(s, j) in UInt8('0'):UInt8('9') || codeunit(s, j) in (UInt8('-'), UInt8('+'), UInt8('.'), UInt8('e'), UInt8('E')))
+        j += 1
+    end
+    j > i || error("bartMachine: the description of the figure has an unknown value")
+    return parse(Float64, SubString(s, i, j - 1)), j
+end
+
+function json_string(s::String, i::Int)
+    codeunit(s, i) == UInt8('"') || error("bartMachine: the description of the figure lacks a text")
+    out = IOBuffer()
+    i += 1
+    while (c = codeunit(s, i)) != UInt8('"')
+        if c == UInt8('\\')
+            e = codeunit(s, i + 1)
+            if e == UInt8('u')
+                print(out, Char(parse(UInt16, SubString(s, i + 2, i + 5); base = 16)))
+                i += 6
+            else
+                write(out, e == UInt8('n') ? '\n' : e == UInt8('t') ? '\t' : e == UInt8('r') ? '\r' : e == UInt8('b') ? '\b' : e == UInt8('f') ? '\f' : Char(e))
+                i += 2
+            end
+        else
+            write(out, c)
+            i += 1
+        end
+    end
+    return String(take!(out)), i + 1
+end
+
+# ---- the figures
+
+"""
+    shapiro_wilk(x)
+
+The Shapiro-Wilk test of normality of 3 to 5000 numbers, as R's `shapiro.test()`: `(; w, p_value)`.
+"""
+function shapiro_wilk(x::AbstractVector{<:Real})
+    x = convert(Vector{Float64}, x)
+    w, p = Ref(NaN), Ref(NaN)
+    engine() do _, _
+        ccall(sym(:bart_shapiro_wilk), Int32, (Ptr{Float64}, Int32, Ref{Float64}, Ref{Float64}), x, length(x), w, p)
+    end
+    return (; w = w[], p_value = p[])
+end
+
+doubles(x) = convert(Vector{Float64}, vec(collect(x)))
+same_length(a, b) = length(a) == length(b) || throw(ArgumentError("the arguments have $(length(a)) and $(length(b)) rows"))
+
+"""
+    plot_residuals_qq(residuals)
+
+The QQ plot of the residuals, with the p-value of the Shapiro-Wilk test of their normality. As the first plot of R's `check_bart_error_assumptions()`.
+"""
+function plot_residuals_qq(residuals)
+    r = doubles(residuals)
+    return Figure(out -> ccall(sym(:bart_plot_residuals_qq), Int32, (Ptr{Float64}, Int32, Ref{Ptr{Cvoid}}), r, length(r), out))
+end
+
+"""
+    plot_residuals(x, residuals; against = :fitted)
+
+The residuals against the fitted values, or with `against = :response` against the response. As the second plot of R's `check_bart_error_assumptions()`.
+"""
+function plot_residuals(x, residuals; against::Symbol = :fitted)
+    against in (:fitted, :response) || throw(ArgumentError("against must be :fitted or :response"))
+    x, r = doubles(x), doubles(residuals)
+    same_length(x, r)
+    return Figure(out -> ccall(sym(:bart_plot_residuals_vs), Int32, (Ptr{Float64}, Ptr{Float64}, Int32, Int32, Ref{Ptr{Cvoid}}), x, r, length(x), against === :fitted, out))
+end
+
+"""
+    plot_y_vs_yhat(y, y_hat; intervals = nothing, kind = :credible, coverage = 0.95, in_sample = true)
+
+Fitted against actual values, as R's `plot_y_vs_yhat()`. `intervals` is what [`credible_intervals`](@ref) or [`prediction_intervals`](@ref) returned
+(then `kind = :prediction`) with this `coverage`. `in_sample` says in the title whether the rows are those of the training data.
+"""
+function plot_y_vs_yhat(y, y_hat; intervals = nothing, kind::Symbol = :credible, coverage::Real = 0.95, in_sample::Bool = true)
+    kind in (:credible, :prediction) || throw(ArgumentError("kind must be :credible or :prediction"))
+    y, y_hat = doubles(y), doubles(y_hat)
+    same_length(y, y_hat)
+    lower, upper = intervals === nothing ? (Float64[], Float64[]) : (doubles(intervals[:, 1]), doubles(intervals[:, 2]))
+    intervals === nothing || same_length(y, lower)
+    code = intervals === nothing ? 0 : kind === :credible ? 1 : 2
+    return Figure() do out
+        ccall(sym(:bart_plot_y_vs_yhat), Int32, (Ptr{Float64}, Ptr{Float64}, Ptr{Float64}, Ptr{Float64}, Int32, Int32, Float64, Int32, Ref{Ptr{Cvoid}}),
+            y, y_hat, isempty(lower) ? C_NULL : lower, isempty(upper) ? C_NULL : upper, length(y), code, coverage, in_sample, out)
+    end
+end
+
+of_model(name::Symbol, model::BartModel) =
+    GC.@preserve model Figure(out -> ccall(sym(name), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), handle(model), out))
+
+"sigma^2 by iteration, with the burn-in (regression), as in R's `plot_convergence_diagnostics()`. Not for a model from a file, which has no record of the sampler."
+plot_sigsqs(model::BartModel) = of_model(:bart_plot_sigsqs, model)
+"The share of the trees whose proposal was accepted, by iteration and chain. Not for a model from a file."
+plot_acceptance(model::BartModel) = of_model(:bart_plot_acceptance, model)
+"The numbers of nodes of the trees by draw."
+plot_tree_num_nodes(model::BartModel) = of_model(:bart_plot_tree_num_nodes, model)
+"The depths of the trees by draw."
+plot_tree_depths(model::BartModel) = of_model(:bart_plot_tree_depths, model)
+
+"""
+    plot_sigsq_histogram(model; coverage = 0.95, sigma = false)
+
+The histogram of the draws of sigma^2, or with `sigma = true` of sigma, with a credible interval (regression), as R's `get_sigsqs(plot_hist = TRUE)`.
+"""
+plot_sigsq_histogram(model::BartModel; coverage::Real = 0.95, sigma::Bool = false) = GC.@preserve model Figure() do out
+    ccall(sym(:bart_plot_sigsq_histogram), Int32, (Ptr{Cvoid}, Float64, Int32, Ref{Ptr{Cvoid}}), handle(model), coverage, sigma, out)
+end
+
+"""
+    plot_var_importance(inclusion; num_plot = length(inclusion.features))
+
+The mean shares of the splits of the `num_plot` most used features, with error bars if there are several models. `inclusion` is the result of
+[`replicate_inclusion`](@ref). As R's `investigate_var_importance()`.
+"""
+function plot_var_importance(inclusion; num_plot::Integer = length(inclusion.features))
+    features, mean, sd = String.(inclusion.features), doubles(inclusion.mean), doubles(inclusion.sd)
+    return Figure() do out
+        ccall(sym(:bart_plot_var_importance), Int32, (Ptr{Cstring}, Ptr{Float64}, Ptr{Float64}, Int32, Int32, Int32, Ref{Ptr{Cvoid}}),
+            features, mean, sd, length(features), size(inclusion.shares, 1), num_plot, out)
+    end
+end
+
+"""
+    plot_interactions(interactions; num_plot = 20)
+
+The `num_plot` pairs of features that interact most. `interactions` is the result of [`replicate_interactions`](@ref). As R's `interaction_investigator()`.
+"""
+function plot_interactions(interactions; num_plot::Integer = 20)
+    features, mean, sd = String.(interactions.features), doubles(interactions.mean), doubles(interactions.sd)
+    return Figure() do out
+        ccall(sym(:bart_plot_interactions), Int32, (Ptr{Cstring}, Ptr{Float64}, Ptr{Float64}, Int32, Int32, Int32, Ref{Ptr{Cvoid}}),
+            features, mean, sd, length(features), interactions.num_models, num_plot, out)
+    end
+end
+
+"""
+    plot_partial_dependence(values, averages, feature; coverage = 0.95, classification = false)
+
+Partial dependence, as R's `pd_plot()`: `averages` is what [`partial_dependence`](@ref) returned for `feature` at `values`.
+"""
+function plot_partial_dependence(values, averages::AbstractMatrix, feature; coverage::Real = 0.95, classification::Bool = false)
+    values, draws = doubles(values), convert(Matrix{Float64}, averages)
+    length(values) == size(draws, 1) || throw(ArgumentError("there must be a row of averages per value"))
+    return Figure() do out
+        ccall(sym(:bart_plot_partial_dependence), Int32, (Ptr{Float64}, Int32, Ptr{Float64}, Int32, Float64, Cstring, Int32, Ref{Ptr{Cvoid}}),
+            values, length(values), draws, size(draws, 2), coverage, String(feature), classification, out)
+    end
+end
+
+"""
+    plot_rmse_by_num_trees(result)
+
+The errors of models by their number of trees: `result` is what [`rmse_by_num_trees`](@ref) returned.
+"""
+function plot_rmse_by_num_trees(result)
+    sizes, rmse = Int32.(result.num_trees), convert(Matrix{Float64}, result.rmse)
+    length(sizes) == size(rmse, 2) || throw(ArgumentError("there must be a column of errors per number of trees"))
+    return Figure() do out
+        ccall(sym(:bart_plot_rmse_by_num_trees), Int32, (Ptr{Int32}, Int32, Ptr{Float64}, Int32, Int32, Ref{Ptr{Cvoid}}),
+            sizes, length(sizes), rmse, size(rmse, 1), result.in_sample, out)
+    end
+end
+
+"""
+    plot_permutation_test(test; num_rows, classification = false, title = "bartMachine omnibus test for covariate importance")
+
+The fits of the permuted models and that of the model itself: `test` is what [`permutation_test`](@ref) returned for data with `num_rows` rows. As
+the plot of R's `cov_importance_test()`.
+"""
+function plot_permutation_test(test; num_rows::Integer, classification::Bool = false, title = "bartMachine omnibus test for covariate importance")
+    fits = doubles(test.permuted_fits)
+    return Figure() do out
+        ccall(sym(:bart_plot_permutation_test), Int32, (Float64, Ptr{Float64}, Int32, Float64, Int32, Int32, Cstring, Ref{Ptr{Cvoid}}),
+            test.fit, fits, length(fits), test.p_value, classification, num_rows, String(title), out)
+    end
+end
+
+"""
+    plot_variable_selection(selected; num_plot = length(selected.features))
+
+The local and the global procedures of a variable selection, in two panels, for the `num_plot` most used features: `selected` is what
+[`select_variables`](@ref) returned. As the plot of R's `var_selection_by_permute()`.
+"""
+function plot_variable_selection(selected; num_plot::Integer = length(selected.features))
+    features, inclusion, chosen = String.(selected.features), doubles(selected.inclusion), convert(Matrix{Int32}, selected.chosen)
+    local_cutoffs, global_se_cutoffs = doubles(selected.local_cutoffs), doubles(selected.global_se_cutoffs)
+    size(chosen) == (length(features), 3) && length(inclusion) == length(local_cutoffs) == length(global_se_cutoffs) == length(features) ||
+        throw(ArgumentError("the parts of the selection have different lengths"))
+    return Figure() do out
+        ccall(sym(:bart_plot_variable_selection), Int32,
+            (Ptr{Cstring}, Int32, Ptr{Float64}, Ptr{Int32}, Ptr{Float64}, Float64, Ptr{Float64}, Int32, Ref{Ptr{Cvoid}}),
+            features, length(features), inclusion, chosen, local_cutoffs, selected.global_max_cutoff, global_se_cutoffs, num_plot, out)
+    end
+end

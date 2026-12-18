@@ -1,0 +1,1318 @@
+-module(bartmachine).
+-moduledoc """
+Bayesian additive regression trees (BART): regression and classification with a sum of many small trees, whose posterior distribution gives
+predictions with intervals, the importance of variables and more. A thin layer over the C++ engine of the R package bartMachine.
+
+```erlang
+X = [{<<"area">>, [35.0, 62.5, 48.0, ...]}, {<<"city">>, [<<"Rome">>, <<"Oslo">>, <<"Rome">>, ...]}],
+{ok, Model} = bartmachine:fit(X, Prices, #{seed => 1, num_chains => 4}),
+{ok, [Mean]} = bartmachine:predict(Model, [{<<"area">>, [50.0]}, {<<"city">>, [<<"Oslo">>]}]),
+{ok, [{Lower, Upper}]} = bartmachine:prediction_intervals(Model, [{<<"area">>, [50.0]}, {<<"city">>, [<<"Oslo">>]}]).
+```
+
+**Data.** A table is a list of `{Name, Values}` or a map from names to values; names are binaries or atoms. (The columns of a map are in the order
+of their names.) A column whose values are numbers is a column of numbers; one whose values are binaries or atoms is a factor, with levels sorted by
+their bytes. The atoms `nan`, `nil`, `undefined` and `null` are missing values. A response of numbers gives a regression, one of binaries or atoms
+(two different ones) a classification.
+
+**Results.** Every function returns `{ok, Result}` or `{error, Reason}` with `Reason` being `{invalid, Message}` for a wrong argument,
+`{failed, Message}` for anything else, and `interrupted`. Numbers that are not finite come back as `nan`, `infinity` and `neg_infinity`.
+
+**Long calls** run on dirty CPU schedulers, so they do not hold up other processes. They end early, with `{error, interrupted}`, when the calling
+process dies or when a flag given as the option `stop` is raised (`new_stop/0`, `stop/1`). With the option `progress => Pid`, `Pid` gets
+`{bartmachine_progress, Caller, Share}` now and then.
+
+Models are freed by the garbage collector.
+""".
+
+-export([default_options/0, engine_version/0, new_stop/0, stop/1, reset/1]).
+-export([fit/2, fit/3, predict/2, predict/3, predict_classes/2, predict_classes/3, posterior/2, posterior/3, credible_intervals/2,
+         credible_intervals/3, prediction_intervals/2, prediction_intervals/3, partial_dependence/4, partial_dependence/5]).
+-export([info/1, feature_names/1, training_columns/1, classes/1, set_classes/3, set_num_threads/2, sigsqs/1, split_counts/1,
+         inclusion_proportions/1, interaction_counts/1, convergence/1, tree_shapes/1, sigsq_record/1, acceptance_record/1]).
+-export([to_binary/1, from_binary/1, save/2, load/1, to_binary/2, save/3, kind/1, kind_of/1, load_any/1, from_binary_any/1]).
+-export([default_wrapper_options/0, fit_causal/4, fit_survival/4, fit_competing_risks/4, fit_recurrent/4, fit_hurdle/3, wrapper_info/1,
+         summary/1, fit_results/1, causal_effects/3, event_curves/3, hazard_ratio/4, recurrent_events/5, hurdle_predictions/3]).
+-export([default_multiclass_options/0, fit_multiclass/3, multiclass_info/1, class_probabilities/3, class_credible_intervals/3, predict_multiclass/2,
+         multiclass_fit_results/1, multiclass_errors/3, multiclass_covariances/1]).
+-export([cross_validate/3, permutation_test/3, select_variables/3, replicate_inclusion/3, replicate_interactions/3, rmse_by_num_trees/3]).
+-export([plot_residuals_qq/1, plot_residuals/3, plot_y_vs_yhat/3, plot_sigsqs/1, plot_acceptance/1, plot_tree_num_nodes/1, plot_tree_depths/1,
+         plot_sigsq_histogram/2, plot_var_importance/2, plot_interactions/2, plot_partial_dependence/4, plot_rmse_by_num_trees/1,
+         plot_permutation_test/2, plot_variable_selection/2, figure_png/2, figure_rgba/2, figure_json/1, shapiro_wilk/1]).
+
+-export_type([multiclass/0, wrapper/0, results/0, model/0, table/0, response/0, options/0, reason/0, stop/0, figure/0, number_or_missing/0]).
+
+-opaque model() :: {bartmachine_model, reference(), undefined | {term(), term()}, pos_integer()}.
+-opaque multiclass() :: {bartmachine_multiclass, reference(), pos_integer()}.
+-opaque wrapper() :: {bartmachine_wrapper, reference(), pos_integer()}.
+-type results() :: #{atom() => [number_or_missing()] | [[number_or_missing()]]}.
+-opaque stop() :: {bartmachine_stop, reference()}.
+-opaque figure() :: {bartmachine_figure, reference()}.
+-type name() :: binary() | atom().
+-type missing() :: nan | nil | undefined | null.
+-type number_or_missing() :: number() | nan | infinity | neg_infinity.
+-type column() :: [number() | missing()] | [binary() | atom()].
+-type table() :: [{name(), column()}] | #{name() => column()}.
+-type response() :: [number()] | [binary() | atom()].
+-type options() :: #{atom() => term()}.
+-type reason() :: {invalid, binary()} | {failed, binary()} | interrupted.
+-type result(T) :: {ok, T} | {error, reason()}.
+
+-define(MISSING(V), (V =:= nan orelse V =:= nil orelse V =:= undefined orelse V =:= null)).
+-define(CALL, [progress, stop]).
+
+%% ---------------------------------------------------------------------------------------------------------------------------------------
+
+-doc """
+The options of a model with their defaults, which are the engine's. Every function that builds models takes them in its map of options.
+
+`num_trees`, `num_burn_in`, `num_samples`, `alpha`, `beta`, `k`, `q`, `nu`, `mh_prob_steps` (a tuple of three probabilities), `num_chains` (0: one per
+thread), `thin`, `num_cuts`, `dispersed_starts`, `change_any_node`, `sample_k` (`undefined`: the engine's default, which samples `k` for classification only), `sparse`, `num_warm_start`, `factor_orders`, `use_missing_data`,
+`missing_indicators`, `s_sq_y` (`ols` or `variance`), `sig_sq_est` (`undefined`: computed), `seed` (`undefined`: a different model every time),
+`cov_prior_vec` (`undefined`, or a weight per column), `interaction_constraints` (groups of names of columns that may interact; `[]`: all may) and
+`num_threads` (the threads of the engine; by default the logical processors). The names are those of the R package bartMachine, whose help says
+what each does.
+
+With a `seed` and `num_chains` a model is the same on every machine and for every number of threads.
+""".
+-spec default_options() -> options().
+default_options() ->
+    (bartmachine_nif:default_options())#{cov_prior_vec => undefined, interaction_constraints => [], num_threads => default_threads()}.
+
+default_threads() ->
+    case erlang:system_info(logical_processors_available) of
+        N when is_integer(N), N > 0 -> N;
+        _ -> erlang:system_info(schedulers)
+    end.
+
+-doc "The version of the engine, which is that of the R package bartMachine, not of this application.".
+-spec engine_version() -> binary().
+engine_version() -> bartmachine_nif:version().
+
+-doc """
+A flag that ends long calls: give it as the option `stop` and call `stop/1` from any process. The flag is also raised when the process that made
+it dies.
+""".
+-spec new_stop() -> stop().
+new_stop() ->
+    {ok, Ref} = bartmachine_nif:stop_new(),
+    {bartmachine_stop, Ref}.
+
+-doc "Raises a flag: the calls that have it end with `{error, interrupted}` within about 0.1 seconds, and so do later ones until `reset/1`.".
+-spec stop(stop()) -> ok.
+stop({bartmachine_stop, Ref}) -> bartmachine_nif:stop_set(Ref, true).
+
+-doc "Lowers a flag.".
+-spec reset(stop()) -> ok.
+reset({bartmachine_stop, Ref}) -> bartmachine_nif:stop_set(Ref, false).
+
+%% ---- models ---------------------------------------------------------------------------------------------------------------------------
+
+-doc #{equiv => fit(X, Y, #{})}.
+-spec fit(table(), response()) -> result(model()).
+fit(X, Y) -> fit(X, Y, #{}).
+
+-doc """
+Builds a model of `Y` at the rows of `X`: for regression if `Y` is numbers, for classification if it is binaries or atoms, of which there must be
+two different ones. The model then predicts the probability of the option `target`, by default the second class when their texts are sorted
+(`<<"yes">>`, `true`). More than two classes (and no `target`) give a multiclass model, as R's `bartMachine()` does: see `fit_multiclass/3`.
+
+Options: those of `default_options/0`, and `target`, `progress` and `stop`.
+""".
+-spec fit(table(), response(), options()) -> result(model() | multiclass()).
+fit(X, Y, Opts) when is_list(Y), is_map(Opts), not is_map_key(target, Opts) ->
+    %% more than two classes: a multiclass model, as R's bartMachine() makes one
+    case length(lists:usort(Y)) > 2 andalso lists:all(fun(V) -> is_binary(V) orelse (is_atom(V) andalso not ?MISSING(V)) end, Y) of
+        true -> fit_multiclass(X, Y, Opts);
+        false -> fit_two(X, Y, Opts)
+    end;
+fit(X, Y, Opts) -> fit_two(X, Y, Opts).
+
+fit_two(X, Y, Opts) ->
+    guarded(fun() ->
+        {Table, Response, Options} = problem(X, Y, Opts, [target]),
+        {Columns, N, _} = Table,
+        {YBin, _, Classes} = Response,
+        case bartmachine_nif:fit(Columns, N, YBin, Options, progress(Opts), caller_flag(), user_flag(Opts)) of
+            {ok, Ref} -> {ok, {bartmachine_model, Ref, Classes, maps:get(num_threads, Options)}};
+            Error -> Error
+        end
+    end).
+
+-doc #{equiv => predict(Model, X, #{})}.
+-spec predict(model(), table()) -> result([float()]).
+predict(Model, X) -> predict(Model, X, #{}).
+
+-doc """
+The posterior mean at every row of `X`: of the response or, for classification, of the probability of the target class. `X` needs the columns of the
+training data, by name and in any order; others are ignored. Option: `stop`.
+""".
+-spec predict(model(), table(), options()) -> result([float()]).
+predict(Model, X, Opts) ->
+    guarded(fun() -> {ok, {Bin, _}} = at_rows(Model, mean, X, Opts, []), {ok, floats(Bin)} end).
+
+-doc #{equiv => predict_classes(Model, X, #{})}.
+-spec predict_classes(model(), table()) -> result([term()]).
+predict_classes(Model, X) -> predict_classes(Model, X, #{}).
+
+-doc "The class at every row of `X`: the target class where its probability is more than the option `threshold` (0.5).".
+-spec predict_classes(model(), table(), options()) -> result([term()]).
+predict_classes({bartmachine_model, _, Classes, _} = Model, X, Opts) ->
+    guarded(fun() ->
+        {ok, {Bin, _}} = at_rows(Model, mean, X, Opts, [threshold]),
+        Threshold = number(threshold, maps:get(threshold, Opts, 0.5)),
+        case Classes of
+            undefined -> invalid("the model has no names of classes; give those of a classification model from a file to set_classes/3");
+            {Other, Target} -> {ok, [case P > Threshold of true -> Target; false -> Other end || P <- floats(Bin)]}
+        end
+    end).
+
+-doc #{equiv => posterior(Model, X, #{})}.
+-spec posterior(model(), table()) -> result([[float()]]).
+posterior(Model, X) -> posterior(Model, X, #{}).
+
+-doc "All posterior draws of the mean response or the probability: for every row of `X` the list of its draws.".
+-spec posterior(model(), table(), options()) -> result([[float()]]).
+posterior(Model, X, Opts) ->
+    guarded(fun() -> {ok, {Bin, N}} = at_rows(Model, posterior, X, Opts, []), {ok, rows(Bin, N)} end).
+
+-doc #{equiv => credible_intervals(Model, X, #{})}.
+-spec credible_intervals(model(), table()) -> result([{float(), float()}]).
+credible_intervals(Model, X) -> credible_intervals(Model, X, #{}).
+
+-doc "For every row of `X`, an interval `{Lower, Upper}` that holds the mean response, or the probability, with the posterior probability `coverage` (0.95).".
+-spec credible_intervals(model(), table(), options()) -> result([{float(), float()}]).
+credible_intervals(Model, X, Opts) ->
+    guarded(fun() ->
+        {ok, {Bin, N}} = at_rows(Model, {credible, number(coverage, maps:get(coverage, Opts, 0.95))}, X, Opts, [coverage]),
+        {ok, intervals(Bin, N)}
+    end).
+
+-doc #{equiv => prediction_intervals(Model, X, #{})}.
+-spec prediction_intervals(model(), table()) -> result([{float(), float()}]).
+prediction_intervals(Model, X) -> prediction_intervals(Model, X, #{}).
+
+-doc """
+For every row of `X`, an interval that holds a new response with probability `coverage` (0.95), for regression: the exact quantiles of the posterior
+predictive distribution or, with the option `draws_per_row`, those of so many simulated responses per row.
+""".
+-spec prediction_intervals(model(), table(), options()) -> result([{float(), float()}]).
+prediction_intervals(Model, X, Opts) ->
+    guarded(fun() ->
+        What = {prediction, number(coverage, maps:get(coverage, Opts, 0.95)), int(draws_per_row, maps:get(draws_per_row, Opts, 0))},
+        {ok, {Bin, N}} = at_rows(Model, What, X, Opts, [coverage, draws_per_row]),
+        {ok, intervals(Bin, N)}
+    end).
+
+-doc #{equiv => partial_dependence(Model, X, Feature, Values, #{})}.
+-spec partial_dependence(model(), table(), name(), [number()]) -> result([[float()]]).
+partial_dependence(Model, X, Feature, Values) -> partial_dependence(Model, X, Feature, Values, #{}).
+
+-doc """
+The average over the rows of `X` of the prediction when `Feature`, one of `feature_names/1`, has each of `Values`: for every value the list of the
+posterior draws. For classification it is on the probit scale.
+""".
+-spec partial_dependence(model(), table(), name(), [number()], options()) -> result([[float()]]).
+partial_dependence(Model, X, Feature, Values, Opts) ->
+    guarded(fun() ->
+        {ok, #{features := Features}} = info(Model),
+        Name = text(Feature),
+        Index = case index_of(Name, Features) of
+                    undefined -> invalid(["the model has no feature \"", Name, "\""]);
+                    I -> I
+                end,
+        Values =/= [] orelse invalid("there are no values"),
+        {ok, {Bin, _}} = at_rows(Model, {partial_dependence, Index, doubles(values, Values)}, X, Opts, []),
+        {ok, rows(Bin, length(Values))}
+    end).
+
+-doc """
+What a model is: a map with `classification`, `num_trees`, `num_samples` (the posterior draws), `features` (the names of what the trees split
+on), `columns` (those of the training data, each with the levels of a factor, which are `[]` for numbers), and `num_iterations`, `num_chains` and
+`num_burn_in` of the sampler's record. A model has that record only in the node that built it: for one from a file `num_iterations` is 0.
+""".
+-spec info(model()) -> result(map()).
+info({bartmachine_model, Ref, _, _}) -> guarded(fun() -> {ok, bartmachine_nif:info(Ref)} end);
+info(_) -> {error, {invalid, <<"this is not a model">>}}.
+
+-doc "The names of the features, which the trees split on: the columns of numbers, an indicator per level of each factor, and those of missing values.".
+-spec feature_names(model()) -> result([binary()]).
+feature_names(Model) -> maybe_info(Model, features).
+
+-doc "The columns that new data must have: `{Name, Levels}`, with `[]` for a column of numbers.".
+-spec training_columns(model()) -> result([{binary(), [binary()]}]).
+training_columns(Model) -> maybe_info(Model, columns).
+
+maybe_info(Model, Key) ->
+    case info(Model) of
+        {ok, Info} -> {ok, maps:get(Key, Info)};
+        Error -> Error
+    end.
+
+-doc """
+The two classes of a classification model, `{Other, Target}`; the model predicts the probability of `Target`. `undefined` for regression, and for a
+model from a file, which does not hold the names, until `set_classes/3`.
+""".
+-spec classes(model()) -> undefined | {term(), term()}.
+classes({bartmachine_model, _, Classes, _}) -> Classes.
+
+-doc "Names the two classes of a classification model that came from a file. The model predicts the probability of `Target`.".
+-spec set_classes(model(), term(), term()) -> result(model()).
+set_classes({bartmachine_model, Ref, _, Threads} = Model, Other, Target) ->
+    case info(Model) of
+        {ok, #{classification := true}} -> {ok, {bartmachine_model, Ref, {Other, Target}, Threads}};
+        {ok, _} -> {error, {invalid, <<"a regression model has no classes">>}};
+        Error -> Error
+    end.
+
+-doc "Sets how many threads predictions use: at first those of the options, or all for a model from a file. The results do not depend on it.".
+-spec set_num_threads(model(), pos_integer()) -> model().
+set_num_threads({bartmachine_model, Ref, Classes, _}, Threads) when is_integer(Threads), Threads > 0 ->
+    {bartmachine_model, Ref, Classes, Threads}.
+
+-doc "The posterior draws of sigma^2, the variance of the errors (regression).".
+-spec sigsqs(model()) -> result([float()]).
+sigsqs(Model) -> in_model(Model, sigsqs, fun(Bin, _) -> floats(Bin) end).
+
+-doc "How often the trees split on each feature: for every draw the list of the counts of the features.".
+-spec split_counts(model()) -> result([[integer()]]).
+split_counts(Model) -> in_model(Model, split_counts, fun(Bin, #{num_samples := Draws}) -> transpose(chunks(ints(Bin), Draws)) end).
+
+-doc "The share of every feature among the splits of all draws, as `{Name, Share}`. The shares are 0 if no tree has a split.".
+-spec inclusion_proportions(model()) -> result([{binary(), float()}]).
+inclusion_proportions(Model) ->
+    in_model(Model, split_counts, fun(Bin, #{num_samples := Draws, features := Features}) ->
+        Sums = [lists:sum(Column) || Column <- chunks(ints(Bin), Draws)],
+        Total = max(lists:sum(Sums), 1),
+        lists:zip(Features, [Sum / Total || Sum <- Sums])
+    end).
+
+-doc "How many trees split on one feature below a split on another: a list of rows. Only elements (i, j) with i <= j are counted; the others are 0.".
+-spec interaction_counts(model()) -> result([[integer()]]).
+interaction_counts(Model) ->
+    in_model(Model, interaction_counts, fun(Bin, #{features := Features}) -> transpose(chunks(ints(Bin), length(Features))) end).
+
+-doc """
+Whether the chains have converged, judged by the draws of sigma^2 or, for classification, of the number of leaves: `#{rhat, ess_bulk, ess_tail}`. The
+split R-hat is near 1 when the chains agree; more than about 1.05 asks for a longer burn-in.
+""".
+-spec convergence(model()) -> result(#{rhat := number_or_missing(), ess_bulk := number_or_missing(), ess_tail := number_or_missing()}).
+convergence(Model) ->
+    in_model(Model, convergence, fun(Bin, _) -> [RHat, Bulk, Tail] = floats(Bin), #{rhat => RHat, ess_bulk => Bulk, ess_tail => Tail} end).
+
+-doc "`#{depths, num_nodes}`: the depth of the deepest leaf and the number of nodes of every tree, for every draw a list with a number per tree.".
+-spec tree_shapes(model()) -> result(#{depths := [[integer()]], num_nodes := [[integer()]]}).
+tree_shapes(Model) ->
+    in_model(Model, tree_shapes, fun({Depths, Nodes}, #{num_samples := Draws}) ->
+        #{depths => transpose(chunks(ints(Depths), Draws)), num_nodes => transpose(chunks(ints(Nodes), Draws))}
+    end).
+
+-doc "sigma^2 after every iteration, the burn-in included (regression): a list per chain, whose first element is the start. Not for a model from a file.".
+-spec sigsq_record(model()) -> result([[float()]]).
+sigsq_record(Model) -> in_model(Model, sigsq_record, fun(Bin, #{num_iterations := T}) -> chunks(floats(Bin), T + 1) end).
+
+-doc "The share of the trees whose proposal was accepted in every iteration: a list per chain. Not for a model from a file.".
+-spec acceptance_record(model()) -> result([[float()]]).
+acceptance_record(Model) -> in_model(Model, acceptance_record, fun(Bin, #{num_iterations := T}) -> chunks(floats(Bin), T + 1) end).
+
+in_model({bartmachine_model, Ref, _, _} = Model, What, Decode) ->
+    guarded(fun() ->
+        {ok, Info} = info(Model),
+        case bartmachine_nif:data(Ref, What) of
+            {ok, Data} -> {ok, Decode(Data, Info)};
+            Error -> Error
+        end
+    end);
+in_model(_, _, _) -> {error, {invalid, <<"this is not a model">>}}.
+
+%% ---- files ----------------------------------------------------------------------------------------------------------------------------
+
+-doc """
+The model as the bytes of a file that bartMachine's packages for all languages read. The training data are not in it, nor are the names of the two
+classes of a classification model: keep them, and give them to `set_classes/3` after reading.
+""".
+-spec to_binary(model() | wrapper() | multiclass()) -> result(binary()).
+to_binary({bartmachine_model, Ref, _, _}) -> guarded(fun() -> bartmachine_nif:serialize(Ref) end);
+to_binary({bartmachine_wrapper, Ref, _}) -> guarded(fun() -> bartmachine_nif:wrapper_serialize(Ref) end);
+to_binary({bartmachine_multiclass, Ref, _}) -> guarded(fun() -> bartmachine_nif:multiclass_serialize(Ref) end);
+to_binary(_) -> {error, {invalid, <<"this is not a model">>}}.
+
+-doc """
+The bytes of version `Version` of the model file: 2 (what `to_binary/1` gives, the compact trees) or 1 (the layout of bartMachine 2.2, for
+programs that read only that). `from_binary/1` reads both. For regression and classification models.
+""".
+-spec to_binary(model(), 1 | 2) -> result(binary()).
+to_binary({bartmachine_model, Ref, _, _}, Version) -> guarded(fun() -> bartmachine_nif:serialize_version(Ref, int(version, Version)) end);
+to_binary(_, _) -> {error, {invalid, <<"this is not a regression or classification model">>}}.
+
+-doc "Writes version `Version` of the model file; see `to_binary/2`.".
+-spec save(model(), file:name_all(), 1 | 2) -> ok | {error, reason() | file:posix()}.
+save(Model, Path, Version) ->
+    case to_binary(Model, Version) of
+        {ok, Bin} -> file:write_file(Path, Bin);
+        Error -> Error
+    end.
+
+-doc "A model from the bytes of a file.".
+-spec from_binary(binary()) -> result(model()).
+from_binary(Bin) when is_binary(Bin) ->
+    guarded(fun() ->
+        case bartmachine_nif:deserialize(Bin) of
+            {ok, Ref} -> {ok, {bartmachine_model, Ref, undefined, default_threads()}};
+            Error -> Error
+        end
+    end);
+from_binary(_) -> {error, {invalid, <<"the bytes of a model must be a binary">>}}.
+
+-doc "Writes a model of any kind to a file; see `to_binary/1`.".
+-spec save(model() | wrapper() | multiclass(), file:name_all()) -> ok | {error, reason() | file:posix()}.
+save(Model, Path) ->
+    case to_binary(Model) of
+        {ok, Bin} -> file:write_file(Path, Bin);
+        Error -> Error
+    end.
+
+-doc "Reads a model that `save/2` wrote, in Erlang or another language.".
+-spec load(file:name_all()) -> {ok, model()} | {error, reason() | file:posix()}.
+load(Path) ->
+    case file:read_file(Path) of
+        {ok, Bin} -> from_binary(Bin);
+        Error -> Error
+    end.
+
+%% ---- many models ----------------------------------------------------------------------------------------------------------------------
+
+-doc """
+Out-of-fold predictions of the models of a grid. The option `grid` is a map with values to try for some of `k`, `q`, `nu`, `alpha` and `num_trees`,
+such as `#{k => [2, 3, 5], num_trees => [50, 200]}`; every combination is a model. A list of maps is a list of the points themselves, such as
+`[#{nu => 3, q => 0.9}, #{nu => 10, q => 0.75}]`, for settings that go together. `folds` (5) is a number of folds of random rows, the same for the
+same seed, or the fold of every row: 1, 2, ....
+
+Returns `#{predictions, points}`: for every point of the grid the list of the predictions at the rows, and the points as maps.
+""".
+-spec cross_validate(table(), response(), options()) -> result(#{predictions := [[float()]], points := [map()]}).
+cross_validate(X, Y, Opts) ->
+    guarded(fun() ->
+        {{_, N, _}, _, _} = Problem = problem(X, Y, Opts, [target, grid, folds]),
+        Grid = maps:get(grid, Opts, #{}),
+        Settings = [k, q, nu, alpha, num_trees],
+        Points = case Grid of
+                     [First | _] when is_map(First) ->
+                         %% the points themselves, for settings that go together, such as R's pairs of nu and q
+                         lists:all(fun(P) -> is_map(P) andalso lists:sort(maps:keys(P)) =:= lists:sort(maps:keys(First)) end, Grid)
+                             orelse invalid("every point of a grid must be a map of the same settings"),
+                         maps:keys(First) -- Settings =:= [] orelse invalid("a grid can have k, q, nu, alpha and num_trees"),
+                         Grid;
+                     #{} ->
+                         maps:keys(Grid) -- Settings =:= [] orelse invalid("a grid can have k, q, nu, alpha and num_trees"),
+                         lists:foldl(fun(Key, Acc) ->
+                                         case Grid of
+                                             #{Key := Values} when is_list(Values), Values =/= [] -> [P#{Key => V} || P <- Acc, V <- Values];
+                                             #{Key := _} -> invalid("the values of a grid must be lists that are not empty");
+                                             _ -> Acc
+                                         end
+                                     end, [#{}], Settings);
+                     _ -> invalid("a grid is a map of the values to try, or a list of points")
+                 end,
+        Of = fun(Key) -> case hd(Points) of #{Key := _} -> [maps:get(Key, P) || P <- Points]; _ -> [] end end,
+        {Fold, NumFolds} = case maps:get(folds, Opts, 5) of
+                               F when is_integer(F) -> {<<>>, int(folds, F)};
+                               F when is_list(F), length(F) =:= N -> {int32s(folds, F), lists:max(F)};
+                               _ -> invalid("there must be one fold per row")
+                           end,
+        What = {cross_validate, length(Points), doubles(k, Of(k)), doubles(q, Of(q)), doubles(nu, Of(nu)), doubles(alpha, Of(alpha)),
+                int32s(num_trees, Of(num_trees)), {Fold, NumFolds}},
+        case study(What, Problem, Opts) of
+            {ok, Bin} -> {ok, #{predictions => chunks(floats(Bin), N), points => Points}};
+            Error -> Error
+        end
+    end).
+
+-doc """
+Tests whether the `columns` of `X` help to explain the response: their rows are permuted together, and the model fitted again, `num_permutations`
+(100) times. With no columns, the test is of all of them, by permuting the response.
+
+Returns `#{fit, permuted_fits, p_value}`: the fit of the model to its training data (the pseudo R^2, or the share of rows misclassified at the
+probability 1/2), that of the permuted models, and (b + 1) / (num_permutations + 1), where b of them fit at least as well.
+""".
+-spec permutation_test(table(), response(), options()) -> result(#{fit := float(), permuted_fits := [float()], p_value := float()}).
+permutation_test(X, Y, Opts) ->
+    guarded(fun() ->
+        {{_, _, Names}, _, _} = Problem = problem(X, Y, Opts, [target, columns, num_permutations]),
+        Columns = int32s(columns, [position(Name, Names) || Name <- maps:get(columns, Opts, [])]),
+        case study({permutation_test, Columns, int(num_permutations, maps:get(num_permutations, Opts, 100))}, Problem, Opts) of
+            {ok, {Fit, Fits, P}} -> {ok, #{fit => hd(floats(Fit)), permuted_fits => floats(Fits), p_value => hd(floats(P))}};
+            Error -> Error
+        end
+    end).
+
+-doc """
+Finds the features that the trees use more often than in models of permuted responses (Bleich et al. 2014). The shares of the splits are averaged over
+`num_for_average` (10) models of the data and compared with those of `num_permutations` (100) models of permuted responses, all with
+`selection_num_trees` (20) trees. Nothing can be chosen if 1 / (num_permutations + 1) > `selection_alpha` (0.05).
+
+Returns a map with `features`, their `inclusion`, the names chosen by the rules `local` (the least strict), `global_max` (the strictest) and
+`global_se`, and what a share must exceed to be chosen: `local_cutoffs`, `global_max_cutoff`, `global_se_cutoffs`.
+""".
+-spec select_variables(table(), response(), options()) -> result(map()).
+select_variables(X, Y, Opts) ->
+    guarded(fun() ->
+        Problem = problem(X, Y, Opts, [target, num_for_average, num_permutations, selection_num_trees, selection_alpha]),
+        Features = features_of(Problem, Opts),
+        What = {select_variables, int(num_for_average, maps:get(num_for_average, Opts, 10)), int(num_permutations, maps:get(num_permutations, Opts, 100)),
+                int(selection_num_trees, maps:get(selection_num_trees, Opts, 20)), number(selection_alpha, maps:get(selection_alpha, Opts, 0.05))},
+        case study(What, Problem, Opts) of
+            {ok, {Inclusion, Chosen, Local, Max, SE}} ->
+                [ByLocal, ByMax, BySE] = chunks(ints(Chosen), length(Features)),
+                Names = fun(Rule) -> [F || {F, 1} <- lists:zip(Features, Rule)] end,
+                {ok, #{features => Features, inclusion => floats(Inclusion), local => Names(ByLocal), global_max => Names(ByMax),
+                       global_se => Names(BySE), chosen => [ByLocal, ByMax, BySE], local_cutoffs => floats(Local),
+                       global_max_cutoff => hd(floats(Max)), global_se_cutoffs => floats(SE)}};
+            Error -> Error
+        end
+    end).
+
+-doc """
+The share of every feature among the splits (`count_trees => true`: among the trees that use it) in `num_models` (5) models of the data, as R's
+`investigate_var_importance()`. Returns `#{features, shares, mean, sd}`; `shares` has a list per model.
+""".
+-spec replicate_inclusion(table(), response(), options()) -> result(map()).
+replicate_inclusion(X, Y, Opts) ->
+    guarded(fun() ->
+        Problem = problem(X, Y, Opts, [target, num_models, count_trees]),
+        Features = features_of(Problem, Opts),
+        Models = int(num_models, maps:get(num_models, Opts, 5)),
+        case study({replicate_inclusion, Models, maps:get(count_trees, Opts, false) =:= true}, Problem, Opts) of
+            {ok, Bin} ->
+                ByFeature = chunks(floats(Bin), Models),
+                Mean = [lists:sum(Column) / Models || Column <- ByFeature],
+                SD = [case Models of
+                          1 -> nan;
+                          _ -> math:sqrt(lists:sum([(V - M) * (V - M) || V <- Column]) / (Models - 1))
+                      end || {Column, M} <- lists:zip(ByFeature, Mean)],
+                {ok, #{features => Features, shares => transpose(ByFeature), mean => Mean, sd => SD}};
+            Error -> Error
+        end
+    end).
+
+-doc """
+How often pairs of features interact, over `num_models` (5) models of the data, as R's `interaction_investigator()`. Returns
+`#{features, num_models, mean, sd}`: lists of rows, of which only elements (i, j) with i <= j are counted; the others are `nan`.
+""".
+-spec replicate_interactions(table(), response(), options()) -> result(map()).
+replicate_interactions(X, Y, Opts) ->
+    guarded(fun() ->
+        Problem = problem(X, Y, Opts, [target, num_models]),
+        Features = features_of(Problem, Opts),
+        Models = int(num_models, maps:get(num_models, Opts, 5)),
+        case study({replicate_interactions, Models}, Problem, Opts) of
+            {ok, {Mean, SD}} ->
+                P = length(Features),
+                {ok, #{features => Features, num_models => Models, mean => transpose(chunks(floats(Mean), P)), sd => transpose(chunks(floats(SD), P))}};
+            Error -> Error
+        end
+    end).
+
+-doc """
+The RMSE of models with each of `tree_counts` (`[5, 10, 20, 50, 100]`) trees, for regression, as R's `rmse_by_num_trees()`: on the training data, or
+with `held_out` (such as 0.2) on that share of the rows, held out at random; `num_replicates` (5) models each. Returns
+`#{tree_counts, in_sample, rmse}`; `rmse` has a list per number of trees.
+""".
+-spec rmse_by_num_trees(table(), [number()], options()) -> result(map()).
+rmse_by_num_trees(X, Y, Opts) ->
+    guarded(fun() ->
+        Problem = problem(X, Y, Opts, [tree_counts, num_replicates, held_out]),
+        Counts = maps:get(tree_counts, Opts, [5, 10, 20, 50, 100]),
+        Replicates = int(num_replicates, maps:get(num_replicates, Opts, 5)),
+        HeldOut = maps:get(held_out, Opts, undefined),
+        What = {rmse_by_num_trees, int32s(tree_counts, Counts), Replicates, HeldOut =:= undefined,
+                case HeldOut of undefined -> 0.2; _ -> number(held_out, HeldOut) end},
+        case study(What, Problem, Opts) of
+            {ok, Bin} -> {ok, #{tree_counts => Counts, in_sample => HeldOut =:= undefined, rmse => chunks(floats(Bin), Replicates)}};
+            Error -> Error
+        end
+    end).
+
+%% ---- plots ----------------------------------------------------------------------------------------------------------------------------
+
+-doc "The QQ plot of the residuals, with the p-value of the Shapiro-Wilk test of their normality.".
+-spec plot_residuals_qq([number()]) -> result(figure()).
+plot_residuals_qq(Residuals) -> figure(fun() -> {residuals_qq, doubles(residuals, Residuals)} end).
+
+-doc "The residuals against `X`: the fitted values (`fitted`) or the response (`response`).".
+-spec plot_residuals([number()], [number()], fitted | response) -> result(figure()).
+plot_residuals(X, Residuals, Against) when Against =:= fitted; Against =:= response ->
+    figure(fun() -> {residuals_vs, doubles(x, X), doubles(residuals, Residuals), Against =:= fitted} end).
+
+-doc """
+Fitted against actual values. Options: `intervals` (what `credible_intervals/3` or `prediction_intervals/3` returned), `kind` (`credible` or
+`prediction`), `coverage` (0.95) and `in_sample` (`true`: the rows are those of the training data, which the title says).
+""".
+-spec plot_y_vs_yhat([number()], [number()], options()) -> result(figure()).
+plot_y_vs_yhat(Y, YHat, Opts) ->
+    figure(fun() ->
+        check_keys(Opts, [intervals, kind, coverage, in_sample]),
+        Intervals = maps:get(intervals, Opts, []),
+        Kind = case {Intervals, maps:get(kind, Opts, credible)} of
+                   {[], _} -> 0;
+                   {_, credible} -> 1;
+                   {_, prediction} -> 2;
+                   _ -> invalid("kind must be credible or prediction")
+               end,
+        {y_vs_yhat, doubles(y, Y), doubles(y_hat, YHat), doubles(intervals, [L || {L, _} <- Intervals]), doubles(intervals, [U || {_, U} <- Intervals]),
+         Kind, number(coverage, maps:get(coverage, Opts, 0.95)), maps:get(in_sample, Opts, true) =:= true}
+    end).
+
+-doc "sigma^2 by iteration, with the burn-in (regression). Like `plot_acceptance/1`, not for a model from a file, which has no record of the sampler.".
+-spec plot_sigsqs(model()) -> result(figure()).
+plot_sigsqs(Model) -> figure(fun() -> {sigsqs, ref(Model)} end).
+
+-doc "The share of the trees whose proposal was accepted, by iteration and chain.".
+-spec plot_acceptance(model()) -> result(figure()).
+plot_acceptance(Model) -> figure(fun() -> {acceptance, ref(Model)} end).
+
+-doc "The numbers of nodes of the trees by draw.".
+-spec plot_tree_num_nodes(model()) -> result(figure()).
+plot_tree_num_nodes(Model) -> figure(fun() -> {tree_num_nodes, ref(Model)} end).
+
+-doc "The depths of the trees by draw.".
+-spec plot_tree_depths(model()) -> result(figure()).
+plot_tree_depths(Model) -> figure(fun() -> {tree_depths, ref(Model)} end).
+
+-doc "The histogram of the draws of sigma^2, or with `sigma => true` of sigma, with a credible interval of `coverage` (0.95), for regression.".
+-spec plot_sigsq_histogram(model(), options()) -> result(figure()).
+plot_sigsq_histogram(Model, Opts) ->
+    figure(fun() ->
+        check_keys(Opts, [coverage, sigma]),
+        {sigsq_histogram, ref(Model), number(coverage, maps:get(coverage, Opts, 0.95)), maps:get(sigma, Opts, false) =:= true}
+    end).
+
+-doc "The mean shares of the splits of the `num_plot` most used features, with error bars if there are several models: of `replicate_inclusion/3`.".
+-spec plot_var_importance(map(), options()) -> result(figure()).
+plot_var_importance(#{features := Features, shares := Shares, mean := Mean, sd := SD}, Opts) ->
+    figure(fun() ->
+        check_keys(Opts, [num_plot]),
+        {var_importance, Features, doubles(mean, Mean), doubles(sd, SD), length(Shares), int(num_plot, maps:get(num_plot, Opts, length(Features)))}
+    end).
+
+-doc "The `num_plot` (20) pairs of features that interact most: of `replicate_interactions/3`.".
+-spec plot_interactions(map(), options()) -> result(figure()).
+plot_interactions(#{features := Features, num_models := Models, mean := Mean, sd := SD}, Opts) ->
+    figure(fun() ->
+        check_keys(Opts, [num_plot]),
+        {interactions, Features, by_columns(mean, Mean), by_columns(sd, SD), Models, int(num_plot, maps:get(num_plot, Opts, 20))}
+    end).
+
+-doc "Partial dependence: `Averages` is what `partial_dependence/5` returned for `Feature` at `Values`. Options: `coverage` (0.95), `classification`.".
+-spec plot_partial_dependence([number()], [[number()]], name(), options()) -> result(figure()).
+plot_partial_dependence(Values, Averages, Feature, Opts) ->
+    figure(fun() ->
+        check_keys(Opts, [coverage, classification]),
+        length(Values) =:= length(Averages) orelse invalid("there must be a list of averages per value"),
+        {partial_dependence, doubles(values, Values), by_columns(averages, Averages), number(coverage, maps:get(coverage, Opts, 0.95)), text(Feature),
+         maps:get(classification, Opts, false) =:= true}
+    end).
+
+-doc "The errors of models by their number of trees: of `rmse_by_num_trees/3`.".
+-spec plot_rmse_by_num_trees(map()) -> result(figure()).
+plot_rmse_by_num_trees(#{tree_counts := Counts, in_sample := InSample, rmse := RMSE}) ->
+    figure(fun() -> {rmse_by_num_trees, int32s(tree_counts, Counts), doubles(rmse, lists:append(RMSE)), InSample} end).
+
+-doc """
+The fits of the permuted models and that of the model itself: of `permutation_test/3`. Options: `num_rows` (of the data; required), `classification`
+and `title`.
+""".
+-spec plot_permutation_test(map(), options()) -> result(figure()).
+plot_permutation_test(#{fit := Fit, permuted_fits := Fits, p_value := P}, Opts) ->
+    figure(fun() ->
+        check_keys(Opts, [num_rows, classification, title]),
+        {permutation_test, Fit, doubles(permuted_fits, Fits), P, maps:get(classification, Opts, false) =:= true,
+         int(num_rows, maps:get(num_rows, Opts, undefined)), text(maps:get(title, Opts, <<"bartMachine omnibus test for covariate importance">>))}
+    end).
+
+-doc "The local and the global procedures of a variable selection, in two panels, for the `num_plot` most used features: of `select_variables/3`.".
+-spec plot_variable_selection(map(), options()) -> result(figure()).
+plot_variable_selection(#{features := Features, inclusion := Inclusion, chosen := Chosen, local_cutoffs := Local, global_max_cutoff := Max,
+                          global_se_cutoffs := SE}, Opts) ->
+    figure(fun() ->
+        check_keys(Opts, [num_plot]),
+        {variable_selection, Features, doubles(inclusion, Inclusion), int32s(chosen, lists:append(Chosen)), doubles(local_cutoffs, Local),
+         case Max of infinity -> 1.0e308; _ -> number(global_max_cutoff, Max) end, doubles(global_se_cutoffs, SE),
+         int(num_plot, maps:get(num_plot, Opts, length(Features)))}
+    end).
+
+figure(Arguments) ->
+    guarded(fun() ->
+        case bartmachine_nif:plot(Arguments()) of
+            {ok, Ref} -> {ok, {bartmachine_figure, Ref}};
+            Error -> Error
+        end
+    end).
+
+-doc """
+A PNG file of a figure. Options: `width` (800), `height` (600), `scale` (1; 2 for screens of high density) and `compress` (`true`: with zlib, which
+gives a file a tenth of the size; `false`: as the engine writes it).
+""".
+-spec figure_png(figure(), options()) -> result(binary()).
+figure_png({bartmachine_figure, Ref} = Figure, Opts) ->
+    guarded(fun() ->
+        {W, H, Scale} = size_of(Opts, [compress]),
+        case maps:get(compress, Opts, true) of
+            false -> bartmachine_nif:figure(Ref, png, W, H, Scale);
+            _ ->
+                case figure_rgba(Figure, maps:without([compress], Opts)) of
+                    {ok, Pixels} -> {ok, png(Pixels, W, H)};
+                    Error -> Error
+                end
+        end
+    end).
+
+-doc "The pixels of a figure: `width * height` times red, green, blue and alpha, row by row from the top. Options: `width`, `height`, `scale`.".
+-spec figure_rgba(figure(), options()) -> result(binary()).
+figure_rgba({bartmachine_figure, Ref}, Opts) ->
+    guarded(fun() -> {W, H, Scale} = size_of(Opts, []), bartmachine_nif:figure(Ref, rgba, W, H, Scale) end).
+
+-doc "The description of a figure in JSON, for a program that draws it itself; its format is in `bindings/plot/README.md` of the repository.".
+-spec figure_json(figure()) -> result(binary()).
+figure_json({bartmachine_figure, Ref}) -> guarded(fun() -> bartmachine_nif:figure(Ref, json, 1, 1, 1.0) end).
+
+-doc "The Shapiro-Wilk test of normality of 3 to 5000 numbers, as R's `shapiro.test()`: `{W, PValue}`.".
+-spec shapiro_wilk([number()]) -> result({float(), float()}).
+shapiro_wilk(X) -> guarded(fun() -> bartmachine_nif:shapiro_wilk(doubles(x, X)) end).
+
+size_of(Opts, More) ->
+    check_keys(Opts, [width, height, scale | More]),
+    {int(width, maps:get(width, Opts, 800)), int(height, maps:get(height, Opts, 600)), float(number(scale, maps:get(scale, Opts, 1)))}.
+
+%% A PNG file of RGBA pixels, compressed
+png(Pixels, W, H) ->
+    Row = 4 * W,
+    Rows = << <<0, Line/binary>> || <<Line:Row/binary>> <= Pixels >>,
+    Chunk = fun(Type, Data) -> <<(byte_size(Data)):32, Type/binary, Data/binary, (erlang:crc32([Type, Data])):32>> end,
+    <<137, "PNG\r\n", 26, "\n", (Chunk(<<"IHDR">>, <<W:32, H:32, 8, 6, 0, 0, 0>>))/binary, (Chunk(<<"IDAT">>, zlib:compress(Rows)))/binary,
+      (Chunk(<<"IEND">>, <<>>))/binary>>.
+
+%% ---- arguments ------------------------------------------------------------------------------------------------------------------------
+
+%% Wrong arguments are thrown as {invalid, Message} below and become {error, {invalid, Message}} here. A NIF answers badarg only to what this module
+%% should not have passed on.
+guarded(Call) ->
+    try Call()
+    catch
+        throw:{invalid, Message} -> {error, {invalid, iolist_to_binary(Message)}};
+        error:badarg -> {error, {invalid, <<"an argument has the wrong type or size">>}};
+        error:{badkey, Key} -> {error, {invalid, iolist_to_binary(io_lib:format("the argument lacks ~tp", [Key]))}};
+        error:function_clause -> {error, {invalid, <<"an argument has the wrong type">>}};
+        error:{badmatch, {error, _} = Error} -> Error
+    end.
+
+-spec invalid(iodata()) -> no_return().
+invalid(Message) -> throw({invalid, Message}).
+
+check_keys(Opts, Allowed) when is_map(Opts) ->
+    case maps:keys(Opts) -- Allowed of
+        [] -> ok;
+        [Key | _] -> invalid(io_lib:format("there is no option ~tp", [Key]))
+    end;
+check_keys(_, _) -> invalid("the options must be a map").
+
+ref({bartmachine_model, Ref, _, _}) -> Ref;
+ref(_) -> invalid("this is not a model").
+
+text(Name) when is_binary(Name) ->
+    binary:match(Name, <<0>>) =:= nomatch orelse invalid("a name has a zero byte"),
+    Name;
+text(Name) when is_atom(Name) -> text(atom_to_binary(Name, utf8));
+text(_) -> invalid("names must be binaries or atoms").
+
+int(_, V) when is_integer(V), V >= -2147483648, V =< 2147483647 -> V;
+int(Name, _) -> invalid(io_lib:format("~s must be an integer that fits into 32 bits", [Name])).
+
+number(_, V) when is_number(V) -> V;
+number(Name, _) -> invalid(io_lib:format("~s must be a number", [Name])).
+
+nan() -> <<16#7FF8000000000000:64/native>>.
+
+double(_, V) when is_float(V) -> <<V:64/float-native>>;
+double(Name, V) when is_integer(V) ->
+    try <<(float(V)):64/float-native>> catch error:_ -> invalid(io_lib:format("a number of ~s is too large", [Name])) end;
+double(_, V) when ?MISSING(V) -> nan();
+double(_, infinity) -> <<16#7FF0000000000000:64/native>>;
+double(_, neg_infinity) -> <<16#FFF0000000000000:64/native>>;
+double(Name, _) -> invalid(io_lib:format("~s must be numbers", [Name])).
+
+doubles(Name, Values) when is_list(Values) -> << <<(double(Name, V))/binary>> || V <- Values >>;
+doubles(Name, _) -> invalid(io_lib:format("~s must be a list", [Name])).
+
+int32s(Name, Values) when is_list(Values) -> << <<(int(Name, V)):32/signed-native>> || V <- Values >>;
+int32s(Name, _) -> invalid(io_lib:format("~s must be a list", [Name])).
+
+%% a list of rows as the bytes of a matrix that is stored column by column
+by_columns(Name, Rows) -> doubles(Name, lists:append(transpose(Rows))).
+
+%% The table of the NIF: {Columns, NumRows, Names}
+table(X) when is_map(X) -> table(lists:keysort(1, [{text(Name), Values} || {Name, Values} <- maps:to_list(X)]));
+table(X) when is_list(X), X =/= [] ->
+    Columns = [case Column of
+                   {Name, Values} when is_list(Values) -> column(text(Name), Values);
+                   _ -> invalid("a table is a list of {Name, Values}, or a map")
+               end || Column <- X],
+    Names = [element(1, C) || C <- Columns],
+    length(lists:usort(Names)) =:= length(Names) orelse invalid("two columns of the data have the same name"),
+    case lists:usort([length(Values) || {_, Values} <- X]) of
+        [N] when N > 0 -> {Columns, N, Names};
+        [0] -> invalid("a table must have rows");
+        _ -> invalid("the columns of the data have different lengths")
+    end;
+table(_) -> invalid("a table is a list of {Name, Values} that is not empty, or a map").
+
+column(Name, Values) ->
+    case kind(Values, none) of
+        numbers -> {Name, numbers, doubles(Name, Values)};
+        _ ->
+            Texts = [case ?MISSING(V) of true -> missing; false -> text(V) end || V <- Values],
+            Levels = lists:usort([T || T <- Texts, T =/= missing]),  % binaries are in the order of their bytes
+            Codes = maps:from_list(lists:zip(Levels, lists:seq(0, length(Levels) - 1))),
+            {Name, factor, << <<(maps:get(T, Codes, -1)):32/signed-native>> || T <- Texts >>, Levels}
+    end.
+
+kind([], Kind) -> Kind;
+kind([V | Rest], Kind) when ?MISSING(V) -> kind(Rest, Kind);
+kind([V | Rest], Kind) when is_number(V), Kind =/= factor -> kind(Rest, numbers);
+kind([V | Rest], Kind) when is_binary(V) orelse is_atom(V), Kind =/= numbers -> kind(Rest, factor);
+kind(_, _) -> invalid("a column must have numbers only, or binaries and atoms only").
+
+%% New data in the form of the training data: a column in which everything is missing is a column of numbers if it was one
+table_for(Model, X) ->
+    {Columns, N, Names} = table(X),
+    {ok, #{columns := Training}} = info(Model),
+    {[case Column of
+          {Name, factor, _, []} ->
+              case lists:keyfind(Name, 1, Training) of
+                  {Name, []} -> {Name, numbers, binary:copy(nan(), N)};
+                  _ -> Column
+              end;
+          _ -> Column
+      end || Column <- Columns], N, Names}.
+
+%% The response: {Binary, Classification, Classes}
+response(Y, Target) when is_list(Y), Y =/= [] ->
+    case kind(Y, none) of
+        numbers when Target =:= undefined ->
+            lists:all(fun is_number/1, Y) orelse invalid("the response has missing values"),
+            {doubles(response, Y), false, undefined};
+        numbers -> invalid("a response of numbers has no target class; for classification give binaries or atoms");
+        _ ->
+            lists:any(fun(V) -> is_number(V) end, Y) andalso invalid("the response must be numbers only, or binaries and atoms only"),
+            {Other, Chosen} = case lists:usort(fun(A, B) -> text(A) =< text(B) end, Y) of
+                                  [A, B] when Target =:= undefined; Target =:= B -> {A, B};
+                                  [A, B] when Target =:= A -> {B, A};
+                                  [_, _] -> invalid(io_lib:format("no row has the class ~tp", [Target]));
+                                  Labels -> invalid(io_lib:format("classification needs two classes, and the response has ~b", [length(Labels)]))
+                              end,
+            {<< <<(case V =:= Chosen of true -> 1.0; false -> 0.0 end):64/float-native>> || V <- Y >>, true, {Other, Chosen}}
+    end;
+response(_, _) -> invalid("the response must be a list that is not empty").
+
+position(Name, Names) ->
+    case index_of(text(Name), Names) of
+        undefined -> invalid(["the data have no column \"", text(Name), "\""]);
+        I -> I
+    end.
+
+index_of(Name, Names) -> index_of(Name, Names, 0).
+index_of(_, [], _) -> undefined;
+index_of(Name, [Name | _], I) -> I;
+index_of(Name, [_ | Rest], I) -> index_of(Name, Rest, I + 1).
+
+%% The data, the response and the options of the functions that build models
+problem(X, Y, Opts, More) ->
+    is_map(Opts) orelse invalid("the options must be a map"),
+    Defaults = default_options(),
+    check_keys(Opts, maps:keys(Defaults) ++ ?CALL ++ More),
+    {_, N, Names} = Table = table(X),
+    {YBin, Classification, _} = Response = response(Y, maps:get(target, Opts, undefined)),
+    byte_size(YBin) =:= 8 * N orelse invalid(io_lib:format("the response has ~b rows and the data have ~b", [byte_size(YBin) div 8, N])),
+    {Table, Response, engine_options(Opts, Names, Classification, [])}.
+
+%% The options of the NIF. Added: the columns that a model built on the fits adds after those of the table, which interaction groups may name.
+engine_options(Opts, Names, Classification, Added) ->
+    Defaults = default_options(),
+    Options = maps:merge(Defaults, maps:with(maps:keys(Defaults), Opts)),
+    Weights = case maps:get(cov_prior_vec, Options) of
+                  undefined -> undefined;
+                  W when is_list(W), length(W) =:= length(Names) -> doubles(cov_prior_vec, W);
+                  _ -> invalid(io_lib:format("cov_prior_vec must have a weight for each of the ~b columns", [length(Names)]))
+              end,
+    Groups = maps:get(interaction_constraints, Options),
+    is_list(Groups) andalso lists:all(fun is_list/1, Groups) orelse invalid("interaction_constraints must be groups of names, such as [[x1], [x2, x3]]"),
+    Members = [[position(Name, Names ++ Added) || Name <- Group] || Group <- Groups],
+    Starts = lists:foldl(fun(Group, [Last | _] = Acc) -> [Last + length(Group) | Acc] end, [0], Members),
+    Steps = case maps:get(mh_prob_steps, Options) of
+                [A, B, C] -> {A, B, C};
+                {_, _, _} = T -> T;
+                _ -> invalid("mh_prob_steps must have three probabilities")
+            end,
+    Options#{classification => Classification, cov_prior_vec => Weights, mh_prob_steps => Steps,
+             interaction_constraints => {int32s(groups, lists:reverse(Starts)), int32s(groups, lists:append(Members))}}.
+
+progress(#{progress := Pid}) when is_pid(Pid) -> {Pid, self()};
+progress(#{progress := _}) -> invalid("progress must be a process");
+progress(_) -> undefined.
+
+%% the flag that is raised when this process dies while the engine works for it
+caller_flag() ->
+    {ok, Flag} = bartmachine_nif:stop_new(),
+    Flag.
+
+user_flag(#{stop := {bartmachine_stop, Ref}}) -> Ref;
+user_flag(#{stop := _}) -> invalid("stop must be made by new_stop/0");
+user_flag(_) -> undefined.
+
+study(What, {{Columns, N, _}, {YBin, _, _}, Options}, Opts) ->
+    bartmachine_nif:study(What, Columns, N, YBin, Options, progress(Opts), caller_flag(), user_flag(Opts)).
+
+features_of(Problem, Opts) ->
+    {ok, Names} = study(feature_names, Problem, maps:without([progress], Opts)),
+    binary:split(Names, <<0>>, [global, trim_all]).
+
+at_rows({bartmachine_model, Ref, _, Threads} = Model, What, X, Opts, More) ->
+    check_keys(Opts, [stop | More]),
+    {Columns, N, _} = table_for(Model, X),
+    case bartmachine_nif:predict(Ref, What, Columns, N, Threads, caller_flag(), user_flag(Opts)) of
+        {ok, Bin} -> {ok, {Bin, N}};
+        Error -> throw_error(Error)
+    end;
+at_rows(_, _, _, _, _) -> invalid("this is not a model").
+
+%% leaves guarded/1 with an error of the engine
+throw_error({error, _} = Error) -> error({badmatch, Error}).
+
+%% ---- results --------------------------------------------------------------------------------------------------------------------------
+
+floats(<<>>) -> [];
+floats(<<V:64/float-native, Rest/binary>>) -> [V | floats(Rest)];
+floats(<<Bits:64/native, Rest/binary>>) ->
+    %% not finite, which the bit syntax does not read as a float
+    V = if Bits band 16#000FFFFFFFFFFFFF =/= 0 -> nan;
+           Bits band 16#8000000000000000 =/= 0 -> neg_infinity;
+           true -> infinity
+        end,
+    [V | floats(Rest)].
+
+ints(Bin) -> [V || <<V:32/signed-native>> <= Bin].
+
+chunks([], _) -> [];
+chunks(List, Size) ->
+    {Chunk, Rest} = lists:split(Size, List),
+    [Chunk | chunks(Rest, Size)].
+
+transpose([]) -> [];
+transpose([[] | _]) -> [];
+transpose(Lists) -> [[hd(L) || L <- Lists] | transpose([tl(L) || L <- Lists])].
+
+%% a matrix with NumRows rows, stored column by column, as a list of rows
+rows(Bin, NumRows) -> transpose(chunks(floats(Bin), NumRows)).
+
+intervals(Bin, N) ->
+    {Lower, Upper} = lists:split(N, floats(Bin)),
+    lists:zip(Lower, Upper).
+
+%% ---- models built on the fits (bartMachine 2.3.0) ----------------------------------------------------------------------------------------
+
+-doc """
+The options of the models built on the fits, besides those of `default_options/0`, with the engine's defaults. The functions that build these
+models take both in their map of options.
+
+`coverage` (of the intervals computed at fitting time, R's `conf_level`), `added_weights` (`undefined`, or a prior weight per column the model
+adds, which needs `cov_prior_vec`: causal `treatment` and, with a propensity score, `propensity_score`; survival and competing risks `time`;
+recurrent `time`, `num_previous`, `time_since`; hurdle none; `interaction_constraints` may name these columns too), `binary` (causal: a 0/1
+response), `propensity` (causal: `estimated`, `none` or `given` with `propensity_scores`, one per row), `overlap_rule` (`sd` or `chisq`) and
+`overlap_cut` (`undefined`: 1 for `sd`, 0.05 for `chisq`), `exclude_flagged`, `event_level` (`undefined` or a binary), `num_time_points` (survival,
+competing risks, recurrent events: the times of the grid; 0: every distinct time), `log_transform` (hurdle: the positive part on the log scale).
+""".
+-spec default_wrapper_options() -> options().
+default_wrapper_options() -> bartmachine_nif:default_wrapper_options().
+
+-doc """
+Individual and average treatment effects (R's `bart_machine_causal()`): `Treatment` is 0 or 1 per row, `Y` the response (0 or 1 with
+`binary => true`). Options: those of `default_options/0` and `default_wrapper_options/0`, and `progress` and `stop` as for `fit/3`. Like every
+fit it runs on a dirty CPU scheduler and ends when the caller dies.
+""".
+-spec fit_causal(table(), [number()], [number()], options()) -> result(wrapper()).
+fit_causal(X, Treatment, Y, Opts) ->
+    guarded(fun() ->
+        W = wrapper_settings(Opts),
+        Added = case maps:get(propensity, W) of none -> [<<"treatment">>]; _ -> [<<"treatment">>, <<"propensity_score">>] end,
+        fit_wrapper(X, Opts, W, Added, fun(N) -> {causal, rows_of(treatment, Treatment, N), rows_of(y, Y, N)} end)
+    end).
+
+-doc "Survival (R's `bart_machine_survival()`): `Time` positive, `Event` 1 for an event and 0 for censoring. See `fit_causal/4`.".
+-spec fit_survival(table(), [number()], [0 | 1], options()) -> result(wrapper()).
+fit_survival(X, Time, Event, Opts) ->
+    guarded(fun() ->
+        is_list(Event) andalso lists:all(fun(E) -> E =:= 0 orelse E =:= 1 end, Event)
+            orelse invalid("the events of survival are 0 (censored) or 1; use fit_competing_risks/4 for several causes"),
+        fit_events(X, Time, Event, Opts)
+    end).
+
+-doc """
+Competing risks (R's `bart_machine_competing_risks()`): `Time` positive, `Cause` 0 for censoring and 1, ..., C for the cause, each of which must
+occur (C at least 2). See `fit_causal/4`.
+""".
+-spec fit_competing_risks(table(), [number()], [non_neg_integer()], options()) -> result(wrapper()).
+fit_competing_risks(X, Time, Cause, Opts) ->
+    guarded(fun() ->
+        is_list(Cause) andalso lists:any(fun(C) -> is_integer(C) andalso C > 1 end, Cause)
+            orelse invalid("competing risks need at least two causes (1 and 2); use fit_survival/4 for one"),
+        fit_events(X, Time, Cause, Opts)
+    end).
+
+fit_events(X, Time, Event, Opts) ->
+    fit_wrapper(X, Opts, wrapper_settings(Opts), [<<"time">>],
+                fun(N) -> length(Event) =:= N orelse invalid("there must be one event per row"), {events, rows_of(time, Time, N), int32s(event, Event)} end).
+
+-doc """
+Recurrent events (R's `bart_machine_recurrent()`): `EventTimes` has a list of event times per subject (row), increasing and not after its
+`EndTime`, the end of its follow-up. See `fit_causal/4`.
+""".
+-spec fit_recurrent(table(), [[number()]], [number()], options()) -> result(wrapper()).
+fit_recurrent(X, EventTimes, EndTime, Opts) ->
+    guarded(fun() ->
+        fit_wrapper(X, Opts, wrapper_settings(Opts), [<<"time">>, <<"num_previous">>, <<"time_since">>],
+                    fun(N) -> {Offsets, Times, Ends} = histories(EventTimes, EndTime, N), {recurrent, Offsets, Times, Ends} end)
+    end).
+
+-doc "A hurdle model (R's `bart_machine_hurdle()`) of `Y`, which is not negative, with zeros and at least 5 positive values. See `fit_causal/4`.".
+-spec fit_hurdle(table(), [number()], options()) -> result(wrapper()).
+fit_hurdle(X, Y, Opts) ->
+    guarded(fun() -> fit_wrapper(X, Opts, wrapper_settings(Opts), [], fun(N) -> {hurdle, rows_of(y, Y, N)} end) end).
+
+wrapper_settings(Opts) ->
+    is_map(Opts) orelse invalid("the options must be a map"),
+    check_keys(Opts, maps:keys(default_options()) ++ maps:keys(default_wrapper_options()) ++ ?CALL),
+    maps:merge(default_wrapper_options(), maps:with(maps:keys(default_wrapper_options()), Opts)).
+
+fit_wrapper(X, Opts, W, Added, Responses) ->
+    {Columns, N, Names} = table(X),
+    Options = engine_options(Opts, Names, false, Added),
+    WOptions = W#{coverage => number(coverage, maps:get(coverage, W)),
+                  added_weights => optional_doubles(added_weights, maps:get(added_weights, W)),
+                  propensity_scores => optional_doubles(propensity_scores, maps:get(propensity_scores, W)),
+                  event_level => case maps:get(event_level, W) of undefined -> undefined; L -> text(L) end},
+    case bartmachine_nif:fit_wrapper(length(Added), Columns, N, Responses(N), Options, WOptions, progress(Opts), caller_flag(), user_flag(Opts)) of
+        {ok, Ref} -> {ok, {bartmachine_wrapper, Ref, maps:get(num_threads, Options)}};
+        Error -> Error
+    end.
+
+optional_doubles(_, undefined) -> undefined;
+optional_doubles(Name, Values) -> doubles(Name, Values).
+
+rows_of(Name, Values, N) when is_list(Values), length(Values) =:= N -> doubles(Name, Values);
+rows_of(Name, _, N) -> invalid(io_lib:format("~s must have ~b rows, as the data", [Name, N])).
+
+histories(EventTimes, EndTime, N) ->
+    is_list(EventTimes) andalso length(EventTimes) =:= N andalso lists:all(fun is_list/1, EventTimes)
+        orelse invalid(io_lib:format("there must be a list of event times for each of the ~b rows", [N])),
+    Offsets = lists:reverse(lists:foldl(fun(H, [Last | _] = Acc) -> [Last + length(H) | Acc] end, [0], EventTimes)),
+    {int32s(offsets, Offsets), doubles(event_times, lists:append(EventTimes)), rows_of(end_time, EndTime, N)}.
+
+-doc """
+What a model built on the fits is: a map with `kind` (`causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`), `roles` (its forests,
+`{Role, NumTrees}`), `num_samples`, `features`, `columns`, `use_missing_data` and `event_level`.
+""".
+-spec wrapper_info(wrapper()) -> result(map()).
+wrapper_info({bartmachine_wrapper, Ref, _}) -> guarded(fun() -> {ok, bartmachine_nif:wrapper_info(Ref)} end);
+wrapper_info(_) -> {error, {invalid, <<"this is not a model built on the fits">>}}.
+
+-doc """
+The kind of a model: `regression`, `classification`, `causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`, `multiclass_sequential`,
+`multiclass_probit_independent` or `multiclass_probit`.
+""".
+-spec kind(model() | wrapper() | multiclass()) -> atom().
+kind({bartmachine_wrapper, _, _} = W) -> {ok, #{kind := Kind}} = wrapper_info(W), Kind;
+kind({bartmachine_multiclass, _, _} = M) -> {ok, #{kind := Kind}} = multiclass_info(M), Kind;
+kind(Model) ->
+    case info(Model) of
+        {ok, #{classification := true}} -> classification;
+        {ok, _} -> regression
+    end.
+
+-doc "The kind of model in the bytes of a model file, as `kind/1` names it.".
+-spec kind_of(binary()) -> result(atom()).
+kind_of(Bin) when is_binary(Bin) -> guarded(fun() -> bartmachine_nif:kind_of(Bin) end);
+kind_of(_) -> {error, {invalid, <<"the bytes of a model must be a binary">>}}.
+
+-doc "A model of any kind from the bytes of a file, as `kind_of/1` tells it.".
+-spec from_binary_any(binary()) -> result(model() | wrapper() | multiclass()).
+from_binary_any(Bin) ->
+    case kind_of(Bin) of
+        {ok, Kind} when Kind =:= regression; Kind =:= classification -> from_binary(Bin);
+        {ok, Kind} when Kind =:= multiclass_sequential; Kind =:= multiclass_probit_independent; Kind =:= multiclass_probit ->
+            guarded(fun() ->
+                case bartmachine_nif:multiclass_deserialize(Bin) of
+                    {ok, Ref} -> {ok, {bartmachine_multiclass, Ref, default_threads()}};
+                    Error -> Error
+                end
+            end);
+        {ok, _} ->
+            guarded(fun() ->
+                case bartmachine_nif:wrapper_deserialize(Bin) of
+                    {ok, Ref} -> {ok, {bartmachine_wrapper, Ref, default_threads()}};
+                    Error -> Error
+                end
+            end);
+        Error -> Error
+    end.
+
+-doc "Reads a model file of any kind; see `from_binary_any/1`.".
+-spec load_any(file:name_all()) -> {ok, model() | wrapper() | multiclass()} | {error, reason() | file:posix()}.
+load_any(Path) ->
+    case file:read_file(Path) of
+        {ok, Bin} -> from_binary_any(Bin);
+        Error -> Error
+    end.
+
+-doc """
+What R's `print()` and `$estimates` show, which the file holds besides the forests: for causal effects `estimates` (3 rows ATE, ATT, ATC by mean,
+sd, lower, upper), `ate_draws`, ...; for the others the grid `times` and counts. Results are maps from R's names to lists of numbers, and
+matrices to lists of rows.
+""".
+-spec summary(wrapper()) -> result(results()).
+summary(W) -> wrapper_call(W, summary, #{}, []).
+
+-doc "What only fitting gives, at the training rows; empty for a model from a file.".
+-spec fit_results(wrapper()) -> result(results()).
+fit_results(W) -> wrapper_call(W, fit_results, #{}, []).
+
+-doc """
+Causal: the effects at the rows of `X`: `cate_draws` (a row per row, of the draws), `cate_mean`, `cate_sd`, `cate_lower`, `cate_upper`, `mu_0`,
+`mu_1`, `sd_0`, `sd_1`. Options: `coverage` (0.95), `propensity_scores` (the rows', if the model was given scores), `stop`.
+""".
+-spec causal_effects(wrapper(), table(), options()) -> result(results()).
+causal_effects(W, X, Opts) ->
+    wrapper_call(W, fun(Training) ->
+        {Columns, N, _} = table_for_columns(Training, X),
+        Scores = case maps:get(propensity_scores, Opts, undefined) of undefined -> undefined; S -> rows_of(propensity_scores, S, N) end,
+        {causal_effects, Columns, N, Scores, number(coverage, maps:get(coverage, Opts, 0.95))}
+    end, Opts, [coverage, propensity_scores]).
+
+-doc """
+Survival and competing risks: the curves at the rows of `X` on the grid of times (`survival_mean` has a row per time and a column per row of `X`),
+the restricted mean survival time up to `horizon` (`undefined`: the last time of the grid), median survival times (`infinity` where the curve
+never reaches 1/2) and their summaries as R's `predict()`. Options: `horizon`, `coverage` (0.95), `stop`.
+""".
+-spec event_curves(wrapper(), table(), options()) -> result(results()).
+event_curves(W, X, Opts) ->
+    wrapper_call(W, fun(Training) ->
+        {Columns, N, _} = table_for_columns(Training, X),
+        Horizon = case maps:get(horizon, Opts, undefined) of undefined -> nan; H -> number(horizon, H) end,
+        {event_curves, Columns, N, Horizon, number(coverage, maps:get(coverage, Opts, 0.95))}
+    end, Opts, [horizon, coverage]).
+
+-doc """
+Survival and competing risks: the ratio of the average hazards of the option `event` (1) over the rows of `X1` and over those of `X0` at each time
+of the grid and of their sums (last): `mean`, `median`, `lower`, `upper`. Options: `event`, `coverage` (0.95), `stop`.
+""".
+-spec hazard_ratio(wrapper(), table(), table(), options()) -> result(results()).
+hazard_ratio(W, X1, X0, Opts) ->
+    wrapper_call(W, fun(Training) ->
+        {Columns1, N1, _} = table_for_columns(Training, X1),
+        {Columns0, N0, _} = table_for_columns(Training, X0),
+        {hazard_ratio, Columns1, N1, Columns0, N0, int(event, maps:get(event, Opts, 1)), number(coverage, maps:get(coverage, Opts, 0.95))}
+    end, Opts, [event, coverage]).
+
+-doc """
+Recurrent events at new subjects with their histories (as for `fit_recurrent/4`): the person-time records (`record_subject`, ...), the intensity
+and its cumulative sum per record, and the expected number of events per subject. Options: `coverage` (0.95), `stop`.
+""".
+-spec recurrent_events(wrapper(), table(), [[number()]], [number()], options()) -> result(results()).
+recurrent_events(W, X, EventTimes, EndTime, Opts) ->
+    wrapper_call(W, fun(Training) ->
+        {Columns, N, _} = table_for_columns(Training, X),
+        {Offsets, Times, Ends} = histories(EventTimes, EndTime, N),
+        {recurrent, Columns, N, Offsets, Times, Ends, number(coverage, maps:get(coverage, Opts, 0.95))}
+    end, Opts, [coverage]).
+
+-doc """
+Hurdle: `mean`, `sd`, `lower`, `upper` of E(y | x), the predictive interval `pi_lower`, `pi_upper`, `prob_zero`, `positive_mean` and, with the
+option `keep_draws`, `mean_draws` and `predictive_draws`. Options: `coverage` (0.95), `seed` of the predictive draws (`undefined`: the model's, or
+a fresh one if it has none), `keep_draws` (false), `stop`.
+""".
+-spec hurdle_predictions(wrapper(), table(), options()) -> result(results()).
+hurdle_predictions(W, X, Opts) ->
+    wrapper_call(W, fun(Training) ->
+        {Columns, N, _} = table_for_columns(Training, X),
+        Seed = case maps:get(seed, Opts, undefined) of undefined -> undefined; S -> int(seed, S) end,
+        Keep = case maps:get(keep_draws, Opts, false) of B when is_boolean(B) -> B; _ -> invalid("keep_draws must be true or false") end,
+        {hurdle, Columns, N, number(coverage, maps:get(coverage, Opts, 0.95)), Seed, Keep}
+    end, Opts, [coverage, seed, keep_draws]).
+
+wrapper_call({bartmachine_wrapper, Ref, Threads} = W, What, Opts, More) ->
+    guarded(fun() ->
+        check_keys(Opts, [stop | More]),
+        Call = case is_function(What) of
+                   true -> {ok, #{columns := Training}} = wrapper_info(W), What(Training);
+                   false -> What
+               end,
+        case bartmachine_nif:wrapper_call(Ref, Call, Threads, caller_flag(), user_flag(Opts)) of
+            {ok, Items} -> {ok, maps:from_list([{binary_to_atom(Name, utf8), result_value(Dims, Bin)} || {Name, Dims, Bin} <- Items])};
+            Error -> Error
+        end
+    end);
+wrapper_call(_, _, _, _) -> {error, {invalid, <<"this is not a model built on the fits">>}}.
+
+%% a vector as a list, a matrix (column-major) as a list of rows
+result_value([Rows, _], Bin) -> rows(Bin, Rows);
+result_value(_, Bin) -> floats(Bin).
+
+table_for_columns(Training, X) ->
+    {Columns, N, Names} = table(X),
+    {[case Column of
+          {Name, factor, _, []} ->
+              case lists:keyfind(Name, 1, Training) of
+                  {Name, []} -> {Name, numbers, binary:copy(nan(), N)};
+                  _ -> Column
+              end;
+          _ -> Column
+      end || Column <- Columns], N, Names}.
+
+%% ---- multiclass classification (bartMachine 2.3.0) -----------------------------------------------------------------------------------------
+
+-doc """
+The options of multiclass classification, besides those of `default_options/0`, with the engine's defaults: `method` (`probit_independent`, the
+multinomial probit with independent utilities and R's default; `probit`, with correlated utilities; `sequential`, K - 1 binary models),
+`class_order` (sequential: the classes in the order of the binary models, all or all but the last; `undefined`: their sorted order),
+`reference_class` (probit: the class whose utility is 0; `undefined`: the last), `gamma_variance`, `phi_df`, `phi_scale` (probit: the prior of
+the covariance; `undefined`: the engine's defaults) and `num_mc` (probit: the normal vectors of the simulated probabilities of predictions).
+""".
+-spec default_multiclass_options() -> options().
+default_multiclass_options() -> bartmachine_nif:default_multiclass_options().
+
+-doc """
+A model of `Y`, three or more classes (binaries or atoms, sorted by their texts' bytes), at the rows of `X`. `fit/3` makes one when `Y` has more
+than two classes, as R's `bartMachine()` does. Options: those of `default_options/0` and `default_multiclass_options/0`, and `progress` and
+`stop`. The file holds the class labels (as binaries), so a model from a file has them.
+""".
+-spec fit_multiclass(table(), [binary() | atom()], options()) -> result(multiclass()).
+fit_multiclass(X, Y, Opts) ->
+    guarded(fun() ->
+        is_map(Opts) orelse invalid("the options must be a map"),
+        check_keys(Opts, maps:keys(default_options()) ++ maps:keys(default_multiclass_options()) ++ ?CALL),
+        {Columns, N, Names} = table(X),
+        is_list(Y) andalso length(Y) =:= N orelse invalid(io_lib:format("the response must have ~b rows, as the data", [N])),
+        Texts = [case ?MISSING(V) orelse is_number(V) of
+                     true -> invalid("the classes must be binaries or atoms, without missing values");
+                     false -> text(V)
+                 end || V <- Y],
+        Classes = lists:usort(Texts),
+        Code = fun(C) -> case index_of(text(C), Classes) of undefined -> invalid(["there is no class \"", text(C), "\""]); I -> I end end,
+        M = maps:merge(default_multiclass_options(), maps:with(maps:keys(default_multiclass_options()), Opts)),
+        MOptions = M#{class_order => case maps:get(class_order, M) of undefined -> undefined; Order -> int32s(class_order, [Code(C) || C <- Order]) end,
+                      reference_class => case maps:get(reference_class, M) of undefined -> undefined; R -> Code(R) end,
+                      gamma_variance => number(gamma_variance, maps:get(gamma_variance, M)),
+                      num_mc => int(num_mc, maps:get(num_mc, M))},
+        Options = engine_options(Opts, Names, false, []),
+        Codes = int32s(classes, [Code(T) || T <- Texts]),
+        case bartmachine_nif:fit_multiclass(Columns, N, Codes, Classes, Options, MOptions, progress(Opts), caller_flag(), user_flag(Opts)) of
+            {ok, Ref} -> {ok, {bartmachine_multiclass, Ref, maps:get(num_threads, Options)}};
+            Error -> Error
+        end
+    end).
+
+-doc """
+What a multiclass model is: a map with `kind`, `method`, `classes` (sorted; the order of the columns of the probabilities), `class_order` (the
+class of every forest and then the last), `reference_class` (probit, else `undefined`), `num_samples`, `num_trees` (of every forest), `features`
+and `columns`.
+""".
+-spec multiclass_info(multiclass()) -> result(map()).
+multiclass_info({bartmachine_multiclass, Ref, _}) -> guarded(fun() -> {ok, bartmachine_nif:multiclass_info(Ref)} end);
+multiclass_info(_) -> {error, {invalid, <<"this is not a multiclass model">>}}.
+
+-doc """
+The class probabilities at the rows of `X`: `#{mean, draws}`, `mean` a list per row of a probability per class (in the order of `classes`),
+`draws` a list per row of a list per posterior draw of a probability per class. Option: `stop`.
+""".
+-spec class_probabilities(multiclass(), table(), options()) -> result(#{mean := [[float()]], draws := [[[float()]]]}).
+class_probabilities(M, X, Opts) ->
+    multiclass_call(M, X, Opts, [], fun(Columns, N) -> {probabilities, Columns, N} end,
+                    fun({Mean, Draws}, N, S, _) ->
+                        #{mean => rows(Mean, N),
+                          draws => [transpose(chunks(Row, S)) || Row <- transpose(chunks(floats(Draws), N))]}
+                    end).
+
+-doc "The central intervals of every class probability: a list per row of `{Lower, Upper}` per class. Options: `coverage` (0.95), `stop`.".
+-spec class_credible_intervals(multiclass(), table(), options()) -> result([[{float(), float()}]]).
+class_credible_intervals(M, X, Opts) ->
+    multiclass_call(M, X, Opts, [coverage], fun(Columns, N) -> {credible_intervals, Columns, N, number(coverage, maps:get(coverage, Opts, 0.95))} end,
+                    fun(Bin, N, _, _) ->
+                        %% rows x 2 x classes, the row fastest
+                        Classes = chunks(floats(Bin), 2 * N),
+                        PerClass = [begin {L, U} = lists:split(N, C), lists:zip(L, U) end || C <- Classes],
+                        transpose(PerClass)
+                    end).
+
+-doc "The class of every row of `X` with the largest probability.".
+-spec predict_multiclass(multiclass(), table()) -> result([binary()]).
+predict_multiclass(M, X) ->
+    case class_probabilities(M, X, #{}) of
+        {ok, #{mean := Mean}} ->
+            {ok, #{classes := Classes}} = multiclass_info(M),
+            {ok, [element(2, lists:max(lists:zip(Row, Classes))) || Row <- Mean]};
+        Error -> Error
+    end.
+
+-doc """
+What fitting a multiclass model gives (nothing for a model from a file): `p_hat_train` (a list per row), `counts`, `misclassified`, `brier`,
+`log_loss`, the numbers of leaves and, for the probit, `sigma22`.
+""".
+-spec multiclass_fit_results(multiclass()) -> result(results()).
+multiclass_fit_results({bartmachine_multiclass, Ref, Threads}) ->
+    guarded(fun() ->
+        case bartmachine_nif:multiclass_call(Ref, fit_results, Threads, caller_flag(), undefined) of
+            {ok, Items} -> {ok, maps:from_list([{binary_to_atom(Name, utf8), result_value(Dims, Bin)} || {Name, Dims, Bin} <- Items])};
+            Error -> Error
+        end
+    end);
+multiclass_fit_results(_) -> {error, {invalid, <<"this is not a multiclass model">>}}.
+
+-doc "The errors of class probabilities (a list per row, as `class_probabilities/3` gives them) for the classes `Y`: `counts`, `misclassified`, `brier`, `log_loss`.".
+-spec multiclass_errors(multiclass(), [binary() | atom()], [[number()]]) -> result(results()).
+multiclass_errors(M, Y, Probabilities) ->
+    guarded(fun() ->
+        {ok, #{classes := Classes}} = multiclass_info(M),
+        K = length(Classes),
+        is_list(Y) andalso is_list(Probabilities) andalso length(Y) =:= length(Probabilities)
+            andalso lists:all(fun(R) -> is_list(R) andalso length(R) =:= K end, Probabilities)
+            orelse invalid("the probabilities must have a list per class label with a number per class"),
+        Codes = [case index_of(text(C), Classes) of undefined -> invalid(["there is no class \"", text(C), "\""]); I -> I end || C <- Y],
+        case bartmachine_nif:multiclass_errors(int32s(classes, Codes), by_columns(probabilities, Probabilities), K) of
+            {ok, Items} -> {ok, maps:from_list([{binary_to_atom(Name, utf8), result_value(Dims, Bin)} || {Name, Dims, Bin} <- Items])};
+            Error -> Error
+        end
+    end).
+
+-doc "Probit: the covariance of the utilities of every kept sample, a list per draw of D rows of D numbers (D = classes - 1), in the order of `class_order`.".
+-spec multiclass_covariances(multiclass()) -> result([[[float()]]]).
+multiclass_covariances({bartmachine_multiclass, Ref, Threads} = M) ->
+    guarded(fun() ->
+        {ok, #{classes := Classes}} = multiclass_info(M),
+        D = length(Classes) - 1,
+        case bartmachine_nif:multiclass_call(Ref, covariances, Threads, caller_flag(), undefined) of
+            {ok, Bin} -> {ok, [rows(<< <<V:64/float-native>> || V <- Draw >>, D) || Draw <- chunks(floats(Bin), D * D)]};
+            Error -> Error
+        end
+    end);
+multiclass_covariances(_) -> {error, {invalid, <<"this is not a multiclass model">>}}.
+
+multiclass_call({bartmachine_multiclass, Ref, Threads} = M, X, Opts, More, What, Decode) ->
+    guarded(fun() ->
+        check_keys(Opts, [stop | More]),
+        {ok, #{columns := Training, num_samples := S, classes := Classes}} = multiclass_info(M),
+        {Columns, N, _} = table_for_columns(Training, X),
+        case bartmachine_nif:multiclass_call(Ref, What(Columns, N), Threads, caller_flag(), user_flag(Opts)) of
+            {ok, Result} -> {ok, Decode(Result, N, S, length(Classes))};
+            Error -> Error
+        end
+    end);
+multiclass_call(_, _, _, _, _, _) -> {error, {invalid, <<"this is not a multiclass model">>}}.

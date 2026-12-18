@@ -35,7 +35,7 @@ grid_outputs <- function(m) {
 
 # the split rules of all kept trees: the (1-based) model-matrix column and the split value
 grid_split_rules <- function(m) {
-  forest <- m$fit$forest
+  forest <- bartMachine:::forest_arrays(m)
   internal <- forest$split_attribute >= 0L
   data.frame(j = forest$split_attribute[internal] + 1L, v = forest$value[internal])
 }

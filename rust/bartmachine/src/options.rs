@@ -1,0 +1,269 @@
+use crate::engine::{all_threads, int};
+use crate::error::{invalid, Result};
+use crate::table::Table;
+use bartmachine_sys as ffi;
+
+/// The estimate of sigma^2 that the prior of the error variance is built around (regression)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum VarianceEstimate {
+    /// The mean squared error of ordinary least squares
+    Ols,
+    /// The variance of the response
+    Variance,
+}
+
+/// The settings of a model. The defaults are the engine's.
+///
+/// The names are those of the R package bartMachine, [whose help](https://kapelner.github.io/bartMachine/reference/bartMachine.html) says more
+/// about each. Set them one after the other:
+///
+/// ```
+/// use bartmachine::Options;
+/// let options = Options::new().num_trees(100).num_chains(4).seed(1);
+/// assert_eq!((options.num_trees, options.num_samples), (100, 1000));
+/// ```
+///
+/// **Reproducible models.** With a [`seed`](Options::seed) *and* [`num_chains`](Options::num_chains) the model is the same on any machine and for any
+/// number of threads. Without `num_chains` there is a chain per thread, so the model depends on the number of threads.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Options {
+    /// The number of trees whose sum is the model
+    pub num_trees: usize,
+    /// The first iterations of every chain, which are thrown away. Large data and data with many predictors may need more than the default.
+    pub num_burn_in: usize,
+    /// The posterior draws that are kept, over all chains
+    pub num_samples: usize,
+    /// The prior of the trees: a node at depth d is split with probability alpha (1 + d)^-beta.
+    pub alpha: f64,
+    /// See `alpha`.
+    pub beta: f64,
+    /// How strongly the leaves are shrunk towards the middle: more for a larger `k`
+    pub k: f64,
+    /// The quantile of the prior of the error variance at which its estimate lies (regression)
+    pub q: f64,
+    /// The degrees of freedom of the prior of the error variance (regression)
+    pub nu: f64,
+    /// The probabilities with which the sampler tries to grow, prune and change a tree
+    pub mh_prob_steps: [f64; 3],
+    /// Independent chains; 0: one per thread
+    pub num_chains: usize,
+    /// Keep every `thin`-th iteration only. It takes `thin` times as long.
+    pub thin: usize,
+    /// 0: splits are at the values of the data; otherwise at so many evenly spaced values
+    pub num_cuts: usize,
+    /// Start the chains at trees drawn from the prior instead of single leaves
+    pub dispersed_starts: bool,
+    /// Let the CHANGE step choose any split, not only those right above leaves
+    pub change_any_node: bool,
+    /// Give `k` a prior and sample it: `Some(true)`, `Some(false)` (keep `k` fixed), or `None`, the engine's default, which draws it for
+    /// classification only
+    pub sample_k: Option<bool>,
+    /// Linero's sparse prior, for many predictors of which few matter
+    pub sparse: bool,
+    /// So many of the first iterations grow whole trees at once, which finds good trees sooner
+    pub num_warm_start: usize,
+    /// 0: an indicator per level of a factor; otherwise a factor becomes so many random orders of its levels, for factors with many levels
+    pub factor_orders: usize,
+    /// Let the trees send missing values to the left or the right. Without it, missing values are an error.
+    pub use_missing_data: bool,
+    /// Also let the trees split on whether a value is missing
+    pub missing_indicators: bool,
+    /// What sigma^2 is estimated with (regression)
+    pub s_sq_y: VarianceEstimate,
+    /// The estimate of sigma^2, instead of computing it (regression)
+    pub sig_sq_est: Option<f64>,
+    /// The seed of the random numbers; `None`: a different model every time
+    pub seed: Option<i32>,
+    /// How often each column of the table is tried for splits, relative to the others
+    pub cov_prior_vec: Option<Vec<f64>>,
+    /// Groups of names of columns that may interact with each other. Empty: all may.
+    pub interaction_constraints: Vec<Vec<String>>,
+    /// The threads to use. By default, as many as the process may use at once.
+    pub num_threads: usize,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        // SAFETY: all its members are numbers and pointers, for which zero is a value
+        let mut o: ffi::bart_options = unsafe { std::mem::zeroed() };
+        unsafe { ffi::bart_options_default(&mut o, std::mem::size_of::<ffi::bart_options>()) };
+        let size = |v: i32| v.max(0) as usize;
+        Options {
+            num_trees: size(o.num_trees),
+            num_burn_in: size(o.num_burn_in),
+            num_samples: size(o.num_samples),
+            alpha: o.alpha,
+            beta: o.beta,
+            k: o.k,
+            q: o.q,
+            nu: o.nu,
+            mh_prob_steps: o.mh_prob_steps,
+            num_chains: size(o.num_chains),
+            thin: size(o.thin),
+            num_cuts: size(o.num_cuts),
+            dispersed_starts: o.dispersed_starts != 0,
+            change_any_node: o.change_any_node != 0,
+            sample_k: (o.sample_k >= 0).then_some(o.sample_k != 0),
+            sparse: o.sparse != 0,
+            num_warm_start: size(o.num_warm_start),
+            factor_orders: size(o.factor_orders),
+            use_missing_data: o.use_missing_data != 0,
+            missing_indicators: o.missing_indicators != 0,
+            s_sq_y: if o.s_sq_y == ffi::BART_VARIANCE { VarianceEstimate::Variance } else { VarianceEstimate::Ols },
+            sig_sq_est: Some(o.sig_sq_est).filter(|v| !v.is_nan()),
+            seed: (o.has_seed != 0).then_some(o.seed),
+            cov_prior_vec: None,
+            interaction_constraints: Vec::new(),
+            num_threads: all_threads(),
+        }
+    }
+}
+
+macro_rules! setters {
+    ($($name:ident: $type:ty),* $(,)?) => {$(
+        #[doc = concat!("Sets [`", stringify!($name), "`](Options#structfield.", stringify!($name), ").")]
+        #[must_use]
+        pub fn $name(mut self, $name: $type) -> Self {
+            self.$name = $name;
+            self
+        }
+    )*};
+}
+
+impl Options {
+    /// The defaults of the engine
+    pub fn new() -> Self {
+        Options::default()
+    }
+
+    setters!(
+        num_trees: usize, num_burn_in: usize, num_samples: usize, alpha: f64, beta: f64, k: f64, q: f64, nu: f64, mh_prob_steps: [f64; 3],
+        num_chains: usize, thin: usize, num_cuts: usize, dispersed_starts: bool, change_any_node: bool, sparse: bool,
+        num_warm_start: usize, factor_orders: usize, use_missing_data: bool, missing_indicators: bool, s_sq_y: VarianceEstimate, num_threads: usize,
+    );
+
+    /// Sets [`sig_sq_est`](Options#structfield.sig_sq_est).
+    #[must_use]
+    pub fn sig_sq_est(mut self, sig_sq_est: f64) -> Self {
+        self.sig_sq_est = Some(sig_sq_est);
+        self
+    }
+    /// Sets [`sample_k`](Options#structfield.sample_k) to `Some(sample_k)`.
+    #[must_use]
+    pub fn sample_k(mut self, sample_k: bool) -> Self {
+        self.sample_k = Some(sample_k);
+        self
+    }
+    /// Sets [`seed`](Options#structfield.seed).
+    #[must_use]
+    pub fn seed(mut self, seed: i32) -> Self {
+        self.seed = Some(seed);
+        self
+    }
+    /// Sets [`cov_prior_vec`](Options#structfield.cov_prior_vec).
+    #[must_use]
+    pub fn cov_prior_vec(mut self, weights: impl Into<Vec<f64>>) -> Self {
+        self.cov_prior_vec = Some(weights.into());
+        self
+    }
+    /// Sets [`interaction_constraints`](Options#structfield.interaction_constraints), for example to `[&["x1"][..], &["x2", "x3"]]`.
+    #[must_use]
+    pub fn interaction_constraints<G, S>(mut self, groups: impl IntoIterator<Item = G>) -> Self
+    where
+        G: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        self.interaction_constraints = groups.into_iter().map(|g| g.into_iter().map(|s| s.as_ref().to_string()).collect()).collect();
+        self
+    }
+}
+
+/// The options of C with the arrays they point to
+pub(crate) struct RawOptions<'o> {
+    pub options: ffi::bart_options,
+    pub num_threads: i32,
+    _group_starts: Vec<i32>,
+    _group_columns: Vec<i32>,
+    _weights: std::marker::PhantomData<&'o [f64]>,
+}
+
+impl<'o> RawOptions<'o> {
+    pub fn new(o: &'o Options, table: &Table<'_>, classification: bool) -> Result<Self> {
+        RawOptions::with_added_columns(o, table, classification, &[])
+    }
+
+    /// `added`: the columns that a model built on the fits adds after those of the table, which interaction groups may name
+    pub fn with_added_columns(o: &'o Options, table: &Table<'_>, classification: bool, added: &[&str]) -> Result<Self> {
+        // SAFETY: as in Options::default()
+        let mut c: ffi::bart_options = unsafe { std::mem::zeroed() };
+        unsafe { ffi::bart_options_default(&mut c, std::mem::size_of::<ffi::bart_options>()) };
+        c.classification = classification.into();
+        c.num_trees = int("num_trees", o.num_trees)?;
+        c.num_burn_in = int("num_burn_in", o.num_burn_in)?;
+        c.num_samples = int("num_samples", o.num_samples)?;
+        c.alpha = o.alpha;
+        c.beta = o.beta;
+        c.k = o.k;
+        c.q = o.q;
+        c.nu = o.nu;
+        c.mh_prob_steps = o.mh_prob_steps;
+        c.num_chains = int("num_chains", o.num_chains)?;
+        c.thin = int("thin", o.thin)?;
+        c.num_cuts = int("num_cuts", o.num_cuts)?;
+        c.dispersed_starts = o.dispersed_starts.into();
+        c.change_any_node = o.change_any_node.into();
+        // None: what the engine's defaults have, which decide by the kind of model
+        if let Some(sample_k) = o.sample_k {
+            c.sample_k = sample_k.into();
+        }
+        c.sparse = o.sparse.into();
+        c.num_warm_start = int("num_warm_start", o.num_warm_start)?;
+        c.factor_orders = int("factor_orders", o.factor_orders)?;
+        c.use_missing_data = o.use_missing_data.into();
+        c.missing_indicators = o.missing_indicators.into();
+        c.s_sq_y = match o.s_sq_y {
+            VarianceEstimate::Ols => ffi::BART_OLS,
+            VarianceEstimate::Variance => ffi::BART_VARIANCE,
+        };
+        if let Some(v) = o.sig_sq_est {
+            if v.is_nan() {
+                return invalid("sig_sq_est must be a number");
+            }
+            c.sig_sq_est = v;
+        }
+        c.has_seed = o.seed.is_some().into();
+        c.seed = o.seed.unwrap_or(0);
+        if let Some(weights) = &o.cov_prior_vec {
+            if weights.len() != table.num_columns() {
+                return invalid(format!("cov_prior_vec has {} weights for {} columns", weights.len(), table.num_columns()));
+            }
+            c.cov_prior_vec = weights.as_ptr();
+        }
+        let (mut starts, mut columns) = (vec![0], Vec::new());
+        for group in &o.interaction_constraints {
+            for name in group {
+                let position = match added.iter().position(|a| a == name) {
+                    Some(j) if table.position(name).is_err() => int("the column", table.num_columns() + j)?,
+                    _ => table.position(name)?,
+                };
+                columns.push(position);
+            }
+            starts.push(int("the number of constrained columns", columns.len())?);
+        }
+        if !o.interaction_constraints.is_empty() {
+            c.num_interaction_groups = int("the number of interaction groups", o.interaction_constraints.len())?;
+            c.interaction_group_starts = starts.as_ptr();
+            c.interaction_columns = columns.as_ptr();
+        }
+        // moving the vectors does not move what they point to
+        Ok(RawOptions {
+            options: c,
+            num_threads: int("num_threads", o.num_threads)?,
+            _group_starts: starts,
+            _group_columns: columns,
+            _weights: std::marker::PhantomData,
+        })
+    }
+}

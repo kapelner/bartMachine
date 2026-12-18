@@ -1,0 +1,1027 @@
+// The compiled part of the gem: the engine's C++ interface (bart.hpp) for the Ruby code in lib/, which has checked and converted the arguments.
+// Numbers travel as binary strings (Array#pack). A table is an Array with [name, levels or nil, numbers ("d*") or codes ("l*")] per column.
+#include "bart_option_names.hpp"
+#include "bart_plot.hpp"
+#include "bart_wrapper_models.hpp"
+
+#include <rice/rice.hpp>
+#include <rice/stl.hpp>
+
+#include <ruby/thread.h>
+
+#include <atomic>
+#include <cstring>
+#include <exception>
+#include <functional>
+#include <limits>
+#include <optional>
+#include <type_traits>
+
+namespace {
+
+using Rice::detail::protect;
+
+std::string bytes_of(VALUE s) {
+  if (!RB_TYPE_P(s, T_STRING)) {
+    throw Rice::Exception(rb_eTypeError, "a String was expected");
+  }
+  return std::string(RSTRING_PTR(s), RSTRING_LEN(s));
+}
+
+VALUE binary(const void* from, std::size_t size) { return protect(rb_str_new, static_cast<const char*>(from), static_cast<long>(size)); }
+
+VALUE text(const std::string& s) { return protect(rb_utf8_str_new, s.data(), static_cast<long>(s.size())); }
+
+template <class T>
+VALUE packed(const std::vector<T>& x) {
+  return binary(x.data(), x.size() * sizeof(T));
+}
+
+template <class T>
+std::vector<T> unpacked(VALUE s) {
+  const std::string bytes = bytes_of(s);
+  std::vector<T> x(bytes.size() / sizeof(T));
+  if (!x.empty()) {
+    std::memcpy(x.data(), bytes.data(), x.size() * sizeof(T));
+  }
+  return x;
+}
+
+long length(VALUE a) {
+  if (!RB_TYPE_P(a, T_ARRAY)) {
+    throw Rice::Exception(rb_eTypeError, "an Array was expected");
+  }
+  return RARRAY_LEN(a);
+}
+
+std::vector<std::string> texts(VALUE a) {
+  std::vector<std::string> out;
+  for (long i = 0; i < length(a); i++) {
+    out.push_back(bytes_of(rb_ary_entry(a, i)));
+  }
+  return out;
+}
+
+VALUE texts(const std::vector<std::string>& x) {
+  VALUE out = protect(rb_ary_new);
+  for (const std::string& s : x) {
+    protect(rb_ary_push, out, text(s));
+  }
+  RB_GC_GUARD(out);
+  return out;
+}
+
+int integer(VALUE v) {
+  const long n = protect(rb_num2long, v);
+  if (n < std::numeric_limits<int>::min() || n > std::numeric_limits<int>::max()) {
+    throw Rice::Exception(rb_eRangeError, "%ld is beyond the range of an integer of 32 bits", n);
+  }
+  return static_cast<int>(n);
+}
+double number(VALUE v) { return protect(rb_num2dbl, v); }
+
+// A table with the memory its columns point to
+struct Data {
+  bart::Table table;
+  std::vector<std::vector<double>> numbers;
+  std::vector<std::vector<std::int32_t>> codes;
+
+  Data(VALUE columns, int num_rows) {
+    table.num_rows = num_rows;
+    for (long j = 0; j < length(columns); j++) {
+      VALUE column = rb_ary_entry(columns, j);
+      if (length(column) != 3) {
+        throw std::invalid_argument("a column must be [name, levels, values]");
+      }
+      bart::Column to;
+      to.name = bytes_of(rb_ary_entry(column, 0));
+      VALUE levels = rb_ary_entry(column, 1), values = rb_ary_entry(column, 2);
+      std::size_t size = 0;
+      if (NIL_P(levels)) {
+        numbers.push_back(unpacked<double>(values));
+        size = numbers.back().size();
+        to.numbers = numbers.back().data();
+      } else {
+        to.levels = texts(levels);
+        codes.push_back(unpacked<std::int32_t>(values));
+        size = codes.back().size();
+        to.codes = codes.back().data();
+      }
+      if (size != static_cast<std::size_t>(num_rows)) {
+        throw std::invalid_argument("the columns of the data have different lengths");
+      }
+      table.columns.push_back(std::move(to));
+    }
+  }
+};
+
+VALUE look_up(VALUE hash, const char* name) { return protect(rb_hash_lookup, hash, text(name)); }  // nil: not given
+
+void set(int& to, VALUE v) { to = integer(v); }
+void set(double& to, VALUE v) { to = number(v); }
+void set(bool& to, VALUE v) { to = RTEST(v); }
+
+bart::FitOptions options(VALUE given, bool classification) {
+  bart::FitOptions o;
+  o.classification = classification;
+  for_each_simple_option(o, [&](const char* name, auto& to) {
+    VALUE v = look_up(given, name);
+    if (!NIL_P(v)) {
+      set(to, v);
+    }
+  });
+  if (o.factor_orders < 0) {
+    throw std::invalid_argument("factor_orders must not be negative");
+  }
+  VALUE v = look_up(given, "mh_prob_steps");
+  if (!NIL_P(v)) {
+    o.step_weights = unpacked<double>(v);
+  }
+  v = look_up(given, "cov_prior_vec");
+  if (!NIL_P(v)) {
+    o.column_weights = unpacked<double>(v);
+  }
+  v = look_up(given, "s_sq_y");
+  if (!NIL_P(v)) {
+    set_s_sq_y(o, bytes_of(v));
+  }
+  v = look_up(given, "sig_sq_est");
+  if (!NIL_P(v)) {
+    set_sig_sq_est(o, number(v));
+  }
+  v = look_up(given, "seed");
+  if (!NIL_P(v)) {
+    o.seed = integer(v);
+    o.has_seed = true;
+  }
+  v = look_up(given, "interaction_constraints");
+  if (!NIL_P(v)) {
+    for (long g = 0; g < length(v); g++) {
+      o.interaction_constraints.push_back(unpacked<int>(rb_ary_entry(v, g)));
+    }
+  }
+  return o;
+}
+
+VALUE default_options() {
+  bart::FitOptions o;
+  VALUE out = protect(rb_hash_new);
+  const auto add = [&](const char* name, VALUE v) { protect(rb_hash_aset, out, text(name), v); };
+  for_each_simple_option(o, [&](const char* name, const auto& value) {
+    using T = std::decay_t<decltype(value)>;
+    if constexpr (std::is_same_v<T, bool>) {
+      add(name, value ? Qtrue : Qfalse);
+    } else if constexpr (std::is_same_v<T, int>) {
+      add(name, INT2NUM(value));
+    } else {
+      add(name, protect(rb_float_new, value));
+    }
+  });
+  VALUE steps = protect(rb_ary_new);
+  for (const double w : o.step_weights) {
+    protect(rb_ary_push, steps, protect(rb_float_new, w));
+  }
+  add("mh_prob_steps", steps);
+  add("s_sq_y", text("mse"));
+  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
+    add(name, Qnil);
+  }
+  RB_GC_GUARD(steps);
+  RB_GC_GUARD(out);
+  return out;
+}
+
+// ---- Calls without Ruby's global lock ----------------------------------------------------------------------------------------------
+//
+// Ruby interrupts a thread (Ctrl+C, Thread#raise, Timeout) by calling ask_to_stop. The engine then, at its next look, takes the lock and lets Ruby do
+// what it has to: if that raises, or jumps in another way, the jump is caught, the engine winds down, and it goes on when the C++ frames are gone.
+
+struct Call {
+  std::atomic<bool> interrupted{false};
+  int state = 0;                // of the jump that was caught
+  VALUE progress = Qnil;
+  double share = 0;
+  bool go_on = true;
+  std::function<void()> work;
+  std::exception_ptr error;
+
+  static VALUE check_interrupts(VALUE) {
+    rb_thread_check_ints();
+    return Qnil;
+  }
+  static VALUE report(VALUE self) {
+    Call& c = *reinterpret_cast<Call*>(self);
+    c.go_on = rb_funcall(c.progress, rb_intern("call"), 1, rb_float_new(c.share)) != Qfalse;
+    return Qnil;
+  }
+  static void* locked_check(void* self) {
+    rb_protect(check_interrupts, Qnil, &static_cast<Call*>(self)->state);
+    return nullptr;
+  }
+  static void* locked_report(void* self) {
+    rb_protect(report, reinterpret_cast<VALUE>(self), &static_cast<Call*>(self)->state);
+    return nullptr;
+  }
+  static void ask_to_stop(void* self) { static_cast<Call*>(self)->interrupted = true; }
+  static void* unlocked(void* self) {
+    Call& c = *static_cast<Call*>(self);
+    bart::set_interrupt_check([&c] {
+      if (c.interrupted.exchange(false)) {
+        rb_thread_call_with_gvl(locked_check, &c);
+      }
+      return c.state == 0;
+    });
+    try {
+      c.work();
+    } catch (...) {
+      c.error = std::current_exception();
+    }
+    bart::set_interrupt_check(nullptr);
+    return nullptr;
+  }
+
+  void run() {
+    // With RB_NOGVL_INTR_FAIL pending interrupts are not handled by Ruby here, which would jump over C++ frames: nothing is run then
+    bool done = false;
+    while (!done) {
+      done = true;
+      rb_nogvl(unlocked, this, ask_to_stop, this, RB_NOGVL_INTR_FAIL);
+      if (!started()) {
+        protect(check_interrupts, Qnil);
+        done = false;
+      }
+    }
+    if (state != 0) {
+      VALUE raised = rb_errinfo();
+      if (state == Rice::JumpException::RUBY_TAG_RAISE && RTEST(raised)) {
+        rb_set_errinfo(Qnil);
+        throw Rice::Exception(raised);
+      }
+      // a throw, break or the end of the thread: what it carries stays where Ruby keeps it for the jump
+      throw Rice::JumpException(static_cast<Rice::JumpException::ruby_tag_type>(state));
+    }
+    if (error) {
+      try {
+        std::rethrow_exception(error);
+      } catch (const bart::Interrupted&) {
+        throw Rice::Exception(protect(rb_path2class, "BartMachine::Interrupted"), "stopped by the progress function");
+      }
+    }
+  }
+
+ private:
+  bool ran_ = false;
+  bool started() const { return ran_; }
+
+ public:
+  explicit Call(std::function<void()> f) {
+    work = [this, f = std::move(f)] {
+      ran_ = true;
+      f();
+    };
+  }
+};
+
+template <class F>
+void run(F f) {
+  Call(std::move(f)).run();
+}
+
+// f gets the function that tells the engine of the user's progress function
+template <class F>
+void run_with_progress(VALUE progress, F f) {
+  Call* self = nullptr;
+  bart::ShareDone report;
+  if (!NIL_P(progress)) {
+    report = [&self](double share) {
+      self->share = share;
+      rb_thread_call_with_gvl(Call::locked_report, self);
+      return self->state == 0 && self->go_on;
+    };
+  }
+  Call call([&] { f(report); });
+  call.progress = progress;
+  self = &call;
+  call.run();
+  RB_GC_GUARD(progress);
+}
+
+// ---- The model -----------------------------------------------------------------------------------------------------------------------
+
+using Model = bart::BartModel;
+
+Model fit(VALUE columns, VALUE y, bool classification, VALUE given, int num_threads, VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const bart::FitOptions o = options(given, classification);
+  std::optional<Model> model;
+  run_with_progress(progress, [&](const bart::ShareDone& report) { model = Model::fit(data.table, response.data(), o, num_threads, report); });
+  return *model;
+}
+
+Model deserialize(VALUE given) {
+  const std::string bytes = bytes_of(given);
+  return Model::deserialize(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size());
+}
+
+VALUE serialize(const Model& model, int version) { return packed(model.serialize(version)); }
+VALUE features(const Model& model) { return texts(model.features()); }
+VALUE sigsqs(const Model& model) { return packed(model.sigsqs()); }
+
+VALUE columns_of(const Model& model) {
+  VALUE out = protect(rb_ary_new);
+  for (const bart::TrainingColumn& c : model.columns()) {
+    VALUE column = protect(rb_ary_new);
+    protect(rb_ary_push, out, column);
+    protect(rb_ary_push, column, text(c.name));
+    protect(rb_ary_push, column, c.is_factor ? texts(c.levels) : Qnil);
+  }
+  RB_GC_GUARD(out);
+  return out;
+}
+
+VALUE predict(const Model& model, VALUE columns, int num_rows, int num_threads) {
+  const Data data(columns, num_rows);
+  std::vector<double> out(num_rows);
+  run([&] { model.predict(data.table, num_threads, out.data()); });
+  return packed(out);
+}
+
+VALUE posterior(const Model& model, VALUE columns, int num_rows, int num_threads) {
+  const Data data(columns, num_rows);
+  std::vector<double> out(static_cast<std::size_t>(num_rows) * model.num_samples());
+  run([&] { model.posterior(data.table, num_threads, out.data()); });
+  return packed(out);
+}
+
+VALUE credible_intervals(const Model& model, VALUE columns, int num_rows, double coverage, int num_threads) {
+  const Data data(columns, num_rows);
+  std::vector<double> out(2 * static_cast<std::size_t>(num_rows));
+  run([&] { model.credible_intervals(data.table, coverage, num_threads, out.data()); });
+  return packed(out);
+}
+
+VALUE prediction_intervals(const Model& model, VALUE columns, int num_rows, double coverage, int draws_per_row, int num_threads) {
+  const Data data(columns, num_rows);
+  std::vector<double> out(2 * static_cast<std::size_t>(num_rows));
+  run([&] { model.prediction_intervals(data.table, coverage, draws_per_row, num_threads, out.data()); });
+  return packed(out);
+}
+
+VALUE partial_dependence(const Model& model, VALUE columns, int num_rows, int feature, VALUE at, int num_threads) {
+  const Data data(columns, num_rows);
+  const std::vector<double> values = unpacked<double>(at);
+  std::vector<double> out(values.size() * model.num_samples());
+  run([&] { model.partial_dependence(data.table, feature, values, num_threads, out.data()); });
+  return packed(out);
+}
+
+VALUE split_counts(const Model& model) {
+  std::vector<int> out(model.features().size() * model.num_samples());
+  model.split_counts(out.data());
+  return packed(out);
+}
+
+VALUE interaction_counts(const Model& model) {
+  std::vector<int> out(model.features().size() * model.features().size());
+  model.interaction_counts(out.data());
+  return packed(out);
+}
+
+VALUE convergence(const Model& model) {
+  const bart::Convergence c = model.convergence();
+  return packed(std::vector<double>{c.rhat, c.ess_bulk, c.ess_tail});
+}
+
+VALUE cross_validate(VALUE columns, VALUE y, bool classification, VALUE given, VALUE points, int num_points, VALUE fold, int num_folds,
+                     int num_threads, VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const bart::FitOptions o = options(given, classification);
+  bart::Grid grid;
+  grid.num_points = num_points;
+  const auto take = [&](const char* name, auto& to) {
+    VALUE v = look_up(points, name);
+    if (!NIL_P(v)) {
+      to = unpacked<typename std::decay_t<decltype(to)>::value_type>(v);
+    }
+  };
+  take("k", grid.k);
+  take("q", grid.q);
+  take("nu", grid.nu);
+  take("alpha", grid.alpha);
+  take("num_trees", grid.num_trees);
+  const std::vector<int> folds = unpacked<int>(fold);
+  std::vector<double> out;
+  run_with_progress(progress, [&](const bart::ShareDone& report) {
+    out = bart::cross_validate(data.table, response.data(), o, grid, folds, num_folds, num_threads, report);
+  });
+  return packed(out);
+}
+
+VALUE permutation_test(VALUE columns, VALUE y, bool classification, VALUE given, VALUE permuted, int num_permutations, int num_threads,
+                       VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const bart::FitOptions o = options(given, classification);
+  const std::vector<int> numbers = unpacked<int>(permuted);
+  bart::PermutationTest t;
+  run_with_progress(progress, [&](const bart::ShareDone& report) {
+    t = bart::permutation_test(data.table, response.data(), o, numbers, num_permutations, num_threads, report);
+  });
+  // the fit, the p-value and the permuted fits
+  t.permuted_fits.insert(t.permuted_fits.begin(), {t.fit, t.p_value});
+  return packed(t.permuted_fits);
+}
+
+VALUE select_variables(VALUE columns, VALUE y, bool classification, VALUE given, int num_for_average, int num_permutations, int num_trees,
+                       double alpha, int num_threads, VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const bart::FitOptions o = options(given, classification);
+  bart::SelectedVariables s;
+  run_with_progress(progress, [&](const bart::ShareDone& report) {
+    s = bart::select_variables(data.table, response.data(), o, num_for_average, num_permutations, num_trees, alpha, num_threads, report);
+  });
+  VALUE out = protect(rb_ary_new);
+  protect(rb_ary_push, out, texts(s.features));
+  protect(rb_ary_push, out, packed(s.inclusion));
+  for (const std::vector<int>& rule : s.chosen) {
+    protect(rb_ary_push, out, packed(rule));
+  }
+  protect(rb_ary_push, out, packed(s.local_cutoff));
+  protect(rb_ary_push, out, packed(std::vector<double>{s.global_max_cutoff}));
+  protect(rb_ary_push, out, packed(s.global_se_cutoff));
+  RB_GC_GUARD(out);
+  return out;
+}
+
+// ---- What R's functions with plots compute from models of the data: [features, numbers, ...]
+
+VALUE with_features(const Data& data, const bart::FitOptions& o, std::initializer_list<const std::vector<double>*> results) {
+  VALUE out = protect(rb_ary_new);
+  protect(rb_ary_push, out, texts(bart::features_of(data.table, o)));
+  for (const std::vector<double>* r : results) {
+    protect(rb_ary_push, out, packed(*r));
+  }
+  RB_GC_GUARD(out);
+  return out;
+}
+
+VALUE replicate_inclusion(VALUE columns, VALUE y, bool classification, VALUE given, int num_models, bool count_trees, int num_threads, VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const bart::FitOptions o = options(given, classification);
+  std::vector<double> shares;
+  run_with_progress(progress, [&](const bart::ShareDone& report) {
+    shares = bart::replicate_inclusion(data.table, response.data(), o, num_models, count_trees, num_threads, report);
+  });
+  return with_features(data, o, {&shares});
+}
+
+VALUE replicate_interactions(VALUE columns, VALUE y, bool classification, VALUE given, int num_models, int num_threads, VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const bart::FitOptions o = options(given, classification);
+  bart::Interactions counts;
+  run_with_progress(progress, [&](const bart::ShareDone& report) {
+    counts = bart::replicate_interactions(data.table, response.data(), o, num_models, num_threads, report);
+  });
+  return with_features(data, o, {&counts.mean, &counts.sd});
+}
+
+VALUE rmse_by_num_trees(VALUE columns, VALUE y, VALUE given, VALUE sizes, int num_replicates, bool in_sample, double held_out, int num_threads,
+                        VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const bart::FitOptions o = options(given, false);
+  const std::vector<int> num_trees = unpacked<int>(sizes);
+  std::vector<double> rmses;
+  run_with_progress(progress, [&](const bart::ShareDone& report) {
+    rmses = bart::rmse_by_num_trees(data.table, response.data(), o, num_trees, num_replicates, in_sample, held_out, num_threads, report);
+  });
+  return packed(rmses);
+}
+
+// ---- Figures: the plots of the R package, rendered by the engine
+
+using bart::plot::Figure;
+
+VALUE figure_json(const Figure& figure) { return text(figure.to_json()); }
+VALUE figure_render(const Figure& figure, int width, int height, double scale) { return packed(figure.render(width, height, scale)); }
+VALUE figure_png(const Figure& figure, int width, int height, double scale) { return packed(figure.png(width, height, scale)); }
+
+VALUE png_of(VALUE pixels, int width, int height) {
+  const std::string rgba = bytes_of(pixels);
+  if (width < 1 || height < 1 || rgba.size() != static_cast<std::size_t>(width) * height * 4) {
+    throw std::invalid_argument("the pixels must be 4 bytes for each of width x height");
+  }
+  return packed(bart::plot::png_of(reinterpret_cast<const std::uint8_t*>(rgba.data()), width, height));
+}
+
+Figure figure_residuals_qq(VALUE residuals) { return bart::plot::residuals_qq(unpacked<double>(residuals)); }
+Figure figure_residuals_vs(VALUE x, VALUE residuals, bool x_is_fitted) {
+  return bart::plot::residuals_vs(unpacked<double>(x), unpacked<double>(residuals), x_is_fitted);
+}
+Figure figure_y_vs_yhat(VALUE y, VALUE y_hat, VALUE lower, VALUE upper, int intervals, double conf_level, bool in_sample) {
+  return bart::plot::y_vs_yhat(unpacked<double>(y), unpacked<double>(y_hat), unpacked<double>(lower), unpacked<double>(upper), intervals, conf_level, in_sample);
+}
+Figure figure_var_importance(VALUE features, VALUE mean, VALUE sd, int num_replicates, int num_plot) {
+  return bart::plot::var_importance(texts(features), unpacked<double>(mean), unpacked<double>(sd), num_replicates, num_plot);
+}
+Figure figure_interactions(VALUE features, VALUE mean, VALUE sd, int num_replicates, int num_plot) {
+  return bart::plot::interactions(texts(features), bart::Interactions{unpacked<double>(mean), unpacked<double>(sd)}, num_replicates, num_plot);
+}
+Figure figure_partial_dependence(VALUE values, VALUE averages, int num_samples, double conf_level, VALUE feature, bool classification) {
+  return bart::plot::partial_dependence(unpacked<double>(values), unpacked<double>(averages), num_samples, conf_level, bytes_of(feature), classification);
+}
+Figure figure_rmse_by_num_trees(VALUE num_trees, VALUE rmses, int num_replicates, bool in_sample) {
+  return bart::plot::rmse_by_num_trees(unpacked<int>(num_trees), unpacked<double>(rmses), num_replicates, in_sample);
+}
+Figure figure_permutation_test(double fit, VALUE permuted_fits, double p_value, bool classification, int num_rows, VALUE title) {
+  bart::PermutationTest test;
+  test.fit = fit;
+  test.permuted_fits = unpacked<double>(permuted_fits);
+  test.p_value = p_value;
+  return bart::plot::permutation_test(test, classification, num_rows, bytes_of(title));
+}
+Figure figure_variable_selection(VALUE features, VALUE inclusion, VALUE local, VALUE global_max, VALUE global_se, VALUE local_cutoff,
+                                 double global_max_cutoff, VALUE global_se_cutoff, int num_plot) {
+  bart::SelectedVariables s;
+  s.features = texts(features);
+  s.inclusion = unpacked<double>(inclusion);
+  s.chosen[0] = unpacked<int>(local);
+  s.chosen[1] = unpacked<int>(global_max);
+  s.chosen[2] = unpacked<int>(global_se);
+  s.local_cutoff = unpacked<double>(local_cutoff);
+  s.global_max_cutoff = global_max_cutoff;
+  s.global_se_cutoff = unpacked<double>(global_se_cutoff);
+  return bart::plot::variable_selection(s, num_plot);
+}
+
+VALUE tree_shapes(const Model& model) {
+  std::vector<int> depths(static_cast<std::size_t>(model.num_samples()) * model.num_trees()), num_nodes(depths.size());
+  model.tree_shapes(depths.data(), num_nodes.data());
+  VALUE out = protect(rb_ary_new);
+  protect(rb_ary_push, out, packed(depths));
+  protect(rb_ary_push, out, packed(num_nodes));
+  RB_GC_GUARD(out);
+  return out;
+}
+
+// The records of the sampler; empty if the model has none
+VALUE sigsq_record(const Model& model) {
+  std::vector<double> record(model.classification() || model.num_iterations() == 0 ? 0 : static_cast<std::size_t>(model.num_iterations() + 1) * model.num_chains());
+  if (!record.empty()) {
+    model.sigsq_record(record.data());
+  }
+  return packed(record);
+}
+VALUE acceptance_record(const Model& model) {
+  std::vector<double> record(model.num_iterations() == 0 ? 0 : static_cast<std::size_t>(model.num_iterations() + 1) * model.num_chains());
+  if (!record.empty()) {
+    model.acceptance_record(record.data());
+  }
+  return packed(record);
+}
+
+// ---- The models built on the existing fits (bart_wrapper_models.hpp) ------------------------------------------------------------------
+//
+// Their options are those of a fit and a Hash of those of bart_wrapper_options; results go to Ruby as [name, dimensions ("l*"), numbers ("d*")].
+
+using Wrapper = bart::WrapperModel;
+
+template <class O>
+O wrapper_options(VALUE given, VALUE wrapper) {
+  O o;
+  static_cast<bart::FitOptions&>(o) = options(given, false);
+  const auto take = [&](const char* name, auto& to) {
+    VALUE v = look_up(wrapper, name);
+    if (NIL_P(v)) {
+      return;
+    }
+    using T = std::decay_t<decltype(to)>;
+    if constexpr (std::is_same_v<T, std::vector<double>>) {
+      to = unpacked<double>(v);
+    } else if constexpr (std::is_same_v<T, std::string>) {
+      to = bytes_of(v);
+    } else {
+      set(to, v);
+    }
+  };
+  take("added_weights", o.added_weights);
+  take("coverage", o.coverage);
+  if constexpr (std::is_same_v<O, bart::CausalFitOptions>) {
+    take("binary", o.binary);
+    int propensity = static_cast<int>(o.propensity);
+    take("propensity", propensity);
+    o.propensity = static_cast<bart::Propensity>(propensity);
+    take("propensity_scores", o.propensity_scores);
+    take("overlap_chisq", o.overlap_chisq);
+    take("overlap_cut", o.overlap_cut);
+    take("exclude_flagged", o.exclude_flagged);
+    take("event_level", o.event_level);
+  }
+  if constexpr (std::is_same_v<O, bart::EventFitOptions>) {
+    take("num_time_points", o.num_time_points);
+  }
+  if constexpr (std::is_same_v<O, bart::HurdleFitOptions>) {
+    take("log_transform", o.log_transform);
+  }
+  return o;
+}
+
+VALUE default_wrapper_options() {
+  const bart::CausalFitOptions c;
+  const bart::EventFitOptions e;
+  const bart::HurdleFitOptions h;
+  VALUE out = protect(rb_hash_new);
+  const auto add = [&](const char* name, VALUE v) { protect(rb_hash_aset, out, text(name), v); };
+  add("coverage", protect(rb_float_new, c.coverage));
+  add("added_weights", Qnil);
+  add("binary", c.binary ? Qtrue : Qfalse);
+  add("propensity", INT2NUM(static_cast<int>(c.propensity)));
+  add("propensity_scores", Qnil);
+  add("overlap_chisq", c.overlap_chisq ? Qtrue : Qfalse);
+  add("overlap_cut", protect(rb_float_new, c.overlap_cut));
+  add("exclude_flagged", c.exclude_flagged ? Qtrue : Qfalse);
+  add("event_level", text(c.event_level));
+  add("num_time_points", INT2NUM(e.num_time_points));
+  add("log_transform", h.log_transform ? Qtrue : Qfalse);
+  RB_GC_GUARD(out);
+  return out;
+}
+
+VALUE results(const bart::Results& r) {
+  VALUE out = protect(rb_ary_new);
+  for (const bart::NamedArray& a : r) {
+    VALUE entry = protect(rb_ary_new);
+    protect(rb_ary_push, out, entry);
+    protect(rb_ary_push, entry, text(a.name));
+    protect(rb_ary_push, entry, packed(a.dim));
+    protect(rb_ary_push, entry, packed(a.values));
+  }
+  RB_GC_GUARD(out);
+  return out;
+}
+
+struct Histories {
+  std::vector<std::int32_t> offsets;
+  std::vector<double> times, end_time;
+  bart::EventHistories view;
+
+  Histories(VALUE offsets_, VALUE times_, VALUE end_time_, int num_rows)
+      : offsets(unpacked<std::int32_t>(offsets_)), times(unpacked<double>(times_)), end_time(unpacked<double>(end_time_)) {
+    if (offsets.size() != static_cast<std::size_t>(num_rows) + 1 || end_time.size() != static_cast<std::size_t>(num_rows) ||
+        offsets.back() != static_cast<std::int32_t>(times.size())) {
+      throw std::invalid_argument("the histories must have one subject per row of the data");
+    }
+    view.offsets = offsets.data();
+    view.event_times = times.data();
+    view.end_time = end_time.data();
+  }
+};
+
+template <class F>
+Wrapper fit_wrapper(VALUE progress, F f) {
+  std::optional<Wrapper> model;
+  run_with_progress(progress, [&](const bart::ShareDone& report) { model = f(report); });
+  return *model;
+}
+
+Wrapper fit_causal(VALUE columns, VALUE treatment, VALUE y, VALUE given, VALUE wrapper, int num_threads, VALUE progress) {
+  const std::vector<double> z = unpacked<double>(treatment), response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  if (z.size() != response.size()) {
+    throw std::invalid_argument("treatment must have an element per row of the data");
+  }
+  const auto o = wrapper_options<bart::CausalFitOptions>(given, wrapper);
+  return fit_wrapper(progress, [&](const bart::ShareDone& report) { return Wrapper::fit_causal(data.table, z.data(), response.data(), o, num_threads, report); });
+}
+
+Wrapper fit_events(VALUE columns, VALUE time, VALUE event, VALUE given, VALUE wrapper, int num_threads, VALUE progress) {
+  const std::vector<double> t = unpacked<double>(time);
+  const std::vector<std::int32_t> e = unpacked<std::int32_t>(event);
+  const Data data(columns, static_cast<int>(t.size()));
+  if (e.size() != t.size()) {
+    throw std::invalid_argument("event must have an element per row of the data");
+  }
+  const auto o = wrapper_options<bart::EventFitOptions>(given, wrapper);
+  return fit_wrapper(progress, [&](const bart::ShareDone& report) { return Wrapper::fit_events(data.table, t.data(), e.data(), o, num_threads, report); });
+}
+
+Wrapper fit_recurrent(VALUE columns, int num_rows, VALUE offsets, VALUE times, VALUE end_time, VALUE given, VALUE wrapper, int num_threads, VALUE progress) {
+  const Data data(columns, num_rows);
+  const Histories h(offsets, times, end_time, num_rows);
+  const auto o = wrapper_options<bart::EventFitOptions>(given, wrapper);
+  return fit_wrapper(progress, [&](const bart::ShareDone& report) { return Wrapper::fit_recurrent(data.table, h.view, o, num_threads, report); });
+}
+
+Wrapper fit_hurdle(VALUE columns, VALUE y, VALUE given, VALUE wrapper, int num_threads, VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const auto o = wrapper_options<bart::HurdleFitOptions>(given, wrapper);
+  return fit_wrapper(progress, [&](const bart::ShareDone& report) { return Wrapper::fit_hurdle(data.table, response.data(), o, num_threads, report); });
+}
+
+Wrapper wrapper_deserialize(VALUE given) {
+  const std::string bytes = bytes_of(given);
+  return Wrapper::deserialize(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size());
+}
+
+int kind_of(VALUE given) {
+  const std::string bytes = bytes_of(given);
+  return bart::model_kind_of(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size());
+}
+
+VALUE kind_name(int kind) { return text(bart::kind_name(kind)); }
+VALUE wrapper_serialize(const Wrapper& model) { return packed(model.serialize()); }
+VALUE wrapper_features(const Wrapper& model) { return texts(model.features()); }
+VALUE wrapper_roles(const Wrapper& model) { return texts(model.roles()); }
+VALUE wrapper_event_level(const Wrapper& model) { return text(model.event_level()); }
+int wrapper_num_trees(const Wrapper& model, VALUE role) { return model.num_trees(bytes_of(role)); }
+VALUE wrapper_summary(const Wrapper& model) { return results(model.summary()); }
+VALUE wrapper_fit_results(const Wrapper& model) { return results(model.fit_results()); }
+
+VALUE wrapper_columns(const Wrapper& model) {
+  VALUE out = protect(rb_ary_new);
+  for (const bart::TrainingColumn& c : model.columns()) {
+    VALUE column = protect(rb_ary_new);
+    protect(rb_ary_push, out, column);
+    protect(rb_ary_push, column, text(c.name));
+    protect(rb_ary_push, column, c.is_factor ? texts(c.levels) : Qnil);
+  }
+  RB_GC_GUARD(out);
+  return out;
+}
+
+template <class F>
+VALUE computed(F f) {
+  bart::Results r;
+  run([&] { r = f(); });
+  return results(r);
+}
+
+VALUE causal_effects(const Wrapper& model, VALUE columns, int num_rows, VALUE scores, double coverage, int num_threads) {
+  const Data data(columns, num_rows);
+  std::vector<double> given;
+  if (!NIL_P(scores)) {
+    given = unpacked<double>(scores);
+    if (given.size() != static_cast<std::size_t>(num_rows)) {
+      throw std::invalid_argument("there must be one propensity score per row");
+    }
+  }
+  return computed([&] { return model.causal_effects(data.table, NIL_P(scores) ? nullptr : given.data(), coverage, num_threads); });
+}
+
+VALUE event_curves(const Wrapper& model, VALUE columns, int num_rows, double horizon, double coverage, int num_threads) {
+  const Data data(columns, num_rows);
+  return computed([&] { return model.event_curves(data.table, horizon, coverage, num_threads); });
+}
+
+VALUE hazard_ratio(const Wrapper& model, VALUE columns_1, int rows_1, VALUE columns_0, int rows_0, int event, double coverage, int num_threads) {
+  const Data one(columns_1, rows_1), zero(columns_0, rows_0);
+  return computed([&] { return model.hazard_ratio(one.table, zero.table, event, coverage, num_threads); });
+}
+
+VALUE recurrent(const Wrapper& model, VALUE columns, int num_rows, VALUE offsets, VALUE times, VALUE end_time, double coverage, int num_threads) {
+  const Data data(columns, num_rows);
+  const Histories h(offsets, times, end_time, num_rows);
+  return computed([&] { return model.recurrent(data.table, h.view, coverage, num_threads); });
+}
+
+VALUE hurdle(const Wrapper& model, VALUE columns, int num_rows, double coverage, VALUE seed, bool keep_draws, int num_threads) {
+  const Data data(columns, num_rows);
+  std::int32_t s = 0;
+  if (!NIL_P(seed)) {
+    s = integer(seed);
+  }
+  return computed([&] { return model.hurdle(data.table, coverage, NIL_P(seed) ? nullptr : &s, keep_draws, num_threads); });
+}
+
+// ---- Multiclass classification (bart::Multiclass)
+
+bart::MulticlassFitOptions multiclass_options(VALUE given, VALUE multiclass) {
+  bart::MulticlassFitOptions o;
+  static_cast<bart::FitOptions&>(o) = options(given, false);
+  VALUE v = look_up(multiclass, "method");
+  if (!NIL_P(v)) o.method = static_cast<bart::MulticlassType>(integer(v));
+  v = look_up(multiclass, "class_order");
+  if (!NIL_P(v)) o.class_order = unpacked<int>(v);
+  v = look_up(multiclass, "reference_class");
+  if (!NIL_P(v)) o.reference_class = integer(v);
+  v = look_up(multiclass, "gamma_variance");
+  if (!NIL_P(v)) o.gamma_variance = number(v);
+  v = look_up(multiclass, "phi_df");
+  if (!NIL_P(v)) o.phi_df = number(v);
+  v = look_up(multiclass, "phi_scale");
+  if (!NIL_P(v)) o.phi_scale = number(v);
+  v = look_up(multiclass, "num_mc");
+  if (!NIL_P(v)) o.num_mc = integer(v);
+  return o;
+}
+
+using Multi = bart::Multiclass;
+
+Multi fit_multiclass(VALUE columns, VALUE y, VALUE labels, VALUE given, VALUE multiclass, int num_threads, VALUE progress) {
+  const std::vector<std::int32_t> codes = unpacked<std::int32_t>(y);
+  const Data data(columns, static_cast<int>(codes.size()));
+  const std::vector<std::string> names = texts(labels);
+  const auto o = multiclass_options(given, multiclass);
+  std::optional<Multi> model;
+  run_with_progress(progress, [&](const bart::ShareDone& report) { model = Multi::fit(data.table, codes.data(), names, o, num_threads, report); });
+  return *model;
+}
+
+Multi multiclass_deserialize(VALUE given) {
+  const std::string bytes = bytes_of(given);
+  return Multi::deserialize(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size());
+}
+
+VALUE multiclass_serialize(const Multi& m) { return packed(m.serialize()); }
+int multiclass_method(const Multi& m) { return static_cast<int>(m.method()); }
+VALUE multiclass_labels(const Multi& m) { return texts(m.class_labels()); }
+VALUE multiclass_features(const Multi& m) { return texts(m.features()); }
+VALUE multiclass_class_order(const Multi& m) { return packed(m.class_order()); }
+VALUE multiclass_fit_results(const Multi& m) { return results(m.fit_results()); }
+VALUE multiclass_covariances(const Multi& m) { return packed(m.covariances()); }
+
+VALUE multiclass_columns(const Multi& model) {
+  VALUE out = protect(rb_ary_new);
+  for (const bart::TrainingColumn& c : model.columns()) {
+    VALUE column = protect(rb_ary_new);
+    protect(rb_ary_push, out, column);
+    protect(rb_ary_push, column, text(c.name));
+    protect(rb_ary_push, column, c.is_factor ? texts(c.levels) : Qnil);
+  }
+  RB_GC_GUARD(out);
+  return out;
+}
+
+// [mean n x K, draws n x S x K or nil]
+VALUE multiclass_probabilities(const Multi& m, VALUE columns, int num_rows, int num_threads, bool with_draws) {
+  const Data data(columns, num_rows);
+  std::vector<double> mean(static_cast<std::size_t>(num_rows) * m.num_classes()), draws(with_draws ? mean.size() * m.num_samples() : 0);
+  run([&] { m.probabilities(data.table, num_threads, mean.data(), with_draws ? draws.data() : nullptr); });
+  VALUE out = protect(rb_ary_new);
+  protect(rb_ary_push, out, packed(mean));
+  protect(rb_ary_push, out, with_draws ? packed(draws) : Qnil);
+  RB_GC_GUARD(out);
+  return out;
+}
+
+VALUE multiclass_intervals(const Multi& m, VALUE columns, int num_rows, double coverage, int num_threads) {
+  const Data data(columns, num_rows);
+  std::vector<double> out(static_cast<std::size_t>(num_rows) * 2 * m.num_classes());
+  run([&] { m.credible_intervals(data.table, coverage, num_threads, out.data()); });
+  return packed(out);
+}
+
+VALUE multiclass_errors(VALUE y, VALUE prob, int num_classes) {
+  const std::vector<std::int32_t> codes = unpacked<std::int32_t>(y);
+  const std::vector<double> p = unpacked<double>(prob);
+  if (p.size() != codes.size() * static_cast<std::size_t>(num_classes)) {
+    throw std::invalid_argument("the probabilities must have a row per element of y and a column per class");
+  }
+  return results(Multi::errors(codes.data(), p.data(), static_cast<int>(codes.size()), num_classes));
+}
+
+}  // namespace
+
+extern "C" {
+RUBY_FUNC_EXPORTED void Init_bartmachine();
+}
+
+void Init_bartmachine() {
+  Rice::detail::cpp_protect([] {
+    Rice::Module top = Rice::define_module("BartMachine");
+    Rice::Module core = Rice::define_module_under(top, "Core");
+    core.const_set("ENGINE_VERSION", Rice::String(BART_VERSION));
+    const auto value = Rice::Return().setValue();
+    const auto given = [](const char* name) { return Rice::Arg(name).setValue(); };
+    core.define_singleton_function("default_options", &default_options, value);
+    core.define_singleton_function("cross_validate", &cross_validate, value, given("columns"), given("y"), Rice::Arg("classification"), given("options"),
+                                   given("points"), Rice::Arg("num_points"), given("fold"), Rice::Arg("num_folds"), Rice::Arg("num_threads"), given("progress"));
+    core.define_singleton_function("permutation_test", &permutation_test, value, given("columns"), given("y"), Rice::Arg("classification"), given("options"),
+                                   given("permuted"), Rice::Arg("num_permutations"), Rice::Arg("num_threads"), given("progress"));
+    core.define_singleton_function("select_variables", &select_variables, value, given("columns"), given("y"), Rice::Arg("classification"), given("options"),
+                                   Rice::Arg("num_for_average"), Rice::Arg("num_permutations"), Rice::Arg("num_trees"), Rice::Arg("alpha"),
+                                   Rice::Arg("num_threads"), given("progress"));
+    core.define_singleton_function("replicate_inclusion", &replicate_inclusion, value, given("columns"), given("y"), Rice::Arg("classification"),
+                                   given("options"), Rice::Arg("num_models"), Rice::Arg("count_trees"), Rice::Arg("num_threads"), given("progress"));
+    core.define_singleton_function("replicate_interactions", &replicate_interactions, value, given("columns"), given("y"), Rice::Arg("classification"),
+                                   given("options"), Rice::Arg("num_models"), Rice::Arg("num_threads"), given("progress"));
+    core.define_singleton_function("rmse_by_num_trees", &rmse_by_num_trees, value, given("columns"), given("y"), given("options"), given("num_trees"),
+                                   Rice::Arg("num_replicates"), Rice::Arg("in_sample"), Rice::Arg("held_out"), Rice::Arg("num_threads"), given("progress"));
+    Rice::define_class_under<Figure>(core, "Figure")
+        .define_method("to_json", &figure_json, value)
+        .define_method("render", &figure_render, value, Rice::Arg("width"), Rice::Arg("height"), Rice::Arg("scale"))
+        .define_method("png", &figure_png, value, Rice::Arg("width"), Rice::Arg("height"), Rice::Arg("scale"));
+    core.define_singleton_function("png_of", &png_of, value, given("pixels"), Rice::Arg("width"), Rice::Arg("height"));
+    core.define_singleton_function("figure_residuals_qq", &figure_residuals_qq, given("residuals"));
+    core.define_singleton_function("figure_residuals_vs", &figure_residuals_vs, given("x"), given("residuals"), Rice::Arg("x_is_fitted"));
+    core.define_singleton_function("figure_sigsq_trace", &bart::plot::sigsq_trace);
+    core.define_singleton_function("figure_acceptance", &bart::plot::acceptance);
+    core.define_singleton_function("figure_tree_num_nodes", &bart::plot::tree_num_nodes);
+    core.define_singleton_function("figure_tree_depths", &bart::plot::tree_depths);
+    core.define_singleton_function("figure_sigsq_histogram", &bart::plot::sigsq_histogram);
+    core.define_singleton_function("figure_y_vs_yhat", &figure_y_vs_yhat, given("y"), given("y_hat"), given("lower"), given("upper"), Rice::Arg("intervals"),
+                                   Rice::Arg("conf_level"), Rice::Arg("in_sample"));
+    core.define_singleton_function("figure_var_importance", &figure_var_importance, given("features"), given("mean"), given("sd"),
+                                   Rice::Arg("num_replicates"), Rice::Arg("num_plot"));
+    core.define_singleton_function("figure_interactions", &figure_interactions, given("features"), given("mean"), given("sd"), Rice::Arg("num_replicates"),
+                                   Rice::Arg("num_plot"));
+    core.define_singleton_function("figure_partial_dependence", &figure_partial_dependence, given("values"), given("averages"), Rice::Arg("num_samples"),
+                                   Rice::Arg("conf_level"), given("feature"), Rice::Arg("classification"));
+    core.define_singleton_function("figure_rmse_by_num_trees", &figure_rmse_by_num_trees, given("num_trees"), given("rmses"), Rice::Arg("num_replicates"),
+                                   Rice::Arg("in_sample"));
+    core.define_singleton_function("figure_permutation_test", &figure_permutation_test, Rice::Arg("fit"), given("permuted_fits"), Rice::Arg("p_value"),
+                                   Rice::Arg("classification"), Rice::Arg("num_rows"), given("title"));
+    core.define_singleton_function("figure_variable_selection", &figure_variable_selection, given("features"), given("inclusion"), given("local"),
+                                   given("global_max"), given("global_se"), given("local_cutoff"), Rice::Arg("global_max_cutoff"), given("global_se_cutoff"),
+                                   Rice::Arg("num_plot"));
+    core.define_singleton_function("default_wrapper_options", &default_wrapper_options, value);
+    core.define_singleton_function("kind_of", &kind_of, given("bytes"));
+    core.define_singleton_function("kind_name", &kind_name, value, Rice::Arg("kind"));
+    Rice::define_class_under<Wrapper>(core, "Wrapper")
+        .define_singleton_function("fit_causal", &fit_causal, given("columns"), given("treatment"), given("y"), given("options"), given("wrapper"),
+                                   Rice::Arg("num_threads"), given("progress"))
+        .define_singleton_function("fit_events", &fit_events, given("columns"), given("time"), given("event"), given("options"), given("wrapper"),
+                                   Rice::Arg("num_threads"), given("progress"))
+        .define_singleton_function("fit_recurrent", &fit_recurrent, given("columns"), Rice::Arg("num_rows"), given("offsets"), given("times"),
+                                   given("end_time"), given("options"), given("wrapper"), Rice::Arg("num_threads"), given("progress"))
+        .define_singleton_function("fit_hurdle", &fit_hurdle, given("columns"), given("y"), given("options"), given("wrapper"), Rice::Arg("num_threads"),
+                                   given("progress"))
+        .define_singleton_function("deserialize", &wrapper_deserialize, given("bytes"))
+        .define_method("serialize", &wrapper_serialize, value)
+        .define_method("kind", &Wrapper::kind)
+        .define_method("columns", &wrapper_columns, value)
+        .define_method("features", &wrapper_features, value)
+        .define_method("use_missing_data?", &Wrapper::use_missing_data)
+        .define_method("event_level", &wrapper_event_level, value)
+        .define_method("roles", &wrapper_roles, value)
+        .define_method("num_samples", &Wrapper::num_samples)
+        .define_method("num_trees", &wrapper_num_trees, given("role"))
+        .define_method("summary", &wrapper_summary, value)
+        .define_method("fit_results", &wrapper_fit_results, value)
+        .define_method("causal_effects", &causal_effects, value, given("columns"), Rice::Arg("num_rows"), given("scores"), Rice::Arg("coverage"),
+                       Rice::Arg("num_threads"))
+        .define_method("event_curves", &event_curves, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("horizon"), Rice::Arg("coverage"),
+                       Rice::Arg("num_threads"))
+        .define_method("hazard_ratio", &hazard_ratio, value, given("columns_1"), Rice::Arg("rows_1"), given("columns_0"), Rice::Arg("rows_0"),
+                       Rice::Arg("event"), Rice::Arg("coverage"), Rice::Arg("num_threads"))
+        .define_method("recurrent", &recurrent, value, given("columns"), Rice::Arg("num_rows"), given("offsets"), given("times"), given("end_time"),
+                       Rice::Arg("coverage"), Rice::Arg("num_threads"))
+        .define_method("hurdle", &hurdle, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("coverage"), given("seed"), Rice::Arg("keep_draws"),
+                       Rice::Arg("num_threads"));
+    core.define_singleton_function("multiclass_errors", &multiclass_errors, value, given("y"), given("prob"), Rice::Arg("num_classes"));
+    Rice::define_class_under<Multi>(core, "Multiclass")
+        .define_singleton_function("fit", &fit_multiclass, given("columns"), given("y"), given("labels"), given("options"), given("multiclass"),
+                                   Rice::Arg("num_threads"), given("progress"))
+        .define_singleton_function("deserialize", &multiclass_deserialize, given("bytes"))
+        .define_method("serialize", &multiclass_serialize, value)
+        .define_method("kind", &Multi::kind)
+        .define_method("method", &multiclass_method)
+        .define_method("class_labels", &multiclass_labels, value)
+        .define_method("num_classes", &Multi::num_classes)
+        .define_method("num_samples", &Multi::num_samples)
+        .define_method("num_trees", &Multi::num_trees)
+        .define_method("columns", &multiclass_columns, value)
+        .define_method("features", &multiclass_features, value)
+        .define_method("class_order", &multiclass_class_order, value)
+        .define_method("reference_class", &Multi::reference_class)
+        .define_method("fit_results", &multiclass_fit_results, value)
+        .define_method("covariances", &multiclass_covariances, value)
+        .define_method("probabilities", &multiclass_probabilities, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("num_threads"),
+                       Rice::Arg("with_draws"))
+        .define_method("credible_intervals", &multiclass_intervals, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("coverage"),
+                       Rice::Arg("num_threads"));
+    Rice::define_class_under<Model>(core, "Model")
+        .define_singleton_function("fit", &fit, given("columns"), given("y"), Rice::Arg("classification"), given("options"), Rice::Arg("num_threads"), given("progress"))
+        .define_singleton_function("deserialize", &deserialize, given("bytes"))
+        .define_method("classification?", &Model::classification)
+        .define_method("num_samples", &Model::num_samples)
+        .define_method("num_trees", &Model::num_trees)
+        .define_method("serialize", &serialize, value, Rice::Arg("version") = 2)
+        .define_method("features", &features, value)
+        .define_method("columns", &columns_of, value)
+        .define_method("sigsqs", &sigsqs, value)
+        .define_method("split_counts", &split_counts, value)
+        .define_method("interaction_counts", &interaction_counts, value)
+        .define_method("convergence", &convergence, value)
+        .define_method("tree_shapes", &tree_shapes, value)
+        .define_method("num_iterations", &Model::num_iterations)
+        .define_method("num_chains", &Model::num_chains)
+        .define_method("num_burn_in", &Model::num_burn_in)
+        .define_method("thin", &Model::thin)
+        .define_method("sigsq_record", &sigsq_record, value)
+        .define_method("acceptance_record", &acceptance_record, value)
+        .define_method("predict", &predict, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("num_threads"))
+        .define_method("posterior", &posterior, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("num_threads"))
+        .define_method("credible_intervals", &credible_intervals, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("coverage"), Rice::Arg("num_threads"))
+        .define_method("prediction_intervals", &prediction_intervals, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("coverage"),
+                       Rice::Arg("draws_per_row"), Rice::Arg("num_threads"))
+        .define_method("partial_dependence", &partial_dependence, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("feature"), given("values"),
+                       Rice::Arg("num_threads"));
+  });
+}

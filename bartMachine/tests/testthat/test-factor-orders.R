@@ -15,7 +15,7 @@ test_that("factors with more than two levels become orders, off by default", {
   for (k in 1:4) expect_equal(length(unique(codes[, k])), nlevels(X$g)) #a number per level
   expect_false(identical(rank(codes[, 1]), rank(codes[, 2])))
   expect_equal(m$engine_settings$cov_split_prior, c(1, rep(1 / 4, 4), 0.5, 0.5))
-  expect_lt(fit_orders(factor_orders = 30)$rmse_train, fit_orders()$rmse_train) #levels that behave alike
+  expect_lt(fit_orders(factor_orders = 30, sparse = FALSE)$rmse_train, fit_orders(sparse = FALSE)$rmse_train) #levels that behave alike
 })
 
 test_that("predictions, refits and exported models use the same orders", {

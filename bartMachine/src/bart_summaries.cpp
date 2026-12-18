@@ -309,10 +309,12 @@ std::vector<NodeDescription> describe_tree(const ForestView& f, int k, const std
     node.value = f.value[start + i];
     node.missing_right = f.missing_right[start + i] == 1;
     if (node.is_leaf) {
+      if (!leaf.empty()) {
+        node.posterior_variance = 1 / (1 / sigsq_mu + node.num_records / sigsq);
+      }
       if (leaf_y_avg != nullptr) {
         node.y_avg = leaf_y_avg[leaves_before];
         if (!leaf.empty()) {
-          node.posterior_variance = 1 / (1 / sigsq_mu + node.num_records / sigsq);
           node.posterior_mean = node.num_records / sigsq * node.y_avg * node.posterior_variance;
         }
       }

@@ -13,6 +13,13 @@ extract_raw_node_data(bart_machine, g = 1)
 }
 \value{
 Returns a list object that contains all the information for all trees in a given Gibbs sample.
+A leaf's \code{y_avg}, the average of the response of the training records in it, and the posterior mean of its value
+(\code{posterior_mean}), which is computed from it, are \code{NA} unless the model keeps these averages: models built with
+\code{keep_leaf_y_avg = TRUE} (see \code{\link{bartMachine}}; off by default since version 2.3.0, which makes models about half the
+size), models built by versions 2.0 to 2.2, and models imported from exports of such models (\code{\link{bart_machine_export}} keeps
+them). Models loaded with \code{\link{bart_machine_load}} do not have them.
+The posterior variance of a leaf's value (\code{posterior_var}) needs only the number of training records in the leaf, so it is
+given whenever the training data are (not for imported and loaded models).
 }
 \description{
 Returns a list object that contains all the information for all trees in a given Gibbs sample. Daughter nodes are nested

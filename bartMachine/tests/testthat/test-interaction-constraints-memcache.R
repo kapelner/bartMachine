@@ -61,7 +61,7 @@ test_that("constraints apply along the whole path: predictors that share no grou
   expect_gt(counts[1, 2], 0)
   expect_gt(counts[1, 3], 0)
   # a predictor in no group may be split on above the constrained ones but not below them
-  forest <- m$fit$forest
+  forest <- bartMachine:::forest_arrays(m)
   walk <- function(start, node, above) {
     j <- forest$split_attribute[start + node]
     if (j < 0) return(TRUE)

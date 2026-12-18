@@ -1,0 +1,182 @@
+package bartmachine
+
+import (
+	"bytes"
+	"encoding/json"
+	"image"
+	"image/png"
+	"math"
+	"testing"
+)
+
+// Every figure once, in its three forms
+func TestPlots(t *testing.T) {
+	d := newData()
+	x, y := NewTable().Numbers("x1", d.x1).Numbers("x2", d.x2), Values(d.y)
+	opts := small(func(o *Options) { o.NumBurnIn = 40 })
+	m := must(Fit(background, x, y, opts))(t)
+	check := func(name string, figure *Figure, err error) {
+		t.Helper()
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			return
+		}
+		var description struct {
+			Panels []struct {
+				Layers []map[string]any `json:"layers"`
+			} `json:"panels"`
+		}
+		if err := json.Unmarshal(must(figure.JSON())(t), &description); err != nil || len(description.Panels) == 0 || len(description.Panels[0].Layers) == 0 {
+			t.Errorf("%s: the description has no layers: %v", name, err)
+		}
+		picture := figure.Image(400, 300, 1)
+		if picture.Bounds() != image.Rect(0, 0, 400, 300) || bytes.Count(picture.Pix, picture.Pix[:1]) == len(picture.Pix) {
+			t.Errorf("%s: the image is empty", name)
+		}
+		if bytes.Equal(figure.Image(400, 300, 2).Pix, picture.Pix) {
+			t.Errorf("%s: the scale changes nothing", name)
+		}
+		// the PNG file of the engine holds the same pixels
+		decoded, err := png.Decode(bytes.NewReader(must(figure.PNG(400, 300, 1))(t)))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, at := range []image.Point{{0, 0}, {200, 150}, {399, 299}, {37, 251}} {
+			if decoded.At(at.X, at.Y) != picture.At(at.X, at.Y) {
+				t.Errorf("%s: the PNG file differs at %v", name, at)
+			}
+		}
+		if _, err := figure.PNG(0, 300, 1); err == nil {
+			t.Errorf("%s: no width is no error", name)
+		}
+	}
+	fitted := must(m.Predict(background, x))(t)
+	residuals := make([]float64, n)
+	for i := range residuals {
+		residuals[i] = d.y[i] - fitted[i]
+	}
+	figure, err := PlotResidualsQQ(residuals)
+	check("qq", figure, err)
+	figure, err = PlotResiduals(fitted, residuals, true)
+	check("residuals", figure, err)
+	figure, err = PlotResiduals(d.y, residuals, false)
+	check("residuals by response", figure, err)
+	if w, p, err := ShapiroWilk(residuals); err != nil || w < 0.5 || w > 1 || p < 0 || p > 1 {
+		t.Error(w, p, err)
+	}
+	if _, _, err := ShapiroWilk([]float64{1, 2}); err == nil {
+		t.Error("two numbers can be tested")
+	}
+
+	figure, err = m.PlotSigSqs()
+	check("sigsqs", figure, err)
+	figure, err = m.PlotAcceptance()
+	check("acceptance", figure, err)
+	figure, err = m.PlotTreeNumNodes()
+	check("nodes", figure, err)
+	figure, err = m.PlotTreeDepths()
+	check("depths", figure, err)
+	figure, err = m.PlotSigSqHistogram(0.95, false)
+	check("histogram", figure, err)
+	figure, err = m.PlotSigSqHistogram(0.95, true)
+	check("histogram of sigma", figure, err)
+
+	if m.NumIterations() != 70 || m.NumChains() != 2 || m.NumBurnIn() != 40 {
+		t.Error(m.NumIterations(), m.NumChains(), m.NumBurnIn())
+	}
+	record, sigsqs := must(m.SigSqRecord())(t), must(m.SigSqs())(t)
+	if record.Rows != 71 || record.Cols != 2 {
+		t.Error(record.Dims())
+	}
+	// draw j of a chain is kept in iteration NumBurnIn + j (from 0, without thinning): the last iteration is run and never kept
+	for chain := range 2 {
+		for j := range 30 {
+			if sigsqs[30*chain+j] != record.At(40+j, chain) {
+				t.Error("draw", j, "of chain", chain, "is not row", 40+j, "of the record")
+			}
+		}
+	}
+	for _, a := range must(m.AcceptanceRecord())(t).Data {
+		if a < 0 || a > 1 {
+			t.Error(a)
+		}
+	}
+	depths, nodes, err := m.TreeShapes()
+	if err != nil || depths.Rows != 60 || depths.Cols != 10 {
+		t.Fatal(err)
+	}
+	for i, depth := range depths.Data {
+		if depth < 0 || nodes.Data[i]%2 != 1 || nodes.Data[i] < 2*depth+1 {
+			t.Error(depth, nodes.Data[i])
+		}
+	}
+	loaded := new(Model)
+	if err := loaded.UnmarshalBinary(must(m.MarshalBinary())(t)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loaded.PlotSigSqs(); err == nil || loaded.NumIterations() != 0 {
+		t.Error("a model from a file has a record")
+	}
+	loaded.Close()
+	if _, err := loaded.PlotTreeDepths(); err != ErrClosed {
+		t.Error(err)
+	}
+
+	figure, err = PlotYVsYHat(d.y, fitted, nil, NoIntervals, 0.95, true)
+	check("y", figure, err)
+	figure, err = PlotYVsYHat(d.y, fitted, must(m.CredibleIntervals(background, x, 0.9))(t), CredibleIntervals, 0.9, true)
+	check("y with credible intervals", figure, err)
+	figure, err = PlotYVsYHat(d.y, fitted, must(m.PredictionIntervals(background, x, 0.9))(t), PredictionIntervals, 0.9, false)
+	check("y with prediction intervals", figure, err)
+	if _, err := PlotYVsYHat(d.y, fitted[1:], nil, NoIntervals, 0.95, true); err == nil {
+		t.Error("lengths are not checked")
+	}
+
+	inclusion := must(InclusionOfReplicates(background, x, y, opts, 3, false))(t)
+	mean, sd := inclusion.MeanSD()
+	if len(inclusion.Features) != 2 || inclusion.Shares.Rows != 3 || math.Abs(sum(inclusion.Shares.Row(1))-1) > 1e-9 || mean[0] < mean[1] || sd[0] < 0 {
+		t.Error(inclusion.Features, mean, sd)
+	}
+	figure, err = inclusion.Plot(2)
+	check("importance", figure, err)
+	pairs := must(InteractionsOfReplicates(background, x, y, opts, 3))(t)
+	if pairs.Mean.At(0, 1) < 0 || !math.IsNaN(pairs.Mean.At(1, 0)) {
+		t.Error(pairs.Mean)
+	}
+	figure, err = pairs.Plot(3)
+	check("interactions", figure, err)
+
+	values := []float64{0.1, 0.5, 0.9}
+	figure, err = PlotPartialDependence(values, must(m.PartialDependence(background, x, "x1", values))(t), 0.95, "x1", false)
+	check("partial dependence", figure, err)
+
+	rmse := must(RMSEOfNumTrees(background, x, y, opts, []int{2, 10}, 3, 0))(t)
+	heldOut := must(RMSEOfNumTrees(background, x, y, opts, []int{2, 10}, 3, 0.25))(t)
+	if rmse.RMSE.Rows != 3 || rmse.RMSE.Cols != 2 || !rmse.InSample || heldOut.InSample || rmse.RMSE.At(0, 0) <= 0 || rmse.RMSE.At(0, 0) == heldOut.RMSE.At(0, 0) {
+		t.Error(rmse, heldOut)
+	}
+	figure, err = rmse.Plot()
+	check("rmse", figure, err)
+	figure, err = heldOut.Plot()
+	check("rmse of rows held out", figure, err)
+	if _, err := RMSEOfNumTrees(background, x, y, opts, nil, 3, 0); err == nil {
+		t.Error("no numbers of trees is no error")
+	}
+
+	test := must(TestColumns(background, x, y, opts, []string{"x1"}, 19))(t)
+	figure, err = test.Plot(false, n, "bartMachine test for importance of covariate(s): x1")
+	check("test", figure, err)
+
+	chosen := must(SelectVariables(background, x, y, opts, Selection{NumForAverage: 2, NumPermutations: 19, NumTrees: 10, Alpha: 0.05}))(t)
+	for j, feature := range chosen.Features {
+		local := chosen.Inclusion[j] > chosen.LocalCutoffs[j]
+		if isLocal := len(chosen.Local) > 0 && (chosen.Local[0] == feature || chosen.Local[len(chosen.Local)-1] == feature); isLocal != local {
+			t.Error(feature, chosen.Inclusion[j], chosen.LocalCutoffs[j], chosen.Local)
+		}
+	}
+	figure, err = chosen.Plot(2)
+	check("selection", figure, err)
+	if _, err := new(SelectedVariables).Plot(2); err == nil {
+		t.Error("an empty selection can be drawn")
+	}
+}

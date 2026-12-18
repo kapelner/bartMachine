@@ -1,0 +1,69 @@
+{smcl}
+{* *! version 0.1.0-beta  18dec2026}{...}
+{pstd}
+{err:BETA 0.1.0: this package has not yet been run in Stata.} See {help bartmachine}; please report what fails at
+{browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
+
+{title:Title}
+
+{p2colset 5 30 32 2}{...}
+{p2col:{cmd:bartmachine_rmse} {hline 2}}RMSE by number of trees{p_end}
+{p2colreset}{...}
+
+
+{title:Syntax}
+
+{p 8 20 2}
+{cmd:bartmachine_rmse} {ifin} [{cmd:,} {opth sizes(numlist)} {opt replicates(#)} {opt insample} {opt holdout(#)} {it:options}]
+
+{synoptset 30}{...}
+{synopthdr}
+{synoptline}
+{synopt:{opth sizes(numlist)}}the numbers of trees; default of the Python package: 5 10 20 30 40 50 100 150 200{p_end}
+{synopt:{opt replicates(#)}}fits per number of trees; default 4{p_end}
+{synopt:{opt insample}}the error on the training data{p_end}
+{synopt:{opt holdout(#)}}share of the observations that is held out; default 0.3{p_end}
+{synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
+{synopt:{opt nolog}}do not show the progress{p_end}
+{synopt:{it:options of the models}}any option of {helpb bartmachine} for the sampler, the prior and the splits, to change those of the fit{p_end}
+{synoptline}
+{p 4 6 2}
+Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
+
+
+{title:Description}
+
+{pstd}
+Fits regressions with each of several numbers of trees, several times, and gives the root mean squared error of each on observations that were held out at random or, with {opt insample}, on the data themselves (R's rmse_by_num_trees()). For regressions only. The models are fitted with the variables and the options of the fit of {helpb bartmachine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bartmachine_use} there is no estimation sample, and all observations are used.
+
+{pstd}
+{cmd:bartmachine_graph rmse} draws the last result.
+
+
+{title:Examples}
+
+{pstd}
+Not run in Stata (see the note at the top).{p_end}
+
+{phang2}{cmd:. bartmachine_rmse, sizes(10 50 100 200) replicates(3)}{p_end}
+{phang2}{cmd:. bartmachine_graph rmse}{p_end}
+
+
+{title:Stored results}
+
+{pstd}
+{cmd:bartmachine_rmse} stores the following in {cmd:r()}:
+
+{synoptset 24 tabbed}{...}
+{p2col 5 24 28 2: Scalars}{p_end}
+{synopt:{cmd:r(insample)}}1 with {opt insample}{p_end}
+{p2col 5 24 28 2: Macros}{p_end}
+{synopt:{cmd:r(sizes)}}the numbers of trees{p_end}
+{p2col 5 24 28 2: Matrices}{p_end}
+{synopt:{cmd:r(rmse)}}replicates by numbers of trees{p_end}
+
+
+{title:Also see}
+
+{pstd}
+{help bartmachine}, where the methods, the references and how to cite are.{p_end}

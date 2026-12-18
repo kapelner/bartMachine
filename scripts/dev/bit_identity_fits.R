@@ -12,7 +12,10 @@ y_class <- factor(ifelse(y > median(y), "yes", "no"))
 X_missing <- X
 X_missing$x1[sample(n, 30)] <- NA
 X_missing$x3[X$x3 > 0.8 & runif(n) < 0.5] <- NA
-fit <- function(X, y, ...) bartMachine(X, y, num_trees = 20, num_burn_in = 50, seed = 7, verbose = FALSE, ...)
+# 2.3.0 made sparse = TRUE and (binary classification) sample_k = TRUE the defaults, which changes every seeded fit by design: from 2.2.0 on
+# (where both exist) the fits ask for the old defaults explicitly, so that what is compared is everything else
+old_defaults <- if (packageVersion("bartMachine") >= "2.2.0") list(sparse = FALSE, sample_k = FALSE) else list()
+fit <- function(X, y, ...) do.call(bartMachine, c(list(X, y, num_trees = 20, num_burn_in = 50, seed = 7, verbose = FALSE), old_defaults, list(...)))
 summarise <- function(m, X) {
   p <- predict(m, X)
   list(predictions = p, sigsqs = if (!m$pred_type == "classification") get_sigsqs(m) else NULL)

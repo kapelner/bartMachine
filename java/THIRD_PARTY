@@ -1,0 +1,5 @@
+The native library in this package is compiled from bartMachine's engine (MIT, see LICENSE) and contains code of
+
+Eigen        Mozilla Public License 2.0, https://www.mozilla.org/MPL/2.0/ ; its source, unchanged: https://gitlab.com/libeigen/eigen
+Boost        Boost Software License 1.0, https://www.boost.org/LICENSE_1_0.txt
+xoshiro.h    by D. Blackman, S. Vigna and R. Stubner, public domain (CC0 1.0)

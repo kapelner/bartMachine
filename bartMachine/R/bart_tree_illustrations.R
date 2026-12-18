@@ -18,7 +18,7 @@ print_tree_illustrations_to_files = function(bart_machine, samples = seq_len(bar
 ##private: for each tree of kept sample g, a data frame with a row per node: its place (x: leaves are 1 apart, a split node
 ##is midway between its daughters), depth, daughters (rows) and label
 tree_layouts = function(bart_machine, g){
-	forest = bart_machine$fit$forest
+	forest = forest_arrays(bart_machine)
 	features = bart_machine$training_data_features_with_missing_features
 	to_response = function(v) if (forest$classification) v else (v + 0.5) * (forest$y_max - forest$y_min) + forest$y_min
 	lapply(seq_len(forest$num_trees), function(m){

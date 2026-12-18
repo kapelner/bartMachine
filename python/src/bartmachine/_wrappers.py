@@ -1,0 +1,446 @@
+"""The models built on the existing fits (engine 2.3.0): causal effects, survival and competing risks, recurrent events, hurdle models. They are R's
+``bart_machine_causal()``, ``bart_machine_survival()``, ``bart_machine_competing_risks()``, ``bart_machine_recurrent()`` and
+``bart_machine_hurdle()``; the engine computes everything, and the files are those of R's ``bart_machine_save()``."""
+from __future__ import annotations
+
+import math
+import os
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any, ClassVar, TypeVar, Unpack
+
+import numpy as np
+from numpy.typing import NDArray
+
+from . import _core
+from ._data import Table, new_table, training_table
+from ._model import Options, Progress, _options, _threads
+
+Floats = NDArray[np.float64]
+#: Results of the engine by name, each a NumPy array with its dimensions (a vector, or a matrix: rows, then columns)
+Results = dict[str, Floats]
+
+_KINDS = {"causal": 10, "survival": 11, "competing_risks": 12, "recurrent": 13, "hurdle": 14}
+
+
+def _results(pairs: list[tuple[str, Floats]]) -> Results:
+    return {name: values for name, values in pairs}
+
+
+def _vector(name: str, values: Any, num_rows: int) -> Floats:
+    array = np.asarray(values)
+    if array.ndim != 1 or len(array) != num_rows:
+        raise ValueError(f"{name} must have a value per row of the data ({num_rows})")
+    if array.dtype.kind not in "biuf":
+        raise TypeError(f"{name} must be numeric")
+    numbers = np.ascontiguousarray(array, dtype=np.float64)
+    if np.isnan(numbers).any():
+        raise ValueError(f"{name} has missing values")
+    return numbers
+
+
+def _histories(event_times: Sequence[Sequence[float]], end_time: Any, num_rows: int) -> tuple[NDArray[np.int32], Floats, Floats]:
+    """The event times of each subject as the engine takes them: offsets and one array of times"""
+    if isinstance(event_times, (str, bytes)) or len(event_times) != num_rows:
+        raise ValueError(f"event_times must have a sequence of times per row of the data ({num_rows})")
+    lists = [np.asarray(times, dtype=np.float64).ravel() for times in event_times]
+    offsets = np.zeros(num_rows + 1, dtype=np.int32)
+    offsets[1:] = np.cumsum([len(t) for t in lists])
+    flat = np.concatenate(lists) if lists else np.zeros(0)
+    if np.isnan(flat).any():
+        raise ValueError("event_times have missing values")
+    return offsets, np.ascontiguousarray(flat), _vector("end_time", end_time, num_rows)
+
+
+def _wrapper(**given: Any) -> dict[str, Any]:
+    known = _core.default_wrapper_options()
+    out: dict[str, Any] = {}
+    for name, value in given.items():
+        assert name in known, name
+        if value is not None:
+            out[name] = [float(v) for v in value] if name in ("added_weights", "propensity_scores") else value
+    return out
+
+
+W = TypeVar("W", bound="WrapperModel")
+
+
+class WrapperModel:
+    """What the models built on the existing fits have in common. Made by the ``fit_...`` functions, :func:`bartmachine.load` or
+    :func:`bartmachine.from_bytes`; it cannot be changed, and can be pickled and copied. New data, ``X`` in the methods, are as for
+    :class:`bartmachine.BartMachine`: the columns of the training data by name or, for a matrix, in their order."""
+
+    _kinds: ClassVar[tuple[str, ...]] = ()
+
+    def __init__(self, core: _core.WrapperModel) -> None:
+        kind = _core.kind_name(core.kind)
+        if self._kinds and kind not in self._kinds:
+            raise ValueError(f"the model is a {kind} model, not a {' or '.join(self._kinds)} model")
+        self._core = core
+
+    def __repr__(self) -> str:
+        return f"<bartmachine.{type(self).__name__}: {self.kind}, forests {', '.join(self.roles)}, {self.num_samples} draws, {len(self.features)} features>"
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return _wrapper_from_bytes, (self.to_bytes(),)
+
+    @classmethod
+    def from_bytes(cls: type[W], data: bytes) -> W:
+        """A model of this class from :meth:`to_bytes` (or a file of R's ``bart_machine_save()``); a model of another kind is refused."""
+        return cls(_core.WrapperModel.deserialize(data))
+
+    @classmethod
+    def load(cls: type[W], path: str | os.PathLike[str]) -> W:
+        """As :meth:`from_bytes`, from a file. :func:`bartmachine.load` takes a file of any kind."""
+        return cls.from_bytes(Path(path).read_bytes())
+
+    # ---- What is in it
+
+    @property
+    def kind(self) -> str:
+        """``"causal"``, ``"survival"``, ``"competing_risks"``, ``"recurrent"`` or ``"hurdle"``."""
+        return _core.kind_name(self._core.kind)
+
+    @property
+    def columns(self) -> dict[str, list[str] | None]:
+        """The columns of the covariates: the levels of a factor, None for numbers."""
+        return dict(self._core.columns)
+
+    @property
+    def features(self) -> list[str]:
+        """The features of the covariates (their model matrix), which the forests split on besides the columns the model adds."""
+        return self._core.features
+
+    @property
+    def use_missing_data(self) -> bool:
+        return self._core.use_missing_data
+
+    @property
+    def roles(self) -> list[str]:
+        """The forests by role: ``outcome`` and ``propensity`` (causal), ``event_1``, ... (survival, competing risks), ``intensity``
+        (recurrent), ``zero`` and ``positive`` (hurdle)."""
+        return self._core.roles
+
+    @property
+    def num_samples(self) -> int:
+        """The posterior draws of each forest."""
+        return self._core.num_samples
+
+    @property
+    def num_trees(self) -> dict[str, int]:
+        """The trees of each forest, by role."""
+        return {role: self._core.num_trees(role) for role in self.roles}
+
+    @property
+    def coverage(self) -> float:
+        """That of the intervals at fitting time (R's ``conf_level``), the default of the predictions' intervals."""
+        return float(self.summary()["conf_level"][0])
+
+    def summary(self) -> Results:
+        """What the file holds besides the forests, by name: what R's ``print()`` and ``$estimates`` show (estimates, the grid of times,
+        counts, the settings of the kind)."""
+        return _results(self._core.summary())
+
+    def fit_results(self) -> Results:
+        """What only fitting gives, at the rows of the training data (empty after loading). Causal: ``cate_draws`` (rows x draws),
+        ``cate_mean``, ``cate_sd``, ``cate_lower``, ``cate_upper``, ``mu_0``, ``mu_1``, ``sd_0``, ``sd_1``, ``sd_factual``,
+        ``sd_counterfactual``, ``flagged``, ``propensity`` (if estimated or given). Survival, competing risks and recurrent: the person-time
+        records ``record_subject`` (from 0), ``record_time`` (the position in the grid, from 1), ``record_y`` and, for recurrent events,
+        ``record_num_previous``, ``record_time_since``."""
+        return _results(self._core.fit_results())
+
+    def _table(self, X: Any) -> tuple[Table, int]:
+        return new_table(X, self._core.columns)
+
+    def _coverage(self, coverage: float | None) -> float:
+        return self.coverage if coverage is None else float(coverage)
+
+    # ---- Files
+
+    def to_bytes(self) -> bytes:
+        """The model as a file of version 3 of the engine's format, which R's ``bart_machine_load()`` and every language's package read. It
+        holds neither the training data nor :meth:`fit_results`."""
+        return self._core.serialize()
+
+    def save(self, path: str | os.PathLike[str]) -> None:
+        """Writes :meth:`to_bytes` to a file."""
+        Path(path).write_bytes(self.to_bytes())
+
+
+class CausalModel(WrapperModel):
+    """Causal effects of a binary treatment (Hill 2011; R: ``bart_machine_causal()``), made by :func:`fit_causal`."""
+
+    _kinds = ("causal",)
+
+    @property
+    def estimates(self) -> dict[str, Any]:
+        """R's ``$estimates``: the columns ``estimand`` (ATE, ATT, ATC), ``estimate``, ``sd``, ``lower``, ``upper`` and ``n`` (the units
+        averaged), e.g. for ``pandas.DataFrame(model.estimates)``."""
+        s = self.summary()
+        e = s["estimates"]
+        return {"estimand": ["ATE", "ATT", "ATC"], "estimate": e[:, 0], "sd": e[:, 1], "lower": e[:, 2], "upper": e[:, 3], "n": s["num_averaged"].astype(np.int64)}
+
+    def predict(self, X: Any, *, propensity: Sequence[float] | Floats | None = None, coverage: float | None = None,
+                num_threads: int | None = None) -> Results:
+        """The individual (conditional) effects at the rows of X: ``cate_draws`` (rows x draws), ``cate_mean``, ``cate_sd``, ``cate_lower``,
+        ``cate_upper``, ``mu_0``, ``mu_1``, ``sd_0``, ``sd_1``.
+
+        :param propensity: the propensity scores of the rows, if the model was given scores when it was fitted (and only then).
+        :param coverage: of the intervals; by default that of the model."""
+        table, rows = self._table(X)
+        scores = None if propensity is None else _vector("propensity", propensity, rows)
+        return _results(self._core.causal_effects(table, rows, scores, self._coverage(coverage), _threads(num_threads)))
+
+
+class SurvivalModel(WrapperModel):
+    """A discrete-time survival model (Sparapani et al. 2016) or, with more than one type of event, competing risks (R:
+    ``bart_machine_survival()``, ``bart_machine_competing_risks()``), made by :func:`fit_survival` or :func:`fit_competing_risks`."""
+
+    _kinds = ("survival", "competing_risks")
+
+    @property
+    def times(self) -> Floats:
+        """The grid of times."""
+        return self.summary()["times"]
+
+    @property
+    def num_events(self) -> int:
+        """The number of types of event (1 for survival)."""
+        return len(self.roles)
+
+    def predict(self, X: Any, *, horizon: float | None = None, coverage: float | None = None, num_threads: int | None = None) -> Results:
+        """The curves at the rows of X on the grid of K times: ``times``; ``survival_mean``, ``survival_lower``, ``survival_upper`` (K x rows);
+        for competing risks ``incidence_mean``, ``incidence_lower``, ``incidence_upper`` (K x rows * events, event after event); ``rmst`` and
+        ``median`` (rows x draws); ``median_estimate``, ``median_lower``, ``median_upper`` (inf where the curve stays above 1/2);
+        ``average_survival`` (K x draws), ``average_incidence``, ``average_hazard`` (K x draws * events); as R's ``predict()`` summarizes
+        them, ``rmst_mean``, ``rmst_sd``, ``rmst_lower``, ``rmst_upper``, ``average_rmst_mean``, ``_sd``, ``_lower``, ``_upper``,
+        ``rmst_horizon``, ``average_survival_mean``, ``_lower``, ``_upper`` and, for competing risks, ``average_incidence_mean``, ``_lower``,
+        ``_upper`` (K x events).
+
+        :param horizon: the end of the restricted mean survival time (R's ``rmst_horizon``); by default the last time of the grid, and at most that."""
+        table, rows = self._table(X)
+        end = math.nan if horizon is None else float(horizon)
+        return _results(self._core.event_curves(table, rows, end, self._coverage(coverage), _threads(num_threads)))
+
+    def hazard_ratio(self, X1: Any, X0: Any, *, event: int = 1, coverage: float | None = None, num_threads: int | None = None) -> Results:
+        """The ratio of the average hazard of the type of event (from 1) over the rows of X1 to that over the rows of X0, at each time of the
+        grid and, in the last element, of their sums over the grid (R: ``bart_machine_hazard_ratio()``): ``mean``, ``median``, ``lower``, ``upper``."""
+        one, zero = self._table(X1), self._table(X0)
+        return _results(self._core.hazard_ratio(*one, *zero, int(event), self._coverage(coverage), _threads(num_threads)))
+
+
+class RecurrentModel(WrapperModel):
+    """Recurrent events (Sparapani et al. 2020; R: ``bart_machine_recurrent()``), made by :func:`fit_recurrent`."""
+
+    _kinds = ("recurrent",)
+
+    @property
+    def times(self) -> Floats:
+        """The grid of times."""
+        return self.summary()["times"]
+
+    def predict(self, X: Any, event_times: Sequence[Sequence[float]], end_time: Sequence[float] | Floats, *, coverage: float | None = None,
+                num_threads: int | None = None) -> Results:
+        """For subjects with covariates X and their histories (the times of their events, increasing, and the ends of their follow-up): per
+        record (subject and grid time of its follow-up) ``record_subject`` (from 0), ``record_time`` (from 1), ``record_y``,
+        ``record_num_previous``, ``record_time_since``, ``intensity_mean``, ``intensity_sd``, ``intensity_lower``, ``intensity_upper``,
+        ``cumulative_mean``, ``cumulative_lower``, ``cumulative_upper``; per subject ``expected_draws`` (subjects x draws), ``expected_mean``,
+        ``expected_sd``, ``expected_lower``, ``expected_upper``: the expected number of events up to the end of the follow-up."""
+        table, rows = self._table(X)
+        histories = _histories(event_times, end_time, rows)
+        return _results(self._core.recurrent(table, rows, *histories, self._coverage(coverage), _threads(num_threads)))
+
+
+class HurdleModel(WrapperModel):
+    """A two-part (hurdle) model of a response with zeros (R: ``bart_machine_hurdle()``), made by :func:`fit_hurdle`."""
+
+    _kinds = ("hurdle",)
+
+    def predict(self, X: Any, *, coverage: float | None = None, seed: int | None = None, keep_draws: bool = False,
+                num_threads: int | None = None) -> Results:
+        """At the rows of X: ``mean``, ``sd``, ``lower``, ``upper`` of E(y | x); ``pi_lower``, ``pi_upper``, the prediction interval of a new
+        response; ``prob_zero``; ``positive_mean``; with ``keep_draws`` also ``mean_draws`` and ``predictive_draws`` (rows x draws).
+
+        :param seed: of the predictive draws; by default the model's seed (or a fresh one if it had none)."""
+        table, rows = self._table(X)
+        return _results(self._core.hurdle(table, rows, self._coverage(coverage), seed, bool(keep_draws), _threads(num_threads)))
+
+
+_CLASSES: dict[str, type[WrapperModel]] = {"causal": CausalModel, "survival": SurvivalModel, "competing_risks": SurvivalModel,
+                                           "recurrent": RecurrentModel, "hurdle": HurdleModel}
+
+
+def _wrapper_from_bytes(data: bytes) -> WrapperModel:
+    core = _core.WrapperModel.deserialize(data)
+    return _CLASSES[_core.kind_name(core.kind)](core)
+
+
+def _covariates(X: Any, options: dict[str, Any], added: Sequence[str] = ()) -> tuple[Table, int, dict[str, Any]]:
+    """The table, its rows and the options. added: the columns the model adds after the covariates, which interaction_constraints may name (or
+    number, from the number of covariates on)."""
+    table, rows = training_table(X)
+    names = [c[0] for c in table]
+    for name in added:
+        if name in names:
+            raise ValueError(f'a covariate is called "{name}", as a column that the model adds: rename it')
+    return table, rows, _options(options, names + list(added))
+
+
+def fit_causal(
+    X: Any,
+    treatment: Sequence[float] | NDArray[Any],
+    y: Sequence[float] | NDArray[Any],
+    *,
+    binary: bool | None = None,
+    propensity: bool | Sequence[float] | NDArray[Any] | None = None,
+    overlap_rule: str | None = None,
+    overlap_cut: float | None = None,
+    exclude_flagged: bool | None = None,
+    event_level: str | None = None,
+    coverage: float | None = None,
+    added_weights: Sequence[float] | None = None,
+    num_threads: int | None = None,
+    progress: Progress | None = None,
+    **options: Unpack[Options],
+) -> CausalModel:
+    """Causal effects of a binary treatment (R: ``bart_machine_causal()``): a BART model of y given the covariates and the treatment (and
+    the propensity score), whose differences at treatment 1 and 0 are the effects.
+
+    :param X: the covariates, as for :func:`bartmachine.fit`.
+    :param treatment: 0 or 1 per row (both must occur).
+    :param y: the response; 0 or 1 with ``binary``.
+    :param binary: y is 0/1 and the effects are differences of P(y = 1).
+    :param propensity: True (the engine's default): a probit model of the treatment, whose posterior mean becomes a covariate; False: none;
+        or the propensity scores of the rows.
+    :param overlap_rule: which units lack overlap (Hill and Su 2013): ``"sd"`` (the default) or ``"chisq"``.
+    :param overlap_cut: the cut of that rule; by default 1 for sd and 0.05 for chisq.
+    :param exclude_flagged: leave the units without overlap out of the averages.
+    :param event_level: for display: the level of a binary response that is coded 1.
+    :param coverage: of the intervals at fitting time (R's ``conf_level``; 0.95 by default).
+    :param added_weights: with ``cov_prior_vec``, the weights of the columns the model adds: ``treatment`` and, with a propensity score,
+        ``propensity_score``.
+    :param options: those of :func:`bartmachine.fit` (:class:`bartmachine.Options`), for every forest; ``factor_orders`` is not taken. The groups
+        of ``interaction_constraints`` may name the columns the model adds (``"treatment"``, ``"propensity_score"``; ``"time"`` for survival and
+        competing risks; ``"time"``, ``"num_previous"``, ``"time_since"`` for recurrent events), or number them after the covariates; an added
+        column that no group names interacts with every column."""
+    table, rows, given = _covariates(X, dict(options), ["treatment"] + ([] if propensity is False else ["propensity_score"]))
+    if overlap_rule is not None and overlap_rule not in ("sd", "chisq"):
+        raise ValueError('overlap_rule must be "sd" or "chisq"')
+    mode: int | None = None
+    scores = None
+    if propensity is not None:
+        if isinstance(propensity, (bool, np.bool_)):
+            mode = 1 if propensity else 0
+        else:
+            mode, scores = 2, _vector("propensity", propensity, rows)
+    wrapper = _wrapper(binary=binary, propensity=mode, propensity_scores=scores, overlap_chisq=None if overlap_rule is None else overlap_rule == "chisq",
+                       overlap_cut=overlap_cut, exclude_flagged=exclude_flagged, event_level=event_level, coverage=coverage, added_weights=added_weights)
+    core = _core.WrapperModel.fit_causal(table, rows, _vector("treatment", treatment, rows), _vector("y", y, rows), given, wrapper,
+                                         _threads(num_threads), progress)
+    return CausalModel(core)
+
+
+def _events(X: Any, time: Any, event: Any, num_time_points: int | None, coverage: float | None, added_weights: Sequence[float] | None,
+            num_threads: int | None, progress: Progress | None, options: dict[str, Any], competing: bool) -> SurvivalModel:
+    table, rows, given = _covariates(X, options, ["time"])
+    codes = np.asarray(event)
+    if codes.ndim != 1 or len(codes) != rows:
+        raise ValueError(f"event must have a value per row of the data ({rows})")
+    if codes.dtype.kind not in "biuf" or (codes.dtype.kind == "f" and not np.all(np.isfinite(codes) & (codes == np.round(codes)))):
+        raise TypeError("event must be whole numbers: 0 for censored, else the type of event")
+    codes = np.ascontiguousarray(codes, dtype=np.int32)
+    if not competing and not np.isin(codes, (0, 1)).all():
+        raise ValueError("event must be 0 (censored) or 1: for more types of event, use fit_competing_risks")
+    if competing and codes.max(initial=0) < 2:
+        raise ValueError("competing risks need at least two types of event (codes 1 and 2): for one, use fit_survival")
+    wrapper = _wrapper(num_time_points=num_time_points, coverage=coverage, added_weights=added_weights)
+    return SurvivalModel(_core.WrapperModel.fit_events(table, rows, _vector("time", time, rows), codes, given, wrapper, _threads(num_threads), progress))
+
+
+def fit_survival(
+    X: Any,
+    time: Sequence[float] | NDArray[Any],
+    event: Sequence[int] | NDArray[Any],
+    *,
+    num_time_points: int | None = None,
+    coverage: float | None = None,
+    added_weights: Sequence[float] | None = None,
+    num_threads: int | None = None,
+    progress: Progress | None = None,
+    **options: Unpack[Options],
+) -> SurvivalModel:
+    """A discrete-time survival model (Sparapani et al. 2016; R: ``bart_machine_survival()``): a probit BART model of an event at each time
+    of a grid, given the covariates and the time.
+
+    :param time: positive, per row: of the event or of censoring.
+    :param event: 1 for an event, 0 for censored.
+    :param num_time_points: the grid has so many quantiles of the times; by default every distinct time.
+    :param added_weights: with ``cov_prior_vec``, the weight of the column ``time``.
+    :param options: as in :func:`fit_causal`."""
+    return _events(X, time, event, num_time_points, coverage, added_weights, num_threads, progress, dict(options), False)
+
+
+def fit_competing_risks(
+    X: Any,
+    time: Sequence[float] | NDArray[Any],
+    event: Sequence[int] | NDArray[Any],
+    *,
+    num_time_points: int | None = None,
+    coverage: float | None = None,
+    added_weights: Sequence[float] | None = None,
+    num_threads: int | None = None,
+    progress: Progress | None = None,
+    **options: Unpack[Options],
+) -> SurvivalModel:
+    """Competing risks (R: ``bart_machine_competing_risks()``): as :func:`fit_survival`, with event 0 for censored and 1, ..., C for the type
+    of event (each must occur, C at least 2), a model per type."""
+    return _events(X, time, event, num_time_points, coverage, added_weights, num_threads, progress, dict(options), True)
+
+
+def fit_recurrent(
+    X: Any,
+    event_times: Sequence[Sequence[float]],
+    end_time: Sequence[float] | NDArray[Any],
+    *,
+    num_time_points: int | None = None,
+    coverage: float | None = None,
+    added_weights: Sequence[float] | None = None,
+    num_threads: int | None = None,
+    progress: Progress | None = None,
+    **options: Unpack[Options],
+) -> RecurrentModel:
+    """Recurrent events (Sparapani et al. 2020; R: ``bart_machine_recurrent()``): a probit BART model of an event at each time of a grid,
+    given the covariates, the time, the number of earlier events and the time since the last.
+
+    :param event_times: per subject (row of X), the times of its events, increasing and not after its end_time (possibly none).
+    :param end_time: per subject, the end of its follow-up.
+    :param added_weights: with ``cov_prior_vec``, the weights of ``time``, ``num_previous`` and ``time_since``."""
+    table, rows, given = _covariates(X, dict(options), ["time", "num_previous", "time_since"])
+    histories = _histories(event_times, end_time, rows)
+    wrapper = _wrapper(num_time_points=num_time_points, coverage=coverage, added_weights=added_weights)
+    return RecurrentModel(_core.WrapperModel.fit_recurrent(table, rows, *histories, given, wrapper, _threads(num_threads), progress))
+
+
+def fit_hurdle(
+    X: Any,
+    y: Sequence[float] | NDArray[Any],
+    *,
+    log_transform: bool | None = None,
+    coverage: float | None = None,
+    num_threads: int | None = None,
+    progress: Progress | None = None,
+    **options: Unpack[Options],
+) -> HurdleModel:
+    """A two-part (hurdle) model (R: ``bart_machine_hurdle()``): a probit BART model of whether y is zero, and a BART regression of the
+    positive values.
+
+    :param y: not negative, with zeros and at least 5 positive values.
+    :param log_transform: model the positive part on the log scale (the engine's default: True)."""
+    table, rows, given = _covariates(X, dict(options))
+    wrapper = _wrapper(log_transform=log_transform, coverage=coverage)
+    return HurdleModel(_core.WrapperModel.fit_hurdle(table, rows, _vector("y", y, rows), given, wrapper, _threads(num_threads), progress))
+
+
+def is_wrapper_kind(data: bytes) -> bool:
+    """Whether the bytes are a model file of one of these kinds (version 3) and not of a regression or classification"""
+    return bool(_core.kind_of(data) in _KINDS.values())

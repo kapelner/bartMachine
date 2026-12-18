@@ -1,0 +1,14 @@
+# the copy of the engine, made by ../bindings/vendor.py
+/engine/
+/build/
+/html/
+*.mex
+*.mexa64
+*.mexw64
+*.mexmaci64
+*.mexmaca64
+*.o
+*.obj
+octave-workspace
+# the numbers of the last run of doc/check_vignette.py
+/doc/vignette_numbers.json

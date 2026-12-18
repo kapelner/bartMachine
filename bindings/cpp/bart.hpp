@@ -50,22 +50,33 @@ struct Interrupted : std::runtime_error {
 // Ctrl+C of an interactive language, or a flag, stops any call, also predictions: the call then throws Interrupted. nullptr: none.
 void set_interrupt_check(std::function<bool()> go_on);
 
+// A column of the data that a model was built with
+struct TrainingColumn {
+  std::string name;
+  bool is_factor = false;
+  std::vector<std::string> levels;  // of a factor
+};
+
 class BartModel {
  public:
   static BartModel fit(const Table& data, const double* y, const FitOptions& options, int num_threads, const ShareDone& progress = nullptr);
 
-  // A model as the bytes of a file that any version from 2.1.0 on can read, on any machine. The training data are not kept.
-  std::vector<unsigned char> serialize() const;
+  // A model as the bytes of a model file (bartMachine/inst/model_file_format.md), on any machine. The training data are not kept.
+  // version 2 (compact trees) is the default; version 1 is the layout of 2.2, which every version reads. Both are read.
+  std::vector<unsigned char> serialize(int version = 2) const;
   static BartModel deserialize(const unsigned char* bytes, std::size_t size);
 
   bool classification() const;
   int num_samples() const;
   int num_trees() const;
+  // The columns of the training data, in their order
+  const std::vector<TrainingColumn>& columns() const;
   // The columns the trees split on
   const std::vector<std::string>& features() const;
   const std::vector<double>& sigsqs() const;  // empty for classification
 
-  // At the rows of data, which needs the columns of the training data by name, in any order. For classification, probabilities.
+  // At the rows of data, which needs the columns of the training data by name, in any order. A factor may list any levels in any order: rows do not
+  // depend on each other. A level that the training data did not have is none of theirs, which differs from a missing value. For classification, probabilities.
   void predict(const Table& data, int num_threads, double* mean) const;                                // num_rows
   void posterior(const Table& data, int num_threads, double* draws) const;                             // num_rows x num_samples
   void credible_intervals(const Table& data, double coverage, int num_threads, double* ends) const;    // num_rows x 2
@@ -73,6 +84,19 @@ class BartModel {
   void prediction_intervals(const Table& data, double coverage, int draws_per_row, int num_threads, double* ends) const;
   // values.size() x num_samples: the average over the rows when a feature has each value (for classification on the probit scale)
   void partial_dependence(const Table& data, int feature, const std::vector<double>& values, int num_threads, double* averages) const;
+
+  // num_samples x num_trees: the depth of the deepest leaf and the number of nodes of every tree
+  void tree_shapes(int* depths, int* num_nodes) const;
+  // The record of the sampler, which a model has only in the program that built it (not after loading): 0 if there is none, else the number of
+  // iterations of each chain, the burn-in included
+  int num_iterations() const;
+  int num_chains() const;
+  int num_burn_in() const;
+  int thin() const;
+  // (num_iterations + 1) x num_chains, row t after iteration t (row 0: the start): sigma^2 (regression only), and the share of the trees whose
+  // proposal was accepted (row 0 is 0). Kept sample j of a chain is the state after iteration num_burn_in + (j + 1) * thin - 1 (see bart.h).
+  void sigsq_record(double* sigsqs) const;
+  void acceptance_record(double* shares) const;
 
   void split_counts(int* counts) const;        // num_samples x num_features
   void interaction_counts(int* counts) const;  // num_features x num_features, upper triangle
@@ -104,6 +128,21 @@ struct PermutationTest {
 PermutationTest permutation_test(const Table& data, const double* y, const FitOptions& options, const std::vector<int>& columns,
                                  int num_permutations, int num_threads, const ShareDone& progress = nullptr);
 
+// num_models x num_features: the share of every feature among the splits (or, count_trees, among the trees that use it) of models of the data with the
+// options, as R's investigate_var_importance()
+std::vector<double> replicate_inclusion(const Table& data, const double* y, const FitOptions& options, int num_models, bool count_trees,
+                                        int num_threads, const ShareDone& progress = nullptr);
+// num_features x num_features, upper triangle (the rest NaN): the mean and standard deviation over num_models models of how often two features
+// interact, as R's interaction_investigator()
+struct Interactions {
+  std::vector<double> mean, sd;
+};
+Interactions replicate_interactions(const Table& data, const double* y, const FitOptions& options, int num_models, int num_threads,
+                                    const ShareDone& progress = nullptr);
+// num_replicates x num_trees.size(): the RMSE of models with that many trees, on a share held_out of the rows held out at random, or in sample (regression)
+std::vector<double> rmse_by_num_trees(const Table& data, const double* y, const FitOptions& options, const std::vector<int>& num_trees,
+                                      int num_replicates, bool in_sample, double held_out, int num_threads, const ShareDone& progress = nullptr);
+
 // The names of the columns that the trees of a model of this data would split on
 std::vector<std::string> features_of(const Table& data, const FitOptions& options);
 
@@ -113,6 +152,9 @@ struct SelectedVariables {
   std::vector<std::string> features;
   std::vector<double> inclusion;  // the average share of the splits of every feature
   std::vector<int> chosen[3];     // numbers of features, by decreasing inclusion
+  // what a feature's inclusion must exceed to be chosen by each rule (infinite if nothing can be chosen)
+  std::vector<double> local_cutoff, global_se_cutoff;
+  double global_max_cutoff = NaN;
 };
 SelectedVariables select_variables(const Table& data, const double* y, const FitOptions& options, int num_for_average, int num_permutations,
                                    int num_trees, double alpha, int num_threads, const ShareDone& progress = nullptr);

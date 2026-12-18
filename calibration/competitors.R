@@ -316,6 +316,37 @@ model_size_mb <- function(pkg, model) {
   bytes / 2^20
 }
 
+# The model's sizes as files, in MB: model_mb (above, uncompressed in memory), model_file_mb (the file a user gets by the
+# package's documented way of saving, with that way's default compression: saveRDS() of the same object as above, gzip;
+# stochtree's saveBARTModelToJsonFile(), plain JSON) and, for bartMachine 2.x and bartMachineCV, export_mb
+# (bart_machine_export(): the portable model file, without the training data that the R object keeps) and
+# engine_file_mb (below). A size that
+# cannot be measured is left out.
+model_sizes <- function(pkg, model) {
+  out <- c(model_mb = model_size_mb(pkg, model))
+  if (is.null(model)) return(out[is.finite(out)])
+  strip <- function(f) { f[intersect(names(f), c("yhat.train", "yhat.test", "prob.train", "prob.test"))] <- NULL; f }
+  file_mb <- function(write) {
+    tmp <- tempfile()
+    on.exit(unlink(tmp))
+    tryCatch({ write(tmp); file.size(tmp) / 2^20 }, error = function(e) NA_real_)
+  }
+  is_bm <- pkg %in% c("bartMachine", "bartMachineCV") && is.null(model$java_bart_machine)
+  out["model_file_mb"] <- switch(pkg,
+    bartMachine = , bartMachineCV = if (is_bm) file_mb(function(f) saveRDS(model, f)) else NA_real_,
+    BART = file_mb(function(f) saveRDS(lapply(model, strip), f)),
+    dbarts = { invisible(model$fit$state); file_mb(function(f) saveRDS(strip(model), f)) },
+    flexBART = file_mb(function(f) saveRDS(strip(model), f)),
+    stochtree = file_mb(function(f) stochtree::saveBARTModelToJsonFile(model, f)),
+    NA_real_)
+  if (is_bm) out["export_mb"] <- file_mb(function(f) bartMachine::bart_machine_export(model, f))
+  # engine_file_mb: bart_machine_save(), the engine's own model file (the bytes every binding's bart_save() writes),
+  # where the installed bartMachine has it (2.3.0 on)
+  if (is_bm && exists("bart_machine_save", envir = asNamespace("bartMachine"), inherits = FALSE))
+    out["engine_file_mb"] <- file_mb(function(f) getExportedValue("bartMachine", "bart_machine_save")(model, f))
+  out[is.finite(out)]
+}
+
 # Calls one adapter under the time limit, timing it and metering it (meter_start); returns list(result, secs, meter,
 # model_mb) or list(error = message, timed_out). The adapter's fitted model (result$model) is sized after the fit and
 # dropped.
@@ -337,14 +368,14 @@ run_competitor <- function(pkg, X, y, X_test, seed, type, cores) {
       secs, conditionMessage(res)))
     return(list(error = conditionMessage(res), timed_out = timed_out))
   }
-  model_mb <- model_size_mb(pkg, res$model)
+  model_mb <- model_sizes(pkg, res$model)
   res$model <- NULL
   list(result = res, secs = secs, meter = meter, model_mb = model_mb)
 }
 
-# The resource metrics of one fit, suffixed _<key> (NA ones left out)
+# The resource metrics of one fit, suffixed _<key> (NA ones left out); model_mb is model_sizes()'s named vector
 resource_metrics <- function(secs, meter, model_mb, key) {
-  v <- c(secs = secs, cpu = meter$cpu, model_mb = model_mb)
+  v <- c(secs = secs, cpu = meter$cpu, model_mb)
   v <- v[is.finite(v)]
   as.list(setNames(v, paste0(names(v), "_", key)))
 }

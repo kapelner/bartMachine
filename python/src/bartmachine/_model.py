@@ -1,0 +1,638 @@
+from __future__ import annotations
+
+import itertools
+import os
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, NamedTuple, TypedDict, Unpack
+
+import numpy as np
+from numpy.typing import NDArray
+
+from . import _core
+from . import plots as _plots
+from ._data import Table, new_table, response, training_table
+
+Floats = NDArray[np.float64]
+Ints = NDArray[np.int32]
+#: Called now and then with the share of the work that is done. The work stops if it returns False (not None) or raises.
+Progress = Callable[[float], bool | None]
+
+
+class Options(TypedDict, total=False):
+    """The options of a model. An option that is not given, or None, has the engine's default: see :func:`default_options`."""
+
+    num_trees: int | None  #: trees in the sum
+    num_burn_in: int | None  #: first iterations of every chain, which are dropped
+    num_samples: int | None  #: posterior draws that are kept, in all chains together
+    alpha: float | None  #: base of the prior probability that a node is split
+    beta: float | None  #: how fast that probability falls with the depth of the node
+    k: float | None  #: shrinkage of the leaf values: larger is smoother
+    q: float | None  #: quantile of the prior of sigma^2 at which the estimate from the data is put (regression)
+    nu: float | None  #: degrees of freedom of the prior of sigma^2 (regression)
+    mh_prob_steps: Sequence[float] | None  #: how often the sampler tries to grow, prune and change a tree: three weights
+    num_chains: int | None  #: independent chains; 0: one per thread. Set it, with seed, for the same model on every machine
+    thin: int | None  #: keep every thin-th draw of a chain
+    num_cuts: int | None  #: split values from a grid of so many in the range of a column; 0: those of the data
+    dispersed_starts: bool | None  #: start the chains from trees drawn from the prior
+    change_any_node: bool | None  #: the change step may alter any split and not only the lowest ones
+    sample_k: int | bool | None  #: draw the shrinkage along with the trees, k being the start: 1 (True) always, 0 (False) never, -1 (the default) for classification only
+    sparse: bool | None  #: learn which predictors to split on (Linero's sparse Dirichlet prior, the default), for many predictors of which few matter
+    num_warm_start: int | None  #: so many burn-in iterations build every tree anew from its root, to start from good trees
+    factor_orders: int | None  #: split a factor of many levels by so many random orders of its levels; 0: an indicator per level
+    use_missing_data: bool | None  #: let the trees send missing values left or right; without it they are an error
+    missing_indicators: bool | None  #: with use_missing_data, also add a column that says where each column is missing
+    s_sq_y: str | None  #: the estimate for the prior of sigma^2: "mse" of a linear regression, or "var", the variance of y
+    sig_sq_est: float | None  #: that estimate itself, on the scale of y
+    seed: int | None  #: of the random numbers; without it every fit differs
+    cov_prior_vec: Sequence[float] | None  #: a weight per column of the data: how often it is proposed for a split
+    interaction_constraints: Sequence[Sequence[int | str]] | None  #: groups of columns (names or numbers from 0) that may interact
+
+
+def default_options() -> dict[str, Any]:
+    """The options of a model and their defaults, as the engine has them. None: not set."""
+    return _core.default_options()
+
+
+def _threads(num_threads: int | None) -> int:
+    if num_threads is not None:
+        return int(num_threads)
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 1
+
+
+def _column_number(which: int | str, names: Sequence[str], what: str = "column") -> int:
+    if isinstance(which, str):
+        if which not in names:
+            raise ValueError(f'there is no {what} "{which}"')
+        return names.index(which)
+    number = int(which)
+    if not 0 <= number < len(names):
+        raise ValueError(f"there is no {what} number {number}: they are 0, ..., {len(names) - 1}")
+    return number
+
+
+def _options(given: Mapping[str, Any], names: Sequence[str]) -> dict[str, Any]:
+    known = default_options()
+    for name in given:
+        if name not in known:
+            raise TypeError(f"there is no option {name!r}; the options are {', '.join(known)}")
+    out = {name: value for name, value in given.items() if value is not None}
+    for name in ("mh_prob_steps", "cov_prior_vec"):
+        if name in out:
+            out[name] = [float(v) for v in out[name]]
+    if "interaction_constraints" in out:
+        out["interaction_constraints"] = [[_column_number(c, names) for c in group] for group in out["interaction_constraints"]]
+    return out
+
+
+class _Problem:
+    """Training data and settings as the engine takes them"""
+
+    def __init__(self, X: Any, y: Any, classification: bool | None, positive_class: Any, options: Mapping[str, Any]) -> None:
+        self.table: Table
+        self.table, rows = training_table(X)
+        self.y, self.classes = response(y, classification, positive_class)
+        if len(self.y) != rows:
+            raise ValueError(f"the data have {rows} rows and the response {len(self.y)} values")
+        self.names = [c[0] for c in self.table]
+        self.options = _options(options, self.names)
+
+    @property
+    def args(self) -> tuple[Table, Floats, bool, dict[str, Any]]:
+        return self.table, self.y, self.classes is not None, self.options
+
+
+class Convergence(NamedTuple):
+    """Of the draws of sigma^2 or, for classification, of the number of leaves. NaN where they cannot be computed."""
+
+    rhat: float  #: split R-hat, which is close to 1 (below 1.01, or at least 1.05) if the chains agree
+    ess_bulk: float  #: effective number of independent draws, for means
+    ess_tail: float  #: the same for the ends of intervals
+
+
+class BartMachine:
+    """A fitted model, made by :func:`fit`, :func:`load` or :func:`from_bytes`.
+
+    It cannot be changed and can be used by several threads at once. New data, ``X`` in the methods, are a DataFrame or a dict with the columns of
+    the training data by name, in any order, or a matrix with the same columns in the same order. Models can be pickled and copied."""
+
+    def __init__(self, core: _core.BartModel, classes: Sequence[Any] | None = None) -> None:
+        if classes is not None:
+            if not core.classification:
+                raise ValueError("a regression has no classes")
+            if len(classes) != 2 or classes[0] == classes[1]:
+                raise ValueError("classes must be two different labels")
+        self._core = core
+        self._classes: tuple[Any, Any] | None = None if classes is None else (classes[0], classes[1])
+
+    def __repr__(self) -> str:
+        kind = "classification" if self.classification else "regression"
+        return f"<bartmachine.BartMachine: {kind}, {self.num_trees} trees, {self.num_samples} draws, {len(self.features)} features>"
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return from_bytes, (self.to_bytes(), self._classes)
+
+    # ---- What is in it
+
+    @property
+    def classification(self) -> bool:
+        return self._core.classification
+
+    @property
+    def classes(self) -> tuple[Any, Any] | None:
+        """The labels of the two classes; :meth:`predict` gives the probability of the second. None for a regression, and for a model that was
+        loaded without them."""
+        return self._classes
+
+    @property
+    def num_trees(self) -> int:
+        return self._core.num_trees
+
+    @property
+    def num_samples(self) -> int:
+        """The number of posterior draws."""
+        return self._core.num_samples
+
+    @property
+    def columns(self) -> dict[str, list[str] | None]:
+        """The columns of the training data: the levels of a factor, None for numbers."""
+        return dict(self._core.columns)
+
+    @property
+    def features(self) -> list[str]:
+        """What the trees split on: the numeric columns, an indicator ``<column>_<level>`` per level of each factor and, with
+        ``missing_indicators``, ``M_<feature>`` for those with missing values."""
+        return self._core.features
+
+    @property
+    def sigsqs(self) -> Floats:
+        """The draws of sigma^2, the variance of the errors (regression; empty for classification)."""
+        return self._core.sigsqs
+
+    def split_counts(self) -> Ints:
+        """The number of splits on each feature in each draw: ``num_samples`` x features."""
+        return self._core.split_counts()
+
+    def inclusion_proportions(self) -> dict[str, float]:
+        """The share of all splits that are on each feature, a measure of its importance."""
+        counts = self._core.split_counts().sum(axis=0, dtype=np.float64)
+        with np.errstate(invalid="ignore"):  # NaN if no tree has a split
+            return dict(zip(self.features, (counts / counts.sum()).tolist()))
+
+    def interaction_counts(self) -> Ints:
+        """How many trees split on one feature below a split on the other: features x features, upper triangle."""
+        return self._core.interaction_counts()
+
+    def convergence(self) -> Convergence:
+        """Whether the chains agree and how many independent draws they are worth."""
+        return Convergence(*self._core.convergence())
+
+    def tree_depths(self) -> Ints:
+        """The depth of the deepest leaf of every tree: ``num_samples`` x ``num_trees``."""
+        return self._core.tree_shapes()[0]
+
+    def tree_num_nodes(self) -> Ints:
+        """The number of nodes of every tree: ``num_samples`` x ``num_trees``."""
+        return self._core.tree_shapes()[1]
+
+    @property
+    def num_iterations(self) -> int:
+        """The iterations of each chain, the burn-in included, if the model has the record of its sampler; 0 for a model that was loaded."""
+        return self._core.num_iterations
+
+    @property
+    def num_chains(self) -> int:
+        return self._core.num_chains
+
+    @property
+    def num_burn_in(self) -> int:
+        return self._core.num_burn_in
+
+    @property
+    def thin(self) -> int:
+        return self._core.thin
+
+    def sigsq_record(self) -> Floats:
+        """sigma^2 after every iteration of every chain, the burn-in included: (``num_iterations`` + 1) x chains, the first row being the start.
+        Empty for a classification and for a model that was loaded."""
+        return self._core.sigsq_record()
+
+    def acceptance_record(self) -> Floats:
+        """The share of the trees whose proposal was accepted, by iteration and chain, as :meth:`sigsq_record`."""
+        return self._core.acceptance_record()
+
+    # ---- Plots with matplotlib; :mod:`bartmachine.plots` has the same figures without it
+
+    def plot_error_assumptions(self, X: Any, y: Any, *, against: str = "fitted", num_threads: int | None = None) -> Any:
+        """Draws :func:`bartmachine.plots.error_assumptions` and returns the matplotlib figure."""
+        return _plots.error_assumptions(self, X, y, against=against, num_threads=num_threads).draw()
+
+    def plot_convergence_diagnostics(self, plots: Sequence[str] = ("sigsqs", "mh_acceptance", "num_nodes", "tree_depths")) -> Any:
+        """Draws :func:`bartmachine.plots.convergence_diagnostics` and returns the matplotlib figure."""
+        return _plots.convergence_diagnostics(self, plots).draw()
+
+    def plot_y_vs_yhat(
+        self, X: Any, y: Any, *, intervals: str | None = None, coverage: float = 0.95, in_sample: bool = True, ax: Any = None,
+        num_threads: int | None = None,
+    ) -> Any:
+        """Draws :func:`bartmachine.plots.y_vs_yhat` and returns the matplotlib figure."""
+        return _plots.y_vs_yhat(self, X, y, intervals=intervals, coverage=coverage, in_sample=in_sample, num_threads=num_threads).draw(ax)
+
+    def plot_sigsqs_histogram(self, *, coverage: float = 0.95, sigma: bool = False, ax: Any = None) -> Any:
+        """Draws :func:`bartmachine.plots.sigsqs_histogram` and returns the matplotlib figure."""
+        return _plots.sigsqs_histogram(self, coverage=coverage, sigma=sigma).draw(ax)
+
+    def plot_partial_dependence(
+        self, X: Any, feature: int | str, values: Sequence[float] | Floats, *, coverage: float = 0.95, ax: Any = None, num_threads: int | None = None
+    ) -> Any:
+        """Draws :func:`bartmachine.plots.partial_dependence` and returns the matplotlib figure."""
+        return _plots.partial_dependence(self, X, feature, values, coverage=coverage, num_threads=num_threads).draw(ax)
+
+    # ---- Predictions
+
+    def _table(self, X: Any) -> tuple[Table, int]:
+        return new_table(X, self._core.columns)
+
+    def predict(self, X: Any, *, num_threads: int | None = None) -> Floats:
+        """The posterior mean at each row: of the response or, for classification, of the probability of ``classes[1]``."""
+        return self._core.predict(*self._table(X), _threads(num_threads))
+
+    def predict_class(self, X: Any, *, threshold: float = 0.5, num_threads: int | None = None) -> NDArray[Any]:
+        """The label of each row: ``classes[1]`` where its probability is above the threshold."""
+        if not self.classification:
+            raise ValueError("the model is a regression")
+        if self._classes is None:
+            raise ValueError("the model was loaded without the labels of its classes: give them to load() or from_bytes()")
+        labels: NDArray[Any] = np.array(self._classes)[(self.predict(X, num_threads=num_threads) > threshold).astype(int)]
+        return labels
+
+    def posterior(self, X: Any, *, num_threads: int | None = None) -> Floats:
+        """Every posterior draw of f, or of the probability: rows x ``num_samples``."""
+        return self._core.posterior(*self._table(X), _threads(num_threads))
+
+    def credible_intervals(self, X: Any, *, coverage: float = 0.95, num_threads: int | None = None) -> Floats:
+        """The ends of central intervals for f, or for the probability: rows x 2."""
+        return self._core.credible_intervals(*self._table(X), coverage, _threads(num_threads))
+
+    def prediction_intervals(self, X: Any, *, coverage: float = 0.95, draws_per_row: int = 0, num_threads: int | None = None) -> Floats:
+        """The ends of central intervals for a new response at each row: rows x 2 (regression). They are the exact quantiles of the posterior
+        predictive distribution or, with ``draws_per_row``, those of so many simulated responses."""
+        return self._core.prediction_intervals(*self._table(X), coverage, draws_per_row, _threads(num_threads))
+
+    def partial_dependence(self, X: Any, feature: int | str, values: Sequence[float] | Floats, *, num_threads: int | None = None) -> Floats:
+        """The average prediction over the rows of X if the feature (a name or number of :attr:`features`) had each of the values in all of them:
+        values x ``num_samples``, so that quantiles over a row give an interval. For classification on the probit scale."""
+        number = _column_number(feature, self.features, "feature")
+        return self._core.partial_dependence(*self._table(X), number, [float(v) for v in values], _threads(num_threads))
+
+    # ---- Files
+
+    def to_bytes(self, version: int = 2) -> bytes:
+        """The model in the engine's format, which its versions for all languages read. It has neither the training data nor the labels of
+        the classes.
+
+        :param version: of the format: 2 (the default) has compact trees; 1 is the layout of bartMachine 2.2, for programs that read only
+            that. Every version of this package reads both."""
+        return self._core.serialize(int(version))
+
+    def save(self, path: str | os.PathLike[str], version: int = 2) -> None:
+        """Writes :meth:`to_bytes` (of that version) to a file. Note the labels of the classes, which the file does not hold, and give them to
+        :func:`load`; pickle keeps them."""
+        Path(path).write_bytes(self.to_bytes(version))
+
+
+def from_bytes(data: bytes, classes: Sequence[Any] | None = None) -> Any:
+    """A model from the bytes of a model file, of any kind: a :class:`BartMachine` for a regression or classification (version 1 or 2 of the
+    format), a :class:`MulticlassModel` for three or more classes, else the class of its kind (:class:`CausalModel`, :class:`SurvivalModel`,
+    :class:`RecurrentModel`, :class:`HurdleModel`).
+    classes: the two labels of a classification, the one whose probability is predicted last."""
+    from ._multiclass import MulticlassModel, is_multiclass_kind
+    from ._wrappers import _wrapper_from_bytes, is_wrapper_kind
+
+    if is_multiclass_kind(data):
+        if classes is not None:
+            raise ValueError("a multiclass model holds the labels of its classes")
+        return MulticlassModel.from_bytes(data)
+    if is_wrapper_kind(data):
+        if classes is not None:
+            raise ValueError("only a classification has classes")
+        return _wrapper_from_bytes(data)
+    return BartMachine(_core.BartModel.deserialize(data), classes)
+
+
+def load(path: str | os.PathLike[str], classes: Sequence[Any] | None = None) -> Any:
+    """A model from a file that :meth:`BartMachine.save` (or the ``save`` of a model of another kind), this engine in another language or
+    R's ``bart_machine_save()`` wrote, of any kind, as :func:`from_bytes`. classes: as in :func:`from_bytes`."""
+    return from_bytes(Path(path).read_bytes(), classes)
+
+
+def fit(
+    X: Any,
+    y: Any,
+    *,
+    classification: bool | None = None,
+    positive_class: Any = None,
+    num_threads: int | None = None,
+    progress: Progress | None = None,
+    **options: Unpack[Options],
+) -> Any:
+    """Fits a BART model: a :class:`BartMachine` or, if y has more than two classes, a :class:`MulticlassModel` (as :func:`fit_multiclass`, whose
+    options it then takes too).
+
+    :param X: the predictors: a numeric matrix, whose columns are then called x1, x2, ..., a pandas DataFrame, or a dict of columns. Columns of
+        texts and categoricals are factors. NaN, None and pandas's NA are missing values, which need ``use_missing_data=True``.
+    :param y: the response: numbers for a regression; texts, booleans or a categorical with two values for a classification.
+    :param classification: whether numbers in y are classes. By default the type of y decides.
+    :param positive_class: the class whose probability is predicted. By default the second of the two in sorted order.
+    :param num_threads: by default as many as there are processors.
+    :param progress: called now and then with the share of the work that is done; if it returns False, :class:`Interrupted` is raised.
+    :param options: see :class:`Options`.
+
+    Ctrl+C stops the fit, as every long call of this package, with KeyboardInterrupt. The same data, options, ``seed`` and ``num_chains`` give the same model
+    on every machine and for any number of threads."""
+    from ._multiclass import MULTICLASS_OPTIONS, fit_multiclass, is_multiclass
+
+    given: dict[str, Any] = dict(options)
+    if is_multiclass(y, classification, positive_class):
+        return fit_multiclass(X, y, num_threads=num_threads, progress=progress, **given)
+    for name in MULTICLASS_OPTIONS:
+        if given.get(name) is not None:
+            raise TypeError(f"{name} is an option of models of three or more classes, and y has fewer")
+        given.pop(name, None)
+    problem = _Problem(X, y, classification, positive_class, given)
+    return BartMachine(_core.BartModel.fit(*problem.args, _threads(num_threads), progress), problem.classes)
+
+
+@dataclass(frozen=True)
+class CrossValidation:
+    points: list[dict[str, float]]  #: the combinations of hyperparameters
+    predictions: Floats  #: rows x points: the predictions of models that did not see the row
+
+
+def cross_validate(
+    X: Any,
+    y: Any,
+    grid: Mapping[str, Sequence[float]] | Sequence[Mapping[str, float]] | None = None,
+    *,
+    num_folds: int = 5,
+    folds: Sequence[int] | NDArray[Any] | None = None,
+    classification: bool | None = None,
+    positive_class: Any = None,
+    num_threads: int | None = None,
+    progress: Progress | None = None,
+    **options: Unpack[Options],
+) -> CrossValidation:
+    """Out-of-fold predictions for every combination of values of hyperparameters, for a comparison by any loss.
+
+    :param grid: lists of values for any of ``k``, ``q``, ``nu``, ``alpha`` and ``num_trees``, whose every combination is a point (the first
+        name varies slowest), or a list of points, each a dict of such values (e.g. to pair ``nu`` and ``q``, as R's ``nu_q_cvs``); the others are as
+        in the options.
+    :param folds: the fold, 1, ..., ``num_folds``, of every row; by default at random."""
+    problem = _Problem(X, y, classification, positive_class, options)
+    points: list[dict[str, float]]
+    if grid is None or isinstance(grid, Mapping):
+        given = dict(grid or {})
+        points = [dict(zip(given, values)) for values in itertools.product(*given.values())]
+        names = list(given)
+    else:
+        points = [dict(point) for point in grid]
+        if not points:
+            raise ValueError("the grid has no points")
+        names = list(points[0])
+        for point in points:
+            if set(point) != set(names):
+                raise ValueError("every point of the grid must have the same names")
+    for name in names:
+        if name not in ("k", "q", "nu", "alpha", "num_trees"):
+            raise ValueError(f"{name!r} cannot be in the grid: it can have k, q, nu, alpha and num_trees")
+    columns = {name: [p[name] for p in points] for name in names}
+    fold = [] if folds is None else [int(f) for f in folds]
+    if folds is not None and not fold:
+        raise ValueError("folds is empty")
+    predictions = _core.cross_validate(*problem.args, columns, len(points), fold, num_folds, _threads(num_threads), progress)
+    return CrossValidation(points, predictions)
+
+
+@dataclass(frozen=True)
+class PermutationTest:
+    fit: float  #: of the model to its training data: the pseudo R^2 or, for classification, the share misclassified
+    permuted_fits: Floats  #: of the models of permuted data
+    p_value: float  #: (b + 1) / (number of permutations + 1), where b of them fit at least as well
+    classification: bool = False
+    num_rows: int = 0  #: of the data
+    columns: tuple[str, ...] = ()  #: the columns that were tested; none: all, by permuting the response
+
+    def figure(self, title: str | None = None) -> _plots.Figure:
+        """The fits of the permuted models and that of the model (R: ``cov_importance_test``)."""
+        if title is None:
+            title = "bartMachine omnibus test for covariate importance" if not self.columns else "bartMachine test for importance of covariate(s)"
+        fits = self.permuted_fits.tolist()
+        return _plots.Figure([_core.figure_permutation_test(self.fit, fits, self.p_value, self.classification, self.num_rows, title)])
+
+    def plot(self, ax: Any = None, title: str | None = None) -> Any:
+        """Draws :meth:`figure` with matplotlib and returns its figure."""
+        return self.figure(title).draw(ax)
+
+
+def permutation_test(
+    X: Any,
+    y: Any,
+    columns: Sequence[int | str] | int | str | None = None,
+    *,
+    num_permutations: int = 100,
+    classification: bool | None = None,
+    positive_class: Any = None,
+    num_threads: int | None = None,
+    progress: Progress | None = None,
+    **options: Unpack[Options],
+) -> PermutationTest:
+    """Tests whether columns of the data matter for the response, given the others: their rows are permuted together. Without columns the response
+    is permuted, which tests all of them."""
+    problem = _Problem(X, y, classification, positive_class, options)
+    which = [] if columns is None else [columns] if isinstance(columns, (int, str, np.integer)) else list(columns)
+    if columns is not None and not which:
+        raise ValueError("columns is empty: leave it out to test all columns")
+    numbers = [_column_number(c, problem.names) for c in which]
+    result = _core.permutation_test(*problem.args, numbers, num_permutations, _threads(num_threads), progress)
+    return PermutationTest(*result, problem.classes is not None, len(problem.y), tuple(problem.names[j] for j in numbers))
+
+
+@dataclass(frozen=True)
+class SelectedVariables:
+    inclusion_proportions: dict[str, float]  #: the average share of the splits on every feature
+    local: list[str]  #: the features chosen by the local rule, the least strict one
+    global_max: list[str]  #: by the global max rule, the strictest
+    global_se: list[str]  #: by the global SE rule
+    local_cutoffs: dict[str, float]  #: what the share of each feature must exceed to be chosen by the local rule
+    global_max_cutoff: float  #: the same for all features, by the global max rule
+    global_se_cutoffs: dict[str, float]  #: and of each feature by the global SE rule
+
+    def figure(self, num_plot: int | None = None) -> _plots.Figure:
+        """The shares of the features with what they must exceed, by the local and by the global rules (R: ``var_selection_by_permute``).
+        num_plot: only so many of the features with the largest shares."""
+        features = list(self.inclusion_proportions)
+        chosen = [[features.index(name) for name in rule] for rule in (self.local, self.global_max, self.global_se)]
+        return _plots.Figure([
+            _core.figure_variable_selection(
+                features, list(self.inclusion_proportions.values()), chosen[0], chosen[1], chosen[2], list(self.local_cutoffs.values()), self.global_max_cutoff,
+                list(self.global_se_cutoffs.values()), len(features) if num_plot is None else num_plot,
+            )
+        ])
+
+    def plot(self, num_plot: int | None = None) -> Any:
+        """Draws :meth:`figure` with matplotlib and returns its figure."""
+        return self.figure(num_plot).draw()
+
+
+def select_variables(
+    X: Any,
+    y: Any,
+    *,
+    num_replicates: int = 10,
+    num_permutations: int = 100,
+    num_trees: int = 20,
+    alpha: float = 0.05,
+    classification: bool | None = None,
+    positive_class: Any = None,
+    num_threads: int | None = None,
+    progress: Progress | None = None,
+    options: Options | None = None,
+) -> SelectedVariables:
+    """Chooses the features that are split on more often than if the response had nothing to do with them (Bleich et al. 2014).
+
+    Here ``num_trees`` and ``alpha`` belong to the selection: few trees make the features compete, and ``alpha`` is its level, which needs at least
+    1 / alpha - 1 permutations. The options of the models are therefore given together, as a dict."""
+    problem = _Problem(X, y, classification, positive_class, options or {})
+    features, inclusion, local, global_max, global_se, local_cutoff, global_max_cutoff, global_se_cutoff = _core.select_variables(
+        *problem.args, num_replicates, num_permutations, num_trees, alpha, _threads(num_threads), progress
+    )
+    names = [[features[j] for j in rule] for rule in (local, global_max, global_se)]
+    return SelectedVariables(
+        dict(zip(features, inclusion.tolist())), names[0], names[1], names[2], dict(zip(features, local_cutoff.tolist())), global_max_cutoff,
+        dict(zip(features, global_se_cutoff.tolist())),
+    )
+
+
+@dataclass(frozen=True)
+class VarImportance:
+    features: list[str]
+    proportions: Floats  #: models x features: the share of each feature in every model
+
+    @property
+    def mean(self) -> dict[str, float]:
+        """The average share of each feature."""
+        return dict(zip(self.features, self.proportions.mean(axis=0).tolist()))
+
+    @property
+    def sd(self) -> dict[str, float]:
+        """The standard deviation of the shares between the models."""
+        return dict(zip(self.features, self.proportions.std(axis=0, ddof=1).tolist()))
+
+    def figure(self, num_plot: int | None = None) -> _plots.Figure:
+        """The average shares with their standard errors, largest first (R: ``investigate_var_importance``)."""
+        count = len(self.features) if num_plot is None else num_plot
+        return _plots.Figure([
+            _core.figure_var_importance(self.features, list(self.mean.values()), list(self.sd.values()), len(self.proportions), count)
+        ])
+
+    def plot(self, ax: Any = None, num_plot: int | None = None) -> Any:
+        """Draws :meth:`figure` with matplotlib and returns its figure."""
+        return self.figure(num_plot).draw(ax)
+
+
+def var_importance(
+    X: Any,
+    y: Any,
+    *,
+    num_replicates: int = 5,
+    count_trees: bool = False,
+    classification: bool | None = None,
+    positive_class: Any = None,
+    num_threads: int | None = None,
+    progress: Progress | None = None,
+    **options: Unpack[Options],
+) -> VarImportance:
+    """How much of the splits each feature gets, in several models of the data (R: ``investigate_var_importance``).
+
+    :param count_trees: count the trees that use a feature and not its splits.
+    :param options: as in :func:`fit`, but ``num_trees`` is 20 by default here: few trees make the features compete for the splits."""
+    problem = _Problem(X, y, classification, positive_class, {"num_trees": 20, **options})
+    if num_replicates < 2:
+        raise ValueError("num_replicates must be at least 2")
+    return VarImportance(*_core.replicate_inclusion(*problem.args, num_replicates, count_trees, _threads(num_threads), progress))
+
+
+@dataclass(frozen=True)
+class Interactions:
+    features: list[str]
+    mean: Floats  #: features x features, upper triangle (the rest NaN): how often two features interact, on average over the models
+    sd: Floats  #: the standard deviation between the models
+    num_replicates: int
+
+    def figure(self, num_plot: int = 50) -> _plots.Figure:
+        """The pairs that interact most, with their standard errors (R: ``interaction_investigator``)."""
+        mean, sd = self.mean.ravel(order="F").tolist(), self.sd.ravel(order="F").tolist()
+        return _plots.Figure([_core.figure_interactions(self.features, mean, sd, self.num_replicates, num_plot)])
+
+    def plot(self, ax: Any = None, num_plot: int = 50) -> Any:
+        """Draws :meth:`figure` with matplotlib and returns its figure."""
+        return self.figure(num_plot).draw(ax)
+
+
+def interactions(
+    X: Any,
+    y: Any,
+    *,
+    num_replicates: int = 5,
+    classification: bool | None = None,
+    positive_class: Any = None,
+    num_threads: int | None = None,
+    progress: Progress | None = None,
+    **options: Unpack[Options],
+) -> Interactions:
+    """How often pairs of features are split on in the same tree, one below the other, in several models of the data (R:
+    ``interaction_investigator``). ``num_trees`` is 20 by default here."""
+    problem = _Problem(X, y, classification, positive_class, {"num_trees": 20, **options})
+    if num_replicates < 2:
+        raise ValueError("num_replicates must be at least 2")
+    return Interactions(*_core.replicate_interactions(*problem.args, num_replicates, _threads(num_threads), progress), num_replicates)
+
+
+@dataclass(frozen=True)
+class RmseByNumTrees:
+    num_trees: list[int]
+    rmses: Floats  #: replicates x numbers of trees
+    in_sample: bool
+
+    def figure(self) -> _plots.Figure:
+        """The average RMSE with its spread for every number of trees (R: ``rmse_by_num_trees``)."""
+        return _plots.Figure([_core.figure_rmse_by_num_trees(self.num_trees, self.rmses.ravel(order="F").tolist(), len(self.rmses), self.in_sample)])
+
+    def plot(self, ax: Any = None) -> Any:
+        """Draws :meth:`figure` with matplotlib and returns its figure."""
+        return self.figure().draw(ax)
+
+
+def rmse_by_num_trees(
+    X: Any,
+    y: Any,
+    sizes: Sequence[int] = (5, 10, 20, 30, 40, 50, 100, 150, 200),
+    *,
+    num_replicates: int = 4,
+    in_sample: bool = False,
+    holdout_share: float = 0.3,
+    num_threads: int | None = None,
+    progress: Progress | None = None,
+    **options: Unpack[Options],
+) -> RmseByNumTrees:
+    """The error of regressions with each of several numbers of trees (``sizes``), on rows that are held out at random or, with ``in_sample``, on
+    the training data (R: ``rmse_by_num_trees``)."""
+    if options.get("num_trees") is not None:
+        raise ValueError("the numbers of trees are given as sizes, not as the option num_trees")
+    problem = _Problem(X, y, False, None, options)
+    counts = [int(m) for m in sizes]
+    rmses = _core.rmse_by_num_trees(problem.table, problem.y, problem.options, counts, num_replicates, in_sample, holdout_share, _threads(num_threads), progress)
+    return RmseByNumTrees(counts, rmses, in_sample)

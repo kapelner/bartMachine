@@ -1,0 +1,88 @@
+# BartMachine for Swift
+
+Bayesian Additive Regression Trees (BART) for regression and classification: predictions with credible and prediction intervals, missing values
+handled inside the trees, variable importance and selection, cross-validation, partial dependence and plots. The computation is done by the C++
+engine of the R package [bartMachine](https://github.com/kapelner/bartMachine), which Swift calls through its C interface, so the results are
+the same, to the last bit, as in R and every other language the engine has a package for.
+
+```swift
+import BartMachine
+
+var x = DataTable()
+try x.append("age", numbers: age)
+try x.append("region", factor: region)
+var options = BartOptions()
+options.numChains = 4
+options.seed = 1
+let model = try await BartModel.fitAsync(x, .numeric(y), options: options)
+let mean = try model.predict(newData)
+let future = try model.predictionIntervals(newData, coverage: 0.95)
+try model.write(to: URL(fileURLWithPath: "model.bart"))
+```
+
+## Causal effects, survival, competing risks, recurrent events, hurdle models, three or more classes
+
+`WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
+`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`; their results are `Results`, arrays by R's names. A
+response of three or more classes makes a `MulticlassModel` (`Bart.fit` or `MulticlassModel.fit`), as in R's `bartMachine()`. The files they
+save are read by R and every other package, and `Bart.load(contentsOf:)` reads a file of any kind.
+
+```swift
+let causal = try WrapperModel.fitCausal(x, treatment: treatment, y: y, options: options)
+let estimates = try causal.summary().matrix("estimates")   // ATE, ATT, ATC by mean, sd, lower, upper
+let cate = try causal.causalEffects(newData).vector("cate_mean")
+try causal.write(to: URL(fileURLWithPath: "causal.bart"))
+if case .wrapper(let loaded) = try Bart.load(contentsOf: URL(fileURLWithPath: "causal.bart")) {
+    print(loaded.kind.label)                                // causal
+}
+```
+
+- [The vignette](Sources/BartMachine/BartMachine.docc/Vignette.md), an article of the DocC documentation: the counterpart of the R package's
+  vignette, every example of R's article with the same data, seeds and numbers, in Swift; its formulas are in [docs/theory.md](docs/theory.md)
+  (`python3 Scripts/run_vignette.py` runs it and compares its numbers with R's).
+- [The guide](Sources/BartMachine/BartMachine.docc/Guide.md), an article of the DocC documentation: a worked regression, classification,
+  missing values, variable selection, cross-validation, partial dependence, plots, saving models, the models built on the fits, three or more classes, threads and cancellation.
+- The API documentation: `docc convert Sources/BartMachine/BartMachine.docc ...` (see TESTED.md for the command that was run).
+- [TESTED.md](TESTED.md): what was tested, where, and what was not.
+
+## Adding it to a package
+
+```swift
+dependencies: [.package(url: "https://github.com/kapelner/bartMachine-swift.git", from: "0.1.0")],
+targets: [.target(name: "MyTarget", dependencies: [.product(name: "BartMachine", package: "bartMachine-swift")])]
+```
+
+That repository does not exist yet: the Swift package manager needs `Package.swift` at the root of a repository, and this folder is a part of
+the repository of bartMachine. Until the package has a repository of its own, use it by path (`.package(path: "…/bartMachine/swift")`).
+
+## The engine: two ways
+
+The package builds in one of two ways, chosen by what is on disk when `Package.swift` is read:
+
+| | The engine's sources are in `Sources/CBartEngine` | They are not |
+|---|---|---|
+| What is built | the engine, as a C++ target of the package | nothing: the package links the library `libbart` of the machine |
+| Needs | a C++17 compiler, which every Swift toolchain has | `libbart` built with CMake (`../bindings/c`), and `swift build -Xlinker -L<its directory>`; at run time the library must be found (`LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, or installed) |
+| Threads | **one**: the package manager cannot ask for OpenMP, so `threads` has no effect | as many as given |
+| For | apps, also on iOS; releases of the package have the sources | servers and command-line tools that want the speed |
+
+`python3 ../bindings/vendor.py Sources/CBartEngine` copies the sources in the repository of bartMachine (the folder is git-ignored there).
+Results do not depend on the way: the same seed gives the same model for any number of threads.
+
+Because the package links the engine when it is built, the environment variable `BARTMACHINE_LIBRARY`, which the packages for other languages
+read at run time, has no meaning here.
+
+## Notes
+
+- `BartModel` is a class whose memory is freed with it; it can be used by several threads and tasks at once (`Sendable`).
+- Functions throw `BartError` with the engine's message. A cancelled `fitAsync` throws `CancellationError`.
+- A synchronous call is stopped by a `StopFlag` (which another thread raises) or by its progress function returning `false`.
+- A file of a model does not hold the names of the classes of a classification model, nor the record of the sampler; see the guide.
+- `BartImage.cgImage` exists on Apple platforms only (`#if canImport(CoreGraphics)`).
+
+## License and citation
+
+MIT, as bartMachine. The engine contains code of Eigen (MPL 2.0) and Boost (BSL 1.0); see `THIRD_PARTY`.
+
+Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
+70(4), 1-40. [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)

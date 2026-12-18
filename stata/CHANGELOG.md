@@ -1,0 +1,34 @@
+# Changes of bartmachine for Stata
+
+## Unreleased
+
+- `interactionconstraints()` of the models built on the fits may name the columns that a model adds (`treatment`, `propensity_score`, `time`);
+  `e(num_treated)`; `predict ..., rmst horizon(#)` (and with `credible`) for the restricted mean survival time up to a horizon.
+
+- Three or more classes: `bartmachine` with `classification` and a response of three or more values fits a multiclass model (as R's
+  `bartMachine()`), with `method()`, `classorder()` and `referenceclass()`; the value labels of the response, where it has them, are the classes.
+  `predict` makes a variable per class (`pr`) or the most probable class (`class`). e(num_classes), e(classes), e(method).
+- `bartmachine_causal`, `bartmachine_survival`, `bartmachine_competing_risks` and `bartmachine_hurdle`, the models built on the fits of
+  bartMachine 2.3.0, with `predict`, `bartmachine_save`, `bartmachine_use` and `bartmachine_drop`. R's recurrent-event model is not offered.
+- `predict` takes as many new variables as a multiclass model has classes; the labels of new variables come back in one macro.
+- `sparse` is on by default (engine 2.3.0; `nosparse` turns it off); `samplek` and `nosamplek` set sample_k to 1 and 0 (by default the engine
+  draws it for classification only).
+
+## 0.1.0-beta
+
+The first release, as a beta from GitHub only: **the package has not yet been run in Stata** (see `TESTED.md`). Reports of what fails and what
+works are welcome at https://github.com/kapelner/bartMachine/issues.
+
+- `bartmachine`: regression and classification with every option of the engine, factors from `i.` terms and string variables, missing values
+  with `usemissing`.
+- `predict`: posterior means and probabilities, classes, credible and prediction intervals, posterior draws.
+- `bartmachine_importance`, `bartmachine_interactions`, `bartmachine_pd`, `bartmachine_select`, `bartmachine_permtest`, `bartmachine_cv`,
+  `bartmachine_rmse`.
+- `bartmachine_graph`: the ten figures of the R package as Stata graphs.
+- `bartmachine_save` and `bartmachine_use`: model files that every language of bartMachine reads; `bartmachine_draws`; `bartmachine_drop`.
+- Help files for every command and `bartmachine_example.do`.
+- The vignette of R's package in Stata: `bartmachine_vignette.do` and `help bartmachine_vignette`, with the outputs of its commands through the
+  Python layer (not run in Stata), and the theory in `bartmachine_vignette_theory.md`. `stata/tests/vignette_run.py` runs it and compares its
+  numbers with R's.
+- `bartmachine_cv`: `nuqgrid()`, pairs of nu and q as R's `nu_q_cvs`, and `loss(brier|log|misclassification)` for classifications; the losses
+  are shown with 7 significant digits.

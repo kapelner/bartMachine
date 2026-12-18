@@ -1,0 +1,700 @@
+# The models built on the existing fits (bartMachine 2.3.0): causal effects, survival, competing risks, recurrent events and hurdle models, as R's
+# bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(), bart_machine_recurrent() and bart_machine_hurdle().
+
+# bart_wrapper_options of bart.h. The test compares its size with the library's.
+struct CWrapperOptions
+    size::Csize_t
+    coverage::Cdouble
+    added_weights::Ptr{Cdouble}
+    num_added_weights::Int32
+    binary::Int32
+    propensity::Int32
+    propensity_scores::Ptr{Cdouble}
+    overlap_chisq::Int32
+    overlap_cut::Cdouble
+    exclude_flagged::Int32
+    event_level::Ptr{UInt8}
+    num_time_points::Int32
+    log_transform::Int32
+end
+
+function c_wrapper_defaults()
+    w = Ref{CWrapperOptions}()
+    ccall(sym(:bart_wrapper_options_default), Cvoid, (Ref{CWrapperOptions}, Csize_t), w, sizeof(CWrapperOptions))
+    return w[]
+end
+
+const KINDS = Dict(1 => :regression, 2 => :classification, 10 => :causal, 11 => :survival, 12 => :competing_risks, 13 => :recurrent, 14 => :hurdle)
+const PROPENSITY = Dict(0 => :none, 1 => :estimated, 2 => :given)
+
+"""
+    default_wrapper_options()
+
+The options of the models built on the fits, besides those of [`default_options`](@ref), with the engine's defaults. The functions that build these
+models take both as keywords.
+
+| | |
+|---|---|
+| `coverage` | of the intervals computed at fitting time (R's `conf_level`) |
+| `added_weights` | `nothing`, or a prior weight per column the model adds (needs `cov_prior_vec`): causal `treatment` and, with a propensity score, `propensity_score`; survival and competing risks `time`; recurrent `time`, `num_previous`, `time_since`; hurdle none. `interaction_constraints` may name these columns too. |
+| `binary` | causal: the response is 0/1 and the effects are differences of probabilities |
+| `propensity` | causal: `:estimated` (a model of the treatment), `:none`, or `:given` with `propensity_scores`, one per row |
+| `overlap_rule`, `overlap_cut` | causal: `:sd` or `:chisq`, and its cut (`nothing`: 1 for `:sd`, 0.05 for `:chisq`) |
+| `exclude_flagged` | causal: leave the rows without overlap out of the average effects |
+| `event_level` | causal: for display, the level of a binary response coded 1 (`nothing`: none) |
+| `num_time_points` | survival, competing risks, recurrent events: the times of the grid; 0: every distinct time |
+| `log_transform` | hurdle: the positive part on the log scale |
+"""
+function default_wrapper_options()
+    w = c_wrapper_defaults()
+    return (;
+        coverage = w.coverage, added_weights = nothing, binary = w.binary != 0, propensity = PROPENSITY[Int(w.propensity)],
+        propensity_scores = nothing, overlap_rule = w.overlap_chisq != 0 ? :chisq : :sd, overlap_cut = isnan(w.overlap_cut) ? nothing : w.overlap_cut,
+        exclude_flagged = w.exclude_flagged != 0, event_level = nothing, num_time_points = Int(w.num_time_points), log_transform = w.log_transform != 0,
+    )
+end
+
+# The keywords split into the options of the forests and those of the model
+function split_options(changes)
+    defaults, wrapper = default_options(), default_wrapper_options()
+    for name in keys(changes)
+        haskey(defaults, name) || haskey(wrapper, name) ||
+            throw(ArgumentError("there is no option $name; see default_options() and default_wrapper_options()"))
+    end
+    pick(d) = merge(d, (; (k => v for (k, v) in pairs(changes) if haskey(d, k))...))
+    return pick(defaults), pick(wrapper)
+end
+
+"Calls `f(wrapper_options)` with the options of C."
+function with_wrapper_options(f, w::NamedTuple)
+    weights = w.added_weights === nothing ? Float64[] : convert(Vector{Float64}, w.added_weights)
+    scores = w.propensity_scores === nothing ? Float64[] : convert(Vector{Float64}, w.propensity_scores)
+    haskey(Dict(v => k for (k, v) in PROPENSITY), w.propensity) || throw(ArgumentError("propensity must be :estimated, :none or :given"))
+    w.overlap_rule in (:sd, :chisq) || throw(ArgumentError("overlap_rule must be :sd or :chisq"))
+    level = w.event_level === nothing ? "" : String(w.event_level)
+    held = isempty(weights) ? Float64[0] : weights  # an empty list is a list of the wrong length, not none
+    d = c_wrapper_defaults()
+    GC.@preserve held scores level begin
+        c = CWrapperOptions(
+            d.size, w.coverage, w.added_weights === nothing ? C_NULL : pointer(held), length(weights),
+            w.binary, Dict(v => k for (k, v) in PROPENSITY)[w.propensity], w.propensity_scores === nothing ? C_NULL : pointer(scores),
+            w.overlap_rule === :chisq, w.overlap_cut === nothing ? NaN : w.overlap_cut, w.exclude_flagged,
+            w.event_level === nothing ? C_NULL : pointer(level), int32(:num_time_points, w.num_time_points), w.log_transform,
+        )
+        f(Ref(c))
+    end
+end
+
+"""
+    BartWrapperModel
+
+A model built on the fits: causal effects, survival, competing risks, recurrent events or a hurdle model; [`kind`](@ref) says which. Make one with
+[`fit_causal`](@ref), [`fit_survival`](@ref), [`fit_competing_risks`](@ref), [`fit_recurrent`](@ref) or [`fit_hurdle`](@ref), or read one with
+[`load_model`](@ref), `read(path, BartWrapperModel)` or `BartWrapperModel(bytes)`. A function of another kind throws an `ArgumentError`. The garbage
+collector frees it; `close(model)` does so at once.
+"""
+mutable struct BartWrapperModel
+    pointer::Ptr{Cvoid}
+    num_threads::Int
+    function BartWrapperModel(pointer::Ptr{Cvoid}, num_threads)
+        pointer == C_NULL && error("bartMachine: the engine gave no model")
+        return finalizer(close, new(pointer, num_threads))
+    end
+end
+
+function Base.close(model::BartWrapperModel)
+    pointer, model.pointer = model.pointer, C_NULL
+    ccall(sym(:bart_wrapper_free), Cvoid, (Ptr{Cvoid},), pointer)
+    return nothing
+end
+Base.isopen(model::BartWrapperModel) = model.pointer != C_NULL
+function handle(model::BartWrapperModel)
+    isopen(model) || throw(ArgumentError("the model is closed"))
+    return model.pointer
+end
+
+function fit_wrapper(f, X, kind::Symbol, progress, stop, options)
+    o, w = split_options(options)
+    data = Data(X)
+    added = kind === :causal ? (w.propensity === :none ? ["treatment"] : ["treatment", "propensity_score"]) :
+            kind in (:survival, :competing_risks) ? ["time"] : kind === :recurrent ? ["time", "num_previous", "time_since"] : String[]
+    out = Ref{Ptr{Cvoid}}(C_NULL)
+    with_table(data) do table
+        with_options(o, data, false; added) do c, threads
+            with_wrapper_options(w) do cw
+                engine(; progress, stop) do progress, user
+                    f(table, c, cw, threads, progress, user, out)
+                end
+            end
+        end
+    end
+    return BartWrapperModel(out[], o.num_threads)
+end
+
+function rows(name, values, X)
+    n = Data(X).num_rows
+    length(values) == n || throw(ArgumentError("$name has $(length(values)) rows and the data have $n"))
+end
+
+"""
+    fit_causal(X, treatment, y; progress = nothing, stop = nothing, options...)
+
+Individual and average treatment effects (R's `bart_machine_causal()`): `treatment` is 0 or 1 (or `false`, `true`) per row, `y` the response (0 or 1
+with `binary = true`). `options`: those of [`default_options`](@ref) and [`default_wrapper_options`](@ref). `progress` and `stop` as for
+[`fit`](@ref).
+"""
+function fit_causal(X, treatment::AbstractVector, y::AbstractVector; progress = nothing, stop = nothing, options...)
+    t, y = Float64.(treatment), Float64.(y)
+    rows("treatment", t, X)
+    rows("y", y, X)
+    return fit_wrapper(X, :causal, progress, stop, options) do table, c, cw, threads, progress, user, out
+        ccall(sym(:bart_fit_causal), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ptr{Float64}, Ref{COptions}, Ref{CWrapperOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}), table, t, y, c, cw, threads, progress, user, out)
+    end
+end
+
+"""
+    fit_survival(X, time, event; progress = nothing, stop = nothing, options...)
+
+Survival (R's `bart_machine_survival()`): `time` positive, `event` 1 (or `true`) for an event and 0 for censoring. See [`fit_causal`](@ref) for the
+other arguments; `num_time_points` sets the grid.
+"""
+function fit_survival(X, time::AbstractVector, event::AbstractVector; progress = nothing, stop = nothing, options...)
+    all(e -> e == 0 || e == 1, event) || throw(ArgumentError("the events of survival are 0 (censored) or 1; use fit_competing_risks for several causes"))
+    return fit_events(X, time, event, :survival, progress, stop, options)
+end
+
+"""
+    fit_competing_risks(X, time, cause; progress = nothing, stop = nothing, options...)
+
+Competing risks (R's `bart_machine_competing_risks()`): `time` positive, `cause` 0 for censoring and 1, ..., C for the cause, each of which must
+occur (C at least 2).
+"""
+function fit_competing_risks(X, time::AbstractVector, cause::AbstractVector; progress = nothing, stop = nothing, options...)
+    any(>(1), cause) || throw(ArgumentError("competing risks need at least two causes (1 and 2); use fit_survival for one"))
+    return fit_events(X, time, cause, :competing_risks, progress, stop, options)
+end
+
+function fit_events(X, time, event, kind, progress, stop, options)
+    time, event = Float64.(time), Int32.(event)
+    rows("time", time, X)
+    rows("the events", event, X)
+    return fit_wrapper(X, kind, progress, stop, options) do table, c, cw, threads, progress, user, out
+        ccall(sym(:bart_fit_events), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ptr{Int32}, Ref{COptions}, Ref{CWrapperOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}), table, time, event, c, cw, threads, progress, user, out)
+    end
+end
+
+# Event histories in C's form: subject i's times are times[offsets[i] + 1 : offsets[i + 1]]
+function histories(event_times, end_time, X)
+    n = Data(X).num_rows
+    length(event_times) == n && length(end_time) == n ||
+        throw(ArgumentError("there are $(length(event_times)) histories and $(length(end_time)) end times for $n rows"))
+    offsets = Int32[0; cumsum(Int32[length(h) for h in event_times])]
+    return offsets, Float64[t for h in event_times for t in h], Float64.(end_time)
+end
+
+"""
+    fit_recurrent(X, event_times, end_time; progress = nothing, stop = nothing, options...)
+
+Recurrent events (R's `bart_machine_recurrent()`): `event_times[i]` are the event times of subject `i` (a vector, possibly empty), increasing and not
+after `end_time[i]`, the end of its follow-up.
+"""
+function fit_recurrent(X, event_times::AbstractVector, end_time::AbstractVector; progress = nothing, stop = nothing, options...)
+    offsets, times, ends = histories(event_times, end_time, X)
+    return fit_wrapper(X, :recurrent, progress, stop, options) do table, c, cw, threads, progress, user, out
+        ccall(sym(:bart_fit_recurrent), Int32, (Ptr{Cvoid}, Ptr{Int32}, Ptr{Float64}, Ptr{Float64}, Ref{COptions}, Ref{CWrapperOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
+            table, offsets, times, ends, c, cw, threads, progress, user, out)
+    end
+end
+
+"""
+    fit_hurdle(X, y; progress = nothing, stop = nothing, options...)
+
+A hurdle model (R's `bart_machine_hurdle()`) of `y`, which is not negative, with zeros and at least 5 positive values.
+"""
+function fit_hurdle(X, y::AbstractVector; progress = nothing, stop = nothing, options...)
+    y = Float64.(y)
+    rows("y", y, X)
+    return fit_wrapper(X, :hurdle, progress, stop, options) do table, c, cw, threads, progress, user, out
+        ccall(sym(:bart_fit_hurdle), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ref{CWrapperOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}), table, y, c, cw, threads, progress, user, out)
+    end
+end
+
+# ---- results
+
+# Copies and frees results of the engine: a NamedTuple of vectors and matrices, by R's names
+function take_results(r::Ptr{Cvoid})
+    try
+        names, values = Symbol[], Any[]
+        for i in 0:(ccall(sym(:bart_results_count), Int32, (Ptr{Cvoid},), r) - 1)
+            push!(names, Symbol(unsafe_string(ccall(sym(:bart_results_name), Cstring, (Ptr{Cvoid}, Int32), r, i))))
+            dims = [Int(ccall(sym(:bart_results_dim), Int64, (Ptr{Cvoid}, Int32, Int32), r, i, d))
+                    for d in 0:(ccall(sym(:bart_results_num_dims), Int32, (Ptr{Cvoid}, Int32), r, i) - 1)]
+            n = Int(ccall(sym(:bart_results_length), Int64, (Ptr{Cvoid}, Int32), r, i))
+            p = ccall(sym(:bart_results_values), Ptr{Float64}, (Ptr{Cvoid}, Int32), r, i)
+            v = n == 0 ? Float64[] : copy(unsafe_wrap(Array, p, n))
+            push!(values, length(dims) == 2 ? reshape(v, dims[1], dims[2]) : v)
+        end
+        return NamedTuple{Tuple(names)}(Tuple(values))
+    finally
+        ccall(sym(:bart_results_free), Cvoid, (Ptr{Cvoid},), r)
+    end
+end
+
+function results(f, model::BartWrapperModel)
+    out = Ref{Ptr{Cvoid}}(C_NULL)
+    GC.@preserve model begin
+        m = handle(model)
+        engine() do _, _
+            f(m, int32(:num_threads, model.num_threads), out)
+        end
+    end
+    return take_results(out[])
+end
+
+"""
+    model_summary(model::BartWrapperModel)
+
+What R's `print()` and `\$estimates` show, which the file holds besides the forests, as a `NamedTuple` by R's names: for causal effects `estimates`
+(3 × 4: ATE, ATT, ATC by mean, sd, lower, upper), `ate_draws`, ...; for the others the grid `times` and counts.
+"""
+model_summary(model::BartWrapperModel) = results(model) do m, _, out
+    ccall(sym(:bart_wrapper_summary), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), m, out)
+end
+
+"""
+    fit_results(model::BartWrapperModel)
+
+What only fitting gives, at the training rows (causal: `cate_draws`, `cate_mean`, ...; survival and recurrent events: the person-time records); empty
+for a model read from a file.
+"""
+fit_results(model::BartWrapperModel) = results(model) do m, _, out
+    ccall(sym(:bart_wrapper_fit_results), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), m, out)
+end
+
+"""
+    causal_effects(model, X; propensity_scores = nothing, coverage = 0.95)
+
+The effects at the rows of `X`: `cate_draws` (rows × draws), `cate_mean`, `cate_sd`, `cate_lower`, `cate_upper`, `mu_0`, `mu_1`, `sd_0`, `sd_1`.
+`propensity_scores`: the rows' if the model was given scores.
+"""
+function causal_effects(model::BartWrapperModel, X; propensity_scores = nothing, coverage::Real = 0.95)
+    data = Data(X)
+    scores = propensity_scores === nothing ? nothing : Float64.(propensity_scores)
+    scores === nothing || rows("the propensity scores", scores, data)
+    with_table(data) do table
+        results(model) do m, threads, out
+            ccall(sym(:bart_wrapper_causal_effects), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}, Cdouble, Int32, Ref{Ptr{Cvoid}}),
+                m, table, scores === nothing ? C_NULL : scores, coverage, threads, out)
+        end
+    end
+end
+
+"""
+    event_curves(model, X; horizon = nothing, coverage = 0.95)
+
+Survival and competing risks: the curves at the rows of `X` on the grid of times (`survival_mean` is times × rows, ...), the restricted mean
+survival time up to `horizon` (`nothing`: the last time of the grid), median survival times (`Inf` where the curve never reaches 1/2) and their
+summaries as R's `predict()`.
+"""
+function event_curves(model::BartWrapperModel, X; horizon = nothing, coverage::Real = 0.95)
+    with_table(Data(X)) do table
+        results(model) do m, threads, out
+            ccall(sym(:bart_wrapper_event_curves), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Cdouble, Cdouble, Int32, Ref{Ptr{Cvoid}}),
+                m, table, horizon === nothing ? NaN : horizon, coverage, threads, out)
+        end
+    end
+end
+
+"""
+    hazard_ratio(model, X1, X0; event = 1, coverage = 0.95)
+
+Survival and competing risks: the ratio of the average hazards of `event` over the rows of `X1` and over those of `X0` at each time of the grid and
+of their sums (last): `mean`, `median`, `lower`, `upper`.
+"""
+function hazard_ratio(model::BartWrapperModel, X1, X0; event::Integer = 1, coverage::Real = 0.95)
+    with_table(Data(X1)) do t1
+        with_table(Data(X0)) do t0
+            results(model) do m, threads, out
+                ccall(sym(:bart_wrapper_hazard_ratio), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Int32, Cdouble, Int32, Ref{Ptr{Cvoid}}),
+                    m, t1, t0, int32(:event, event), coverage, threads, out)
+            end
+        end
+    end
+end
+
+"""
+    recurrent_events(model, X, event_times, end_time; coverage = 0.95)
+
+Recurrent events at new subjects with their histories (as for [`fit_recurrent`](@ref)): the person-time records (`record_subject`, `record_time`,
+...), the intensity and its cumulative sum per record, and the expected number of events per subject (`expected_mean`, ...).
+"""
+function recurrent_events(model::BartWrapperModel, X, event_times::AbstractVector, end_time::AbstractVector; coverage::Real = 0.95)
+    data = Data(X)
+    offsets, times, ends = histories(event_times, end_time, data)
+    with_table(data) do table
+        results(model) do m, threads, out
+            ccall(sym(:bart_wrapper_recurrent), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Int32}, Ptr{Float64}, Ptr{Float64}, Cdouble, Int32, Ref{Ptr{Cvoid}}),
+                m, table, offsets, times, ends, coverage, threads, out)
+        end
+    end
+end
+
+"""
+    hurdle_predictions(model, X; coverage = 0.95, seed = nothing, keep_draws = false)
+
+Hurdle: `mean`, `sd`, `lower`, `upper` of E(y | x), the predictive interval `pi_lower`, `pi_upper`, `prob_zero`, `positive_mean` and, with
+`keep_draws`, `mean_draws` and `predictive_draws` (rows × draws). `seed` of the predictive draws: `nothing` for the model's (a fresh one if it has
+none).
+"""
+function hurdle_predictions(model::BartWrapperModel, X; coverage::Real = 0.95, seed = nothing, keep_draws::Bool = false)
+    s = seed === nothing ? C_NULL : Ref{Int32}(int32(:seed, seed))
+    with_table(Data(X)) do table
+        results(model) do m, threads, out
+            ccall(sym(:bart_wrapper_hurdle), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Cdouble, Ptr{Int32}, Int32, Int32, Ref{Ptr{Cvoid}}),
+                m, table, coverage, s, keep_draws, threads, out)
+        end
+    end
+end
+
+# ---- what it is
+
+wnumber(model::BartWrapperModel, name::Symbol) = GC.@preserve model Int(ccall(sym(name), Int32, (Ptr{Cvoid},), handle(model)))
+wnumber(model::BartWrapperModel, name::Symbol, i) = GC.@preserve model Int(ccall(sym(name), Int32, (Ptr{Cvoid}, Int32), handle(model), i))
+wtext(model::BartWrapperModel, name::Symbol, i) =
+    GC.@preserve model unsafe_string(ccall(sym(name), Cstring, (Ptr{Cvoid}, Int32), handle(model), i))
+wtext(model::BartWrapperModel, name::Symbol, i, j) =
+    GC.@preserve model unsafe_string(ccall(sym(name), Cstring, (Ptr{Cvoid}, Int32, Int32), handle(model), i, j))
+
+"The kind of a model: `:regression`, `:classification`, `:causal`, `:survival`, `:competing_risks`, `:recurrent`, `:hurdle`, `:multiclass_sequential`, `:multiclass_probit_independent` or `:multiclass_probit`."
+kind(model::BartWrapperModel) = KINDS[wnumber(model, :bart_wrapper_kind)]
+kind(model::BartModel) = is_classification(model) ? :classification : :regression
+num_samples(model::BartWrapperModel) = wnumber(model, :bart_wrapper_num_samples)
+num_features(model::BartWrapperModel) = wnumber(model, :bart_wrapper_num_features)
+"Whether the model was built with `use_missing_data`."
+use_missing_data(model::BartWrapperModel) = wnumber(model, :bart_wrapper_use_missing_data) != 0
+"The forests of a [`BartWrapperModel`](@ref) by role (`\"outcome\"`, `\"propensity\"`; `\"event_1\"`, ...; `\"intensity\"`; `\"zero\"`, `\"positive\"`) with their numbers of trees."
+roles(model::BartWrapperModel) = [wtext(model, :bart_wrapper_role, r) => wnumber(model, :bart_wrapper_num_trees, r) for r in 0:(wnumber(model, :bart_wrapper_num_roles) - 1)]
+feature_names(model::BartWrapperModel) = [wtext(model, :bart_wrapper_feature_name, j) for j in 0:(num_features(model) - 1)]
+training_columns(model::BartWrapperModel) = map(0:(wnumber(model, :bart_wrapper_num_columns) - 1)) do j
+    wtext(model, :bart_wrapper_column_name, j) => String[wtext(model, :bart_wrapper_column_level, j, l) for l in 0:(wnumber(model, :bart_wrapper_column_num_levels, j) - 1)]
+end
+"For display, the level of a binary response of a causal model coded 1, or `nothing`."
+function event_level(model::BartWrapperModel)
+    GC.@preserve model begin
+        p = ccall(sym(:bart_wrapper_event_level), Cstring, (Ptr{Cvoid},), handle(model))
+        return p == C_NULL ? nothing : unsafe_string(p)
+    end
+end
+
+function Base.show(io::IO, model::BartWrapperModel)
+    isopen(model) || return print(io, "BartWrapperModel (closed)")
+    forests = join(("$name ($trees trees)" for (name, trees) in roles(model)), ", ")
+    print(io, "BartWrapperModel for $(kind(model)): $forests, $(num_samples(model)) posterior draws")
+end
+
+# ---- files: version 3 of the model file, which R's bart_machine_save() also writes and bart_machine_load() reads
+
+function bytes(model::BartWrapperModel)
+    GC.@preserve model begin
+        size = Ref{Csize_t}(0)
+        engine((_, _) -> ccall(sym(:bart_wrapper_serialize), Int32, (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), handle(model), C_NULL, size))
+        out = Vector{UInt8}(undef, size[])
+        engine((_, _) -> ccall(sym(:bart_wrapper_serialize), Int32, (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), handle(model), out, size))
+        return resize!(out, size[])
+    end
+end
+
+function BartWrapperModel(data::AbstractVector{UInt8}; num_threads::Integer = Sys.CPU_THREADS)
+    data = convert(Vector{UInt8}, data)
+    out = Ref{Ptr{Cvoid}}(C_NULL)
+    engine((_, _) -> ccall(sym(:bart_wrapper_deserialize), Int32, (Ptr{UInt8}, Csize_t, Ref{Ptr{Cvoid}}), data, length(data), out))
+    return BartWrapperModel(out[], num_threads)
+end
+
+Base.write(io::IO, model::BartWrapperModel) = write(io, bytes(model))
+Base.read(io::IO, ::Type{BartWrapperModel}) = BartWrapperModel(read(io))
+
+"""
+    kind_of(bytes) -> Symbol
+    kind_of(path::AbstractString) -> Symbol
+
+The kind of model in a model file, or in its bytes: `:regression`, `:classification`, `:causal`, `:survival`, `:competing_risks`, `:recurrent` or
+`:hurdle`.
+"""
+function kind_of(data::AbstractVector{UInt8})
+    data = convert(Vector{UInt8}, data)
+    k = Ref{Int32}(0)
+    engine((_, _) -> ccall(sym(:bart_kind_of), Int32, (Ptr{UInt8}, Csize_t, Ref{Int32}), data, length(data), k))
+    return KINDS[Int(k[])]
+end
+kind_of(path::AbstractString) = kind_of(read(path))
+
+"""
+    load_model(path) -> BartModel, BartMulticlassModel or BartWrapperModel
+    load_model(bytes::AbstractVector{UInt8})
+
+Reads a model file of any kind, as [`kind_of`](@ref) tells it.
+"""
+load_model(path::AbstractString) = load_model(read(path))
+function load_model(data::AbstractVector{UInt8})
+    k = kind_of(data)
+    k in (:regression, :classification) && return BartModel(data)
+    startswith(String(k), "multiclass") && return BartMulticlassModel(data)
+    return BartWrapperModel(data)
+end
+
+# ---- multiclass classification (bartMachine 2.3.0): three or more classes
+
+# bart_multiclass_options of bart.h
+struct CMulticlassOptions
+    size::Csize_t
+    method::Int32
+    class_order::Ptr{Int32}
+    num_class_order::Int32
+    reference_class::Int32
+    gamma_variance::Cdouble
+    phi_df::Cdouble
+    phi_scale::Cdouble
+    num_mc::Int32
+end
+
+function c_multiclass_defaults()
+    m = Ref{CMulticlassOptions}()
+    ccall(sym(:bart_multiclass_options_default), Cvoid, (Ref{CMulticlassOptions}, Csize_t), m, sizeof(CMulticlassOptions))
+    return m[]
+end
+
+const METHODS = Dict(0 => :sequential, 1 => :probit_independent, 2 => :probit)
+KINDS[20], KINDS[21], KINDS[22] = :multiclass_sequential, :multiclass_probit_independent, :multiclass_probit
+
+"""
+    default_multiclass_options()
+
+The options of multiclass classification, besides those of [`default_options`](@ref), with the engine's defaults:
+
+| | |
+|---|---|
+| `method` | `:probit_independent` (the multinomial probit with independent utilities, R's default), `:probit` (correlated utilities, with their covariance) or `:sequential` (K - 1 binary models) |
+| `class_order` | sequential: the classes in the order of the binary models (all, or all but the last); `nothing`: their sorted order |
+| `reference_class` | probit: the class whose utility is 0; `nothing`: the last |
+| `gamma_variance`, `phi_df`, `phi_scale` | probit: the prior of the covariance (`nothing`: the engine's defaults of the last two) |
+| `num_mc` | probit: the normal vectors of the simulated probabilities of predictions |
+"""
+function default_multiclass_options()
+    m = c_multiclass_defaults()
+    return (; method = METHODS[Int(m.method)], class_order = nothing, reference_class = nothing, gamma_variance = m.gamma_variance,
+        phi_df = isnan(m.phi_df) ? nothing : m.phi_df, phi_scale = isnan(m.phi_scale) ? nothing : m.phi_scale, num_mc = Int(m.num_mc))
+end
+
+"""
+    BartMulticlassModel
+
+A model of three or more classes. `fit(BartModel, X, y)` makes one when `y` has more than two classes, as R's `bartMachine()` does;
+`fit(BartMulticlassModel, X, y; options...)` always does. The file holds the class labels (as texts), so a model read from a file has them.
+The garbage collector frees it; `close(model)` does so at once.
+"""
+mutable struct BartMulticlassModel
+    pointer::Ptr{Cvoid}
+    num_threads::Int
+    function BartMulticlassModel(pointer::Ptr{Cvoid}, num_threads)
+        pointer == C_NULL && error("bartMachine: the engine gave no model")
+        return finalizer(close, new(pointer, num_threads))
+    end
+end
+
+function Base.close(model::BartMulticlassModel)
+    pointer, model.pointer = model.pointer, C_NULL
+    ccall(sym(:bart_multiclass_free), Cvoid, (Ptr{Cvoid},), pointer)
+    return nothing
+end
+Base.isopen(model::BartMulticlassModel) = model.pointer != C_NULL
+function handle(model::BartMulticlassModel)
+    isopen(model) || throw(ArgumentError("the model is closed"))
+    return model.pointer
+end
+
+"""
+    fit(BartMulticlassModel, X, y; progress = nothing, stop = nothing, options...)
+
+A model of the classes `y` (any values; three or more different ones, sorted by their texts' bytes) at the rows of `X`. `options`: those of
+[`default_options`](@ref) and [`default_multiclass_options`](@ref).
+"""
+function StatsAPI.fit(::Type{BartMulticlassModel}, X, y::AbstractVector; progress = nothing, stop = nothing, options...)
+    defaults, mdefaults = default_options(), default_multiclass_options()
+    for name in keys(options)
+        haskey(defaults, name) || haskey(mdefaults, name) || throw(ArgumentError("there is no option $name; see default_options() and default_multiclass_options()"))
+    end
+    o = merge(defaults, (; (k => v for (k, v) in pairs(options) if haskey(defaults, k))...))
+    m = merge(mdefaults, (; (k => v for (k, v) in pairs(options) if haskey(mdefaults, k))...))
+    any(ismissing, y) && throw(ArgumentError("the response has missing values"))
+    labels = string.(y)
+    classes = by_bytes(unique(labels))
+    code_of = Dict(c => Int32(k - 1) for (k, c) in enumerate(classes))
+    find(c) = haskey(code_of, string(c)) ? code_of[string(c)] : throw(ArgumentError("there is no class $(repr(c))"))
+    codes = Int32[code_of[l] for l in labels]
+    data = Data(X)
+    length(codes) == data.num_rows || throw(ArgumentError("the response has $(length(codes)) rows and the data have $(data.num_rows)"))
+    method = Dict(v => k for (k, v) in METHODS)
+    haskey(method, m.method) || throw(ArgumentError("method must be :probit_independent, :probit or :sequential"))
+    order = m.class_order === nothing ? Int32[] : Int32[find(c) for c in m.class_order]
+    held = isempty(order) ? Int32[0] : order
+    d = c_multiclass_defaults()
+    out = Ref{Ptr{Cvoid}}(C_NULL)
+    GC.@preserve held classes begin
+        c = CMulticlassOptions(d.size, method[m.method], m.class_order === nothing ? C_NULL : pointer(held), length(order),
+            m.reference_class === nothing ? d.reference_class : find(m.reference_class), m.gamma_variance,
+            m.phi_df === nothing ? NaN : m.phi_df, m.phi_scale === nothing ? NaN : m.phi_scale, int32(:num_mc, m.num_mc))
+        names = [pointer(s) for s in classes]
+        with_table(data) do table
+            with_options(o, data, false) do co, threads
+                engine(; progress, stop) do progress, user
+                    ccall(sym(:bart_fit_multiclass), Int32,
+                        (Ptr{Cvoid}, Ptr{Int32}, Ptr{Ptr{UInt8}}, Int32, Ref{COptions}, Ref{CMulticlassOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
+                        table, codes, names, length(classes), co, Ref(c), threads, progress, user, out)
+                end
+            end
+        end
+    end
+    return BartMulticlassModel(out[], o.num_threads)
+end
+
+mnumber(model::BartMulticlassModel, name::Symbol) = GC.@preserve model Int(ccall(sym(name), Int32, (Ptr{Cvoid},), handle(model)))
+mnumber(model::BartMulticlassModel, name::Symbol, i) = GC.@preserve model Int(ccall(sym(name), Int32, (Ptr{Cvoid}, Int32), handle(model), i))
+mtext(model::BartMulticlassModel, name::Symbol, i) = GC.@preserve model unsafe_string(ccall(sym(name), Cstring, (Ptr{Cvoid}, Int32), handle(model), i))
+mtext(model::BartMulticlassModel, name::Symbol, i, j) =
+    GC.@preserve model unsafe_string(ccall(sym(name), Cstring, (Ptr{Cvoid}, Int32, Int32), handle(model), i, j))
+
+kind(model::BartMulticlassModel) = KINDS[mnumber(model, :bart_multiclass_kind)]
+"How a [`BartMulticlassModel`](@ref) was built: `:sequential`, `:probit_independent` or `:probit`."
+multiclass_method(model::BartMulticlassModel) = METHODS[mnumber(model, :bart_multiclass_method)]
+class_names(model::BartMulticlassModel) = [mtext(model, :bart_multiclass_class_label, k) for k in 0:(mnumber(model, :bart_multiclass_num_classes) - 1)]
+num_samples(model::BartMulticlassModel) = mnumber(model, :bart_multiclass_num_samples)
+num_trees(model::BartMulticlassModel) = mnumber(model, :bart_multiclass_num_trees)
+num_features(model::BartMulticlassModel) = mnumber(model, :bart_multiclass_num_features)
+feature_names(model::BartMulticlassModel) = [mtext(model, :bart_multiclass_feature_name, j) for j in 0:(num_features(model) - 1)]
+training_columns(model::BartMulticlassModel) = map(0:(mnumber(model, :bart_multiclass_num_columns) - 1)) do j
+    mtext(model, :bart_multiclass_column_name, j) => String[mtext(model, :bart_multiclass_column_level, j, l) for l in 0:(mnumber(model, :bart_multiclass_column_num_levels, j) - 1)]
+end
+"""
+    class_order(model::BartMulticlassModel)
+
+The class of every forest and then the last class: sequential, the order of the binary models; probit, the classes of the utilities and then the
+reference class.
+"""
+function class_order(model::BartMulticlassModel)
+    labels = class_names(model)
+    out = zeros(Int32, length(labels))
+    n = GC.@preserve model ccall(sym(:bart_multiclass_class_order), Int32, (Ptr{Cvoid}, Ptr{Int32}), handle(model), out)
+    return labels[out[1:n] .+ 1]
+end
+"The class whose utility is 0 (probit), or `nothing`."
+function reference_class(model::BartMulticlassModel)
+    k = mnumber(model, :bart_multiclass_reference_class)
+    return k < 0 ? nothing : class_names(model)[k + 1]
+end
+
+function Base.show(io::IO, model::BartMulticlassModel)
+    isopen(model) || return print(io, "BartMulticlassModel (closed)")
+    print(io, "BartMulticlassModel ($(multiclass_method(model))): classes $(join(class_names(model), ", ")), $(num_trees(model)) trees per forest, $(num_samples(model)) posterior draws")
+end
+
+function mcall(f, model::BartMulticlassModel, X; stop = nothing)
+    GC.@preserve model begin
+        m = handle(model)
+        with_table(Data(X)) do table
+            engine((_, _) -> f(m, table, int32(:num_threads, model.num_threads)); stop)
+        end
+    end
+end
+
+"""
+    class_probabilities(model::BartMulticlassModel, X; draws = false)
+
+The posterior mean of every class probability: a matrix with a row per row of `X` and a column per class (in the order of `class_names`). With
+`draws = true`, every draw instead: an array rows × draws × classes.
+"""
+function class_probabilities(model::BartMulticlassModel, X; draws::Bool = false)
+    n, s, k = Data(X).num_rows, num_samples(model), length(class_names(model))
+    out = draws ? zeros(n, s, k) : zeros(n, k)
+    mcall(model, X) do m, table, threads
+        ccall(sym(:bart_multiclass_probabilities), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Int32, Ptr{Float64}, Ptr{Float64}),
+            m, table, threads, draws ? C_NULL : out, draws ? out : C_NULL)
+    end
+    return out
+end
+
+"""
+    credible_intervals(model::BartMulticlassModel, X; coverage = 0.95, stop = nothing)
+
+The central intervals of every class probability: an array rows × 2 (lower, upper) × classes.
+"""
+function credible_intervals(model::BartMulticlassModel, X; coverage::Real = 0.95, stop = nothing)
+    out = zeros(Data(X).num_rows, 2, length(class_names(model)))
+    mcall(model, X; stop) do m, table, threads
+        ccall(sym(:bart_multiclass_credible_intervals), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Cdouble, Int32, Ptr{Float64}), m, table, coverage, threads, out)
+    end
+    return out
+end
+
+"The class of every row of `X` with the largest probability."
+function predict_classes(model::BartMulticlassModel, X)
+    p, labels = class_probabilities(model, X), class_names(model)
+    return [labels[argmax(view(p, i, :))] for i in axes(p, 1)]
+end
+StatsAPI.predict(model::BartMulticlassModel, X) = class_probabilities(model, X)
+
+fit_results(model::BartMulticlassModel) = take_results(begin
+    out = Ref{Ptr{Cvoid}}(C_NULL)
+    GC.@preserve model engine((_, _) -> ccall(sym(:bart_multiclass_fit_results), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), handle(model), out))
+    out[]
+end)
+
+"""
+    classification_errors(model::BartMulticlassModel, y, probabilities)
+
+The errors of class probabilities (a row per row, a column per class) for the classes `y`: `counts`, `misclassified`, `brier`, `log_loss`.
+"""
+function classification_errors(model::BartMulticlassModel, y::AbstractVector, probabilities::AbstractMatrix)
+    labels = class_names(model)
+    size(probabilities) == (length(y), length(labels)) || throw(ArgumentError("the probabilities must have a row per class label and a column per class"))
+    codes = map(y) do v
+        k = findfirst(==(string(v)), labels)
+        k === nothing ? throw(ArgumentError("there is no class $(repr(v))")) : Int32(k - 1)
+    end
+    p = convert(Matrix{Float64}, probabilities)
+    out = Ref{Ptr{Cvoid}}(C_NULL)
+    engine((_, _) -> ccall(sym(:bart_multiclass_errors), Int32, (Ptr{Int32}, Ptr{Float64}, Int32, Int32, Ref{Ptr{Cvoid}}), codes, p, length(codes), length(labels), out))
+    return take_results(out[])
+end
+
+"""
+    covariances(model::BartMulticlassModel)
+
+Probit: the covariance of the utilities of every kept sample, an array D × D × draws (D = classes - 1), in the order of [`class_order`](@ref).
+"""
+function covariances(model::BartMulticlassModel)
+    d = length(class_names(model)) - 1
+    out = zeros(d, d, num_samples(model))
+    GC.@preserve model engine((_, _) -> ccall(sym(:bart_multiclass_covariances), Int32, (Ptr{Cvoid}, Ptr{Float64}), handle(model), out))
+    return out
+end
+
+function bytes(model::BartMulticlassModel)
+    GC.@preserve model begin
+        size = Ref{Csize_t}(0)
+        engine((_, _) -> ccall(sym(:bart_multiclass_serialize), Int32, (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), handle(model), C_NULL, size))
+        out = Vector{UInt8}(undef, size[])
+        engine((_, _) -> ccall(sym(:bart_multiclass_serialize), Int32, (Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), handle(model), out, size))
+        return resize!(out, size[])
+    end
+end
+
+function BartMulticlassModel(data::AbstractVector{UInt8}; num_threads::Integer = Sys.CPU_THREADS)
+    data = convert(Vector{UInt8}, data)
+    out = Ref{Ptr{Cvoid}}(C_NULL)
+    engine((_, _) -> ccall(sym(:bart_multiclass_deserialize), Int32, (Ptr{UInt8}, Csize_t, Ref{Ptr{Cvoid}}), data, length(data), out))
+    return BartMulticlassModel(out[], num_threads)
+end
+
+Base.write(io::IO, model::BartMulticlassModel) = write(io, bytes(model))
+Base.read(io::IO, ::Type{BartMulticlassModel}) = BartMulticlassModel(read(io))

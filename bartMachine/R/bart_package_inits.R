@@ -188,7 +188,23 @@ sample_mode = function(data){
 
 ##private: stops if there is no fitted model in the object: one saved by bartMachine 1.x, whose trees were Java objects, or
 ##one that was set up without Gibbs sampling
-check_model = function(bart_machine){
+##private: the forest of a model with its arrays (tree_start, split_attribute, value, left_child, missing_right) besides its
+##settings (num_trees, p, y_min, ...): models built since 2.3.0 keep their trees as the bytes of the model file, those built by
+##2.0 to 2.2 and imported ones as the arrays themselves
+forest_arrays = function(bart_machine){
+	forest = bart_machine$fit$forest
+	if (is.null(forest$bytes)) forest else c(forest[setdiff(names(forest), "bytes")], bart_forest_arrays_cpp(forest))
+}
+
+##private: the number of kept samples of a forest, whichever way it keeps its trees
+forest_num_samples = function(forest){
+	if (!is.null(forest$num_samples)) forest$num_samples else (length(forest$tree_start) - 1L) %/% forest$num_trees
+}
+
+check_model = function(bart_machine, multiclass_ok = FALSE){
+	if (!multiclass_ok && identical(bart_machine$pred_type, "multiclass")){
+		stop_multiclass(sys.call(-1))
+	}
 	if (!is.null(bart_machine$fit)){
 		return(invisible(bart_machine))
 	}
@@ -231,6 +247,16 @@ training_predictors = function(bart_machine){
 #' @author
 #' Adam Kapelner
 #'
+#' @examples
+#' \dontrun{
+#' X = data.frame(x1 = runif(100), x2 = runif(100))
+#' y = 3 * X$x1 + rnorm(100)
+#' bart_machine = bartMachine(X, y, num_trees = 10, verbose = FALSE)
+#' file = tempfile(fileext = ".rds")
+#' saveRDS(bart_machine, file)
+#' bart_machine = bart_machine_upgrade(readRDS(file))
+#' head(predict(bart_machine, X))
+#' }
 #' @export
 bart_machine_upgrade = function(bart_machine){
 	assert_class(bart_machine, "bartMachine")

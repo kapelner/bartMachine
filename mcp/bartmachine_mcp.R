@@ -68,6 +68,10 @@ model_summary <- function(id, fit) {
     s$training_rmse <- fit$rmse_train
     s$training_pseudo_r2 <- fit$PseudoRsq
     s$sigma_estimate <- sqrt(mean(quietly(get_sigsqs(fit, verbose = FALSE))))
+  } else if (fit$pred_type == "multiclass") {
+    s$classes <- fit$y_levels
+    s$multiclass_method <- fit$multiclass_method
+    s$training_misclassification <- fit$misclassification_error
   } else {
     s$target_level <- fit$y_levels[1]
     s$training_misclassification <- fit$misclassification_error
@@ -85,7 +89,7 @@ model_id_prop <- list(model_id = list(type = "string", description = "An id retu
 
 TOOLS <- list(
   fit_model = list(
-    description = "Fit a BART model (bartMachine) for regression or binary classification. Returns a model_id for the other tools and a summary (training fit, sigma). Character or boolean columns become factors; a factor response with two levels gives a classification model. Missing predictor values are handled without imputation when use_missing_data is true.",
+    description = "Fit a BART model (bartMachine) for regression or classification. Returns a model_id for the other tools and a summary (training fit, sigma). Character or boolean columns become factors; a factor response with two levels gives a classification model, with more levels a multiclass model (see multiclass_method). Missing predictor values are handled without imputation when use_missing_data is true.",
     inputSchema = list(type = "object", required = list("response"), properties = c(data_props, list(
       response = list(type = "string", description = "Name of the response column."),
       predictors = list(type = "array", items = list(type = "string"), description = "Predictor columns (default: every other column)."),
@@ -98,6 +102,7 @@ TOOLS <- list(
       use_missing_data = list(type = "boolean", description = "Handle missing predictor values in the trees (default false: rows with missing predictors are an error)."),
       missing_indicators = list(type = "boolean", description = "Also add indicators of missingness as predictors (with use_missing_data)."),
       k = list(type = "number", description = "Prior shrinkage of the leaf values (default 2)."),
+      multiclass_method = list(type = "string", enum = list("sequential", "probit_independent", "probit"), description = "More than two classes only: sequential binary models, multinomial probit with independent utilities (default), or with correlated utilities."),
       tune = list(type = "boolean", description = "Choose k, nu/q and the number of trees by cross-validation (bartMachineCV); slower.")
     ))),
     run = function(a) {
@@ -111,13 +116,14 @@ TOOLS <- list(
       if (task == "auto") task <- if (is.factor(y) || (is.numeric(y) && all(stats::na.omit(y) %in% c(0, 1)))) "classification" else "regression"
       if (task == "classification") {
         y <- factor(y)
-        if (nlevels(y) != 2) stop("classification needs a response with exactly two values; this one has ", nlevels(y))
+        if (nlevels(y) < 2) stop("classification needs a response with at least two values; this one has ", nlevels(y))
       } else if (!is.numeric(y)) stop("regression needs a numeric response; \"", a$response, "\" is not")
       if (anyNA(y)) stop("the response has missing values: drop those rows first")
       args <- list(X = X, y = y, seed = if (is.null(a$seed)) 1L else as.integer(a$seed), verbose = FALSE)
-      for (opt in c("num_trees", "num_burn_in", "num_samples", "num_chains", "use_missing_data", "missing_indicators", "k")) {
+      for (opt in c("num_trees", "num_burn_in", "num_samples", "num_chains", "use_missing_data", "missing_indicators", "k", "multiclass_method")) {
         if (!is.null(a[[opt]])) args[[opt]] <- a[[opt]]
       }
+      if (isTRUE(a$tune) && is.factor(y) && nlevels(y) > 2) stop("tune is not available for more than two classes")
       if (isTRUE(a$tune)) {
         if (!is.null(args$num_trees)) { args$num_trees_cvs <- args$num_trees; args$num_trees <- NULL }
         args$k <- NULL
@@ -130,7 +136,7 @@ TOOLS <- list(
     }),
 
   predict = list(
-    description = "Predict with a fitted model, optionally with credible intervals (for the mean f(x)) or prediction intervals (for a new observation). For classification returns the probability of the target level, or the class.",
+    description = "Predict with a fitted model, optionally with credible intervals (for the mean f(x)) or prediction intervals (for a new observation). For classification returns the probability of the target level, or the class; for more than two classes one probability column per class, or the class.",
     inputSchema = list(type = "object", required = list("model_id"), properties = c(model_id_prop, data_props, list(
       intervals = list(type = "string", enum = list("none", "credible", "prediction"), description = "Regression only. Default none."),
       conf_level = list(type = "number", description = "Interval level, default 0.95."),
@@ -141,7 +147,12 @@ TOOLS <- list(
       fit <- get_model(a$model_id)
       X <- predictors_of(fit, as_frame(a$data, a$data_csv_path))
       level <- if (is.null(a$conf_level)) 0.95 else a$conf_level
-      if (fit$pred_type == "classification") {
+      if (fit$pred_type == "multiclass") {
+        type <- if (is.null(a$type)) "prob" else a$type
+        p <- quietly(predict(fit, X, type = type))
+        out <- if (type == "prob") as.data.frame(p) else data.frame(prediction = p)
+        note <- if (type == "prob") "probability of each class (one column per class)" else "predicted class (the most probable)"
+      } else if (fit$pred_type == "classification") {
         type <- if (is.null(a$type)) "prob" else a$type
         out <- data.frame(prediction = quietly(predict(fit, X, type = type)))
         note <- if (type == "prob") paste0("probability of \"", fit$y_levels[1], "\"") else "predicted class"

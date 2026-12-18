@@ -27,6 +27,8 @@
 #' If regression, a numeric vector of \code{y_hat}, the best guess as to the response. If classification and \code{type = ``prob''},
 #' a numeric vector of \code{p_hat}, the best guess as to the probability of the response class being  the ''positive'' class. If classification and
 #' \code{type = ''class''}, a character vector of the best guess of the response's class labels.
+#' For a multiclass model (a factor response with more than two levels, see \code{\link{bartMachine_multiclass}}), \code{type = ``prob''} gives an
+#' n x K matrix of class probabilities, with a column per level, and \code{type = ``class''} the most probable level of each row (\code{prob_rule_class} is not used).
 #'
 #' @seealso
 #' \code{\link{bart_predict_for_test_data}}
@@ -76,13 +78,18 @@ predict.bartMachine = function(object, new_data, type = "prob", ..., prob_rule_c
   assert_number(prob_rule_class, lower = 0, upper = 1, null.ok = TRUE)
   assert_flag(verbose)
 
-	check_model(object)
+	check_model(object, multiclass_ok = TRUE)
+	if (identical(object$pred_type, "multiclass")){
+		return(predict_multiclass(object, new_data, type))
+	}
 	
 	if(!(type %in% c("prob", "class"))){
 		stop("For classification, type must be either \"prob\" or \"class\". ")
 	}
   
-	if (object$pred_type == "regression"){	
+	if (object$pred_type == "ordinal"){ #a matrix of class probabilities, or the most probable classes
+		predict_ordinal(object, new_data, type)
+	} else if (object$pred_type == "regression"){	
 		bart_machine_get_posterior_mean(object, new_data, verbose = verbose)$y_hat
 	} else { ##classification
 	    if (type == "prob"){
@@ -128,12 +135,14 @@ posterior_draws = function(bart_machine, processed_data, only_if_cacheable = FAL
 	if (from_cache && !is.null(cache$draws)){
 		return(cache$draws)
 	}
-	num_samples = (length(bart_machine$fit$forest$tree_start) - 1) / bart_machine$fit$forest$num_trees
+	num_samples = forest_num_samples(bart_machine$fit$forest)
 	cacheable = as.numeric(nrow(processed_data)) * num_samples <= MAX_CACHED_DRAWS
-	if (only_if_cacheable && !cacheable){
+	#with additions to the sampler the engine cannot evaluate the model by itself, so the draws are always made
+	if (only_if_cacheable && !cacheable && is.null(bart_machine$additions)){
 		return(NULL)
 	}
-	draws = bart_posterior_cpp(bart_machine$fit$forest, processed_data, as.integer(bart_machine_num_cores()))
+	draws = if (is.null(bart_machine$additions)) bart_posterior_cpp(bart_machine$fit$forest, processed_data, as.integer(bart_machine_num_cores())) else
+		additions_posterior(bart_machine, processed_data)$draws
 	if (from_cache && cacheable){
 		cache$draws = draws
 	}
@@ -166,6 +175,26 @@ prepare_prediction_data = function(bart_machine, new_data){
 	if (identical(cache$model_id, bart_machine$fit$id) && !is.null(cache$raw_data) && identical(cache$raw_data, clean_data)){
 		return(cache$processed_data)
 	}
+	raw_data = clean_data
+	groups = NULL
+	if (!is.null(bart_machine$additions$group)){ #the column of the random intercepts is not a predictor of the trees
+		name = bart_machine$additions$group$name
+		if (!(name %in% names(clean_data))){
+			stop("The data have no column \"", name, "\" with the groups of the random intercepts.", call. = FALSE)
+		}
+		groups = group_codes(bart_machine$additions, clean_data[[name]])
+		clean_data = clean_data[, setdiff(names(clean_data), name), drop = FALSE]
+	}
+	linear = NULL
+	if (!is.null(bart_machine$additions$linear)){ #nor are the linear covariates
+		names_linear = bart_machine$additions$linear$names
+		if (!all(names_linear %in% names(clean_data))){
+			stop("The data lack the linear covariates ", paste(setdiff(names_linear, names(clean_data)), collapse = ", "), ".", call. = FALSE)
+		}
+		linear = as.matrix(clean_data[, names_linear, drop = FALSE])
+		storage.mode(linear) = "double"
+		clean_data = clean_data[, setdiff(names(clean_data), names_linear), drop = FALSE]
+	}
 	
 	if (identical(clean_data, bart_machine$X) &&
 		!isTRUE(bart_machine$imported)) {
@@ -175,9 +204,15 @@ prepare_prediction_data = function(bart_machine, new_data){
 	}
 	
 	storage.mode(processed_data) = "double"
+	if (!is.null(groups)){
+		attr(processed_data, "groups") = groups
+	}
+	if (!is.null(linear)){
+		attr(processed_data, "linear") = linear
+	}
 	cache$draws = NULL
 	cache$model_id = bart_machine$fit$id
-	cache$raw_data = clean_data
+	cache$raw_data = raw_data
 	cache$processed_data = processed_data
 	processed_data
 }
@@ -196,7 +231,7 @@ bart_machine_get_posterior_mean = function(bart_machine, new_data, verbose = TRU
 ##the posterior mean at prepared rows. For regression the engine does not need the draws for it and is several times as fast; for classification it averages their
 ##probabilities, so they are kept for what is asked about these rows next
 posterior_mean = function(bart_machine, new_data){
-	draws = if (bart_machine$pred_type == "classification") posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE)
+	draws = if (bart_machine$pred_type != "regression" || !is.null(bart_machine$additions)) posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE)
 	if (is.null(draws)){
 		bart_posterior_mean_cpp(bart_machine$fit$forest, new_data, as.integer(bart_machine_num_cores()))
 	} else {
@@ -269,7 +304,10 @@ bart_predict_for_test_data = function(bart_machine, new_data, new_y, prob_rule_c
   assert_number(prob_rule_class, lower = 0, upper = 1, null.ok = TRUE)
   assert_flag(verbose)
 
-	check_model(bart_machine)
+	check_model(bart_machine, multiclass_ok = TRUE)
+	if (identical(bart_machine$pred_type, "multiclass")){
+		return(predict_for_test_data_multiclass(bart_machine, new_data, new_y))
+	}
 	
 	if (bart_machine$pred_type == "regression"){ #regression list
 	  ytest_hat = predict(bart_machine, new_data, verbose = verbose)
@@ -309,6 +347,8 @@ bart_predict_for_test_data = function(bart_machine, new_data, new_y, prob_rule_c
 #'   \item{y_hat}{Posterior mean estimates. For regression, the estimates have the same units as the response. For classification, the estimates are probabilities.}
 #'   \item{new_data}{The data frame with rows at which the posterior draws are to be generated. Column names should match that of the training data.}
 #'   \item{y_hat_posterior_samples}{The full set of posterior samples of size \code{num_samples} for each observation. For regression, the estimates have the same units as the response. For classification, the estimates are probabilities.}
+#' For a multiclass model (see \code{\link{bartMachine_multiclass}}), \code{y_hat} is an n x K matrix of the posterior means of the class probabilities
+#' and \code{y_hat_posterior_samples} an n x \code{num_samples} x K array of their draws; the last dimension is named by the levels.
 #' %% ...
 #'
 #' @seealso
@@ -360,7 +400,10 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = TRUE){
   assert_data_frame(new_data)
   assert_flag(verbose)
 
-	check_model(bart_machine)
+	check_model(bart_machine, multiclass_ok = TRUE)
+	if (identical(bart_machine$pred_type, "multiclass")){
+		return(multiclass_posterior(bart_machine, new_data, with_draws = TRUE))
+	}
 	new_data = prepare_prediction_data(bart_machine, new_data)
 	y_hat_posterior_samples = posterior_draws(bart_machine, new_data)
 	
@@ -388,7 +431,7 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = TRUE){
 #' columns \code{ci_lower} and \code{ci_upper} (\code{ci_lower_bd} and \code{ci_upper_bd} in versions before 2.0).
 #'
 #' @seealso
-#' \code{\link{calc_prediction_intervals}}, \code{\link{bart_machine_get_posterior}}
+#' \code{\link{calc_prediction_intervals}}, \code{\link{bart_machine_get_posterior}}, \code{\link{bartMachine_multiclass}}
 #'
 #' @author
 #' Adam Kapelner and Justin Bleich
@@ -419,7 +462,10 @@ calc_credible_intervals = function(bart_machine, new_data, conf_level = 0.95, ..
   assert_data_frame(new_data)
   assert_number(conf_level, lower = 0, upper = 1)
 
-	check_model(bart_machine)
+	check_model(bart_machine, multiclass_ok = TRUE)
+	if (identical(bart_machine$pred_type, "multiclass")){
+		return(credible_intervals_multiclass(bart_machine, new_data, conf_level))
+	}
 	new_data = prepare_prediction_data(bart_machine, new_data)
 	#NULL if there are too many draws to keep: then the engine evaluates the trees for a few rows at a time
 	draws = posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE)
@@ -495,11 +541,16 @@ calc_prediction_intervals = function(bart_machine, new_data, conf_level = 0.95, 
 
 	check_model(bart_machine)
 	
-	if (bart_machine$pred_type == "classification"){
+	if (bart_machine$pred_type != "regression"){
 		stop("Prediction intervals are not possible for classification.")
 	}
   
 	new_data = prepare_prediction_data(bart_machine, new_data)
+	if (!is.null(bart_machine$additions)){ #the noise variance can depend on the row: quantiles of the mixture computed in R
+		intervals = additions_prediction_intervals(bart_machine, new_data, conf_level)
+		colnames(intervals) = c("pi_lower", "pi_upper")
+		return(intervals)
+	}
 	draws = posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE)
 	intervals = bart_prediction_intervals_cpp(draws, bart_machine$fit$forest, new_data, bart_machine$fit$kept_sigsqs, as.double(conf_level),
 		if (is.null(num_draws_per_row)) 0L else as.integer(num_draws_per_row), bart_machine$engine_settings$seed, as.integer(bart_machine_num_cores()))

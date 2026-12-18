@@ -45,9 +45,10 @@ test_that("a grid over alpha is cross-validated and the winner's alpha is used b
   expect_setequal(unique(unname(cv$cv_stats[, "alpha"])), c(0.95, 0.5))
   expect_equal(cv$alpha, unname(cv$cv_stats[1, "alpha"]))
   expect_true(all(diff(cv$cv_stats[, "oos_error"]) >= 0))
-  # each grid point's error is that of k_fold_cv with its alpha
-  row <- cv$cv_stats[cv$cv_stats[, "alpha"] == 0.5 & cv$cv_stats[, "nu"] == 3, ]
-  rmse <- k_fold_cv(d$X, d$y, k_folds = 3, folds_vec = d$folds, num_trees = 20, k = 2, nu = 3, q = 0.9, alpha = 0.5,
+  # each grid point's error is that of k_fold_cv with its alpha (for the prior of sigma^2 whose models are built; the other one's
+  # error comes from them by reweighting, unless the weights are too uneven)
+  row <- cv$cv_stats[cv$cv_stats[, "alpha"] == 0.5 & cv$cv_stats[, "nu"] == 10, ]
+  rmse <- k_fold_cv(d$X, d$y, k_folds = 3, folds_vec = d$folds, num_trees = 20, k = 2, nu = 10, q = 0.75, alpha = 0.5,
                     num_burn_in = 100, num_samples = 200, seed = 5, num_chains = 1)$rmse
   expect_identical(unname(row["oos_error"]), rmse)
 })

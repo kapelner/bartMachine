@@ -39,6 +39,12 @@ struct Settings {
   // Linero's (2018) sparse Dirichlet prior: these weights are only the mean of the split probabilities, which are drawn in every iteration
   bool sparse = false;
   std::vector<std::vector<int>> interaction_groups;     // 0-based predictors; empty: no constraints
+  // The leaf values are logarithms of variances, the product of whose exponentials is the variance of the records (the variance forest of
+  // heteroskedastic BART, bart_augment.h): each exp(leaf value) has an inverse gamma prior with this shape and rate. sigma^2 is then fixed at 1.
+  bool log_variance_leaves = false;
+  double variance_leaf_shape = NaN, variance_leaf_rate = NaN;
+  // the kept trees hold their leaves' average responses (Options::keep_leaf_y_avg); it changes nothing in the sampling
+  bool keep_leaf_y_avg = false;
 };
 
 // The response as the trees see it
@@ -75,6 +81,7 @@ struct Node {
   int n = 0;                 // their number (known before records is filled for the daughters of a proposal)
   bool has_sum = false;      // whether sum, the sum of their responses, is computed yet for this tree update
   double sum = 0;
+  double weight = 0;         // with weights or variance leaves (Chain::custom_), set with sum: the sum of the records' weights
 
   // caches that depend on the node's records (and on the split rules above it)
   std::unique_ptr<const std::vector<int>> predictors;  // those that can split the node, ascending, if their list was needed
@@ -100,6 +107,8 @@ struct Tree {
 
 enum class Step : unsigned char { none = 0, grow = 1, prune = 2, change = 3 };
 
+class ChainExtension;  // bart_augment.h
+
 // One Gibbs chain: Bayesian backfitting (Chipman, George & McCulloch 2010) with the Metropolis-Hastings steps and the
 // speedups of Kapelner & Bleich (2016). The trees are sampled in place; those of a kept sample are copied into flat arrays.
 class Chain {
@@ -108,6 +117,7 @@ class Chain {
         int num_kept, const Rng& rng);
   Chain(const Chain&) = delete;
   Chain& operator=(const Chain&) = delete;
+  ~Chain();
 
   // Accumulate the sum over the kept samples of the predictions at the training records
   void accumulate_in_sample();
@@ -135,6 +145,26 @@ class Chain {
   const std::vector<unsigned char>& mh_record() const { return mh_record_; }
   const std::vector<double>& in_sample_sum_hi() const { return in_sample_hi_; }
   const std::vector<double>& in_sample_sum_lo() const { return in_sample_lo_; }
+
+  // The additions to the sampler (bart_augment.h): the chain owns the extension and calls it in every iteration, before the trees
+  // (instead of the latent variables of classification), and after them, before sigma^2. Without one the chain runs as before.
+  void set_extension(std::unique_ptr<ChainExtension> extension);
+  ChainExtension* extension() const { return extension_.get(); }
+  // For the extensions
+  int n() const { return n_; }
+  Rng& rng() { return rng_; }
+  const Settings& settings() const { return s_; }
+  const Response& response() const { return *y_; }
+  double sigsq() const { return sigsq_; }
+  void fix_sigsq(double sigsq);  // from now on sigma^2 is this, not sampled
+  bool kept_now() const { return kept_now_; }  // whether the trees of the iteration that ended last were kept
+  // The sum of the trees at every record
+  void tree_fits(std::vector<double>& out);
+  // What the trees fit (the response, or the latent variables); the residuals follow it
+  const std::vector<double>& working_response() const { return y_trans_; }
+  void set_working_response(const std::vector<double>& y);
+  // Record i then has the variance sigma^2 / w_i (w_i >= 0)
+  void set_weights(const std::vector<double>& w);
 
  private:
   friend struct ChainInspector;  // of cpp_tests/, which checks the state below after every iteration
@@ -177,6 +207,10 @@ class Chain {
   double ln_structure_ratio_grow(const Node* node, int num_growable_daughters) const;
   double ln_one_minus_split_prob(int depth) const;
   double ln_count(int count) const { return ln_counts_[count]; }
+  // with weights or variance leaves (custom_)
+  double ln_leaf(double weight, double sum) const;  // the log marginal likelihood of a leaf, as far as it depends on the tree
+  void sample_custom_leaf(Tree& tree, Node* node);
+  void custom_sums(Node* node);
 
   int new_slot(Tree& tree) const;
   void number_leaves(Tree& tree, Node* node);
@@ -311,6 +345,15 @@ class Chain {
   std::vector<unsigned char> mh_record_;
   bool in_sample_ = false;
   std::vector<double> in_sample_hi_, in_sample_lo_;
+
+  // of the extensions
+  std::unique_ptr<ChainExtension> extension_;
+  bool custom_ = false;  // weights or variance leaves: the sums of the nodes are made one record at a time
+  std::vector<double> weights_;
+  bool fixed_sigsq_ = false;
+  double fixed_sigsq_value_ = 1;
+  bool kept_now_ = false;
+  double ln_variance_leaf_prior_ = 0;  // shape * log(rate) - log Gamma(shape)
 };
 
 }  // namespace bart

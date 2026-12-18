@@ -1,0 +1,25 @@
+[package]
+name = "bartmachine-sys"
+description = "The C interface of bartMachine's engine for Bayesian additive regression trees (BART), compiled from its C++ sources"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+# the engine; the headers of Eigen (MPL 2.0) and Boost (BSL 1.0) in it keep their licenses: see engine/LICENSES
+license = "MIT AND MPL-2.0 AND BSL-1.0"
+repository.workspace = true
+homepage.workspace = true
+keywords = ["bart", "bayesian", "ffi"]
+categories = ["external-ffi-bindings", "science"]
+readme = "README.md"
+links = "bart"
+# engine/ is git-ignored, so what goes into the package is listed
+include = ["/src", "/tests", "/build.rs", "/engine", "/README.md", "/CHANGELOG.md", "/LICENSE"]
+
+[features]
+default = ["openmp"]
+# run chains and predictions on several threads, if the C++ compiler has OpenMP
+openmp = []
+
+[build-dependencies]
+cc = { version = "1.0.83", features = ["parallel"] }

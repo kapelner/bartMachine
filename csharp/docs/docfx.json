@@ -1,0 +1,18 @@
+{
+  "metadata": [
+    {
+      "src": [{"src": "../src/BartMachine", "files": ["BartMachine.csproj"]}],
+      "dest": "api"
+    }
+  ],
+  "build": {
+    "content": [
+      {"files": ["api/**.yml", "api/index.md"]},
+      {"files": ["guide.md", "vignette.md", "toc.yml", "index.md"]}
+    ],
+    "resource": [{"files": ["vignette-figures/*.png"]}],
+    "output": "_site",
+    "template": ["default", "modern"],
+    "globalMetadata": {"_appName": "BartMachine", "_appTitle": "BartMachine", "_enableSearch": true}
+  }
+}

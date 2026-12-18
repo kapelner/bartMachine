@@ -170,8 +170,14 @@ int main(void) {
       CHECK(null[i] > 0.9); /* permuting a useless column changes little */
     }
     CHECK(bart_count_features(table, &options, &i) == BART_OK && i == 5);
-    CHECK(bart_select_variables(table, y, &options, 2, 19, 10, 0.05, 2, NULL, NULL, inclusion, chosen) == BART_OK);
-    CHECK(inclusion[0] > inclusion[1] && chosen[0] == 1);
+    {
+      /* the selection procedure, not the prior: with the sparse prior (the default since 2.3.0) the inclusion proportions follow the
+         learned split probabilities instead of the uniform ones this check was written for */
+      bart_options plain = options;
+      plain.sparse = 0;
+      CHECK(bart_select_variables(table, y, &plain, 2, 19, 10, 0.05, 2, NULL, NULL, inclusion, chosen) == BART_OK);
+      CHECK(inclusion[0] > inclusion[1] && chosen[0] == 1);
+    }
   }
   /* constraints are on columns of the table */
   {
@@ -196,6 +202,21 @@ int main(void) {
   bart_set_interrupt(NULL, NULL);
   CHECK(bart_predict(model, table, 2, mean) == BART_OK);
 
+  /* the same with a flag */
+  {
+    bart_stop* stop = bart_stop_new();
+    CHECK(stop != NULL);
+    bart_set_stop(stop);
+    CHECK(bart_predict(model, table, 2, mean) == BART_OK);
+    bart_stop_request(stop);
+    CHECK(bart_predict(model, table, 2, mean) == BART_INTERRUPTED);
+    CHECK(bart_fit(table, y, &options, 2, NULL, NULL, &copy) == BART_INTERRUPTED && copy == NULL);
+    bart_stop_reset(stop);
+    CHECK(bart_predict(model, table, 2, mean) == BART_OK);
+    bart_set_stop(NULL);
+    bart_stop_free(stop);
+  }
+
   /* classification, with missing values */
   options.classification = 1;
   x1[0] = x2[1] = NAN;
@@ -212,6 +233,38 @@ int main(void) {
     CHECK(mean[i] > 0 && mean[i] < 1);
   }
   CHECK(bart_sigsqs(copy, sigsqs) == BART_INVALID);
+
+  /* the prediction of a row with a missing level does not depend on the levels that the new data list */
+  {
+    const int32_t missing = -1;
+    const char* only[] = {LEVELS[1]};
+    const double value[] = {0.4};
+    double expected = 0, got = 0;
+    int32_t j, levels, factor = -1;
+    int variant;
+    CHECK(bart_num_columns(copy) > 1 && bart_column_name(copy, -1) == NULL && bart_column_level(copy, 0, 99) == NULL);
+    for (j = 0; j < bart_num_columns(copy); j++) {
+      if (strcmp(bart_column_name(copy, j), "group") == 0) {
+        factor = j;
+      } else {
+        CHECK(bart_column_num_levels(copy, j) == 0);
+      }
+    }
+    CHECK(bart_column_num_levels(copy, factor) == 3 && strcmp(bart_column_level(copy, factor, 1), LEVELS[1]) == 0);
+    for (variant = 0; variant < 3; variant++) {
+      bart_table* row = bart_table_new(1);
+      for (j = 0; j < bart_num_columns(copy); j++) {
+        if (j != factor) {
+          CHECK(bart_table_add_numbers(row, bart_column_name(copy, j), value) == BART_OK);
+        }
+      }
+      levels = variant == 0 ? 3 : variant == 1 ? 1 : 0;
+      CHECK(bart_table_add_factor(row, "group", &missing, variant == 0 ? LEVELS : variant == 1 ? only : NULL, levels) == BART_OK);
+      CHECK(bart_predict(copy, row, 1, variant == 0 ? &expected : &got) == BART_OK);
+      CHECK(variant == 0 || got == expected);
+      bart_table_free(row);
+    }
+  }
   bart_free(copy);
 
   /* what is wrong is an error, not a crash */

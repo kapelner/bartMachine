@@ -1,0 +1,110 @@
+using System.Collections;
+
+namespace BartMachine;
+
+/// <summary>One array of results of a <see cref="WrapperModel"/>.</summary>
+/// <param name="Name">Its name, R's where R has one.</param>
+/// <param name="Dims">Its dimensions: one for a vector, rows and columns for a matrix.</param>
+/// <param name="Values">Its numbers, column by column for a matrix.</param>
+public sealed record NamedArray(string Name, long[] Dims, double[] Values)
+{
+    /// <summary>The array as a matrix.</summary>
+    /// <returns>An element per row (first index) and column (second index).</returns>
+    public double[,] ToMatrix() => Dims.Length == 2 ? Bart.Matrix((int)Dims[0], (int)Dims[1], Values)
+        : throw new InvalidOperationException($"\"{Name}\" is not a matrix");
+
+    /// <summary>The one number of an array of length 1.</summary>
+    /// <returns>The number.</returns>
+    public double ToScalar() => Values.Length == 1 ? Values[0] : throw new InvalidOperationException($"\"{Name}\" has {Values.Length} numbers, not one");
+
+    /// <summary>The name and the dimensions.</summary>
+    /// <returns>A short description.</returns>
+    public override string ToString() => $"{Name}[{string.Join(", ", Dims)}]";
+}
+
+/// <summary>
+/// Named arrays of numbers, the results of a <see cref="WrapperModel"/>, copied from the engine once, in its order. The names are R's where R has them; every name
+/// and its meaning is listed in bindings/c/bart.h at bart_wrapper_summary() and the functions after it.
+/// </summary>
+public sealed unsafe class NamedArrays : IReadOnlyDictionary<string, NamedArray>
+{
+    private readonly Dictionary<string, NamedArray> arrays = [];
+    private readonly List<string> names = [];
+
+    /// <summary>Copies the engine's results and frees them.</summary>
+    internal NamedArrays(nint results)
+    {
+        try
+        {
+            int count = Native.bart_results_count(results);
+            for (int i = 0; i < count; i++)
+            {
+                string name = Native.Text(Native.bart_results_name(results, i))!;
+                long[] dims = new long[Native.bart_results_num_dims(results, i)];
+                for (int d = 0; d < dims.Length; d++)
+                {
+                    dims[d] = Native.bart_results_dim(results, i, d);
+                }
+                int length = Bart.CheckedSize(Native.bart_results_length(results, i));
+                double[] values = new ReadOnlySpan<double>(Native.bart_results_values(results, i), length).ToArray();
+                arrays[name] = new NamedArray(name, dims, values);
+                names.Add(name);
+            }
+        }
+        finally
+        {
+            Native.bart_results_free(results);
+        }
+    }
+
+    /// <summary>The array of a name.</summary>
+    /// <param name="key">A name.</param>
+    /// <returns>The array.</returns>
+    public NamedArray this[string key] => arrays.TryGetValue(key, out NamedArray? a) ? a
+        : throw new KeyNotFoundException($"the results have no \"{key}\"; they have {string.Join(", ", names)}");
+
+    /// <summary>The names, in the engine's order.</summary>
+    public IEnumerable<string> Keys => names;
+
+    /// <summary>The arrays, in the engine's order.</summary>
+    public IEnumerable<NamedArray> Values => names.Select(n => arrays[n]);
+
+    /// <summary>The number of arrays.</summary>
+    public int Count => names.Count;
+
+    /// <summary>Whether there is an array of a name.</summary>
+    /// <param name="key">A name.</param>
+    /// <returns>Whether there is one.</returns>
+    public bool ContainsKey(string key) => arrays.ContainsKey(key);
+
+    /// <summary>The array of a name, if there is one.</summary>
+    /// <param name="key">A name.</param>
+    /// <param name="value">The array.</param>
+    /// <returns>Whether there is one.</returns>
+    public bool TryGetValue(string key, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out NamedArray value) => arrays.TryGetValue(key, out value);
+
+    /// <summary>The numbers of an array, column by column for a matrix.</summary>
+    /// <param name="name">A name.</param>
+    /// <returns>The numbers.</returns>
+    public double[] Vector(string name) => this[name].Values;
+
+    /// <summary>An array of two dimensions as a matrix.</summary>
+    /// <param name="name">A name.</param>
+    /// <returns>An element per row (first index) and column (second index).</returns>
+    public double[,] Matrix(string name) => this[name].ToMatrix();
+
+    /// <summary>The one number of an array of length 1.</summary>
+    /// <param name="name">A name.</param>
+    /// <returns>The number.</returns>
+    public double Scalar(string name) => this[name].ToScalar();
+
+    /// <summary>The arrays by name, in the engine's order.</summary>
+    /// <returns>The pairs.</returns>
+    public IEnumerator<KeyValuePair<string, NamedArray>> GetEnumerator() => names.Select(n => KeyValuePair.Create(n, arrays[n])).GetEnumerator();
+
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+    /// <summary>The names and dimensions.</summary>
+    /// <returns>A short description.</returns>
+    public override string ToString() => $"NamedArrays[{string.Join(", ", Values)}]";
+}

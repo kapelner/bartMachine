@@ -1,0 +1,99 @@
+function tests = testReference()
+%TESTREFERENCE The reference models, compared exactly
+tests = {@regressionWith1Thread, @regressionWith4Threads, @classificationWith1Thread, @classificationWith4Threads, @regressionFileLoads, ...
+         @classificationFileLoads, @tablesGiveTheSameModels, @regressionVersion1Loads, @classificationVersion1Loads};
+end
+
+function regressionWith1Thread(), fitted('regression', 1); end
+function regressionWith4Threads(), fitted('regression', 4); end
+function classificationWith1Thread(), fitted('classification', 1); end
+function classificationWith4Threads(), fitted('classification', 4); end
+function regressionFileLoads(), loaded('regression'); end
+function classificationFileLoads(), loaded('classification'); end
+
+function fitted(kind, threads)
+ref = reference(kind);
+model = bartmachine.fit(ref.X, ref.y, ref.options{:}, 'NumThreads', threads);
+check(model, ref, threads);
+assert(isequal(model.toBytes(), ref.bytes), 'saving does not give the bytes of model.bart');
+path = [tempname() '.bart'];
+model.save(path);
+file = fopen(path, 'r');
+written = fread(file, Inf, '*uint8')';
+fclose(file);
+delete(path);
+assert(isequal(written, ref.bytes));
+end
+
+function loaded(kind)
+ref = reference(kind);
+model = bartmachine.load(ref.path);
+check(model, ref, 1);
+assert(isequal(model.toBytes(), ref.bytes));
+assert(isequal([model.NumTrees, model.NumSamples], [10 100]));
+assert(isequal({model.Columns.Name}, {'x1', 'x2', 'group'}));
+assert(isequal(model.Columns(3).Levels, {'blue', 'green', 'red'}) && isempty(model.Columns(1).Levels));
+end
+
+function regressionVersion1Loads(), loadedV1('regression'); end
+function classificationVersion1Loads(), loadedV1('classification'); end
+
+function loadedV1(kind)
+% model_v1.bart, the layout of bartMachine 2.2, predicts the same, saves as version 2 and, asked to, as version 1
+ref = reference(kind);
+path = strrep(ref.path, 'model.bart', 'model_v1.bart');
+model = bartmachine.load(path);
+check(model, ref, 1);
+assert(isequal(model.toBytes(), ref.bytes));
+file = fopen(path, 'r');
+v1 = fread(file, Inf, '*uint8')';
+fclose(file);
+assert(isequal(model.toBytes(1), v1));
+out = [tempname() '.bart'];
+model.save(out, 'Version', 1);
+file = fopen(out, 'r');
+written = fread(file, Inf, '*uint8')';
+fclose(file);
+delete(out);
+assert(isequal(written, v1));
+expectError(@() model.toBytes(3), 'version');
+end
+
+function check(model, ref, threads)
+expected = ref.predictions;
+assert(model.Classification == ref.classification);
+assert(isequal(model.predict(ref.X, 'NumThreads', threads), expected.mean));
+assert(isequal(model.credibleIntervals(ref.X, 'NumThreads', threads), [expected.credible_lower, expected.credible_upper]));
+if ref.classification
+    expectError(@() model.predictionIntervals(ref.X), 'prediction intervals are not possible', 'bartmachine:invalid');
+else
+    assert(isequal(model.predictionIntervals(ref.X, 'NumThreads', threads), [expected.prediction_lower, expected.prediction_upper]));
+end
+assert(isequal(model.sigsqs(), ref.sigsqs));
+draws = model.posterior(ref.X, 'NumThreads', threads);
+assert(isequal(draws(1, :), ref.posteriorRow1));
+assert(isequal(model.Features, ref.features));
+assert(isequal(model.splitCounts(), ref.splitCounts));
+end
+
+function tablesGiveTheSameModels()
+if exist('OCTAVE_VERSION', 'builtin') || ~exist('table', 'class')
+    disp('      (no tables here: not run)');
+    return
+end
+kinds = {'regression', 'classification'};
+for k = 1:2
+    ref = reference(kinds{k});
+    present = ~strcmp(ref.X.group, '');
+    group = categorical(repmat({'red'}, numel(present), 1), {'red', 'blue', 'green'});
+    group(present) = categorical(ref.X.group(present), {'red', 'blue', 'green'});
+    group(~present) = categorical(missing);
+    T = table(ref.X.x1, ref.X.x2, group, 'VariableNames', {'x1', 'x2', 'group'});
+    model = bartmachine.fit(T, ref.y, ref.options{:}, 'NumThreads', 1);
+    assert(isequal(model.toBytes(), ref.bytes));
+    texts = string(ref.X.group);
+    texts(~present) = missing;
+    T2 = table(texts, ref.X.x2, ref.X.x1, 'VariableNames', {'group', 'x2', 'x1'});
+    assert(isequal(model.predict(T2), ref.predictions.mean));
+end
+end

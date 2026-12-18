@@ -1,0 +1,142 @@
+namespace BartMachine;
+
+/// <summary>The ends of an interval per row of the data.</summary>
+/// <param name="Lower">The lower ends.</param>
+/// <param name="Upper">The upper ends.</param>
+public sealed record Intervals(double[] Lower, double[] Upper);
+
+/// <summary>How well the Markov chains mixed, judged by the draws of sigma^2 or, for classification, of the number of leaves.</summary>
+/// <param name="Rhat">Split R-hat: near 1 (below 1.01, or 1.05 for a rough look) if the chains agree.</param>
+/// <param name="EssBulk">The effective sample size for the middle of the distribution.</param>
+/// <param name="EssTail">The effective sample size for its tails.</param>
+public sealed record Convergence(double Rhat, double EssBulk, double EssTail);
+
+/// <summary>A column of the data that a model was built with, which new data need too.</summary>
+/// <param name="Name">Its name.</param>
+/// <param name="Levels">The levels of a factor; empty for a column of numbers.</param>
+public sealed record TrainingColumn(string Name, IReadOnlyList<string> Levels)
+{
+    /// <summary>Whether the column is a factor and not numbers.</summary>
+    public bool IsFactor => Levels.Count > 0;
+}
+
+/// <summary>The result of <see cref="Bart.CrossValidate(BartData, Response, BartOptions, Grid, int, int, IProgress{double}, CancellationToken)"/>.</summary>
+/// <param name="Predictions">The out-of-fold prediction for every row of the data (first index) at every point of the grid (second index).</param>
+/// <param name="Errors">The error of these predictions at every point: the root mean squared error or, for classification, the share of rows on the wrong side
+/// of the probability 1/2.</param>
+/// <param name="Best">The point with the smallest error, from 0; see <see cref="Grid.At"/>.</param>
+public sealed record CrossValidation(double[,] Predictions, double[] Errors, int Best);
+
+/// <summary>The result of <see cref="Bart.PermutationTest"/>.</summary>
+/// <param name="Fit">How well the model fits its training data: the pseudo R^2 or, for classification, the share of records misclassified.</param>
+/// <param name="PermutedFits">The same of models of permuted data.</param>
+/// <param name="PValue">(b + 1) / (number of permutations + 1), where b of the permuted fits are at least as good as Fit.</param>
+public sealed record PermutationTestResult(double Fit, double[] PermutedFits, double PValue);
+
+/// <summary>
+/// The result of <see cref="Bart.SelectVariables"/>: the features chosen by the three rules of Bleich et al. (2014). A feature is chosen by a rule if its
+/// inclusion exceeds the rule's cutoff; the cutoffs are infinite if nothing can be chosen.
+/// </summary>
+/// <param name="FeatureNames">The features of a model of these data, in its order.</param>
+/// <param name="Inclusion">The average share of the splits on each feature.</param>
+/// <param name="Local">The features chosen by the local rule, usually the most lenient.</param>
+/// <param name="GlobalSe">The features chosen by the global SE rule.</param>
+/// <param name="GlobalMax">The features chosen by the global max rule, usually the strictest.</param>
+/// <param name="LocalCutoffs">The cutoff of the local rule for each feature.</param>
+/// <param name="GlobalSeCutoffs">The cutoff of the global SE rule for each feature.</param>
+/// <param name="GlobalMaxCutoff">The cutoff of the global max rule, the same for all features.</param>
+public sealed record VariableSelection(
+    IReadOnlyList<string> FeatureNames, double[] Inclusion, IReadOnlyList<string> Local, IReadOnlyList<string> GlobalSe, IReadOnlyList<string> GlobalMax,
+    double[] LocalCutoffs, double[] GlobalSeCutoffs, double GlobalMaxCutoff);
+
+/// <summary>The result of <see cref="Bart.VariableImportance"/>: how much models of the same data use each feature.</summary>
+/// <param name="FeatureNames">The features, in the order of the model.</param>
+/// <param name="Inclusion">The share of every feature (second index) in every model (first index).</param>
+public sealed record VariableImportance(IReadOnlyList<string> FeatureNames, double[,] Inclusion)
+{
+    private IEnumerable<double> Of(int feature) => Enumerable.Range(0, Inclusion.GetLength(0)).Select(b => Inclusion[b, feature]);
+
+    /// <summary>The average share of every feature over the models.</summary>
+    /// <returns>A share per feature.</returns>
+    public double[] Mean() => Enumerable.Range(0, FeatureNames.Count).Select(j => Of(j).Average()).ToArray();
+
+    /// <summary>The standard deviation of the share of every feature over the models.</summary>
+    /// <returns>A standard deviation per feature; NaN with one model.</returns>
+    public double[] Sd()
+    {
+        double[] mean = Mean();
+        int n = Inclusion.GetLength(0);
+        return mean.Select((m, j) => n < 2 ? double.NaN : Math.Sqrt(Of(j).Sum(v => (v - m) * (v - m)) / (n - 1))).ToArray();
+    }
+}
+
+/// <summary>
+/// The result of <see cref="Bart.Interactions"/>: how often two features interact, that is, how often a tree splits on one below a split on the other.
+/// </summary>
+/// <param name="FeatureNames">The features, in the order of the model.</param>
+/// <param name="Mean">The average count over the models, for features i &lt;= j at [i, j]; NaN below the diagonal.</param>
+/// <param name="Sd">Its standard deviation over the models, in the same places.</param>
+/// <param name="NumModels">The number of models.</param>
+public sealed record Interactions(IReadOnlyList<string> FeatureNames, double[,] Mean, double[,] Sd, int NumModels);
+
+/// <summary>The Shapiro-Wilk test of normality, as R's shapiro.test().</summary>
+/// <param name="W">The statistic.</param>
+/// <param name="PValue">Small if the numbers are not from a normal distribution.</param>
+public sealed record ShapiroWilk(double W, double PValue);
+
+/// <summary>
+/// Settings to compare by cross-validation: every combination of the values given. A setting without values keeps its value in the <see cref="BartOptions"/>. In
+/// the order K, Q, Nu, Alpha, NumTrees, the last setting changes fastest.
+/// </summary>
+public sealed class Grid
+{
+    /// <summary>Values of <see cref="BartOptions.K"/>.</summary>
+    public IReadOnlyList<double>? K { get; init; }
+
+    /// <summary>Values of <see cref="BartOptions.Q"/>.</summary>
+    public IReadOnlyList<double>? Q { get; init; }
+
+    /// <summary>Values of <see cref="BartOptions.Nu"/>.</summary>
+    public IReadOnlyList<double>? Nu { get; init; }
+
+    /// <summary>Values of <see cref="BartOptions.Alpha"/>.</summary>
+    public IReadOnlyList<double>? Alpha { get; init; }
+
+    /// <summary>Values of <see cref="BartOptions.NumTrees"/>.</summary>
+    public IReadOnlyList<int>? NumTrees { get; init; }
+
+    private IReadOnlyList<Grid>? parts;
+
+    /// <summary>
+    /// The points of several grids, in their order, as one grid. Points that differ only in <see cref="Nu"/> and <see cref="Q"/> share their models when they
+    /// are in one grid (as in R's bartMachineCV), so the errors of a point can depend on the other points of its grid: R's default grid for regression, with
+    /// the pairs (3, 0.9), (3, 0.99) and (10, 0.75) of nu and q, is three grids made one.
+    /// </summary>
+    /// <param name="grids">The grids.</param>
+    /// <returns>The grid.</returns>
+    public static Grid Concat(params Grid[] grids)
+    {
+        if (grids.Length == 0)
+        {
+            throw new ArgumentException("there are no grids", nameof(grids));
+        }
+        return new Grid { parts = grids.ToArray() };
+    }
+
+    /// <summary>The number of points.</summary>
+    public int Count => parts?.Sum(g => g.Count) ?? (K?.Count ?? 1) * (Q?.Count ?? 1) * (Nu?.Count ?? 1) * (Alpha?.Count ?? 1) * (NumTrees?.Count ?? 1);
+
+    /// <summary>The options at a point.</summary>
+    /// <param name="point">From 0.</param>
+    /// <param name="options">The options that the others come from.</param>
+    /// <returns>The options with the settings of the point.</returns>
+    public BartOptions At(int point, BartOptions options) => Points(options)[point];
+
+    internal List<BartOptions> Points(BartOptions options) => parts != null ? parts.SelectMany(g => g.Points(options)).ToList() : (
+        from k in K ?? [options.K]
+        from q in Q ?? [options.Q]
+        from nu in Nu ?? [options.Nu]
+        from alpha in Alpha ?? [options.Alpha]
+        from numTrees in NumTrees ?? [options.NumTrees]
+        select options with { K = k, Q = q, Nu = nu, Alpha = alpha, NumTrees = numTrees }).ToList();
+}

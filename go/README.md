@@ -1,0 +1,74 @@
+# bartmachine for Go
+
+Bayesian additive regression trees (BART): regression and classification with a sum of many small trees, whose posterior distribution gives
+predictions with credible and prediction intervals, the importance of variables, variable selection, partial dependence and more. A thin layer over
+the C++ engine of the R package [bartMachine](https://github.com/kapelner/bartMachine).
+
+```sh
+go get github.com/kapelner/bartMachine/go
+```
+
+```go
+import bartmachine "github.com/kapelner/bartMachine/go"
+
+x := bartmachine.NewTable().Numbers("area", area).Factor("city", city)
+opts := bartmachine.DefaultOptions()
+opts.NumChains, opts.Seed = 4, bartmachine.Seed(1)
+model, err := bartmachine.Fit(ctx, x, bartmachine.Values(price), opts)
+if err != nil { ... }
+defer model.Close()
+
+mean, err := model.Predict(ctx, newHomes)
+intervals, err := model.PredictionIntervals(ctx, newHomes, 0.95)
+err = model.Save("homes.bart")          // read by R, Python, Julia, ... too
+```
+
+## Causal effects, survival, competing risks, recurrent events, hurdles
+
+The models of bartMachine 2.3.0 that are built on the same forests, as R's `bart_machine_causal()`, `bart_machine_survival()`, ...:
+
+```go
+causal, err := bartmachine.FitCausal(ctx, x, treatment, y, opts, nil)       // nil: the default WrapperOptions
+summary, err := causal.Summary()
+ate := summary.Get("estimates").Matrix().Row(0)                              // mean, sd, lower, upper of the ATE
+
+w := bartmachine.DefaultWrapperOptions()
+w.NumTimePoints = 8
+survival, err := bartmachine.FitSurvival(ctx, x, time, event, opts, w)
+curves, err := survival.EventCurves(ctx, newRows, math.NaN(), 0.95)          // curves.Get("survival_mean"), "rmst", ...
+err = survival.Save("survival.bart")                                         // version 3 of the model file, which R reads too
+model, err := bartmachine.LoadAny("survival.bart")                           // a *Model or a *WrapperModel, by the file's kind
+```
+
+Also `FitCompetingRisks`, `FitRecurrent` and `FitHurdle`. Three or more classes: `FitClasses(ctx, x, labels, opts)` gives a `*MulticlassModel`
+as R's `bartMachine()` does, and `FitMulticlass` takes `MulticlassOptions` (method `ProbitIndependent` by default, `Probit` or `Sequential`). `Model.SaveVersion(path, 1)` writes a plain model for readers of bartMachine 2.2.
+
+The documentation, with a guide and examples that are tests, is at <https://pkg.go.dev/github.com/kapelner/bartMachine/go>. The
+[vignette](docs/vignette.md) is the counterpart of R's, with the same numbers; its code is the test `vignette_test.go` (build tag `vignette`).
+
+## How the engine gets to you
+
+`go get` downloads files and runs nothing, and cgo compiles only the C and C++ files in the directory of the package. So the module, as its release
+tags (`go/v0.1.0`, ...) have it, contains the engine's C++ sources (`internal/engine`, with the parts of Eigen and Boost it needs) and compiles them
+with the package: you need a C++17 compiler and `CGO_ENABLED=1`, nothing else, and the first build takes a few minutes. `go mod vendor` works: every
+directory of the engine is a Go package for that reason.
+
+In a checkout of the repository these sources are not there (they are generated and git-ignored). Make them with
+
+```sh
+python3 go/vendor_engine.py
+```
+
+To link a library that you built yourself instead (`cmake -S bindings/c -B build && cmake --build build`), use the build tag `bart_system` and
+tell cgo where the header and the library are:
+
+```sh
+CGO_CFLAGS="-I/path/to/bindings/c" CGO_LDFLAGS="-L/path/to/build -Wl,-rpath,/path/to/build" go build -tags bart_system ./...
+```
+
+(The other languages find a library through the environment variable `BARTMACHINE_LIBRARY` when they start. Go links when it builds, so the
+variable has no meaning here.)
+
+On Linux and Windows the engine uses OpenMP (`-fopenmp`). On macOS, whose compiler has none, it runs on one thread; the results are the same.
+
+MIT license. The headers of Eigen (MPL 2.0) and Boost (BSL 1.0) in `internal/engine/include` keep theirs: see `internal/engine/LICENSES`.

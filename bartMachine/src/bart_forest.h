@@ -16,7 +16,8 @@ struct ForestArrays {
   std::vector<double> value;                   // the split value (at most this goes left), or the leaf's value
   std::vector<int> left_child;                 // position counted from the root; -1 for a leaf
   std::vector<unsigned char> missing_right;    // a missing value goes right
-  std::vector<double> leaf_y_avg;              // per leaf, in node order: the average response the leaf's tree saw
+  std::vector<double> leaf_y_avg;              // per leaf, in node order: the average response the leaf's tree saw. Fits since 2.3.0
+                                               // leave it empty unless Options::keep_leaf_y_avg; models of 2.0 to 2.2 read in R have it
 };
 
 // A read-only view of the arrays, wherever they are held (in R's memory for a built model)

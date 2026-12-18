@@ -1,0 +1,220 @@
+require_relative "helper"
+require "timeout"
+begin
+  require "matrix"
+rescue LoadError
+  nil
+end
+
+class TestModel < Minitest::Test
+  MODEL = BartMachine.fit(X, Y, **SMALL)
+
+  def error_message(error, &block) = assert_raises(error, &block).message
+
+  def test_versions_and_defaults
+    assert_equal "0.1.0", BartMachine::VERSION
+    assert_match(/\A\d+\.\d+\.\d+\z/, BartMachine.engine_version)
+    defaults = BartMachine.default_options
+    assert_equal [50, [2.5, 2.5, 4.0], nil, true], defaults.values_at(:num_trees, :mh_prob_steps, :seed, :sparse)
+    assert_equal MODEL.to_bytes, BartMachine.fit(X, Y, **defaults, **SMALL).to_bytes
+  end
+
+  def test_results_have_the_documented_shapes
+    assert_equal %w[x1 x2 x3], MODEL.features
+    draws = MODEL.posterior(X)
+    assert_equal [80, 40], [draws.size, draws.first.size]
+    draws.zip(MODEL.predict(X)) { |row, mean| assert_in_delta mean, row.sum / 40, 1e-9 }
+    credible, future = MODEL.credible_intervals(X, coverage: 0.5), MODEL.prediction_intervals(X, coverage: 0.5)
+    assert(credible.all? { |low, high| low <= high })
+    assert_operator future.sum { |low, high| high - low }, :>, credible.sum { |low, high| high - low }
+    simulated = MODEL.prediction_intervals(X, coverage: 0.5, draws_per_row: 50)
+    assert_equal 80, simulated.size
+    refute_equal future, simulated
+    assert_equal 40, MODEL.sigsqs.size
+    shares = MODEL.inclusion_proportions
+    assert_in_delta 1, shares.values.sum, 1e-12
+    assert_equal "x1", shares.max_by(&:last).first
+    counts = MODEL.interaction_counts
+    assert_equal [3, 3, 0], [counts.size, counts[0].size, counts[2][0]]
+    assert_operator MODEL.convergence.rhat, :>, 0.9
+    assert_operator MODEL.convergence.ess_bulk, :>, 0
+    assert_includes MODEL.inspect, "regression, 10 trees, 40 draws, 3 features"
+  end
+
+  def test_partial_dependence
+    draws = MODEL.partial_dependence(X, :x1, [0.1, 0.9])
+    assert_equal [2, 40], [draws.size, draws[0].size]
+    assert_operator draws[1].sum, :>, draws[0].sum + 40
+    assert_equal draws, MODEL.partial_dependence(X, 0, [0.1, 0.9])
+    ["x9", 3, -1].each { |wrong| assert_match(/there is no feature/, error_message(ArgumentError) { MODEL.partial_dependence(X, wrong, [1]) }) }
+    assert_match(/no value/, error_message(ArgumentError) { MODEL.partial_dependence(X, 0, []) })
+  end
+
+  def test_every_option_is_used
+    changes = { num_trees: 11, num_burn_in: 21, num_samples: 42, alpha: 0.5, beta: 1, k: 3, q: 0.75, nu: 10, mh_prob_steps: [1, 1, 1], num_chains: 1, thin: 2,
+                num_cuts: 5, dispersed_starts: true, change_any_node: true, sample_k: 1, sparse: false, num_warm_start: 2, s_sq_y: "var", sig_sq_est: 5,
+                seed: 4, cov_prior_vec: [1, 5, 1], interaction_constraints: [[:x1], [1, 2]] }
+    changes.each { |name, value| refute_equal MODEL.to_bytes, BartMachine.fit(X, Y, **SMALL, name => value).to_bytes, name }
+    missing = X.each_with_index.map { |row, i| i % 5 == 0 ? [row[0], nil, row[2]] : row }
+    assert_equal %w[x1 x2 x3 M_x2], BartMachine.fit(missing, Y, use_missing_data: true, missing_indicators: true, **SMALL).features
+    levels = { "x" => X.map(&:first), "f" => Array.new(80) { |i| "level #{i % 7}" } }
+    assert_equal %w[x f_order_1 f_order_2 f_order_3], BartMachine.fit(levels, Y, factor_orders: 3, **SMALL).features
+    assert_equal BartMachine.default_options.keys.sort, (changes.keys + %i[use_missing_data missing_indicators factor_orders]).sort
+  end
+
+  def test_missing_values_and_levels_of_new_data
+    model = BartMachine.load(REFERENCES["classification"].path)
+    full = { "x1" => [0.5025, 0.5, 0.1, 0.7], "x2" => [0.1026, 0.2, 0.3, 0.3], "group" => [nil, "red", "green", "blue"] }
+    together = model.predict(full)
+    4.times { |i| assert_equal together[i], model.predict(full.transform_values { |v| [v[i]] }).first }
+    unseen = model.predict({ "x1" => [0.5025], "x2" => [0.1026], "group" => ["violet"] })
+    refute_equal together[0], unseen[0]
+    assert_equal unseen, model.predict({ x1: [0.5025], x2: [0.1026], group: [:another] })
+  end
+
+  def test_matrix
+    skip "the gem matrix is not installed" unless defined?(Matrix)
+    assert_equal MODEL.to_bytes, BartMachine.fit(Matrix[*X], Y, **SMALL).to_bytes
+    assert_equal MODEL.predict(X), MODEL.predict(Matrix[*X])
+  end
+
+  def test_levels_are_sorted_by_bytes
+    f = %w[é z a Z] * 20
+    model = BartMachine.fit({ "f" => f.map { |v| v.encode("UTF-16LE") }, "ok" => Array.new(80, &:even?) }, Y, **SMALL)
+    assert_equal({ "f" => %w[Z a z é], "ok" => nil }, model.columns)
+    assert_equal Encoding::UTF_8, model.features.last.encoding
+  end
+
+  def test_classes
+    middle = Y.sum / Y.size
+    labels = Y.map { |v| v > middle ? "yes" : "no" }
+    model = BartMachine.fit(X, labels, **SMALL)
+    assert_equal %w[no yes], model.classes
+    assert_operator model.predict_class(X).zip(labels).count { |a, b| a == b }, :>, 64
+    other = BartMachine.fit(X, labels, positive_class: "no", **SMALL)
+    assert_equal %w[yes no], other.classes
+    assert_equal [false, true], BartMachine.fit(X, Y.map { |v| v > middle }, **SMALL).classes
+    numbers = BartMachine.fit(X, Y.map { |v| v > middle ? 10 : 9 }, classification: true, **SMALL)
+    assert_equal [[9, 10], model.to_bytes], [numbers.classes, numbers.to_bytes]
+    loaded = BartMachine.from_bytes(model.to_bytes)
+    assert_nil loaded.classes
+    assert_match(/without the labels/, error_message(ArgumentError) { loaded.predict_class(X) })
+    assert_equal model.predict_class(X), BartMachine.from_bytes(model.to_bytes, classes: %w[no yes]).predict_class(X)
+    again = Marshal.load(Marshal.dump(model))
+    assert_equal [model.to_bytes, model.classes], [again.to_bytes, again.classes]
+    assert_match(/two classes, and has 1/, error_message(ArgumentError) { BartMachine.fit(X, ["a"] * 80) })
+    assert_match(/positive_class/, error_message(ArgumentError) { BartMachine.fit(X, labels, positive_class: "maybe") })
+    assert_match(/no classes/, error_message(ArgumentError) { BartMachine.from_bytes(MODEL.to_bytes, classes: %w[a b]) })
+  end
+
+  def test_cross_validation
+    folds = Array.new(80) { |i| i % 4 + 1 }
+    cv = BartMachine.cross_validate(X, Y, { k: [1, 2, 3], num_trees: [5, 10] }, num_folds: 4, folds: folds, **SMALL)
+    assert_equal [6, { k: 1, num_trees: 10 }, 80, 6], [cv.points.size, cv.points[1], cv.predictions.size, cv.predictions[0].size]
+    one = BartMachine.cross_validate(X, Y, num_folds: 4, folds: folds, **SMALL, num_threads: 1)
+    assert_equal [{}], one.points
+    assert_equal cv.predictions.map { |row| row[3] }, one.predictions.map(&:first) # k = 2 and 10 trees are the options
+    assert_match(/cannot be in the grid/, error_message(ArgumentError) { BartMachine.cross_validate(X, Y, { thin: [1] }) })
+    assert_match(/fold must be/, error_message(ArgumentError) { BartMachine.cross_validate(X, Y, num_folds: 3, folds: folds, **SMALL) })
+  end
+
+  def test_cross_validation_with_a_list_of_points
+    folds = Array.new(80) { |i| i % 4 + 1 }
+    grid = BartMachine.cross_validate(X, Y, { k: [1, 2, 3], num_trees: [5, 10] }, num_folds: 4, folds: folds, **SMALL)
+    list = BartMachine.cross_validate(X, Y, grid.points, num_folds: 4, folds: folds, **SMALL)
+    assert_equal grid.points, list.points
+    assert_equal grid.predictions, list.predictions
+    pairs = [{ nu: 3, q: 0.9 }, { nu: 10, q: 0.75 }]
+    paired = BartMachine.cross_validate(X, Y, pairs, num_folds: 4, folds: folds, **SMALL)
+    assert_equal [pairs, 80, 2], [paired.points, paired.predictions.size, paired.predictions[0].size]
+    assert_match(/no points/, error_message(ArgumentError) { BartMachine.cross_validate(X, Y, [], **SMALL) })
+    assert_match(/same names/, error_message(ArgumentError) { BartMachine.cross_validate(X, Y, [{ k: 1 }, { nu: 3 }], **SMALL) })
+    assert_match(/cannot be in the grid/, error_message(ArgumentError) { BartMachine.cross_validate(X, Y, [{ thin: 1 }], **SMALL) })
+  end
+
+  def test_permutation_test
+    test = BartMachine.permutation_test(X, Y, :x1, num_permutations: 19, **SMALL)
+    assert_equal [0.05, 19], [test.p_value, test.permuted_fits.size]
+    assert_operator test.fit, :>, test.permuted_fits.max
+    assert_operator BartMachine.permutation_test(X, Y, ["x2", 2], num_permutations: 9, **SMALL).p_value, :>, 0.1
+    assert_equal 0.1, BartMachine.permutation_test(X, Y, num_permutations: 9, **SMALL).p_value
+    assert_match(/there is no column/, error_message(ArgumentError) { BartMachine.permutation_test(X, Y, "x7") })
+  end
+
+  def test_variable_selection
+    chosen = BartMachine.select_variables(X, Y, num_replicates: 3, num_permutations: 30, num_trees: 10, num_threads: THREADS,
+                                                options: { num_burn_in: 20, num_samples: 40, num_chains: 2, seed: 3 })
+    assert_equal %w[x1 x2 x3], chosen.inclusion_proportions.keys
+    [chosen.local, chosen.global_max, chosen.global_se].each { |rule| assert_includes rule, "x1" }
+  end
+
+  def test_errors
+    {
+      /num_trees must be at least 1/ => -> { BartMachine.fit(X, Y, num_trees: 0) },
+      /factor_orders/ => -> { BartMachine.fit(X, Y, factor_orders: -1) },
+      /s_sq_y/ => -> { BartMachine.fit(X, Y, s_sq_y: "ols") },
+      /no option trees/ => -> { BartMachine.fit(X, Y, trees: 1) },
+      /seed is beyond/ => -> { BartMachine.fit(X, Y, seed: 2**40) },
+      /80 rows and the response 79/ => -> { BartMachine.fit(X, Y[1..]) },
+      /different lengths/ => -> { BartMachine.fit({ a: [1, 2], b: [1] }, [1, 2]) },
+      /Hash of columns or an Array of rows/ => -> { BartMachine.fit([1, 2], [1, 2]) },
+      /response has missing/ => -> { BartMachine.fit(X, [nil] + Y[1..]) },
+      /response has missing or infinite/ => -> { BartMachine.fit(X, [Float::NAN] + Y[1..]) },
+      /set use_missing_data/ => -> { BartMachine.fit([[nil, 1, 2]] + X[1..], Y) },
+      /without use_missing_data/ => -> { MODEL.predict([[1, nil, 2]]) },
+      /2 columns and the model was built with 3/ => -> { MODEL.predict([[1, 2]]) },
+      /no column "x2"/ => -> { MODEL.predict({ x1: [1], x3: [1] }) },
+      /must not be a factor/ => -> { MODEL.predict({ x1: [1], x2: ["a"], x3: [1] }) },
+      /data are empty/ => -> { MODEL.predict([]) },
+      /coverage/ => -> { MODEL.credible_intervals(X, coverage: 95) },
+      /not a file/ => -> { BartMachine.from_bytes("something else") },
+      /damaged/ => -> { BartMachine.from_bytes(MODEL.to_bytes[..-9]) }
+    }.each { |expected, call| assert_match expected, error_message(ArgumentError, &call) }
+    assert_match(/num_trees has a value of the wrong type/, error_message(TypeError) { BartMachine.fit(X, Y, num_trees: "many") })
+    assert_match(/only numbers/, error_message(TypeError) { BartMachine.fit({ a: [1, "b"] }, [1, 2]) })
+    assert_raises(Errno::ENOENT) { BartMachine.load("there is no such file") }
+  end
+
+  LONG = { **SMALL, num_samples: 20_000_000 }.freeze
+
+  def test_progress_stops_a_fit
+    shares = []
+    BartMachine.fit(X, Y, progress: ->(share) { shares << share }, **SMALL, num_samples: 2000)
+    refute_empty shares
+    assert_equal shares.sort, shares
+    assert_operator shares.last, :<=, 1
+    assert_raises(BartMachine::Interrupted) { BartMachine.fit(X, Y, progress: ->(_) { false }, **LONG) }
+    assert_match(/of the user/, error_message(KeyError) { BartMachine.fit(X, Y, progress: ->(_) { raise KeyError, "of the user" }, **LONG) })
+    assert_equal :thrown, (catch(:out) { BartMachine.fit(X, Y, progress: ->(_) { throw :out, :thrown }, **LONG) })
+  end
+
+  def test_ruby_interrupts_a_call
+    start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    assert_raises(Timeout::Error) { Timeout.timeout(0.5) { BartMachine.fit(X, Y, **LONG) } }
+    thread = Thread.new { BartMachine.fit(X, Y, **LONG) }
+    thread.report_on_exception = false
+    sleep 0.3 # other threads run during a fit
+    thread.kill
+    assert thread.join(10)
+    many = X * 20_000
+    assert_raises(Timeout::Error) { Timeout.timeout(5) { loop { MODEL.predict(many, num_threads: 1) } } }
+    assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - start, :<, 40
+    assert_equal 80, MODEL.predict(X).size
+  end
+
+  def test_ctrl_c_and_signals_that_do_not_stop
+    handled = 0
+    old = trap("USR1") { handled += 1 }
+    killer = Thread.new { sleep 0.3; Process.kill("USR1", Process.pid); sleep 0.4; Process.kill("INT", Process.pid) }
+    assert_raises(Interrupt) { BartMachine.fit(X, Y, **LONG) }
+    killer.join
+    assert_equal 1, handled # its handler ran during the fit, which went on
+  ensure
+    trap("USR1", old || "DEFAULT")
+  end
+
+  def test_several_threads_use_a_model
+    expected = MODEL.predict(X)
+    assert_equal [expected] * 8, Array.new(8) { Thread.new { MODEL.predict(X, num_threads: 1) } }.map(&:value)
+  end
+end

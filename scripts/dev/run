@@ -59,7 +59,7 @@ case "$task" in
     cd "$root" || exit 1
     failed=""
     for c in scripts/check_core_no_rcpp.py scripts/check_cpp_safety.py scripts/check_thread_determinism.py \
-             scripts/check_interrupts.py scripts/test_checks.py; do
+             scripts/check_interrupts.py scripts/check_r_reductions.py scripts/test_checks.py; do
       [ -f "$c" ] || continue
       python3 "$c" || failed="$failed $(basename "$c")"
     done

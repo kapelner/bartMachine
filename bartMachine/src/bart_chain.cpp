@@ -1,8 +1,10 @@
 #include "bart_core.h"
 #include "bart_chain.h"
 
+#include "bart_augment.h"
 #include "bart_elementary.h"
 #include "bart_kernels.h"
+#include "bart_math.h"
 
 #include <algorithm>
 #include <numeric>
@@ -83,8 +85,22 @@ Chain::Chain(std::shared_ptr<const Predictors> x, std::shared_ptr<const Response
   }
 
   leaf_var_rate_ = s_.leaf_var_rate;
-  if (s_.sample_k && std::isnan(leaf_var_rate_)) {  // as in stochtree
-    leaf_var_rate_ = (s_.classification ? 1 : 0.5 * sample_variance(y_trans_.data(), n_)) / s_.num_trees;
+  if (s_.sample_k && std::isnan(leaf_var_rate_)) {
+    // regression: stochtree's rate, Var(y) / (2 m). Classification (since 2.3.0): the prior mean of the leaf variance is the one that k sets,
+    // (shape - 1) times it as the rate (4.5 / m at k = 2). stochtree's 1 / m centred it near k = 4.2 and shrank too much where the signal is
+    // weak among many predictors: credible intervals of P(y = 1 | x) covered 0.86 at p = 300, n = 250 (calibration study, changes/v2.3.0b-fixes.md)
+    leaf_var_rate_ = s_.classification ? (s_.leaf_var_shape - 1) * sigsq_mu_ : 0.5 * sample_variance(y_trans_.data(), n_) / s_.num_trees;
+  }
+  if (s_.log_variance_leaves) {
+    if (!(s_.variance_leaf_shape > 0 && s_.variance_leaf_rate > 0) || std::isinf(s_.variance_leaf_shape) || std::isinf(s_.variance_leaf_rate)) {
+      throw std::invalid_argument("the prior of the variance leaves needs a positive shape and rate");
+    }
+    if (s_.classification || s_.num_warm_start > 0 || s_.sample_k) {
+      throw std::invalid_argument("variance leaves cannot be combined with classification, a warm start or sample_k");
+    }
+    custom_ = true;
+    fixed_sigsq_ = true;
+    ln_variance_leaf_prior_ = s_.variance_leaf_shape * portable_log(s_.variance_leaf_rate) - log_gamma(s_.variance_leaf_shape);
   }
 
   // leaves, predictors and split values are counted, and none exceeds n, p or num_cuts
@@ -134,6 +150,8 @@ Chain::Chain(std::shared_ptr<const Predictors> x, std::shared_ptr<const Response
   mh_record_.assign((static_cast<std::size_t>(num_iterations_) + 1) * s_.num_trees, 0);
 }
 
+Chain::~Chain() = default;
+
 void Chain::accumulate_in_sample() {
   in_sample_ = true;
   in_sample_hi_.assign(n_, 0.0);
@@ -164,10 +182,17 @@ bool Chain::advance() {
     }
     num_leaves_[0] = static_cast<int>(node_list_.size());
     keep_if_wanted();
+    if (extension_) {
+      extension_->start(*this);
+    }
     return !done();
   }
-  if (s_.classification && next_tree_ == 0) {
-    sample_latent_responses();
+  if (next_tree_ == 0) {
+    if (extension_) {
+      extension_->before_trees(*this);
+    } else if (s_.classification) {
+      sample_latent_responses();
+    }
   }
   const int until = static_cast<int>(std::min<std::int64_t>(s_.num_trees, next_tree_ + 1 + RECORDS_PER_STEP / n_));
   for (int m = next_tree_; m < until; m++) {
@@ -180,6 +205,9 @@ bool Chain::advance() {
     return true;
   }
   keep_if_wanted();
+  if (extension_) {
+    extension_->after_trees(*this);
+  }
   if (s_.sparse) {
     sample_split_probabilities();
   }
@@ -187,13 +215,20 @@ bool Chain::advance() {
     sample_leaf_variance();
   }
   if (!s_.classification) {
-    sample_sigsq();
+    if (fixed_sigsq_) {
+      sigsqs_[iteration_] = sigsq_;
+    } else {
+      sample_sigsq();
+    }
   }
   return !done();
 }
 
 void Chain::setup() {
   sigsq_ = s_.classification ? 1 : rng_.inverse_gamma(s_.nu / 2, 2 / (s_.nu * lambda_));
+  if (fixed_sigsq_) {
+    sigsq_ = fixed_sigsq_value_;
+  }
   sigsqs_[0] = sigsq_;
 
   Node all;  // those that split all records, for every root
@@ -321,7 +356,8 @@ bool Chain::is_kept(int iteration) const {
 }
 
 void Chain::keep_if_wanted() {
-  if (!is_kept(iteration_)) {
+  kept_now_ = is_kept(iteration_);
+  if (!kept_now_) {
     return;
   }
   for (const Tree& tree : trees_) {
@@ -359,9 +395,10 @@ void Chain::flatten(const Node* root) {
     kept_.value.push_back(node->is_leaf ? node->leaf_value : node->split_value);
     kept_.left_child.push_back(node->is_leaf ? -1 : static_cast<int>(queue_.size()));
     kept_.missing_right.push_back(!node->is_leaf && node->missing_right);
-    if (node->is_leaf) {
+    if (node->is_leaf && s_.keep_leaf_y_avg) {
       kept_.leaf_y_avg.push_back(node->y_avg);
-    } else {
+    }
+    if (!node->is_leaf) {
       queue_.push_back(node->left);
       queue_.push_back(node->right);
     }
@@ -396,7 +433,7 @@ void Chain::sample_tree(int m) {
   // in the cache, their sums over its leaves. Record i goes to total i % 4 of its leaf, so that an addition need not wait for the one before
   Tree& tree = trees_[m];
   const LeafFit in = not_in_residuals_ ? not_in_residuals_->fit() : LeafFit{nullptr, nullptr, 0}, out = tree.fit();
-  const bool with_sums = n_ >= MIN_RECORDS_TO_SUM_IN_PASS;
+  const bool with_sums = !custom_ && n_ >= MIN_RECORDS_TO_SUM_IN_PASS;
   leaf_sums_.assign(with_sums ? 4 * tree.value.size() : 0, 0.0);
   for (int from = 0; from < n_; from += RECORDS_AT_ONCE) {
     const int num = std::min(RECORDS_AT_ONCE, n_ - from);
@@ -461,6 +498,10 @@ void Chain::sample_leaf_values(Tree& tree, Node* node) {
     return;
   }
   num_leaves_[iteration_]++;
+  if (custom_) {
+    sample_custom_leaf(tree, node);
+    return;
+  }
   const double variance = 1 / (1 / sigsq_mu_ + node->n / sigsq_);
   node->y_avg = response_sum(node) / node->n;
   const double mean = (mu_mu_ / sigsq_mu_ + node->n / sigsq_ * node->y_avg) * variance;
@@ -582,6 +623,18 @@ double Chain::propose_change(Node* root) {
   const int n_1_star = node->left->n, n_2_star = node->right->n, n_1 = old_left_->n, n_2 = old_right_->n;
   if (n_1_star == 0 || n_2_star == 0) {
     return -INF;
+  }
+  if (custom_) {
+    const auto ln = [this](Node* d) {
+      const double s = response_sum(d);
+      return ln_leaf(d->weight, s);
+    };
+    double log_r = ln(node->left) + ln(node->right) - ln(old_left_) - ln(old_right_);
+    const int change = num_growable_daughters(node) - num_growable_old;
+    if (change != 0) {
+      log_r += change * ln_one_minus_split_prob(node->depth + 1);
+    }
+    return log_r;
   }
   const auto squared = [this](Node* d) {
     const double s = response_sum(d);
@@ -712,6 +765,10 @@ bool Chain::copy_subtree(Node* node, const Node* old) {
 
 // The log of what the rule of the top node changes: the likelihood of the leaves and the prior of the tree below
 double Chain::ln_subtree(Node* node, bool is_top) {
+  if (node->is_leaf && custom_) {
+    const double s = response_sum(node);
+    return ln_leaf(node->weight, s) + (is_growable(node) ? ln_one_minus_split_prob(node->depth) : 0);
+  }
   if (node->is_leaf) {
     const double s = response_sum(node);
     const double v = sigsq_ + node->n * sigsq_mu_;
@@ -783,6 +840,15 @@ void Chain::reject() {
 }
 
 double Chain::ln_likelihood_ratio_grow(Node* node) {
+  if (custom_) {
+    const double s_l = response_sum(node->left), s_r = response_sum(node->right);
+    if (!node->has_sum) {
+      node->sum = s_l + s_r;
+      node->weight = node->left->weight + node->right->weight;
+      node->has_sum = true;
+    }
+    return ln_leaf(node->left->weight, s_l) + ln_leaf(node->right->weight, s_r) - ln_leaf(node->weight, node->sum);
+  }
   const int n = node->n, n_l = node->left->n, n_r = node->right->n;
   const double s_l = response_sum(node->left), s_r = response_sum(node->right);
   if (!node->has_sum) {  // without another pass over its records
@@ -847,6 +913,7 @@ void Chain::release(Node* node) {
   node->own_records.clear();
   node->n = 0;
   node->has_sum = false;
+  node->weight = 0;
   free_nodes_.push_back(node);
 }
 
@@ -884,6 +951,9 @@ void Chain::set_sums(Node* node, bool known) {
 }
 
 double Chain::response_sum(Node* node) {
+  if (!node->has_sum && custom_) {
+    custom_sums(node);
+  }
   if (!node->has_sum) {
     node->sum = kernels().sum_at(residuals_.data(), node->records().data(), node->n);
     node->has_sum = true;
@@ -914,6 +984,23 @@ void Chain::for_split_records(const Node* node, Write write) const {
 void Chain::partition(Node* node) {
   daughters_lack_records_ = true;
   node->left->has_sum = node->right->has_sum = true;
+  if (custom_) {
+    double sum[2] = {0, 0}, weight[2] = {0, 0};
+    int count[2] = {0, 0};
+    for_split_records(node, [&](int i, int goes_left) {
+      const int d = 1 - goes_left;
+      sum[d] += s_.log_variance_leaves ? portable_exp(residuals_[i]) : weights_[i] * residuals_[i];
+      weight[d] += s_.log_variance_leaves ? 1.0 : weights_[i];
+      count[d]++;
+    });
+    node->left->n = count[0];
+    node->left->sum = sum[0];
+    node->left->weight = weight[0];
+    node->right->n = count[1];
+    node->right->sum = sum[1];
+    node->right->weight = weight[1];
+    return;
+  }
   if (node->parent == nullptr) {  // the records of the root are all, in order, so 16 can be compared at once
     const bool done = x_->with_codes(node->split_attribute, [&](const auto* codes) {
       if constexpr (std::is_same<decltype(codes), const std::uint16_t*>::value) {
@@ -1736,6 +1823,103 @@ bool Chain::is_possible_rule(Node* node) {
     return std::make_pair(found, larger);
   });
   return around.first > 0 && around.second > 0;
+}
+
+}  // namespace bart
+
+namespace bart {
+
+// ---------------------------------------------------------------------------------------------------------------------
+// For the extensions (bart_augment.h)
+
+void Chain::set_extension(std::unique_ptr<ChainExtension> extension) { extension_ = std::move(extension); }
+
+void Chain::fix_sigsq(double sigsq) {
+  if (!(sigsq > 0) || std::isinf(sigsq)) {
+    throw std::invalid_argument("sigma^2 must be positive");
+  }
+  fixed_sigsq_ = true;
+  fixed_sigsq_value_ = sigsq;
+  sigsq_ = sigsq;
+}
+
+void Chain::tree_fits(std::vector<double>& out) {
+  complete_residuals();
+  out.resize(n_);
+  for (int i = 0; i < n_; i++) {
+    out[i] = y_trans_[i] - residuals_[i];
+  }
+}
+
+void Chain::set_working_response(const std::vector<double>& y) {
+  if (static_cast<int>(y.size()) != n_) {
+    throw std::invalid_argument("the working response has the wrong length");
+  }
+  for (int i = 0; i < n_; i++) {
+    residuals_[i] += y[i] - y_trans_[i];
+    y_trans_[i] = y[i];
+  }
+}
+
+void Chain::set_weights(const std::vector<double>& w) {
+  if (static_cast<int>(w.size()) != n_) {
+    throw std::invalid_argument("the weights have the wrong length");
+  }
+  if (s_.log_variance_leaves || s_.num_warm_start > 0) {
+    throw std::invalid_argument("weights cannot be combined with variance leaves or a warm start");
+  }
+  for (double v : w) {
+    if (!(v >= 0) || std::isinf(v)) {
+      throw std::invalid_argument("the weights must be finite and not negative");
+    }
+  }
+  weights_ = w;
+  custom_ = true;
+}
+
+// Gaussian leaves with weights: the leaf value mu ~ N(0, sigsq_mu) and the residuals r_i ~ N(mu, sigma^2 / w_i). With weight = sum w_i and sum = sum w_i r_i,
+// the marginal likelihood is, but for factors that are the same for every tree, sqrt(sigma^2 / v) exp(sigsq_mu sum^2 / (2 sigma^2 v)), v = sigma^2 + weight sigsq_mu.
+// Variance leaves: exp(r_i) / s^2 ~ chi^2_1 with s^2 ~ InvGamma(a, b); with sum = sum exp(r_i) and weight their number, the marginal likelihood is, but for such
+// factors, b^a / Gamma(a) Gamma(a + weight / 2) / (b + sum / 2)^(a + weight / 2).
+double Chain::ln_leaf(double weight, double sum) const {
+  if (s_.log_variance_leaves) {
+    const double a = s_.variance_leaf_shape + 0.5 * weight;
+    return ln_variance_leaf_prior_ + log_gamma(a) - a * portable_log(s_.variance_leaf_rate + 0.5 * sum);
+  }
+  const double v = sigsq_ + weight * sigsq_mu_;
+  return 0.5 * portable_log(sigsq_ / v) + sigsq_mu_ / (2 * sigsq_) * (sum * sum / v);
+}
+
+void Chain::sample_custom_leaf(Tree& tree, Node* node) {
+  const double sum = response_sum(node), weight = node->weight;
+  if (s_.log_variance_leaves) {
+    // the logarithm of s^2 ~ InvGamma(a + n / 2, b + sum / 2)
+    node->y_avg = portable_log(sum / weight);
+    node->leaf_value = portable_log(s_.variance_leaf_rate + 0.5 * sum) - rng_.ln_gamma(s_.variance_leaf_shape + 0.5 * weight);
+  } else {
+    const double variance = 1 / (1 / sigsq_mu_ + weight / sigsq_);
+    node->y_avg = weight > 0 ? sum / weight : NaN;
+    node->leaf_value = rng_.normal((mu_mu_ / sigsq_mu_ + sum / sigsq_) * variance, variance);
+  }
+  tree.value[node->slot] = node->leaf_value;
+}
+
+void Chain::custom_sums(Node* node) {
+  double sum = 0, weight = 0;
+  if (s_.log_variance_leaves) {
+    for (int i : node->records()) {
+      sum += portable_exp(residuals_[i]);
+    }
+    weight = node->n;
+  } else {
+    for (int i : node->records()) {
+      sum += weights_[i] * residuals_[i];
+      weight += weights_[i];
+    }
+  }
+  node->sum = sum;
+  node->weight = weight;
+  node->has_sum = true;
 }
 
 }  // namespace bart

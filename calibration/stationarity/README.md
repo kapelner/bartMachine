@@ -10,6 +10,10 @@ things to know when running it:
 * It does find errors: the first version of `change_any_node`, which kept the split values of the nodes below the changed one, failed
   it. A split value must belong to a record of the node, and after the change it may not. See `Chain::carry_rule` for the fix.
 
+`exact_check_sigsq.R` (2.3.0) does the same for models with two and three trees, each drawn given the others, and also checks the draws of
+sigma^2 (decile cells and mean of its exact posterior), which `exact_check.R` never looks at. It passes (`../sigma_drift/`); a single
+borderline cell is chance as above, so repeat with `SEED0` and more draws, e.g. `ONLY="three trees" TREES=3 SIGSQ_MU=0.07`.
+
 `change_any_node_accuracy.R` measures what `change_any_node = TRUE` brings: the RMSE of 10-fold cross-validation relative to the default, 200
 trees, four chains, three seeds.
 

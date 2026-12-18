@@ -1,6 +1,6 @@
 ---
 name: bartmachine
-description: Fit Bayesian additive regression trees (BART) in R with the bartMachine package, for regression or binary classification with uncertainty, meaning credible and prediction intervals, plus variable importance and selection, partial dependence, convergence checks, cross-validated tuning, and missing predictor values without imputation. Use when someone wants a flexible nonparametric model with honest intervals, when tree ensembles such as random forests or boosting are on the table but uncertainty matters, or when code calls bartMachine(), bartMachineCV() or other functions of this package.
+description: Fit Bayesian additive regression trees (BART) in R with the bartMachine package, for regression or binary and multiclass classification with uncertainty, and (2.3.0) causal effects, survival, competing risks, recurrent events and hurdle models, meaning credible and prediction intervals, plus variable importance and selection, partial dependence, convergence checks, cross-validated tuning, and missing predictor values without imputation. Use when someone wants a flexible nonparametric model with honest intervals, when tree ensembles such as random forests or boosting are on the table but uncertainty matters, or when code calls bartMachine(), bartMachineCV(), bart_machine_causal(), bart_machine_survival() or other functions of this package.
 license: MIT
 ---
 
@@ -16,17 +16,20 @@ C++ (no Java). This skill targets 2.1.0 and later.
 - Tabular data with numeric and factor predictors. Run time grows with rows × trees × iterations, so start with the defaults
   and time a fit before scaling up.
 - Missing predictor values, especially when the missingness itself carries information.
+- Since 2.3.0: effects of a binary treatment (`bart_machine_causal`, `bart_machine_bcf`), time-to-event data with censoring,
+  competing risks or recurrent events, and responses with many exact zeros (recipes 11-13).
 
-Prefer something else for more than two classes (bartMachine is regression and binary classification only), for counts or
-survival responses, or when a linear model is clearly adequate.
+Prefer something else for count responses, or when a linear model is clearly adequate. More than two classes
+work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
 
 ## Working rules
 
 1. **Threads**: call `set_bart_machine_num_cores(n)` once per session. The default is one thread. With `seed` set, results are
    identical for any thread count, compiler and platform.
 2. **Reproducibility**: always pass `seed = ...` to `bartMachine()` and `bartMachineCV()`.
-3. **Classification**: `y` must be a factor with two levels. `predict(fit, X, type = "prob")` gives the probability of the
-   **first** level (the package prints which), and `type = "class"` gives labels.
+3. **Classification**: `y` must be a factor. With two levels `predict(fit, X, type = "prob")` gives the probability of the
+   **first** level (the package prints which), and `type = "class"` gives labels. With more levels it gives an n x K matrix of
+   class probabilities; `multiclass_method` picks sequential binary models or a multinomial probit.
 4. **Missing values**: don't impute. Use `use_missing_data = TRUE`, and also `missing_indicators = TRUE` when whether a value
    is missing may say something about the response. New data passed to `predict()` may contain `NA` too.
 5. **Argument names (2.1.0)**: `num_samples` (not `num_iterations_after_burn_in`), `conf_level`, `num_draws_per_row`,
@@ -52,14 +55,17 @@ checks, so they match the current version:
 | Task | Recipe | Main functions |
 |---|---|---|
 | Fit, predict, intervals | 1 | `bartMachine`, `predict`, `calc_credible_intervals`, `calc_prediction_intervals` |
-| Binary classification | 2 | `bartMachine` with a factor `y`, `predict(type = "prob" / "class")` |
+| Binary and multiclass classification | 2 | `bartMachine` with a factor `y`, `predict(type = "prob" / "class")`, `multiclass_method` |
 | Tune | 3 | `bartMachineCV` |
 | Out-of-sample error | 4 | `k_fold_cv` |
 | Missing predictors | 5 | `use_missing_data`, `missing_indicators` |
 | Importance, selection, tests | 6 | `investigate_var_importance`, `var_selection_by_permute`, `cov_importance_test` |
 | Convergence | 7 | `num_chains`, `bart_machine_convergence_diagnostics` |
 | Partial dependence | 8 | `pd_plot` |
-| Save, load, export | 9 | `saveRDS`, `bart_machine_export`, `bart_machine_import` |
+| Save, load, export | 9, 10 | `saveRDS`, `bart_machine_export`, `bart_machine_import`; `bart_machine_save`, `bart_machine_load` (2.3.0) |
+| Causal effects of a binary treatment | 11 | `bart_machine_causal`, `bart_machine_bcf`, `bcf_effects` |
+| Survival, competing risks, recurrent events | 12 | `bart_machine_survival`, `bart_machine_hazard_ratio`, `bart_machine_competing_risks`, `bart_machine_recurrent` |
+| Many zeros plus positive values | 13 | `bart_machine_hurdle` |
 
 ## Minimal example
 

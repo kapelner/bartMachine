@@ -1,0 +1,36 @@
+# Changelog
+
+## Unreleased
+
+- The groups of the interaction constraints of the models built on the fits may name the columns that a model adds (`treatment`,
+  `propensity_score`, `time`, `num_previous`, `time_since`), as R's do, or number them after the covariates.
+
+- Classification with three or more classes: `fit` makes a `MulticlassModel` when y has more than two classes (as R's `bartMachine()`), and
+  `fitMulticlass` with `method` (`probit_independent`, the default; `sequential`, `probit`), `classOrder`, `referenceClass`, `gammaVariance`,
+  `phiDf`, `phiScale`, `numMc`; probabilities, their draws and intervals, `predictClass`, `fitResults`, `errors`, `covariances`. The file holds the
+  labels of the classes.
+- The models built on the fits of bartMachine 2.3.0: `fitCausal`, `fitSurvival`, `fitCompetingRisks`, `fitRecurrent` and `fitHurdle`, with every
+  option of `fit` and of the engine's wrapper options, `onProgress` and `signal`; `CausalModel`, `SurvivalModel` (also competing risks),
+  `RecurrentModel` and `HurdleModel` with `predict`, `hazardRatio`, `summary()`, `fitResults()`, `estimates()`, `toBytes`, `save` and `free`. In Node
+  and in WebAssembly.
+- `load` and `fromBytes` return the class of a file's kind.
+- `toBytes({ version })` and `save(path, { version })`: 2, the default, writes compact trees; 1 the layout of bartMachine 2.2. Files of both
+  versions load.
+- `sampleK` takes -1 (the engine's new default: for classification only), 0 or 1 as well as booleans; `sparse` is on by default (engine 2.3.0).
+
+## 0.1.0 (not yet released)
+
+The first version, on the engine of bartMachine 2.2.0.
+
+- A Node addon (Node-API) whose long calls run on a thread of Node's pool, and a WebAssembly build for browsers, with one API.
+- `fit` for regression and classification with every option of the engine, `onProgress`, and stopping with an `AbortSignal`.
+- Data as rows of numbers, columns by name or records; factors from strings; missing values.
+- `BartMachine`: predictions, posterior draws, credible and prediction intervals, partial dependence, the draws of sigma^2, split counts,
+  inclusion proportions, interaction counts, convergence diagnostics, the shapes of the trees and the record of the sampler.
+- Models as bytes in the engine's format, which every language reads; `save` and `load` (files in Node, URLs in a browser).
+- Cross-validation over a grid, the permutation test, variable selection, variable importance, interactions and the error by number of trees.
+- The plots of the R package as `Figure`: pixels for a canvas and PNG files.
+- TypeScript declarations.
+- `crossValidate` also takes a list of points as its grid, e.g. to pair `nu` with `q` as R's `nu_q_cvs` does.
+- `docs/vignette.md`, the counterpart of R's vignette, made by `scripts/build_vignette.mjs` with real outputs and checked against R's numbers by
+  `scripts/check_vignette.py`. TypeDoc now writes the API pages into `docs/api` and includes the vignette.

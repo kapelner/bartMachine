@@ -1,0 +1,379 @@
+"""
+    BartModel
+
+A fitted model: posterior draws of sums of trees. Make one with [`fit`](@ref), or read one from a file with `read(path, BartModel)` or from its
+bytes with `BartModel(bytes)`. Several tasks can use a model at once.
+
+Its memory belongs to the engine. The garbage collector frees it; `close(model)` does so at once, and using the model afterwards is an error.
+Do not close a model while another task uses it.
+"""
+mutable struct BartModel <: StatsAPI.RegressionModel
+    pointer::Ptr{Cvoid}
+    classes::Union{Nothing, Tuple{Any, Any}}
+    num_threads::Int
+    function BartModel(pointer::Ptr{Cvoid}, classes, num_threads)
+        pointer == C_NULL && error("bartMachine: the engine gave no model")
+        return finalizer(close, new(pointer, classes, num_threads))
+    end
+end
+
+function Base.close(model::BartModel)
+    pointer, model.pointer = model.pointer, C_NULL
+    ccall(sym(:bart_free), Cvoid, (Ptr{Cvoid},), pointer)  # nothing happens for NULL
+    return nothing
+end
+Base.isopen(model::BartModel) = model.pointer != C_NULL
+
+# The pointer for a call. The caller must keep the model alive with GC.@preserve.
+function handle(model::BartModel)
+    isopen(model) || throw(ArgumentError("the model is closed"))
+    return model.pointer
+end
+
+"""
+    fit(BartModel, X, y; target = nothing, progress = nothing, stop = nothing, options...)
+
+Builds a model of `y` at the rows of `X`.
+
+- `X`: a table (a `DataFrame`, a `NamedTuple` of vectors, anything of Tables.jl) or a matrix, whose columns are then called `x1`, `x2`, .... Columns of real
+  numbers are numbers, all others factors. `missing` and `NaN` are missing values, which need `use_missing_data = true`.
+- `y`: real numbers for regression. Anything else, such as strings or `Bool`, for classification: with two classes the model predicts the
+  probability of `target`, by default the second when their texts are sorted (`"yes"`, `true`); more than two classes (and no `target`) give a
+  [`BartMulticlassModel`](@ref), as R's `bartMachine()` does.
+- `progress`: a function that is called now and then with the share of the work that is done. If it returns `false`, the call stops with an
+  `InterruptException`.
+- `stop`: a [`StopFlag`](@ref), with which another task stops the call. Ctrl+C stops it too.
+- `options`: see [`default_options`](@ref), for example `num_trees = 100, seed = 1`.
+
+```jldoctest
+julia> using BartMachine
+
+julia> x = collect(0.01:0.01:1); X = (; x, group = [isodd(i) ? "a" : "b" for i in 1:100]);
+
+julia> y = 5 .* x .+ 2 .* (X.group .== "a");
+
+julia> model = fit(BartModel, X, y; seed = 1, num_chains = 2)
+BartModel for regression: 50 trees, 1000 posterior draws, 3 features (x, group_a, group_b)
+
+julia> round.(predict(model, (x = [0.5], group = ["a"])), digits = 1)
+1-element Vector{Float64}:
+ 4.5
+```
+"""
+function StatsAPI.fit(::Type{BartModel}, X, y; target = nothing, progress = nothing, stop = nothing, options...)
+    # more than two classes: a multiclass model, as R's bartMachine() makes one
+    if target === nothing && !(nonmissingtype(eltype(y)) <: Real && nonmissingtype(eltype(y)) !== Bool) && length(unique(skipmissing(y))) > 2
+        return fit(BartMulticlassModel, X, y; progress, stop, options...)
+    end
+    o = merged(options)
+    data, response = problem(X, y, target)
+    out = Ref{Ptr{Cvoid}}(C_NULL)
+    with_problem(data, response, o) do table, y, c, threads
+        engine(; progress, stop) do progress, user
+            ccall(sym(:bart_fit), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
+                table, y, c, threads, progress, user, out)
+        end
+    end
+    return BartModel(out[], response.classes, o.num_threads)
+end
+
+function problem(X, y, target)
+    data, response = Data(X), Response(y, target)
+    length(response.y) == data.num_rows || throw(ArgumentError("the response has $(length(response.y)) rows and the data have $(data.num_rows)"))
+    return data, response
+end
+
+"Calls `f(table, y, options, num_threads)` with the arguments of C that all functions which build models share."
+function with_problem(f, data::Data, response::Response, o::NamedTuple)
+    y = response.y
+    with_table(data) do table
+        with_options(o, data, response.classes !== nothing) do c, threads
+            GC.@preserve y f(table, pointer(y), c, threads)
+        end
+    end
+end
+
+# ---- files
+
+"""
+    bytes(model; version = 2)
+
+The model as the bytes of a file that bartMachine's packages for all languages read. `BartModel(bytes)` makes a model of them again; `write(path, model)`
+and `read(path, BartModel)` do the same with a file.
+
+`version` of the model file: 2 (the compact trees), or 1 (the layout of bartMachine 2.2, for programs that read only that:
+`write(path, bytes(model; version = 1))`). Both are read.
+
+The training data are not in it, **nor are the names of the two classes** of a classification model: keep them, and give them to
+[`set_classes!`](@ref) after reading.
+"""
+function bytes(model::BartModel; version::Integer = 2)
+    v = int32(:version, version)
+    GC.@preserve model begin
+        size = Ref{Csize_t}(0)
+        engine() do _, _
+            ccall(sym(:bart_serialize_version), Int32, (Ptr{Cvoid}, Int32, Ptr{UInt8}, Ref{Csize_t}), handle(model), v, C_NULL, size)
+        end
+        out = Vector{UInt8}(undef, size[])
+        engine() do _, _
+            ccall(sym(:bart_serialize_version), Int32, (Ptr{Cvoid}, Int32, Ptr{UInt8}, Ref{Csize_t}), handle(model), v, out, size)
+        end
+        return resize!(out, size[])
+    end
+end
+
+function BartModel(data::AbstractVector{UInt8}; num_threads::Integer = Sys.CPU_THREADS)
+    data = convert(Vector{UInt8}, data)
+    out = Ref{Ptr{Cvoid}}(C_NULL)
+    engine() do _, _
+        ccall(sym(:bart_deserialize), Int32, (Ptr{UInt8}, Csize_t, Ref{Ptr{Cvoid}}), data, length(data), out)
+    end
+    return BartModel(out[], nothing, num_threads)
+end
+
+Base.write(io::IO, model::BartModel) = write(io, bytes(model))
+Base.read(io::IO, ::Type{BartModel}) = BartModel(read(io))
+
+# ---- what it is
+
+number(model::BartModel, name::Symbol) = GC.@preserve model Int(ccall(sym(name), Int32, (Ptr{Cvoid},), handle(model)))
+
+"Whether the model predicts the probability of a class."
+is_classification(model::BartModel) = number(model, :bart_is_classification) != 0
+"The number of trees."
+num_trees(model::BartModel) = number(model, :bart_num_trees)
+"The number of posterior draws."
+num_samples(model::BartModel) = number(model, :bart_num_samples)
+"The number of features; see [`feature_names`](@ref)."
+num_features(model::BartModel) = number(model, :bart_num_features)
+
+"""
+    feature_names(model)
+
+The features, which the trees split on: the columns of numbers, an indicator per level of each factor (`color_red`) and, with `missing_indicators`, those
+of missing values (`M_x`).
+"""
+function feature_names(model::BartModel)
+    GC.@preserve model begin
+        m = handle(model)
+        return [unsafe_string(ccall(sym(:bart_feature_name), Cstring, (Ptr{Cvoid}, Int32), m, j)) for j in 0:(num_features(model) - 1)]
+    end
+end
+
+"""
+    training_columns(model)
+
+The columns that new data must have: pairs of a name and the levels of a factor, which are empty for a column of numbers.
+"""
+function training_columns(model::BartModel)
+    GC.@preserve model begin
+        m = handle(model)
+        return map(0:(number(model, :bart_num_columns) - 1)) do j
+            levels = ccall(sym(:bart_column_num_levels), Int32, (Ptr{Cvoid}, Int32), m, j)
+            name = unsafe_string(ccall(sym(:bart_column_name), Cstring, (Ptr{Cvoid}, Int32), m, j))
+            name => String[unsafe_string(ccall(sym(:bart_column_level), Cstring, (Ptr{Cvoid}, Int32, Int32), m, j, l)) for l in 0:(levels - 1)]
+        end
+    end
+end
+
+"""
+    class_names(model)
+
+The two classes of a classification model: the other one and the one whose probability is predicted. `nothing` for regression, and for a model from a
+file until [`set_classes!`](@ref).
+"""
+class_names(model::BartModel) = model.classes
+
+"""
+    set_classes!(model, other, target)
+
+Names the two classes of a classification model that came from a file, which does not hold them. `target` is the one whose probability is predicted.
+"""
+function set_classes!(model::BartModel, other, target)
+    is_classification(model) || throw(ArgumentError("a regression model has no classes"))
+    model.classes = (other, target)
+    return model
+end
+
+function Base.show(io::IO, model::BartModel)
+    isopen(model) || return print(io, "BartModel (closed)")
+    names = feature_names(model)
+    shown = length(names) <= 6 ? join(names, ", ") : join(names[1:5], ", ") * ", ..."
+    kind = is_classification(model) ? "classification" : "regression"
+    print(io, "BartModel for $kind: $(num_trees(model)) trees, $(num_samples(model)) posterior draws, $(length(names)) features ($shown)")
+end
+
+# ---- predictions
+
+# New data in the form of the training data: a column in which everything is missing is a column of numbers if it was one.
+function Data(X, model::BartModel)
+    data = Data(X)
+    was_factor = Dict(name => !isempty(levels) for (name, levels) in training_columns(model))
+    columns = map(data.columns) do c
+        c.is_factor && isempty(c.levels) && !get(was_factor, c.name, true) ? Column(c.name, fill(NaN, data.num_rows), Int32[], String[], false) : c
+    end
+    return Data(data.num_rows, columns)
+end
+
+# Calls f(model, table, num_threads, out) for new data, with room for per_row numbers per row
+function at_rows(f, model::BartModel, X, per_row::Integer, stop)
+    data = Data(X, model)
+    out = Matrix{Float64}(undef, data.num_rows, per_row)
+    GC.@preserve model with_table(data) do table
+        engine(; stop) do _, _
+            f(handle(model), table, int32(:num_threads, model.num_threads), out)
+        end
+    end
+    return out
+end
+
+"""
+    predict(model, X; stop = nothing)
+
+The posterior mean at every row of `X`: of the response or, for classification, of the probability of the target class. `X` needs the columns of the
+training data, by name and in any order; others are ignored. For a model of a matrix, a matrix.
+"""
+function StatsAPI.predict(model::BartModel, X; stop = nothing)
+    out = at_rows(model, X, 1, stop) do m, table, threads, out
+        ccall(sym(:bart_predict), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Int32, Ptr{Float64}), m, table, threads, out)
+    end
+    return vec(out)
+end
+
+"""
+    predict_classes(model, X; threshold = 0.5)
+
+The class at every row of `X`: the target class where its probability is more than `threshold`.
+"""
+function predict_classes(model::BartModel, X; threshold::Real = 0.5, stop = nothing)
+    is_classification(model) || throw(ArgumentError("a regression model has no classes"))
+    model.classes === nothing && throw(ArgumentError("the classes of a model from a file have no names: give them with set_classes!()"))
+    other, target = model.classes
+    return [p > threshold ? target : other for p in predict(model, X; stop)]
+end
+
+"""
+    posterior(model, X)
+
+All posterior draws of the mean response or the probability: a row per row of `X` and a column per draw.
+"""
+function posterior(model::BartModel, X; stop = nothing)
+    return at_rows(model, X, num_samples(model), stop) do m, table, threads, out
+        ccall(sym(:bart_posterior), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Int32, Ptr{Float64}), m, table, threads, out)
+    end
+end
+
+"""
+    credible_intervals(model, X; coverage = 0.95)
+
+Intervals that hold the mean response, or the probability, with the posterior probability `coverage`: a row per row of `X`, with the lower and the upper end.
+"""
+function credible_intervals(model::BartModel, X; coverage::Real = 0.95, stop = nothing)
+    return at_rows(model, X, 2, stop) do m, table, threads, out
+        ccall(sym(:bart_credible_intervals), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Float64, Int32, Ptr{Float64}), m, table, coverage, threads, out)
+    end
+end
+
+"""
+    prediction_intervals(model, X; coverage = 0.95, draws_per_row = 0)
+
+Intervals that hold a new response with probability `coverage` (regression): a row per row of `X`, with the lower and the upper end. They are the exact
+quantiles of the posterior predictive distribution or, with `draws_per_row`, those of so many simulated responses per row.
+"""
+function prediction_intervals(model::BartModel, X; coverage::Real = 0.95, draws_per_row::Integer = 0, stop = nothing)
+    return at_rows(model, X, 2, stop) do m, table, threads, out
+        ccall(sym(:bart_prediction_intervals), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Float64, Int32, Int32, Ptr{Float64}),
+            m, table, coverage, int32(:draws_per_row, draws_per_row), threads, out)
+    end
+end
+
+"""
+    partial_dependence(model, X, feature, values)
+
+The average over the rows of `X` of the prediction when `feature` (one of [`feature_names`](@ref)) has each of `values`: a row per value and a column
+per posterior draw. For classification it is on the probit scale.
+"""
+function partial_dependence(model::BartModel, X, feature, values::AbstractVector{<:Real}; stop = nothing)
+    j = findfirst(==(String(feature)), feature_names(model))
+    j === nothing && throw(ArgumentError("the model has no feature \"$feature\""))
+    data = Data(X, model)
+    values = convert(Vector{Float64}, values)
+    out = Matrix{Float64}(undef, length(values), num_samples(model))
+    GC.@preserve model with_table(data) do table
+        engine(; stop) do _, _
+            ccall(sym(:bart_partial_dependence), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Int32, Ptr{Float64}, Int32, Int32, Ptr{Float64}),
+                handle(model), table, j - 1, values, length(values), int32(:num_threads, model.num_threads), out)
+        end
+    end
+    return out
+end
+
+# ---- what is in it
+
+function filled(model::BartModel, name::Symbol, out::Array)
+    GC.@preserve model engine() do _, _
+        ccall(sym(name), Int32, (Ptr{Cvoid}, Ptr{Cvoid}), handle(model), out)
+    end
+    return out
+end
+
+"The posterior draws of sigma^2, the variance of the errors (regression)."
+sigsqs(model::BartModel) = filled(model, :bart_sigsqs, Vector{Float64}(undef, num_samples(model)))
+
+"""
+    tree_shapes(model)
+
+`(; depths, num_nodes)`: the depth of the deepest leaf and the number of nodes of every tree, as matrices with a row per draw and a column per tree.
+"""
+function tree_shapes(model::BartModel)
+    depths, num_nodes = (Matrix{Int32}(undef, num_samples(model), num_trees(model)) for _ in 1:2)
+    GC.@preserve model engine() do _, _
+        ccall(sym(:bart_tree_shapes), Int32, (Ptr{Cvoid}, Ptr{Int32}, Ptr{Int32}), handle(model), depths, num_nodes)
+    end
+    return (; depths, num_nodes)
+end
+
+"""
+    num_iterations(model)
+
+The iterations of each chain, the burn-in included: the length of the record of the sampler. A model has the record only in the session that built it:
+for a model from a file this is 0, and [`sigsq_record`](@ref), [`acceptance_record`](@ref) and the plots of them fail.
+"""
+num_iterations(model::BartModel) = number(model, :bart_num_iterations)
+"The number of chains."
+num_chains(model::BartModel) = number(model, :bart_num_chains)
+"The iterations of each chain that were thrown away."
+num_burn_in(model::BartModel) = number(model, :bart_num_burn_in)
+
+"sigma^2 after every iteration, the burn-in included (regression): a column per chain; row 1 is the start."
+sigsq_record(model::BartModel) = filled(model, :bart_sigsq_record, Matrix{Float64}(undef, num_iterations(model) + 1, num_chains(model)))
+"The share of the trees whose proposal was accepted in every iteration: a column per chain; row 1 is 0."
+acceptance_record(model::BartModel) = filled(model, :bart_acceptance_record, Matrix{Float64}(undef, num_iterations(model) + 1, num_chains(model)))
+
+"How often the trees split on each feature: a row per draw and a column per feature."
+split_counts(model::BartModel) = filled(model, :bart_split_counts, Matrix{Int32}(undef, num_samples(model), num_features(model)))
+
+"""
+    inclusion_proportions(model)
+
+The share of every feature among the splits of all draws, as pairs of a name and a share. The shares are 0 if no tree has a split.
+"""
+function inclusion_proportions(model::BartModel)
+    sums = vec(sum(split_counts(model); dims = 1))
+    return feature_names(model) .=> sums ./ max(sum(sums), 1)
+end
+
+"How many trees split on one feature below a split on another. Only elements (i, j) with i <= j are counted; the others are 0."
+interaction_counts(model::BartModel) = filled(model, :bart_interaction_counts, Matrix{Int32}(undef, num_features(model), num_features(model)))
+
+"""
+    convergence(model)
+
+`(; rhat, ess_bulk, ess_tail)` of the draws of sigma^2 or, for classification, of the number of leaves: the split R-hat, which is near 1 when the
+chains agree (more than about 1.05 asks for a longer burn-in), and the numbers of independent draws that would tell as much about the center and the
+tails of the distribution.
+"""
+function convergence(model::BartModel)
+    out = filled(model, :bart_convergence, Vector{Float64}(undef, 3))
+    return (; rhat = out[1], ess_bulk = out[2], ess_tail = out[3])
+end

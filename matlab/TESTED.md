@@ -1,0 +1,89 @@
+# What was tested
+
+Nothing here is called tested that was not run. Last run: 2026-12-18. Both programs ran the same files.
+
+## Multiclass, the models built on the fits, and version 2 of the model file (engine of the 2.3.0 tree)
+
+On 2026-12-18, the engine re-vendored from the current tree (`python3 bindings/vendor.py matlab/engine`, with `bart_model_file.*`,
+`bart_multiclass*` and `cpp/bart_wrapper_models.*`), against the reference files regenerated with the defaults of engine 2.3.0:
+
+- **Octave 11.1.0**: `make` (mkoctfile), then `runTests()`: **52 tests, 0 failed**. `doc/GettingStarted.m` ran from start to end with the new
+  sections (version 1 and 2; more than two classes; causal effects, survival, hurdle).
+- **MATLAB R2026b Update 3** (outside the sandbox, which MATLAB needs): `make`, then `runTests()`: **52 tests, 0 failed**; `publish` of
+  `doc/GettingStarted.m` to HTML ran without an error.
+- New: `tests/testWrappers.m` (15 tests): each of the five kinds of `bindings/reference/wrappers` fitted with 1 and 4 threads gives the bytes of
+  `<kind>.bart`; each file loaded gives every number of `<kind>_predictions.txt` with `isequal` (no tolerance; `inf` read as `Inf`), names in the
+  file's order, with 1 and 4 threads; what a model holds, `estimates`, save and load; `bartmachine.load` returns a `WrapperModel` for each kind and
+  a `BartMachine` for a regression; refusals; options that change the model; progress and stopping. `tests/testMulticlass.m` (10 tests): each of
+  the three multiclass methods fitted with 1 and 4 threads gives the bytes of `<method>.bart` and the numbers of its `fit.` lines; loaded, every
+  number of `<method>_predictions.txt`; `bartmachine.fit` with three classes; numbers as classes; class order, reference class, covariances,
+  `predictClass`, `errors`; refusals; progress and stopping. `tests/testReference.m` also loads `model_v1.bart` of both references, compares every
+  prediction exactly, and checks `toBytes(model, 1)` and `save(model, path, 'Version', 1)` against it.
+- Found on the way, and fixed in the shared layer (not here): MATLAB gave one number of the survival and competing-risks files one ulp away
+  (the average RMST was summed in `long double`, which MATLAB's x87 precision setting rounds differently); and Octave calls a local function `fit`
+  of a test file instead of `bartmachine.fit`, so the local functions of the tests are named otherwise.
+- **The vignette** against R's outputs of the 2.3.0 tree (`bindings/vignette/r_outputs.txt`, 177 blocks), in Octave 11.1.0: `python3
+  doc/check_vignette.py` (which runs `doc/make_vignette.py` for the theory, then `Vignette.m` on 1 thread) with the new section "Models built on the
+  fits" (causal effects and the tidy table, survival on `lung` with curves, medians, RMST to 365 and the hazard ratio, competing risks, recurrent
+  events, the hurdle model, and prior weights with constraints naming the added columns and missing values) compared **90 numbers: 89 equal R's, 1
+  differs**: a number of R's *text*, the prices of the partial dependence on horsepower, which R's vignette still states as $9,570 and $11,320 while
+  the model of this tree gives 9,394 and 11,577 (R's prose was not regenerated). Not compared, and said so in the text: R's example of saving a model
+  (it fits the data of R's subsection on Bayesian causal forests, which R draws and the repository does not hold), R's iris example of more than two
+  classes, and R's subsections on the additions to the sampler, which the bindings do not wrap yet. **In MATLAB R2026b** (outside the sandbox): `Vignette.m` run with
+  `matlab -batch` and its numbers compared by `check_vignette.py --numbers`: the same, **89 of 90 equal R's**, the same one of R's text differing.
+
+## Run
+
+On Linux x86-64 (Ubuntu 26.04 under WSL2), engine 2.2.0, compiled by g++ 15 with OpenMP:
+
+- **MATLAB R2026b Update 3** (26.2.0.3476561), without toolboxes: `make` built `bartmex.mexa64` (with `-lut` for `utIsInterruptPending`, and OpenMP),
+  then `runTests`: **25 tests, 0 failed**.
+- **GNU Octave 11.1.0**: `make` built `bartmex.mex` with mkoctfile, then `runTests`: **25 tests, 0 failed**. One of the 25, the test with tables,
+  categorical and string arrays, has nothing to run in Octave and says so; in MATLAB it ran.
+  - `testReference.m`: both reference models of `bindings/reference` fitted with 1 and with 4 threads and compared exactly (`isequal` on the doubles:
+    predictions, credible and prediction intervals, the posterior draws of the first row, the draws of sigma^2, the split counts); the bytes of the fit
+    equal `model.bart`; `model.bart` loaded predicts the same and serializes to the same bytes; in MATLAB also from a table with a categorical in
+    another order of categories, and predictions from a table with a string column.
+  - `testModel.m`: every function once; that every option changes the model and that giving the defaults does not; missing values and unseen levels in
+    new data; levels sorted by bytes; classes as cellstr, logicals and numbers; cross-validation, the permutation test, variable selection; errors
+    with their identifiers (a bad option, wrong columns, missing values without `UseMissingData`, a damaged file); a progress function that reports,
+    returns nothing, stops and fails; a model after `delete`.
+  - `testPlots.m`: the numbers behind the plots, and every plot drawn once into invisible figures (in Octave with gnuplot, as there was no display),
+    with checks of the axes, titles, labels and limits.
+- `doc/GettingStarted.m`: run from start to end in Octave, and published to HTML with `publish` in MATLAB (19 outputs, 10 figures, no error). The
+  numbers of the two runs agree in what both print.
+
+### The vignette (`doc/Vignette.m`)
+
+- **Octave 11.1.0**: `python3 doc/check_vignette.py` ran `doc/Vignette.m` from start to end (5.3 minutes on one thread) and compared every
+  number it records with `bindings/vignette/r_outputs.txt`, R's vignette run with the same engine: **75 numbers in 42 blocks, all equal to R's** to
+  R's printed digits (the script ends "every number equals R's"). Two blocks are compared with R's *text*, as R's code does not print them: the prices of the partial dependence of `horsepower`
+  ("9,570 to 11,320") and the nine new features of the model with missing data.
+- One number is weaker than R's: the toolbox has no Shapiro-Wilk test, so the vignette takes its p value from the title of the QQ plot, where the
+  engine rounds it to three decimals; it is compared with R's rounded to three decimals (R prints five).
+- `crossValidate` with a struct array of points (new, to pair `Nu` and `Q` as R's `nu_q_cvs`): `testModel/crossValidation` covers it; `runTests('testModel')`
+  in Octave after the change: **13 tests, 0 failed**; in MATLAB R2026b the test `crossValidation` alone passed (the 100 seconds that MATLAB may run
+  here are too few for the whole file).
+- **MATLAB R2026b**: every one of the 192 distinct equations of `Vignette.m` (the theory, after `doc/make_vignette.py` maps `\boldsymbol`,
+  `\text`, `\mathbb`, `aligned` and `\dfrac` to what MATLAB's LaTeX interpreter knows) was drawn with `text(..., 'Interpreter', 'latex')` without an
+  error. The first lines of the vignette (reading the automobile data, the default fit, `summarizeRegression`, and `loadPima` with the SHA-256 by
+  Java) ran in MATLAB and printed the same numbers as in Octave, which equal R's (the 9 numbers of R's block 590).
+- Not run: `publish('Vignette.m')` in MATLAB, which runs the whole script (minutes) and renders its equations, did not fit in the 100 seconds
+  allowed here; a `publish` with `'evalCode', false` (before the equations were mapped) was stopped by that limit too, after it had found the equations that MATLAB could not render. The vignette's figures were made in Octave (invisible, with
+  gnuplot) but not looked at. R's `rmse_by_num_trees` with 200 replicates up to 5,000 trees (R's block 681) is not reproduced: the vignette runs the
+  toolbox's defaults and compares no number there.
+
+The tests ran with 1 thread for most fits (the machine was shared; `BARTMACHINE_THREADS`), and with 4 threads where 1 and 4 are compared.
+
+## Not run
+
+- **Ctrl+C.** MATLAB and Octave ran in batch mode, where no key can be pressed, so neither `utIsInterruptPending` (MATLAB) nor
+  `octave_interrupt_state` (Octave) was seen stopping a call. The same path in the MEX file is what the progress function uses to stop a fit, which is
+  tested.
+- Storing a model in a MAT-file with the built-in `save` and `load` (`saveobj`, `loadobj`): written, not run.
+- The appearance of the plots in Octave: the figures were made and checked as objects, but not rendered to an image and looked at. One of MATLAB's
+  published figures was looked at.
+- Windows and macOS; MSVC; older MATLAB releases (the code needs R2018a for the MEX interface and R2019b for some syntax; neither was tried);
+  Octave before 11; `make('noopenmp')` and `make('nointerrupt')`.
+- MATLAB's own OpenMP library beside g++'s in one process: no problem showed in these runs, which is not a proof.
+- Packaging as a `.mltbx` toolbox and anything on File Exchange.

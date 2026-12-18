@@ -1,0 +1,766 @@
+// The compiled part of the package: the engine's C++ interface (bart.hpp) for the Python code beside it, which has checked and converted the
+// arguments. A table is a list with a tuple per column: (name, float64 array), or (name, int32 array of codes, list of levels).
+#include "bart_option_names.hpp"
+#include "bart_plot.hpp"
+#include "bart_wrapper_models.hpp"
+
+#include <pybind11/numpy.h>
+#include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
+
+#include <optional>
+#include <type_traits>
+
+namespace py = pybind11;
+
+namespace {
+
+using Numbers = py::array_t<double, py::array::c_style>;
+using Codes = py::array_t<std::int32_t, py::array::c_style>;
+using Matrix = py::array_t<double, py::array::f_style>;
+
+// Holds on to the arrays, whose memory the engine reads
+struct Data {
+  bart::Table table;
+  std::vector<py::array> arrays;
+
+  Data(const py::list& columns, int num_rows) {
+    table.num_rows = num_rows;
+    for (const py::handle item : columns) {
+      const auto column = py::cast<py::tuple>(item);
+      bart::Column to;
+      to.name = py::cast<std::string>(column[0]);
+      const auto keep = [&](const py::array& a) {
+        if (a.ndim() != 1 || a.shape(0) != num_rows) {
+          throw std::invalid_argument("column \"" + to.name + "\" must have " + std::to_string(num_rows) + " values");
+        }
+        arrays.push_back(a);
+      };
+      if (column.size() == 2) {
+        const auto numbers = py::cast<Numbers>(column[1]);
+        keep(numbers);
+        to.numbers = numbers.data();
+      } else {
+        const auto codes = py::cast<Codes>(column[1]);
+        keep(codes);
+        to.codes = codes.data();
+        to.levels = py::cast<std::vector<std::string>>(column[2]);
+      }
+      table.columns.push_back(std::move(to));
+    }
+  }
+};
+
+py::dict default_options() {
+  bart::FitOptions o;
+  py::dict out;
+  for_each_simple_option(o, [&](const char* name, const auto& value) { out[name] = value; });
+  out["mh_prob_steps"] = py::tuple(py::cast(o.step_weights));
+  out["s_sq_y"] = "mse";
+  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
+    out[name] = py::none();
+  }
+  return out;
+}
+
+bart::FitOptions options(const py::dict& given, bool classification) {
+  bart::FitOptions o;
+  o.classification = classification;
+  const auto set = [&](const char* name, auto& to) {
+    if (!given.contains(name)) {
+      return;
+    }
+    try {
+      to = py::cast<std::decay_t<decltype(to)>>(given[name]);
+    } catch (const py::cast_error&) {
+      throw py::type_error(std::string(name) + " has a value of the wrong type or beyond its range");
+    }
+  };
+  for_each_simple_option(o, set);
+  set("mh_prob_steps", o.step_weights);
+  set("cov_prior_vec", o.column_weights);
+  set("interaction_constraints", o.interaction_constraints);
+  if (o.factor_orders < 0) {
+    throw std::invalid_argument("factor_orders must not be negative");
+  }
+  if (given.contains("s_sq_y")) {
+    std::string value;
+    set("s_sq_y", value);
+    set_s_sq_y(o, value);
+  }
+  if (given.contains("sig_sq_est")) {
+    double value = 0;
+    set("sig_sq_est", value);
+    set_sig_sq_est(o, value);
+  }
+  if (given.contains("seed")) {
+    set("seed", o.seed);
+    o.has_seed = true;
+  }
+  return o;
+}
+
+// Python's answer to Ctrl+C: the signal sets a flag, which PyErr_CheckSignals turns into KeyboardInterrupt (on the main thread only). The exception
+// stays set while the engine winds down, and is thrown when the call is over.
+class StopOnCtrlC {
+ public:
+  StopOnCtrlC() {
+    if (depth++ == 0) {
+      bart::set_interrupt_check([] {
+        const py::gil_scoped_acquire lock;
+        return PyErr_CheckSignals() == 0;
+      });
+    }
+  }
+  ~StopOnCtrlC() {
+    if (--depth == 0) {
+      bart::set_interrupt_check(nullptr);
+    }
+  }
+  StopOnCtrlC(const StopOnCtrlC&) = delete;
+  StopOnCtrlC& operator=(const StopOnCtrlC&) = delete;
+
+ private:
+  static inline thread_local int depth = 0;  // a progress function may use a model itself
+};
+
+// Runs f without Python's lock
+template <class F>
+auto run(F f) -> decltype(f()) {
+  const StopOnCtrlC stop;
+  try {
+    const py::gil_scoped_release release;
+    return f();
+  } catch (const bart::Interrupted&) {
+    if (PyErr_Occurred() != nullptr) {
+      throw py::error_already_set();
+    }
+    throw;
+  }
+}
+
+// A function of the user, which stops the work by returning False (None, as of a function without return, goes on). What it raises ends the
+// work in the same way and is raised again by run().
+bart::ShareDone with_lock(const py::object& progress) {
+  if (progress.is_none()) {
+    return nullptr;
+  }
+  return [&progress](double share) {
+    const py::gil_scoped_acquire lock;
+    try {
+      return !progress(share).is(py::bool_(false));
+    } catch (py::error_already_set& e) {
+      e.restore();
+      return false;
+    }
+  };
+}
+
+void check_length(const Numbers& y, int num_rows) {
+  if (y.ndim() != 1 || y.shape(0) != num_rows) {
+    throw std::invalid_argument("y must have an element per row of the data");
+  }
+}
+
+Matrix matrix(std::size_t rows, std::size_t columns) { return Matrix(std::vector<py::ssize_t>{static_cast<py::ssize_t>(rows), static_cast<py::ssize_t>(columns)}); }
+
+// The options of a model of the wrappers: those of a fit and those of bart_wrapper_options; what is not given keeps the engine's default
+template <class O>
+O wrapper_options(const py::dict& given, const py::dict& wrapper) {
+  O o;
+  static_cast<bart::FitOptions&>(o) = options(given, false);
+  const auto set = [&](const char* name, auto& to) {
+    if (!wrapper.contains(name)) {
+      return;
+    }
+    try {
+      to = py::cast<std::decay_t<decltype(to)>>(wrapper[name]);
+    } catch (const py::cast_error&) {
+      throw py::type_error(std::string(name) + " has a value of the wrong type or beyond its range");
+    }
+  };
+  set("added_weights", o.added_weights);
+  set("coverage", o.coverage);
+  if constexpr (std::is_same_v<O, bart::CausalFitOptions>) {
+    set("binary", o.binary);
+    int propensity = static_cast<int>(o.propensity);
+    set("propensity", propensity);
+    o.propensity = static_cast<bart::Propensity>(propensity);
+    set("propensity_scores", o.propensity_scores);
+    set("overlap_chisq", o.overlap_chisq);
+    set("overlap_cut", o.overlap_cut);
+    set("exclude_flagged", o.exclude_flagged);
+    set("event_level", o.event_level);
+  }
+  if constexpr (std::is_same_v<O, bart::EventFitOptions>) {
+    set("num_time_points", o.num_time_points);
+  }
+  if constexpr (std::is_same_v<O, bart::HurdleFitOptions>) {
+    set("log_transform", o.log_transform);
+  }
+  return o;
+}
+
+py::dict default_wrapper_options() {
+  const bart::CausalFitOptions c;
+  const bart::EventFitOptions e;
+  const bart::HurdleFitOptions h;
+  py::dict out;
+  out["coverage"] = c.coverage;
+  out["added_weights"] = py::none();
+  out["binary"] = c.binary;
+  out["propensity"] = static_cast<int>(c.propensity);
+  out["propensity_scores"] = py::none();
+  out["overlap_chisq"] = c.overlap_chisq;
+  out["overlap_cut"] = c.overlap_cut;
+  out["exclude_flagged"] = c.exclude_flagged;
+  out["event_level"] = c.event_level;
+  out["num_time_points"] = e.num_time_points;
+  out["log_transform"] = h.log_transform;
+  return out;
+}
+
+// Results as a list of (name, array): an array has the dimensions of the result, column-major
+py::list results(const bart::Results& r) {
+  py::list out;
+  for (const bart::NamedArray& a : r) {
+    std::vector<py::ssize_t> shape(a.dim.begin(), a.dim.end());
+    py::array_t<double, py::array::f_style> values(shape);
+    std::copy(a.values.begin(), a.values.end(), values.mutable_data());
+    out.append(py::make_tuple(a.name, values));
+  }
+  return out;
+}
+
+// Histories of recurrent events, which the engine reads while the arrays live
+struct Histories {
+  py::array_t<std::int32_t, py::array::c_style | py::array::forcecast> offsets;
+  py::array_t<double, py::array::c_style | py::array::forcecast> times, end_time;
+  bart::EventHistories view;
+
+  Histories(const py::object& offsets_, const py::object& times_, const py::object& end_time_, int num_rows)
+      : offsets(py::cast<decltype(offsets)>(offsets_)), times(py::cast<decltype(times)>(times_)), end_time(py::cast<decltype(end_time)>(end_time_)) {
+    if (offsets.ndim() != 1 || offsets.shape(0) != num_rows + 1 || end_time.ndim() != 1 || end_time.shape(0) != num_rows || times.ndim() != 1) {
+      throw std::invalid_argument("the histories must have one subject per row of the data");
+    }
+    const std::int32_t* o = offsets.data();
+    if (o[num_rows] != times.shape(0)) {
+      throw std::invalid_argument("the offsets of the histories do not match their event times");
+    }
+    view.offsets = o;
+    view.event_times = times.data();
+    view.end_time = end_time.data();
+  }
+};
+
+py::bytes as_bytes(const std::vector<unsigned char>& bytes) { return py::bytes(reinterpret_cast<const char*>(bytes.data()), bytes.size()); }
+
+bart::MulticlassFitOptions multiclass_options(const py::dict& given, const py::dict& multiclass) {
+  bart::MulticlassFitOptions o;
+  static_cast<bart::FitOptions&>(o) = options(given, false);
+  const auto set = [&](const char* name, auto& to) {
+    if (!multiclass.contains(name)) {
+      return;
+    }
+    try {
+      to = py::cast<std::decay_t<decltype(to)>>(multiclass[name]);
+    } catch (const py::cast_error&) {
+      throw py::type_error(std::string(name) + " has a value of the wrong type or beyond its range");
+    }
+  };
+  int method = static_cast<int>(o.method);
+  set("method", method);
+  o.method = static_cast<bart::MulticlassType>(method);
+  set("class_order", o.class_order);
+  set("reference_class", o.reference_class);
+  set("gamma_variance", o.gamma_variance);
+  set("phi_df", o.phi_df);
+  set("phi_scale", o.phi_scale);
+  set("num_mc", o.num_mc);
+  return o;
+}
+
+py::dict default_multiclass_options() {
+  const bart::MulticlassFitOptions o;
+  py::dict out;
+  out["method"] = static_cast<int>(o.method);
+  out["class_order"] = py::none();
+  out["reference_class"] = o.reference_class;
+  out["gamma_variance"] = o.gamma_variance;
+  out["phi_df"] = o.phi_df;
+  out["phi_scale"] = o.phi_scale;
+  out["num_mc"] = o.num_mc;
+  return out;
+}
+
+py::array_t<double, py::array::f_style> f_array(std::vector<py::ssize_t> shape) { return py::array_t<double, py::array::f_style>(shape); }
+
+}  // namespace
+
+PYBIND11_MODULE(_core, m) {
+  m.attr("engine_version") = BART_VERSION;
+  py::register_exception<bart::Interrupted>(m, "Interrupted", PyExc_RuntimeError);
+  m.def("default_options", &default_options);
+
+  py::class_<bart::BartModel>(m, "BartModel")
+      .def_static("fit",
+                  [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, int num_threads, const py::object& progress) {
+                    check_length(y, static_cast<int>(y.size()));
+                    const Data data(columns, static_cast<int>(y.size()));
+                    const bart::FitOptions o = options(given, classification);
+                    const double* response = y.data();
+                    const bart::ShareDone report = with_lock(progress);
+                    return run([&] { return bart::BartModel::fit(data.table, response, o, num_threads, report); });
+                  })
+      .def("serialize",
+           [](const bart::BartModel& model, int version) {
+             const std::vector<unsigned char> bytes = model.serialize(version);
+             return py::bytes(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+           },
+           py::arg("version") = 2)
+      .def_static("deserialize",
+                  [](const py::bytes& given) {
+                    const std::string_view bytes = given;
+                    return bart::BartModel::deserialize(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size());
+                  })
+      .def_property_readonly("classification", &bart::BartModel::classification)
+      .def_property_readonly("num_samples", &bart::BartModel::num_samples)
+      .def_property_readonly("num_trees", &bart::BartModel::num_trees)
+      .def_property_readonly("features", &bart::BartModel::features)
+      .def_property_readonly("columns",
+                             [](const bart::BartModel& model) {
+                               py::list out;
+                               for (const bart::TrainingColumn& c : model.columns()) {
+                                 out.append(py::make_tuple(c.name, c.is_factor ? py::object(py::cast(c.levels)) : py::object(py::none())));
+                               }
+                               return out;
+                             })
+      .def_property_readonly("sigsqs", [](const bart::BartModel& model) { return py::array_t<double>(model.sigsqs().size(), model.sigsqs().data()); })
+      .def("predict",
+           [](const bart::BartModel& model, const py::list& columns, int num_rows, int num_threads) {
+             const Data data(columns, num_rows);
+             Numbers out(num_rows);
+             double* to = out.mutable_data();
+             run([&] { model.predict(data.table, num_threads, to); });
+             return out;
+           })
+      .def("posterior",
+           [](const bart::BartModel& model, const py::list& columns, int num_rows, int num_threads) {
+             const Data data(columns, num_rows);
+             Matrix out = matrix(num_rows, model.num_samples());
+             double* to = out.mutable_data();
+             run([&] { model.posterior(data.table, num_threads, to); });
+             return out;
+           })
+      .def("credible_intervals",
+           [](const bart::BartModel& model, const py::list& columns, int num_rows, double coverage, int num_threads) {
+             const Data data(columns, num_rows);
+             Matrix out = matrix(num_rows, 2);
+             double* to = out.mutable_data();
+             run([&] { model.credible_intervals(data.table, coverage, num_threads, to); });
+             return out;
+           })
+      .def("prediction_intervals",
+           [](const bart::BartModel& model, const py::list& columns, int num_rows, double coverage, int draws_per_row, int num_threads) {
+             const Data data(columns, num_rows);
+             Matrix out = matrix(num_rows, 2);
+             double* to = out.mutable_data();
+             run([&] { model.prediction_intervals(data.table, coverage, draws_per_row, num_threads, to); });
+             return out;
+           })
+      .def("partial_dependence",
+           [](const bart::BartModel& model, const py::list& columns, int num_rows, int feature, const std::vector<double>& values, int num_threads) {
+             const Data data(columns, num_rows);
+             Matrix out = matrix(values.size(), model.num_samples());
+             double* to = out.mutable_data();
+             run([&] { model.partial_dependence(data.table, feature, values, num_threads, to); });
+             return out;
+           })
+      .def("split_counts",
+           [](const bart::BartModel& model) {
+             py::array_t<int, py::array::f_style> out(std::vector<py::ssize_t>{model.num_samples(), static_cast<py::ssize_t>(model.features().size())});
+             model.split_counts(out.mutable_data());
+             return out;
+           })
+      .def("interaction_counts",
+           [](const bart::BartModel& model) {
+             const auto p = static_cast<py::ssize_t>(model.features().size());
+             py::array_t<int, py::array::f_style> out(std::vector<py::ssize_t>{p, p});
+             model.interaction_counts(out.mutable_data());
+             return out;
+           })
+      .def("tree_shapes",
+           [](const bart::BartModel& model) {
+             const std::vector<py::ssize_t> shape{model.num_samples(), model.num_trees()};
+             py::array_t<int, py::array::f_style> depths(shape), num_nodes(shape);
+             model.tree_shapes(depths.mutable_data(), num_nodes.mutable_data());
+             return py::make_tuple(depths, num_nodes);
+           })
+      .def_property_readonly("num_iterations", &bart::BartModel::num_iterations)
+      .def_property_readonly("num_chains", &bart::BartModel::num_chains)
+      .def_property_readonly("num_burn_in", &bart::BartModel::num_burn_in)
+      .def_property_readonly("thin", &bart::BartModel::thin)
+      .def("sigsq_record",
+           [](const bart::BartModel& model) {
+             Matrix out = matrix(model.num_iterations() == 0 || model.classification() ? 0 : model.num_iterations() + 1, model.num_chains());
+             if (out.size() > 0) {
+               model.sigsq_record(out.mutable_data());
+             }
+             return out;
+           })
+      .def("acceptance_record",
+           [](const bart::BartModel& model) {
+             Matrix out = matrix(model.num_iterations() == 0 ? 0 : model.num_iterations() + 1, model.num_chains());
+             if (out.size() > 0) {
+               model.acceptance_record(out.mutable_data());
+             }
+             return out;
+           })
+      .def("convergence", [](const bart::BartModel& model) {
+        const bart::Convergence c = model.convergence();
+        return py::make_tuple(c.rhat, c.ess_bulk, c.ess_tail);
+      });
+
+  m.def("cross_validate", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, const py::dict& grid, int num_points,
+                             const std::vector<int>& fold, int num_folds, int num_threads, const py::object& progress) {
+    check_length(y, static_cast<int>(y.size()));
+    const Data data(columns, static_cast<int>(y.size()));
+    const bart::FitOptions o = options(given, classification);
+    bart::Grid g;
+    g.num_points = num_points;
+    const auto set = [&](const char* name, auto& to) {
+      if (grid.contains(name)) {
+        to = py::cast<std::decay_t<decltype(to)>>(grid[name]);
+      }
+    };
+    set("k", g.k);
+    set("q", g.q);
+    set("nu", g.nu);
+    set("alpha", g.alpha);
+    set("num_trees", g.num_trees);
+    const double* response = y.data();
+    const bart::ShareDone report = with_lock(progress);
+    const std::vector<double> result = run([&] { return bart::cross_validate(data.table, response, o, g, fold, num_folds, num_threads, report); });
+    Matrix out = matrix(y.size(), num_points);
+    std::copy(result.begin(), result.end(), out.mutable_data());
+    return out;
+  });
+
+  m.def("permutation_test", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, const std::vector<int>& permuted,
+                               int num_permutations, int num_threads, const py::object& progress) {
+    check_length(y, static_cast<int>(y.size()));
+    const Data data(columns, static_cast<int>(y.size()));
+    const bart::FitOptions o = options(given, classification);
+    const double* response = y.data();
+    const bart::ShareDone report = with_lock(progress);
+    const bart::PermutationTest t = run([&] { return bart::permutation_test(data.table, response, o, permuted, num_permutations, num_threads, report); });
+    return py::make_tuple(t.fit, py::array_t<double>(t.permuted_fits.size(), t.permuted_fits.data()), t.p_value);
+  });
+
+  m.def("select_variables", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, int num_for_average,
+                               int num_permutations, int num_trees, double alpha, int num_threads, const py::object& progress) {
+    check_length(y, static_cast<int>(y.size()));
+    const Data data(columns, static_cast<int>(y.size()));
+    const bart::FitOptions o = options(given, classification);
+    const double* response = y.data();
+    const bart::ShareDone report = with_lock(progress);
+    const bart::SelectedVariables s =
+        run([&] { return bart::select_variables(data.table, response, o, num_for_average, num_permutations, num_trees, alpha, num_threads, report); });
+    return py::make_tuple(s.features, py::array_t<double>(s.inclusion.size(), s.inclusion.data()), s.chosen[0], s.chosen[1], s.chosen[2],
+                          py::array_t<double>(s.local_cutoff.size(), s.local_cutoff.data()), s.global_max_cutoff,
+                          py::array_t<double>(s.global_se_cutoff.size(), s.global_se_cutoff.data()));
+  });
+
+  // ---- What R's functions with plots compute from models of the data
+
+  m.def("replicate_inclusion", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, int num_models, bool count_trees,
+                                  int num_threads, const py::object& progress) {
+    check_length(y, static_cast<int>(y.size()));
+    const Data data(columns, static_cast<int>(y.size()));
+    const bart::FitOptions o = options(given, classification);
+    const double* response = y.data();
+    const bart::ShareDone report = with_lock(progress);
+    const std::vector<double> shares = run([&] { return bart::replicate_inclusion(data.table, response, o, num_models, count_trees, num_threads, report); });
+    Matrix out = matrix(num_models, shares.size() / num_models);
+    std::copy(shares.begin(), shares.end(), out.mutable_data());
+    return py::make_tuple(bart::features_of(data.table, o), out);
+  });
+
+  m.def("replicate_interactions", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, int num_models, int num_threads,
+                                     const py::object& progress) {
+    check_length(y, static_cast<int>(y.size()));
+    const Data data(columns, static_cast<int>(y.size()));
+    const bart::FitOptions o = options(given, classification);
+    const double* response = y.data();
+    const bart::ShareDone report = with_lock(progress);
+    const bart::Interactions counts = run([&] { return bart::replicate_interactions(data.table, response, o, num_models, num_threads, report); });
+    const std::vector<std::string> features = bart::features_of(data.table, o);
+    Matrix mean = matrix(features.size(), features.size()), sd = matrix(features.size(), features.size());
+    std::copy(counts.mean.begin(), counts.mean.end(), mean.mutable_data());
+    std::copy(counts.sd.begin(), counts.sd.end(), sd.mutable_data());
+    return py::make_tuple(features, mean, sd);
+  });
+
+  m.def("rmse_by_num_trees", [](const py::list& columns, const Numbers& y, const py::dict& given, const std::vector<int>& num_trees, int num_replicates,
+                                bool in_sample, double held_out, int num_threads, const py::object& progress) {
+    check_length(y, static_cast<int>(y.size()));
+    const Data data(columns, static_cast<int>(y.size()));
+    const bart::FitOptions o = options(given, false);
+    const double* response = y.data();
+    const bart::ShareDone report = with_lock(progress);
+    const std::vector<double> rmses =
+        run([&] { return bart::rmse_by_num_trees(data.table, response, o, num_trees, num_replicates, in_sample, held_out, num_threads, report); });
+    Matrix out = matrix(num_replicates, num_trees.size());
+    std::copy(rmses.begin(), rmses.end(), out.mutable_data());
+    return out;
+  });
+
+  // ---- The models built on the existing fits (bart_wrapper_models.hpp)
+
+  m.def("default_wrapper_options", &default_wrapper_options);
+  m.def("kind_of", [](const py::bytes& given) {
+    const std::string_view bytes = given;
+    return bart::model_kind_of(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size());
+  });
+  m.def("kind_name", &bart::kind_name);
+  py::class_<bart::WrapperModel>(m, "WrapperModel")
+      .def_static("fit_causal",
+                  [](const py::list& columns, int num_rows, const Numbers& treatment, const Numbers& y, const py::dict& given, const py::dict& wrapper,
+                     int num_threads, const py::object& progress) {
+                    check_length(treatment, num_rows);
+                    check_length(y, num_rows);
+                    const Data data(columns, num_rows);
+                    const auto o = wrapper_options<bart::CausalFitOptions>(given, wrapper);
+                    const bart::ShareDone report = with_lock(progress);
+                    const double *z = treatment.data(), *response = y.data();
+                    return run([&] { return bart::WrapperModel::fit_causal(data.table, z, response, o, num_threads, report); });
+                  })
+      .def_static("fit_events",
+                  [](const py::list& columns, int num_rows, const Numbers& time, const Codes& event, const py::dict& given, const py::dict& wrapper,
+                     int num_threads, const py::object& progress) {
+                    check_length(time, num_rows);
+                    if (event.ndim() != 1 || event.shape(0) != num_rows) {
+                      throw std::invalid_argument("event must have an element per row of the data");
+                    }
+                    const Data data(columns, num_rows);
+                    const auto o = wrapper_options<bart::EventFitOptions>(given, wrapper);
+                    const bart::ShareDone report = with_lock(progress);
+                    const double* t = time.data();
+                    const std::int32_t* e = event.data();
+                    return run([&] { return bart::WrapperModel::fit_events(data.table, t, e, o, num_threads, report); });
+                  })
+      .def_static("fit_recurrent",
+                  [](const py::list& columns, int num_rows, const py::object& offsets, const py::object& times, const py::object& end_time,
+                     const py::dict& given, const py::dict& wrapper, int num_threads, const py::object& progress) {
+                    const Data data(columns, num_rows);
+                    const Histories h(offsets, times, end_time, num_rows);
+                    const auto o = wrapper_options<bart::EventFitOptions>(given, wrapper);
+                    const bart::ShareDone report = with_lock(progress);
+                    return run([&] { return bart::WrapperModel::fit_recurrent(data.table, h.view, o, num_threads, report); });
+                  })
+      .def_static("fit_hurdle",
+                  [](const py::list& columns, int num_rows, const Numbers& y, const py::dict& given, const py::dict& wrapper, int num_threads,
+                     const py::object& progress) {
+                    check_length(y, num_rows);
+                    const Data data(columns, num_rows);
+                    const auto o = wrapper_options<bart::HurdleFitOptions>(given, wrapper);
+                    const bart::ShareDone report = with_lock(progress);
+                    const double* response = y.data();
+                    return run([&] { return bart::WrapperModel::fit_hurdle(data.table, response, o, num_threads, report); });
+                  })
+      .def("serialize", [](const bart::WrapperModel& model) { return as_bytes(model.serialize()); })
+      .def_static("deserialize",
+                  [](const py::bytes& given) {
+                    const std::string_view bytes = given;
+                    return bart::WrapperModel::deserialize(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size());
+                  })
+      .def_property_readonly("kind", &bart::WrapperModel::kind)
+      .def_property_readonly("columns",
+                             [](const bart::WrapperModel& model) {
+                               py::list out;
+                               for (const bart::TrainingColumn& c : model.columns()) {
+                                 out.append(py::make_tuple(c.name, c.is_factor ? py::object(py::cast(c.levels)) : py::object(py::none())));
+                               }
+                               return out;
+                             })
+      .def_property_readonly("features", &bart::WrapperModel::features)
+      .def_property_readonly("use_missing_data", &bart::WrapperModel::use_missing_data)
+      .def_property_readonly("event_level", &bart::WrapperModel::event_level)
+      .def_property_readonly("roles", &bart::WrapperModel::roles)
+      .def_property_readonly("num_samples", &bart::WrapperModel::num_samples)
+      .def("num_trees", &bart::WrapperModel::num_trees)
+      .def("summary", [](const bart::WrapperModel& model) { return results(model.summary()); })
+      .def("fit_results", [](const bart::WrapperModel& model) { return results(model.fit_results()); })
+      .def("causal_effects",
+           [](const bart::WrapperModel& model, const py::list& columns, int num_rows, const py::object& scores, double coverage, int num_threads) {
+             const Data data(columns, num_rows);
+             std::optional<Numbers> given;
+             if (!scores.is_none()) {
+               given = py::cast<Numbers>(scores);
+               check_length(*given, num_rows);
+             }
+             const double* p = given ? given->data() : nullptr;
+             return results(run([&] { return model.causal_effects(data.table, p, coverage, num_threads); }));
+           })
+      .def("event_curves",
+           [](const bart::WrapperModel& model, const py::list& columns, int num_rows, double horizon, double coverage, int num_threads) {
+             const Data data(columns, num_rows);
+             return results(run([&] { return model.event_curves(data.table, horizon, coverage, num_threads); }));
+           })
+      .def("hazard_ratio",
+           [](const bart::WrapperModel& model, const py::list& columns_1, int rows_1, const py::list& columns_0, int rows_0, int event, double coverage,
+              int num_threads) {
+             const Data one(columns_1, rows_1), zero(columns_0, rows_0);
+             return results(run([&] { return model.hazard_ratio(one.table, zero.table, event, coverage, num_threads); }));
+           })
+      .def("recurrent",
+           [](const bart::WrapperModel& model, const py::list& columns, int num_rows, const py::object& offsets, const py::object& times,
+              const py::object& end_time, double coverage, int num_threads) {
+             const Data data(columns, num_rows);
+             const Histories h(offsets, times, end_time, num_rows);
+             return results(run([&] { return model.recurrent(data.table, h.view, coverage, num_threads); }));
+           })
+      .def("hurdle", [](const bart::WrapperModel& model, const py::list& columns, int num_rows, double coverage, const std::optional<std::int32_t>& seed,
+                        bool keep_draws, int num_threads) {
+        const Data data(columns, num_rows);
+        const std::int32_t* s = seed ? &*seed : nullptr;
+        return results(run([&] { return model.hurdle(data.table, coverage, s, keep_draws, num_threads); }));
+      });
+
+  // ---- Multiclass classification (bart::Multiclass)
+
+  m.def("default_multiclass_options", &default_multiclass_options);
+  py::class_<bart::Multiclass>(m, "Multiclass")
+      .def_static("fit",
+                  [](const py::list& columns, const Codes& y, const std::vector<std::string>& labels, const py::dict& given, const py::dict& multiclass,
+                     int num_threads, const py::object& progress) {
+                    const int n = static_cast<int>(y.size());
+                    const Data data(columns, n);
+                    const auto o = multiclass_options(given, multiclass);
+                    const bart::ShareDone report = with_lock(progress);
+                    const std::int32_t* codes = y.data();
+                    return run([&] { return bart::Multiclass::fit(data.table, codes, labels, o, num_threads, report); });
+                  })
+      .def("serialize", [](const bart::Multiclass& model) { return as_bytes(model.serialize()); })
+      .def_static("deserialize",
+                  [](const py::bytes& given) {
+                    const std::string_view bytes = given;
+                    return bart::Multiclass::deserialize(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size());
+                  })
+      .def_property_readonly("kind", &bart::Multiclass::kind)
+      .def_property_readonly("method", [](const bart::Multiclass& model) { return static_cast<int>(model.method()); })
+      .def_property_readonly("class_labels", &bart::Multiclass::class_labels)
+      .def_property_readonly("num_classes", &bart::Multiclass::num_classes)
+      .def_property_readonly("num_samples", &bart::Multiclass::num_samples)
+      .def_property_readonly("num_trees", &bart::Multiclass::num_trees)
+      .def_property_readonly("features", &bart::Multiclass::features)
+      .def_property_readonly("class_order", &bart::Multiclass::class_order)
+      .def_property_readonly("reference_class", &bart::Multiclass::reference_class)
+      .def_property_readonly("columns",
+                             [](const bart::Multiclass& model) {
+                               py::list out;
+                               for (const bart::TrainingColumn& c : model.columns()) {
+                                 out.append(py::make_tuple(c.name, c.is_factor ? py::object(py::cast(c.levels)) : py::object(py::none())));
+                               }
+                               return out;
+                             })
+      .def("probabilities",
+           [](const bart::Multiclass& model, const py::list& columns, int num_rows, int num_threads, bool with_draws) {
+             const Data data(columns, num_rows);
+             const py::ssize_t n = num_rows, K = model.num_classes(), S = model.num_samples();
+             auto mean = f_array({n, K});
+             py::object draws = py::none();
+             double* to_draws = nullptr;
+             if (with_draws) {
+               auto d = f_array({n, S, K});
+               to_draws = d.mutable_data();
+               draws = d;
+             }
+             double* to_mean = mean.mutable_data();
+             run([&] { model.probabilities(data.table, num_threads, to_mean, to_draws); });
+             return py::make_tuple(mean, draws);
+           })
+      .def("credible_intervals",
+           [](const bart::Multiclass& model, const py::list& columns, int num_rows, double coverage, int num_threads) {
+             const Data data(columns, num_rows);
+             auto out = f_array({num_rows, 2, model.num_classes()});
+             double* to = out.mutable_data();
+             run([&] { model.credible_intervals(data.table, coverage, num_threads, to); });
+             return out;
+           })
+      .def("fit_results", [](const bart::Multiclass& model) { return results(model.fit_results()); })
+      .def("covariances",
+           [](const bart::Multiclass& model) {
+             const std::vector<double> c = model.covariances();
+             const py::ssize_t D = c.empty() ? 0 : model.num_classes() - 1;
+             auto out = f_array({D, D, c.empty() ? 0 : static_cast<py::ssize_t>(model.num_samples())});
+             std::copy(c.begin(), c.end(), out.mutable_data());
+             return out;
+           })
+      .def_static("errors", [](const Codes& y, const py::array_t<double, py::array::f_style | py::array::forcecast>& prob, int num_classes) {
+        if (prob.ndim() != 2 || prob.shape(0) != y.size() || prob.shape(1) != num_classes) {
+          throw std::invalid_argument("the probabilities must have a row per element of y and a column per class");
+        }
+        return results(bart::Multiclass::errors(y.data(), prob.data(), static_cast<int>(y.size()), num_classes));
+      });
+
+  // ---- Figures: a description of each plot of the R package, which Python draws with matplotlib, and its pixels without
+
+  using bart::plot::Figure;
+  using Vector = std::vector<double>;
+  py::class_<Figure>(m, "Figure")
+      .def("to_json", &Figure::to_json)
+      .def("render",
+           [](const Figure& figure, int width, int height, double scale) {
+             const std::vector<std::uint8_t> pixels = figure.render(width, height, scale);
+             py::array_t<std::uint8_t> out(std::vector<py::ssize_t>{height, width, 4});
+             std::copy(pixels.begin(), pixels.end(), out.mutable_data());
+             return out;
+           })
+      .def("png", [](const Figure& figure, int width, int height, double scale) {
+        const std::vector<std::uint8_t> file = figure.png(width, height, scale);
+        return py::bytes(reinterpret_cast<const char*>(file.data()), file.size());
+      });
+  m.def("png_of", [](const py::array_t<std::uint8_t, py::array::c_style | py::array::forcecast>& pixels) {
+    if (pixels.ndim() != 3 || pixels.shape(2) != 4) {
+      throw std::invalid_argument("pixels must be height x width x 4");
+    }
+    const std::vector<std::uint8_t> file = bart::plot::png_of(pixels.data(), static_cast<int>(pixels.shape(1)), static_cast<int>(pixels.shape(0)));
+    return py::bytes(reinterpret_cast<const char*>(file.data()), file.size());
+  });
+  m.def("figure_residuals_qq", [](const Vector& residuals) { return bart::plot::residuals_qq(residuals); });
+  m.def("figure_residuals_vs", [](const Vector& x, const Vector& residuals, bool x_is_fitted) { return bart::plot::residuals_vs(x, residuals, x_is_fitted); });
+  m.def("figure_sigsq_trace", &bart::plot::sigsq_trace);
+  m.def("figure_acceptance", &bart::plot::acceptance);
+  m.def("figure_tree_num_nodes", &bart::plot::tree_num_nodes);
+  m.def("figure_tree_depths", &bart::plot::tree_depths);
+  m.def("figure_y_vs_yhat", &bart::plot::y_vs_yhat);
+  m.def("figure_sigsq_histogram", &bart::plot::sigsq_histogram);
+  m.def("figure_var_importance", &bart::plot::var_importance);
+  m.def("figure_interactions", [](const std::vector<std::string>& features, const Vector& mean, const Vector& sd, int num_replicates, int num_plot) {
+    return bart::plot::interactions(features, bart::Interactions{mean, sd}, num_replicates, num_plot);
+  });
+  m.def("figure_partial_dependence", &bart::plot::partial_dependence);
+  m.def("figure_rmse_by_num_trees", &bart::plot::rmse_by_num_trees);
+  m.def("figure_permutation_test", [](double fit, const Vector& permuted_fits, double p_value, bool classification, int num_rows, const std::string& title) {
+    bart::PermutationTest test;
+    test.fit = fit;
+    test.permuted_fits = permuted_fits;
+    test.p_value = p_value;
+    return bart::plot::permutation_test(test, classification, num_rows, title);
+  });
+  m.def("figure_variable_selection", [](const std::vector<std::string>& features, const Vector& inclusion, const std::vector<int>& local,
+                                        const std::vector<int>& global_max, const std::vector<int>& global_se, const Vector& local_cutoff,
+                                        double global_max_cutoff, const Vector& global_se_cutoff, int num_plot) {
+    bart::SelectedVariables s;
+    s.features = features;
+    s.inclusion = inclusion;
+    s.chosen[0] = local;
+    s.chosen[1] = global_max;
+    s.chosen[2] = global_se;
+    s.local_cutoff = local_cutoff;
+    s.global_max_cutoff = global_max_cutoff;
+    s.global_se_cutoff = global_se_cutoff;
+    return bart::plot::variable_selection(s, num_plot);
+  });
+}

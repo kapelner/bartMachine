@@ -1,0 +1,120 @@
+# bartmachine for Python
+
+Bayesian additive regression trees (BART) for regression and classification, with credible and prediction intervals, missing values, variable
+selection, cross-validation and partial dependence. The package is the C++ engine of the R package
+[bartMachine](https://github.com/kapelner/bartMachine) behind NumPy: the same data, options and seed give the same model, bit for bit, as in R,
+JavaScript, Ruby, MATLAB and the other languages, and a model saved in one is read by all.
+
+```python
+import bartmachine
+
+model = bartmachine.fit(X, y, seed=1, num_chains=4)       # X: an array, a DataFrame or a dict of columns
+model.predict(X_new)                                      # the posterior mean
+model.prediction_intervals(X_new, coverage=0.9)           # for new responses
+model.credible_intervals(X_new)                           # for the regression function
+model.plot_convergence_diagnostics()                      # with matplotlib
+model.save("model.bart")                                  # for any language
+```
+
+With scikit-learn:
+
+```python
+from bartmachine.sklearn import BartRegressor, BartClassifier
+
+BartRegressor(num_trees=100, random_state=1, n_jobs=4).fit(X, y).predict(X_new)
+```
+
+## Installing
+
+```
+pip install bartmachine                              # once the package is on PyPI
+pip install "bartmachine[pandas,sklearn]" matplotlib   # what it uses if it is there
+```
+
+Python 3.11 or later; NumPy is the only requirement. From a checkout of the repository, with a C++17 compiler and CMake:
+
+```
+python3 bindings/vendor.py python/engine
+pip install ./python
+```
+
+## Documentation
+
+- [The guide](docs/guide.ipynb), a notebook that was run: a worked regression with intervals and checks of convergence, classification, missing
+  values and factors, variable importance and selection, partial dependence, cross-validation, scikit-learn, saving models and sharing them with
+  other languages, more than two classes, causal effects, survival, recurrent events and hurdle models, speed and threads, and how to cite.
+- [The vignette](docs/vignette.ipynb), the counterpart of the R package's vignette, with its sections, data, seeds and numbers (and its theory of
+  BART); `python docs/check_vignette.py` runs it and compares every number with R's.
+- The reference, with Sphinx: `pip install "./python[docs]"`, then `sphinx-build -W -b html python/docs python/docs/_build/html`.
+
+## What is in it
+
+| | |
+|---|---|
+| `fit`, `load`, `from_bytes` | models, of class `BartMachine` (`load` returns the class of a file's kind) |
+| `predict`, `predict_class`, `posterior`, `credible_intervals`, `prediction_intervals`, `partial_dependence` | predictions |
+| `sigsqs`, `split_counts`, `inclusion_proportions`, `interaction_counts`, `convergence`, `tree_depths`, `sigsq_record` | what is in a model |
+| `cross_validate`, `permutation_test`, `select_variables`, `var_importance`, `interactions`, `rmse_by_num_trees` | many models |
+| `plot_...` methods, `bartmachine.plots`, `Figure` | the plots of the R package, with matplotlib or as PNG files without it |
+| `bartmachine.sklearn.BartRegressor`, `BartClassifier` | estimators for scikit-learn |
+| `fit_multiclass`, `MulticlassModel` | three or more classes (`fit` makes one when y has more than two) |
+| `fit_causal`, `fit_survival`, `fit_competing_risks`, `fit_recurrent`, `fit_hurdle` | the models built on the fits (below) |
+
+The options of a model have the engine's defaults (`bartmachine.default_options()`). Python's global lock is released while the engine works,
+Ctrl+C stops every long call, models can be pickled, and the package has type hints.
+
+`save(path, version=1)` writes the layout of bartMachine 2.2 instead of version 2 (compact trees, the default); `load` reads both.
+
+### More than two classes
+
+A response with three or more classes makes a `MulticlassModel`, as R's `bartMachine()` does: `method` `"probit_independent"` (the default),
+`"sequential"` (with `class_order`) or `"probit"` (with `reference_class`). `predict` gives rows x classes of probabilities, `posterior` and
+`credible_intervals` their draws and intervals, `predict_class` the most probable class. The file holds the labels of the classes.
+
+```python
+model = bartmachine.fit(X, species, seed=1, num_chains=4)      # species: three or more labels
+model.predict(X_new)                                         # rows x classes, in the order of model.classes
+bartmachine.load("model.bart").predict_class(X_new)         # a saved model keeps the labels
+```
+
+### Causal effects, survival, recurrent events and hurdle models
+
+The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
+`bart_machine_hurdle()`, computed by the same engine: the files they save are those of R's `bart_machine_save()`, in both directions. Each takes
+the covariates as `fit` does, every option of `fit` and options of its own; results are dicts of NumPy arrays under R's names.
+
+```python
+causal = bartmachine.fit_causal(X, treatment, y, seed=1, num_chains=4)     # propensity score estimated by default
+causal.estimates                                                           # ATE, ATT, ATC: estimate, sd, lower, upper, n
+causal.predict(X_new)["cate_mean"]                                         # individual effects
+
+survival = bartmachine.fit_survival(X, time, event, num_time_points=20, seed=1, num_chains=4)
+curves = survival.predict(X_new)                                           # survival_mean (times x rows), rmst_mean, median_estimate, ...
+survival.hazard_ratio(X_new.assign(dose=1), X_new.assign(dose=0))["mean"]
+
+hurdle = bartmachine.fit_hurdle(X, amount, seed=1, num_chains=4)
+hurdle.save("hurdle.bart"); bartmachine.load("hurdle.bart").predict(X_new)["prob_zero"]
+```
+
+`fit_competing_risks` takes event codes 1, 2, ... (0: censored); `fit_recurrent(X, event_times, end_time)` takes each subject's event times. No
+plots are offered for these models yet.
+
+## Developing
+
+```
+python3 bindings/vendor.py python/engine
+pip install -e "./python[test,docs]"     # or: pip install --no-build-isolation ./python
+pytest python/tests                      # the reference models of bindings/reference included
+python python/docs/make_guide_notebook.py python/docs/guide.ipynb   # the guide, without outputs; then:
+jupyter nbconvert --to notebook --execute --inplace python/docs/guide.ipynb
+mypy --config-file python/pyproject.toml python/src/bartmachine
+```
+
+[TESTED.md](TESTED.md) says what was run, and where. The package's version is its own; `bartmachine.engine_version()` is that of the engine.
+
+## Citing
+
+Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
+70(4), 1-40. [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)
+
+MIT license. The compiled engine contains parts of Eigen (MPL 2.0), Boost (BSL 1.0) and xoshiro (public domain): see `engine/LICENSES`.

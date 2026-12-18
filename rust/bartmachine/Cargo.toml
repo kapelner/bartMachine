@@ -1,0 +1,33 @@
+[package]
+name = "bartmachine"
+description = "Bayesian additive regression trees (BART) for regression and classification, with intervals, variable selection and missing values"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/bartmachine"
+keywords = ["bart", "bayesian", "regression", "classification", "machine-learning"]
+categories = ["science", "mathematics", "algorithms"]
+readme = "README.md"
+# the tests need the reference models of the repository
+include = ["/src", "/docs", "/examples", "/README.md", "/CHANGELOG.md", "/LICENSE"]
+
+[features]
+default = ["openmp"]
+# several threads, if the C++ compiler has OpenMP
+openmp = ["bartmachine-sys/openmp"]
+# tables from, and matrices to, the arrays of the crate ndarray
+ndarray = ["dep:ndarray"]
+# plots as images of the crate image
+image = ["dep:image"]
+
+[dependencies]
+bartmachine-sys = { version = "0.1.0", path = "../bartmachine-sys", default-features = false }
+ndarray = { version = ">=0.16, <0.18", optional = true }
+image = { version = "0.25", optional = true, default-features = false }
+
+[package.metadata.docs.rs]
+all-features = true

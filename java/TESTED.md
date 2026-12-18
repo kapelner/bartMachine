@@ -1,0 +1,98 @@
+# What was tested
+
+Last run: 2026-12-18, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing here was run on macOS, Windows or ARM.
+
+| | Version |
+|---|---|
+| Engine | bartMachine 2.2.0, built from the working tree of that day with g++ 15.2.0 and CMake (`python3 bindings/vendor.py --check`), with OpenMP |
+| Java | OpenJDK 25.0.5 (Ubuntu), compiled with `--release 22` |
+| Build | Apache Maven 3.9.12, JUnit Jupiter 5.14.5 |
+
+## Run, and passed
+
+- `mvn clean verify` with the native library inside the package (`native/linux-x86_64/libbart.so`, built from the working tree of 2026-12-18
+  after the model-file merge and the addition of the multiclass models, with the defaults of 2.3.0 (sparse prior, `sample_k` for classification) and the regenerated reference files, with `python3 bindings/vendor.py`
+  and CMake, found through the class path, not through `BARTMACHINE_LIBRARY`): **68 tests, 0 failures,
+  0 skipped**; the jar, the sources jar and the Javadoc jar were built, Javadoc with
+  `doclint` on everything and warnings as errors.
+  - `ReferenceTest` (8): both reference models of `bindings/reference` fitted with 1 and with 4 threads; predictions, credible and prediction
+    intervals, the posterior draws of the first row, sigma^2 and the split counts compared with `==`; the model's bytes equal to `model.bart`
+    (version 2) and to its SHA-256 in `SHA256SUMS`, and `toBytes(1)` / `save(file, 1)` equal to `model_v1.bart`; `model.bart` and
+    `model_v1.bart` (through `Bart.load`) loaded and compared the same way.
+  - `MulticlassTest` (11): the three multiclass models of `bindings/reference/multiclass` (sequential with the class order lo, mid, hi;
+    probit_independent; probit with the reference class lo) fitted with 1 and 4 threads: the bytes of the files, and the results of fitting
+    (`p_hat_train`, `counts`, `misclassified`, `brier`, `log_loss`) equal to the file; the errors of `p_hat_train` computed again give the
+    same; each file loaded with `Bart.load`: the probabilities, their draws and the credible intervals equal to the file with 1 and 4 threads,
+    labels, class order, reference class, covariances of the probit; `Bart.fit` of three classes gives the probit_independent file (the default
+    method); refusals.
+  - `WrapperTest` (19): the five models of `bindings/reference/wrappers` (causal, survival, competing risks, recurrent, hurdle) fitted with
+    `data.csv` and `options.txt` with 1 and with 4 threads, with a progress function: the bytes of `<kind>.bart`; each file loaded with
+    `Bart.load` and every number of `<kind>_predictions.txt` compared with `==` (`inf` parsed), with 1 and 4 threads; the summary, the results
+    of fitting, columns, features, roles; refusals (a function of another kind, a missing column, a missing value without `useMissingData`, a
+    bad number of grid points, coverage and number of trees, event codes as R checks them, a file of another kind, a cut file, use after
+    `close()`); a progress function that stops a fit; every option of `WrapperOptions` changes the model (also added weights and interaction
+    groups that name the added `treatment` column); the hurdle model's predictive draws with a seed the same with 1 and 4 threads.
+  - `BartModelTest` (22): every option reaches the engine (each is read back and changes the model), interaction constraints, cross-validation,
+    the permutation test, variable selection, partial dependence against predictions computed by hand, columns matched by name, missing and
+    unseen levels, class labels, levels sorted by bytes, wrong arguments, damaged files, progress functions (also one that throws, and one that
+    calls the engine), thread interruption and `Future.cancel`, a virtual thread, use after `close()`, closing while four threads predict, and
+    that the garbage collector frees models (about 5 GB of them, with the process staying under 3 GB).
+  - `PlotsTest` (7): every plot as PNG (read back with `ImageIO` and compared pixel by pixel with `toBufferedImage()`), pixels and JSON; the
+    record of the sampler; tree shapes; the Shapiro-Wilk test against the value of R's `shapiro.test()`.
+- The jar on the class path and on the module path (`--add-modules io.github.kapelner.bartmachine`): a fit and a prediction, with the library
+  unpacked from the jar. Without `--enable-native-access` Java 25 printed its warning and went on.
+- `python3 docs/run_guide.py --check`: the 21 code blocks of `docs/guide.md` ran, and the outputs in the guide are what they printed.
+
+## The vignette
+
+**The round of the 2.3.0 defaults (2026-12-18, the latest).** docs/vignette.md was run again by `python3 docs/run_vignette.py` with the engine of the tree of that time
+(the 2.3.0 defaults, multiclass, the models built on the fits), against `bindings/vignette/r_outputs.txt` of R with the same defaults (177
+blocks). Added: the section "Models Built on the Fits" (causal effects, the estimates as a table, survival on `lung` with curves, median, RMST to
+365 and the hazard ratio, competing risks, recurrent events, the hurdle model, and prior weights, constraints naming the added columns and missing
+values), one sentence for each of R's sampler additions that the package lacks, and one for R's multiclass example (`iris` is not among the
+vignette's data). Changed with R's vignette: the informed-prior fits fix the weights (`sparse` off), the classification grid is `k = 2` with 50 and
+200 trees, the example of `prob_rule_class = 0.7` is a default model; the markers of R's blocks follow the new line numbers of the `.Rnw`; the prose
+quotes the new numbers.
+
+- **Ran:** all 64 code blocks; `--check` then ran them again: the outputs in the vignette are the program's.
+- **Equal to R:** 43 blocks are marked with a block of R's vignette (33 before, and 11 in the new section, less the saved-model example, whose
+  model R now builds on the data of its section on Bayesian causal forests, which is left out). Every number they print is R's, to R's printed
+  digits, **when `r_outputs.txt` is read without its 88 empty repeated headers** (lines 706 to 794 of the file, `##### line N (0.1 s)` with nothing
+  after them, which in the shared comparison replace 23 of the blocks before them by empty ones): checked with a copy of the comparison that keeps
+  the first block of each line. The runner's own comparison therefore exits with an error for those 23 blocks ("is not among R's numbers ...", with
+  an empty list) until the file is regenerated without them.
+
+**Earlier runs.** [docs/vignette.md](docs/vignette.md) is the counterpart of R's vignette. It was first run by `python3 docs/run_vignette.py` on 2026-12-18 with the
+engine built from the working tree at 02:16 that day, and run again later that day with the engine of the model-file merge (old defaults: not sparse, `sample_k` off) (the library in
+`native/`, on 4 threads), after `bindings/vignette/theory.md` was regenerated: the only change was the theory; every output and figure
+stayed the same. `python3 docs/run_vignette.py --check` then passed (53 blocks, 33 compared with R).
+
+- **Ran:** all 53 code blocks, in 2 minutes 20 seconds on 4 threads (6 minutes 20 seconds on one thread the first time); the figures in
+  `docs/vignette-figures/` are theirs.
+- **Equal to R:** `--compare` compared the 33 blocks marked with a line of R's vignette with the complete `bindings/vignette/r_outputs.txt`
+  (76 blocks): every number they print is R's, to R's printed digits. Compared by eye, not by the script (they print names, not numbers): the
+  three variable selections (R's lines 1627, 1636, 1642), the nine new predictors with missing data, the class labels `Yes No`, and the equal
+  predictions with 4 and 1 threads.
+- **Not R's numbers, and the text says why:** the RMSE by number of trees (R's vignette goes to 5,000 trees with 200 replicates, about an hour on
+  ten cores; here R's defaults: up to 200 trees, 4 replicates; a figure only), and the inclusion proportions counted by trees (R's first model is
+  the model itself, whose counts by trees the C interface does not give; the other four models are R's).
+- **Left out, as the package lacks them:** `linearity_test` (no linear model), the diagnostics of `bart_machine_convergence_diagnostics` beyond
+  those of sigma^2, `var_selection_by_permute_cv`, `bartMachineArr`, the posterior split probabilities of the sparse prior, R's estimate of
+  sigma^2 by least squares and its t-test of zero-mean residuals.
+- **No stored outputs:** every block runs at every build; none takes more than about two minutes on one thread (the four permutation tests of
+  the automobile model about one minute each).
+- `--check` ran everything again after the last change of code (5 minutes 47 seconds, one thread): the outputs in the vignette are what the code prints, and the 33 blocks equal R's.
+- **Added for the vignette:** `Grid.concat` and `Matrix.of` (R's default grid has pairs of nu and q that no product of values gives, and the models of such points are shared, so they must be in one grid; and results of new models combined with those of the model itself, as R does). Their tests: `mvn verify` with only `BartModelTest#concatenatedGrids+crossValidation` (`-Dtest`), which also built the Javadoc with doclint: passed. The whole test suite ran again later (above).
+
+
+## Not run
+
+- **Java 22, 23 and 24**: only JDK 25 was used. The code is compiled for release 22 and uses nothing newer, but no test ran on those versions.
+- **macOS and Windows, and ARM**: no native library was built for them, so the extraction of `libbart.dylib` and `bart.dll`, and that a loaded
+  DLL stays in the temporary directory on Windows, were not exercised.
+- **The profile `release`** (`mvn -Prelease`): signing with GPG and the upload to Maven Central were not run; nothing was published. Its check
+  that all five native libraries are present was not run either.
+- **The library found on the system's library path** (the third place it is looked for): not exercised. `BARTMACHINE_LIBRARY` and the copy in
+  the package were.
+- Results with more than about 2^31 elements (the size check only by reading), and data with more than a few thousand rows.
+- The tests used one thread except where they compare 1 and 4 threads, because the machine was shared.

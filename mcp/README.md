@@ -7,7 +7,7 @@ without writing R. It is a single R script over stdio, needing R, bartMachine (>
 
 | Tool | What it does |
 |---|---|
-| `fit_model` | Fits a regression or binary classification model on inline data or a CSV file, and returns a `model_id` and a summary. With `tune: true` it uses `bartMachineCV` |
+| `fit_model` | Fits a regression, binary or multiclass classification model (`multiclass_method` for more than two classes) on inline data or a CSV file, and returns a `model_id` and a summary. With `tune: true` it uses `bartMachineCV` |
 | `predict` | Predictions, with credible intervals (for f(x)) or prediction intervals (for a new y); probabilities or classes for classification. Can write a CSV file |
 | `variable_importance` | Inclusion proportions per predictor |
 | `variable_selection` | Permutation-based selection, with three thresholds |

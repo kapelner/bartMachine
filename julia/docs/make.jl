@@ -1,0 +1,33 @@
+# Builds the manual: julia --project=docs -e 'using Pkg; Pkg.instantiate()' && julia --project=docs docs/make.jl
+# The examples of the guide run while it is built, so what the pages show is what the code gives.
+using Documenter, BartMachine
+
+# The vignette (src/vignette.md) includes the parts of bindings/vignette/theory.md that do not depend on the language: the overview of BART, up to
+# the paragraph that begins R's section on the package, and the appendix. They are copied here, between the markers, so that they are never edited by hand.
+function fill_theory(page)
+    theory = read(joinpath(pkgdir(BartMachine), "..", "bindings", "vignette", "theory.md"), String)
+    appendix = findfirst("\n# Sampling to Modify Tree Structure", theory)
+    overview = theory[findfirst("# Overview of BART", theory)[1]:appendix[1]]
+    overview = overview[1:something(findfirst("\nThe package **bartMachine** provides", overview), (lastindex(overview),))[1]]
+    parts = Dict("overview" => strip(overview), "appendix" => strip(theory[appendix[1]:end]))
+    text = read(page, String)
+    filled = replace(text, r"(<!-- theory.md: (\w+) .*?-->\n).*?(<!-- end of theory.md -->)"s => s -> begin
+        m = match(r"(<!-- theory.md: (\w+) .*?-->\n).*?(<!-- end of theory.md -->)"s, s)
+        m[1] * parts[m[2]] * "\n" * m[3]
+    end)
+    filled == text || write(page, filled)
+end
+fill_theory(joinpath(@__DIR__, "src", "vignette.md"))
+
+makedocs(;
+    sitename = "BartMachine.jl",
+    modules = [BartMachine],
+    authors = "Adam Kapelner, Justin Bleich",
+    pages = ["Home" => "index.md", "Guide" => "guide.md", "Plots" => "plots.md", "Vignette" => "vignette.md", "Reference" => "reference.md"],
+    format = Documenter.HTML(; prettyurls = get(ENV, "CI", "false") == "true", edit_link = nothing, repolink = "https://github.com/kapelner/bartMachine"),
+    remotes = nothing,
+    checkdocs = :exports,
+    warnonly = false,
+)
+
+# deploying: see scratchpad/release/julia.md; `deploydocs(repo = "github.com/kapelner/bartMachine.git", dirname = "julia")`

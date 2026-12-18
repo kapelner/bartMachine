@@ -1,0 +1,72 @@
+{smcl}
+{* *! version 0.1.0-beta  18dec2026}{...}
+{pstd}
+{err:BETA 0.1.0: this package has not yet been run in Stata.} See {help bartmachine}; please report what fails at
+{browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
+
+{title:Title}
+
+{p2colset 5 30 32 2}{...}
+{p2col:{cmd:bartmachine_permtest} {hline 2}}permutation test of whether predictors matter{p_end}
+{p2colreset}{...}
+
+
+{title:Syntax}
+
+{p 8 20 2}
+{cmd:bartmachine_permtest} [{it:predictors}] {ifin} [{cmd:,} {opt permutations(#)} {it:options}]
+
+{synoptset 30}{...}
+{synopthdr}
+{synoptline}
+{synopt:{opt permutations(#)}}number of permutations; default of the Python package: 100{p_end}
+{synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
+{synopt:{opt nolog}}do not show the progress{p_end}
+{synopt:{it:options of the models}}any option of {helpb bartmachine} for the sampler, the prior and the splits, to change those of the fit{p_end}
+{synoptline}
+{p 4 6 2}
+Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
+
+
+{title:Description}
+
+{pstd}
+Tests whether the named predictors of the model matter for the response, given the others (R's cov_importance_test()): their values are permuted together over the observations, the model is fitted again, and its fit (pseudo R-squared or, for a classification, the share misclassified) is compared with that of the model of the data. Without {it:predictors} the response is permuted, which tests all of them at once.
+
+{pstd}
+The p-value is (b + 1) / (permutations + 1), where b of the permuted models fit at least as well. The models are fitted with the variables and the options of the fit of {helpb bartmachine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bartmachine_use} there is no estimation sample, and all observations are used.
+
+{pstd}
+{cmd:bartmachine_graph permtest} draws the last result.
+
+
+{title:Examples}
+
+{pstd}
+Not run in Stata (see the note at the top).{p_end}
+
+{phang2}{cmd:. bartmachine_permtest}{p_end}
+{phang2}{cmd:. bartmachine_permtest weight length, permutations(200)}{p_end}
+{phang2}{cmd:. bartmachine_graph permtest}{p_end}
+
+
+{title:Stored results}
+
+{pstd}
+{cmd:bartmachine_permtest} stores the following in {cmd:r()}:
+
+{synoptset 24 tabbed}{...}
+{p2col 5 24 28 2: Scalars}{p_end}
+{synopt:{cmd:r(p)}}p-value{p_end}
+{synopt:{cmd:r(fit)}}fit of the model of the data{p_end}
+{synopt:{cmd:r(num_permutations)}}number of permutations{p_end}
+{p2col 5 24 28 2: Macros}{p_end}
+{synopt:{cmd:r(tested)}}the predictors tested; empty: all{p_end}
+{p2col 5 24 28 2: Matrices}{p_end}
+{synopt:{cmd:r(permuted)}}fits of the permuted models (not stored if there are more than 800){p_end}
+
+
+{title:Also see}
+
+{pstd}
+{help bartmachine}, where the methods, the references and how to cite are.{p_end}

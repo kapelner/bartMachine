@@ -4,10 +4,17 @@ X = data.frame(a = runif(120), b = runif(120), c = runif(120))
 y = 3 * X$a + X$b + rnorm(120, sd = 0.3)
 fit_k = function(...) bartMachine(X, y, num_trees = 20, num_burn_in = 60, num_samples = 120, num_chains = 2, seed = 3, verbose = FALSE, ...)
 
-test_that("sample_k draws k in every iteration of every chain and is off by default", {
+test_that("sample_k draws k in every iteration of every chain, by default (since 2.3.0) for classification only", {
   off = fit_k()
   expect_null(off$fit$ks)
+  expect_false(off$sample_k)
   expect_identical(fit_k(sample_k = FALSE)$fit$forest, off$fit$forest)
+  y_class = factor(ifelse(y > 2, "u", "v"))
+  fit_class = function(...) bartMachine(X, y_class, num_trees = 20, num_burn_in = 60, num_samples = 120, num_chains = 2, seed = 3, verbose = FALSE, ...)
+  default_class = fit_class()
+  expect_true(default_class$sample_k)
+  expect_identical(default_class$fit$forest, fit_class(sample_k = TRUE)$fit$forest)
+  expect_null(fit_class(sample_k = FALSE)$fit$ks)
   on = fit_k(sample_k = TRUE)
   expect_identical(dim(on$fit$ks), dim(on$fit$sigsqs))
   expect_identical(on$fit$ks[1, ], c(2, 2)) #the start
@@ -43,4 +50,8 @@ test_that("bartMachineCV does not cross-validate k if it is sampled, unless aske
   expect_identical(unique(cv()$cv_stats[, "k"]), 2)
   expect_true(cv()$sample_k)
   expect_setequal(cv(k_cvs = c(1, 2))$cv_stats[, "k"], c(1, 2))
+  #for classification k is sampled by default, so not cross-validated either
+  classes = bartMachineCV(X, factor(ifelse(y > 2, "u", "v")), num_trees_cvs = 10, k_folds = 2, num_burn_in = 30, num_samples = 60, seed = 1, verbose = FALSE)
+  expect_identical(unique(classes$cv_stats[, "k"]), 2)
+  expect_true(classes$sample_k)
 })

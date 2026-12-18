@@ -1,0 +1,6 @@
+name = "bartmachine_jll"
+uuid = "3513d0db-115a-5979-9504-ad8b877d5bef"
+version = "2.2.0"
+
+[compat]
+julia = "1.10"

@@ -1,0 +1,138 @@
+# bart_options of bart.h. The test compares its size with the library's.
+struct COptions
+    size::Csize_t
+    classification::Int32
+    num_trees::Int32
+    num_burn_in::Int32
+    num_samples::Int32
+    alpha::Cdouble
+    beta::Cdouble
+    k::Cdouble
+    q::Cdouble
+    nu::Cdouble
+    mh_prob_steps::NTuple{3, Cdouble}
+    num_chains::Int32
+    thin::Int32
+    num_cuts::Int32
+    dispersed_starts::Int32
+    change_any_node::Int32
+    sample_k::Int32
+    sparse::Int32
+    num_warm_start::Int32
+    factor_orders::Int32
+    use_missing_data::Int32
+    missing_indicators::Int32
+    s_sq_y::Int32
+    sig_sq_est::Cdouble
+    has_seed::Int32
+    seed::Int32
+    cov_prior_vec::Ptr{Cdouble}
+    num_interaction_groups::Int32
+    interaction_group_starts::Ptr{Int32}
+    interaction_columns::Ptr{Int32}
+end
+
+function c_defaults()
+    o = Ref{COptions}()
+    ccall(sym(:bart_options_default), Cvoid, (Ref{COptions}, Csize_t), o, sizeof(COptions))
+    return o[]
+end
+
+const FLAGS = (:dispersed_starts, :change_any_node, :sparse, :use_missing_data, :missing_indicators)
+const NUMBERS = (:num_trees, :num_burn_in, :num_samples, :alpha, :beta, :k, :q, :nu, :num_chains, :thin, :num_cuts, :num_warm_start, :factor_orders)
+
+"""
+    default_options()
+
+The options of a model with their defaults, which are the engine's. Every function that builds models takes them as keywords.
+
+| | |
+|---|---|
+| `num_trees` | the number of trees whose sum is the model |
+| `num_burn_in` | the first iterations of every chain, which are thrown away; large data may need more |
+| `num_samples` | the posterior draws that are kept, over all chains |
+| `alpha`, `beta` | the prior of the trees: a node at depth d is split with probability `alpha (1 + d)^-beta` |
+| `k` | how strongly the leaves are shrunk towards the middle: more for a larger `k` |
+| `q`, `nu` | the prior of the variance of the errors (regression): the quantile at which its estimate lies, and its degrees of freedom |
+| `mh_prob_steps` | the probabilities with which the sampler tries to grow, prune and change a tree |
+| `num_chains` | independent chains; 0: one per thread |
+| `thin` | keep every `thin`-th iteration |
+| `num_cuts` | 0: splits are at the values of the data; otherwise at so many evenly spaced values |
+| `dispersed_starts` | start the chains at trees drawn from the prior |
+| `change_any_node` | let the CHANGE step choose any split, not only those right above leaves |
+| `sample_k` | give `k` a prior and sample it: `true`, `false` (keep `k` fixed), or `nothing`, the engine's default, which samples it for classification only |
+| `sparse` | Linero's prior for many predictors of which few matter |
+| `num_warm_start` | so many of the first iterations grow whole trees at once |
+| `factor_orders` | 0: an indicator per level of a factor; otherwise a factor becomes so many random orders of its levels |
+| `use_missing_data` | let the trees send missing values left or right; without it missing values are an error |
+| `missing_indicators` | also let the trees split on whether a value is missing |
+| `s_sq_y` | `:ols` or `:variance`: what sigma^2 is estimated with (regression) |
+| `sig_sq_est` | an estimate of sigma^2 to use instead; `nothing`: compute it |
+| `seed` | the seed of the random numbers; `nothing`: a different model every time |
+| `cov_prior_vec` | how often each column of the data is tried for splits, relative to the others; `nothing`: equally |
+| `interaction_constraints` | groups of names of columns that may interact, such as `[["x1"], ["x2", "x3"]]`; empty: all may |
+| `num_threads` | the threads to use; by default all of the machine (`Sys.CPU_THREADS`). They are the engine's own, not Julia's. |
+
+The names are those of the R package bartMachine, whose help says more.
+
+With a `seed` *and* `num_chains` a model is the same on every machine and for every number of threads. Without `num_chains` there is a chain per
+thread, so the model depends on their number.
+"""
+function default_options()
+    c = c_defaults()
+    return (;
+        (name => getfield(c, name) for name in NUMBERS)...,
+        mh_prob_steps = c.mh_prob_steps,
+        (name => getfield(c, name) != 0 for name in FLAGS)...,
+        sample_k = c.sample_k < 0 ? nothing : c.sample_k != 0,
+        s_sq_y = c.s_sq_y == 1 ? :variance : :ols,
+        sig_sq_est = isnan(c.sig_sq_est) ? nothing : c.sig_sq_est,
+        seed = c.has_seed != 0 ? c.seed : nothing,
+        cov_prior_vec = nothing,
+        interaction_constraints = Vector{String}[],
+        num_threads = Sys.CPU_THREADS,
+    )
+end
+
+"The options with what the user changed, checked for names that do not exist"
+function merged(changes)
+    defaults = default_options()
+    for name in keys(changes)
+        haskey(defaults, name) || throw(ArgumentError("there is no option $name; see default_options()"))
+    end
+    return merge(defaults, changes)
+end
+
+int32(name, v) = v isa Integer && typemin(Int32) <= v <= typemax(Int32) ? Int32(v) : throw(ArgumentError("$name must be an integer that fits into 32 bits"))
+
+"""
+Calls `f(options, num_threads)` with the options of C for a model of `data`. `added`: the columns that a model built on the fits adds after those
+of the data, which interaction groups may name.
+"""
+function with_options(f, o::NamedTuple, data::Data, classification::Bool; added = String[])
+    weights = o.cov_prior_vec === nothing ? Float64[] : convert(Vector{Float64}, o.cov_prior_vec)
+    o.cov_prior_vec === nothing || length(weights) == length(data.columns) ||
+        throw(ArgumentError("cov_prior_vec has $(length(weights)) weights for $(length(data.columns)) columns"))
+    starts, members = Int32[0], Int32[]
+    for group in o.interaction_constraints
+        group isa Union{AbstractString, Symbol} && throw(ArgumentError("interaction_constraints must be groups of names, such as [[\"x1\"], [\"x2\", \"x3\"]]"))
+        append!(members, (position(data, name, added) - 1 for name in group))
+        push!(starts, length(members))
+    end
+    o.s_sq_y in (:ols, :variance) || throw(ArgumentError("s_sq_y must be :ols or :variance"))
+    length(o.mh_prob_steps) == 3 || throw(ArgumentError("mh_prob_steps must have three probabilities"))
+    isempty(members) && push!(members, 0)  # never NULL, which C would refuse
+    d = c_defaults()
+    GC.@preserve weights starts members begin
+        c = COptions(
+            d.size, classification, int32(:num_trees, o.num_trees), int32(:num_burn_in, o.num_burn_in), int32(:num_samples, o.num_samples),
+            o.alpha, o.beta, o.k, o.q, o.nu, Tuple(Float64.(collect(o.mh_prob_steps))), int32(:num_chains, o.num_chains), int32(:thin, o.thin),
+            int32(:num_cuts, o.num_cuts), o.dispersed_starts, o.change_any_node, o.sample_k === nothing ? d.sample_k : Int32(o.sample_k), o.sparse, int32(:num_warm_start, o.num_warm_start),
+            int32(:factor_orders, o.factor_orders), o.use_missing_data, o.missing_indicators, o.s_sq_y === :variance ? 1 : 0,
+            o.sig_sq_est === nothing ? NaN : o.sig_sq_est, o.seed !== nothing, o.seed === nothing ? 0 : int32(:seed, o.seed),
+            o.cov_prior_vec === nothing ? C_NULL : pointer(weights), length(starts) - 1,
+            length(starts) == 1 ? C_NULL : pointer(starts), length(starts) == 1 ? C_NULL : pointer(members),
+        )
+        f(Ref(c), int32(:num_threads, o.num_threads))
+    end
+end

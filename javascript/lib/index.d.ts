@@ -1,0 +1,670 @@
+/**
+ * Bayesian additive regression trees (BART) for regression and classification, on the C++ engine of the R package bartMachine.
+ *
+ * In Node the engine is a compiled addon and long calls run on a thread of Node's pool. In a browser it is WebAssembly with one thread: a call blocks the
+ * thread it is made on (use a Web Worker), `numThreads` has no effect, and `signal` is only looked at when the engine reports its progress.
+ *
+ * @packageDocumentation
+ */
+
+/** A column of data: numbers or booleans (a numeric column), or strings (a factor, whose levels are sorted by their bytes). null, undefined and NaN are missing. */
+export type Column = ArrayLike<number | boolean | null | undefined> | ArrayLike<string | null | undefined>;
+
+/**
+ * Data: rows of numbers (the columns are then called x1, x2, ...), a {@link Matrix}, an object or Map of columns by name, or an array of records such as
+ * `[{ age: 31, group: "a" }, ...]`. Missing values need `useMissingData: true`.
+ */
+export type Data =
+  | ArrayLike<number | null | undefined>[]
+  | Matrix
+  | Record<string, Column>
+  | Map<string, Column>
+  | Record<string, number | boolean | string | null | undefined>[];
+
+/** The label of a class */
+export type Label = string | number | boolean;
+
+/** Numbers in rows and columns, kept column by column in `data`. */
+export class Matrix<T extends Float64Array | Int32Array = Float64Array> {
+  constructor(data: T, rows: number, columns: number);
+  readonly data: T;
+  readonly rows: number;
+  readonly columns: number;
+  get(row: number, column: number): number;
+  /** A copy of a row */
+  row(i: number): number[];
+  /** A view of a column */
+  column(j: number): T;
+  /** An array per row */
+  toArrays(): number[][];
+}
+
+/** An error of the engine: `INVALID` for a wrong argument, `INTERRUPTED` when `onProgress` returned false, `FAILED` for anything else. */
+export class BartError extends Error {
+  readonly code: "INVALID" | "INTERRUPTED" | "FAILED";
+}
+
+/** The options of a model. One that is left out, null or undefined has the engine's default: see {@link defaultOptions}. */
+export interface ModelOptions {
+  /** Trees in the sum */
+  numTrees?: number | null;
+  /** First iterations of every chain, which are dropped */
+  numBurnIn?: number | null;
+  /** Posterior draws that are kept, in all chains together */
+  numSamples?: number | null;
+  /** Base of the prior probability that a node is split */
+  alpha?: number | null;
+  /** How fast that probability falls with the depth of the node */
+  beta?: number | null;
+  /** Shrinkage of the leaf values: larger is smoother */
+  k?: number | null;
+  /** Quantile of the prior of sigma^2 at which the estimate from the data is put (regression) */
+  q?: number | null;
+  /** Degrees of freedom of the prior of sigma^2 (regression) */
+  nu?: number | null;
+  /** How often the sampler tries to grow, prune and change a tree: three weights */
+  mhProbSteps?: ArrayLike<number> | null;
+  /** Independent chains; 0: one per thread. Set it, with `seed`, for the same model on every machine. */
+  numChains?: number | null;
+  /** Keep every thin-th draw of a chain */
+  thin?: number | null;
+  /** Split values from a grid of so many in the range of a column; 0: those of the data */
+  numCuts?: number | null;
+  /** Start the chains from trees drawn from the prior */
+  dispersedStarts?: boolean | null;
+  /** The change step may alter any split and not only the lowest ones */
+  changeAnyNode?: boolean | null;
+  /**
+   * Draw the shrinkage along with the trees, `k` being the start: 1 (or true) always, 0 (or false) never, -1 (the default since engine 2.3.0) for a
+   * classification only
+   */
+  sampleK?: number | boolean | null;
+  /** Learn which predictors to split on (Linero's sparse Dirichlet prior; the default since engine 2.3.0), for many predictors of which few matter */
+  sparse?: boolean | null;
+  /** So many burn-in iterations build every tree anew from its root, to start from good trees */
+  numWarmStart?: number | null;
+  /** Split a factor of many levels by so many random orders of its levels; 0: an indicator per level */
+  factorOrders?: number | null;
+  /** Let the trees send missing values left or right; without it they are an error */
+  useMissingData?: boolean | null;
+  /** With `useMissingData`, also add a feature that says where each feature is missing */
+  missingIndicators?: boolean | null;
+  /** The estimate for the prior of sigma^2: "mse" of a linear regression, or "var", the variance of y */
+  sSqY?: "mse" | "var" | null;
+  /** That estimate itself, on the scale of y */
+  sigSqEst?: number | null;
+  /** Of the random numbers; without it every fit differs */
+  seed?: number | null;
+  /** A weight per column of the data: how often it is proposed for a split */
+  covPriorVec?: ArrayLike<number> | null;
+  /** Groups of columns (names or numbers from 0) that may interact */
+  interactionConstraints?: (string | number)[][] | null;
+}
+
+export interface CallOptions {
+  /** By default the number of processors in Node; in a browser there is one thread. */
+  numThreads?: number;
+  /** Stops the call, which then rejects with the signal's reason. */
+  signal?: AbortSignal;
+}
+
+export interface WorkOptions extends CallOptions {
+  /** Whether numbers in y are classes. By default the type of y decides: strings and booleans are classes. */
+  classification?: boolean;
+  /** The class whose probability is predicted. By default the second of the two in sorted order. */
+  positiveClass?: Label;
+  /**
+   * Called now and then with the share of the work that is done. If it returns false, the call rejects with a {@link BartError} of code `INTERRUPTED`; what it
+   * throws rejects the call. In Node it is called on JavaScript's thread while the work goes on, so shares may be left out.
+   */
+  onProgress?: (share: number) => boolean | void;
+}
+
+export type FitOptions = ModelOptions & WorkOptions;
+
+/** Of the draws of sigma^2 or, for classification, of the number of leaves. NaN where they cannot be computed. */
+export interface Convergence {
+  /** Split R-hat, which is close to 1 (below 1.01, or at least 1.05) if the chains agree */
+  rhat: number;
+  /** The number of independent draws they are worth, for means */
+  essBulk: number;
+  /** The same for the ends of intervals */
+  essTail: number;
+}
+
+/**
+ * A fitted model, made by {@link fit}, {@link load} or {@link fromBytes}. It does not change. New data (`x` in the methods) have the columns of the training
+ * data by name, in any order, or, as rows of numbers, in the same order.
+ */
+export class BartMachine {
+  private constructor();
+  readonly classification: boolean;
+  /** The labels of the two classes; `predict` gives the probability of the second. null for a regression, and for a model that was loaded without them. */
+  readonly classes: readonly [Label, Label] | null;
+  readonly numTrees: number;
+  /** The number of posterior draws */
+  readonly numSamples: number;
+  /** The columns of the training data: the levels of a factor, null for numbers */
+  readonly columns: readonly { readonly name: string; readonly levels: readonly string[] | null }[];
+  /** What the trees split on: the numeric columns, an indicator `<column>_<level>` per level of each factor and, with `missingIndicators`, `M_<feature>` */
+  readonly features: readonly string[];
+  /** The draws of sigma^2, the variance of the errors (regression; empty for classification) */
+  sigsqs(): Float64Array;
+  /** The number of splits on each feature in each draw: draws x features */
+  splitCounts(): Matrix<Int32Array>;
+  /** The share of all splits that are on each feature, a measure of its importance */
+  inclusionProportions(): Record<string, number>;
+  /** How many trees split on one feature below a split on the other: features x features, upper triangle */
+  interactionCounts(): Matrix<Int32Array>;
+  convergence(): Convergence;
+  /** The posterior mean at each row: of the response or, for classification, of the probability of `classes[1]` */
+  predict(x: Data, options?: CallOptions): Promise<Float64Array>;
+  /** The label of each row: `classes[1]` where its probability is above the threshold (0.5) */
+  predictClass(x: Data, options?: CallOptions & { threshold?: number }): Promise<Label[]>;
+  /** Every posterior draw of f, or of the probability: rows x draws */
+  posterior(x: Data, options?: CallOptions): Promise<Matrix>;
+  /** The ends of central intervals (coverage 0.95) for f, or for the probability: rows x 2 */
+  credibleIntervals(x: Data, options?: CallOptions & { coverage?: number }): Promise<Matrix>;
+  /**
+   * The ends of central intervals for a new response at each row: rows x 2 (regression). They are the exact quantiles of the posterior predictive distribution
+   * or, with `drawsPerRow`, those of so many simulated responses.
+   */
+  predictionIntervals(x: Data, options?: CallOptions & { coverage?: number; drawsPerRow?: number }): Promise<Matrix>;
+  /**
+   * The average prediction over the rows of x if a feature (a name or number of `features`) had each of the values in all of them: values x draws. For
+   * classification on the probit scale.
+   */
+  partialDependence(x: Data, feature: string | number, values: ArrayLike<number>, options?: CallOptions): Promise<Matrix>;
+  /** The depth of the deepest leaf of every tree: draws x trees */
+  treeDepths(): Matrix<Int32Array>;
+  /** The number of nodes of every tree: draws x trees */
+  treeNumNodes(): Matrix<Int32Array>;
+  /**
+   * The record of the sampler: sigma^2 (regression) and the share of the trees whose proposal was accepted, after every iteration of every chain, the
+   * burn-in included ((iterations + 1) x chains; the first row is the start). A model that was loaded has none: numIterations is 0 and both are null.
+   */
+  samplerRecord(): { numIterations: number; numChains: number; numBurnIn: number; thin: number; sigsqs: Matrix | null; acceptance: Matrix | null };
+  /**
+   * The model in the engine's format, which its versions for all languages read. It has neither the training data nor the labels of the classes. version: 2
+   * (the default) has compact trees; 1 is the layout of bartMachine 2.2, for programs that read only that. Every version of this package reads both.
+   */
+  toBytes(options?: { version?: 1 | 2 }): Uint8Array;
+  /** Writes `toBytes()` (of that version) to a file (Node). Note the labels of the classes, which the file does not hold, and give them to {@link load}. */
+  save(path: string, options?: { version?: 1 | 2 }): Promise<void>;
+  /** Gives the memory of the model back now and not when the garbage collector gets to it. The model cannot be used afterwards. */
+  free(): void;
+}
+
+/** The version of the C++ engine, which is that of the R package it comes from */
+export function engineVersion(): string;
+/** The options of a model with their defaults, as the engine has them. null: not set. */
+export function defaultOptions(): Required<ModelOptions>;
+/**
+ * Fits a BART model. y: numbers for a regression; strings or booleans with two values for a classification. With `seed` and `numChains` the model is the same
+ * on every machine and for any number of threads.
+ */
+export function fit(x: Data, y: ArrayLike<Label>, options?: FitOptions): Promise<BartMachine>;
+/** With more than two classes in y, {@link fit} makes a {@link MulticlassModel}, as {@link fitMulticlass}, and takes its options. */
+export function fit(x: Data, y: ArrayLike<Label>, options?: MulticlassFitOptions): Promise<BartMachine | MulticlassModel>;
+/** A model of any kind: what {@link load} and {@link fromBytes} give; `instanceof` tells which. */
+export type AnyModel = BartMachine | MulticlassModel | CausalModel | SurvivalModel | RecurrentModel | HurdleModel;
+/**
+ * A model from a file (in a browser: a URL) that `save`, this engine in another language or R's `bart_machine_save()` wrote, of any kind: a {@link BartMachine}
+ * for a regression or classification (version 1 or 2 of the format), else the class of its kind. classes: the two labels of a classification, the one whose
+ * probability is predicted last.
+ */
+export function load(path: string, options?: { classes?: [Label, Label] }): Promise<AnyModel>;
+/** A model from `toBytes()`, of any kind, as {@link load} */
+export function fromBytes(bytes: Uint8Array, options?: { classes?: [Label, Label] }): AnyModel;
+
+// ---- Classification with three or more classes (bartMachine 2.3.0; R's bartMachine() with a factor of more than two levels)
+
+/** Of {@link fitMulticlass}; every option the engine's default when it is left out. */
+export interface MulticlassFitOptions extends ModelOptions, CallOptions {
+  classification?: boolean;
+  onProgress?: (share: number) => boolean | void;
+  /** "probit_independent" (the default, as R's): a probit BART model per class, normalized; "sequential": binary models one after the other; "probit": the multinomial probit */
+  method?: "sequential" | "probit_independent" | "probit";
+  /** sequential: the classes in the order of the binary models (all, or all but the last) */
+  classOrder?: Label[];
+  /** probit: the class whose utility is 0 (by default the last) */
+  referenceClass?: Label;
+  /** probit: the prior of the covariance of the utilities */
+  gammaVariance?: number;
+  phiDf?: number;
+  phiScale?: number;
+  /** probit: the normal vectors that simulate the probabilities of a prediction */
+  numMc?: number;
+}
+
+/** Numbers with dimensions, column-major (the first index fastest) */
+export interface Array3 {
+  data: Float64Array;
+  dims: [number, number, number];
+}
+
+/** A model of three or more classes. The file holds the labels of the classes (as texts), so a loaded model has them. */
+export class MulticlassModel {
+  private constructor();
+  static fromBytes(bytes: Uint8Array): MulticlassModel;
+  static load(path: string): Promise<MulticlassModel>;
+  /** The labels of the classes, in the order of the columns of the probabilities */
+  readonly classes: readonly Label[];
+  readonly columns: readonly { readonly name: string; readonly levels: readonly string[] | null }[];
+  readonly features: readonly string[];
+  /** "multiclass_sequential", "multiclass_probit_independent" or "multiclass_probit" */
+  readonly kind: string;
+  readonly method: "sequential" | "probit_independent" | "probit";
+  readonly numClasses: number;
+  readonly numSamples: number;
+  /** Of every forest */
+  readonly numTrees: number;
+  /** The class of every forest, then the last class (sequential: the order of the binary models; probit: the classes of the utilities, then the reference) */
+  readonly classOrder: Label[];
+  /** probit: the class whose utility is 0; else null */
+  readonly referenceClass: Label | null;
+  /** What only fitting gives (empty after loading): p_hat_train, counts, misclassified, brier, log_loss, num_leaves_<f>, sigma22 (probit) */
+  fitResults(): Results;
+  /** probit: the covariance of the utilities of every kept draw ((K - 1) x (K - 1) x numSamples); else empty */
+  covariances(): Float64Array;
+  /** The posterior mean probability of each class: rows x classes */
+  predict(x: Data, options?: CallOptions): Promise<Matrix>;
+  /** The most probable class of each row */
+  predictClass(x: Data, options?: CallOptions): Promise<Label[]>;
+  /** Every draw of the probabilities: rows x numSamples x classes */
+  posterior(x: Data, options?: CallOptions): Promise<Array3>;
+  /** The ends of central intervals for each class probability: rows x 2 x classes */
+  credibleIntervals(x: Data, options?: CallOptions & { coverage?: number }): Promise<Array3>;
+  /** The errors of probabilities (rows x classes) for the classes y: counts (actual by predicted), misclassified, brier, log_loss */
+  errors(y: ArrayLike<Label>, probabilities: Matrix | ArrayLike<number>): Results;
+  /** The model as a file of the engine's format (version 3), which R and every language's package read */
+  toBytes(): Uint8Array;
+  save(path: string): Promise<void>;
+  free(): void;
+}
+
+/** A model of three or more classes (R: bartMachine() with a factor of more than two levels). Numbers are classes too. */
+export function fitMulticlass(x: Data, y: ArrayLike<Label>, options?: MulticlassFitOptions): Promise<MulticlassModel>;
+
+// ---- The models built on the existing fits (bartMachine 2.3.0): R's bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(),
+// bart_machine_recurrent() and bart_machine_hurdle()
+
+/**
+ * Results by the engine's names, which are R's where R has them: a Float64Array for a vector, a {@link Matrix} for a matrix (rows, then columns, column-major as
+ * the C interface gives them).
+ */
+export type Results = Record<string, Float64Array | Matrix>;
+
+/** What the fits of these models take besides {@link FitOptions}; `factorOrders` and `classification` are not taken. */
+export interface WrapperFitOptions extends ModelOptions, CallOptions {
+  /** Called as for {@link fit}; returning false stops the fit. */
+  onProgress?: (share: number) => boolean | void;
+  /** Of the intervals at fitting time (R's conf_level); 0.95 by default. */
+  coverage?: number;
+  /** With `covPriorVec`, the weights of the columns the model adds: causal treatment (and propensity_score); survival time; recurrent time, num_previous, time_since. */
+  addedWeights?: ArrayLike<number>;
+}
+
+/**
+ * Of {@link fitCausal}; every option of the engine's default when it is left out. The groups of `interactionConstraints` may name the columns that a
+ * model adds ("treatment", "propensity_score"; "time"; "time", "num_previous", "time_since"), or number them after the covariates.
+ */
+export interface CausalFitOptions extends WrapperFitOptions {
+  /** y is 0/1 and the effects are differences of P(y = 1). */
+  binary?: boolean;
+  /** true (the default): a probit model of the treatment whose posterior mean becomes a covariate; false: none; or the propensity scores of the rows. */
+  propensity?: boolean | ArrayLike<number>;
+  /** Which units lack overlap (Hill and Su 2013): "sd" (the default) or "chisq". */
+  overlapRule?: "sd" | "chisq";
+  /** The cut of that rule; by default 1 for sd and 0.05 for chisq. */
+  overlapCut?: number;
+  /** Leave the units without overlap out of the averages. */
+  excludeFlagged?: boolean;
+  /** For display: the level of a binary response that is coded 1. */
+  eventLevel?: string;
+}
+
+/** Of {@link fitSurvival}, {@link fitCompetingRisks} and {@link fitRecurrent} */
+export interface EventFitOptions extends WrapperFitOptions {
+  /** The grid has so many quantiles of the times; by default every distinct time. */
+  numTimePoints?: number;
+}
+
+/** Of {@link fitHurdle} */
+export interface HurdleFitOptions extends WrapperFitOptions {
+  /** Model the positive part on the log scale (the default: true). */
+  logTransform?: boolean;
+}
+
+/** Of the predictions of these models */
+export interface WrapperCallOptions extends CallOptions {
+  /** Of the intervals; by default that of the model. */
+  coverage?: number;
+}
+
+/** What the models built on the existing fits have in common. */
+export class WrapperModel {
+  protected constructor();
+  /** A model of this class from its bytes (or a file of R's bart_machine_save()); a model of another kind is refused. */
+  static fromBytes(bytes: Uint8Array): WrapperModel;
+  /** As fromBytes, from a file (Node) or URL (browser). */
+  static load(path: string): Promise<WrapperModel>;
+  /** "causal", "survival", "competing_risks", "recurrent" or "hurdle" */
+  readonly kind: string;
+  /** The columns of the covariates: levels of a factor, null for numbers */
+  readonly columns: readonly { readonly name: string; readonly levels: readonly string[] | null }[];
+  /** The features of the covariates, which the forests split on besides the columns the model adds */
+  readonly features: readonly string[];
+  /** The forests by role: outcome, propensity (causal); event_1, ... (survival, competing risks); intensity (recurrent); zero, positive (hurdle) */
+  readonly roles: readonly string[];
+  readonly useMissingData: boolean;
+  /** The posterior draws of each forest */
+  readonly numSamples: number;
+  /** The trees of each forest, by role */
+  readonly numTrees: Record<string, number>;
+  /** Of the intervals at fitting time (R's conf_level): the default of the predictions */
+  readonly coverage: number;
+  /** What the file holds besides the forests: what R's print() and $estimates show (estimates, the grid of times, counts, settings) */
+  summary(): Results;
+  /**
+   * What only fitting gives, at the rows of the training data (empty after loading). Causal: cate_draws, cate_mean, cate_sd, cate_lower, cate_upper, mu_0,
+   * mu_1, sd_0, sd_1, sd_factual, sd_counterfactual, flagged, propensity. Survival and recurrent: the person-time records record_subject (from 0), record_time
+   * (from 1), record_y and, for recurrent events, record_num_previous, record_time_since.
+   */
+  fitResults(): Results;
+  /** The model as a file of version 3 of the engine's format, which R and every language's package read. */
+  toBytes(): Uint8Array;
+  /** Writes `toBytes()` to a file (Node). */
+  save(path: string): Promise<void>;
+  /** Gives the memory of the model back now. The model cannot be used afterwards. */
+  free(): void;
+}
+
+/** Causal effects of a binary treatment (Hill 2011) */
+export class CausalModel extends WrapperModel {
+  static fromBytes(bytes: Uint8Array): CausalModel;
+  static load(path: string): Promise<CausalModel>;
+  /** R's $estimates: a column per name, a row for each of ATE, ATT and ATC */
+  estimates(): { estimand: string[]; estimate: Float64Array; sd: Float64Array; lower: Float64Array; upper: Float64Array; n: Float64Array };
+  /**
+   * The individual effects at the rows of x: cate_draws (rows x draws), cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1. propensity: the
+   * scores of the rows, if the model was given scores (and only then).
+   */
+  predict(x: Data, options?: WrapperCallOptions & { propensity?: ArrayLike<number> }): Promise<Results>;
+}
+
+/** Discrete-time survival (Sparapani et al. 2016) or, with more than one type of event, competing risks */
+export class SurvivalModel extends WrapperModel {
+  static fromBytes(bytes: Uint8Array): SurvivalModel;
+  static load(path: string): Promise<SurvivalModel>;
+  /** The grid of times */
+  readonly times: Float64Array;
+  /** The number of types of event (1 for survival) */
+  readonly numEvents: number;
+  /**
+   * The curves at the rows of x on the grid of K times: times; survival_mean, survival_lower, survival_upper (K x rows); incidence_mean, _lower, _upper (K x
+   * rows * events, competing risks); rmst, median (rows x draws); median_estimate, median_lower, median_upper (Infinity where a curve stays above 1/2);
+   * average_survival (K x draws), average_incidence, average_hazard (K x draws * events); rmst_mean, rmst_sd, rmst_lower, rmst_upper, average_rmst_mean, _sd,
+   * _lower, _upper, rmst_horizon, average_survival_mean, _lower, _upper and, for competing risks, average_incidence_mean, _lower, _upper (K x events).
+   * horizon: the end of the restricted mean survival time; by default the last grid time, and at most that.
+   */
+  predict(x: Data, options?: WrapperCallOptions & { horizon?: number }): Promise<Results>;
+  /** The ratio of the average hazard of the type of event over the rows of x1 to that over x0 at each grid time and, last, over the grid: mean, median, lower, upper */
+  hazardRatio(x1: Data, x0: Data, options?: WrapperCallOptions & { event?: number }): Promise<Results>;
+}
+
+/** Recurrent events (Sparapani et al. 2020) */
+export class RecurrentModel extends WrapperModel {
+  static fromBytes(bytes: Uint8Array): RecurrentModel;
+  static load(path: string): Promise<RecurrentModel>;
+  readonly times: Float64Array;
+  /**
+   * For subjects with covariates x, the times of their events and the ends of their follow-up: per record record_subject, record_time, record_y,
+   * record_num_previous, record_time_since, intensity_mean, _sd, _lower, _upper, cumulative_mean, _lower, _upper; per subject expected_draws (subjects x
+   * draws), expected_mean, _sd, _lower, _upper.
+   */
+  predict(x: Data, eventTimes: ArrayLike<number>[], endTime: ArrayLike<number>, options?: WrapperCallOptions): Promise<Results>;
+}
+
+/** A two-part (hurdle) model of a response with zeros */
+export class HurdleModel extends WrapperModel {
+  static fromBytes(bytes: Uint8Array): HurdleModel;
+  static load(path: string): Promise<HurdleModel>;
+  /**
+   * mean, sd, lower, upper of E(y | x); pi_lower, pi_upper; prob_zero; positive_mean; with keepDraws also mean_draws and predictive_draws (rows x draws). seed:
+   * of the predictive draws; by default the model's.
+   */
+  predict(x: Data, options?: WrapperCallOptions & { seed?: number; keepDraws?: boolean }): Promise<Results>;
+}
+
+/** Causal effects (R: bart_machine_causal()). treatment: 0 or 1 per row; y: the response (0/1 with `binary`). */
+export function fitCausal(x: Data, treatment: ArrayLike<number>, y: ArrayLike<number>, options?: CausalFitOptions): Promise<CausalModel>;
+/** Survival (R: bart_machine_survival()). time: positive; event: 1 for an event, 0 for censored. */
+export function fitSurvival(x: Data, time: ArrayLike<number>, event: ArrayLike<number>, options?: EventFitOptions): Promise<SurvivalModel>;
+/** Competing risks (R: bart_machine_competing_risks()). event: 0 for censored, else the type of event 1, ..., C (C at least 2). */
+export function fitCompetingRisks(x: Data, time: ArrayLike<number>, event: ArrayLike<number>, options?: EventFitOptions): Promise<SurvivalModel>;
+/** Recurrent events (R: bart_machine_recurrent()). eventTimes: per subject its event times, increasing; endTime: the end of its follow-up. */
+export function fitRecurrent(x: Data, eventTimes: ArrayLike<number>[], endTime: ArrayLike<number>, options?: EventFitOptions): Promise<RecurrentModel>;
+/** A hurdle model (R: bart_machine_hurdle()). y: not negative, with zeros and at least 5 positive values. */
+export function fitHurdle(x: Data, y: ArrayLike<number>, options?: HurdleFitOptions): Promise<HurdleModel>;
+
+export interface Grid {
+  k?: number[];
+  q?: number[];
+  nu?: number[];
+  alpha?: number[];
+  numTrees?: number[];
+}
+export interface CrossValidation {
+  /** The combinations of hyperparameters */
+  points: { [K in keyof Grid]?: number }[];
+  /** rows x points: the predictions of models that did not see the row */
+  predictions: Matrix;
+}
+/**
+ * Out-of-fold predictions for every combination of the values in the grid (the first name varying slowest), or for every point of a list of points
+ * (e.g. to pair nu and q, as R's nu_q_cvs), for a comparison by any loss. folds: the fold, 1, ..., numFolds (5), of every row; by default at random.
+ */
+export function crossValidate(
+  x: Data,
+  y: ArrayLike<Label>,
+  grid?: Grid | { [K in keyof Grid]?: number }[],
+  options?: FitOptions & { numFolds?: number; folds?: ArrayLike<number> },
+): Promise<CrossValidation>;
+
+/** Pixels as a canvas takes them: `new ImageData(image.data, image.width, image.height)` */
+export interface Image {
+  /** Red, green, blue and alpha of every pixel, row by row from the top */
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+}
+export interface ImageSize {
+  /** 800 by default; 50 to 20000 */
+  width?: number;
+  /** 600 by default */
+  height?: number;
+  /** Enlarges texts, marks and lines: 2 for screens of high density */
+  scale?: number;
+}
+/**
+ * A plot of this package: one of the figures of the R package, or several side by side. JavaScript has no graphics of its own, so the engine draws
+ * them: `pixels()` for a canvas, `png()` for a file or an `<img>`.
+ */
+export class Figure {
+  private constructor();
+  /** What is drawn, an object per part: panels of layers with their titles and limits, for a plotting library (bindings/plot/README.md of the repository) */
+  readonly description: object[];
+  pixels(size?: ImageSize): Image;
+  /** A PNG file of the pixels */
+  png(size?: ImageSize): Uint8Array;
+  /** Writes the PNG file (Node) */
+  save(path: string, size?: ImageSize): Promise<void>;
+}
+
+/** The plots of the R package that show a model. Those of results are their `figure()`. */
+export const plots: {
+  /** The quantiles at which R's pd_plot evaluates a feature */
+  readonly PD_QUANTILES: readonly number[];
+  /**
+   * Checks of the errors of a regression (R: check_bart_error_assumptions): the normal QQ plot of the residuals at x, y, with the p-value of the
+   * Shapiro-Wilk test, and the residuals against the fitted values or, with `against: "response"`, against y.
+   */
+  errorAssumptions(model: BartMachine, x: Data, y: ArrayLike<number>, options?: CallOptions & { against?: "fitted" | "response" }): Promise<Figure>;
+  /**
+   * How the sampler went (R: plot_convergence_diagnostics): sigma^2 by iteration (regression), the share of the proposals that were accepted, and the
+   * numbers of nodes and the depths of the trees. A model that was loaded has no record of its sampler.
+   */
+  convergenceDiagnostics(model: BartMachine, which?: ("sigsqs" | "mhAcceptance" | "numNodes" | "treeDepths")[]): Figure;
+  /** The fitted against the actual values of a regression (R: plot_y_vs_yhat), with intervals and whether each covers the actual value */
+  yVsYhat(
+    model: BartMachine,
+    x: Data,
+    y: ArrayLike<number>,
+    options?: CallOptions & { intervals?: "none" | "credible" | "prediction"; coverage?: number; inSample?: boolean },
+  ): Promise<Figure>;
+  /** The posterior draws of sigma^2, or of sigma, with their mean and a credible interval (R: get_sigsqs(plot_hist = TRUE)) */
+  sigsqsHistogram(model: BartMachine, options?: { coverage?: number; sigma?: boolean }): Figure;
+  /** The partial dependence of the prediction on a feature at the values, with a credible interval (R: pd_plot) */
+  partialDependence(
+    model: BartMachine,
+    x: Data,
+    feature: string | number,
+    values: ArrayLike<number>,
+    options?: CallOptions & { coverage?: number },
+  ): Promise<Figure>;
+};
+
+export interface VarImportance {
+  features: string[];
+  /** models x features: the share of each feature among the splits of every model */
+  proportions: Matrix;
+  mean: Record<string, number>;
+  /** The standard deviation between the models */
+  sd: Record<string, number>;
+  /** The average shares with their standard errors, largest first (R: investigate_var_importance) */
+  figure(options?: { numPlot?: number }): Figure;
+}
+/**
+ * How much of the splits each feature gets, in several models of the data. numReplicates: 5; numTrees: 20, as few trees make the features compete;
+ * countTrees: count the trees that use a feature and not its splits.
+ */
+export function varImportance(
+  x: Data,
+  y: ArrayLike<Label>,
+  options?: FitOptions & { numReplicates?: number; countTrees?: boolean },
+): Promise<VarImportance>;
+
+export interface Interactions {
+  features: string[];
+  /** features x features, upper triangle (the rest NaN): how often two features interact, on average over the models */
+  mean: Matrix;
+  sd: Matrix;
+  numReplicates: number;
+  /** The pairs that interact most (50 by default), with their standard errors (R: interaction_investigator) */
+  figure(options?: { numPlot?: number }): Figure;
+}
+/** How often pairs of features are split on in the same tree, one below the other, in several models (numReplicates: 5) of few trees (numTrees: 20). */
+export function interactions(x: Data, y: ArrayLike<Label>, options?: FitOptions & { numReplicates?: number }): Promise<Interactions>;
+
+export interface RmseByNumTrees {
+  numTrees: number[];
+  /** replicates x numbers of trees */
+  rmses: Matrix;
+  inSample: boolean;
+  /** The average RMSE with its spread for every number of trees (R: rmse_by_num_trees) */
+  figure(): Figure;
+}
+/**
+ * The error of regressions with each of several numbers of trees, on a share (holdoutShare: 0.3) of the rows that is held out at random or, with
+ * inSample, on the training data. numReplicates: 4.
+ */
+export function rmseByNumTrees(
+  x: Data,
+  y: ArrayLike<number>,
+  numTrees?: number[],
+  options?: Omit<FitOptions, "numTrees"> & { numReplicates?: number; inSample?: boolean; holdoutShare?: number },
+): Promise<RmseByNumTrees>;
+
+export interface PermutationTest {
+  /** Of the model to its training data: the pseudo R^2 or, for classification, the share misclassified */
+  fit: number;
+  /** Of the models of permuted data */
+  permutedFits: Float64Array;
+  /** (b + 1) / (number of permutations + 1), where b of them fit at least as well */
+  pValue: number;
+  /** The fits of the permuted models and that of the model (R: cov_importance_test) */
+  figure(options?: { title?: string }): Figure;
+}
+/**
+ * Tests whether columns of the data (names or numbers from 0) matter for the response, given the others: their rows are permuted together. Without columns the
+ * response is permuted, which tests all of them. numPermutations: 100 by default.
+ */
+export function permutationTest(
+  x: Data,
+  y: ArrayLike<Label>,
+  options?: FitOptions & { columns?: string | number | (string | number)[]; numPermutations?: number },
+): Promise<PermutationTest>;
+
+export interface SelectedVariables {
+  /** The average share of the splits on every feature */
+  inclusionProportions: Record<string, number>;
+  /** The features chosen by the local rule, the least strict one */
+  local: string[];
+  /** By the global max rule, the strictest */
+  globalMax: string[];
+  /** By the global SE rule */
+  globalSe: string[];
+  /** What the share of each feature must exceed to be chosen by the local rule */
+  localCutoffs: Record<string, number>;
+  globalMaxCutoff: number;
+  globalSeCutoffs: Record<string, number>;
+  /** The shares with what they must exceed, by the local and by the global rules (R: var_selection_by_permute) */
+  figure(options?: { numPlot?: number }): Figure;
+}
+export interface SelectionOptions extends WorkOptions {
+  /** Models whose shares of the splits are averaged (10) */
+  numReplicates?: number;
+  /** 100 */
+  numPermutations?: number;
+  /** Few trees make the features compete (20) */
+  numTrees?: number;
+  /** The level (0.05), which needs at least 1 / alpha - 1 permutations */
+  alpha?: number;
+  /** The options of the models */
+  model?: ModelOptions;
+}
+/** Chooses the features that are split on more often than if the response had nothing to do with them (Bleich et al. 2014). */
+export function selectVariables(x: Data, y: ArrayLike<Label>, options?: SelectionOptions): Promise<SelectedVariables>;
+
+declare const api: {
+  BartError: typeof BartError;
+  Matrix: typeof Matrix;
+  BartMachine: typeof BartMachine;
+  engineVersion: typeof engineVersion;
+  defaultOptions: typeof defaultOptions;
+  fit: typeof fit;
+  load: typeof load;
+  fromBytes: typeof fromBytes;
+  crossValidate: typeof crossValidate;
+  permutationTest: typeof permutationTest;
+  selectVariables: typeof selectVariables;
+  Figure: typeof Figure;
+  plots: typeof plots;
+  varImportance: typeof varImportance;
+  interactions: typeof interactions;
+  rmseByNumTrees: typeof rmseByNumTrees;
+  WrapperModel: typeof WrapperModel;
+  CausalModel: typeof CausalModel;
+  SurvivalModel: typeof SurvivalModel;
+  RecurrentModel: typeof RecurrentModel;
+  HurdleModel: typeof HurdleModel;
+  fitCausal: typeof fitCausal;
+  fitSurvival: typeof fitSurvival;
+  fitCompetingRisks: typeof fitCompetingRisks;
+  fitRecurrent: typeof fitRecurrent;
+  fitHurdle: typeof fitHurdle;
+  MulticlassModel: typeof MulticlassModel;
+  fitMulticlass: typeof fitMulticlass;
+};
+export default api;

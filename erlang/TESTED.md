@@ -1,0 +1,117 @@
+# What was run
+
+## The models built on the fits, multiclass classification and the model file of 2.3.0, 2026-12-18
+
+Erlang/OTP 27 (erts 15.2.7.4), rebar3 3.26.0, GNU Make 4.4.1, g++ 15.2.0 with OpenMP; the engine of this tree (branch v2.3.0, which still reports
+2.2.0; the defaults of 2.3.0: `sparse` on, `sample_k` for classification only), copied by `python3 bindings/vendor.py erlang/c_src/engine` (now with
+`bart_model_file.cpp`, `bart_multiclass.cpp`, `bart_multinomial.cpp` and `cpp/bart_wrapper_models.cpp`) after the references were regenerated with
+those defaults. In a compute slot of one thread:
+
+| Command | Result |
+|---|---|
+| `rebar3 eunit` | 25 of 26 tests passed (15 in `bartmachine_tests`, 2 in `bartmachine_guide_tests`, 5 in `bartmachine_wrappers_tests`, 3 in `bartmachine_multiclass_tests`, 1 in `bartmachine_vignette_tests`); the hook built the NIF with `make -C c_src` |
+| `erlc +warnings_as_errors` (through rebar3) | no warnings |
+
+The one failure is `bartmachine_tests:dying_caller_test_/0`, by time only: after 12 fits are killed, the next fit got a dirty CPU scheduler and
+finished, but after more than the test's 10 seconds (a separate run measured 18.0 s) while all three compute slots of the machine were busy with
+other sessions' work. Nothing in it changed; it was not loosened.
+
+New and changed tests:
+
+- `bartmachine_wrappers_tests` (5) against `bindings/reference/wrappers`: each of the five kinds fitted gives the bytes of `<kind>.bart`, and the
+  fit results; causal, competing risks and recurrent with 4 threads give the same bytes and every number of the predictions; each file read with
+  `load_any/1` gives every number of `<kind>_predictions.txt` exactly (`=:=`; Python's `1e-05` and `inf` are read exactly), and the same bytes;
+  roles, features, columns, summary; `model_v1.bart` of both reference models read, compared and written again as version 2 and, with
+  `to_binary/2`, as version 1; refusals (another kind's function, a missing value without `use_missing_data`, a bad coverage, `num_trees = 0`, an
+  unknown option, survival with code 2, competing risks without it, wrong lengths, a treatment that is not 0/1, added weights without
+  `cov_prior_vec`, an unknown propensity, the wrong columns, an event not in the model); a raised `stop` flag; options that reach the engine,
+  progress messages.
+- `bartmachine_multiclass_tests` (3) against `bindings/reference/multiclass`: each method fitted with 1 and 4 threads gives the bytes of
+  `<method>.bart` and the `fit.*` numbers (and `multiclass_errors/3` the same Brier score); `fit/3` of three classes gives the default method's
+  file; each file loaded gives `probabilities.mean`, `probabilities.draws` and `credible_intervals` exactly, labels, class order, reference class,
+  covariances (probit); refusals (also the covariances of a sequential model) and a raised `stop` flag.
+- `bartmachine_tests`: a response of three classes now makes a multiclass model (with `target` it is still refused); the option test sets `sparse`
+  to the opposite of the default; `options.txt` is read with `sparse` and `sample_k`.
+- `bartmachine_guide_tests`: the numbers of the guide are those of the 2.3.0 defaults (and `guides/guide.md` with them); `models_test_/0` runs the
+  code of the two new sections.
+
+Long calls of the new kinds (fits, predictions) run on dirty CPU schedulers, on a thread of their own, as before.
+
+
+On 2026-12-18, on one machine: Ubuntu 26.04 (WSL 2) on x86-64, Erlang/OTP 27 (erts 15.2.7.4), rebar3 3.26.0, GNU Make 4.4.1, g++ 15.2.0 with OpenMP,
+the engine of bartMachine 2.2.0 (`python3 bindings/vendor.py erlang/c_src/engine`).
+
+| Command | Result |
+|---|---|
+| `rebar3 eunit` | all 16 tests passed (15 in `bartmachine_tests`, 1 in `bartmachine_guide_tests`); the hook built the NIF with `make -C c_src` |
+| `erlc +warnings_as_errors` (through rebar3) | no warnings |
+
+The tests:
+
+- the two reference models of `bindings/reference`: fitted with 1 and with 4 threads; predictions, credible and prediction intervals, the posterior
+  draws of row 1, sigma^2 and split counts compared with `=:=` (the files' numbers read with `binary_to_float/1`); the binary of the model equal
+  to `model.bart`; the file loaded, compared in the same way and turned into the same binary;
+- every function; every option (each changes the saved model); classes (binaries, atoms, `true`/`false`); files and binaries; new data (other
+  order, a map, names as atoms and binaries); missing values and unseen levels (a missing level predicts the same whatever levels the new data
+  list); cross-validation, permutation test, variable selection, replicate models, RMSE by number of trees; wrong arguments, also those that only
+  the NIF refuses (each is `{error, {invalid, _}}`, none an exception);
+- progress messages; a flag that stops a fit after 0.2 seconds, stays raised and is lowered; every long function with a raised flag;
+- **a caller that dies**: as many fits of 100 million draws as there are dirty CPU schedulers are started and their processes killed; a new fit
+  then gets a scheduler and returns within seconds. A flag whose maker dies is raised;
+- 4 processes that share a model and read their own errors; 50 models left to the garbage collector;
+- plots: each of the 13 figures (18 drawings) as JSON, pixels and PNG, both as the engine writes it and compressed with OTP's `zlib` (whose pixels,
+  decompressed, are the engine's); what cannot be drawn is an error;
+- `bartmachine_guide_tests`: the code of `guides/guide.md` with the numbers that the guide prints.
+
+## The vignette with the 2.3.0 defaults and section 6, 2026-12-18
+
+`BARTMACHINE_VIGNETTE=1 rebar3 eunit --module=bartmachine_vignette_tests`: passed (443 s): its 62 blocks ran, their outputs are the page's, and every
+number printed by the 41 blocks with R's numbers equals R's (0 mismatches), section 6's 11 blocks among them. the vignette's section 6 ("Models built on the fits": causal effects with the tidy table, survival on `lung` downloaded and checked by SHA-256
+with curves, median, RMST to 365 and the hazard ratio of sex 2 to 1, competing risks, recurrent events, hurdle, and the example of prior weights,
+missing values and interaction constraints naming the added columns) was added, a sentence each for the left-out additions to the sampler and the
+iris example of multiclass classification, and the markers of R's blocks were remapped to the new lines of the `.Rnw` by matching the code (the two
+blocks that are both `bart_machine` in order). Against `bindings/vignette/r_outputs.txt` of the tree with the 2.3.0 defaults (89 blocks of R with
+code; the file's bare duplicate headers, a bug of R's runner, are skipped by the check, which takes the header followed by code and outputs). In a
+compute slot of one thread.
+
+Changed to follow R's vignette: the informed-prior models turn the sparse prior off (`sparse = FALSE` in R); the classification grid tries only
+k = 2 with 50 and 200 trees (R does so when k is drawn); the confusion matrix with the threshold 0.7 is of a model with the default settings, and the
+test of `age` uses the cross-validated settings, as R's code does; numbers are printed as R formats them (a vector with common decimals, matrix
+columns with common decimals). Not compared: R's block 2263, which predicts with a model that R's vignette builds on the data of its example of
+Bayesian causal forests (drawn in R, not in `data/`); the text says so. The prose numbers outside section 6 were not updated, as R's outputs will be
+regenerated once more.
+Figures redrawn.
+
+## The vignette (guides/vignette.md)
+
+Run on 2026-12-18 with the same versions, against the engine of this tree as `bindings/vendor.py` copied it that day (the engine's sources were being
+changed by other sessions, so this is the state of that hour):
+`BARTMACHINE_VIGNETTE=1 rebar3 eunit` through the compute slot: `bartmachine_vignette_tests` passed (161 s; every one of its 50 blocks ran, its
+output equals the page's, and every number printed by the 31 blocks that print numbers equals the next number of the same blocks of R's vignette in
+`bindings/vignette/r_outputs.txt`: 35 blocks of R). The numbers of R that it does not reproduce are only those of functions it leaves out (see the page). Threads: one run
+had `OMP_NUM_THREADS=4` set inside a slot meant for one thread (a mistake of the run, not of the test); the numbers do not depend on it. No block
+was stored instead of run: the slowest, the four permutation tests, take about a minute with 4 threads.
+
+In the same run, three tests of `bartmachine_tests` failed, none of them from a change in this folder: the two reference tests (the bytes of
+`bartmachine:to_binary/1` differ from `bindings/reference/*/model.bart`, which other sessions' changes of the engine's model file, `bart_model_file.cpp`, did
+not regenerate) and `dying_caller_test` (a new fit took more than 10 s to get a scheduler on a machine loaded by other sessions). The test of a grid
+given as a list of points passed.
+
+Not run: `rebar3 ex_doc`, so the KaTeX of `before_closing_body_tag` and the `assets` of the figures in `rebar.config` were written from the documentation of
+ExDoc and never rendered; the download of `Pima.te` by `curl` (the file was already in `bindings/vignette/data/downloaded`; its SHA-256 check ran).
+
+# What was not run
+
+- **`rebar3 ex_doc`, `rebar3 hex build`, `rebar3 hex publish`**: rebar3 could not fetch plugins on this machine (its HTTP client does not
+  authenticate to the proxy of the sandbox). For the same reason the NIF is built by `c_src/Makefile` through a rebar3 hook and not by the port
+  compiler plugin `pc`; the Makefile needs nothing from the network. The `-doc` attributes compile; how ExDoc renders them was not seen. The list of
+  files of the Hex package (`files` in the `.app.src`) was not checked by building one.
+- **Elixir**: the Elixir code in the guide and the README was written from the Erlang API and not run (no Elixir here). Mix building this
+  dependency was not tried.
+- Dialyzer on the typespecs.
+- "Using a model after it is closed": there is no close; a model lives as long as a process has it.
+- Other platforms: macOS (the Makefile's part without OpenMP), the BSDs. Windows is not supported by the Makefile.
+- Hot code loading of the NIF (`upgrade` is implemented, untested), distribution (a model cannot leave its node: documented), a node under load with
+  many concurrent fits beyond the test above.
+- That nothing can crash the virtual machine was tested with the wrong arguments listed above, not with a fuzzer.
+- The pictures were checked to be valid and not empty, not looked at.

@@ -1,0 +1,28 @@
+# Changes
+
+## Unreleased
+
+- The models built on the existing fits, of the engine of bartMachine 2.3.0: `Options::fit_causal`, `fit_survival`, `fit_competing_risks`,
+  `fit_recurrent` and `fit_hurdle` (also with a progress function, through `Options::progress`), with every option of `bart_wrapper_options` in
+  `WrapperOptions`; `WrapperModel` with its summary, fit results, causal effects, event curves, hazard ratio, recurrent-event and hurdle
+  predictions as `Results` (arrays by R's names), saving and loading (version 3 of the model file). Interaction groups may name the columns that
+  these models add (`"time"`, `"treatment"`, ...).
+- `bartmachine::load` and `bartmachine::from_bytes` read a model file of any kind and return an `AnyModel`; `Kind::of_file` and `Kind::of_bytes` tell the
+  kind.
+- `Model::save_version` and `Model::to_bytes_version`: version 1 (the layout of 2.2) or 2 of the model file. `save` now writes version 2 (the compact
+  trees of the engine of 2.3.0); files of version 1 still load.
+- Multiclass classification: `Options::fit_multiclass` with `MulticlassOptions` (method `ProbitIndependent` by default, as in R, `Probit` or
+  `Sequential`, with class order, reference class and the probit's prior), `Options::fit_classes` (two labels: a classification `Model`, more: a
+  `MulticlassModel`, as R's `bartMachine()`), `MulticlassModel` with probabilities, their draws, credible intervals, class predictions, fit results,
+  errors and covariances, saving and loading with the class labels; `load` reads kinds 20-22 (`AnyModel::Multiclass`).
+- `Options::sample_k` is an `Option<bool>`: `None` is the engine's default, which now samples k for classification only; the setter
+  `sample_k(bool)` sets it. The other defaults are the engine's too (`sparse` is now on by default).
+- `bartmachine-sys` declares the new functions of `bart.h` (`bart_save_version`, `bart_serialize_version`, `bart_fit_causal`, ...,
+  `bart_wrapper_*`, `bart_kind_*`, `bart_results_*`).
+
+## 0.1.0
+
+The first version: models for regression and classification with every option of the engine, predictions, posterior draws, credible and prediction
+intervals, partial dependence, what is in a model (sigma^2, split and interaction counts, tree shapes, the record of the sampler, convergence),
+saving and loading in the engine's format, cross-validation, permutation tests, variable selection, replicate models, the plots of the R package, progress
+functions and a flag to stop long calls. Made for the engine of bartMachine 2.2.0.

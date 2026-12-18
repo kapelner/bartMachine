@@ -37,7 +37,7 @@ if(NOT BART_CORE_TARGET)
   set(BART_CORE_TARGET core)
 endif()
 
-add_library(bart_cpp STATIC ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart.cpp)
+add_library(bart_cpp STATIC ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_plot.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_wrapper_models.cpp)
 set_target_properties(bart_cpp PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden)
 # the header needs bart_types.h but neither Eigen nor Boost
 target_include_directories(bart_cpp PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../cpp>
@@ -55,5 +55,5 @@ install(TARGETS bart LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} RUNTIME DESTINA
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 # for C++: link bart_cpp and core (and OpenMP)
 install(TARGETS bart_cpp ${BART_CORE_TARGET} ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../../bartMachine/src/bart_types.h
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_plot.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_wrapper_models.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_option_names.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../../bartMachine/src/bart_types.h
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})

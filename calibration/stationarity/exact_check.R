@@ -88,10 +88,56 @@ sparse_prior <- function(trees, p, draws = 6e6) {
     if (is.null(seen[[key]])) seen[[key]] <- mean(Reduce(`*`, lapply(t$rules, function(r) ratio[, r]))); seen[[key]] }, 0)
 }
 
+# The additions to the sampler of 2.3.0 (src/bart_augment.h): the marginal likelihood of a partition of the records into leaves, with the leaf
+# values, sigma^2 and the parameters of the addition integrated out. Each returns a function of the leaves; augment is what the engine gets.
+leaf_cov <- function(leaves, v) { M <- matrix(0, length(y), length(y)); for (S in leaves) M[S, S] <- M[S, S] + v; M }
+ln_dmvnorm <- function(x, Sig) as.numeric(-0.5 * (determinant(Sig)$modulus + t(x) %*% solve(Sig, x)) - length(x) / 2 * log(2 * pi))
+over_sigsq <- function(ln_given) integrate(Vectorize(function(ls2) { s2 <- exp(ls2)
+  exp(ln_given(s2) + (NU / 2) * log(NU * LAMBDA / 2) - lgamma(NU / 2) - (NU / 2) * ls2 - NU * LAMBDA / (2 * s2)) }), -15, 8, rel.tol = 1e-9)$value
+cached <- function(f) { seen <- new.env(); function(leaves) { key <- paste(sort(vapply(leaves, paste, "", collapse = ".")), collapse = "|")
+  if (is.null(seen[[key]])) seen[[key]] <- f(leaves); seen[[key]] } }
+X_LIN <- c(0.3, -0.1, 0.5, -0.4, 0.2, -0.5); V_LIN <- 0.5
+XS <- (X_LIN - mean(X_LIN)) / sd(X_LIN)  # the engine standardizes the linear covariates; the prior N(0, V_LIN) is on their coefficients
+GROUP <- c(0L, 0L, 1L, 1L, 2L, 2L); TAU_SHAPE <- 1.5; TAU_RATE <- 0.1
+linear_part <- list(augment = list(linear_x = matrix(X_LIN), linear_prior_var = V_LIN),
+  exact = cached(function(leaves) over_sigsq(function(s2) ln_dmvnorm(y_trans, diag(s2, 6) + leaf_cov(leaves, SIGSQ_MU) + V_LIN * XS %o% XS))))
+random_intercepts <- list(augment = list(group = GROUP, num_groups = 3, group_var_shape = TAU_SHAPE, group_var_rate = TAU_RATE),
+  exact = cached(function(leaves) { Z <- outer(GROUP, GROUP, "==") * 1
+    integrate(Vectorize(function(lt) { t2 <- exp(lt)
+      over_sigsq(function(s2) ln_dmvnorm(y_trans, diag(s2, 6) + leaf_cov(leaves, SIGSQ_MU) + t2 * Z)) *
+        exp(TAU_SHAPE * log(TAU_RATE) - lgamma(TAU_SHAPE) - TAU_SHAPE * lt - TAU_RATE / t2) }), -12, 6, rel.tol = 1e-7)$value }))
+CENSORED <- 2L  # its response is only known to be above y[2]
+censoring <- list(augment = list(upper = replace(y, CENSORED, Inf)),
+  exact = cached(function(leaves) over_sigsq(function(s2) {
+    Sig <- diag(s2, 6) + leaf_cov(leaves, SIGSQ_MU); o <- -CENSORED; c <- CENSORED
+    k <- solve(Sig[o, o], Sig[o, c]); m <- sum(k * y_trans[o]); v <- Sig[c, c] - sum(k * Sig[o, c])
+    ln_dmvnorm(y_trans[o], Sig[o, o]) + pnorm(y_trans[c], m, sqrt(v), lower.tail = FALSE, log.p = TRUE) })))
+WEIGHTS <- c(1, 2, 0.5, 0, 3, 1); FIXED_SIGSQ <- 0.05
+weighted <- list(augment = list(weights = WEIGHTS, fixed_sigsq = FIXED_SIGSQ),
+  exact = cached(function(leaves) { w <- WEIGHTS > 0  # a record of weight 0 tells nothing
+    exp(ln_dmvnorm(y_trans[w], diag(FIXED_SIGSQ / WEIGHTS[w]) + leaf_cov(leaves, SIGSQ_MU)[w, w])) }))
+VAR_SHAPE <- 3; VAR_RATE <- 0.5  # exp(y_trans) / s^2 ~ chi^2_1 with s^2 ~ InvGamma(3, 0.5) in each leaf
+variance_leaves <- list(settings = list(log_variance_leaves = TRUE, variance_leaf_shape = VAR_SHAPE, variance_leaf_rate = VAR_RATE),
+  exact = cached(function(leaves) exp(sum(vapply(leaves, function(S) { a <- VAR_SHAPE + length(S) / 2
+    VAR_SHAPE * log(VAR_RATE) - lgamma(VAR_SHAPE) + lgamma(a) - a * log(VAR_RATE + sum(exp(y_trans[S])) / 2) - length(S) / 2 * log(2 * pi) +
+      sum(y_trans[S]) / 2 }, 0)))))
+# probit models: the latent variables have the variance 1, and with k = 3 / sqrt(SIGSQ_MU) the leaf values the variance SIGSQ_MU
+box <- function(lower, upper, Sig) mvtnorm::pmvnorm(lower, upper, sigma = Sig, algorithm = mvtnorm::Miwa(steps = 256))[1]
+Y01 <- as.integer(y > 0)
+probit_linear <- list(augment = list(linear_x = matrix(X_LIN), linear_prior_var = V_LIN), y = Y01,
+  settings = list(classification = TRUE, k = 3 / sqrt(SIGSQ_MU)),
+  exact = cached(function(leaves) box(ifelse(Y01 == 1, 0, -Inf), ifelse(Y01 == 1, Inf, 0), diag(6) + leaf_cov(leaves, SIGSQ_MU) + V_LIN * XS %o% XS)))
+LEVEL <- c(0L, 1L, 1L, 2L, 0L, 2L); CUT_VAR <- 1  # three levels: c_1 = 0, c_2 = exp(d), d ~ N(0, 1)
+ordinal <- list(augment = list(level = LEVEL, num_levels = 3, cut_prior_var = CUT_VAR), y = as.integer(LEVEL > 0),
+  settings = list(classification = TRUE, k = 3 / sqrt(SIGSQ_MU)),
+  exact = cached(function(leaves) { Sig <- diag(6) + leaf_cov(leaves, SIGSQ_MU)
+    integrate(Vectorize(function(d) { cuts <- c(-Inf, 0, exp(d), Inf); box(cuts[LEVEL + 1], cuts[LEVEL + 2], Sig) * dnorm(d, 0, sqrt(CUT_VAR)) }),
+      -7, 7, rel.tol = 1e-8)$value }))
+
 check <- function(name, o = list(), X = X0, settings = list(), mh = c(2.5, 2.5) / 9) {
   if (!grepl(Sys.getenv("ONLY", ""), name)) return(TRUE)
   trees <- enumerate(X, seq_along(y), 0, integer(0), o)
-  exact <- vapply(trees, function(t) t$w * marginal_likelihood(t$leaves, o$leaf_var), 0)
+  exact <- vapply(trees, function(t) t$w * (if (is.null(o$exact)) marginal_likelihood(t$leaves, o$leaf_var) else o$exact(t$leaves)), 0)
   names(exact) <- vapply(trees, `[[`, "", "key")
   if (isTRUE(o$sparse)) exact <- exact * sparse_prior(trees, ncol(X))
   # a predictor with nothing to split at (one distinct value and missing ones) counts as a predictor but gives no rule,
@@ -106,9 +152,12 @@ check <- function(name, o = list(), X = X0, settings = list(), mh = c(2.5, 2.5) 
   if (!is.null(o$num_cuts)) s$num_cuts <- o$num_cuts
   if (isTRUE(o$sparse)) s$sparse <- TRUE
   if (!is.null(o$leaf_var)) s <- c(s, list(sample_k = TRUE, leaf_var_shape = o$leaf_var[1], leaf_var_rate = o$leaf_var[2]))
+  s <- modifyList(s, as.list(o$settings))
+  response <- if (is.null(o$y)) y else o$y
   freqs <- do.call(rbind, parallel::mclapply(seq_len(RUNS), function(run) {
     s$seed <- as.integer(Sys.getenv("SEED0", "0")) + run
-    f <- engine$bart_build_cpp(X, y, s, 1L, FALSE, FALSE)$forest
+    f <- engine$bart_forest_arrays_cpp((if (is.null(o$augment)) engine$bart_build_cpp(X, response, s, 1L, FALSE, FALSE) else
+      engine$bart_build_augmented_cpp(X, response, s, o$augment, 1L, FALSE, FALSE))$forest)  # the arrays, also of a forest held as compact bytes
     start <- f$tree_start[-length(f$tree_start)] + 1L
     size <- diff(f$tree_start)
     # one string per tree: the same trees have the same flat arrays
@@ -162,6 +211,16 @@ ok <- c(
   check("sparse, constraints", X = X3, o = list(sparse = TRUE, groups = list(c(1, 2), c(1, 3)))),
   check("sparse, missing data", X = Xna, o = list(sparse = TRUE)),
   check("sparse, change any node", X = X3, o = list(sparse = TRUE), settings = any_node),
-  check("sampled k", o = list(leaf_var = c(3, 0.3))),
-  check("sampled k, a wide prior", o = list(leaf_var = c(1, 0.05))))
+  check("sampled k", o = list(leaf_var = c(3, 0.3))),  # rate 2 SIGSQ_MU: centred on k, the prior of classification since 2.3.0
+  check("sampled k, a wide prior", o = list(leaf_var = c(1, 0.05))),
+  check("linear part", o = linear_part),
+  check("linear part, change any node", o = linear_part, settings = any_node),
+  check("random intercepts", o = random_intercepts),
+  check("right censoring", o = censoring),
+  check("weighted leaves (fixed weights, one 0)", o = weighted),
+  check("weighted leaves, change any node", o = weighted, settings = any_node),
+  check("variance leaves", o = variance_leaves),
+  check("variance leaves, change any node", o = variance_leaves, settings = any_node),
+  check("probit with a linear part", o = probit_linear),
+  check("ordinal, three levels", o = ordinal))
 quit(status = as.integer(!all(ok)))

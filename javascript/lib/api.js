@@ -1,0 +1,1028 @@
+// The package's functions, for the addon of Node and for WebAssembly alike. core: what src/addon.cpp or lib/wasm.js gives; io: reading and writing files and the
+// default number of threads.
+
+/** An error of the engine. code: "INVALID" (a wrong argument), "INTERRUPTED" (onProgress returned false) or "FAILED". */
+export class BartError extends Error {
+  constructor(message, code) {
+    super(message);
+    this.name = "BartError";
+    this.code = code;
+  }
+}
+
+/** Numbers in rows and columns, kept column by column. */
+export class Matrix {
+  constructor(data, rows, columns) {
+    this.data = data;
+    this.rows = rows;
+    this.columns = columns;
+  }
+  get(row, column) {
+    return this.data[row + this.rows * column];
+  }
+  row(i) {
+    return Array.from({ length: this.columns }, (_, j) => this.data[i + this.rows * j]);
+  }
+  column(j) {
+    return this.data.subarray(j * this.rows, (j + 1) * this.rows);
+  }
+  toArrays() {
+    return Array.from({ length: this.rows }, (_, i) => this.row(i));
+  }
+}
+
+const invalid = (message) => new BartError(message, "INVALID");
+const snake = (name) => name.replace(/[A-Z]/g, (c) => "_" + c.toLowerCase());
+const camel = (name) => name.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+const isMissing = (v) => v === null || v === undefined || (typeof v === "number" && Number.isNaN(v));
+
+// The order of the bytes of UTF-8, which is that of the code points and not that of JavaScript's strings
+function byBytes(a, b) {
+  const x = Array.from(a), y = Array.from(b);
+  for (let i = 0; i < x.length && i < y.length; i++) {
+    const d = x[i].codePointAt(0) - y[i].codePointAt(0);
+    if (d !== 0) return d;
+  }
+  return x.length - y.length;
+}
+
+// ---- Data: a table is an array with [name, Float64Array] or [name, Int32Array of codes, levels] per column
+
+function column(name, values, isFactor = false) {
+  if (values instanceof Float64Array) return [name, values];
+  if (ArrayBuffer.isView(values) && !(values instanceof BigInt64Array || values instanceof BigUint64Array || values instanceof DataView)) {
+    return [name, Float64Array.from(values)];
+  }
+  if (!Array.isArray(values)) throw new TypeError(`column "${name}" must be an array`);
+  const given = values.filter((v) => !isMissing(v));
+  if (given.every((v) => typeof v === "string") && (isFactor || given.length > 0)) {
+    const levels = [...new Set(given)].sort(byBytes);
+    const code = new Map(levels.map((level, i) => [level, i]));
+    return [name, Int32Array.from(values, (v) => (isMissing(v) ? -1 : code.get(v))), levels];
+  }
+  if (given.every((v) => typeof v === "number" || typeof v === "boolean")) {
+    return [name, Float64Array.from(values, (v) => (isMissing(v) ? NaN : Number(v)))];
+  }
+  throw new TypeError(`column "${name}" must have only numbers (or booleans) or only strings`);
+}
+
+// Columns by name, or null for rows of numbers
+function named(x) {
+  if (Array.isArray(x)) {
+    if (x.length === 0 || Array.isArray(x[0]) || ArrayBuffer.isView(x[0])) return null;
+    if (x.some((record) => record === null || typeof record !== "object" || Array.isArray(record))) {
+      throw new TypeError("the rows of the data must all be arrays or all be objects");
+    }
+    const names = [...new Set(x.flatMap((record) => Object.keys(record)))];
+    return new Map(names.map((name) => [name, x.map((record) => record[name])]));
+  }
+  if (x instanceof Map) return new Map([...x].map(([name, values]) => [String(name), values]));
+  if (x !== null && typeof x === "object") return new Map(Object.entries(x));
+  throw new TypeError("the data must be an array of rows, an array of objects or an object of columns");
+}
+
+function columnsOfRows(x) {
+  if (x instanceof Matrix) return Array.from({ length: x.columns }, (_, j) => Float64Array.from(x.column(j)));
+  const width = x.length === 0 ? 0 : x[0].length;
+  if (x.some((row) => !(Array.isArray(row) || ArrayBuffer.isView(row)) || row.length !== width)) {
+    throw invalid("the rows of the data must be arrays of the same length");
+  }
+  return Array.from({ length: width }, (_, j) => x.map((row) => row[j]));
+}
+
+function checked(table) {
+  const rows = table.length === 0 ? 0 : table[0][1].length;
+  if (table.some((c) => c[1].length !== rows)) throw invalid("the columns of the data have different lengths");
+  return [table, rows];
+}
+
+function trainingTable(x) {
+  const columns = x instanceof Matrix ? null : named(x);
+  if (columns) return checked([...columns].map(([name, values]) => column(name, values)));
+  return checked(columnsOfRows(x).map((values, j) => column(`x${j + 1}`, values)));
+}
+
+// The columns of a model in new data, by name or, for rows of numbers, by position
+function newTable(x, expected) {
+  const columns = x instanceof Matrix ? null : named(x);
+  if (columns) {
+    return checked(expected.map(({ name, levels }) => {
+      if (!columns.has(name)) throw invalid(`the data have no column "${name}"`);
+      return column(name, columns.get(name), levels !== null);
+    }));
+  }
+  const values = columnsOfRows(x);
+  if (values.length !== expected.length && (x instanceof Matrix ? x.rows : x.length) > 0) {
+    throw invalid(`the data have ${values.length} columns and the model was built with ${expected.length}`);
+  }
+  return checked(expected.map(({ name, levels }, j) => column(name, values[j] ?? [], levels !== null)));
+}
+
+// The response as numbers and the two classes (null: regression), the second being the one whose probability is predicted
+function response(y, classification, positiveClass) {
+  const values = ArrayBuffer.isView(y) ? Array.from(y) : y;
+  if (!Array.isArray(values)) throw new TypeError("y must be an array");
+  if (values.some((v) => v === null || v === undefined)) throw invalid("the response has missing values");
+  const numeric = values.every((v) => typeof v === "number");
+  classification ??= !numeric || positiveClass !== undefined;
+  if (!classification) {
+    if (!numeric) throw new TypeError("the response of a regression must be numeric");
+    return [Float64Array.from(values), null];
+  }
+  if (values.some(isMissing)) throw invalid("the response has missing values");
+  const classes = [...new Set(values)];
+  if (classes.length !== 2) throw invalid(`the response of a classification must have two classes, and has ${classes.length}`);
+  classes.sort(numeric ? (a, b) => a - b : (a, b) => byBytes(String(a), String(b)));
+  if (positiveClass !== undefined) {
+    if (!classes.includes(positiveClass)) throw invalid(`positiveClass is ${String(positiveClass)}, and the classes are ${classes.join(" and ")}`);
+    if (classes[0] === positiveClass) classes.reverse();
+  }
+  return [Float64Array.from(values, (v) => (v === classes[1] ? 1 : 0)), classes];
+}
+
+function indexOf(which, names, what = "column") {
+  const number = typeof which === "number" ? which : names.indexOf(which);
+  if (!Number.isInteger(number) || number < 0 || number >= names.length) throw invalid(`there is no ${what} ${JSON.stringify(which)}`);
+  return number;
+}
+
+const CALL_OPTIONS = ["classification", "positiveClass", "numThreads", "signal", "onProgress"];
+
+const CORE = Symbol("core");
+
+export function createApi(core, io) {
+  const defaults = core.default_options();
+
+  const coreFigure = (kind, a) => {
+    try {
+      return core.figure(kind, a);
+    } catch (e) {
+      throw toError(e);
+    }
+  };
+  const guardedCore = (call) => {
+    try {
+      return call();
+    } catch (e) {
+      throw toError(e);
+    }
+  };
+
+  class Figure {
+    #parts;
+    #columns;
+    constructor(parts, columns = 1) {
+      this.#parts = parts;
+      this.#columns = Math.max(1, Math.min(columns, parts.length));
+    }
+    get description() {
+      return this.#parts.map((part) => JSON.parse(part.json()));
+    }
+    toJSON() {
+      return this.description;
+    }
+    #size(width, height) {
+      const rows = Math.ceil(this.#parts.length / this.#columns);
+      return { rows, w: Math.floor(width / this.#columns), h: Math.floor(height / rows) };
+    }
+    pixels({ width = 800, height = 600, scale = 1 } = {}) {
+      if (this.#parts.length === 1) return { data: guardedCore(() => this.#parts[0].render(width, height, scale)), width, height };
+      const { rows, w, h } = this.#size(width, height);
+      const data = new Uint8ClampedArray(w * this.#columns * h * rows * 4).fill(255);
+      this.#parts.forEach((part, i) => {
+        const pixels = guardedCore(() => part.render(w, h, scale));
+        const row = Math.floor(i / this.#columns), column = i % this.#columns;
+        for (let line = 0; line < h; line++) {
+          data.set(pixels.subarray(line * w * 4, (line + 1) * w * 4), ((row * h + line) * w * this.#columns + column * w) * 4);
+        }
+      });
+      return { data, width: w * this.#columns, height: h * rows };
+    }
+    png({ width = 800, height = 600, scale = 1 } = {}) {
+      if (this.#parts.length === 1) return guardedCore(() => this.#parts[0].png(width, height, scale));
+      const image = this.pixels({ width, height, scale });
+      return guardedCore(() => core.png_of(new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.length), image.width, image.height));
+    }
+    async save(path, size = {}) {
+      await io.write(path, this.png(size));
+    }
+  }
+
+  const regression = (model, what) => {
+    if (model.classification) throw invalid(`${what} is for regression models`);
+  };
+  const CONVERGENCE = { sigsqs: "sigsq_trace", mhAcceptance: "acceptance", numNodes: "tree_num_nodes", treeDepths: "tree_depths" };
+  const INTERVALS = { none: 0, credible: 1, prediction: 2 };
+
+  const plots = {
+    PD_QUANTILES: Object.freeze([0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]),
+    async errorAssumptions(model, x, y, options = {}) {
+      regression(model, "the check of the errors");
+      const against = options.against ?? "fitted";
+      if (!["fitted", "response"].includes(against)) throw invalid('against must be "fitted" or "response"');
+      const fitted = await model.predict(x, options);
+      const actual = Float64Array.from(y);
+      const residuals = actual.map((v, i) => v - fitted[i]);
+      return new Figure([
+        coreFigure("residuals_qq", { residuals }),
+        coreFigure("residuals_vs", { x: against === "fitted" ? fitted : actual, residuals, x_is_fitted: against === "fitted" }),
+      ]);
+    },
+    convergenceDiagnostics(model, which = Object.keys(CONVERGENCE)) {
+      for (const name of which) {
+        if (!(name in CONVERGENCE)) throw invalid(`there is no plot ${name}: they are ${Object.keys(CONVERGENCE).join(", ")}`);
+      }
+      const wanted = which.filter((name) => !(name === "sigsqs" && model.classification));
+      if (wanted.length === 0) throw invalid("a classification has no sigma^2 to plot");
+      return new Figure(wanted.map((name) => coreFigure(CONVERGENCE[name], { model: model[CORE]() })), wanted.length > 1 ? 2 : 1);
+    },
+    async yVsYhat(model, x, y, options = {}) {
+      regression(model, "the plot of y against its fit");
+      const intervals = options.intervals ?? "none";
+      if (!(intervals in INTERVALS)) throw invalid('intervals must be "credible" or "prediction"');
+      const coverage = options.coverage ?? 0.95;
+      const empty = new Float64Array(0);
+      let lower = empty, upper = empty;
+      if (intervals !== "none") {
+        const ends = await (intervals === "credible" ? model.credibleIntervals(x, options) : model.predictionIntervals(x, { ...options, drawsPerRow: 0 }));
+        lower = ends.column(0);
+        upper = ends.column(1);
+      }
+      const yHat = await model.predict(x, options);
+      const a = { y: Float64Array.from(y), y_hat: yHat, lower, upper, intervals: INTERVALS[intervals], conf_level: coverage, in_sample: options.inSample ?? true };
+      return new Figure([coreFigure("y_vs_yhat", a)]);
+    },
+    sigsqsHistogram(model, options = {}) {
+      regression(model, "the histogram of sigma^2");
+      return new Figure([coreFigure("sigsq_histogram", { model: model[CORE](), conf_level: options.coverage ?? 0.95, sigma: options.sigma ?? false })]);
+    },
+    async partialDependence(model, x, feature, values, options = {}) {
+      const at = Float64Array.from(values, Number);
+      const draws = await model.partialDependence(x, feature, at, options);
+      const a = {
+        values: at, averages: draws.data, num_samples: model.numSamples, conf_level: options.coverage ?? 0.95,
+        feature: typeof feature === "number" ? model.features[feature] : feature, classification: model.classification,
+      };
+      return new Figure([coreFigure("partial_dependence", a)]);
+    },
+  };
+
+  function defaultOptions() {
+    return Object.fromEntries(Object.entries(core.default_options()).map(([name, value]) => [camel(name), ArrayBuffer.isView(value) ? Array.from(value) : value]));
+  }
+
+  // The options of the engine among `given`, by their names in C; `also`: other names that the function takes
+  function engineOptions(given, names, also = []) {
+    const out = {};
+    for (const [name, value] of Object.entries(given)) {
+      const key = snake(name);
+      if (CALL_OPTIONS.includes(name) || also.includes(name)) continue;
+      if (!(key in defaults) || camel(key) !== name) {
+        throw new TypeError(`there is no option ${name}; the options are ${Object.keys(defaults).map(camel).join(", ")}`);
+      }
+      if (value === null || value === undefined) continue;
+      if (key === "mh_prob_steps" || key === "cov_prior_vec") out[key] = Float64Array.from(value, Number);
+      else if (key === "interaction_constraints") out[key] = Array.from(value, (group) => Int32Array.from(group, (c) => indexOf(c, names)));
+      else if (key === "s_sq_y") out[key] = String(value);
+      else if (key === "sample_k" && typeof value === "boolean") out[key] = value ? 1 : 0;
+      else {
+        const wanted = typeof defaults[key] === "boolean" ? "boolean" : "number";
+        if (typeof value !== wanted) throw new TypeError(`${name} must be a ${wanted}`);
+        out[key] = value;
+      }
+    }
+    return out;
+  }
+
+  const threads = (options) => options.numThreads ?? io.numThreads();
+
+  function toError(e) {
+    const ours = e && typeof e.code === "string" && ["INVALID", "INTERRUPTED", "FAILED"].includes(e.code) && !(e instanceof BartError);
+    return ours ? new BartError(e.message, e.code) : e;
+  }
+
+  // Runs a job of the core: start(onProgress) gives { promise, stop }
+  async function run(options, start) {
+    const { signal, onProgress } = options;
+    signal?.throwIfAborted();
+    let thrown = null;
+    // Without threads the work is done before start() returns, and the signal can only be looked at when the engine reports
+    const report = onProgress || (signal && core.synchronous)
+      ? (share) => {
+          if (signal?.aborted) return false;
+          try {
+            return onProgress?.(share);
+          } catch (e) {
+            thrown = { error: e };
+            return false;
+          }
+        }
+      : null;
+    let job;
+    try {
+      job = start(report);
+    } catch (e) {
+      throw toError(e);
+    }
+    const abort = () => job.stop();
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      const result = await job.promise;
+      signal?.throwIfAborted(); // the work may have been done before the engine looked
+      return result;
+    } catch (e) {
+      if (signal?.aborted && e === signal.reason) throw e;
+      if (thrown) throw thrown.error;
+      if (e?.code === "INTERRUPTED" && signal?.aborted) throw signal.reason;
+      throw toError(e);
+    } finally {
+      signal?.removeEventListener("abort", abort);
+    }
+  }
+
+  function problem(x, y, options, also) {
+    const [table, rows] = trainingTable(x);
+    const [numbers, classes] = response(y, options.classification, options.positiveClass);
+    if (numbers.length !== rows) throw invalid(`the data have ${rows} rows and the response ${numbers.length} values`);
+    const names = table.map((c) => c[0]);
+    return { args: [table, numbers, classes !== null, engineOptions(options, names, also), threads(options)], classes, names, rows };
+  }
+
+  class BartMachine {
+    #core;
+    #info;
+
+    constructor(coreModel, classes = null) {
+      this.#core = coreModel;
+      this.#info = coreModel.info();
+      if (classes !== null) {
+        if (!this.#info.classification) throw invalid("a regression has no classes");
+        if (!Array.isArray(classes) || classes.length !== 2 || classes[0] === classes[1]) throw invalid("classes must be two different labels");
+      }
+      this.classes = classes === null ? null : Object.freeze([...classes]);
+      this.columns = Object.freeze(this.#info.columns.map(([name, levels]) => Object.freeze({ name, levels })));
+      this.features = Object.freeze([...this.#info.features]);
+    }
+    #alive() {
+      if (this.#core === null) throw invalid("the model was freed");
+      return this.#core;
+    }
+    get classification() {
+      return this.#info.classification;
+    }
+    get numTrees() {
+      return this.#info.num_trees;
+    }
+    get numSamples() {
+      return this.#info.num_samples;
+    }
+    sigsqs() {
+      return this.#alive().sigsqs();
+    }
+    splitCounts() {
+      return new Matrix(this.#alive().split_counts(), this.numSamples, this.features.length);
+    }
+    inclusionProportions() {
+      const counts = this.splitCounts();
+      const sums = this.features.map((_, j) => counts.column(j).reduce((a, b) => a + b, 0));
+      const total = sums.reduce((a, b) => a + b, 0);
+      return Object.fromEntries(this.features.map((name, j) => [name, sums[j] / total]));
+    }
+    interactionCounts() {
+      return new Matrix(this.#alive().interaction_counts(), this.features.length, this.features.length);
+    }
+    convergence() {
+      const [rhat, essBulk, essTail] = this.#alive().convergence();
+      return { rhat, essBulk, essTail };
+    }
+    // The promise of what a method of the core gives at the rows of x, and their number
+    #predictions(method, x, options, ...more) {
+      const coreModel = this.#alive();
+      const [table, rows] = newTable(x, this.columns);
+      return [run(options, () => coreModel[method](table, rows, threads(options), ...more)), rows];
+    }
+    async predict(x, options = {}) {
+      return this.#predictions("predict", x, options)[0];
+    }
+    async predictClass(x, options = {}) {
+      if (!this.classification) throw invalid("the model is a regression");
+      if (this.classes === null) throw invalid("the model was loaded without the labels of its classes: give them to load() or fromBytes()");
+      const threshold = options.threshold ?? 0.5;
+      return Array.from(await this.predict(x, options), (p) => this.classes[p > threshold ? 1 : 0]);
+    }
+    async posterior(x, options = {}) {
+      const [draws, rows] = this.#predictions("posterior", x, options);
+      return new Matrix(await draws, rows, this.numSamples);
+    }
+    async credibleIntervals(x, options = {}) {
+      const [ends, rows] = this.#predictions("credible_intervals", x, options, options.coverage ?? 0.95);
+      return new Matrix(await ends, rows, 2);
+    }
+    async predictionIntervals(x, options = {}) {
+      const [ends, rows] = this.#predictions("prediction_intervals", x, options, options.coverage ?? 0.95, options.drawsPerRow ?? 0);
+      return new Matrix(await ends, rows, 2);
+    }
+    async partialDependence(x, feature, values, options = {}) {
+      const at = Float64Array.from(values, Number);
+      const [draws] = this.#predictions("partial_dependence", x, options, indexOf(feature, this.features, "feature"), at);
+      return new Matrix(await draws, at.length, this.numSamples);
+    }
+    treeDepths() {
+      return new Matrix(this.#alive().tree_shapes()[0], this.numSamples, this.numTrees);
+    }
+    treeNumNodes() {
+      return new Matrix(this.#alive().tree_shapes()[1], this.numSamples, this.numTrees);
+    }
+    samplerRecord() {
+      const r = this.#alive().record();
+      const rows = r.num_iterations + 1;
+      return {
+        numIterations: r.num_iterations,
+        numChains: r.num_chains,
+        numBurnIn: r.num_burn_in,
+        thin: r.thin,
+        sigsqs: r.sigsqs.length > 0 ? new Matrix(r.sigsqs, rows, r.num_chains) : null,
+        acceptance: r.acceptance.length > 0 ? new Matrix(r.acceptance, rows, r.num_chains) : null,
+      };
+    }
+    // for the figures: the model of the core
+    [CORE]() {
+      return this.#alive();
+    }
+    toBytes(options = {}) {
+      const version = options.version ?? 2;
+      return guardedCore(() => this.#alive().serialize(version));
+    }
+    async save(path, options = {}) {
+      await io.write(path, this.toBytes(options));
+    }
+    free() {
+      const coreModel = this.#core;
+      this.#core = null;
+      coreModel?.free();
+    }
+    get [Symbol.toStringTag]() {
+      const kind = this.classification ? "classification" : "regression";
+      return `bartmachine.BartMachine: ${kind}, ${this.numTrees} trees, ${this.numSamples} draws, ${this.features.length} features`;
+    }
+  }
+
+  // ---- The models built on the existing fits: causal effects, survival and competing risks, recurrent events, hurdle models
+
+  const KINDS = { causal: 10, survival: 11, competing_risks: 12, recurrent: 13, hurdle: 14 };
+  const wrapperDefaults = core.default_wrapper_options();
+  // The options that the fits of these models take besides those of fit(), by their names in JavaScript and in C
+  const WRAPPER_OPTIONS = {
+    binary: "binary", overlapCut: "overlap_cut", excludeFlagged: "exclude_flagged", eventLevel: "event_level", coverage: "coverage",
+    addedWeights: "added_weights", numTimePoints: "num_time_points", logTransform: "log_transform",
+  };
+
+  // Results of the core, [name, dimensions, numbers] each, as an object: a Float64Array for a vector, a Matrix for a matrix
+  function results(entries) {
+    return Object.fromEntries(entries.map(([name, dim, values]) => [name, dim.length === 2 ? new Matrix(values, dim[0], dim[1]) : values]));
+  }
+
+  function vector(name, values, rows) {
+    const out = Float64Array.from(values ?? [], (v) => (typeof v === "number" ? v : NaN));
+    if (out.length !== rows) throw invalid(`${name} must have a value per row of the data (${rows})`);
+    if (out.some(Number.isNaN)) throw invalid(`${name} must be numbers without missing values`);
+    return out;
+  }
+
+  function histories(eventTimes, endTime, rows) {
+    if (!Array.isArray(eventTimes) || eventTimes.length !== rows) throw invalid(`eventTimes must have an array of times per row of the data (${rows})`);
+    const offsets = new Int32Array(rows + 1);
+    eventTimes.forEach((times, i) => {
+      offsets[i + 1] = offsets[i] + Array.from(times).length;
+    });
+    const flat = Float64Array.from(eventTimes.flatMap((times) => Array.from(times, Number)));
+    if (flat.some(Number.isNaN)) throw invalid("eventTimes must be numbers");
+    return [offsets, flat, vector("endTime", endTime, rows)];
+  }
+
+  // The covariates and options of a fit; `own`: the names of the options of this kind
+  // added: the columns the model adds after the covariates, which interactionConstraints may name (or number, after the covariates)
+  function wrapperProblem(x, options, own, added = []) {
+    const [table, rows] = trainingTable(x);
+    const names = table.map((c) => c[0]);
+    const clash = added.find((name) => names.includes(name));
+    if (clash) throw invalid(`a covariate is called "${clash}", as a column that the model adds: rename it`);
+    const special = ["propensity", "overlapRule"];
+    const engine = engineOptions(options, [...names, ...added], [...Object.keys(WRAPPER_OPTIONS), ...special]);
+    const wrapper = {};
+    for (const [name, key] of Object.entries(WRAPPER_OPTIONS)) {
+      const value = options[name];
+      if (value === null || value === undefined) continue;
+      if (!own.includes(name)) throw new TypeError(`${name} is not an option of this model`);
+      if (key === "added_weights") wrapper[key] = Float64Array.from(value, Number);
+      else if (key === "event_level") wrapper[key] = String(value);
+      else {
+        const wanted = typeof wrapperDefaults[key] === "boolean" ? "boolean" : "number";
+        if (typeof value !== wanted) throw new TypeError(`${name} must be a ${wanted}`);
+        wrapper[key] = value;
+      }
+    }
+    for (const name of special) {
+      if (options[name] !== undefined && options[name] !== null && !own.includes(name)) throw new TypeError(`${name} is not an option of this model`);
+    }
+    return { table, rows, engine, wrapper, threads: threads(options) };
+  }
+
+  class WrapperModel {
+    #core;
+    #info;
+    constructor(coreModel) {
+      this.#core = coreModel;
+      this.#info = coreModel.info();
+      const allowed = this.constructor.kinds;
+      if (allowed && !allowed.includes(this.#info.kind_name)) {
+        coreModel.free();
+        throw invalid(`the model is a ${this.#info.kind_name} model, not a ${allowed.join(" or ")} model`);
+      }
+      this.columns = Object.freeze(this.#info.columns.map(([name, levels]) => Object.freeze({ name, levels })));
+      this.features = Object.freeze([...this.#info.features]);
+      this.roles = Object.freeze([...this.#info.roles]);
+    }
+    /** A model of this class from its bytes (or a file of R's bart_machine_save()); another kind is refused. */
+    static fromBytes(bytes) {
+      if (!(bytes instanceof Uint8Array)) throw new TypeError("the bytes of a model must be a Uint8Array (or a Buffer)");
+      return new this(guardedCore(() => core.deserialize_wrapper(bytes)));
+    }
+    static async load(path) {
+      return this.fromBytes(await io.read(path));
+    }
+    #alive() {
+      if (this.#core === null) throw invalid("the model was freed");
+      return this.#core;
+    }
+    get kind() {
+      return this.#info.kind_name;
+    }
+    get useMissingData() {
+      return this.#info.use_missing_data;
+    }
+    get numSamples() {
+      return this.#info.num_samples;
+    }
+    get numTrees() {
+      return Object.fromEntries(this.roles.map((role, i) => [role, this.#info.num_trees[i]]));
+    }
+    get coverage() {
+      return this.summary().conf_level[0];
+    }
+    summary() {
+      return results(this.#alive().summary());
+    }
+    fitResults() {
+      return results(this.#alive().fit_results());
+    }
+    toBytes() {
+      return this.#alive().serialize();
+    }
+    async save(path) {
+      await io.write(path, this.toBytes());
+    }
+    free() {
+      const coreModel = this.#core;
+      this.#core = null;
+      coreModel?.free();
+    }
+    get [Symbol.toStringTag]() {
+      return `bartmachine.${this.constructor.name}: ${this.kind}, forests ${this.roles.join(", ")}, ${this.numSamples} draws, ${this.features.length} features`;
+    }
+    // (internal) The results of a method of the core at the rows of tables, each [table, rows]
+    async _results(method, options, tables, ...more) {
+      const coreModel = this.#alive();
+      return results(await run(options, () => coreModel[method](...tables.flat(), threads(options), ...more)));
+    }
+    // (internal)
+    _table(x) {
+      return newTable(x, this.columns);
+    }
+    _coverage(options) {
+      return options.coverage ?? this.coverage;
+    }
+  }
+
+  class CausalModel extends WrapperModel {
+    static kinds = ["causal"];
+    /** R's $estimates: estimand (ATE, ATT, ATC), estimate, sd, lower, upper, n */
+    estimates() {
+      const s = this.summary();
+      const e = s.estimates;
+      return { estimand: ["ATE", "ATT", "ATC"], estimate: e.column(0), sd: e.column(1), lower: e.column(2), upper: e.column(3), n: s.num_averaged };
+    }
+    async predict(x, options = {}) {
+      const [table, rows] = this._table(x);
+      const scores = options.propensity === undefined || options.propensity === null ? null : vector("propensity", options.propensity, rows);
+      return this._results("causal_effects", options, [[table, rows]], scores, this._coverage(options));
+    }
+  }
+
+  class SurvivalModel extends WrapperModel {
+    static kinds = ["survival", "competing_risks"];
+    get times() {
+      return this.summary().times;
+    }
+    get numEvents() {
+      return this.roles.length;
+    }
+    async predict(x, options = {}) {
+      const [table, rows] = this._table(x);
+      return this._results("event_curves", options, [[table, rows]], options.horizon ?? NaN, this._coverage(options));
+    }
+    async hazardRatio(x1, x0, options = {}) {
+      const one = this._table(x1), zero = this._table(x0);
+      const event = options.event ?? 1;
+      if (!Number.isInteger(event)) throw invalid("event must be an integer");
+      return this._results("hazard_ratio", options, [one, zero], event, this._coverage(options));
+    }
+  }
+
+  class RecurrentModel extends WrapperModel {
+    static kinds = ["recurrent"];
+    get times() {
+      return this.summary().times;
+    }
+    async predict(x, eventTimes, endTime, options = {}) {
+      const [table, rows] = this._table(x);
+      return this._results("recurrent", options, [[table, rows]], ...histories(eventTimes, endTime, rows), this._coverage(options));
+    }
+  }
+
+  class HurdleModel extends WrapperModel {
+    static kinds = ["hurdle"];
+    async predict(x, options = {}) {
+      const [table, rows] = this._table(x);
+      const seed = options.seed ?? null;
+      if (seed !== null && !Number.isInteger(seed)) throw invalid("seed must be an integer");
+      return this._results("hurdle", options, [[table, rows]], this._coverage(options), seed, options.keepDraws ?? false);
+    }
+  }
+
+  const WRAPPER_CLASSES = { causal: CausalModel, survival: SurvivalModel, competing_risks: SurvivalModel, recurrent: RecurrentModel, hurdle: HurdleModel };
+
+  async function fitCausal(x, treatment, y, options = {}) {
+    const p = wrapperProblem(x, options, ["binary", "propensity", "overlapRule", "overlapCut", "excludeFlagged", "eventLevel", "coverage", "addedWeights"],
+      options.propensity === false ? ["treatment"] : ["treatment", "propensity_score"]);
+    const { propensity, overlapRule } = options;
+    if (overlapRule !== undefined && overlapRule !== null) {
+      if (!["sd", "chisq"].includes(overlapRule)) throw invalid('overlapRule must be "sd" or "chisq"');
+      p.wrapper.overlap_chisq = overlapRule === "chisq";
+    }
+    if (typeof propensity === "boolean") p.wrapper.propensity = propensity ? 1 : 0;
+    else if (propensity !== undefined && propensity !== null) {
+      p.wrapper.propensity = 2;
+      p.wrapper.propensity_scores = vector("propensity", propensity, p.rows);
+    }
+    const z = vector("treatment", treatment, p.rows), response = vector("y", y, p.rows);
+    return new CausalModel(await run(options, (report) => core.fit_causal(p.table, p.rows, z, response, p.engine, p.wrapper, p.threads, report)));
+  }
+
+  async function fitEvents(x, time, event, options, competing) {
+    const p = wrapperProblem(x, options, ["numTimePoints", "coverage", "addedWeights"], ["time"]);
+    const codes = Array.from(event ?? []);
+    if (codes.length !== p.rows) throw invalid(`event must have a value per row of the data (${p.rows})`);
+    if (!codes.every(Number.isInteger)) throw new TypeError("event must be whole numbers: 0 for censored, else the type of event");
+    if (!competing && !codes.every((c) => c === 0 || c === 1)) throw invalid("event must be 0 (censored) or 1: for more types of event, use fitCompetingRisks");
+    if (competing && Math.max(0, ...codes) < 2) throw invalid("competing risks need at least two types of event (codes 1 and 2): for one, use fitSurvival");
+    const t = vector("time", time, p.rows);
+    return new SurvivalModel(await run(options, (report) => core.fit_events(p.table, p.rows, t, Int32Array.from(codes), p.engine, p.wrapper, p.threads, report)));
+  }
+
+  const fitSurvival = (x, time, event, options = {}) => fitEvents(x, time, event, options, false);
+  const fitCompetingRisks = (x, time, event, options = {}) => fitEvents(x, time, event, options, true);
+
+  async function fitRecurrent(x, eventTimes, endTime, options = {}) {
+    const p = wrapperProblem(x, options, ["numTimePoints", "coverage", "addedWeights"], ["time", "num_previous", "time_since"]);
+    const h = histories(eventTimes, endTime, p.rows);
+    return new RecurrentModel(await run(options, (report) => core.fit_recurrent(p.table, p.rows, ...h, p.engine, p.wrapper, p.threads, report)));
+  }
+
+  async function fitHurdle(x, y, options = {}) {
+    const p = wrapperProblem(x, options, ["logTransform", "coverage"]);
+    const response = vector("y", y, p.rows);
+    return new HurdleModel(await run(options, (report) => core.fit_hurdle(p.table, p.rows, response, p.engine, p.wrapper, p.threads, report)));
+  }
+
+  // ---- Classification with three or more classes
+
+  const METHODS = ["sequential", "probit_independent", "probit"];
+  const MULTICLASS_OPTIONS = { method: "method", classOrder: "class_order", referenceClass: "reference_class", gammaVariance: "gamma_variance", phiDf: "phi_df", phiScale: "phi_scale", numMc: "num_mc" };
+
+  // The sorted classes of y (numbers by value, strings by their bytes), or null if y is not classes of three or more
+  function multiclassLabels(y, classification, positiveClass) {
+    if (classification === false || positiveClass !== undefined) return null;
+    const values = ArrayBuffer.isView(y) ? Array.from(y) : y;
+    if (!Array.isArray(values) || values.some(isMissing)) return null;
+    const numeric = values.every((v) => typeof v === "number");
+    if (numeric && !classification) return null;
+    const labels = [...new Set(values)];
+    if (labels.length < 3) return null;
+    return labels.sort(numeric ? (a, b) => a - b : (a, b) => byBytes(String(a), String(b)));
+  }
+
+  class MulticlassModel {
+    #core;
+    #info;
+    constructor(coreModel, labels = null) {
+      this.#core = coreModel;
+      this.#info = coreModel.info();
+      /** The labels of the classes, in the order of the columns of the probabilities */
+      this.classes = Object.freeze(labels === null ? [...this.#info.class_labels] : [...labels]);
+      this.columns = Object.freeze(this.#info.columns.map(([name, levels]) => Object.freeze({ name, levels })));
+      this.features = Object.freeze([...this.#info.features]);
+    }
+    static fromBytes(bytes) {
+      if (!(bytes instanceof Uint8Array)) throw new TypeError("the bytes of a model must be a Uint8Array (or a Buffer)");
+      return new MulticlassModel(guardedCore(() => core.deserialize_multiclass(bytes)));
+    }
+    static async load(path) {
+      return MulticlassModel.fromBytes(await io.read(path));
+    }
+    #alive() {
+      if (this.#core === null) throw invalid("the model was freed");
+      return this.#core;
+    }
+    get kind() {
+      return this.#info.kind_name;
+    }
+    get method() {
+      return METHODS[this.#info.method];
+    }
+    get numClasses() {
+      return this.#info.num_classes;
+    }
+    get numSamples() {
+      return this.#info.num_samples;
+    }
+    get numTrees() {
+      return this.#info.num_trees;
+    }
+    get classOrder() {
+      return Array.from(this.#info.class_order, (c) => this.classes[c]);
+    }
+    get referenceClass() {
+      return this.#info.reference_class < 0 ? null : this.classes[this.#info.reference_class];
+    }
+    fitResults() {
+      return results(this.#alive().fit_results());
+    }
+    covariances() {
+      return this.#alive().covariances();
+    }
+    async #probabilities(x, options, withDraws) {
+      const coreModel = this.#alive();
+      const [table, rows] = newTable(x, this.columns);
+      return [await run(options, () => coreModel.probabilities(table, rows, threads(options), withDraws)), rows];
+    }
+    async predict(x, options = {}) {
+      const [[mean], rows] = await this.#probabilities(x, options, false);
+      return new Matrix(mean, rows, this.numClasses);
+    }
+    async predictClass(x, options = {}) {
+      const p = await this.predict(x, options);
+      return Array.from({ length: p.rows }, (_, i) => {
+        let best = 0;
+        for (let k = 1; k < p.columns; k++) if (p.get(i, k) > p.get(i, best)) best = k;
+        return this.classes[best];
+      });
+    }
+    async posterior(x, options = {}) {
+      const [[, draws], rows] = await this.#probabilities(x, options, true);
+      return { data: draws, dims: [rows, this.numSamples, this.numClasses] };
+    }
+    async credibleIntervals(x, options = {}) {
+      const coreModel = this.#alive();
+      const [table, rows] = newTable(x, this.columns);
+      const data = await run(options, () => coreModel.credible_intervals(table, rows, threads(options), options.coverage ?? 0.95));
+      return { data, dims: [rows, 2, this.numClasses] };
+    }
+    errors(y, probabilities) {
+      const index = new Map(this.classes.map((c, k) => [c, k]));
+      const texts = new Map(this.classes.map((c, k) => [String(c), k]));
+      const codes = Int32Array.from(y, (v) => {
+        const k = index.get(v) ?? texts.get(String(v));
+        if (k === undefined) throw invalid(`${String(v)} is not a class of the model`);
+        return k;
+      });
+      const data = probabilities instanceof Matrix ? probabilities.data : Float64Array.from(probabilities);
+      return results(guardedCore(() => core.multiclass_errors(codes, data, this.numClasses)));
+    }
+    toBytes() {
+      return this.#alive().serialize();
+    }
+    async save(path) {
+      await io.write(path, this.toBytes());
+    }
+    free() {
+      const coreModel = this.#core;
+      this.#core = null;
+      coreModel?.free();
+    }
+    get [Symbol.toStringTag]() {
+      return `bartmachine.MulticlassModel: ${this.method}, ${this.numClasses} classes, ${this.numTrees} trees, ${this.numSamples} draws, ${this.features.length} features`;
+    }
+  }
+
+  async function fitMulticlass(x, y, options = {}) {
+    const values = ArrayBuffer.isView(y) ? Array.from(y) : y;
+    if (!Array.isArray(values)) throw new TypeError("y must be an array");
+    if (values.some(isMissing)) throw invalid("the response has missing values");
+    const numeric = values.every((v) => typeof v === "number");
+    const labels = [...new Set(values)].sort(numeric ? (a, b) => a - b : (a, b) => byBytes(String(a), String(b)));
+    if (labels.length < 3) throw invalid(`a multiclass model needs at least 3 classes, and y has ${labels.length}: use fit for 2`);
+    const code = new Map(labels.map((label, k) => [label, k]));
+    const [table, rows] = trainingTable(x);
+    if (rows !== values.length) throw invalid(`the data have ${rows} rows and the response ${values.length} values`);
+    const engine = engineOptions(options, table.map((c) => c[0]), Object.keys(MULTICLASS_OPTIONS));
+    const multiclass = {};
+    const classCode = (label, what) => {
+      if (!code.has(label)) throw invalid(`${what} ${String(label)} is not a class of y`);
+      return code.get(label);
+    };
+    for (const [name, key] of Object.entries(MULTICLASS_OPTIONS)) {
+      const value = options[name];
+      if (value === undefined || value === null) continue;
+      if (key === "method") {
+        if (!METHODS.includes(value)) throw invalid(`method must be one of ${METHODS.join(", ")}`);
+        multiclass.method = METHODS.indexOf(value);
+      } else if (key === "class_order") multiclass.class_order = Int32Array.from(value, (c) => classCode(c, "the class"));
+      else if (key === "reference_class") multiclass.reference_class = classCode(value, "referenceClass");
+      else {
+        if (typeof value !== "number") throw new TypeError(`${name} must be a number`);
+        multiclass[key] = value;
+      }
+    }
+    const codes = Int32Array.from(values, (v) => code.get(v));
+    const coreModel = await run(options, (report) =>
+      core.fit_multiclass(table, rows, codes, labels.map(String), engine, multiclass, threads(options), report));
+    return new MulticlassModel(coreModel, labels);
+  }
+
+  function fromBytes(bytes, options = {}) {
+    if (!(bytes instanceof Uint8Array)) throw new TypeError("the bytes of a model must be a Uint8Array (or a Buffer)");
+    const kind = guardedCore(() => core.kind_of(bytes));
+    if (kind >= 20 && kind <= 22) {
+      if (options.classes !== undefined && options.classes !== null) throw invalid("a multiclass model holds the labels of its classes");
+      return MulticlassModel.fromBytes(bytes);
+    }
+    const name = Object.keys(KINDS).find((k) => KINDS[k] === kind);
+    if (name) {
+      if (options.classes !== undefined && options.classes !== null) throw invalid("only a classification has classes");
+      return new WRAPPER_CLASSES[name](guardedCore(() => core.deserialize_wrapper(bytes)));
+    }
+    try {
+      return new BartMachine(core.deserialize(bytes), options.classes ?? null);
+    } catch (e) {
+      throw toError(e);
+    }
+  }
+
+  async function load(path, options = {}) {
+    return fromBytes(await io.read(path), options);
+  }
+
+  async function fit(x, y, options = {}) {
+    if (multiclassLabels(y, options.classification, options.positiveClass)) {
+      const { classification, ...rest } = options;
+      return fitMulticlass(x, y, rest);
+    }
+    for (const name of Object.keys(MULTICLASS_OPTIONS)) {
+      if (options[name] !== undefined && options[name] !== null) throw new TypeError(`${name} is an option of models of three or more classes, and y has fewer`);
+    }
+    const p = problem(x, y, options);
+    return new BartMachine(await run(options, (report) => core.fit(...p.args, report)), p.classes);
+  }
+
+  async function crossValidate(x, y, grid = {}, options = {}) {
+    const p = problem(x, y, options, ["numFolds", "folds"]);
+    let names, points;
+    if (Array.isArray(grid)) {
+      // a list of points, e.g. to pair nu and q as R's nu_q_cvs
+      if (grid.length === 0) throw invalid("the grid has no points");
+      points = grid.map((point) => ({ ...point }));
+      names = Object.keys(points[0]);
+      const same = (point) => Object.keys(point).length === names.length && names.every((name) => name in point);
+      if (!points.every(same)) throw invalid("every point of the grid must have the same names");
+    } else {
+      names = Object.keys(grid);
+      points = [{}];
+      for (const name of names) points = points.flatMap((point) => Array.from(grid[name], (value) => ({ ...point, [name]: value })));
+      if (points.length === 0) throw invalid("a part of the grid is empty");
+    }
+    for (const name of names) {
+      if (!["k", "q", "nu", "alpha", "numTrees"].includes(name)) throw invalid(`${name} cannot be in the grid: it can have k, q, nu, alpha and numTrees`);
+    }
+    const columns = Object.fromEntries(names.map((name) => [snake(name), (name === "numTrees" ? Int32Array : Float64Array).from(points, (point) => point[name])]));
+    if (options.folds && options.folds.length === 0) throw invalid("folds is empty");
+    const folds = Int32Array.from(options.folds ?? []);
+    const predictions = await run(options, (report) => core.cross_validate(...p.args, report, columns, points.length, folds, options.numFolds ?? 5));
+    return { points, predictions: new Matrix(predictions, p.rows, points.length) };
+  }
+
+  async function permutationTest(x, y, options = {}) {
+    const p = problem(x, y, options, ["columns", "numPermutations"]);
+    const none = options.columns === undefined || options.columns === null;
+    const which = none ? [] : Array.isArray(options.columns) ? options.columns : [options.columns];
+    if (!none && which.length === 0) throw invalid("columns is empty: leave it out to test all columns");
+    const numbers = Int32Array.from(which, (c) => indexOf(c, p.names));
+    const result = await run(options, (report) => core.permutation_test(...p.args, report, numbers, options.numPermutations ?? 100));
+    const title = numbers.length === 0 ? "bartMachine omnibus test for covariate importance" : "bartMachine test for importance of covariate(s)";
+    const a = { fit: result.fit, permuted_fits: result.permuted_fits, p_value: result.p_value, classification: p.classes !== null, num_rows: p.rows };
+    return {
+      fit: result.fit,
+      permutedFits: result.permuted_fits,
+      pValue: result.p_value,
+      figure: (given = {}) => new Figure([coreFigure("permutation_test", { ...a, title: given.title ?? title })]),
+    };
+  }
+
+  const columnMeans = (m) => Array.from({ length: m.columns }, (_, j) => m.column(j).reduce((a, b) => a + b, 0) / m.rows);
+
+  async function varImportance(x, y, options = {}) {
+    const { numReplicates = 5, numTrees = 20, countTrees = false, ...rest } = options;
+    if (!(numReplicates >= 2)) throw invalid("numReplicates must be at least 2");
+    const p = problem(x, y, { ...rest, numTrees });
+    const result = await run(options, (report) => core.replicate_inclusion(...p.args, report, numReplicates, countTrees));
+    const proportions = new Matrix(result.shares, numReplicates, result.features.length);
+    const means = columnMeans(proportions);
+    const sds = means.map((mean, j) => Math.sqrt(proportions.column(j).reduce((a, v) => a + (v - mean) ** 2, 0) / (numReplicates - 1)));
+    const byName = (values) => Object.fromEntries(result.features.map((name, j) => [name, values[j]]));
+    return {
+      features: result.features,
+      proportions,
+      mean: byName(means),
+      sd: byName(sds),
+      figure: (given = {}) =>
+        new Figure([
+          coreFigure("var_importance", {
+            features: result.features, mean: Float64Array.from(means), sd: Float64Array.from(sds), num_replicates: numReplicates,
+            num_plot: given.numPlot ?? result.features.length,
+          }),
+        ]),
+    };
+  }
+
+  async function interactions(x, y, options = {}) {
+    const { numReplicates = 5, numTrees = 20, ...rest } = options;
+    if (!(numReplicates >= 2)) throw invalid("numReplicates must be at least 2");
+    const p = problem(x, y, { ...rest, numTrees });
+    const result = await run(options, (report) => core.replicate_interactions(...p.args, report, numReplicates));
+    const size = result.features.length;
+    return {
+      features: result.features,
+      mean: new Matrix(result.mean, size, size),
+      sd: new Matrix(result.sd, size, size),
+      numReplicates,
+      figure: (given = {}) =>
+        new Figure([
+          coreFigure("interactions", { features: result.features, mean: result.mean, sd: result.sd, num_replicates: numReplicates, num_plot: given.numPlot ?? 50 }),
+        ]),
+    };
+  }
+
+  async function rmseByNumTrees(x, y, numTrees = [5, 10, 20, 30, 40, 50, 100, 150, 200], options = {}) {
+    const { numReplicates = 4, inSample = false, holdoutShare = 0.3, ...rest } = options;
+    const p = problem(x, y, { ...rest, classification: false });
+    const sizes = Int32Array.from(numTrees);
+    const rmses = await run(options, (report) => core.rmse_by_num_trees(...p.args, report, sizes, numReplicates, inSample, holdoutShare));
+    return {
+      numTrees: Array.from(sizes),
+      rmses: new Matrix(rmses, numReplicates, sizes.length),
+      inSample,
+      figure: () => new Figure([coreFigure("rmse_by_num_trees", { num_trees: sizes, rmses, num_replicates: numReplicates, in_sample: inSample })]),
+    };
+  }
+
+  async function selectVariables(x, y, options = {}) {
+    const { numReplicates = 10, numPermutations = 100, numTrees = 20, alpha = 0.05, model = {}, ...call } = options;
+    for (const name of Object.keys(call)) {
+      if (!CALL_OPTIONS.includes(name)) throw new TypeError(`there is no option ${name} here: the options of the models go into "model"`);
+    }
+    const p = problem(x, y, { ...model, ...call });
+    const result = await run(options, (report) => core.select_variables(...p.args, report, numReplicates, numPermutations, numTrees, alpha));
+    const chosen = result.chosen.map((rule) => Array.from(rule, (j) => result.features[j]));
+    const byName = (values) => Object.fromEntries(result.features.map((name, j) => [name, values[j]]));
+    const a = {
+      features: result.features, inclusion: result.inclusion, local: result.chosen[0], global_max: result.chosen[1], global_se: result.chosen[2],
+      local_cutoff: result.local_cutoff, global_max_cutoff: result.global_max_cutoff, global_se_cutoff: result.global_se_cutoff,
+    };
+    return {
+      inclusionProportions: byName(result.inclusion),
+      local: chosen[0],
+      globalMax: chosen[1],
+      globalSe: chosen[2],
+      localCutoffs: byName(result.local_cutoff),
+      globalMaxCutoff: result.global_max_cutoff,
+      globalSeCutoffs: byName(result.global_se_cutoff),
+      figure: (given = {}) => new Figure([coreFigure("variable_selection", { ...a, num_plot: given.numPlot ?? result.features.length })]),
+    };
+  }
+
+  return {
+    BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion: () => core.engine_version, fit, load, fromBytes, crossValidate,
+    permutationTest, selectVariables, varImportance, interactions, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel,
+    fitCausal, fitSurvival, fitCompetingRisks, fitRecurrent, fitHurdle, MulticlassModel, fitMulticlass,
+  };
+}

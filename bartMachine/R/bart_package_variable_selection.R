@@ -108,6 +108,7 @@ var_selection_by_permute = function(bart_machine, num_replicates = 10, num_permu
   assert_flag(verbose)
 
 	check_model(bart_machine)
+	stop_if_sampler_additions(bart_machine, "var_selection_by_permute")
 	need_training_data(bart_machine, "var_selection_by_permute()")
 	warn_if_too_few_permutations(num_permutations, alpha)
 
@@ -309,6 +310,7 @@ var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NU
   assert_flag(verbose)
 
 	check_model(bart_machine)
+	stop_if_sampler_additions(bart_machine, "var_selection_by_permute_cv")
 	need_training_data(bart_machine, "var_selection_by_permute_cv()")
 	warn_if_too_few_permutations(num_permutations, alpha)
 	

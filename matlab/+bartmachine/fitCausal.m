@@ -1,0 +1,42 @@
+function model = fitCausal(X, treatment, y, varargin)
+%bartmachine.fitCausal Causal effects of a binary treatment (Hill 2011; R: bart_machine_causal).
+%   model = bartmachine.fitCausal(X, treatment, y) fits a BART model of y given the covariates X and the treatment (0 or 1 per row, both present) and,
+%   by default, a probit model of the propensity score. X is as for bartmachine.fit. It returns a bartmachine.WrapperModel of kind 'causal'.
+%
+%   bartmachine.fitCausal(..., Name, Value) takes every option of bartmachine.fit (for every forest; not FactorOrders), 'NumThreads', 'Progress', and:
+%     'Binary'          y is 0/1 and the effects are differences of P(y = 1)
+%     'Propensity'      true (the default): estimate it; false: none; or the propensity scores of the rows
+%     'OverlapRule'     'sd' (the default) or 'chisq' (Hill and Su 2013)
+%     'OverlapCut'      the cut of that rule; by default 1 for sd and 0.05 for chisq
+%     'ExcludeFlagged'  leave the units without overlap out of the averages
+%     'EventLevel'      for display: the level of a binary response coded 1
+%     'Coverage'        of the intervals at fitting time (R's conf_level; 0.95)
+%     'AddedWeights'    with CovPriorVec, the weights of the columns the model adds: treatment (and propensity_score)
+%   The groups of 'InteractionConstraints' may name the columns the model adds ('treatment', 'propensity_score'), or number them after the
+%   covariates; an added column that no group names interacts with every column.
+%   Empty values keep the engine's defaults.
+%
+%   See also bartmachine.WrapperModel, bartmachine.fit.
+own = struct('Binary', [], 'Propensity', [], 'OverlapRule', [], 'OverlapCut', [], 'ExcludeFlagged', [], 'EventLevel', [], 'Coverage', [], 'AddedWeights', []);
+% the columns the model adds, which InteractionConstraints may name: no propensity_score with 'Propensity', false
+added = {'treatment', 'propensity_score'};
+for i = 1:2:numel(varargin) - 1
+    if ischar(varargin{i}) && strcmpi(varargin{i}, 'Propensity') && isequal(varargin{i + 1}, false), added = {'treatment'}; end
+end
+[columns, engine, call] = bartmachine.internal.wrapperProblem(X, varargin, own, added);
+w = bartmachine.internal.wrapperOptions(call, struct('Binary', 'binary', 'OverlapCut', 'overlap_cut', 'ExcludeFlagged', 'exclude_flagged', ...
+                                                    'EventLevel', 'event_level', 'Coverage', 'coverage', 'AddedWeights', 'added_weights'));
+if ~isempty(call.OverlapRule)
+    rule = char(call.OverlapRule);
+    if ~any(strcmp(rule, {'sd', 'chisq'})), bartmachine.internal.fail('OverlapRule must be ''sd'' or ''chisq'''); end
+    w.overlap_chisq = strcmp(rule, 'chisq');
+end
+p = call.Propensity;
+if islogical(p) && isscalar(p)
+    w.propensity = double(p);
+elseif ~isempty(p)
+    w.propensity = 2;
+    w.propensity_scores = double(p(:))';
+end
+model = bartmachine.WrapperModel(bartmachine.internal.bartmex('wfit_causal', columns, double(treatment(:)), double(y(:)), engine, w));
+end

@@ -1,0 +1,26 @@
+{
+    "name": "kapelner/bartmachine",
+    "description": "Bayesian Additive Regression Trees (BART) for regression and classification, by the C++ engine of bartMachine",
+    "type": "library",
+    "keywords": ["bart", "bayesian", "machine learning", "regression", "classification", "trees", "ffi"],
+    "homepage": "https://github.com/kapelner/bartMachine",
+    "license": "MIT",
+    "authors": [{"name": "Adam Kapelner", "homepage": "https://github.com/kapelner"}],
+    "support": {"issues": "https://github.com/kapelner/bartMachine/issues"},
+    "require": {
+        "php": ">=8.1",
+        "ext-ffi": "*"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^10.5 || ^11.5 || ^12.0"
+    },
+    "suggest": {
+        "ext-gd": "to get the plots as GdImage",
+        "ext-opcache": "to preload the library on a web server, where FFI is restricted"
+    },
+    "autoload": {"psr-4": {"Kapelner\\BartMachine\\": "src/"}},
+    "autoload-dev": {"psr-4": {"Kapelner\\BartMachine\\Tests\\": "tests/"}},
+    "bin": ["bin/bartmachine-build"],
+    "scripts": {"test": "phpunit"},
+    "config": {"sort-packages": true}
+}

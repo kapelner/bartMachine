@@ -30,37 +30,25 @@ work).
 | Version | Item | Keeps the core assumption? | Effort | Risk |
 |---|---|---|---|---|
 | 2.1.0 | Release: CI on the pushed branch, notes to the maintainers, CRAN, then archive bartMachineJARs | Yes | Days, plus two weeks of notice | Low |
-| 2.3.0 | Causal-effect wrapper (as in bartCause) | Yes, pure R on existing predictions | 1-2 weeks | Low |
-| 2.3.0 | Multiclass classification, sequential binary wrapper (as in BART's `mbart`) | Yes, pure R | Days | Low |
-| 2.3.0 | Multiclass classification, multinomial probit (MPBART; Kindo et al. 2016, Xu et al. 2025) | Yes; latent utilities, one forest per utility, an error covariance | 3-6 weeks | Medium |
-| 2.3.0 | Discrete-time survival wrapper (Sparapani et al. 2016) | Yes, pure R | 1-2 weeks | Low |
-| 2.3.0 | Competing risks and recurrent events (Sparapani et al.) | Yes, person-time expansion in R | 1-2 weeks after discrete-time survival | Low |
-| 2.3.0 | Zero-inflated / semicontinuous / hurdle wrapper (Linero et al. 2020) | Yes, pure R | 1-2 weeks | Low |
-| 2.3.0 | Linear / mixed-effects part (as in stan4bart) | Yes, the trees are untouched | 1-2 weeks | Low |
-| 2.3.0 | AFT survival with censored responses | Yes, adds a data-augmentation step | 3-6 weeks | Medium |
-| 2.3.0 | Ordinal responses (cumulative probit; Alam & Linero 2025) | Yes; latent variable plus cutpoints | 2-4 weeks | Low-medium |
-| 2.3.0 | Heteroskedastic BART (Pratola et al. 2020) | Yes; adds a second, multiplicative forest | 1-2 months | Medium |
-| 2.3.0 | Bayesian causal forests (Hahn, Murray & Carvalho 2020) | Yes; a second forest whose leaves multiply the treatment | 1-2 months | Medium |
 | 2.4.0 | Log-linear multinomial and count regression (Murray 2021), if both multiclass methods of 2.3.0 disappoint | Leaf family changes (log-linear) | 1-2 months | Medium |
 | 2.4.0 | Soft splits (as in bartisan), research project behind an option | No, every row reaches every leaf | 2-4 months | High |
 | 2.5.0 | GPU backend in CUDA, translated from the removed TornadoVM kernels (prediction first; training only if a feasibility test shows a gain at large n), with AdaptiveCpp tried for AMD and Intel GPUs | Yes for prediction; training may need a depth limit and binned predictors | 1-2 months for prediction; training not estimated | High |
-| 2.5.0 | Bindings of the C++ core for other languages: Python, JavaScript, MATLAB, Julia, Java, Ruby, C#, Rust, Go and PHP | Yes, no engine change | Weeks for the C interface and Python, then days to weeks per language; upkeep of each | Medium |
+| 2.5.0 | Bindings of the C++ core for other languages: Python, JavaScript, MATLAB, Julia, Java, Ruby, C#, Rust, Go, PHP, Stata, Erlang and Swift | Yes, no engine change | Weeks for the C interface and Python, then days to weeks per language; upkeep of each | Medium |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
-tessellations, monotone BART, generalized BART, nonparametric errors, density regression, multivariate responses,
+tessellations, monotone BART, generalized BART, density regression, multivariate responses,
 changes to the ensemble structure, and the applications better served by their own packages.
-Quantile BART and varying coefficients are not planned for now; they become cheap after heteroskedastic BART and the
-linear part, so they are decided then.
+Quantile BART is planned for 2.4.0 ("Quantile BART and nonparametric errors"), nonparametric errors too; varying coefficients are still undecided.
 
 bartMachine already has several literature extensions: missing data handled inside the trees (MIA; Kapelner &
 Bleich 2015), permutation-based variable selection (Bleich et al. 2014), interaction constraints and user-given
-split priors (`cov_prior_vec`). Its classification handles binary responses only; `build_bart_machine` stops on a
-factor with more than two levels.
+split priors (`cov_prior_vec`).
 
 ## 2.1.0 release
 
 2.1.0 goes to CRAN instead of 2.0.0, in which `linearity_test()` and the omnibus `cov_importance_test()` for regression reject always. The code is
-done (FINISHED.md). Open are the steps that go outside the repository:
+done (FINISHED.md). Open are the steps that go outside the repository. Still to decide: whether CRAN gets 2.1.0 or a later version
+(this checkout is at 2.3.0). CRAN has 1.4.4, so the 1.4.5 precondition below still holds.
 
 - [ ] Finish the remote checks. Done on the branch on December 17 (started by hand): macOS, Windows, R-devel, the previous R and CRAN's incoming checks
       pass. Open: the job without suggested packages (it lacked R.rsp, fixed in the workflow), `cpp-checks` (sanitizers, valgrind, fuzzing), which has not run on
@@ -79,9 +67,7 @@ done (FINISHED.md). Open are the steps that go outside the repository:
 No new models: the same responses and questions as today, with better tuning, priors, sampling, burn-in, handling of missing values and of factors. What
 changes the prior, the sampler or the split rules is an option that is off by default.
 
-### Before the release
-
-- [ ] Rerun the calibration study on GitHub Actions (`calibration-study.yml`) with the final engine: it needs the branch pushed. Another session has uncommitted changes to `run_study.R`, `competitors.R` and `analyze_study.R` (CPU and memory metrics), which should be finished first.
+Nothing open: the calibration rerun with the final engine is done (FINISHED.md, 2.2.0).
 
 ## 2.3.0: new models that keep the core assumption
 
@@ -90,8 +76,10 @@ splits the data into separate leaves that each hold one constant.
 
 ### Defaults
 
-- [ ] Make `sparse = TRUE`, and for classification `sample_k = TRUE`, the defaults, if the calibration study confirms the local comparison of 2.2.0 (FINISHED.md, 2.2.0, "Which options should become defaults"). That changes every
-      seeded result, so it waits for a version that may (2.2.0 keeps new options off), with a NEWS entry and the vignette rerun.
+`sparse = TRUE` and, for binary classification, `sample_k = TRUE` are the defaults, with the leaf-variance prior centred on `k` (FINISHED.md, 2.3.0).
+
+- [ ] Move the remaining reductions over rows or draws of `investigate_var_importance()`, `pd_plot()`, `rmse_by_num_trees()` and the in-sample
+      misclassification error into the engine, and extend `scripts/check_r_reductions.py` to `bart_package_plots.R` and `bart_package_builders.R`.
 
 ### Wrappers on the existing fits, and multinomial probit
 
@@ -100,167 +88,78 @@ multinomial probit, which adds to the sampler; it is here so that both multiclas
 2.1.0, the R side of each wrapper stays thin: data expansion and summaries that loop over many rows or draws go into
 C++, and R keeps the interface and the plots.
 
-#### Causal-effect wrapper (bartCause-style)
+#### Left from multiclass classification (done: FINISHED.md, 2.3.0)
 
-bartMachine can already fit an outcome model with the treatment as a covariate and predict counterfactuals; what is
-missing is the causal layer on top. This is the most common applied use of BART after prediction (Hill 2011).
+Sequential binary, multinomial probit with Sigma = I and with a full Sigma are done, exactly checked, saved and documented.
 
-- [ ] `bart_machine_causal(X, treatment, y, ...)` (name to decide): fit the response surface with the treatment as a
-      covariate, predict every unit under treatment and control, and return posterior draws of the ATE, ATT, ATC and
-      the individual (conditional) effects, with credible intervals.
-- [ ] Optional propensity score: fit a classification model for the treatment and add its posterior mean as a
-      covariate (the standard BART remedy for regularisation-induced confounding).
-- [ ] Overlap diagnostics: flag units whose counterfactual posterior is much wider than their factual one (the
-      common-support rules in bartCause), and report how many were flagged.
-- [ ] Binary outcomes through classification, with effects on the probability scale.
-- [ ] Calibration study: simulated data with a known treatment effect (coverage of the ATE interval, CATE RMSE),
-      compared with bartCause on the same data.
-- [ ] Consider `tidy()` / `augment()` methods so tidytreatment-style workflows can use bartMachine fits.
+- [ ] Run the components `sim-multiclass`, `bench-multiclass` and `bench-multiclass-letters` at full size on CI (simulations that favour each
+      method; real data with 3 to 10 classes and the 26 letters), and confirm or change the provisional default `"probit_independent"`.
 
-#### Multiclass classification: sequential binary and multinomial probit
 
-This is the largest gap in response types: bartMachine stops with an error. BART fits multiclass models (`mbart`,
-`mbart2`), and so do mpbart and GcompBART (multinomial probit). dbarts 0.9.34 and stochtree 0.4.5 do not (stochtree has
-ordinal responses only).
+### Left from the additions to the sampler and the second forests (done: FINISHED.md, 2.3.0)
 
-Both methods below are built and stay available to users. Which one predicts better probably depends on the data, so the
-comparison decides the default and the advice in the documentation, not which one to remove.
+The linear and mixed-effects part, censored responses, ordinal responses, heteroskedastic BART and Bayesian causal forests are done.
 
-Shared interface:
+- [ ] Ordinal intervals on cloglog data: the class-probability intervals of the (probit) ordinal model cover 0.893 when the truth is a
+      cumulative cloglog (0.983 on probit data); log loss is level with stochtree's cloglog model (1.17 against 1.18). Study a cloglog
+      link (Alam & Linero 2025) or wider intervals.
+- [ ] Bayesian causal forests: at n = 500 with 50 trees, `bart_machine_bcf()` did not beat the S-learner in CATE RMSE (0.280 / 0.676 against
+      0.272 / 0.657, homogeneous / heterogeneous; 3 replicates). Check at the full CI size and with the targeted-selection settings where BCF
+      is expected to gain.
 
-- [ ] Accept factors with more than two levels in `build_bart_machine`, with an argument that chooses the method (name to
-      decide), and return class-probability matrices from `predict` and `bart_machine_get_posterior`, in the same shape for
-      both methods; check what `cov_importance_test`, `investigate_var_importance` and `plot_y_vs_yhat` should do with K
-      classes.
+### Releasing the other languages: the work done once
 
-Method 1, sequential binary (first, since it needs no engine change):
+`foreign_language_release.md` says how to release each language's package. What it needs done once in the repository, before any first
+release, is here; accounts, tokens and the first uploads stay the maintainer's (2.5.0). Every workflow runs on pushes that touch its folder,
+`bindings/` or the engine, and the release workflows on their tags only (`<folder>-vX.Y.Z`).
 
-- [ ] A pure-R wrapper. Sequential conditional binary fits, as in BART's `mbart`:
-      P(y = k | y >= k) for k = 1..K-1, fit with the existing probit classification. Combine the posterior draws
-      into class probabilities that sum to one. Each draw of the combined probabilities is a valid posterior draw,
-      unlike one-vs-rest, whose probabilities need renormalising.
-- [ ] The model depends on the order of the classes: choose a default order, let the user set it, and document it.
+- [ ] **One CI workflow that tests every language** on Linux, macOS and Windows: build each package against the engine of the commit
+      (`bindings/vendor.py`) and run its tests, with the reference models compared exactly. A language whose toolchain a runner lacks
+      (MATLAB needs `matlab-actions/setup-matlab`, Stata cannot run at all) says so in the job instead of passing silently.
+- [ ] **One job that compares every language with the reference models** (`bindings/reference/`, `sha256sum -c SHA256SUMS` first) and
+      fails on any difference in the last bit, so that an engine change that breaks one language shows at once.
+- [ ] **One reusable workflow for the five native libraries** (`linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `macos-x86_64`,
+      `windows-x86_64`) that the Java jar, the C# package and the PHP split repository carry. Decide and test there, once for all three:
+      Linux in a `manylinux` container (old glibc), OpenMP on macOS (ship `libomp` or build single-threaded), OpenMP on Windows (`vcomp140.dll`
+      or MinGW with a static runtime). Only the Linux x86-64 library was ever built.
+- [ ] **Python:** a wheel workflow with cibuildwheel (the platforms of `[tool.cibuildwheel]` in `python/pyproject.toml`; decide on musllinux),
+      publishing to TestPyPI and then PyPI by trusted publishing from the environments `testpypi` and `pypi`.
+- [ ] **JavaScript:** a workflow that builds the Node prebuilds (`npm run prebuild` on five runners), merges `prebuilds/`, builds the wasm files
+      (`npm run build:wasm`) and packs the tarball; publishing through trusted publishing after the first release by hand.
+- [ ] **MATLAB:** a workflow that builds the MEX files with `matlab-actions/setup-matlab` on Linux, Windows and macOS for the GitHub release;
+      a packaging script for the `.mltbx` (`ToolboxOptions`, with a toolbox UUID generated once and never changed, `MinimumMatlabRelease`);
+      decide whether the toolbox gets its own repository (`kapelner/bartmachine-matlab`), since File Exchange follows every release of the
+      repository it is linked to.
+- [ ] **Julia:** the TagBot workflow (`subdir: julia`), and a Documenter workflow that deploys `julia/docs` into a subfolder of `gh-pages`
+      (`dirname = "julia"`) next to the pkgdown site, with its deploy key. The Yggdrasil recipe (`julia/yggdrasil/build_tarballs.jl`) still
+      holds a zero commit hash and is not run: run it once locally with BinaryBuilder.
+- [ ] **Java and C#:** release workflows that take the five libraries and build the jar (`mvn -Prelease`, signed with the GPG key from
+      secrets) and the NuGet package (`dotnet pack -p:AllPlatforms=true`, trusted publishing).
+- [ ] **PHP and Swift:** a workflow that keeps the split repositories (`kapelner/bartmachine-php`, `kapelner/bartMachine-swift`) up to date with
+      `git subtree split`, and at a release commits what the main repository ignores (PHP: `lib/` with the five libraries and `engine/`; Swift:
+      `Sources/CBartEngine` from `bindings/vendor.py`) before tagging `X.Y.Z` there. The two repositories are created by the maintainer.
+- [ ] **Go:** a workflow that makes the release branch (never merged back) with the output of `go/vendor_engine.py` committed, and tags
+      `go/vX.Y.Z` on it.
+- [ ] **Rust and Erlang:** a check that `cargo publish --dry-run` (both crates) and `rebar3 hex build` succeed, since they compile on users'
+      machines and nothing else tests the packaged sources.
+- [ ] **Stata:** `bartmachine.ado` checks the version of the Python package it finds (the two are installed separately and drift apart);
+      today it only names the pip command when the import fails.
 
-Method 2, multinomial probit (MPBART; Kindo et al. 2016):
+### Last: the R package moves to `R/`
 
-Each row has latent utilities W_i ~ N(G(x_i), Sigma), with one sum-of-trees function per utility, and its class is the one
-with the largest utility. Given the other utilities and Sigma, each forest's update is ordinary Gaussian BART, so the leaf
-prior and the grow/prune/change likelihood ratios stay as they are.
+Every other language has its package in a lowercase folder at the root of the repository (`python/`, `julia/`, ...); the R package moves from
+`bartMachine/` to `R/`, capitalized as the R community writes it (R takes the package's name from `DESCRIPTION`, so `R CMD build R` still makes
+`bartMachine_<version>.tar.gz`; its R code is then in `R/R/`).
+Done after all the 2.3.0 work in worktrees is merged, since it touches every path of the engine, and before the release.
 
-- [ ] Read Xu et al. (2025) and their package GcompBART before choosing the sampler: they report problems with the sampler of
-      Kindo et al., and so does Murray (2021).
-- [ ] First Sigma = I, with one forest per class: several forests in one chain and truncated-normal draws of the utilities. It has
-      no reference class and no covariance to sample, and a class probability is a one-dimensional integral.
-- [ ] Then a full Sigma, with K-1 utilities relative to a reference class: its prior, the constraint that fixes the scale, and the
-      samplers of Xu et al. Class probabilities then need a simulated integral for each draw and row. Meant for few classes:
-      with K = 26, Sigma is 25 x 25 and weakly identified. Document the choice of the reference class.
-- [ ] Check the sampler against an exact posterior on a small example (as in `calibration/stationarity/exact_check.R`), and
-      Sigma = I against a simulation with known class probabilities.
-- [ ] Saving and reloading: extend the model file (`bartMachine/inst/export_format.md`) to several forests and Sigma.
-
-The comparison:
-
-- [ ] Simulated data that should favour each method: few and many classes, balanced and rare classes, independent and
-      correlated utilities, classes with a natural sequence. Measure multiclass Brier score, log loss, accuracy, coverage of the
-      true class probabilities, effective sample size and time.
-- [ ] Measure how much the results change with the class order (sequential) and the reference class (full Sigma).
-- [ ] Real data in the calibration study: several tasks with 3 to 10 classes, and the four letter-recognition tasks as one
-      26-class task (sequential and Sigma = I only, if the full Sigma is too slow), compared with BART's `mbart` and `mbart2`,
-      mpbart or GcompBART if they install, and ranger.
-- [ ] Set the default method from the results, and say in the documentation when to use which.
-
-#### Discrete-time survival
-
-The BART package covers survival in two ways: an accelerated-failure-time (AFT) model with censored log-times, and a
-discrete-time model that expands each subject into person-time records fit by probit BART (Sparapani et al. 2016).
-nftbart adds nonparametric (Dirichlet-process) errors; ShrinkageTrees and uddbart are more specialised.
-
-- [ ] Discrete-time survival first, as a pure-R wrapper: expand to person-time records, fit classification, and
-      return survival curves and hazard ratios from the posterior draws. No engine change.
-- [ ] Survival summaries: posterior survival curves, median survival time, restricted mean survival time.
-- [ ] Calibration study: simulated censored data with known survival curves, compared with the BART package.
-
-#### Competing risks and recurrent events
-
-- [ ] Once discrete-time survival exists, competing risks and recurrent events (Sparapani and coauthors, implemented
-      in the BART package) are further person-time expansions in R.
-
-#### Zero-inflated, semicontinuous and hurdle responses
-
-- [ ] A two-part R wrapper (classification for y = 0, regression on log y for y > 0) with combined posterior
-      predictive draws, as in Linero, Sinha & Lipsitz (2020) and HOBZ-BART (Solano et al. 2025). Try it on
-      ctr23_forest_fires.
-
-### Additions to the sampler
-
-Each adds one Gibbs step; the trees, their caches and prediction are unchanged.
-
-#### Linear and mixed-effects part (stan4bart-style)
-
-Model y = X beta + f(x) + e, optionally with random effects for grouped data (y = X beta + Z b + f(x) + e).
-
-- [ ] Add a conjugate Gibbs step per iteration: draw beta given the residuals y - sum of trees, with a normal prior
-      (no Stan needed). The trees then fit y - X beta. Lives in the backfitting loop of `bartMachine_e_gibbs_base`.
-- [ ] Include X beta in the residuals used for the sigma^2 draw.
-- [ ] Add X beta to every prediction path (posterior mean, posterior samples, credible and prediction intervals).
-- [ ] Optional random intercepts per group, with one more conjugate step for their variance (inverse gamma).
-- [ ] Classification: works through the existing latent-variable step (`bartMachineClassification.SampleZs`); verify.
-- [ ] R interface: a `linear_covariates` argument (or a formula interface), plus extraction of the posterior draws
-      of beta and the random effects.
-- [ ] Verify that with the option off, results are bit-identical to the current release for a fixed seed on one
-      core (the method used for the 1.4.4 performance work).
-- [ ] Add to the calibration study: a simulation with a linear trend plus a nonlinear part, and grouped data.
-- [ ] Check whether it fixes sim-linear's intervals: prediction intervals cover 0.943-0.944 (below 0.95) while
-      credible intervals for f cover 0.997, because the trees approximate the linear signal by steps and sigma absorbs
-      part of the error (see FINISHED.md, 1.4.5 Calibration).
-
-#### AFT survival with censored responses
-
-Builds on the discrete-time survival wrapper above, which provides the summaries and the calibration study.
-
-- [ ] AFT with right censoring: a Gibbs step that imputes each censored log-time from a normal truncated at its
-      censoring time, in the same place classification samples its latent variables
-      (`bartMachineClassification.SampleZs`), before the trees are updated. Then interval censoring if cheap.
-- [ ] Out of scope here: Dirichlet-process errors (nftbart), horseshoe-prior leaves (ShrinkageTrees), deep or
-      dynamic variants (uddbart).
-
-#### Ordinal responses
-
-- [ ] A cumulative-probit model reuses `SampleZs` with truncation between cutpoints instead of at zero, plus a
-      Metropolis or Gibbs step for the cutpoints. Alam & Linero (2025, arXiv) give a complementary log-log framework
-      that also covers survival and density regression; read it before choosing the link.
-
-### Second forests (variance, treatment effect)
-
-Both add a second forest with its own leaf updates; they share the per-row weighting of the leaf sums, so build the
-machinery once.
-
-#### Heteroskedastic BART (Pratola, Chipman, George & McCulloch 2020)
-
-Model y = f(x) + s(x) e, where s(x)^2 is a product of trees with inverse-gamma leaves. This is the extension most
-relevant to the calibration results: the forest_fires item (a skewed, mostly-zero response) and the over-covering
-prediction intervals on sim-highdim are both problems with a single, constant sigma^2. stochtree has a variance
-forest, so it can be compared directly. Bleich & Kapelner (2014) proposed a simpler version with a linear model for the
-variance. Check whether any of that code survives in the Java engine before starting.
-
-- [ ] Mean forest: replace the unweighted per-node response sums and counts with sums weighted by 1 / s(x_i)^2 in the
-      leaf updates and likelihood ratios. Partitions stay hard, so the change is to the caches in
-      `bartMachineTreeNode` and the arithmetic in `bartMachine_f_gibbs_internal` / `bartMachine_g_mh`.
-- [ ] Variance forest: a second set of trees with conjugate inverse-gamma leaves on the squared residuals, updated by
-      backfitting on a multiplicative scale. It replaces the single sigma^2 draw when the option is on.
-- [ ] Prediction: prediction intervals use s(x)^2 for each row; add a function that returns the posterior of s(x).
-- [ ] Off by default and bit-identical when off (same check as the linear-part item).
-- [ ] Calibration study: the interval coverage of a heteroskedastic simulation, ctr23_forest_fires and sim-highdim,
-      against stochtree's variance forest.
-- [ ] Once this exists, quantile BART (asymmetric-Laplace errors as a scale mixture of normals) and DPMBART-style
-      nonparametric errors only need per-row weights and means, so they become cheap. Decide then.
-
-#### Bayesian causal forests
-
-- [ ] Once the causal wrapper exists, offer y = mu(x, pi_hat) + b(x) z + e, with a separate, more strongly shrunk
-      forest for the treatment effect (Hahn, Murray & Carvalho 2020; accelerated BCF, Krantsevich, He & Hahn 2023).
-      The second forest's leaf updates weight each row by its treatment indicator. Varying-coefficient models (as in
-      VCBART) need the same machinery, so if they are ever built, build them on it.
+- [ ] One commit that only moves the folder (`git mv bartMachine R`) and changes every reference: the CI workflows, `scripts/` (the toolbox,
+      `copy_package.sh`, the hooks, the release and check scripts), `cmake/`, `cpp_tests/`, `bindings/` (`vendor.py`, the CMake files) and the
+      packages of the other languages (`../bartMachine/src`), `calibration/`, `skills/`, `mcp/`, `.claude-plugin/`, AGENTS.md, CONTRIBUTING.md,
+      README.md, CITATION.cff, codemeta.json, `.Rbuildignore`, the r-universe and pkgdown settings, and the graft index (`graft build`).
+- [ ] Check it: `scripts/dev/run checks`, `test`, `test-cpp`, `check` (with the vignette), `skill-recipes`, `mcp-test` and every binding's tests pass,
+      and CI on the pushed branch.
+- [ ] Tell users in NEWS.md and the README that installing from GitHub now needs `subdir = "R"` (e.g. `remotes::install_github("kapelner/bartMachine",
+      subdir = "R")`); tell the maintainers of the packages that depend on bartMachine if any of them install it that way.
 
 ## 2.4.0: new models that change the core assumption
 
@@ -269,12 +168,31 @@ the caches and prediction. They wait until the earlier releases are done and a s
 
 ### Log-linear multinomial and count regression (Murray 2021)
 
-Only if both multiclass methods of 2.3.0 (sequential binary and multinomial probit) disappoint.
+Only if both multiclass methods of 2.3.0 (sequential binary and multinomial probit) disappoint; that waits for their full-size run (2.3.0, open).
 
 - [ ] Murray's (2021) log-linear multinomial logistic BART. It
       needs a log-gamma leaf prior with conjugate updates under data augmentation, which changes
       `calcLeafPosteriorMean` / `Var` and the grow/prune/change likelihood ratios. It still keeps per-leaf
       sufficient statistics, and the same machinery gives Poisson and negative-binomial count regression.
+
+### The posterior predicts worse than an early-stopped chain
+
+With the default prior, long chains reach a sigma^2 well below the truth and a higher held-out error (n = 200: coverage 0.96 -> 0.92; n = 1,000:
+RMSE +13.5%; BART and dbarts alike; `calibration/sigma_drift/`). The default burn-in of 250 acts as early stopping.
+
+- [ ] Study a default prior that does not overfit at stationarity: more trees (200 holds at n = 200 but not at 1,000), the sigma^2 prior (nu = 10,
+      q = 0.75 holds coverage at n = 200), or a coarser set of split values. Needs the calibration study with long chains on every component.
+- [ ] The R-hat line of `summary()` / `print()` uses f(x) instead of sigma^2, whose large R-hat at default lengths is expected, and held-out
+      error is reported (`bart_machine_convergence_diagnostics()` already reports the R-hat of f(x) at 50 rows).
+
+### Quantile BART and nonparametric errors
+
+The weights and offsets per record of `bart_augment.h` (2.3.0) are what both need, so each is now a small addition. The variance forest
+left forest_fires under-covering (skewness, not variance), which argues for quantile BART first.
+
+- [ ] Quantile BART: asymmetric-Laplace errors as a scale mixture of normals (a GIG draw of each record's weight), with an exact check of
+      the latent-weight step.
+- [ ] DPMBART-style errors: a Dirichlet-process mixture giving each record a cluster mean and variance, with an exact check.
 
 ### Soft splits (bartisan-style), research project
 
@@ -386,31 +304,43 @@ over it, C (`bindings/c/bart.h`), both tested. Every binding is a thin layer, as
 interface (fit, predict, posterior draws, intervals, variable inclusion, save and load), and contains no statistics of its own. With the same data,
 settings and seed, every language must give the same trees.
 
-**Decided (December 2026): each language uses the route in the column "Recommended".** It rests on the documentation of the tools; no binding has been
-built yet. Going to C++ directly means a small C++ file compiled for every platform; C means loading one prebuilt library.
+The packages of thirteen languages are written and tested (FINISHED.md, 2.5.0), each in a folder at the root of the repository; how to release
+them is in `foreign_language_release.md`. Each uses the route of this table:
 
-| Language | Directly to C++? | Recommended |
-|---|---|---|
-| Python, R | Yes | C++ (pybind11, Rcpp); settled. `cpp_tests/test_pybind.cpp` is a start for Python |
-| Ruby | Yes, with Rice | C++ |
-| MATLAB | Yes, with C++ MEX | C++; its ways of loading a plain library cannot take the progress callback |
-| JavaScript (Node and browser) | Yes, with node-addon-api and Emscripten | C++ |
-| Java | Yes, with JNI | C, through Java's Foreign Function and Memory API (JDK 22 or later), not JNI |
-| Rust | Partly | C, with bindgen: a `-sys` crate and a safe one over it |
-| Julia | Yes, with CxxWrap | C, with `ccall` and a JLL package |
-| PHP | Yes, as an extension | C, through its FFI (restricted on web servers by default) |
-| C# | Windows only | C required (P/Invoke) |
-| Go | No | C required (cgo) |
+| Language | Route |
+|---|---|
+| Python | C++, with pybind11 (and scikit-learn estimators) |
+| Ruby | C++, with Rice |
+| JavaScript | C++, with node-addon-api for Node and Emscripten for browsers |
+| MATLAB, Octave | C++, in a MEX file of the classic C interface, which Octave runs too (not MATLAB's C++ MEX classes) |
+| Java | C, through the Foreign Function and Memory API (JDK 22 or later) |
+| C# | C, through P/Invoke (`LibraryImport`) |
+| PHP | C, through ext-ffi |
+| Swift | C, which Swift imports through a module map |
+| Rust | C: a `-sys` crate with hand-written declarations, and a safe crate |
+| Go | C, through cgo |
+| Julia | C, through `ccall`, with a JLL package from Yggdrasil |
+| Erlang | C, in a NIF on dirty schedulers; serves Elixir too |
+| Stata | the Python package, through Stata's Python integration (16 or later); a beta from GitHub until it has run in Stata |
 
-- [ ] One set of reference models (data, settings, seed, expected trees and predictions) that the tests of every binding reproduce, and models
-      saved by one language used in another (`BartModel::serialize()`); let R read and write that format too.
-- [ ] A way to stop a fit without a callback (a flag), for Node, browsers and PHP.
-- [ ] **Python** first: NumPy, a scikit-learn estimator, wheels on PyPI. EDI's CMake setup is the starting point. Then the order of demand.
-- [ ] **JavaScript**, for Node and the browser. Browsers: start with one thread, as WebAssembly threads need special HTTP headers.
-- [ ] Things to look out for: in Go, the pointers inside a table must be pinned and the task kept on its thread until the error is read; in Java, callbacks must
-      not throw; a forked process (servers in Ruby, PHP and Python) uses one thread.
-- [ ] CI that builds and tests every binding on Linux, macOS and Windows, and releases each with its own version
-      number, next to the version of the engine it contains.
+- [ ] The first releases, as `foreign_language_release.md` says: Python first, then by demand. PHP and Swift need split repositories, Julia a
+      Yggdrasil pull request and a manual merge in the General registry (a package in a subfolder), Stata a beta from GitHub.
+- [ ] What could not be run here (each package's `TESTED.md` lists it): every platform but Linux x86-64, older versions of the languages, the
+      browser page of the JavaScript package, Ctrl+C in MATLAB and Octave, the Stata commands in Stata, drawing with Plots.jl in Julia, DocFX,
+      phpDocumentor and ex_doc, PHP under a web server other than PHP's own.
+- [ ] Wrap the additions to the sampler of 2.3.0 (the engine saves them, model file code 30: a linear part and random intercepts, censored and ordinal
+      responses, heteroskedastic BART, Bayesian causal forests); the vignettes leave their subsections out with a sentence each. Stata does not
+      offer recurrent events or the competing risks' cumulative incidence.
+- [ ] Class labels in the model file of a binary classification model (multiclass files hold them since 2.3.0); until then every package lets
+      the user set them after loading.
+- [ ] An MLJ interface for Julia: its model types must live in the package itself, not in an extension.
+- [ ] What the bindings lack that R has, found while writing the vignettes (each vignette says where it leaves one out): the convergence
+      diagnostics beyond those of sigma^2 (number of leaves, f(x) at rows, Geweke); the least-squares estimate of sigma^2 that sets the prior
+      (`sig_sq_est` of the model summary); inclusion counted by trees for a fitted model (`count_splits(..., true)`); the split probabilities of
+      the sparse prior; `var_selection_by_permute_cv`; `linearity_test` (it needs the residuals of a linear model); replicate fits with their
+      seeds (`bartMachineArr`); and, in Ruby, JavaScript and MATLAB, `bart_shapiro_wilk()`, which only the plot title shows (3 decimals).
+      Each is a few lines in `bindings/` over what the engine has, then a wrapper per language.
+
 
 ## Not planned
 

@@ -1,0 +1,836 @@
+// The engine for browsers, compiled by Emscripten (scripts/build_wasm.sh): the functions of addon.cpp with the same arguments, for lib/api.js. They work on the
+// calling thread and return { value } or { error, code }, as C++ exceptions mean nothing to JavaScript. lib/wasm.js turns that into promises.
+#include "bart_option_names.hpp"
+#include "bart_plot.hpp"
+#include "bart_wrapper_models.hpp"
+
+#include <emscripten/bind.h>
+#include <emscripten/val.h>
+
+#include <memory>
+#include <optional>
+#include <type_traits>
+
+using emscripten::val;
+
+namespace {
+
+template <class T>
+std::vector<T> numbers_of(const val& v) {
+  return emscripten::convertJSArrayToNumberVector<T>(v);
+}
+
+// A copy in JavaScript's memory: the engine's moves when it grows
+template <class T>
+val copy_of(const std::vector<T>& x, const char* type) {
+  return val::global(type).new_(val(emscripten::typed_memory_view(x.size(), x.data())));
+}
+val array_of(const std::vector<double>& x) { return copy_of(x, "Float64Array"); }
+val array_of(const std::vector<int>& x) { return copy_of(x, "Int32Array"); }
+val array_of(const std::vector<std::string>& x) {
+  val out = val::array();
+  for (const std::string& s : x) {
+    out.call<void>("push", s);
+  }
+  return out;
+}
+
+struct Data {
+  bart::Table table;
+  std::vector<std::vector<double>> numbers;
+  std::vector<std::vector<std::int32_t>> codes;
+
+  Data(const val& columns, int num_rows) {
+    table.num_rows = num_rows;
+    const int p = columns["length"].as<int>();
+    for (int j = 0; j < p; j++) {
+      const val column = columns[j];
+      bart::Column to;
+      to.name = column[0].as<std::string>();
+      if (column["length"].as<int>() == 2) {
+        numbers.push_back(numbers_of<double>(column[1]));
+        to.numbers = numbers.back().data();
+      } else {
+        codes.push_back(numbers_of<std::int32_t>(column[1]));
+        to.codes = codes.back().data();
+        to.levels = emscripten::vecFromJSArray<std::string>(column[2]);
+      }
+      table.columns.push_back(std::move(to));
+    }
+  }
+};
+
+void set(const char* name, int& to, const val& v) {
+  const double value = v.as<double>();
+  if (!(value >= -2147483648.0 && value <= 2147483647.0) || value != static_cast<int>(value)) {
+    throw std::invalid_argument(std::string(name) + " must be an integer of 32 bits");
+  }
+  to = static_cast<int>(value);
+}
+void set(const char*, double& to, const val& v) { to = v.as<double>(); }
+void set(const char*, bool& to, const val& v) { to = v.as<bool>(); }
+
+bart::FitOptions options_of(const val& given, bool classification) {
+  bart::FitOptions o;
+  o.classification = classification;
+  const auto has = [&](const char* name) { return given.hasOwnProperty(name); };
+  for_each_simple_option(o, [&](const char* name, auto& to) {
+    if (has(name)) {
+      set(name, to, given[name]);
+    }
+  });
+  if (o.factor_orders < 0) {
+    throw std::invalid_argument("factor_orders must not be negative");
+  }
+  if (has("mh_prob_steps")) {
+    o.step_weights = numbers_of<double>(given["mh_prob_steps"]);
+  }
+  if (has("cov_prior_vec")) {
+    o.column_weights = numbers_of<double>(given["cov_prior_vec"]);
+  }
+  if (has("s_sq_y")) {
+    set_s_sq_y(o, given["s_sq_y"].as<std::string>());
+  }
+  if (has("sig_sq_est")) {
+    set_sig_sq_est(o, given["sig_sq_est"].as<double>());
+  }
+  if (has("seed")) {
+    set("seed", o.seed, given["seed"]);
+    o.has_seed = true;
+  }
+  if (has("interaction_constraints")) {
+    const val groups = given["interaction_constraints"];
+    const int n = groups["length"].as<int>();
+    for (int g = 0; g < n; g++) {
+      o.interaction_constraints.push_back(numbers_of<int>(groups[g]));
+    }
+  }
+  return o;
+}
+
+val default_options() {
+  bart::FitOptions o;
+  val out = val::object();
+  for_each_simple_option(o, [&](const char* name, const auto& value) { out.set(name, value); });
+  out.set("mh_prob_steps", array_of(o.step_weights));
+  out.set("s_sq_y", std::string("mse"));
+  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
+    out.set(name, val::null());
+  }
+  return out;
+}
+
+template <class F>
+val guarded(F f) {
+  val out = val::object();
+  const auto fail = [&](const char* message, const char* code) {
+    out.set("error", std::string(message));
+    out.set("code", std::string(code));
+  };
+  try {
+    out.set("value", f());
+  } catch (const bart::Interrupted&) {
+    fail("stopped", "INTERRUPTED");
+  } catch (const std::invalid_argument& e) {
+    fail(e.what(), "INVALID");
+  } catch (const std::exception& e) {
+    fail(e.what(), "FAILED");
+  }
+  return out;
+}
+
+bart::ShareDone report_to(const val& on_progress) {
+  if (on_progress.isNull() || on_progress.isUndefined()) {
+    return nullptr;
+  }
+  return [on_progress](double share) { return !on_progress(share).isFalse(); };  // lib/api.js catches what the user's function throws
+}
+
+class Model {
+ public:
+  explicit Model(bart::BartModel model) : m_(std::move(model)) {}
+
+  val info() const {
+    val out = val::object();
+    out.set("classification", m_.classification());
+    out.set("num_trees", m_.num_trees());
+    out.set("num_samples", m_.num_samples());
+    out.set("features", array_of(m_.features()));
+    val columns = val::array();
+    for (const bart::TrainingColumn& c : m_.columns()) {
+      val column = val::array();
+      column.call<void>("push", c.name);
+      column.call<void>("push", c.is_factor ? array_of(c.levels) : val::null());
+      columns.call<void>("push", column);
+    }
+    out.set("columns", columns);
+    return out;
+  }
+  // version: 2, compact trees, or 1, the layout of 2.2; { value } or { error }
+  val serialize(int version) const {
+    return guarded([&] { return copy_of(m_.serialize(version), "Uint8Array"); });
+  }
+  val sigsqs() const { return array_of(m_.sigsqs()); }
+  val split_counts() const {
+    std::vector<int> out(m_.features().size() * m_.num_samples());
+    m_.split_counts(out.data());
+    return array_of(out);
+  }
+  val interaction_counts() const {
+    std::vector<int> out(m_.features().size() * m_.features().size());
+    m_.interaction_counts(out.data());
+    return array_of(out);
+  }
+  val convergence() const {
+    const bart::Convergence c = m_.convergence();
+    return array_of(std::vector<double>{c.rhat, c.ess_bulk, c.ess_tail});
+  }
+  val predict(const val& table, int rows, int threads) const {
+    return fill(table, rows, rows, [&](const bart::Table& t, double* to) { m_.predict(t, threads, to); });
+  }
+  val posterior(const val& table, int rows, int threads) const {
+    return fill(table, rows, static_cast<std::size_t>(rows) * m_.num_samples(), [&](const bart::Table& t, double* to) { m_.posterior(t, threads, to); });
+  }
+  val credible_intervals(const val& table, int rows, int threads, double coverage) const {
+    return fill(table, rows, 2 * static_cast<std::size_t>(rows), [&](const bart::Table& t, double* to) { m_.credible_intervals(t, coverage, threads, to); });
+  }
+  val prediction_intervals(const val& table, int rows, int threads, double coverage, int draws) const {
+    return fill(table, rows, 2 * static_cast<std::size_t>(rows),
+                [&](const bart::Table& t, double* to) { m_.prediction_intervals(t, coverage, draws, threads, to); });
+  }
+  val tree_shapes() const {
+    std::vector<int> depths(static_cast<std::size_t>(m_.num_samples()) * m_.num_trees()), num_nodes(depths.size());
+    m_.tree_shapes(depths.data(), num_nodes.data());
+    val out = val::array();
+    out.call<void>("push", array_of(depths));
+    out.call<void>("push", array_of(num_nodes));
+    return out;
+  }
+  val record() const {
+    const std::size_t size = m_.num_iterations() == 0 ? 0 : static_cast<std::size_t>(m_.num_iterations() + 1) * m_.num_chains();
+    std::vector<double> sigsqs(m_.classification() ? 0 : size), acceptance(size);
+    if (!sigsqs.empty()) {
+      m_.sigsq_record(sigsqs.data());
+    }
+    if (!acceptance.empty()) {
+      m_.acceptance_record(acceptance.data());
+    }
+    val out = val::object();
+    out.set("num_iterations", m_.num_iterations());
+    out.set("num_chains", m_.num_chains());
+    out.set("num_burn_in", m_.num_burn_in());
+    out.set("thin", m_.thin());
+    out.set("sigsqs", array_of(sigsqs));
+    out.set("acceptance", array_of(acceptance));
+    return out;
+  }
+  const bart::BartModel& model() const { return m_; }
+  val partial_dependence(const val& table, int rows, int threads, int feature, const val& at) const {
+    const std::vector<double> values = numbers_of<double>(at);
+    return fill(table, rows, values.size() * m_.num_samples(),
+                [&](const bart::Table& t, double* to) { m_.partial_dependence(t, feature, values, threads, to); });
+  }
+
+ private:
+  template <class F>
+  static val fill(const val& table, int rows, std::size_t size, F f) {
+    return guarded([&] {
+      const Data data(table, rows);
+      std::vector<double> out(size);
+      f(data.table, out.data());
+      return array_of(out);
+    });
+  }
+  bart::BartModel m_;
+};
+
+struct Problem {
+  std::vector<double> y;
+  Data data;
+  bart::FitOptions options;
+  Problem(const val& table, const val& response, bool classification, const val& given)
+      : y(numbers_of<double>(response)), data(table, static_cast<int>(y.size())), options(options_of(given, classification)) {}
+};
+
+val fit(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress) {
+  return guarded([&] {
+    const Problem p(table, y, classification, given);
+    return val(std::make_shared<Model>(bart::BartModel::fit(p.data.table, p.y.data(), p.options, threads, report_to(on_progress))));
+  });
+}
+
+val deserialize(const val& given) {
+  return guarded([&] {
+    const std::vector<unsigned char> bytes = numbers_of<unsigned char>(given);
+    return val(std::make_shared<Model>(bart::BartModel::deserialize(bytes.data(), bytes.size())));
+  });
+}
+
+// ---- The models built on the existing fits (bart_wrapper_models.hpp). Results as an array of [name, Int32Array of dimensions, Float64Array].
+
+val results_of(const bart::Results& r) {
+  val out = val::array();
+  for (const bart::NamedArray& a : r) {
+    val entry = val::array();
+    entry.call<void>("push", a.name);
+    entry.call<void>("push", array_of(std::vector<int>(a.dim.begin(), a.dim.end())));
+    entry.call<void>("push", array_of(a.values));
+    out.call<void>("push", entry);
+  }
+  return out;
+}
+
+template <class O>
+O wrapper_options_of(const val& given, const val& wrapper) {
+  O o;
+  static_cast<bart::FitOptions&>(o) = options_of(given, false);
+  const auto take = [&](const char* name, auto& to) {
+    if (!wrapper.hasOwnProperty(name)) {
+      return;
+    }
+    using T = std::decay_t<decltype(to)>;
+    if constexpr (std::is_same_v<T, std::vector<double>>) {
+      to = numbers_of<double>(wrapper[name]);
+    } else if constexpr (std::is_same_v<T, std::string>) {
+      to = wrapper[name].as<std::string>();
+    } else {
+      set(name, to, wrapper[name]);
+    }
+  };
+  take("added_weights", o.added_weights);
+  take("coverage", o.coverage);
+  if constexpr (std::is_same_v<O, bart::CausalFitOptions>) {
+    take("binary", o.binary);
+    int propensity = static_cast<int>(o.propensity);
+    take("propensity", propensity);
+    o.propensity = static_cast<bart::Propensity>(propensity);
+    take("propensity_scores", o.propensity_scores);
+    take("overlap_chisq", o.overlap_chisq);
+    take("overlap_cut", o.overlap_cut);
+    take("exclude_flagged", o.exclude_flagged);
+    take("event_level", o.event_level);
+  }
+  if constexpr (std::is_same_v<O, bart::EventFitOptions>) {
+    take("num_time_points", o.num_time_points);
+  }
+  if constexpr (std::is_same_v<O, bart::HurdleFitOptions>) {
+    take("log_transform", o.log_transform);
+  }
+  return o;
+}
+
+val default_wrapper_options() {
+  const bart::CausalFitOptions c;
+  const bart::EventFitOptions e;
+  const bart::HurdleFitOptions h;
+  val out = val::object();
+  out.set("coverage", c.coverage);
+  out.set("added_weights", val::null());
+  out.set("binary", c.binary);
+  out.set("propensity", static_cast<int>(c.propensity));
+  out.set("propensity_scores", val::null());
+  out.set("overlap_chisq", c.overlap_chisq);
+  out.set("overlap_cut", c.overlap_cut);
+  out.set("exclude_flagged", c.exclude_flagged);
+  out.set("event_level", c.event_level);
+  out.set("num_time_points", e.num_time_points);
+  out.set("log_transform", h.log_transform);
+  return out;
+}
+
+struct Histories {
+  std::vector<std::int32_t> offsets;
+  std::vector<double> times, end_time;
+  bart::EventHistories view;
+  Histories(const val& o, const val& t, const val& e, int num_rows)
+      : offsets(numbers_of<std::int32_t>(o)), times(numbers_of<double>(t)), end_time(numbers_of<double>(e)) {
+    if (offsets.size() != static_cast<std::size_t>(num_rows) + 1 || end_time.size() != static_cast<std::size_t>(num_rows) ||
+        offsets.back() != static_cast<std::int32_t>(times.size())) {
+      throw std::invalid_argument("the histories must have one subject per row of the data");
+    }
+    view.offsets = offsets.data();
+    view.event_times = times.data();
+    view.end_time = end_time.data();
+  }
+};
+
+class Wrapper {
+ public:
+  explicit Wrapper(bart::WrapperModel model) : m_(std::move(model)) {}
+
+  val info() const {
+    val out = val::object();
+    out.set("kind", m_.kind());
+    out.set("kind_name", bart::kind_name(m_.kind()));
+    out.set("features", array_of(m_.features()));
+    out.set("use_missing_data", m_.use_missing_data());
+    out.set("event_level", m_.event_level());
+    const std::vector<std::string> roles = m_.roles();
+    out.set("roles", array_of(roles));
+    std::vector<int> trees;
+    for (const std::string& role : roles) {
+      trees.push_back(m_.num_trees(role));
+    }
+    out.set("num_trees", array_of(trees));
+    out.set("num_samples", m_.num_samples());
+    val columns = val::array();
+    for (const bart::TrainingColumn& c : m_.columns()) {
+      val column = val::array();
+      column.call<void>("push", c.name);
+      column.call<void>("push", c.is_factor ? array_of(c.levels) : val::null());
+      columns.call<void>("push", column);
+    }
+    out.set("columns", columns);
+    return out;
+  }
+  val serialize() const { return copy_of(m_.serialize(), "Uint8Array"); }
+  val summary() const { return results_of(m_.summary()); }
+  val fit_results() const { return results_of(m_.fit_results()); }
+  val causal_effects(const val& table, int rows, int threads, const val& scores, double coverage) const {
+    return guarded([&] {
+      const Data data(table, rows);
+      std::vector<double> given;
+      const bool has = !scores.isNull() && !scores.isUndefined();
+      if (has) {
+        given = numbers_of<double>(scores);
+        if (given.size() != static_cast<std::size_t>(rows)) {
+          throw std::invalid_argument("there must be one propensity score per row");
+        }
+      }
+      return results_of(m_.causal_effects(data.table, has ? given.data() : nullptr, coverage, threads));
+    });
+  }
+  val event_curves(const val& table, int rows, int threads, double horizon, double coverage) const {
+    return guarded([&] {
+      const Data data(table, rows);
+      return results_of(m_.event_curves(data.table, horizon, coverage, threads));
+    });
+  }
+  val hazard_ratio(const val& table_1, int rows_1, const val& table_0, int rows_0, int threads, int event, double coverage) const {
+    return guarded([&] {
+      const Data one(table_1, rows_1), zero(table_0, rows_0);
+      return results_of(m_.hazard_ratio(one.table, zero.table, event, coverage, threads));
+    });
+  }
+  val recurrent(const val& table, int rows, int threads, const val& offsets, const val& times, const val& end_time, double coverage) const {
+    return guarded([&] {
+      const Data data(table, rows);
+      const Histories h(offsets, times, end_time, rows);
+      return results_of(m_.recurrent(data.table, h.view, coverage, threads));
+    });
+  }
+  val hurdle(const val& table, int rows, int threads, double coverage, const val& seed, bool keep_draws) const {
+    return guarded([&] {
+      const Data data(table, rows);
+      std::int32_t s = 0;
+      const bool has = !seed.isNull() && !seed.isUndefined();
+      if (has) {
+        set("seed", s, seed);
+      }
+      return results_of(m_.hurdle(data.table, coverage, has ? &s : nullptr, keep_draws, threads));
+    });
+  }
+
+ private:
+  bart::WrapperModel m_;
+};
+
+val fit_causal(const val& table, int rows, const val& treatment, const val& y, const val& given, const val& wrapper, int threads, const val& on_progress) {
+  return guarded([&] {
+    const Data data(table, rows);
+    const std::vector<double> z = numbers_of<double>(treatment), response = numbers_of<double>(y);
+    if (z.size() != static_cast<std::size_t>(rows) || response.size() != static_cast<std::size_t>(rows)) {
+      throw std::invalid_argument("treatment and y must have an element per row of the data");
+    }
+    const auto o = wrapper_options_of<bart::CausalFitOptions>(given, wrapper);
+    return val(std::make_shared<Wrapper>(bart::WrapperModel::fit_causal(data.table, z.data(), response.data(), o, threads, report_to(on_progress))));
+  });
+}
+
+val fit_events(const val& table, int rows, const val& time, const val& event, const val& given, const val& wrapper, int threads, const val& on_progress) {
+  return guarded([&] {
+    const Data data(table, rows);
+    const std::vector<double> t = numbers_of<double>(time);
+    const std::vector<std::int32_t> e = numbers_of<std::int32_t>(event);
+    if (t.size() != static_cast<std::size_t>(rows) || e.size() != static_cast<std::size_t>(rows)) {
+      throw std::invalid_argument("time and event must have an element per row of the data");
+    }
+    const auto o = wrapper_options_of<bart::EventFitOptions>(given, wrapper);
+    return val(std::make_shared<Wrapper>(bart::WrapperModel::fit_events(data.table, t.data(), e.data(), o, threads, report_to(on_progress))));
+  });
+}
+
+val fit_recurrent(const val& table, int rows, const val& offsets, const val& times, const val& end_time, const val& given, const val& wrapper, int threads,
+                  const val& on_progress) {
+  return guarded([&] {
+    const Data data(table, rows);
+    const Histories h(offsets, times, end_time, rows);
+    const auto o = wrapper_options_of<bart::EventFitOptions>(given, wrapper);
+    return val(std::make_shared<Wrapper>(bart::WrapperModel::fit_recurrent(data.table, h.view, o, threads, report_to(on_progress))));
+  });
+}
+
+val fit_hurdle(const val& table, int rows, const val& y, const val& given, const val& wrapper, int threads, const val& on_progress) {
+  return guarded([&] {
+    const Data data(table, rows);
+    const std::vector<double> response = numbers_of<double>(y);
+    if (response.size() != static_cast<std::size_t>(rows)) {
+      throw std::invalid_argument("y must have an element per row of the data");
+    }
+    const auto o = wrapper_options_of<bart::HurdleFitOptions>(given, wrapper);
+    return val(std::make_shared<Wrapper>(bart::WrapperModel::fit_hurdle(data.table, response.data(), o, threads, report_to(on_progress))));
+  });
+}
+
+val deserialize_wrapper(const val& given) {
+  return guarded([&] {
+    const std::vector<unsigned char> bytes = numbers_of<unsigned char>(given);
+    return val(std::make_shared<Wrapper>(bart::WrapperModel::deserialize(bytes.data(), bytes.size())));
+  });
+}
+
+val kind_of(const val& given) {
+  return guarded([&] {
+    const std::vector<unsigned char> bytes = numbers_of<unsigned char>(given);
+    return val(bart::model_kind_of(bytes.data(), bytes.size()));
+  });
+}
+
+// ---- Multiclass classification (bart::Multiclass)
+
+bart::MulticlassFitOptions multiclass_options_of(const val& given, const val& m) {
+  bart::MulticlassFitOptions o;
+  static_cast<bart::FitOptions&>(o) = options_of(given, false);
+  const auto has = [&](const char* name) { return m.hasOwnProperty(name); };
+  if (has("method")) {
+    int method = 0;
+    set("method", method, m["method"]);
+    o.method = static_cast<bart::MulticlassType>(method);
+  }
+  if (has("class_order")) o.class_order = numbers_of<int>(m["class_order"]);
+  if (has("reference_class")) set("reference_class", o.reference_class, m["reference_class"]);
+  if (has("gamma_variance")) set("gamma_variance", o.gamma_variance, m["gamma_variance"]);
+  if (has("phi_df")) set("phi_df", o.phi_df, m["phi_df"]);
+  if (has("phi_scale")) set("phi_scale", o.phi_scale, m["phi_scale"]);
+  if (has("num_mc")) set("num_mc", o.num_mc, m["num_mc"]);
+  return o;
+}
+
+class MulticlassModel {
+ public:
+  explicit MulticlassModel(bart::Multiclass model) : m_(std::move(model)) {}
+  val info() const {
+    val out = val::object();
+    out.set("kind", m_.kind());
+    out.set("kind_name", bart::kind_name(m_.kind()));
+    out.set("method", static_cast<int>(m_.method()));
+    out.set("class_labels", array_of(m_.class_labels()));
+    out.set("num_classes", m_.num_classes());
+    out.set("num_samples", m_.num_samples());
+    out.set("num_trees", m_.num_trees());
+    out.set("features", array_of(m_.features()));
+    out.set("class_order", array_of(m_.class_order()));
+    out.set("reference_class", m_.reference_class());
+    val columns = val::array();
+    for (const bart::TrainingColumn& c : m_.columns()) {
+      val column = val::array();
+      column.call<void>("push", c.name);
+      column.call<void>("push", c.is_factor ? array_of(c.levels) : val::null());
+      columns.call<void>("push", column);
+    }
+    out.set("columns", columns);
+    return out;
+  }
+  val serialize() const { return copy_of(m_.serialize(), "Uint8Array"); }
+  val fit_results() const { return results_of(m_.fit_results()); }
+  val covariances() const { return array_of(m_.covariances()); }
+  val probabilities(const val& table, int rows, int threads, bool with_draws) const {
+    return guarded([&] {
+      const Data data(table, rows);
+      std::vector<double> mean(static_cast<std::size_t>(rows) * m_.num_classes()), draws(with_draws ? mean.size() * m_.num_samples() : 0);
+      m_.probabilities(data.table, threads, mean.data(), with_draws ? draws.data() : nullptr);
+      val out = val::array();
+      out.call<void>("push", array_of(mean));
+      out.call<void>("push", with_draws ? array_of(draws) : val::null());
+      return out;
+    });
+  }
+  val credible_intervals(const val& table, int rows, int threads, double coverage) const {
+    return guarded([&] {
+      const Data data(table, rows);
+      std::vector<double> out(static_cast<std::size_t>(rows) * 2 * m_.num_classes());
+      m_.credible_intervals(data.table, coverage, threads, out.data());
+      return array_of(out);
+    });
+  }
+
+ private:
+  bart::Multiclass m_;
+};
+
+val fit_multiclass(const val& table, int rows, const val& y, const val& labels, const val& given, const val& multiclass, int threads,
+                   const val& on_progress) {
+  return guarded([&] {
+    const Data data(table, rows);
+    const std::vector<std::int32_t> codes = numbers_of<std::int32_t>(y);
+    if (codes.size() != static_cast<std::size_t>(rows)) {
+      throw std::invalid_argument("y must have an element per row of the data");
+    }
+    const auto o = multiclass_options_of(given, multiclass);
+    return val(std::make_shared<MulticlassModel>(
+        bart::Multiclass::fit(data.table, codes.data(), emscripten::vecFromJSArray<std::string>(labels), o, threads, report_to(on_progress))));
+  });
+}
+
+val deserialize_multiclass(const val& given) {
+  return guarded([&] {
+    const std::vector<unsigned char> bytes = numbers_of<unsigned char>(given);
+    return val(std::make_shared<MulticlassModel>(bart::Multiclass::deserialize(bytes.data(), bytes.size())));
+  });
+}
+
+val multiclass_errors(const val& y, const val& prob, int num_classes) {
+  return guarded([&] {
+    const std::vector<std::int32_t> codes = numbers_of<std::int32_t>(y);
+    const std::vector<double> p = numbers_of<double>(prob);
+    if (p.size() != codes.size() * static_cast<std::size_t>(num_classes)) {
+      throw std::invalid_argument("the probabilities must have a row per element of y and a column per class");
+    }
+    return results_of(bart::Multiclass::errors(codes.data(), p.data(), static_cast<int>(codes.size()), num_classes));
+  });
+}
+
+val cross_validate(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, const val& points,
+                   int num_points, const val& fold, int num_folds) {
+  return guarded([&] {
+    const Problem p(table, y, classification, given);
+    bart::Grid grid;
+    grid.num_points = num_points;
+    const auto has = [&](const char* name) { return points.hasOwnProperty(name); };
+    if (has("k")) grid.k = numbers_of<double>(points["k"]);
+    if (has("q")) grid.q = numbers_of<double>(points["q"]);
+    if (has("nu")) grid.nu = numbers_of<double>(points["nu"]);
+    if (has("alpha")) grid.alpha = numbers_of<double>(points["alpha"]);
+    if (has("num_trees")) grid.num_trees = numbers_of<int>(points["num_trees"]);
+    return array_of(bart::cross_validate(p.data.table, p.y.data(), p.options, grid, numbers_of<int>(fold), num_folds, threads, report_to(on_progress)));
+  });
+}
+
+val permutation_test(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, const val& columns,
+                     int num_permutations) {
+  return guarded([&] {
+    const Problem p(table, y, classification, given);
+    const bart::PermutationTest t =
+        bart::permutation_test(p.data.table, p.y.data(), p.options, numbers_of<int>(columns), num_permutations, threads, report_to(on_progress));
+    val out = val::object();
+    out.set("fit", t.fit);
+    out.set("permuted_fits", array_of(t.permuted_fits));
+    out.set("p_value", t.p_value);
+    return out;
+  });
+}
+
+val select_variables(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, int average,
+                     int permutations, int trees, double alpha) {
+  return guarded([&] {
+    const Problem p(table, y, classification, given);
+    const bart::SelectedVariables s =
+        bart::select_variables(p.data.table, p.y.data(), p.options, average, permutations, trees, alpha, threads, report_to(on_progress));
+    val out = val::object(), chosen = val::array();
+    out.set("features", array_of(s.features));
+    out.set("inclusion", array_of(s.inclusion));
+    for (const std::vector<int>& rule : s.chosen) {
+      chosen.call<void>("push", array_of(rule));
+    }
+    out.set("chosen", chosen);
+    out.set("local_cutoff", array_of(s.local_cutoff));
+    out.set("global_max_cutoff", s.global_max_cutoff);
+    out.set("global_se_cutoff", array_of(s.global_se_cutoff));
+    return out;
+  });
+}
+
+val replicate_inclusion(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, int models,
+                        bool count_trees) {
+  return guarded([&] {
+    const Problem p(table, y, classification, given);
+    val out = val::object();
+    out.set("shares", array_of(bart::replicate_inclusion(p.data.table, p.y.data(), p.options, models, count_trees, threads, report_to(on_progress))));
+    out.set("features", array_of(bart::features_of(p.data.table, p.options)));
+    return out;
+  });
+}
+
+val replicate_interactions(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, int models) {
+  return guarded([&] {
+    const Problem p(table, y, classification, given);
+    const bart::Interactions counts = bart::replicate_interactions(p.data.table, p.y.data(), p.options, models, threads, report_to(on_progress));
+    val out = val::object();
+    out.set("features", array_of(bart::features_of(p.data.table, p.options)));
+    out.set("mean", array_of(counts.mean));
+    out.set("sd", array_of(counts.sd));
+    return out;
+  });
+}
+
+val rmse_by_num_trees(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, const val& sizes,
+                      int replicates, bool in_sample, double held_out) {
+  return guarded([&] {
+    const Problem p(table, y, classification, given);
+    return array_of(
+        bart::rmse_by_num_trees(p.data.table, p.y.data(), p.options, numbers_of<int>(sizes), replicates, in_sample, held_out, threads, report_to(on_progress)));
+  });
+}
+
+// A plot of the R package
+class Figure {
+ public:
+  explicit Figure(bart::plot::Figure figure) : f_(std::move(figure)) {}
+  std::string json() const { return f_.to_json(); }
+  val render(int width, int height, double scale) const {
+    return guarded([&] { return copy_of(f_.render(width, height, scale), "Uint8ClampedArray"); });
+  }
+  val png(int width, int height, double scale) const {
+    return guarded([&] { return copy_of(f_.png(width, height, scale), "Uint8Array"); });
+  }
+
+ private:
+  bart::plot::Figure f_;
+};
+
+// figure(kind, a): a figure from what the object a holds
+val figure(const std::string& kind, const val& a) {
+  return guarded([&] {
+    const auto numbers = [&](const char* name) { return numbers_of<double>(a[name]); };
+    const auto integers = [&](const char* name) { return numbers_of<int>(a[name]); };
+    const auto whole = [&](const char* name) { return a[name].as<int>(); };
+    const auto real = [&](const char* name) { return a[name].as<double>(); };
+    const auto flag = [&](const char* name) { return a[name].as<bool>(); };
+    const auto text = [&](const char* name) { return a[name].as<std::string>(); };
+    const auto texts = [&](const char* name) { return emscripten::vecFromJSArray<std::string>(a[name]); };
+    const auto model = [&]() -> const bart::BartModel& { return a["model"].as<std::shared_ptr<Model>>()->model(); };
+    namespace plot = bart::plot;
+    plot::Figure f;
+    if (kind == "residuals_qq") {
+      f = plot::residuals_qq(numbers("residuals"));
+    } else if (kind == "residuals_vs") {
+      f = plot::residuals_vs(numbers("x"), numbers("residuals"), flag("x_is_fitted"));
+    } else if (kind == "sigsq_trace") {
+      f = plot::sigsq_trace(model());
+    } else if (kind == "acceptance") {
+      f = plot::acceptance(model());
+    } else if (kind == "tree_num_nodes") {
+      f = plot::tree_num_nodes(model());
+    } else if (kind == "tree_depths") {
+      f = plot::tree_depths(model());
+    } else if (kind == "y_vs_yhat") {
+      f = plot::y_vs_yhat(numbers("y"), numbers("y_hat"), numbers("lower"), numbers("upper"), whole("intervals"), real("conf_level"), flag("in_sample"));
+    } else if (kind == "sigsq_histogram") {
+      f = plot::sigsq_histogram(model(), real("conf_level"), flag("sigma"));
+    } else if (kind == "var_importance") {
+      f = plot::var_importance(texts("features"), numbers("mean"), numbers("sd"), whole("num_replicates"), whole("num_plot"));
+    } else if (kind == "interactions") {
+      f = plot::interactions(texts("features"), bart::Interactions{numbers("mean"), numbers("sd")}, whole("num_replicates"), whole("num_plot"));
+    } else if (kind == "partial_dependence") {
+      f = plot::partial_dependence(numbers("values"), numbers("averages"), whole("num_samples"), real("conf_level"), text("feature"), flag("classification"));
+    } else if (kind == "rmse_by_num_trees") {
+      f = plot::rmse_by_num_trees(integers("num_trees"), numbers("rmses"), whole("num_replicates"), flag("in_sample"));
+    } else if (kind == "permutation_test") {
+      bart::PermutationTest test;
+      test.fit = real("fit");
+      test.permuted_fits = numbers("permuted_fits");
+      test.p_value = real("p_value");
+      f = plot::permutation_test(test, flag("classification"), whole("num_rows"), text("title"));
+    } else if (kind == "variable_selection") {
+      bart::SelectedVariables s;
+      s.features = texts("features");
+      s.inclusion = numbers("inclusion");
+      s.chosen[0] = integers("local");
+      s.chosen[1] = integers("global_max");
+      s.chosen[2] = integers("global_se");
+      s.local_cutoff = numbers("local_cutoff");
+      s.global_max_cutoff = real("global_max_cutoff");
+      s.global_se_cutoff = numbers("global_se_cutoff");
+      f = plot::variable_selection(s, whole("num_plot"));
+    } else {
+      throw std::invalid_argument("there is no figure " + kind);
+    }
+    return val(std::make_shared<Figure>(std::move(f)));
+  });
+}
+
+val png_of(const val& given, int width, int height) {
+  return guarded([&] {
+    const std::vector<unsigned char> pixels = numbers_of<unsigned char>(given);
+    if (width < 1 || height < 1 || pixels.size() != static_cast<std::size_t>(width) * height * 4) {
+      throw std::invalid_argument("the pixels must be 4 bytes for each of width x height");
+    }
+    return copy_of(bart::plot::png_of(pixels.data(), width, height), "Uint8Array");
+  });
+}
+
+}  // namespace
+
+EMSCRIPTEN_BINDINGS(bartmachine) {
+  emscripten::class_<Model>("Model")
+      .smart_ptr<std::shared_ptr<Model>>("ModelPointer")
+      .function("info", &Model::info)
+      .function("serialize", &Model::serialize)
+      .function("sigsqs", &Model::sigsqs)
+      .function("split_counts", &Model::split_counts)
+      .function("interaction_counts", &Model::interaction_counts)
+      .function("convergence", &Model::convergence)
+      .function("predict", &Model::predict)
+      .function("posterior", &Model::posterior)
+      .function("credible_intervals", &Model::credible_intervals)
+      .function("prediction_intervals", &Model::prediction_intervals)
+      .function("partial_dependence", &Model::partial_dependence)
+      .function("tree_shapes", &Model::tree_shapes)
+      .function("record", &Model::record);
+  emscripten::class_<Figure>("Figure")
+      .smart_ptr<std::shared_ptr<Figure>>("FigurePointer")
+      .function("json", &Figure::json)
+      .function("render", &Figure::render)
+      .function("png", &Figure::png);
+  emscripten::function("replicate_inclusion", &replicate_inclusion);
+  emscripten::function("replicate_interactions", &replicate_interactions);
+  emscripten::function("rmse_by_num_trees", &rmse_by_num_trees);
+  emscripten::function("figure", &figure);
+  emscripten::function("png_of", &png_of);
+  emscripten::constant("engine_version", std::string(BART_VERSION));
+  emscripten::function("default_options", &default_options);
+  emscripten::function("fit", &fit);
+  emscripten::function("deserialize", &deserialize);
+  emscripten::function("cross_validate", &cross_validate);
+  emscripten::function("permutation_test", &permutation_test);
+  emscripten::function("select_variables", &select_variables);
+  emscripten::class_<Wrapper>("Wrapper")
+      .smart_ptr<std::shared_ptr<Wrapper>>("WrapperPointer")
+      .function("info", &Wrapper::info)
+      .function("serialize", &Wrapper::serialize)
+      .function("summary", &Wrapper::summary)
+      .function("fit_results", &Wrapper::fit_results)
+      .function("causal_effects", &Wrapper::causal_effects)
+      .function("event_curves", &Wrapper::event_curves)
+      .function("hazard_ratio", &Wrapper::hazard_ratio)
+      .function("recurrent", &Wrapper::recurrent)
+      .function("hurdle", &Wrapper::hurdle);
+  emscripten::function("default_wrapper_options", &default_wrapper_options);
+  emscripten::function("fit_causal", &fit_causal);
+  emscripten::function("fit_events", &fit_events);
+  emscripten::function("fit_recurrent", &fit_recurrent);
+  emscripten::function("fit_hurdle", &fit_hurdle);
+  emscripten::function("deserialize_wrapper", &deserialize_wrapper);
+  emscripten::function("kind_of", &kind_of);
+  emscripten::class_<MulticlassModel>("Multiclass")
+      .smart_ptr<std::shared_ptr<MulticlassModel>>("MulticlassPointer")
+      .function("info", &MulticlassModel::info)
+      .function("serialize", &MulticlassModel::serialize)
+      .function("fit_results", &MulticlassModel::fit_results)
+      .function("covariances", &MulticlassModel::covariances)
+      .function("probabilities", &MulticlassModel::probabilities)
+      .function("credible_intervals", &MulticlassModel::credible_intervals);
+  emscripten::function("fit_multiclass", &fit_multiclass);
+  emscripten::function("deserialize_multiclass", &deserialize_multiclass);
+  emscripten::function("multiclass_errors", &multiclass_errors);
+}

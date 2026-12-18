@@ -1,4 +1,4 @@
-# The bartMachine export format, version 1
+# The bartMachine export format, versions 1 and 2
 
 `bart_machine_export(bart_machine, file)` (bartMachine 1.4.5 and later) writes a fitted model to a file that
 `bart_machine_import(file)` (bartMachine >= 2.0) reads to predict and summarise without refitting. This is also how models move
@@ -20,7 +20,7 @@ an acceptable trade-off for a format meant to move models from one bartMachine v
 
 ## Versioning
 
-`format_version` is an integer, now `1L`. A reader must refuse a version it does not know. The version is bumped for any
+`format_version` is an integer, `1L`, or `2L` for the models of "Version 2" below. A reader must refuse a version it does not know. The version is bumped for any
 change that a version-1 reader would misread (a renamed or removed component, a changed meaning or encoding). New
 components that a reader can ignore do not need a bump, so readers must ignore components they do not know.
 
@@ -50,7 +50,7 @@ components that a reader can ignore do not need a bump, so readers must ignore c
 
 | Field | Type | Content |
 |---|---|---|
-| `pred_type` | character | `"regression"` or `"classification"` (binary) |
+| `pred_type` | character | `"regression"` or `"classification"` (binary); in version 2 also `"ordinal"` or `"multiclass"` |
 | `n` | integer | Number of training rows |
 | `p` | integer | Number of columns of the model matrix (the columns the trees split on) |
 | `num_trees` | integer | Trees per posterior sample |
@@ -152,6 +152,12 @@ samples are in the pooled chain order: the kept samples of chain 1, then those o
 Within a tree the nodes are in breadth-first order: the root is at position 0, and the two children of a split node are
 next to each other (left, then right). A reader should follow `left_child` / `right_child` rather than rely on the order.
 
+`trees$leaf_y_avg` (optional, since 2.3.0; double, one per leaf in node order, tree after tree) holds the average response, on the
+transformed scale, of the training records in each leaf, for models built with `keep_leaf_y_avg = TRUE` or by bartMachine 2.0 to 2.2.
+It does not change predictions, so a reader may ignore it; `bart_machine_import()` restores it (`extract_raw_node_data()` then gives
+`y_avg` and `posterior_mean`). It is part of `trees`, not one of the optional components of version 2, so a file of either version may
+have it. The engine's binary model file (`model_file_format.md`) never holds it.
+
 **Evaluating a tree** at a row `x` of the model matrix: start at the root; at a split node, let `v = x[split_attribute]`
 (0-based); if `v` is missing (`NA` / `NaN`), go to the right child if `missing_right` and to the left child otherwise; else
 go left if `v <= split_value` and right otherwise; stop at a leaf and return its `leaf_value`.
@@ -186,6 +192,87 @@ number of cuts of the uniform split point grid, `NULL` if the split values were 
 how the trees were sampled, not how they predict),
 `sample_k` (whether `k` was sampled; it was then only the start of the chains), `num_warm_start`, `sparse`, `factor_orders`, `mem_cache_for_speed`, `flush_indices_to_save_RAM`, `serialize`, `run_in_sample`, `debug_log`, `verbose`, `num_cores`,
 `time_to_build_secs`. Fields a model did not have (models built by older releases) are absent.
+
+## Version 2: version 1 with one optional component (2.3.0)
+
+Version 2 has every component of version 1 and exactly one more, which says what kind of model it is: `additions` (a model with
+additions to the sampler) or `multiclass` (a multiclass model). A reader dispatches on which of the two is present, and refuses a file
+that has both or neither (and any component it needs but does not know). Regression and binary models without additions are still
+written as version 1, with the same bytes as before.
+
+### Component `additions`: models with additions to the sampler
+
+A model built with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic = TRUE` or an ordered factor
+with three or more levels (an ordinal model, `model$pred_type == "ordinal"`) is written with `format_version` `2L`; every other
+model is still written as version 1, with the same bytes as before. A version-1 reader refuses version 2, as it would predict such a
+model wrongly. Version 2 has every component of version 1 and one more, `additions`:
+
+| Field | Type | Content |
+|---|---|---|
+| `description` | list | `ordinal`, `heteroskedastic`, `censored` (logical; `censored` since 2.3.0, absent in older files), `num_variance_trees`, `linear$names` (the training columns of the linear part, numeric, also columns of the model matrix), `group$name` and `group$levels` (the column of the random intercepts, which is not a column of the model matrix, and its levels in the order of the codes) |
+| `fit` | list | The engine's `bart::AugmentedFit` (`src/bart_augment.h`): `num_samples`, `num_linear`, `linear_center`, `linear_scale`, `num_groups`, `num_levels`, `heteroskedastic`, `variance_base`, `has_effect_forest`, `draws`, `kept_sigsqs` |
+| `second_trees` | list or absent | The variance forest: `num_trees`, `tree_start` and `nodes` as in "Trees" |
+
+`fit$draws` holds, for each kept sample in tree order, `draws_per_sample = num_linear + (num_groups > 0 ? num_groups + 1 : 0) + (num_levels > 0 ? num_levels - 1 : 0)` numbers, on the
+transformed (or, for ordinal models, the probit) scale: the coefficients beta of the standardized linear covariates, then the random
+intercepts of the groups and their variance tau^2, then the cutpoints c_1 = 0, ..., c_(K-1).
+
+**Posterior draw** of sample `g` at a row with linear covariates `x_lin` and group code `h` (0-based in `group$levels`; -1 for a level
+not in them): `eta = sum of the trees + sum_j (x_lin[j] - linear_center[j]) / linear_scale[j] * beta[j] + (h >= 0 ? b[h] : 0)`; a
+regression maps `eta` as in "Response"; an ordinal model gives the class probabilities `Phi(c_k - eta) - Phi(c_(k-1) - eta)` with
+`c_0 = -Inf`, `c_K = Inf` (the levels are `response$y_levels`, in their order). The **noise variance** of a draw on the scale of `y`
+is `kept_sigsqs[g]`, or with `heteroskedastic` `variance_base * exp(sum of the variance trees of sample g) * (y_max - y_min)^2`, plus
+`tau^2 (y_max - y_min)^2` for a new group. Censoring changes only how the model was fit (`bart_machine_aft_survival()` reads
+`censored`).
+
+**Bayesian causal forests** (`bart_machine_bcf`, 2.3.0) are version 2 with `additions` too: the model (`trees`, `samples`,
+`features`) is the mu forest, a regression whose last model-matrix column is `propensity` (a numeric training column); `additions` has
+`description` (`bcf = TRUE`, `num_effect_trees`, `num_units`, `num_treated`), `fit` (with `has_effect_forest = TRUE`), `second_trees` (the
+effect forest), `ate_draws` (the draws of the mean effect over the training rows) and `propensity_model` (the export, version 1, of the
+probit model of the treatment, absent if the propensities were given). The **treatment effect** of sample `g` at a row (with its
+propensity) is the sum of the effect trees of sample `g` times `y_max - y_min`.
+
+The engine implements this as `bart::augmented_posterior` and `bart::treatment_effects`; `inst/export/reference_predictor.R` implements
+the posterior draws (`bart_export_posterior`), the class probabilities of ordinal models (`bart_export_ordinal_probs`) and the treatment
+effects of Bayesian causal forests (`bart_export_bcf_effects`).
+
+### Component `multiclass`: multiclass models
+
+A model of an unordered factor response with more than two levels (`?bartMachine_multiclass`, engine `src/bart_multiclass.h`) has
+`model$pred_type == "multiclass"`, `response$y_levels` the K class labels in their order, and:
+
+| Field | Type | Content |
+|---|---|---|
+| `method` | character | `"sequential"`, `"probit_independent"` or `"probit"` |
+| `class_labels` | character | the K class labels, in their order (as `response$y_levels`) |
+| `forest_class` | character | the label of the class of each forest, in the order of `forests` |
+| `last_class` | character or absent | sequential: the class left to the end; probit: the reference class (utility 0); absent for probit_independent |
+| `class_order` | character or absent | sequential: all K labels in the order of the binary models |
+| `reference_class` | character or absent | probit: the reference class |
+| `probit_num_mc` | integer | the number of normal vectors with which bartMachine simulates the probabilities of the probit |
+| `forests` | list | one element per forest, each with the `tree_start` and `nodes` of "Trees" |
+| `covariances` | array or absent | probit: (K - 1) x (K - 1) x `num_samples`, the covariance of the utilities of every kept sample, in the order of `forests` (its [1, 1] is 1) |
+
+The components of version 1 (`features`, `missing_data`, `samples` with `sigsq` `NA`, `settings`) describe the one model matrix that
+all forests split on; `trees` holds the first forest again, so that the components of version 1 stay complete. `in_sample` holds
+`p_hat_train` (n x K, a column per label), `y_hat_train`, `confusion_matrix` ((K + 1) x (K + 1)) and `misclassification_error`.
+
+**Sequential** (K - 1 forests): forest k is a binary probit model; its draw g at a row is q_k = pnorm(sum of its trees), the
+probability of class `forest_class[k]` among the classes not yet split off. The draw of the class probabilities combines draw g of
+every forest: P(forest_class[k]) = q_k prod_{j < k} (1 - q_j), and P(last_class) = prod_{j < K} (1 - q_j).
+
+**Multinomial probit**: forest d is the utility of class `forest_class[d]`; its draw at a row is the sum of its trees, on no other scale.
+
+- `"probit_independent"` (K forests): independent utilities W_k ~ N(G_k(x), 1); P(class k) is the integral over u of
+  dnorm(u - G_k) prod_{j != k} pnorm(u - G_j). bartMachine integrates it with the trapezoid rule (step 0.2 on
+  [max G - 9, max G + 9]) and divides the K results by their sum.
+- `"probit"` (K - 1 forests): W = G(x) + e, e ~ N(0, covariance of the sample), and the utility of `last_class` is 0. P(class k) is
+  the probability that the largest utility is that of k. bartMachine simulates it with `probit_num_mc` normal vectors (antithetic
+  pairs) that are fixed for each posterior sample (drawn from a seed derived from the sample's number), so draws computed elsewhere
+  agree with its own to within that simulation error.
+
+The posterior means are the means of these draws. `inst/export/reference_predictor.R` implements all three
+(`bart_export_multiclass_posterior`). The engine's binary model file holds multiclass models as kinds 20-22 (`model_file_format.md`).
 
 ## What the file does not hold
 

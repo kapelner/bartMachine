@@ -76,6 +76,11 @@ err, p = tool("predict", model_id=cfit["model_id"], data=classification[:3])
 check(not err and all(0 <= q["prediction"] <= 1 for q in p["predictions"]), "predict probabilities")
 err, p = tool("predict", model_id=cfit["model_id"], data=classification[:3], type="class")
 check(not err and all(q["prediction"] in ("yes", "no") for q in p["predictions"]), "predict classes")
+three = [{"x1": r["x1"], "x2": r["x2"], "kind": ("low", "mid", "high")[min(2, int(3 * r["x1"]))]} for r in rows]
+err, mfit = tool("fit_model", data=three, response="kind", num_trees=10, num_burn_in=50, num_samples=200)
+check(not err and mfit["task"] == "multiclass" and sorted(mfit["classes"]) == ["high", "low", "mid"], "fit_model multiclass")
+err, p = tool("predict", model_id=mfit["model_id"], data=three[:3])
+check(not err and all(abs(sum(q.values()) - 1) < 1e-6 for q in p["predictions"]), "predict multiclass probabilities")  # 8 digits in the JSON
 err, cv = tool("cross_validate", data=regression, response="y", k_folds=2, num_trees=10)
 check(not err and cv["rmse"] > 0, "cross_validate")
 err, msg = tool("predict", model_id="nope", data=regression[:1])
@@ -85,6 +90,6 @@ check(err and "x2" in msg, "missing predictor columns are named")
 err, msg = tool("fit_model", data=regression, response="nope")
 check(err and "nope" in msg, "an unknown response is named")
 ms = tool("list_models")[1]
-check(len(ms) == 3, "list_models")
+check(len(ms) == 4, "list_models")  # regression, its reload, classification, multiclass
 proc.stdin.close(); proc.wait(timeout=30)
 print("RESULT mcp-test ok")

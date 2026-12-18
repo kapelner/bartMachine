@@ -3,7 +3,12 @@
 #' @description
 #' Builds a BART model for regression or classification.
 #' @param X Data frame of predictors. Factors are automatically converted to dummies internally.
-#' @param y Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
+#' @param y Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built,
+#'   and with more than two levels a multiclass model (see \code{multiclass_method}; an ordered factor with more than two levels gives an ordinal model instead).
+#'   If \code{y} is an ordered factor with three or more levels, a cumulative probit model is built (version 2.3.0): \eqn{y = k} when
+#'   \eqn{c_{k-1} < f(x) + \epsilon \le c_k}, \eqn{\epsilon \sim N(0, 1)}, with \eqn{c_1 = 0} and the other cutpoints sampled by a Metropolis step
+#'   with the latent variables integrated out. \code{predict} then returns a matrix of class probabilities (or, with \code{type = "class"}, the
+#'   most probable levels), and \code{\link{get_cutpoints}} the draws of the cutpoints.
 #' @param Xy A data frame of predictors and the response. The response column must be named ``y''.
 #' @param num_trees The number of trees to be grown in the sum-of-trees model.
 #' @param num_burn_in Number of MCMC samples to be discarded as ``burn-in''. Large or sparse problems may need many more
@@ -116,9 +121,13 @@
 #'
 #' @param sample_k If \code{TRUE}, the prior variance of the leaf values, which \code{k} sets, is a parameter with a prior of its own and is drawn
 #'   in every Gibbs iteration, so the data decide how strongly the trees are shrunk. \code{k} is then only the start of the chains. The prior is
-#'   inverse gamma with shape 3 and rate \eqn{1/m} for classification and \eqn{\widehat{Var}(y)/(2m)}{Var(y)/(2m)} for regression (with \eqn{y} scaled to a range of 1), as in the
-#'   package stochtree, where \eqn{m} is \code{num_trees}. The draws are in \code{fit$ks}, a matrix like \code{fit$sigsqs}; \code{summary} gives their mean, and
-#'   \code{\link{bart_machine_convergence_diagnostics}} how well they mix, which is often not very well, although the predictions do. Default is \code{FALSE}: \code{k} is fixed.
+#'   inverse gamma with shape 3. For regression its rate is \eqn{\widehat{Var}(y)/(2m)}{Var(y)/(2m)} (with \eqn{y} scaled to a range of 1), as in the
+#'   package stochtree, where \eqn{m} is \code{num_trees}. For classification (since version 2.3.0) its mean is the variance of the leaf values that \code{k} sets,
+#'   \eqn{9/(k^2 m)}{9 / (k^2 m)} (rate \eqn{18/(k^2 m)}{18 / (k^2 m)}, \eqn{4.5/m} at \code{k = 2}); stochtree's rate \eqn{1/m} shrank the trees too much where few of many predictors
+#'   matter (credible intervals of the probabilities covered 0.86 instead of 0.98 with 300 predictors and 250 records). The draws are in \code{fit$ks}, a matrix like \code{fit$sigsqs}; \code{summary} gives their mean, and
+#'   \code{\link{bart_machine_convergence_diagnostics}} how well they mix, which is often not very well, although the predictions do. Default (\code{NULL}, since version 2.3.0): \code{TRUE} for
+#'   binary classification, where in the package's calibration study it lowered the Brier score on real data, and \code{FALSE} (\code{k} is fixed) for regression, where it made no difference,
+#'   and for multiclass and ordinal models, for which it was not studied. Before 2.3.0 the default was \code{FALSE}.
 #'
 #' @param num_warm_start This many of the first burn-in iterations draw every tree from its root down instead of changing it at one node: each node is split, or
 #'   not, after scoring the split values of all predictors by their likelihood (the grow-from-root step of He and Hahn 2023; with more than about 100 split values, a part of them). The sampler
@@ -130,12 +139,46 @@
 #'   iteration from the second half of the burn-in on, so predictors that are used are chosen more often and the others hardly ever. With few predictors that matter among many this
 #'   improves the fit: in the package's benchmarks the RMSE was 33\% lower with 5 of 200 and 39\% lower with 5 of 500 predictors, and the same where all matter. Their posterior means are in \code{fit$split_probs}
 #'   (see also \code{\link{investigate_var_importance}}), the draws of the concentration of the Dirichlet distribution in \code{fit$split_concentrations}, a matrix like \code{fit$sigsqs}. The weights
-#'   in \code{cov_prior_vec} are then the prior means of the probabilities. The prior of the concentration is that of the package BART. With hundreds of predictors use a longer burn-in (e.g. 1000). Default is \code{FALSE}.
+#'   in \code{cov_prior_vec} are then the prior means of the probabilities. The prior of the concentration is that of the package BART. With hundreds of predictors use a longer burn-in (e.g. 1000). Default is \code{TRUE} since version 2.3.0 (\code{FALSE} before); \code{sparse = FALSE}
+#'   gives every predictor its fixed weight, as \code{cov_prior_vec} sets it.
 #'
 #' @param factor_orders How splits treat a factor (or character column) with more than two levels. By default (0) every level is a dummy variable, so a split separates one level from the others. With a number such as 30, the
 #'   factor becomes that many numeric predictors, \code{<factor>_order_1}, ..., each with the levels in a random order, so a split sends two random subsets of the levels to the two sides, similar to the package flexBART. This helps
 #'   when levels behave alike and there are many of them: in the package's simulations with 200 levels the RMSE of the fit was about 40\% lower, with 50 levels and 500 records 18\% to 42\%, and with 10 levels it
 #'   made little difference. Together these predictors are chosen as often as one numeric predictor. The orders depend only on the names of the factor and of its levels, and levels that are only in new data have a place in them too.
+#' @param linear_covariates Names of numeric columns of \code{X} that get a linear part, \eqn{y = X_{lin} \beta + f(x) + \epsilon} (as in stan4bart), with
+#'   a conjugate normal prior on \eqn{\beta} (on standardized covariates) and one Gibbs step per iteration. The columns are then not predictors
+#'   of the trees, so that \eqn{\beta} is identified (trees that also split on a column would share its trend with \eqn{\beta}); to let the trees
+#'   model a nonlinear effect of such a column as well, add a copy of it under another name. Works for regression, classification (on the probit scale) and the other response types. The draws of \eqn{\beta} are
+#'   returned by \code{\link{get_linear_part}}; predictions and intervals include the linear part. Default \code{NULL}: none.
+#' @param random_intercepts The name of a column of \code{X} (a factor or character column) whose groups get random intercepts
+#'   \eqn{b_g \sim N(0, \tau^2)}, with an inverse gamma prior on \eqn{\tau^2}. The column is then not a predictor of the trees. New data must have
+#'   the column; a group that was not in the training data gets the intercept 0, and its prediction intervals the extra variance \eqn{\tau^2}.
+#'   Default \code{NULL}: none.
+#' @param censored For regression: a logical vector, \code{TRUE} where the response is right-censored, i.e. only known to be at least \code{y}
+#'   (an accelerated failure time model when \code{y} is a log time). The sampler then draws the censored responses from their truncated normal
+#'   distribution in every iteration. Predictions are of the uncensored response. Default \code{NULL}: none.
+#' @param y_upper For regression with interval censoring: the upper ends of the intervals in which the responses lie (\code{y} the lower ends);
+#'   equal to \code{y} where the response is observed, \code{Inf} where it is right-censored. Give \code{censored} or \code{y_upper}, not both.
+#'   Default \code{NULL}: none.
+#' @param heteroskedastic If \code{TRUE}, heteroskedastic BART (Pratola et al. 2020): the noise variance is \eqn{s^2(x)}, the prior estimate of
+#'   \eqn{\sigma^2} times the product of the leaf values of a second forest of \code{num_variance_trees} trees with inverse gamma leaves, and
+#'   the leaf updates of the mean forest weight each row by \eqn{1 / s^2(x)}. Prediction intervals then use \eqn{s^2(x)} of each row; its
+#'   posterior is returned by \code{\link{bart_machine_get_sd_posterior}}. Regression only. Default \code{FALSE}.
+#' @param num_variance_trees The number of trees of the variance forest with \code{heteroskedastic = TRUE}. Default 50.
+#' @param multiclass_method How a factor response with more than two levels (K classes) is modelled; see \code{\link{bartMachine_multiclass}}.
+#'   \code{"sequential"}: K - 1 binary probit models of P(class k | not one of the classes before k), in the order \code{class_order}.
+#'   \code{"probit_independent"}: multinomial probit with independent latent utilities (\eqn{\Sigma = I}), one forest per class.
+#'   \code{"probit"}: multinomial probit with K - 1 correlated utilities relative to \code{reference_class}, and their covariance matrix.
+#'   Ignored for other responses (an ordered factor gives an ordinal model; use \code{factor(y, ordered = FALSE)} for a multiclass model of it).
+#'   Default is \code{"probit_independent"}, which does not depend on the order of the levels.
+#' @param class_order For \code{multiclass_method = "sequential"}: the levels of \code{y} in the order in which the binary models
+#'   split them off (all of them, or all but the last). \code{NULL} (the default): the order of \code{levels(y)}.
+#' @param reference_class For \code{multiclass_method = "probit"}: the level whose utility is fixed at 0. \code{NULL} (the default): the last level.
+#' @param keep_leaf_y_avg If \code{TRUE}, the kept trees also hold the average response of the training records in every leaf, as models did
+#'   up to version 2.2.0, so that \code{\link{extract_raw_node_data}} gives \code{y_avg} and \code{posterior_mean}. The draws are the same
+#'   either way. Default \code{FALSE} (since 2.3.0): models are about half the size. \code{\link{bart_machine_export}} keeps the averages,
+#'   \code{\link{bart_machine_save}} does not (the engine's model file, shared with the other languages, never holds them).
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #' @param num_iterations_after_burn_in The name of \code{num_samples} before version 2.1.0. It works with a warning and becomes an error in 4.0.0.
 #'
@@ -149,7 +192,9 @@
 #'   \item{training_data_features_with_missing_features.}{The names of the variables used in the training data. If \code{missing_indicators = TRUE}, this also includes dummies for any predictors that contain at least one missing entry (named ``M_<feature>'').}
 #'   \item{y}{The values of the response for the training data.}
 #'   \item{y_levels}{The levels of the response (for classification only).}
-#'   \item{pred_type}{Whether the model was build for regression of classification.}
+#'   \item{pred_type}{The type of model: \code{"regression"}, \code{"classification"} (a factor with two levels), \code{"ordinal"} (an
+#'     ordered factor with three or more levels) or \code{"multiclass"} (an unordered factor with more than two levels, see
+#'     \code{\link{bartMachine_multiclass}}).}
 #'   \item{model_matrix_training_data}{The training data with factors converted to dummies.}
 #'   \item{num_cores}{The number of cores used to build the BART model.}
 #'   \item{num_chains}{The number of MCMC chains run to build the BART model.}
@@ -166,6 +211,17 @@
 #'   \item{rmse_train}{Root mean square error on the training set. Only returned if \code{run_in_sample = TRUE}.}
 #' 
 #' Additionally, the parameters passed to the function \code{bartMachine} are also components of the list.
+#'
+#' Besides \code{forest}, \code{fit} holds the \eqn{\sigma^2} draws of every iteration (\code{sigsqs}) and of the kept samples
+#' (\code{kept_sigsqs}), the number of leaves (\code{num_leaves}), the draws of the split probabilities and of their concentration with
+#' \code{sparse = TRUE} (\code{split_probs}, \code{split_concentrations}), the draws of \code{k} when it is sampled (\code{ks}, see
+#' \code{sample_k}), and, for models with \code{linear_covariates}, \code{random_intercepts}, \code{censored}, \code{y_upper},
+#' \code{heteroskedastic} or an ordinal response, \code{augmented}: the draws of the linear part, of the random intercepts and their
+#' variance and of the cutpoints (read them with \code{\link{get_linear_part}} and \code{\link{get_cutpoints}}). With
+#' \code{heteroskedastic = TRUE}, \code{second_forest} holds the trees of the variance forest (read their posterior with
+#' \code{\link{bart_machine_get_sd_posterior}}). The component \code{additions} records these settings. A multiclass model has instead
+#' \code{fit$forests}, \code{fit$forest_class} and, for \code{multiclass_method = "probit"}, \code{fit$covariances}, and the components
+#' \code{multiclass_method}, \code{probit_num_mc}, \code{p_hat_train}, \code{confusion_matrix} and \code{misclassification_error}.
 #'
 #' @references
 #' Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
@@ -190,6 +246,12 @@
 #' YS Tan, O Ronen, T Saarinen, and B Yu. On the Computational Efficiency of Bayesian Additive Regression
 #' Trees: An Asymptotic Analysis. arXiv:2406.19958, 2024. \doi{10.48550/arXiv.2406.19958} (version 1 was titled
 #' ``The Computational Curse of Big Data for Bayesian Additive Regression Trees: A Hitting Time Analysis'').
+#'
+#' MT Pratola, HA Chipman, EI George, and RE McCulloch. Heteroscedastic BART via Multiplicative Regression Trees. Journal of
+#' Computational and Graphical Statistics, 29(2): 405--417, 2020. \doi{10.1080/10618600.2019.1677243}
+#'
+#' V Dorie, G Perrett, JL Hill, and B Goodrich. Stan and BART for Causal Inference: Estimating Heterogeneous Treatment Effects Using the
+#' Power of Stan and the Flexibility of Machine Learning. Entropy, 24(12): 1782, 2022. \doi{10.3390/e24121782}
 #'
 #' @section Number of chains for large training sets:
 #' The BART sampler can take many iterations to reach the region of high posterior probability, and Tan et al. (2024)
@@ -327,10 +389,20 @@ bartMachine = function(
 	thin = 1L,
 	num_cuts = NULL,
 	change_any_node = FALSE,
-	sample_k = FALSE,
+	sample_k = NULL,
 	num_warm_start = 0L,
-	sparse = FALSE,
+	sparse = TRUE,
 	factor_orders = 0L,
+	linear_covariates = NULL,
+	random_intercepts = NULL,
+	censored = NULL,
+	y_upper = NULL,
+	heteroskedastic = FALSE,
+	num_variance_trees = 50L,
+	multiclass_method = "probit_independent",
+	class_order = NULL,
+	reference_class = NULL,
+	keep_leaf_y_avg = FALSE,
 		...,
 		num_iterations_after_burn_in){ #the old name of num_samples: bartXViz looks for it in the list of arguments
   accept_old_names(c(list(...), if (!missing(num_iterations_after_burn_in)) list(num_iterations_after_burn_in = num_iterations_after_burn_in)))
@@ -369,7 +441,7 @@ bartMachine = function(
   assert_count(thin, positive = TRUE)
   assert_int(num_cuts, lower = 1, upper = 1e6, null.ok = TRUE)
   assert_flag(change_any_node)
-  assert_flag(sample_k)
+  assert_flag(sample_k, null.ok = TRUE)
   assert_flag(sparse)
   assert_int(factor_orders, lower = 0)
   assert_int(num_warm_start, lower = 0, upper = num_burn_in)
@@ -412,7 +484,17 @@ bartMachine = function(
 			sample_k = sample_k,
 			num_warm_start = num_warm_start,
 			sparse = sparse,
-			factor_orders = factor_orders
+			factor_orders = factor_orders,
+			linear_covariates = linear_covariates,
+			random_intercepts = random_intercepts,
+			censored = censored,
+			y_upper = y_upper,
+			heteroskedastic = heteroskedastic,
+			num_variance_trees = num_variance_trees,
+			multiclass_method = multiclass_method,
+			class_order = class_order,
+			reference_class = reference_class,
+			keep_leaf_y_avg = keep_leaf_y_avg
 	   )
 }
 
@@ -431,7 +513,8 @@ bartMachine = function(
 #'   chosen the credible intervals for \eqn{f(x)} can under-cover (about 0.90 instead of 0.95 in the package's
 #'   simulations) while the prediction intervals for new \eqn{y} stay calibrated. The chosen \code{k} is in the
 #'   returned model and its \code{cv_stats}; use \code{k_cvs = c(2, 3)} when intervals for \eqn{f(x)} matter.
-#'   With \code{sample_k = TRUE} (passed on to \code{\link{bartMachine}}), \code{k} is not cross-validated unless \code{k_cvs} is given.
+#'   With \code{sample_k = TRUE} (passed on to \code{\link{bartMachine}}), \code{k} is not cross-validated unless \code{k_cvs} is given. Since version 2.3.0
+#'   that is the default for classification, so there the grid of \code{k} is used only with \code{sample_k = FALSE} or a given \code{k_cvs}.
 #' @param nu_q_cvs Only for regression. List of vectors containing (\code{nu}, \code{q}) ordered pair choices to cross-validate over. If \code{NULL}, then it defaults to the three values \code{list(c(3, 0.9), c(3, 0.99), c(10, 0.75))}.
 #' @param k_folds Number of folds for cross-validation
 #' @param folds_vec An integer vector of indices specifying which fold each observation belongs to.
@@ -470,6 +553,16 @@ bartMachine = function(
 #' @param share_models For regression: whether the pairs of \code{nu} and \code{q} that are compared with the same other hyperparameters share one model per fold. The out-of-fold predictions of the
 #'   others are then averages of its draws with weights, the ratios of the priors of \eqn{\sigma^2}, unless fewer than a quarter of the draws or 100 of them would count; such a pair gets models of its own. The errors
 #'   are approximations, which in the package's study chose settings as good in half the time. \code{FALSE} builds models for every setting, as versions before 2.2.0 did. Default is \code{TRUE}.
+#' @param num_cuts_cvs A list of choices for \code{num_cuts} (see \code{\link{bartMachine}}) to cross-validate over: \code{NULL} for
+#'   split values among the nodes' distinct values, or a positive integer for a grid of that many evenly spaced cuts per predictor, e.g.
+#'   \code{list(NULL, 100)}. A numeric vector, e.g. \code{c(50, 100)}, is taken as a list without \code{NULL}. Default is \code{list(NULL)},
+#'   so that \code{num_cuts} is not cross-validated. The grid of cuts helps most on predictors with long tails or extreme values, where
+#'   evenly spaced cuts isolate the extreme rows easily, and in the package's calibration study it cost a few percent of RMSE on some
+#'   other data sets. As
+#'   \code{num_cuts} is a setting of the whole model, each value adds the work of a whole grid: the grid (or, with \code{search}, the
+#'   search with its whole \code{search_budget}) is run once per value, on the same folds. A tie in the out-of-fold error goes to the
+#'   earlier value. If \code{num_cuts_cvs} is \code{NULL} or not given and \code{num_cuts} is given through \code{\dots}, that
+#'   \code{num_cuts} is used by every model (as before \code{num_cuts_cvs} existed); giving both is an error.
 #' @param \dots Additional arguments to be passed to \code{bartMachine}.
 #'
 #' @section The default grids:
@@ -503,7 +596,8 @@ bartMachine = function(
 #' @return
 #' Returns an object of class ``bartMachine'' with the set of hyperparameters chosen via cross-validation. We also return a matrix ``cv_stats''
 #' which contains the out-of-sample error (RMSE for regression, the \code{loss_function} for classification) for each hyperparameter set tried
-#' (its last column, \code{alpha}, is the tree prior's \code{alpha} of that set),
+#' (its column \code{alpha} is the tree prior's \code{alpha} of that set; when \code{num_cuts_cvs} is not the default, a last column
+#' \code{num_cuts} gives the set's \code{num_cuts}, \code{NA} for the nodes' distinct values; \code{cv_trials} then has it too),
 #' ``cv_trials'' (for a \code{search} other than \code{"grid"} only), a data frame with every trial in the order in which they were made: the hyperparameters, the
 #' \code{share} of the chain length that was used, the error and the round,
 #' ``cv_loss_function'' which names that error, and ``folds'' which gives the fold in which each observation fell across the k-folds.
@@ -522,7 +616,7 @@ bartMachine = function(
 #' International Conference on Artificial Intelligence and Statistics, PMLR 51, 240-248.
 #'
 #' @seealso
-#' \code{\link{bartMachine}}
+#' \code{\link{bartMachine}}, \code{\link{bartMachine_multiclass}} (cross-validation of multiclass models)
 #'
 #' @author
 #' Adam Kapelner and Justin Bleich
@@ -566,12 +660,15 @@ bartMachineCV = function(X = NULL, y = NULL, Xy = NULL,
    search = "grid",
    search_budget = NULL,
    cv_chain_share = 1,
-   share_models = TRUE){
+   share_models = TRUE,
+   num_cuts_cvs = list(NULL)){
   more = accept_old_names(list(...), pass_on = TRUE)
   do.call(build_bart_machine_cv, c(list(X = X, y = y, Xy = Xy, num_trees_cvs = num_trees_cvs, k_cvs = k_cvs, nu_q_cvs = nu_q_cvs,
 	   k_folds = k_folds, folds_vec = folds_vec, use_xoshiro = use_xoshiro, verbose = verbose, loss_function = loss_function,
 	   num_chains = num_chains, dispersed_starts = dispersed_starts, thin = thin, search = search, search_budget = search_budget,
 	   cv_chain_share = cv_chain_share, share_models = share_models),
 	   #not given: an alpha given through ... is then used (see resolve_alpha_cvs)
-	   if (missing(alpha_cvs)) list(alpha_cvs = NULL) else list(alpha_cvs = alpha_cvs), more))
+	   if (missing(alpha_cvs)) list(alpha_cvs = NULL) else list(alpha_cvs = alpha_cvs),
+	   #likewise num_cuts (see resolve_num_cuts_cvs)
+	   if (missing(num_cuts_cvs)) list(num_cuts_cvs = NULL) else list(num_cuts_cvs = num_cuts_cvs), more))
 }

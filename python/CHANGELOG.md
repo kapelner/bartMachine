@@ -1,0 +1,35 @@
+# Changelog
+
+## Unreleased
+
+- The groups of the interaction constraints of the models built on the fits may name the columns that a model adds (`treatment`,
+  `propensity_score`, `time`, `num_previous`, `time_since`), as R's do, or number them after the covariates.
+
+- Classification with three or more classes: `fit` makes a `MulticlassModel` when y has more than two classes (as R's `bartMachine()`), and
+  `fit_multiclass` with `method` (`probit_independent`, the default; `sequential`, `probit`), `class_order`, `reference_class`, `gamma_variance`,
+  `phi_df`, `phi_scale`, `num_mc`; probabilities, their draws and intervals, `predict_class`, `fit_results`, `errors`, `covariances`, pickle. The
+  file holds the labels of the classes.
+- `sample_k` takes -1 (the engine's new default: for classification only), 0 or 1 as well as booleans; `sparse` is on by default (engine 2.3.0).
+
+- The models built on the fits of bartMachine 2.3.0: `fit_causal`, `fit_survival`, `fit_competing_risks`, `fit_recurrent` and `fit_hurdle`,
+  with every option of `fit` and of the engine's wrapper options, progress and Ctrl+C; `CausalModel`, `SurvivalModel` (also competing risks),
+  `RecurrentModel` and `HurdleModel` with `predict`, `hazard_ratio`, `summary()`, `fit_results()`, `estimates`, `save`, `to_bytes` and pickle.
+  Results are dicts of NumPy arrays under R's names. Their files are version 3 of the model file, which R reads too.
+- `load` and `from_bytes` return the class of a file's kind (they ask the engine for it).
+- `save` and `to_bytes` take `version`: 2, the default, writes compact trees; 1 the layout of bartMachine 2.2. Files of both versions load.
+
+## 0.1.0 (not yet released)
+
+The first version, on the engine of bartMachine 2.2.0.
+
+- `bartmachine.fit` for regression and classification with every option of the engine, a progress function, and Ctrl+C.
+- Data as NumPy arrays, pandas DataFrames or dicts of columns; factors from strings and categoricals; missing values.
+- `BartMachine`: predictions, posterior draws, credible and prediction intervals, partial dependence, the draws of sigma^2, split counts,
+  inclusion proportions, interaction counts, convergence diagnostics, the shapes of the trees and the record of the sampler.
+- Models in the engine's file format, which every language reads, and through pickle.
+- Cross-validation over a grid, the permutation test, variable selection, variable importance, interactions and the error by number of trees.
+- The plots of the R package: with matplotlib (`plot_...`), or as `bartmachine.Figure` with PNG files and pixels from the engine.
+- `bartmachine.sklearn.BartRegressor` and `BartClassifier`.
+- Type hints (`py.typed`).
+- `cross_validate` takes a grid as a list of points too, which can pair values as R's `nu_q_cvs` does.
+- The vignette (`docs/vignette.ipynb`), the counterpart of R's, with the same numbers; `docs/check_vignette.py` compares them.

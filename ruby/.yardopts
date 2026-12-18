@@ -1,0 +1,10 @@
+--markup markdown
+--readme README.md
+--no-private
+lib/**/*.rb
+-
+guide/guide.md
+guide/vignette.md
+guide/vignette_theory.md
+CHANGELOG.md
+LICENSE

@@ -1,0 +1,8 @@
+/vendor/
+/composer.lock
+/engine/
+/build/
+/lib/
+/.phpunit.cache/
+/docs/api/
+*.bart

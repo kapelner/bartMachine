@@ -38,7 +38,7 @@ It holds:
 }
 The training data themselves (\code{X}, \code{y}) are not written.
 
-The format has a version number (component \code{format_version}, now 1); the full schema is in the section
+The format has a version number (component \code{format_version}: 1, or 2, which is version 1 with one optional component: \code{additions} for a model with additions to the sampler such as a linear part, or \code{multiclass} for a multiclass model, see \code{\link{bartMachine_multiclass}}); the full schema is in the section
 ``File format'' below and, with the rules for evaluating the trees, in the file \code{export_format.md} installed
 with the package (\code{system.file("export_format.md", package = "bartMachine")}). A reference implementation in
 plain R that predicts from the file alone is installed as
@@ -74,7 +74,7 @@ What cannot, and needs the original model or a refit:
 The file is a list with these components (format version 1; indices are 0-based, as in the C++ engine):
 \describe{
   \item{\code{format}}{The string \code{"bartMachine_export"}.}
-  \item{\code{format_version}}{The integer 1.}
+  \item{\code{format_version}}{The integer 1, or 2 for a model with additions to the sampler (component \code{additions}) or a multiclass model (component \code{multiclass}).}
   \item{\code{written_by}}{A list: \code{package}, \code{version} (of bartMachine), \code{R_version}, \code{date}.}
   \item{\code{model}}{A list: \code{pred_type} (\code{"regression"} or \code{"classification"}), \code{n} and \code{p}
     (rows and model-matrix columns of the training data), \code{num_trees}, \code{num_samples} (the kept posterior
@@ -118,6 +118,13 @@ the root, go to the left child if \code{x[split_attribute]} is missing (\code{NA
 is \code{FALSE} or if it is at most \code{split_value}, and to the right child otherwise. For regression the draw is
 then \code{(sum + 0.5) * (y_max - y_min) + y_min}; for classification it is \code{pnorm(sum)}, kept within
 [1e-14, 1 - 1e-14].
+}
+
+\section{Leaves' average responses}{
+
+A model built with \code{keep_leaf_y_avg = TRUE} (or by bartMachine 2.0 to 2.2) has the average response of every leaf; the export keeps
+them (\code{trees$leaf_y_avg}, optional, which readers may ignore) and \code{bart_machine_import} restores them, unlike the engine's model
+file of \code{\link{bart_machine_save}}.
 }
 
 \examples{

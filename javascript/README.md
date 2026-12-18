@@ -1,0 +1,609 @@
+# bartmachine for JavaScript
+
+Bayesian additive regression trees (BART) for regression and classification, in Node and in the browser, with credible and prediction intervals,
+missing values, variable selection, cross-validation and partial dependence. The package is the C++ engine of the R package
+[bartMachine](https://github.com/kapelner/bartMachine): a compiled addon in Node and WebAssembly in the browser, with one API. The same data,
+options and seed give the same model, bit for bit, as in R, Python, Ruby, MATLAB and the other languages, and a model saved in one is read by all.
+
+This README is the guide of the package. It is made from `README.src.md` (edit that file, not this one) by `node scripts/build_readme.mjs`, which runs every JavaScript block in
+order and puts what it printed below it, so the outputs are real. The API pages are made by TypeDoc from `lib/index.d.ts` (`npm run docs`, into
+`docs/api`), and `examples/browser` is a page that fits a model in a Web Worker. [docs/vignette.md](docs/vignette.md) is the counterpart of the
+vignette of the R package: its sections, data and seeds in JavaScript, with the same numbers as R's.
+
+## What BART is
+
+BART (Chipman, George and McCulloch 2010) models a response as a sum of many small regression trees plus noise: y = T_1(x) + ... + T_m(x) + e,
+with e normal with variance sigma^2. A prior keeps every tree small, so each explains a little, and a Markov chain Monte Carlo sampler draws trees
+and sigma^2 from their posterior distribution. The result is not one fitted function but many draws of it. Their average is the prediction, and
+their spread says how sure the model is: credible intervals for the regression function and prediction intervals for new observations come with the
+fit. For a response with two classes the same trees model the probit of the probability of one class.
+
+## Installing
+
+```
+npm install bartmachine        # once the package is on npm
+```
+
+Node 20 or later. The package is an ES module (`import`; from CommonJS, `await import("bartmachine")`, or `require` in Node 22.12 and later).
+In Node the addon is loaded from `prebuilds/` if there is one for the platform, and is otherwise compiled on installation, which needs a C++17
+compiler and Python (for node-gyp). In a browser, or with any bundler that honours the `exports` of package.json, `import "bartmachine"` gives the
+WebAssembly build; `import "bartmachine/browser"` asks for it by name.
+
+```js
+import * as bart from "bartmachine";
+
+console.log(bart.engineVersion());
+```
+
+```
+2.2.0
+```
+
+## Data
+
+Data are rows of numbers (the columns are then called x1, x2, ...), an object of columns by name, or an array of records such as
+`[{ age: 31, group: "a" }, ...]`. A column of strings is a factor. `null`, `undefined` and `NaN` are missing values. Results are `Float64Array`s
+and `Matrix` objects (`get(i, j)`, `row(i)`, `column(j)`, `toArrays()`).
+
+The data of this guide are Friedman's (1991): five predictors matter, in a way that no linear model finds, and five do not.
+
+```js
+let state = 1; // a small random generator, so that the guide is the same in every run
+const uniform = () => (state = (Math.imul(state, 1103515245) + 12345) >>> 0) / 2 ** 32;
+const normal = () => Math.sqrt(-2 * Math.log(1 - uniform())) * Math.cos(2 * Math.PI * uniform());
+const n = 300;
+const x = Array.from({ length: n }, () => Array.from({ length: 10 }, uniform));
+const f = x.map((r) => 10 * Math.sin(Math.PI * r[0] * r[1]) + 20 * (r[2] - 0.5) ** 2 + 10 * r[3] + 5 * r[4]);
+const y = f.map((v) => v + normal());
+const [xTrain, yTrain, xTest, yTest, fTest] = [x.slice(0, 200), y.slice(0, 200), x.slice(200), y.slice(200), f.slice(200)];
+console.log(xTrain.length, "rows to fit,", xTest.length, "to test");
+```
+
+```
+200 rows to fit, 100 to test
+```
+
+## A regression
+
+Every call that can take long returns a promise. In Node the work runs on a thread of Node's pool, so the event loop stays free.
+
+```js
+const model = await bart.fit(xTrain, yTrain, { seed: 1, numChains: 4, numThreads: 2 });
+console.log(model.numTrees, "trees,", model.numSamples, "draws, features", model.features.join(" "));
+```
+
+```
+50 trees, 1000 draws, features x1 x2 x3 x4 x5 x6 x7 x8 x9 x10
+```
+
+`seed` and `numChains` together make the model reproducible: the same on every machine and for any number of threads. Without `numChains` there
+is one chain per thread, so the model would depend on the machine. These are the options and their defaults, which are the engine's; the
+[declarations](lib/index.d.ts) explain each.
+
+```js
+console.log(bart.defaultOptions());
+```
+
+```
+{
+  numTrees: 50,
+  numBurnIn: 250,
+  numSamples: 1000,
+  alpha: 0.95,
+  beta: 2,
+  k: 2,
+  q: 0.9,
+  nu: 3,
+  numChains: 0,
+  thin: 1,
+  numCuts: 0,
+  dispersedStarts: false,
+  changeAnyNode: false,
+  sampleK: -1,
+  sparse: true,
+  numWarmStart: 0,
+  factorOrders: 0,
+  useMissingData: false,
+  missingIndicators: false,
+  mhProbSteps: [ 2.5, 2.5, 4 ],
+  sSqY: 'mse',
+  sigSqEst: null,
+  seed: null,
+  covPriorVec: null,
+  interactionConstraints: null
+}
+```
+
+`predict` gives the posterior mean. New data have the columns of the training data by name, in any order, or, as rows of numbers, in the same order.
+
+```js
+const yHat = await model.predict(xTest);
+const rmse = (a, b) => Math.sqrt(a.reduce((sum, v, i) => sum + (v - b[i]) ** 2, 0) / a.length);
+console.log("RMSE on the held-out rows:", rmse(yHat, yTest).toFixed(2), "(the noise has standard deviation 1)");
+```
+
+```
+RMSE on the held-out rows: 1.37 (the noise has standard deviation 1)
+```
+
+### Intervals
+
+A credible interval is for the regression function f(x), a prediction interval for a new response at x, which also has the noise. The prediction
+intervals are the exact quantiles of the posterior predictive distribution.
+
+```js
+const credible = await model.credibleIntervals(xTest, { coverage: 0.95 });
+const prediction = await model.predictionIntervals(xTest, { coverage: 0.95 });
+const fixed = (values) => values.map((v) => v.toFixed(2)).join(", ");
+for (let i = 0; i < 3; i++) console.log(`f = ${fTest[i].toFixed(2)} in [${fixed(credible.row(i))}]   y = ${yTest[i].toFixed(2)} in [${fixed(prediction.row(i))}]`);
+const covered = (ends, values) => values.filter((v, i) => ends.get(i, 0) <= v && v <= ends.get(i, 1)).length / values.length;
+console.log("credible intervals that hold f:", covered(credible, fTest), " prediction intervals that hold y:", covered(prediction, yTest));
+```
+
+```
+f = 15.58 in [12.87, 17.55]   y = 14.72 in [12.13, 18.01]
+f = 13.25 in [10.40, 15.66]   y = 13.60 in [10.15, 16.51]
+f = 11.66 in [9.27, 14.57]   y = 10.72 in [8.78, 15.20]
+credible intervals that hold f: 0.97  prediction intervals that hold y: 0.98
+```
+
+The draws themselves are there too, a row per observation, for any other summary:
+
+```js
+const draws = await model.posterior(xTest);
+console.log(draws.rows, "x", draws.columns, " P(f > 15) at the first row:", draws.row(0).filter((v) => v > 15).length / draws.columns);
+```
+
+```
+100 x 1000  P(f > 15) at the first row: 0.458
+```
+
+### Has the sampler converged?
+
+`convergence()` gives the split R-hat of Vehtari et al. (2021) and the effective sample sizes of the draws of sigma^2. An R-hat close to 1 (below
+1.01 is the usual rule, and no more than 1.05) says that the chains agree.
+
+A larger value, as here, says that the chains still differ in their sigma^2 after the burn-in. This diagnostic flags many BART fits whose
+predictions are good all the same, as this one's are, so do not choose the burn-in by it alone: compare the error on held-out data for a few
+values of `numBurnIn`, or use `numWarmStart: 10`, which starts the chains from good trees.
+
+```js
+console.log(model.convergence());
+```
+
+```
+{
+  rhat: 1.2614107045884446,
+  essBulk: 12.067091076246045,
+  essTail: 26.193990053595694
+}
+```
+
+### Plots
+
+JavaScript has no graphics of its own, so the engine draws the plots of the R package itself. Every plot is a `Figure`: `pixels()` gives
+`{ data: Uint8ClampedArray, width, height }`, which a canvas takes as it is (`new ImageData(data, width, height)`), `png()` a PNG file, `save()`
+writes it (Node), and `description` says what is drawn, for a plotting library.
+
+```js
+const figures = {
+  convergence: bart.plots.convergenceDiagnostics(model),
+  errors: await bart.plots.errorAssumptions(model, xTrain, yTrain),
+  fit: await bart.plots.yVsYhat(model, xTest, yTest, { intervals: "prediction", inSample: false }),
+  sigsqs: bart.plots.sigsqsHistogram(model),
+};
+for (const [name, figure] of Object.entries(figures)) savePng(figure, `${name}.png`, { width: 900, height: 600 });
+const image = figures.fit.pixels({ width: 900, height: 600 });
+console.log(image.data.constructor.name, image.width, "x", image.height, "; a PNG file of", figures.fit.png().length, "bytes");
+```
+
+```
+Uint8ClampedArray 900 x 600 ; a PNG file of 1920813 bytes
+```
+
+(`savePng` is a helper of the script that builds this README: it compresses the pixels with Node's zlib, since the engine's own PNG files are not
+compressed.)
+
+![Fitted against actual values with prediction intervals](images/fit.png)
+
+The convergence diagnostics are those of R's `plot_convergence_diagnostics`: sigma^2 by iteration (burn-in and chains are marked), the share of
+the proposals that were accepted, and the sizes and depths of the trees.
+
+![Convergence diagnostics](images/convergence.png)
+
+The assumptions about the errors, normality and equal variance, are checked with the residuals:
+
+![Checks of the errors](images/errors.png)
+
+![Posterior of sigma^2](images/sigsqs.png)
+
+## Classification
+
+A response with two labels makes a classification. Strings and booleans are labels; numbers are with `classification: true`. `predict` gives the
+probability of the second label in sorted order unless `positiveClass` names the other.
+
+```js
+const median = [...y].sort((a, b) => a - b)[n / 2];
+const labels = y.map((v) => (v > median ? "high" : "low"));
+const classifier = await bart.fit(xTrain, labels.slice(0, 200), { positiveClass: "high", seed: 1, numChains: 4, numThreads: 2 });
+console.log(classifier.classes, Array.from((await classifier.predict(xTest)).subarray(0, 4), (p) => p.toFixed(3)));
+const predicted = await classifier.predictClass(xTest);
+console.log("accuracy:", predicted.filter((label, i) => label === labels[200 + i]).length / predicted.length);
+```
+
+```
+[ 'low', 'high' ] [ '0.263', '0.699', '0.305', '0.712' ]
+accuracy: 0.85
+```
+
+## Missing values and factors
+
+A column of strings is a factor: the trees split on an indicator per level. Missing values are an error unless `useMissingData: true`. With it,
+every split also learns to which side the missing values go, so no imputation is needed (Kapelner and Bleich 2015), and with
+`missingIndicators: true` the trees can also split on whether a value is missing.
+
+```js
+const records = x.map((r) => ({ x1: r[0], x2: r[1], x3: r[2], x4: uniform() < 0.15 ? null : r[3], x5: r[4], group: uniform() < 0.05 ? null : "abc"[Math.floor(3 * uniform())] }));
+const yGroups = y.map((v, i) => v + (records[i].group === "c" ? 3 : 0));
+const withMissing = await bart.fit(records.slice(0, 200), yGroups.slice(0, 200), { useMissingData: true, missingIndicators: true, seed: 1, numChains: 4, numThreads: 2 });
+console.log(withMissing.features.join(" "));
+console.log(withMissing.columns.map((c) => `${c.name}${c.levels ? ": " + c.levels.join("/") : ""}`).join(", "));
+```
+
+```
+x1 x2 x3 x4 x5 group_a group_b group_c M_x4 M_group_a M_group_b M_group_c
+x1, x2, x3, x4, x5, group: a/b/c
+```
+
+New data may have missing values anywhere, and levels that the model has not seen. Such a level is none of the model's levels, which is not the
+same as a missing value.
+
+```js
+const newRows = [{ x1: 0.5, x2: 0.5, x3: 0.5, x4: null, x5: 0.5, group: "c" }, { x1: 0.5, x2: 0.5, x3: 0.5, x4: 0.5, x5: null, group: "new level" }];
+console.log(Array.from(await withMissing.predict(newRows), (v) => v.toFixed(2)));
+```
+
+```
+[ '17.60', '15.21' ]
+```
+
+## Which predictors matter
+
+The inclusion proportion of a feature is its share of all splits. It is a description, not a test.
+
+```js
+console.log(Object.entries(model.inclusionProportions()).map(([name, share]) => `${name} ${share.toFixed(3)}`).join("  "));
+```
+
+```
+x1 0.299  x2 0.277  x3 0.142  x4 0.136  x5 0.104  x6 0.005  x7 0.002  x8 0.003  x9 0.005  x10 0.028
+```
+
+`varImportance` averages the shares over several models with few trees, where the features have to compete for the splits, and gives their spread
+(R: `investigate_var_importance`).
+
+```js
+const small = { numBurnIn: 100, numSamples: 200, numChains: 2, seed: 1, numThreads: 2 };
+const importance = await bart.varImportance(xTrain, yTrain, { ...small, numReplicates: 5, numTrees: 20 });
+console.log(Object.entries(importance.mean).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, share]) => `${name} ${share.toFixed(3)} (sd ${importance.sd[name].toFixed(3)})`).join("\n"));
+savePng(importance.figure(), "importance.png", { width: 900, height: 500 });
+```
+
+```
+x2 0.265 (sd 0.044)
+x1 0.206 (sd 0.036)
+x4 0.194 (sd 0.026)
+x3 0.156 (sd 0.020)
+x5 0.133 (sd 0.032)
+```
+
+![Inclusion proportions](images/importance.png)
+
+A permutation test asks whether columns matter given the others: their rows are permuted together, the model is built again, and the fit of the
+real model is compared with the fits of the permuted ones (R: `cov_importance_test`).
+
+```js
+for (const columns of ["x4", ["x6", "x7", "x8", "x9", "x10"]]) {
+  const test = await bart.permutationTest(xTrain, yTrain, { ...small, numTrees: 20, columns, numPermutations: 39 });
+  console.log(String(columns).padEnd(18), "pseudo R^2", test.fit.toFixed(3), " p-value", test.pValue);
+}
+```
+
+```
+x4                 pseudo R^2 0.954  p-value 0.025
+x6,x7,x8,x9,x10    pseudo R^2 0.954  p-value 0.625
+```
+
+Variable selection (Bleich et al. 2014) compares each feature's share of the splits with its shares when the response is permuted, by three rules
+of increasing strictness: local, global SE and global max. The options of the models are given together as `model`, because `numTrees` and `alpha`
+belong to the selection here.
+
+```js
+const chosen = await bart.selectVariables(xTrain, yTrain, { numReplicates: 5, numPermutations: 40, numTrees: 20, alpha: 0.05, numThreads: 2, model: { numBurnIn: 100, numSamples: 200, numChains: 2, seed: 1 } });
+console.log("local:     ", chosen.local.join(" "), "\nglobal SE: ", chosen.globalSe.join(" "), "\nglobal max:", chosen.globalMax.join(" "));
+savePng(chosen.figure(), "selection.png", { width: 900, height: 700 });
+```
+
+```
+local:       
+global SE:   
+global max: 
+```
+
+![Variable selection](images/selection.png)
+
+`interactions` counts how often two features are split on in the same tree, one below the other (R: `interaction_investigator`). In Friedman's
+function only x1 and x2 interact.
+
+```js
+const pairs = await bart.interactions(xTrain, yTrain, { ...small, numReplicates: 5, numTrees: 20 });
+let most = [0, 0];
+pairs.features.forEach((_, i) => pairs.features.forEach((_, j) => { if (j >= i && pairs.mean.get(i, j) > pairs.mean.get(...most)) most = [i, j]; }));
+console.log("the pair that interacts most:", most.map((i) => pairs.features[i]).join(" and "));
+savePng(pairs.figure({ numPlot: 8 }), "interactions.png", { width: 900, height: 500 });
+```
+
+```
+the pair that interacts most: x1 and x2
+```
+
+![Interactions](images/interactions.png)
+
+## Partial dependence
+
+The partial dependence of the prediction on a feature is its average over the data if the feature had a given value in every row. With the draws
+it has a credible interval. R's `pd_plot` evaluates it at quantiles of the feature:
+
+```js
+const sorted = xTrain.map((r) => r[2]).sort((a, b) => a - b);
+const values = bart.plots.PD_QUANTILES.map((q) => sorted[Math.round(q * (sorted.length - 1))]);
+const pd = await model.partialDependence(xTrain, "x3", values);
+console.log(pd.rows, "values x", pd.columns, "draws");
+console.log(values.map((v, i) => `${v.toFixed(2)}: ${(pd.row(i).reduce((a, b) => a + b) / pd.columns).toFixed(1)}`).join("  "));
+savePng(await bart.plots.partialDependence(model, xTrain, "x3", values), "pd.png", { width: 900, height: 500 });
+```
+
+```
+11 values x 1000 draws
+0.06: 16.8  0.12: 16.7  0.21: 14.9  0.31: 14.4  0.37: 13.3  0.50: 13.5  0.58: 13.8  0.69: 14.6  0.80: 15.0  0.92: 16.2  0.96: 17.8
+```
+
+![Partial dependence on x3](images/pd.png)
+
+## Cross-validation
+
+`crossValidate` gives out-of-fold predictions for every combination of hyperparameters of a grid (`k`, `q`, `nu`, `alpha` and `numTrees`); any
+loss can then compare them.
+
+```js
+const cv = await bart.crossValidate(xTrain, yTrain, { k: [1, 2, 3, 5], numTrees: [20, 50] }, { ...small, numFolds: 5 });
+const errors = cv.points.map((point, g) => [point, rmse(cv.predictions.column(g), yTrain)]).sort((a, b) => a[1] - b[1]);
+for (const [point, error] of errors.slice(0, 4)) console.log(JSON.stringify(point).padEnd(24), "RMSE", error.toFixed(3));
+```
+
+```
+{"k":3,"numTrees":50}    RMSE 1.711
+{"k":2,"numTrees":50}    RMSE 1.748
+{"k":2,"numTrees":20}    RMSE 1.843
+{"k":5,"numTrees":50}    RMSE 1.876
+```
+
+`rmseByNumTrees` compares numbers of trees on rows that are held out at random (R: `rmse_by_num_trees`):
+
+```js
+const byTrees = await bart.rmseByNumTrees(xTrain, yTrain, [5, 10, 20, 50, 100], { ...small, numReplicates: 3 });
+console.log(byTrees.numTrees.map((m, j) => `${m} trees: ${(byTrees.rmses.column(j).reduce((a, b) => a + b) / 3).toFixed(2)}`).join("  "));
+savePng(byTrees.figure(), "rmse.png", { width: 900, height: 500 });
+```
+
+```
+5 trees: 2.32  10 trees: 2.41  20 trees: 2.16  50 trees: 1.68  100 trees: 1.77
+```
+
+![RMSE by number of trees](images/rmse.png)
+
+## Saving models, and sharing them with other languages
+
+`toBytes()` gives a model in the engine's own format, which the packages for all languages read: a model built in JavaScript predicts the same
+numbers in Python, Ruby, MATLAB and the others, and one built in Node works in a browser. `save(path)` writes it to a file (Node), and `load` reads
+a file or, in a browser, a URL. The bytes hold the trees and what is needed to predict, not the training data, and not the labels of the classes:
+give those to `load` or `fromBytes`.
+
+```js
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const path = join(tmpdir(), "model.bart");
+await model.save(path);
+const loaded = await bart.load(path);
+console.log(model.toBytes().length, "bytes; same predictions:", (await loaded.predict(xTest)).every((v, i) => v === yHat[i]));
+console.log(bart.fromBytes(classifier.toBytes()).classes, bart.fromBytes(classifier.toBytes(), { classes: ["low", "high"] }).classes);
+loaded.free(); // gives the memory back now and not when the garbage collector gets to it
+```
+
+```
+1360107 bytes; same predictions: true
+null [ 'low', 'high' ]
+```
+
+A loaded model predicts and gives intervals, split counts and the draws of sigma^2. It has no record of its sampler, so the convergence plots
+need the model that was fitted.
+
+`toBytes()` and `save` write version 2 of the format, with compact trees; `{ version: 1 }` writes the layout of bartMachine 2.2, for programs
+that read only that. Both load:
+
+```js
+const v1 = model.toBytes({ version: 1 });
+const fromV1 = bart.fromBytes(v1);
+console.log(v1.length, "bytes in version 1,", model.toBytes().length, "in version 2; same predictions:",
+  (await fromV1.predict(xTest)).every((v, i) => v === yHat[i]));
+```
+
+```
+3856182 bytes in version 1, 1360107 in version 2; same predictions: true
+```
+
+## More than two classes
+
+A response with three or more classes makes a `MulticlassModel`, as R's `bartMachine()` does with a factor of more than two levels (or call
+`fitMulticlass`). `method` is `"probit_independent"` (the default, as in R: a probit model per class, normalized), `"sequential"` (binary models one
+after the other, in `classOrder`) or `"probit"` (the multinomial probit, with a `referenceClass`). The file holds the labels of the classes, so a
+loaded model has them.
+
+```js
+const species = x.map((r) => (r[0] + r[1] < 0.8 ? "small" : r[0] + r[1] < 1.2 ? "medium" : "large"));
+const multi = await bart.fit(x.slice(0, 200), species.slice(0, 200), { numTrees: 20, seed: 1, numChains: 2, numThreads: 2 });
+console.log(String(multi), multi.classes);
+const p = await multi.predict(x.slice(200, 203));
+console.log(p.toArrays().map((row) => row.map((v) => v.toFixed(2))), await multi.predictClass(x.slice(200, 203)));
+const e = multi.errors(species.slice(200), await multi.predict(x.slice(200)));
+console.log("misclassified out of sample:", e.misclassified[0].toFixed(3), "Brier score:", e.brier[0].toFixed(3));
+console.log((await bart.fromBytes(multi.toBytes()).predictClass(x.slice(200, 203))).join(", "));
+```
+
+```
+[object bartmachine.MulticlassModel: probit_independent, 3 classes, 20 trees, 1000 draws, 10 features] [ 'large', 'medium', 'small' ]
+[
+  [ '0.00', '0.03', '0.97' ],
+  [ '0.18', '0.70', '0.13' ],
+  [ '0.29', '0.49', '0.22' ]
+] [ 'small', 'medium', 'medium' ]
+misclassified out of sample: 0.070 Brier score: 0.193
+small, medium, medium
+```
+
+## Causal effects, survival, recurrent events and hurdle models
+
+Five models of bartMachine 2.3.0 are built on these fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
+`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`: `fitCausal`, `fitSurvival`, `fitCompetingRisks`,
+`fitRecurrent` and `fitHurdle`. Each takes the covariates as `fit` does, its responses, every option of `fit` (for each of its forests) and options
+of its own. Results are objects under the engine's names, which are R's where R has them: a `Float64Array` for a vector, a `Matrix` for a matrix.
+Saved models are files of version 3 of the format, which R's `bart_machine_load()` reads too, and `load` and `fromBytes` return the right class for
+a file of any kind.
+
+```js
+const w = { age: x.map((r) => 20 + 50 * r[5]), dose: x.map((r) => r[6]), site: x.map((r) => (r[7] < 0.5 ? "north" : "south")) };
+const treated = w.dose.map((d) => (uniform() < 1 / (1 + Math.exp(-(d - 0.5) * 3)) ? 1 : 0));
+const outcome = w.age.map((a, i) => a / 20 + treated[i] * (1 + w.dose[i]) + 0.5 * normal());
+const fitSettings = { numTrees: 20, numBurnIn: 100, numSamples: 200, numChains: 2, seed: 1, numThreads: 2 };
+const head = (k) => Object.fromEntries(Object.entries(w).map(([name, v]) => [name, v.slice(0, k)]));
+
+const causal = await bart.fitCausal(w, treated, outcome, fitSettings);
+const est = causal.estimates();
+est.estimand.forEach((name, i) => console.log(name, est.estimate[i].toFixed(3), `(${est.lower[i].toFixed(3)}, ${est.upper[i].toFixed(3)})`, "n =", est.n[i]));
+console.log("individual effects:", Array.from((await causal.predict(head(3))).cate_mean, (v) => v.toFixed(2)));
+
+const time = w.dose.map((d) => Math.round((-Math.log(1 - uniform()) / Math.exp(d)) * 1000) / 1000 + 0.01);
+const event = time.map(() => (uniform() < 0.7 ? 1 : 0));
+const survival = await bart.fitSurvival(w, time, event, { numTimePoints: 10, ...fitSettings });
+const curves = await survival.predict(head(3));
+console.log("survival of row 1:", Array.from(curves.survival_mean.column(0), (v) => v.toFixed(3)).join(" "));
+console.log("RMST:", Array.from(curves.rmst_mean, (v) => v.toFixed(3)), "median:", Array.from(curves.median_estimate, (v) => v.toFixed(3)));
+const hr = await survival.hazardRatio({ ...w, dose: w.dose.map(() => 0.9) }, { ...w, dose: w.dose.map(() => 0.1) });
+console.log("hazard ratio of dose 0.9 to 0.1 over the grid:", hr.mean.at(-1).toFixed(3));
+
+const amount = w.dose.map((d, i) => (uniform() < d ? Math.exp(w.age[i] / 50 + 0.3 * normal()) : 0));
+const hurdle = await bart.fitHurdle(w, amount, fitSettings);
+const h = await hurdle.predict(head(3));
+for (const k of ["mean", "lower", "upper", "prob_zero", "positive_mean"]) console.log(k.padEnd(14), Array.from(h[k], (v) => v.toFixed(3)).join(" "));
+const again = bart.fromBytes(hurdle.toBytes());
+console.log(again instanceof bart.HurdleModel, (await again.predict(head(3))).mean.every((v, i) => v === h.mean[i]));
+```
+
+```
+ATE 1.603 (1.467, 1.715) n = 300
+ATT 1.661 (1.526, 1.799) n = 149
+ATC 1.546 (1.411, 1.664) n = 151
+individual effects: [ '1.86', '1.87', '1.47' ]
+survival of row 1: 0.910 0.827 0.748 0.650 0.549 0.454 0.361 0.262 0.167 0.059
+RMST: [ '1.031', '0.968', '1.254' ] median: [ '0.517', '0.517', '0.655' ]
+hazard ratio of dose 0.9 to 0.1 over the grid: 1.328
+mean           2.453 2.941 0.491
+lower          2.078 2.403 0.214
+upper          2.913 3.684 0.842
+prob_zero      0.102 0.092 0.806
+positive_mean  2.735 3.241 2.521
+true true
+```
+
+`fitCompetingRisks` takes event codes 1, 2, ... (0: censored) and adds the cumulative incidence; `fitRecurrent(x, eventTimes, endTime)` takes the
+times of each subject's events and the end of its follow-up, and its `predict` new histories. `summary()` holds what the file stores besides the
+trees (for the causal model the estimates, for survival the grid and the counts), `fitResults()` what only fitting gives at the training rows. No
+plots are offered for these models yet.
+
+## Stopping, progress and threads
+
+In Node the chains run in parallel, one per thread, and so do predictions and the functions that build many models; `numThreads` is the number of
+processors by default. An `AbortSignal` stops any call, which then rejects with the signal's reason. `onProgress` gets the share of the work that
+is done, and stops it by returning `false`.
+
+```js
+const started = performance.now();
+let reports = 0;
+await bart.fit(xTrain, yTrain, { seed: 1, numChains: 4, numThreads: 2, onProgress: () => void reports++ });
+console.log(`${((performance.now() - started) / 1000).toFixed(2)} s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; ${reports} reports`);
+
+try {
+  await bart.fit(xTrain, yTrain, { numSamples: 10_000_000, signal: AbortSignal.timeout(200) });
+} catch (e) {
+  console.log("stopped:", e.name);
+}
+try {
+  await bart.fit(xTrain, yTrain, { numSamples: 10_000_000, onProgress: (share) => share < 0.0001 });
+} catch (e) {
+  console.log("stopped:", e.name, e.code);
+}
+```
+
+```
+0.09 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
+stopped: TimeoutError
+stopped: BartError INTERRUPTED
+```
+
+More chains than threads take longer, since every chain repeats the burn-in; fewer leave processors idle.
+
+### In the browser
+
+The WebAssembly build has the same functions and gives the same numbers, with these differences:
+
+- It has one thread (threads of WebAssembly need a page that is served with cross-origin isolation headers), so `numThreads` has no effect; with a
+  seed, `numChains` still decides the model.
+- A call works on the thread that makes it and blocks it until it is done. Call from a Web Worker to keep a page alive; ending that worker is also
+  how a fit is stopped from outside. An `AbortSignal` is only looked at when the engine reports its progress, so it stops a fit only if the signal
+  was aborted before, or by `onProgress` itself.
+- `load(url)` fetches a model; `save` has no file to write: make a `Blob` of `toBytes()`.
+- Models hold memory of the WebAssembly module: call `free()` when a model is no longer needed.
+
+`examples/browser` shows all of this: `npm run build:wasm`, then `npm run example` and open the address it prints. The numbers of the WebAssembly
+build are those of the addon, bit for bit: the tests run both against the same reference models.
+
+## Errors
+
+A wrong argument rejects (or, for the few functions that are not asynchronous, throws) with a `BartError` whose `code` is `"INVALID"` and whose
+message is the engine's; `"INTERRUPTED"` is a fit that `onProgress` stopped. Arguments of the wrong type are `TypeError`s. A model that was freed
+cannot be used.
+
+## How to cite
+
+Please cite the article that describes the method and its implementation:
+
+> Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
+> 70(4), 1-40. [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)
+
+and, for the method, Chipman, H. A., George, E. I. and McCulloch, R. E. (2010). BART: Bayesian Additive Regression Trees. *The Annals of Applied
+Statistics*, 4(1), 266-298.
+
+## Developing
+
+```
+npm install
+npm run vendor        # copies the engine from the repository into engine/ (needs python3, and R with RcppEigen, BH and dqrng)
+npm run build         # the addon, with node-gyp
+npm run build:wasm    # the WebAssembly build, with Emscripten
+npm test              # both, against the reference models of ../bindings/reference
+npm run test:types && npm run docs
+```
+
+[TESTED.md](TESTED.md) says what was run, and where. MIT license; the compiled engine contains parts of Eigen (MPL 2.0), Boost (BSL 1.0) and
+xoshiro (public domain): see `engine/LICENSES`.

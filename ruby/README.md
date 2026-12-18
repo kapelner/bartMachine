@@ -1,0 +1,103 @@
+# bartmachine for Ruby
+
+Bayesian additive regression trees (BART) for regression and classification, with credible and prediction intervals, missing values, variable
+selection, cross-validation and partial dependence. The gem is the C++ engine of the R package
+[bartMachine](https://github.com/kapelner/bartMachine) for Ruby: the same data, options and seed give the same model, bit for bit, as in R, Python,
+JavaScript, MATLAB and the other languages, and a model saved in one is read by all.
+
+```ruby
+require "bartmachine"
+
+data = { "age" => [31, 45, 27, 52, 38, 61], "group" => %w[a b a c b c] }
+model = BartMachine.fit(data, [4.1, 6.3, 3.2, 8.8, 5.0, 9.9], seed: 1, num_chains: 4)
+
+model.predict({ "age" => [40], "group" => ["a"] })                          # the posterior mean
+model.prediction_intervals({ "age" => [40], "group" => ["a"] }, coverage: 0.9)
+model.save("model.bart")                                                    # for any language
+```
+
+## Installing
+
+    gem install bartmachine
+
+(once the gem is on RubyGems.org). The engine is compiled on installation: a C++17 compiler is needed, and OpenMP if the chains are to run in
+parallel (`brew install libomp` on macOS; without it everything runs on one thread, with the same results). Ruby 3.2 or later.
+
+## Documentation
+
+- [The guide](guide/guide.md): a worked regression with intervals and checks of convergence, classification, missing values, variable importance
+  and selection, cross-validation, partial dependence, plots, saving models, more than two classes, causal effects, survival, recurrent events and hurdle models, speed
+  and how to cite. Its outputs are real: `rake guide` runs it.
+- [The vignette](guide/vignette.md): the counterpart of the vignette of the R package, with its data, settings and seeds, section by section, and the
+  same numbers as R's (`python3 guide/check_vignette.py` builds it and compares them), with [its theory](guide/vignette_theory.md): the overview of
+  BART and the appendix on the Metropolis-Hastings steps, with their formulas.
+- The API, with YARD: `rake doc`, then `doc/index.html`.
+
+## What is in it
+
+| | |
+|---|---|
+| `BartMachine.fit`, `.load`, `.from_bytes` | models, of class `BartMachine::Model` (`load` returns the class of a file's kind) |
+| `Model#predict`, `#predict_class`, `#posterior`, `#credible_intervals`, `#prediction_intervals`, `#partial_dependence` | predictions |
+| `Model#sigsqs`, `#split_counts`, `#inclusion_proportions`, `#interaction_counts`, `#convergence`, `#tree_depths`, `#sigsq_record` | what is in a model |
+| `BartMachine.cross_validate`, `.permutation_test`, `.select_variables`, `.var_importance`, `.interactions`, `.rmse_by_num_trees` | many models |
+| `BartMachine::Plots`, and `figure` of the results | the plots of the R package, as PNG files or pixels |
+| `BartMachine.fit_multiclass`, `MulticlassModel` | three or more classes (`fit` makes one when y has more than two) |
+| `BartMachine.fit_causal`, `.fit_survival`, `.fit_competing_risks`, `.fit_recurrent`, `.fit_hurdle` | the models built on the fits (below) |
+
+Ctrl+C, `Timeout` and `Thread#raise` stop every long call, and other Ruby threads run during it. Errors of the engine are `ArgumentError` with
+its message; a `progress` function that returns `false` raises `BartMachine::Interrupted`.
+
+`save(path, version: 1)` writes the layout of bartMachine 2.2 instead of version 2 (compact trees, the default); `load` reads both.
+
+### More than two classes
+
+A response with three or more classes makes a `BartMachine::MulticlassModel`, as R's `bartMachine()` does: `method:` `"probit_independent"` (the
+default), `"sequential"` (with `class_order:`) or `"probit"` (with `reference_class:`). `predict` gives a row of class probabilities per row,
+`posterior` and `credible_intervals` their draws and intervals, `predict_class` the most probable class. The file holds the labels of the classes.
+
+```ruby
+model = BartMachine.fit(x, species, seed: 1, num_chains: 4)    # species: three or more labels
+model.predict(x_new)                                          # [[p_1, p_2, p_3], ...] in the order of model.classes
+BartMachine.load("model.bart").predict_class(x_new)          # a saved model keeps the labels
+```
+
+### Causal effects, survival, recurrent events and hurdle models
+
+The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
+`bart_machine_hurdle()`, computed by the same engine: the files they save are those of R's `bart_machine_save()`, in both directions. Each takes
+the covariates as `fit` does, every option of `fit` and options of its own; results are Hashes under R's names (a matrix is an Array of rows).
+
+```ruby
+causal = BartMachine.fit_causal(x, treatment, y, seed: 1, num_chains: 4) # propensity score estimated by default
+causal.estimates                                                         # ATE, ATT, ATC: estimate, sd, lower, upper, n
+causal.predict(x_new)["cate_mean"]                                       # individual effects
+
+survival = BartMachine.fit_survival(x, time, event, num_time_points: 20, seed: 1, num_chains: 4)
+survival.predict(x_new)["rmst_mean"]                                     # also survival_mean (a row per grid time), median_estimate, ...
+survival.hazard_ratio(x_treated, x_control)["mean"]
+
+hurdle = BartMachine.fit_hurdle(x, amount, seed: 1, num_chains: 4)
+hurdle.save("hurdle.bart")
+BartMachine.load("hurdle.bart").predict(x_new)["prob_zero"]
+```
+
+`fit_competing_risks` takes event codes 1, 2, ... (0: censored); `fit_recurrent(x, event_times, end_time)` takes each subject's event times. No
+plots are offered for these models yet. The guide has a section on them.
+
+## Developing
+
+    bundle install
+    bundle exec rake vendor    # copies the engine from the repository into ext/bartmachine/engine
+    bundle exec rake test      # compiles and runs the tests, the reference models of ../bindings/reference included
+    bundle exec rake guide doc
+
+[TESTED.md](TESTED.md) says what was run, and where. The gem's version is its own; `BartMachine.engine_version` is that of the engine.
+
+## Citing
+
+Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
+70(4), 1-40. [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)
+
+MIT license. The compiled engine contains parts of Eigen (MPL 2.0), Boost (BSL 1.0) and xoshiro (public domain): see
+`ext/bartmachine/engine/LICENSES`.

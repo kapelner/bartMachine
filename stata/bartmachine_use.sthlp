@@ -1,0 +1,52 @@
+{smcl}
+{* *! version 0.1.0-beta  18dec2026}{...}
+{pstd}
+{err:BETA 0.1.0: this package has not yet been run in Stata.} See {help bartmachine}; please report what fails at
+{browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
+
+{title:Title}
+
+{p2colset 5 30 32 2}{...}
+{p2col:{cmd:bartmachine_use} {hline 2}}load a model from a file{p_end}
+{p2colreset}{...}
+
+
+{title:Syntax}
+
+{p 8 20 2}
+{cmd:bartmachine_use} {cmd:using} {it:filename} [{cmd:,} {opt name(name)} {opt classes(# #)} {opt depvar(varname)}]
+
+{synoptset 30}{...}
+{synopthdr}
+{synoptline}
+{synopt:{opt name(name)}}the name under which the model is kept in memory; default {cmd:bartmachine}{p_end}
+{synopt:{opt classes(# #)}}the two values of the response of a classification{p_end}
+{synopt:{opth depvar(varname)}}the response{p_end}
+{synoptline}
+{p 4 6 2}
+Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
+
+
+{title:Description}
+
+{pstd}
+Loads a model that {helpb bartmachine_save}, or bartMachine in another language, wrote, and makes it the current model, as after {helpb bartmachine}: {cmd:predict} and the other commands work. There is no estimation sample.
+
+{pstd}
+A file from another language has no JSON file beside it. Its predictors and which of them are factors are in the model file; for a classification give the two values of the response with {opt classes()}, that whose probability is predicted last, and for the commands that fit models again name the response with {opt depvar()}. Those commands then use the defaults of the engine unless options are given.
+
+
+{title:Examples}
+
+{pstd}
+Not run in Stata (see the note at the top).{p_end}
+
+{phang2}{cmd:. bartmachine_use using mymodel}{p_end}
+{phang2}{cmd:. predict yhat}{p_end}
+{phang2}{cmd:. bartmachine_use using from_r.bart, classes(0 1) depvar(y) name(fromr)}{p_end}
+
+
+{title:Also see}
+
+{pstd}
+{help bartmachine}, where the methods, the references and how to cite are.{p_end}

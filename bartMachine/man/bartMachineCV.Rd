@@ -25,7 +25,8 @@ bartMachineCV(
   search = "grid",
   search_budget = NULL,
   cv_chain_share = 1,
-  share_models = TRUE
+  share_models = TRUE,
+  num_cuts_cvs = list(NULL)
 )
 
 build_bart_machine_cv(
@@ -48,7 +49,8 @@ build_bart_machine_cv(
   search = "grid",
   search_budget = NULL,
   cv_chain_share = 1,
-  share_models = TRUE
+  share_models = TRUE,
+  num_cuts_cvs = list(NULL)
 )
 }
 \arguments{
@@ -68,7 +70,8 @@ a large \code{k} (5) shrinks \eqn{f(x)} towards the mean and puts the rest into 
 chosen the credible intervals for \eqn{f(x)} can under-cover (about 0.90 instead of 0.95 in the package's
 simulations) while the prediction intervals for new \eqn{y} stay calibrated. The chosen \code{k} is in the
 returned model and its \code{cv_stats}; use \code{k_cvs = c(2, 3)} when intervals for \eqn{f(x)} matter.
-With \code{sample_k = TRUE} (passed on to \code{\link{bartMachine}}), \code{k} is not cross-validated unless \code{k_cvs} is given.}
+With \code{sample_k = TRUE} (passed on to \code{\link{bartMachine}}), \code{k} is not cross-validated unless \code{k_cvs} is given. Since version 2.3.0
+that is the default for classification, so there the grid of \code{k} is used only with \code{sample_k = FALSE} or a given \code{k_cvs}.}
 
 \item{nu_q_cvs}{Only for regression. List of vectors containing (\code{nu}, \code{q}) ordered pair choices to cross-validate over. If \code{NULL}, then it defaults to the three values \code{list(c(3, 0.9), c(3, 0.99), c(10, 0.75))}.}
 
@@ -121,11 +124,23 @@ in a third of the time.}
 \item{share_models}{For regression: whether the pairs of \code{nu} and \code{q} that are compared with the same other hyperparameters share one model per fold. The out-of-fold predictions of the
 others are then averages of its draws with weights, the ratios of the priors of \eqn{\sigma^2}, unless fewer than a quarter of the draws or 100 of them would count; such a pair gets models of its own. The errors
 are approximations, which in the package's study chose settings as good in half the time. \code{FALSE} builds models for every setting, as versions before 2.2.0 did. Default is \code{TRUE}.}
+
+\item{num_cuts_cvs}{A list of choices for \code{num_cuts} (see \code{\link{bartMachine}}) to cross-validate over: \code{NULL} for
+split values among the nodes' distinct values, or a positive integer for a grid of that many evenly spaced cuts per predictor, e.g.
+\code{list(NULL, 100)}. A numeric vector, e.g. \code{c(50, 100)}, is taken as a list without \code{NULL}. Default is \code{list(NULL)},
+so that \code{num_cuts} is not cross-validated. The grid of cuts helps most on predictors with long tails or extreme values, where
+evenly spaced cuts isolate the extreme rows easily, and in the package's calibration study it cost a few percent of RMSE on some
+other data sets. As
+\code{num_cuts} is a setting of the whole model, each value adds the work of a whole grid: the grid (or, with \code{search}, the
+search with its whole \code{search_budget}) is run once per value, on the same folds. A tie in the out-of-fold error goes to the
+earlier value. If \code{num_cuts_cvs} is \code{NULL} or not given and \code{num_cuts} is given through \code{\dots}, that
+\code{num_cuts} is used by every model (as before \code{num_cuts_cvs} existed); giving both is an error.}
 }
 \value{
 Returns an object of class ``bartMachine'' with the set of hyperparameters chosen via cross-validation. We also return a matrix ``cv_stats''
 which contains the out-of-sample error (RMSE for regression, the \code{loss_function} for classification) for each hyperparameter set tried
-(its last column, \code{alpha}, is the tree prior's \code{alpha} of that set),
+(its column \code{alpha} is the tree prior's \code{alpha} of that set; when \code{num_cuts_cvs} is not the default, a last column
+\code{num_cuts} gives the set's \code{num_cuts}, \code{NA} for the nodes' distinct values; \code{cv_trials} then has it too),
 ``cv_trials'' (for a \code{search} other than \code{"grid"} only), a data frame with every trial in the order in which they were made: the hyperparameters, the
 \code{share} of the chain length that was used, the error and the round,
 ``cv_loss_function'' which names that error, and ``folds'' which gives the fold in which each observation fell across the k-folds.
@@ -200,7 +215,7 @@ Kevin Jamieson, Ameet Talwalkar (2016). Non-stochastic Best Arm Identification a
 International Conference on Artificial Intelligence and Statistics, PMLR 51, 240-248.
 }
 \seealso{
-\code{\link{bartMachine}}
+\code{\link{bartMachine}}, \code{\link{bartMachine_multiclass}} (cross-validation of multiclass models)
 }
 \author{
 Adam Kapelner and Justin Bleich

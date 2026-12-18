@@ -1,0 +1,65 @@
+[build-system]
+requires = ["scikit-build-core>=0.11", "pybind11>=2.13"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "bartmachine"
+version = "0.1.0"
+description = "Bayesian additive regression trees (BART): regression and classification with credible and prediction intervals"
+readme = "README.md"
+requires-python = ">=3.11"
+# the package is MIT; the compiled engine contains parts of Eigen (MPL 2.0), Boost (BSL 1.0) and xoshiro (CC0)
+license = "MIT AND MPL-2.0 AND BSL-1.0 AND CC0-1.0"
+license-files = ["LICENSE", "engine/LICENSES"]
+authors = [{ name = "Adam Kapelner", email = "kapelner@qc.cuny.edu" }, { name = "Justin Bleich" }]
+keywords = ["BART", "Bayesian additive regression trees", "Bayesian", "machine learning", "regression", "classification", "uncertainty"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: C++",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: Scientific/Engineering :: Information Analysis",
+  "Typing :: Typed",
+]
+dependencies = ["numpy>=1.26"]
+
+[project.optional-dependencies]
+pandas = ["pandas>=2"]
+sklearn = ["scikit-learn>=1.6"]
+test = ["pytest>=8", "pandas>=2", "scikit-learn>=1.6"]
+docs = ["sphinx>=8", "furo", "myst-nb", "matplotlib", "pandas>=2", "scikit-learn>=1.6"]
+
+[project.urls]
+Homepage = "https://github.com/kapelner/bartMachine"
+Issues = "https://github.com/kapelner/bartMachine/issues"
+Changelog = "https://github.com/kapelner/bartMachine/blob/master/python/CHANGELOG.md"
+
+[tool.scikit-build]
+minimum-version = "0.11"
+build-dir = "build/{wheel_tag}"
+wheel.packages = ["src/bartmachine"]
+# engine/ is ignored by git but belongs to the source distribution
+sdist.include = ["engine"]
+sdist.exclude = ["build", "dist", "wheelhouse", "docs/_build"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+strict = true
+files = ["src/bartmachine"]
+
+[[tool.mypy.overrides]]
+module = ["pandas.*", "sklearn.*"]
+ignore_missing_imports = true
+
+[tool.cibuildwheel]
+build = "cp311-* cp312-* cp313-* cp314-*"
+skip = "*_i686 *-win32"
+test-command = "python -c \"import bartmachine, numpy as np; x = np.random.rand(50, 2); print(bartmachine.fit(x, x[:, 0], num_samples=20, num_threads=2))\""
+
+# macOS: Apple's clang has no OpenMP library, so without one the wheels run on one thread (with the same results). To build with it, give CMake
+# a libomp whose minimum macOS is not newer than the wheel's (delocate refuses one that is, which rules out Homebrew's on most runners):
+#   CIBW_ENVIRONMENT_MACOS="OpenMP_ROOT=/path/to/libomp MACOSX_DEPLOYMENT_TARGET=<its minimum>"
+# This was not tried: no macOS wheel has been built yet.

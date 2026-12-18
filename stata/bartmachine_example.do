@@ -1,0 +1,124 @@
+* bartmachine_example.do: every command of bartMachine for Stata, on the automobile data that come with Stata.
+*
+* BETA 0.1.0: this do-file has not yet been run in Stata. It was written with the help files, by a maintainer
+* without a Stata licence; no output is shown because none exists. If a line fails, please report it, with
+* the message, at https://github.com/kapelner/bartMachine/issues
+*
+* Needs Stata 16 or later and the Python package: pip install bartmachine (into the Python of -python query-).
+* The whole file fits a few hundred small models; it should take a few minutes.
+
+version 16
+clear all
+sysuse auto
+
+* ---- A regression. seed() and chains() together make the fit reproducible on every machine.
+bartmachine price mpg weight length turn i.foreign, seed(1) chains(4)
+
+* The model again, and what it stored
+bartmachine
+ereturn list
+matrix list e(inclusion)
+
+* Predictions: posterior mean, 90% credible interval of the regression function, 95% prediction interval
+predict yhat
+predict lo hi, credible level(90)
+predict plo phi, prediction
+* Every posterior draw of the regression function, in draw1, draw2, ...
+predict draw, draws
+summarize yhat lo hi plo phi draw1 draw2
+drop draw*
+
+* Has the sampler converged? e(rhat) should be near 1; the graph shows sigma^2 and the trees by iteration.
+display e(rhat) "  " e(ess_bulk) "  " e(ess_tail)
+bartmachine_graph convergence
+* Are the errors normal, with the same variance everywhere?
+bartmachine_graph errors
+* Fitted against actual values, with intervals
+bartmachine_graph yvsyhat, intervals(prediction) name(fit)
+* The posterior of sigma^2
+bartmachine_graph sigsq
+bartmachine_draws using bm_sigsq, sigsq replace
+bartmachine_draws using bm_splits, splits replace
+
+* ---- Which predictors matter
+bartmachine_importance
+bartmachine_importance, replicates(5) trees(20)
+bartmachine_graph importance
+bartmachine_interactions
+bartmachine_interactions, replicates(5) trees(20)
+bartmachine_graph interactions, numplot(10)
+
+* Partial dependence of the price on the weight
+bartmachine_pd weight
+bartmachine_graph pd
+bartmachine_pd weight, values(2000(500)4500) level(90)
+
+* A permutation test of weight and length together, and of all predictors
+bartmachine_permtest weight length, permutations(50)
+display r(p)
+bartmachine_graph permtest
+bartmachine_permtest, permutations(50)
+
+* Variable selection by permutation (Bleich et al. 2014)
+bartmachine_select, replicates(5) permutations(40)
+display "`r(local)'"
+bartmachine_graph select
+
+* ---- How well does it predict? Cross-validation over a grid, and the error by number of trees
+bartmachine_cv, kgrid(2 3 5) treesgrid(20 50) folds(5)
+matrix list r(cv)
+display "`r(best_options)'"
+bartmachine_rmse, sizes(10 50 100) replicates(3)
+bartmachine_graph rmse
+
+* ---- Saving the model, and using it again (also from R, Python and the other languages of bartMachine)
+bartmachine_save using bm_auto, replace
+bartmachine_drop
+bartmachine_use using bm_auto
+predict yhat2
+assert yhat2 == yhat
+
+* ---- Missing values: rep78 is missing in five cars. With usemissing the trees split on missingness.
+bartmachine price mpg weight i.rep78, usemissing missingindicators seed(1) chains(4) name(withmissing)
+predict yhat_missing
+
+* ---- Classification: the probability that a car is foreign
+bartmachine foreign mpg weight price, classification seed(1) chains(4) name(cls)
+predict pr, pr
+predict class, class
+tabulate foreign class
+bartmachine_cv, kgrid(1 2 3)
+
+* ---- Three classes: rep78 grouped into poor (1, 2), fair (3) and good (4, 5); a probability per class
+generate quality = cond(rep78 <= 2, 1, cond(rep78 == 3, 2, 3)) if rep78 < .
+bartmachine quality mpg weight price, classification seed(1) chains(4) name(three)
+predict p1 p2 p3, pr
+predict quality_hat, class
+bartmachine quality mpg weight price, classification method(sequential) classorder(3 2 1) seed(1) chains(4) name(sequential)
+
+* ---- The models built on the fits. These data have no treatment, times or zeros of their own: they are made up here.
+set seed 1
+generate treated = runiform() < invlogit((mpg - 21) / 5)
+generate price_k = price / 1000 + 2 * treated
+bartmachine_causal price_k treated mpg weight i.foreign, seed(1) chains(4) name(causal)
+matrix list e(estimates)
+predict cate, cate
+predict cate_low cate_high, credible
+
+generate time = rexponential(exp(-(weight - 3000) / 1000))
+generate died = runiform() < 0.7
+bartmachine_survival time died mpg weight, timepoints(10) seed(1) chains(4) name(survival)
+predict rmst
+predict s3, survival(3)
+generate cause = died * (1 + (runiform() < 0.5))
+bartmachine_competing_risks time cause mpg weight, timepoints(10) seed(1) chains(4) name(risks)
+
+generate repairs = cond(runiform() < 0.4, 0, exp(rnormal(mpg / 20, 0.3)))
+bartmachine_hurdle repairs mpg weight i.foreign, seed(1) chains(4) name(hurdle)
+predict pzero, probzero
+bartmachine_save using bm_hurdle, replace
+bartmachine_use using bm_hurdle, name(hurdle2)
+predict mean2, mean
+
+* Several models are now in memory; free them
+bartmachine_drop _all

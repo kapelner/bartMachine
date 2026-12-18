@@ -1,0 +1,429 @@
+A guide to the crate, from a first model to sharing models with other languages. Every block of code is a test of the crate, so the numbers in it
+are what the code gives. They are the same on every machine, because the models have a seed and a number of chains.
+
+# What BART is
+
+Bayesian additive regression trees (Chipman, George and McCulloch 2010) model a response as a sum of many small regression trees plus noise. A prior
+keeps each tree small, so that no single tree explains much, and a Markov chain Monte Carlo sampler draws sums of trees from their posterior
+distribution. Each draw is a whole model. Their average is the prediction, and their spread says how uncertain it is: BART gives credible
+intervals for the mean response and prediction intervals for new responses without further work, finds interactions and nonlinear effects by
+itself, and needs little tuning. For two classes, the same sum of trees models the probability through a probit link.
+
+This crate is a thin layer over the C++ engine of the R package [bartMachine](https://github.com/kapelner/bartMachine) (Kapelner and Bleich 2016):
+everything is computed by the same code as in R, and a model with a seed is the same, bit for bit, in every language.
+
+# Installing
+
+```toml
+[dependencies]
+bartmachine = "0.1"
+```
+
+The build compiles the engine, which takes a minute or two and needs a C++17 compiler (GCC, Clang or MSVC) and nothing else. With OpenMP, which GCC has,
+the engine uses several threads. To link a library that you built yourself instead, set `BARTMACHINE_LIBRARY` to its path.
+
+# The data of this guide
+
+[`data()`](crate::guide::data) makes 200 rows without a random number generator. The response depends on `x1` and `x2` together, on `x3` in a curve and on the region;
+`x4` has no effect.
+
+```
+use bartmachine::{guide, Table};
+
+let d = guide::data();
+let table = Table::new()
+    .numbers("x1", &d.x1)?
+    .numbers("x2", &d.x2)?
+    .numbers("x3", &d.x3)?
+    .numbers("x4", &d.x4)?
+    .factor("region", &d.region)?;
+assert_eq!((table.num_rows(), table.num_columns()), (200, 5));
+assert_eq!(format!("{:.4?}", &d.y[..3]), "[6.6817, 3.9375, 3.4946]");
+# Ok::<(), bartmachine::Error>(())
+```
+
+A [`Table`](crate::Table) has columns of numbers, which are borrowed, and factors, whose levels are the different values in the order of their bytes.
+`f64::NAN` and, for factors, `None` ([`Table::factor_with_missing`](crate::Table::factor_with_missing)) are missing values.
+
+# A regression
+
+```
+use bartmachine::{guide, Options, Table};
+# let d = guide::data();
+# let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
+
+let options = Options::new().num_chains(4).seed(1).num_threads(1);
+let model = options.fit(&table, &d.y)?;
+assert_eq!(format!("{model:?}"), "Model { classification: false, num_trees: 50, num_samples: 1000, num_features: 7, .. }");
+assert_eq!(model.feature_names(), ["x1", "x2", "x3", "x4", "region_east", "region_north", "region_south"]);
+
+// how well it fits the data it has seen
+let fitted = model.predict(&table)?;
+let rmse = (fitted.iter().zip(&d.y).map(|(f, y)| (f - y).powi(2)).sum::<f64>() / 200.0).sqrt();
+assert_eq!(format!("{rmse:.3}"), "0.161");
+
+// two new rows
+let new = Table::new()
+    .numbers("x1", vec![0.5, 0.9])?
+    .numbers("x2", vec![0.5, 0.9])?
+    .numbers("x3", vec![0.5, 0.1])?
+    .numbers("x4", vec![0.5, 0.5])?
+    .factor("region", &["south", "east"])?;
+assert_eq!(format!("{:.2?}", model.predict(&new)?), "[4.51, 11.25]");
+
+// where the mean response is, with 95% posterior probability
+let credible = model.credible_intervals(&new, 0.95)?;
+assert_eq!(format!("{:.2} to {:.2}", credible[0].lower, credible[0].upper), "3.96 to 5.10");
+// where a new response will be, with 95% probability: wider, as it has the noise too
+let future = model.prediction_intervals(&new, 0.95)?;
+assert_eq!(format!("{:.2} to {:.2}", future[0].lower, future[0].upper), "3.66 to 5.38");
+
+// any other question is answered by the draws: is the mean of row 1 above that of row 2?
+let draws = model.posterior(&new)?;
+let above = (0..draws.num_columns()).filter(|&g| draws[(0, g)] > draws[(1, g)]).count();
+assert_eq!((draws.num_rows(), draws.num_columns(), above), (2, 1000, 0));
+
+// the standard deviation of the noise, which is 0.3 in these data
+let sigsqs = model.sigsqs()?;
+assert_eq!(format!("{:.2}", (sigsqs.iter().sum::<f64>() / 1000.0).sqrt()), "0.32");
+# Ok::<(), bartmachine::Error>(())
+```
+
+The model is for regression because the response is numbers. New data are matched to the training data by the names of the columns.
+
+## Has the sampler converged?
+
+The draws are only as good as the chains that made them. [`Model::convergence`](crate::Model::convergence) compares the chains with each other:
+
+```
+# use bartmachine::{guide, Options, Table};
+# let d = guide::data();
+# let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
+# let new = Table::new().numbers("x1", vec![0.5, 0.9])?.numbers("x2", vec![0.5, 0.9])?.numbers("x3", vec![0.5, 0.1])?.numbers("x4", vec![0.5, 0.5])?.factor("region", &["south", "east"])?;
+let options = Options::new().num_chains(4).seed(1).num_threads(1);
+let c = options.fit(&table, &d.y)?.convergence()?;
+assert_eq!(format!("R-hat {:.3}, effective sample sizes {:.0} and {:.0}", c.rhat, c.ess_bulk, c.ess_tail), "R-hat 1.080, effective sample sizes 33 and 424");
+
+// An R-hat above 1 says that the chains do not agree yet. A longer burn-in and thinning are the usual remedy:
+let longer = options.clone().num_burn_in(3000).thin(5).fit(&table, &d.y)?;
+let c = longer.convergence()?;
+assert_eq!(format!("R-hat {:.3}, effective sample sizes {:.0} and {:.0}", c.rhat, c.ess_bulk, c.ess_tail), "R-hat 1.199, effective sample sizes 15 and 81");
+assert_eq!(format!("{:.2?}", longer.predict(&new)?), "[4.64, 11.26]");
+# Ok::<(), bartmachine::Error>(())
+```
+
+These data have very little noise, which makes the chains of sigma^2 slow: R-hat stays above the usual limit of 1.05 with the default burn-in of
+250 iterations and also with 3000 and thinning, where these few seeded chains happen to agree even less. The predictions moved little (4.51 to
+4.64), as is common: predictions settle long before sigma^2 does.
+Look at R-hat before trusting intervals. [`Model::plot_sigsqs`](crate::Model::plot_sigsqs) draws the chains.
+
+# Classification
+
+A response of two classes is made with [`Response`](crate::Response). The model predicts the probability of one class: by default of the
+second in the order of their bytes, here of the one that is asked for.
+
+```
+use bartmachine::{guide, Options, Response, Table};
+# let d = guide::data();
+# let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
+# let new = Table::new().numbers("x1", vec![0.5, 0.9])?.numbers("x2", vec![0.5, 0.9])?.numbers("x3", vec![0.5, 0.1])?.numbers("x4", vec![0.5, 0.5])?.factor("region", &["south", "east"])?;
+let labels: Vec<&str> = d.y.iter().map(|&y| if y > 6.0 { "high" } else { "low" }).collect();
+
+let options = Options::new().num_chains(4).seed(1).num_threads(1);
+let model = options.fit(&table, Response::target_class(&labels, "high")?)?;
+assert_eq!(model.classes(), Some(["low", "high"]));
+assert_eq!(format!("{:.3?}", model.predict(&new)?), "[0.068, 0.990]");
+assert_eq!(model.predict_classes(&new, 0.5)?, ["low", "high"]);
+
+let credible = model.credible_intervals(&new, 0.95)?;
+assert_eq!(format!("{:.3} to {:.3}", credible[0].lower, credible[0].upper), "0.000 to 0.374");
+
+let right = model.predict_classes(&table, 0.5)?.iter().zip(&labels).filter(|(a, b)| a == b).count();
+assert_eq!(right, 197);
+# Ok::<(), bartmachine::Error>(())
+```
+
+# Missing values
+
+Missing values need no imputation. With `use_missing_data` the trees send them to the left or the right of a split, whichever fits; with
+`missing_indicators` they can also split on whether a value is missing, which helps when that itself tells something.
+
+```
+use bartmachine::{guide, Error, Options, Table};
+# let d = guide::data();
+let mut x3 = d.x3.clone();
+for i in (0..200).step_by(10) {
+    x3[i] = f64::NAN;
+}
+let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &x3)?.factor("region", &d.region)?;
+
+let options = Options::new().num_chains(4).seed(1).num_threads(1);
+match options.fit(&table, &d.y) {
+    Err(Error::Invalid(message)) => assert_eq!(message, "the data have missing values: set use_missing_data"),
+    _ => unreachable!(),
+}
+
+let model = options.use_missing_data(true).missing_indicators(true).fit(&table, &d.y)?;
+assert_eq!(model.feature_names(), ["x1", "x2", "x3", "region_east", "region_north", "region_south", "M_x3"]);
+
+// new data may have missing values too, also in a factor
+let region: [Option<&str>; 1] = [None];
+let new = Table::new().numbers("x1", vec![0.5])?.numbers("x2", vec![0.5])?.numbers("x3", vec![f64::NAN])?.factor_with_missing("region", &region)?;
+assert_eq!(format!("{:.2?}", model.predict(&new)?), "[5.01]");
+# Ok::<(), Error>(())
+```
+
+A level of a factor that the training data did not have is not a missing value: it is none of the known levels, so all its indicators are 0.
+
+# Which variables matter
+
+```
+use bartmachine::{guide, Options, Selection, Table};
+# let d = guide::data();
+# let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
+let options = Options::new().num_chains(4).seed(1).num_threads(1);
+let model = options.fit(&table, &d.y)?;
+
+// the share of every feature among the splits of the trees
+let shares: Vec<String> = model.inclusion_proportions()?.iter().map(|(name, share)| format!("{name} {share:.3}")).collect();
+assert_eq!(shares, ["x1 0.315", "x2 0.297", "x3 0.331", "x4 0.005", "region_east 0.011", "region_north 0.007", "region_south 0.034"]);
+
+// in how many trees one feature is split on below another: x1 and x2 interact, x1 and x4 hardly
+let pairs = model.interaction_counts()?;
+assert_eq!((pairs[(0, 1)], pairs[(0, 3)]), (10408, 97));
+
+// a test: does the model fit worse when a column is permuted? With 19 permutations the smallest p-value is 1 / 20.
+let small = options.clone().num_trees(20).num_samples(200);
+let x3 = small.permutation_test(&table, &d.y, &["x3"], 19)?;
+let x4 = small.permutation_test(&table, &d.y, &["x4"], 19)?;
+assert_eq!(format!("{:.3} {:.2} {:.2}", x3.fit, x3.p_value, x4.p_value), "0.991 0.05 0.70");
+
+// variable selection: which features are used more often than in models of a permuted response?
+let selection = Selection { num_for_average: 5, num_permutations: 39, num_trees: 20, alpha: 0.05 };
+let selected = options.clone().num_samples(200).select_variables(&table, &d.y, selection)?;
+assert!(selected.names(&selected.local).is_empty());
+assert!(selected.names(&selected.global_max).is_empty());
+# Ok::<(), bartmachine::Error>(())
+```
+
+The three rules differ in how strict they are: `local` compares each feature with its own permuted shares, `global_max` with the largest
+permuted share of any feature, `global_se` lies between. Here, with so few permutations and models and the sparse prior (on by default since
+bartMachine 2.3.0, which already concentrates the splits on the variables that matter), neither `local` nor `global_max` takes any feature: use
+more permutations and a larger `num_for_average` for a real selection. [`Options::replicate_inclusion`](crate::Options::replicate_inclusion) and
+[`Options::replicate_interactions`](crate::Options::replicate_interactions) repeat the counts over several models, to see how stable they are.
+
+# Cross-validation
+
+[`Options::cross_validate`](crate::Options::cross_validate) gives predictions for rows that the models have not seen, for every model of a grid. What
+to compute from them is up to you; here it is the root mean squared error.
+
+```
+use bartmachine::{guide, Folds, Grid, Options, Table};
+# let d = guide::data();
+# let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
+let options = Options::new().num_chains(4).seed(1).num_threads(1).num_samples(200);
+let grid = Grid::new().k([2.0, 3.0]).num_trees([20, 50]);
+let out = options.cross_validate(&table, &d.y, &grid, &Folds::Random(5))?;
+
+let rmse: Vec<String> = grid
+    .points()
+    .iter()
+    .enumerate()
+    .map(|(j, point)| {
+        let sum: f64 = out.column(j).iter().zip(&d.y).map(|(p, y)| (p - y).powi(2)).sum();
+        format!("k {} trees {}: {:.3}", point.k.unwrap(), point.num_trees.unwrap(), (sum / 200.0).sqrt())
+    })
+    .collect();
+assert_eq!(rmse, ["k 2 trees 20: 0.504", "k 2 trees 50: 0.486", "k 3 trees 20: 0.526", "k 3 trees 50: 0.455"]);
+# Ok::<(), bartmachine::Error>(())
+```
+
+Out of sample the error is about 0.5, against 0.19 on the training data: always judge a model by rows it has not seen.
+
+# Partial dependence
+
+How does the prediction change with one feature, averaged over the others?
+
+```
+use bartmachine::{guide, Options, Table};
+# let d = guide::data();
+# let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
+let model = Options::new().num_chains(4).seed(1).num_threads(1).fit(&table, &d.y)?;
+let values = [0.1, 0.3, 0.5, 0.7, 0.9];
+let dependence = model.partial_dependence(&table, "x3", &values)?;
+
+let lines: Vec<String> = (0..values.len())
+    .map(|i| {
+        let mut draws: Vec<f64> = dependence.row(i).copied().collect();
+        draws.sort_by(f64::total_cmp);
+        // the mean, and the 25th and the 975th of 1000 draws
+        format!("{:.2} ({:.2} to {:.2})", draws.iter().sum::<f64>() / 1000.0, draws[24], draws[974])
+    })
+    .collect();
+assert_eq!(lines, ["6.32 (5.66 to 7.03)", "4.07 (3.60 to 4.43)", "3.20 (3.00 to 3.37)", "3.87 (3.50 to 4.22)", "6.56 (5.87 to 7.12)"]);
+# Ok::<(), bartmachine::Error>(())
+```
+
+The curve is the parabola `20 (x3 - 0.5)^2` that the data were made with, found without being told its shape.
+
+# Plots
+
+The plots of the R package are drawn by the engine: [`plot`](crate::plot) has a function for each. A [`Figure`](crate::Figure) gives pixels, a PNG
+file, or its description in JSON; with the feature `image` also an `image::RgbaImage`.
+
+```
+use bartmachine::{guide, plot, Options, Table};
+# let d = guide::data();
+# let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
+let model = Options::new().num_chains(4).seed(1).num_threads(1).fit(&table, &d.y)?;
+let fitted = model.predict(&table)?;
+let intervals = model.credible_intervals(&table, 0.95)?;
+
+let figure = plot::y_vs_yhat(&d.y, &fitted, Some((&intervals, plot::Intervals::Credible)), 0.95, true)?;
+let png = figure.png(800, 600, 1.0)?;          // std::fs::write("fit.png", &png)?
+assert_eq!(&png[1..4], b"PNG");
+assert_eq!(figure.render(800, 600, 1.0)?.len(), 800 * 600 * 4);
+
+let residuals: Vec<f64> = d.y.iter().zip(&fitted).map(|(y, f)| y - f).collect();
+let (w, p_value) = plot::shapiro_wilk(&residuals)?;   // are the residuals normal? Also in the title of plot::residuals_qq()
+assert!(w > 0.9 && p_value > 0.0);
+let _sigsqs = model.plot_sigsqs()?;            // the chains of sigma^2
+# Ok::<(), bartmachine::Error>(())
+```
+
+# Saving, and sharing with other languages
+
+```
+use bartmachine::{guide, Model, Options, Table};
+# let d = guide::data();
+# let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
+let model = Options::new().num_chains(4).seed(1).num_threads(1).fit(&table, &d.y)?;
+let path = std::env::temp_dir().join("guide.bart");
+model.save(&path)?;
+
+let loaded = Model::load(&path)?;
+assert_eq!(loaded.predict(&table)?, model.predict(&table)?);
+assert_eq!(loaded.training_columns()[4].levels, ["east", "north", "south"]);
+# std::fs::remove_file(&path).ok();
+# Ok::<(), bartmachine::Error>(())
+```
+
+The file is the engine's own format, which the packages for every language read (R: `bart_machine_import()`): a model built in Rust predicts the same
+in Python or Julia. Three things are not in the file:
+
+- the training data;
+- the names of the two classes of a classification model: after loading, give them to [`Model::with_classes`](crate::Model::with_classes);
+- the record of the sampler, which the plots of sigma^2 and of the acceptance by iteration need.
+
+[`Model::to_bytes`](crate::Model::to_bytes) and [`Model::from_bytes`](crate::Model::from_bytes) do the same in memory.
+
+`save` writes version 2 of the model file (compact trees). For a program that reads only the files of bartMachine 2.2, write version 1 with
+[`Model::save_version`](crate::Model::save_version)`(path, 1)`; [`Model::load`](crate::Model::load) reads both. [`bartmachine::load`](crate::load)
+reads a file of any kind, regression and classification as well as the models of the next section, and says which it is.
+
+# Models built on the fits: causal effects, survival, hurdles
+
+The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
+`bart_machine_hurdle()` are built from the same forests. Each takes the covariates as a [`Table`](crate::Table), its responses, the
+[`Options`](crate::Options) of every forest it builds, and [`WrapperOptions`](crate::WrapperOptions) for what is its own. Their results are
+[`Results`](crate::Results): arrays of numbers by R's names, with their dimensions.
+
+```
+use bartmachine::{guide, AnyModel, Options, Table, WrapperOptions};
+# let d = guide::data();
+# let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
+# let new = Table::new().numbers("x1", vec![0.1, 0.9])?.numbers("x2", vec![0.5, 0.5])?.numbers("x3", vec![0.5, 0.5])?.numbers("x4", vec![0.5, 0.5])?.factor("region", &["south", "south"])?;
+let options = Options::new().num_chains(2).seed(1).num_threads(1);
+
+// causal effects: a treatment that adds 2 to y
+let treatment: Vec<f64> = d.x4.iter().map(|&x| f64::from(x > 0.5)).collect();
+let y: Vec<f64> = d.y.iter().zip(&treatment).map(|(y, t)| y + 2.0 * t).collect();
+let causal = options.fit_causal(&table, &treatment, &y, &WrapperOptions::new())?;
+let estimates = causal.summary()?["estimates"].to_matrix(); // rows ATE, ATT, ATC; columns mean, sd, lower, upper
+let ate: Vec<f64> = estimates.row(0).copied().collect();
+assert!((ate[0] - 2.0).abs() < 0.5 && ate[2] < ate[0] && ate[0] < ate[3]);
+let effects = causal.causal_effects(&new, None, 0.95)?;
+assert_eq!(effects["cate_draws"].dims, [2, 1000]);
+
+// survival: the hazard grows with x1; 8 times on the grid
+let u = |i: usize, by: f64| ((i + 1) as f64 * by).fract();
+let time: Vec<f64> = (0..200).map(|i| -(1.0 - u(i, 0.3247179572)).ln() / (2.0 * d.x1[i]).exp() + 0.01).collect();
+let event: Vec<i32> = (0..200).map(|i| i32::from(u(i, 0.2207440846) < 0.8)).collect();
+let survival = options.fit_survival(&table, &time, &event, &WrapperOptions::new().num_time_points(8))?;
+let curves = survival.event_curves(&new, None, 0.95)?;
+assert_eq!(curves["times"].values.len(), 8);
+assert_eq!(curves["survival_mean"].dims, [8, 2]); // a column per row of new
+let ratio = survival.hazard_ratio(&new.clone(), &new, 1, 0.95)?;
+assert_eq!(ratio["mean"].values.len(), 9); // each time of the grid, and all together
+
+// a hurdle model: zeros where x1 < 0.4
+let spend: Vec<f64> = (0..200).map(|i| if d.x1[i] < 0.4 { 0.0 } else { (d.x2[i] + 0.5).exp() }).collect();
+let hurdle = options.fit_hurdle(&table, &spend, &WrapperOptions::new())?;
+let p = hurdle.hurdle(&new, 0.95, None, false)?;
+assert!(p["prob_zero"].values[0] > p["prob_zero"].values[1]);
+
+// saving: one function reads every kind
+let path = std::env::temp_dir().join("guide_hurdle.bart");
+hurdle.save(&path)?;
+match bartmachine::load(&path)? {
+    AnyModel::Wrapper(model) => assert_eq!(model.kind().name(), "hurdle"),
+    _ => unreachable!(),
+}
+# std::fs::remove_file(&path).ok();
+# Ok::<(), bartmachine::Error>(())
+```
+
+Recurrent events take the event times of every subject and the end of its follow-up:
+[`Options::fit_recurrent`](crate::Options::fit_recurrent)`(&table, &event_times, &end_time, &w)`, and
+[`WrapperModel::recurrent`](crate::WrapperModel::recurrent) predicts for new subjects with their histories. Competing risks are
+[`Options::fit_competing_risks`](crate::Options::fit_competing_risks), with a cause 1, ..., C per event and 0 for censoring. What only fitting gives
+(the effects at the training rows, the person-time records) is in [`WrapperModel::fit_results`](crate::WrapperModel::fit_results) and not in the file.
+These models are saved as version 3 of the model file, which R's `bart_machine_save()` writes too and `bart_machine_load()` reads.
+
+# Three or more classes
+
+A response of more than two classes makes a multiclass model, as in R's `bartMachine()`: [`Options::fit_classes`](crate::Options::fit_classes)
+chooses by the number of labels, and [`Options::fit_multiclass`](crate::Options::fit_multiclass) takes the
+[`MulticlassOptions`](crate::MulticlassOptions): the method (the multinomial probit with independent utilities by default, as in R; the probit
+with correlated utilities; or sequential binary models) and its settings. The file holds the class labels, so a loaded model has them.
+
+```
+use bartmachine::{guide, AnyModel, MulticlassMethod, MulticlassOptions, Options, Table};
+# let d = guide::data();
+# let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
+# let new = Table::new().numbers("x1", vec![0.5, 0.9])?.numbers("x2", vec![0.5, 0.9])?.numbers("x3", vec![0.5, 0.1])?.numbers("x4", vec![0.5, 0.5])?.factor("region", &["south", "east"])?;
+let level: Vec<&str> = d.y.iter().map(|&y| if y < 3.0 { "low" } else if y < 6.0 { "middle" } else { "high" }).collect();
+let options = Options::new().num_chains(2).seed(1).num_threads(1);
+let AnyModel::Multiclass(model) = options.fit_classes(&table, &level)? else { unreachable!() };
+assert_eq!(model.method(), MulticlassMethod::ProbitIndependent);
+assert_eq!(model.class_labels(), ["high", "low", "middle"]);
+let p = model.probabilities(&new)?; // a row per row, a column per class
+assert!((p.row(0).sum::<f64>() - 1.0).abs() < 1e-9);
+assert_eq!(model.predict_classes(&new)?[1], "high");
+
+let sequential = options.fit_multiclass(&table, &level, &MulticlassOptions::new().method(MulticlassMethod::Sequential).class_order(&["low", "middle", "high"]))?;
+assert_eq!(sequential.class_order(), ["low", "middle", "high"]);
+let errors = sequential.fit_results()?; // in-sample: counts, misclassified, brier, log_loss, ...
+assert!(errors["misclassified"].values[0] < 0.3);
+# Ok::<(), bartmachine::Error>(())
+```
+
+# Speed, threads and stopping
+
+- The chains run in parallel, one per thread. `num_threads` is as many as the machine has by default. For the same model on every machine, set
+  `num_chains` too: without it there is a chain per thread.
+- More chains than threads repeat the burn-in without being faster; fewer leave threads idle while the model is built. Predictions use all threads.
+- A [`Model`](crate::Model) is `Send` and `Sync`: threads may share it.
+- Building takes time in proportion to rows × trees × iterations. `num_warm_start` and `sparse` help with many predictors.
+- A long call is ended by its progress function ([`Options::progress`](crate::Options::progress)) or, from another thread or a signal handler, by a
+  [`Stop`](crate::Stop). The call then returns [`Error::Interrupted`](crate::Error::Interrupted) within about 0.1 seconds.
+
+# Citing
+
+Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*, 70(4),
+1-40. [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)
+
+The method: Chipman, H. A., George, E. I. and McCulloch, R. E. (2010). BART: Bayesian additive regression trees. *The Annals of Applied Statistics*,
+4(1), 266-298. Variable selection: Bleich, J., Kapelner, A., George, E. I. and Jensen, S. T. (2014). Variable selection for BART: an application to gene
+regulation. *The Annals of Applied Statistics*, 8(3), 1750-1781. Missing data: Kapelner, A. and Bleich, J. (2015). Prediction with missing data via
+Bayesian additive regression trees. *Canadian Journal of Statistics*, 43(2), 224-239.

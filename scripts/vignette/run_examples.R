@@ -15,11 +15,19 @@ grDevices::pdf(NULL)
 options(width = 75)
 starts <- grep("\\begin{CodeInput}", lines, fixed = TRUE)
 ends <- grep("\\end{CodeInput}", lines, fixed = TRUE)
-env <- globalenv()
+# the examples run in an environment of their own, so that their variables (b, time, ...) cannot change the runner's
+env <- new.env(parent = globalenv())
+# data() loads into the global environment by default, where the examples would not see it behind a variable of the same name of
+# their own (e.g. automobile after na.omit): load into theirs
+env$data <- function(..., envir = env) utils::data(..., envir = envir)
+# SKIP (environment): a regular expression of examples not to run, e.g. "rmse_by_num_trees" (an hour; its output is not shown)
+skip <- Sys.getenv("SKIP")
 source(file.path(root, "scripts", "vignette", "patch_bartman.R"))
 for (b in seq_along(starts)) {
   code <- lines[seq(starts[b] + 1, ends[b] - 1)]
   if (any(grepl("old_model|portable\\.rds", code))) next
+  if (nzchar(skip) && any(grepl(skip, code))) next
+  if (!grepl("^R> ", code[1])) next  # code of another language (Python, Ruby, ...)
   code <- sub("^(R> |\\+)", "", code)
   code <- code[!grepl('^q\\("no"\\)', code)]
   shown <- character()

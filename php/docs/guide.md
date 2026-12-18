@@ -1,0 +1,522 @@
+# bartMachine for PHP: a guide
+
+Every block of PHP in this guide is run by `docs/run_guide.py`, and the block of text after it is what it printed (with PHP 8.5 on Linux
+x86-64; see [TESTED.md](../TESTED.md)). The blocks are parts of one script, in this order, which starts with
+
+    require 'vendor/autoload.php';
+    use Kapelner\BartMachine\{Bart, DataTable, Model, Options, Plots, Response};
+
+## What BART is
+
+Bayesian Additive Regression Trees (Chipman, George and McCulloch 2010) model a response as a sum of many small regression trees plus
+noise. A prior keeps every tree weak, so that no single tree explains much, and the trees are fitted together by Markov chain Monte Carlo.
+What comes out is not one fit but draws from the posterior distribution of the sum of trees: their average is the prediction, and their
+spread says how sure the model is. BART finds nonlinear effects and interactions by itself, needs little tuning, and for classification
+models the probability of a class with a probit link. bartMachine (Kapelner and Bleich 2016) is an implementation with missing values handled
+inside the trees, variable selection and tests of the predictors. Its engine is written in C++; this package calls it through PHP's FFI
+extension.
+
+## Installing
+
+```sh
+composer require kapelner/bartmachine
+```
+
+PHP 8.1 or later with the extension `ffi`. The engine is a C library, which the package looks for in this order: the file that the environment
+variable `BARTMACHINE_LIBRARY` names, `lib/<os>-<arch>/` in the package, the library path of the system. `vendor/bin/bartmachine-build`
+compiles it into the package (it needs CMake and a C++17 compiler).
+
+On the command line FFI works as it is. **On a web server it is allowed in preloaded files only**, unless `ffi.enable=1`:
+[web-servers.md](web-servers.md) says how to set that up. [stopping.md](stopping.md) is about time limits and progress functions.
+
+```php
+echo 'engine ', Bart::engineVersion(), "\n";
+```
+
+```text
+engine 2.2.0
+```
+
+## A regression
+
+The data of this guide are simulated (Friedman 1991): ten predictors between 0 and 1, of which five matter, and noise with standard
+deviation 1.
+
+```php
+mt_srand(1);
+$uniform = static fn (): float => mt_rand() / mt_getrandmax();
+$n = 300;
+$columns = [];
+$y = [];
+for ($i = 0; $i < $n; $i++) {
+    for ($j = 1; $j <= 10; $j++) {
+        $columns["x$j"][$i] = $uniform();
+    }
+    // a normal deviate from two uniform ones
+    $noise = sqrt(-2 * log(1 - 0.999999 * $uniform())) * cos(2 * M_PI * $uniform());
+    $y[$i] = 10 * sin(M_PI * $columns['x1'][$i] * $columns['x2'][$i]) + 20 * ($columns['x3'][$i] - 0.5) ** 2 + 10 * $columns['x4'][$i]
+        + 5 * $columns['x5'][$i] + $noise;
+}
+// the first 200 rows to build the model, the last 100 to try it
+$x = DataTable::fromColumns(array_map(static fn (array $c): array => array_slice($c, 0, 200), $columns));
+$xNew = DataTable::fromColumns(array_map(static fn (array $c): array => array_slice($c, 200), $columns));
+$yTrain = array_slice($y, 0, 200);
+$yNew = array_slice($y, 200);
+echo $x->rows, ' rows, columns ', implode(', ', $x->names()), "\n";
+```
+
+```text
+200 rows, columns x1, x2, x3, x4, x5, x6, x7, x8, x9, x10
+```
+
+A model needs the data, the response and its settings. The defaults of the settings are the engine's; here only the number of chains and a
+seed are set, which make the result the same on every machine and for any number of threads.
+
+```php
+$options = new Options(numChains: 4, seed: 1);
+$model = Model::fit($x, $yTrain, $options);
+printf("%s model, %d trees, %d draws, %d features\n", $model->isClassification ? 'classification' : 'regression', $model->numTrees,
+    $model->numDraws, count($model->featureNames));
+
+$predicted = $model->predict($xNew);
+$squares = array_sum(array_map(static fn (float $a, float $b): float => ($a - $b) ** 2, $predicted, $yNew));
+printf("RMSE on the held-out rows: %.3f\n", sqrt($squares / 100));
+```
+
+```text
+regression model, 50 trees, 1000 draws, 10 features
+RMSE on the held-out rows: 1.590
+```
+
+`predict()` gives the posterior mean. Two kinds of intervals come with it. A credible interval is for the expected response at a row, and
+says how well the model knows it. A prediction interval is for a new response, with its noise, so it is wider.
+
+```php
+$credible = $model->credibleIntervals($xNew, 0.95);
+$prediction = $model->predictionIntervals($xNew, 0.95);
+$covered = 0;
+foreach ($yNew as $i => $value) {
+    $covered += $prediction->lower[$i] <= $value && $value <= $prediction->upper[$i] ? 1 : 0;
+}
+printf("first held-out row: predicted %.2f, credible [%.2f, %.2f], prediction [%.2f, %.2f], observed %.2f\n", $predicted[0],
+    $credible->lower[0], $credible->upper[0], $prediction->lower[0], $prediction->upper[0], $yNew[0]);
+echo "$covered of 100 prediction intervals hold the observed response\n";
+```
+
+```text
+first held-out row: predicted 17.97, credible [15.36, 20.19], prediction [14.89, 20.93], observed 17.68
+92 of 100 prediction intervals hold the observed response
+```
+
+All draws are there too, as a `Matrix` with a row per row of the data and a column per draw, and the draws of the error variance:
+
+```php
+$draws = $model->posterior($xNew);
+printf("%d x %d, the first draws of the first row: %s\n", $draws->rows, $draws->columns,
+    implode(', ', array_map(static fn (float $v): string => sprintf('%.3f', $v), array_slice($draws->row(0), 0, 3))));
+printf("posterior mean of sigma: %.3f (the data were made with 1)\n", array_sum(array_map(sqrt(...), $model->sigsqs())) / $model->numDraws);
+```
+
+```text
+100 x 1000, the first draws of the first row: 17.615, 18.015, 17.739
+posterior mean of sigma: 0.908 (the data were made with 1)
+```
+
+### Did the chains converge?
+
+`convergence()` compares the chains. R-hat near 1 (below 1.01, or 1.05 for a rough look) says that they agree; the effective sample sizes
+say how many independent draws the correlated ones are worth.
+
+```php
+$c = $model->convergence();
+printf("R-hat %.3f, effective sample size %.0f (bulk) and %.0f (tail) of %d draws\n", $c->rhat, $c->essBulk, $c->essTail, $model->numDraws);
+```
+
+```text
+R-hat 1.340, effective sample size 10 (bulk) and 31 (tail) of 1000 draws
+```
+
+These numbers are poor, and that is worth knowing: with 200 rows and the default burn-in of 250 iterations, the chains of sigma^2 have not
+settled, and the four chains disagree. BART chains mix slowly. A longer burn-in (`numBurnIn`) and keeping only every tenth draw (`thin`) help
+somewhat here, but R-hat is still above 1.05, and the predictions change by about as much as the noise:
+
+```php
+$settled = Model::fit($x, $yTrain, $options->with(numBurnIn: 2000, thin: 10));
+$s = $settled->convergence();
+$difference = max(array_map(static fn (float $a, float $b): float => abs($a - $b), $settled->predict($xNew), $predicted));
+printf("burn-in 2000, every 10th draw: R-hat %.3f, effective sample size %.0f (bulk) and %.0f (tail)\n", $s->rhat, $s->essBulk, $s->essTail);
+printf("largest change of a prediction: %.2f\n", $difference);
+```
+
+```text
+burn-in 2000, every 10th draw: R-hat 1.096, effective sample size 33 (bulk) and 62 (tail)
+largest change of a prediction: 1.84
+```
+
+On data like these the level of sigma^2 also keeps falling as the chains run longer (to about half its true value after 5000 iterations), in
+R's bartMachine just the same: it is the sampler's behaviour, not this package's. So check the diagnostics before you rely on intervals. The
+section "Length of the burn-in" of the help of R's `bartMachine()` has more about this.
+
+## Classification
+
+A response with two classes makes a classification model. Its predictions are the probability of the second class in sorted order, or of
+the one that `Response::classes($values, $positive)` names.
+
+```php
+$labels = array_map(static fn (float $v): string => $v > 14 ? 'high' : 'low', $yTrain);
+$classifier = Model::fit($x, Response::classes($labels, 'high'), $options);
+$probability = $classifier->predict($xNew);
+$predictedClass = $classifier->classify($xNew);
+$right = 0;
+foreach ($yNew as $i => $value) {
+    $right += $predictedClass[$i] === ($value > 14 ? 'high' : 'low') ? 1 : 0;
+}
+echo 'the other class and the predicted one: ', implode(', ', $classifier->classLabels), "\n";
+printf("P(high) of the first held-out row: %.3f; %d of 100 held-out rows are classified rightly\n", $probability[0], $right);
+```
+
+```text
+the other class and the predicted one: low, high
+P(high) of the first held-out row: 0.985; 89 of 100 held-out rows are classified rightly
+```
+
+## Missing values
+
+`null` and `NAN` are missing values. With `useMissingData`, a split sends them to the side that fits better, so rows with missing values are
+used as they are and can be predicted (Kapelner and Bleich 2015). `missingIndicators` adds a feature per column that says whether the value
+is missing, for when that carries information itself. Without `useMissingData`, missing values are an error.
+
+A column whose values are numbers (or null) is one of numbers, one of texts (or null) a factor; `DataTable::builder()` says it explicitly.
+`DataTable::fromRows()` takes rows as a database gives them.
+
+```php
+$first = array_map(static fn (array $c): array => array_slice($c, 0, 200), array_slice($columns, 0, 5));
+$regions = ['north', 'south', 'west'];
+foreach (range(0, 199) as $i) {
+    $first['region'][$i] = $i % 17 === 0 ? null : $regions[$i % 3];
+    if ($i % 10 === 0) {
+        $first['x1'][$i] = null;
+    }
+}
+$xHoles = DataTable::fromColumns($first);
+try {
+    Model::fit($xHoles, $yTrain, $options);
+} catch (InvalidArgumentException $e) {
+    echo 'refused: ', $e->getMessage(), "\n";
+}
+$m = Model::fit($xHoles, $yTrain, $options->with(useMissingData: true, missingIndicators: true));
+echo implode(', ', $m->featureNames), "\n";
+$one = DataTable::builder()->numbers('x1', [null])->factor('region', [null])->numbers('x2', [0.5])->numbers('x3', [0.5])
+    ->numbers('x4', [0.5])->numbers('x5', [0.5])->build();
+printf("a row without x1 and region: %.3f\n", $m->predict($one)[0]);
+```
+
+```text
+refused: the data have missing values: set use_missing_data
+x1, x2, x3, x4, x5, region_north, region_south, region_west, M_x1, M_region_north, M_region_south, M_region_west
+a row without x1 and region: 12.312
+```
+
+A factor becomes an indicator per level (`region_north`, ...). Levels are sorted by their bytes, as `strcmp()` does and as in every language of
+bartMachine. A level in new data that the training data did not have is none of the known levels; that is not the same as a missing value.
+
+## Which predictors matter
+
+The inclusion proportions are the shares of the predictors among all splits of the model:
+
+```php
+foreach ($model->inclusionProportions() as $feature => $share) {
+    printf("%-4s %.3f\n", $feature, $share);
+}
+```
+
+```text
+x1   0.304
+x2   0.299
+x3   0.119
+x4   0.136
+x5   0.123
+x6   0.002
+x7   0.001
+x8   0.003
+x9   0.010
+x10  0.003
+```
+
+They vary from model to model. `Bart::variableImportance()` builds several models and gives the shares of each, and `Bart::selectVariables()`
+asks which shares are larger than they would be if the response had nothing to do with the predictors, by building models of a permuted
+response (Bleich et al. 2014). Its three rules differ in how strict they are. R's defaults are 10 models to average, 100 permutations and 20
+trees; the numbers here are smaller to keep the guide fast.
+
+```php
+$selection = Bart::selectVariables($x, $yTrain, $options, numForAverage: 5, numPermutations: 40, numTrees: 20, alpha: 0.05);
+echo 'local:      ', implode(', ', $selection->local), "\n";
+echo 'global SE:  ', implode(', ', $selection->globalSe), "\n";
+echo 'global max: ', implode(', ', $selection->globalMax), "\n";
+```
+
+```text
+local:      x2
+global SE:  
+global max: 
+```
+
+`Bart::permutationTest()` tests whether a group of columns helps to predict the response at all, by comparing the fit of the model with the
+fits of models in which the rows of these columns are permuted:
+
+```php
+$useless = Bart::permutationTest($x, $yTrain, $options, ['x6', 'x7', 'x8', 'x9', 'x10'], 20);
+$useful = Bart::permutationTest($x, $yTrain, $options, ['x4'], 20);
+printf("x6 to x10: p = %.3f; x4: p = %.3f (the smallest possible with 20 permutations is %.3f)\n", $useless->pValue, $useful->pValue, 1 / 21);
+```
+
+```text
+x6 to x10: p = 0.905; x4: p = 0.048 (the smallest possible with 20 permutations is 0.048)
+```
+
+## Cross-validation
+
+`Bart::crossValidate()` predicts every row by models that did not see it, for every combination of the values of a grid, and gives the
+error of each. Build the final model with the best settings.
+
+```php
+$cv = Bart::crossValidate($x, $yTrain, $options, ['k' => [2, 3, 5], 'numTrees' => [20, 50]], folds: 5);
+foreach ($cv->points as $g => $at) {
+    printf("k = %d, %2d trees: RMSE %.3f%s\n", $at->k, $at->numTrees, $cv->errors[$g], $g === $cv->best ? '  <- best' : '');
+}
+$best = Model::fit($x, $yTrain, $cv->points[$cv->best]);
+echo $best->numTrees, " trees in the final model\n";
+```
+
+```text
+k = 2, 20 trees: RMSE 1.581
+k = 2, 50 trees: RMSE 1.512  <- best
+k = 3, 20 trees: RMSE 1.573
+k = 3, 50 trees: RMSE 1.513
+k = 5, 20 trees: RMSE 1.671
+k = 5, 50 trees: RMSE 1.622
+50 trees in the final model
+```
+
+## Partial dependence
+
+How does the prediction depend on one predictor, averaged over the others? `partialDependence()` sets the feature to each of some values in
+all rows and averages the predictions, once per posterior draw, so the curve comes with its uncertainty. x3 enters the simulated response as
+`20 (x3 - 0.5)^2`, a parabola with its lowest point at 0.5:
+
+```php
+$values = [0.1, 0.3, 0.5, 0.7, 0.9];
+$dependence = $model->partialDependence($x, 'x3', $values);
+foreach ($dependence->rowMeans() as $v => $average) {
+    printf("x3 = %.1f: %.2f\n", $values[$v], $average);
+}
+```
+
+```text
+x3 = 0.1: 15.83
+x3 = 0.3: 13.06
+x3 = 0.5: 12.88
+x3 = 0.7: 13.80
+x3 = 0.9: 16.30
+```
+
+## Plots
+
+The plots of the R package are drawn by the engine: `Plots` makes a `Figure`, which becomes a PNG file, a `GdImage` if the extension gd is
+there (`image()`), the raw pixels (`rgba()`), or a description in JSON for programs that draw themselves.
+
+```php
+$folder = sys_get_temp_dir() . '/bartmachine-guide-' . bin2hex(random_bytes(4));
+mkdir($folder);
+Plots::yVsYhat($model, $x, $yTrain, Plots::PREDICTION)->savePng("$folder/fit.png", 800, 600);
+Plots::partialDependenceOf($values, $dependence, 'x3', false)->savePng("$folder/x3.png", 800, 600);
+$trace = Plots::sigsqs($model);
+$pixels = $trace->rgba(800, 600);
+$panels = json_decode(Plots::variableSelection($selection)->json(), true)['panels'];
+printf("%d bytes of pixels; the description of the selection plot has %d panels; %s\n", strlen($pixels), count($panels),
+    extension_loaded('gd') ? 'gd is there' : 'gd is not installed here, so image() was not called');
+echo implode(', ', array_map(basename(...), glob("$folder/*.png"))), "\n";
+```
+
+```text
+1920000 bytes of pixels; the description of the selection plot has 2 panels; gd is not installed here, so image() was not called
+fit.png, x3.png
+```
+
+`Plots` has the residual plots (`residuals()`), the plots of the sampler (`sigsqs()`, `acceptance()`, `treeNumNodes()`, `treeDepths()`),
+`yVsYhat()`, `sigsqHistogram()`, `variableImportance()`, `interactions()`, `partialDependence()`, `rmseByNumTrees()`, `permutationTest()` and
+`variableSelection()`. In a web application, send `$figure->png(...)` with the header `Content-Type: image/png`.
+
+## Saving a model, and sharing it with other languages
+
+`save()` writes a file that the packages of bartMachine for every language read (Python, R through `bart_machine_import()`, Java, C#, Swift,
+...), and that gives the same predictions there, to the last bit. The file holds the trees, not the training data. It does not hold the names
+of the classes of a classification model either: keep `$model->classLabels`, and give them to `load()`. PHP's own `serialize()` keeps them,
+so a model can go into a cache or a session as it is. Neither holds the record of the sampler, which `Plots::sigsqs()` and
+`Plots::acceptance()` draw. `save($file, 1)` and `toBytes(1)` write version 1 of the file, the layout of bartMachine 2.2, for programs that
+read only that; every version of the engine reads both.
+
+```php
+$file = "$folder/model.bart";
+$model->save($file);
+printf("%d bytes; the same predictions: %s\n", filesize($file), var_export(Model::load($file)->predict($xNew) === $predicted, true));
+$bytes = $classifier->toBytes();
+var_dump(Model::fromBytes($bytes)->classLabels);
+echo Model::fromBytes($bytes, ['low', 'high'])->classify($xNew)[0], ' and ', unserialize(serialize($classifier))->classify($xNew)[0], "\n";
+```
+
+```text
+1354623 bytes; the same predictions: true
+NULL
+high and high
+```
+
+## The models built on the fits: causal effects, survival, recurrent events, hurdle
+
+`WrapperModel` holds the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`,
+`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`: `fitCausal()`,
+`fitSurvival()`, `fitCompetingRisks()`, `fitRecurrent()` and `fitHurdle()`. Each takes the covariates as a `DataTable`, its responses, the
+`Options` of its fits and a `WrapperOptions` (the propensity score, the overlap rule, the grid of times, the log scale of a hurdle model,
+...; the defaults are the engine's), and the threads, progress function and time limit of a plain fit. Results are `Results`: arrays by R's
+names, `$results['cate_mean']` a list of floats for a vector and a `Matrix` for a matrix; `bart.h` lists every name. `summary()` is what R's
+`print()` and `$estimates` show; `fitResults()` what only fitting gives. Predictions take the model's `confLevel` unless given another.
+
+A causal model of a treatment `z` that helps more when `w1` is large:
+
+```php
+mt_srand(2);
+$nc = 300;
+$w1 = $w2 = $z = $outcome = [];
+for ($i = 0; $i < $nc; $i++) {
+    $w1[] = $uniform();
+    $w2[] = $uniform();
+    $z[] = $uniform() < 0.3 + 0.4 * $w1[$i] ? 1 : 0;
+    $outcome[] = 2 * $w2[$i] + $z[$i] * (1 + $w1[$i]) + $uniform() - 0.5;
+}
+$w = DataTable::fromColumns(['w1' => $w1, 'w2' => $w2]);
+$small = new Options(numTrees: 50, numChains: 2, seed: 7);
+$causal = WrapperModel::fitCausal($w, $z, $outcome, $small, numThreads: 2);
+echo $causal->kind->label(), ', forests ', implode(', ', $causal->roles()), "\n";
+$estimates = $causal->summary()['estimates']; // ATE, ATT, ATC by mean, sd, lower, upper
+foreach (['ATE', 'ATT', 'ATC'] as $i => $name) {
+    printf("%s %.3f [%.3f, %.3f]\n", $name, $estimates->get($i, 0), $estimates->get($i, 2), $estimates->get($i, 3));
+}
+$two = DataTable::fromColumns(['w1' => [0.1, 0.9], 'w2' => [0.5, 0.5]]);
+$cate = $causal->causalEffects($two, numThreads: 2)['cate_mean'];
+printf("CATE at w1 = 0.1 and 0.9: %.3f %.3f\n", $cate[0], $cate[1]);
+```
+
+```text
+causal, forests outcome, propensity
+ATE 1.494 [1.425, 1.567]
+ATT 1.546 [1.474, 1.622]
+ATC 1.443 [1.368, 1.523]
+CATE at w1 = 0.1 and 0.9: 1.008 1.840
+```
+
+A survival model on a grid of 10 times; `eventCurves()` gives the curves, the restricted mean survival time and the median survival time
+(`INF` where a curve stays above 1/2), and `hazardRatio()` compares the hazards of two sets of rows:
+
+```php
+$time = $events = [];
+for ($i = 0; $i < $nc; $i++) {
+    $time[] = -log(1 - 0.999999 * $uniform()) / exp($w1[$i]) + 0.01;
+    $events[] = $uniform() < 0.7 ? 1 : 0;
+}
+$survival = WrapperModel::fitSurvival($w, $time, $events, $small, new WrapperOptions(numTimePoints: 10), numThreads: 2);
+$curves = $survival->eventCurves($two, numThreads: 2);
+echo count($curves), ' results, such as ', implode(', ', array_slice($curves->names(), 0, 4)), "\n";
+$s = $curves['survival_mean']; // times x rows
+$rmst = $curves['rmst_mean'];
+printf("S(t) at the last of %d times: %.3f and %.3f; RMST %.3f and %.3f\n", $s->rows, $s->get($s->rows - 1, 0), $s->get($s->rows - 1, 1),
+    $rmst[0], $rmst[1]);
+$ratio = $survival->hazardRatio(DataTable::fromColumns(['w1' => [0.9], 'w2' => [0.5]]), DataTable::fromColumns(['w1' => [0.1], 'w2' => [0.5]]),
+    numThreads: 2)['mean'];
+printf("hazard ratio of w1 = 0.9 to 0.1, over all times: %.3f\n", end($ratio));
+```
+
+```text
+24 results, such as times, survival_mean, survival_lower, survival_upper
+S(t) at the last of 10 times: 0.064 and 0.021; RMST 1.710 and 0.972
+hazard ratio of w1 = 0.9 to 0.1, over all times: 1.423
+```
+
+`fitRecurrent()` takes the event times of every subject as an array of arrays, `fitCompetingRisks()` event codes 1, 2, ... (0 for
+censoring), and `fitHurdle()` a response with many zeros. These models are saved as version 3 of the model file, which R's
+`bart_machine_load()` and every other package read; `serialize()` works too. `Bart::load()` reads a file of any kind and returns a `Model`
+or a `WrapperModel`.
+
+```php
+$causal->save("$folder/causal.bart");
+$loaded = Bart::load("$folder/causal.bart");
+echo get_class($loaded), ': ', $loaded->kind->label(), ', fit results after loading: ', count($loaded->fitResults()), "\n";
+printf("CATE at w1 = 0.9 again: %.3f\n", $loaded->causalEffects($two, numThreads: 2)['cate_mean'][1]);
+```
+
+```text
+Kapelner\BartMachine\WrapperModel: causal, fit results after loading: 0
+CATE at w1 = 0.9 again: 1.840
+```
+
+## Three or more classes
+
+A response of more than two classes makes a `MulticlassModel`, as a factor of more than two levels does in R's `bartMachine()`:
+`Bart::fit()` makes one, and so does `MulticlassModel::fit()`, which also takes a `MulticlassOptions` (the method: `probit_independent`, R's
+default, `sequential` or `probit`, and its settings). The file of such a model holds its class labels.
+
+```php
+$labels = array_map(static fn (float $a, float $b): string => $a + 0.5 * $b < 0.5 ? 'low' : ($a + 0.5 * $b < 0.9 ? 'mid' : 'high'), $w1, $w2);
+$multi = Bart::fit($w, Response::classes($labels), $small, numThreads: 2);
+echo get_class($multi), ': ', $multi->method, ', classes ', implode(', ', $multi->classLabels), "\n";
+$p = $multi->probabilities($two, numThreads: 2); // a row per row, a column per class
+printf("P(high | w1 = 0.9) = %.3f; classes of the two rows: %s\n", $p->get(1, 0), implode(', ', $multi->classify($two)));
+printf("in-sample misclassified: %.3f\n", $multi->fitResults()->scalar('misclassified'));
+$multi->save("$folder/multi.bart");
+echo implode(', ', Bart::load("$folder/multi.bart")->classLabels), "\n";
+```
+
+```text
+Kapelner\BartMachine\MulticlassModel: probit_independent, classes high, low, mid
+P(high | w1 = 0.9) = 0.987; classes of the two rows: low, high
+in-sample misclassified: 0.030
+high, low, mid
+```
+
+## Speed, threads and memory
+
+- `numThreads` is 1 unless you say otherwise: a web server has many requests at once. The chains run in parallel, at most one per thread, so
+  on the command line give as many threads as `numChains`.
+- **A process that was forked after the library was loaded uses one thread**, whatever `numThreads` says. That is so in PHP-FPM and Apache with
+  preloading, where the library is loaded before the workers are forked.
+- With `seed` and `numChains` set, the result does not depend on the number of threads. With `numChains` 0 (the default) there is one chain
+  per thread, so the result depends on `numThreads`.
+- A model's memory is the engine's: `memory_limit` does not count it. It is freed when the object goes away, or by `close()`.
+- Arrays of PHP are converted for every call; a `DataTable` holds its numbers in the engine's form, so build it once and use it often.
+
+```php
+$one = Model::fit($x, $yTrain, $options, numThreads: 1);
+$four = Model::fit($x, $yTrain, $options, numThreads: 4);
+echo '1 and 4 threads give the same model: ', var_export($one->toBytes() === $four->toBytes(), true), "\n";
+try {
+    Model::fit($x, $yTrain, $options->with(numBurnIn: 300_000), timeLimit: 0.5);
+} catch (Kapelner\BartMachine\InterruptedException $e) {
+    echo $e->getMessage(), "\n";
+}
+```
+
+```text
+1 and 4 threads give the same model: true
+the time limit of 0.5 seconds is over
+```
+
+## How to cite
+
+Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical
+Software*, 70(4), 1-40. doi:10.18637/jss.v070.i04
+
+- Chipman, H. A., George, E. I. and McCulloch, R. E. (2010). BART: Bayesian additive regression trees. *The Annals of Applied Statistics*,
+  4(1), 266-298.
+- Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of
+  Statistics*, 43(2), 224-239.
+- Bleich, J., Kapelner, A., George, E. I. and Jensen, S. T. (2014). Variable selection for BART: an application to gene regulation. *The
+  Annals of Applied Statistics*, 8(3), 1750-1781.

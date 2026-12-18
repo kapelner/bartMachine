@@ -1,0 +1,195 @@
+module BartMachine
+  # A model of three or more classes (engine 2.3.0; R's bartMachine() with a factor of more than two levels), made by {BartMachine.fit_multiclass},
+  # {BartMachine.fit} (with more than two classes in y), {BartMachine.load} or {BartMachine.from_bytes}. The file holds the labels of the classes (as
+  # Strings), so a loaded model has them. New data (`x`) are as for {Model}. Models do not change, and can be given to Marshal.
+  class MulticlassModel
+    # The methods, by their codes
+    METHODS = %w[sequential probit_independent probit].freeze
+
+    # @private
+    def initialize(core, labels = nil)
+      @core = core
+      @classes = (labels || core.class_labels).dup.freeze
+    end
+
+    class << self
+      # A model from {#to_bytes} or a multiclass file of R's bart_machine_save(); a model of another kind is refused
+      # @return [MulticlassModel]
+      def from_bytes(bytes) = new(Core::Multiclass.deserialize(bytes))
+
+      # @return [MulticlassModel]
+      def load(path) = from_bytes(File.binread(path))
+    end
+
+    # @return [Array] the labels of the classes, in the order of the columns of the probabilities: those of the fit (sorted), or the Strings the file holds
+    attr_reader :classes
+
+    # @return [String] "multiclass_sequential", "multiclass_probit_independent" or "multiclass_probit"
+    def kind = Core.kind_name(@core.kind)
+
+    # @return [String] "sequential", "probit_independent" or "probit"
+    def method_name = METHODS[@core.method]
+
+    # @return [Integer]
+    def num_classes = @core.num_classes
+
+    # @return [Integer]
+    def num_samples = @core.num_samples
+
+    # @return [Integer] the trees of every forest
+    def num_trees = @core.num_trees
+
+    # @return [Hash{String => Array<String>, nil}]
+    def columns = @core.columns.to_h
+
+    # @return [Array<String>]
+    def features = @core.features
+
+    # @return [Array] the class of every forest, then the last class: for the sequential method the order of the binary models; for the probit the
+    #   classes of the utilities, then the reference class
+    def class_order = @core.class_order.unpack("l*").map { |c| classes[c] }
+
+    # @return [Object, nil] the probit method: the class whose utility is 0; nil for the others
+    def reference_class
+      code = @core.reference_class
+      code.negative? ? nil : classes[code]
+    end
+
+    # @return [Hash{String => Array}] what only fitting gives (empty after loading): p_hat_train (a row per row), the in-sample errors counts
+    #   (actual by predicted), misclassified, brier, log_loss, num_leaves_<f> per forest and, for the probit, sigma22
+    def fit_results = WrapperModel.results(@core.fit_results)
+
+    # @return [Array<Float>] the probit method: the covariance of the utilities of every kept draw ((K - 1) x (K - 1) x num_samples, column-major);
+    #   empty for the others
+    def covariances = @core.covariances.unpack("d*")
+
+    # @return [Array<Array<Float>>] the posterior mean probability of each class: a row per row of x, a column per class
+    def predict(x, num_threads: nil)
+      data, rows = table(x)
+      mean, = @core.probabilities(data, rows, BartMachine.threads(num_threads), false)
+      Data.matrix(mean, rows)
+    end
+
+    # @return [Array] the most probable class of each row
+    def predict_class(x, num_threads: nil) = predict(x, num_threads: num_threads).map { |p| classes[p.each_with_index.max_by(&:first)[1]] }
+
+    # @return [Array<Array<Array<Float>>>] every draw of the probabilities: [row][draw][class]
+    def posterior(x, num_threads: nil)
+      data, rows = table(x)
+      _, draws = @core.probabilities(data, rows, BartMachine.threads(num_threads), true)
+      MulticlassModel.cube(draws.unpack("d*"), rows, num_samples, num_classes)
+    end
+
+    # @return [Array<Array<Array<Float>>>] the ends of central intervals for each class probability: [row][end][class]
+    def credible_intervals(x, coverage: 0.95, num_threads: nil)
+      data, rows = table(x)
+      MulticlassModel.cube(@core.credible_intervals(data, rows, Float(coverage), BartMachine.threads(num_threads)).unpack("d*"), rows, 2, num_classes)
+    end
+
+    # The errors of probabilities (a row per row, a column per class) for the classes y.
+    # @return [Hash{String => Array}] counts (actual by predicted), misclassified, brier, log_loss
+    def errors(y, probabilities)
+      index = classes.each_with_index.to_h
+      text = classes.each_with_index.to_h { |c, k| [c.to_s, k] }
+      codes = y.to_a.map { |v| index[v] || text[v.to_s] || raise(ArgumentError, "#{v.inspect} is not a class of the model") }
+      WrapperModel.results(Core.multiclass_errors(codes.pack("l*"), probabilities.transpose.flatten.pack("d*"), num_classes))
+    end
+
+    # @return [String] the model as a file of the engine's format (version 3), which R and every language's package read
+    def to_bytes = @core.serialize
+
+    # @return [void]
+    def save(path)
+      File.binwrite(path, to_bytes)
+      nil
+    end
+
+    # @private
+    def marshal_dump = [to_bytes, classes]
+
+    # @private
+    def marshal_load(state) = initialize(Core::Multiclass.deserialize(state[0]), state[1])
+
+    # @return [String]
+    def inspect = "#<BartMachine::MulticlassModel #{method_name}, #{num_classes} classes, #{num_trees} trees, #{num_samples} draws, #{features.size} features>"
+    alias to_s inspect
+
+    # @private column-major numbers as [i][j][k]
+    def self.cube(values, a, b, c) = Array.new(a) { |i| Array.new(b) { |j| Array.new(c) { |k| values[i + (a * (j + (b * k)))] } } }
+
+    private
+
+    def table(x)
+      data = Data.new_data(x, @core.columns)
+      [data, Data.size(data)]
+    end
+  end
+
+  # The options of multiclass models besides those of {BartMachine.default_options}
+  MULTICLASS_OPTIONS = %i[method class_order reference_class gamma_variance phi_df phi_scale num_mc].freeze
+
+  class << self
+    # A model of three or more classes (R: bartMachine() with a factor of more than two levels). {fit} calls it when y has more than two classes.
+    #
+    # @param y [Array] the class of every row: Strings, Symbols or numbers, three or more different ones, sorted (texts by their bytes, numbers by value)
+    # @param method [String, Symbol, nil] "probit_independent" (the engine's default, as R's): a probit BART model per class, normalized; "sequential":
+    #   binary models of one class against the rest, one after the other; "probit": the multinomial probit with correlated utilities
+    # @param class_order [Array, nil] the sequential method: the classes in the order of the binary models (all, or all but the last)
+    # @param reference_class the probit method: the class whose utility is 0 (by default the last)
+    # @param gamma_variance [Float, nil] the probit method: the prior of the covariance of the utilities, with phi_df and phi_scale
+    # @param num_mc [Integer, nil] the probit method: the normal vectors that simulate the probabilities of a prediction
+    # @param options those of {fit}, for every forest
+    # @return [MulticlassModel]
+    def fit_multiclass(x, y, method: nil, class_order: nil, reference_class: nil, gamma_variance: nil, phi_df: nil, phi_scale: nil, num_mc: nil,
+                       num_threads: nil, progress: nil, **options)
+      values = y.to_a
+      raise ArgumentError, "the response has missing values" if values.any? { |v| Data.missing?(v) }
+
+      labels = multiclass_labels(values)
+      raise ArgumentError, "a multiclass model needs at least 3 classes, and y has #{labels.size}: use fit for 2" if labels.size < 3
+
+      code = labels.each_with_index.to_h
+      table = Data.training(x)
+      rows = Data.size(table)
+      raise ArgumentError, "the data have #{rows} rows and the response #{values.size} values" if rows != values.size
+
+      class_code = ->(label, what) { code.fetch(label) { raise ArgumentError, "#{what} #{label.inspect} is not a class of y" } }
+      multiclass = {}
+      unless method.nil?
+        raise ArgumentError, "method must be one of #{MulticlassModel::METHODS.join(", ")}" unless MulticlassModel::METHODS.include?(method.to_s)
+
+        multiclass["method"] = MulticlassModel::METHODS.index(method.to_s)
+      end
+      multiclass["class_order"] = class_order.map { |c| class_code.call(c, "the class") }.pack("l*") unless class_order.nil?
+      multiclass["reference_class"] = class_code.call(reference_class, "reference_class") unless reference_class.nil?
+      { "gamma_variance" => gamma_variance, "phi_df" => phi_df, "phi_scale" => phi_scale, "num_mc" => num_mc }.each do |name, value|
+        multiclass[name] = value unless value.nil?
+      end
+      core = Core::Multiclass.fit(table, values.map { |v| code[v] }.pack("l*"), labels.map { |l| l.to_s.encode("UTF-8") },
+                                  Data.options(options, table.map(&:first)), multiclass, threads(num_threads), progress)
+      MulticlassModel.new(core, labels)
+    end
+
+    # @private whether y makes a model of three or more classes
+    def multiclass?(y, classification, positive_class)
+      return false if classification == false || !positive_class.nil?
+
+      values = y.to_a
+      return false if values.any? { |v| Data.missing?(v) }
+
+      numeric = values.all? { |v| v.is_a?(Numeric) && v.real? }
+      return false if numeric && !classification
+
+      values.uniq.size > 2
+    end
+
+    private
+
+    def multiclass_labels(values)
+      distinct = values.uniq
+      return distinct.sort if distinct.all? { |v| v.is_a?(Numeric) && v.real? }
+
+      distinct.sort_by { |v| v.to_s.b }
+    end
+  end
+end

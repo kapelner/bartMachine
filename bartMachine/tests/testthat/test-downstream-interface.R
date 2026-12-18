@@ -45,8 +45,10 @@ test_that("extract_raw_node_data gives the node fields bartMan reads for every k
       expect_identical(node$is_stump, node$isLeaf && depth == 0L)
       if (node$isLeaf) {
         expect_type(node$y_pred, "double")
-        # the leaf values are draws from the normal with these moments
-        expect_lt(abs(node$y_pred - node$posterior_mean) / sqrt(node$posterior_var), 6)
+        # since 2.3.0 a fit keeps no leaf averages of the response (smaller models), so y_avg and the posterior mean of the leaf
+        # value, which needs it, are NA (models of 2.0 to 2.2 have them); the posterior variance needs only the leaf's count
+        expect_true(is.na(node$y_avg) && is.na(node$posterior_mean))
+        expect_true(is.finite(node$posterior_var) && node$posterior_var > 0)
         count[1] <<- count[1] + 1
       } else {
         expect_type(node$splitAttributeM, "integer")

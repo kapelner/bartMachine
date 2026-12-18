@@ -1,3 +1,85 @@
+# bartMachine 2.3.0
+
+In development. New models built on the existing fits, and saved models a fraction of their former size, in a file that every
+language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TRUE` for binary classification, so **every seeded result changes**
+(see "Changes in results").
+
+## New functions
+
+* `bart_machine_causal()` estimates the effect of a binary treatment (Hill 2011): posterior draws of the ATE, ATT, ATC and every unit's effect, with credible intervals, the estimated propensity score as a covariate (`propensity = TRUE`, the default, or given scores), the overlap rules of Hill and Su (2013), binary responses on the probability scale, and `tidy()` / `augment()` methods for the generics of broom.
+* `bart_machine_survival()` fits survival times in discrete time (Sparapani et al. 2016); `predict()` gives posterior survival curves, median survival times and restricted mean survival times, and `bart_machine_hazard_ratio()` hazard ratios between two sets of covariates at every time.
+* `bart_machine_competing_risks()` gives the cumulative incidence of several competing events (Sparapani et al. 2020), and `bart_machine_recurrent()` the intensity and expected number of recurrent events given each subject's history (Sparapani et al. 2020).
+* `bart_machine_hurdle()` fits responses with many zeros by two models, for whether y is zero and for the size of the positive y (Linero, Sinha and Lipsitz 2020), with combined posterior predictive draws.
+* `bart_machine_save()` writes a model to the engine's file, the one that `bart_save()` writes in Python, Julia, Go, Rust and the other languages, and `bart_machine_load()` reads such a file from any of them: a model built in R predicts there and the other way round, with the same bytes for the same model in every language. It takes regression and classification models and the models of `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`. The file holds the trees, the draws of sigma^2 and the columns of the training data, not the training data or the class labels (give them to `bart_machine_load(y_levels =)`). Files of the engine's earlier format still load. `bart_machine_export()` and `bart_machine_import()` keep their `.rds` format.
+
+* The models built on the fits (`bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()`) take `cov_prior_vec`, `interaction_constraints`, `use_missing_data` and `missing_indicators` as `bartMachine()` does, in every model they fit (the propensity model and both parts of the hurdle model included). The columns these models add (`treatment` and `propensity_score`; `time`; `time`, `num_previous`, `time_since`) get prior weight 1 unless the vector gives them weights too, and interact with every covariate unless a group of `interaction_constraints` names them; with `use_missing_data = TRUE`, the covariates, and the new data of `predict()`, may have missing values.
+
+* `bartMachineCV()` has a new argument `num_cuts_cvs`, a list of choices for `num_cuts` (the split point grid) to
+  cross-validate over, e.g. `num_cuts_cvs = list(NULL, 100)`. `NULL` stands for the nodes' distinct values. The
+  default `list(NULL)` leaves results unchanged. Each value adds the work of a whole grid (or search), and when
+  `num_cuts` is cross-validated, `cv_stats` gets a last column `num_cuts`. A `num_cuts` given through `...` is used
+  by every model, as before; giving it together with `num_cuts_cvs` is an error.
+
+* `bart_machine_save()` and `bart_machine_load()` take the models with additions to the sampler (a linear part, random intercepts, ordinal responses, heteroskedastic BART, censored responses) and Bayesian causal forests, with the same predictions after loading; `bart_machine_export()` writes Bayesian causal forests too (version 2 of the export, with `additions`), and the reference predictor of the export format reads version 2 with `additions`.
+* `bart_machine_causal(method = "bcf")` estimates the effects with the Bayesian causal forest of `bart_machine_bcf()`, with the same outputs as the default method (ATE, ATT, ATC and individual effects with intervals, overlap flags, `predict()`, `tidy()`, `augment()`).
+* `bart_machine_aft_survival()` gives posterior survival curves, median survival times and restricted mean survival times of an accelerated failure time model (a fit with `censored` or `y_upper`).
+
+## Smaller models
+
+* A model keeps its trees in the engine's compact format, and no longer keeps the leaves' average responses. A tree with the same splits as in the sample before, as most trees have, is kept as its leaf values only, and the positions of a split's daughters, which follow from the order of the nodes, are not kept. Every number of the trees is kept exactly, so predictions are bit for bit those of before. For the default model of 1,000 rows and 10 predictors (50 trees, 1,000 draws), `serialize()` gives 1.61 MB instead of 5.36 MB with 2.2.0, `saveRDS()` 1.34 MB instead of 2.60 MB, and `bart_machine_save()` writes 1.29 MB (`bart_machine_export()`: 1.47 MB, as before).
+* `extract_raw_node_data()` gives `y_avg = NA`, and so the leaves' `posterior_mean`, which is computed from it (`posterior_var` needs only the leaf's count and is still given): the leaves' averages of the response are no longer kept (1.08 MB of the 5.36 MB above; the compact trees account for the rest of the saving). Models saved by bartMachine 2.0 to 2.2 keep theirs, load and predict as before; code that read the trees from `fit$forest` directly gets them from `bartMachine:::forest_arrays()` now.
+* `bartMachine(keep_leaf_y_avg = TRUE)` keeps the average response of every leaf, as models did up to 2.2.0, so that `extract_raw_node_data()` gives `y_avg` and `posterior_mean` again. It is off by default, which keeps models about half the size; the draws are the same either way. It works in every function that fits forests (`bartMachineCV()`, the models built on the fits, `bart_machine_bcf()`, multiclass and models with additions to the sampler). `bart_machine_export()` keeps the averages and `bart_machine_import()` restores them; `bart_machine_save()` does not write them, so its file has the same bytes in every language.
+
+## Additions to the sampler and second forests
+
+* `build_bart_machine()` has `linear_covariates` and `random_intercepts`: a linear part with a normal prior and random intercepts per group,
+  sampled with the trees by conjugate Gibbs steps, for regression and classification; `get_linear_part()` returns their draws, and every
+  prediction function includes them.
+* Censored responses: `censored` (right censoring, e.g. an accelerated failure time model of log times) and `y_upper` (interval
+  censoring); the sampler imputes the censored responses in every iteration.
+* Ordinal responses: an ordered factor with three or more levels gives a cumulative probit model; `predict()` returns class
+  probabilities and `get_cutpoints()` the cutpoints.
+* `heteroskedastic = TRUE`: heteroskedastic BART (Pratola et al. 2020) with a variance forest of `num_variance_trees` trees; prediction
+  intervals use the noise variance of each row, and `bart_machine_get_sd_posterior()` returns the posterior of s(x).
+* `bart_machine_bcf()` fits Bayesian causal forests (Hahn, Murray & Carvalho 2020) with a second, more strongly shrunk forest for the
+  treatment effect; `bcf_effects()` returns the effects at new data.
+
+## Multiclass classification
+
+* An unordered factor response with more than two levels gives a multiclass model, chosen by the new argument `multiclass_method`
+  of `bartMachine()` / `build_bart_machine()`: `"probit_independent"` (the default; multinomial probit with one forest per class and
+  independent utilities), `"sequential"` (K - 1 binary probit models of P(class k | not an earlier class), in the order `class_order`)
+  or `"probit"` (multinomial probit with K - 1 correlated utilities relative to `reference_class` and their covariance). All is
+  computed by the C++ engine (`src/bart_multiclass.h`). See `?bartMachine_multiclass` and the vignette's section "More than Two Classes".
+* `predict()` returns an n x K matrix of class probabilities (`type = "class"` the most probable class), `bart_machine_get_posterior()`
+  also an n x num_samples x K array of draws, `calc_credible_intervals()` an n x 2 x K array; `bart_predict_for_test_data()` adds the
+  multiclass Brier score and log loss; `summary()` and `investigate_var_importance()` (per forest) work.
+* Multiclass models are saved by `bart_machine_save()` (kinds 20-22 of the model file, with the class labels, the method, the class order
+  or reference class) and by `bart_machine_export()` (version 2 of the export format with the component `multiclass`).
+* `bartMachineCV()` tunes multiclass models: a grid of `num_trees_cvs`, `k_cvs` and `alpha_cvs`, scored by the out-of-fold class
+  probabilities (`loss_function`: the multiclass Brier score, the log loss or the misclassification error). `cov_importance_test()`
+  tests covariates of multiclass models (the in-sample multiclass Brier score against models fit with them permuted), `pd_plot()` shows the
+  partial dependence of every class probability (one panel per class), and `bart_machine_convergence_diagnostics()` reports R-hat and ESS of
+  every forest's number of leaves and of every class probability. All computed by the C++ engine.
+
+## Changes in results
+
+* `sparse = TRUE` (Linero's sparse Dirichlet prior on the split probabilities) is the default, and for binary classification so is `sample_k = TRUE`:
+  `sample_k = NULL`, the new default, means TRUE for binary classification and FALSE for regression and for multiclass and ordinal models (where it
+  was not studied). In the calibration study the RMSE of f was 0.81 (0.72-0.91) of the old defaults' on simulated regression problems and 0.93
+  (0.86-1.01) on real ones, and the Brier score 0.98 on simulated and 0.81 (0.72-0.92) on real classification problems, with prediction intervals
+  as well calibrated. **Every seeded result changes**, also those of the wrappers (`bart_machine_causal()` and the others) and of multiclass
+  models (through `sparse`). `sparse = FALSE, sample_k = FALSE` gives the models of 2.2.0. For classification, `bartMachineCV()` therefore no
+  longer cross-validates `k` unless `k_cvs` is given.
+* Why sigma^2 falls with a longer burn-in (`calibration/sigma_drift/`): it is the posterior, not a fault of the sampler (a new exact check of
+  sigma^2 with several trees passes), and on Friedman data a longer burn-in predicted worse. The vignette's section on chains explains it; the
+  default burn-in stays at 250.
+* With `sample_k` (the default for binary classification), the prior of the leaf variance now has the mean that `k` sets, instead of stochtree's
+  smaller one. Credible intervals of P(y = 1 | x) with few useful among many predictors cover 0.98 instead of 0.86 (calibration study, p = 300,
+  n = 250), with the same Brier score elsewhere (0.998 of before on simulated, 0.993 on real data). Seeded classification results change again.
+* `predict()` of `bart_machine_survival()` / `bart_machine_competing_risks()`: `average_rmst` is averaged in the engine in a fixed order, so its
+  last digits no longer depend on the platform (it was R's `colMeans()`, which sums in long double).
+
 # bartMachine 2.2.0
 
 In development. Fits take half to four fifths of the time of 2.1.0 and need less memory. New options, all off by default, learn which predictors matter, sample `k`, start the chains from good trees, split factors into

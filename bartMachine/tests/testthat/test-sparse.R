@@ -4,11 +4,12 @@ X = data.frame(matrix(runif(100 * 30), 100))
 y = 5 * X$X1 + 3 * (X$X2 > 0.5) + rnorm(100, sd = 0.3)
 fit_sparse = function(..., X. = X, y. = y) bartMachine(X., y., num_trees = 15, num_burn_in = 200, num_samples = 200, num_chains = 2, seed = 5, verbose = FALSE, ...)
 
-test_that("the sparse prior learns which predictors matter, and is off by default", {
-  off = fit_sparse()
+test_that("the sparse prior learns which predictors matter, and is on by default (since 2.3.0)", {
+  off = fit_sparse(sparse = FALSE)
   expect_null(off$fit$split_probs)
-  expect_identical(fit_sparse(sparse = FALSE)$fit$forest, off$fit$forest)
   on = fit_sparse(sparse = TRUE)
+  expect_identical(fit_sparse()$fit$forest, on$fit$forest)
+  expect_true(fit_sparse()$sparse)
   expect_identical(fit_sparse(sparse = TRUE)$fit$split_probs, on$fit$split_probs)
   expect_named(on$fit$split_probs, colnames(X))
   expect_equal(sum(on$fit$split_probs), 1)
@@ -33,7 +34,9 @@ test_that("the sparse prior works with the other options and is kept by refits",
   }
   expect_true(bartMachine:::refit_settings(m)$sparse)
   classes = fit_sparse(sparse = TRUE, y. = factor(ifelse(y > 4, "u", "v")))
-  expect_gt(sum(classes$fit$split_probs[1:2]), 0.4)
+  #2 of 30 predictors matter: their share is several times the uniform 2/30 (with sample_k's prior centred on k since 2.3.0 it is 0.24 for this
+  #seed, 0.56 on average over 20 seeds; with stochtree's more shrinking prior 0.67)
+  expect_gt(sum(classes$fit$split_probs[1:2]), 0.2)
   importance = investigate_var_importance(classes, plot = FALSE, num_replicates = 2, verbose = FALSE)
   expect_identical(names(importance$split_probs), names(importance$avg_var_props))
   expect_error(fit_sparse(sparse = NA), "sparse")

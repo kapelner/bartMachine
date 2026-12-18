@@ -138,7 +138,8 @@
 #' 169-193.
 #'
 #' @seealso
-#' \code{\link{plot_convergence_diagnostics}}, \code{\link{bartMachine}} (\code{num_chains}, \code{dispersed_starts}, \code{thin})
+#' \code{\link{plot_convergence_diagnostics}}, \code{\link{bartMachine}} (\code{num_chains}, \code{dispersed_starts}, \code{thin}),
+#' \code{\link{bartMachine_multiclass}}
 #'
 #' @author
 #' Adam Kapelner
@@ -176,7 +177,11 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 	assert_number(geweke_z_threshold, lower = 0, finite = TRUE)
 	assert_flag(verbose)
 
-	check_model(bart_machine)
+	check_model(bart_machine, multiclass_ok = TRUE)
+	multiclass = identical(bart_machine$pred_type, "multiclass")
+	if (multiclass && is.null(bart_machine$fit$num_leaves)){
+		stop("This multiclass model has no record of its chains (it was loaded from a file): refit it to check convergence.", call. = FALSE)
+	}
 
 	num_chains = bart_machine_get_num_chains(bart_machine)
 	#the diagnostics of some quantities, given as iterations x chains matrices, whose chains are the chain_ids of the model
@@ -193,20 +198,41 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 
 	#sigma^2 and the number of leaves: every chain's full share of the kept post burn-in iterations (with thinning, the
 	#kept sweeps only, as for f(x_i) below)
-	leaves_chains = get_num_leaves_by_chain(bart_machine)
-	draws_per_chain = nrow(leaves_chains)
-	quantities = c(if (bart_machine$pred_type == "regression") list(sigsq = get_sigsqs_by_chain(bart_machine)),
-			if (!is.null(bart_machine$fit$ks)) list(k = after_burn_in_by_chain(bart_machine, bart_machine$fit$ks)), list(num_leaves = leaves_chains))
-	labels = names(quantities)
-	row_ids = rep(NA_integer_, length(quantities))
-	found = diagnose(quantities, chain_ids)
-
-	#f(x_i) at a sample of training rows: computed from the kept trees
 	if (is.null(rows)){
 		rows = if (num_rows == 0) integer(0) else unique(round(seq(1, bart_machine$n, length.out = min(num_rows, bart_machine$n))))
 	}
 	rows = as.integer(rows)
-	if (length(rows) > 0){
+	if (multiclass){ #the leaves of every forest, and the probability of every class at the rows (bart_package_multiclass.R)
+		if (length(rows) > 0){
+			need_training_data(bart_machine, "The check of the class probabilities at training rows (use num_rows = 0 to leave it out)")
+		}
+		mq = convergence_quantities_multiclass(bart_machine, rows)
+		found = diagnose(mq$leaves, chain_ids)
+		labels = names(mq$leaves)
+		row_ids = rep(NA_integer_, length(labels))
+		if (length(mq$probs) > 0){
+			of_f = diagnose(mq$probs, f_layout$chains)
+			found = list(stats = rbind(found$stats, of_f$stats), geweke_z = rbind(found$geweke_z, of_f$geweke_z))
+			labels = c(labels, names(mq$probs))
+			row_ids = c(row_ids, mq$prob_rows)
+		}
+		draws_per_chain = nrow(mq$leaves[[1]])
+		rows_done = TRUE
+	} else {
+		rows_done = FALSE
+	}
+	leaves_chains = if (multiclass) NULL else get_num_leaves_by_chain(bart_machine)
+	if (!multiclass) draws_per_chain = nrow(leaves_chains)
+	quantities = if (multiclass) NULL else c(if (bart_machine$pred_type == "regression") list(sigsq = get_sigsqs_by_chain(bart_machine)),
+			if (!is.null(bart_machine$fit$ks)) list(k = after_burn_in_by_chain(bart_machine, bart_machine$fit$ks)), list(num_leaves = leaves_chains))
+	if (!multiclass){
+		labels = names(quantities)
+		row_ids = rep(NA_integer_, length(quantities))
+		found = diagnose(quantities, chain_ids)
+	}
+
+	#f(x_i) at a sample of training rows: computed from the kept trees
+	if (length(rows) > 0 && !rows_done){
 		need_training_data(bart_machine, "The check of f(x) at training rows (use num_rows = 0 to leave it out)")
 		f_draws = bart_machine_get_posterior(bart_machine, bart_machine$X[rows, , drop = FALSE], verbose = FALSE)$y_hat_posterior_samples
 		if (bart_machine$pred_type == "classification"){
@@ -253,7 +279,7 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 		dispersed_starts = isTRUE(bart_machine$dispersed_starts),
 		thin = bart_machine_get_thin(bart_machine),
 		pred_type = bart_machine$pred_type,
-		f_scale = if (bart_machine$pred_type == "classification") "latent (probit)" else "response"
+		f_scale = if (multiclass) "class probabilities" else if (bart_machine$pred_type == "classification") "latent (probit)" else "response"
 	), class = "bartMachine_convergence")
 	if (verbose){
 		print(result)
@@ -298,14 +324,14 @@ print.bartMachine_convergence = function(x, max_rows_shown = 10, ...){
 			paste0(ifelse(isTRUE(r$flag), sprintf("  <-- R-hat > %s", thr), ""),
 				ifelse(has_geweke && isTRUE(r$geweke_flag), sprintf("  <-- Geweke |z| > %s", gthr), ""))))
 	}
-	for (q in c("sigsq", "k", "num_leaves")){
+	for (q in c("sigsq", "k", "num_leaves", grep("^num_leaves\\[", d$quantity, value = TRUE))){ #a multiclass model: the leaves of each forest
 		if (q %in% d$quantity){
 			fmt_row(q, d[d$quantity == q, ])
 		}
 	}
 	f = d[!is.na(d$row), , drop = FALSE]
 	if (nrow(f) > 0){
-		cat(sprintf("  f(x) at %d training rows (%s scale; %d chain%s of %d draws):\n", nrow(f), x$f_scale, length(x$chains_f),
+		cat(sprintf(if (identical(x$pred_type, "multiclass")) "  probabilities at %d (row, class) pairs (%s; %d chain%s of %d draws):\n" else "  f(x) at %d training rows (%s scale; %d chain%s of %d draws):\n", nrow(f), x$f_scale, length(x$chains_f),
 			ifelse(length(x$chains_f) == 1, "", "s"), x$draws_per_chain_f))
 		if (all(is.na(f$rhat))){
 			cat("    not available (too few draws per chain)\n")

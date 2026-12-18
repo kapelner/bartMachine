@@ -18,6 +18,15 @@ std::vector<int> columns_of(const ModelMatrix& matrix, int data_column);
 // What the sampler needs to know, from the options and the model matrix. sample_var_y is left to be set from the data.
 ModelSpec model_spec(const Options& options, const ModelMatrix& matrix, bool classification, int num_threads);
 
+// The options of a multiclass model (bart_multiclass.h, bart_multinomial.h), whose forests are built with the settings of classification:
+// sample_k = -1 (the default) keeps k fixed there, as drawing it was studied for binary classification only. Pass these to model_spec.
+inline Options multiclass_options(Options options) {
+  if (options.sample_k < 0) {
+    options.sample_k = 0;
+  }
+  return options;
+}
+
 // The quantile that sets the scale of the prior of sigma^2. Throws if it is numerically zero.
 double sigsq_prior_quantile(double nu, double q);
 

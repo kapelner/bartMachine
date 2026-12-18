@@ -1,0 +1,10 @@
+import * as bart from "../lib/node.js";
+import { plotSuite } from "./plots.js";
+import { suite } from "./suite.js";
+import { wrapperSuite } from "./wrappers.js";
+import { multiclassSuite } from "./multiclass.js";
+
+suite("node", bart, { threaded: true });
+plotSuite("node", bart, { files: true });
+wrapperSuite("node", bart, { threaded: true });
+multiclassSuite("node", bart, { threaded: true });

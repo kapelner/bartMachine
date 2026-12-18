@@ -174,7 +174,8 @@ J. M. Bernardo, J. O. Berger, A. P. Dawid and A. F. M. Smith (eds.), Bayesian St
 169-193.
 }
 \seealso{
-\code{\link{plot_convergence_diagnostics}}, \code{\link{bartMachine}} (\code{num_chains}, \code{dispersed_starts}, \code{thin})
+\code{\link{plot_convergence_diagnostics}}, \code{\link{bartMachine}} (\code{num_chains}, \code{dispersed_starts}, \code{thin}),
+\code{\link{bartMachine_multiclass}}
 }
 \author{
 Adam Kapelner

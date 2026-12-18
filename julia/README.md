@@ -1,0 +1,54 @@
+# BartMachine.jl
+
+Bayesian additive regression trees (BART) for Julia: regression and classification with a sum of many small trees, whose posterior distribution gives
+predictions with credible and prediction intervals, the importance of variables, variable selection, partial dependence and more. A thin layer over
+the C++ engine of the R package [bartMachine](https://github.com/kapelner/bartMachine); a model with a seed is the same, bit for bit, in every
+language that the engine has a package for.
+
+```julia
+using BartMachine
+
+model = fit(BartModel, X, y; seed = 1, num_chains = 4)    # X: a DataFrame, any table of Tables.jl, or a matrix
+predict(model, X_new)
+prediction_intervals(model, X_new)
+plot_y_vs_yhat(y, predict(model, X))                       # shows itself in a notebook; plot(figure) with Plots.jl
+write("model.bart", model)                                 # read by R, Python, Rust, ... too
+```
+
+The manual is in `docs/` (Documenter.jl): a guide whose examples run when it is built, the plots, the counterpart of R's vignette (whose numbers are
+compared with R's while it is built) and the reference.
+
+## Causal effects, survival, hurdles, and three or more classes
+
+The models of bartMachine 2.3.0 built on the same forests, as R's `bart_machine_causal()`, `bart_machine_survival()`, ..., and multiclass
+classification:
+
+```julia
+causal = fit_causal(X, treatment, y; seed = 1, num_chains = 2)
+model_summary(causal).estimates                      # ATE, ATT, ATC by mean, sd, lower, upper
+survival = fit_survival(X, time, event; num_time_points = 8)
+event_curves(survival, X_new).survival_mean           # times × rows; also rmst, median, ...
+write("survival.bart", survival); load_model("survival.bart")   # any kind of model file
+multi = fit(BartModel, X, labels)                     # three or more classes: a BartMulticlassModel, as in R
+class_probabilities(multi, X_new)
+```
+
+Also `fit_competing_risks`, `fit_recurrent`, `fit_hurdle` and `fit(BartMulticlassModel, X, y; method = :sequential, ...)`. `bytes(model; version = 1)`
+gives a plain model as bartMachine 2.2 wrote it.
+
+## In a checkout of the repository
+
+The package gets the engine from `bartmachine_jll`, which Yggdrasil builds (`yggdrasil/`). Until that is registered, a stand-in in `dev/` uses a
+library compiled here:
+
+```sh
+julia julia/dev/build.jl                                  # compiles the engine into julia/dev/lib
+julia --project=julia -e 'using Pkg; Pkg.test()'
+```
+
+or set `BARTMACHINE_LIBRARY` to the path of a library that you built (`cmake -S bindings/c -B build && cmake --build build`).
+
+To cite: Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
+70(4). doi:10.18637/jss.v070.i04
+
+MIT license.

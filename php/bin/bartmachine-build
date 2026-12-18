@@ -1,0 +1,25 @@
+#!/bin/sh
+# Compiles the engine for this machine into lib/<os>-<arch>/ of the package, where it is found. Needs CMake and a C++17 compiler. The sources are in
+# engine/ of the package (releases have them) or are copied from the repository of bartMachine, which needs Python and the headers that
+# bindings/vendor.py explains.
+set -eu
+cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/.."
+[ -d engine ] || python3 ../bindings/vendor.py engine
+case "$(uname -s)" in
+  Linux) os=linux library=libbart.so ;;
+  Darwin) os=darwin library=libbart.dylib ;;
+  MINGW* | MSYS* | CYGWIN*) os=windows library=bart.dll ;;
+  *) echo "unknown system $(uname -s)" >&2; exit 1 ;;
+esac
+case "$(uname -m)" in
+  x86_64 | amd64) arch=x86_64 ;;
+  aarch64 | arm64) arch=aarch64 ;;
+  *) arch="$(uname -m)" ;;
+esac
+cmake -S engine -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --target bart
+mkdir -p "lib/$os-$arch"
+for built in "build/$library" "build/Release/$library"; do
+  if [ -f "$built" ]; then cp "$built" "lib/$os-$arch/"; fi
+done
+ls -l "lib/$os-$arch/$library"

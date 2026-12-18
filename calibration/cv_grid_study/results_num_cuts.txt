@@ -1,0 +1,52 @@
+31 problems, 92 replicates or splits, 2592 fits
+== regression (loss in %, standard errors over 21 problems)
+  default grid             loss 10.79 (8.16)
+  with num_cuts 100 too    loss 9.05 (6.08)
+  difference               -1.74 (2.10) points
+  held-out error ratio     geometric mean 0.9880, worst 1.134 (real-r_cpu), best 0.464 (real-r_cpu)
+  picks the cuts in 60% of runs; wrong num_cuts in 53% (n <= 300: 48%, n > 300: 58%)
+  coverage of y            0.947 -> 0.946
+  coverage of f            mean 0.970 -> 0.971, worst problem 0.925 -> 0.936
+  CV time                  80.3 -> 160.2 s per run (sum of the fold fits)
+                      problem    n ratio picks wrong better_best
+                   real-r_cpu  157 0.727 1.000 0.333       1.000
+      sim-step-250-regression  250 0.983 1.000 0.667       0.667
+           real-r_forestfires  388 0.993 0.667 0.667       0.667
+  sim-friedman-250-regression  250 0.995 0.667 0.000       0.333
+   sim-highdim-250-regression  250 0.995 0.500 0.500       0.500
+    sim-hetero-250-regression  250 0.996 1.000 0.667       0.667
+                real-r_boston  380 0.996 1.000 0.667       0.333
+              real-r_triazine  140 1.000 0.333 0.667       0.667
+          real-r_concretedata  772 1.000 0.000 0.000       0.000
+   sim-hetero-1000-regression 1000 1.000 0.333 0.333       0.667
+     sim-step-1000-regression 1000 1.000 0.000 0.000       0.000
+   sim-linear-1000-regression 1000 1.001 0.667 1.000       0.000
+   sim-sparse-1000-regression 1000 1.001 0.333 1.000       0.000
+    sim-linear-250-regression  250 1.002 1.000 0.333       0.667
+    sim-sparse-250-regression  250 1.005 0.333 0.667       0.333
+ sim-friedman-1000-regression 1000 1.009 0.333 0.333       0.667
+                 real-r_ozone  248 1.012 0.333 0.333       0.333
+              real-r_wine_red 1199 1.015 0.667 1.000       0.000
+       real-r_parkinsonstotal 1500 1.017 0.333 0.667       0.000
+                real-r_ankara 1207 1.019 1.000 0.667       0.667
+        real-r_baseballsalary  253 1.030 1.000 0.667       0.333
+== classification (loss in %, standard errors over 10 problems)
+  default grid             loss 3.46 (1.86)
+  with num_cuts 100 too    loss 1.92 (0.82)
+  difference               -1.54 (1.52) points
+  held-out error ratio     geometric mean 0.9866, worst 1.014 (real-c_breastcancer), best 0.775 (real-c_ionosphere)
+  picks the cuts in 53% of runs; wrong num_cuts in 40% (n <= 300: 40%, n > 300: 40%)
+  coverage of f            mean 0.980 -> 0.979, worst problem 0.966 -> 0.966
+  CV time                  26.9 -> 54.4 s per run (sum of the fold fits)
+                          problem    n ratio picks wrong better_best
+                real-c_ionosphere  263 0.877 1.000 0.000       1.000
+      sim-step-250-classification  250 0.987 1.000 0.000       1.000
+ sim-friedman-1000-classification 1000 0.992 0.667 0.000       0.667
+   sim-linear-1000-classification 1000 1.000 0.000 0.333       0.333
+     sim-step-1000-classification 1000 1.000 0.333 0.000       0.333
+    sim-linear-250-classification  250 1.002 0.667 0.667       0.333
+    sim-sparse-250-classification  250 1.002 0.333 1.000       0.667
+  sim-friedman-250-classification  250 1.003 0.333 0.333       0.333
+   sim-sparse-1000-classification 1000 1.004 0.333 1.000       0.667
+              real-c_breastcancer  512 1.007 0.667 0.667       0.667
+[exited with code 0]

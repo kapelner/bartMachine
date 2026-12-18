@@ -779,7 +779,7 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 #' The Annals of Applied Statistics, 4(1): 266--298, 2010. \doi{10.1214/09-AOAS285}
 #'
 #' @seealso
-#' \code{\link{interaction_investigator}}
+#' \code{\link{interaction_investigator}}, \code{\link{bartMachine_multiclass}}
 #'
 #' @author
 #' Adam Kapelner and Justin Bleich
@@ -814,7 +814,11 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
   assert_number(bottom_margin, lower = 0)
   assert_flag(verbose)
 
-	check_model(bart_machine)
+	check_model(bart_machine, multiclass_ok = TRUE)
+	if (identical(bart_machine$pred_type, "multiclass")){
+		return(var_importance_multiclass(bart_machine, type, plot, num_var_plot, bottom_margin, verbose))
+	}
+	stop_if_sampler_additions(bart_machine, "investigate_var_importance")
 	need_training_data(bart_machine, "investigate_var_importance()")
 	
 	#a row of inclusion proportions per model: the model itself, if it has the right number of trees, and new ones
@@ -1081,6 +1085,7 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates = 
   assert_flag(verbose)
 
 	check_model(bart_machine)
+	stop_if_sampler_additions(bart_machine, "interaction_investigator")
 	if (num_replicates > 1 || num_trees != bart_machine$num_trees){ #otherwise no model is built
 		need_training_data(bart_machine, "interaction_investigator()")
 	}
@@ -1212,6 +1217,9 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates = 
 #' HA Chipman, EI George, and RE McCulloch. BART: Bayesian Additive Regression Trees.
 #' The Annals of Applied Statistics, 4(1): 266--298, 2010. \doi{10.1214/09-AOAS285}
 #'
+#' @seealso
+#' \code{\link{bartMachine_multiclass}}
+#'
 #' @author
 #' Adam Kapelner and Justin Bleich
 #'
@@ -1263,7 +1271,11 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
   assert_number(prop_data, lower = 0, upper = 1)
   assert_flag(verbose)
 
-	check_model(bart_machine)
+	check_model(bart_machine, multiclass_ok = TRUE)
+	if (identical(bart_machine$pred_type, "multiclass")){
+		return(pd_plot_multiclass(bart_machine, j, levs, lower_ci, upper_ci, prop_data, verbose))
+	}
+	stop_if_sampler_additions(bart_machine, "pd_plot")
 	need_training_data(bart_machine, "pd_plot()")
 	if (inherits(j, "integer")){
 		j = as.numeric(j)
@@ -1399,6 +1411,7 @@ rmse_by_num_trees = function(bart_machine, ..., num_trees = c(5, seq(10, 50, 10)
   assert_flag(verbose)
 
 	check_model(bart_machine)
+	stop_if_sampler_additions(bart_machine, "rmse_by_num_trees")
 	need_training_data(bart_machine, "rmse_by_num_trees()")
 	
 	if (bart_machine$pred_type == "classification"){

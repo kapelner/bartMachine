@@ -59,6 +59,9 @@
 #' Permutations Are Randomly Drawn. Statistical Applications in Genetics and Molecular Biology, 9(1), Article 39.
 #' \doi{10.2202/1544-6115.1585}
 #'
+#' @seealso
+#' \code{\link{bartMachine_multiclass}}
+#'
 #' @author
 #' Adam Kapelner and Justin Bleich
 #'
@@ -99,7 +102,11 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutations
   assert_flag(verbose)
   assert_number(stop_alpha, lower = 0, upper = 1, null.ok = TRUE)
 
-	check_model(bart_machine)
+	check_model(bart_machine, multiclass_ok = TRUE)
+	if (identical(bart_machine$pred_type, "multiclass")){
+		return(cov_importance_test_multiclass(bart_machine, covariates, num_permutations, plot, verbose))
+	}
+	stop_if_sampler_additions(bart_machine, "cov_importance_test")
 	need_training_data(bart_machine, "cov_importance_test()")
 	#be able to handle regular expressions to find the covariates
 	

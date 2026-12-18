@@ -1380,6 +1380,21 @@ Checks:
 
 ## 2.2.0: upgrades of the current machinery
 
+### The calibration study with the final engine
+
+- [x] Rerun the calibration study with the final engine. Run locally instead of on GitHub Actions (the branch is not pushed), on December 17, 2026, with the
+      engine of commit 80fe789 in a private library: the 15 components that need no download, 30 replicates instead of 100, 10 folds on real data, and
+      as comparators only `lm`, `randomForest` and `ranger` (not the other BART packages, not bartMachineCV, not the OpenML and PMLB collections, which need
+      downloads the sandbox blocks). Report and data: `calibration/investigate_cal22/` (git-ignored, on this machine only).
+    - **The gate passes** (Bonferroni alpha 0.000833, smallest one-sided p 0.033 at sim-linear n = 250). 95% prediction intervals cover 0.943 to 0.953 outside
+      sim-highdim (0.977 and 0.971) and sim-sparse at n = 250 (0.966), as in the 2.1.0 run (0.943 to 0.953; 0.977, 0.966 and 0.965). Credible intervals for f
+      cover 0.953 to 0.997, as before (0.952 to 0.998).
+    - **Accuracy as in 2.1.0.** On the 21 repository datasets the median RMSE ratio to randomForest is 0.989 (bartMachine better on 12; 2.1.0: 1.010, 10), to
+      ranger 0.988 (12; 2.1.0: 0.984, 11), to `lm` 0.769 (19 of 19; 2.1.0: 0.744). Brier score ratio to ranger on the 7 classification datasets: median 1.267
+      (2.1.0: 1.273). Simulation-based calibration: chi-square p = 0.553.
+    - **Missing data**: the native handling against mean imputation 0.919 (standard error 0.027) on r_boston_MNAR_y (2.1.0: 0.922), 0.965 to 1.022 elsewhere.
+    - The run used the defaults, so it says nothing about `sparse` and `sample_k` as defaults (2.3.0, "Defaults"): that needs a run with them on.
+
 ### Questions that waited for a calibration run
 
 The run of commit 9be9d61 (2.1.0, the C++ engine, December 17, 2026) answers three items. Its report counted every row twice (they were also in its
@@ -1635,3 +1650,602 @@ the matrix dominates: R's copy, the engine's copy, the sorted distinct values an
 
 - [x] The vignette's examples and figures were run again with the final engine (`scripts/vignette/run_examples.R`, `make_figures.R`, `numbers_in_text.R`) and the text updated: Friedman data give the same numbers as with 2.1.0, the automobile data (ties) and classification other draws of
       the same quality, and the fit with interaction constraints too. New text for `sparse`, `sample_k`, `num_warm_start`, `factor_orders`, exact prediction intervals and the outlook. `R CMD check --as-cran` passes but for what the sandbox causes (URLs not reachable) and this machine's tuned flags.
+
+## 2.3.0: new models that keep the core assumption
+
+### Defaults
+
+- [x] **`sparse = TRUE`, and `sample_k = TRUE` for classification, are the defaults**, after the calibration study (15 replicates, 10 folds, paired
+      with the 2.2.0 baseline): RMSE of f 0.81 (0.72-0.91) on 16 simulated regression cells, every one below 1; 0.93 (0.86-1.01) on 21 real datasets
+      (worst r_boston 1.015). Brier 0.98 simulated, 0.81 (0.72-0.92) on 7 real classification datasets (letter tasks 0.66-0.80, mostly from sample_k).
+      Prediction-interval coverage unchanged (-0.002, gate passed), conservative where sparse helps most (r_treemodel_high_p 0.99). Costs: credible
+      intervals of P(y = 1 | x) cover 0.86 at p = 300, n = 250 (sample_k; sparse alone 0.98), and R-hat / ESS of f in classification are worse.
+      Engine `Options::sample_k` is -1 / 0 / 1 (-1: classification only).
+- [x] **The sigma^2 drift is the posterior, not a bug** (`calibration/sigma_drift/README.md`). On Friedman data with n = 200, sigma^2 settles at 0.56
+      after 10,000-25,000 iterations (8 chains of 200,000 agree), with about 124 leaves throughout. dbarts and BART drift likewise, to 0.69 and 0.78,
+      which depends on the candidate split values (bartMachine with `num_cuts = 100` 0.66, dbarts with all values 0.61). A new exact check of
+      sigma^2 with two and three trees (`calibration/stationarity/exact_check_sigsq.R`) passes. The posterior predicts worse than the default short
+      burn-in: 20,000 instead of 250 burn-in iterations give PI coverage 0.922 instead of 0.964 and RMSE +2.5% (20 datasets, n = 200), and RMSE +13.5%
+      at n = 1,000. The burn-in default stays at 250.
+
+### Same bits everywhere, and sample_k with a weak signal
+
+Details, numbers and the files: `changes/v2.3.0b-fixes.md`.
+
+- [x] **The 1-ulp differences between R and C were R's reading of decimals**, not the engine: the bindings' reference files held Python's shortest
+      decimals (0.1336707291825492), which Python and C read as exactly the engine's value and R's `as.numeric` reads 1 ulp off (10 of 100,000 such
+      strings; hex and `%.17g` strings were read exactly). FP contraction was already off (pragmas in `bart_core.h`); `check_thread_determinism.py`
+      now requires them and rejects `-ffp-contract=fast|on` and `-mfma`, and `cpp_tests/test_math.cpp` fails if quantile interpolation is fused
+      (without the pragma it caught 147 of 8,000 cases). The bindings write their reference numbers as hex.
+- [x] **Reductions over rows or draws in the R layer** (long double, so other bits on other platforms): `average_rmst` of the survival wrappers and
+      of `bart_machine_aft_survival()`, and the multiclass `avg_var_props`, are computed in the engine in a fixed order. The others in the result
+      paths are exact counts or printed only and marked `#same bits:`; `scripts/check_r_reductions.py` (in `run checks`) flags any unmarked one.
+- [x] **`inst/model_file_format.md`**: `model_v1.bart` is the bindings' version-1 reference, `model.bart` version 2.
+- [x] **`sample_k` with a weak signal among many predictors**: the prior of the leaf variance for classification is centred on `k` (rate = (shape - 1)
+      times the leaf variance `k` sets: 4.5 / m at k = 2; stochtree's 1 / m centred it near k = 4.2). Credible intervals of P(y = 1 | x) at p = 300,
+      n = 250 cover 0.980 instead of 0.862; paired on every classification component against the earlier 2.3.0 default: Brier 0.998 (32 simulated
+      cells) and 0.993 (7 real datasets), log loss 0.989 (0.978-0.999), coverage +0.008 (lowest cell 0.953); against 2.2.0, Brier 0.988 and 0.807.
+      Regression is unchanged (810 of 810 fits identical). Not a new sampler step: the exact check "sampled k" already used this prior. Costs:
+      breastcancer Brier 1.027; in a 100-record fit the sparse prior puts 0.56 instead of 0.67 of the split probability on the useful predictors.
+      Rejected: sampling k only after the burn-in (lost part of the letter-task gains).
+
+### Wrappers on the existing fits
+
+Common to all: the functions take the arguments of `bartMachine()` that set the prior and the chains through `...` (with its defaults;
+anything else is an error) and the cores of `set_bart_machine_num_cores()`. Each fits its models in the engine (`build_model` with the
+prior variance computed there) and returns them as lists like the `fit` of a bartMachine object. Tests: `tests/testthat/test-causal.R`,
+`test-survival.R`, `test-hurdle.R` (135 expectations; each checks the results against the engine's own posterior draws, e.g. the survival
+curve, RMST and median of a row recomputed from `bart_posterior_cpp`), and `cpp_tests/test_wrappers.cpp` (the entry points without R:
+records, curves by hand, competing incidences summing with survival to 1, seeded repeatability, paired hurdle draws). Studies: the
+calibration-study components (`calibration/study_wrappers.R`, local reduced run in `calibration/wrappers/`), and for causal effects the
+dedicated study `calibration/causal/`.
+
+#### Causal-effect wrapper
+
+- [x] "`bart_machine_causal(X, treatment, y, ...)` (name to decide)": named `bart_machine_causal`, like the other `bart_machine_*`
+      functions. Engine routine `fit_causal`: response model with the columns `treatment` (and `propensity_score`) after the covariates,
+      predictions of every unit under z = 1 and z = 0, draws of the individual effects and of their averages over all units (ATE), the
+      treated (ATT) and the controls (ATC), with posterior mean, sd and central interval (`conf_level`). `predict()` gives the effects at new
+      covariates (`causal_effects`). The averages are the conditional (sample) average effects, bartCause's `"cate"`.
+- [x] "Optional propensity score": `propensity = TRUE` (default; a probit model of the treatment, its posterior mean as a covariate),
+      `FALSE`, or given scores. Default on because of the study below.
+- [x] "Overlap diagnostics": `overlap_rule = "sd"` / `"chisq"` and `overlap_cut` (defaults 1 / 0.05) as bartCause's `commonSup.rule`;
+      every unit's factual and counterfactual posterior sd and flag in `$cate`, `num_flagged` printed; `exclude_flagged = TRUE` drops them
+      from the averages. Test: the flags equal bartCause's formulas recomputed from the draws.
+- [x] "Binary outcomes through classification": a factor with two levels or logical y; `event_level` (default the second level / TRUE); the
+      effects are differences of probabilities.
+- [x] "Calibration study ... compared with bartCause": `calibration/causal/` (100 data sets x 3 settings, n = 500, package defaults) and the
+      study component `sim-causal` (200 trees, with grf as a non-BART reference). ATE 95% interval coverage with the propensity score, Wilson
+      intervals: 0.93 [0.86, 0.97] (nonlinear surface), 0.89 [0.81, 0.94] (targeted selection), 0.93 [0.86, 0.97] (binary); bartCause 0.95,
+      0.97, 0.93. Without the propensity score, targeted selection gives bias +0.126 (0.013) and coverage 0.79 [0.70, 0.86]; with it +0.028
+      (0.015). PEHE 0.371 / 0.369 / 0.095 against bartCause's 0.364 / 0.355 / 0.094; individual-effect intervals cover 0.95 to 0.96;
+      0.19 s per fit against 3.5 s. In the local run of `sim-causal` (200 trees, 6 replicates) grf's ATE under targeted selection was biased
+      by +0.51 and its CATE intervals covered 0.50 to 0.80.
+- [x] "Consider `tidy()` / `augment()`": done, as methods of the generics of the package generics (Suggests, registered lazily), with broom's
+      argument names (`conf.int`, `conf.level`); `augment()` adds `.fitted`, `.mu_0`, `.mu_1`, `.cate`, its sd and interval, and `.flagged`.
+
+#### Discrete-time survival
+
+- [x] "Discrete-time survival first, as a pure-R wrapper": done as an engine routine instead (the plan changed: every computation in
+      C++ for the bindings). `bart_machine_survival(X, time, event, num_time_points = NULL, conf_level, ...)`: grid of all distinct times or
+      `num_time_points` type-1 quantiles (times move up to the next grid point, censored subjects at risk at their time, as BART's
+      `surv.pre.bart`), person-time expansion (`expand_survival`), probit fit. `bart_machine_hazard_ratio(object, new_data_1, new_data_0)`:
+      the ratio of average hazards at every grid time and of their sums.
+- [x] "Survival summaries": `predict()` gives posterior survival curves with intervals for every row, their average, median survival
+      (posterior median and type-1 interval of the per-draw medians; Inf if S never reaches 1/2) and RMST to any horizon up to the last grid
+      time (mean, sd, interval, also averaged over rows). Rows are predicted in blocks of at most 10^7 draws.
+- [x] "Calibration study ... compared with the BART package": component `sim-survival` (Weibull PH with a nonlinear risk score, 32%
+      censored, 20-point grid). Local run, 6 replicates (3 for BART): RMSE of S(t | x) 0.093 (surv.bart 0.089), 95% interval coverage 0.991
+      (0.992), RMST coverage 0.997 (1.00); 1.5 s against 25 s. The full run is on CI.
+
+#### Competing risks and recurrent events
+
+- [x] "competing risks and recurrent events ... are further person-time expansions": `bart_machine_competing_risks()` (C >= 2 causes;
+      model c on the records at risk of c, as `crisk.bart` generalized to any C; `predict()` adds cumulative incidences per cause, with
+      intervals and averages) and `bart_machine_recurrent(X, event_times, end_time, ...)` (records carry `time`, `num_previous` and
+      `time_since`, as `recur.pre.bart`; `predict()` gives intensities, their running sums and the expected number of events over each
+      subject's follow-up, for given histories). Components `sim-competing-risks` (exact cumulative incidences from exponential latent
+      times) and `sim-recurrent` (daily events with known probability). Local run: CIF1 RMSE 0.105 / coverage 0.987 against crisk.bart's
+      0.094 / 0.994, CIF2 0.084 / 0.988 against 0.088 / 0.978 (3.0 s against 48 s); recurrent intensity RMSE 0.039 / 0.989 against pbart's
+      0.035 / 0.985, expected events 1.32 / 0.990 against 1.25 / 0.973 (2.6 s against 44 s).
+
+#### Zero-inflated, semicontinuous and hurdle responses
+
+- [x] "A two-part R wrapper ... Try it on ctr23_forest_fires": `bart_machine_hurdle(X, y, log_transform = TRUE, conf_level, ...)`, probit of
+      y > 0 and regression of log y on the positive rows, paired draws; `predict()` gives the posterior mean of E(y | x) = p exp(mu +
+      sigma^2 / 2) with its interval, P(y = 0), E(y | x, y > 0), and prediction intervals from one seeded predictive draw per posterior
+      draw (`keep_draws` returns them). `sim-hurdle` (6 replicates): RMSE of E(y | x) 0.96 against 1.32 for bartMachine on y, prediction
+      intervals cover 0.974 (width 13.3) against 0.947 (17.4). ctr23_forest_fires (downloaded from OpenML, data 44962, with month and day;
+      the component falls back to `datasets/r_forestfires.csv`), 5-fold CV: RMSE 54.9 against 68.7 (on y) and 55.3 (on log(1 + y),
+      back-transformed); MAE 19.3, 27.7, 13.1; prediction intervals cover 0.967 (width 98), 0.946 (154), 0.946 (53). The hurdle mean
+      minimizes squared error, which is why log(1 + y) has the lower MAE (it estimates something closer to a median).
+
+#### Decided against
+
+- Fitting the models from R by calling `bartMachine()` several times (the first version did): the bindings need the same models, so the
+  engine fits them, and the R objects hold the engine's model lists, not bartMachine objects. So `pd_plot()` and the like do not take the
+  wrappers' models.
+- `cov_prior_vec`, `interaction_constraints` and missing values in the covariates: not supported by the wrappers (they add columns, and the
+  extra columns have no place in the user's prior vector or groups); an error says so.
+- Recurrent events with more than one event of a subject in an interval of the grid: an error asks for a finer grid instead of merging
+  events, which would bias the counts.
+- `tidy()`/`augment()` through Suggests (`generics`) with lazy registration, not Imports: no new hard dependency.
+- The propensity score is the propensity model's posterior mean as `predict()` computes it, not the in-sample mean of the Gibbs sampler:
+  the two differ in the last bit, and the trees split at the scores' values, so the in-sample mean made `predict()` at the units differ from
+  the fit's own effects.
+
+#### Left open (now in ROADMAP.md)
+
+- The model file: the five kinds are not yet stored in a file a binding can read. The bindings' binary model file is written in
+  `bindings/cpp/bart.cpp`, which the bindings session owns, so this track did not change it (and today's files are unchanged byte for
+  byte). "For the bindings" above lists what each kind must store. In R the objects persist with `saveRDS()`; `bart_machine_export()` does
+  not take them.
+- The vignette's "Roadmap" section still lists these models as planned (the coordinator rewrites it with the release).
+
+#### Checks on the final tree
+
+`scripts/dev/run checks`: ok (check_interrupts lists the 10 new routines). `scripts/dev/run test-cpp`: 17 of 17 (the new `wrappers`
+executable included). `scripts/dev/run test` (all files, against a private install): passed 2927, failed 0, skipped 1.
+`scripts/dev/run bit-identity HEAD tree`: no difference (the refactors of `rcpp_bart.cpp` change nothing). Not run: `scripts/dev/run check`
+(R CMD check with the vignette, which the coordinator rebuilds) and the sanitizers.
+
+#### Multiclass classification: sequential binary and multinomial probit
+
+Merged into the main checkout by the track itself: export format version 2 is version 1 plus exactly one optional component (`additions` of the sampler track or `multiclass`), and the engine's model file holds the multiclass kinds 20 (sequential), 21 (probit_independent) and 22 (probit) in version 3, with the class labels in their order. Full R suite on the merged tree: 3325 passed; test-cpp 22 of 22; sanitize, checks and bit-identity ok.
+
+- [x] Multiclass shared interface: factors with more than two levels in `build_bart_machine` with `multiclass_method`; class-probability
+  matrices from `predict` and `bart_machine_get_posterior` in the same shape for all methods (n x K, n x num_samples x K). Decided for the
+  other functions: `bart_predict_for_test_data`, `calc_credible_intervals` (n x 2 x K), `summary`/`print`, `investigate_var_importance`
+  (inclusion proportions of every forest and their average, no refits; `by_forest` holds the per-class rows) and `saveRDS` support them;
+  `plot_y_vs_yhat` stops as for binary classification; `cov_importance_test` and every other function about one forest or one probability
+  (prediction intervals, partial dependence, permutation tests, variable selection, convergence diagnostics, node data) stop with a message
+  (`check_model(multiclass_ok = FALSE)` is their default). An ordered factor with more than two levels stays an ordinal model (sampler
+  track); multiclass models refuse `linear_covariates`, `random_intercepts`, censoring and `heteroskedastic`. Tests: `tests/testthat/test-multiclass.R` (all three methods: shapes, rows summing to
+  1, means = means of draws, seeds, export/import, the reference predictor, `saveRDS`; the sequential combination checked draw by draw against
+  the binary forests; Sigma[1, 1] = 1, symmetry and positive definiteness of every Sigma draw); 351 tests passing together with `test-export.R`, `test-input-validation.R`, `test-renamed-arguments.R` and
+  `test-import.R`.
+- [x] Sequential binary: in the engine (`build_multiclass`, run_builds over the K - 1 binary fits on the records of the later classes,
+  seeds `derive_seed(seed, k)`), the combination of the draws in `multiclass_probabilities`. Default order: that of `levels(y)` (the natural
+  order of ordered categories, and what `BART::mbart` does); `class_order` sets it (all levels, or all but the last).
+- [x] Multinomial probit, Sigma = I: K forests in one chain (`bart_multinomial.cpp`: one `Chain` per utility, whose latent responses and
+  variance are set from outside through the chain extension API of the sampler track), utilities drawn class by class from univariate truncated
+  normals; P(class k) = integral of phi(u - G_k) prod Phi(u - G_j) by the trapezoid rule (checked to 1e-9 against a fine quadrature in
+  `cpp_tests/test_multinomial.cpp`). Against known probabilities (test "Sigma = I recovers known class probabilities": n = 1500, mean
+  absolute error < 0.06 on 200 test rows, passing).
+- [x] Multinomial probit, full Sigma: K - 1 utilities relative to the reference class (default the last level), Sigma[1, 1] = 1, McCulloch,
+  Polson & Rossi (2000) parameterization with gamma ~ N(0, 0.25 I) and Phi ~ IW(K + 1, (1 - 0.25) * 2 I) (prior mean of Sigma: unit diagonal),
+  both exact Gibbs draws; probabilities simulated with 500 antithetic normal vectors per posterior sample (seeded by the sample's number).
+  Literature read: Kindo et al. (2016), Xu et al. (2025, JCGS; GcompBART) and Murray (2021); see `calibration/multiclass/README.md` for
+  why their working-parameter samplers were not used.
+- [x] Exactness (`calibration/multiclass/exact_check_multiclass.R`, results in `calibration/multiclass/results/`): one tree per utility on 6 records, every tree
+  structure enumerable, the exact posterior by Monte Carlo over the prior of leaf values and Sigma with no engine code; 32 chains of 100,000
+  draws. Final runs (`exact_check_seed2.txt`, 2,000,000 prior draws): Sigma = I ok, mean z^2 1.25, largest |z| 2.78 over 8 structure
+  probabilities and 6 class probabilities; full Sigma ok, mean z^2 1.16, largest |z| 2.24 over 4 structures, 6 class probabilities,
+  E(Sigma[1, 2]) and E(Sigma[2, 2]). Earlier runs: the full probit with one set of normal vectors for all draws failed (mean z^2 73: the
+  bias in decision (3) below), fixed; with 1,000,000 prior draws the exact side's Monte Carlo error was larger than its batch standard
+  errors said (|z| up to 3 for Sigma = I and 4.1 for full Sigma), which the rerun with new seeds removed.
+- [x] Saving and reloading: format version 2 of `inst/export_format.md` (forests, their classes, class labels and order, method, reference class,
+  covariances), written by `bart_machine_export` for multiclass models only; `bart_machine_import` reads versions 1 and 2; the base-R reference
+  predictor (`inst/export/reference_predictor.R`, `bart_export_multiclass_posterior`) reproduces the draws (to 1e-7; the full probit to
+  the simulation error), tested.
+- [x] Comparison in the calibration study: new file `calibration/study_multiclass.R`, components `sim-multiclass`, `bench-multiclass`,
+  `bench-multiclass-letters` (hooks in `run_study.R`, the workflow matrix and a report section in `analyze_study.R`), against `BART::mbart`,
+  `BART::mbart2` (up to 10 classes) and ranger. mpbart 0.2 (archived) does not compile with the current R (LAPACK calls without the FCONE
+  arguments); GcompBART is not on CRAN; neither is compared. First numbers, from a local run at reduced size (50 trees, 100 burn-in, 2 chains,
+  1 replicate, n = 300 / 300 test rows; `results/smoke-*.csv`), so differences below are single draws, not estimates with intervals:
+  sim-multiclass, multiclass Brier score of seq / mnpi / mnp / mbart / mbart2 / ranger: mnp-indep-3 0.566 / 0.575 / 0.572 / 0.568 / 0.604 / 0.580;
+  mnp-corr-3 0.448 / 0.453 / 0.454 / 0.445 / 0.476 / 0.448; ordinal-4 0.677 / 0.680 / 0.680 / 0.673 / 0.731 / 0.671; rare-6 0.729 / 0.730 / 0.731 /
+  0.726 / 0.753 / 0.728; sparse-26 0.958 / 0.953 / (not fit) / 0.957 / 0.965 / 0.955. Coverage of the true probabilities by the 95% intervals:
+  0.96-0.99 for seq, mnpi, mnp and mbart, 0.92-0.97 for mbart2. Median bulk ESS of P(class 1) at 20 test rows, out of 1000 draws: seq 74-207,
+  mnpi 78-163, mnp 40-136, mbart 422-635, mbart2 343-476 (BART's draws pooled as one chain). Seconds per fit and prediction: seq 0.09-1.6,
+  mnp 0.46-0.90, mnpi 1.9-25, mbart 12-171, mbart2 354-3560. Sensitivity: reversing the class order changed the sequential probabilities by
+  0.013-0.049 on average (order_mad_seq), moving the reference class of the full probit from the last to the first level by 0.023-0.032
+  (ref_mad_mnp; the smoke run's value for sparse-26, where the full probit is not fit, came from a partial-matching bug, now fixed, and is left out), against mean absolute errors from the true probabilities of 0.03-0.10.
+  bench-multiclass (2 folds, at most 600 rows), Brier score seq / mnpi / mnp / mbart / mbart2 / ranger: iris 0.083 / 0.091 / 0.073 / 0.078 /
+  0.058 / 0.052; waveform 0.211 / 0.199 / 0.201 / 0.215 / 0.179 / 0.241; vehicle 0.385 / 0.389 / 0.379 / 0.389 / 0.367 / 0.352; glass 0.504 /
+  0.486 / 0.458 / 0.491 / 0.445 / 0.412; wine_red quality 0.557 / 0.552 / 0.560 / 0.552 / 0.594 / 0.543; digit_rec (10 classes) 0.250 / 0.234 /
+  (not fit) / 0.238 / 0.121 / 0.253. mbart2 took 97-1270 s per fold against 1.3-6 s for mnpi. bench-multiclass-letters (26 classes, 2 folds of 600 rows; full probit and mbart2 not fit):
+  Brier seq 0.757 / mnpi 0.717 / mbart 0.749 / ranger 0.588, accuracy 0.543 / 0.577 / 0.537 / 0.670, seconds 1.8 / 22 / 137 / 0.25;
+  order_mad_seq 0.017.
+  bartMachineCV: multiclass responses are not supported (it stops with a message saying so); tuning would need a multiclass CV loss in the engine.
+- [x] Default: `"probit_independent"` (provisional until the full CI run). In the reduced run the three methods were within 0.01 in Brier score
+  in every simulation, but on the real data one of the two probit methods had a lower Brier score than `"sequential"` in all six datasets
+  (by 0.005-0.046), `"probit_independent"` in four; it does not depend on the order of the levels (`"sequential"` changed by 0.012-0.049 on
+  average when the order was reversed) and needs no reference class (`"probit"` changed by 0.017-0.055). Cost: 1.3-6 s per fit and
+  prediction (25 s with 26 classes) against 0.1-1.6 s for `"sequential"` and 0.3-1.0 s for `"probit"`. Documented when to use which
+  (vignette subsection `subsec:multiclass`, `?bartMachine_multiclass`, `multiclass_method` in `?bartMachine`).
+
+
+Decided against: (1) one-vs-rest (probabilities need renormalising, draws are not posterior draws); (2) Kindo et al.'s and Xu et al.'s
+marginal-data-augmentation samplers, which rescale utilities but not trees, in favour of an identified parameterization with exact Gibbs steps;
+(3) one fixed set of normal vectors for all draws of the full probit, which the exact check showed to bias the posterior means by up to
+0.009 (they are now drawn per posterior sample); (4) orchestrating the binary fits in R (the bindings need everything in the engine).
+Open: the full-size CI run of the three components, and with it a firmer choice of the default; the MCP server supports multiclass
+fits and predictions but not tuning; `cov_importance_test`, `pd_plot` and the convergence diagnostics have no multiclass version.
+
+#### The leaves' average responses on request (`keep_leaf_y_avg`)
+
+At the user's decision (relayed by the zip-compression session): off by default, so models stay small and seeded results unchanged.
+
+- [x] **Leaves' average responses on request (`keep_leaf_y_avg`).** Engine: `Options::keep_leaf_y_avg` (default false) ->
+      `Settings::keep_leaf_y_avg` (`model_spec`) -> `Chain::flatten` collects `leaf_y_avg` again, and `bart_model.cpp` joins the chains'
+      (and the second forests'). R: `bartMachine()` / `build_bart_machine()` (so `bartMachineCV()` through `...`), the wrappers
+      (`WRAPPER_FIT_ARGUMENTS`), `bart_machine_bcf()` (both of its models) and `bart_machine_causal(method = "bcf")`; multiclass and augmented
+      models through the engine settings. `to_r()`, the second forests' and the multiclass forests' lists hold `leaf_y_avg` only when it was
+      collected; the model and its `engine_settings` mark the option only when it is on, so models fitted without it are unchanged.
+      Export: optional `trees$leaf_y_avg` (inside `trees`, so the version-2 rule of one optional component is untouched; no version bump);
+      import restores it and refuses a wrong length. The engine's model file never holds it (documented in `model_file_format.md`,
+      `export_format.md`, `?bartMachine`, `?bart_machine_export`, `?bart_machine_save`, `?extract_raw_node_data`).
+      Also fixed: `extract_raw_node_data()` of a model loaded with `bart_machine_load()` stopped with "Expecting a single value" (no `k`);
+      its moments are now NA.
+      Evidence: Catch2 (`test_model.cpp`): with the option on, regression and classification fits have the same split attributes, leaf
+      values and sigma^2 draws as with it off, and one average per leaf. R (`test-keep-leaf-y-avg.R`): same forest bytes, sigma^2 draws and
+      posterior draws on and off; on, `y_avg` and `posterior_mean` finite and leaf values within 6 posterior sd of the posterior mean (the
+      check of 2.2.0); export/import round trip of the averages; the model file has identical bytes with and without the option; the
+      wrappers, BCF (and its propensity model), multiclass forests and a model with a linear part collect them, with unchanged results.
+      Not added to `scripts/dev/bit_identity_fits.R`: the option does not touch the sampling (it only copies `y_avg`, which every leaf
+      update computes anyway, when a sample is kept).
+
+#### Multiclass versions of the remaining functions
+
+- [x] Multiclass versions of `cov_importance_test`, `pd_plot`, the convergence diagnostics and `bartMachineCV` (a multiclass loss in the
+  engine). New entry points in `bart_multiclass.h`: `multiclass_cross_validate`, `multiclass_permuted_losses`, `multiclass_partial_dependence`,
+  `loss_of` / `MulticlassLoss`. Decisions on shapes:
+  - `bartMachineCV`: grid search only (`search = "grid"`), over `num_trees_cvs` x `k_cvs` x `alpha_cvs` (`nu_q_cvs` has no meaning for
+    classification; `num_cuts_cvs` not offered); `multiclass_method`, `class_order`, `reference_class` in `...`; `k_cvs` defaults to
+    `c(0.5, 1, 2)`, or 2 with `sample_k`. `cv_stats` has a row per setting with all three losses and `oos_error` (the chosen one).
+  - `cov_importance_test`: one test for all classes, statistic = in-sample multiclass Brier score (more resolution than the misclassification
+    error used for binary models); `stop_alpha` not used.
+  - `pd_plot`: one panel per class (class probabilities, credible bands), averaging over all training rows (`prop_data` must be 1);
+    results `bart_avg_predictions_by_quantile` (quantiles x classes), its bands and the draws (quantiles x samples x classes).
+  - `bart_machine_convergence_diagnostics`: quantities `num_leaves[<class>]` (one per forest) and `P(<class> | x_i)` at the rows checked;
+    same columns and print as for the other models. `plot_convergence_diagnostics` still stops for multiclass models.
+  Evidence: `tests/testthat/test-multiclass.R` (all three methods: losses reproducible, p-values in (0, 1], partial dependence rows summing to
+  1 and rising for the class whose utility grows with x, convergence table sizes and labels; CV tables, reproducible, Brier and log loss);
+  `cpp_tests/test_multinomial.cpp` (CV errors equal for 1 and 2 threads and below the 2/3 of uniform probabilities, different settings differ;
+  permuted losses equal for 1 and 2 threads and all above the model's when an important predictor is permuted; partial dependence sums to 1,
+  rises, equal for 1 and 2 threads). Iris example (vignette, 100 training rows): CV picks k = 1, 50 trees (out-of-fold
+  Brier 0.107 vs 0.127 for the worst); `cov_importance_test` of `Petal.Width`, 20 permutations: p = 1/21 (every permuted model fits worse).
+  Checks: `checks` ok, `check_unity_build_safety.sh` ok, R tests (test-multiclass plus the convergence, CV, coverage-plots, coverage-builders,
+  coverage-selection files) 1157 passed, `bit-identity HEAD tree` ok; `test-cpp` and `sanitize address`: every suite passes, `multinomial`
+  included and with no sanitizer report, except `c_interface` (variable-selection check, line 174) and `c_wrappers` (reference wrapper files'
+  bytes), two tests of the bindings session that also fail in this worktree's copied state and touch nothing changed here.
+- [x] Bug (found by the bindings session): `build_multiclass` called an empty `between_slices` (`std::bad_function_call`) in the sequential
+  method; it is now checked, as in `build_model`; Catch2 builds a model with `nullptr`.
+
+#### The model file and smaller models
+
+Built from two pieces of work: the engine's model file with the new kinds (this track) and the compact trees of the "Zip compression" session (at the user's request: smaller saved models, in the engine, the same bytes from every language, old models still loading), merged into one implementation.
+
+- [x] **One model file, in the engine, for all languages and kinds.** `bartMachine/src/bart_model_file.{h,cpp}`, R-free; specification
+      `bartMachine/inst/model_file_format.md`. Versions: 1 (one regression or classification model, the tree arrays whole: the bindings'
+      2.2 layout, written on request, read forever), 2 (the same header with the trees compact: the zip session's encoding, the default for
+      regression and classification), 3 (any kind: a kind code, the training columns, forests by role with compact trees, named number and
+      text arrays). Kind codes 1, 2 and 10-14 (causal, survival, competing risks, recurrent events, hurdle); 20-29 reserved for multiclass,
+      30-39 for the sampler's additions; the spec gives the rule by which they add theirs (a code, roles and names, a check in
+      `check_kind()`, no new version). Unknown versions and kinds are refused with a message; damaged or cut files with "the model file is
+      damaged ..."; the compact reader accepts only the canonical form (shortest varints, copied trees copied), so reading and writing
+      again gives the same bytes. Every helper has a name of its own in the engine (`model_file_require`, `FileWriter`, ...), so the
+      unity build stays valid.
+      Evidence:
+      - Version 1 written on request reproduces the bindings' reference files byte for byte, SHA-256 as in `bindings/reference/SHA256SUMS`:
+        regression `1a1b7e3d047f91cc1cf70eb2904dfff611c23611949d4824eee28ae91b666bfb`, classification
+        `a864d0328b9e32a62316d3c5faeaf6290bd160e8dab16905cf85cef12b0cd728`: from the R fits with the reference settings and from the
+        files themselves read and written again (`test-model-file.R`; `cpp_tests/test_model_file.cpp` reads each reference file, writes
+        it again as version 1 = its bytes, and as version 2, which reads back to the same posterior draws at 25 rows, bit for bit).
+      - The default version-2 bytes of the two reference models are pinned in `tests/testthat/fixtures/engine_v2/` (74,549 -> 27,002
+        bytes, regression; 71,237 -> 28,377, classification): an R fit saved and the version-1 file loaded and saved both give them.
+      - Every kind of the wrappers round-trips (save, load, save gives the same bytes) with `identical()` predictions, in R and in Catch2;
+        also with missing covariate values and their indicators.
+      - The bindings' fuzzing corpus (`cpp_tests/fuzz/corpus/model_file`): every file is refused or reads back to its bytes in its own
+        version.
+- [x] **Models without the leaves' average responses.** The engine no longer collects `leaf_y_avg` during a fit (`Chain::flatten`,
+      `bart_model.cpp`), and `fit$forest`, second forests and imported models do not hold it; `extract_raw_node_data()` gives `y_avg = NA`
+      and therefore also `posterior_mean = NA` and `posterior_var = NA` for leaves (they are computed from the leaf's average response;
+      documented, and `test-downstream-interface.R` now checks for NA there), as for imported and loaded models; models of 2.0-2.2 keep
+      theirs. bartMan reads `y_pred`, `n_eta`, the structure and split fields, which are unchanged. Nothing in the engine, the wrappers, `bart_augment`, the bindings'
+      C and C++ interfaces, the skill or the MCP server reads it (grep). No draw changes: `bit-identity HEAD tree` identical.
+      Sizes, default model (n = 1000, p = 10, 50 trees, 1000 draws, seed 1), measured with 2.2.0 (commit 80fe789) and with this tree:
+      `serialize()` 5.36 -> 1.61 MB; `saveRDS()` (gzip) 2.60 -> 1.34 MB; `bart_machine_save()` 1.29 MB; `bart_machine_export()` 1.47 MB
+      (unchanged). In 2.2.0, `leaf_y_avg` was 1.08 MB of `fit$forest`'s 5.04 MB serialized.
+
+#### Prior weights, interaction constraints and missing values in the wrappers
+
+- [x] "Allow `cov_prior_vec`, `interaction_constraints` and missing covariate values in the wrappers, which add columns of their own":
+      done in the engine (`bart_wrappers.{h,cpp}`: `WrapperOptions`, which `CausalOptions`, `EventOptions` and `HurdleOptions` now extend;
+      `check_column_options()` and `model_columns()` set the weights and groups of each model). R only checks the arguments and turns
+      the names in `interaction_constraints` into numbers (`constraint_columns()` in `R/bart_package_wrappers.R`). Without the new
+      arguments nothing changes (the options passed to `model_spec()` are those of before and the groups stay empty).
+
+      Decisions:
+      - **Prior weights.** `cov_prior_vec` has a weight per column of the covariates' model matrix (factor dummies and `M_` indicators
+        included), as for `bartMachine()`; the added columns then get weight 1 (bartMachine's padding value). Or it has one more weight
+        per added column, in their order. Any other length is an error (bartMachine pads or cuts with a warning; the wrappers' added
+        columns make a wrong length ambiguous). The propensity model takes the covariates' weights.
+      - **Interaction constraints.** Groups of columns of `X` (names or numbers, as in `bartMachine()`); a group may also name an
+        added column (by name, or by number after `ncol(X)`). An added column that no group names joins every group: the treatment
+        must be free to interact with the covariates for the effects to vary, and the time for the hazard to be non-proportional. A
+        named added column belongs to the groups naming it only, so `list(c(names(X), "propensity_score"), "treatment")` makes the
+        response additive in the treatment (the same effect for all units). The propensity model takes the groups without the added
+        columns (groups left empty dropped).
+      - **Both apply to every model of a wrapper** (outcome and propensity; each event type; both hurdle parts): the same `...` already
+        went to all of them, and a user who wants another propensity model can pass the scores (`propensity = <vector>`).
+      - **Missing values.** `use_missing_data` lets `X` have missing values, which go into the model matrix as NaN and are handled by
+        the trees (MIA) in every model: the propensity model fits and predicts at them, the person-time records repeat them.
+        `missing_indicators` adds the `M_<column>` columns, which are then among the fit's `features`. The engine's predictions
+        (`causal_effects`, `event_curves_at`, `hazard_ratio`, `recurrent_at`, `hurdle_at`) accept missing values always and compute the
+        indicators the features ask for (as `predict.bartMachine` does); the R `predict()` methods refuse missing values for a model
+        fitted without `use_missing_data`, as the fits did before.
+
+      Evidence: `tests/testthat/test-wrapper-options.R` checks each path against the equivalent direct `bartMachine()` fit with
+      `identical()` forests and sigma^2 draws, for the same seed: survival with weights and constraints = classification of the
+      person-time records with `time` added to each group (also with `time` named and weighted); competing risks' first model; recurrent
+      events (three added columns in the group); causal response model with treatment in its own group (effects then constant across
+      units in every draw), with free treatment and weights, and without the propensity score; with missing values: the causal response
+      model, the hurdle's zero part with `M_x1`, survival records; predictions at rows with missing values. `cpp_tests/test_wrappers.cpp`
+      (3 new cases): the groups and weights of the outcome and propensity models, error cases, survival = direct fit of its records,
+      missing values in the hurdle (with indicator), causal (the propensity model = a direct fit with the derived seed) and survival
+      fits, predictions at missing values.
+
+### In the bindings (done by the bindings session)
+
+- [x] The bindings use the engine's model file (`bart_model_file.h`) for `bart_save` / `bart_serialize`, writing version 2 by default and version 1 on
+      request; `bindings/reference/` is regenerated with the 2.3.0 defaults (numbers written with 17 digits, which R reads exactly) and is the
+      source of the package's fixtures (`tests/testthat/fixtures/engine_v1`, `engine_v2`).
+- [x] The five wrapper kinds (causal, survival, competing risks, recurrent, hurdle) and the three multiclass kinds are wrapped in C and C++
+      (`bindings/cpp/bart_wrapper_models.*`); for every kind the same seeded fit gives byte-identical files in R and C, and identical predictions
+      (`bindings/reference/check_wrappers_in_r.R`, `check_multiclass_in_r.R`); `keep_leaf_y_avg` is in `bart_options`.
+
+### Cross-validation and the calibration study
+
+- [x] **`num_cuts_cvs`: the split point grid in bartMachineCV** (2.3.0). The default `list(NULL)` gives the same
+      fit and the same `cv_stats` as not giving it. Each value runs the grid (or the search) once on the same folds
+      and seed, and a tie goes to the earlier value.
+      Tests: `tests/testthat/test-cv-num-cuts.R` (the default is identical; `num_cuts` through `...` is identical to
+      a one-value list; the errors of each value match its own run; classification; search; validation).
+- [x] **The `num_cuts` grid stays out of bartMachineCV's default** (2.3.0): `num_cuts_cvs = list(NULL, 100)` does not join the default grid;
+      the default stays `list(NULL)` (maintainer's decision, 2026-12-18). CV grid study (`calibration/cv_grid_study/num_cuts.R`, 31 problems,
+      92 replicates or splits, 2,592 fits; README section and `results_num_cuts.txt`): loss in excess of the best point 10.8% -> 9.1% for
+      regression (difference -1.7, standard error 2.1) and 3.5% -> 1.9% for classification (-1.5, 1.5); the gain is concentrated (r_cpu 0.73,
+      c_ionosphere 0.88; median problem 1.000; 8 of 21 regression problems lose 0.5-3%); coverage unchanged; CV takes twice the time. The
+      same pattern kept alpha = 0.3 out of the grid. `list(NULL, 100)` stays an option for skewed predictors (`?bartMachineCV`).
+- [x] **The calibration study measures the saved model files** (2.3.0). `calibration/competitors.R` has a new
+      `model_sizes()`, which records three new sizes for every package and fit:
+      - `model_file_mb`: the file written by each package's documented way of saving, with its default compression
+        (`saveRDS()`, gzip; stochtree's JSON file);
+      - `export_mb`: the `bart_machine_export()` file, without the training data;
+      - `engine_file_mb`: the `bart_machine_save()` file, from 2.3.0 on.
+
+      The existing `model_mb` is unchanged. `analyze_study.R` reports them per simulation setting and per real
+      dataset, plus a table of bartMachine's sizes on every real-data collection.
+
+### Additions to the sampler
+
+All in the R-free engine (`bartMachine/src/bart_augment.{h,cpp}`, small additive hooks in `bart_chain.*` and `bart_model.*`); the R functions check, convert and name results. Evidence shared by all of them:
+
+- Engine tests: `cpp_tests/test_augment.cpp` (new): the chain state (`ChainInspector`) is right after every iteration in 9 modes
+  (linear + groups, with sample_k / sparse, censoring, heteroskedastic with and without censoring, BCF with a linear part, fixed
+  weights with zeros, probit with a linear part, ordinal), also for the second chain; same bits for 1 and 3 threads; truncated
+  normals; the entry points after the fit. `scripts/dev/run test-cpp`: all 17 suites pass, including the pinned hash of
+  `test_model.cpp` ("whole fits have the same bits on every platform"), which is unchanged.
+- Bit-identity with every option off: `scripts/dev/run bit-identity HEAD tree` → `RESULT bit-identity ok HEAD tree`, DIFFERENT: none.
+- Static checks: `scripts/dev/run checks` → `RESULT checks ok` (new exports listed in `check_interrupts.py`).
+- R tests: `tests/testthat/test-sampler-additions.R` (new): 58 expectations pass against a private install (one expectation on
+  `summary()` of ordinal models, and the summary change, were added afterwards and not yet run). Not yet run: the whole R suite,
+  `scripts/dev/run sanitize address`, `scripts/dev/run check` (the compute slots were taken by other sessions).
+- Exact posterior (`calibration/stationarity/exact_check.R`, 16 runs x 200,000 draws, one tree on 6 records, 441 trees enumerated;
+  the new continuous parameters integrated out on the exact side): all 10 new checks pass —
+
+  | check | total variation | mean z^2 | largest abs z |
+  |---|---|---|---|
+  | linear part (beta integrated out) | 0.0129 | 0.60 | 2.1 |
+  | linear part, change any node | 0.0115 | 0.84 | 3.2 |
+  | random intercepts (b and tau^2 integrated out) | 0.0137 | 1.25 | 3.1 |
+  | right censoring (one censored record) | 0.0176 | 0.79 | 3.0 |
+  | weighted leaves (fixed weights, one 0; the BCF effect forest's leaf update) | 0.0127 | 1.03 | 2.7 |
+  | weighted leaves, change any node | 0.0099 | 0.85 | 3.7 |
+  | variance leaves (inverse gamma, the variance forest's leaf update) | 0.0051 | 1.04 | 3.2 |
+  | variance leaves, change any node | 0.0062 | 1.58 | 4.1 |
+  | probit with a linear part (orthant probabilities by mvtnorm's Miwa) | 0.0090 | 0.73 | 2.7 |
+  | ordinal, three levels (cutpoint integrated out) | 0.0090 | 0.63 | 2.7 |
+
+  The two-forest models as a whole (variance forest + weighted mean forest; BCF) are not enumerated (pairs of trees with continuous
+  leaves in both); each of their leaf updates is checked above, and the whole by the simulations below.
+- Calibration: `calibration/study_sampler.R` (components sim-linear-part, sim-grouped, sim-aft, sim-ordinal,
+  sim-heteroskedastic-forest, sim-bcf, bench-forestfires-hetero; hooks in `run_study.R`, `analyze_study.R`, and the workflow matrix,
+  with stan4bart and bcf added to its packages). Local reduced-size results in `calibration/sampler_additions/` (README with tables).
+
+#### Linear and mixed-effects part
+
+- [x] "Add a conjugate Gibbs step per iteration: draw beta given the residuals", "Include X beta in the residuals used for the sigma^2
+  draw", "Add X beta to every prediction path", "Optional random intercepts per group", "Classification: works through the existing
+  latent-variable step ... verify", "R interface: a `linear_covariates` argument", "Verify that with the option off, results are
+  bit-identical", "Add to the calibration study", "Check whether it fixes sim-linear's intervals".
+  Built: one Gibbs step after the trees draws beta (normal prior N(0, 1) on standardized covariates; Cholesky of the q x q posterior
+  precision), then the random intercepts and tau^2 (inverse gamma, shape 1, rate the sample variance of the transformed response). The
+  trees fit y - X beta - b; sigma^2 is drawn from those residuals. For probit models the extension draws the latent variables with the
+  offset and the step runs on the latent scale. R: `linear_covariates`, `random_intercepts` (both columns then leave the trees, which keeps
+  beta identified: with the column also in the trees a Catch2 test found the slope shared between beta and the trees, 2.1 instead of 5),
+  `get_linear_part()`. Exact checks: linear part, random intercepts, probit with a linear part (table above). Calibration (n = 500, 50
+  trees, 10 replicates): RMSE of f 0.225 (se 0.007) against 0.273 (0.008) without the linear part; beta coverage 0.90 / 0.93; random
+  intercepts RMSE 0.627 (0.017) against 0.658 as a factor predictor, stan4bart 0.622 (0.011), rbart_vi 1.12; PI coverage 0.948.
+  **It does not fix sim-linear's prediction intervals**: 0.944 (0.002) with the linear part against 0.943 (0.002) without, so the
+  under-coverage there is not caused by the trees approximating the linear signal by steps.
+  Decided against: keeping the linear covariates in the trees by default (beta not identified); Stan (the conjugate steps need none).
+
+#### AFT survival with censored responses
+
+- [x] "AFT with right censoring: a Gibbs step that imputes each censored log-time" — and interval censoring. Built: before the trees,
+  each censored response is drawn from N(f(x) + offset, sigma^2 s^2(x)) truncated to its interval (`truncated_standard_normal`: Robert's
+  rejection sampler in the tails, the inverse distribution function otherwise). R: `censored` (right) or `y_upper` (interval).
+  Exact check "right censoring" passes (table above). Calibration sim-aft (62% censored, 10 replicates): RMSE of f 0.248 (se 0.010)
+  against 0.954 ignoring the censoring; coverage of f 0.979 against 0.412; PI coverage of log T 0.945 (0.006). BART::abart gave RMSE
+  1.36, but a probe showed its predictions shifted by about +0.9, probably our reading of its output; to be checked before the CI run is
+  compared. Survival curves from the AFT fit (S(t | x) = mixture of normal tails) are left to the survival wrapper of the other track.
+- [ ] Out of scope, as the roadmap says: DP errors, horseshoe leaves, deep variants.
+
+#### Ordinal responses
+
+- [x] "A cumulative-probit model reuses `SampleZs` with truncation between cutpoints ... plus a Metropolis or Gibbs step for the
+  cutpoints". Built: an ordered factor with three or more levels; c_1 = 0, log gaps with N(0, 1) priors, one random-walk Metropolis
+  step per gap with the latent variables integrated out (Cowles 1996), proposal sd tuned during the burn-in only; then the latent
+  variables between their cutpoints. `predict()` returns class probabilities (or the most probable level), `get_cutpoints()` the draws.
+  Exact check "ordinal, three levels" passes. Calibration sim-ordinal (4 levels, 10 replicates): log loss 1.18 (0.007) against
+  stochtree's cumulative cloglog 1.22 (0.010), RMSE of the class probabilities 0.069 against 0.096, coverage of the true class
+  probabilities 0.983; the data are probit, so a cloglog simulation is still to be added for fairness.
+  Decided: the probit link. Of Alam & Linero (2025, arXiv:2502.00606) only the abstract was read: the cloglog link sits at the
+  intersection of cumulative-link and continuation-ratio ordinal models and extends to survival and density regression with
+  convenient BART computations. That is its strength for a unified survival / density framework (a 2.4.0 question, with
+  stochtree's cloglog implementation as the reference), but for ordinal regression alone probit reuses the latent-variable
+  machinery of classification, is checked exactly by orthant probabilities, and gave calibrated probabilities above; cloglog needs a
+  different (non-Gaussian) augmentation in the engine.
+
+#### The sampler's models in the model file, BCF in the causal wrapper, survival curves of AFT fits
+
+- [x] "Write Bayesian causal forest models to files, and version 2 of the export format in `inst/export/reference_predictor.R`":
+      `bart_machine_export()` writes a `bartMachineBCF` as version 2 with `additions` (the mu forest as the model, its last column
+      `propensity`; `additions`: description with `bcf = TRUE`, the `AugmentedFit`, the effect trees, the draws of the ATE and the export of
+      the propensity model), following the multiclass rule (version 2 = version 1 plus exactly one of `additions` / `multiclass`); and
+      `bart_machine_import()` reads it back. `export_format.md` documents it, and `censored` in the description. The reference predictor
+      reads version 2 with `additions`: posterior draws with the linear part and random intercepts (`bart_export_posterior`), class
+      probabilities of ordinal models (`bart_export_ordinal_probs`) and treatment effects of Bayesian causal forests
+      (`bart_export_bcf_effects`). Evidence (`tests/testthat/test-model-kinds.R`): imported BCF effects `identical()` to the fitted
+      model's; the reference predictor agrees with the package to 1e-12 for a model with a linear part and groups, an ordinal model and a
+      Bayesian causal forest.
+- [x] "Add the five kinds ... to the engine's binary model file": kinds 30 (linear part), 31 (random intercepts), 32 (ordinal),
+      33 (heteroskedastic: forest `variance`), 34 (Bayesian causal forest: forests `mu`, `effect`, `propensity`) and 35 (censored
+      regression, so that it keeps its predictions bit for bit and its survival curves) in `bart_model_file.{h,cpp}`, with their checks in
+      `check_kind()`; the engine's `store_augmented_fit()`, `augmented_fit_of()` and `augmented_kind()` (`bart_augment.h`) convert the
+      `AugmentedFit`; forests of version 3 may have no sigma^2 draws. `bart_machine_save()` / `bart_machine_load()` handle them
+      (`R/bart_package_model_file_additions.R`). Evidence: Catch2 (`cpp_tests/test_kinds.cpp`): every kind reads back to its own bytes and
+      `augmented_posterior` gives the same draws, noise variances and class probabilities; an incomplete heteroskedastic model is refused.
+      R: every kind round-trips (save, load, save = the same bytes) with `identical()` posterior draws, prediction intervals, sd posteriors,
+      class probabilities, cutpoints, linear-part draws and BCF effects, also for a group not in the training data.
+- [x] "Let `bart_machine_causal()` offer the Bayesian causal forest as its method, and get survival curves from AFT fits through the
+      survival wrapper's summaries":
+      - `bart_machine_causal(method = "bcf")` fits `bart_machine_bcf()` (its engine entry point) and gets the effects, overlap flags and
+        averages from the engine (`bart::causal_from_bcf`: f(x, 0) = mu(x), f(x, 1) = mu(x) + b(x); `bart::causal_from_draws`, which
+        `fit_causal` now shares with it); `predict()` uses `bart::bcf_causal_effects`. Test: the individual effects equal those of
+        `bart_machine_bcf()` with the same seed (to rounding: (mu + b) - mu), ATE/ATT draws their column means, `predict()` = `bcf_effects()`.
+      - `bart_machine_aft_survival(model, new_data, times, log_scale = TRUE)`: S(t | x) as the mean over the draws of the normal tails
+        1 - Phi((log t - f(x)) / sigma) (sigma per draw, or s(x) of a heteroskedastic model), median exp(f(x)) per draw, RMST by the
+        trapezoid rule, all in the engine (`bart::aft_curves`, returning `EventCurves`). Tests: Catch2 against the formulas; R against a
+        direct computation from the posterior draws (1e-12), and a censored model read from the model file gives the same curves.
+
+#### Calibration fixes of the additions to the sampler
+
+- [x] **The four calibration items** (`changes/v2.3.0b-calfix.md`, `calibration/sampler_additions/README.md`; n = 500, 50 trees, 2 chains,
+      10 replicates, comparators 5, sim-bcf 3, with the 2.3.0 defaults for sim-linear-part, sim-aft, sim-ordinal and sim-bcf):
+    - sim-ordinal has a cumulative cloglog truth too: log loss 1.17 (bartMachine, probit) against 1.18 (stochtree, cloglog), probability RMSE
+      0.073 against 0.080, but interval coverage 0.893 (open in ROADMAP). On probit data 1.17 against 1.22, 0.064 against 0.096, coverage 0.983.
+    - BART::abart's shift was abart's own: bias +0.007 at 11% censoring, +0.83 to +0.98 at 58-64%, whether centred or not (bartMachine's AFT
+      +0.010 on the same data). A light-censoring setting (14%) agrees (RMSE of f 0.159 against 0.158); heavy censoring (62%) 0.232 against 1.36.
+    - stan4bart without random effects works: the adapter writes the formula into the call (`bquote()`); RMSE of f 0.186 (bartMachine with the
+      linear part) against 0.222 (stan4bart) and 0.238 (without the linear part).
+    - sim-bcf: CATE RMSE 0.280 / 0.676 (bartMachine BCF), 0.272 / 0.657 (S-learner), 0.418 / 0.709 (stochtree::bcf); ATE bias -0.04 / -0.01
+      against -0.11 / -0.10 (stochtree) and -0.14 / -0.16 (bcf::bcf); 0.44 s per fit against 7.5-9.6 s. Comparator threads capped at 1.
+
+### Second forests
+
+#### Heteroskedastic BART
+
+- [x] "Mean forest: replace the unweighted per-node response sums and counts with sums weighted by 1 / s(x_i)^2", "Variance forest:
+  a second set of trees with conjugate inverse-gamma leaves", "Prediction: prediction intervals use s(x)^2 for each row; add a function
+  that returns the posterior of s(x)", "Off by default and bit-identical when off", "Calibration study: ... heteroskedastic simulation,
+  ctr23_forest_fires and sim-highdim, against stochtree's variance forest".
+  Built: weighted leaves in the chain (sums of w_i r_i and w_i, made record by record; the default path untouched), log-variance
+  leaves (each exp(leaf) ~ InvGamma(m/d^2 + 1/2, m/d^2), d = 1.5, as stochtree), backfitting the variance forest on log e^2 in the
+  same iteration; s^2(x) = sigma_0^2 exp(sum). No code of Bleich & Kapelner's (2014) linear variance model survives in the C++ engine.
+  `bart_machine_get_sd_posterior()`. Exact checks: weighted leaves and variance leaves (table above). Calibration (n = 500, 10
+  replicates): PI coverage in the noisiest third 0.950 against 0.819 with a constant sigma (stochtree 0.946); RMSE of f 0.522 (0.016)
+  against 0.674; RMSE of s(x) 0.194 (stochtree 0.189). Friedman with 300 predictors (homoskedastic): PI coverage 0.972 against 0.970,
+  so it does not cure sim-highdim's over-coverage. r_forestfires (10 folds): PI width 70 against 123, coverage 0.905 (0.017) against
+  0.938, RMSE 47 against 72 (both with large se).
+- [x] "Once this exists, quantile BART ... and DPMBART-style nonparametric errors ... Decide then." Decision: not built in 2.3.0. Both
+  are now cheap — the per-record weights and the extension's offset are exactly what a scale mixture needs (quantile BART: w_i ~
+  GIG, offset theta w_i; DPM: a cluster mean and variance per record) — so they go to the roadmap of 2.4.0 as one item each, with an
+  exact check of the latent-weight step; the calibration of the variance forest above (forest_fires still under-covers: skewness, not
+  variance) is the argument for doing quantile BART first.
+
+#### Bayesian causal forests
+
+- [x] "Once the causal wrapper exists, offer y = mu(x, pi_hat) + b(x) z + e, with a separate, more strongly shrunk forest" — the engine
+  part and a minimal interface, `bart_machine_bcf()` and `bcf_effects()`, independent of the causal wrapper of the other track, which
+  can call it as a method (it needs X, the treatment, y and optionally propensities; it returns CATE draws, ATE draws and intervals).
+  The effect forest's leaf updates weight each row by z^2 (the weighted-leaf machinery of the variance forest; a 0/1 treatment, or
+  any real basis as in varying-coefficient models); 50 trees, alpha 0.25, beta 3. Exact check of the weighted leaf update with zero
+  weights (table above); R tests: ATE within 0.3 of the truth, CATE correlation with the truth above 0.7, effects ordered right at
+  new rows; the vignette example gives an ATE interval [1.86, 2.03] around the true 2 and effects 0.97 and 2.78 (true 1.2 and
+  2.8). Calibration: the component sim-bcf (bartMachine BCF, an S-learner, stochtree::bcf, bcf::bcf) ran once at 3 replicates
+  before a bug fix and was then starved of compute slots for 80 minutes, so **no local BCF numbers are reported**; it runs in the
+  CI matrix.
+
+## 2.5.0: GPU backend and other languages
+
+### Bindings for the major languages
+
+- [x] **Reference models for every binding** (`bindings/reference/`): a regression with a factor and a classification with missing values, with their data, settings,
+      predictions, intervals, sigma^2 draws, split counts and saved models. Made with one thread and with four, the files are byte for byte the same.
+- [x] **A flag that stops a fit without a callback**: `bart_stop_new()`, `_request()`, `_reset()`, `_free()` and `bart_set_stop()` in `bindings/c/bart.h`. Any thread may
+      raise it. Tested in `cpp_tests/test_c_interface.c`, which stops a prediction and a fit and uses the model again afterwards.
+- [x] **`bindings/vendor.py`** copies the engine with the headers it needs (5.7 MB) for packages that ship sources. Of dqrng, which is under the AGPL, only `xoshiro.h` is
+      taken, which its authors put in the public domain; the rest is MIT (bartMachine), MPL 2.0 (Eigen) and BSL 1.0 (Boost). The copy compiles by itself.
+- [x] **Fixed: a row with a missing factor value predicted differently depending on which levels the new data listed** (`bindings/cpp/bart.cpp`;
+      found by two of the binding agents). The indicators of training levels that the new table did not list were 0 instead of missing. R was not
+      affected (checked with 2.1.0). Tested in `cpp_tests/test_c_interface.c`; the reference models are unchanged.
+- [x] **What a loaded model knows of its training columns**: `BartModel::columns()`, `bart_column_*()`, and the names of the features of data
+      without a model (`bart_feature_names_of()`).
+- [x] **The plots of the R package for every language** (`bindings/cpp/bart_plot.*`, `bart_plot_*()` in `bart.h`, `bindings/plot/README.md`): the
+      13 figures of `check_bart_error_assumptions()`, `plot_convergence_diagnostics()`, `plot_y_vs_yhat()`, `get_sigsqs()`, `investigate_var_importance()`,
+      `interaction_investigator()`, `pd_plot()`, `rmse_by_num_trees()`, the permutation tests and `var_selection_by_permute()`, with R's titles,
+      colors and layout. Each is a description in JSON (for languages with graphics), RGBA pixels or a PNG file, drawn by a small renderer with
+      DejaVu Sans. The data they need are new in the interfaces too: tree shapes, the record of sigma^2 and of the acceptances, inclusion and
+      interactions of replicate models, RMSE by number of trees, the selection cutoffs. The Shapiro-Wilk test of the QQ plot agrees with R's
+      `shapiro.test()` to 11 digits (n = 3, 8, 50). `cpp_tests/plot_gallery.c` draws all of them; each was looked at.
+- [x] **The packages of thirteen languages** (December 2026), written by three agents at once and tested on Linux x86-64 (Ubuntu 26.04, g++ 15, engine
+      2.2.0), each in a folder at the root of the repository with its README, CHANGELOG, LICENSE, a guide in its community's form whose code was run,
+      every plot of the R package, and `TESTED.md`. In every one, both reference models fitted with 1 and with 4 threads equal the stored predictions,
+      intervals, posterior draws, sigma^2 draws and split counts exactly, and the saved model has the bytes of `model.bart`. Rerun by the integrating
+      session afterwards:
+
+      | Package | Tests | Run with |
+      |---|---|---|
+      | `python/` | 252 passed, 4 skipped (scikit-learn's own) | CPython 3.14, from a fresh source build |
+      | `ruby/` | 28 runs, 607 assertions | Ruby 4.0, Rice 4.12 |
+      | `javascript/` | 29 (Node add-on), 28 (WebAssembly in Node) | Node 22, Emscripten 3.1.69 |
+      | `matlab/` | 25 in Octave 11.1 (and 25 in MATLAB R2026b, run by the agent) | |
+      | `stata/` | 120 of the Python layer with a stand-in for Stata; no ado file was run in Stata | |
+      | `java/` | 35; the jar on the class path and as a module | JDK 25, compiled for 22 |
+      | `csharp/` | 34; the NuGet package builds | .NET 10, library for net8.0 |
+      | `php/` | 35, 1976 assertions; also under PHP's server with FFI preloading (agent) | PHP 8.5 |
+      | `swift/` | 29 | Swift 6.1.3 |
+      | `rust/` | 19 and 18 documentation tests; `cargo publish --dry-run` (agent) | Rust 1.93 |
+      | `go/` | 16 tests and 10 examples; `-race` (agent) | Go 1.26 |
+      | `julia/` | 488 checks in 17 test sets, Ctrl+C included | Julia 1.13 |
+      | `erlang/` | 16 | OTP 27 |
+
+      What was not run (other platforms and versions, the browser page, Stata itself, ...) is open in ROADMAP.md, 2.5.0.
+- [x] **The counterpart of R's vignette in every language** (December 2026, `bindings/vignette/README.md`): R's sections in R's order, with
+      R's data, settings and seeds, each language's code, real outputs and figures, and the theory and appendix from one generated Markdown file
+      (`theory.md`, made by `make_theory.py` from the `.Rnw`). The vignette's data are CSV files (`export_data.R`; the simulated data drawn with R's
+      random numbers as the vignette draws them); `Pima.te` (MASS, GPL) is downloaded when a vignette runs and checked by its SHA-256, not copied.
+      R's outputs with this engine are in `r_outputs.txt`. Every vignette's check compares the numbers it prints with R's, and all are equal:
+
+      | Language | Vignette | Numbers compared with R's |
+      |---|---|---|
+      | Python | `python/docs/vignette.ipynb`, in Sphinx | 75 |
+      | Ruby | `ruby/guide/vignette.md`, from YARD | 75 |
+      | JavaScript | `javascript/docs/vignette.md` | 75 |
+      | MATLAB, Octave | `matlab/doc/Vignette.m` (run in Octave; in MATLAB only its start) | 75 |
+      | Stata | `stata/bartmachine_vignette.do` and `.sthlp`, through the Python layer; not run in Stata | 74 |
+      | Java, C#, PHP, Swift | `docs/vignette.md` (C# as a DocFX article, Swift as a DocC article) | 33 blocks each |
+      | Rust, Go, Erlang | `docs/vignette.md` (Erlang: an ex_doc page), run by a test | 35 blocks each |
+      | Julia | a Documenter page, `julia/docs/src/vignette.md` | 36 blocks |
+
+      Left out, with a sentence in each vignette: R's hour-long RMSE by number of trees (shown with smaller settings) and the functions the
+      bindings lack (ROADMAP.md, 2.5.0). The cross-validation grids of the packages now also take a list of points, as R pairs nu with q.
+- [x] **`foreign_language_release.md`**: how to release each of the thirteen packages to its community, with the rules they share (own versions,
+      tags `<folder>-vX.Y.Z`, the checks before every release), from each registry's documentation of 2026-12-18; unchecked steps are marked.
+      The names were free on every registry that day.
+- [x] **Results must be the same bits in every language**: the reference models are compared without tolerance, and saved models by their
+      SHA-256 (`bindings/reference/SHA256SUMS`).

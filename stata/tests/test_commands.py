@@ -1,0 +1,531 @@
+"""Every function that an ado file calls, at least once, with small models, and the errors."""
+import json
+import math
+
+import pytest
+
+import bartmachine_stata
+from conftest import SMALL, STATA, THREADS, read, small_data
+
+REFIT = f"threads({THREADS}) nolog"
+FEATURES = ["a", "b", "g_u", "g_v", "g_w"]
+
+
+# ---- Options
+
+
+def test_options_are_split_and_converted():
+    split = bartmachine_stata.split_options('trees(10) usemissing mhprobsteps(1 2 3), name("m 1") k( 2.5 )')
+    assert split == [("trees", "10"), ("usemissing", None), ("mhprobsteps", "1 2 3"), ("name", '"m 1"'), ("k", "2.5")]
+    mine, engine = bartmachine_stata.read_options(
+        "TREES(10) usemissing nosparse mhprobsteps(1 2 3) k(2.5) threads(3) ssqy(var) interactionconstraints(a b, c)", bartmachine_stata.COMMON_OPTIONS
+    )
+    assert mine == {"threads": 3}
+    assert engine == {
+        "num_trees": 10, "use_missing_data": True, "sparse": False, "mh_prob_steps": [1.0, 2.0, 3.0], "k": 2.5, "s_sq_y": "var",
+        "interaction_constraints": [["a", "b"], ["c"]],
+    }
+    assert bartmachine_stata.numlist("x", "1 2.5, 4/6 10(5)20") == [1.0, 2.5, 4.0, 5.0, 6.0, 10.0, 15.0, 20.0]
+    assert bartmachine_stata.numlist("x", "5 10(10)30", integer=True) == [5, 10, 20, 30]
+
+
+@pytest.mark.parametrize(
+    "text, message",
+    [
+        ("tree(10)", "option tree() not allowed"),
+        ("trees(ten)", "takes an integer"),
+        ("trees(2.5)", "takes an integer"),
+        ("trees", "needs a value"),
+        ("usemissing(1)", "takes no value"),
+        ("k(1) k(2)", "given twice"),
+        ("k(1", "unbalanced"),
+        ("(3)", "not allowed"),
+        ("nok", "option nok not allowed"),
+        ("mhprobsteps()", "needs a value"),
+    ],
+)
+def test_bad_options_are_errors(text, message):
+    with pytest.raises(bartmachine_stata.StataError, match=message.replace("(", r"\(").replace(")", r"\)")) as error:
+        bartmachine_stata.read_options(text, bartmachine_stata.COMMON_OPTIONS)
+    assert error.value.rc == 198
+
+
+def test_every_option_of_the_engine_has_a_stata_option():
+    import bartmachine
+
+    engine = set(bartmachine.default_options())
+    assert {python for python, _ in bartmachine_stata.ENGINE_OPTIONS.values()} == engine
+    for name in bartmachine_stata.ENGINE_OPTIONS:
+        assert name == name.lower() and "_" not in name
+    # a flag that is on by default would need its no<name> form in the help file
+    for name, (python, kind) in bartmachine_stata.ENGINE_OPTIONS.items():
+        if kind == "flag":
+            # on by default (sparse since engine 2.3.0): the help file must name its no<name> form; sample_k is -1 by default (for
+            # classification only), and samplek and nosamplek set it to 1 and 0
+            default = bartmachine.default_options()[python]
+            if default is not False and default != -1:
+                assert default is True and f"{{opt no{name}}}" in (STATA / "bartmachine.sthlp").read_text(), name
+
+
+def labels(result):
+    """The labels of the new variables of predict, from the macro of quoted words that the ado file takes apart"""
+    import re
+
+    return re.findall(r'"([^"]*)"', result.macros["labels"])
+
+
+def test_factor_levels_and_names():
+    assert [bartmachine_stata.number_text(v) for v in (3.0, -2.0, 2.5, 0.1)] == ["3", "-2", "2.5", "0.1"]
+    assert bartmachine_stata.stripe_names(["a", "g_2.5", "g_2 5", "1x", "x" * 40, "x" * 40]) == ["a", "g_2_5", "g_2_5_2", "_1x", "x" * 32, "x" * 30 + "_2"]
+
+
+# ---- Fit
+
+
+def test_fit_gives_what_the_ado_file_posts(regression):
+    macros = regression.fitted.macros
+    assert macros["name"] == "bartmachine"
+    assert (macros["n"], macros["num_trees"], macros["num_samples"], macros["num_chains"], macros["num_burn_in"], macros["thin"]) == (
+        "70", "10", "40", "2", "20", "1",
+    )
+    assert macros["features"].split() == FEATURES and macros["num_features"] == "5"
+    assert (macros["depvar_out"], macros["indepvars_out"], macros["factorvars_out"]) == ("y", "a b g", "g")
+    assert (macros["classification"], macros["class0"], macros["class1"], macros["usemissing"]) == ("0", ".", ".", "0")
+    assert float(macros["rhat"]) > 0.9 and float(macros["ess_bulk"]) > 1 and float(macros["ess_tail"]) > 1
+    assert macros["engine"].count(".") == 2
+    values, rows, cols = regression.matrix("m_inclusion")
+    assert rows == ["proportion"] and cols == FEATURES
+    assert math.isclose(sum(values[0]), 1.0)
+
+
+def test_fit_is_the_fit_of_the_python_package(regression, tmp_path):
+    import bartmachine
+    import numpy as np
+
+    data = small_data()
+    X = {"a": np.array(data["a"]), "b": np.array(data["b"]), "g": data["g"]}
+    model = bartmachine.fit(X, np.array(data["y"]), num_trees=10, num_burn_in=20, num_samples=40, num_chains=2, seed=3, num_threads=THREADS)
+    regression.ok("save", file=str(tmp_path / "m"), model="bartmachine", options="")
+    assert (tmp_path / "m.bart").read_bytes() == model.to_bytes()
+
+
+def test_fit_uses_only_the_observations_of_touse_and_factor_numbers(stata):
+    data = small_data()
+    data["g"] = [{"u": 1.0, "v": 2.5, "w": 3.0}[v] for v in data["g"]]  # a numeric factor without labels: its levels are the numbers as text
+    stata.set_data(data, touse=[i % 7 != 0 for i in range(70)])
+    result = stata.ok("fit", depvar="y", indepvars="a g", factorvars="g", options=SMALL + " name(second)")
+    assert result.macros["n"] == "60" and result.macros["name"] == "second"
+    assert result.macros["features"].split() == ["a", "g_1", "g_2.5", "g_3"]
+    assert stata.matrix("m_inclusion")[2] == ["a", "g_1", "g_2_5", "g_3"]
+    stata.ok("predict", newvars="m", model="second", options=f"threads({THREADS})", clevel="95")
+    column = stata.column("m")  # predicted in the observations of touse, missing in the others
+    assert [v is None for v in column] == [i % 7 == 0 for i in range(70)]
+
+
+def test_classification_and_the_positive_class(classification):
+    macros = classification.fitted.macros
+    assert (macros["classification"], macros["class0"], macros["class1"]) == ("1", "0.0", "1.0")
+    classification.ok("predict", newvars="p", model="bartmachine", options=f"pr threads({THREADS})", clevel="95")
+    classification.ok("predict", newvars="k", model="bartmachine", options=f"class threads({THREADS})", clevel="95")
+    classification.ok("predict", newvars="k9", model="bartmachine", options=f"class threshold(0.9) threads({THREADS})", clevel="95")
+    p, k, k9 = classification.column("p"), classification.column("k"), classification.column("k9")
+    assert all(0 <= v <= 1 for v in p)
+    assert k == [float(v > 0.5) for v in p] and k9 == [float(v > 0.9) for v in p]
+    # the other class as the one whose probability is predicted: the probabilities are those of a model of 1 - c
+    other = classification.ok("fit", depvar="c", indepvars="a b g", factorvars="g", options="classification positive(0) name(other) " + SMALL)
+    assert (other.macros["class0"], other.macros["class1"]) == ("1.0", "0.0")
+    result = classification.ok("predict", newvars="q", model="other", options=f"threads({THREADS})", clevel="95")
+    assert labels(result) == ["Pr(c = 0)"]
+    q = classification.column("q")
+    assert all(0 <= v <= 1 for v in q) and sum((a > 0.5) != (b > 0.5) for a, b in zip(p, q)) > 60
+
+
+def test_missing_values(stata):
+    data = small_data()
+    data["a"][3] = None
+    data["g"][5] = None
+    stata.set_data(data)
+    result = stata.call("fit", depvar="y", indepvars="a b g", factorvars="g", options=SMALL)
+    assert result.rc == 416 and "a (1), g (1)" in result.error and "usemissing" in result.error
+    result = stata.ok("fit", depvar="y", indepvars="a b g", factorvars="g", options=SMALL + " usemissing missingindicators")
+    assert result.macros["usemissing"] == "1" and "M_a" in result.macros["features"].split()
+    stata.ok("predict", newvars="m", model="bartmachine", options=f"threads({THREADS})", clevel="95")
+    assert all(v is not None for v in stata.column("m"))
+    # a model without usemissing gives missing predictions where a predictor is missing, as predict does in Stata
+    stata.set_data(small_data())
+    stata.ok("fit", depvar="y", indepvars="a b g", factorvars="g", options=SMALL)
+    stata.ok("predict", newvars="full", model="bartmachine", options=f"threads({THREADS})", clevel="95")
+    full = stata.column("full")
+    stata.set_data(data)
+    result = stata.ok("predict", newvars="lo hi", model="bartmachine", options=f"credible level(90) threads({THREADS})", clevel="95")
+    assert "(2 missing values generated" in result.shown
+    assert labels(result)[0] == "90% credible interval of f, lower end"
+    lo = stata.column("lo")
+    assert [i for i, v in enumerate(lo) if v is None] == [3, 5]
+    stata.ok("predict", newvars="m", model="bartmachine", options=f"threads({THREADS})", clevel="95")
+    assert [v for i, v in enumerate(stata.column("m")) if i not in (3, 5)] == [v for i, v in enumerate(full) if i not in (3, 5)]
+    # a missing response is an error here: the ado file leaves such observations out before (markout)
+    data = small_data()
+    data["y"][0] = None
+    stata.set_data(data)
+    result = stata.call("fit", depvar="y", indepvars="a b", factorvars="", options=SMALL)
+    assert result.rc == 416 and "response" in result.error
+
+
+def test_predict_if_and_in(regression):
+    regression.set_data(small_data(), touse=[i < 10 for i in range(70)])
+    regression.ok("predict", newvars="m", model="bartmachine", options=f"mean threads({THREADS})", clevel="95")
+    column = regression.column("m")
+    assert all(v is not None for v in column[:10]) and all(v is None for v in column[10:])
+    regression.set_data(small_data(), touse=[0] * 70)
+    regression.ok("predict", newvars="none", model="bartmachine", options="", clevel="95")
+    assert regression.column("none") == [None] * 70
+
+
+def test_errors_of_fit_and_predict(regression):
+    stata = regression
+    result = stata.call("fit", depvar="y", indepvars="a b", factorvars="", options="tree(10)")
+    assert result.rc == 198 and "option tree() not allowed" in result.error
+    result = stata.call("fit", depvar="y", indepvars="a b", factorvars="", options="trees(-3) nolog")
+    assert result.rc == 198 and "num_trees must be at least 1" in result.error  # the engine's message
+    result = stata.call("fit", depvar="y", indepvars="a nosuch", factorvars="", options=SMALL)
+    assert result.rc == 111 and "variable nosuch not found" in result.error
+    result = stata.call("fit", depvar="y", indepvars="a y", factorvars="", options=SMALL)
+    assert result.rc == 198 and "also a predictor" in result.error
+    result = stata.call("fit", depvar="y", indepvars="", factorvars="", options=SMALL)
+    assert result.rc == 102
+    result = stata.call("fit", depvar="y", indepvars="a g", factorvars="", options=SMALL)
+    assert result.rc == 109 and "i.g" in result.error
+    result = stata.call("fit", depvar="y", indepvars="a b", factorvars="", options=SMALL + " positive(1)")
+    assert result.rc == 198 and "classification" in result.error
+    result = stata.call("fit", depvar="y", indepvars="a b", factorvars="", options="classification positive(1) " + SMALL)
+    assert result.rc == 198 and "two classes" in result.error  # many values and positive(): a classification of two classes is meant
+    result = stata.call("fit", depvar="c", indepvars="a b", factorvars="", options="classification positive(7) " + SMALL)
+    assert result.rc == 198 and "positive_class" in result.error
+    result = stata.call("fit", depvar="y", indepvars="a b", factorvars="", options=SMALL + " name(1bad)")
+    assert result.rc == 198
+    result = stata.call("fit", depvar="y", indepvars="a b", factorvars="", options=SMALL + " interactionconstraints(a z)")
+    assert result.rc == 198 and "z is not a predictor" in result.error
+    stata.set_data(small_data(), touse=[0] * 70)
+    assert stata.call("fit", depvar="y", indepvars="a b", factorvars="", options=SMALL).rc == 2000
+    stata.set_data(small_data())
+
+    # predict: a variable of the model that the data do not have
+    data = small_data()
+    del data["b"]
+    stata.set_data(data)
+    result = stata.call("predict", newvars="m", model="bartmachine", options="", clevel="95")
+    assert result.rc == 111 and "variable b not found" in result.error
+    stata.set_data(small_data())
+    for options, newvars, rc, message in [
+        ("pr", "m", 198, "regression"),
+        ("class", "m", 198, "regression"),
+        ("mean draws", "m", 198, "only one of"),
+        ("credible", "m", 102, "two new variables"),
+        ("", "m n", 103, "one new variable"),
+        ("threshold(0.3)", "m", 198, "needs option class"),
+        ("level(5)", "m", 198, "level"),
+        ("trees(5)", "m", 198, "option trees() not allowed"),
+        ("", "a", 110, "already defined"),
+        ("draws", "y4x", 198, None),
+    ]:
+        result = stata.call("predict", newvars=newvars, model="bartmachine", options=options, clevel="95")
+        if message is None:
+            assert result.rc == 0  # y4x1, ... are new
+            continue
+        assert result.rc == rc and message in result.error, (options, result.error)
+    stata.set_data({**small_data(), "d7": [0.0] * 70})
+    result = stata.call("predict", newvars="d", model="bartmachine", options="draws", clevel="95")
+    assert result.rc == 110 and "d7 already defined" in result.error and "d1" not in stata.state.variables
+
+
+def test_models_by_name_and_drop(regression):
+    stata = regression
+    assert stata.call("predict", newvars="m", model="", options="", clevel="95").rc == 301
+    assert stata.call("predict", newvars="m", model="nosuch", options="", clevel="95").rc == 301
+    stata.ok("fit", depvar="y", indepvars="a", factorvars="", options=SMALL + " name(two)")
+    assert set(bartmachine_stata._MODELS) == {"bartmachine", "two"}
+    assert stata.call("drop", names="three", model="bartmachine").rc == 111
+    assert stata.ok("drop", names="", model="two").macros["dropped"] == "two"
+    # a model that was dropped cannot be used
+    result = stata.call("predict", newvars="m", model="two", options="", clevel="95")
+    assert result.rc == 301 and "not in memory" in result.error
+    assert stata.ok("drop", names="_all", model="").macros["dropped"] == "bartmachine"
+    assert not bartmachine_stata._MODELS
+    assert stata.call("importance", model="bartmachine", options="").rc == 301
+
+
+def test_stopping_a_fit(stata, monkeypatch):
+    """The Break key cannot be pressed here. If it reaches Python as KeyboardInterrupt, or the engine reports that it was stopped, the ado
+    file exits with return code 1, as Stata does after Break."""
+    import bartmachine
+
+    stata.set_data(small_data())
+    for error in (KeyboardInterrupt(), bartmachine.Interrupted("stopped")):
+
+        def stopped(*args, error=error, **kwargs):
+            raise error
+
+        monkeypatch.setattr(bartmachine, "fit", stopped)
+        result = stata.call("fit", depvar="y", indepvars="a b", factorvars="", options=SMALL)
+        assert result.rc == 1 and "Break" in result.error
+        assert not bartmachine_stata._MODELS
+
+
+def test_progress_is_shown_and_polls(stata):
+    stata.set_data(small_data())
+    result = stata.ok("fit", depvar="y", indepvars="a b", factorvars="", options=SMALL.replace(" nolog", ""))
+    assert result.shown.startswith(".") and result.shown.count(".") == 10 and result.shown.endswith("\n")
+    assert stata.state.polls > 0
+    result = stata.ok("fit", depvar="y", indepvars="a b", factorvars="", options=SMALL)
+    assert result.shown == ""
+
+
+def test_run_always_sets_the_return_code(stata, monkeypatch):
+    monkeypatch.setitem(bartmachine_stata.COMMANDS, "fit", lambda: 1 / 0)
+    result = stata.call("fit")
+    assert result.rc == 198 and "division by zero" in result.error
+
+
+# ---- Postestimation
+
+
+def test_importance(regression):
+    result = regression.ok("importance", model="bartmachine", options="")
+    values, rows, cols = regression.matrix("m_importance")
+    assert rows == FEATURES and cols == ["proportion"] and result.macros["replicated"] == "0"
+    assert [v[0] for v in values] == regression.matrix("m_inclusion")[0][0]
+    assert regression.call("importance", model="bartmachine", options="counttrees").rc == 198
+    result = regression.ok("importance", model="bartmachine", options=f"replicates(3) trees(5) counttrees {REFIT}")
+    values, rows, cols = regression.matrix("m_importance")
+    assert rows == FEATURES and cols == ["mean", "sd"] and result.macros["replicated"] == "1"
+    assert math.isclose(sum(v[0] for v in values), 1.0) and all(v[1] >= 0 for v in values)
+    result = regression.call("importance", model="bartmachine", options=f"replicates(1) {REFIT}")
+    assert result.rc == 198 and "at least 2" in result.error
+
+
+def test_interactions(regression):
+    result = regression.ok("interactions", model="bartmachine", options="")
+    values, rows, cols = regression.matrix("m_mean")
+    assert rows == FEATURES and cols == FEATURES and result.macros["replicated"] == "0"
+    assert all(v is not None and v == int(v) for row in values for v in row)
+    result = regression.ok("interactions", model="bartmachine", options=f"replicates(2) {REFIT}")
+    mean, sd = regression.matrix("m_mean")[0], regression.matrix("m_sd")[0]
+    assert result.macros["replicated"] == "1"
+    assert mean[0][0] is not None and mean[1][0] is None and sd[4][0] is None  # the upper triangle; the rest is missing
+
+
+def test_select(regression):
+    # without the sparse prior (the default since engine 2.3.0), which with 5 trees and 2 replicates leaves the strong feature a unchosen too often
+    result = regression.ok("select", model="bartmachine", options=f"replicates(2) permutations(19) seltrees(5) selalpha(0.05) nosparse {REFIT}")
+    values, rows, cols = regression.matrix("m_select")
+    assert rows == FEATURES and cols == ["proportion", "local_cutoff", "global_max_cutoff", "global_se_cutoff", "local", "global_max", "global_se"]
+    assert math.isclose(sum(v[0] for v in values), 1.0)
+    for j, rule in ((4, "local"), (5, "global_max"), (6, "global_se")):
+        assert [f for f, v in zip(FEATURES, values) if v[j] == 1.0] == result.macros[rule].split()
+    assert set(result.macros["global_max"].split()) <= set(result.macros["local"].split())
+    assert "a" in result.macros["local"].split()
+    assert float(result.macros["global_max_cutoff"]) == values[0][2]
+    assert "local rule:" in result.shown
+
+
+def test_permutation_test(regression):
+    result = regression.ok("permtest", vars="a", model="bartmachine", options=f"permutations(9) {REFIT}")
+    assert result.macros["p"] == "0.1" and result.macros["num_permutations"] == "9" and result.macros["tested"] == "a"
+    values, rows, cols = regression.matrix("m_permuted")
+    assert len(values) == 9 and cols == ["fit"] and all(v[0] < float(result.macros["fit"]) for v in values)
+    result = regression.ok("permtest", vars="", model="bartmachine", options=f"permutations(4) {REFIT}")
+    assert result.macros["tested"] == "" and "all predictors" in result.shown
+    result = regression.ok("permtest", vars="i.g b", model="bartmachine", options=f"permutations(4) {REFIT}")
+    assert result.macros["tested"] == "g b"
+    result = regression.call("permtest", vars="y", model="bartmachine", options=REFIT)
+    assert result.rc == 198 and "not a predictor" in result.error
+
+
+def test_cross_validation(regression):
+    import numpy as np
+
+    result = regression.ok("cv", model="bartmachine", options=f"kgrid(1 3) treesgrid(5 10) folds(3) generate(oof) {REFIT}")
+    values, rows, cols = regression.matrix("m_cv")
+    assert cols == ["k", "trees", "rmse"] and rows == ["point1", "point2", "point3", "point4"]
+    assert [v[:2] for v in values] == [[1, 5], [1, 10], [3, 5], [3, 10]]
+    y = np.array(regression.column("y"))
+    for j, row in enumerate(values):  # the loss is that of the out-of-fold predictions, which generate() keeps
+        assert row[2] == float(np.sqrt(np.mean((np.array(regression.column(f"oof{j + 1}")) - y) ** 2)))
+    best = int(result.macros["best"])
+    assert values[best - 1][2] == min(v[2] for v in values) == float(result.macros["best_loss"])
+    assert result.macros["best_options"] == f"k({int(values[best - 1][0])}) trees({int(values[best - 1][1])})"
+    assert (result.macros["loss"], result.macros["num_points"], result.macros["num_folds"]) == ("rmse", "4", "3")
+    # folds from a variable; without a grid, the model's own options
+    regression.set_data({**small_data(), "fold": [1 + i % 2 for i in range(70)]})
+    result = regression.ok("cv", model="bartmachine", options=f"foldvar(fold) {REFIT}")
+    values, rows, cols = regression.matrix("m_cv")
+    assert cols == ["rmse"] and len(values) == 1 and result.macros["num_folds"] == "2"
+    regression.set_data({**small_data(), "fold": [0.5] * 70})
+    assert regression.call("cv", model="bartmachine", options=f"foldvar(fold) {REFIT}").rc == 198
+    assert regression.call("cv", model="bartmachine", options=f"foldvar(nosuch) {REFIT}").rc == 111
+    assert regression.call("cv", model="bartmachine", options=f"kgrid() {REFIT}").rc == 198
+
+
+def test_cross_validation_of_a_classification(classification):
+    result = classification.ok("cv", model="bartmachine", options=f"kgrid(2) folds(2) generate(p) {REFIT}")
+    values, _, cols = classification.matrix("m_cv")
+    assert cols == ["k", "misclassification"] and result.macros["loss"] == "misclassification"
+    p, c = classification.column("p1"), classification.column("c")
+    assert values[0][1] == sum((a > 0.5) != (b == 1.0) for a, b in zip(p, c)) / 70
+    assert values[0][1] < 0.4
+
+
+def test_cross_validation_with_pairs_of_nu_and_q(regression):
+    """nuqgrid() pairs nu and q, as R's nu_q_cvs: the points are every k with every pair (then the trees), in R's order"""
+    import bartmachine
+    import numpy as np
+
+    result = regression.ok("cv", model="bartmachine", options=f"kgrid(1 3) nuqgrid(3 0.9 10 0.75) treesgrid(5 10) folds(3) {REFIT}")
+    values, rows, cols = regression.matrix("m_cv")
+    assert cols == ["k", "nu", "q", "trees", "rmse"] and len(rows) == 8
+    assert [v[:4] for v in values] == [[k, nu, q, m] for k in (1, 3) for nu, q in ((3, 0.9), (10, 0.75)) for m in (5, 10)]
+    assert result.macros["best_options"].startswith("k(") and " nu(" in result.macros["best_options"] and " q(" in result.macros["best_options"]
+    # the same out-of-fold errors as the Python package with these points
+    data = small_data()
+    X = {"a": np.array(data["a"]), "b": np.array(data["b"]), "g": data["g"]}
+    points = [{"k": k, "nu": nu, "q": q, "num_trees": m} for k in (1, 3) for nu, q in ((3, 0.9), (10, 0.75)) for m in (5, 10)]
+    cv = bartmachine.cross_validate(X, np.array(data["y"]), points, num_folds=3, num_threads=THREADS, num_burn_in=20, num_samples=40, num_chains=2, seed=3)
+    rmse = np.sqrt(np.mean((cv.predictions - np.array(data["y"])[:, None]) ** 2, axis=0))
+    assert [v[4] for v in values] == rmse.tolist()
+    for bad in ("nuqgrid(3 0.9 10)", "nuqgrid(3 0.9) nugrid(3)", "nuqgrid(3 0.9) qgrid(0.9)", "loss(brier)"):
+        assert regression.call("cv", model="bartmachine", options=f"{bad} folds(3) {REFIT}").rc == 198, bad
+
+
+def test_cross_validation_of_a_classification_by_brier_score_and_log_loss(classification):
+    import numpy as np
+
+    for loss in ("brier", "log"):
+        result = classification.ok("cv", model="bartmachine", options=f"kgrid(1 2) folds(2) loss({loss}) generate(p{loss}) {REFIT}")
+        values, _, cols = classification.matrix("m_cv")
+        assert cols == ["k", loss] and result.macros["loss"] == loss
+        target = (np.array(classification.column("c")) == 1.0).astype(float)
+        for j, row in enumerate(values):
+            p = np.array(classification.column(f"p{loss}{j + 1}"))
+            if loss == "brier":
+                assert row[1] == float(np.mean((p - target) ** 2))
+            else:
+                p = np.clip(p, 1e-15, 1 - 1e-15)
+                assert row[1] == float(-np.mean(target * np.log(p) + (1 - target) * np.log(1 - p)))
+    assert classification.call("cv", model="bartmachine", options=f"loss(rmse) folds(2) {REFIT}").rc == 198
+
+
+def test_rmse_by_number_of_trees(regression):
+    result = regression.ok("rmse", model="bartmachine", options=f"sizes(5 10) replicates(2) holdout(0.4) {REFIT}")
+    values, rows, cols = regression.matrix("m_rmse")
+    assert rows == ["replicate1", "replicate2"] and cols == ["trees5", "trees10"]
+    assert all(0 < v < 5 for row in values for v in row)
+    assert (result.macros["sizes"], result.macros["insample"]) == ("5 10", "0")
+    result = regression.ok("rmse", model="bartmachine", options=f"sizes(5) replicates(2) insample {REFIT}")
+    assert result.macros["insample"] == "1"
+    result = regression.call("rmse", model="bartmachine", options=f"trees(5) {REFIT}")
+    assert result.rc == 198 and "sizes()" in result.error
+    regression.ok("fit", depvar="c", indepvars="a b g", factorvars="g", options="classification name(cls) " + SMALL)
+    assert regression.call("rmse", model="cls", options=REFIT).rc == 198
+
+
+def test_partial_dependence(regression):
+    import bartmachine
+    import numpy as np
+
+    result = regression.ok("pd", feature="a", model="bartmachine", options=f"threads({THREADS})", clevel="95")
+    values, rows, cols = regression.matrix("m_pd")
+    assert cols == ["value", "mean", "lower", "upper"] and result.macros["num_values"] == "11" and result.macros["feature_out"] == "a"
+    a = np.array(regression.column("a"))
+    assert [v[0] for v in values] == np.unique(np.quantile(a, bartmachine.plots.PD_QUANTILES)).tolist()
+    assert all(v[2] <= v[1] <= v[3] for v in values)
+    assert values[-1][1] - values[0][1] > 2  # y = 4 a + ...
+    # at given values, with another level: the means are those of the draws of the Python package
+    result = regression.ok("pd", feature="a", model="bartmachine", options=f"values(0.2 0.8) level(80) threads({THREADS})", clevel="95")
+    values = regression.matrix("m_pd")[0]
+    data = small_data()
+    X = {"a": np.array(data["a"]), "b": np.array(data["b"]), "g": data["g"]}
+    draws = bartmachine_stata._MODELS["bartmachine"].model.partial_dependence(X, "a", [0.2, 0.8], num_threads=THREADS)
+    assert [v[0] for v in values] == [0.2, 0.8] and result.macros["level"] == "80"
+    assert np.allclose([v[1] for v in values], draws.mean(axis=1), rtol=1e-12)
+    # an indicator of a factor's level
+    regression.ok("pd", feature="g_w", model="bartmachine", options=f"threads({THREADS})", clevel="95")
+    values = regression.matrix("m_pd")[0]
+    assert [v[0] for v in values] == [0.0, 1.0] and values[1][1] > values[0][1]
+    result = regression.call("pd", feature="g", model="bartmachine", options="", clevel="95")
+    assert result.rc == 198 and "g_u g_v g_w" in result.error
+    assert regression.call("pd", feature="a b", model="bartmachine", options="", clevel="95").rc == 198
+
+
+def test_save_and_use(classification, tmp_path):
+    stata = classification
+    stata.ok("predict", newvars="p", model="bartmachine", options=f"threads({THREADS})", clevel="95")
+    stata.ok("predict", newvars="k", model="bartmachine", options=f"class threads({THREADS})", clevel="95")
+    path = tmp_path / "model.bart"
+    stata.ok("save", file=str(path), model="bartmachine", options="")
+    result = stata.call("save", file=str(path), model="bartmachine", options="")
+    assert result.rc == 602 and "replace" in result.error
+    stata.ok("save", file=str(path), model="bartmachine", options="replace")
+    beside = json.loads((tmp_path / "model.bart.json").read_text())
+    assert beside["classes"] == [0.0, 1.0] and beside["depvar"] == "c" and beside["indepvars"] == ["a", "b", "g"]
+    assert beside["factorvars"] == ["g"] and beside["options"]["num_trees"] == 10 and beside["classification"] is True
+    # the model file itself is the engine's, which every language reads
+    import bartmachine
+
+    assert bartmachine.load(path).to_bytes() == path.read_bytes()
+
+    stata.ok("drop", names="_all", model="")
+    result = stata.ok("use", file=str(path), options="name(back)")
+    assert (result.macros["name"], result.macros["class0"], result.macros["class1"], result.macros["depvar_out"]) == ("back", "0.0", "1.0", "c")
+    assert result.macros["n"] == "70" and "no classes" not in result.shown
+    stata.ok("predict", newvars="p2", model="back", options=f"threads({THREADS})", clevel="95")
+    stata.ok("predict", newvars="k2", model="back", options=f"class threads({THREADS})", clevel="95")
+    assert stata.column("p2") == stata.column("p") and stata.column("k2") == stata.column("k")
+    # the commands that fit again work from a model of a file, with the options of its fit
+    stata.ok("permtest", vars="a", model="back", options=f"permutations(3) {REFIT}")
+    result = stata.call("graph", kind="convergence", model="back", options="", clevel="95")
+    assert result.rc == 198 and "no record of its sampler" in result.error
+
+    # without the JSON file (a model of another language): the classes and the response are given
+    (tmp_path / "model.bart.json").unlink()
+    result = stata.ok("use", file=str(tmp_path / "model"), options="")
+    assert result.macros["class1"] == "." and "no classes" in result.shown
+    assert stata.call("predict", newvars="k3", model="bartmachine", options="class", clevel="95").rc == 198
+    result = stata.call("permtest", vars="", model="bartmachine", options=REFIT)
+    assert result.rc == 198 and "depvar()" in result.error
+    stata.ok("use", file=str(path), options="classes(0 1) depvar(c)")
+    stata.ok("predict", newvars="k3", model="bartmachine", options=f"class threads({THREADS})", clevel="95")
+    assert stata.column("k3") == stata.column("k")
+    stata.ok("permtest", vars="", model="bartmachine", options=f"permutations(3) trees(5) burnin(10) samples(20) {REFIT}")
+
+    assert stata.call("use", file=str(tmp_path / "nosuch.bart"), options="").rc == 601
+    (tmp_path / "bad.bart").write_bytes(b"not a model")
+    assert stata.call("use", file=str(tmp_path / "bad.bart"), options="").rc == 610
+    assert stata.call("use", file=str(path), options="classes(1 1)").rc == 198
+
+
+def test_draws(classification, tmp_path):
+    stata = classification
+    stata.ok("fit", depvar="y", indepvars="a b g", factorvars="g", options=SMALL + " name(reg)")
+    result = stata.ok("draws", file=str(tmp_path / "s.csv"), model="reg", options="sigsq")
+    table = read(tmp_path / "s.csv")
+    assert result.macros["num_draws"] == "40" and table["draw"] == list(range(1, 41))
+    assert table["sigsq"] == bartmachine_stata._MODELS["reg"].model.sigsqs.tolist()
+    assert stata.call("draws", file=str(tmp_path / "s.csv"), model="reg", options="").rc == 602
+    stata.ok("draws", file=str(tmp_path / "s.csv"), model="reg", options="splits replace")
+    assert list(read(tmp_path / "s.csv", int)) == ["draw"] + FEATURES
+    assert stata.call("draws", file=str(tmp_path / "c.csv"), model="bartmachine", options="").rc == 198
+    assert stata.call("draws", file=str(tmp_path / "c.csv"), model="bartmachine", options="sigsq splits").rc == 198
+
+
+def test_options_with_lists_reach_the_engine(stata):
+    stata.set_data(small_data())
+    result = stata.ok("fit", depvar="y", indepvars="a b g", factorvars="g", options=SMALL + " covpriorvec(5 1 1) mhprobsteps(2 2 5) ssqy(var) interactionconstraints(a g, b)")
+    assert result.macros["features"].split() == FEATURES
+    fitted = bartmachine_stata._MODELS["bartmachine"]
+    assert fitted.options["cov_prior_vec"] == [5.0, 1.0, 1.0] and fitted.options["interaction_constraints"] == [["a", "g"], ["b"]]
+    stata.ok("interactions", model="bartmachine", options="")
+    counts = stata.matrix("m_mean")[0]
+    assert counts[0][1] == 0 and counts[1][2] == 0  # a and b, and b and g, may not interact
+    result = stata.call("fit", depvar="y", indepvars="a b g", factorvars="g", options=SMALL + " covpriorvec(5 1)")
+    assert result.rc == 198 and result.error.startswith("bartmachine: ")

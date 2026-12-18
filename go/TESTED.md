@@ -1,0 +1,111 @@
+# What was run
+
+## The models built on the fits, multiclass classification and the model file of 2.3.0, 2026-12-18
+
+Ubuntu 26.04 (WSL 2), x86-64, Go 1.26.8 (`GOTOOLCHAIN=local`, `GOPROXY=off`, `GOFLAGS=-p=1`, `GOMAXPROCS=1`), cgo with g++ 15.2.0 and OpenMP;
+the engine of this tree (branch v2.3.0, which still reports 2.2.0) with the defaults of 2.3.0 (`sparse` on, `sample_k` for classification only),
+copied by `python3 go/vendor_engine.py` (now with `bart_model_file.cpp`, `bart_multiclass.cpp`, `bart_multinomial.cpp` and
+`cpp/bart_wrapper_models.cpp`) after the references were regenerated with those defaults. In a compute slot of one thread:
+
+| Command | Result |
+|---|---|
+| `go vet .` | clean |
+| `go test -count=1 -v .` | 42 passed: 24 tests (4 subtests) and 14 examples with their output |
+
+New and changed tests:
+
+- `reference_test.go`: `TestReference` has a `fitted` subtest (1 and 4 threads, the bytes of `model.bart`, `MarshalBinaryVersion(1)` equal to
+  `model_v1.bart`) and a `loaded` one per reference model; `options.txt` is read as it is (now with `sparse` and `sample_k`).
+- `wrappers_test.go` (5 tests) against `bindings/reference/wrappers`: each of the five kinds fitted gives the bytes of `<kind>.bart` (causal,
+  competing risks and recurrent also with 4 threads, whose predictions equal the file too); each file read with `LoadAny` gives every number of
+  `<kind>_predictions.txt` with `slices.Equal` (`strconv.ParseFloat` reads `inf`) and marshals to the same bytes; roles, columns, features,
+  summary, fit results; every method after `Close` (`ErrClosed`); `model_v1.bart` of both reference models loaded and compared, written again as
+  version 2 and with `SaveVersion(path, 1)` as version 1; `LoadAny` of plain files; refusals (another kind's method, a missing value without
+  `UseMissingData`, a bad coverage, `NumTrees = 0`, survival with code 2, competing risks without it, wrong lengths, a treatment that is not 0/1,
+  added weights without `CovPriorVec`, the wrong columns, an event not in the model); stopping a fit by its progress function; options that reach
+  the engine.
+- `multiclass_test.go` (3 tests) against `bindings/reference/multiclass`: each method fitted with 1 and 4 threads gives the bytes of
+  `<method>.bart` and the `fit.*` numbers (and `Errors` the same Brier score); `FitClasses` of three labels gives the default method's file; each
+  file loaded gives `probabilities.mean`, `probabilities.draws` and `credible_intervals` exactly, labels, class order, reference class, covariances
+  (probit), and `ErrClosed` after `Close`; refusals and stopping.
+- `bartmachine_test.go`: the option test sets `SampleK = Bool(true)` and `Sparse` to the opposite of the default.
+- `example_test.go`: four new examples of the guide (`ExampleFitCausal`, `ExampleFitSurvival`, `ExampleFitHurdle`, `ExampleFitMulticlass`); the
+  older examples' output is now that of the 2.3.0 defaults, and their comments say what it shows (R-hat stays above 1.05 also with the longer run;
+  with 39 permutations no rule chooses a feature).
+
+Not run this time: `go test -race`, the vendoring check with a second module, the vignette test.
+
+## Earlier: version 0.1.0
+
+On 2026-12-18, on one machine: Ubuntu 26.04 (WSL 2) on x86-64, Go 1.26.8 (`GOTOOLCHAIN=local`), cgo with g++ 15.2.0 and OpenMP, the engine of
+bartMachine 2.2.0 (`python3 go/vendor_engine.py`). The module has no dependencies.
+
+| Command | Result |
+|---|---|
+| `go vet .` | clean |
+| `go test -v .` with `GOMAXPROCS=1` | 28 passed: 16 tests (2 subtests) and 10 examples with their output |
+| `GOMAXPROCS=4 go test -race .` | passed |
+| a second module with `replace`, `go mod vendor`, `go build -mod=vendor`, run | 588 files vendored (486 headers); the program fitted a model |
+
+The tests:
+
+- `reference_test.go`: both reference models of `bindings/reference` fitted with 1 and with 4 threads; predictions, credible and prediction
+  intervals, the posterior draws of row 1, sigma^2 and split counts compared with `==` (`slices.Equal`); the saved bytes equal to `model.bart`;
+  `model.bart` loaded, compared in the same way and marshalled to the same bytes.
+- `bartmachine_test.go`: every function, every option (each changes the saved model), classes, files, new data, missing values and unseen levels (a
+  missing level predicts the same whatever levels the new data list), cross-validation, permutation test, variable selection, wrong arguments, the
+  progress function (its error, a panic, and using the engine from inside it), contexts (a deadline; the flag of an outer call after an inner one),
+  goroutines that share a model and read their own errors while the garbage collector runs, every method after `Close` (`ErrClosed`), models freed by
+  the garbage collector.
+- `plot_test.go`: each of the 13 figures (20 drawings) as JSON (parsed), `*image.NRGBA` and PNG (decoded by `image/png` and compared with the
+  image); the record of the sampler (kept draw j of a chain is row `NumBurnIn + j`), tree shapes, replicate models, RMSE by number of trees, cutoffs,
+  Shapiro-Wilk.
+- `example_test.go`: the guide. `go test` compares what each example prints with its `// Output:` comment.
+
+## The vignette with the 2.3.0 defaults and section 6, 2026-12-18
+
+`go test -tags vignette -run Vignette -timeout 0 -count=1 .`: passed (399 s): its 74 blocks ran (60 in the test function, 14 at the level of the file), their outputs are the page's, and every number printed
+by the 41 blocks with R's numbers equals R's (0 mismatches), section 6's 11 blocks among them. the vignette's section 6 ("Models built on the fits": causal effects with the tidy table, survival on `lung` downloaded and checked by SHA-256
+with curves, median, RMST to 365 and the hazard ratio of sex 2 to 1, competing risks, recurrent events, hurdle, and the example of prior weights,
+missing values and interaction constraints naming the added columns) was added, a sentence each for the left-out additions to the sampler and the
+iris example of multiclass classification, and the markers of R's blocks were remapped to the new lines of the `.Rnw` by matching the code (the two
+blocks that are both `bart_machine` in order). Against `bindings/vignette/r_outputs.txt` of the tree with the 2.3.0 defaults (89 blocks of R with
+code; the file's bare duplicate headers, a bug of R's runner, are skipped by the check, which takes the header followed by code and outputs). In a
+compute slot of one thread.
+
+Changed to follow R's vignette: the informed-prior models turn the sparse prior off (`sparse = FALSE` in R); the classification grid tries only
+k = 2 with 50 and 200 trees (R does so when k is drawn); the confusion matrix with the threshold 0.7 is of a model with the default settings, and the
+test of `age` uses the cross-validated settings, as R's code does; numbers are printed as R formats them (a vector with common decimals, matrix
+columns with common decimals). Not compared: R's block 2263, which predicts with a model that R's vignette builds on the data of its example of
+Bayesian causal forests (drawn in R, not in `data/`); the text says so. The prose numbers outside section 6 were not updated, as R's outputs will be
+regenerated once more.
+Figures redrawn.
+
+## The vignette (`docs/vignette.md`, test `vignette_test.go` with the build tag `vignette`), 2026-12-18
+
+Same versions, against the engine of this tree as `vendor_engine.py` copied it that day (other sessions were changing the engine's sources
+meanwhile). `vendor_engine.py` now writes a cgo file per source of the engine: the single file of all sources no longer compiled, as
+`bart_model_file.cpp` and `bart_options.cpp` both define `require()` in an anonymous namespace. Run through the compute slot:
+
+| Command | Result |
+|---|---|
+| `go vet -tags vignette .` | clean |
+| `go test -tags vignette -run 'Vignette\|Tokens' -timeout 0 .` | passed (about 5 minutes): the 49 blocks of the page that are statements and the 12 that declare functions and types are in the test word for word; the statements ran; their output is the page's; every number printed by the 31 blocks that print numbers equals the next number of the same blocks of R's vignette (`bindings/vignette/r_outputs.txt`; 35 blocks of R) |
+| `go test -tags vignette -timeout 0 .` (everything) | `TestReference` failed: the saved bytes differ from `bindings/reference/*/model.bart`, which other sessions' changes of the engine's model file did not regenerate; the predictions and the other numbers still equal the files. All other tests and examples passed |
+
+Numbers of R not reproduced: only those of functions the package leaves out (the prior's OLS estimate of sigma^2, the t-test of the residuals,
+`linearity_test`, the diagnostics beyond sigma^2, `var_selection_by_permute_cv`, the sparse prior's weights); the page says so at each. No block is
+stored instead of run; `rmse_by_num_trees` with 5,000 trees (43 minutes in R) is shown and not run. Threads: some runs had `OMP_NUM_THREADS=4`
+inside a compute slot meant for one thread, by mistake; the numbers do not depend on it. Not run: the download of `Pima.te` with `net/http` (the file
+was already there; its SHA-256 check ran); `go vet` once ran outside the compute slot (it compiled the engine, about 2 minutes on one core).
+
+# What was not run
+
+- `go get` from the network, the module proxy, pkg.go.dev: nothing is tagged or pushed. That a release commit with the generated files builds for
+  users was checked only through the local `replace` above.
+- macOS (no OpenMP there: `!darwin` in `cgo.go`), Windows (`-fopenmp` with MinGW; `__thread` in `bridge.c`), other architectures, clang.
+- The build tag `bart_system` (linking a library of your own).
+- Go 1.24 and 1.25: `go.mod` says `go 1.24` because of `runtime.AddCleanup`; only 1.26.8 was here.
+- `go test -race` checks Go's memory, not the engine's; the engine's own tests are in `cpp_tests/`.
+- The pictures were checked to be valid and not empty, not looked at.
+- `runtime.Goexit` in a progress function (as `t.FailNow` does) is documented as not allowed, and not tested.

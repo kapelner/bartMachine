@@ -1,0 +1,348 @@
+package io.github.kapelner.bartmachine;
+
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
+import static java.lang.foreign.ValueLayout.JAVA_DOUBLE;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+
+import java.io.IOException;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/** What builds many models: cross-validation, the permutation test and variable selection. */
+public final class Bart {
+    private Bart() {}
+
+    /**
+     * The version of the engine, which is not that of this package.
+     *
+     * @return such as 2.2.0
+     */
+    public static String engineVersion() {
+        return Native.get(() -> Native.string((MemorySegment) Native.VERSION.invokeExact()));
+    }
+
+    /**
+     * Reads a model file of any kind: a {@link BartModel} for regression and classification, a {@link WrapperModel} for the models built on the
+     * fits, a {@link MulticlassModel} for three or more classes. Use a {@code switch} on the result, or {@link SavedModel#kind()}.
+     *
+     * @param file a file that a package of bartMachine (any language, or R's {@code bart_machine_save()}) wrote
+     * @return the model
+     * @throws IOException if the file cannot be read
+     */
+    public static SavedModel load(Path file) throws IOException {
+        return fromBytes(Files.readAllBytes(file));
+    }
+
+    /**
+     * Builds a model as R's {@code bartMachine()} does: a {@link BartModel} for numbers or two classes, a {@link MulticlassModel} (with the
+     * default method) for three or more classes.
+     *
+     * @param data the predictors
+     * @param response what to predict, one value per row
+     * @param options the settings
+     * @param run the number of threads and the progress function
+     * @return the model
+     */
+    public static SavedModel fit(DataTable data, Response response, BartOptions options, RunOptions run) {
+        return response.isMulticlass() ? MulticlassModel.fit(data, response, options, MulticlassOptions.defaults(), run)
+                : BartModel.fit(data, response, options, run);
+    }
+
+    /**
+     * Reads a model of any kind from the content of its file.
+     *
+     * @param bytes the content of a model file
+     * @return the model
+     */
+    public static SavedModel fromBytes(byte[] bytes) {
+        return switch (kindOf(bytes)) {
+            case REGRESSION, CLASSIFICATION -> BartModel.fromBytes(bytes);
+            case MULTICLASS_SEQUENTIAL, MULTICLASS_PROBIT_INDEPENDENT, MULTICLASS_PROBIT -> MulticlassModel.fromBytes(bytes);
+            default -> WrapperModel.fromBytes(bytes);
+        };
+    }
+
+    /**
+     * The kind of model that the content of a model file holds, without reading the model.
+     *
+     * @param bytes the content of a model file
+     * @return the kind
+     */
+    public static ModelKind kindOf(byte[] bytes) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment buffer = arena.allocate(Math.max(1, bytes.length));
+            MemorySegment.copy(bytes, 0, buffer, JAVA_BYTE, 0, bytes.length);
+            MemorySegment kind = arena.allocate(JAVA_INT);
+            long size = bytes.length;
+            Native.call(() -> (int) Native.KIND_OF.invokeExact(buffer, size, kind));
+            return ModelKind.of(kind.get(JAVA_INT, 0));
+        }
+    }
+
+    /**
+     * Predicts every row by models that did not see it, at every point of a grid, with random folds. With a seed, the folds are always the same.
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings that the grid does not change
+     * @param grid the settings to compare
+     * @param numFolds the number of folds, such as 5
+     * @param run the number of threads and the progress function
+     * @return the predictions and their errors
+     */
+    public static CrossValidation crossValidate(DataTable data, Response response, BartOptions options, Grid grid, int numFolds, RunOptions run) {
+        return crossValidate(data, response, options, grid, null, numFolds, run);
+    }
+
+    /**
+     * The same with given folds.
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings that the grid does not change
+     * @param grid the settings to compare
+     * @param folds the fold of every row, 1 to the number of folds
+     * @param run the number of threads and the progress function
+     * @return the predictions and their errors
+     */
+    public static CrossValidation crossValidate(DataTable data, Response response, BartOptions options, Grid grid, int[] folds, RunOptions run) {
+        if (folds.length != data.rows()) {
+            throw new IllegalArgumentException("there must be one fold per row");
+        }
+        int numFolds = 0;
+        for (int f : folds) {
+            numFolds = Math.max(numFolds, f);
+        }
+        return crossValidate(data, response, options, grid, folds, numFolds, run);
+    }
+
+    private static CrossValidation crossValidate(DataTable data, Response response, BartOptions options, Grid grid, int[] folds, int numFolds,
+            RunOptions run) {
+        int size = BartModel.checkedSize(data.rows(), grid.size());
+        double[][] predictions = new double[1][];
+        call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            MemorySegment g = grid.forCall(arena);
+            MemorySegment fold = folds == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, folds);
+            MemorySegment out = arena.allocate(JAVA_DOUBLE, size);
+            Native.call(() -> (int) Native.CROSS_VALIDATE.invokeExact(table, y, o, g, fold, numFolds, run.numThreads(), stub, MemorySegment.NULL, out),
+                    progress);
+            predictions[0] = out.toArray(JAVA_DOUBLE);
+        });
+        return CrossValidation.of(new Matrix(data.rows(), grid.size(), predictions[0]), response);
+    }
+
+    /**
+     * Tests whether some columns help to predict the response: the model is compared with models of data whose rows of these columns are permuted
+     * together.
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings of the models
+     * @param columns the names of the columns to test; none for all of them, by permuting the response
+     * @param numPermutations the number of models of permuted data; the p-value is at least 1 / (numPermutations + 1)
+     * @param run the number of threads and the progress function
+     * @return the fits and the p-value
+     */
+    public static PermutationTest permutationTest(DataTable data, Response response, BartOptions options, List<String> columns, int numPermutations,
+            RunOptions run) {
+        PermutationTest[] result = new PermutationTest[1];
+        call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            MemorySegment at = arena.allocate(JAVA_INT, Math.max(1, columns.size()));
+            int numColumns = columns.size();
+            for (int i = 0; i < numColumns; i++) {
+                at.setAtIndex(JAVA_INT, i, data.indexOf(columns.get(i)));
+            }
+            MemorySegment fit = arena.allocate(JAVA_DOUBLE);
+            MemorySegment permuted = arena.allocate(JAVA_DOUBLE, Math.max(1, numPermutations));
+            MemorySegment p = arena.allocate(JAVA_DOUBLE);
+            Native.call(() -> (int) Native.PERMUTATION_TEST.invokeExact(table, y, o, at, numColumns, numPermutations, run.numThreads(), stub,
+                    MemorySegment.NULL, fit, permuted, p), progress);
+            result[0] = new PermutationTest(fit.get(JAVA_DOUBLE, 0), permuted.toArray(JAVA_DOUBLE), p.get(JAVA_DOUBLE, 0));
+        });
+        return result[0];
+    }
+
+    /**
+     * Selects features by comparing how often the trees split on them with how often they do when the response is permuted (Bleich et al. 2014).
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings of the models, except for the number of trees
+     * @param settings the settings of the procedure
+     * @param run the number of threads and the progress function
+     * @return the features chosen by each of three rules
+     */
+    public static VariableSelection selectVariables(DataTable data, Response response, BartOptions options, SelectionOptions settings, RunOptions run) {
+        List<String> features = featureNames(data, options, response.isClassification());
+        int num = features.size();
+        VariableSelection[] result = new VariableSelection[1];
+        call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            MemorySegment inclusion = arena.allocate(JAVA_DOUBLE, num);
+            MemorySegment chosen = arena.allocate(JAVA_INT, 3L * num);
+            MemorySegment local = arena.allocate(JAVA_DOUBLE, num);
+            MemorySegment globalSe = arena.allocate(JAVA_DOUBLE, num);
+            MemorySegment globalMax = arena.allocate(JAVA_DOUBLE);
+            Native.call(() -> (int) Native.SELECT_VARIABLES_WITH_CUTOFFS.invokeExact(table, y, o, settings.numForAverage(), settings.numPermutations(),
+                    settings.numTrees(), settings.alpha(), run.numThreads(), stub, MemorySegment.NULL, inclusion, chosen, local, globalMax, globalSe),
+                    progress);
+            List<List<String>> rules = new ArrayList<>(); // local, global max, global SE
+            for (int rule = 0; rule < 3; rule++) {
+                List<String> names = new ArrayList<>();
+                for (int j = 0; j < num; j++) {
+                    if (chosen.getAtIndex(JAVA_INT, j + (long) num * rule) != 0) {
+                        names.add(features.get(j));
+                    }
+                }
+                rules.add(List.copyOf(names));
+            }
+            result[0] = new VariableSelection(features, inclusion.toArray(JAVA_DOUBLE), rules.get(0), rules.get(2), rules.get(1),
+                    local.toArray(JAVA_DOUBLE), globalSe.toArray(JAVA_DOUBLE), globalMax.get(JAVA_DOUBLE, 0));
+        });
+        return result[0];
+    }
+
+    /**
+     * The features that a model of these data would have.
+     *
+     * @param data the predictors
+     * @param options the settings, of which those about missing values and factors matter
+     * @param classification whether the model would be one for classification
+     * @return their names, in the order of the model
+     */
+    public static List<String> featureNames(DataTable data, BartOptions options, boolean classification) {
+        List<String> names = new ArrayList<>();
+        data.use((table, arena) -> {
+            MemorySegment o = options.forCall(data, classification, arena);
+            MemorySegment size = arena.allocate(JAVA_LONG);
+            Native.call(() -> (int) Native.FEATURE_NAMES_OF.invokeExact(table, o, MemorySegment.NULL, size));
+            MemorySegment buffer = arena.allocate(Math.max(1, size.get(JAVA_LONG, 0)));
+            Native.call(() -> (int) Native.FEATURE_NAMES_OF.invokeExact(table, o, buffer, size));
+            byte[] all = buffer.asSlice(0, size.get(JAVA_LONG, 0)).toArray(JAVA_BYTE);
+            int start = 0;
+            for (int i = 0; i < all.length; i++) {
+                if (all[i] == 0) {
+                    names.add(new String(all, start, i - start, StandardCharsets.UTF_8));
+                    start = i + 1;
+                }
+            }
+        });
+        return List.copyOf(names);
+    }
+
+    /**
+     * How much models of the same data use each feature (R's {@code investigate_var_importance()}).
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings of the models
+     * @param numModels the number of models
+     * @param countTrees whether to count the trees that use a feature instead of the splits on it
+     * @param run the number of threads and the progress function
+     * @return the share of every feature in every model
+     */
+    public static VariableImportance variableImportance(DataTable data, Response response, BartOptions options, int numModels, boolean countTrees,
+            RunOptions run) {
+        List<String> features = featureNames(data, options, response.isClassification());
+        int size = BartModel.checkedSize(Math.max(1, numModels), features.size());
+        double[][] shares = new double[1][];
+        call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            MemorySegment out = arena.allocate(JAVA_DOUBLE, size);
+            Native.call(() -> (int) Native.REPLICATE_INCLUSION.invokeExact(table, y, o, numModels, countTrees ? 1 : 0, run.numThreads(), stub,
+                    MemorySegment.NULL, out), progress);
+            shares[0] = out.toArray(JAVA_DOUBLE);
+        });
+        return new VariableImportance(features, new Matrix(numModels, features.size(), shares[0]));
+    }
+
+    /**
+     * How often pairs of features interact in models of the same data (R's {@code interaction_investigator()}).
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings of the models
+     * @param numModels the number of models
+     * @param run the number of threads and the progress function
+     * @return the average and the standard deviation of the counts of every pair
+     */
+    public static Interactions interactions(DataTable data, Response response, BartOptions options, int numModels, RunOptions run) {
+        List<String> features = featureNames(data, options, response.isClassification());
+        int p = features.size();
+        int size = BartModel.checkedSize(p, p);
+        Interactions[] result = new Interactions[1];
+        call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            MemorySegment mean = arena.allocate(JAVA_DOUBLE, size);
+            MemorySegment sd = arena.allocate(JAVA_DOUBLE, size);
+            Native.call(() -> (int) Native.REPLICATE_INTERACTIONS.invokeExact(table, y, o, numModels, run.numThreads(), stub, MemorySegment.NULL, mean,
+                    sd), progress);
+            result[0] = new Interactions(features, new Matrix(p, p, mean.toArray(JAVA_DOUBLE)), new Matrix(p, p, sd.toArray(JAVA_DOUBLE)), numModels);
+        });
+        return result[0];
+    }
+
+    /**
+     * The error of models with different numbers of trees (R's {@code rmse_by_num_trees()}). Regression only.
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings of the models, except for the number of trees
+     * @param numTrees the numbers of trees to compare
+     * @param numReplicates the number of models of every size
+     * @param inSample whether the error is that on the training data; otherwise on rows held out at random
+     * @param heldOut the share of the rows that is held out, such as 0.2
+     * @param run the number of threads and the progress function
+     * @return the root mean squared error of every replicate (rows) for every number of trees (columns)
+     */
+    public static Matrix rmseByNumTrees(DataTable data, Response response, BartOptions options, int[] numTrees, int numReplicates, boolean inSample,
+            double heldOut, RunOptions run) {
+        int size = BartModel.checkedSize(Math.max(1, numReplicates), Math.max(1, numTrees.length));
+        double[][] errors = new double[1][];
+        call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            MemorySegment out = arena.allocate(JAVA_DOUBLE, size);
+            MemorySegment sizes = arena.allocateFrom(JAVA_INT, numTrees.length == 0 ? new int[1] : numTrees);
+            Native.call(() -> (int) Native.RMSE_BY_NUM_TREES.invokeExact(table, y, o, sizes, numTrees.length, numReplicates, inSample ? 1 : 0, heldOut,
+                    run.numThreads(), stub, MemorySegment.NULL, out), progress);
+            errors[0] = out.toArray(JAVA_DOUBLE);
+        });
+        return new Matrix(numReplicates, numTrees.length, errors[0]);
+    }
+
+    /**
+     * The Shapiro-Wilk test of normality, for example of residuals.
+     *
+     * @param x 3 to 5000 numbers
+     * @return the statistic and the p-value
+     */
+    public static ShapiroWilk shapiroWilk(double[] x) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment values = arena.allocateFrom(JAVA_DOUBLE, x.length == 0 ? new double[1] : x);
+            MemorySegment w = arena.allocate(JAVA_DOUBLE);
+            MemorySegment p = arena.allocate(JAVA_DOUBLE);
+            Native.call(() -> (int) Native.SHAPIRO_WILK.invokeExact(values, x.length, w, p));
+            return new ShapiroWilk(w.get(JAVA_DOUBLE, 0), p.get(JAVA_DOUBLE, 0));
+        }
+    }
+
+    /** A call of a function that builds models. */
+    @FunctionalInterface
+    interface Build {
+        void run(MemorySegment table, MemorySegment y, MemorySegment options, Native.ProgressCall progress, MemorySegment progressStub, Arena arena);
+    }
+
+    static void call(DataTable data, Response response, BartOptions options, RunOptions run, Build build) {
+        if (response.size() != data.rows()) {
+            throw new IllegalArgumentException("the response has " + response.size() + " values, the data " + data.rows() + " rows");
+        }
+        data.use((table, arena) -> {
+            MemorySegment y = arena.allocateFrom(JAVA_DOUBLE, response.values());
+            MemorySegment o = options.forCall(data, response.isClassification(), arena);
+            Native.ProgressCall progress = Native.ProgressCall.of(run);
+            build.run(table, y, o, progress, Native.ProgressCall.stub(progress, arena), arena);
+        });
+    }
+}

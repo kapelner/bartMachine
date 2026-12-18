@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <IsAotCompatible>true</IsAotCompatible>
+
+    <PackageId>BartMachine</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Adam Kapelner</Authors>
+    <Description>Bayesian Additive Regression Trees (BART) for regression and classification, with intervals, variable importance and missing values, by the C++ engine of bartMachine.</Description>
+    <PackageTags>bart;bayesian;machine-learning;regression;classification;trees;mcmc</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/kapelner/bartMachine</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/kapelner/bartMachine</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PackageOutputPath>$(MSBuildThisFileDirectory)../../artifacts</PackageOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../LICENSE" Pack="true" PackagePath="/" />
+    <None Include="../../THIRD_PARTY" Pack="true" PackagePath="/" />
+    <!-- runtimes/<rid>/native/<library>, made by build_native.sh on each platform; see the README -->
+    <None Include="../../runtimes/**" LinkBase="runtimes" Pack="true" PackagePath="runtimes" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BartMachine.Tests" />
+  </ItemGroup>
+
+  <!-- dotnet pack -p:AllPlatforms=true refuses to make a package for release that lacks a platform -->
+  <Target Name="CheckNativeLibraries" BeforeTargets="GenerateNuspec" Condition="'$(AllPlatforms)' == 'true'">
+    <ItemGroup>
+      <Wanted Include="../../runtimes/linux-x64/native/libbart.so;../../runtimes/linux-arm64/native/libbart.so;../../runtimes/osx-arm64/native/libbart.dylib;../../runtimes/osx-x64/native/libbart.dylib;../../runtimes/win-x64/native/bart.dll" />
+    </ItemGroup>
+    <Error Condition="!Exists('%(Wanted.FullPath)')" Text="%(Wanted.Identity) is missing: see the README" />
+  </Target>
+</Project>

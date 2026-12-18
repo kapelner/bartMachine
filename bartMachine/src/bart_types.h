@@ -43,11 +43,16 @@ struct Options {
   int num_cuts = 0;
   bool dispersed_starts = false;
   bool change_any_node = false;
-  bool sample_k = false;
-  bool sparse = false;
+  // sample_k: 1 draws the variance of the leaf values (and so k) in every iteration, 0 keeps k fixed, -1 (the default since 2.3.0) draws
+  // it for binary classification only (see multiclass_options for multiclass models, which keep k fixed unless it is 1)
+  int sample_k = -1;
+  bool sparse = true;  // Linero's (2018) sparse Dirichlet prior of the split probabilities, the default since 2.3.0
   int factor_orders = 0;  // see model_matrix in bart_preprocess.h
   int num_warm_start = 0;
   bool cache_splits = true;  // mem_cache_for_speed
+  // keep_leaf_y_avg: the kept trees also hold the average response of the training records in every leaf (ForestArrays::leaf_y_avg), as
+  // up to 2.2.0. Off by default since 2.3.0, to make models smaller; the draws are the same either way.
+  bool keep_leaf_y_avg = false;
   bool has_seed = false;
   std::int32_t seed = 0;
 };

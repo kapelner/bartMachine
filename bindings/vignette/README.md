@@ -1,0 +1,80 @@
+# The vignette in every language
+
+R's vignette (`bartMachine/vignettes/bartMachine.Rnw`, the article of Kapelner and Bleich 2016 brought up to date) has a counterpart in every
+other language: the same sections, data, settings and seeds, with that language's code, outputs and figures. The engine gives the same bits in
+every language, so every number in another language's vignette equals the number in R's; each vignette's build checks that.
+
+| File | What it is |
+|---|---|
+| `theory.md` | the sections that do not depend on the language: the overview of BART (model, priors, posterior, classification) and the appendix on the Metropolis-Hastings steps, as Markdown with `$...$` math. Made by `make_theory.py` from the `.Rnw`; every vignette includes it (copied by a script, never by hand) |
+| `data/` | the data sets of R's vignette as CSV, made by `export_data.R`: `automobile` (UCI, CC BY 4.0) and the simulated data, drawn with R's random numbers as the vignette draws them, with 17 significant digits |
+| `r_outputs.txt` | what every code block of R's vignette prints, run with the engine of this tree (`scripts/vignette/run_examples.R`): the numbers the other vignettes must give |
+
+## Pima.te, downloaded
+
+The classification part uses `Pima.te` of the R package MASS, which is under the GPL, so it is not copied into this repository (MIT). Each vignette
+downloads it when it runs, from the Rdatasets collection, which has it as CSV:
+
+- URL: <https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv>
+- SHA-256: `b00bf6540cce6b6bc44ea65a149da3142b2039b37980dbcdf18d3750fc9db032` (333 lines; checked on 2026-12-18 to equal MASS 7.3-66's `Pima.te`
+  bit for bit, column by column)
+- Drop its first column, `rownames`; `type` is the response, with the levels `No` and `Yes`.
+
+Save it as `bindings/vignette/data/downloaded/Pima.te.csv` (git-ignored) and download it only if it is not there. Check the SHA-256 every time;
+if it differs, stop with a message that names the URL and both hashes (the vignette's numbers are R's only for these exact data).
+
+## lung, downloaded
+
+The section on survival uses `lung` of the R package survival, which is under the LGPL, so it is not copied either. Rdatasets has it under its
+other name in survival, `cancer`:
+
+- URL: <https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv>
+- SHA-256: `4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6` (229 lines; checked on 2026-12-18 to equal survival 3.8-12's `lung`
+  bit for bit, column by column)
+- Drop its first column, `rownames`. As R's vignette: keep the rows with none of `time`, `status`, `age`, `sex`, `ph.ecog` missing (`na.omit()` of those
+  five columns), and the event is `status == 2`.
+
+Save it as `bindings/vignette/data/downloaded/lung.csv`, with the same rules as `Pima.te.csv`.
+
+## What each vignette has
+
+In the order of R's vignette, with its section titles:
+
+1. Introduction: what bartMachine is, in this language; installing; a note that this is the counterpart of R's article.
+2. Overview of BART: `theory.md`, its first part.
+3. The parameters that matter for speed and threads in this language (R's "Speed Improvements and Parallelization" and "Computing Parameters").
+4. The features for regression, on `automobile` and the simulated data: model building (and its out-of-sample error by cross-validation), assumption
+   checking, multiple chains and convergence diagnostics, credible and prediction intervals, variable importance, variable effects (the
+   permutation tests), partial dependence, missing data, variable selection, informed priors on covariates (with the sparse prior), interaction
+   detection, interaction constraints, split values from a grid, averaging several models, reproducibility (seeds; and saving a model, read by
+   every other language: the counterpart of R's "Backwards Compatibility").
+5. The features for classification, on `Pima.te`.
+6. Models built on the fits (R's Section "Models Built on the Fits"): causal effects (`data/causal.csv`; the tidy summary as this language shows a
+   table), survival times (`lung`, downloaded; the curves, median survival, RMST to 365 and the hazard ratio of sex 2 to sex 1), competing risks
+   (`data/competing_risks.csv`), recurrent events (`data/recurrent.csv` with the event times of `data/recurrent_events.csv`), responses with many
+   zeros (`data/hurdle.csv`), and prior weights, constraints and missing values (`data/wrapper_options.csv`, whose empty fields are missing values;
+   R's constraint `list(c("x1", "x2", "propensity_score"), "treatment")` names the added columns, which the bindings number after the covariates).
+7. Discussion: short, about this language.
+8. Appendix: `theory.md`, its second part.
+
+Left out for now, as the bindings do not wrap them yet (the additions to the sampler of 2.3.0): R's subsections "A Linear Part and Random
+Intercepts", "Censored Responses", "Ordinal Responses", "Heteroskedastic BART" and "Bayesian Causal Forests". Say so in one sentence where they
+would be. R's multiclass example uses `iris`, which is not in `data/`: leave it out with a sentence, and point to the guide's multiclass section.
+
+Left out, as they concern R alone: the changes since the original publication, backwards compatibility with bartMachine's Java versions, the
+interoperability with other R packages, the calibration study against R packages (a link to it is enough), and the roadmap.
+
+## Rules
+
+- **The same numbers as R.** Every model uses the settings of R's vignette, which runs `set_bart_machine_num_cores(4)`: so `num_chains = 4` wherever R
+  leaves it to the number of cores, and the seeds R gives. The number of threads does not change results; use what the machine allows. The build of a
+  vignette runs its code and compares every number it prints with the same number in `r_outputs.txt` (to the digits R prints). A difference is a bug to
+  find, in the vignette's code or in the binding, not a number to change in the text.
+- **R's random numbers are not available elsewhere**, so data that R draws come from `data/`. Where R's vignette draws random numbers in a function
+  without a seed (so its numbers cannot be reproduced), say so in the text and show this language's numbers.
+- **The text** follows R's, adapted to the language: its names, its data structures, its way of showing results. Its outputs and figures are real.
+- **Figures** are drawn with the language's own graphics (Python, MATLAB, Julia, Stata) or are the package's figures saved as PNG files.
+- **Math:** where the documentation tool renders `$...$` (Sphinx with MyST, Documenter, MATLAB's live scripts, ex_doc with KaTeX), include it there;
+  where it does not (DocC, rustdoc, Javadoc, Go's documentation, YARD, phpDocumentor), keep the theory in a Markdown file beside the vignette, which GitHub
+  renders, and link to it.
+- A feature that the binding lacks and that is more than a few lines of the language's own code is left out with a sentence saying so, and reported.

@@ -81,6 +81,16 @@ double normal_cdf(double x) {
   return p;
 }
 
+double normal_cdf_unclamped(double x) {
+  if (std::isnan(x)) {
+    return NaN;
+  }
+  if (std::isinf(x)) {
+    return x > 0 ? 1 : 0;
+  }
+  return pnorm_cody(x);
+}
+
 double normal_quantile(double p) {
   static const double A[] = {-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02,
                              1.383577518672690e+02,  -3.066479806614716e+01, 2.506628277459239e+00};

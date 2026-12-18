@@ -1,0 +1,30 @@
+# Changelog
+
+## Unreleased
+
+- The groups of the interaction constraints of the models built on the fits may name the columns that a model adds (`treatment`,
+  `propensity_score`, `time`, `num_previous`, `time_since`), as R's do, or number them after the covariates.
+
+- Three or more classes: `bartmachine.fit` makes a `bartmachine.MulticlassModel` when y has more than two classes (as R's `bartMachine`), and
+  `bartmachine.fitMulticlass` with `'Method'`, `'ClassOrder'`, `'ReferenceClass'`, `'GammaVariance'`, `'PhiDf'`, `'PhiScale'`, `'NumMc'`;
+  `predict`, `predictClass`, `posterior`, `credibleIntervals`, `errors`, `fitResults`, `covariances`. The file holds the labels of the classes.
+- The models built on the fits of bartMachine 2.3.0: `bartmachine.fitCausal`, `fitSurvival`, `fitCompetingRisks`, `fitRecurrent` and `fitHurdle`,
+  with every option of `fit` and of the engine's wrapper options, `'Progress'` and Ctrl+C; `bartmachine.WrapperModel` with `predict`, `hazardRatio`,
+  `estimates`, `summary`, `fitResults`, `toBytes`, `save`, `delete`.
+- `bartmachine.load` and `fromBytes` return the class of a file's kind.
+- `toBytes(model, version)` and `save(model, path, 'Version', v)`: 2, the default, writes compact trees; 1 the layout of bartMachine 2.2.
+- `'SampleK'` takes -1 (the engine's new default: for classification only), 0 or 1; `'Sparse'` is on by default (engine 2.3.0).
+
+## 0.1.0 (not yet released)
+
+The first version, on the engine of bartMachine 2.2.0, for MATLAB and GNU Octave.
+
+- `bartmachine.fit` for regression and classification with every option of the engine, a progress function, and Ctrl+C.
+- Data as a matrix, a table or a struct of columns; factors from cellstr, string and categorical columns; missing values.
+- `bartmachine.BartMachine`: predictions, posterior draws, credible and prediction intervals, partial dependence, the draws of sigma^2, split
+  counts, inclusion proportions, interaction counts, convergence diagnostics, the shapes of the trees and the record of the sampler.
+- Models in the engine's file format, which every language reads, and in MAT-files (MATLAB).
+- Cross-validation over a grid or over a list of points (a struct array, e.g. to pair `Nu` and `Q` as R's `nu_q_cvs`), the permutation test, variable selection, variable importance, interactions and the error by number of trees.
+- The plots of the R package with MATLAB's or Octave's graphics.
+- `doc/Vignette.m`, the counterpart of R's vignette, with R's data, settings and seeds; `doc/check_vignette.py` runs it and compares its numbers
+  with R's.

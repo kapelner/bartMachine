@@ -1,0 +1,15 @@
+function model = fitCompetingRisks(X, time, event, varargin)
+%bartmachine.fitCompetingRisks Competing risks (R: bart_machine_competing_risks).
+%   model = bartmachine.fitCompetingRisks(X, time, event) is as bartmachine.fitSurvival, with event 0 for censored and 1, ..., C for the type of event
+%   (each must occur, C at least 2): a model per type. It returns a bartmachine.WrapperModel of kind 'competing_risks'. Options as fitSurvival.
+%
+%   See also bartmachine.fitSurvival, bartmachine.WrapperModel.
+own = struct('NumTimePoints', [], 'Coverage', [], 'AddedWeights', []);
+[columns, engine, call] = bartmachine.internal.wrapperProblem(X, varargin, own, {'time'});
+w = bartmachine.internal.wrapperOptions(call, struct('NumTimePoints', 'num_time_points', 'Coverage', 'coverage', 'AddedWeights', 'added_weights'));
+event = double(event(:));
+if max([0; event]) < 2
+    bartmachine.internal.fail('competing risks need at least two types of event (codes 1 and 2): for one, use bartmachine.fitSurvival');
+end
+model = bartmachine.WrapperModel(bartmachine.internal.bartmex('wfit_events', columns, double(time(:)), event, engine, w));
+end

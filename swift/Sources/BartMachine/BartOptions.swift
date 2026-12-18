@@ -1,0 +1,262 @@
+import CBart
+import Foundation
+
+/// The settings of a model. The defaults are the engine's. The names are those of R's `bartMachine()`, whose help says more about each. The
+/// engine checks them when a model is built.
+///
+/// ```swift
+/// var options = BartOptions()
+/// options.numTrees = 100
+/// options.numChains = 4
+/// options.seed = 1
+/// ```
+public struct BartOptions: Sendable {
+    /// From what the rough estimate of the error variance is computed, on which its prior is based.
+    public enum VarianceEstimate: Int32, Sendable {
+        /// The residuals of a linear regression.
+        case ols = 0
+        /// The variance of the response.
+        case variance = 1
+    }
+
+    /// The number of trees.
+    public var numTrees: Int
+    /// The number of iterations of each chain that are thrown away at its start.
+    public var numBurnIn: Int
+    /// The number of draws from the posterior distribution, over all chains.
+    public var numSamples: Int
+    /// The number of independent Markov chains; 0 for one per thread. Set it for results that do not depend on the number of threads.
+    public var numChains: Int
+    /// Every how many iterations after the burn-in a draw is kept.
+    public var thin: Int
+    /// Makes the results reproducible, together with ``numChains``. `nil`: random.
+    public var seed: Int32?
+    /// The probability that the root of a tree is split, in the prior.
+    public var alpha: Double
+    /// How fast that probability falls with depth d: alpha (1 + d)^-beta.
+    public var beta: Double
+    /// How strongly the values of the leaves are shrunk; larger is more.
+    public var k: Double
+    /// The quantile of the prior of the error variance at which its rough estimate lies. Regression only.
+    public var q: Double
+    /// The degrees of freedom of the prior of the error variance. Regression only.
+    public var nu: Double
+    /// The relative probabilities that the sampler proposes to grow, prune and change a tree.
+    public var mhProbSteps: (grow: Double, prune: Double, change: Double)
+    /// The number of evenly spaced split values of each predictor; 0 for the values in the data.
+    public var numCuts: Int
+    /// Whether the chains start from trees drawn from the prior instead of from stumps.
+    public var dispersedStarts: Bool
+    /// Whether the change step may pick any split, not only those above two leaves.
+    public var changeAnyNode: Bool
+    /// Whether the shrinkage that ``k`` sets is sampled too; `k` is then its start. `nil` (the engine's default): for classification only.
+    public var sampleK: Bool?
+    /// Whether the probabilities that predictors are chosen have a sparse prior (Linero 2018): for many predictors of which few matter.
+    public var sparse: Bool
+    /// How many of the first burn-in iterations grow every tree anew from its root, which helps with many predictors or strong signals.
+    public var numWarmStart: Int
+    /// With a number such as 30, a factor with more than two levels becomes that many numeric features, each with its levels in a random order,
+    /// instead of an indicator per level. Helps when there are many levels. 0: indicators.
+    public var factorOrders: Int
+    /// Whether the data may have missing values, which then are sent left or right by each split. Otherwise they are an error.
+    public var useMissingData: Bool
+    /// Whether indicators of missing values become features as well. Needs ``useMissingData``.
+    public var missingIndicators: Bool
+    /// From what the rough estimate of the error variance is computed. Regression only.
+    public var varianceEstimate: VarianceEstimate
+    /// The rough estimate of the error variance, on the scale of the response squared. `nil`: it is computed. Regression only.
+    public var sigSqEst: Double?
+    /// How often the columns of the data are tried for splits, relative to each other: a positive weight per column, in their order. The features
+    /// of a factor share its weight. `nil`: equal weights.
+    public var covPriorVec: [Double]?
+    /// Groups of names of columns: columns interact only within groups. A column may be in several. Empty: no constraints.
+    public var interactionConstraints: [[String]] = []
+
+    /// The engine's defaults.
+    public init() {
+        var o = bart_options()
+        bart_options_default(&o, MemoryLayout<bart_options>.size)
+        numTrees = Int(o.num_trees)
+        numBurnIn = Int(o.num_burn_in)
+        numSamples = Int(o.num_samples)
+        numChains = Int(o.num_chains)
+        thin = Int(o.thin)
+        seed = o.has_seed != 0 ? o.seed : nil
+        alpha = o.alpha
+        beta = o.beta
+        k = o.k
+        q = o.q
+        nu = o.nu
+        mhProbSteps = (o.mh_prob_steps.0, o.mh_prob_steps.1, o.mh_prob_steps.2)
+        numCuts = Int(o.num_cuts)
+        dispersedStarts = o.dispersed_starts != 0
+        changeAnyNode = o.change_any_node != 0
+        sampleK = o.sample_k < 0 ? nil : o.sample_k != 0
+        sparse = o.sparse != 0
+        numWarmStart = Int(o.num_warm_start)
+        factorOrders = Int(o.factor_orders)
+        useMissingData = o.use_missing_data != 0
+        missingIndicators = o.missing_indicators != 0
+        varianceEstimate = VarianceEstimate(rawValue: o.s_sq_y) ?? .ols
+        sigSqEst = o.sig_sq_est.isNaN ? nil : o.sig_sq_est
+        covPriorVec = nil
+    }
+
+    private static func int32(_ value: Int, _ name: String) throws -> Int32 {
+        guard let converted = Int32(exactly: value) else { throw BartError.invalidArgument("\(name) is too large") }
+        return converted
+    }
+
+    /// Makes the struct for a call about these data.
+    /// `added`: the columns that a model built on the fits adds after those of the data, which interaction groups may name.
+    func withCOptions<R>(for data: DataTable, classification: Bool, added: [String] = [], _ body: (UnsafePointer<bart_options>) throws -> R) throws -> R {
+        var o = bart_options()
+        bart_options_default(&o, MemoryLayout<bart_options>.size)
+        o.classification = classification ? 1 : 0
+        o.num_trees = try Self.int32(numTrees, "numTrees")
+        o.num_burn_in = try Self.int32(numBurnIn, "numBurnIn")
+        o.num_samples = try Self.int32(numSamples, "numSamples")
+        o.num_chains = try Self.int32(numChains, "numChains")
+        o.thin = try Self.int32(thin, "thin")
+        o.has_seed = seed == nil ? 0 : 1
+        o.seed = seed ?? 0
+        o.alpha = alpha
+        o.beta = beta
+        o.k = k
+        o.q = q
+        o.nu = nu
+        o.mh_prob_steps = (mhProbSteps.grow, mhProbSteps.prune, mhProbSteps.change)
+        o.num_cuts = try Self.int32(numCuts, "numCuts")
+        o.dispersed_starts = dispersedStarts ? 1 : 0
+        o.change_any_node = changeAnyNode ? 1 : 0
+        o.sample_k = sampleK.map { $0 ? 1 : 0 } ?? -1
+        o.sparse = sparse ? 1 : 0
+        o.num_warm_start = try Self.int32(numWarmStart, "numWarmStart")
+        o.factor_orders = try Self.int32(factorOrders, "factorOrders")
+        o.use_missing_data = useMissingData ? 1 : 0
+        o.missing_indicators = missingIndicators ? 1 : 0
+        o.s_sq_y = varianceEstimate.rawValue
+        o.sig_sq_est = sigSqEst ?? .nan
+        if let weights = covPriorVec, weights.count != data.names.count {
+            throw BartError.invalidArgument("covPriorVec has \(weights.count) weights, the data \(data.names.count) columns")
+        }
+        var starts: [Int32] = [0]
+        var members: [Int32] = []
+        for group in interactionConstraints {
+            members += try group.map { name in
+                if !data.names.contains(name), let at = added.firstIndex(of: name) {
+                    return Int32(data.names.count + at)
+                }
+                return try data.index(of: name)
+            }
+            starts.append(Int32(members.count))
+        }
+        members.append(0) // never empty, so that there is an address
+        let weights = covPriorVec ?? [0]
+        let hasWeights = covPriorVec != nil
+        let numGroups = Int32(interactionConstraints.count)
+        return try weights.withUnsafeBufferPointer { w in
+            try starts.withUnsafeBufferPointer { s in
+                try members.withUnsafeBufferPointer { m in
+                    o.cov_prior_vec = hasWeights ? w.baseAddress : nil
+                    o.num_interaction_groups = numGroups
+                    o.interaction_group_starts = numGroups > 0 ? s.baseAddress : nil
+                    o.interaction_columns = numGroups > 0 ? m.baseAddress : nil
+                    return try withUnsafePointer(to: &o, body)
+                }
+            }
+        }
+    }
+}
+
+/// A flag that stops the calls it is given to, from any thread or task: `request()` makes them throw ``BartError/interrupted(_:)`` within
+/// about 0.1 seconds. It stays raised until ``reset()``.
+public final class StopFlag: @unchecked Sendable {
+    let pointer: OpaquePointer
+    private let lock = NSLock()
+    private var requested = false
+
+    /// A flag that is not raised.
+    public init() {
+        guard let stop = bart_stop_new() else { fatalError("out of memory") }
+        pointer = stop
+    }
+
+    deinit {
+        bart_stop_free(pointer)
+    }
+
+    /// Stops the calls that have this flag.
+    public func request() {
+        lock.lock()
+        requested = true
+        lock.unlock()
+        bart_stop_request(pointer)
+    }
+
+    /// Lowers the flag, for further calls.
+    public func reset() {
+        lock.lock()
+        requested = false
+        lock.unlock()
+        bart_stop_reset(pointer)
+    }
+
+    /// Whether the flag is raised.
+    public var isRequested: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return requested
+    }
+}
+
+/// How a call runs. Nothing here changes a result, as long as ``BartOptions/numChains`` is set.
+public struct RunOptions {
+    /// The most threads the engine uses. (An engine that was compiled with the package uses one; see the README.)
+    public var threads: Int
+    /// Is told the share of the work that is done, on the thread of the call, and returns whether to go on.
+    public var progress: ((Double) -> Bool)?
+    /// Stops the call from elsewhere.
+    public var stop: StopFlag?
+
+    /// - Parameters:
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    ///   - progress: is told the share of the work that is done and returns whether to go on
+    ///   - stop: stops the call from elsewhere
+    public init(threads: Int? = nil, progress: ((Double) -> Bool)? = nil, stop: StopFlag? = nil) {
+        self.threads = threads ?? ProcessInfo.processInfo.activeProcessorCount
+        self.progress = progress
+        self.stop = stop
+    }
+
+    private final class Box {
+        let call: (Double) -> Bool
+        init(_ call: @escaping (Double) -> Bool) { self.call = call }
+    }
+
+    func threadCount() throws -> Int32 {
+        guard threads >= 1, let count = Int32(exactly: threads) else {
+            throw BartError.invalidArgument("the number of threads must be at least 1")
+        }
+        return count
+    }
+
+    /// Makes a call with the flag set for this thread and the progress function as C wants it. Swift functions cannot throw into C, so nothing
+    /// can leave the progress function but its answer.
+    func run(_ body: (bart_progress?, UnsafeMutableRawPointer?) throws -> Void) throws {
+        if let stop {
+            bart_set_stop(stop.pointer)
+        }
+        defer {
+            if stop != nil {
+                bart_set_stop(nil)
+            }
+        }
+        guard let progress else { return try body(nil, nil) }
+        let box = Unmanaged.passRetained(Box(progress))
+        defer { box.release() }
+        try body({ share, user in
+            Unmanaged<Box>.fromOpaque(user!).takeUnretainedValue().call(share) ? 0 : 1
+        }, box.toOpaque())
+    }
+}

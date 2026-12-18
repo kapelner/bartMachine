@@ -15,7 +15,7 @@ test_that("the searches stay in the ranges, keep every trial, and refit the best
   for (classes in c(FALSE, TRUE)) {
     d <- search_data(classes = classes)
     for (search in SEARCHES) {
-      m <- quick_cv(d, search = search, search_budget = 6)
+      m <- quick_cv(d, search = search, search_budget = 6, sample_k = FALSE) #a fixed k, so that classification searches k too
       trials <- m$cv_trials
       expect_s3_class(trials, "data.frame")
       expect_named(trials, c("k", "nu", "q", "alpha", "num_trees", "share", "oos_error", "round"))
@@ -117,10 +117,11 @@ test_that("share_models = FALSE builds models for every setting, as k_fold_cv do
   y <- 3 * X$a + rnorm(60, sd = 0.4)
   folds <- rep(1:3, 20)
   pairs <- list(c(3, 0.9), c(10, 0.75))
-  cv <- function(...) bartMachineCV(X, y, num_trees_cvs = 10, k_cvs = 2, nu_q_cvs = pairs, folds_vec = folds, num_burn_in = 50, num_samples = 200, seed = 6, verbose = FALSE, ...)
+  #fixed split weights: with these draws of sigma^2 the reweighting is used (with sparse = TRUE its weights are too uneven here)
+  cv <- function(...) bartMachineCV(X, y, num_trees_cvs = 10, k_cvs = 2, nu_q_cvs = pairs, folds_vec = folds, num_burn_in = 50, num_samples = 200, seed = 6, verbose = FALSE, sparse = FALSE, ...)
   apart <- cv(share_models = FALSE)$cv_stats
   for (pair in pairs) {
-    own <- k_fold_cv(X, y, folds_vec = folds, num_trees = 10, k = 2, nu = pair[1], q = pair[2], num_burn_in = 50, num_samples = 200, seed = 6, verbose = FALSE)$rmse
+    own <- k_fold_cv(X, y, folds_vec = folds, num_trees = 10, k = 2, nu = pair[1], q = pair[2], num_burn_in = 50, num_samples = 200, seed = 6, verbose = FALSE, sparse = FALSE)$rmse
     expect_equal(apart[apart[, "nu"] == pair[1], "oos_error"], own, ignore_attr = TRUE)
   }
   shared <- cv()$cv_stats

@@ -1,0 +1,81 @@
+*! version 0.1.0-beta  18dec2026  bartMachine for Stata: a two-part (hurdle) model
+*! NOT YET RUN IN STATA (the maintainer has no licence): this file was written with care but never executed.
+*! Please report what fails: https://github.com/kapelner/bartMachine/issues
+program define bartmachine_hurdle, eclass
+    version 16
+    * Everything after the comma is parsed in Python (bartmachine_stata.py), where the parsing is tested
+    syntax anything(name=spec id="varlist") [if] [in] [, *]
+    gettoken depvar rest : spec
+    unab depvar : `depvar', max(1)
+    confirm numeric variable `depvar'
+    local secondvar
+    * The covariates: a variable or i.variable (a factor); string variables are factors
+    local indepvars
+    local factorvars
+    while `"`rest'"' != "" {
+        gettoken term rest : rest
+        local isfactor 0
+        if substr(`"`term'"', 1, 2) == "i." {
+            local term = substr(`"`term'"', 3, .)
+            local isfactor 1
+        }
+        unab vars : `term'
+        foreach v of local vars {
+            capture confirm string variable `v'
+            if `isfactor' | !_rc {
+                local factorvars `factorvars' `v'
+            }
+            local indepvars `indepvars' `v'
+        }
+    }
+    local indepvars : list uniq indepvars
+    local factorvars : list uniq factorvars
+    marksample touse, novarlist
+    markout `touse' `depvar' `secondvar'
+
+    local bm_depvar `depvar'
+    local bm_secondvar `secondvar'
+    local bm_indepvars `indepvars'
+    local bm_factorvars `factorvars'
+    local bm_touse `touse'
+    local bm_options `"`options'"'
+    local bm_clevel = c(level)
+    tempname bm_m_results
+    * The work is done by bartmachine_stata.py, which was installed beside this file: its folder is put on the Python
+    * path (sys.path), and its function sets the local macro bm_rc and the other bm_ macros used below. (Never run in Stata.)
+    local bm_rc 198
+    quietly findfile bartmachine_stata.py
+    local bm_pyfile `"`r(fn)'"'
+    python: import sys, os, sfi
+    python: sys.path.insert(0, os.path.dirname(os.path.abspath(sfi.Macro.getLocal("bm_pyfile"))))
+    python: import bartmachine_stata
+    python: bartmachine_stata.run("hurdle")
+    if "`bm_rc'" != "0" {
+        exit `bm_rc'
+    }
+
+    ereturn post, esample(`touse') obs(`bm_n')
+    ereturn scalar num_trees = `bm_num_trees'
+    ereturn scalar num_samples = `bm_num_samples'
+    ereturn scalar level = `bm_level'
+    ereturn scalar usemissing = `bm_usemissing'
+    ereturn scalar num_flagged = `bm_num_flagged'
+    ereturn scalar num_treated = `bm_num_treated'
+    ereturn matrix counts = `bm_m_results'
+    ereturn local kind "`bm_kind'"
+    ereturn local roles "`bm_roles'"
+    ereturn local engine_version "`bm_engine'"
+    ereturn local factorvars "`bm_factorvars_out'"
+    ereturn local indepvars "`bm_indepvars_out'"
+    ereturn local secondvar "`bm_secondvar_out'"
+    ereturn local depvar "`bm_depvar_out'"
+    ereturn local model_name "`bm_name'"
+    ereturn local title "BART: a two-part (hurdle) model"
+    ereturn local predict "bartmachine_p"
+    ereturn local cmdline `"bartmachine_hurdle `0'"'
+    ereturn local cmd "bartmachine_hurdle"
+    display ""
+    display as text "BART: a two-part (hurdle) model (`bm_kind')" _col(58) "Number of obs = " as result %8.0f e(N)
+    display as text "Forests: " as result "`bm_roles'" as text "   trees = " as result e(num_trees) as text "   draws = " as result e(num_samples)
+    display as text "Model " as result "`bm_name'" as text " is in memory; see {help bartmachine_hurdle} for predict."
+end

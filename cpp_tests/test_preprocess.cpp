@@ -68,6 +68,15 @@ TEST_CASE("options") {
   CHECK(s.settings.prob_grow == Catch::Approx(2.5 / 9));
   CHECK(s.settings.chisq_quantile == Catch::Approx(0.584374374155184));
   CHECK(s.settings.cov_split_prior == std::vector<double>{1, 1, 0.5, 0.5});
+  // since 2.3.0 the sparse prior is on by default, and k is drawn for classification only
+  CHECK(s.settings.sparse);
+  CHECK(!s.settings.sample_k);
+  CHECK(bart::model_spec(o, m, true, 1).settings.sample_k);
+  o.sample_k = 0;
+  CHECK(!bart::model_spec(o, m, true, 1).settings.sample_k);
+  o.sample_k = 1;
+  CHECK(bart::model_spec(o, m, false, 1).settings.sample_k);
+  o.sample_k = -1;
   // constraints are on columns of the data: a factor brings all its dummies
   o.interaction_constraints = {{0, 2}, {1}};
   CHECK(bart::model_spec(o, m, false, 1).settings.interaction_groups == std::vector<std::vector<int>>{{2, 3, 1}, {0}});
@@ -87,4 +96,5 @@ TEST_CASE("options") {
   bad([](bart::Options& x) { x.step_weights = {1, 1}; });
   bad([](bart::Options& x) { x.predictor_weights = {1, 1}; });
   bad([](bart::Options& x) { x.thin = 0; });
+  bad([](bart::Options& x) { x.sample_k = 2; });
 }

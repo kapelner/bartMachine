@@ -1,0 +1,564 @@
+# bartMachine for Java: a guide
+
+Every block of Java code in this guide is run by `docs/run_guide.py`, and the block of text after it is what it printed (with Java 25 on
+Linux x86-64; see [TESTED.md](../TESTED.md)). The blocks are parts of one program, in this order.
+
+## What BART is
+
+Bayesian Additive Regression Trees (Chipman, George and McCulloch 2010) model a response as a sum of many small regression trees plus
+noise. A prior keeps every tree weak, so that no single tree explains much, and the trees are fitted together by Markov chain Monte Carlo.
+What comes out is not one fit but draws from the posterior distribution of the sum of trees: their average is the prediction, and their
+spread says how sure the model is. BART finds nonlinear effects and interactions by itself, needs little tuning, and for classification
+models the probability of a class with a probit link. bartMachine (Kapelner and Bleich 2016) is an implementation with missing values handled
+inside the trees, variable selection and tests of the predictors. Its engine is written in C++; this package calls it.
+
+## Installing
+
+Java 22 or later. With Maven:
+
+```xml
+<dependency>
+  <groupId>io.github.kapelner</groupId>
+  <artifactId>bartmachine</artifactId>
+  <version>0.1.0</version>
+</dependency>
+```
+
+The jar holds the engine for Linux, macOS and Windows and unpacks the right one when it is first used. Start Java with
+`--enable-native-access=ALL-UNNAMED` (with the jar on the module path: `--enable-native-access=io.github.kapelner.bartmachine`), since the
+engine is native code. To use an engine that you compiled yourself, set the environment variable `BARTMACHINE_LIBRARY` to its file.
+
+```java
+System.out.println("engine " + Bart.engineVersion());
+```
+
+```text
+engine 2.2.0
+```
+
+## A regression
+
+The data of this guide are simulated (Friedman 1991): ten predictors between 0 and 1, of which five matter, and noise with standard
+deviation 1.
+
+```java
+Random random = new Random(1);
+int n = 300, p = 10;
+double[][] columns = new double[p][n];
+double[] y = new double[n];
+for (int i = 0; i < n; i++) {
+    for (int j = 0; j < p; j++) {
+        columns[j][i] = random.nextDouble();
+    }
+    y[i] = 10 * Math.sin(Math.PI * columns[0][i] * columns[1][i]) + 20 * Math.pow(columns[2][i] - 0.5, 2) + 10 * columns[3][i]
+            + 5 * columns[4][i] + random.nextGaussian();
+}
+// the first 200 rows to build the model, the last 100 to try it
+DataTable.Builder training = DataTable.builder(), heldOut = DataTable.builder();
+for (int j = 0; j < p; j++) {
+    training.numbers("x" + (j + 1), Arrays.copyOfRange(columns[j], 0, 200));
+    heldOut.numbers("x" + (j + 1), Arrays.copyOfRange(columns[j], 200, n));
+}
+DataTable x = training.build(), xNew = heldOut.build();
+double[] yTrain = Arrays.copyOfRange(y, 0, 200), yNew = Arrays.copyOfRange(y, 200, n);
+System.out.println(x);
+```
+
+```text
+DataTable[200 rows, columns [x1, x2, x3, x4, x5, x6, x7, x8, x9, x10]]
+```
+
+A model needs the data, the response and its settings. The defaults of the settings are the engine's; here only the number of chains and a
+seed are set, which make the result the same on every machine and for any number of threads.
+
+```java
+BartOptions options = BartOptions.builder().numChains(4).seed(1).build();
+BartModel model = BartModel.fit(x, Response.numeric(yTrain), options);
+System.out.println(model);
+
+double[] predicted = model.predict(xNew);
+double squares = 0;
+for (int i = 0; i < yNew.length; i++) {
+    squares += Math.pow(predicted[i] - yNew[i], 2);
+}
+System.out.printf("RMSE on the held-out rows: %.3f%n", Math.sqrt(squares / yNew.length));
+```
+
+```text
+BartModel[regression, 50 trees, 1000 draws, 10 features]
+RMSE on the held-out rows: 1.401
+```
+
+`predict` gives the posterior mean. Two kinds of intervals come with it. A credible interval is for the expected response at a row, and says
+how well the model knows it. A prediction interval is for a new response, with its noise, so it is wider.
+
+```java
+Intervals credible = model.credibleIntervals(xNew, 0.95);
+Intervals prediction = model.predictionIntervals(xNew, 0.95);
+int covered = 0;
+for (int i = 0; i < yNew.length; i++) {
+    covered += prediction.lower()[i] <= yNew[i] && yNew[i] <= prediction.upper()[i] ? 1 : 0;
+}
+System.out.printf("first held-out row: predicted %.2f, credible [%.2f, %.2f], prediction [%.2f, %.2f], observed %.2f%n", predicted[0],
+        credible.lower()[0], credible.upper()[0], prediction.lower()[0], prediction.upper()[0], yNew[0]);
+System.out.println(covered + " of 100 prediction intervals hold the observed response");
+```
+
+```text
+first held-out row: predicted 7.29, credible [5.16, 9.94], prediction [4.52, 10.33], observed 10.08
+95 of 100 prediction intervals hold the observed response
+```
+
+All draws are there too, a row per row of the data and a column per draw, and the draws of the error variance:
+
+```java
+Matrix draws = model.posterior(xNew);
+System.out.println(draws + ", the first draws of the first row: "
+        + Arrays.stream(draws.row(0)).limit(3).mapToObj(v -> String.format("%.3f", v)).collect(Collectors.joining(", ")));
+System.out.printf("posterior mean of sigma: %.3f (the data were made with 1)%n",
+        Arrays.stream(model.sigsqs()).map(Math::sqrt).average().getAsDouble());
+```
+
+```text
+Matrix[100 x 1000], the first draws of the first row: 7.530, 6.871, 6.671
+posterior mean of sigma: 0.857 (the data were made with 1)
+```
+
+### Did the chains converge?
+
+`convergence()` compares the chains. R-hat near 1 (below 1.01, or 1.05 for a rough look) says that they agree; the effective sample sizes
+say how many independent draws the correlated ones are worth.
+
+```java
+Convergence c = model.convergence();
+System.out.printf("R-hat %.3f, effective sample size %.0f (bulk) and %.0f (tail) of %d draws%n", c.rhat(), c.essBulk(), c.essTail(),
+        model.numDraws());
+```
+
+```text
+R-hat 1.263, effective sample size 12 (bulk) and 52 (tail) of 1000 draws
+```
+
+These numbers are poor, and that is worth knowing: with 200 rows and the default burn-in of 250 iterations, the chains of sigma^2 have not
+settled, and the four chains disagree. BART chains mix slowly. A longer burn-in (`numBurnIn`) and keeping only every tenth draw (`thin`) help
+somewhat here, but R-hat is still above 1.05, and the predictions change by about as much as the noise:
+
+```java
+BartOptions longer = options.toBuilder().numBurnIn(2000).thin(10).build();
+try (BartModel settled = BartModel.fit(x, Response.numeric(yTrain), longer)) {
+    Convergence s = settled.convergence();
+    double[] again = settled.predict(xNew);
+    double difference = 0;
+    for (int i = 0; i < again.length; i++) {
+        difference = Math.max(difference, Math.abs(again[i] - predicted[i]));
+    }
+    System.out.printf("burn-in 2000, every 10th draw: R-hat %.3f, effective sample size %.0f (bulk) and %.0f (tail)%n", s.rhat(), s.essBulk(),
+            s.essTail());
+    System.out.printf("largest change of a prediction: %.2f%n", difference);
+}
+```
+
+```text
+burn-in 2000, every 10th draw: R-hat 1.242, effective sample size 13 (bulk) and 73 (tail)
+largest change of a prediction: 1.64
+```
+
+On data like these the level of sigma^2 also keeps falling as the chains run longer (to about half its true value after 5000 iterations), in
+R's bartMachine just the same: it is the sampler's behaviour, not this package's. So check the diagnostics before you rely on intervals. The section "Length of the burn-in" of
+the help of R's `bartMachine()` has more about this.
+
+## Classification
+
+A response with two classes makes a classification model. Its predictions are the probability of the second class in sorted order, or of
+the one that `Response.classes(values, positive)` names.
+
+```java
+String[] label = new String[200];
+for (int i = 0; i < 200; i++) {
+    label[i] = yTrain[i] > 14 ? "high" : "low";
+}
+Response classes = Response.classes(label, "high");
+BartModel classifier = BartModel.fit(x, classes, options);
+double[] probability = classifier.predict(xNew);
+String[] predictedClass = classifier.classify(xNew, 0.5);
+int right = 0;
+for (int i = 0; i < 100; i++) {
+    right += predictedClass[i].equals(yNew[i] > 14 ? "high" : "low") ? 1 : 0;
+}
+System.out.println(classifier.classLabels());
+System.out.printf("P(high) of the first held-out row: %.3f; %d of 100 held-out rows are classified rightly%n", probability[0], right);
+```
+
+```text
+ClassLabels[negative=low, positive=high]
+P(high) of the first held-out row: 0.028; 89 of 100 held-out rows are classified rightly
+```
+
+## Missing values
+
+`NaN` in numbers and `null` in factors are missing values. With `useMissingData`, a split sends them to the side that fits better, so rows
+with missing values are used as they are and can be predicted (Kapelner and Bleich 2015). `missingIndicators` adds a feature per column
+that says whether the value is missing, for when that carries information itself. Without `useMissingData`, missing values are an error.
+
+```java
+double[] x1WithHoles = Arrays.copyOfRange(columns[0], 0, 200);
+String[] region = new String[200];
+for (int i = 0; i < 200; i++) {
+    region[i] = i % 17 == 0 ? null : List.of("north", "south", "west").get(i % 3);
+    if (i % 10 == 0) {
+        x1WithHoles[i] = Double.NaN;
+    }
+}
+DataTable.Builder holes = DataTable.builder().numbers("x1", x1WithHoles).factor("region", region);
+for (int j = 1; j < 5; j++) {
+    holes.numbers("x" + (j + 1), Arrays.copyOfRange(columns[j], 0, 200));
+}
+DataTable xHoles = holes.build();
+try {
+    BartModel.fit(xHoles, Response.numeric(yTrain), options);
+} catch (IllegalArgumentException e) {
+    System.out.println("refused: " + e.getMessage());
+}
+BartOptions withMissing = options.toBuilder().useMissingData(true).missingIndicators(true).build();
+try (BartModel m = BartModel.fit(xHoles, Response.numeric(yTrain), withMissing)) {
+    System.out.println(m.featureNames());
+    DataTable one = DataTable.builder().numbers("x1", new double[] {Double.NaN}).factor("region", new String[] {null})
+            .numbers("x2", new double[] {0.5}).numbers("x3", new double[] {0.5}).numbers("x4", new double[] {0.5})
+            .numbers("x5", new double[] {0.5}).build();
+    System.out.printf("a row without x1 and region: %.3f%n", m.predict(one)[0]);
+}
+```
+
+```text
+refused: the data have missing values: set use_missing_data
+[x1, x2, x3, x4, x5, region_north, region_south, region_west, M_x1, M_region_north, M_region_south, M_region_west]
+a row without x1 and region: 14.747
+```
+
+A factor becomes an indicator per level (`region_north`, ...). Levels are sorted by the bytes of their UTF-8 text, as in every language of
+bartMachine. A level in new data that the training data did not have is none of the known levels; that is not the same as a missing value.
+
+## Which predictors matter
+
+The inclusion proportions are the shares of the predictors among all splits of the model:
+
+```java
+double[] share = model.inclusionProportions();
+for (int j = 0; j < p; j++) {
+    System.out.printf("%-4s %.3f%n", model.featureNames().get(j), share[j]);
+}
+```
+
+```text
+x1   0.295
+x2   0.267
+x3   0.135
+x4   0.167
+x5   0.116
+x6   0.003
+x7   0.002
+x8   0.003
+x9   0.003
+x10  0.008
+```
+
+They vary from model to model. `Bart.variableImportance` builds several models and gives the shares of each, and `Bart.selectVariables` asks
+which shares are larger than they would be if the response had nothing to do with the predictors, by building models of a permuted response
+(Bleich et al. 2014). Its three rules differ in how strict they are. R's defaults are 10 models to average, 100 permutations and 20 trees;
+the numbers here are smaller to keep the guide fast.
+
+```java
+RunOptions run = RunOptions.defaults();
+VariableSelection selection = Bart.selectVariables(x, Response.numeric(yTrain), options, new SelectionOptions(5, 40, 20, 0.05), run);
+System.out.println("local:      " + selection.local());
+System.out.println("global SE:  " + selection.globalSe());
+System.out.println("global max: " + selection.globalMax());
+```
+
+```text
+local:      []
+global SE:  []
+global max: []
+```
+
+`Bart.permutationTest` tests whether a group of columns helps to predict the response at all, by comparing the fit of the model with the fits
+of models in which the rows of these columns are permuted:
+
+```java
+PermutationTest useless = Bart.permutationTest(x, Response.numeric(yTrain), options, List.of("x6", "x7", "x8", "x9", "x10"), 20, run);
+PermutationTest useful = Bart.permutationTest(x, Response.numeric(yTrain), options, List.of("x4"), 20, run);
+System.out.printf("x6 to x10: p = %.3f; x4: p = %.3f (the smallest possible with 20 permutations is %.3f)%n", useless.pValue(),
+        useful.pValue(), 1.0 / 21);
+```
+
+```text
+x6 to x10: p = 0.714; x4: p = 0.048 (the smallest possible with 20 permutations is 0.048)
+```
+
+## Cross-validation
+
+`Bart.crossValidate` predicts every row by models that did not see it, for every combination of the values of a grid, and gives the error
+of each. Build the final model with the best settings.
+
+```java
+Grid grid = Grid.builder().k(2, 3, 5).numTrees(20, 50).build();
+CrossValidation cv = Bart.crossValidate(x, Response.numeric(yTrain), options, grid, 5, run);
+for (int g = 0; g < grid.size(); g++) {
+    BartOptions at = grid.at(g, options);
+    System.out.printf("k = %.0f, %2d trees: RMSE %.3f%s%n", at.k(), at.numTrees(), cv.errors()[g], g == cv.best() ? "  <- best" : "");
+}
+try (BartModel best = BartModel.fit(x, Response.numeric(yTrain), grid.at(cv.best(), options))) {
+    System.out.println(best);
+}
+```
+
+```text
+k = 2, 20 trees: RMSE 1.524
+k = 2, 50 trees: RMSE 1.527
+k = 3, 20 trees: RMSE 1.614
+k = 3, 50 trees: RMSE 1.408  <- best
+k = 5, 20 trees: RMSE 1.567
+k = 5, 50 trees: RMSE 1.440
+BartModel[regression, 50 trees, 1000 draws, 10 features]
+```
+
+## Partial dependence
+
+How does the prediction depend on one predictor, averaged over the others? `partialDependence` sets the feature to each of some values in
+all rows and averages the predictions, once per posterior draw, so the curve comes with its uncertainty. x3 enters the simulated response as
+`20 (x3 - 0.5)^2`, a parabola with its lowest point at 0.5:
+
+```java
+double[] values = {0.1, 0.3, 0.5, 0.7, 0.9};
+Matrix dependence = model.partialDependence(x, "x3", values);
+double[] curve = dependence.rowMeans();
+for (int v = 0; v < values.length; v++) {
+    System.out.printf("x3 = %.1f: %.2f%n", values[v], curve[v]);
+}
+```
+
+```text
+x3 = 0.1: 15.72
+x3 = 0.3: 13.67
+x3 = 0.5: 13.03
+x3 = 0.7: 13.37
+x3 = 0.9: 16.52
+```
+
+## Plots
+
+The plots of the R package are drawn by the engine: `Plots` makes a `Figure`, which becomes a PNG file, a `BufferedImage` of any size, or a
+description in JSON for programs that draw themselves.
+
+```java
+Path folder = Files.createTempDirectory("bartmachine-guide");
+try (Figure fit = Plots.yVsYhat(model, x, yTrain, Plots.IntervalKind.PREDICTION, 0.95);
+        Figure curveFigure = Plots.partialDependence(values, dependence, 0.95, "x3", false);
+        Figure trace = Plots.sigsqs(model);
+        Figure rules = Plots.variableSelection(selection, 0)) {
+    fit.savePng(folder.resolve("fit.png"), 800, 600);
+    curveFigure.savePng(folder.resolve("x3.png"), 800, 600);
+    java.awt.image.BufferedImage image = trace.toBufferedImage(800, 600);
+    javax.imageio.ImageIO.write(image, "png", folder.resolve("sigsqs.png").toFile());
+    System.out.println(image.getWidth() + " x " + image.getHeight() + " pixels; the description of the selection plot has "
+            + (rules.json().split("\"layers\"", -1).length - 1) + " panels");
+}
+try (Stream<Path> files = Files.list(folder)) {
+    System.out.println(files.map(f -> f.getFileName().toString()).sorted().toList());
+}
+```
+
+```text
+800 x 600 pixels; the description of the selection plot has 2 panels
+[fit.png, sigsqs.png, x3.png]
+```
+
+`Plots` has the residual plots (`residuals`), the plots of the sampler (`sigsqs`, `acceptance`, `treeNumNodes`, `treeDepths`), `yVsYhat`,
+`sigsqHistogram`, `variableImportance`, `interactions`, `partialDependence`, `rmseByNumTrees`, `permutationTest` and `variableSelection`.
+
+## Saving a model, and sharing it with other languages
+
+`save` writes a file that the packages of bartMachine for every language read (Python, R through `bart_machine_import()`, C#, PHP, Swift,
+...), and that gives the same predictions there, to the last bit. The file holds the trees, not the training data. It does not hold the names
+of the classes of a classification model either: keep them, and give them to `withClassLabels` after loading. The record of the sampler,
+which `Plots.sigsqs` and `Plots.acceptance` draw, is not in the file. `save(file, 1)` and `toBytes(1)` write version 1 of the file, the
+layout of bartMachine 2.2, for programs that read only that; every version of the engine reads both.
+
+```java
+Path file = folder.resolve("model.bart");
+model.save(file);
+try (BartModel loaded = BartModel.load(file)) {
+    System.out.println(Files.size(file) + " bytes; the same predictions: " + Arrays.equals(loaded.predict(xNew), predicted));
+}
+byte[] bytes = classifier.toBytes();
+try (BartModel loaded = BartModel.fromBytes(bytes); BartModel named = loaded.withClassLabels(new ClassLabels("low", "high"))) {
+    System.out.println(loaded.classLabels() + " -> " + named.classify(xNew, 0.5)[0]);
+}
+```
+
+```text
+1297165 bytes; the same predictions: true
+null -> low
+```
+
+## The models built on the fits: causal effects, survival, recurrent events, hurdle
+
+`WrapperModel` holds the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`,
+`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`: `fitCausal`,
+`fitSurvival`, `fitCompetingRisks`, `fitRecurrent` and `fitHurdle`. Each takes the covariates as a `DataTable`, its responses, the
+`BartOptions` of its fits and a `WrapperOptions` (the propensity score, the overlap rule, the grid of times, the log scale of a hurdle
+model, ...; the defaults are the engine's). Results are `Results`: arrays of numbers by R's names, vectors as `double[]` and matrices as
+`Matrix`; `bart.h` lists every name. `summary()` is what R's `print()` and `$estimates` show; `fitResults()` what only fitting gives.
+
+A causal model of a treatment `z` that helps more when `w1` is large:
+
+```java
+int nc = 300;
+double[] w1 = new double[nc], w2 = new double[nc], z = new double[nc], outcome = new double[nc];
+Random causalRandom = new Random(2);
+for (int i = 0; i < nc; i++) {
+    w1[i] = causalRandom.nextDouble();
+    w2[i] = causalRandom.nextDouble();
+    z[i] = causalRandom.nextDouble() < 0.3 + 0.4 * w1[i] ? 1 : 0;
+    outcome[i] = 2 * w2[i] + z[i] * (1 + w1[i]) + 0.3 * causalRandom.nextGaussian();
+}
+DataTable w = DataTable.builder().numbers("w1", w1).numbers("w2", w2).build();
+BartOptions small = BartOptions.builder().numTrees(50).numChains(2).seed(7).build();
+WrapperModel causal = WrapperModel.fitCausal(w, z, outcome, small, WrapperOptions.defaults(), RunOptions.threads(2));
+System.out.println(causal);
+Matrix estimates = causal.summary().matrix("estimates"); // ATE, ATT, ATC by mean, sd, lower, upper
+for (int i = 0; i < 3; i++) {
+    System.out.printf("%s %.3f [%.3f, %.3f]%n", List.of("ATE", "ATT", "ATC").get(i), estimates.get(i, 0), estimates.get(i, 2),
+            estimates.get(i, 3));
+}
+DataTable two = DataTable.builder().numbers("w1", new double[] {0.1, 0.9}).numbers("w2", new double[] {0.5, 0.5}).build();
+Results effects = causal.causalEffects(two, null, 0.95, 2);
+System.out.printf("CATE at w1 = 0.1 and 0.9: %.3f %.3f%n", effects.get("cate_mean")[0], effects.get("cate_mean")[1]);
+```
+
+```text
+WrapperModel[causal, forests [outcome, propensity], 1000 draws, 2 features]
+ATE 1.558 [1.482, 1.632]
+ATT 1.631 [1.547, 1.713]
+ATC 1.481 [1.401, 1.558]
+CATE at w1 = 0.1 and 0.9: 1.222 2.045
+```
+
+A survival model on a grid of 10 times; `eventCurves` gives the curves, the restricted mean survival time and the median survival time
+(infinite where a curve stays above 1/2), and `hazardRatio` compares the hazards of two sets of rows:
+
+```java
+double[] time = new double[nc];
+int[] event = new int[nc];
+for (int i = 0; i < nc; i++) {
+    time[i] = -Math.log(causalRandom.nextDouble()) / Math.exp(w1[i]) + 0.01;
+    event[i] = causalRandom.nextDouble() < 0.7 ? 1 : 0;
+}
+try (WrapperModel survival = WrapperModel.fitSurvival(w, time, event, small, WrapperOptions.builder().numTimePoints(10).build(),
+        RunOptions.threads(2))) {
+    Results curves = survival.eventCurves(two, Double.NaN, 0.95, 2);
+    System.out.println(curves.names().size() + " results, such as " + curves.names().subList(0, 4));
+    Matrix s = curves.matrix("survival_mean"); // times x rows
+    System.out.printf("S(t) at the last of %d times: %.3f and %.3f; RMST %.3f and %.3f%n", s.rows(), s.get(s.rows() - 1, 0),
+            s.get(s.rows() - 1, 1), curves.get("rmst_mean")[0], curves.get("rmst_mean")[1]);
+    DataTable high = DataTable.builder().numbers("w1", new double[] {0.9}).numbers("w2", new double[] {0.5}).build();
+    DataTable low = DataTable.builder().numbers("w1", new double[] {0.1}).numbers("w2", new double[] {0.5}).build();
+    double[] ratio = survival.hazardRatio(high, low, 1, 0.95, 2).get("mean");
+    System.out.printf("hazard ratio of w1 = 0.9 to 0.1, over all times: %.3f%n", ratio[ratio.length - 1]);
+}
+```
+
+```text
+24 results, such as [times, survival_mean, survival_lower, survival_upper]
+S(t) at the last of 10 times: 0.183 and 0.050; RMST 1.774 and 0.886
+hazard ratio of w1 = 0.9 to 0.1, over all times: 1.714
+```
+
+`fitRecurrent` takes the event times of every subject as a `double[][]`, `fitCompetingRisks` event codes 1, 2, ... (0 for censoring), and
+`fitHurdle` a response with many zeros. These models are saved as version 3 of the model file, which R's `bart_machine_load()` and every
+other package read. `Bart.load` reads a file of any kind and returns a `SavedModel`: a `BartModel` or a `WrapperModel`.
+
+```java
+Path causalFile = folder.resolve("causal.bart");
+causal.save(causalFile);
+causal.close();
+switch (Bart.load(causalFile)) {
+    case BartModel plain -> System.out.println("a plain model");
+    case MulticlassModel multiclass -> System.out.println("a model of classes " + multiclass.classLabels());
+    case WrapperModel loaded -> {
+        System.out.println(loaded.kind().label() + ", forests " + loaded.roles() + ", fit results after loading: " + loaded.fitResults().names());
+        System.out.printf("CATE at w1 = 0.9 again: %.3f%n", loaded.causalEffects(two, null, 0.95, 2).get("cate_mean")[1]);
+        loaded.close();
+    }
+}
+```
+
+```text
+causal, forests [outcome, propensity], fit results after loading: []
+CATE at w1 = 0.9 again: 2.045
+```
+
+## Three or more classes
+
+A response of more than two classes makes a `MulticlassModel`, as a factor of more than two levels does in R's `bartMachine()`:
+`Bart.fit` makes one, and so does `MulticlassModel.fit`, which also takes a `MulticlassOptions` (the method: `PROBIT_INDEPENDENT`, R's
+default, `SEQUENTIAL` or `PROBIT`, and its settings). The file of such a model holds its class labels.
+
+```java
+String[] labels = new String[nc];
+for (int i = 0; i < nc; i++) {
+    double score = w1[i] + 0.5 * w2[i];
+    labels[i] = score < 0.5 ? "low" : score < 0.9 ? "mid" : "high";
+}
+try (SavedModel fitted = Bart.fit(w, Response.classes(labels), small, RunOptions.threads(2))) {
+    MulticlassModel multi = (MulticlassModel) fitted;
+    System.out.println(multi.method() + ", classes " + multi.classLabels());
+    Matrix probs = multi.probabilities(two, 2); // a row per row, a column per class
+    System.out.printf("P(high | w1 = 0.9) = %.3f; classes of the two rows: %s%n", probs.get(1, 0), String.join(", ", multi.classify(two, 2)));
+    System.out.printf("in-sample misclassified: %.3f%n", multi.fitResults().scalar("misclassified"));
+    multi.save(folder.resolve("multi.bart"));
+    System.out.println(((MulticlassModel) Bart.load(folder.resolve("multi.bart"))).classLabels());
+}
+```
+
+```text
+PROBIT_INDEPENDENT, classes [high, low, mid]
+P(high | w1 = 0.9) = 0.981; classes of the two rows: low, high
+in-sample misclassified: 0.047
+[high, low, mid]
+```
+
+## Speed, threads and memory
+
+- The chains run in parallel, at most one per thread, so `numChains` should be the number of threads you have. Every chain has its own
+  burn-in. `RunOptions.threads(n)` and the `numThreads` arguments limit the threads; the default is one per processor.
+- With `seed` and `numChains` set, the result does not depend on the number of threads. With `numChains` 0 (the default) there is one chain
+  per thread, so the result depends on the machine.
+- A model lives outside the Java heap. `close()` (or try-with-resources) frees it at once; otherwise the garbage collector does, late.
+- Interrupting the thread (`Thread.interrupt()`, `Future.cancel(true)`) stops any call within about 0.1 seconds with a
+  `BartInterruptedException`. A `Progress` function is told how far a call is, and can stop it too.
+
+```java
+try (BartModel one = BartModel.fit(x, Response.numeric(yTrain), options, RunOptions.threads(1));
+        BartModel four = BartModel.fit(x, Response.numeric(yTrain), options, RunOptions.threads(4))) {
+    System.out.println("1 and 4 threads give the same model: " + Arrays.equals(one.toBytes(), four.toBytes()));
+}
+model.close();
+classifier.close();
+```
+
+```text
+1 and 4 threads give the same model: true
+```
+
+## How to cite
+
+Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical
+Software*, 70(4), 1-40. doi:10.18637/jss.v070.i04
+
+- Chipman, H. A., George, E. I. and McCulloch, R. E. (2010). BART: Bayesian additive regression trees. *The Annals of Applied Statistics*,
+  4(1), 266-298.
+- Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of
+  Statistics*, 43(2), 224-239.
+- Bleich, J., Kapelner, A., George, E. I. and Jensen, S. T. (2014). Variable selection for BART: an application to gene regulation. *The
+  Annals of Applied Statistics*, 8(3), 1750-1781.

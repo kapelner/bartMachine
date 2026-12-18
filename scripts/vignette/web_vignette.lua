@@ -45,6 +45,7 @@ end
 local function bold(text)
   text = text:gsub("\\boldsymbol{\\mathcal{(%u)}}", "\\mathbfcal{%1}")
   text = text:gsub("\\boldsymbol{(%a)}", "\\mathbfit{%1}"):gsub("\\boldsymbol{(%d)}", "\\mathbf{%1}")
+  text = text:gsub("\\boldsymbol{\\(%u%a+)}", "\\mathbf{\\%1}")  -- an upper-case Greek letter, e.g. \Sigma
   if text:find("\\boldsymbol", 1, true) then error("\\boldsymbol that the web page cannot show: " .. text) end
   return text
 end

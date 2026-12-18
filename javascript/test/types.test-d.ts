@@ -1,0 +1,95 @@
+// Checked by `npm run test:types`: the declarations accept what the guide shows and refuse what is wrong
+import bart, { fit, load, fromBytes, crossValidate, permutationTest, selectVariables, defaultOptions, Matrix, BartError, type BartMachine, type HurdleModel } from "../lib/index.js";
+
+async function uses(): Promise<void> {
+  const controller = new AbortController();
+  const model: BartMachine = await fit([[1, 2], [3, null]], [1, 2], { numTrees: 10, seed: 1, useMissingData: true, signal: controller.signal, onProgress: (share) => share < 0.5 });
+  const classifier = await fit({ age: [1, 2, 3], group: ["a", "b", null] }, ["yes", "no", "yes"], { positiveClass: "yes", sSqY: "var" });
+  await fit([{ age: 1, group: "a" }, { age: 2, group: null }], new Float64Array(2));
+  const mean: Float64Array = await model.predict(new Matrix(new Float64Array(4), 2, 2), { numThreads: 2 });
+  const labels: (string | number | boolean)[] = await classifier.predictClass({ age: [1], group: ["a"] }, { threshold: 0.3 });
+  const draws: Matrix = await model.posterior([[1, 2]]);
+  const ends: number = (await model.credibleIntervals([[1, 2]], { coverage: 0.9 })).get(0, 1);
+  await model.predictionIntervals([[1, 2]], { drawsPerRow: 100 });
+  await model.partialDependence([[1, 2]], "x1", [0, 1]);
+  const counts: Int32Array = model.splitCounts().column(0);
+  const { rhat, essBulk, essTail } = model.convergence();
+  const again = fromBytes(model.toBytes(), { classes: ["no", "yes"] });
+  await again.save("model.bart");
+  (await load("model.bart")).free();
+  const cv = await crossValidate([[1], [2]], [1, 2], { k: [1, 2], numTrees: [10] }, { numFolds: 2, folds: [1, 2], seed: 1 });
+  const k: number | undefined = cv.points[0].k;
+  const paired = await crossValidate([[1], [2]], [1, 2], [{ nu: 3, q: 0.9 }, { nu: 10, q: 0.75 }], { numFolds: 2 });
+  const test = await permutationTest([[1], [2]], [1, 2], { columns: ["x1", 0], numPermutations: 9 });
+  const chosen: string[] = (await selectVariables([[1], [2]], [1, 2], { numTrees: 5, model: { numBurnIn: 10 } })).globalSe;
+  const trees: number | null = defaultOptions().numTrees;
+  try {
+    await bart.fit([[1]], [1]);
+  } catch (e) {
+    if (e instanceof BartError && e.code === "INVALID") console.log(e.message);
+  }
+  const figure = await bart.plots.yVsYhat(model, [[1, 2]], [1], { intervals: "credible" });
+  const image: Uint8ClampedArray = figure.pixels({ width: 400, scale: 2 }).data;
+  const file: Uint8Array = bart.plots.convergenceDiagnostics(model, ["sigsqs"]).png();
+  const importance = await bart.varImportance([[1], [2]], [1, 2], { numReplicates: 3, seed: 1 });
+  const share: number = importance.mean.x1;
+  (await bart.rmseByNumTrees([[1], [2]], [1, 2], [5, 10], { inSample: true })).figure();
+  void [image, file, share, test.figure({ title: "a test" }), model.treeDepths().get(0, 0), model.samplerRecord().sigsqs];
+  void [mean, labels, draws, ends, counts, rhat, essBulk, essTail, k, test.pValue, chosen, trees, model.columns[0].levels, model.features, model.classes];
+}
+
+async function wrappers(): Promise<void> {
+  const x = { age: [1, 2, 3], group: ["a", "b", null] };
+  const causal = await bart.fitCausal(x, [0, 1, 1], [1, 2, 3], { propensity: [0.4, 0.5, 0.6], overlapRule: "chisq", numTrees: 10, seed: 1 });
+  const cate: Float64Array | Matrix = (await causal.predict(x, { propensity: [0.5, 0.5, 0.5], coverage: 0.9 })).cate_mean;
+  const ate: number = causal.estimates().estimate[0];
+  const survival = await bart.fitSurvival(x, [1, 2, 3], [1, 0, 1], { numTimePoints: 2, onProgress: (share) => share < 1 });
+  await survival.hazardRatio(x, x, { event: 1 });
+  const curves = await survival.predict(x, { horizon: 2 });
+  await bart.fitCompetingRisks(x, [1, 2, 3], [1, 2, 0]);
+  const recurrent = await bart.fitRecurrent(x, [[0.5], [], [1, 2]], [1, 2, 3]);
+  await recurrent.predict(x, [[0.5], [], [1]], [1, 2, 3]);
+  const hurdle = await bart.fitHurdle(x, [0, 1, 2], { logTransform: false });
+  await hurdle.predict(x, { seed: 1, keepDraws: true });
+  const again: HurdleModel = bart.HurdleModel.fromBytes(hurdle.toBytes());
+  const any = await load("model.bart");
+  if (any instanceof bart.SurvivalModel) void any.times;
+  const roles: readonly string[] = again.roles;
+  void [cate, ate, curves, roles, survival.numEvents, causal.summary(), causal.fitResults()];
+}
+
+async function multiclass(): Promise<void> {
+  const model = await bart.fitMulticlass({ a: [1, 2, 3] }, ["x", "y", "z"], { method: "sequential", classOrder: ["z", "y"], numTrees: 10 });
+  const p: number = (await model.predict({ a: [1] })).get(0, 2);
+  const draws: [number, number, number] = (await model.posterior({ a: [1] })).dims;
+  const any = await fit({ a: [1, 2, 3] }, ["x", "y", "z"], { method: "probit", referenceClass: "x" });
+  void [p, draws, any, model.classes, model.referenceClass];
+}
+
+async function refused(): Promise<void> {
+  // @ts-expect-error there is no such option
+  await fit([[1]], [1], { trees: 5 });
+  // @ts-expect-error a number is wanted
+  await fit([[1]], [1], { numTrees: "many" });
+  // @ts-expect-error only "mse" and "var"
+  await fit([[1]], [1], { sSqY: "ols" });
+  // @ts-expect-error thin cannot be in the grid
+  await crossValidate([[1]], [1], { thin: [1] });
+  // @ts-expect-error a point has one value of each
+  await crossValidate([[1]], [1], [{ k: [1, 2] }]);
+  const model = await fit([[1]], [1]);
+  // @ts-expect-error predictions are promises
+  const mean: Float64Array = model.predict([[1]]);
+  // @ts-expect-error there is no such plot
+  bart.plots.convergenceDiagnostics(model, ["trees"]);
+  // @ts-expect-error models are made by fit, load and fromBytes
+  new bart.BartMachine();
+  // @ts-expect-error overlapRule is "sd" or "chisq"
+  await bart.fitCausal([[1]], [1], [1], { overlapRule: "max" });
+  // @ts-expect-error there is no such method
+  await bart.fitMulticlass([[1]], [1], { method: "softmax" });
+  // @ts-expect-error the hurdle model has no grid of times
+  await bart.fitHurdle([[1]], [1], { numTimePoints: 3 });
+  void mean;
+}
+void [uses, refused];

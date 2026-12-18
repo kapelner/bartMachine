@@ -1,0 +1,271 @@
+##The additions to the sampler of version 2.3.0 (src/bart_augment.h): a linear part with random intercepts, censored responses,
+##ordinal responses and heteroskedastic BART. build_bart_machine sets them up with setup_sampler_additions; the prediction
+##functions call the engine's posterior of such models (bart::augmented_posterior) through additions_posterior. All computation is in the engine:
+##R checks the arguments, converts the data and names the results.
+
+##private: the additions that build_bart_machine was asked for, checked, with what they need of the data. NULL if none.
+setup_sampler_additions = function(X, y, linear_covariates, random_intercepts, censored, y_upper, heteroskedastic, num_variance_trees){
+	assert_character(linear_covariates, min.len = 1, unique = TRUE, any.missing = FALSE, null.ok = TRUE)
+	assert_string(random_intercepts, null.ok = TRUE)
+	assert_logical(censored, any.missing = FALSE, null.ok = TRUE)
+	assert_numeric(y_upper, any.missing = FALSE, null.ok = TRUE)
+	assert_flag(heteroskedastic)
+	assert_int(num_variance_trees, lower = 1)
+	ordinal = is.ordered(y) && nlevels(y) > 2
+	if (is.null(linear_covariates) && is.null(random_intercepts) && is.null(censored) && is.null(y_upper) && !heteroskedastic && !ordinal){
+		return(NULL)
+	}
+	out = list(ordinal = ordinal, heteroskedastic = heteroskedastic, num_variance_trees = as.integer(num_variance_trees))
+	if (!is.null(X) && !inherits(X, "data.frame")){
+		stop("The training data X must be a data frame.", call. = FALSE)
+	}
+	if (!is.null(linear_covariates)){
+		absent = setdiff(linear_covariates, colnames(X))
+		if (length(absent) > 0){
+			stop("linear_covariates names columns that X does not have: ", paste(absent, collapse = ", "), call. = FALSE)
+		}
+		for (name in linear_covariates){
+			if (!is.numeric(X[[name]]) || anyNA(X[[name]]) || any(!is.finite(X[[name]]))){
+				stop("The linear covariate \"", name, "\" must be numeric, without missing or infinite values.", call. = FALSE)
+			}
+		}
+		out$linear = list(names = linear_covariates)
+	}
+	if (!is.null(random_intercepts)){
+		if (!(random_intercepts %in% colnames(X))){
+			stop("random_intercepts must name a column of X.", call. = FALSE)
+		}
+		if (random_intercepts %in% linear_covariates){
+			stop("The column of the random intercepts cannot be a linear covariate too.", call. = FALSE)
+		}
+		g = X[[random_intercepts]]
+		if (anyNA(g)){
+			stop("The groups of the random intercepts have missing values.", call. = FALSE)
+		}
+		out$group = list(name = random_intercepts, levels = levels(factor(g)))
+	}
+	if (!is.null(censored) || !is.null(y_upper)){
+		if (!is.null(censored) && !is.null(y_upper)){
+			stop("Give censored (right censoring) or y_upper (interval censoring), not both.", call. = FALSE)
+		}
+		if (!is.numeric(y)){
+			stop("Censoring needs a numeric response.", call. = FALSE)
+		}
+		upper = if (!is.null(censored)) ifelse(censored, Inf, y) else y_upper
+		if (length(upper) != length(y)){
+			stop("censored and y_upper need one value for every row.", call. = FALSE)
+		}
+		if (any(upper < y)){
+			stop("y_upper must not be below y.", call. = FALSE)
+		}
+		out$upper = as.double(upper)
+	}
+	if (heteroskedastic && !is.numeric(y)){
+		stop("heteroskedastic needs a numeric response.", call. = FALSE)
+	}
+	out
+}
+
+##private: what the engine needs of prepared rows (the model matrix, with the groups as its attribute "groups", see prepare_prediction_data):
+##the raw linear covariates (a column each) and the group codes (0-based; -1: a level not in the training data)
+additions_design = function(additions, processed_data){
+	L = matrix(0, nrow(processed_data), 0)
+	if (!is.null(additions$linear)){
+		L = attr(processed_data, "linear")
+	}
+	groups = integer(0)
+	if (!is.null(additions$group)){
+		groups = attr(processed_data, "groups")
+		if (is.null(groups)){
+			stop("The data have no column \"", additions$group$name, "\" with the groups of the random intercepts.", call. = FALSE)
+		}
+	}
+	list(L = unname(L), groups = as.integer(groups))
+}
+
+##private: the group codes of the values of the column of the random intercepts
+group_codes = function(additions, values){
+	codes = match(as.character(values), additions$group$levels) - 1L
+	codes[is.na(codes)] = -1L
+	codes
+}
+
+##private: the list the engine takes (bart_build_augmented_cpp, bart::Augmentation) for the training data
+additions_for_engine = function(additions, processed_data, ordinal_levels){
+	design = additions_design(additions, processed_data)
+	out = list()
+	if (ncol(design$L) > 0){
+		out$linear_x = design$L
+	}
+	if (length(design$groups) > 0){
+		out$group = design$groups
+		out$num_groups = length(additions$group$levels)
+	}
+	if (!is.null(additions$upper)){
+		out$upper = additions$upper
+	}
+	if (isTRUE(additions$ordinal)){
+		out$level = as.integer(ordinal_levels) - 1L
+		out$num_levels = nlevels(ordinal_levels)
+	}
+	if (isTRUE(additions$heteroskedastic)){
+		out$variance_trees = additions$num_variance_trees
+	}
+	out
+}
+
+##private: the engine's posterior of a model with additions at prepared rows (bart::augmented_posterior): draws (of the response, P(y = 1) or the
+##latent mean), mean, noise_variance and noise_sd_mean (regression), class_probs (ordinal) and, if asked for, class_draws
+additions_posterior = function(bart_machine, processed_data, class_draws = FALSE){
+	design = additions_design(bart_machine$additions, processed_data)
+	bart_augmented_posterior_cpp(bart_machine$fit$forest, if (isTRUE(bart_machine$additions$heteroskedastic)) bart_machine$fit$second_forest,
+		bart_machine$fit$augmented, unname(processed_data), design$L, design$groups, class_draws, as.integer(bart_machine_num_cores()))
+}
+
+##private: predictions of an ordinal model: the posterior means of the class probabilities (a matrix, a column per level), or the most probable class
+predict_ordinal = function(bart_machine, new_data, type){
+	probs = additions_posterior(bart_machine, prepare_prediction_data(bart_machine, new_data))$class_probs
+	dimnames(probs) = list(NULL, bart_machine$y_levels)
+	if (type == "prob"){
+		return(probs)
+	}
+	factor(bart_machine$y_levels[max.col(probs, ties.method = "first")], levels = bart_machine$y_levels, ordered = TRUE)
+}
+
+##private: prediction intervals of a model with additions: the engine's quantiles of the mixture over the kept samples of N(prediction, noise
+##variance of the row)
+additions_prediction_intervals = function(bart_machine, processed_data, conf_level){
+	post = additions_posterior(bart_machine, processed_data)
+	bart_mixture_intervals_cpp(post$draws, post$noise_variance, as.double(conf_level), as.integer(bart_machine_num_cores()))
+}
+
+##private: functions that refit the model or read its trees alone do not know the additions
+stop_if_sampler_additions = function(bart_machine, what){
+	if (!is.null(bart_machine$additions)){
+		stop(what, " does not support models with linear_covariates, random_intercepts, censoring, ordinal responses or heteroskedastic = TRUE.", call. = FALSE)
+	}
+}
+
+#' Posterior Draws of the Linear Part and the Random Intercepts
+#'
+#' @description
+#' For a model built with \code{linear_covariates} or \code{random_intercepts} (see \code{\link{build_bart_machine}}), the posterior draws
+#' of the coefficients of the linear part, of the random intercepts and of their variance, on the scale of the response (for classification,
+#' on the probit scale). The draws belong to the same kept samples as the trees, in the same order.
+#' @param bart_machine An object of class ``bartMachine''.
+#'
+#' @return A list with \code{beta}, a matrix with a row per kept sample and a column per linear covariate (the change of the response per unit
+#'   of the covariate); \code{random_intercepts}, a matrix with a column per group; and \code{tau_sq}, the draws of the variance of the random
+#'   intercepts. Components that the model does not have are \code{NULL}.
+#'
+#' @seealso \code{\link{build_bart_machine}}
+#'
+#' @examples
+#' \dontrun{
+#' set.seed(1)
+#' n = 200
+#' X = data.frame(x1 = runif(n), x2 = runif(n), g = factor(sample(letters[1:5], n, TRUE)))
+#' y = 3 * X$x1 + sin(4 * X$x2) + c(a = -1, b = 0, c = 1, d = 0.5, e = -0.5)[as.character(X$g)] + rnorm(n, 0, 0.3)
+#' bart_machine = build_bart_machine(X, y, linear_covariates = "x1", random_intercepts = "g")
+#' draws = get_linear_part(bart_machine)
+#' colMeans(draws$beta)
+#' }
+#' @export
+get_linear_part = function(bart_machine){
+	assert_class(bart_machine, "bartMachine")
+	check_model(bart_machine)
+	additions = bart_machine$additions
+	if (is.null(additions$linear) && is.null(additions$group)){
+		stop("This model has neither a linear part nor random intercepts.", call. = FALSE)
+	}
+	draws = bart_linear_part_cpp(bart_machine$fit$forest, bart_machine$fit$augmented)
+	out = list(beta = NULL, random_intercepts = NULL, tau_sq = NULL)
+	if (!is.null(additions$linear)){
+		out$beta = draws$beta
+		colnames(out$beta) = additions$linear$names
+	}
+	if (!is.null(additions$group)){
+		out$random_intercepts = draws$random_intercepts
+		colnames(out$random_intercepts) = additions$group$levels
+		out$tau_sq = draws$tau_sq
+	}
+	out
+}
+
+#' Posterior of the Standard Deviation of the Noise of a Heteroskedastic Model
+#'
+#' @description
+#' For a model built with \code{heteroskedastic = TRUE}, the posterior draws of \eqn{s(x)}, the standard deviation of the noise at each row of
+#' \code{new_data}, on the scale of the response.
+#' @param bart_machine An object of class ``bartMachine''.
+#' @param new_data A data frame of rows with the columns of the training data.
+#'
+#' @return A list with \code{sd_hat}, the posterior means of \eqn{s(x)}, and \code{sd_posterior_samples}, a matrix with a row per row of
+#'   \code{new_data} and a column per kept sample.
+#'
+#' @seealso \code{\link{build_bart_machine}}, \code{\link{calc_prediction_intervals}}
+#'
+#' @examples
+#' \dontrun{
+#' set.seed(1)
+#' n = 500
+#' X = data.frame(x1 = runif(n), x2 = runif(n))
+#' y = 4 * X$x1 + rnorm(n, 0, 0.1 + X$x2)
+#' bart_machine = build_bart_machine(X, y, heteroskedastic = TRUE)
+#' s = bart_machine_get_sd_posterior(bart_machine, data.frame(x1 = 0.5, x2 = c(0, 0.5, 1)))
+#' s$sd_hat
+#' }
+#' @export
+bart_machine_get_sd_posterior = function(bart_machine, new_data){
+	assert_class(bart_machine, "bartMachine")
+	assert_data_frame(new_data)
+	check_model(bart_machine)
+	if (!isTRUE(bart_machine$additions$heteroskedastic)){
+		stop("This model was not built with heteroskedastic = TRUE.", call. = FALSE)
+	}
+	post = additions_posterior(bart_machine, prepare_prediction_data(bart_machine, new_data))
+	list(sd_hat = post$noise_sd_mean, sd_posterior_samples = sqrt(post$noise_variance))
+}
+
+#' Posterior Draws of the Cutpoints of an Ordinal Model
+#'
+#' @description
+#' For a model of an ordered factor with \eqn{K \ge 3} levels (a cumulative probit model, see \code{\link{build_bart_machine}}), the posterior
+#' draws of the cutpoints \eqn{c_1 = 0 < c_2 < \dots < c_{K-1}} on the latent scale: level \eqn{k} is observed when
+#' \eqn{c_{k-1} < f(x) + \epsilon \le c_k}, \eqn{\epsilon \sim N(0, 1)}.
+#' @param bart_machine An object of class ``bartMachine''.
+#'
+#' @return A matrix with a row per kept sample and a column per cutpoint.
+#'
+#' @references
+#' JH Albert and S Chib. Bayesian Analysis of Binary and Polychotomous Response Data. Journal of the American Statistical Association,
+#' 88(422): 669--679, 1993. \doi{10.1080/01621459.1993.10476321}
+#'
+#' MK Cowles. Accelerating Monte Carlo Markov Chain Convergence for Cumulative-Link Generalized Linear Models. Statistics and Computing,
+#' 6(2): 101--111, 1996. \doi{10.1007/BF00162520}
+#'
+#' @seealso \code{\link{build_bart_machine}}
+#'
+#' @examples
+#' \dontrun{
+#' set.seed(1)
+#' n = 500
+#' X = data.frame(x1 = runif(n), x2 = runif(n))
+#' latent = 3 * X$x1 + X$x2 + rnorm(n)
+#' y = cut(latent, c(-Inf, 1, 2, 3, Inf), labels = c("low", "mid", "high", "top"), ordered_result = TRUE)
+#' bart_machine = build_bart_machine(X, y)
+#' cutpoints = get_cutpoints(bart_machine)
+#' colMeans(cutpoints)
+#' head(predict(bart_machine, X))
+#' }
+#' @export
+get_cutpoints = function(bart_machine){
+	assert_class(bart_machine, "bartMachine")
+	check_model(bart_machine)
+	if (bart_machine$pred_type != "ordinal"){
+		stop("This model is not an ordinal model.", call. = FALSE)
+	}
+	cuts = bart_cutpoints_cpp(bart_machine$fit$forest, bart_machine$fit$augmented)
+	colnames(cuts) = paste0("c_", seq_len(ncol(cuts)))
+	cuts
+}

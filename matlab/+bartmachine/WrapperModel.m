@@ -1,0 +1,171 @@
+classdef WrapperModel < handle
+    %bartmachine.WrapperModel A model built on the existing fits: causal effects, survival, competing risks, recurrent events or a hurdle model.
+    %   Made by bartmachine.fitCausal, fitSurvival, fitCompetingRisks, fitRecurrent, fitHurdle, bartmachine.load and bartmachine.fromBytes (R:
+    %   bart_machine_causal, bart_machine_survival, bart_machine_competing_risks, bart_machine_recurrent, bart_machine_hurdle). The engine computes
+    %   everything; files are version 3 of the model file, which R's bart_machine_save writes and bart_machine_load reads. Results are structs with
+    %   a field per name of the engine (R's names): a vector is a column, a matrix a matrix. A model is a handle; DELETE gives its memory back.
+    %
+    %   WrapperModel properties:
+    %     Kind        - 'causal', 'survival', 'competing_risks', 'recurrent' or 'hurdle'
+    %     Columns     - the columns of the covariates: Name and, for a factor, Levels
+    %     Features    - the features of the covariates
+    %     Roles       - the forests by role (outcome, propensity; event_1, ...; intensity; zero, positive)
+    %     NumTrees    - the trees of each forest, in the order of Roles
+    %     NumSamples  - the posterior draws of each forest
+    %     Coverage    - of the intervals at fitting time (R's conf_level), the default of the predictions
+    %
+    %   WrapperModel methods:
+    %     predict      - the results of the kind at new rows (see its help)
+    %     hazardRatio  - survival and competing risks: the ratio of average hazards of two sets of rows
+    %     estimates    - causal: R's $estimates (ATE, ATT, ATC)
+    %     summary      - what the file holds besides the forests
+    %     fitResults   - what only fitting gives (empty after loading)
+    %     toBytes, save - the model for a file, which R and every language read
+    %
+    %   See also bartmachine.fitCausal, bartmachine.fitSurvival, bartmachine.load.
+
+    properties (SetAccess = private)
+        Kind
+        Columns
+        Features
+        Roles
+        NumTrees
+        NumSamples
+        UseMissingData
+        Coverage
+    end
+    properties (Hidden, SetAccess = private)
+        Id = 0
+        Info
+    end
+
+    methods
+        function obj = WrapperModel(id)
+            %WRAPPERMODEL For the functions of the toolbox: use the fit functions, bartmachine.load or bartmachine.fromBytes.
+            info = bartmachine.internal.bartmex('winfo', id);
+            obj.Id = id;
+            info.column_names = bartmachine.internal.utf8text(info.column_names);
+            obj.Info = info;
+            obj.Kind = bartmachine.internal.utf8text(info.kind_name);
+            obj.Features = bartmachine.internal.utf8text(info.features);
+            obj.Roles = bartmachine.internal.utf8text(info.roles);
+            obj.NumTrees = info.num_trees;
+            obj.NumSamples = info.num_samples;
+            obj.UseMissingData = info.use_missing_data;
+            levels = cellfun(@bartmachine.internal.utf8text, info.column_levels, 'UniformOutput', false);
+            obj.Columns = struct('Name', info.column_names, 'Levels', levels);
+            s = bartmachine.internal.bartmex('wsummary', id);
+            obj.Coverage = s.conf_level;
+        end
+
+        function delete(obj)
+            %DELETE Gives the memory of the model back. The model cannot be used afterwards.
+            if obj.Id ~= 0
+                bartmachine.internal.bartmex('wfree', obj.Id);
+            end
+        end
+
+        function s = summary(obj)
+            %SUMMARY What the file holds besides the forests: what R's print and $estimates show (estimates, the grid of times, counts, settings).
+            s = bartmachine.internal.bartmex('wsummary', obj.Id);
+        end
+
+        function r = fitResults(obj)
+            %FITRESULTS What only fitting gives, at the rows of the training data (empty after loading). Causal: cate_draws, cate_mean, cate_sd,
+            %   cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1, sd_factual, sd_counterfactual, flagged, propensity. Survival and recurrent: the
+            %   person-time records record_subject (from 0), record_time (from 1), record_y and, for recurrent events, record_num_previous, record_time_since.
+            r = bartmachine.internal.bartmex('wfit_results', obj.Id);
+        end
+
+        function e = estimates(obj)
+            %ESTIMATES Causal: R's $estimates, a struct with estimand (ATE, ATT, ATC), estimate, sd, lower, upper and n (a table in MATLAB).
+            obj.need({'causal'}, 'estimates');
+            s = obj.summary();
+            e = struct('estimand', {{'ATE'; 'ATT'; 'ATC'}}, 'estimate', s.estimates(:, 1), 'sd', s.estimates(:, 2), 'lower', s.estimates(:, 3), ...
+                       'upper', s.estimates(:, 4), 'n', s.num_averaged(:));
+            if exist('struct2table', 'file') && ~exist('OCTAVE_VERSION', 'builtin'), e = struct2table(e); end
+        end
+
+        function r = predict(obj, X, varargin)
+            %PREDICT The results of the model's kind at the rows of X. 'Coverage': of the intervals (by default the model's); 'NumThreads'.
+            %   causal:   r = predict(model, X, 'Propensity', scores) with the scores of the rows if the model was given scores: cate_draws (rows x
+            %             draws), cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1
+            %   survival, competing_risks: r = predict(model, X, 'Horizon', tau): times; survival_mean, survival_lower, survival_upper (times x rows);
+            %             incidence_mean, _lower, _upper (times x rows * events, competing risks); rmst, median (rows x draws); median_estimate,
+            %             median_lower, median_upper (Inf where a curve stays above 1/2); average_survival, average_incidence, average_hazard;
+            %             rmst_mean, rmst_sd, rmst_lower, rmst_upper, average_rmst_mean, _sd, _lower, _upper, rmst_horizon, average_survival_mean,
+            %             _lower, _upper and, for competing risks, average_incidence_mean, _lower, _upper
+            %   recurrent: r = predict(model, X, eventTimes, endTime): per record record_subject, record_time, record_y, record_num_previous,
+            %             record_time_since, intensity_mean, _sd, _lower, _upper, cumulative_mean, _lower, _upper; per subject expected_draws,
+            %             expected_mean, _sd, _lower, _upper
+            %   hurdle:   r = predict(model, X, 'Seed', s, 'KeepDraws', true): mean, sd, lower, upper of E(y | x); pi_lower, pi_upper; prob_zero;
+            %             positive_mean; with KeepDraws mean_draws, predictive_draws
+            data = bartmachine.internal.toColumns(X, obj.Info);
+            switch obj.Kind
+                case 'causal'
+                    call = bartmachine.internal.ownOptions(varargin, struct('Propensity', [], 'Coverage', [], 'NumThreads', []));
+                    r = bartmachine.internal.bartmex('wcausal', obj.Id, data, call.NumThreads, double(call.Propensity(:)), obj.coverage(call));
+                case {'survival', 'competing_risks'}
+                    call = bartmachine.internal.ownOptions(varargin, struct('Horizon', [], 'Coverage', [], 'NumThreads', []));
+                    horizon = NaN;
+                    if ~isempty(call.Horizon), horizon = double(call.Horizon); end
+                    r = bartmachine.internal.bartmex('wcurves', obj.Id, data, call.NumThreads, horizon, obj.coverage(call));
+                case 'recurrent'
+                    if numel(varargin) < 2, bartmachine.internal.fail('a recurrent model predicts with the event times and the ends of follow-up of the rows'); end
+                    call = bartmachine.internal.ownOptions(varargin(3:end), struct('Coverage', [], 'NumThreads', []));
+                    [offsets, times, ends] = bartmachine.internal.histories(varargin{1}, varargin{2}, numel(data{1}{2}));
+                    r = bartmachine.internal.bartmex('wrecurrent', obj.Id, data, call.NumThreads, offsets, times, ends, obj.coverage(call));
+                otherwise
+                    call = bartmachine.internal.ownOptions(varargin, struct('Seed', [], 'KeepDraws', false, 'Coverage', [], 'NumThreads', []));
+                    r = bartmachine.internal.bartmex('whurdle', obj.Id, data, call.NumThreads, obj.coverage(call), double(call.Seed), double(call.KeepDraws));
+            end
+        end
+
+        function r = hazardRatio(obj, X1, X0, varargin)
+            %HAZARDRATIO Survival and competing risks: the ratio of the average hazard of the type of event 'Event' (1 by default) over the rows of
+            %   X1 to that over X0, at each time of the grid and, last, over the grid (R: bart_machine_hazard_ratio): mean, median, lower, upper.
+            obj.need({'survival', 'competing_risks'}, 'hazardRatio');
+            call = bartmachine.internal.ownOptions(varargin, struct('Event', 1, 'Coverage', [], 'NumThreads', []));
+            r = bartmachine.internal.bartmex('whazard', obj.Id, bartmachine.internal.toColumns(X1, obj.Info), call.NumThreads, ...
+                                             bartmachine.internal.toColumns(X0, obj.Info), double(call.Event), obj.coverage(call));
+        end
+
+        function bytes = toBytes(obj)
+            %TOBYTES The model as a file of version 3 of the engine's format: a uint8 row.
+            bytes = bartmachine.internal.bartmex('wserialize', obj.Id);
+        end
+
+        function save(obj, path)
+            %SAVE Writes toBytes(model) to a file.
+            file = fopen(path, 'w');
+            if file < 0, error('bartmachine:file', 'cannot write %s', path); end
+            fwrite(file, obj.toBytes(), 'uint8');
+            fclose(file);
+        end
+
+        function s = saveobj(obj)
+            s = struct('Bytes', obj.toBytes());
+        end
+
+        function disp(obj)
+            fprintf('  bartmachine.WrapperModel: %s, forests %s, %d draws, %d features\n', obj.Kind, strjoin(obj.Roles, ', '), obj.NumSamples, numel(obj.Features));
+        end
+    end
+
+    methods (Static)
+        function obj = loadobj(s)
+            obj = bartmachine.fromBytes(s.Bytes);
+        end
+    end
+
+    methods (Access = private)
+        function c = coverage(obj, call)
+            c = call.Coverage;
+            if isempty(c), c = obj.Coverage; end
+        end
+
+        function need(obj, kinds, what)
+            if ~any(strcmp(obj.Kind, kinds)), bartmachine.internal.fail('%s is for %s models, and this one is %s', what, strjoin(kinds, ' and '), obj.Kind); end
+        end
+    end
+end

@@ -9,6 +9,9 @@
 #   exported = ref$bart_export_read("model.rds")
 #   ref$bart_export_predict(exported, new_data)             # as predict(bart_machine, new_data)
 #   ref$bart_export_posterior(exported, new_data)           # as bart_machine_get_posterior(bart_machine, new_data)
+#   ref$bart_export_multiclass_posterior(exported, new_data) # the same for a multiclass model (format version 2)
+#   ref$bart_export_ordinal_probs(exported, new_data)       # the class probabilities of an ordinal model (version 2, "additions")
+#   ref$bart_export_bcf_effects(exported, new_data)         # the treatment effects of a Bayesian causal forest (version 2, "additions")
 
 # Reads and checks an exported file (or checks a list already read).
 bart_export_read = function(file){
@@ -16,8 +19,9 @@ bart_export_read = function(file){
 	if (!identical(exported$format, "bartMachine_export")){
 		stop("not a file written by bart_machine_export()")
 	}
-	if (!identical(exported$format_version, 1L)){
-		stop("this reference implementation reads format version 1, the file has version ", exported$format_version)
+	if (!identical(exported$format_version, 1L) && !(identical(exported$format_version, 2L) && xor(is.null(exported$multiclass), is.null(exported$additions)))){
+		stop("this reference implementation reads format version 1 and version 2 with exactly one of the components \"multiclass\" and ",
+			"\"additions\", the file has version ", exported$format_version)
 	}
 	exported
 }
@@ -92,11 +96,10 @@ bart_export_model_matrix = function(exported, new_data){
 
 # The sum of the trees of every kept sample, on the scale the trees are fitted on, at the rows of the model matrix X:
 # an nrow(X) x num_samples matrix. Each tree is evaluated for all rows at once.
-bart_export_tree_sums = function(exported, X){
-	num_trees = exported$model$num_trees
+bart_export_tree_sums = function(exported, X, trees = exported$trees, num_trees = exported$model$num_trees){
 	num_samples = exported$model$num_samples
-	nodes = exported$trees$nodes
-	tree_start = exported$trees$tree_start
+	nodes = trees$nodes
+	tree_start = trees$tree_start
 	split_attribute = nodes$split_attribute
 	split_value = nodes$split_value
 	missing_right = nodes$missing_right
@@ -138,6 +141,12 @@ bart_export_posterior = function(exported, new_data, mean_chunks = 1L){
 	exported = bart_export_read(exported)
 	X = bart_export_model_matrix(exported, new_data)
 	sums = bart_export_tree_sums(exported, X)
+	if (!is.null(exported$additions)){
+		sums = sums + bart_export_additions_sums(exported, new_data)
+		if (exported$model$pred_type == "ordinal"){
+			return(list(y_hat = rowMeans(sums), X = X, y_hat_posterior_samples = sums)) # the latent means
+		}
+	}
 	if (exported$model$pred_type == "regression"){
 		y_min = exported$response$y_min
 		y_max = exported$response$y_max
@@ -209,4 +218,116 @@ bart_export_var_counts = function(exported, type = "splits"){
 		counts[g, ] = counts[g, ] + tabulate(attributes, nbins = p)
 	}
 	counts
+}
+
+# A multiclass model (format version 2): the class probabilities at the rows of new_data, as bart_machine_get_posterior()
+# gives them: y_hat (nrow x K, the posterior means of the draws) and y_hat_posterior_samples (nrow x num_samples x K). For the
+# full probit (multiclass_method "probit") the probabilities are simulated with num_mc normal vectors of this function's own, so
+# they agree with bartMachine's (which uses response$probit_num_mc fixed vectors) to within the simulation error.
+bart_export_multiclass_posterior = function(exported, new_data, num_mc = 20000L){
+	exported = bart_export_read(exported)
+	y_levels = exported$response$y_levels
+	K = length(y_levels)
+	X = bart_export_model_matrix(exported, new_data)
+	mc = exported$multiclass
+	sums = lapply(mc$forests, function(trees) bart_export_tree_sums(list(model = exported$model, trees = trees), X))
+	n = nrow(X)
+	S = exported$model$num_samples
+	forest_class = mc$forest_class
+	last_class = mc$last_class
+	draws = array(NA_real_, c(n, S, K), dimnames = list(NULL, NULL, y_levels))
+	method = mc$method
+	if (method == "sequential"){
+		# forest k gives P(y = forest_class[k] | y is not one of the classes before it) = pnorm(sum of its trees)
+		remaining = 1
+		for (k in seq_along(sums)){
+			q = pmin(pmax(pnorm(sums[[k]]), 1e-14), 1 - 1e-14)
+			draws[, , forest_class[k]] = q * remaining
+			remaining = remaining * (1 - q)
+		}
+		draws[, , last_class] = remaining
+	} else if (method == "probit_independent"){
+		# independent utilities: P(class k) = integral of dnorm(u - g_k) prod_{j != k} pnorm(u - g_j) du
+		for (i in seq_len(n)) for (s in seq_len(S)){
+			g = vapply(sums, function(m) m[i, s], 0)
+			p = vapply(seq_len(K), function(k) integrate(function(u) dnorm(u - g[k]) *
+				apply(outer(u, g[-k], "-"), 1, function(r) prod(pnorm(r))), -Inf, Inf, rel.tol = 1e-10)$value, 0)
+			draws[i, s, forest_class] = p / sum(p)
+		}
+	} else {
+		# correlated utilities of the classes other than the reference (last_class), whose utility is 0
+		D = length(sums)
+		set.seed(1)
+		z = matrix(rnorm(num_mc * D), D)
+		for (s in seq_len(S)){
+			e = t(chol(mc$covariances[, , s])) %*% z
+			for (i in seq_len(n)){
+				w = rbind(e + vapply(sums, function(m) m[i, s], 0), 0)
+				draws[i, s, c(forest_class, last_class)] = tabulate(max.col(t(w), ties.method = "first"), K) / num_mc
+			}
+		}
+	}
+	y_hat = apply(draws, c(1, 3), mean)
+	dim(y_hat) = c(n, K)
+	colnames(y_hat) = y_levels
+	list(y_hat = y_hat, X = X, y_hat_posterior_samples = draws)
+}
+
+# Version 2 with "additions" (export_format.md): what the linear part and the random intercepts add to the sum of the trees of every kept
+# sample, an nrow(new_data) x num_samples matrix on the scale the trees are fitted on. The linear covariates are columns of new_data; the
+# group of a row is its level of the column of the random intercepts (a level not in the training data adds nothing).
+bart_export_additions_sums = function(exported, new_data){
+	a = exported$additions
+	fit = a$fit
+	n = nrow(new_data)
+	S = exported$model$num_samples
+	per = fit$num_linear + (if (fit$num_groups > 0) fit$num_groups + 1 else 0) + (if (fit$num_levels > 0) fit$num_levels - 1 else 0)
+	draws = matrix(fit$draws, nrow = per, ncol = S)
+	out = matrix(0, n, S)
+	for (j in seq_len(fit$num_linear)){
+		x = as.numeric(new_data[[a$description$linear$names[j]]])
+		for (s in seq_len(S)){
+			out[, s] = out[, s] + (x - fit$linear_center[j]) * (draws[j, s] / fit$linear_scale[j])
+		}
+	}
+	if (fit$num_groups > 0){
+		code = match(as.character(new_data[[a$description$group$name]]), a$description$group$levels)
+		known = !is.na(code)
+		for (s in seq_len(S)){
+			out[known, s] = out[known, s] + draws[fit$num_linear + code[known], s]
+		}
+	}
+	out
+}
+
+# An ordinal model (version 2, "additions", num_levels K >= 3): the posterior means of the class probabilities at the rows of new_data, an
+# nrow x K matrix: P(level k) = Phi(c_k - eta) - Phi(c_(k-1) - eta), with c_0 = -Inf, c_K = Inf and the cutpoints of every kept sample.
+bart_export_ordinal_probs = function(exported, new_data){
+	exported = bart_export_read(exported)
+	fit = exported$additions$fit
+	K = fit$num_levels
+	eta = bart_export_posterior(exported, new_data)$y_hat_posterior_samples
+	S = ncol(eta)
+	per = length(fit$draws) / S
+	cuts = matrix(fit$draws, nrow = per, ncol = S)[(per - K + 2) : per, , drop = FALSE]
+	probs = matrix(0, nrow(eta), K, dimnames = list(NULL, exported$response$y_levels))
+	for (s in seq_len(S)){
+		below = 0
+		for (k in seq_len(K)){
+			upto = if (k < K) pnorm(cuts[k, s] - eta[, s]) else 1
+			probs[, k] = probs[, k] + (upto - below)
+			below = upto
+		}
+	}
+	probs / S
+}
+
+# A Bayesian causal forest (version 2, "additions" with description$bcf): the draws of the treatment effect b(x) at the rows of new_data,
+# which must have the column "propensity" (an nrow x num_samples matrix): the sums of the effect trees times the range of the response.
+bart_export_bcf_effects = function(exported, new_data){
+	exported = bart_export_read(exported)
+	X = bart_export_model_matrix(exported, new_data)
+	second = exported$additions$second_trees
+	sums = bart_export_tree_sums(exported, X, second, second$num_trees)
+	sums * (exported$response$y_max - exported$response$y_min)
 }

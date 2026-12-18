@@ -1,0 +1,217 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kapelner\BartMachine\Tests;
+
+use Kapelner\BartMachine\Bart;
+use Kapelner\BartMachine\BartException;
+use Kapelner\BartMachine\ClosedModelException;
+use Kapelner\BartMachine\Figure;
+use Kapelner\BartMachine\Model;
+use Kapelner\BartMachine\Options;
+use Kapelner\BartMachine\Plots;
+use PHPUnit\Framework\TestCase;
+
+/** Every plot of the R package, and the numbers behind them. */
+final class PlotsTest extends TestCase
+{
+    private static Reference $regression;
+    private static Reference $classification;
+    private static Model $model;
+    private static Model $classifier;
+
+    public static function setUpBeforeClass(): void
+    {
+        self::$regression = new Reference('regression');
+        self::$classification = new Reference('classification');
+        self::$model = self::$regression->fit(1);
+        self::$classifier = self::$classification->fit(1);
+    }
+
+    private static function small(): Options
+    {
+        return new Options(numTrees: 10, numBurnIn: 50, numSamples: 100, numChains: 2, seed: 1);
+    }
+
+    private static function y(): array
+    {
+        return self::$regression->response->values;
+    }
+
+    /** That a figure is one: a PNG file of the right size, pixels with something drawn on them, and a description with a text of it. */
+    private static function check(Figure $figure, string $inTheDescription): void
+    {
+        $png = $figure->png(400, 300);
+        self::assertSame("\x89PNG\r\n\x1a\n", substr($png, 0, 8));
+        self::assertSame(['width' => 400, 'height' => 300], unpack('Nwidth/Nheight', $png, 16));
+        $rgba = $figure->rgba(400, 300);
+        self::assertSame(400 * 300 * 4, strlen($rgba));
+        $pixels = str_split($rgba, 4);
+        self::assertGreaterThan(1000, count($pixels) - (array_count_values($pixels)[$pixels[0]] ?? 0), 'pixels that differ from the corner');
+        self::assertSame(200 * 150 * 4, strlen($figure->rgba(200, 150, 2.0)));
+        $json = json_decode($figure->json(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertNotEmpty($json['panels'][0]['layers']);
+        self::assertStringContainsString($inTheDescription, $figure->json());
+        if (extension_loaded('gd')) {
+            $image = $figure->image(400, 300);
+            self::assertSame([400, 300], [imagesx($image), imagesy($image)]);
+        } else {
+            try {
+                $figure->image(400, 300);
+                self::fail('image() worked without gd');
+            } catch (BartException $e) {
+                self::assertStringContainsString('gd', $e->getMessage());
+            }
+        }
+        $figure->close();
+    }
+
+    private function assertThrows(string $class, callable $call): void
+    {
+        try {
+            $call();
+        } catch (\Throwable $e) {
+            self::assertInstanceOf($class, $e, $e->getMessage());
+            return;
+        }
+        self::fail("no $class was thrown");
+    }
+
+    public function testEveryPlotOfAModel(): void
+    {
+        $r = self::$regression;
+        $residuals = Plots::residuals(self::$model, $r->data, self::y());
+        self::check($residuals['qq'], 'p-val');
+        self::check($residuals['vsFitted'], 'Fitted Values');
+        self::check(Plots::residualsVs(self::y(), array_fill(0, 60, 0.0), false), 'Actual Values');
+        self::check(Plots::sigsqs(self::$model), 'points');
+        self::check(Plots::acceptance(self::$model), 'layers');
+        self::check(Plots::treeNumNodes(self::$model), 'layers');
+        self::check(Plots::treeDepths(self::$model), 'layers');
+        self::check(Plots::acceptance(self::$classifier), 'layers');
+        foreach ([Plots::NONE, Plots::CREDIBLE, Plots::PREDICTION] as $intervals) {
+            self::check(Plots::yVsYhat(self::$model, $r->data, self::y(), $intervals, 0.9), 'Fitted');
+        }
+        self::check(Plots::sigsqHistogram(self::$model), 'bars');
+        self::check(Plots::sigsqHistogram(self::$model, 0.9, true), 'bars');
+        self::check(Plots::partialDependence(self::$model, $r->data, 'x1', [0.1, 0.3, 0.5, 0.7, 0.9]), 'x1');
+        self::check(Plots::partialDependence(self::$classifier, self::$classification->data, 'x2', [0.2, 0.8]), 'x2');
+        $this->assertThrows(\InvalidArgumentException::class, static fn () => Plots::yVsYhat(self::$model, $r->data, self::y(), 7));
+    }
+
+    public function testEveryPlotOfManyModels(): void
+    {
+        $r = self::$regression;
+        $importance = Bart::variableImportance($r->data, $r->response, self::small(), 3);
+        self::assertSame(self::$model->featureNames, $importance->featureNames);
+        self::assertSame(3, $importance->inclusion->rows);
+        self::assertEqualsWithDelta(1.0, array_sum($importance->inclusion->row(1)), 1e-12);
+        self::assertEqualsWithDelta(array_sum($importance->inclusion->column(0)) / 3, $importance->mean()[0], 1e-15);
+        self::assertGreaterThan(0, $importance->sd()[0]);
+        self::check(Plots::variableImportance($importance), 'x1');
+        $one = Bart::variableImportance($r->data, $r->response, self::small(), 1, true);
+        self::assertNan($one->sd()[0]);
+        self::check(Plots::variableImportance($one, 3), 'x1');
+
+        $interactions = Bart::interactions($r->data, $r->response, self::small(), 3);
+        self::assertSame(5, $interactions->mean->rows);
+        self::assertGreaterThan(0, $interactions->mean->get(0, 1));
+        self::assertNan($interactions->mean->get(1, 0));
+        self::check(Plots::interactions($interactions, 6), 'x1 x x2');
+        self::check(Plots::interactions($interactions), 'x1 x x2');
+
+        $sizes = [2, 10, 20];
+        $errors = Bart::rmseByNumTrees($r->data, $r->response, self::small(), $sizes, 2);
+        self::assertSame([2, 3], [$errors->rows, $errors->columns]);
+        self::assertTrue(min($errors->row(0)) > 0 && max($errors->row(1)) < 10);
+        self::check(Plots::rmseByNumTrees($sizes, $errors), 'layers');
+        self::check(Plots::rmseByNumTrees($sizes, Bart::rmseByNumTrees($r->data, $r->response, self::small(), $sizes, 2, true), true), 'layers');
+        $c = self::$classification;
+        $this->assertThrows(\InvalidArgumentException::class, static fn () => Bart::rmseByNumTrees($c->data, $c->response, $c->options, $sizes, 2, true));
+
+        $test = Bart::permutationTest($r->data, $r->response, self::small(), ['x1'], 9);
+        self::check(Plots::permutationTest($test, false, 60, 'a test of x1'), 'a test of x1');
+
+        $selection = Bart::selectVariables($r->data, $r->response, self::small(), 2, 19, 10);
+        foreach ($selection->featureNames as $j => $feature) {
+            self::assertSame(in_array($feature, $selection->local, true), $selection->inclusion[$j] > $selection->localCutoffs[$j]);
+            self::assertSame(in_array($feature, $selection->globalSe, true), $selection->inclusion[$j] > $selection->globalSeCutoffs[$j]);
+            self::assertSame(in_array($feature, $selection->globalMax, true), $selection->inclusion[$j] > $selection->globalMaxCutoff);
+        }
+        self::assertCount(2, json_decode(Plots::variableSelection($selection)->json(), true)['panels'], 'a panel for the local and one for the global rules');
+        self::check(Plots::variableSelection($selection, 3), 'x2');
+    }
+
+    public function testTheRecordOfTheSampler(): void
+    {
+        $model = self::$model;
+        self::assertSame([2, 50, 100], [$model->numChains(), $model->numBurnIn(), $model->numIterations()]);
+        $sigsqs = $model->sigsqRecord();
+        self::assertSame([101, 2], [$sigsqs->rows, $sigsqs->columns]);
+        // without thinning, the kept draw g of a chain is row numBurnIn + g of its record
+        $kept = $model->sigsqs();
+        self::assertSame(array_slice($kept, 0, 50), array_slice($sigsqs->column(0), 50, 50));
+        self::assertSame(array_slice($kept, 50), array_slice($sigsqs->column(1), 50, 50));
+        $accepted = $model->acceptanceRecord();
+        self::assertSame(101, $accepted->rows);
+        self::assertSame(0.0, $accepted->get(0, 0));
+        self::assertTrue(min($accepted->column(1)) >= 0 && max($accepted->column(1)) <= 1 && array_sum($accepted->column(0)) > 0);
+
+        $depths = $model->treeDepths();
+        $nodes = $model->treeNumNodes();
+        self::assertSame([100, 10], [count($depths), count($depths[0])]);
+        $splits = 0;
+        foreach ($nodes as $g => $draw) {
+            foreach ($draw as $t => $n) {
+                self::assertTrue($n % 2 === 1 && $depths[$g][$t] <= ($n - 1) / 2 && ($depths[$g][$t] > 0) === ($n > 1));
+                $splits += ($n - 1) / 2;
+            }
+        }
+        self::assertSame(array_sum(array_map(array_sum(...), $model->splitCounts())), $splits);
+
+        // neither a file nor serialize() holds the record, and the plots of it say so
+        foreach ([Model::load(self::$regression->directory . '/model.bart'), unserialize(serialize($model))] as $loaded) {
+            self::assertSame(0, $loaded->numIterations());
+            $this->assertThrows(\InvalidArgumentException::class, static fn () => $loaded->sigsqRecord());
+            $this->assertThrows(\InvalidArgumentException::class, static fn () => Plots::sigsqs($loaded));
+            $this->assertThrows(\InvalidArgumentException::class, static fn () => Plots::acceptance($loaded));
+            self::check(Plots::treeDepths($loaded), 'layers');
+            self::check(Plots::sigsqHistogram($loaded), 'bars');
+        }
+        $this->assertThrows(\InvalidArgumentException::class, static fn () => Plots::sigsqs(self::$classifier));
+    }
+
+    public function testShapiroWilkIsRs(): void
+    {
+        // sprintf("%.17g", ...) of shapiro.test(c(2.1, 3.4, 1.9, 5.6, 4.4, 3.8, 2.7, 6.1, 4.9, 3.3)) in R (r90668, October 2026)
+        $test = Bart::shapiroWilk([2.1, 3.4, 1.9, 5.6, 4.4, 3.8, 2.7, 6.1, 4.9, 3.3]);
+        self::assertEqualsWithDelta(0.96086375635328003, $test->w, 1e-12);
+        self::assertEqualsWithDelta(0.79567565858813083, $test->pValue, 1e-9);
+        $this->assertThrows(\InvalidArgumentException::class, static fn () => Bart::shapiroWilk([1, 2]));
+    }
+
+    public function testFiguresAreFilesAndClose(): void
+    {
+        $figure = Plots::treeDepths(self::$model);
+        $file = sys_get_temp_dir() . '/depths-' . bin2hex(random_bytes(6)) . '.png';
+        try {
+            $figure->savePng($file, 320, 240);
+            self::assertGreaterThan(320 * 240, filesize($file));
+            self::assertSame([320, 240], array_slice(getimagesize($file), 0, 2));
+        } finally {
+            @unlink($file);
+        }
+        $this->assertThrows(\InvalidArgumentException::class, static fn () => $figure->rgba(0, 10));
+        $this->assertThrows(\LogicException::class, static fn () => clone $figure);
+        $figure->close();
+        $figure->close();
+        $this->assertThrows(\LogicException::class, static fn () => $figure->png(10, 10));
+        $this->assertThrows(\LogicException::class, static fn () => $figure->json());
+        $this->assertThrows(\InvalidArgumentException::class, static fn () => Plots::residualsVs([1, 2, 3], [1, 2]));
+        $this->assertThrows(\InvalidArgumentException::class, static fn () => Plots::residualsQq([]));
+        $closed = Model::fromBytes(self::$model->toBytes());
+        $closed->close();
+        $this->assertThrows(ClosedModelException::class, static fn () => Plots::treeDepths($closed));
+    }
+}

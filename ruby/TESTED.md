@@ -1,0 +1,80 @@
+# What was tested
+
+Nothing here is called tested that was not run. Last run: 2026-12-18.
+
+## Run
+
+On Linux x86-64 (Ubuntu 26.04 under WSL2), Ruby 4.0.0, Rice 4.12.0, g++ 15 with OpenMP, minitest 6.1.0, engine 2.2.0:
+
+- `rake compile`, then all of `test/`: **28 runs, 607 assertions, 0 failures, 0 errors, 0 skips**. After `cross_validate` learned lists of points
+  (and its test `test_cross_validation_with_a_list_of_points`), all of `test/` again with the same extension: **29 runs, 619 assertions, 0 failures,
+  0 errors, 0 skips**.
+  - `test_reference.rb`: both reference models of `bindings/reference` fitted with 1 and with 4 threads and compared exactly (`assert_equal` on Floats: predictions,
+    credible and prediction intervals, the posterior draws of the first row, the draws of sigma^2, the split counts); the bytes of the fit equal
+    `model.bart`; `model.bart` loaded predicts the same and serializes to the same bytes.
+  - `test_model.rb`: every function once; that every option changes the model; missing values and unseen levels in new data; levels sorted by bytes; classes;
+    `Marshal`; cross-validation, the permutation test, variable selection; errors (a bad option, wrong columns, missing values without
+    `use_missing_data`, a damaged file); a progress function that reports, stops, raises and throws; `Timeout`, `Thread#kill`, Ctrl+C (`SIGINT`) and a signal
+    with a handler that does not stop the fit; a model used by 8 threads at once.
+  - `test_plots.rb`: every figure described and rendered; a decoded PNG file equals the pixels; the numbers behind the plots.
+- The gem built with `gem build`, installed from the file into an empty folder (`gem install --local`, which compiles the extension there) and used from it:
+  the first prediction of the reference regression came out exactly.
+- `ruby -Ilib guide/build.rb`: the guide ran from start to end; its outputs and images are what that run gave.
+- `yard doc`: 99% documented, no warnings. Again after the vignette was added to `.yardopts` (YARD 0.9 from a private gem folder): the same, with
+  pages for `vignette.md` and `vignette_theory.md` (whether YARD turns the links between them into links of its pages was not looked at).
+- **The vignette** (`guide/vignette.md`, the counterpart of R's vignette): `python3 guide/check_vignette.py` (Python 3.14.4, which runs
+  `ruby -Ilib guide/build_vignette.rb` and then compares) on 2026-12-18, with 1 thread (`BARTMACHINE_THREADS=1`): built in 6.5 minutes, and every
+  number that it records equals the number that R's vignette prints in `bindings/vignette/r_outputs.txt` (all 76 blocks there), to R's printed
+  digits: **every number equals R's**. Exceptions in what is compared: the Shapiro-Wilk p values are compared to 3 decimals only, since the gem has no
+  Shapiro-Wilk test and the vignette reads the p value from the title of the QQ plot; the p values of the permutation tests of the regression, the
+  prices of the partial dependence on `horsepower` and the nine new features of the missing-data model are compared with R's text or with what R
+  prints in other blocks, as the check's table says. Its outputs and images are those of that run, except that a sentence of text (no code) was
+  edited after it. The build's figures were looked at only in part (the permutation test of `width`).
+
+The tests ran with 1 thread for most fits (the machine was shared; `BARTMACHINE_THREADS`), and with 4 threads where 1 and 4 are compared.
+
+## Multiclass, the models built on the fits, and version 2 of the model file (engine of the 2.3.0 tree)
+
+On 2026-12-18, Ruby 4.0.0, Rice 4.12.0, minitest 6.1.0, g++ 15 with OpenMP, the engine re-vendored from the current tree
+(`python3 bindings/vendor.py ruby/ext/bartmachine/engine`) and the extension rebuilt with `rake compile` (its Makefile made again, since the
+engine has new source files; one build job), against the reference files regenerated with the defaults of engine 2.3.0:
+
+- `rake test`: **61 runs, 1007 assertions, 0 failures, 0 errors, 0 skips**.
+  - `test/test_wrappers.rb` (20 runs): each of the five kinds of `bindings/reference/wrappers` fitted with `data.csv`, `event_times.csv` and
+    `options.txt` with 1 and with 4 threads gives the bytes of `<kind>.bart` (by `to_bytes` and by `save`); each file loaded with
+    `BartMachine.load` gives every number of `<kind>_predictions.txt` with `assert_equal` on the Floats (no tolerance; `inf` read as
+    `Float::INFINITY`), the names in the file's order, and the same with 4 threads; roles, numbers of trees and draws, columns, features,
+    coverage, `fit_results`, `estimates`, Marshal; `load` returns the class of each kind and a `Model` for a regression; refusals; wrapper options
+    that change the model; progress and stopping; version 1 and 2 of both plain references.
+  - `test/test_multiclass.rb` (10 runs): each of the three multiclass methods fitted with 1 and 4 threads gives the bytes of `<method>.bart` and
+    the numbers of its `fit.` lines; loaded, every number of `<method>_predictions.txt` (probabilities, draws, intervals) with 1 and 4 threads;
+    `fit` with three classes; numbers as classes; class order, reference class, covariances, `predict_class`, `errors`, Marshal, save and load;
+    refusals; progress and stopping.
+  - `test/test_reference.rb`: also loads `model_v1.bart` of both references and compares every prediction exactly.
+  - Earlier the same day the fits differed from the references, made through the C interface with the old defaults; a scratch run giving those
+    defaults reproduced all ten files. Reported and fixed in the shared layer.
+- `ruby -Ilib guide/build.rb` after the last rebuild: the guide ran from start to end, the new sections included (version 1 and 2 of the file;
+  more than two classes; causal effects, survival, competing risks, recurrent events, hurdle, saving and loading one); its outputs are from that run.
+- `yard stats`: 99.40% documented (the one undocumented object, `Figure#inspect`, is older).
+- **The vignette** against R's outputs of the 2.3.0 tree (`bindings/vignette/r_outputs.txt`, 177 blocks): `python3 guide/check_vignette.py` built `guide/vignette.md` on 1 thread (now with R's section "Models built on the fits": causal effects and the tidy table, survival on `lung` with curves,
+  medians, RMST to 365 and the hazard ratio, competing risks, recurrent events, the hurdle model, and prior weights with constraints naming the added
+  columns and missing values) and compared **90 numbers: 89 equal R's, 1 differs**. The one is a number of R's *text*, not of its outputs: the
+  prices of the partial dependence on horsepower, which R's vignette still states as $9,570 and $11,320 while the model of this tree gives 9,394 and
+  11,577 (R's prose was not regenerated). Not compared, and said so in the text: R's example of saving a model (it fits the data of R's subsection on
+  Bayesian causal forests, which R draws and the repository does not hold), R's iris example of more than two classes (a sample that R draws), and
+  R's subsections on the additions to the sampler, which the bindings do not wrap yet.
+- Not repeated in this round: `gem build` and the install from the gem file.
+
+## Not run
+
+- In the vignette: R's `rmse_by_num_trees` with 200 replicates and up to 5,000 trees (the vignette runs the gem's defaults and compares no number),
+  and what the gem does not have: R's `bart_machine_convergence_diagnostics` beyond sigma^2, `var_selection_by_permute_cv`, `bartMachineArr`, the
+  split probabilities of the sparse prior, the searches of `bartMachineCV` other than a grid; the vignette says so where they would be.
+
+- macOS and Windows; Ruby 3.2 to 3.4; clang; a build without OpenMP (written in `extconf.rb`, with the same results by the engine's design, but not built here).
+- `ChunkyPNG::Image` from `Figure#image`: the gem chunky_png was not installed, so only the `BartMachine::Image` branch ran.
+- Data frames of the gem rover-df and `Numo::NArray`: accepted through `keys`/`to_h` and `to_a`, tested only with Hash, Array and `Matrix`.
+- `gem push`, and installing from RubyGems.org: nothing was published.
+- Ractors.
+
+A model that is closed: Ruby frees models with the garbage collector, and the gem has no `close`, so there is no such test.

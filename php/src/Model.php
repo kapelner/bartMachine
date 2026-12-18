@@ -1,0 +1,457 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kapelner\BartMachine;
+
+use FFI;
+use FFI\CData;
+
+/**
+ * A fitted model: draws from the posterior distribution of a sum of trees.
+ *
+ * Its memory is outside PHP's (it does not count for memory_limit) and is freed when the object is destroyed, or by close(). Predictions are on
+ * the scale of the response or, for classification, the probability of the positive class.
+ *
+ * serialize() and unserialize() work, and keep the names of the classes. save() writes the file that the packages for all languages read, which
+ * does not hold these names.
+ */
+final class Model
+{
+    private ?CData $model;
+    /** Kept so that the library outlives the model at the end of the script */
+    private readonly FFI $ffi;
+    public readonly bool $isClassification;
+    public readonly int $numDraws;
+    public readonly int $numTrees;
+    /** @var list<string> the features that the trees split on: the columns of numbers, an indicator for every level of a factor, such as
+     * region_north, and, if asked for, indicators of missing values, such as M_age */
+    public readonly array $featureNames;
+    /** @var list<TrainingColumn> the columns of the data that the model was built with, which new data need too */
+    public readonly array $trainingColumns;
+
+    /**
+     * @param ?array{string, string} $classLabels
+     */
+    private function __construct(CData $model, public readonly ?array $classLabels)
+    {
+        $this->ffi = $ffi = Library::ffi();
+        $this->model = $model;
+        $this->isClassification = $ffi->bart_is_classification($model) !== 0;
+        $this->numDraws = $ffi->bart_num_samples($model);
+        $this->numTrees = $ffi->bart_num_trees($model);
+        $features = [];
+        for ($j = 0, $p = $ffi->bart_num_features($model); $j < $p; $j++) {
+            $features[] = $ffi->bart_feature_name($model, $j);
+        }
+        $this->featureNames = $features;
+        $columns = [];
+        for ($j = 0, $p = $ffi->bart_num_columns($model); $j < $p; $j++) {
+            $levels = [];
+            for ($l = 0, $k = $ffi->bart_column_num_levels($model, $j); $l < $k; $l++) {
+                $levels[] = $ffi->bart_column_level($model, $j, $l);
+            }
+            $columns[] = new TrainingColumn($ffi->bart_column_name($model, $j), $levels);
+        }
+        $this->trainingColumns = $columns;
+        if ($classLabels !== null && !$this->isClassification) {
+            $this->close();
+            throw new \InvalidArgumentException('a regression model has no classes');
+        }
+    }
+
+    /**
+     * Builds a model.
+     *
+     * @param Response|array<int|float> $response what to predict, one value per row: numbers, or Response::classes()
+     * @param ?Options $options null: the defaults
+     * @param int $numThreads the most threads the engine uses
+     * @param ?callable(float): mixed $progress is told the share of the work that is done; returning false stops the call. See
+     *     docs/stopping.md before using it on a web server.
+     * @param ?float $timeLimit seconds after which the call is stopped with an InterruptedException
+     */
+    public static function fit(
+        DataTable $data,
+        Response|array $response,
+        ?Options $options = null,
+        int $numThreads = 1,
+        ?callable $progress = null,
+        ?float $timeLimit = null,
+    ): self {
+        $response = Bart::response($response);
+        if ($response->isMulticlass()) {
+            throw new \InvalidArgumentException('the response has ' . count($response->classes) . ' classes: use MulticlassModel::fit() or Bart::fit()');
+        }
+        $out = Library::ffi()->new('bart_model*');
+        Bart::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
+            $ffi->bart_fit($table, $y, FFI::addr($o), Native::threads($numThreads), $callback, null, FFI::addr($out)));
+        return new self($out, $response->labels);
+    }
+
+    /**
+     * Reads a model that this or any other package of bartMachine's engine saved.
+     *
+     * @param ?array{string, string} $classLabels the names of the classes of a classification model, which the file does not hold: the other class
+     *     and the one whose probability is predicted
+     */
+    public static function load(string $file, ?array $classLabels = null): self
+    {
+        $bytes = @file_get_contents($file);
+        if ($bytes === false) {
+            throw new BartException("cannot read the file $file");
+        }
+        return self::fromBytes($bytes, $classLabels);
+    }
+
+    /**
+     * Reads a model from the bytes that toBytes() gives.
+     *
+     * @param ?array{string, string} $classLabels as for load()
+     */
+    public static function fromBytes(string $bytes, ?array $classLabels = null): self
+    {
+        if ($classLabels !== null && (count($classLabels) !== 2 || !array_is_list($classLabels) || $classLabels[0] === $classLabels[1])) {
+            throw new \InvalidArgumentException('classLabels must be two different names: the other class and the one whose probability is predicted');
+        }
+        $ffi = Library::ffi();
+        $out = $ffi->new('bart_model*');
+        $buffer = $ffi->new('unsigned char[' . max(1, strlen($bytes)) . ']');
+        if ($bytes !== '') {
+            FFI::memcpy($buffer, $bytes, strlen($bytes));
+        }
+        Native::check($ffi->bart_deserialize($buffer, strlen($bytes), FFI::addr($out)));
+        return new self($out, $classLabels === null ? null : array_map(strval(...), $classLabels));
+    }
+
+    /**
+     * Saves the model in a file that the packages for all languages read. It does not hold the training data, nor the names of the classes of a
+     * classification model: keep $classLabels yourself and give them to load().
+     *
+     * @param ?int $version of the model file: null for the engine's (2, compact trees), or 1 (the layout of bartMachine 2.2, for programs that read
+     *     only that). Every version of the engine reads both.
+     */
+    public function save(string $file, ?int $version = null): void
+    {
+        if (@file_put_contents($file, $this->toBytes($version)) === false) {
+            throw new BartException("cannot write the file $file");
+        }
+    }
+
+    /**
+     * The content of the file that save() writes.
+     *
+     * @param ?int $version as for save()
+     */
+    public function toBytes(?int $version = null): string
+    {
+        $model = $this->handle();
+        $size = $this->ffi->new('size_t');
+        $serialize = $version === null
+            ? fn (?CData $buffer): int => $this->ffi->bart_serialize($model, $buffer, FFI::addr($size))
+            : fn (?CData $buffer): int => $this->ffi->bart_serialize_version($model, $version, $buffer, FFI::addr($size));
+        Native::check($serialize(null));
+        $buffer = $this->ffi->new('unsigned char[' . max(1, $size->cdata) . ']');
+        Native::check($serialize($buffer));
+        return FFI::string($buffer, $size->cdata);
+    }
+
+    /** Which kind of model it is: ModelKind::Regression or ModelKind::Classification. */
+    public function kind(): ModelKind
+    {
+        return $this->isClassification ? ModelKind::Classification : ModelKind::Regression;
+    }
+
+    public function __serialize(): array
+    {
+        return ['model' => $this->toBytes(), 'classLabels' => $this->classLabels];
+    }
+
+    public function __unserialize(array $data): void
+    {
+        if (!is_string($data['model'] ?? null) || !(($data['classLabels'] ?? null) === null || is_array($data['classLabels']))) {
+            throw new \InvalidArgumentException('this is not a serialized model');
+        }
+        $loaded = self::fromBytes($data['model'], $data['classLabels']);
+        foreach (get_object_vars($loaded) as $name => $value) {
+            $this->$name = $value;
+        }
+        $loaded->model = null; // this object has it now
+    }
+
+    /**
+     * The posterior mean at every row.
+     *
+     * @return list<float>
+     */
+    public function predict(DataTable $data, int $numThreads = 1, ?float $timeLimit = null): array
+    {
+        return Native::unpackDoubles($this->results($data, $data->rows, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
+            $this->ffi->bart_predict($model, $table, Native::threads($numThreads), $out)));
+    }
+
+    /**
+     * The class of every row: the positive one if its probability is above the threshold.
+     *
+     * @return list<string>
+     */
+    public function classify(DataTable $data, float $threshold = 0.5, int $numThreads = 1, ?float $timeLimit = null): array
+    {
+        if (!$this->isClassification) {
+            throw new \LogicException('a regression model has no classes');
+        }
+        if ($this->classLabels === null) {
+            throw new \LogicException('the file of a model does not hold the names of its classes: give them to load()');
+        }
+        [$negative, $positive] = $this->classLabels;
+        return array_map(static fn (float $p): string => $p > $threshold ? $positive : $negative, $this->predict($data, $numThreads, $timeLimit));
+    }
+
+    /** Every posterior draw at every row: a row per row of the data and a column per draw. */
+    public function posterior(DataTable $data, int $numThreads = 1, ?float $timeLimit = null): Matrix
+    {
+        $bytes = $this->results($data, Native::size($data->rows, $this->numDraws), $timeLimit, fn (CData $model, CData $table, CData $out): int =>
+            $this->ffi->bart_posterior($model, $table, Native::threads($numThreads), $out));
+        return new Matrix($data->rows, $this->numDraws, $bytes);
+    }
+
+    /** Central intervals for the expected response (or the probability), which say how well the model knows it. */
+    public function credibleIntervals(DataTable $data, float $coverage = 0.95, int $numThreads = 1, ?float $timeLimit = null): Intervals
+    {
+        return $this->intervals($data, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
+            $this->ffi->bart_credible_intervals($model, $table, $coverage, Native::threads($numThreads), $out));
+    }
+
+    /**
+     * Central intervals for a new response, with its noise. Regression only.
+     *
+     * @param int $drawsPerRow 0 for the exact quantiles of the posterior predictive distribution, else the number of simulated responses per row
+     *     whose quantiles are taken
+     */
+    public function predictionIntervals(
+        DataTable $data,
+        float $coverage = 0.95,
+        int $drawsPerRow = 0,
+        int $numThreads = 1,
+        ?float $timeLimit = null,
+    ): Intervals {
+        return $this->intervals($data, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
+            $this->ffi->bart_prediction_intervals($model, $table, $coverage, $drawsPerRow, Native::threads($numThreads), $out));
+    }
+
+    /**
+     * Partial dependence: the average prediction over the rows of the data when a feature has each of the values in all rows. For classification
+     * it is on the probit scale.
+     *
+     * @param DataTable $data the data to average over, such as the training data
+     * @param string $feature one of $featureNames
+     * @param list<int|float> $values
+     * @return Matrix a row per value and a column per posterior draw; rowMeans() is the usual curve
+     */
+    public function partialDependence(DataTable $data, string $feature, array $values, int $numThreads = 1, ?float $timeLimit = null): Matrix
+    {
+        $at = array_search($feature, $this->featureNames, true);
+        if ($at === false) {
+            throw new \InvalidArgumentException("the model has no feature \"$feature\"; it has " . implode(', ', $this->featureNames));
+        }
+        $given = Native::doubles(array_values($values));
+        $bytes = $this->results($data, Native::size(count($values), $this->numDraws), $timeLimit, fn (CData $model, CData $table, CData $out): int =>
+            $this->ffi->bart_partial_dependence($model, $table, $at, $given, count($values), Native::threads($numThreads), $out));
+        return new Matrix(count($values), $this->numDraws, $bytes);
+    }
+
+    /**
+     * The draws of the error variance. Regression only.
+     *
+     * @return list<float>
+     */
+    public function sigsqs(): array
+    {
+        $out = $this->ffi->new("double[{$this->numDraws}]");
+        Native::check($this->ffi->bart_sigsqs($this->handle(), $out));
+        return Native::readDoubles($out, $this->numDraws);
+    }
+
+    /**
+     * The number of splits on every feature in every draw.
+     *
+     * @return list<list<int>> an array per draw, with a count per feature
+     */
+    public function splitCounts(): array
+    {
+        $p = count($this->featureNames);
+        $out = $this->ffi->new('int32_t[' . Native::size($this->numDraws, $p) . ']');
+        Native::check($this->ffi->bart_split_counts($this->handle(), $out));
+        return self::rows(Native::readInts($out, $this->numDraws * $p), $this->numDraws, $p);
+    }
+
+    /**
+     * The share of every feature among all splits: a measure of how much the model uses it.
+     *
+     * @return array<string, float> by the names of the features
+     */
+    public function inclusionProportions(): array
+    {
+        $sums = array_fill(0, count($this->featureNames), 0);
+        foreach ($this->splitCounts() as $draw) {
+            foreach ($draw as $j => $count) {
+                $sums[$j] += $count;
+            }
+        }
+        $total = array_sum($sums);
+        return array_combine($this->featureNames, array_map(static fn (int $s): float => $total > 0 ? $s / $total : NAN, $sums));
+    }
+
+    /**
+     * How many trees split on one feature below a split on another, over all draws.
+     *
+     * @return list<list<int>> [i][j] for features i <= j; 0 below the diagonal
+     */
+    public function interactionCounts(): array
+    {
+        $p = count($this->featureNames);
+        $out = $this->ffi->new('int32_t[' . Native::size($p, $p) . ']');
+        Native::check($this->ffi->bart_interaction_counts($this->handle(), $out));
+        return self::rows(Native::readInts($out, $p * $p), $p, $p);
+    }
+
+    /** How well the chains mixed. */
+    public function convergence(): Convergence
+    {
+        $out = $this->ffi->new('double[3]');
+        Native::check($this->ffi->bart_convergence($this->handle(), $out));
+        return new Convergence($out[0], $out[1], $out[2]);
+    }
+
+    /**
+     * The depth of the deepest leaf of every tree.
+     *
+     * @return list<list<int>> an array per draw, with a depth per tree
+     */
+    public function treeDepths(): array
+    {
+        return $this->shapes(true);
+    }
+
+    /**
+     * The number of nodes of every tree.
+     *
+     * @return list<list<int>> an array per draw, with a number per tree
+     */
+    public function treeNumNodes(): array
+    {
+        return $this->shapes(false);
+    }
+
+    private function shapes(bool $depths): array
+    {
+        $out = $this->ffi->new('int32_t[' . Native::size($this->numDraws, $this->numTrees) . ']');
+        Native::check($this->ffi->bart_tree_shapes($this->handle(), $depths ? $out : null, $depths ? null : $out));
+        return self::rows(Native::readInts($out, $this->numDraws * $this->numTrees), $this->numDraws, $this->numTrees);
+    }
+
+    /**
+     * The number of iterations of each chain, the burn-in included, or 0 if the model does not have the record of its sampler: it has it only in
+     * the script that built it, not after load() or unserialize().
+     */
+    public function numIterations(): int
+    {
+        return $this->ffi->bart_num_iterations($this->handle());
+    }
+
+    public function numChains(): int
+    {
+        return $this->ffi->bart_num_chains($this->handle());
+    }
+
+    /** The number of iterations of each chain that were thrown away. */
+    public function numBurnIn(): int
+    {
+        return $this->ffi->bart_num_burn_in($this->handle());
+    }
+
+    /**
+     * sigma^2 after every iteration of every chain, the burn-in included: a row per iteration, from the start (row 0), and a column per chain.
+     * Regression only, and only with the record of the sampler.
+     */
+    public function sigsqRecord(): Matrix
+    {
+        return $this->record(true);
+    }
+
+    /**
+     * The share of the trees whose proposal was accepted in every iteration of every chain, in the same shape. Only with the record of the
+     * sampler.
+     */
+    public function acceptanceRecord(): Matrix
+    {
+        return $this->record(false);
+    }
+
+    private function record(bool $sigsq): Matrix
+    {
+        $rows = $this->numIterations() + 1;
+        $columns = $this->numChains();
+        $size = Native::size($rows, $columns);
+        $out = $this->ffi->new('double[' . max(1, $size) . ']');
+        Native::check($sigsq ? $this->ffi->bart_sigsq_record($this->handle(), $out) : $this->ffi->bart_acceptance_record($this->handle(), $out));
+        return new Matrix($rows, $columns, FFI::string($out, 8 * $size));
+    }
+
+    /** Frees the model's memory now. Afterwards its methods throw a ClosedModelException. */
+    public function close(): void
+    {
+        if ($this->model !== null) {
+            $this->ffi->bart_free($this->model);
+            $this->model = null;
+        }
+    }
+
+    public function __destruct()
+    {
+        $this->close();
+    }
+
+    public function __clone()
+    {
+        $this->model = null; // it is the other object's
+        throw new \LogicException('a model cannot be cloned: use unserialize(serialize($model))');
+    }
+
+    /** @internal */
+    public function handle(): CData
+    {
+        return $this->model ?? throw new ClosedModelException('the model is closed');
+    }
+
+    /**
+     * @param callable(CData, CData, CData): int $call gets the model, the table and where the result goes
+     * @return string the numbers of the result as bytes
+     */
+    private function results(DataTable $data, int $size, ?float $timeLimit, callable $call): string
+    {
+        $model = $this->handle();
+        $out = $this->ffi->new('double[' . max(1, $size) . ']');
+        $data->use(static fn (CData $table) => Native::run(static fn (): int => $call($model, $table, $out), null, $timeLimit, false));
+        return $size === 0 ? '' : FFI::string($out, 8 * $size);
+    }
+
+    private function intervals(DataTable $data, ?float $timeLimit, callable $call): Intervals
+    {
+        $ends = Native::unpackDoubles($this->results($data, 2 * $data->rows, $timeLimit, $call));
+        return new Intervals(array_slice($ends, 0, $data->rows), array_slice($ends, $data->rows));
+    }
+
+    /** The rows of a matrix that C gives column by column. */
+    private static function rows(array $values, int $rows, int $columns): array
+    {
+        $out = [];
+        for ($i = 0; $i < $rows; $i++) {
+            $row = [];
+            for ($j = 0; $j < $columns; $j++) {
+                $row[] = $values[$i + $rows * $j];
+            }
+            $out[] = $row;
+        }
+        return $out;
+    }
+}

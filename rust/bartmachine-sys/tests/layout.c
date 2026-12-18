@@ -1,0 +1,210 @@
+/* What tests/layout.rs compares with the declarations in src/lib.rs. The compiler checks the types of the functions. */
+#include "bart.h"
+
+#include <stdio.h>
+
+static const char* (*last_error)(void) = bart_last_error;
+static const char* (*version)(void) = bart_version;
+static bart_table* (*table_new)(int32_t) = bart_table_new;
+static void (*table_free)(bart_table*) = bart_table_free;
+static int32_t (*add_numbers)(bart_table*, const char*, const double*) = bart_table_add_numbers;
+static int32_t (*add_factor)(bart_table*, const char*, const int32_t*, const char* const*, int32_t) = bart_table_add_factor;
+static void (*options_default)(bart_options*, size_t) = bart_options_default;
+static void (*set_interrupt)(int (*)(void*), void*) = bart_set_interrupt;
+static bart_stop* (*stop_new)(void) = bart_stop_new;
+static void (*stop_free)(bart_stop*) = bart_stop_free;
+static void (*stop_request)(bart_stop*) = bart_stop_request;
+static void (*stop_reset)(bart_stop*) = bart_stop_reset;
+static void (*set_stop)(const bart_stop*) = bart_set_stop;
+static int32_t (*fit)(const bart_table*, const double*, const bart_options*, int32_t, int (*)(double, void*), void*, bart_model**) = bart_fit;
+static void (*model_free)(bart_model*) = bart_free;
+static int32_t (*save)(const bart_model*, const char*) = bart_save;
+static int32_t (*load)(const char*, bart_model**) = bart_load;
+static int32_t (*serialize)(const bart_model*, unsigned char*, size_t*) = bart_serialize;
+static int32_t (*deserialize)(const unsigned char*, size_t, bart_model**) = bart_deserialize;
+static int32_t (*number_of[])(const bart_model*) = {bart_is_classification, bart_num_samples, bart_num_trees, bart_num_columns, bart_num_features};
+static const char* (*name_of[])(const bart_model*, int32_t) = {bart_column_name, bart_feature_name};
+static int32_t (*num_levels)(const bart_model*, int32_t) = bart_column_num_levels;
+static const char* (*level)(const bart_model*, int32_t, int32_t) = bart_column_level;
+static int32_t (*predict[])(const bart_model*, const bart_table*, int32_t, double*) = {bart_predict, bart_posterior};
+static int32_t (*credible)(const bart_model*, const bart_table*, double, int32_t, double*) = bart_credible_intervals;
+static int32_t (*prediction)(const bart_model*, const bart_table*, double, int32_t, int32_t, double*) = bart_prediction_intervals;
+static int32_t (*dependence)(const bart_model*, const bart_table*, int32_t, const double*, int32_t, int32_t, double*) = bart_partial_dependence;
+static int32_t (*doubles_of[])(const bart_model*, double*) = {bart_sigsqs, bart_convergence};
+static int32_t (*counts_of[])(const bart_model*, int32_t*) = {bart_split_counts, bart_interaction_counts};
+static int32_t (*cross_validate)(const bart_table*, const double*, const bart_options*, const bart_grid*, const int32_t*, int32_t, int32_t,
+                                 int (*)(double, void*), void*, double*) = bart_cross_validate;
+static int32_t (*permutation_test)(const bart_table*, const double*, const bart_options*, const int32_t*, int32_t, int32_t, int32_t,
+                                   int (*)(double, void*), void*, double*, double*, double*) = bart_permutation_test;
+static int32_t (*count_features)(const bart_table*, const bart_options*, int32_t*) = bart_count_features;
+static int32_t (*select_variables)(const bart_table*, const double*, const bart_options*, int32_t, int32_t, int32_t, double, int32_t,
+                                   int (*)(double, void*), void*, double*, int32_t*) = bart_select_variables;
+
+static int32_t (*tree_shapes)(const bart_model*, int32_t*, int32_t*) = bart_tree_shapes;
+static int32_t (*record_size[])(const bart_model*) = {bart_num_iterations, bart_num_chains, bart_num_burn_in};
+static int32_t (*records[])(const bart_model*, double*) = {bart_sigsq_record, bart_acceptance_record};
+static int32_t (*names_of)(const bart_table*, const bart_options*, char*, size_t*) = bart_feature_names_of;
+static int32_t (*replicate_inclusion)(const bart_table*, const double*, const bart_options*, int32_t, int32_t, int32_t, int (*)(double, void*), void*,
+                                      double*) = bart_replicate_inclusion;
+static int32_t (*replicate_interactions)(const bart_table*, const double*, const bart_options*, int32_t, int32_t, int (*)(double, void*), void*, double*,
+                                         double*) = bart_replicate_interactions;
+static int32_t (*rmse_by_num_trees)(const bart_table*, const double*, const bart_options*, const int32_t*, int32_t, int32_t, int32_t, double, int32_t,
+                                    int (*)(double, void*), void*, double*) = bart_rmse_by_num_trees;
+static int32_t (*with_cutoffs)(const bart_table*, const double*, const bart_options*, int32_t, int32_t, int32_t, double, int32_t,
+                               int (*)(double, void*), void*, double*, int32_t*, double*, double*, double*) = bart_select_variables_with_cutoffs;
+static void (*figure_free)(bart_figure*) = bart_figure_free;
+static int32_t (*render)(const bart_figure*, int32_t, int32_t, double, uint8_t*) = bart_figure_render;
+static int32_t (*png)(const bart_figure*, int32_t, int32_t, double, uint8_t*, size_t*) = bart_figure_png;
+static int32_t (*json)(const bart_figure*, char*, size_t*) = bart_figure_json;
+static int32_t (*png_of)(const uint8_t*, int32_t, int32_t, uint8_t*, size_t*) = bart_png_of;
+static int32_t (*plot_qq)(const double*, int32_t, bart_figure**) = bart_plot_residuals_qq;
+static int32_t (*plot_vs)(const double*, const double*, int32_t, int32_t, bart_figure**) = bart_plot_residuals_vs;
+static int32_t (*plot_model[])(const bart_model*, bart_figure**) = {bart_plot_sigsqs, bart_plot_acceptance, bart_plot_tree_num_nodes, bart_plot_tree_depths};
+static int32_t (*plot_y)(const double*, const double*, const double*, const double*, int32_t, int32_t, double, int32_t, bart_figure**) = bart_plot_y_vs_yhat;
+static int32_t (*plot_histogram)(const bart_model*, double, int32_t, bart_figure**) = bart_plot_sigsq_histogram;
+static int32_t (*plot_features[])(const char* const*, const double*, const double*, int32_t, int32_t, int32_t, bart_figure**) = {bart_plot_var_importance,
+                                                                                                                             bart_plot_interactions};
+static int32_t (*plot_dependence)(const double*, int32_t, const double*, int32_t, double, const char*, int32_t, bart_figure**) = bart_plot_partial_dependence;
+static int32_t (*plot_rmse)(const int32_t*, int32_t, const double*, int32_t, int32_t, bart_figure**) = bart_plot_rmse_by_num_trees;
+static int32_t (*plot_test)(double, const double*, int32_t, double, int32_t, int32_t, const char*, bart_figure**) = bart_plot_permutation_test;
+static int32_t (*plot_selection)(const char* const*, int32_t, const double*, const int32_t*, const double*, double, const double*, int32_t,
+                                 bart_figure**) = bart_plot_variable_selection;
+static int32_t (*shapiro_wilk)(const double*, int32_t, double*, double*) = bart_shapiro_wilk;
+static int32_t (*save_version)(const bart_model*, const char*, int32_t) = bart_save_version;
+static int32_t (*serialize_version)(const bart_model*, int32_t, unsigned char*, size_t*) = bart_serialize_version;
+static void (*results_free)(bart_results*) = bart_results_free;
+static int32_t (*results_count)(const bart_results*) = bart_results_count;
+static const char* (*results_name)(const bart_results*, int32_t) = bart_results_name;
+static int32_t (*results_index)(const bart_results*, const char*) = bart_results_index;
+static int32_t (*results_num_dims)(const bart_results*, int32_t) = bart_results_num_dims;
+static int64_t (*results_size[])(const bart_results*, int32_t) = {bart_results_length};
+static int64_t (*results_dim)(const bart_results*, int32_t, int32_t) = bart_results_dim;
+static const double* (*results_values)(const bart_results*, int32_t) = bart_results_values;
+static void (*wrapper_options_default)(bart_wrapper_options*, size_t) = bart_wrapper_options_default;
+static int32_t (*fit_causal)(const bart_table*, const double*, const double*, const bart_options*, const bart_wrapper_options*, int32_t,
+                             int (*)(double, void*), void*, bart_wrapper**) = bart_fit_causal;
+static int32_t (*fit_events)(const bart_table*, const double*, const int32_t*, const bart_options*, const bart_wrapper_options*, int32_t,
+                             int (*)(double, void*), void*, bart_wrapper**) = bart_fit_events;
+static int32_t (*fit_recurrent)(const bart_table*, const int32_t*, const double*, const double*, const bart_options*, const bart_wrapper_options*,
+                                int32_t, int (*)(double, void*), void*, bart_wrapper**) = bart_fit_recurrent;
+static int32_t (*fit_hurdle)(const bart_table*, const double*, const bart_options*, const bart_wrapper_options*, int32_t, int (*)(double, void*), void*,
+                             bart_wrapper**) = bart_fit_hurdle;
+static void (*wrapper_free)(bart_wrapper*) = bart_wrapper_free;
+static int32_t (*wrapper_save)(const bart_wrapper*, const char*) = bart_wrapper_save;
+static int32_t (*wrapper_load)(const char*, bart_wrapper**) = bart_wrapper_load;
+static int32_t (*wrapper_serialize)(const bart_wrapper*, unsigned char*, size_t*) = bart_wrapper_serialize;
+static int32_t (*wrapper_deserialize)(const unsigned char*, size_t, bart_wrapper**) = bart_wrapper_deserialize;
+static int32_t (*kind_of)(const unsigned char*, size_t, int32_t*) = bart_kind_of;
+static int32_t (*kind_of_file)(const char*, int32_t*) = bart_kind_of_file;
+static const char* (*kind_name)(int32_t) = bart_kind_name;
+static int32_t (*wrapper_numbers[])(const bart_wrapper*) = {bart_wrapper_kind, bart_wrapper_use_missing_data, bart_wrapper_num_samples,
+                                                           bart_wrapper_num_roles, bart_wrapper_num_columns, bart_wrapper_num_features};
+static const char* (*wrapper_names[])(const bart_wrapper*, int32_t) = {bart_wrapper_role, bart_wrapper_column_name, bart_wrapper_feature_name};
+static int32_t (*wrapper_per[])(const bart_wrapper*, int32_t) = {bart_wrapper_num_trees, bart_wrapper_column_num_levels};
+static const char* (*wrapper_level)(const bart_wrapper*, int32_t, int32_t) = bart_wrapper_column_level;
+static const char* (*wrapper_event_level)(const bart_wrapper*) = bart_wrapper_event_level;
+static int32_t (*wrapper_results[])(const bart_wrapper*, bart_results**) = {bart_wrapper_summary, bart_wrapper_fit_results};
+static int32_t (*causal_effects)(const bart_wrapper*, const bart_table*, const double*, double, int32_t, bart_results**) = bart_wrapper_causal_effects;
+static int32_t (*event_curves)(const bart_wrapper*, const bart_table*, double, double, int32_t, bart_results**) = bart_wrapper_event_curves;
+static int32_t (*hazard_ratio)(const bart_wrapper*, const bart_table*, const bart_table*, int32_t, double, int32_t, bart_results**) =
+    bart_wrapper_hazard_ratio;
+static int32_t (*recurrent)(const bart_wrapper*, const bart_table*, const int32_t*, const double*, const double*, double, int32_t, bart_results**) =
+    bart_wrapper_recurrent;
+static void (*multiclass_options_default)(bart_multiclass_options*, size_t) = bart_multiclass_options_default;
+static int32_t (*fit_multiclass)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const bart_multiclass_options*,
+                                 int32_t, int (*)(double, void*), void*, bart_multiclass**) = bart_fit_multiclass;
+static void (*multiclass_free)(bart_multiclass*) = bart_multiclass_free;
+static int32_t (*multiclass_save)(const bart_multiclass*, const char*) = bart_multiclass_save;
+static int32_t (*multiclass_load)(const char*, bart_multiclass**) = bart_multiclass_load;
+static int32_t (*multiclass_serialize)(const bart_multiclass*, unsigned char*, size_t*) = bart_multiclass_serialize;
+static int32_t (*multiclass_deserialize)(const unsigned char*, size_t, bart_multiclass**) = bart_multiclass_deserialize;
+static int32_t (*multiclass_numbers[])(const bart_multiclass*) = {bart_multiclass_kind, bart_multiclass_method, bart_multiclass_num_classes,
+                                                                bart_multiclass_num_samples, bart_multiclass_num_trees, bart_multiclass_reference_class,
+                                                                bart_multiclass_num_columns, bart_multiclass_num_features};
+static const char* (*multiclass_names[])(const bart_multiclass*, int32_t) = {bart_multiclass_class_label, bart_multiclass_column_name,
+                                                                           bart_multiclass_feature_name};
+static int32_t (*multiclass_class_order)(const bart_multiclass*, int32_t*) = bart_multiclass_class_order;
+static int32_t (*multiclass_num_levels)(const bart_multiclass*, int32_t) = bart_multiclass_column_num_levels;
+static const char* (*multiclass_level)(const bart_multiclass*, int32_t, int32_t) = bart_multiclass_column_level;
+static int32_t (*multiclass_probabilities)(const bart_multiclass*, const bart_table*, int32_t, double*, double*) = bart_multiclass_probabilities;
+static int32_t (*multiclass_intervals)(const bart_multiclass*, const bart_table*, double, int32_t, double*) = bart_multiclass_credible_intervals;
+static int32_t (*multiclass_fit_results)(const bart_multiclass*, bart_results**) = bart_multiclass_fit_results;
+static int32_t (*multiclass_errors)(const int32_t*, const double*, int32_t, int32_t, bart_results**) = bart_multiclass_errors;
+static int32_t (*multiclass_covariances)(const bart_multiclass*, double*) = bart_multiclass_covariances;
+static int32_t (*hurdle)(const bart_wrapper*, const bart_table*, double, const int32_t*, int32_t, int32_t, bart_results**) = bart_wrapper_hurdle;
+
+#define FIELD(type, name) printf("%s.%s %zu %zu\n", #type, #name, offsetof(type, name), sizeof(((type*)0)->name))
+#define OPTION(name) FIELD(bart_options, name)
+#define GRID(name) FIELD(bart_grid, name)
+#define WOPTION(name) FIELD(bart_wrapper_options, name)
+#define MOPTION(name) FIELD(bart_multiclass_options, name)
+
+int main(void) {
+  printf("bart_options %zu\nbart_grid %zu\n", sizeof(bart_options), sizeof(bart_grid));
+  OPTION(size);
+  OPTION(classification);
+  OPTION(num_trees);
+  OPTION(num_burn_in);
+  OPTION(num_samples);
+  OPTION(alpha);
+  OPTION(beta);
+  OPTION(k);
+  OPTION(q);
+  OPTION(nu);
+  OPTION(mh_prob_steps);
+  OPTION(num_chains);
+  OPTION(thin);
+  OPTION(num_cuts);
+  OPTION(dispersed_starts);
+  OPTION(change_any_node);
+  OPTION(sample_k);
+  OPTION(sparse);
+  OPTION(num_warm_start);
+  OPTION(factor_orders);
+  OPTION(use_missing_data);
+  OPTION(missing_indicators);
+  OPTION(s_sq_y);
+  OPTION(sig_sq_est);
+  OPTION(has_seed);
+  OPTION(seed);
+  OPTION(cov_prior_vec);
+  OPTION(num_interaction_groups);
+  OPTION(interaction_group_starts);
+  OPTION(interaction_columns);
+  GRID(num_points);
+  GRID(k);
+  GRID(q);
+  GRID(nu);
+  GRID(alpha);
+  GRID(num_trees);
+  printf("bart_wrapper_options %zu\n", sizeof(bart_wrapper_options));
+  WOPTION(size);
+  WOPTION(coverage);
+  WOPTION(added_weights);
+  WOPTION(num_added_weights);
+  WOPTION(binary);
+  WOPTION(propensity);
+  WOPTION(propensity_scores);
+  WOPTION(overlap_chisq);
+  WOPTION(overlap_cut);
+  WOPTION(exclude_flagged);
+  WOPTION(event_level);
+  WOPTION(num_time_points);
+  WOPTION(log_transform);
+  printf("bart_multiclass_options %zu\n", sizeof(bart_multiclass_options));
+  MOPTION(size);
+  MOPTION(method);
+  MOPTION(class_order);
+  MOPTION(num_class_order);
+  MOPTION(reference_class);
+  MOPTION(gamma_variance);
+  MOPTION(phi_df);
+  MOPTION(phi_scale);
+  MOPTION(num_mc);
+  printf("multiclass %d %d %d %d %d %d\n", BART_KIND_MULTICLASS_SEQUENTIAL, BART_KIND_MULTICLASS_PROBIT_INDEPENDENT, BART_KIND_MULTICLASS_PROBIT,
+         BART_MULTICLASS_SEQUENTIAL, BART_MULTICLASS_PROBIT_INDEPENDENT, BART_MULTICLASS_PROBIT);
+  printf("kinds %d %d %d %d %d %d %d %d %d %d\n", BART_KIND_REGRESSION, BART_KIND_CLASSIFICATION, BART_KIND_CAUSAL, BART_KIND_SURVIVAL,
+         BART_KIND_COMPETING_RISKS, BART_KIND_RECURRENT, BART_KIND_HURDLE, BART_PROPENSITY_NONE, BART_PROPENSITY_ESTIMATED, BART_PROPENSITY_GIVEN);
+  printf("codes %d %d %d %d %d %d\n", BART_OK, BART_INVALID, BART_FAILED, BART_INTERRUPTED, BART_OLS, BART_VARIANCE);
+  return 0;
+}

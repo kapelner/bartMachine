@@ -1,0 +1,944 @@
+//! The vignette, `rust/docs/vignette.md` (the counterpart of R's vignette): its code, run, and its numbers, compared with R's.
+//!
+//! Every block of Rust in the vignette is here, word for word, in the order of the vignette (a test checks that), and each is followed by
+//! `end_block(...)`. What a block prints (`println!` is redefined below to collect it) must be the output shown under it in the vignette, and every
+//! number that it prints must equal, as text, the next of the numbers that the same block of R's vignette printed
+//! (`bindings/vignette/r_outputs.txt`, which has a block per code block of `bartMachine/vignettes/bartMachine.Rnw`, under "##### line N").
+//!
+//! The vignette builds a few hundred models, so this test is ignored by default:
+//!
+//! ```sh
+//! cargo test --release --test vignette -- --ignored --nocapture
+//! ```
+//!
+//! With `VIGNETTE_OUTPUTS=<file>` it writes the outputs it found there, for updating the vignette after a change.
+#![allow(clippy::needless_range_loop)]
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+
+thread_local! {
+    static PRINTED: RefCell<String> = const { RefCell::new(String::new()) };
+    static OUTPUTS: RefCell<Vec<(String, Vec<usize>)>> = const { RefCell::new(Vec::new()) };
+}
+
+// what the blocks print goes to PRINTED
+macro_rules! println {
+    ($($arg:tt)*) => {{
+        let line = format!($($arg)*);
+        std::io::Write::write_all(&mut std::io::stdout(), format!("{line}\n").as_bytes()).unwrap();
+        PRINTED.with(|p| { p.borrow_mut().push_str(&line); p.borrow_mut().push('\n'); });
+    }};
+}
+
+/// The end of a block of the vignette, whose output is compared with that of the blocks of R's vignette at these lines
+fn end_block(r_lines: &[usize]) {
+    let printed = PRINTED.with(|p| std::mem::take(&mut *p.borrow_mut()));
+    OUTPUTS.with(|o| o.borrow_mut().push((printed, r_lines.to_vec())));
+}
+
+fn repository() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
+}
+
+/// The numbers of a text, without the indices of R's vectors and matrices ([1], [1,]) and the digits in names (X1, M_bore)
+fn number_tokens(text: &str) -> Vec<String> {
+    let mut cleaned = String::new();
+    let mut rest = text;
+    // [1], [12,], [,2]
+    while let Some(start) = rest.find('[') {
+        cleaned.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        match after.find(']') {
+            Some(end) if after[..end].chars().all(|c| c.is_ascii_digit() || c == ',') => {
+                cleaned.push(' ');
+                rest = &after[end + 1..];
+            }
+            _ => {
+                cleaned.push('[');
+                rest = after;
+            }
+        }
+    }
+    cleaned.push_str(rest);
+    let chars: Vec<char> = cleaned.chars().collect();
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '.' || c == '-';
+    let mut tokens = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let starts = chars[i].is_ascii_digit() || (chars[i] == '-' && i + 1 < chars.len() && chars[i + 1].is_ascii_digit());
+        if starts && (i == 0 || !word(chars[i - 1])) {
+            let mut j = i + 1;
+            while j < chars.len() && (chars[j].is_ascii_digit() || chars[j] == '.' || chars[j] == 'e' || chars[j] == 'E'
+                || ((chars[j] == '-' || chars[j] == '+') && (chars[j - 1] == 'e' || chars[j - 1] == 'E')))
+            {
+                j += 1;
+            }
+            if j >= chars.len() || !(word(chars[j]) || chars[j] == ']') {
+                tokens.push(chars[i..j].iter().collect::<String>().trim_end_matches('.').to_string());
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    tokens
+}
+
+/// The numbers that R's vignette printed in the block of code at this line of bartMachine.Rnw
+fn r_tokens(r_outputs: &str, line: usize) -> Vec<String> {
+    // a line may have a header without code too (the file lists the blocks again): the block is the header followed by code and outputs
+    let header = format!("##### line {line} (");
+    for (start, _) in r_outputs.match_indices(&header) {
+        let block = &r_outputs[start..];
+        let next = block[1..].find("\n##### line ").map_or(block.len(), |e| e + 1);
+        if let Some(now) = block[..next].find("\n----- now\n") {
+            return number_tokens(&block[now + "\n----- now\n".len()..next]);
+        }
+    }
+    panic!("r_outputs.txt has no block at line {line}")
+}
+
+/// The blocks of a language in a Markdown file, each with the output block (```text) that follows it, if any
+fn blocks_of(markdown: &str, language: &str) -> Vec<(String, Option<String>)> {
+    let mut out: Vec<(String, Option<String>)> = Vec::new();
+    let mut lines = markdown.lines().peekable();
+    let mut last_was_code = false;
+    while let Some(line) = lines.next() {
+        let fence = line.trim_end();
+        if fence == format!("```{language}") || fence == "```text" {
+            let mut body = String::new();
+            for l in lines.by_ref() {
+                if l.trim_end() == "```" {
+                    break;
+                }
+                body.push_str(l);
+                body.push('\n');
+            }
+            if fence == "```text" {
+                if last_was_code {
+                    out.last_mut().unwrap().1 = Some(body);
+                }
+                last_was_code = false;
+            } else {
+                out.push((body, None));
+                last_was_code = true;
+            }
+        } else if !line.trim().is_empty() {
+            last_was_code = false;
+        }
+    }
+    out
+}
+
+/// Checks that the blocks of Rust of the vignette are in this file, in their order and word for word (but for the indentation)
+fn same_code(vignette: &[(String, Option<String>)]) {
+    let source = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/vignette.rs")).unwrap();
+    let here: Vec<&str> = source.lines().map(str::trim).collect();
+    let mut from = 0;
+    for (i, (code, _)) in vignette.iter().enumerate() {
+        let wanted: Vec<&str> = code.lines().map(str::trim).collect();
+        let found = (from..here.len().saturating_sub(wanted.len() - 1)).find(|&k| here[k..k + wanted.len()] == wanted[..]);
+        let k = found.unwrap_or_else(|| panic!("block {} of the vignette is not in tests/vignette.rs (after line {from}):\n{code}", i + 1));
+        from = k + wanted.len();
+    }
+}
+
+/// After the run: the outputs against those of the vignette and R's numbers
+fn compare(vignette: &[(String, Option<String>)]) {
+    let r_outputs = std::fs::read_to_string(repository().join("bindings/vignette/r_outputs.txt")).unwrap();
+    let outputs = OUTPUTS.with(|o| o.borrow().clone());
+    assert_eq!(outputs.len(), vignette.len(), "the test has {} blocks and the vignette {}", outputs.len(), vignette.len());
+    if let Ok(file) = std::env::var("VIGNETTE_OUTPUTS") {
+        let all: Vec<String> = outputs.iter().enumerate().map(|(i, (o, _))| format!("----- block {}\n{o}", i + 1)).collect();
+        std::fs::write(file, all.join("")).unwrap();
+    }
+    let mut problems = Vec::new();
+    for (i, ((printed, lines), (_, shown))) in outputs.iter().zip(vignette).enumerate() {
+        if printed != shown.as_deref().unwrap_or("") {
+            problems.push(format!("block {}: the vignette shows\n{}\nand the code printed\n{printed}", i + 1, shown.as_deref().unwrap_or("(nothing)")));
+        }
+        if lines.is_empty() {
+            continue;
+        }
+        let r: Vec<String> = lines.iter().flat_map(|&l| r_tokens(&r_outputs, l)).collect();
+        let mut position = 0;
+        for t in number_tokens(printed) {
+            match r[position..].iter().position(|x| *x == t) {
+                Some(k) => position += k + 1,
+                None => {
+                    problems.push(format!("block {} (R's lines {lines:?}): {t} is not among R's numbers {:?}", i + 1, &r[position..]));
+                    break;
+                }
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n\n"));
+}
+
+#[test]
+fn tokens_of_r_and_rust() {
+    assert_eq!(number_tokens("[1]  9.48 -0.5 X1 M_bore [2,] 1e-05 (4 chains)"), ["9.48", "-0.5", "1e-05", "4"]);
+}
+
+#[test]
+#[ignore = "builds a few hundred models: cargo test --release --test vignette -- --ignored"]
+fn vignette() -> Result<(), Box<dyn std::error::Error>> {
+    let markdown = std::fs::read_to_string(repository().join("rust/docs/vignette.md"))?;
+    let blocks = blocks_of(&markdown, "rust");
+    same_code(&blocks);
+    // the figures go to the target directory: the engine writes PNG files without compression, and `docs/vignette_tool.py figures` puts
+    // compressed copies beside the vignette
+    let figures = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vignette");
+    std::fs::create_dir_all(&figures)?;
+    std::env::set_current_dir(&figures)?;
+
+    // BLOCKS
+    use bartmachine::{plot, Folds, Grid, GridPoint, Interval, Model, Options, Response, Selection, Table};
+    use std::path::Path;
+
+    let num_threads: usize = std::env::var("OMP_NUM_THREADS").ok().and_then(|n| n.parse().ok()).unwrap_or(4);
+    let options = Options::new().num_threads(num_threads);
+    end_block(&[]);
+
+    #[derive(Clone)]
+    enum Column {
+        Numbers(Vec<f64>),
+        Factor(Vec<Option<String>>),
+    }
+    #[derive(Clone)]
+    struct Frame {
+        names: Vec<String>,
+        columns: Vec<Column>,
+    }
+    fn read_csv(path: &Path) -> Frame {
+        let text = std::fs::read_to_string(path).unwrap();
+        let mut lines = text.lines().map(|l| l.split(',').map(|f| f.trim_matches('"').to_string()).collect::<Vec<_>>());
+        let names = lines.next().unwrap();
+        let rows: Vec<Vec<String>> = lines.collect();
+        let columns = (0..names.len())
+            .map(|j| {
+                let texts: Vec<&str> = rows.iter().map(|r| r[j].as_str()).collect();
+                if texts.iter().all(|t| t.is_empty() || t.parse::<f64>().is_ok()) {
+                    Column::Numbers(texts.iter().map(|t| t.parse().unwrap_or(f64::NAN)).collect())
+                } else {
+                    Column::Factor(texts.iter().map(|t| (!t.is_empty()).then(|| t.to_string())).collect())
+                }
+            })
+            .collect();
+        Frame { names, columns }
+    }
+    impl Frame {
+        fn numbers(&self, name: &str) -> Vec<f64> {
+            match &self.columns[self.names.iter().position(|n| n == name).unwrap()] {
+                Column::Numbers(v) => v.clone(),
+                Column::Factor(_) => panic!("{name} is a factor"),
+            }
+        }
+        fn labels(&self, name: &str) -> Vec<String> {
+            match &self.columns[self.names.iter().position(|n| n == name).unwrap()] {
+                Column::Factor(v) => v.iter().map(|l| l.clone().unwrap()).collect(),
+                Column::Numbers(_) => panic!("{name} is numeric"),
+            }
+        }
+        fn num_rows(&self) -> usize {
+            match &self.columns[0] {
+                Column::Numbers(v) => v.len(),
+                Column::Factor(v) => v.len(),
+            }
+        }
+        fn is_missing(&self, i: usize) -> bool {
+            self.columns.iter().any(|c| match c {
+                Column::Numbers(v) => v[i].is_nan(),
+                Column::Factor(v) => v[i].is_none(),
+            })
+        }
+        fn rows(&self, rows: &[usize]) -> Frame {
+            let columns = self
+                .columns
+                .iter()
+                .map(|c| match c {
+                    Column::Numbers(v) => Column::Numbers(rows.iter().map(|&i| v[i]).collect()),
+                    Column::Factor(v) => Column::Factor(rows.iter().map(|&i| v[i].clone()).collect()),
+                })
+                .collect();
+            Frame { names: self.names.clone(), columns }
+        }
+        fn without(&self, dropped: &[&str]) -> Frame {
+            let keep: Vec<usize> = (0..self.names.len()).filter(|&j| !dropped.contains(&self.names[j].as_str())).collect();
+            Frame { names: keep.iter().map(|&j| self.names[j].clone()).collect(), columns: keep.iter().map(|&j| self.columns[j].clone()).collect() }
+        }
+        fn table(&self) -> bartmachine::Result<Table<'static>> {
+            let mut table = Table::new();
+            for (name, column) in self.names.iter().zip(&self.columns) {
+                table = match column {
+                    Column::Numbers(v) => table.numbers(name, v.clone())?,
+                    Column::Factor(v) => table.factor_with_missing(name, v)?,
+                };
+            }
+            Ok(table)
+        }
+    }
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bindings/vignette/data");
+    end_block(&[]);
+
+    let automobile = read_csv(&data.join("automobile.csv"));
+    let complete: Vec<usize> = (0..automobile.num_rows()).filter(|&i| !automobile.is_missing(i)).collect();
+    let x = automobile.rows(&complete).without(&["log_price"]).table()?;
+    let y = automobile.rows(&complete).numbers("log_price");
+    println!("{} rows, {} columns", x.num_rows(), x.num_columns());
+    end_block(&[]);
+
+    let bart_machine = options.clone().seed(1).num_chains(4).fit(&x, &y)?;
+    end_block(&[]);
+
+    fn round(x: f64, digits: usize) -> f64 {
+        format!("{x:.digits$}").parse().unwrap()
+    }
+    fn r7(x: f64) -> f64 {
+        format!("{x:.6e}").parse().unwrap()
+    }
+    fn summary_text(model: &Model, x: &Table, y: &[f64]) -> bartmachine::Result<String> {
+        let fitted = model.predict(x)?;
+        let e: Vec<f64> = y.iter().zip(&fitted).map(|(y, f)| y - f).collect();
+        let n = y.len() as f64;
+        let l2: f64 = e.iter().map(|e| e * e).sum();
+        let mean = y.iter().sum::<f64>() / n;
+        let sst: f64 = y.iter().map(|y| (y - mean) * (y - mean)).sum();
+        let c = model.convergence()?;
+        let sigsqs = model.sigsqs()?;
+        Ok(format!(
+            "Model for regression\n\
+             training data size: n = {} and p = {}\n\
+             {} chains, {} trees, {} burn-in and {} post. samples\n\n\
+             avg sigsq estimate after burn-in: {}\n\
+             split R-hat for sigsq: {:.3} ({} chains)\n\n\
+             in-sample statistics:\n L1 = {}\n L2 = {}\n rmse = {}\n Pseudo-Rsq = {}\n\
+             p-val for shapiro-wilk test of normality of residuals: {}",
+            y.len(),
+            model.num_features(),
+            model.num_chains(),
+            model.num_trees(),
+            model.num_burn_in(),
+            model.num_samples(),
+            round(sigsqs.iter().sum::<f64>() / sigsqs.len() as f64, 5),
+            c.rhat,
+            model.num_chains(),
+            round(e.iter().map(|e| e.abs()).sum(), 2),
+            round(l2, 2),
+            round((l2 / n).sqrt(), 2),
+            round(1.0 - l2 / sst, 4),
+            round(plot::shapiro_wilk(&e)?.1, 5),
+        ))
+    }
+    println!("{}", summary_text(&bart_machine, &x, &y)?);
+    end_block(&[590]);
+
+    fn errors(y: &[f64], y_hat: &[f64]) -> (f64, f64, f64, f64) {
+        let n = y.len() as f64;
+        let mean = y.iter().sum::<f64>() / n;
+        let l1: f64 = y.iter().zip(y_hat).map(|(a, b)| (a - b).abs()).sum();
+        let l2: f64 = y.iter().zip(y_hat).map(|(a, b)| (a - b) * (a - b)).sum();
+        let sst: f64 = y.iter().map(|a| (a - mean) * (a - mean)).sum();
+        (l1, l2, (l2 / n).sqrt(), 1.0 - l2 / sst)
+    }
+    fn k_fold_cv(options: &Options, x: &Table, y: &[f64], k_folds: usize) -> bartmachine::Result<String> {
+        let y_hat = options.cross_validate(x, y, &Grid::new(), &Folds::Random(k_folds))?;
+        let (l1, l2, rmse, pseudo_rsq) = errors(y, y_hat.column(0));
+        Ok(format!("L1_err {}\nL2_err {}\nrmse {}\nPseudoRsq {}", r7(l1), r7(l2), r7(rmse), r7(pseudo_rsq)))
+    }
+    println!("{}", k_fold_cv(&options.clone().seed(1).num_chains(1), &x, &y, 10)?);
+    end_block(&[642]);
+
+    struct Cv {
+        model: Model,
+        best: GridPoint,
+        grid: Vec<GridPoint>,
+        oos_error: Vec<f64>,
+    }
+    fn fit_cv(options: &Options, x: &Table, y: &[f64], alpha_cvs: &[f64]) -> bartmachine::Result<Cv> {
+        let mut grid = Vec::new();
+        for &alpha in alpha_cvs {
+            for k in [2.0, 3.0, 5.0] {
+                for (nu, q) in [(3.0, 0.9), (3.0, 0.99), (10.0, 0.75)] {
+                    for num_trees in [50, 200] {
+                        grid.push(GridPoint { k: Some(k), nu: Some(nu), q: Some(q), alpha: Some(alpha), num_trees: Some(num_trees) });
+                    }
+                }
+            }
+        }
+        let cv = options.clone().num_chains(1).cross_validate(x, y, &Grid::from_points(grid.clone()), &Folds::Random(5))?;
+        let oos_error: Vec<f64> = (0..grid.len()).map(|g| errors(y, cv.column(g)).2).collect();
+        let best = grid[(0..grid.len()).fold(0, |b, g| if oos_error[g] < oos_error[b] { g } else { b })];
+        let o = options.clone().num_chains(4).k(best.k.unwrap()).nu(best.nu.unwrap()).q(best.q.unwrap());
+        let model = o.alpha(best.alpha.unwrap()).num_trees(best.num_trees.unwrap()).fit(x, y)?;
+        Ok(Cv { model, best, grid, oos_error })
+    }
+    let bart_machine_cv = fit_cv(&options.clone().seed(1), &x, &y, &[0.95])?;
+    let best = bart_machine_cv.best;
+    let (k, nu, q, m) = (best.k.unwrap(), best.nu.unwrap(), best.q.unwrap(), best.num_trees.unwrap());
+    println!("bartMachine CV win: k: {k} nu, q: {nu}, {q} m: {m}");
+    end_block(&[727]);
+
+    let cv_options = options.clone().seed(1).k(k).nu(nu).q(q).num_trees(m);
+    println!("{}", k_fold_cv(&cv_options.clone().num_chains(1), &x, &y, 10)?);
+    end_block(&[751]);
+
+    // as R prints a vector: with the same decimals for all, as many as one of them needs for 7 significant digits
+    fn r_vector(values: &[f64]) -> String {
+        let decimals = |v: f64| {
+            let d = (6 - v.abs().log10().floor() as i32).max(0) as usize;
+            if d == 0 { 0 } else { format!("{v:.d$}").split('.').nth(1).unwrap().trim_end_matches('0').len() }
+        };
+        let d = values.iter().map(|&v| decimals(v)).max().unwrap_or(0);
+        values.iter().map(|v| format!("{v:.d$}")).collect::<Vec<_>>().join(" ")
+    }
+    let with_alpha = fit_cv(&options.clone().seed(1), &x, &y, &[0.5, 0.95])?;
+    let lowest = |alpha: f64| {
+        let errors = with_alpha.grid.iter().zip(&with_alpha.oos_error).filter(|(p, _)| p.alpha == Some(alpha)).map(|(_, e)| *e);
+        errors.fold(f64::INFINITY, f64::min)
+    };
+    println!("      0.5      0.95\n{}", r_vector(&[lowest(0.5), lowest(0.95)]));
+    end_block(&[766]);
+
+    let first_seven = automobile.rows(&complete[..7]).without(&["log_price"]).table()?;
+    println!("{}", r_vector(&bart_machine_cv.model.predict(&first_seven)?));
+    end_block(&[817]);
+
+    let fitted_cv = bart_machine_cv.model.predict(&x)?;
+    let residuals: Vec<f64> = y.iter().zip(&fitted_cv).map(|(y, f)| y - f).collect();
+    std::fs::write("residuals_qq.png", plot::residuals_qq(&residuals)?.png(800, 600, 1.0)?)?;
+    std::fs::write("residuals.png", plot::residuals_vs(&fitted_cv, &residuals, plot::Against::Fitted)?.png(800, 600, 1.0)?)?;
+    end_block(&[]);
+
+    let model = &bart_machine_cv.model;
+    std::fs::write("sigsqs.png", model.plot_sigsqs()?.png(800, 600, 1.0)?)?;
+    std::fs::write("acceptance.png", model.plot_acceptance()?.png(800, 600, 1.0)?)?;
+    std::fs::write("tree_num_nodes.png", model.plot_tree_num_nodes()?.png(800, 600, 1.0)?)?;
+    std::fs::write("tree_depths.png", model.plot_tree_depths()?.png(800, 600, 1.0)?)?;
+    end_block(&[]);
+
+    let friedman = read_csv(&data.join("friedman_chains.csv"));
+    let (x_fr, y_fr) = (friedman.without(&["y"]).table()?, friedman.numbers("y"));
+    let bart_machine_fr = options.clone().num_chains(4).dispersed_starts(true).seed(1).fit(&x_fr, &y_fr)?;
+    let c = bart_machine_fr.convergence()?;
+    println!("sigsq  R-hat {:.3}  ESS bulk {:.0}  ESS tail {:.0}", c.rhat, c.ess_bulk, c.ess_tail);
+    end_block(&[961]);
+
+    std::fs::write("sigsqs_friedman.png", bart_machine_fr.plot_sigsqs()?.png(800, 600, 1.0)?)?;
+    end_block(&[]);
+
+    let bart_machine_thin = options.clone().num_chains(4).dispersed_starts(true).thin(20).seed(1).fit(&x_fr, &y_fr)?;
+    let c = bart_machine_thin.convergence()?;
+    println!("sigsq  rhat {:.2}  ess_bulk {:.2}  ess_tail {:.2}", c.rhat, c.ess_bulk, c.ess_tail);
+    end_block(&[1075]);
+
+    // as R's format() prints a column: rounded to `digits` decimals or, with `significant`, to so many significant digits, and every value with the
+    // decimals that the value needing most of them needs
+    fn column(values: &[f64], digits: usize, significant: bool) -> Vec<String> {
+        let rounded: Vec<f64> = values
+            .iter()
+            .map(|&v| if significant { format!("{v:.*e}", digits - 1).parse().unwrap() } else { round(v, digits) })
+            .collect();
+        let decimals = rounded.iter().map(|v| format!("{v}").split('.').nth(1).map_or(0, str::len)).max().unwrap_or(0);
+        values.iter().zip(&rounded).map(|(v, r)| if significant { format!("{v:.decimals$}") } else { format!("{r:.decimals$}") }).collect()
+    }
+    // a matrix of intervals as R prints it, a column at a time
+    fn ends(intervals: &[Interval], digits: usize) -> String {
+        let lower = column(&intervals.iter().map(|i| i.lower).collect::<Vec<_>>(), digits, false);
+        let upper = column(&intervals.iter().map(|i| i.upper).collect::<Vec<_>>(), digits, false);
+        lower.iter().zip(&upper).map(|(l, u)| format!("{l} {u}")).collect::<Vec<_>>().join("\n")
+    }
+    let row_100 = automobile.rows(&complete[99..100]).without(&["log_price"]).table()?;
+    println!("{}", ends(&bart_machine_cv.model.credible_intervals(&row_100, 0.95)?, 2));
+    end_block(&[1125]);
+
+    println!("{}", ends(&bart_machine_cv.model.prediction_intervals(&row_100, 0.95)?, 2));
+    end_block(&[1133]);
+
+    let test = read_csv(&data.join("friedman_intervals_test.csv"));
+    let (x_test, f_test, y_test) = (test.without(&["y", "f"]).table()?, test.numbers("f"), test.numbers("y"));
+    let ci = bart_machine_fr.credible_intervals(&x_test, 0.95)?;
+    let covered = |intervals: &[Interval], v: &[f64]| intervals.iter().zip(v).filter(|(i, &v)| i.lower <= v && v <= i.upper).count() as f64 / 10000.0;
+    println!("{}", covered(&ci, &f_test));
+    end_block(&[1171]);
+
+    let pred = bart_machine_fr.prediction_intervals(&x_test, 0.95)?;
+    println!("{}", covered(&pred, &y_test));
+    end_block(&[1178]);
+
+    let y_hat_test = bart_machine_fr.predict(&x_test)?;
+    let credible = plot::y_vs_yhat(&f_test[..500], &y_hat_test[..500], Some((&ci[..500], plot::Intervals::Credible)), 0.95, false)?;
+    std::fs::write("y_vs_yhat_credible.png", credible.png(800, 600, 1.0)?)?;
+    let prediction = plot::y_vs_yhat(&y_test[..500], &y_hat_test[..500], Some((&pred[..500], plot::Intervals::Prediction)), 0.95, false)?;
+    std::fs::write("y_vs_yhat_prediction.png", prediction.png(800, 600, 1.0)?)?;
+    end_block(&[]);
+
+    let replicate_options = cv_options.clone().num_chains(4).num_trees(20);
+    let inclusion = replicate_options.replicate_inclusion(&x, &y, 20, false)?;
+    std::fs::write("var_importance.png", plot::var_importance(&inclusion, inclusion.features.len())?.png(1200, 600, 1.0)?)?;
+    end_block(&[]);
+
+    let by_trees = replicate_options.replicate_inclusion(&x, &y, 5, true)?;
+    let mean = by_trees.mean();
+    let mut top: Vec<usize> = (0..mean.len()).collect();
+    top.sort_by(|&a, &b| mean[b].total_cmp(&mean[a]));
+    let names: Vec<&str> = top[..5].iter().map(|&j| by_trees.features[j].as_str()).collect();
+    let shares: Vec<String> = top[..5].iter().map(|&j| round(mean[j], 3).to_string()).collect();
+    println!("{}\n{}", names.join(" "), shares.join(" "));
+    end_block(&[1301]);
+
+    let test_options = cv_options.clone().num_chains(4);
+    let cov_test = |columns: &[&str]| test_options.permutation_test(&x, &y, columns, 100);
+    let width = cov_test(&["width"])?;
+    let body_style = cov_test(&["body_style"])?;
+    let top_10 =
+        cov_test(&["width", "curb_weight", "city_mpg", "length", "horsepower", "body_style", "engine_size", "highway_mpg", "peak_rpm", "wheel_base"])?;
+    let omnibus = cov_test(&[])?;
+    for test in [&width, &body_style, &top_10, &omnibus] {
+        println!("p_val =  {}", r7(test.p_value));
+    }
+    end_block(&[1404]);
+
+    let n = x.num_rows();
+    let titled = [
+        (&width, "width", "bartMachine test for importance of covariate(s): width"),
+        (&body_style, "body_style", "bartMachine test for importance of covariate(s): body_style"),
+        (&top_10, "top_10", "bartMachine test for importance of 10 covariates"),
+        (&omnibus, "omnibus", "bartMachine omnibus test for covariate importance"),
+    ];
+    for (test, name, title) in titled {
+        std::fs::write(format!("cov_test_{name}.png"), plot::permutation_test(test, false, n, title)?.png(800, 600, 1.0)?)?;
+    }
+    end_block(&[]);
+
+    fn quantile(values: &[f64], p: f64) -> f64 {
+        let mut v: Vec<f64> = values.iter().copied().filter(|v| !v.is_nan()).collect();
+        v.sort_by(f64::total_cmp);
+        let h = (v.len() - 1) as f64 * p;
+        let below = h.floor() as usize;
+        v[below] + (h - h.floor()) * (v[(below + 1).min(v.len() - 1)] - v[below])
+    }
+    fn pd_plot(model: &Model, x: &Table, values_of: &[f64], feature: &str) -> bartmachine::Result<Vec<u8>> {
+        let levels = [0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95];
+        let values: Vec<f64> = levels.iter().map(|&p| quantile(values_of, p)).collect();
+        let averages = model.partial_dependence(x, feature, &values)?;
+        plot::partial_dependence(&values, &averages, 0.95, feature, model.is_classification())?.png(800, 600, 1.0)
+    }
+    let complete_x = automobile.rows(&complete);
+    std::fs::write("pd_horsepower.png", pd_plot(&bart_machine_cv.model, &x, &complete_x.numbers("horsepower"), "horsepower")?)?;
+    std::fs::write("pd_stroke.png", pd_plot(&bart_machine_cv.model, &x, &complete_x.numbers("stroke"), "stroke")?)?;
+    end_block(&[]);
+
+    let x_all = automobile.without(&["log_price"]).table()?;
+    let y_all = automobile.numbers("log_price");
+    let bart_machine_missing = options.clone().use_missing_data(true).missing_indicators(true).seed(1).num_chains(4).fit(&x_all, &y_all)?;
+    println!("Missing data feature ON\n{}", summary_text(&bart_machine_missing, &x_all, &y_all)?);
+    end_block(&[1551]);
+
+    let before = bart_machine.feature_names();
+    let new: Vec<String> = bart_machine_missing.feature_names().into_iter().filter(|f| !before.contains(f)).collect();
+    println!("{}", new.join(" "));
+    end_block(&[]);
+
+    let bart_machine = options.clone().use_missing_data(true).seed(1).num_chains(4).fit(&x_all, &y_all)?;
+    let mut x_star = automobile.rows(&[19]).without(&["log_price"]);
+    println!("{}", ends(&bart_machine.credible_intervals(&x_star.table()?, 0.95)?, 2));
+    end_block(&[1616]);
+
+    for (name, column) in x_star.names.iter().zip(x_star.columns.iter_mut()) {
+        if name == "curb_weight" || name == "symboling" {
+            *column = Column::Numbers(vec![f64::NAN]);
+        }
+    }
+    println!("{}", ends(&bart_machine.credible_intervals(&x_star.table()?, 0.95)?, 2));
+    end_block(&[1624]);
+
+    let selection = Selection { num_for_average: 10, num_permutations: 100, num_trees: 20, alpha: 0.05 };
+    let vs = options.clone().use_missing_data(true).seed(1).num_chains(1).select_variables(&x_all, &y_all, selection)?;
+    let by_inclusion = |rule: &[bool]| {
+        let mut chosen: Vec<usize> = (0..rule.len()).filter(|&j| rule[j]).collect();
+        chosen.sort_by(|&a, &b| vs.inclusion[b].total_cmp(&vs.inclusion[a]));
+        chosen.iter().map(|&j| vs.features[j].clone()).collect::<Vec<_>>().join(" ")
+    };
+    println!("local: {}", by_inclusion(&vs.local));
+    println!("global max: {}", by_inclusion(&vs.global_max));
+    println!("global SE: {}", by_inclusion(&vs.global_se));
+    std::fs::write("var_selection.png", plot::variable_selection(&vs, vs.features.len())?.png(1200, 900, 1.0)?)?;
+    end_block(&[]);
+
+    fn rmse(a: &[f64], b: &[f64]) -> f64 {
+        (a.iter().zip(b).map(|(a, b)| (a - b) * (a - b)).sum::<f64>() / a.len() as f64).sqrt()
+    }
+    let prior: Vec<f64> = (0..100).map(|j| if j < 5 { 10.0 } else { 1.0 }).collect();
+    let train = read_csv(&data.join("friedman_informed_train.csv"));
+    let test = read_csv(&data.join("friedman_informed_test.csv"));
+    let (x, y) = (train.without(&["y"]).table()?, train.numbers("y"));
+    let (x_test, y_test) = (test.without(&["y"]).table()?, test.numbers("y"));
+    let bart_machine = options.clone().sparse(false).seed(1).num_chains(4).fit(&x, &y)?;
+    let bart_machine_informed = options.clone().cov_prior_vec(prior).sparse(false).seed(1).num_chains(4).fit(&x, &y)?;
+    println!("{}", r7(rmse(&bart_machine.predict(&x_test)?, &y_test)));
+    println!("{}", r7(rmse(&bart_machine_informed.predict(&x_test)?, &y_test)));
+    end_block(&[1802, 1811]);
+
+    let bart_machine_sparse = options.clone().sparse(true).seed(1).num_chains(4).fit(&x, &y)?;
+    println!("{}", r7(rmse(&bart_machine_sparse.predict(&x_test)?, &y_test)));
+    end_block(&[1829]);
+
+    let train = read_csv(&data.join("friedman_interactions_train.csv"));
+    let (x, y) = (train.without(&["y"]).table()?, train.numbers("y"));
+    let bart_machine = options.clone().seed(1).num_chains(4).fit(&x, &y)?;
+    let interactions = options.clone().seed(1).num_chains(4).num_trees(20).replicate_interactions(&x, &y, 25)?;
+    std::fs::write("interactions.png", plot::interactions(&interactions, 10)?.png(1200, 600, 1.0)?)?;
+    end_block(&[]);
+
+    let test = read_csv(&data.join("friedman_interactions_test.csv"));
+    let (x_test, y_test) = (test.without(&["y"]).table()?, test.numbers("y"));
+    let groups = [&["X1", "X2"][..], &["X3"], &["X4"], &["X5"]];
+    let bart_machine_constrained = options.clone().interaction_constraints(groups).seed(1).num_chains(4).fit(&x, &y)?;
+    println!("{}", r7(rmse(&bart_machine.predict(&x_test)?, &y_test)));
+    println!("{}", r7(rmse(&bart_machine_constrained.predict(&x_test)?, &y_test)));
+    end_block(&[1951, 1962]);
+
+    let heavy_train = read_csv(&data.join("heavy_tailed_train.csv"));
+    let heavy_test = read_csv(&data.join("heavy_tailed_test.csv"));
+    let (x_heavy, y_heavy) = (heavy_train.without(&["y"]).table()?, heavy_train.numbers("y"));
+    let (x_heavy_test, y_heavy_test) = (heavy_test.without(&["y"]).table()?, heavy_test.numbers("y"));
+    let bart_machine_default = options.clone().seed(2).num_chains(4).fit(&x_heavy, &y_heavy)?;
+    let bart_machine_grid = options.clone().num_cuts(100).seed(2).num_chains(4).fit(&x_heavy, &y_heavy)?;
+    println!("{}", r7(rmse(&bart_machine_default.predict(&x_heavy_test)?, &y_heavy_test)));
+    println!("{}", r7(rmse(&bart_machine_grid.predict(&x_heavy_test)?, &y_heavy_test)));
+    end_block(&[1988, 2004]);
+
+    fn derived_seed(seed: i32, stream: u64) -> i32 {
+        let mut z = (seed as u64).wrapping_add(stream.wrapping_add(1).wrapping_mul(0x9e3779b97f4a7c15));
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+        ((z ^ (z >> 31)) >> 32) as u32 as i32
+    }
+    let mut y_hat_arr = bart_machine.predict(&x_test)?;
+    for b in 0..9 {
+        let replicate = options.clone().seed(derived_seed(1, 2 * b + 1)).num_chains(4).fit(&x, &y)?;
+        for (sum, p) in y_hat_arr.iter_mut().zip(replicate.predict(&x_test)?) {
+            *sum += p;
+        }
+    }
+    let y_hat_arr: Vec<f64> = y_hat_arr.iter().map(|s| s / 10.0).collect();
+    println!("{}", r7(rmse(&y_hat_arr, &y_test)));
+    end_block(&[2229]);
+
+    let bart_machine = options.clone().seed(1).num_chains(4).fit(&x, &y)?;
+    let demo = std::env::temp_dir().join("bart_demo.bart");
+    bart_machine.save(&demo)?;
+    end_block(&[]);
+
+    let bart_machine = Model::load(&demo)?;
+    let first_four = train.rows(&[0, 1, 2, 3]).without(&["y"]).table()?;
+    println!("{}", r_vector(&bart_machine.predict(&first_four)?));
+    end_block(&[]);
+
+    let bm4 = options.clone().num_chains(4).seed(1).num_threads(4).fit(&x, &y)?;
+    let bm1 = options.clone().num_chains(4).seed(1).num_threads(1).fit(&x, &y)?;
+    println!("{}", bm4.predict(&x)? == bm1.predict(&x)?);
+    end_block(&[]);
+
+    fn pima_te(data: &Path) -> Frame {
+        let file = data.join("downloaded/Pima.te.csv");
+        let url = "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv";
+        if !file.exists() {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let fetched = std::process::Command::new("curl").args(["-sSfL", "-o"]).arg(&file).arg(url).status().unwrap();
+            assert!(fetched.success(), "could not download {url}");
+        }
+        let expected = "b00bf6540cce6b6bc44ea65a149da3142b2039b37980dbcdf18d3750fc9db032";
+        let output = std::process::Command::new("sha256sum").arg(&file).output().unwrap();
+        let found = String::from_utf8(output.stdout).unwrap().split_whitespace().next().unwrap_or("").to_string();
+        assert!(found == expected, "{} (from {url}) has the SHA-256 {found}, not {expected}: these are not the data of R's vignette", file.display());
+        read_csv(&file).without(&["rownames"])
+    }
+    let pima = pima_te(&data);
+    let x = pima.without(&["type"]).table()?;
+    let labels = pima.labels("type");
+    println!("{} rows, {} with diabetes", labels.len(), labels.iter().filter(|l| *l == "Yes").count());
+    end_block(&[]);
+
+    let y = Response::target_class(&labels, "No")?;
+    let is_no: Vec<f64> = labels.iter().map(|l| f64::from(l == "No")).collect();
+    let brier = |p: &[f64]| p.iter().zip(&is_no).map(|(p, o)| (p - o) * (p - o)).sum::<f64>() / p.len() as f64;
+    let mut grid = Vec::new();
+    for k in [2.0] {
+        for num_trees in [50, 200] {
+            grid.push(GridPoint { k: Some(k), num_trees: Some(num_trees), ..GridPoint::default() });
+        }
+    }
+    let cv = options.clone().seed(1).num_chains(4).cross_validate(&x, y.clone(), &Grid::from_points(grid.clone()), &Folds::Random(5))?;
+    let oos_error: Vec<f64> = (0..grid.len()).map(|g| brier(cv.column(g))).collect();
+    let best = grid[(0..grid.len()).fold(0, |b, g| if oos_error[g] < oos_error[b] { g } else { b })];
+    let (k, m) = (best.k.unwrap(), best.num_trees.unwrap());
+    let model = options.clone().k(k).num_trees(m).seed(1).num_chains(4).fit(&x, y.clone())?;
+    println!("bartMachine CV win: k: {k} m: {m}");
+    end_block(&[2449]);
+
+    fn confusion_matrix(p: &[f64], labels: &[String], rule: f64) -> String {
+        let n = |actual: &str, predicted_no: bool| labels.iter().zip(p).filter(|(l, &p)| *l == actual && (p > rule) == predicted_no).count() as f64;
+        let m = [[n("No", true), n("No", false)], [n("Yes", true), n("Yes", false)]];
+        format!(
+            "           predicted No predicted Yes model errors\n\
+             actual No  {:13.3}  {:13.3}  {:13.3}\n\
+             actual Yes {:13.3}  {:13.3}  {:13.3}\n\
+             use errors {:13.3}  {:13.3}  {:13.3}",
+            m[0][0], m[0][1], m[0][1] / (m[0][0] + m[0][1]),
+            m[1][0], m[1][1], m[1][0] / (m[1][0] + m[1][1]),
+            m[1][0] / (m[0][0] + m[1][0]), m[0][1] / (m[0][1] + m[1][1]), (m[0][1] + m[1][0]) / (m[0][0] + m[0][1] + m[1][0] + m[1][1]),
+        )
+    }
+    let probabilities = model.predict(&x)?;
+    println!("split R-hat for num leaves: {:.3} ({} chains)\n", model.convergence()?.rhat, model.num_chains());
+    println!("{}", confusion_matrix(&probabilities, &labels, 0.5));
+    end_block(&[2460]);
+
+    let mut order: Vec<usize> = (0..grid.len()).collect();
+    order.sort_by(|&a, &b| oos_error[a].total_cmp(&oos_error[b]));
+    for g in order {
+        println!("{} {} {:.4}", grid[g].k.unwrap(), grid[g].num_trees.unwrap(), oos_error[g]);
+    }
+    end_block(&[2486]);
+
+    let default_model = options.clone().seed(1).num_chains(4).fit(&x, y.clone())?;
+    println!("{}", confusion_matrix(&default_model.predict(&x)?, &labels, 0.7));
+    end_block(&[2527]);
+
+    let oos = options.clone().seed(1).num_chains(4).cross_validate(&x, y.clone(), &Grid::new(), &Folds::Random(10))?;
+    let oos = oos.column(0);
+    let clip = |p: f64| p.clamp(1e-15, 1.0 - 1e-15);
+    let log_loss = -oos.iter().zip(&is_no).map(|(&p, &o)| if o == 1.0 { clip(p).ln() } else { (1.0 - clip(p)).ln() }).sum::<f64>() / oos.len() as f64;
+    println!("{}\n", confusion_matrix(oos, &labels, 0.5));
+    println!("brier_score {}\nlog_loss {}", r7(brier(oos)), r7(log_loss));
+    end_block(&[2556, 2566]);
+
+    let first_two = pima.rows(&[0, 1]).without(&["type"]).table()?;
+    let p: Vec<String> = model.predict(&first_two)?.iter().map(|p| format!("{p:.3}")).collect();
+    println!("{}", p.join(" "));
+    end_block(&[2587]);
+
+    println!("{:?}", model.predict_classes(&first_two, 0.5)?);
+    end_block(&[]);
+
+    let age = options.clone().k(k).num_trees(m).seed(1).num_chains(4).permutation_test(&x, y.clone(), &["age"], 100)?;
+    println!("p_val =  {}", r7(age.p_value));
+    let figure = plot::permutation_test(&age, true, labels.len(), "bartMachine test for importance of covariate(s): age")?;
+    std::fs::write("cov_test_age.png", figure.png(800, 600, 1.0)?)?;
+    end_block(&[2615]);
+
+    std::fs::write("pd_glu.png", pd_plot(&model, &x, &pima.numbers("glu"), "glu")?)?;
+    end_block(&[]);
+
+    println!("{}", ends(&model.credible_intervals(&first_two, 0.95)?, 3));
+    end_block(&[2663]);
+
+    fn table_text(row_names: &[String], columns: &[(&str, Vec<String>)]) -> String {
+        let mut text = format!("{:>9}", "");
+        for (name, _) in columns {
+            text += &format!(" {name:>9}");
+        }
+        for (i, row) in row_names.iter().enumerate() {
+            text += &format!("\n{row:>9}");
+            for (_, values) in columns {
+                text += &format!(" {:>9}", values[i]);
+            }
+        }
+        text
+    }
+    end_block(&[]);
+
+    let causal_data = read_csv(&data.join("causal.csv"));
+    let x = causal_data.without(&["z", "y"]).table()?;
+    let wrapper = bartmachine::WrapperOptions::new();
+    let causal = options.clone().seed(1).num_chains(4).fit_causal(&x, &causal_data.numbers("z"), &causal_data.numbers("y"), &wrapper)?;
+    let summary = causal.summary()?;
+    let estimates = summary["estimates"].to_matrix();
+    let n = summary["num_units"].values[0];
+    let treated = summary["num_treated"].values[0];
+    println!("n = {n} ({treated} treated), propensity score as covariate: estimated");
+    println!("overlap rule \"sd\" flags {} units", summary["num_flagged"].values[0]);
+    let names = ["ATE", "ATT", "ATC"].map(String::from);
+    let counts = vec![format!("{n}"), format!("{treated}"), format!("{}", n - treated)];
+    println!(
+        "{}",
+        table_text(&names, &[
+            ("estimate", column(estimates.column(0), 4, true)),
+            ("sd", column(estimates.column(1), 4, true)),
+            ("lower_95", column(estimates.column(2), 4, true)),
+            ("upper_95", column(estimates.column(3), 4, true)),
+            ("n", counts.clone()),
+        ])
+    );
+    end_block(&[2792]);
+
+    println!(
+        "{}",
+        table_text(&names, &[
+            ("estimate", column(estimates.column(0), 7, true)),
+            ("std.error", column(estimates.column(1), 7, true)),
+            ("conf.low", column(estimates.column(2), 7, true)),
+            ("conf.high", column(estimates.column(3), 7, true)),
+            ("n", counts),
+        ])
+    );
+    end_block(&[2825]);
+
+    fn lung(data: &Path) -> Frame {
+        let file = data.join("downloaded/lung.csv");
+        let url = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv";
+        if !file.exists() {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let fetched = std::process::Command::new("curl").args(["-sSfL", "-o"]).arg(&file).arg(url).status().unwrap();
+            assert!(fetched.success(), "could not download {url}");
+        }
+        let expected = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6";
+        let output = std::process::Command::new("sha256sum").arg(&file).output().unwrap();
+        let found = String::from_utf8(output.stdout).unwrap().split_whitespace().next().unwrap_or("").to_string();
+        assert!(found == expected, "{} (from {url}) has the SHA-256 {found}, not {expected}: these are not the data of R's vignette", file.display());
+        let all = read_csv(&file).without(&["rownames"]);
+        let used = all.without(&["inst", "ph.karno", "pat.karno", "meal.cal", "wt.loss"]);
+        let complete: Vec<usize> = (0..used.num_rows()).filter(|&i| !used.is_missing(i)).collect();
+        used.rows(&complete)
+    }
+    let lung_data = lung(&data);
+    let x = lung_data.without(&["time", "status"]).table()?;
+    let event: Vec<i32> = lung_data.numbers("status").iter().map(|&s| i32::from(s == 2.0)).collect();
+    let surv = options.clone().seed(1).num_chains(4).fit_survival(&x, &lung_data.numbers("time"), &event, &wrapper.clone().num_time_points(20))?;
+    let new = Table::new().numbers("age", vec![62.0, 62.0])?.numbers("sex", vec![1.0, 2.0])?.numbers("ph.ecog", vec![1.0, 1.0])?;
+    let curves = surv.event_curves(&new, Some(365.0), 0.95)?;
+    let times = &curves["times"].values;
+    let k = times.len();
+    let survival = &curves["survival_mean"].values; // a column per new row
+    println!("{}", times[..6].iter().map(|t| format!("{t}")).collect::<Vec<_>>().join(" "));
+    for i in 0..2 {
+        println!("[{},] {}", i + 1, column(&survival[i * k..i * k + 6], 3, false).join(" "));
+    }
+    end_block(&[2850]);
+
+    let median = |name: &str| curves[name].values.iter().map(|v| format!("{v}")).collect::<Vec<_>>();
+    println!(
+        "{}",
+        table_text(&["1".into(), "2".into()], &[
+            ("estimate", median("median_estimate")),
+            ("lower", median("median_lower")),
+            ("upper", median("median_upper"))
+        ])
+    );
+    end_block(&[2865]);
+
+    println!(
+        "{}",
+        table_text(&["1".into(), "2".into()], &[
+            ("estimate", column(&curves["rmst_mean"].values, 1, false)),
+            ("sd", column(&curves["rmst_sd"].values, 1, false)),
+            ("lower", column(&curves["rmst_lower"].values, 1, false)),
+            ("upper", column(&curves["rmst_upper"].values, 1, false))
+        ])
+    );
+    end_block(&[2873]);
+
+    let with_sex = |sex: f64| -> bartmachine::Result<Table<'static>> {
+        let n = lung_data.num_rows();
+        Table::new().numbers("age", lung_data.numbers("age"))?.numbers("sex", vec![sex; n])?.numbers("ph.ecog", lung_data.numbers("ph.ecog"))
+    };
+    let hr = surv.hazard_ratio(&with_sex(2.0)?, &with_sex(1.0)?, 1, 0.95)?;
+    let last = |name: &str| r7(*hr[name].values.last().unwrap());
+    println!("{} average {} {} {} {}", k + 1, last("mean"), last("median"), last("lower"), last("upper"));
+    end_block(&[2892]);
+
+    let risks_data = read_csv(&data.join("competing_risks.csv"));
+    let x = risks_data.without(&["time", "cause"]).table()?;
+    let cause: Vec<i32> = risks_data.numbers("cause").iter().map(|&c| c as i32).collect();
+    let risks = options.clone().seed(1).num_chains(4).fit_competing_risks(&x, &risks_data.numbers("time"), &cause, &wrapper.clone().num_time_points(15))?;
+    let new = Table::new().numbers("x1", vec![0.9, 0.1])?.numbers("x2", vec![0.1, 0.9])?;
+    let pred = risks.event_curves(&new, None, 0.95)?;
+    let (times, k) = (&pred["times"].values, pred["times"].values.len());
+    let incidence = &pred["incidence_mean"].values; // a column per new row, cause after cause
+    for c in 0..2 {
+        println!(", , event_{}\n", c + 1);
+        println!("{}", column(&[times[4], times[9], times[14]], 7, true).join(" "));
+        for i in 0..2 {
+            let at = |t: usize| incidence[t + k * (c * 2 + i)];
+            println!("[{},] {}", i + 1, column(&[at(4), at(9), at(14)], 3, false).join(" "));
+        }
+        println!("");
+    }
+    end_block(&[2914]);
+
+    let subjects = read_csv(&data.join("recurrent.csv"));
+    let events = read_csv(&data.join("recurrent_events.csv"));
+    let n = subjects.num_rows();
+    let mut event_times = vec![Vec::new(); n];
+    for (s, t) in events.numbers("subject").iter().zip(events.numbers("time")) {
+        event_times[*s as usize - 1].push(t);
+    }
+    let x = subjects.without(&["end_time"]).table()?;
+    let end_time = subjects.numbers("end_time");
+    let recurrent = options.clone().seed(1).num_chains(4).fit_recurrent(&x, &event_times, &end_time, &wrapper)?;
+    let expected = recurrent.recurrent(&x, &event_times, &end_time, 0.95)?;
+    let first = |name: &str| column(&expected[name].values[..3], 3, false);
+    let observed: Vec<String> = event_times[..3].iter().map(|h| h.len().to_string()).collect();
+    println!(
+        "{}",
+        table_text(&["1".into(), "2".into(), "3".into()], &[
+            ("x", column(&subjects.numbers("x")[..3], 3, false)),
+            ("end_time", end_time[..3].iter().map(|t| t.to_string()).collect()),
+            ("observed", observed),
+            ("estimate", first("expected_mean")),
+            ("sd", first("expected_sd")),
+            ("lower", first("expected_lower")),
+            ("upper", first("expected_upper"))
+        ])
+    );
+    end_block(&[2951]);
+
+    let hurdle_data = read_csv(&data.join("hurdle.csv"));
+    let x = hurdle_data.without(&["y"]).table()?;
+    let hurdle = options.clone().seed(1).num_chains(4).fit_hurdle(&x, &hurdle_data.numbers("y"), &wrapper)?;
+    let p = hurdle.hurdle(&Table::new().numbers("x1", vec![0.1, 0.9])?.numbers("x2", vec![0.5, 0.5])?, 0.95, None, false)?;
+    let names = ["mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"];
+    let headers = ["y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"];
+    let columns: Vec<(&str, Vec<String>)> = headers.iter().zip(names).map(|(h, n)| (*h, column(&p[n].values, 3, false))).collect();
+    println!("{}", table_text(&["1".into(), "2".into()], &columns));
+    end_block(&[2985]);
+
+    let options_data = read_csv(&data.join("wrapper_options.csv"));
+    let x = options_data.without(&["z", "y"]).table()?;
+    let constrained = options
+        .clone()
+        .use_missing_data(true)
+        .interaction_constraints([&["x1", "x2", "propensity_score"][..], &["treatment"]])
+        .seed(1)
+        .num_chains(4)
+        .fit_causal(&x, &options_data.numbers("z"), &options_data.numbers("y"), &wrapper)?;
+    let summary = constrained.summary()?;
+    let estimates = summary["estimates"].to_matrix();
+    let (n, treated) = (summary["num_units"].values[0], summary["num_treated"].values[0]);
+    println!(
+        "{}",
+        table_text(&names_of_estimands(), &[
+            ("estimate", column(estimates.column(0), 7, true)),
+            ("sd", column(estimates.column(1), 7, true)),
+            ("lower", column(estimates.column(2), 7, true)),
+            ("upper", column(estimates.column(3), 7, true)),
+            ("n", vec![format!("{n}"), format!("{treated}"), format!("{}", n - treated)])
+        ])
+    );
+    fn names_of_estimands() -> Vec<String> {
+        ["1 ATE", "2 ATT", "3 ATC"].map(String::from).to_vec()
+    }
+    end_block(&[3028]);
+
+    let cate = &constrained.fit_results()?["cate_mean"].values;
+    println!("{} {}", r7(cate.iter().copied().fold(f64::INFINITY, f64::min)), r7(cate.iter().copied().fold(f64::NEG_INFINITY, f64::max)));
+    end_block(&[3046]);
+
+    // END OF BLOCKS
+
+    compare(&blocks);
+    Ok(())
+}

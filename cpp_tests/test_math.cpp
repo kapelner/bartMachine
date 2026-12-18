@@ -5,6 +5,8 @@
 
 #include "catch_amalgamated.hpp"
 
+#include <algorithm>
+
 using Catch::Matchers::WithinAbs;
 using Catch::Matchers::WithinRel;
 
@@ -74,4 +76,31 @@ TEST_CASE("the two quantiles of an interval at once are those one by one") {
     const std::pair<double, double> both = bart::central_quantiles(b, p, buffer);
     REQUIRE((both.first == low && both.second == high));
   }
+}
+
+TEST_CASE("quantiles are not fused multiply-adds, so they have the same bits in every build") {
+  // quantile_type7 interpolates x0 + (h - floor(h)) (x1 - x0). Compiled with contraction (GCC's default under -std=gnu++NN, clang's in
+  // every dialect) on a processor with FMA, that is one rounding instead of two, and the last bit changes for some values. The engine is
+  // compiled with -ffp-contract=off (scripts/check_thread_determinism.py); this fails where it is not.
+  bart::Rng rng(5);
+  int checked = 0;
+  for (int trial = 0; trial < 2000; trial++) {
+    const int n = 20 + trial % 200;
+    std::vector<double> values(n);
+    for (double& v : values) {
+      v = rng.uniform() * 3;
+    }
+    for (const double p : {0.025, 0.1, 0.5, 0.975}) {
+      std::vector<double> sorted = values;
+      std::sort(sorted.begin(), sorted.end());
+      const double h = (n - 1) * p + 1, hf = std::floor(h);
+      const double x0 = sorted[static_cast<std::size_t>(hf) - 1], x1 = sorted[std::min(static_cast<std::size_t>(hf), sorted.size() - 1)];
+      volatile double product = (h - hf) * (x1 - x0);  // rounded on its own, as without contraction
+      const double unfused = x0 + product;
+      std::vector<double> copy = values;
+      REQUIRE(bart::quantile_type7(copy, p) == unfused);
+      checked++;
+    }
+  }
+  CHECK(checked == 8000);
 }

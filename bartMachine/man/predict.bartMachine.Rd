@@ -37,6 +37,8 @@ is being predicted. Default is \code{TRUE}.}
 If regression, a numeric vector of \code{y_hat}, the best guess as to the response. If classification and \code{type = ``prob''},
 a numeric vector of \code{p_hat}, the best guess as to the probability of the response class being  the ''positive'' class. If classification and
 \code{type = ''class''}, a character vector of the best guess of the response's class labels.
+For a multiclass model (a factor response with more than two levels, see \code{\link{bartMachine_multiclass}}), \code{type = ``prob''} gives an
+n x K matrix of class probabilities, with a column per level, and \code{type = ``class''} the most probable level of each row (\code{prob_rule_class} is not used).
 }
 \description{
 Makes a prediction on new data given a fitted BART model for regression or classification.

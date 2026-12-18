@@ -1,0 +1,111 @@
+namespace BartMachine;
+
+/// <summary>How the propensity score of a causal model is used.</summary>
+public enum Propensity
+{
+    /// <summary>Not at all.</summary>
+    None = 0,
+
+    /// <summary>Estimated by a BART model of the treatment, and added to the covariates of the outcome model (the default).</summary>
+    Estimated = 1,
+
+    /// <summary>Given, one per row (<see cref="WrapperOptions.PropensityScores"/>), and added to the covariates of the outcome model.</summary>
+    Given = 2,
+}
+
+/// <summary>The rule that flags units without overlap (R's overlap_rule).</summary>
+public enum OverlapRule
+{
+    /// <summary>By the posterior standard deviations ("sd").</summary>
+    Sd = 0,
+
+    /// <summary>By a chi-squared test ("chisq").</summary>
+    Chisq = 1,
+}
+
+/// <summary>
+/// The settings of a <see cref="WrapperModel"/> besides those of its fits (<see cref="BartOptions"/>). The defaults are the engine's; the engine checks the
+/// settings when a model is built. Each setting is for some kinds only and is ignored by the others.
+/// </summary>
+public sealed unsafe record WrapperOptions
+{
+    private Native.WrapperOptions o;
+    private double[]? addedWeights;
+    private double[]? propensityScores;
+
+    /// <summary>The engine's defaults.</summary>
+    public WrapperOptions()
+    {
+        fixed (Native.WrapperOptions* to = &o)
+        {
+            Native.bart_wrapper_options_default(to, (nuint)sizeof(Native.WrapperOptions));
+        }
+    }
+
+    /// <summary>The probability of the intervals computed when the model is built (R's conf_level); predictions take their own.</summary>
+    public double ConfLevel { get => o.Coverage; init => o.Coverage = value; }
+
+    /// <summary>
+    /// Prior weights of the columns that the model adds to the covariates, with <see cref="BartOptions.CovPriorVec"/> for those of the data: causal "treatment"
+    /// and, with a propensity score, "propensity_score"; survival and competing risks "time"; recurrent events "time", "num_previous", "time_since"; hurdle none.
+    /// Interaction groups may name these columns too. Null: none.
+    /// </summary>
+    public IReadOnlyList<double>? AddedWeights { get => addedWeights; init => addedWeights = value?.ToArray(); }
+
+    /// <summary>Causal effects: whether the response is 0/1 and the effects are differences of probabilities.</summary>
+    public bool Binary { get => o.Binary != 0; init => o.Binary = value ? 1 : 0; }
+
+    /// <summary>Causal effects: how the propensity score is used. Setting <see cref="PropensityScores"/> sets <see cref="Propensity.Given"/>.</summary>
+    public Propensity Propensity { get => (Propensity)o.Propensity; init => o.Propensity = (int)value; }
+
+    /// <summary>Causal effects: the propensity score of every row, which also sets <see cref="Propensity.Given"/>. Null: none.</summary>
+    public IReadOnlyList<double>? PropensityScores
+    {
+        get => propensityScores;
+        init
+        {
+            propensityScores = value?.ToArray();
+            if (value != null)
+            {
+                o.Propensity = (int)Propensity.Given;
+            }
+        }
+    }
+
+    /// <summary>Causal effects: the rule that flags units without overlap.</summary>
+    public OverlapRule OverlapRule { get => (OverlapRule)o.OverlapChisq; init => o.OverlapChisq = (int)value; }
+
+    /// <summary>Causal effects: the cutoff of the rule; NaN (the default) for that of the rule.</summary>
+    public double OverlapCut { get => o.OverlapCut; init => o.OverlapCut = value; }
+
+    /// <summary>Causal effects: whether the flagged units are left out of the average effects.</summary>
+    public bool ExcludeFlagged { get => o.ExcludeFlagged != 0; init => o.ExcludeFlagged = value ? 1 : 0; }
+
+    /// <summary>Causal effects: for display, the level of a binary response that is coded 1. Null: none.</summary>
+    public string? EventLevel { get; init; }
+
+    /// <summary>Survival, competing risks and recurrent events: the number of points of the grid of times; 0 for every distinct time.</summary>
+    public int NumTimePoints { get => o.NumTimePoints; init => o.NumTimePoints = value; }
+
+    /// <summary>Hurdle: whether the positive part is modelled on the log scale.</summary>
+    public bool LogTransform { get => o.LogTransform != 0; init => o.LogTransform = value ? 1 : 0; }
+
+    internal delegate void Use(Native.WrapperOptions* options);
+
+    /// <summary>Makes the struct for a call.</summary>
+    internal void ForCall(Use use)
+    {
+        Native.WrapperOptions options = o;
+        byte[]? level = EventLevel == null ? null : System.Text.Encoding.UTF8.GetBytes(EventLevel + "\0");
+        double[] none = [0];
+        fixed (double* weights = addedWeights?.Length > 0 ? addedWeights : none, scores = propensityScores?.Length > 0 ? propensityScores : none)
+        fixed (byte* text = level)
+        {
+            options.AddedWeights = addedWeights == null ? null : weights;
+            options.NumAddedWeights = addedWeights?.Length ?? 0;
+            options.PropensityScores = propensityScores == null ? null : scores;
+            options.EventLevel = text;
+            use(&options);
+        }
+    }
+}

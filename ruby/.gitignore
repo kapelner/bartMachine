@@ -1,0 +1,13 @@
+# the copy of the engine, made by ../bindings/vendor.py
+/ext/bartmachine/engine/
+/tmp/
+/pkg/
+/doc/
+/.yardoc/
+/vendor/
+Gemfile.lock
+*.gem
+*.so
+*.bundle
+*.o
+mkmf.log

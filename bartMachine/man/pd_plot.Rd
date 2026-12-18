@@ -90,6 +90,9 @@ Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
 HA Chipman, EI George, and RE McCulloch. BART: Bayesian Additive Regression Trees.
 The Annals of Applied Statistics, 4(1): 266--298, 2010. \doi{10.1214/09-AOAS285}
 }
+\seealso{
+\code{\link{bartMachine_multiclass}}
+}
 \author{
 Adam Kapelner and Justin Bleich
 }

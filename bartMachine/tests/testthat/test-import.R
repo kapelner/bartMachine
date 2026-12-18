@@ -76,8 +76,14 @@ test_that("files that are not valid exports are refused", {
   exported <- bart_machine_export(cov_fit(d$X, d$y), path)
   expect_error(bart_machine_import(list(a = 1)), "not a file written by bart_machine_export")
   changed <- exported
-  changed$format_version <- 2L
-  expect_error(bart_machine_import(changed), "version 2")
+  changed$format_version <- 99L
+  expect_error(bart_machine_import(changed), "version 99")
+  changed <- exported
+  changed$format_version <- 2L # version 2 needs one of its optional components, "additions" or "multiclass"
+  expect_error(bart_machine_import(changed), "neither")
+  changed$additions <- list(fit = list())
+  changed$multiclass <- list(method = "sequential")
+  expect_error(bart_machine_import(changed), "both")
   changed <- exported
   changed$trees <- NULL
   expect_error(bart_machine_import(changed), "incomplete")

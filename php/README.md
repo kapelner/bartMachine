@@ -1,0 +1,90 @@
+# bartMachine for PHP
+
+Bayesian Additive Regression Trees (BART) for regression and classification: predictions with credible and prediction intervals, missing values
+handled inside the trees, variable importance and selection, cross-validation, partial dependence and plots. The computation is done by the C++
+engine of the R package [bartMachine](https://github.com/kapelner/bartMachine), called through PHP's FFI extension, so the results are the same,
+to the last bit, as in R and every other language the engine has a package for.
+
+```php
+use Kapelner\BartMachine\{DataTable, Model, Options};
+
+$x = DataTable::fromColumns(['age' => $age, 'income' => $income, 'region' => $region]);
+$model = Model::fit($x, $y, new Options(numChains: 4, seed: 1), numThreads: 4);
+$mean = $model->predict($newData);
+$future = $model->predictionIntervals($newData, 0.95);
+$model->save('model.bart');
+```
+
+## Causal effects, survival, competing risks, recurrent events, hurdle models
+
+`WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
+`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`. Their results are `Results`, arrays by R's names;
+the files they save are read by R and every other package, and `Bart::load()` reads a file of any kind.
+
+```php
+use Kapelner\BartMachine\{Bart, Options, WrapperModel};
+
+$causal = WrapperModel::fitCausal($x, $treatment, $y, new Options(numChains: 4, seed: 1), numThreads: 4);
+$estimates = $causal->summary()['estimates'];                     // a Matrix: ATE, ATT, ATC by mean, sd, lower, upper
+$cate = $causal->causalEffects($newData)['cate_mean'];
+$causal->save('causal.bart');
+echo Bart::load('causal.bart')->kind->label(), "\n";              // causal
+```
+
+A response of three or more classes makes a `MulticlassModel` (`Bart::fit()` or `MulticlassModel::fit()`), as in R's `bartMachine()`, whose
+file holds its class labels.
+
+- [docs/guide.md](docs/guide.md): a worked regression, classification, missing values, variable selection, cross-validation, partial dependence,
+  plots, saving models, the models built on the fits, threads. Its code is run and its outputs are real.
+- [docs/vignette.md](docs/vignette.md): the counterpart of the R package's vignette, every example of R's article with the same data, seeds and
+  numbers, in PHP (`python3 docs/run_vignette.py` runs it and compares its numbers with R's).
+- [docs/web-servers.md](docs/web-servers.md): FFI is restricted on web servers; how to preload this package.
+- [docs/stopping.md](docs/stopping.md): time limits and progress functions, and what is safe where.
+- The classes have PHPDoc; `phpdoc -d src -t docs/api` (phpDocumentor) makes pages of it.
+- [TESTED.md](TESTED.md): what was tested, where, and what was not.
+
+## Requirements and installing
+
+PHP 8.1 or later with the extension `ffi`; `gd` only for `Figure::image()`, OPcache only for preloading on a web server.
+
+```sh
+composer require kapelner/bartmachine
+vendor/bin/bartmachine-build     # compiles the engine into the package, if it has no library for your platform (CMake, a C++17 compiler)
+```
+
+Version 0.1.0 is not on Packagist yet.
+
+## The native library
+
+The engine is a C library (`libbart.so`, `libbart.dylib`, `bart.dll`). It is looked for in this order:
+
+1. the file that the environment variable `BARTMACHINE_LIBRARY` names,
+2. `lib/<os>-<arch>/` in the package (`linux-x86_64`, `darwin-aarch64`, `windows-x86_64`, ...),
+3. the library path of the system.
+
+The engine uses OpenMP for its threads, so its runtime (`libgomp` on Linux) must be on the machine.
+
+## Developing
+
+```sh
+composer install
+BARTMACHINE_LIBRARY=/path/to/libbart.so vendor/bin/phpunit
+python3 docs/run_guide.py --check
+```
+
+The tests compare with the reference models in `../bindings/reference`, so they run in the repository of bartMachine only.
+`resources/bart.h` is a copy of `../bindings/c/bart.h`, which a test compares; FFI reads its declarations from it.
+
+## Notes
+
+- `numThreads` is 1 by default, and a forked process (PHP-FPM with preloading) uses one thread whatever it is; see the guide.
+- A model's memory is the engine's and does not count for `memory_limit`.
+- A file of a model does not hold the names of the classes of a classification model; `serialize()` does. Neither holds the record of the
+  sampler.
+
+## License and citation
+
+MIT, as bartMachine. The native library contains code of Eigen (MPL 2.0) and Boost (BSL 1.0); see `THIRD_PARTY`.
+
+Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
+70(4), 1-40. [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)

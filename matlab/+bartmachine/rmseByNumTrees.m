@@ -1,0 +1,20 @@
+function result = rmseByNumTrees(X, y, numTrees, varargin)
+%bartmachine.rmseByNumTrees The error of regressions with several numbers of trees (R: rmse_by_num_trees).
+%   result = bartmachine.rmseByNumTrees(X, y, numTrees) builds models with each of the numbers of trees (by default [5 10 20 30 40 50 100 150 200])
+%   and gives result.NumTrees and result.Rmses, replicates x numbers of trees: the error on rows that were held out at random.
+%   bartmachine.plot(result) draws the average error with its spread.
+%
+%   Options, besides those of bartmachine.fit:
+%     'NumReplicates'  4 by default
+%     'InSample'       the error on the training data (false)
+%     'HoldoutShare'   the share of the rows that is held out (0.3)
+%
+%   See also bartmachine.plot, bartmachine.crossValidate.
+if nargin < 3 || isempty(numTrees), numTrees = [5 10 20 30 40 50 100 150 200]; end
+own = struct('NumReplicates', 4, 'InSample', false, 'HoldoutShare', 0.3);
+[columns, numbers, engine, call] = bartmachine.internal.problem(X, y, [varargin, {'Classification', false}], own);
+if isfield(engine, 'num_trees'), bartmachine.internal.fail('the numbers of trees are the third argument, not the option NumTrees'); end
+rmses = bartmachine.internal.bartmex('rmse', columns, numbers, engine, double(numTrees(:)'), call.NumReplicates, logical(call.InSample), call.HoldoutShare);
+result = struct('NumTrees', double(numTrees(:)'), 'Rmses', rmses, 'InSample', logical(call.InSample), ...
+                'Plot', struct('Kind', 'rmse_by_num_trees', 'num_replicates', call.NumReplicates));
+end

@@ -1,0 +1,203 @@
+#ifndef BART_WRAPPER_MODELS_HPP
+#define BART_WRAPPER_MODELS_HPP
+
+#include "bart.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+// The models built on the existing fits (bartMachine 2.3.0; R's bart_machine_causal(), bart_machine_survival(),
+// bart_machine_competing_risks(), bart_machine_recurrent() and bart_machine_hurdle()), for the bindings. The engine computes everything
+// (bartMachine/src/bart_wrappers.h); this layer takes a Table and the options of bart.hpp, keeps the model as the model file stores it
+// (version 3, bartMachine/inst/model_file_format.md, so that a model saved here loads in R and the other way round), and gives results as
+// named arrays, so that each language needs one way to read them. Errors, threads, progress and interrupts as in bart.hpp.
+namespace bart {
+
+// The kinds of model, with the codes of the model file
+constexpr int KIND_REGRESSION = 1, KIND_CLASSIFICATION = 2, KIND_CAUSAL = 10, KIND_SURVIVAL = 11, KIND_COMPETING_RISKS = 12,
+              KIND_RECURRENT = 13, KIND_HURDLE = 14;
+// The kind of the model in the bytes of a model file (versions 1 to 3); throws if they are not a model file
+int model_kind_of(const unsigned char* bytes, std::size_t size);
+// The name of a kind: "regression", "classification", "causal", "survival", "competing_risks", "recurrent", "hurdle"
+std::string kind_name(int kind);
+
+// A result: numbers, column-major, with their dimensions (one for a vector, two for a matrix: rows, then columns)
+struct NamedArray {
+  std::string name;
+  std::vector<double> values;
+  std::vector<int> dim;
+};
+using Results = std::vector<NamedArray>;
+// The array of that name; throws if there is none
+const NamedArray& find(const Results& results, const std::string& name);
+
+// What the models besides those of bart.hpp take. The options of FitOptions apply to every model of the wrapper (classification is set by
+// the wrapper and must be false; factor_orders must be 0); column_weights and interaction_constraints are on the columns of the table, and
+// added_weights, if not empty, are the weights of the columns the wrapper adds (A of them, in this order: causal "treatment" and, with a
+// propensity score, "propensity_score"; survival "time"; recurrent "time", "num_previous", "time_since"; hurdle none). In
+// interaction_constraints, the numbers C, ..., C + A - 1 (C: the columns of the table) name the added columns; an added column that no group
+// names may interact with every column.
+struct WrapperFitOptions : FitOptions {
+  std::vector<double> added_weights;
+  double coverage = 0.95;  // of the intervals of the results at fitting time (conf_level)
+};
+
+enum class Propensity { none = 0, estimated = 1, given = 2 };
+
+struct CausalFitOptions : WrapperFitOptions {
+  bool binary = false;                            // y is 0/1 and the effects are differences of P(y = 1)
+  Propensity propensity = Propensity::estimated;  // a probit model of the treatment whose posterior mean becomes a covariate
+  std::vector<double> propensity_scores;          // with Propensity::given: one per row
+  bool overlap_chisq = false;                     // the overlap rule: false for "sd", true for "chisq" (Hill and Su 2013)
+  double overlap_cut = NaN;                       // NaN: 1 for sd, 0.05 for chisq
+  bool exclude_flagged = false;                   // leave the units without overlap out of the averages
+  std::string event_level;                        // for display: the level of a binary response coded 1 (empty: none)
+};
+
+struct EventFitOptions : WrapperFitOptions {
+  int num_time_points = 0;  // 0: the grid is every distinct time; else this many quantiles of them
+};
+
+struct HurdleFitOptions : WrapperFitOptions {
+  bool log_transform = true;  // the positive part on the log scale
+};
+
+// Event histories for recurrent events: subject i's event times are event_times[offsets[i]], ..., event_times[offsets[i + 1] - 1],
+// increasing and not after end_time[i]. offsets has n + 1 entries from 0.
+struct EventHistories {
+  const std::int32_t* offsets = nullptr;
+  const double* event_times = nullptr;
+  const double* end_time = nullptr;
+};
+
+class WrapperModel {
+ public:
+  // treatment: 0 or 1 per row (both present); y: the response (0 or 1 if binary)
+  static WrapperModel fit_causal(const Table& covariates, const double* treatment, const double* y, const CausalFitOptions& options,
+                                 int num_threads, const ShareDone& progress = nullptr);
+  // time: positive; event: 0 (censored) or 1, ..., C. C = 1 is survival, more competing risks (each code from 1 to C must occur).
+  static WrapperModel fit_events(const Table& covariates, const double* time, const std::int32_t* event, const EventFitOptions& options,
+                                 int num_threads, const ShareDone& progress = nullptr);
+  static WrapperModel fit_recurrent(const Table& covariates, const EventHistories& histories, const EventFitOptions& options, int num_threads,
+                                    const ShareDone& progress = nullptr);
+  // y: not negative, with zeros and at least 5 positive values
+  static WrapperModel fit_hurdle(const Table& covariates, const double* y, const HurdleFitOptions& options, int num_threads,
+                                 const ShareDone& progress = nullptr);
+
+  // As a model file of version 3. The training data are not kept, nor the results that only fitting gives (fit_results()).
+  std::vector<unsigned char> serialize() const;
+  // Reads a model file of a kind of this class (a regression or classification model is refused: use BartModel)
+  static WrapperModel deserialize(const unsigned char* bytes, std::size_t size);
+
+  int kind() const;
+  // The columns of the table the model was built with, and the features (the covariates' model matrix: what new data must give)
+  const std::vector<TrainingColumn>& columns() const;
+  const std::vector<std::string>& features() const;
+  bool use_missing_data() const;
+  // For display: the level of a binary response of a causal model coded 1 (or empty)
+  const std::string& event_level() const;
+  // The forests by role ("outcome", "propensity"; "event_1", ...; "intensity"; "zero", "positive"), with their settings
+  std::vector<std::string> roles() const;
+  int num_samples() const;  // posterior draws of each forest
+  int num_trees(const std::string& role) const;
+
+  // What the file stores besides the forests (the "numbers" of the kind in the specification: estimates, times, counts, ...)
+  Results summary() const;
+  // What only fitting gives, at the rows of the training data; empty after loading. Causal: cate_draws (n x G), cate_mean, cate_sd,
+  // cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1, sd_factual, sd_counterfactual, flagged, propensity (if any). Survival and recurrent:
+  // the person-time records, record_subject (0-based), record_time (1-based position in the grid), record_y, and for recurrent
+  // record_num_previous, record_time_since.
+  const Results& fit_results() const;
+
+  // Causal: the individual effects at new rows. propensity_scores: with Propensity::given, the scores of the rows; else null.
+  // cate_draws (n x G), cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1
+  Results causal_effects(const Table& covariates, const double* propensity_scores, double coverage, int num_threads) const;
+  // Survival and competing risks: the curves at new rows on the grid of K times. horizon: of the restricted mean survival time, NaN for
+  // the last grid time. times (K); survival_mean, survival_lower, survival_upper (K x n); incidence_mean, incidence_lower,
+  // incidence_upper (K x nC, cause after cause; C > 1 only); rmst, median (n x G); median_estimate, median_lower, median_upper (n);
+  // average_survival (K x G); average_incidence, average_hazard (K x GC); as R's predict() summarizes them: rmst_mean, rmst_sd, rmst_lower,
+  // rmst_upper (n); average_rmst_mean, _sd, _lower, _upper (1); rmst_horizon; average_survival_mean, _lower, _upper (K);
+  // average_incidence_mean, _lower, _upper (K x C, competing risks only)
+  Results event_curves(const Table& covariates, double horizon, double coverage, int num_threads) const;
+  // The ratio of the average hazard of event (1-based) over rows_1 to that over rows_0 at each grid time and of their sums (row K + 1):
+  // mean, median, lower, upper
+  Results hazard_ratio(const Table& rows_1, const Table& rows_0, int event, double coverage, int num_threads) const;
+  // Recurrent events at new subjects with their histories: record_subject, record_time, record_y, record_num_previous,
+  // record_time_since; intensity_mean, intensity_sd, intensity_lower, intensity_upper (per record); cumulative_mean, cumulative_lower,
+  // cumulative_upper (per record); expected_mean, expected_sd, expected_lower, expected_upper (per subject)
+  Results recurrent(const Table& covariates, const EventHistories& histories, double coverage, int num_threads) const;
+  // Hurdle: mean, sd, lower, upper of E(y | x); pi_lower, pi_upper (the predictive interval); prob_zero; positive_mean; with keep_draws
+  // also mean_draws, predictive_draws (n x G). seed: of the predictive draws; null for the model's seed, or a fresh one if it has none.
+  Results hurdle(const Table& covariates, double coverage, const std::int32_t* seed, bool keep_draws, int num_threads) const;
+
+  struct Data;
+
+ private:
+  explicit WrapperModel(std::shared_ptr<const Data> data) : data_(std::move(data)) {}
+  std::shared_ptr<const Data> data_;
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Multiclass classification (K >= 3 classes; R's bartMachine() with a factor response of more than two levels): sequential binary probit
+// models, multinomial probit with independent utilities (R's default), or the multinomial probit with correlated utilities
+// (bartMachine/src/bart_multiclass.h). Saved as kinds 20, 21 and 22 of version 3 of the model file, with the class labels, so that R
+// loads it with its labels.
+constexpr int KIND_MULTICLASS_SEQUENTIAL = 20, KIND_MULTICLASS_PROBIT_INDEPENDENT = 21, KIND_MULTICLASS_PROBIT = 22;
+
+enum class MulticlassType { sequential = 0, probit_independent = 1, probit = 2 };
+
+// classification must be false (the response has K classes); the options apply to every forest
+struct MulticlassFitOptions : FitOptions {
+  MulticlassType method = MulticlassType::probit_independent;
+  std::vector<int> class_order;  // sequential: the class codes in the order of the binary models (all K, or all but the last); empty: 0, ..., K - 1
+  int reference_class = -1;      // probit: the code of the class whose utility is 0; -1: the last class
+  double gamma_variance = 0.25, phi_df = NaN, phi_scale = NaN;  // the prior of the covariance of the probit (NaN: the default)
+  int num_mc = 500;              // probit: the normal vectors of the simulated probabilities of predictions
+};
+
+class Multiclass {
+ public:
+  // y: the class of every row, a code 0, ..., K - 1 for the labels class_labels (K >= 3, every class present)
+  static Multiclass fit(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels, const MulticlassFitOptions& options,
+                        int num_threads, const ShareDone& progress = nullptr);
+  std::vector<unsigned char> serialize() const;
+  static Multiclass deserialize(const unsigned char* bytes, std::size_t size);
+
+  int kind() const;  // KIND_MULTICLASS_...
+  MulticlassType method() const;
+  const std::vector<std::string>& class_labels() const;
+  int num_classes() const;
+  int num_samples() const;
+  int num_trees() const;  // of every forest
+  const std::vector<TrainingColumn>& columns() const;
+  const std::vector<std::string>& features() const;
+  // the class of every forest, then last_class: sequential, the order of the binary models; probit, the classes of the utilities, then
+  // the reference class; probit_independent: the class of every forest
+  std::vector<int> class_order() const;
+  int reference_class() const;  // probit; else -1
+
+  // The class probabilities at the rows of data: mean n x K and, if not null, draws n x num_samples x K (row fastest)
+  void probabilities(const Table& data, int num_threads, double* mean, double* draws = nullptr) const;
+  // n x 2 x K: the central intervals of every class probability
+  void credible_intervals(const Table& data, double coverage, int num_threads, double* intervals) const;
+  // What fitting gives (empty after loading): p_hat_train (n x K), the in-sample errors (counts K x K, [actual + K * predicted];
+  // misclassified, brier, log_loss), num_leaves_<f> ((iterations + 1) x chains per forest) and, for the probit, sigma22
+  const Results& fit_results() const;
+  // The errors of probabilities prob (n x K) for the classes y: counts, misclassified, brier, log_loss
+  static Results errors(const std::int32_t* y, const double* prob, int n, int num_classes);
+  // probit: the covariance of the utilities of every kept sample (D x D x num_samples, D = K - 1, in the order of class_order()); else empty
+  std::vector<double> covariances() const;
+
+  struct Data;
+
+ private:
+  explicit Multiclass(std::shared_ptr<const Data> data) : data_(std::move(data)) {}
+  std::shared_ptr<const Data> data_;
+};
+
+}  // namespace bart
+
+#endif

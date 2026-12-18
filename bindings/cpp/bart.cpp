@@ -4,6 +4,7 @@
 
 #include "bart_diagnostics.h"
 #include "bart_model.h"
+#include "bart_model_file.h"
 #include "bart_options.h"
 #include "bart_parallel.h"
 #include "bart_preprocess.h"
@@ -40,7 +41,6 @@ struct EngineTable {
       c.name = from.name;
       c.numbers = from.numbers;
       if (from.codes != nullptr) {
-        require(!from.levels.empty(), "the factor \"" + from.name + "\" has no levels");
         c.is_factor = true;
         c.levels = from.levels;
         codes[j].resize(n);
@@ -69,6 +69,9 @@ struct Problem {
   ModelSpec spec;
 
   Problem(const Table& t, const double* y, const FitOptions& o, int num_threads) : table(t) {
+    for (const DataColumn& c : table.columns) {
+      require(!c.is_factor || !c.levels.empty(), "the factor \"" + c.name + "\" has no levels");
+    }
     require(y != nullptr, "there is no response");
     data.y.assign(y, y + table.n);
     for (double v : data.y) {
@@ -104,113 +107,6 @@ Progress builds_done(const ShareDone& progress, int num_builds) {
   return [progress, num_builds](int num_done) { report(progress, static_cast<double>(num_done) / num_builds); };
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// The file: a header, then numbers, texts and arrays in a fixed order, little-endian whatever the machine
-
-constexpr char MAGIC[8] = {'B', 'A', 'R', 'T', 'M', 'O', 'D', '\n'};
-constexpr std::uint32_t FILE_VERSION = 1;
-
-class Writer {
- public:
-  void integer(std::int64_t v) {
-    for (int b = 0; b < 8; b++) {
-      bytes.push_back(static_cast<unsigned char>((static_cast<std::uint64_t>(v) >> (8 * b)) & 255));
-    }
-  }
-  void number(double v) {
-    std::int64_t bits;
-    std::memcpy(&bits, &v, sizeof bits);
-    integer(bits);
-  }
-  void text(const std::string& v) {
-    integer(static_cast<std::int64_t>(v.size()));
-    bytes.insert(bytes.end(), v.begin(), v.end());
-  }
-  template <class T>
-  void integers(const std::vector<T>& x, int width) {
-    integer(static_cast<std::int64_t>(x.size()));
-    for (const T& v : x) {
-      for (int b = 0; b < width; b++) {
-        bytes.push_back(static_cast<unsigned char>((static_cast<std::uint32_t>(v) >> (8 * b)) & 255));
-      }
-    }
-  }
-  void numbers(const std::vector<double>& x) {
-    integer(static_cast<std::int64_t>(x.size()));
-    for (double v : x) {
-      number(v);
-    }
-  }
-  std::vector<unsigned char> bytes;
-};
-
-class Reader {
- public:
-  Reader(const unsigned char* data, std::size_t size) : at_(data), left_(size) {}
-  std::int64_t integer() {
-    const unsigned char* p = take(8);
-    std::uint64_t v = 0;
-    for (int b = 0; b < 8; b++) {
-      v |= static_cast<std::uint64_t>(p[b]) << (8 * b);
-    }
-    return static_cast<std::int64_t>(v);
-  }
-  int small_integer(int lowest, int highest) {
-    const std::int64_t v = integer();
-    require(v >= lowest && v <= highest, "the model file is damaged");
-    return static_cast<int>(v);
-  }
-  double number() {
-    const std::int64_t bits = integer();
-    double v;
-    std::memcpy(&v, &bits, sizeof v);
-    return v;
-  }
-  std::string text() {
-    const std::size_t size = length(1);
-    const unsigned char* p = take(size);
-    return std::string(p, p + size);
-  }
-  template <class T>
-  std::vector<T> integers(int width) {
-    std::vector<T> x(length(width));
-    for (T& v : x) {
-      const unsigned char* p = take(width);
-      std::uint32_t bits = 0;
-      for (int b = 0; b < width; b++) {
-        bits |= static_cast<std::uint32_t>(p[b]) << (8 * b);
-      }
-      v = static_cast<T>(static_cast<std::int32_t>(bits));
-    }
-    return x;
-  }
-  std::vector<double> numbers() {
-    std::vector<double> x(length(8));
-    for (double& v : x) {
-      v = number();
-    }
-    return x;
-  }
-  bool at_end() const { return left_ == 0; }
-
- private:
-  const unsigned char* take(std::size_t size) {
-    require(size <= left_, "the model file is damaged or cut short");
-    const unsigned char* p = at_;
-    at_ += size;
-    left_ -= size;
-    return p;
-  }
-  // of an array, which the rest of the file must be able to hold
-  std::size_t length(int width) {
-    const std::int64_t n = integer();
-    require(n >= 0 && static_cast<std::uint64_t>(n) <= left_ / static_cast<std::size_t>(width), "the model file is damaged or cut short");
-    return static_cast<std::size_t>(n);
-  }
-  const unsigned char* at_;
-  std::size_t left_;
-};
-
 }  // namespace
 
 namespace {
@@ -227,11 +123,6 @@ void set_interrupt_check(std::function<bool()> go_on) {
 }
 
 struct BartModel::Data {
-  struct TrainingColumn {
-    std::string name;
-    bool is_factor = false;
-    std::vector<std::string> levels;
-  };
   std::vector<TrainingColumn> columns_;
   bool use_missing_data_ = false, missing_indicators_ = false;
   std::vector<std::string> features_;
@@ -239,6 +130,10 @@ struct BartModel::Data {
   ForestArrays forest_;
   ResponseScale scale_;
   std::vector<double> kept_sigsqs_;
+  // the record of the sampler, only in the program that built the model
+  int num_iterations_ = 0;
+  std::vector<double> sigsq_record_;
+  std::vector<unsigned char> mh_record_;
 
   ForestView view() const {
     return {spec_.num_samples, spec_.settings.num_trees, static_cast<int>(features_.size()), forest_.tree_start.data(),
@@ -271,102 +166,75 @@ BartModel BartModel::fit(const Table& data, const double* y, const FitOptions& o
   m.scale_ = result.scale;
   if (!options.classification) {
     m.kept_sigsqs_ = std::move(result.kept_sigsqs);
+    m.sigsq_record_ = std::move(result.sigsqs);
   }
+  m.num_iterations_ = problem.spec.num_iterations();
+  m.mh_record_ = std::move(result.mh_record);
   return BartModel(shared);
 }
 
-std::vector<unsigned char> BartModel::serialize() const {
+std::vector<unsigned char> BartModel::serialize(int version) const {
+  require(version == 1 || version == 2, "the model file has versions 1 and 2 for this kind of model");
   const Data& m = *data_;
-  Writer w;
-  w.bytes.assign(MAGIC, MAGIC + sizeof MAGIC);
-  w.integer(FILE_VERSION);
-  w.integer(m.spec_.settings.classification);
-  w.integer(m.spec_.settings.num_trees);
-  w.integer(m.spec_.num_samples);
-  w.integer(m.spec_.num_chains);
-  w.integer(m.spec_.has_seed);
-  w.integer(m.spec_.seed);
-  w.integer(m.use_missing_data_);
-  w.integer(m.missing_indicators_);
-  w.number(m.scale_.y_min);
-  w.number(m.scale_.y_max);
-  w.integer(static_cast<std::int64_t>(m.columns_.size()));
-  for (const Data::TrainingColumn& c : m.columns_) {
-    w.text(c.name);
-    w.integer(c.is_factor);
-    w.integer(static_cast<std::int64_t>(c.levels.size()));
-    for (const std::string& level : c.levels) {
-      w.text(level);
-    }
+  SavedModel s;
+  s.classification = m.spec_.settings.classification;
+  s.num_trees = m.spec_.settings.num_trees;
+  s.num_samples = m.spec_.num_samples;
+  s.num_chains = m.spec_.num_chains;
+  s.has_seed = m.spec_.has_seed;
+  s.seed = m.spec_.seed;
+  s.use_missing_data = m.use_missing_data_;
+  s.missing_indicators = m.missing_indicators_;
+  s.y_min = m.scale_.y_min;
+  s.y_max = m.scale_.y_max;
+  for (const TrainingColumn& c : m.columns_) {
+    s.columns.push_back({c.name, c.is_factor, c.levels});
   }
-  w.integer(static_cast<std::int64_t>(m.features_.size()));
-  for (const std::string& name : m.features_) {
-    w.text(name);
-  }
-  w.integers(m.forest_.tree_start, 4);
-  w.integers(m.forest_.split_attribute, 4);
-  w.integers(m.forest_.left_child, 4);
-  w.integers(m.forest_.missing_right, 1);
-  w.numbers(m.forest_.value);
-  w.numbers(m.kept_sigsqs_);
-  return std::move(w.bytes);
+  s.features = m.features_;
+  s.forest = m.forest_;
+  s.forest.leaf_y_avg.clear();
+  s.sigsqs = m.kept_sigsqs_;
+  return write_model_file(s, version);
 }
 
 BartModel BartModel::deserialize(const unsigned char* data, std::size_t size) {
-  require(data != nullptr && size >= sizeof MAGIC && std::memcmp(data, MAGIC, sizeof MAGIC) == 0, "this is not a file of a bartMachine model");
-  Reader r(data + sizeof MAGIC, size - sizeof MAGIC);
-  require(r.integer() == FILE_VERSION, "the model file was written by a later version of bartMachine");
+  require(data != nullptr, "this is not a file of a bartMachine model");
+  require(model_file_version(data, size) != 3, "the file holds another kind of model (causal effects, survival, ...): load it as a WrapperModel");
+  SavedModel s = read_model_file(data, size);
   const auto shared = std::make_shared<Data>();
   Data& m = *shared;
-  const int most = std::numeric_limits<int>::max();
-  m.spec_.settings.classification = r.small_integer(0, 1) == 1;
-  m.spec_.settings.num_trees = r.small_integer(1, most);
-  m.spec_.num_samples = r.small_integer(1, most);
-  m.spec_.num_chains = r.small_integer(1, most);
-  m.spec_.has_seed = r.small_integer(0, 1) == 1;
-  m.spec_.seed = r.small_integer(std::numeric_limits<int>::min(), most);
-  m.use_missing_data_ = r.small_integer(0, 1) == 1;
-  m.missing_indicators_ = r.small_integer(0, 1) == 1;
-  m.scale_.classification = m.spec_.settings.classification;
-  m.scale_.y_min = r.number();
-  m.scale_.y_max = r.number();
-  require(m.scale_.classification || (std::isfinite(m.scale_.y_min) && std::isfinite(m.scale_.y_max)), "the model file is damaged");
-  const int num_columns = r.small_integer(1, most);
-  for (int j = 0; j < num_columns; j++) {
-    Data::TrainingColumn c;
-    c.name = r.text();
-    c.is_factor = r.small_integer(0, 1) == 1;
-    const int num_levels = r.small_integer(0, most);
-    for (int l = 0; l < num_levels; l++) {
-      c.levels.push_back(r.text());
-    }
-    m.columns_.push_back(std::move(c));
+  m.spec_.settings.classification = s.classification;
+  m.spec_.settings.num_trees = s.num_trees;
+  m.spec_.num_samples = s.num_samples;
+  m.spec_.num_chains = s.num_chains;
+  m.spec_.has_seed = s.has_seed;
+  m.spec_.seed = s.seed;
+  m.use_missing_data_ = s.use_missing_data;
+  m.missing_indicators_ = s.missing_indicators;
+  m.scale_.classification = s.classification;
+  m.scale_.y_min = s.y_min;
+  m.scale_.y_max = s.y_max;
+  for (SavedColumn& c : s.columns) {
+    m.columns_.push_back({std::move(c.name), c.is_factor, std::move(c.levels)});
   }
-  const int num_features = r.small_integer(1, most);
-  for (int j = 0; j < num_features; j++) {
-    m.features_.push_back(r.text());
-  }
-  ForestArrays& f = m.forest_;
-  f.tree_start = r.integers<int>(4);
-  f.split_attribute = r.integers<std::int32_t>(4);
-  f.left_child = r.integers<std::int32_t>(4);
-  f.missing_right = r.integers<unsigned char>(1);
-  f.value = r.numbers();
-  m.kept_sigsqs_ = r.numbers();
-  require(r.at_end() && f.split_attribute.size() == f.value.size() && f.left_child.size() == f.value.size() &&
-              f.missing_right.size() == f.value.size() && !f.tree_start.empty() &&
-              (m.scale_.classification || m.kept_sigsqs_.size() == static_cast<std::size_t>(m.spec_.num_samples)),
-          "the model file is damaged");
-  m.view().validate(f.value.size(), f.tree_start.size());
+  m.features_ = std::move(s.features);
+  m.forest_ = std::move(s.forest);
+  m.kept_sigsqs_ = std::move(s.sigsqs);
   return BartModel(shared);
 }
 
 std::vector<double> BartModel::Data::encode(const Table& data) const {
-  const EngineTable table(data);
+  EngineTable table(data);
   for (const TrainingColumn& c : columns_) {
     const auto found = std::find_if(table.columns.begin(), table.columns.end(), [&](const DataColumn& d) { return d.name == c.name; });
     require(found != table.columns.end(), "the data have no column \"" + c.name + "\"");
     require(found->is_factor == c.is_factor, "column \"" + c.name + "\" must " + (c.is_factor ? "" : "not ") + "be a factor, as in the training data");
+    // a missing value is missing in the indicators of all levels of the training data, also of those that the new data do not list
+    for (const std::string& level : c.levels) {
+      if (std::find(found->levels.begin(), found->levels.end(), level) == found->levels.end()) {
+        found->levels.push_back(level);
+      }
+    }
   }
   ModelMatrix matrix = model_matrix(table.columns, table.n, missing_indicators_, &features_);
   require(use_missing_data_ || !any_missing(matrix.x), "the data have missing values, and the model was built without use_missing_data");
@@ -376,6 +244,7 @@ std::vector<double> BartModel::Data::encode(const Table& data) const {
 bool BartModel::classification() const { return data_->scale_.classification; }
 int BartModel::num_samples() const { return data_->spec_.num_samples; }
 int BartModel::num_trees() const { return data_->spec_.settings.num_trees; }
+const std::vector<TrainingColumn>& BartModel::columns() const { return data_->columns_; }
 const std::vector<std::string>& BartModel::features() const { return data_->features_; }
 const std::vector<double>& BartModel::sigsqs() const { return data_->kept_sigsqs_; }
 
@@ -416,6 +285,35 @@ void BartModel::partial_dependence(const Table& data, int feature, const std::ve
   const std::vector<double> result = bart::partial_dependence(data_->view(), data_->scale_, x.data(), data.num_rows, feature, zeroed, values,
                                                               std::vector<std::vector<int>>(values.size(), all), num_threads);
   std::copy(result.begin(), result.end(), averages);
+}
+
+void BartModel::tree_shapes(int* depths, int* num_nodes) const { bart::tree_shapes(data_->view(), depths, num_nodes); }
+
+int BartModel::num_iterations() const { return data_->num_iterations_; }
+int BartModel::num_chains() const { return data_->spec_.num_chains; }
+int BartModel::num_burn_in() const { return data_->num_iterations_ == 0 ? 0 : data_->spec_.settings.num_burn_in; }
+int BartModel::thin() const { return data_->spec_.settings.thin; }
+
+void BartModel::sigsq_record(double* sigsqs) const {
+  require(data_->num_iterations_ > 0, "a loaded model has no record of the sampler");
+  require(!data_->scale_.classification, "a classification model has no sigma^2");
+  std::copy(data_->sigsq_record_.begin(), data_->sigsq_record_.end(), sigsqs);
+}
+
+void BartModel::acceptance_record(double* shares) const {
+  const Data& m = *data_;
+  require(m.num_iterations_ > 0, "a loaded model has no record of the sampler");
+  const std::size_t rows = static_cast<std::size_t>(m.num_iterations_) + 1;
+  const int trees = m.spec_.settings.num_trees;
+  for (int c = 0; c < m.spec_.num_chains; c++) {
+    for (std::size_t t = 0; t < rows; t++) {
+      int accepted = 0;
+      for (int k = 0; k < trees; k++) {
+        accepted += m.mh_record_[t + rows * (k + static_cast<std::size_t>(trees) * c)] % 2;
+      }
+      shares[t + rows * c] = static_cast<double>(accepted) / trees;
+    }
+  }
 }
 
 void BartModel::split_counts(int* counts) const { count_splits(data_->view(), false, counts); }
@@ -493,6 +391,35 @@ PermutationTest permutation_test(const Table& data, const double* y, const FitOp
   return out;
 }
 
+std::vector<double> replicate_inclusion(const Table& data, const double* y, const FitOptions& options, int num_models, bool count_trees,
+                                        int num_threads, const ShareDone& progress) {
+  require(num_models >= 1, "there must be at least one model");
+  const Problem problem(data, y, options, num_threads);
+  return bart::replicate_inclusion(problem.spec, problem.data, num_models, count_trees, num_threads, builds_done(progress, num_models));
+}
+
+Interactions replicate_interactions(const Table& data, const double* y, const FitOptions& options, int num_models, int num_threads,
+                                    const ShareDone& progress) {
+  require(num_models >= 1, "there must be at least one model");
+  const Problem problem(data, y, options, num_threads);
+  const std::vector<int> counts = bart::replicate_interactions(problem.spec, problem.data, num_models, num_threads, builds_done(progress, num_models));
+  InteractionSummary s = summarize_interactions(counts.data(), static_cast<int>(problem.matrix.names.size()), num_models);
+  return {std::move(s.mean), std::move(s.sd)};
+}
+
+std::vector<double> rmse_by_num_trees(const Table& data, const double* y, const FitOptions& options, const std::vector<int>& num_trees,
+                                      int num_replicates, bool in_sample, double held_out, int num_threads, const ShareDone& progress) {
+  require(!options.classification, "the RMSE is for regression");
+  require(!num_trees.empty() && num_replicates >= 1 && (in_sample || (held_out > 0 && held_out < 1)),
+          "there must be numbers of trees, a replicate, and a share held out between 0 and 1");
+  for (int m : num_trees) {
+    require(m >= 1, "a model needs a tree");
+  }
+  const Problem problem(data, y, options, num_threads);
+  return bart::rmse_by_num_trees(problem.spec, problem.data, num_trees, num_replicates, in_sample, held_out, num_threads,
+                                 builds_done(progress, num_replicates * static_cast<int>(num_trees.size())));
+}
+
 std::vector<std::string> features_of(const Table& data, const FitOptions& options) {
   const EngineTable table(data);
   return model_matrix(table.columns, table.n, options.use_missing_data && options.missing_indicators, nullptr, options.factor_orders).names;
@@ -514,6 +441,11 @@ SelectedVariables select_variables(const Table& data, const double* y, const Fit
   }
   Selection selection = bart::select_variables(shares, p, alpha);
   std::move(std::begin(selection.chosen), std::end(selection.chosen), out.chosen);
+  out.local_cutoff = selection.local_cutoff;
+  out.global_max_cutoff = selection.global_max_cutoff;
+  for (int j = 0; j < p; j++) {
+    out.global_se_cutoff.push_back(selection.permuted_mean[j] + selection.global_se_constant * std::max(selection.permuted_se[j], selection.se_floor));
+  }
   return out;
 }
 

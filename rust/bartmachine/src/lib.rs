@@ -1,0 +1,101 @@
+//! Bayesian additive regression trees (BART): regression and classification with a sum of many small trees, whose posterior distribution gives
+//! predictions with intervals, the importance of variables and more.
+//!
+//! This crate is a thin, safe layer over the C++ engine of [bartMachine](https://github.com/kapelner/bartMachine), which the build script compiles.
+//!
+//! ```
+//! use bartmachine::{Options, Table};
+//!
+//! let x: Vec<f64> = (0..100).map(|i| f64::from(i) / 100.0).collect();
+//! let group: Vec<&str> = (0..100).map(|i| if i % 3 == 0 { "a" } else { "b" }).collect();
+//! let y: Vec<f64> = x.iter().zip(&group).map(|(x, g)| 5.0 * x + if *g == "a" { 2.0 } else { 0.0 }).collect();
+//!
+//! let table = Table::new().numbers("x", &x)?.factor("group", &group)?;
+//! let model = Options::new().num_chains(2).seed(1).fit(&table, &y)?;
+//!
+//! let new = Table::new().numbers("x", vec![0.5])?.factor("group", &["a"])?;
+//! let mean = model.predict(&new)?[0];
+//! let interval = model.prediction_intervals(&new, 0.95)?[0];
+//! assert!((mean - 4.5).abs() < 0.3);
+//! assert!(interval.lower < mean && mean < interval.upper);
+//! # Ok::<(), bartmachine::Error>(())
+//! ```
+//!
+//! The [`guide`] goes through all of it with an example.
+//!
+//! | | |
+//! |---|---|
+//! | data | [`Table`], [`Response`] |
+//! | models | [`Options::fit`], [`Model`] |
+//! | models built on the fits | [`Options::fit_causal`], [`Options::fit_survival`], [`Options::fit_competing_risks`], [`Options::fit_recurrent`], [`Options::fit_hurdle`], [`WrapperModel`], [`Results`] |
+//! | three or more classes | [`Options::fit_multiclass`], [`Options::fit_classes`], [`MulticlassModel`] |
+//! | any model file | [`load`], [`from_bytes`], [`Kind`] |
+//! | tuning and tests | [`Options::cross_validate`], [`Options::permutation_test`], [`Options::select_variables`] |
+//! | plots | [`plot`], [`Figure`] |
+//! | long calls | [`Options::progress`], [`Stop`] |
+//!
+//! # Features
+//!
+//! - `openmp` (default): several threads, if the C++ compiler has OpenMP. Without it every call uses one thread; the results are the same.
+//! - `image`: [`Figure::to_image`] gives plots as an `RgbaImage` of the crate [image](https://docs.rs/image).
+//! - `ndarray`: tables from, and matrices to, arrays of the crate [ndarray](https://docs.rs/ndarray).
+#![warn(missing_debug_implementations)]
+
+mod engine;
+mod error;
+mod matrix;
+mod model;
+mod multiclass;
+mod options;
+pub mod plot;
+mod run;
+mod table;
+mod wrappers;
+
+pub use engine::{engine_version, Stop};
+pub use error::{Error, Result};
+pub use matrix::Matrix;
+pub use model::{Convergence, Interval, Model, TrainingColumn};
+pub use multiclass::{MulticlassMethod, MulticlassModel, MulticlassOptions};
+pub use options::{Options, VarianceEstimate};
+pub use plot::Figure;
+pub use run::{Folds, Grid, GridPoint, PermutationTest, ReplicateInclusion, ReplicateInteractions, RmseByNumTrees, Run, SelectedVariables, Selection};
+pub use table::{IntoNumbers, Response, Table};
+pub use wrappers::{from_bytes, load, AnyModel, Kind, NamedArray, OverlapRule, Propensity, Results, Role, WrapperModel, WrapperOptions};
+
+/// The counterpart of R's vignette, *bartMachine: Machine Learning with Bayesian Additive Regression Trees*: its sections, data, settings and seeds
+/// with this crate, and the same numbers. It is `rust/docs/vignette.md` in the repository, which GitHub shows with its mathematics:
+/// <https://github.com/kapelner/bartMachine/blob/master/rust/docs/vignette.md>. Its code is the test `tests/vignette.rs` of the repository, which
+/// compares every number it prints with R's (`cargo test --release --test vignette -- --ignored`).
+pub mod vignette {}
+
+#[doc = include_str!("../docs/guide.md")]
+pub mod guide {
+    /// The data of the guide
+    #[derive(Debug, Clone)]
+    pub struct Data {
+        pub x1: Vec<f64>,
+        pub x2: Vec<f64>,
+        pub x3: Vec<f64>,
+        pub x4: Vec<f64>,
+        pub region: Vec<&'static str>,
+        pub y: Vec<f64>,
+    }
+
+    /// 200 rows made without a random number generator, so that they are the same everywhere: multiples of irrational numbers, of which only the
+    /// part after the point is kept. `y = 10 x1 x2 + 20 (x3 - 0.5)^2 + 2 [region is south] + noise`; `x4` has no effect.
+    pub fn data() -> Data {
+        let part = |i: usize, by: f64| (i as f64 * by).fract();
+        let rows = 1..=200;
+        let x1: Vec<f64> = rows.clone().map(|i| part(i, 0.6180339887)).collect();
+        let x2: Vec<f64> = rows.clone().map(|i| part(i, 0.7548776662)).collect();
+        let x3: Vec<f64> = rows.clone().map(|i| part(i, 0.5698402910)).collect();
+        let x4: Vec<f64> = rows.clone().map(|i| part(i, 0.4142135623)).collect();
+        let region: Vec<&str> = rows.clone().map(|i| ["north", "south", "east"][i % 3]).collect();
+        let noise = |i: usize| 0.6 * (part(i, 0.3247179572) + part(i, 0.2207440846) + part(i, 0.8191725134) - 1.5);
+        let y = (0..200)
+            .map(|i| 10.0 * x1[i] * x2[i] + 20.0 * (x3[i] - 0.5) * (x3[i] - 0.5) + if region[i] == "south" { 2.0 } else { 0.0 } + noise(i + 1))
+            .collect();
+        Data { x1, x2, x3, x4, region, y }
+    }
+}

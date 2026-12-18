@@ -1,0 +1,143 @@
+import BartMachine
+import Foundation
+import XCTest
+
+/// Every plot of the R package, and the numbers behind them.
+final class PlotsTests: XCTestCase {
+    var regression: Reference { BartModelTests.regression }
+    var classification: Reference { BartModelTests.classification }
+    var model: BartModel { BartModelTests.model }
+    var classifier: BartModel { BartModelTests.classifier }
+    var y: [Double] { Reference.numbers(regression.raw["y"]!) }
+    let one = RunOptions(threads: 1)
+
+    /// That a figure is one: a PNG file of the right size, pixels with something drawn on them, and a description with a text of it.
+    func check(_ figure: Figure, _ inTheDescription: String, file: StaticString = #filePath, line: UInt = #line) throws {
+        let png = [UInt8](try figure.png(width: 400, height: 300))
+        XCTAssertEqual(Array(png[0..<8]), [0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10], file: file, line: line)
+        XCTAssertEqual(Array(png[12..<24]), Array("IHDR".utf8) + [0, 0, 1, 144, 0, 0, 1, 44], file: file, line: line)
+        let image = try figure.image(width: 400, height: 300)
+        XCTAssertEqual([image.width, image.height, image.rgba.count], [400, 300, 400 * 300 * 4], file: file, line: line)
+        let corner = Array(image.rgba[0..<4])
+        let different = stride(from: 0, to: image.rgba.count, by: 4).filter { Array(image.rgba[$0..<($0 + 4)]) != corner }.count
+        XCTAssertGreaterThan(different, 1000, "pixels that differ from the corner", file: file, line: line)
+        XCTAssertEqual(try figure.image(width: 200, height: 150, scale: 2).rgba.count, 200 * 150 * 4, file: file, line: line)
+        let json = try figure.json()
+        let parsed = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+        XCTAssertFalse((parsed?["panels"] as? [Any] ?? []).isEmpty, file: file, line: line)
+        XCTAssertTrue(json.contains(inTheDescription), json, file: file, line: line)
+    }
+
+    func testEveryPlotOfAModel() throws {
+        let residuals = try Plots.residuals(model, data: regression.data, y: y)
+        try check(residuals.qq, "p-val")
+        try check(residuals.vsFitted, "Fitted Values")
+        try check(try Plots.residualsVs(y, residuals: [Double](repeating: 0, count: 60), xIsFitted: false), "Actual Values")
+        try check(try Plots.sigsqs(model), "points")
+        try check(try Plots.acceptance(model), "layers")
+        try check(try Plots.treeNumNodes(model), "layers")
+        try check(try Plots.treeDepths(model), "layers")
+        try check(try Plots.acceptance(classifier), "layers")
+        for kind in [Plots.IntervalKind.none, .credible, .prediction] {
+            try check(try Plots.yVsYhat(model, data: regression.data, y: y, intervals: kind, coverage: 0.9), "Fitted")
+        }
+        try check(try Plots.sigsqHistogram(model), "bars")
+        try check(try Plots.sigsqHistogram(model, coverage: 0.9, sigma: true), "bars")
+        try check(try Plots.partialDependence(model, data: regression.data, feature: "x1", values: [0.1, 0.3, 0.5, 0.7, 0.9]), "x1")
+        try check(try Plots.partialDependence(classifier, data: classification.data, feature: "x2", values: [0.2, 0.8]), "x2")
+    }
+
+    func testEveryPlotOfManyModels() throws {
+        let small = BartModelTests.small
+        let importance = try Bart.variableImportance(regression.data, regression.response, options: small, numModels: 3, run: one)
+        XCTAssertEqual(importance.featureNames, model.featureNames)
+        XCTAssertEqual(importance.inclusion.rowCount, 3)
+        XCTAssertEqual(importance.inclusion.row(1).reduce(0, +), 1, accuracy: 1e-12)
+        XCTAssertEqual(importance.inclusion.column(0).reduce(0, +) / 3, importance.mean[0], accuracy: 1e-15)
+        XCTAssertGreaterThan(importance.sd[0], 0)
+        try check(try Plots.variableImportance(importance), "x1")
+        let single = try Bart.variableImportance(regression.data, regression.response, options: small, numModels: 1, countTrees: true, run: one)
+        XCTAssertTrue(single.sd[0].isNaN)
+        try check(try Plots.variableImportance(single, numPlot: 3), "x1")
+
+        let interactions = try Bart.interactions(regression.data, regression.response, options: small, numModels: 3, run: one)
+        XCTAssertEqual(interactions.mean.rowCount, 5)
+        XCTAssertTrue(interactions.mean[0, 1] > 0 && interactions.mean[1, 0].isNaN)
+        try check(try Plots.interactions(interactions, numPlot: 6), "x1 x x2")
+        try check(try Plots.interactions(interactions), "x1 x x2")
+
+        let sizes = [2, 10, 20]
+        let errors = try Bart.rmseByNumTrees(regression.data, regression.response, options: small, numTrees: sizes, numReplicates: 2, run: one)
+        XCTAssertEqual([errors.rowCount, errors.columnCount], [2, 3])
+        XCTAssertTrue(errors.values.allSatisfy { $0 > 0 && $0 < 10 })
+        try check(try Plots.rmseByNumTrees(numTrees: sizes, rmses: errors), "layers")
+        let inSample = try Bart.rmseByNumTrees(regression.data, regression.response, options: small, numTrees: sizes, numReplicates: 2, inSample: true,
+                                               run: one)
+        try check(try Plots.rmseByNumTrees(numTrees: sizes, rmses: inSample, inSample: true), "layers")
+        XCTAssertThrowsError(try Bart.rmseByNumTrees(classification.data, classification.response, options: classification.options, numTrees: sizes,
+                                                     numReplicates: 2, inSample: true, run: one))
+
+        let test = try Bart.permutationTest(regression.data, regression.response, options: small, columns: ["x1"], numPermutations: 9, run: one)
+        try check(try Plots.permutationTest(test, classification: false, rowCount: 60, title: "a test of x1"), "a test of x1")
+
+        let selection = try Bart.selectVariables(regression.data, regression.response, options: small, numForAverage: 2, numPermutations: 19,
+                                                 numTrees: 10, run: one)
+        let json = try Plots.variableSelection(selection).json()
+        let panels = (try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])?["panels"] as? [Any]
+        XCTAssertEqual(panels?.count, 2, "a panel for the local and one for the global rules")
+        try check(try Plots.variableSelection(selection, numPlot: 3), "x2")
+    }
+
+    func testTheRecordOfTheSampler() throws {
+        XCTAssertEqual([model.numChains, model.numBurnIn, model.numIterations], [2, 50, 100])
+        let sigsqs = try model.sigsqRecord()
+        XCTAssertEqual([sigsqs.rowCount, sigsqs.columnCount], [101, 2])
+        // without thinning, the kept draw g of a chain is row numBurnIn + g of its record
+        let kept = try model.sigsqs()
+        XCTAssertEqual(Array(kept[0..<50]), Array(sigsqs.column(0)[50..<100]))
+        XCTAssertEqual(Array(kept[50..<100]), Array(sigsqs.column(1)[50..<100]))
+        let accepted = try model.acceptanceRecord()
+        XCTAssertEqual(accepted.rowCount, 101)
+        XCTAssertEqual(accepted[0, 0], 0)
+        XCTAssertTrue(accepted.values.allSatisfy { $0 >= 0 && $0 <= 1 })
+        XCTAssertGreaterThan(accepted.values.reduce(0, +), 0)
+
+        let depths = try model.treeDepths()
+        let nodes = try model.treeNumNodes()
+        XCTAssertEqual([depths.count, depths[0].count], [100, 10])
+        var splits = 0
+        for g in 0..<100 {
+            for t in 0..<10 {
+                XCTAssertTrue(nodes[g][t] % 2 == 1 && depths[g][t] <= (nodes[g][t] - 1) / 2 && (depths[g][t] > 0) == (nodes[g][t] > 1))
+                splits += (nodes[g][t] - 1) / 2
+            }
+        }
+        XCTAssertEqual(try model.splitCounts().reduce(0) { $0 + $1.reduce(0, +) }, splits)
+
+        // a file does not hold the record, and the plots of it say so
+        let loaded = try BartModel(contentsOf: regression.directory.appendingPathComponent("model.bart"))
+        XCTAssertEqual(loaded.numIterations, 0)
+        XCTAssertThrowsError(try loaded.sigsqRecord())
+        XCTAssertThrowsError(try Plots.sigsqs(loaded))
+        XCTAssertThrowsError(try Plots.acceptance(loaded))
+        try check(try Plots.treeDepths(loaded), "layers")
+        try check(try Plots.sigsqHistogram(loaded), "bars")
+        XCTAssertThrowsError(try Plots.sigsqs(classifier))
+    }
+
+    func testShapiroWilkIsRs() throws {
+        // sprintf("%.17g", ...) of shapiro.test(c(2.1, 3.4, 1.9, 5.6, 4.4, 3.8, 2.7, 6.1, 4.9, 3.3)) in R (r90668, October 2026)
+        let test = try Bart.shapiroWilk([2.1, 3.4, 1.9, 5.6, 4.4, 3.8, 2.7, 6.1, 4.9, 3.3])
+        XCTAssertEqual(test.w, 0.96086375635328003, accuracy: 1e-12)
+        XCTAssertEqual(test.pValue, 0.79567565858813083, accuracy: 1e-9)
+        XCTAssertThrowsError(try Bart.shapiroWilk([1, 2]))
+    }
+
+    func testWrongFigures() throws {
+        let figure = try Plots.treeDepths(model)
+        XCTAssertThrowsError(try figure.image(width: 0, height: 10))
+        XCTAssertThrowsError(try Plots.residualsVs([1, 2, 3], residuals: [1, 2]))
+        XCTAssertThrowsError(try Plots.residualsQq([]))
+        XCTAssertThrowsError(try Plots.yVsYhat(y: [1, 2], yHat: [1, 2], ends: nil, intervals: .credible))
+    }
+}

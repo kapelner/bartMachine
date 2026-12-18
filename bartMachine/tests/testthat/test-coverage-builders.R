@@ -101,10 +101,10 @@ test_that("build_bart_machine rejects inconsistent data specifications", {
 test_that("build_bart_machine rejects unusable responses and empty or mismatched data", {
   d <- cov_data()
   expect_error(build_bart_machine(d$X, as.character(d$y), verbose = FALSE), "must be either numeric")
-  expect_error(
-    build_bart_machine(d$X, factor(sample(c("a", "b", "c"), nrow(d$X), replace = TRUE)), verbose = FALSE),
-    "must be either numeric"
-  )
+  #a factor with three levels is a multiclass model since 2.3.0 (test-multiclass.R)
+  three <- build_bart_machine(d$X, factor(rep(c("a", "b", "c"), length.out = nrow(d$X))), num_trees = 5, num_burn_in = 5,
+    num_samples = 10, verbose = FALSE)
+  expect_equal(three$pred_type, "multiclass")
   expect_error(build_bart_machine(d$X[, 0, drop = FALSE], d$y, verbose = FALSE), "at least one attribute")
   expect_error(
     build_bart_machine(d$X[0, , drop = FALSE], numeric(0), verbose = FALSE),
@@ -229,7 +229,7 @@ test_that("build_bart_machine_cv validates its inputs", {
     call_cv(X = d$X, y = d$y, num_trees_cvs = 5, k_cvs = 2, folds_vec = c(1, 2, rep(1:2, 19))),
     "folds_vec must be"
   )
-  expect_error(call_cv(X = d$X, y = as.character(d$y), num_trees_cvs = 5, k_cvs = 2), "must be either numeric")
+  expect_error(call_cv(X = d$X, y = as.character(d$y), num_trees_cvs = 5, k_cvs = 2), "numeric response or a factor with two levels")
   expect_error(
     call_cv(X = dc$X, y = dc$y, num_trees_cvs = 5, k_cvs = 2, nu_q_cvs = list(c(3, 0.9))),
     "must be set to NULL"
@@ -341,7 +341,7 @@ test_that("build_bart_machine_cv searches nu/q jointly for regression and logs i
   expect_match(paste(out, collapse = "\n"), "nu, q:")
 })
 
-test_that("the default k grid of bartMachineCV is c(2, 3, 5) for regression and c(0.5, 1, 2) for classification", {
+test_that("the default k grid of bartMachineCV is c(2, 3, 5) for regression and c(0.5, 1, 2) for classification with a fixed k", {
   grid_ks <- function(d, ...) {
     folds <- rep(1:2, length.out = nrow(d$X))
     m <- bartMachineCV(d$X, d$y, num_trees_cvs = 5, folds_vec = folds, num_burn_in = 5,
@@ -349,7 +349,8 @@ test_that("the default k grid of bartMachineCV is c(2, 3, 5) for regression and 
     sort(unique(unname(m$cv_stats[, "k"])))
   }
   expect_equal(grid_ks(cov_data()), c(2, 3, 5))
-  expect_equal(grid_ks(cov_data(classification = TRUE)), c(0.5, 1, 2))
+  expect_equal(grid_ks(cov_data(classification = TRUE), sample_k = FALSE), c(0.5, 1, 2))
+  expect_equal(grid_ks(cov_data(classification = TRUE)), 2) #k is sampled by default for classification (2.3.0)
   #a grid the user gives is used as given, for either response type
   expect_equal(grid_ks(cov_data(classification = TRUE), k_cvs = c(3, 5)), c(3, 5))
   expect_equal(grid_ks(cov_data(), k_cvs = 1), 1)

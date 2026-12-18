@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = ["bartmachine-sys", "bartmachine"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+authors = ["Adam Kapelner <kapelner@qc.cuny.edu>", "Justin Bleich"]
+license = "MIT"
+repository = "https://github.com/kapelner/bartMachine"
+homepage = "https://kapelner.github.io/bartMachine/"

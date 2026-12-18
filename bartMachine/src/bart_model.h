@@ -36,12 +36,15 @@ void run_jobs(int num_jobs, int num_threads, const std::string& noun,
 // ---------------------------------------------------------------------------------------------------------------------
 // Models
 
+struct Augmentation;  // bart_augment.h
+
 struct ModelSpec {
   Settings settings;
   int num_chains = 1;
   int num_samples = 1000;  // kept in all the chains together
   bool has_seed = false;
   std::int32_t seed = 0;
+  std::shared_ptr<const Augmentation> augmentation;  // the additions to the sampler (bart_augment.h); null: none
 
   // every chain runs num_iterations() iterations and keeps samples_per_chain() samples (the last chain perhaps fewer)
   int samples_per_chain() const { return (num_samples - 1) / num_chains + 1; }
@@ -62,6 +65,9 @@ struct ModelResult {
   std::vector<int> num_leaves;            // (num_iterations + 1) x num_chains
   std::vector<unsigned char> mh_record;   // (num_iterations + 1) x num_trees x num_chains, see Chain::mh_record
   std::vector<double> in_sample_mean;     // if asked for
+  // with additions to the sampler: their draws in the kept samples (Augmentation::draws_per_sample each), and the kept trees of the second forest
+  std::vector<double> augmentation_draws;
+  ForestArrays second_forest;
   ForestView view(const ModelSpec& spec, int p) const;
 };
 

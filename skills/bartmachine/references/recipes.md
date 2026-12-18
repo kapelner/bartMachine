@@ -1,4 +1,4 @@
-# bartMachine recipes (2.1.0 and later)
+# bartMachine recipes (2.1.0 and later; recipes 10-13 need 2.3.0)
 
 Each block runs as written, in order, in one R session. `scripts/dev/check_skill_recipes.R` runs them all, so they can't go
 out of date without someone noticing. The data are small so that each block takes seconds. Real analyses use the defaults
@@ -37,6 +37,12 @@ fit_class <- bartMachine(X[train, ], y_class[train], num_trees = 50, seed = 1, v
 p_high <- predict(fit_class, X[test, ], type = "prob")    # probability of the FIRST level, here "high"
 classes <- predict(fit_class, X[test, ], type = "class")  # with the threshold prob_rule_class (0.5 by default)
 mean(classes == y_class[test])
+
+# more than two classes (2.3.0): a factor with K levels gives an n x K matrix of class probabilities
+y_three <- cut(y, quantile(y, c(0, 1/3, 2/3, 1)), include.lowest = TRUE, labels = c("low", "mid", "high"))
+fit_multi <- bartMachine(X[train, ], y_three[train], multiclass_method = "sequential", num_trees = 50, seed = 1, verbose = FALSE)
+p_multi <- predict(fit_multi, X[test, ])                  # n x 3, rows sum to 1, columns named by the levels
+mean(predict(fit_multi, X[test, ], type = "class") == y_three[test])
 ```
 
 ## 3. Tuning by cross-validation
@@ -102,4 +108,66 @@ portable <- tempfile(fileext = ".rds")
 bart_machine_export(fit, portable)               # a documented, versioned format (inst/export_format.md)
 imported <- bart_machine_import(portable)        # predicts, but has no training data
 predict(imported, X[test, ])[1:5]
+```
+
+## 10. Saving and loading in the engine's model file (2.3.0)
+
+```r
+model_file <- tempfile(fileext = ".bart")
+bart_machine_save(fit, model_file)              # the engine's own format (inst/model_file_format.md), also read by the other languages
+fit_loaded <- bart_machine_load(model_file)     # predicts; has no training data
+stopifnot(identical(predict(fit_loaded, X[test, ]), yhat))
+class_file <- tempfile(fileext = ".bart")
+bart_machine_save(fit_class, class_file)
+fit_class_loaded <- bart_machine_load(class_file, y_levels = levels(y_class))   # a binary model's file has no class labels: give them
+stopifnot(identical(predict(fit_class_loaded, X[test, ], type = "prob"), p_high))
+```
+
+## 11. Causal effects of a binary treatment (2.3.0)
+
+```r
+z <- rbinom(n, 1, pnorm(X$x1 - 0.5))                     # treatment, more likely when x1 is large (confounding)
+y_obs <- y + z * (1 + 2 * X$x2)                          # effect 1 + 2 * x2, average 2
+causal <- bart_machine_causal(X, z, y_obs, num_trees = 50, seed = 1)
+causal                                                    # ATE, ATT, ATC with credible intervals; overlap flags
+causal$estimates                                          # the same as a data frame
+head(causal$cate)                                         # conditional effects per row, with intervals
+cate_new <- predict(causal, X[test, ])                    # effects at new rows (the propensity is predicted too)
+bcf <- bart_machine_bcf(X, z, y_obs, num_trees = 50, num_effect_trees = 20, num_burn_in = 200, num_samples = 400,
+                        seed = 1, verbose = FALSE)        # Bayesian causal forests: a separate forest for the effect
+mean(bcf$ate_draws)
+quantile(bcf$ate_draws, c(0.025, 0.975))
+head(bcf_effects(bcf, new_data = X[test, ])$cate)         # effects at new rows
+```
+
+## 12. Survival, competing risks and recurrent events (2.3.0)
+
+```r
+time <- ceiling(rexp(n, rate = exp(-2 + X$x1)) * 10)      # discrete event times, sooner for large x1
+censor <- sample(5:60, n, replace = TRUE)
+obs_time <- pmin(time, censor)
+event <- as.integer(time <= censor)                       # 1 = event, 0 = censored
+surv <- bart_machine_survival(X, obs_time, event, num_time_points = 15, num_trees = 50, seed = 1)
+curves <- predict(surv, X[test[1:3], ])
+curves$times                                              # the time grid
+curves$survival                                           # one row per person, one column per time; also survival_lower / _upper
+curves$median_survival
+hr <- bart_machine_hazard_ratio(surv, X[test, ][X$x1[test] > 0.5, ], X[test, ][X$x1[test] <= 0.5, ])   # two groups of rows
+cause <- ifelse(event == 0, 0L, ifelse(X$x2 > 0.5, 1L, 2L))                                               # 0 censored, causes 1 and 2
+cr <- bart_machine_competing_risks(X, obs_time, cause, num_time_points = 15, num_trees = 50, seed = 1)
+names(predict(cr, X[test[1:3], ]))                        # cumulative incidence per cause: incidence, incidence_lower, ...
+end_time <- sample(10:30, n, replace = TRUE)              # recurrent events: each person's event times up to their end_time
+event_times <- lapply(seq_len(n), function(i) which(runif(end_time[i]) < pnorm(-2 + X$x1[i])))
+recurrent <- bart_machine_recurrent(X, event_times, end_time, num_trees = 50, seed = 1)
+rp <- predict(recurrent, X[test, ], event_times = event_times[test], end_time = end_time[test])   # new rows need their own histories
+head(rp$expected_events)                                  # expected number of events by each time
+```
+
+## 13. Zeros and positive values: hurdle models (2.3.0)
+
+```r
+y_hurdle <- ifelse(runif(n) < pnorm(2 * X$x1 - 1), exp(1 + X$x2 + rnorm(n, sd = 0.5)), 0)   # e.g. spending: many zeros
+hurdle <- bart_machine_hurdle(X[train, ], y_hurdle[train], num_trees = 50, seed = 1)
+hp <- predict(hurdle, X[test, ])
+head(hp$summary)                                          # y_hat, ci_*, pi_*, prob_zero, positive_mean per row
 ```

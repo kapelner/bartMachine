@@ -29,7 +29,7 @@ BART_EXPORT_FORMAT_VERSION = 1L
 #' }
 #' The training data themselves (\code{X}, \code{y}) are not written.
 #'
-#' The format has a version number (component \code{format_version}, now 1); the full schema is in the section
+#' The format has a version number (component \code{format_version}: 1, or 2, which is version 1 with one optional component: \code{additions} for a model with additions to the sampler such as a linear part, or \code{multiclass} for a multiclass model, see \code{\link{bartMachine_multiclass}}); the full schema is in the section
 #' ``File format'' below and, with the rules for evaluating the trees, in the file \code{export_format.md} installed
 #' with the package (\code{system.file("export_format.md", package = "bartMachine")}). A reference implementation in
 #' plain R that predicts from the file alone is installed as
@@ -64,7 +64,7 @@ BART_EXPORT_FORMAT_VERSION = 1L
 #' The file is a list with these components (format version 1; indices are 0-based, as in the C++ engine):
 #' \describe{
 #'   \item{\code{format}}{The string \code{"bartMachine_export"}.}
-#'   \item{\code{format_version}}{The integer 1.}
+#'   \item{\code{format_version}}{The integer 1, or 2 for a model with additions to the sampler (component \code{additions}) or a multiclass model (component \code{multiclass}).}
 #'   \item{\code{written_by}}{A list: \code{package}, \code{version} (of bartMachine), \code{R_version}, \code{date}.}
 #'   \item{\code{model}}{A list: \code{pred_type} (\code{"regression"} or \code{"classification"}), \code{n} and \code{p}
 #'     (rows and model-matrix columns of the training data), \code{num_trees}, \code{num_samples} (the kept posterior
@@ -136,13 +136,56 @@ BART_EXPORT_FORMAT_VERSION = 1L
 #' sys.source(system.file("export", "reference_predictor.R", package = "bartMachine"), envir = ref)
 #' all.equal(ref$bart_export_predict(exported, X), predict(bart_machine, X))
 #' }
+#' @section Leaves' average responses:
+#' A model built with \code{keep_leaf_y_avg = TRUE} (or by bartMachine 2.0 to 2.2) has the average response of every leaf; the export keeps
+#' them (\code{trees$leaf_y_avg}, optional, which readers may ignore) and \code{bart_machine_import} restores them, unlike the engine's model
+#' file of \code{\link{bart_machine_save}}.
 #' @export
 bart_machine_export = function(bart_machine, file){
-	assert_class(bart_machine, "bartMachine")
+	assert_multi_class(bart_machine, c("bartMachine", "bartMachineBCF"))
 	assert_string(file)
 
+	if (inherits(bart_machine, "bartMachineBCF")){
+		export = export_list_bcf(bart_machine)
+		saveRDS(export, file, version = 3)
+		return(invisible(export))
+	}
+	check_model(bart_machine, multiclass_ok = TRUE)
+	export = if (identical(bart_machine$pred_type, "multiclass")) export_list_multiclass(bart_machine) else export_list(bart_machine)
+	saveRDS(export, file, version = 3)
+	invisible(export)
+}
+
+##private: the nodes of a forest as the export format lists them
+export_nodes = function(forest){
+	is_leaf = forest$split_attribute < 0L
+	data.frame(
+		split_attribute = forest$split_attribute,
+		split_value = ifelse(is_leaf, NA_real_, forest$value),
+		missing_right = ifelse(is_leaf, NA, forest$missing_right == 1),
+		left_child = forest$left_child,
+		right_child = ifelse(is_leaf, -1L, forest$left_child + 1L),
+		leaf_value = ifelse(is_leaf, forest$value, NA_real_)
+	)
+}
+
+##private: a forest (compact, as models since 2.3.0 keep it) from the nodes of the export format
+import_forest = function(trees, num_trees, p, classification, y_min, y_max){
+	nodes = trees$nodes
+	is_leaf = nodes$split_attribute < 0L
+	if (any(nodes$right_child[!is_leaf] != nodes$left_child[!is_leaf] + 1L)){
+		stop("The file is damaged: the two children of a node must be next to each other.", call. = FALSE)
+	}
+	bart_compact_forest_cpp(list(num_trees = as.integer(num_trees), p = as.integer(p), classification = classification, y_min = y_min, y_max = y_max,
+		tree_start = as.integer(trees$tree_start), split_attribute = as.integer(nodes$split_attribute),
+		value = ifelse(is_leaf, nodes$leaf_value, nodes$split_value), left_child = as.integer(nodes$left_child),
+		missing_right = as.raw(!is_leaf & nodes$missing_right %in% TRUE)))
+}
+
+##private: the list that bart_machine_export writes for a regression or classification model (with additions: version 2)
+export_list = function(bart_machine){
 	check_model(bart_machine)
-	forest = bart_machine$fit$forest
+	forest = forest_arrays(bart_machine)
 	num_trees = bart_machine$num_trees
 	num_samples = (length(forest$tree_start) - 1L) %/% num_trees
 	is_leaf = forest$split_attribute < 0L
@@ -216,13 +259,60 @@ bart_machine_export = function(bart_machine, file){
 			impute_missingness_with_rf_impute = FALSE,
 			impute_missingness_with_x_j_bar_for_lm = bart_machine$impute_missingness_with_x_j_bar_for_lm
 		),
-		trees = list(tree_start = forest$tree_start, nodes = nodes),
+		#leaf_y_avg (optional, models built with keep_leaf_y_avg = TRUE or by 2.0 to 2.2): the leaves' average responses, which readers may ignore
+		trees = c(list(tree_start = forest$tree_start, nodes = nodes), if (length(forest$leaf_y_avg) == sum(is_leaf) && sum(is_leaf) > 0 && #same bits: a count of logicals
+			!all(is.na(forest$leaf_y_avg))) list(leaf_y_avg = as.numeric(forest$leaf_y_avg))),
 		samples = samples,
 		in_sample = in_sample,
 		settings = settings
 	)
-	saveRDS(export, file, version = 3)
-	invisible(export)
+	if (!is.null(bart_machine$additions)){ #version 2: a model with additions to the sampler (2.3.0), see export_format.md
+		export$format_version = 2L
+		export$additions = list(
+			description = c(bart_machine$additions[intersect(c("ordinal", "heteroskedastic", "num_variance_trees", "linear", "group"), names(bart_machine$additions))],
+				list(censored = !is.null(bart_machine$additions$upper) || isTRUE(bart_machine$additions$censored))),
+			fit = bart_machine$fit$augmented
+		)
+		second = bart_machine$fit$second_forest
+		if (!is.null(second)){
+			leaf = second$split_attribute < 0L
+			export$additions$second_trees = list(num_trees = as.integer(second$num_trees), tree_start = second$tree_start, nodes = data.frame(
+				split_attribute = second$split_attribute, split_value = ifelse(leaf, NA_real_, second$value), missing_right = ifelse(leaf, NA, second$missing_right == 1),
+				left_child = second$left_child, right_child = ifelse(leaf, -1L, second$left_child + 1L), leaf_value = ifelse(leaf, second$value, NA_real_)))
+		}
+	}
+	export
+}
+
+##private: the list that bart_machine_export writes for a multiclass model: version 2 with the component "multiclass" (export_format.md).
+##The components of version 1 describe the model matrix that all forests split on; "trees" holds the first forest
+export_list_multiclass = function(bart_machine){
+	fit = bart_machine$fit
+	y_levels = bart_machine$y_levels
+	binary = export_list(c(bart_machine[setdiff(names(bart_machine), c("fit", "pred_type", "run_in_sample", "additions"))],
+		list(fit = list(forest = fit$forests[[1]], kept_sigsqs = NULL), pred_type = "classification", run_in_sample = FALSE)))
+	binary$format_version = 2L
+	binary$model$pred_type = "multiclass"
+	binary$response = list(y_min = NA_real_, y_max = NA_real_, y_levels = y_levels, prob_rule_class = NA_real_)
+	in_sample_names = c("p_hat_train", "y_hat_train", "confusion_matrix", "misclassification_error")
+	binary$in_sample = if (isTRUE(bart_machine$run_in_sample)) bart_machine[intersect(in_sample_names, names(bart_machine))] else NULL
+	binary$settings$run_in_sample = bart_machine$run_in_sample
+	forests = lapply(fit$forests, function(f){
+		arrays = if (is.null(f$bytes)) f else bart_forest_arrays_cpp(f)
+		list(tree_start = arrays$tree_start, nodes = export_nodes(arrays))
+	})
+	binary$multiclass = list(
+		method = bart_machine$multiclass_method,
+		class_labels = y_levels,
+		forest_class = y_levels[fit$forest_class + 1L],
+		last_class = if (fit$last_class >= 0) y_levels[fit$last_class + 1L] else NULL,
+		class_order = bart_machine$class_order,
+		reference_class = bart_machine$reference_class,
+		probit_num_mc = bart_machine$probit_num_mc,
+		forests = forests,
+		covariances = fit$covariances
+	)
+	binary
 }
 
 ##private: how each column of the model matrix the trees split on is made from the training data (X), rebuilt the way
@@ -330,9 +420,24 @@ bart_machine_import = function(file){
 	if (!is.list(exported) || !identical(exported$format, "bartMachine_export")){
 		stop("This is not a file written by bart_machine_export().", call. = FALSE)
 	}
-	if (!identical(as.integer(exported$format_version), BART_EXPORT_FORMAT_VERSION)){
-		stop("The file has version ", exported$format_version, " of the export format, but this version of bartMachine reads version ",
-			BART_EXPORT_FORMAT_VERSION, " only.", call. = FALSE)
+	if (!(as.integer(exported$format_version) %in% c(BART_EXPORT_FORMAT_VERSION, 2L))){
+		stop("The file has version ", exported$format_version, " of the export format, but this version of bartMachine reads versions ",
+			BART_EXPORT_FORMAT_VERSION, " and 2 only.", call. = FALSE)
+	}
+	#version 2 is version 1 with optional components: "additions" (additions to the sampler) or "multiclass", not both
+	if (identical(as.integer(exported$format_version), 2L)){
+		if (!is.null(exported$additions) && !is.null(exported$multiclass)){
+			stop("The file has both \"additions\" and \"multiclass\", which this version of bartMachine cannot combine.", call. = FALSE)
+		}
+		if (is.null(exported$additions) && is.null(exported$multiclass)){
+			stop("The file has version 2 of the export format but neither \"additions\" nor \"multiclass\".", call. = FALSE)
+		}
+		if (!is.null(exported$multiclass)){
+			return(import_multiclass(exported))
+		}
+		if (isTRUE(exported$additions$description$bcf)){
+			return(import_bcf(exported))
+		}
 	}
 	for (component in c("model", "response", "features", "missing_data", "trees", "samples", "settings")){
 		if (is.null(exported[[component]])){
@@ -358,10 +463,16 @@ bart_machine_import = function(file){
 		split_attribute = as.integer(nodes$split_attribute),
 		value = ifelse(is_leaf, nodes$leaf_value, nodes$split_value),
 		left_child = as.integer(nodes$left_child),
-		missing_right = as.raw(!is_leaf & nodes$missing_right %in% TRUE),
-		leaf_y_avg = rep(NA_real_, sum(is_leaf)) #not in the file
+		missing_right = as.raw(!is_leaf & nodes$missing_right %in% TRUE)
 	)
-	bart_tree_shapes_cpp(forest) #stops if the arrays are not trees
+	#the leaves' average responses, if the file has them (optional "trees$leaf_y_avg"); else extract_raw_node_data gives y_avg = NA
+	if (!is.null(exported$trees$leaf_y_avg)){
+		if (length(exported$trees$leaf_y_avg) != sum(is_leaf)){ #same bits: a count of logicals
+			stop("The file is damaged: trees$leaf_y_avg must have a number per leaf.", call. = FALSE)
+		}
+		forest$leaf_y_avg = as.numeric(exported$trees$leaf_y_avg)
+	}
+	forest = bart_compact_forest_cpp(forest) #stops if the arrays are not trees; keeps them as models built since 2.3.0 do
 
 	map = exported$features$model_matrix
 	features = map$name
@@ -411,6 +522,61 @@ bart_machine_import = function(file){
 	if (is.null(bart_machine$run_in_sample)){
 		bart_machine$run_in_sample = !is.null(exported$in_sample)
 	}
+	if (identical(as.integer(exported$format_version), 2L) && !is.null(exported$additions)){ #a model with additions to the sampler
+		if (is.null(exported$additions$fit)){
+			stop("The file is incomplete: it has no \"additions\".", call. = FALSE)
+		}
+		bart_machine$additions = exported$additions$description
+		bart_machine$fit$augmented = exported$additions$fit
+		second = exported$additions$second_trees
+		if (!is.null(second)){
+			leaf = second$nodes$split_attribute < 0L
+			bart_machine$fit$second_forest = list(num_trees = second$num_trees, p = as.integer(model$p), classification = FALSE, y_min = -0.5, y_max = 0.5,
+				tree_start = as.integer(second$tree_start), split_attribute = as.integer(second$nodes$split_attribute),
+				value = ifelse(leaf, second$nodes$leaf_value, second$nodes$split_value), left_child = as.integer(second$nodes$left_child),
+				missing_right = as.raw(!leaf & second$nodes$missing_right %in% TRUE))
+			bart_tree_shapes_cpp(bart_machine$fit$second_forest)
+		}
+	}
+	class(bart_machine) = "bartMachine"
+	bart_machine
+}
+
+##private: a multiclass model from a file of version 2 with the component "multiclass"
+import_multiclass = function(exported){
+	mc = exported$multiclass
+	method = mc$method
+	if (!isTRUE(method %in% MULTICLASS_METHODS)){
+		stop("The file has an unknown multiclass method \"", method, "\".", call. = FALSE)
+	}
+	y_levels = mc$class_labels
+	#the model matrix and the settings as for a binary model of the first forest
+	first = exported
+	first$format_version = BART_EXPORT_FORMAT_VERSION
+	first$multiclass = NULL
+	first$model$pred_type = "classification"
+	first$response = list(y_min = NA_real_, y_max = NA_real_, y_levels = y_levels[1 : 2], prob_rule_class = 0.5)
+	first$in_sample = NULL
+	bart_machine = bart_machine_import(first)
+	sequential = method == "sequential"
+	forests = lapply(mc$forests, import_forest, num_trees = exported$model$num_trees, p = exported$model$p, classification = sequential,
+		y_min = if (sequential) 0 else -0.5, y_max = if (sequential) 1 else 0.5)
+	bart_machine$fit = list(method = method, num_classes = length(y_levels), forests = forests,
+		forest_class = match(mc$forest_class, y_levels) - 1L,
+		last_class = if (is.null(mc$last_class)) -1L else match(mc$last_class, y_levels) - 1L,
+		covariances = mc$covariances, id = bart_fresh_id_cpp())
+	bart_machine$pred_type = "multiclass"
+	bart_machine$multiclass_method = method
+	bart_machine$y_levels = y_levels
+	bart_machine$class_order = mc$class_order
+	bart_machine$reference_class = mc$reference_class
+	bart_machine$probit_num_mc = mc$probit_num_mc
+	bart_machine$run_in_sample = !is.null(exported$in_sample)
+	bart_machine$p_hat_train = NULL
+	bart_machine$y_hat_train = NULL
+	bart_machine$confusion_matrix = NULL
+	bart_machine$misclassification_error = NULL
+	bart_machine = c(bart_machine, exported$in_sample)
 	class(bart_machine) = "bartMachine"
 	bart_machine
 }

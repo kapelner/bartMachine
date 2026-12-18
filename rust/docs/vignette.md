@@ -1,0 +1,1925 @@
+# The vignette: bartMachine in Rust
+
+This is the counterpart in Rust of the vignette of the R package bartMachine, *bartMachine: Machine Learning with Bayesian Additive Regression Trees*
+(Kapelner and Bleich 2016, Journal of Statistical Software 70(4), [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04), brought up to
+date with version 2.2.0). It has the same sections, data, settings and seeds, with the code, outputs and figures of the crate `bartmachine`.
+
+Every block of code below is run by the test `bartmachine/tests/vignette.rs`, which has the blocks word for word. The output under a block is what
+it printed, and the test compares every number in it with the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the
+repository), to the digits that R prints: the engine is the same, so the numbers are the same. The test builds a few hundred models, so it is not run
+by `cargo test` unless asked for:
+
+```sh
+cargo test --release --test vignette -- --ignored
+```
+
+Where the crate has no counterpart of an R function, this page says so; where a few lines of Rust make one, they are shown. Left out, as they concern
+R alone: the changes since the original publication, backwards compatibility with the Java versions of bartMachine, the interoperability with other
+R packages and the roadmap. The calibration study of R's vignette, which compares bartMachine with other R packages, is in the repository's
+`calibration-report.md`.
+
+# Introduction
+
+Ensemble-of-trees methods have become popular choices for forecasting in both regression and classification problems. Bayesian additive regression
+trees (BART; Chipman, George and McCulloch 2010) depart from random forests and boosting in that they rely on an underlying Bayesian probability model
+rather than a pure algorithm. bartMachine was written for R; its engine is in C++, and this crate calls the same engine from Rust. Models are built,
+and everything computed from them, by the same code as in R: a model with a seed and a number of chains is the same, bit for bit, in every language.
+
+```toml
+[dependencies]
+bartmachine = "0.1"
+```
+
+The build compiles the engine, which needs a C++17 compiler and nothing else.
+
+<!-- theory.md: overview (copied by docs/fill_theory.py from bindings/vignette/theory.md: do not edit by hand) -->
+# Overview of BART
+
+BART is a Bayesian approach to nonparametric function estimation using regression trees. Regression trees rely on recursive binary partitioning of predictor space into a set of hyperrectangles in order to approximate some unknown function $f$. The predictor space has dimension equal to the number of variables, which we denote $p$. Tree-based regression models have an ability to flexibly fit interactions and nonlinearities. Models composed of sums of regression trees have an even greater ability than single trees to capture interactions and non-linearities as well as additive effects in $f$.
+
+BART can be considered a sum-of-trees ensemble, with a novel estimation approach relying on a fully Bayesian probability model. Specifically, the BART model can be expressed as:
+
+$$\begin{aligned}
+\tag{3}
+\boldsymbol{Y}= f(\boldsymbol{X}) + \boldsymbol{\mathcal{E}}\approx \mathcal{T}_{1}^{\mathcal{M}}(\boldsymbol{X}) + \mathcal{T}_{2}^{\mathcal{M}}(\boldsymbol{X}) + \ldots + \mathcal{T}_{m}^{\mathcal{M}}(\boldsymbol{X}) + \boldsymbol{\mathcal{E}}, \quad\quad \boldsymbol{\mathcal{E}}\sim \mathcal{N}_{n}\left(\boldsymbol{0},\,\sigma^2\boldsymbol{I}_n\right),
+\end{aligned}$$
+
+where $\boldsymbol{Y}$ is the $n \times 1$ vector of responses, $\boldsymbol{X}$ is the $n \times p$ design matrix (the predictors column-joined) and $\boldsymbol{\mathcal{E}}$ is the $n \times 1$ vector of noise. Here we have $m$ distinct regression trees, each composed of a tree structure, denoted by $\mathcal{T}_{}$, and the parameters at the terminal nodes (also called leaves), denoted by $\mathcal{M}$. The two together, denoted as $\mathcal{T}_{}^{\mathcal{M}}$ represents an entire tree with both its structure and set of leaf parameters.
+
+The structure of a given tree $\mathcal{T}_{t}$ includes information on how any observation recurses down the tree. For each nonterminal (internal) node of the tree, there is a "splitting rule" taking the form $\boldsymbol{x}_j < c$, which consists of the "splitting variable" $\boldsymbol{x}_j$ and the "splitting value" $c$. An observation moves to the left child node if the condition set by the splitting rule is satisfied (and it moves to the right child node otherwise). The process continues until a terminal node is reached. Then, the observation receives the leaf value of the terminal node. We denote the set of the tree's leaf parameters as $\mathcal{M}_t = \{\mu_{t,1}, \mu_{t,2}, \ldots, \mu_{t_{b_t}}\}$ where $b_t$ is the number of terminal nodes for a given tree. The observation's predicted value is then the sum of the $m$ leaf values arrived at by recursing down all $m$ trees.
+
+BART can be distinguished from other ensemble-of-trees models due to its underlying probability model. As a Bayesian model, BART consists of a set of priors for the structure and the leaf parameters and a likelihood for data in the terminal nodes. The aim of the priors is to provide regularization, preventing any single regression tree from dominating the total fit.
+
+We provide an overview of the BART priors and likelihood and then discuss how draws from the posterior distribution are made. A more complete exposition can be found in Chipman, George, and McCulloch (2010).
+
+## Priors and Likelihood
+
+The prior for the BART model has three components: (1) the tree structure itself, (2) the leaf parameters given the tree structure, and (3) the error variance $\sigma^2$ which is independent of the tree structure and leaf parameters
+
+$$\begin{aligned}
+\mathbb{P}\left(\mathcal{T}_{1}^{\mathcal{M}},\ldots,\mathcal{T}_{m}^{\mathcal{M}}, \sigma^2\right) &=& \left[\prod_{t}\mathbb{P}\left(\mathcal{T}_{t}^{\mathcal{M}}\right)\right]\mathbb{P}\left(\sigma^2\right) 
+   = \left[\prod_{t}\mathbb{P}\left(\mathcal{M}_t~|~\mathcal{T}_{t}\right)\mathbb{P}\left(\mathcal{T}_{t}\right)\right]\mathbb{P}\left(\sigma^2\right)  \\
+&=& \left[\prod_{t}\prod_{\ell}\mathbb{P}\left( \mu_{t,\ell}~|~\mathcal{T}_{t}\right)\mathbb{P}\left(\mathcal{T}_{t}\right)\right]\mathbb{P}\left(\sigma^2\right),
+\end{aligned}$$
+
+where the last equality follows from an additional assumption of conditional independence of the leaf parameters given the tree's structure.
+
+We first describe $\mathbb{P}\left(\mathcal{T}_{t}\right)$, the component of the prior which affects the locations of nodes within the tree. Node depth is defined as distance from the root. Thus, the root itself has depth 0, its first child node has depth 1, etc. Nodes at depth $d$ are nonterminal with prior probability $\alpha(1+d)^{-\beta}$ where $\alpha \in (0,1)$ and $\beta \in [0, \infty]$. This component of the tree structure prior has the ability to enforce shallow tree structures, thereby limiting complexity of any single tree and resulting in more model regularization. Default values for these hyperparameters of $\alpha = 0.95$ and $\beta = 2$ are recommended by Chipman, George, and McCulloch (2010).
+
+For nonterminal nodes, splitting rules occur in two parts. First, the predictor is randomly selected to serve as the splitting variable. In the original formulation, each available predictor is equally likely to be chosen from a discrete uniform distribution with probability that each variable is selected with probability $1/p$. This is relaxed in our implementation to allow for a generalized Bernoulli distribution where the user specifies $p_1, p_2, \ldots, p_p$ (such that $\sum_{j=1}^p p_j = 1$), where each denotes the probability of the $j$th variable being selected a priori. See Section *Informed Prior Information on Covariates* on the covariate prior feature for further details. Additionally, note that "structural zeroes," variables that do not have any valid split values, are assigned probability zero in the implementation (see Appendix *Grow Proposal* for details). Once the splitting variable is chosen, the splitting value is chosen from the multiset (the non-unique set) of available values at the node via the discrete uniform distribution.
+
+We now describe the prior component $\mathbb{P}\left(\mathcal{M}_t~|~\mathcal{T}_{t}\right)$ which controls the leaf parameters. Given a tree with a set of terminal nodes, each terminal node (or leaf) has a continuous parameter (the leaf parameter) representing the "best guess" of the response in this partition of predictor space. This parameter is the fitted value assigned to any observation that lands in that node. The prior on each of the leaf parameters is given as: $\mu_\ell ~{\buildrel \text{iid} \over \sim}~\mathcal{N}\left(\mu_\mu / m,\,\sigma^2_\mu\right)$. The expectation, $\mu_\mu$, is picked to be the range center, $(y_{\text{min}} + y_{\text{max}}) / 2$. The range center can be affected by outliers. If this is a concern, the user can log-transform or windsorize the response before model construction.
+
+The variance hyperparameter $\sigma^2_\mu$ is empirically chosen so that the range center plus or minus $k = 2$ variances cover 95% of the provided response values in the training set (where $k=2$ corresponding to 95% coverage is only by default and can be customized). Thus, since there are $m$ trees, we then choose $\sigma_\mu$ such that $m \mu_\mu - k\sqrt{m} \sigma_\mu = y_{\text{min}}$ and $m \mu_\mu + k\sqrt{m} \sigma_\mu = y_{\text{max}}$. The aim of this prior is to provide model regularization by shrinking the leaf parameters towards the center of the distribution of the response. The larger the value of $k$, the smaller the value of $\sigma^2_\mu$, resulting in more model regularization.
+
+The final prior is on the error variance and is chosen to be $\sigma^2\sim \text{InvGamma}\left(\nu / 2,\,\nu\lambda / 2\right)$. $\lambda$ is determined from the data so that there is a $q = 90\%$ a priori chance (by default) that the BART model will improve upon the RMSE from an ordinary least squares regression. Therefore, the majority of the prior probability mass lies below the RMSE from least squares regression. Additionally, this prior limits the probability mass placed on small values of $\sigma^2$ to prevent overfitting. Thus, the higher the value of $q$, the larger the values of the sampled $\sigma^2$'s, resulting in more model regularization.
+
+Note that the adjustable hyperparameters are $\alpha$, $\beta$, $k$, $\nu$ and $q$. Additionally, $m$, the number of trees, must be chosen. Default values generally provide good performance, but optimal tuning can be achieved automatically via cross-validation, a feature implemented and described in Section *Model Building*.
+
+Along with a set of priors, BART specifies the likelihood of responses in the terminal nodes. They are assumed a priori normal with the mean being the "best guess" in the leaf at the moment (i.e., in the current MCMC iteration) and variance being the best guess of the variance at the moment, $y_\ell \sim \mathcal{N}\left(\mu_\ell,\,\sigma^2\right)$.
+
+## Posterior Distribution and Prediction
+
+A Metropolis-within-Gibbs sampler (Geman and Geman 1984; Hastings 1970) is employed to generate draws from the posterior distribution of $\mathbb{P}(\mathcal{T}_{1}^{\mathcal{M}}, \ldots, \mathcal{T}_{m}^{\mathcal{M}}, \sigma^2~|~\boldsymbol{y})$. A key feature of this sampler for BART is to employ a form of "Bayesian backfitting" (Hastie and Tibshirani 2000) where the $j$th tree is fit iteratively, holding all other $m-1$ trees constant by exposing only the residual response that remains unfitted:
+
+$$\begin{aligned}
+\tag{4}
+\boldsymbol{R}_{-j} := \boldsymbol{y}- \sum_{t \neq j} \mathcal{T}_{t}^{\mathcal{M}}(\boldsymbol{X}).
+\end{aligned}$$
+
+The sampler,
+
+$$\begin{aligned}
+\tag{5}
+1: && \mathcal{T}_{1} ~|~ \boldsymbol{R}_{-1}, \sigma^2\\ \nonumber
+2: && \mathcal{M}_1 ~|~ \mathcal{T}_{1}, \boldsymbol{R}_{-1}, \sigma^2\\ \nonumber
+3: && \mathcal{T}_{2} ~|~ \boldsymbol{R}_{-2}, \sigma^2\\ \nonumber
+4: && \mathcal{M}_2 ~|~ \mathcal{T}_{2}, \boldsymbol{R}_{-2}, \sigma^2\\  \nonumber
+\vdots &&  \\\nonumber
+2m -1: && \mathcal{T}_{m} ~|~ \boldsymbol{R}_{-m}, \sigma^2\\\nonumber
+2m: && \mathcal{M}_m ~|~ \mathcal{T}_{m}, \boldsymbol{R}_{-m}, \sigma^2\\ \nonumber
+2m + 1: && ~\,\sigma^2~|~ \mathcal{T}_{1}, \mathcal{M}_1, \ldots, \mathcal{T}_{m}, \mathcal{M}_m, \boldsymbol{\mathcal{E}}, \nonumber
+\end{aligned}$$
+
+proceeds by first proposing a change to the first tree's structure $\mathcal{T}_{}$ which is accepted or rejected via a Metropolis-Hastings step. Note that sampling from the posterior of the tree structure does not depend on the leaf parameters, as they can be analytically integrated out of the computation (see Appendix  *Grow Proposal*). Given the tree structure, samples from the posterior of the $b$ leaf parameters $\mathcal{M}_1 := \left\{\mu_1, \ldots, \mu_b\right\}$ are then drawn. This procedure progresses iteratively for each tree, using the updated set of partial residuals $\boldsymbol{R}_{-j}$. Finally, conditional on the updated set of tree structures and leaf parameters, a draw from the posterior of $\sigma^2$ is made based on the full model residuals $\boldsymbol{\mathcal{E}}:= \boldsymbol{y}- \sum_{t = 1}^m \mathcal{T}_{t}^{\mathcal{M}}(\boldsymbol{X})$.
+
+Within a given terminal node, since both the prior and likelihood are normally distributed, the posterior of each of the leaf parameters in $\mathcal{M}$ is conjugate normal with its mean being a weighted combination of the likelihood and prior parameters (lines $2,~4, \ldots, 2m$ in Equation set (5)). Due to the normal-inverse-gamma conjugacy, the posterior of $\sigma^2$ is inverse gamma as well (line $2m+1$ in Equation set (5)). The complete expressions for these posteriors can be found in Gelman et al. (2004).
+
+Lines $1,~3,\ldots,~2m-1$ in Equation set (5) rely on Metropolis-Hastings draws from the posterior of the tree distributions. These involve introducing small perturbations to the tree structure: growing a terminal node by adding two child nodes, pruning two child nodes (rendering their parent node terminal), or changing a split rule. We denote the three possible tree alterations as: GROW, PRUNE, and CHANGE.[^1] The mathematics associated with the Metropolis-Hastings step are tedious. Appendix *Sampling to Modify Tree Structure* contains the explicit calculations. Once again, over many MCMC iterations, trees evolve to capture the fit left currently unexplained.
+
+Pratola et al. (2013) argue that a CHANGE step is unnecessary for sufficient mixing of the Gibbs sampler. While we too observed this to be true for estimates of the posterior means, we found that omitting CHANGE can negatively impact the variable inclusion proportions (the feature introduced in Section *Variable Importance*). As a result, we implement a modified CHANGE step where we only propose new splits for nodes that are singly internal. These are nodes where both children nodes are terminal nodes (details are given in Appendix *Change Proposal*). After a singly internal node is selected we (1) select a new split attribute from the set of available predictors and (2) select a new split value from the multiset of available values (these two uniform splitting rules were explained in detail previously). We emphasize that the CHANGE step does not alter the tree structure.
+
+All $2m+1$ steps represent a *single* Gibbs iteration. We have observed that generally no more than 1,000 iterations are needed as "burn-in" (the default package setting is 250). See Section *Assumption Checking* for the use of convergence diagnostics. An additional 1,000 iterations are usually sufficient to serve as draws from the posterior for $f(\boldsymbol{x})$. A single predicted value $\hat{f}(\boldsymbol{x})$ can be obtained by taking the average of the posterior values and a quantile estimate can be obtained by computing the appropriate quantile of the posterior values. Additional features of the posterior distribution will be discussed in Section *sec:regression_features*.
+
+## BART for Classification
+
+BART can easily be modified to handle classification problems for categorical response variables. In Chipman, George, and McCulloch (2010), only binary outcomes were explored but recent work has extended BART to the multiclass problem (Kindo, Wang, and Peña 2016). Our implementation handles binary classification and we plan to implement multiclass outcomes in a future release.
+
+For the binary classification problem (coded with outcomes "0" and "1"), we assume a probit model,
+
+$$\begin{aligned}
+\mathbb{P}\left(Y = 1~|~\boldsymbol{X}\right) = \Phi\left(\mathcal{T}_{1}^{\mathcal{M}}(\boldsymbol{X}) + \mathcal{T}_{2}^{\mathcal{M}}(\boldsymbol{X}) + \ldots + \mathcal{T}_{m}^{\mathcal{M}}(\boldsymbol{X})\right),
+\end{aligned}$$
+
+where $\Phi$ denotes the cumulative density function of the standard normal distribution. In this formulation, the sum-of-trees model serves as an estimate of the conditional probit at $\boldsymbol{x}$ which can be easily transformed into a conditional probability estimate of $Y=1$.
+
+In the classification setting, the prior on $\sigma^2$ is not needed as the model assumes $\sigma^2=1$. The prior on the tree structure remains the same as in the regression setting and a few minor modifications are required for the prior on the leaf parameters.
+
+Sampling from the posterior distribution is again obtained via Gibbs sampling in combination with a Metropolis-Hastings step outlined in Section *Posterior Distribution and Prediction*. Following the data augmentation approach of Albert and Chib (1993), an additional vector of latent variables $\boldsymbol{Z}$ is introduced into the Gibbs sampler. Then, a new step is created in the Gibbs sampler where draws of $\boldsymbol{Z}\,|\,\boldsymbol{y}$ are obtained by conditioning on the sum-of-trees model:
+
+$$\begin{aligned}
+Z_i~|~y_i=1 &\sim& \text{max}\left\{N\left(\sum_t \mathcal{T}_{t}^{\mathcal{M}}\left(\boldsymbol{X}\right),1\right), \,0\right\} ~~\text{and}~~\\
+Z_i~|~y_i = 0  &\sim& \text{min}\left\{N\left(\sum_t \mathcal{T}_{t}^{\mathcal{M}}\left(\boldsymbol{X}\right),1\right), \,0\right\}.
+\end{aligned}$$
+
+Next, $\boldsymbol{Z}$ is used as the response vector instead of $\boldsymbol{y}$ in all steps of Equation (5).
+
+Upon obtaining a sufficient number of samples from the posterior, inferences can be made using the posterior distribution of conditional probabilities and classification can be undertaken by applying a threshold to the averages (or another summary) of these posterior probabilities. The relevant classification features of **bartMachine** are discussed in Section *sec:classification_features*.
+<!-- end of theory.md -->
+
+# The crate: speed and threads
+
+The engine is parallelized with OpenMP. A model is built by independent Gibbs chains, one per thread at a time; predictions, intervals and the
+functions that build many models (cross-validation, permutation tests, variable selection, replicates) divide their work among the threads too. Two
+options decide this:
+
+- `num_chains`, the number of chains. Each runs its own burn-in of `num_burn_in` iterations and then draws `num_samples / num_chains` (rounded up)
+  posterior samples, which are pooled. Without it, there is a chain per thread, as in R, where there is a chain per core unless `num_chains` is set.
+- `num_threads`, the number of threads of the engine (by default the number of logical processors). It does not change any result: with a `seed`
+  and `num_chains`, a model is the same for every number of threads and on every machine.
+
+R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
+`num_chains(4)` where R leaves it to the number of cores, and the seeds that R gives. The number of threads is whatever the machine allows:
+
+```rust
+use bartmachine::{plot, Folds, Grid, GridPoint, Interval, Model, Options, Response, Selection, Table};
+use std::path::Path;
+
+let num_threads: usize = std::env::var("OMP_NUM_THREADS").ok().and_then(|n| n.parse().ok()).unwrap_or(4);
+let options = Options::new().num_threads(num_threads);
+```
+
+A model is `Send` and `Sync`. A long call ends early when its progress function says so (`options.progress(...)`), or when another thread raises a
+`Stop`. The trees of a model are kept by the engine and freed when the model is dropped. A machine that runs several programs with bartMachine at
+once should give each of them a thread or two.
+
+# Features for regression
+
+We illustrate the crate with real and simulated data, first for regression. The data of R's vignette are in the repository as CSV files
+(`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that every language reads the same numbers); those that R
+simulates were drawn there with R's random numbers, which no other language has. These few lines read them. A column whose values are all numbers is
+numeric, with NaN for an empty field; the others are factors, with `None` for an empty field. `table` makes a [`Table`] of the crate, whose factors
+have as levels the values they have, sorted by their bytes:
+
+```rust
+#[derive(Clone)]
+enum Column {
+    Numbers(Vec<f64>),
+    Factor(Vec<Option<String>>),
+}
+#[derive(Clone)]
+struct Frame {
+    names: Vec<String>,
+    columns: Vec<Column>,
+}
+fn read_csv(path: &Path) -> Frame {
+    let text = std::fs::read_to_string(path).unwrap();
+    let mut lines = text.lines().map(|l| l.split(',').map(|f| f.trim_matches('"').to_string()).collect::<Vec<_>>());
+    let names = lines.next().unwrap();
+    let rows: Vec<Vec<String>> = lines.collect();
+    let columns = (0..names.len())
+        .map(|j| {
+            let texts: Vec<&str> = rows.iter().map(|r| r[j].as_str()).collect();
+            if texts.iter().all(|t| t.is_empty() || t.parse::<f64>().is_ok()) {
+                Column::Numbers(texts.iter().map(|t| t.parse().unwrap_or(f64::NAN)).collect())
+            } else {
+                Column::Factor(texts.iter().map(|t| (!t.is_empty()).then(|| t.to_string())).collect())
+            }
+        })
+        .collect();
+    Frame { names, columns }
+}
+impl Frame {
+    fn numbers(&self, name: &str) -> Vec<f64> {
+        match &self.columns[self.names.iter().position(|n| n == name).unwrap()] {
+            Column::Numbers(v) => v.clone(),
+            Column::Factor(_) => panic!("{name} is a factor"),
+        }
+    }
+    fn labels(&self, name: &str) -> Vec<String> {
+        match &self.columns[self.names.iter().position(|n| n == name).unwrap()] {
+            Column::Factor(v) => v.iter().map(|l| l.clone().unwrap()).collect(),
+            Column::Numbers(_) => panic!("{name} is numeric"),
+        }
+    }
+    fn num_rows(&self) -> usize {
+        match &self.columns[0] {
+            Column::Numbers(v) => v.len(),
+            Column::Factor(v) => v.len(),
+        }
+    }
+    fn is_missing(&self, i: usize) -> bool {
+        self.columns.iter().any(|c| match c {
+            Column::Numbers(v) => v[i].is_nan(),
+            Column::Factor(v) => v[i].is_none(),
+        })
+    }
+    fn rows(&self, rows: &[usize]) -> Frame {
+        let columns = self
+            .columns
+            .iter()
+            .map(|c| match c {
+                Column::Numbers(v) => Column::Numbers(rows.iter().map(|&i| v[i]).collect()),
+                Column::Factor(v) => Column::Factor(rows.iter().map(|&i| v[i].clone()).collect()),
+            })
+            .collect();
+        Frame { names: self.names.clone(), columns }
+    }
+    fn without(&self, dropped: &[&str]) -> Frame {
+        let keep: Vec<usize> = (0..self.names.len()).filter(|&j| !dropped.contains(&self.names[j].as_str())).collect();
+        Frame { names: keep.iter().map(|&j| self.names[j].clone()).collect(), columns: keep.iter().map(|&j| self.columns[j].clone()).collect() }
+    }
+    fn table(&self) -> bartmachine::Result<Table<'static>> {
+        let mut table = Table::new();
+        for (name, column) in self.names.iter().zip(&self.columns) {
+            table = match column {
+                Column::Numbers(v) => table.numbers(name, v.clone())?,
+                Column::Factor(v) => table.factor_with_missing(name, v)?,
+            };
+        }
+        Ok(table)
+    }
+}
+let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bindings/vignette/data");
+```
+
+The following sections use a dataset of $n = 201$ automobiles from the UCI Machine Learning Repository, which is included in the R package: the goal
+is to predict each automobile's log price from 24 features (the car company was dropped, two nominal features were made numbers, and the price was
+logged). We first leave out the 41 rows with missing values, as R's `na.omit()` does, and separate the predictors from the response:
+
+```rust
+let automobile = read_csv(&data.join("automobile.csv"));
+let complete: Vec<usize> = (0..automobile.num_rows()).filter(|&i| !automobile.is_missing(i)).collect();
+let x = automobile.rows(&complete).without(&["log_price"]).table()?;
+let y = automobile.rows(&complete).numbers("log_price");
+println!("{} rows, {} columns", x.num_rows(), x.num_columns());
+```
+```text
+160 rows, 24 columns
+```
+
+After leaving out rows, a factor may lose levels: R drops them as well, so that the model has 41 features, as in R.
+
+## Model building
+
+The default hyperparameters follow Chipman, George and McCulloch (2010): $m = 50$ trees, $\alpha = 0.95$, $\beta = 2$, $k = 2$, $q = 0.9$, $\nu = 3$,
+and GROW / PRUNE / CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn-in iterations and 1,000 posterior samples. The covariates are equally
+important *a priori*. A default model:
+
+```rust
+let bart_machine = options.clone().seed(1).num_chains(4).fit(&x, &y)?;
+```
+
+The model is for regression because `y` is numbers. R prints a summary of a model; the same in Rust, from what the crate returns. `round` rounds as
+R's `round` does, and R prints at most 7 significant digits:
+
+```rust
+fn round(x: f64, digits: usize) -> f64 {
+    format!("{x:.digits$}").parse().unwrap()
+}
+fn r7(x: f64) -> f64 {
+    format!("{x:.6e}").parse().unwrap()
+}
+fn summary_text(model: &Model, x: &Table, y: &[f64]) -> bartmachine::Result<String> {
+    let fitted = model.predict(x)?;
+    let e: Vec<f64> = y.iter().zip(&fitted).map(|(y, f)| y - f).collect();
+    let n = y.len() as f64;
+    let l2: f64 = e.iter().map(|e| e * e).sum();
+    let mean = y.iter().sum::<f64>() / n;
+    let sst: f64 = y.iter().map(|y| (y - mean) * (y - mean)).sum();
+    let c = model.convergence()?;
+    let sigsqs = model.sigsqs()?;
+    Ok(format!(
+        "Model for regression\n\
+         training data size: n = {} and p = {}\n\
+         {} chains, {} trees, {} burn-in and {} post. samples\n\n\
+         avg sigsq estimate after burn-in: {}\n\
+         split R-hat for sigsq: {:.3} ({} chains)\n\n\
+         in-sample statistics:\n L1 = {}\n L2 = {}\n rmse = {}\n Pseudo-Rsq = {}\n\
+         p-val for shapiro-wilk test of normality of residuals: {}",
+        y.len(),
+        model.num_features(),
+        model.num_chains(),
+        model.num_trees(),
+        model.num_burn_in(),
+        model.num_samples(),
+        round(sigsqs.iter().sum::<f64>() / sigsqs.len() as f64, 5),
+        c.rhat,
+        model.num_chains(),
+        round(e.iter().map(|e| e.abs()).sum(), 2),
+        round(l2, 2),
+        round((l2 / n).sqrt(), 2),
+        round(1.0 - l2 / sst, 4),
+        round(plot::shapiro_wilk(&e)?.1, 5),
+    ))
+}
+println!("{}", summary_text(&bart_machine, &x, &y)?);
+```
+```text
+Model for regression
+training data size: n = 160 and p = 41
+4 chains, 50 trees, 250 burn-in and 1000 post. samples
+
+avg sigsq estimate after burn-in: 0.00756
+split R-hat for sigsq: 1.259 (4 chains)
+
+in-sample statistics:
+ L1 = 7.99
+ L2 = 0.64
+ rmse = 0.06
+ Pseudo-Rsq = 0.9792
+p-val for shapiro-wilk test of normality of residuals: 0.03686
+```
+<!-- R: 590 -->
+
+Line 2 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 5 is the model's estimate of
+$\sigma^2$, the average of its draws, and line 6 the split $\hat{R}$ of those draws across the four chains: values above 1.01 suggest that the chains
+have not converged to the same distribution (see *Multiple chains and convergence diagnostics* below). Then come in-sample statistics and a test of the
+normality of the residuals, which is rejected at the 5% level here. Non-normal residuals call for caution with what relies on the normality of the
+noise, such as prediction intervals.
+
+R's summary has two more lines: the estimate of $\sigma^2$ "beforehand", the mean squared error of a linear regression on which the prior of $\sigma^2$
+is based (0.014 here), and a $t$-test of the mean of the residuals against zero. The crate returns neither, and both need more than a few lines of
+Rust (a least-squares fit and the $t$ distribution), so they are left out.
+
+Out-of-sample statistics show how much a model overfits. [`Options::cross_validate`] gives the out-of-fold predictions of $k$-fold
+cross-validation; R's `k_fold_cv` adds the errors, which are a few lines here. The folds are drawn from the seed, as in R. For regression, the
+models of the folds have one chain each, as in R:
+
+```rust
+fn errors(y: &[f64], y_hat: &[f64]) -> (f64, f64, f64, f64) {
+    let n = y.len() as f64;
+    let mean = y.iter().sum::<f64>() / n;
+    let l1: f64 = y.iter().zip(y_hat).map(|(a, b)| (a - b).abs()).sum();
+    let l2: f64 = y.iter().zip(y_hat).map(|(a, b)| (a - b) * (a - b)).sum();
+    let sst: f64 = y.iter().map(|a| (a - mean) * (a - mean)).sum();
+    (l1, l2, (l2 / n).sqrt(), 1.0 - l2 / sst)
+}
+fn k_fold_cv(options: &Options, x: &Table, y: &[f64], k_folds: usize) -> bartmachine::Result<String> {
+    let y_hat = options.cross_validate(x, y, &Grid::new(), &Folds::Random(k_folds))?;
+    let (l1, l2, rmse, pseudo_rsq) = errors(y, y_hat.column(0));
+    Ok(format!("L1_err {}\nL2_err {}\nrmse {}\nPseudoRsq {}", r7(l1), r7(l2), r7(rmse), r7(pseudo_rsq)))
+}
+println!("{}", k_fold_cv(&options.clone().seed(1).num_chains(1), &x, &y, 10)?);
+```
+```text
+L1_err 15.78809
+L2_err 2.656846
+rmse 0.1288615
+PseudoRsq 0.9141678
+```
+<!-- R: 642 -->
+
+The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller).
+
+How does the number of trees $m$ change the out-of-sample error? R's vignette answers with `rmse_by_num_trees` over 12 numbers of trees from 5 to
+5,000 and 200 random splits of the data, which takes about an hour on ten cores. The crate has the same function; this page does not run it:
+
+```rust,ignore
+let rmses = options.clone().seed(1).num_chains(4)
+    .rmse_by_num_trees(&x, &y, &[5, 10, 20, 30, 40, 50, 100, 200, 500, 1000, 2000, 5000], 200, Some(0.3))?;
+plot::rmse_by_num_trees(&rmses)?.png(800, 600, 1.0)?;
+```
+
+In R's figure the error falls quickly up to about $m = 50$ and only slowly after that: with 5,000 trees the RMSE is about 3% lower than with 50, at
+roughly a hundred times the computing time. That is why 50 is the default.
+
+Other hyperparameters may help too. R's `bartMachineCV` builds the model with the lowest out-of-sample RMSE of a grid, by 5-fold cross-validation:
+by default $m \in \{50, 200\}$, $k \in \{2, 3, 5\}$ and $(\nu, q) \in \{(3, 0.90), (3, 0.99), (10, 0.75)\}$. [`Options::cross_validate`] takes the
+grid as a list of its points ([`Grid::from_points`]); the rest is a few lines. The grid has R's order, in which $m$ changes fastest, as ties go to the
+first point; the models of the folds have one chain, the final model four. Points that differ only in $(\nu, q)$ share the models of their folds,
+whose draws are reweighted by the ratio of the priors of $\sigma^2$, as in R:
+
+```rust
+struct Cv {
+    model: Model,
+    best: GridPoint,
+    grid: Vec<GridPoint>,
+    oos_error: Vec<f64>,
+}
+fn fit_cv(options: &Options, x: &Table, y: &[f64], alpha_cvs: &[f64]) -> bartmachine::Result<Cv> {
+    let mut grid = Vec::new();
+    for &alpha in alpha_cvs {
+        for k in [2.0, 3.0, 5.0] {
+            for (nu, q) in [(3.0, 0.9), (3.0, 0.99), (10.0, 0.75)] {
+                for num_trees in [50, 200] {
+                    grid.push(GridPoint { k: Some(k), nu: Some(nu), q: Some(q), alpha: Some(alpha), num_trees: Some(num_trees) });
+                }
+            }
+        }
+    }
+    let cv = options.clone().num_chains(1).cross_validate(x, y, &Grid::from_points(grid.clone()), &Folds::Random(5))?;
+    let oos_error: Vec<f64> = (0..grid.len()).map(|g| errors(y, cv.column(g)).2).collect();
+    let best = grid[(0..grid.len()).fold(0, |b, g| if oos_error[g] < oos_error[b] { g } else { b })];
+    let o = options.clone().num_chains(4).k(best.k.unwrap()).nu(best.nu.unwrap()).q(best.q.unwrap());
+    let model = o.alpha(best.alpha.unwrap()).num_trees(best.num_trees.unwrap()).fit(x, y)?;
+    Ok(Cv { model, best, grid, oos_error })
+}
+let bart_machine_cv = fit_cv(&options.clone().seed(1), &x, &y, &[0.95])?;
+let best = bart_machine_cv.best;
+let (k, nu, q, m) = (best.k.unwrap(), best.nu.unwrap(), best.q.unwrap(), best.num_trees.unwrap());
+println!("bartMachine CV win: k: {k} nu, q: {nu}, {q} m: {m}");
+```
+```text
+bartMachine CV win: k: 2 nu, q: 3, 0.99 m: 200
+```
+<!-- R: 727 -->
+
+The winning model has more trees. Its in-sample statistics are better than those of the default model, and so is its out-of-sample error, assessed
+with the same folds (which favors it slightly, as its hyperparameters were chosen on the same data):
+
+```rust
+let cv_options = options.clone().seed(1).k(k).nu(nu).q(q).num_trees(m);
+println!("{}", k_fold_cv(&cv_options.clone().num_chains(1), &x, &y, 10)?);
+```
+```text
+L1_err 15.1241
+L2_err 2.38429
+rmse 0.122073
+PseudoRsq 0.922973
+```
+<!-- R: 751 -->
+
+The hyperparameter $\alpha$ of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5,
+which favors smaller trees, doubles the grid to 36 points; the lowest out-of-sample RMSE at each value of $\alpha$ shows that the default wins:
+
+```rust
+// as R prints a vector: with the same decimals for all, as many as one of them needs for 7 significant digits
+fn r_vector(values: &[f64]) -> String {
+    let decimals = |v: f64| {
+        let d = (6 - v.abs().log10().floor() as i32).max(0) as usize;
+        if d == 0 { 0 } else { format!("{v:.d$}").split('.').nth(1).unwrap().trim_end_matches('0').len() }
+    };
+    let d = values.iter().map(|&v| decimals(v)).max().unwrap_or(0);
+    values.iter().map(|v| format!("{v:.d$}")).collect::<Vec<_>>().join(" ")
+}
+let with_alpha = fit_cv(&options.clone().seed(1), &x, &y, &[0.5, 0.95])?;
+let lowest = |alpha: f64| {
+    let errors = with_alpha.grid.iter().zip(&with_alpha.oos_error).filter(|(p, _)| p.alpha == Some(alpha)).map(|(_, e)| *e);
+    errors.fold(f64::INFINITY, f64::min)
+};
+println!("      0.5      0.95\n{}", r_vector(&[lowest(0.5), lowest(0.95)]));
+```
+```text
+      0.5      0.95
+0.1362750 0.1283312
+```
+<!-- R: 766 -->
+
+R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
+`sample_k = TRUE` draws $k$ along with the trees, so that one model averages over it. The crate has the option `sample_k`, but not the searches.
+
+Predictions are made with `predict`. For the first seven automobiles (`r_vector`, above, writes them as R does):
+
+```rust
+let first_seven = automobile.rows(&complete[..7]).without(&["log_price"]).table()?;
+println!("{}", r_vector(&bart_machine_cv.model.predict(&first_seven)?));
+```
+```text
+9.487417 9.773217 9.801512 10.050428 9.673369 9.693852 9.908260
+```
+<!-- R: 817 -->
+
+## Assumption checking
+
+Whether the noise has mean zero is the $t$-test of R's summary. Normality and heteroskedasticity can be seen in a QQ-plot of the residuals and in a
+plot of the residuals against the fitted values; the title of the first has the $p$ value of the Shapiro-Wilk test. The figures of the crate are
+drawn by the engine, as those of R; here they are saved as PNG files (the copies beside this page were compressed afterwards by
+`docs/vignette_tool.py figures`, as the engine writes PNG files without compression; the pixels are the same):
+
+```rust
+let fitted_cv = bart_machine_cv.model.predict(&x)?;
+let residuals: Vec<f64> = y.iter().zip(&fitted_cv).map(|(y, f)| y - f).collect();
+std::fs::write("residuals_qq.png", plot::residuals_qq(&residuals)?.png(800, 600, 1.0)?)?;
+std::fs::write("residuals.png", plot::residuals_vs(&fitted_cv, &residuals, plot::Against::Fitted)?.png(800, 600, 1.0)?)?;
+```
+
+![QQ-plot of the residuals](vignette/residuals_qq.png)
+![Residuals against the fitted values](vignette/residuals.png)
+
+The Shapiro-Wilk test just does not reject normality at the 5% level; the QQ-plot shows a mild departure, mostly in the lower tail, and the residual
+plot shows little evidence of heteroskedasticity.
+
+The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`
+fits a linear model, builds a model of its residuals and runs the test of all covariates (see *Variable effects*) on it. The crate has the test but
+not the linear model, which is more than a few lines of Rust, so it is left out. In R, none of the 100 models built on permuted residuals predicted
+them as well as the model of the actual residuals ($p = 1/101$): a linear model misses part of the relationship.
+
+BART also needs its Gibbs sampler to converge. R's `plot_convergence_diagnostics` draws four plots; the crate has each of them: the draws of
+$\sigma^2$ by iteration (the burn-in of the first chain, then the kept draws of each chain, with their average and a 95% band), the share of
+accepted Metropolis-Hastings proposals in each iteration (a color per chain), and the average number of nodes and the average depth of the trees in
+each kept draw:
+
+```rust
+let model = &bart_machine_cv.model;
+std::fs::write("sigsqs.png", model.plot_sigsqs()?.png(800, 600, 1.0)?)?;
+std::fs::write("acceptance.png", model.plot_acceptance()?.png(800, 600, 1.0)?)?;
+std::fs::write("tree_num_nodes.png", model.plot_tree_num_nodes()?.png(800, 600, 1.0)?)?;
+std::fs::write("tree_depths.png", model.plot_tree_depths()?.png(800, 600, 1.0)?)?;
+```
+
+![sigma^2 by iteration](vignette/sigsqs.png)
+![Acceptance by iteration](vignette/acceptance.png)
+![Average number of nodes](vignette/tree_num_nodes.png)
+![Average depth](vignette/tree_depths.png)
+
+Each plot seems to show a stationary process, so the model seems to be burned in. Numerical diagnostics that compare the chains are the subject of
+the next section.
+
+## Multiple chains and convergence diagnostics
+
+`num_chains` sets the number of chains. Each has its own burn-in of `num_burn_in` iterations and draws `num_samples / num_chains` (rounded up) samples,
+which are pooled. With `dispersed_starts(true)`, each chain starts from trees drawn from the tree prior instead of from stumps, so that the chains
+start in different places. When the training set is large, several chains with fewer draws each are better than one long chain (Tan and Roy 2024).
+
+We illustrate with the Friedman function (equation (6) below) with $n = 500$ and $p = 10$ predictors, five of which are noise. [`Model::convergence`]
+gives the rank-normalized split $\hat{R}$ and the bulk and tail effective sample sizes (Vehtari et al. 2021) of the draws of $\sigma^2$:
+
+```rust
+let friedman = read_csv(&data.join("friedman_chains.csv"));
+let (x_fr, y_fr) = (friedman.without(&["y"]).table()?, friedman.numbers("y"));
+let bart_machine_fr = options.clone().num_chains(4).dispersed_starts(true).seed(1).fit(&x_fr, &y_fr)?;
+let c = bart_machine_fr.convergence()?;
+println!("sigsq  R-hat {:.3}  ESS bulk {:.0}  ESS tail {:.0}", c.rhat, c.ess_bulk, c.ess_tail);
+```
+```text
+sigsq  R-hat 1.177  ESS bulk 16  ESS tail 42
+```
+<!-- R: 961 -->
+
+R's `bart_machine_convergence_diagnostics` reports the same for the number of leaves and for the posterior draws of $f(\mathbf{x})$ at 50 training
+rows, and Geweke's $z$-scores of every chain. The crate computes these diagnostics for $\sigma^2$ only (for classification, for the number of leaves),
+so the rest is left out here.
+
+Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. A longer burn-in and longer chains are the
+remedy. The plot of the draws of $\sigma^2$ shows their slow descent in the first chain:
+
+```rust
+std::fs::write("sigsqs_friedman.png", bart_machine_fr.plot_sigsqs()?.png(800, 600, 1.0)?)?;
+```
+
+![sigma^2 by iteration, four chains from dispersed starts](vignette/sigsqs_friedman.png)
+
+Successive draws of a chain are strongly autocorrelated. With `thin(20)`, a chain runs 20 iterations after its burn-in for every draw it keeps, so
+that the same number of draws covers a longer stretch of the chain:
+
+```rust
+let bart_machine_thin = options.clone().num_chains(4).dispersed_starts(true).thin(20).seed(1).fit(&x_fr, &y_fr)?;
+let c = bart_machine_thin.convergence()?;
+println!("sigsq  rhat {:.2}  ess_bulk {:.2}  ess_tail {:.2}", c.rhat, c.ess_bulk, c.ess_tail);
+```
+```text
+sigsq  rhat 1.17  ess_bulk 16.20  ess_tail 68.51
+```
+<!-- R: 1075 -->
+
+$\hat{R}$ fell and the effective sample sizes rose, with the same 1,000 draws, but the chains still do not agree fully: thinning does not replace a
+longer burn-in. With `num_warm_start(5)`, the first 5 burn-in iterations instead draw every tree from the root down, scoring the split values of all
+predictors (He and Hahn 2023), which can be a much faster way to a good start.
+
+## Credible intervals and prediction intervals
+
+If we believe the priors and the model, the posterior draws give the approximate posterior distribution of $f(\mathbf{x})$, and their quantiles are
+*credible intervals* for the conditional expectation of $y$. *Prediction intervals* for a new response add the noise: given a posterior sample, a new
+response is normal around its prediction with that sample's $\sigma^2$, so the posterior predictive distribution is a mixture of as many normal
+distributions as there are samples, and the interval has its quantiles as ends. For the 100th automobile:
+
+```rust
+// as R's format() prints a column: rounded to `digits` decimals or, with `significant`, to so many significant digits, and every value with the
+// decimals that the value needing most of them needs
+fn column(values: &[f64], digits: usize, significant: bool) -> Vec<String> {
+    let rounded: Vec<f64> = values
+        .iter()
+        .map(|&v| if significant { format!("{v:.*e}", digits - 1).parse().unwrap() } else { round(v, digits) })
+        .collect();
+    let decimals = rounded.iter().map(|v| format!("{v}").split('.').nth(1).map_or(0, str::len)).max().unwrap_or(0);
+    values.iter().zip(&rounded).map(|(v, r)| if significant { format!("{v:.decimals$}") } else { format!("{r:.decimals$}") }).collect()
+}
+// a matrix of intervals as R prints it, a column at a time
+fn ends(intervals: &[Interval], digits: usize) -> String {
+    let lower = column(&intervals.iter().map(|i| i.lower).collect::<Vec<_>>(), digits, false);
+    let upper = column(&intervals.iter().map(|i| i.upper).collect::<Vec<_>>(), digits, false);
+    lower.iter().zip(&upper).map(|(l, u)| format!("{l} {u}")).collect::<Vec<_>>().join("\n")
+}
+let row_100 = automobile.rows(&complete[99..100]).without(&["log_price"]).table()?;
+println!("{}", ends(&bart_machine_cv.model.credible_intervals(&row_100, 0.95)?, 2));
+```
+```text
+8.75 8.99
+```
+<!-- R: 1125 -->
+
+```rust
+println!("{}", ends(&bart_machine_cv.model.prediction_intervals(&row_100, 0.95)?, 2));
+```
+```text
+8.66 9.07
+```
+<!-- R: 1133 -->
+
+The prediction interval is wider, as it has the noise too. [`Model::posterior`] returns the draws themselves, a row per row of the data and a column
+per draw, from which any posterior summary can be computed.
+
+How often do the intervals contain their target? When $f$ is known this can be checked: a credible interval should be compared with the true
+$f(\mathbf{x})$, a prediction interval with responses that were not used to build the model. We use the model of the Friedman function from above and
+10,000 new observations (drawn by R with `set.seed(13)`):
+
+```rust
+let test = read_csv(&data.join("friedman_intervals_test.csv"));
+let (x_test, f_test, y_test) = (test.without(&["y", "f"]).table()?, test.numbers("f"), test.numbers("y"));
+let ci = bart_machine_fr.credible_intervals(&x_test, 0.95)?;
+let covered = |intervals: &[Interval], v: &[f64]| intervals.iter().zip(v).filter(|(i, &v)| i.lower <= v && v <= i.upper).count() as f64 / 10000.0;
+println!("{}", covered(&ci, &f_test));
+```
+```text
+0.9733
+```
+<!-- R: 1171 -->
+
+```rust
+let pred = bart_machine_fr.prediction_intervals(&x_test, 0.95)?;
+println!("{}", covered(&pred, &y_test));
+```
+```text
+0.9705
+```
+<!-- R: 1178 -->
+
+The 95% credible intervals contain the true $f(\mathbf{x})$ for 95.46% of the new observations, and the 95% prediction intervals contain the new
+response for 96.70%. The plots show the first 500 of them, against the true $f(\mathbf{x})$ and against $y$:
+
+```rust
+let y_hat_test = bart_machine_fr.predict(&x_test)?;
+let credible = plot::y_vs_yhat(&f_test[..500], &y_hat_test[..500], Some((&ci[..500], plot::Intervals::Credible)), 0.95, false)?;
+std::fs::write("y_vs_yhat_credible.png", credible.png(800, 600, 1.0)?)?;
+let prediction = plot::y_vs_yhat(&y_test[..500], &y_hat_test[..500], Some((&pred[..500], plot::Intervals::Prediction)), 0.95, false)?;
+std::fs::write("y_vs_yhat_prediction.png", prediction.png(800, 600, 1.0)?)?;
+```
+
+![Credible intervals against the true f(x)](vignette/y_vs_yhat_credible.png)
+![Prediction intervals against y](vignette/y_vs_yhat_prediction.png)
+
+**Use several chains for intervals.** With a single chain and the default of 50 trees, credible intervals are too narrow: over 40 simulated data sets of
+the Friedman function, 95% credible intervals from one chain contained the true $f(\mathbf{x})$ only 89% of the time for $n = 250$ and 85% for
+$n = 1{,}000$; with four chains and the same number of draws, 97% for both. In R a model has one chain per core unless `num_chains` is set; in this
+crate one per thread. Set `num_chains(4)` or more whenever intervals matter.
+
+## Variable importance
+
+Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
+draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here with 20
+trees each and the other settings of the cross-validated model). [`Options::replicate_inclusion`] builds those models, and `plot::var_importance`
+draws the averages with 95% confidence intervals:
+
+```rust
+let replicate_options = cv_options.clone().num_chains(4).num_trees(20);
+let inclusion = replicate_options.replicate_inclusion(&x, &y, 20, false)?;
+std::fs::write("var_importance.png", plot::var_importance(&inclusion, inclusion.features.len())?.png(1200, 600, 1.0)?)?;
+```
+
+![Inclusion proportions](vignette/var_importance.png)
+
+The predictors whose inclusion proportions are zero have a single value after the rows with missing values were dropped. Counting instead, for
+each predictor, the trees that use it in at least one splitting rule, a predictor that a tree splits on many times (to fit a nonlinear effect, say)
+counts once:
+
+```rust
+let by_trees = replicate_options.replicate_inclusion(&x, &y, 5, true)?;
+let mean = by_trees.mean();
+let mut top: Vec<usize> = (0..mean.len()).collect();
+top.sort_by(|&a, &b| mean[b].total_cmp(&mean[a]));
+let names: Vec<&str> = top[..5].iter().map(|&j| by_trees.features[j].as_str()).collect();
+let shares: Vec<String> = top[..5].iter().map(|&j| round(mean[j], 3).to_string()).collect();
+println!("{}\n{}", names.join(" "), shares.join(" "));
+```
+```text
+horsepower curb_weight width city_mpg length
+0.089 0.089 0.074 0.067 0.061
+```
+<!-- R: 1301 -->
+
+[`Model::split_counts`] gives the number of splits on each feature in each posterior draw, and [`Model::inclusion_proportions`] their shares.
+
+## Variable effects
+
+Does $x_j$ affect the response, controlling for the other variables? We record the pseudo-$R^2$ of the model, then permute the column of $x_j$, which
+destroys any relationship between $x_j$ and $y$, build a model of the permuted data and record its "null" pseudo-$R^2$, and repeat. The $p$ value is
+the share of the models, the null ones and the model itself, whose pseudo-$R^2$ is at least as large: if $b$ of $B$ null samples are, $p = (b + 1) /
+(B + 1)$, which is never zero (Phipson and Smyth 2010). This test is conditional on the BART model and its priors being true. To test a set of
+covariates, the rows of their columns are permuted together, which keeps the relations between them; to test all covariates, the response is
+permuted instead. The models of the null samples have the settings of the model, including its number of chains.
+
+```rust
+let test_options = cv_options.clone().num_chains(4);
+let cov_test = |columns: &[&str]| test_options.permutation_test(&x, &y, columns, 100);
+let width = cov_test(&["width"])?;
+let body_style = cov_test(&["body_style"])?;
+let top_10 =
+    cov_test(&["width", "curb_weight", "city_mpg", "length", "horsepower", "body_style", "engine_size", "highway_mpg", "peak_rpm", "wheel_base"])?;
+let omnibus = cov_test(&[])?;
+for test in [&width, &body_style, &top_10, &omnibus] {
+    println!("p_val =  {}", r7(test.p_value));
+}
+```
+```text
+p_val =  0.980198
+p_val =  0.5247525
+p_val =  0.02970297
+p_val =  0.00990099
+```
+<!-- R: 1404 -->
+
+`body_style` is a factor: its indicators are permuted together. Neither `width` nor `body_style` has a significant effect at the 5% level, and the
+ten most split-on variables together have an effect, but not a strong one, although they clearly matter. The reason is the test statistic, the
+*in-sample* pseudo-$R^2$: a model with 200 trees fits its training data closely whatever its predictors are, and a permuted column, unrelated to
+the other predictors, can even give the trees more ways to fit the training data. A large $p$ value is therefore no proof that a variable is
+useless. The test of all covariates is extremely significant, as it should be. The plots show the null samples and, as a blue line, the model:
+
+```rust
+let n = x.num_rows();
+let titled = [
+    (&width, "width", "bartMachine test for importance of covariate(s): width"),
+    (&body_style, "body_style", "bartMachine test for importance of covariate(s): body_style"),
+    (&top_10, "top_10", "bartMachine test for importance of 10 covariates"),
+    (&omnibus, "omnibus", "bartMachine omnibus test for covariate importance"),
+];
+for (test, name, title) in titled {
+    std::fs::write(format!("cov_test_{name}.png"), plot::permutation_test(test, false, n, title)?.png(800, 600, 1.0)?)?;
+}
+```
+
+![width](vignette/cov_test_width.png)
+![body_style](vignette/cov_test_body_style.png)
+![The 10 most split-on variables](vignette/cov_test_top_10.png)
+![All covariates](vignette/cov_test_omnibus.png)
+
+R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test cannot reject any more; the crate always builds all the null models.
+
+## Partial dependence
+
+How does $x_j$ affect the response on average, after controlling for the other predictors? Friedman's (2001) partial dependence function
+
+$$f_j(x_j) = \mathbb{E}_{\mathbf{x}_{-j}}\left[f(x_j, \mathbf{x}_{-j})\right]$$
+
+is estimated by $\hat{f}_j(x_j) = \frac{1}{n} \sum_{i=1}^n \hat{f}(x_j, \mathbf{x}_{-j,i})$, the average prediction over the training data with $x_j$
+set to a value. As BART has a posterior distribution, each draw gives such an average, and their quantiles are credible bands. R's `pd_plot` evaluates
+it at the 5th, 10th, 20th, ..., 90th and 95th percentiles of the predictor, which `quantile` computes as R's `quantile` does:
+
+```rust
+fn quantile(values: &[f64], p: f64) -> f64 {
+    let mut v: Vec<f64> = values.iter().copied().filter(|v| !v.is_nan()).collect();
+    v.sort_by(f64::total_cmp);
+    let h = (v.len() - 1) as f64 * p;
+    let below = h.floor() as usize;
+    v[below] + (h - h.floor()) * (v[(below + 1).min(v.len() - 1)] - v[below])
+}
+fn pd_plot(model: &Model, x: &Table, values_of: &[f64], feature: &str) -> bartmachine::Result<Vec<u8>> {
+    let levels = [0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95];
+    let values: Vec<f64> = levels.iter().map(|&p| quantile(values_of, p)).collect();
+    let averages = model.partial_dependence(x, feature, &values)?;
+    plot::partial_dependence(&values, &averages, 0.95, feature, model.is_classification())?.png(800, 600, 1.0)
+}
+let complete_x = automobile.rows(&complete);
+std::fs::write("pd_horsepower.png", pd_plot(&bart_machine_cv.model, &x, &complete_x.numbers("horsepower"), "horsepower")?)?;
+std::fs::write("pd_stroke.png", pd_plot(&bart_machine_cv.model, &x, &complete_x.numbers("stroke"), "stroke")?)?;
+```
+
+![Partial dependence of horsepower](vignette/pd_horsepower.png)
+![Partial dependence of stroke](vignette/pd_stroke.png)
+
+Over most of the range of `horsepower`, the log price is predicted to increase by about 0.17, holding all else constant. `stroke` seemed relatively
+unimportant, and its partial dependence is small, yet nonlinear.
+
+## Incorporating missing data
+
+bartMachine handles missing values natively ("Missing Incorporated in Attributes", Twala et al. 2008; Kapelner and Bleich 2015): a splitting rule
+sends the rows with a missing value to the left or to the right, or splits on whether the value is missing. With `missing_indicators(true)`,
+indicators of the missing values are added to the predictors. A model of all 201 automobiles:
+
+```rust
+let x_all = automobile.without(&["log_price"]).table()?;
+let y_all = automobile.numbers("log_price");
+let bart_machine_missing = options.clone().use_missing_data(true).missing_indicators(true).seed(1).num_chains(4).fit(&x_all, &y_all)?;
+println!("Missing data feature ON\n{}", summary_text(&bart_machine_missing, &x_all, &y_all)?);
+```
+```text
+Missing data feature ON
+Model for regression
+training data size: n = 201 and p = 50
+4 chains, 50 trees, 250 burn-in and 1000 post. samples
+
+avg sigsq estimate after burn-in: 0.00879
+split R-hat for sigsq: 1.409 (4 chains)
+
+in-sample statistics:
+ L1 = 10.9
+ L2 = 0.95
+ rmse = 0.07
+ Pseudo-Rsq = 0.9811
+p-val for shapiro-wilk test of normality of residuals: 0.22953
+```
+<!-- R: 1551 -->
+
+The model has the 41 rows with missing values, and $p$ rose from 41 to 50. The nine new predictors are two levels of `engine_location` and
+`fuel_system` that only the rows with missing values have, and the indicators of the five predictors with missing values:
+
+```rust
+let before = bart_machine.feature_names();
+let new: Vec<String> = bart_machine_missing.feature_names().into_iter().filter(|f| !before.contains(f)).collect();
+println!("{}", new.join(" "));
+```
+```text
+engine_location_rear engine_type_rotor fuel_system_4bbl fuel_system_spfi M_normalized_losses M_bore M_stroke M_horsepower M_peak_rpm
+```
+
+Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
+indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
+
+```rust
+let bart_machine = options.clone().use_missing_data(true).seed(1).num_chains(4).fit(&x_all, &y_all)?;
+let mut x_star = automobile.rows(&[19]).without(&["log_price"]);
+println!("{}", ends(&bart_machine.credible_intervals(&x_star.table()?, 0.95)?, 2));
+```
+```text
+8.62 8.9
+```
+<!-- R: 1616 -->
+
+```rust
+for (name, column) in x_star.names.iter().zip(x_star.columns.iter_mut()) {
+    if name == "curb_weight" || name == "symboling" {
+        *column = Column::Numbers(vec![f64::NAN]);
+    }
+}
+println!("{}", ends(&bart_machine.credible_intervals(&x_star.table()?, 0.95)?, 2));
+```
+```text
+8.61 9.31
+```
+<!-- R: 1624 -->
+
+To impute missing values instead, do so before fitting.
+
+## Variable selection
+
+Variable selection by permutation (Bleich et al. 2014) compares the inclusion proportions of the predictors, averaged over 10 models, with those of
+100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
+exceeds the $1 - \alpha$ quantile of its own null distribution, the *global max* one if it exceeds that of the maximum over the predictors of the
+null proportions, and the *global SE* one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by
+all predictors. The local rule is the least strict and the global max rule the strictest. The models on permuted responses have one chain, as in R:
+
+```rust
+let selection = Selection { num_for_average: 10, num_permutations: 100, num_trees: 20, alpha: 0.05 };
+let vs = options.clone().use_missing_data(true).seed(1).num_chains(1).select_variables(&x_all, &y_all, selection)?;
+let by_inclusion = |rule: &[bool]| {
+    let mut chosen: Vec<usize> = (0..rule.len()).filter(|&j| rule[j]).collect();
+    chosen.sort_by(|&a, &b| vs.inclusion[b].total_cmp(&vs.inclusion[a]));
+    chosen.iter().map(|&j| vs.features[j].clone()).collect::<Vec<_>>().join(" ")
+};
+println!("local: {}", by_inclusion(&vs.local));
+println!("global max: {}", by_inclusion(&vs.global_max));
+println!("global SE: {}", by_inclusion(&vs.global_se));
+std::fs::write("var_selection.png", plot::variable_selection(&vs, vs.features.len())?.png(1200, 900, 1.0)?)?;
+```
+```text
+local: body_style_convertible engine_type_l
+global max: 
+global SE: 
+```
+
+The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:
+
+![Variable selection](vignette/var_selection.png)
+
+Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
+cross-validation; the crate does not have it, and it is more than a few lines, so it is left out.
+
+## Informed prior information on covariates
+
+Prior information about the predictors can be given as weights: covariates believed to matter are then proposed more often for splitting rules. We
+demonstrate with the Friedman (1991) function,
+
+$$y = 10 \sin(\pi x_1 x_2) + 20 (x_3 - 0.5)^2 + 10 x_4 + 5 x_5 + \varepsilon, \qquad \varepsilon \sim \mathcal{N}_n(\mathbf{0}, \sigma^2 \mathbf{I}), \tag{6}$$
+
+with 5 predictors that matter and 95 that do not, and $\sigma = 1$: 500 observations for training and 500 for testing (drawn by R with
+`set.seed(11)`). We give the five true covariates ten times the weight of the others and compare the RMSE on the test data:
+
+```rust
+fn rmse(a: &[f64], b: &[f64]) -> f64 {
+    (a.iter().zip(b).map(|(a, b)| (a - b) * (a - b)).sum::<f64>() / a.len() as f64).sqrt()
+}
+let prior: Vec<f64> = (0..100).map(|j| if j < 5 { 10.0 } else { 1.0 }).collect();
+let train = read_csv(&data.join("friedman_informed_train.csv"));
+let test = read_csv(&data.join("friedman_informed_test.csv"));
+let (x, y) = (train.without(&["y"]).table()?, train.numbers("y"));
+let (x_test, y_test) = (test.without(&["y"]).table()?, test.numbers("y"));
+let bart_machine = options.clone().sparse(false).seed(1).num_chains(4).fit(&x, &y)?;
+let bart_machine_informed = options.clone().cov_prior_vec(prior).sparse(false).seed(1).num_chains(4).fit(&x, &y)?;
+println!("{}", r7(rmse(&bart_machine.predict(&x_test)?, &y_test)));
+println!("{}", r7(rmse(&bart_machine_informed.predict(&x_test)?, &y_test)));
+```
+```text
+1.570589
+1.247462
+```
+<!-- R: 1802 1811 -->
+
+Both models turn off the sparse prior, which is on by default since bartMachine 2.3.0, so that the weights are the only prior information. A correctly
+informed prior improves the predictions substantially. Which predictors matter is often unknown; with `sparse(true)` the weights are parameters with the sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from the second half of the burn-in on:
+
+```rust
+let bart_machine_sparse = options.clone().sparse(true).seed(1).num_chains(4).fit(&x, &y)?;
+println!("{}", r7(rmse(&bart_machine_sparse.predict(&x_test)?, &y_test)));
+```
+```text
+1.230399
+```
+<!-- R: 1829 -->
+
+In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter; the crate does not
+return them. By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a
+numeric column. With `factor_orders(30)`, every factor with more than two levels is represented by 30 numeric predictors instead, each with the
+levels in a random order, so that a split separates two random sets of levels.
+
+## Interaction effect detection
+
+Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on $x_j$ we count the rules on
+$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 models, they show which
+interactions the model uses. On the Friedman function with 10 covariates (500 observations, drawn by R with `set.seed(12)`):
+
+```rust
+let train = read_csv(&data.join("friedman_interactions_train.csv"));
+let (x, y) = (train.without(&["y"]).table()?, train.numbers("y"));
+let bart_machine = options.clone().seed(1).num_chains(4).fit(&x, &y)?;
+let interactions = options.clone().seed(1).num_chains(4).num_trees(20).replicate_interactions(&x, &y, 25)?;
+std::fs::write("interactions.png", plot::interactions(&interactions, 10)?.png(1200, 600, 1.0)?)?;
+```
+
+![The 10 largest interactions](vignette/interactions.png)
+
+The interaction between $x_1$ and $x_2$ is by far the most important one: the model finds the single true interaction, $\sin(\pi x_1 x_2)$.
+
+## Interaction constraints
+
+`interaction_constraints` restricts which predictors may interact: a list of groups of columns. Below splits on predictors of the groups, a node may
+only split on a predictor that shares one group with all of them; predictors in no group are unconstrained. A group of one predictor makes its
+effect additive. In the Friedman function only $x_1$ and $x_2$ interact, so we allow that interaction alone, and compare with the default model on
+1,000 test observations:
+
+```rust
+let test = read_csv(&data.join("friedman_interactions_test.csv"));
+let (x_test, y_test) = (test.without(&["y"]).table()?, test.numbers("y"));
+let groups = [&["X1", "X2"][..], &["X3"], &["X4"], &["X5"]];
+let bart_machine_constrained = options.clone().interaction_constraints(groups).seed(1).num_chains(4).fit(&x, &y)?;
+println!("{}", r7(rmse(&bart_machine.predict(&x_test)?, &y_test)));
+println!("{}", r7(rmse(&bart_machine_constrained.predict(&x_test)?, &y_test)));
+```
+```text
+1.218388
+1.181743
+```
+<!-- R: 1951 1962 -->
+
+The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed
+prior does.
+
+## Split values from a grid
+
+By default the value of a splitting rule is drawn from the distinct values of the predictor in the node. With `num_cuts` it is drawn from a grid of
+that many evenly spaced cuts over the range of the predictor, which can help when predictors are heavy-tailed. Three log-normal predictors, two with
+a linear effect (drawn by R with `set.seed(2)`):
+
+```rust
+let heavy_train = read_csv(&data.join("heavy_tailed_train.csv"));
+let heavy_test = read_csv(&data.join("heavy_tailed_test.csv"));
+let (x_heavy, y_heavy) = (heavy_train.without(&["y"]).table()?, heavy_train.numbers("y"));
+let (x_heavy_test, y_heavy_test) = (heavy_test.without(&["y"]).table()?, heavy_test.numbers("y"));
+let bart_machine_default = options.clone().seed(2).num_chains(4).fit(&x_heavy, &y_heavy)?;
+let bart_machine_grid = options.clone().num_cuts(100).seed(2).num_chains(4).fit(&x_heavy, &y_heavy)?;
+println!("{}", r7(rmse(&bart_machine_default.predict(&x_heavy_test)?, &y_heavy_test)));
+println!("{}", r7(rmse(&bart_machine_grid.predict(&x_heavy_test)?, &y_heavy_test)));
+```
+```text
+42.26121
+36.35189
+```
+<!-- R: 1988 2004 -->
+
+Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was 3%
+*higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
+
+## Additions to the sampler
+
+R's vignette goes on with the additions to the sampler of bartMachine 2.3.0: a linear part with random intercepts, censored responses, ordinal
+responses, heteroskedastic BART and Bayesian causal forests. The crate does not wrap them yet, so they are left out here.
+
+## Averaging several models
+
+The Gibbs sampler can spend a long time near one mode of the posterior, so models of the same data differ somewhat; averaging the predictions of
+several models averages over such modes. R's `bartMachineArr` builds 9 more models with the settings of a model, whose seeds it derives from the
+model's seed, and `predict_bartMachineArr` averages the predictions of the 10. The crate has no such function, but the seeds are derived as the engine
+derives them (with SplitMix64), so a few lines give R's models:
+
+```rust
+fn derived_seed(seed: i32, stream: u64) -> i32 {
+    let mut z = (seed as u64).wrapping_add(stream.wrapping_add(1).wrapping_mul(0x9e3779b97f4a7c15));
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+    ((z ^ (z >> 31)) >> 32) as u32 as i32
+}
+let mut y_hat_arr = bart_machine.predict(&x_test)?;
+for b in 0..9 {
+    let replicate = options.clone().seed(derived_seed(1, 2 * b + 1)).num_chains(4).fit(&x, &y)?;
+    for (sum, p) in y_hat_arr.iter_mut().zip(replicate.predict(&x_test)?) {
+        *sum += p;
+    }
+}
+let y_hat_arr: Vec<f64> = y_hat_arr.iter().map(|s| s / 10.0).collect();
+println!("{}", r7(rmse(&y_hat_arr, &y_test)));
+```
+```text
+1.187795
+```
+<!-- R: 2229 -->
+
+The RMSE is lower than the 1.255 of the single model, at ten times the cost.
+
+## Saving models, and sharing them with other languages
+
+A model is written to a file ([`Model::save`]), or turned into bytes ([`Model::to_bytes`]), in the engine's own format, which the packages for every
+language read alike: R reads it with `bart_machine_import()`, and a model built here predicts the same in R, Python or Julia. The training data are
+not in the file, nor the names of the two classes of a classification model (give them with [`Model::with_classes`] after loading).
+
+```rust
+let bart_machine = options.clone().seed(1).num_chains(4).fit(&x, &y)?;
+let demo = std::env::temp_dir().join("bart_demo.bart");
+bart_machine.save(&demo)?;
+```
+
+In a new program:
+
+```rust
+let bart_machine = Model::load(&demo)?;
+let first_four = train.rows(&[0, 1, 2, 3]).without(&["y"]).table()?;
+println!("{}", r_vector(&bart_machine.predict(&first_four)?));
+```
+```text
+11.793451 22.800002 17.371068 4.943553
+```
+
+These numbers are not compared with R's: in R's vignette the model saved here is built on the data of the example of Bayesian causal forests (left
+out above, as its data are drawn in R), not on those of this section.
+
+The functions that need the training data, such as `cross_validate` and `permutation_test`, take it as an argument, so they work with a model that was
+loaded, given the data. What a loaded model does not have is the record of its sampler, which `plot_sigsqs` and `plot_acceptance` need.
+
+## Reproducibility
+
+The `seed` makes a model reproducible. Each chain has its own stream of the xoshiro256++ random number generator (Blackman and Vigna 2021), started
+from the seed, so that with `num_chains` a seeded model is the same for any number of threads, and on every platform:
+
+```rust
+let bm4 = options.clone().num_chains(4).seed(1).num_threads(4).fit(&x, &y)?;
+let bm1 = options.clone().num_chains(4).seed(1).num_threads(1).fit(&x, &y)?;
+println!("{}", bm4.predict(&x)? == bm1.predict(&x)?);
+```
+```text
+true
+```
+
+The seed also decides every random step of the functions that use it: the folds of `cross_validate`, the permutations of `permutation_test` and
+`select_variables`, and the models of `replicate_inclusion` and `replicate_interactions`. Calling one of them twice gives the same result; to see how
+much a result varies, use another seed. Without a seed, models differ from run to run.
+
+# Features for classification
+
+The data are 332 Pima women, of whom 109 were diagnosed with diabetes, the response; there are seven continuous predictors, body metrics such as blood
+pressure and glucose concentration, and no missing values. They are `Pima.te` of the R package MASS, which is under the GPL, so they are not in the
+repository: they are downloaded from the Rdatasets collection the first time, and checked to be the data of R's vignette. Rust's standard library has
+neither HTTP nor SHA-256, so the programs `curl` and `sha256sum` do it:
+
+```rust
+fn pima_te(data: &Path) -> Frame {
+    let file = data.join("downloaded/Pima.te.csv");
+    let url = "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv";
+    if !file.exists() {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let fetched = std::process::Command::new("curl").args(["-sSfL", "-o"]).arg(&file).arg(url).status().unwrap();
+        assert!(fetched.success(), "could not download {url}");
+    }
+    let expected = "b00bf6540cce6b6bc44ea65a149da3142b2039b37980dbcdf18d3750fc9db032";
+    let output = std::process::Command::new("sha256sum").arg(&file).output().unwrap();
+    let found = String::from_utf8(output.stdout).unwrap().split_whitespace().next().unwrap_or("").to_string();
+    assert!(found == expected, "{} (from {url}) has the SHA-256 {found}, not {expected}: these are not the data of R's vignette", file.display());
+    read_csv(&file).without(&["rownames"])
+}
+let pima = pima_te(&data);
+let x = pima.without(&["type"]).table()?;
+let labels = pima.labels("type");
+println!("{} rows, {} with diabetes", labels.len(), labels.iter().filter(|l| *l == "Yes").count());
+```
+```text
+332 rows, 109 with diabetes
+```
+
+A model for classification has the same settings except $q$ and $\nu$, as there is no $\sigma^2$. A response of two classes makes a classification
+model; it predicts the probability of the target class, which is "No" here, as in R, where it is the first level of the factor. For classification,
+R's `bartMachineCV` chooses the hyperparameters by the out-of-fold Brier score (the mean squared difference between the predicted probability and
+the 0/1 outcome), over $m \in \{50, 200\}$. Since bartMachine 2.3.0 a model for classification draws $k$ (`sample_k`), so R tries only $k = 2$, the
+start of every chain; the models of the folds have four chains here:
+
+```rust
+let y = Response::target_class(&labels, "No")?;
+let is_no: Vec<f64> = labels.iter().map(|l| f64::from(l == "No")).collect();
+let brier = |p: &[f64]| p.iter().zip(&is_no).map(|(p, o)| (p - o) * (p - o)).sum::<f64>() / p.len() as f64;
+let mut grid = Vec::new();
+for k in [2.0] {
+    for num_trees in [50, 200] {
+        grid.push(GridPoint { k: Some(k), num_trees: Some(num_trees), ..GridPoint::default() });
+    }
+}
+let cv = options.clone().seed(1).num_chains(4).cross_validate(&x, y.clone(), &Grid::from_points(grid.clone()), &Folds::Random(5))?;
+let oos_error: Vec<f64> = (0..grid.len()).map(|g| brier(cv.column(g))).collect();
+let best = grid[(0..grid.len()).fold(0, |b, g| if oos_error[g] < oos_error[b] { g } else { b })];
+let (k, m) = (best.k.unwrap(), best.num_trees.unwrap());
+let model = options.clone().k(k).num_trees(m).seed(1).num_chains(4).fit(&x, y.clone())?;
+println!("bartMachine CV win: k: {k} m: {m}");
+```
+```text
+bartMachine CV win: k: 2 m: 200
+```
+<!-- R: 2449 -->
+
+R's summary of a classification model gives the split $\hat{R}$ of the number of leaves (there is no $\sigma^2$) and the confusion matrix of the
+training data, with the error rates of the rows and of the columns:
+
+```rust
+fn confusion_matrix(p: &[f64], labels: &[String], rule: f64) -> String {
+    let n = |actual: &str, predicted_no: bool| labels.iter().zip(p).filter(|(l, &p)| *l == actual && (p > rule) == predicted_no).count() as f64;
+    let m = [[n("No", true), n("No", false)], [n("Yes", true), n("Yes", false)]];
+    format!(
+        "           predicted No predicted Yes model errors\n\
+         actual No  {:13.3}  {:13.3}  {:13.3}\n\
+         actual Yes {:13.3}  {:13.3}  {:13.3}\n\
+         use errors {:13.3}  {:13.3}  {:13.3}",
+        m[0][0], m[0][1], m[0][1] / (m[0][0] + m[0][1]),
+        m[1][0], m[1][1], m[1][0] / (m[1][0] + m[1][1]),
+        m[1][0] / (m[0][0] + m[1][0]), m[0][1] / (m[0][1] + m[1][1]), (m[0][1] + m[1][0]) / (m[0][0] + m[0][1] + m[1][0] + m[1][1]),
+    )
+}
+let probabilities = model.predict(&x)?;
+println!("split R-hat for num leaves: {:.3} ({} chains)\n", model.convergence()?.rhat, model.num_chains());
+println!("{}", confusion_matrix(&probabilities, &labels, 0.5));
+```
+```text
+split R-hat for num leaves: 1.018 (4 chains)
+
+           predicted No predicted Yes model errors
+actual No        211.000         12.000          0.054
+actual Yes        40.000         69.000          0.367
+use errors         0.159          0.148          0.157
+```
+<!-- R: 2460 -->
+
+The out-of-fold Brier score of each grid point, from the lowest:
+
+```rust
+let mut order: Vec<usize> = (0..grid.len()).collect();
+order.sort_by(|&a, &b| oos_error[a].total_cmp(&oos_error[b]));
+for g in order {
+    println!("{} {} {:.4}", grid[g].k.unwrap(), grid[g].num_trees.unwrap(), oos_error[g]);
+}
+```
+```text
+2 200 0.1565
+2 50 0.1573
+```
+<!-- R: 2486 -->
+
+With $k$ drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.
+
+The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
+predicts more "Yes". As R's vignette, we do so with a model of the default settings (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`); the
+threshold does not change the model, only its labels:
+
+```rust
+let default_model = options.clone().seed(1).num_chains(4).fit(&x, y.clone())?;
+println!("{}", confusion_matrix(&default_model.predict(&x)?, &labels, 0.7));
+```
+```text
+           predicted No predicted Yes model errors
+actual No        177.000         46.000          0.206
+actual Yes        14.000         95.000          0.128
+use errors         0.073          0.326          0.181
+```
+<!-- R: 2527 -->
+
+This lowers the error for "Yes" to 10%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
+problem. Out-of-sample statistics, from 10-fold cross-validation:
+
+```rust
+let oos = options.clone().seed(1).num_chains(4).cross_validate(&x, y.clone(), &Grid::new(), &Folds::Random(10))?;
+let oos = oos.column(0);
+let clip = |p: f64| p.clamp(1e-15, 1.0 - 1e-15);
+let log_loss = -oos.iter().zip(&is_no).map(|(&p, &o)| if o == 1.0 { clip(p).ln() } else { (1.0 - clip(p)).ln() }).sum::<f64>() / oos.len() as f64;
+println!("{}\n", confusion_matrix(oos, &labels, 0.5));
+println!("brier_score {}\nlog_loss {}", r7(brier(oos)), r7(log_loss));
+```
+```text
+           predicted No predicted Yes model errors
+actual No        202.000         21.000          0.094
+actual Yes        49.000         60.000          0.450
+use errors         0.195          0.259          0.211
+
+brier_score 0.1501124
+log_loss 0.4631573
+```
+<!-- R: 2556 2566 -->
+
+Probabilities of "No" and class labels:
+
+```rust
+let first_two = pima.rows(&[0, 1]).without(&["type"]).table()?;
+let p: Vec<String> = model.predict(&first_two)?.iter().map(|p| format!("{p:.3}")).collect();
+println!("{}", p.join(" "));
+```
+```text
+0.352 0.911
+```
+<!-- R: 2587 -->
+
+```rust
+println!("{:?}", model.predict_classes(&first_two, 0.5)?);
+```
+```text
+["Yes", "No"]
+```
+
+In the permutation tests of *Variable effects*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the share
+of samples, again counting the model itself, with a *lower or equal* error. For `age`:
+
+```rust
+let age = options.clone().k(k).num_trees(m).seed(1).num_chains(4).permutation_test(&x, y.clone(), &["age"], 100)?;
+println!("p_val =  {}", r7(age.p_value));
+let figure = plot::permutation_test(&age, true, labels.len(), "bartMachine test for importance of covariate(s): age")?;
+std::fs::write("cov_test_age.png", figure.png(800, 600, 1.0)?)?;
+```
+```text
+p_val =  0.01980198
+```
+<!-- R: 2615 -->
+
+![The test of age](vignette/cov_test_age.png)
+
+Its effect is not significant at the 5% level, although it comes close. Partial dependence is on the probit scale of the probability of "No", which
+falls with glucose roughly linearly:
+
+```rust
+std::fs::write("pd_glu.png", pd_plot(&model, &x, &pima.numbers("glu"), "glu")?)?;
+```
+
+![Partial dependence of glu](vignette/pd_glu.png)
+
+Credible intervals are on the probability scale; prediction intervals do not exist for classification, as the probit model has no noise:
+
+```rust
+println!("{}", ends(&model.credible_intervals(&first_two, 0.95)?, 3));
+```
+```text
+0.118 0.65
+0.708 0.99
+```
+<!-- R: 2663 -->
+
+[`Model::posterior`] returns the draws of the probabilities.
+
+R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette; the crate has multiclass
+classification ([`Options::fit_multiclass`], [`Options::fit_classes`]), but this example is left out.
+
+# Models built on the fits
+
+bartMachine 2.3.0 builds several models from the same forests: causal effects of a binary treatment, survival times, competing risks, recurrent
+events and responses with many zeros. Each takes the covariates as a [`Table`], its responses, the [`Options`] of every forest it builds and
+[`WrapperOptions`] of its own, and gives a [`WrapperModel`], whose results are [`Results`]: arrays of numbers by R's names, with their dimensions.
+Their files are version 3 of the model file, which R reads too. R prints its tables with a common number of decimals per column, which `column` (from
+the section on intervals) gives; `table_text` writes a table as R prints a data frame:
+
+```rust
+fn table_text(row_names: &[String], columns: &[(&str, Vec<String>)]) -> String {
+    let mut text = format!("{:>9}", "");
+    for (name, _) in columns {
+        text += &format!(" {name:>9}");
+    }
+    for (i, row) in row_names.iter().enumerate() {
+        text += &format!("\n{row:>9}");
+        for (_, values) in columns {
+            text += &format!(" {:>9}", values[i]);
+        }
+    }
+    text
+}
+```
+
+## Causal effects
+
+A binary treatment $z$ whose effect grows with $x_2$, and a confounder $x_1$ that drives both the treatment and the response (500 rows drawn by R with
+`set.seed(1)`, in `data/causal.csv`). The model builds a forest for the outcome, with the treatment and an estimated propensity score as
+covariates, and one for the propensity score; the effects are differences of the outcome's posterior draws with the treatment set to 1 and to 0.
+Rows whose propensity score is far from those of the other group are flagged (the rule "sd"):
+
+```rust
+let causal_data = read_csv(&data.join("causal.csv"));
+let x = causal_data.without(&["z", "y"]).table()?;
+let wrapper = bartmachine::WrapperOptions::new();
+let causal = options.clone().seed(1).num_chains(4).fit_causal(&x, &causal_data.numbers("z"), &causal_data.numbers("y"), &wrapper)?;
+let summary = causal.summary()?;
+let estimates = summary["estimates"].to_matrix();
+let n = summary["num_units"].values[0];
+let treated = summary["num_treated"].values[0];
+println!("n = {n} ({treated} treated), propensity score as covariate: estimated");
+println!("overlap rule \"sd\" flags {} units", summary["num_flagged"].values[0]);
+let names = ["ATE", "ATT", "ATC"].map(String::from);
+let counts = vec![format!("{n}"), format!("{treated}"), format!("{}", n - treated)];
+println!(
+    "{}",
+    table_text(&names, &[
+        ("estimate", column(estimates.column(0), 4, true)),
+        ("sd", column(estimates.column(1), 4, true)),
+        ("lower_95", column(estimates.column(2), 4, true)),
+        ("upper_95", column(estimates.column(3), 4, true)),
+        ("n", counts.clone()),
+    ])
+);
+```
+```text
+n = 500 (263 treated), propensity score as covariate: estimated
+overlap rule "sd" flags 11 units
+           estimate        sd  lower_95  upper_95         n
+      ATE     1.303    0.1008     1.098     1.488       500
+      ATT     1.322    0.1081     1.110     1.526       263
+      ATC     1.282    0.1059     1.074     1.495       237
+```
+<!-- R: 2792 -->
+
+The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here
+the same table:
+
+```rust
+println!(
+    "{}",
+    table_text(&names, &[
+        ("estimate", column(estimates.column(0), 7, true)),
+        ("std.error", column(estimates.column(1), 7, true)),
+        ("conf.low", column(estimates.column(2), 7, true)),
+        ("conf.high", column(estimates.column(3), 7, true)),
+        ("n", counts),
+    ])
+);
+```
+```text
+           estimate std.error  conf.low conf.high         n
+      ATE  1.303219 0.1007546  1.098185  1.488302       500
+      ATT  1.321966 0.1080667  1.110485  1.526249       263
+      ATC  1.282416 0.1059407  1.073866  1.494561       237
+```
+<!-- R: 2825 -->
+
+[`WrapperModel::causal_effects`] gives the individual effects at new rows, and [`WrapperModel::fit_results`] those at the training rows (`cate_mean`,
+`cate_lower`, ...).
+
+## Survival times
+
+The survival times of 227 patients with advanced lung cancer, `lung` of the R package survival, which is under the LGPL, so it is downloaded like
+`Pima.te`; as in R, the rows with a missing value in the five columns used are left out, and the event is `status == 2`. The model is a discrete-time
+probit model on a grid of 20 times, with the time as a covariate:
+
+```rust
+fn lung(data: &Path) -> Frame {
+    let file = data.join("downloaded/lung.csv");
+    let url = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv";
+    if !file.exists() {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let fetched = std::process::Command::new("curl").args(["-sSfL", "-o"]).arg(&file).arg(url).status().unwrap();
+        assert!(fetched.success(), "could not download {url}");
+    }
+    let expected = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6";
+    let output = std::process::Command::new("sha256sum").arg(&file).output().unwrap();
+    let found = String::from_utf8(output.stdout).unwrap().split_whitespace().next().unwrap_or("").to_string();
+    assert!(found == expected, "{} (from {url}) has the SHA-256 {found}, not {expected}: these are not the data of R's vignette", file.display());
+    let all = read_csv(&file).without(&["rownames"]);
+    let used = all.without(&["inst", "ph.karno", "pat.karno", "meal.cal", "wt.loss"]);
+    let complete: Vec<usize> = (0..used.num_rows()).filter(|&i| !used.is_missing(i)).collect();
+    used.rows(&complete)
+}
+let lung_data = lung(&data);
+let x = lung_data.without(&["time", "status"]).table()?;
+let event: Vec<i32> = lung_data.numbers("status").iter().map(|&s| i32::from(s == 2.0)).collect();
+let surv = options.clone().seed(1).num_chains(4).fit_survival(&x, &lung_data.numbers("time"), &event, &wrapper.clone().num_time_points(20))?;
+let new = Table::new().numbers("age", vec![62.0, 62.0])?.numbers("sex", vec![1.0, 2.0])?.numbers("ph.ecog", vec![1.0, 1.0])?;
+let curves = surv.event_curves(&new, Some(365.0), 0.95)?;
+let times = &curves["times"].values;
+let k = times.len();
+let survival = &curves["survival_mean"].values; // a column per new row
+println!("{}", times[..6].iter().map(|t| format!("{t}")).collect::<Vec<_>>().join(" "));
+for i in 0..2 {
+    println!("[{},] {}", i + 1, column(&survival[i * k..i * k + 6], 3, false).join(" "));
+}
+```
+```text
+53 81 107 145 167 181
+[1,] 0.944 0.891 0.840 0.787 0.739 0.695
+[2,] 0.972 0.944 0.918 0.889 0.862 0.837
+```
+<!-- R: 2850 -->
+
+The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
+grid:
+
+```rust
+let median = |name: &str| curves[name].values.iter().map(|v| format!("{v}")).collect::<Vec<_>>();
+println!(
+    "{}",
+    table_text(&["1".into(), "2".into()], &[
+        ("estimate", median("median_estimate")),
+        ("lower", median("median_lower")),
+        ("upper", median("median_upper"))
+    ])
+);
+```
+```text
+           estimate     lower     upper
+        1       301       210       404
+        2       457       332       735
+```
+<!-- R: 2865 -->
+
+The restricted mean survival time up to 365 days, the expected days alive in the first year:
+
+```rust
+println!(
+    "{}",
+    table_text(&["1".into(), "2".into()], &[
+        ("estimate", column(&curves["rmst_mean"].values, 1, false)),
+        ("sd", column(&curves["rmst_sd"].values, 1, false)),
+        ("lower", column(&curves["rmst_lower"].values, 1, false)),
+        ("upper", column(&curves["rmst_upper"].values, 1, false))
+    ])
+);
+```
+```text
+           estimate        sd     lower     upper
+        1     262.1      16.0     232.2     295.0
+        2     306.0      13.2     275.2     328.4
+```
+<!-- R: 2873 -->
+
+The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the
+grid and over the whole grid (the last row):
+
+```rust
+let with_sex = |sex: f64| -> bartmachine::Result<Table<'static>> {
+    let n = lung_data.num_rows();
+    Table::new().numbers("age", lung_data.numbers("age"))?.numbers("sex", vec![sex; n])?.numbers("ph.ecog", lung_data.numbers("ph.ecog"))
+};
+let hr = surv.hazard_ratio(&with_sex(2.0)?, &with_sex(1.0)?, 1, 0.95)?;
+let last = |name: &str| r7(*hr[name].values.last().unwrap());
+println!("{} average {} {} {} {}", k + 1, last("mean"), last("median"), last("lower"), last("upper"));
+```
+```text
+21 average 0.674985 0.673993 0.4885931 0.8763253
+```
+<!-- R: 2892 -->
+
+Women die at about two thirds of the rate of men.
+
+## Competing risks
+
+With causes 1, ..., C of the event (and 0 for censoring), a forest per cause models the hazard of the cause given that no event has happened; the
+cumulative incidence of each cause follows. 400 subjects with two causes whose hazards grow with $x_1$ and $x_2$ (drawn by R with `set.seed(2)`):
+
+```rust
+let risks_data = read_csv(&data.join("competing_risks.csv"));
+let x = risks_data.without(&["time", "cause"]).table()?;
+let cause: Vec<i32> = risks_data.numbers("cause").iter().map(|&c| c as i32).collect();
+let risks = options.clone().seed(1).num_chains(4).fit_competing_risks(&x, &risks_data.numbers("time"), &cause, &wrapper.clone().num_time_points(15))?;
+let new = Table::new().numbers("x1", vec![0.9, 0.1])?.numbers("x2", vec![0.1, 0.9])?;
+let pred = risks.event_curves(&new, None, 0.95)?;
+let (times, k) = (&pred["times"].values, pred["times"].values.len());
+let incidence = &pred["incidence_mean"].values; // a column per new row, cause after cause
+for c in 0..2 {
+    println!(", , event_{}\n", c + 1);
+    println!("{}", column(&[times[4], times[9], times[14]], 7, true).join(" "));
+    for i in 0..2 {
+        let at = |t: usize| incidence[t + k * (c * 2 + i)];
+        println!("[{},] {}", i + 1, column(&[at(4), at(9), at(14)], 3, false).join(" "));
+    }
+    println!("");
+}
+```
+```text
+, , event_1
+
+0.6254741 1.6173695 12.7674382
+[1,] 0.332 0.642 0.825
+[2,] 0.112 0.209 0.278
+
+, , event_2
+
+0.6254741 1.6173695 12.7674382
+[1,] 0.063 0.112 0.164
+[2,] 0.266 0.544 0.714
+
+```
+<!-- R: 2914 -->
+
+## Recurrent events
+
+200 subjects followed for 20 to 60 days, with events whose daily probability grows with $x$ (drawn by R with `set.seed(3)`; the days of the events
+are in `data/recurrent_events.csv`). The model is a probit model of the intensity on the person-days, with the time, the number of earlier events
+and the time since the last as covariates; the expected numbers of events per subject follow:
+
+```rust
+let subjects = read_csv(&data.join("recurrent.csv"));
+let events = read_csv(&data.join("recurrent_events.csv"));
+let n = subjects.num_rows();
+let mut event_times = vec![Vec::new(); n];
+for (s, t) in events.numbers("subject").iter().zip(events.numbers("time")) {
+    event_times[*s as usize - 1].push(t);
+}
+let x = subjects.without(&["end_time"]).table()?;
+let end_time = subjects.numbers("end_time");
+let recurrent = options.clone().seed(1).num_chains(4).fit_recurrent(&x, &event_times, &end_time, &wrapper)?;
+let expected = recurrent.recurrent(&x, &event_times, &end_time, 0.95)?;
+let first = |name: &str| column(&expected[name].values[..3], 3, false);
+let observed: Vec<String> = event_times[..3].iter().map(|h| h.len().to_string()).collect();
+println!(
+    "{}",
+    table_text(&["1".into(), "2".into(), "3".into()], &[
+        ("x", column(&subjects.numbers("x")[..3], 3, false)),
+        ("end_time", end_time[..3].iter().map(|t| t.to_string()).collect()),
+        ("observed", observed),
+        ("estimate", first("expected_mean")),
+        ("sd", first("expected_sd")),
+        ("lower", first("expected_lower")),
+        ("upper", first("expected_upper"))
+    ])
+);
+```
+```text
+                  x  end_time  observed  estimate        sd     lower     upper
+        1     0.168        23         1     0.804     0.163     0.505     1.160
+        2     0.808        29         2     3.689     0.436     2.817     4.548
+        3     0.385        42         1     2.419     0.398     1.723     3.244
+```
+<!-- R: 2951 -->
+
+## Responses with many zeros
+
+A hurdle model: a probit forest for whether the response is positive, and a forest for the positive values, on the log scale by default. 500 rows
+whose response is 0 with a probability that falls with $x_1$ (drawn by R with `set.seed(4)`):
+
+```rust
+let hurdle_data = read_csv(&data.join("hurdle.csv"));
+let x = hurdle_data.without(&["y"]).table()?;
+let hurdle = options.clone().seed(1).num_chains(4).fit_hurdle(&x, &hurdle_data.numbers("y"), &wrapper)?;
+let p = hurdle.hurdle(&Table::new().numbers("x1", vec![0.1, 0.9])?.numbers("x2", vec![0.5, 0.5])?, 0.95, None, false)?;
+let names = ["mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"];
+let headers = ["y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"];
+let columns: Vec<(&str, Vec<String>)> = headers.iter().zip(names).map(|(h, n)| (*h, column(&p[n].values, 3, false))).collect();
+println!("{}", table_text(&["1".into(), "2".into()], &columns));
+```
+```text
+              y_hat  ci_lower  ci_upper  pi_lower  pi_upper prob_zero positive_mean
+        1     1.479     0.796     2.406         0     9.076     0.727     5.417
+        2     3.260     2.326     4.452         0     9.490     0.205     4.102
+```
+<!-- R: 2985 -->
+
+The probability of a zero falls from 0.73 to 0.21 between the two rows.
+
+## Prior weights, constraints and missing values
+
+The options of the forests apply to every forest of a model: missing values in the covariates, prior weights and interaction constraints, which may
+name the columns that the model adds (here `propensity_score` and `treatment`, numbered after the covariates). 500 rows with a constant effect of 1.5,
+of which a quarter miss $x_2$ (drawn by R with `set.seed(5)`); with the treatment in a group of its own, the effect cannot depend on the covariates:
+
+```rust
+let options_data = read_csv(&data.join("wrapper_options.csv"));
+let x = options_data.without(&["z", "y"]).table()?;
+let constrained = options
+    .clone()
+    .use_missing_data(true)
+    .interaction_constraints([&["x1", "x2", "propensity_score"][..], &["treatment"]])
+    .seed(1)
+    .num_chains(4)
+    .fit_causal(&x, &options_data.numbers("z"), &options_data.numbers("y"), &wrapper)?;
+let summary = constrained.summary()?;
+let estimates = summary["estimates"].to_matrix();
+let (n, treated) = (summary["num_units"].values[0], summary["num_treated"].values[0]);
+println!(
+    "{}",
+    table_text(&names_of_estimands(), &[
+        ("estimate", column(estimates.column(0), 7, true)),
+        ("sd", column(estimates.column(1), 7, true)),
+        ("lower", column(estimates.column(2), 7, true)),
+        ("upper", column(estimates.column(3), 7, true)),
+        ("n", vec![format!("{n}"), format!("{treated}"), format!("{}", n - treated)])
+    ])
+);
+fn names_of_estimands() -> Vec<String> {
+    ["1 ATE", "2 ATT", "3 ATC"].map(String::from).to_vec()
+}
+```
+```text
+           estimate        sd     lower     upper         n
+    1 ATE  1.496982 0.1062418  1.277775  1.709988       500
+    2 ATT  1.496982 0.1062418  1.277775  1.709988       247
+    3 ATC  1.496982 0.1062418  1.277775  1.709988       253
+```
+<!-- R: 3028 -->
+
+The individual effects are all the same:
+
+```rust
+let cate = &constrained.fit_results()?["cate_mean"].values;
+println!("{} {}", r7(cate.iter().copied().fold(f64::INFINITY, f64::min)), r7(cate.iter().copied().fold(f64::NEG_INFINITY, f64::max)));
+```
+```text
+1.496982 1.496982
+```
+<!-- R: 3046 -->
+
+# Discussion
+
+The crate brings the engine of the R package to Rust, with the same models, the same numbers and the same files. What R adds on top of the engine is
+mostly a few lines of Rust, as this page shows; what the crate does not have yet are the searches for hyperparameters, the cross-validated choice of a
+variable selection rule, the diagnostics of convergence beyond $\sigma^2$, the posterior weights of the sparse prior, the prior's estimate of
+$\sigma^2$, early stopping of the permutation tests, and the additions to the sampler of R's version 2.3.0 (a linear part and random intercepts,
+censored and ordinal responses, heteroskedastic BART, Bayesian causal forests).
+
+<!-- theory.md: appendix (copied by docs/fill_theory.py from bindings/vignette/theory.md: do not edit by hand) -->
+# Sampling to Modify Tree Structure
+
+This section provides details on the implementation of Equation (5) (steps 1, 3, ..., $2m-1$), the Metropolis-Hastings step for sampling new trees. Recall from Section *Posterior Distribution and Prediction* that trees can be altered via growing new child nodes from an existing terminal node, pruning two terminal nodes such that their parent becomes terminal, or changing the splitting rule in a node.
+
+Below is the Metropolis ratio (Gelman et al. 2004, 291) where the parameter sampled is the tree and the data are the responses unexplained by other trees denoted by $\boldsymbol{R}$. We denote the new, proposal tree with an asterisk and the original tree without the asterisk.
+
+$$\begin{aligned}
+\tag{9}
+r = \frac{\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)} \frac{\mathbb{P}\left(\mathcal{T}_{*}~|~\boldsymbol{R}, \sigma^2\right)}{\mathbb{P}\left(\mathcal{T}_{}~|~\boldsymbol{R}, \sigma^2\right)}.
+\end{aligned}$$
+
+We accept a draw from the posterior distribution of trees if a draw from a standard uniform distribution is less than the value of $r$. Immediately we note that it is difficult (if not impossible) to calculate the posterior probabilities for the trees themselves. Instead, we employ Bayes' rule,
+
+$$\begin{aligned}
+\mathbb{P}\left(\mathcal{T}_{}~|~\boldsymbol{R}, \sigma^2\right) = \frac{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{}, \sigma^2\right) \mathbb{P}\left(\mathcal{T}_{}~|~\sigma^2\right)}{\mathbb{P}\left(\boldsymbol{R}~|~\sigma^2\right)},
+\end{aligned}$$
+
+and plug the result into Equation (9) to obtain:
+
+$$\begin{aligned}
+r &=& \underbrace{\frac{\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)}}_{\text{transition ratio}} ~~~\times~~~ \underbrace{\frac{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{*}, \sigma^2\right)}{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{}, \sigma^2\right)}}_{\text{likelihood ratio}} ~~~\times \underbrace{\frac{\mathbb{P}\left(\mathcal{T}_{*}\right)}{\mathbb{P}\left(\mathcal{T}_{}\right)}}_{\text{tree structure ratio}}.
+\end{aligned}$$
+
+Note that the probability of the tree structure is independent of $\sigma^2$.
+
+The goal of this section is to explicitly calculate $r$ for all possible tree proposals --- GROW, PRUNE and CHANGE. For each proposal, the calculations are organized into separate sections detailing each of the three ratios --- transition, likelihood and tree structure. Note that our actual implementation uses the following expressions in log form for numerical accuracy.
+
+## Grow Proposal
+
+### Transition Ratio
+
+Transitioning from the original tree to a new tree involves growing two child nodes from a current terminal node:
+
+$$\begin{aligned}
+\tag{10}
+\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right) &=& \mathbb{P}\left(\text{GROW}\right) \mathbb{P}\left(\text{selecting $\eta$ to grow from}\right) \times \\ \nonumber
+&& \mathbb{P}\left(\text{selecting the $j$th attribute to split on}\right) \times \\ \nonumber
+&& \mathbb{P}\left(\text{selecting the $i$th value to split on}\right) \\ \nonumber
+&=& \mathbb{P}\left(\text{GROW}\right) \frac{1}{|\mathcal{G}(\mathcal{T}_{})|} \frac{1}{p_{\text{adj}}(\eta)} \frac{1}{n_{j\cdot\text{adj}}(\eta)}.
+\end{aligned}$$
+
+A terminal node is *growable* if it has at least two observations and some predictor has two or more distinct values among them; we write $g(\eta) = 1$ if $\eta$ is growable and $g(\eta) = 0$ otherwise, and $\mathcal{G}(\mathcal{T}_{})$ for the set of growable terminal nodes of $\mathcal{T}_{}$. We choose one of the $|\mathcal{G}(\mathcal{T}_{})|$ growable terminal nodes uniformly, which we denote the $\eta$th node, and then we pick an attribute and split point. $p_{\text{adj}}(\eta)$ denotes the number of predictors left available to split on. This can be less than $p$ if certain predictors do not have two or more unique values once the data reaches the $\eta$th node. For example, this regularly occurs if a dummy variable was split on in some node higher up in the lineage. $n_{j\cdot\text{adj}}(\eta)$ denotes the number of *unique* values left in the $p$th attribute after adjusting for parents' splits.
+
+Transitioning from the new tree back to the original tree involves pruning that node:
+
+$$\begin{aligned}
+\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right) = \mathbb{P}\left(\text{PRUNE}\right) \mathbb{P}\left(\text{selecting $\eta$ to prune from}\right) =  \mathbb{P}\left(\text{PRUNE}\right)\frac{1}{w_2^*},
+\end{aligned}$$
+
+where $w_2^*$ denotes the number of second generation internal nodes (nodes with two terminal child nodes) in the new tree. Thus, the full transition ratio is:
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)} = \frac{\mathbb{P}\left(\text{PRUNE}\right)}{\mathbb{P}\left(\text{GROW}\right)} \frac{|\mathcal{G}(\mathcal{T}_{})| ~ p_{\text{adj}}(\eta)~ n_{j\cdot\text{adj}}(\eta)}{w_2^*}.
+\end{aligned}$$
+
+Here $\mathbb{P}\left(\text{GROW}\right)$ is the probability of proposing a GROW step at $\mathcal{T}_{}$: a tree that is a single root node always proposes GROW, so $\mathbb{P}\left(\text{GROW}\right) = 1$ there, and otherwise it is the first element of `mhprobsteps`; $\mathbb{P}\left(\text{PRUNE}\right)$ is the second element. Note that when no terminal node is growable, the step is automatically rejected.
+
+### Likelihood Ratio
+
+To calculate the likelihood, the tree structure determines which responses fall into which of the $b$ terminal nodes. Thus,
+
+$$\begin{aligned}
+\mathbb{P}\left(R_1, \ldots, R_n~|~\mathcal{T}_{}, \sigma^2\right) = \prod_{\ell=1}^{b} \mathbb{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right),
+\end{aligned}$$
+
+where each term on the right hand side is the probability of responses in one of the $b$ terminal nodes, which are independent by assumption. The $R_\ell$'s denote the data in the $\ell$th terminal node and where $n_\ell$ denotes how many observations are in each terminal node and $n = \sum_{\ell=1}^b n_\ell$.
+
+We now find an analytic expression for the node likelihood term. Remember, if the mean in each terminal node, which we denote $\mu_\ell$, was known, then we would have $R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}\,|\, \mu_\ell \sigma^2~~{\buildrel \text{iid} \over \sim}~$ $\mathcal{N}\left(\mu_\ell,\,\sigma^2\right)$. BART requires $\mu_\ell$ to be integrated out, allowing the Gibbs sampler in Equation (5) to avoid dealing with jumping between continuous spaces of varying dimensions (Chipman, George, and McCulloch 2010, 275). Recall that one of the BART model assumptions is a prior on the average value of $\mu \sim \mathcal{N}\left(0,\,\sigma^2_\mu\right)$ and thus,
+
+$$\begin{aligned}
+\mathbb{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right) = \int_\mathbb{R}\mathbb{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\mu_\ell, \sigma^2\right) \mathbb{P}\left(\mu_\ell; \sigma^2_\mu\right) d\mu_\ell,
+\end{aligned}$$
+
+which can be shown via completion of the square or convolution to be
+
+$$\begin{aligned}
+\tag{11}
+\mathbb{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right) &=& \frac{1}{\left(2\pi\sigma^2\right)^{n_\ell / 2}} \sqrt{ \frac{\sigma^2}{\sigma^2+ n_\ell \sigma^2_\mu}}  \times \\ 
+&& \text{exp}\left(-\frac{1}{2\sigma^2} \left(\sum_{i=1}^{n_\ell} \left(R_{\ell_i} - \bar{R}_\ell\right)^2 - \frac{\bar{R}_\ell^2 n_\ell^2}{n_\ell + \frac{\sigma^2}{\sigma^2_\mu}}+ n_\ell \bar{R}_\ell^2\right)\right), \nonumber
+\end{aligned}$$
+
+where $\bar{R}_\ell$ denotes the mean response in the node and $R_{\ell_i}$ denotes the observations $i=1\ldots n_\ell$ in the node.
+
+Since the likelihoods are solely determined by the terminal nodes, the proposal tree differs from the original tree by only the selected node to be grown, denoted by $\ell$, which becomes two children after the GROW step denoted by $\ell_L$ and $\ell_R$. Hence, the likelihood ratio becomes:
+
+$$\begin{aligned}
+\tag{12}
+&& \frac{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{*}, \sigma^2\right)}{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{}, \sigma^2\right)} = \frac{\mathbb{P}\left(R_{\ell_{L,1}}, \ldots, R_{\ell_{L, n_{\ell,L}}}~|~\sigma^2\right) \mathbb{P}\left(R_{\ell_{R,1}}, \ldots, R_{R,\ell_{n_{\ell,R}}}~|~\sigma^2\right)}{\mathbb{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right)}.
+\end{aligned}$$
+
+Plugging Equation (11) into Equation (12) three times yields the ratio for the GROW step:
+
+$$\begin{aligned}
+ \sqrt{\frac{\sigma^2\left(\sigma^2+ n_\ell \sigma^2_\mu\right)}{\left(\sigma^2+ n_{\ell_L} \sigma^2_\mu\right)\left(\sigma^2+ n_{\ell_R} \sigma^2_\mu\right)}}~~\text{exp}\left(\frac{\sigma^2_\mu}{2\sigma^2} \left(\frac{\left(\sum_{i=1}^{n_{\ell_L}} R_{\ell_L, i}\right)^2}{\sigma^2+ n_{\ell_L}\sigma^2_\mu} + \frac{\left(\sum_{i=1}^{n_{\ell_R}} R_{\ell_R, i}\right)^2}{\sigma^2+ n_{\ell_R}\sigma^2_\mu} - \frac{\left(\sum_{i=1}^{n_{\ell}} R_{\ell, i}\right)^2}{\sigma^2+ n_\ell \sigma^2_\mu}\right)\right),
+\end{aligned}$$
+
+where $n_{\ell_L}$ and $n_{\ell_R}$ denote the number of data points in the newly grown left and right child nodes.
+
+### Tree Structure Ratio
+
+In Section *Priors and Likelihood* we discussed the prior on the tree structure (where the splits occur) as well as the tree rules. For the entire tree,
+
+$$\begin{aligned}
+\mathbb{P}\left(\mathcal{T}_{}\right) &=& \prod_{\eta \in H_{\text{terminals}}} \left(1 - \mathbb{P}_{\text{SPLIT}}\left(\eta\right)\right)^{g(\eta)}  \prod_{\eta \in H_{\text{internals}}} \mathbb{P}_{\text{SPLIT}}\left(\eta\right) \prod_{\eta \in H_{\text{internals}}} \mathbb{P}_{\text{RULE}}\left(\eta\right),
+\end{aligned}$$
+
+where $H_{\text{terminals}}$ denotes the set of terminal nodes and $H_{\text{internals}}$ denotes the internal nodes. A terminal node that is not growable cannot split, so it splits with probability zero and contributes the factor 1 (Chipman, George, and McCulloch 2010). This $\mathbb{P}\left(\mathcal{T}_{}\right)$ is the distribution of the trees grown by splitting each node with probability $\mathbb{P}_{\text{SPLIT}}\left(\eta\right)$ if it can be split.
+
+Recall that the probability of splitting on a given node $\eta$ is $\mathbb{P}_{\text{SPLIT}}\left(\eta\right) = \alpha / \left(1 + d_\eta\right)^{\beta}$. The probability is controlled by two hyperparameters, $\alpha$ and $\beta$, and $d_\eta$ is the depth (number of parent generations) of node $\eta$. When assigning a rule, recall that BART picks from all available attributes and then from all available unique split points. Using the notation from the transition ratio section, $\mathbb{P}_{\text{RULE}}\left(\eta\right) = 1 / p_{\text{adj}}(\eta)\times 1 / n_{j\cdot\text{adj}}(\eta)$.
+
+Once again, the original tree features a node $\eta$ that was selected to be grown. The proposal tree differs with two child nodes denoted $\eta_L$ and $\eta_R$. We can now form the ratio:
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\mathcal{T}_{*}\right)}{\mathbb{P}\left(\mathcal{T}_{}\right)} &=& \frac{\left(1 - \mathbb{P}_{\text{SPLIT}}\left(\eta_L\right)\right)^{g(\eta_L)} \left(1 - \mathbb{P}_{\text{SPLIT}}\left(\eta_R\right)\right)^{g(\eta_R)} \mathbb{P}_{\text{SPLIT}}\left(\eta\right) \mathbb{P}_{\text{RULE}}\left(\eta\right)}{\left(1 - \mathbb{P}_{\text{SPLIT}}\left(\eta\right)\right)}\\
+&=& \frac{\left(1 - \dfrac{\alpha}{\left(2 + d_{\eta}\right)^{\beta}}\right)^{g(\eta_L) + g(\eta_R)} \dfrac{\alpha}{\left(1 + d_{\eta}\right)^{\beta}} \dfrac{1}{p_{\text{adj}}(\eta)}\dfrac{1}{n_{j\cdot\text{adj}}(\eta)}}{1 -\frac{\alpha}{\left(1 + d_{\eta}\right)^{\beta}}},
+\end{aligned}$$
+
+using that the grown node $\eta$ is growable and that the depth of the grown nodes is the depth of the parent node incremented by one ($d_{\eta_L} = d_{\eta_R} = d_{\eta} + 1$). When both child nodes are growable, some algebra gives the closed form
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\mathcal{T}_{*}\right)}{\mathbb{P}\left(\mathcal{T}_{}\right)} &=& \alpha \frac{\left(1 - \frac{\alpha}{\left(2 + d_\eta\right)^{\beta}}\right)^2}{\left(\left(1+d_\eta\right)^{\beta} - \alpha\right) p_{\text{adj}}(\eta)n_{j\cdot\text{adj}}(\eta)}.
+\end{aligned}$$
+
+Versions before 1.4.5 used $b$, the number of all terminal nodes, in the transition ratio (and $b - 1$ in the prune step below), omitted $\mathbb{P}\left(\text{PRUNE}\right) / \mathbb{P}\left(\text{GROW}\right)$ (which matters at a single root node and when the two probabilities differ), and gave every terminal node the factor $1 - \mathbb{P}_{\text{SPLIT}}\left(\eta\right)$, also one that cannot be split, using the closed form above for every grow step. That sampler targeted a slightly different distribution over trees; the difference matters most when trees have terminal nodes that cannot be split, e.g., with one observation.
+
+## Prune Proposal
+
+A prune proposal is the "opposite" of a grow proposal. Prune selects a singly internal node (a node whose children are both terminal) and removes both of its children. Thus, each ratio will be approximately the inverse of the ratios found in the previous section concerning the grow proposal. Note also that prune steps are not considered in trees that consist of a single root node.
+
+### Transition Ratio
+
+We begin with transitioning from the original tree to the proposal tree:
+
+$$\begin{aligned}
+\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right) = \mathbb{P}\left(\text{PRUNE}\right) \mathbb{P}\left(\text{selecting $\eta$ to prune from}\right) =  \mathbb{P}\left(\text{PRUNE}\right)\frac{1}{w_2},
+\end{aligned}$$
+
+where $w_2$ denotes the number of singly internal parent nodes which have two terminal children (thus no grandchildren). To transition in the opposite direction, we are obligated to grow from node $\eta$. This is similar to Equation (10) with the growable terminal nodes of the pruned tree: those of the original tree less the child nodes of $\eta$ that are growable, plus $\eta$ itself, which is growable since it has a valid split rule, i.e., $|\mathcal{G}(\mathcal{T}_{*})| = |\mathcal{G}(\mathcal{T}_{})| - g(\eta_L) - g(\eta_R) + 1$:
+
+$$\begin{aligned}
+\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right) &=&  \mathbb{P}\left(\text{GROW}\right) \frac{1}{|\mathcal{G}(\mathcal{T}_{*})|} \frac{1}{p_{\text{adj}}(\eta^*)} \frac{1}{n_{j^*\cdot\text{adj}}(\eta^*)},
+\end{aligned}$$
+
+where $\mathbb{P}\left(\text{GROW}\right) = 1$ if the pruned tree $\mathcal{T}_{*}$ is a single root node. Thus, the transition ratio is:
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)} = \frac{\mathbb{P}\left(\text{GROW}\right)}{\mathbb{P}\left(\text{PRUNE}\right)} \frac{w_2 }{|\mathcal{G}(\mathcal{T}_{*})| p_{\text{adj}}(\eta^*)n_{j^*\cdot\text{adj}}(\eta^*)}.
+\end{aligned}$$
+
+### Likelihood Ratio
+
+This is simply the inverse of the likelihood ratio for the grow proposal:
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{*}, \sigma^2\right)}{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{}, \sigma^2\right)} &=&  \sqrt{\frac{\left(\sigma^2+ n_{\ell_L} \sigma^2_\mu\right)\left(\sigma^2+ n_{\ell_R} \sigma^2_\mu\right)}{\sigma^2\left(\sigma^2+ n_\ell \sigma^2_\mu\right)}} \times \\
+&& \text{exp}\left(\frac{\sigma^2_\mu}{2\sigma^2} \left(\frac{\left(\sum_{i=1}^{n_{\ell_{~}}} R_{\ell, i}\right)^2}{\sigma^2+ n_\ell \sigma^2_\mu} - \frac{\left(\sum_{i=1}^{n_{\ell_L}} R_{\ell_L, i}\right)^2}{\sigma^2+ n_{\ell_L}\sigma^2_\mu} - \frac{\left(\sum_{i=1}^{n_{\ell_R}} R_{\ell_R, i}\right)^2}{\sigma^2+ n_{\ell_R}\sigma^2_\mu}\right)\right). \\
+\end{aligned}$$
+
+### Tree Structure Ratio
+
+This is also simply the inverse of the tree structure ratio for the grow proposal, with $\eta_L$ and $\eta_R$ the child nodes that are pruned:
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\mathcal{T}_{*}\right)}{\mathbb{P}\left(\mathcal{T}_{}\right)}  &=& \frac{1 -\frac{\alpha}{\left(1 + d_{\eta}\right)^{\beta}}}{\left(1 - \dfrac{\alpha}{\left(2 + d_{\eta}\right)^{\beta}}\right)^{g(\eta_L) + g(\eta_R)} \dfrac{\alpha}{\left(1 + d_{\eta}\right)^{\beta}}} p_{\text{adj}}(\eta^*)n_{j^*\cdot\text{adj}}(\eta^*),
+\end{aligned}$$
+
+which is $\left(\left(1+d_\eta\right)^{\beta} - \alpha\right) p_{\text{adj}}(\eta^*)n_{j^*\cdot\text{adj}}(\eta^*)/ \alpha\left(1 - \alpha / \left(2 + d_\eta\right)^{\beta}\right)^2$ when both child nodes are growable.
+
+## Change Proposal
+
+A change proposal involves picking an internal node and changing its rule by picking both a new available predictor to split on and a new valid split value among values of the selected predictor. Although this could be implemented for use in any internal node in the tree, for simplicity we limit our implementation to singly internal nodes: those that have two terminal child nodes. (In **bartMachine** $\geq 2.0$, `changeanynode = TRUE` lifts this limit; see the end of this section.)
+
+### Transition Ratio
+
+The transition to a proposal tree is below:
+
+$$\begin{aligned}
+\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right) &=& \mathbb{P}\left(\text{CHANGE}\right) \mathbb{P}\left(\text{selecting node $\eta$ to change}\right) \times \\
+&& \mathbb{P}\left(\text{selecting the new attribute to split on}\right) \times \\
+&& \mathbb{P}\left(\text{selecting the new value to split on}\right).
+\end{aligned}$$
+
+When calculating the ratio, the first three terms are shared in both numerator and denominator. The probability of selecting the new value to split on will differ as different split features have different numbers of unique values available. Thus we are left with
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)} = \frac{n_{j^*\cdot\text{adj}}(\eta^*)}{n_{j\cdot\text{adj}}(\eta)},
+\end{aligned}$$
+
+where $n_{j^*\cdot\text{adj}}(\eta^*)$ is the number of split values available under the proposal tree's splitting rule and $n_{j\cdot\text{adj}}(\eta)$ is the number of split values available under the original tree's splitting rule.
+
+### Likelihood Ratio
+
+The proposal tree differs from the original tree only in the two child nodes of the selected change node. These two terminal nodes have the unexplained responses apportioned differently. Denote $R_{1\cdot}$ as the residuals of the first child node and $R_{2\cdot}$ as the unexplained responses in the second child node. Thus we begin with:
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{*}, \sigma^2\right)}{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{}, \sigma^2\right)} &=& \frac{\mathbb{P}\left(R_{1^*,1}, \ldots, R_{1^*, n_{1^*}}~|~\sigma^2\right)\mathbb{P}\left(R_{2^*,1}, \ldots, R_{2^*, n_{2^*}}~|~\sigma^2\right)}{\mathbb{P}\left(R_{1,1}, \ldots, R_{1, n_{1}}~|~\sigma^2\right)\mathbb{P}\left(R_{2,1}, \ldots, R_{2, n_{2}}~|~\sigma^2\right)},
+\end{aligned}$$
+
+where the responses denoted with an asterisk are the responses in the proposal tree's child nodes.
+
+Substituting Equation (11) four times and using some algebra, the following expression is obtained for the ratio:
+
+$$\begin{aligned}
+&& \sqrt{\frac{\left(\frac{\sigma^2}{\sigma^2_\mu} + n_1\right) \left(\frac{\sigma^2}{\sigma^2_\mu} + n_2\right)}{\left(\frac{\sigma^2}{\sigma^2_\mu} + n_1^*\right) \left(\frac{\sigma^2}{\sigma^2_\mu} + n_2^*\right)}} \times \\
+&&  \text{exp}\left(\frac{1}{2\sigma^2} \left(\frac{\left(\sum_{i=1}^{n_{1^*}} R_{1^*, i}\right)^2}{n_{1^*}+ \frac{\sigma^2}{\sigma^2_\mu}} + \frac{\left(\sum_{i=1}^{n_{2^*}} R_{2^*, i}\right)^2}{n_{2^*}+ \frac{\sigma^2}{\sigma^2_\mu}} - \frac{\left(\sum_{i=1}^{n_{1}} R_{1, i}\right)^2}{n_{1}+ \frac{\sigma^2}{\sigma^2_\mu}} - \frac{\left(\sum_{i=1}^{n_{2}} R_{2, i}\right)^2}{n_{2}+ \frac{\sigma^2}{\sigma^2_\mu}}\right)\right),
+\end{aligned}$$
+
+which simplifies to
+
+$$\begin{aligned}
+\text{exp}\left(\frac{1}{2\sigma^2} \left(\frac{\left(\sum_{i=1}^{n_{1^*}} R_{1^*, i}\right)^2 - \left(\sum_{i=1}^{n_{1^*}} R_{1, i}\right)^2}{n_{1}+ \frac{\sigma^2}{\sigma^2_\mu}} + \frac{\left(\sum_{i=1}^{n_{1^*}} R_{2^*, i}\right)^2 - \left(\sum_{i=1}^{n_{1^*}} R_{2, i}\right)^2}{n_{2}+ \frac{\sigma^2}{\sigma^2_\mu}}\right)\right),
+\end{aligned}$$
+
+if the number of responses in the children do not change in the proposal ($n_1 = n_1^*$ and $n_2 = n_2^*$).
+
+### Tree Structure Ratio
+
+The proposal tree has the same structure as the original tree. Thus we only need to take into account the changed node's children:
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\mathcal{T}_{*}\right)}{\mathbb{P}\left(\mathcal{T}_{}\right)} = \frac{\left(1 - \mathbb{P}_{\text{SPLIT}}\left(\eta_{1^*}\right)\right)^{g(\eta_{1^*})} \left(1 - \mathbb{P}_{\text{SPLIT}}\left(\eta_{2^*}\right)\right)^{g(\eta_{2^*})} \mathbb{P}_{\text{SPLIT}}\left(\eta_*\right) \mathbb{P}_{\text{RULE}}\left(\eta_*\right)}{\left(1 - \mathbb{P}_{\text{SPLIT}}\left(\eta_1\right)\right)^{g(\eta_1)} \left(1 - \mathbb{P}_{\text{SPLIT}}\left(\eta_2\right)\right)^{g(\eta_2)} \mathbb{P}_{\text{SPLIT}}\left(\eta\right) \mathbb{P}_{\text{RULE}}\left(\eta\right)}.
+\end{aligned}$$
+
+The probability of splits remains the same because the child nodes are at the same depths ($d_\eta + 1$). The probability of selecting the new value to split on will differ as different split features have different numbers of unique values available, and the new rule can change whether a child node is growable. We are left with
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\mathcal{T}_{*}\right)}{\mathbb{P}\left(\mathcal{T}_{}\right)} = \frac{n_{j\cdot\text{adj}}(\eta)}{n_{j^*\cdot\text{adj}}(\eta^*)} \left(1 - \frac{\alpha}{\left(2 + d_\eta\right)^{\beta}}\right)^{g(\eta_{1^*}) + g(\eta_{2^*}) - g(\eta_1) - g(\eta_2)}.
+\end{aligned}$$
+
+The first factor is the inverse of the transition ratio. Hence, for the change step, the Metropolis-Hastings ratio $r$ is the likelihood ratio times the second factor, which is 1 unless the change makes a child node growable or not growable (versions before 1.4.5 used the likelihood ratio alone).
+
+### Changing Any Internal Node
+
+With `changeanynode = TRUE` the node is picked among all internal nodes. Its new rule sends other observations to the two sides, so the split values that are available to the nodes below it change as well, and their rules must be carried over to their new observations. For the observations that a node had, every split value from its own up to just below the next larger value gives the same rule. We draw a value $u$ uniformly among the $g$ training values of the predictor in that stretch, and give the node the largest value of its new observations that is at most $u$. The reverse proposal with the same $u$ restores the old rule, because $u$ also lies in the corresponding stretch of the new one, which has $g^*$ training values. Each node carried over thus contributes the factor $g / g^*$ to the transition ratio. If one of them cannot be given a rule, the proposal is rejected. The likelihood and tree structure ratios are products over the whole subtree. On eight data sets this proposal made no difference with ten to 100 predictors; with 1,000 predictors and more change proposals (`mhprobsteps = c(0.15, 0.15, 0.7)`) it lowered the RMSE by about 4%. It takes up to a third more time.
+
+## References
+
+Albert, J H, and S Chib. 1993. "Bayesian Analysis of Binary and Polychotomous Response Data." *Journal of the American Statistical Association* 88 (422): 669--79. <https://doi.org/10.1080/01621459.1993.10476321>.
+
+Chipman, H A, E I George, and R E McCulloch. 2010. "BART: Bayesian Additive Regressive Trees." *The Annals of Applied Statistics* 4 (1): 266--98. <https://doi.org/10.1214/09-aoas285>.
+
+Gelman, A, J B Carlin, H S Stern, and D B Rubin. 2004. *Bayesian Data Analysis*. 2nd ed. Chapman & Hall / CRC.
+
+Geman, S, and D Geman. 1984. "Stochastic Relaxation, Gibbs Distributions, and the Bayesian Restoration of Images." *IEEE Transaction on Pattern Analysis and Machine Intelligence* 6: 721--41. <https://doi.org/10.1109/tpami.1984.4767596>.
+
+Hastie, T, and R Tibshirani. 2000. "Bayesian Backfitting." *Statistical Science* 15 (3): 196--213. <https://doi.org/10.1214/ss/1009212815>.
+
+Hastings, W K. 1970. "Monte Carlo Sampling Methods Using Markov Chains and Their Applications." *Biometrika* 57 (1): 97--109. <https://doi.org/10.2307/2334940>.
+
+Kindo, B P, H Wang, and E A Peña. 2016. "Multinomial Probit Bayesian Additive Regression Trees." *Stat* 5 (1): 119--31. <https://doi.org/10.1002/sta4.110>.
+
+Pratola, M T, H A Chipman, D Higdon, R E McCulloch, and W Rust. 2013. "Parallel Bayesian Additive Regression Trees." University of Chicago.
+
+[^1]: In the original formulation, Chipman, George, and McCulloch (2010) include an additional alteration called SWAP. Due to the complexity of the bookkeeping associated with this alteration, we do not implement it.
+<!-- end of theory.md -->

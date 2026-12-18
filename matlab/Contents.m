@@ -1,0 +1,50 @@
+% BARTMACHINE Bayesian additive regression trees (BART), for MATLAB and GNU Octave
+% Version 0.1.0 (engine of bartMachine 2.2.0)
+%
+% Building the MEX file, once
+%   make                          - compiles the engine (a C++17 compiler is needed)
+%
+% Models
+%   bartmachine.fit               - fits a model for regression or classification
+%   bartmachine.BartMachine       - a fitted model: predict, intervals, draws, what is in it, plots
+%   bartmachine.load              - a model from a file that any language's package wrote
+%   bartmachine.fromBytes         - a model from bytes
+%   bartmachine.defaultOptions    - the options of a model and their defaults
+%
+%   bartmachine.fitMulticlass     - a model of three or more classes (fit makes one when y has more than two)
+%   bartmachine.MulticlassModel   - its class: predict, predictClass, posterior, credibleIntervals, errors, fitResults
+%
+% The models built on the fits (help bartmachine.WrapperModel)
+%   bartmachine.fitCausal         - causal effects of a binary treatment
+%   bartmachine.fitSurvival       - discrete-time survival
+%   bartmachine.fitCompetingRisks - competing risks
+%   bartmachine.fitRecurrent      - recurrent events
+%   bartmachine.fitHurdle         - a two-part model of a response with zeros
+%   bartmachine.WrapperModel      - their class: predict, hazardRatio, estimates, summary, fitResults, toBytes, save
+%
+% Methods of a model (help bartmachine.BartMachine)
+%   predict, predictClass, posterior, credibleIntervals, predictionIntervals, partialDependence
+%   sigsqs, splitCounts, inclusionProportions, interactionCounts, convergence, treeDepths, treeNumNodes, samplerRecord
+%   toBytes, save, delete
+%   plotConvergenceDiagnostics, plotErrorAssumptions, plotYVsYhat, plotSigsqsHistogram, plotPartialDependence
+%
+% Many models
+%   bartmachine.crossValidate     - out-of-fold predictions over a grid of hyperparameters
+%   bartmachine.permutationTest   - tests whether columns matter
+%   bartmachine.selectVariables   - chooses the features that matter
+%   bartmachine.varImportance     - the share of the splits of each feature, over several models
+%   bartmachine.interactions      - how often pairs of features interact
+%   bartmachine.rmseByNumTrees    - the error by the number of trees
+%   bartmachine.plot              - draws the result of one of the five functions above
+%
+% Versions
+%   bartmachine.version           - of the toolbox
+%   bartmachine.engineVersion     - of the C++ engine
+%
+% The guide is doc/GettingStarted.m: addpath('doc'); publish('GettingStarted.m') in MATLAB, or run it. The counterpart of R's vignette is
+% doc/Vignette.m, published or run the same way from the folder doc. The tests are tests/runTests.m.
+%
+% To cite: Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical
+% Software, 70(4), 1-40. doi:10.18637/jss.v070.i04
+%
+% Copyright (c) 2014 Adam Kapelner and Justin Bleich, MIT license.

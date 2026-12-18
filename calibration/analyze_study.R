@@ -178,6 +178,10 @@ for (section in real_sections) {
   table_of(sub, c("brier", "brier_const", "brier_ranger", "log_loss", "log_loss_const", "log_loss_ranger", "ece"), by = c("setting", "n"))
 }
 
+# The models built on the fits (2.3.0): their section is written by calibration/study_wrappers.R
+wrappers_file <- file.path(dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1]))), "study_wrappers.R")
+if (file.exists(wrappers_file)) { source(wrappers_file); report_wrappers(d) }
+
 # Between-chain convergence of bartMachine's own fits (recorded by run_study.R's convergence_metrics())
 conv_metrics <- c("rhat_max", "rhat_sigsq", "rhat_leaves", "rhat_f_median", "share_f_rhat_over_1.01",
   "ess_bulk_sigsq", "ess_bulk_leaves", "ess_bulk_f_median", "geweke_sigsq", "geweke_leaves", "geweke_f_median",
@@ -252,6 +256,38 @@ if (nrow(mh)) {
   table_of(mh, c(mh_metrics[3], mh_dummies_metrics[3], mh_metrics[4], mh_dummies_metrics[4]), by = c("setting", "n"))
 }
 
+# bartMachine's model sizes on the real data (run_study.R bartmachine_sizes(), competitors.R model_sizes()): per
+# collection, the median and the largest over datasets of each dataset's mean over folds; then per dataset
+size_metrics <- c("model_mb_bartmachine", "model_file_mb_bartmachine", "export_mb_bartmachine", "engine_file_mb_bartmachine")
+sz <- d[d$metric %in% size_metrics & startsWith(d$component, "bench-") & !endsWith(d$component, "-cv"), ]
+if (nrow(sz)) {
+  emit("## bartMachine's model size on real data")
+  emit("")
+  emit("Each fit of the 10-fold cross-validation, in MB: `model_mb` is the model object serialized uncompressed, as R",
+    " holds it (it keeps the training data); `model_file_mb` the file `saveRDS()` writes with its default compression,",
+    " which reads back into a model that predicts exactly as the original; `export_mb` the file of",
+    " `bart_machine_export()`, the portable model without the training data; `engine_file_mb` (2.3.0 on) the file of",
+    " `bart_machine_save()`, the engine's own model file. Per collection: median and largest over",
+    " datasets of each dataset's mean over folds.")
+  emit("")
+  per <- aggregate(value ~ component + setting + n + metric, data = sz[is.finite(sz$value), ], FUN = mean)
+  per$collection <- NA_character_
+  for (section in real_sections) per$collection[section$match(per$component)] <- section$title
+  shown <- size_metrics[size_metrics %in% sz$metric]
+  emit("| collection | datasets | ", paste(paste0(rep(sub("_bartmachine$", "", shown), each = 2),
+    rep(c(" median", " max"), length(shown))), collapse = " | "), " |")
+  emit("|---|---|", strrep("---|", 2 * length(shown)))
+  for (section in real_sections) {
+    x <- per[per$collection %in% section$title, ]
+    if (!nrow(x)) next
+    cells <- unlist(lapply(shown, function(m) { v <- x$value[x$metric == m]
+      if (length(v)) c(fmt(median(v), 1), fmt(max(v), 1)) else c("", "") }))
+    emit("| ", section$title, " | ", length(unique(x$setting)), " | ", paste(cells, collapse = " | "), " |")
+  }
+  emit("")
+  table_of(sz, size_metrics, by = c("setting", "n"))
+}
+
 # ---- other BART packages (competitors.R): reported only, never gated ----
 # Competitor metrics are <metric>_<pkg>; secs_<pkg> marks every package that ran, secs_bartmachine is bartMachine's own
 comp_keys <- setdiff(sub("^secs_", "", unique(d$metric[startsWith(d$metric, "secs_")])), "bartmachine")
@@ -293,13 +329,16 @@ comp_table <- function(sub, metric, bm_metric = NULL, by = c("component", "n"), 
   emit("")
 }
 
-# The resource and efficiency tables of one simulation setting (competitors.R meter_start / model_size_mb, and
+# The resource and efficiency tables of one simulation setting (competitors.R meter_start / model_sizes, and
 # derive_efficiency above); a table is left out when no package has that quantity (e.g. reports of older runs)
 resource_metrics_shown <- list(
   list(m = "cpu", t = "CPU seconds per fit (all threads)", digits = 1),
   list(m = "mem", t = "peak memory per fit (MB)", digits = 0),
   list(m = "mem_r", t = "of which R's heap (MB)", digits = 0),
   list(m = "model_mb", t = "saved model size (MB, without stored fitted-value draws)", digits = 1),
+  list(m = "model_file_mb", t = "saved model file (MB, each package's documented way with its default compression: saveRDS(), gzip; stochtree's JSON file)", digits = 1),
+  list(m = "export_mb", t = "bart_machine_export() file (MB, without the training data)", digits = 1),
+  list(m = "engine_file_mb", t = "bart_machine_save() file (MB, the engine's model file)", digits = 1),
   list(m = "ess_per_sec", t = "effective samples of f(x) per second", digits = 3),
   list(m = "ess_per_cpu_sec", t = "effective samples of f(x) per CPU second", digits = 3))
 resource_tables <- function(s, st) {
@@ -445,6 +484,11 @@ if (length(comp_keys)) {
       comp_collection(cls, list(label = "Brier ratio bartMachine / package", metric = "brier", bm = "brier"))
       comp_table(cls, "brier", "brier", by = "setting", digits = 4)
     }
+    if (any(sub$metric %in% paste0("model_file_mb_", c("bartmachine", comp_keys)))) {
+      emit("Saved model file (MB, each package's documented way with its default compression; stochtree's JSON file):")
+      emit("")
+      comp_table(sub, "model_file_mb", "model_file_mb_bartmachine", by = "setting", digits = 1)
+    }
   }
   if (any(d$metric %in% c(conv_comp_metrics, outer(conv_comp_metrics, comp_keys, paste, sep = "_")))) {
     emit("### Convergence across chains, every package")
@@ -550,6 +594,54 @@ if (nrow(errors)) {
       if (is_downloaded(errors$component[i])) " (downloaded collection; reported only)" else " **fails the run**")
   }
   emit("")
+}
+
+# ---- the additions to the sampler and second forests of 2.3.0 (study_sampler.R): every metric by setting and n, mean (se) over the replicates ----
+sampler_components <- c("sim-linear-part", "sim-grouped", "sim-aft", "sim-ordinal", "sim-heteroskedastic-forest", "sim-bcf", "bench-forestfires-hetero")
+sampler_rows <- d[d$component %in% sampler_components & !startsWith(d$metric, "error"), ]
+if (nrow(sampler_rows)) {
+  emit("## Additions to the sampler and second forests (2.3.0)")
+  emit("")
+  emit("Metrics carry the fit as a suffix (bartmachine: with the addition; bartmachine_plain: without; others: the R package of that name). ",
+    "Coverage is of 95% intervals against the simulation's truth.")
+  for (comp in intersect(sampler_components, unique(sampler_rows$component))) {
+    sub <- sampler_rows[sampler_rows$component == comp, ]
+    emit("")
+    emit("### ", comp)
+    emit("")
+    emit("| setting | n | metric | mean | se | reps |")
+    emit("|---|---|---|---|---|---|")
+    keys <- unique(sub[, c("setting", "n", "metric")])
+    keys <- keys[order(keys$setting, keys$n, keys$metric), ]
+    for (i in seq_len(nrow(keys))) {
+      v <- merge(sub, keys[i, ])$value
+      v <- v[is.finite(v)]
+      emit("| ", keys$setting[i], " | ", keys$n[i], " | ", keys$metric[i], " | ", fmt(mean(v)), " | ",
+        fmt(if (length(v) > 1) sd(v) / sqrt(length(v)) else NA), " | ", length(v), " |")
+    }
+  }
+  emit("")
+}
+
+# Multiclass classification (calibration/study_multiclass.R): one table per metric, a column per method
+multiclass <- d[d$component %in% c("sim-multiclass", "bench-multiclass", "bench-multiclass-letters") & is.finite(d$value), ]
+if (nrow(multiclass)) {
+  emit("## Multiclass classification (reported only, never gated)")
+  emit("")
+  emit("Methods: bartMachine `sequential` (seq), `probit_independent` (mnpi) and `probit` (mnp), BART's `mbart` and `mbart2`, ranger,",
+    " and mpbart if installed. Simulations have known class probabilities (`mae_p_*`, `cov_ci_p_*` of the 95% credible intervals);",
+    " real data are cross-validated. `order_mad_seq` / `ref_mad_mnp`: mean absolute change of the probabilities when the class order",
+    " is reversed / the reference class is the first instead of the last.")
+  emit("")
+  tags <- c("seq", "mnpi", "mnp", "mbart", "mbart2", "ranger", "mpbart")
+  for (what in c("brier", "log_loss", "accuracy", "mae_p", "cov_ci_p", "width_ci_p", "ess_p", "secs")) {
+    ms <- paste0(what, "_", tags)
+    if (!any(ms %in% multiclass$metric)) next
+    emit("### ", what)
+    emit("")
+    table_of(multiclass, ms, by = c("component", "setting"))
+  }
+  table_of(multiclass, c("order_mad_seq", "ref_mad_mnp"), by = c("component", "setting"))
 }
 
 # ---- gate ----

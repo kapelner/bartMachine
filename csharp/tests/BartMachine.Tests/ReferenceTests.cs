@@ -1,0 +1,97 @@
+using System.Globalization;
+
+namespace BartMachine.Tests;
+
+/// <summary>The same numbers, to the last bit, as every other language has. Assert.Equal on doubles is exact.</summary>
+public class ReferenceTests
+{
+    private static void Check(Reference r, BartModel model, int numThreads)
+    {
+        Assert.Equal(r.Column("predictions.csv", "mean"), model.Predict(r.Data, numThreads));
+        Intervals credible = model.CredibleIntervals(r.Data, 0.95, numThreads);
+        Assert.Equal(r.Column("predictions.csv", "credible_lower"), credible.Lower);
+        Assert.Equal(r.Column("predictions.csv", "credible_upper"), credible.Upper);
+        double[,] draws = model.Posterior(r.Data, numThreads);
+        Assert.Equal(r.Column("posterior_row1.csv", "draw"), Enumerable.Range(0, 100).Select(g => draws[0, g]));
+        Assert.Equal(r.Response.Labels != null, model.IsClassification);
+        if (!model.IsClassification)
+        {
+            Intervals future = model.PredictionIntervals(r.Data, 0.95, 0, numThreads);
+            Assert.Equal(r.Column("predictions.csv", "prediction_lower"), future.Lower);
+            Assert.Equal(r.Column("predictions.csv", "prediction_upper"), future.Upper);
+            Assert.Equal(r.Column("sigsqs.csv", "sigsq"), model.Sigsqs());
+        }
+        string[] features = r.Header("split_counts.csv");
+        Assert.Equal(features, model.FeatureNames);
+        Dictionary<string, string[]> expected = r.Csv("split_counts.csv");
+        int[,] counts = model.SplitCounts();
+        Assert.Equal(100, counts.GetLength(0));
+        for (int j = 0; j < features.Length; j++)
+        {
+            Assert.Equal(expected[features[j]].Select(v => int.Parse(v, CultureInfo.InvariantCulture)), Enumerable.Range(0, 100).Select(g => counts[g, j]));
+        }
+    }
+
+    [Theory]
+    [InlineData("regression", 1)]
+    [InlineData("regression", 4)]
+    [InlineData("classification", 1)]
+    [InlineData("classification", 4)]
+    public void AFitIsTheReference(string name, int numThreads)
+    {
+        var r = new Reference(name);
+        using BartModel model = r.Fit(numThreads);
+        Check(r, model, numThreads);
+        byte[] expected = File.ReadAllBytes(Path.Combine(r.Folder, "model.bart"));
+        Assert.Equal(expected, model.ToBytes());
+        string sum = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(model.ToBytes()));
+        Assert.Contains($"{sum}  {name}/model.bart", File.ReadAllText(Path.Combine(Reference.Root(), "SHA256SUMS")));
+        string file = Path.Combine(Path.GetTempPath(), $"mod\u00e8le-{Guid.NewGuid()}.bart");
+        try
+        {
+            model.Save(file);
+            Assert.Equal(expected, File.ReadAllBytes(file));
+            byte[] version1 = File.ReadAllBytes(Path.Combine(r.Folder, "model_v1.bart"));
+            Assert.Equal(version1, model.ToBytes(1));
+            Assert.Equal(expected, model.ToBytes(2));
+            model.Save(file, 1);
+            Assert.Equal(version1, File.ReadAllBytes(file));
+            Assert.Throws<ArgumentException>(() => model.ToBytes(3));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Theory]
+    [InlineData("regression")]
+    [InlineData("classification")]
+    public void TheFileOfTheReferenceGivesTheSame(string name)
+    {
+        var r = new Reference(name);
+        using BartModel model = BartModel.Load(Path.Combine(r.Folder, "model.bart"));
+        Check(r, model, 1);
+        Check(r, model, 4);
+        Assert.Equal(["x1", "x2", "group"], model.TrainingColumns.Select(c => c.Name));
+        Assert.Equal(["blue", "green", "red"], model.TrainingColumns[2].Levels);
+        Assert.False(model.TrainingColumns[0].IsFactor);
+        Assert.True(model.TrainingColumns[2].IsFactor);
+    }
+
+    [Theory]
+    [InlineData("regression")]
+    [InlineData("classification")]
+    public void TheFileOfVersion1GivesTheSame(string name)
+    {
+        var r = new Reference(name);
+        string file = Path.Combine(r.Folder, "model_v1.bart");
+        Assert.Equal(name, Bart.KindName(Bart.KindOf(File.ReadAllBytes(file))));
+        using ISavedModel saved = Bart.Load(file);
+        BartModel model = Assert.IsType<BartModel>(saved);
+        Assert.Equal(name == "regression" ? ModelKind.Regression : ModelKind.Classification, model.Kind);
+        Check(r, model, 1);
+        Check(r, model, 4);
+        Assert.Equal(File.ReadAllBytes(Path.Combine(r.Folder, "model.bart")), model.ToBytes());
+    }
+}

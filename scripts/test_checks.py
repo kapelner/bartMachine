@@ -50,5 +50,36 @@ for check, cases in VIOLATIONS.items():
             if not line.startswith("#") and run(check, copy).returncode:
                 failures += 1
                 print(f"{check} complains about a comment in {name}: {line}")
+# check_thread_determinism.py: bart_core.h must keep the pragmas against contraction, and configure must not turn it on
+for target, edit, label in (("src/bart_core.h", lambda t: t.replace('#pragma GCC optimize("fp-contract=off")', ""), "bart_core.h without the GCC pragma"),
+                            ("src/bart_core.h", lambda t: t.replace("#pragma clang fp contract(off)", ""), "bart_core.h without the clang pragma"),
+                            ("configure", lambda t: t + '\npkg_cxxflags="$pkg_cxxflags -ffp-contract=fast"\n', "configure with -ffp-contract=fast")):
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = os.path.join(tmp, "pkg", "src")
+        shutil.copytree(source, copy, ignore=shutil.ignore_patterns("*.o", "*.so"))
+        shutil.copy(os.path.join(source, "..", "configure"), os.path.join(tmp, "pkg"))
+        path = os.path.join(tmp, "pkg", target)
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(edit(text))
+        result = run("check_thread_determinism.py", copy)
+        if result.returncode == 0:
+            failures += 1
+            print(f"check_thread_determinism.py misses {label}")
+# check_r_reductions.py: a mean in R's result path is found, the same line with the marker is not
+r_source = os.path.join(HERE, "..", "bartMachine", "R")
+for line, should_fail in (("out$average = colMeans(draws)", True), ("out$average = colMeans(draws) #same bits: printed only", False),
+                          ("# colMeans(draws) in a comment", False)):
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = os.path.join(tmp, "R")
+        shutil.copytree(r_source, copy)
+        with open(os.path.join(copy, "bart_package_survival.R"), "a", encoding="utf-8") as f:
+            f.write("\n" + line + "\n")
+        result = subprocess.run([sys.executable, os.path.join(HERE, "check_r_reductions.py")], env={**os.environ, "BARTMACHINE_R": copy},
+                                capture_output=True, text=True)
+        if (result.returncode != 0) != should_fail:
+            failures += 1
+            print(f"check_r_reductions.py is wrong about: {line}")
 print("test_checks:", "FAILED" if failures else "ok")
 sys.exit(1 if failures else 0)

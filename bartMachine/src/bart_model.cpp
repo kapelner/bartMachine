@@ -1,6 +1,7 @@
 #include "bart_core.h"
 #include "bart_model.h"
 
+#include "bart_augment.h"
 #include "bart_kernels.h"
 #include "bart_least_squares.h"
 #include "bart_math.h"
@@ -42,6 +43,11 @@ class Model {
     if (in_sample_) {
       chain->accumulate_in_sample();
     }
+    if (spec_.augmentation && spec_.augmentation->any()) {
+      // the second forest has streams of its own, after those of the chains
+      chain->set_extension(make_extension(spec_.augmentation, spec_.settings, x_, y_, spec_.num_iterations(), spec_.num_kept(c),
+                                          Rng(spec_.seed, spec_.num_chains + c)));
+    }
     return chain;
   }
 
@@ -56,16 +62,21 @@ class Model {
     r.mh_record = chain.mh_record();
     r.in_sample_hi = chain.in_sample_sum_hi();
     r.in_sample_lo = chain.in_sample_sum_lo();
+    if (chain.extension() != nullptr) {
+      r.augmentation_draws = chain.extension()->kept_draws();
+      if (ForestArrays* second = chain.extension()->second_forest()) {
+        r.second_forest = std::move(*second);
+      }
+    }
   }
 
   // Pools the chains, in their order
   ModelResult finish() {
     ModelResult out;
     out.scale = y_->scale;
-    std::size_t num_nodes = 0, num_leaves = 0;
+    std::size_t num_nodes = 0;
     for (const ChainResult& r : results_) {
       num_nodes += r.forest.split_attribute.size();
-      num_leaves += r.forest.leaf_y_avg.size();
     }
     if (num_nodes > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
       throw std::runtime_error("the trees of this model have too many nodes: keep fewer samples or use fewer trees");
@@ -76,7 +87,6 @@ class Model {
     f.value.reserve(num_nodes);
     f.left_child.reserve(num_nodes);
     f.missing_right.reserve(num_nodes);
-    f.leaf_y_avg.reserve(num_leaves);
     std::vector<double> hi(in_sample_ ? x_->n() : 0, 0.0), lo(hi);
     for (int c = 0; c < spec_.num_chains; c++) {
       ChainResult& r = results_[c];
@@ -88,7 +98,7 @@ class Model {
       append(f.value, r.forest.value);
       append(f.left_child, r.forest.left_child);
       append(f.missing_right, r.forest.missing_right);
-      append(f.leaf_y_avg, r.forest.leaf_y_avg);
+      append(f.leaf_y_avg, r.forest.leaf_y_avg);  // empty unless Settings::keep_leaf_y_avg
       r.forest = ForestArrays();
       for (double s : r.sigsqs) {
         out.sigsqs.push_back(y_->sigsq_to_response(s));
@@ -103,6 +113,20 @@ class Model {
         out.split_probs[j] += r.split_prob_sums[j] / spec_.num_samples;
       }
       append(out.num_leaves, r.num_leaves);
+      append(out.augmentation_draws, r.augmentation_draws);
+      if (r.second_forest.tree_start.size() > 1) {
+        ForestArrays& g = out.second_forest;
+        const int second_shift = static_cast<int>(g.split_attribute.size());
+        for (std::size_t k = 1; k < r.second_forest.tree_start.size(); k++) {
+          g.tree_start.push_back(r.second_forest.tree_start[k] + second_shift);
+        }
+        append(g.split_attribute, r.second_forest.split_attribute);
+        append(g.value, r.second_forest.value);
+        append(g.left_child, r.second_forest.left_child);
+        append(g.missing_right, r.second_forest.missing_right);
+        append(g.leaf_y_avg, r.second_forest.leaf_y_avg);
+        r.second_forest = ForestArrays();
+      }
       append(out.mh_record, r.mh_record);
       for (std::size_t i = 0; i < hi.size(); i++) {
         const double s = hi[i] + r.in_sample_hi[i];
@@ -124,6 +148,8 @@ class Model {
     std::vector<int> num_leaves;
     std::vector<unsigned char> mh_record;
     std::vector<double> in_sample_hi, in_sample_lo;
+    std::vector<double> augmentation_draws;
+    ForestArrays second_forest;
   };
   template <class T>
   static void append(std::vector<T>& to, const std::vector<T>& from) {

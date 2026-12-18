@@ -1,0 +1,98 @@
+# What was tested
+
+Last run: 2026-12-18, on one machine: Ubuntu 26.04 under WSL2, x86-64. **Nothing here was run on an Apple platform**: no macOS, iOS, Xcode.
+
+| | Version |
+|---|---|
+| Engine | bartMachine 2.2.0, from the working tree of that day |
+| Swift | 6.1.3 (`swift-6.1.3-RELEASE`, x86_64-pc-linux-gnu); the package says tools version 5.9 and compiles in the Swift 5 language mode |
+| Tests | XCTest of that toolchain |
+
+## Run, and passed
+
+- **With the machine's library** (`libbart.so` built with g++ 15.2.0, CMake and OpenMP from the working tree of 2026-12-18 after the model-file
+  merge, the multiclass models and the change of the defaults, with the regenerated reference files; `swift test -Xlinker -L<its directory>`
+  with `LD_LIBRARY_PATH` set to it): **39 tests, 0 failures**. The build has no warnings.
+  - `WrapperTests` (5 test functions): the five models of `bindings/reference/wrappers` fitted with 1 and with 4 threads, with a progress
+    function: the bytes of `<kind>.bart`, the results of fitting; each file loaded with `Bart.load(contentsOf:)` and every number of
+    `<kind>_predictions.txt` compared with `==` (`inf` read as infinity), with 1 and 4 threads; summary, columns, features, roles; refusals (a
+    function of another kind, a missing column, a missing value without `useMissingData`, bad options, event codes as R checks them, a file of
+    another kind, a cut file, a progress function that stops a fit); every option of `WrapperOptions` changes the model (also added weights and
+    interaction groups that name the added `treatment` column); the hurdle model's draws with a seed the same with 1 and 4 threads; the
+    version-1 files: `serialized(version: 1)` gives `model_v1.bart`, which loads and predicts the reference's numbers.
+  - `MulticlassTests` (4): the three models of `bindings/reference/multiclass` fitted with 1 and 4 threads (the bytes, and the results of
+    fitting and `MulticlassModel.errors` equal to the file), loaded (probabilities, their draws and credible intervals equal to the file with 1
+    and 4 threads, labels, class order, reference class, covariances of the probit), `Bart.fit` of three classes giving the probit_independent
+    file, refusals.
+- **With the engine compiled by the package** (its sources copied to `Sources/CBartEngine`; clang of the Swift toolchain, debug build, no
+  OpenMP): run before the models built on the fits were added, **28 tests, 0 failures**; not run again since.
+  - `ReferenceTests` (2 test functions, 8 comparisons): both reference models of `bindings/reference` fitted with 1 and with 4 threads;
+    predictions, credible and prediction intervals, the posterior draws of the first row, sigma^2 and the split counts compared with `==`; the
+    model's bytes equal to `model.bart`; `model.bart` loaded and compared the same way.
+  - `BartModelTests` (22): every option changes the model, interaction constraints, cross-validation, the permutation test, variable
+    selection, partial dependence against predictions computed by hand, columns matched by name, missing and unseen levels, class labels,
+    levels sorted by bytes, wrong arguments, damaged files, progress functions (also one that calls the engine), a `StopFlag` raised from
+    another thread, **cancelling the task of `fitAsync`**, a model used by eight tasks at once, and that models are freed (about 5 GB of them,
+    with the process staying under 3 GB).
+  - `PlotsTests` (5): every plot as PNG (signature and size), pixels and JSON; the record of the sampler; tree shapes; the Shapiro-Wilk test
+    against the value of R's `shapiro.test()`.
+- `python3 Scripts/run_guide.py --check` (with the machine's library, after the change of the defaults): the 21 code blocks of the guide ran, and the outputs in the guide are
+  what they printed.
+- `docc convert` was not run again after the models built on the fits were added. Earlier: `docc convert Sources/BartMachine/BartMachine.docc --additional-symbol-graph-dir <symbol graph of the module> --warnings-as-errors`: no
+  warnings; every symbol link of the catalog and of the comments resolves. The HTML site was not made: docc could not copy its template in the
+  sandbox of this machine, so it ran with an empty one.
+- `swift package dump-package`: valid, which the Swift Package Index requires.
+
+## The vignette
+
+**The round of the 2.3.0 defaults (2026-12-18, the latest).** The DocC article `Vignette.md` was run again by `python3 Scripts/run_vignette.py` with the engine of the tree of that time
+(the 2.3.0 defaults, multiclass, the models built on the fits), against `bindings/vignette/r_outputs.txt` of R with the same defaults (177
+blocks). Added: the section "Models Built on the Fits" (causal effects, the estimates as a table, survival on `lung` with curves, median, RMST to
+365 and the hazard ratio, competing risks, recurrent events, the hurdle model, and prior weights, constraints naming the added columns and missing
+values), one sentence for each of R's sampler additions that the package lacks, and one for R's multiclass example (`iris` is not among the
+vignette's data). Changed with R's vignette: the informed-prior fits fix the weights (`sparse` off), the classification grid is `k = 2` with 50 and
+200 trees, the example of `prob_rule_class = 0.7` is a default model; the markers of R's blocks follow the new line numbers of the `.Rnw`; the prose
+quotes the new numbers.
+
+- **Ran:** all 64 code blocks; `--check` then ran them again: the outputs in the vignette are the program's.
+- **Equal to R:** 43 blocks are marked with a block of R's vignette (33 before, and 11 in the new section, less the saved-model example, whose
+  model R now builds on the data of its section on Bayesian causal forests, which is left out). Every number they print is R's, to R's printed
+  digits, **when `r_outputs.txt` is read without its 88 empty repeated headers** (lines 706 to 794 of the file, `##### line N (0.1 s)` with nothing
+  after them, which in the shared comparison replace 23 of the blocks before them by empty ones): checked with a copy of the comparison that keeps
+  the first block of each line. The runner's own comparison therefore exits with an error for those 23 blocks ("is not among R's numbers ...", with
+  an empty list) until the file is regenerated without them.
+- `docs/theory.md`: its text after the script's header is `bindings/vignette/theory.md` byte for byte (the `--check` compares it).
+
+**Earlier runs.** The DocC article `Vignette.md` is the counterpart of R's vignette, run by `python3 Scripts/run_vignette.py` on 2026-12-18 with the engine built from the working tree at 02:16 that day
+(`libbart.so` through `BARTMACHINE_LIBRARY`; later changes of `bindings/cpp/bart.cpp` by other sessions are not in it), on one thread (the shared
+compute slot gave one):
+
+- **Ran:** all 53 code blocks, in 6 minutes 19 seconds (debug build of the program, the machine's optimized engine) on one thread; the figures in the catalog's `Resources/` are theirs.
+- **Equal to R:** `--compare` compared the 33 blocks marked with a line of R's vignette with the complete `bindings/vignette/r_outputs.txt`
+  (76 blocks): every number they print is R's, to R's printed digits. Compared by eye, not by the script (they print names, not numbers): the
+  three variable selections (R's lines 1627, 1636, 1642), the nine new predictors with missing data, the class labels `Yes No`, and the equal
+  predictions with 4 and 1 threads.
+- **Not R's numbers, and the text says why:** the RMSE by number of trees (R's vignette goes to 5,000 trees with 200 replicates, about an hour on
+  ten cores; here R's defaults: up to 200 trees, 4 replicates; a figure only), and the inclusion proportions counted by trees (R's first model is
+  the model itself, whose counts by trees the C interface does not give; the other four models are R's).
+- **Left out, as the package lacks them:** `linearity_test` (no linear model), the diagnostics of `bart_machine_convergence_diagnostics` beyond
+  those of sigma^2, `var_selection_by_permute_cv`, `bartMachineArr`, the posterior split probabilities of the sparse prior, R's estimate of
+  sigma^2 by least squares and its t-test of zero-mean residuals.
+- **No stored outputs:** every block runs at every build; none takes more than about two minutes on one thread (the four permutation tests of
+  the automobile model about one minute each).
+- `--check` was not run; the outputs were written by the run above. `docc convert` of the catalog with `--warnings-as-errors` (and the symbol graph of an earlier build): no warnings, and the article's 21 images resolve. `docs/theory.md` is the copy of `bindings/vignette/theory.md` that the script writes.
+- **Added for the vignette:** `Grid.concat`, `Matrix(rows:)` and the public initializers of `VariableImportance` and `Interactions` (R's default grid has pairs of nu and q that no product of values gives, and the models of such points are shared, so they must be in one grid; and results of new models combined with those of the model itself, as R does). Their tests: `swift test --filter 'testConcatenatedGrids|testCrossValidation'` with the machine's library: 2 passed. The whole test suite ran again later (above).
+
+## Not run
+
+- **Apple platforms.** `BartImage.cgImage` is inside `#if canImport(CoreGraphics)` and was never compiled. The engine was never compiled by
+  Apple's clang, nor for iOS. The `platforms` in `Package.swift` (macOS 12, iOS 15) are what the code should need, not what was tried.
+- **Windows.**
+- **A release build of the engine by the package** (`swift build -c release`): only the debug build, which is slow (the tests took 189 seconds
+  against 27 with the optimized library).
+- **Swift 5.9 to 6.0**: only 6.1.3. The **Swift 6 language mode** (strict concurrency checking as errors) was not tried either.
+- The SHA-256 of the reference files is not compared in Swift (Foundation on Linux has no SHA-256 without another package); the bytes of the
+  model are compared with `model.bart` itself, which is stronger.
+- The package used as a dependency from a git URL, and the Swift Package Index: the package has no repository of its own yet.
+- "Using a model after it is closed" has no test because it cannot happen: a model is freed when its last reference goes away.
+- The tests used one thread except where they compare 1 and 4 threads, because the machine was shared.

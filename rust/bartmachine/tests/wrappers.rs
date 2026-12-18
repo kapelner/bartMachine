@@ -1,0 +1,294 @@
+//! The models built on the fits against bindings/reference/wrappers: fitted, the bytes of <kind>.bart; loaded, every number of
+//! <kind>_predictions.txt, exactly
+
+use bartmachine::{AnyModel, Error, Kind, Options, Results, Table, WrapperModel, WrapperOptions};
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+
+fn folder() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bindings/reference/wrappers")
+}
+
+struct Data {
+    columns: HashMap<String, Vec<String>>,
+    histories: Vec<Vec<f64>>,
+}
+
+fn numbers(values: &[String]) -> Vec<f64> {
+    values.iter().map(|v| v.parse().unwrap()).collect()
+}
+fn codes(values: &[String]) -> Vec<i32> {
+    values.iter().map(|v| v.parse().unwrap()).collect()
+}
+
+impl Data {
+    fn read() -> Data {
+        let text = fs::read_to_string(folder().join("data.csv")).unwrap();
+        let mut lines = text.lines();
+        let names: Vec<String> = lines.next().unwrap().split(',').map(String::from).collect();
+        let mut columns: HashMap<String, Vec<String>> = names.iter().map(|n| (n.clone(), Vec::new())).collect();
+        for line in lines {
+            for (name, field) in names.iter().zip(line.split(',')) {
+                columns.get_mut(name).unwrap().push(field.to_string());
+            }
+        }
+        let n = columns["x1"].len();
+        let mut histories = vec![Vec::new(); n];
+        for line in fs::read_to_string(folder().join("event_times.csv")).unwrap().lines().skip(1) {
+            let (subject, time) = line.split_once(',').unwrap();
+            histories[subject.parse::<usize>().unwrap() - 1].push(time.parse().unwrap());
+        }
+        Data { columns, histories }
+    }
+    fn column(&self, name: &str) -> &[String] {
+        &self.columns[name]
+    }
+    /// The covariates of the rows `from..to`
+    fn table(&self, from: usize, to: usize) -> Table<'static> {
+        Table::new()
+            .numbers("x1", numbers(&self.column("x1")[from..to]))
+            .and_then(|t| t.numbers("x2", numbers(&self.column("x2")[from..to])))
+            .and_then(|t| t.factor("g", &self.column("g")[from..to]))
+            .unwrap()
+    }
+    fn n(&self) -> usize {
+        self.column("x1").len()
+    }
+}
+
+/// options.txt: the settings of bart_options, and num_time_points for survival and competing risks
+fn options(num_threads: usize) -> (Options, usize) {
+    let mut o = Options::new().num_threads(num_threads);
+    let mut time_points = 0;
+    for line in fs::read_to_string(folder().join("options.txt")).unwrap().lines() {
+        let (name, value) = line.split_once('=').unwrap();
+        let value: i32 = value.split_whitespace().next().unwrap().parse().unwrap();
+        match name {
+            "num_trees" => o.num_trees = value as usize,
+            "num_burn_in" => o.num_burn_in = value as usize,
+            "num_samples" => o.num_samples = value as usize,
+            "num_chains" => o.num_chains = value as usize,
+            "seed" => o.seed = Some(value),
+            "sparse" => o.sparse = value != 0,
+            "sample_k" => o.sample_k = (value >= 0).then_some(value != 0),
+            "num_time_points" => time_points = value as usize,
+            _ => panic!("unknown option {name}"),
+        }
+    }
+    (o, time_points)
+}
+
+const KINDS: [&str; 5] = ["causal", "survival", "competing_risks", "recurrent", "hurdle"];
+
+fn fit(d: &Data, kind: &str, num_threads: usize) -> WrapperModel {
+    let (o, time_points) = options(num_threads);
+    let w = WrapperOptions::new();
+    let x = d.table(0, d.n());
+    let time = numbers(d.column("time"));
+    match kind {
+        "causal" => o.fit_causal(&x, &numbers(d.column("treatment")), &numbers(d.column("y")), &w),
+        "survival" => o.fit_survival(&x, &time, &codes(d.column("event")), &w.num_time_points(time_points)),
+        "competing_risks" => o.fit_competing_risks(&x, &time, &codes(d.column("cause")), &w.num_time_points(time_points)),
+        "recurrent" => o.fit_recurrent(&x, &d.histories, &numbers(d.column("end_time")), &w),
+        "hurdle" => o.fit_hurdle(&x, &numbers(d.column("y_hurdle")), &w),
+        _ => unreachable!(),
+    }
+    .unwrap_or_else(|e| panic!("{kind}: {e}"))
+}
+
+/// What <kind>_predictions.txt holds, computed with the model, as `<what>.<name>` and the numbers
+fn predictions(d: &Data, kind: &str, model: &WrapperModel) -> Vec<(String, Vec<f64>)> {
+    let first = d.table(0, 10);
+    let mut out: Vec<(&str, Results)> = Vec::new();
+    match kind {
+        "causal" => out.push(("effects", model.causal_effects(&first, None, 0.95).unwrap())),
+        "survival" | "competing_risks" => {
+            out.push(("curves", model.event_curves(&first, None, 0.95).unwrap()));
+            out.push(("hazard_ratio", model.hazard_ratio(&first, &d.table(10, 20), 1, 0.95).unwrap()));
+        }
+        "recurrent" => {
+            let end = numbers(&d.column("end_time")[..10]);
+            out.push(("recurrent", model.recurrent(&first, &d.histories[..10], &end, 0.95).unwrap()));
+        }
+        "hurdle" => out.push(("hurdle", model.hurdle(&first, 0.95, None, false).unwrap())),
+        _ => unreachable!(),
+    }
+    out.iter().flat_map(|(what, r)| r.iter().map(move |a| (format!("{what}.{}", a.name), a.values.clone()))).collect()
+}
+
+fn expected(kind: &str) -> Vec<(String, Vec<f64>)> {
+    fs::read_to_string(folder().join(format!("{kind}_predictions.txt")))
+        .unwrap()
+        .lines()
+        .map(|line| {
+            let mut fields = line.split(' ');
+            let name = fields.next().unwrap().to_string();
+            // Rust's parser is exact and reads "inf"
+            (name, fields.filter(|f| !f.is_empty()).map(|f| f.parse::<f64>().unwrap()).collect())
+        })
+        .collect()
+}
+
+#[test]
+fn fitted_models_have_the_bytes_of_the_reference() {
+    let d = Data::read();
+    for kind in KINDS {
+        let bytes = fs::read(folder().join(format!("{kind}.bart"))).unwrap();
+        let model = fit(&d, kind, 1);
+        assert_eq!(model.kind().name(), kind);
+        assert!(model.to_bytes().unwrap() == bytes, "{kind}: the bytes of the saved model differ");
+        // what only fitting gives, at the training rows
+        let fitted = model.fit_results().unwrap();
+        assert_eq!(fitted.is_empty(), kind == "hurdle", "{kind}");
+        if kind == "causal" {
+            assert_eq!(fitted["cate_draws"].dims, [d.n(), model.num_samples()]);
+        }
+        let path = std::env::temp_dir().join(format!("bartmachine-rust-{kind}-{}.bart", std::process::id()));
+        model.save(&path).unwrap();
+        assert!(fs::read(&path).unwrap() == bytes);
+        fs::remove_file(&path).unwrap();
+    }
+}
+
+#[test]
+fn four_threads_give_the_same() {
+    let d = Data::read();
+    for kind in ["causal", "competing_risks", "recurrent"] {
+        let bytes = fs::read(folder().join(format!("{kind}.bart"))).unwrap();
+        let model = fit(&d, kind, 4);
+        assert!(model.to_bytes().unwrap() == bytes, "{kind} with 4 threads");
+        assert_eq!(predictions(&d, kind, &model), expected(kind), "{kind} with 4 threads");
+    }
+}
+
+#[test]
+fn loaded_models_predict_every_number_of_the_reference() {
+    let d = Data::read();
+    for kind in KINDS {
+        let path = folder().join(format!("{kind}.bart"));
+        assert_eq!(Kind::of_file(&path).unwrap().name(), kind);
+        let AnyModel::Wrapper(model) = bartmachine::load(&path).unwrap() else { panic!("{kind} loaded as a plain model") };
+        assert_eq!(model.kind().name(), kind);
+        assert!(model.fit_results().unwrap().is_empty());
+        let found = predictions(&d, kind, &model);
+        let expected = expected(kind);
+        assert_eq!(found.iter().map(|f| &f.0).collect::<Vec<_>>(), expected.iter().map(|e| &e.0).collect::<Vec<_>>(), "{kind}");
+        for ((name, found), (_, expected)) in found.iter().zip(&expected) {
+            // == on every number; no NaN occurs in the files
+            assert!(found == expected, "{kind} {name}: {found:?} != {expected:?}");
+        }
+        assert!(model.to_bytes().unwrap() == fs::read(&path).unwrap(), "{kind}: saving a loaded model");
+        // what is in it
+        let columns = model.training_columns();
+        assert_eq!(columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["x1", "x2", "g"]);
+        assert_eq!(columns[2].levels, ["a", "b", "c"]);
+        assert_eq!(model.feature_names(), ["x1", "x2", "g_a", "g_b", "g_c"]);
+        assert_eq!(model.num_samples(), 100);
+        assert!(!model.use_missing_data());
+        let roles: Vec<String> = model.roles().into_iter().map(|r| r.name).collect();
+        let expected_roles: &[&str] = match kind {
+            "causal" => &["outcome", "propensity"],
+            "survival" => &["event_1"],
+            "competing_risks" => &["event_1", "event_2"],
+            "recurrent" => &["intensity"],
+            _ => &["zero", "positive"],
+        };
+        assert_eq!(roles, expected_roles, "{kind}");
+        assert!(model.roles().iter().all(|r| r.num_trees == 10));
+        let summary = model.summary().unwrap();
+        assert!(summary.get("conf_level").is_some(), "{kind}: {:?}", summary.names().collect::<Vec<_>>());
+        if kind == "causal" {
+            assert_eq!(summary["estimates"].dims, [3, 4]);
+            assert_eq!(summary["estimates"].to_matrix().num_columns(), 4);
+        }
+    }
+}
+
+#[test]
+fn plain_models_load_through_the_same_function() {
+    let path = folder().join("../regression/model.bart");
+    let model = bartmachine::load(&path).unwrap();
+    assert_eq!(model.kind(), Kind::Regression);
+    assert!(matches!(model, AnyModel::Plain(_)));
+    assert!(matches!(bartmachine::load(folder().join("../classification/model_v1.bart")).unwrap().kind(), Kind::Classification));
+    // each kind's own loader refuses the others
+    let message = |e: Error| e.to_string();
+    assert!(!message(WrapperModel::load(&path).unwrap_err()).is_empty());
+    assert!(bartmachine::Model::load(folder().join("hurdle.bart")).is_err());
+    assert!(Kind::of_bytes(b"something else").is_err());
+}
+
+#[test]
+fn refusals() {
+    let d = Data::read();
+    let (o, _) = options(1);
+    let w = WrapperOptions::new();
+    let x = d.table(0, d.n());
+    let first = d.table(0, 10);
+    let time = numbers(d.column("time"));
+    let hurdle = WrapperModel::load(folder().join("hurdle.bart")).unwrap();
+    let survival = WrapperModel::load(folder().join("survival.bart")).unwrap();
+    // a function of another kind
+    assert!(matches!(hurdle.event_curves(&first, None, 0.95), Err(Error::Invalid(_))));
+    assert!(matches!(survival.hurdle(&first, 0.95, None, false), Err(Error::Invalid(_))));
+    assert!(matches!(survival.causal_effects(&first, None, 0.95), Err(Error::Invalid(_))));
+    // a missing value without use_missing_data
+    let mut x1 = numbers(d.column("x1"));
+    x1[3] = f64::NAN;
+    let with_missing = Table::new().numbers("x1", x1).and_then(|t| t.numbers("x2", numbers(d.column("x2")))).and_then(|t| t.factor("g", d.column("g"))).unwrap();
+    assert!(matches!(o.fit_hurdle(&with_missing, &numbers(d.column("y_hurdle")), &w), Err(Error::Invalid(_))));
+    // bad options and data
+    assert!(matches!(o.fit_hurdle(&x, &numbers(d.column("y_hurdle")), &w.clone().coverage(1.5)), Err(Error::Invalid(_))));
+    assert!(matches!(o.clone().num_trees(0).fit_hurdle(&x, &numbers(d.column("y_hurdle")), &w), Err(Error::Invalid(_))));
+    assert!(matches!(o.fit_survival(&x, &time, &codes(d.column("cause")), &w), Err(Error::Invalid(_))));
+    assert!(matches!(o.fit_competing_risks(&x, &time, &codes(d.column("event")), &w), Err(Error::Invalid(_))));
+    assert!(matches!(o.fit_hurdle(&x, &time[..10], &w), Err(Error::Invalid(_))));
+    assert!(matches!(o.fit_causal(&x, &numbers(d.column("y")), &numbers(d.column("y")), &w), Err(Error::Invalid(_))));
+    assert!(matches!(o.fit_hurdle(&x, &numbers(d.column("y_hurdle")), &w.clone().added_weights([1.0])), Err(Error::Invalid(_))));
+    // the wrong columns at prediction
+    let wrong = Table::new().numbers("x1", vec![0.5]).unwrap();
+    assert!(matches!(hurdle.hurdle(&wrong, 0.95, None, false), Err(Error::Invalid(_))));
+    assert!(matches!(survival.hazard_ratio(&first, &first, 2, 0.95), Err(Error::Invalid(_))));
+    // stopping a fit
+    let stopped = o.progress(|_| std::ops::ControlFlow::Break(())).fit_hurdle(&x, &numbers(d.column("y_hurdle")), &w);
+    assert!(matches!(stopped, Err(Error::Interrupted)));
+}
+
+#[test]
+fn options_reach_the_engine() {
+    let d = Data::read();
+    let (o, _) = options(1);
+    let x = d.table(0, d.n());
+    let y = numbers(d.column("y_hurdle"));
+    let usual = o.fit_hurdle(&x, &y, &WrapperOptions::new()).unwrap();
+    let raw = o.fit_hurdle(&x, &y, &WrapperOptions::new().log_transform(false)).unwrap();
+    assert!(usual.to_bytes().unwrap() != raw.to_bytes().unwrap());
+    // the weights of the columns a model adds, and an interaction group that names one
+    let survival = o
+        .clone()
+        .cov_prior_vec([1.0, 1.0, 2.0])
+        .interaction_constraints([&["x1", "time"][..], &["x2", "g"]])
+        .fit_survival(&x, &numbers(d.column("time")), &codes(d.column("event")), &WrapperOptions::new().added_weights([3.0]).num_time_points(5))
+        .unwrap();
+    assert_eq!(survival.summary().unwrap()["times"].values.len(), 5);
+    let causal = o
+        .fit_causal(
+            &x,
+            &numbers(d.column("treatment")),
+            &numbers(d.column("y")),
+            &WrapperOptions::new().propensity(bartmachine::Propensity::None).overlap_rule(bartmachine::OverlapRule::Chisq).exclude_flagged(true),
+        )
+        .unwrap();
+    assert_eq!(causal.roles().len(), 1);
+    let progress_calls = std::cell::Cell::new(0);
+    o.progress(|_| {
+        progress_calls.set(progress_calls.get() + 1);
+        std::ops::ControlFlow::Continue(())
+    })
+    .fit_hurdle(&x, &y, &WrapperOptions::new())
+    .unwrap();
+    assert!(progress_calls.get() > 0);
+    let draws = usual.hurdle(&d.table(0, 5), 0.9, Some(3), true).unwrap();
+    assert_eq!(draws["predictive_draws"].dims, [5, 100]);
+}

@@ -1,0 +1,6 @@
+.build/
+.swiftpm/
+Sources/CBartEngine/
+Package.resolved
+*.bart
+/docs/

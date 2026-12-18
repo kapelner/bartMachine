@@ -1,0 +1,691 @@
+//! The models built on the existing fits (bartMachine 2.3.0): causal effects, survival, competing risks, recurrent events and hurdle models, as
+//! R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
+//! `bart_machine_hurdle()`
+
+use crate::engine::{all_threads, check, int, text, with_progress, RawTable};
+use crate::error::{invalid, Error, Result};
+use crate::model::bytes_of;
+use crate::options::RawOptions;
+use crate::{Matrix, Model, Options, Run, Table, TrainingColumn};
+use bartmachine_sys as ffi;
+use std::ffi::CString;
+use std::path::Path;
+use std::ptr::NonNull;
+
+/// The kind of model a model file holds
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Kind {
+    Regression,
+    Classification,
+    Causal,
+    Survival,
+    CompetingRisks,
+    Recurrent,
+    Hurdle,
+    MulticlassSequential,
+    MulticlassProbitIndependent,
+    MulticlassProbit,
+}
+
+impl Kind {
+    fn from_code(code: i32) -> Result<Kind> {
+        Ok(match code {
+            ffi::BART_KIND_REGRESSION => Kind::Regression,
+            ffi::BART_KIND_CLASSIFICATION => Kind::Classification,
+            ffi::BART_KIND_CAUSAL => Kind::Causal,
+            ffi::BART_KIND_SURVIVAL => Kind::Survival,
+            ffi::BART_KIND_COMPETING_RISKS => Kind::CompetingRisks,
+            ffi::BART_KIND_RECURRENT => Kind::Recurrent,
+            ffi::BART_KIND_HURDLE => Kind::Hurdle,
+            ffi::BART_KIND_MULTICLASS_SEQUENTIAL => Kind::MulticlassSequential,
+            ffi::BART_KIND_MULTICLASS_PROBIT_INDEPENDENT => Kind::MulticlassProbitIndependent,
+            ffi::BART_KIND_MULTICLASS_PROBIT => Kind::MulticlassProbit,
+            _ => return Err(Error::Failed(format!("the engine named an unknown kind of model ({code})"))),
+        })
+    }
+    fn code(self) -> i32 {
+        match self {
+            Kind::Regression => ffi::BART_KIND_REGRESSION,
+            Kind::Classification => ffi::BART_KIND_CLASSIFICATION,
+            Kind::Causal => ffi::BART_KIND_CAUSAL,
+            Kind::Survival => ffi::BART_KIND_SURVIVAL,
+            Kind::CompetingRisks => ffi::BART_KIND_COMPETING_RISKS,
+            Kind::Recurrent => ffi::BART_KIND_RECURRENT,
+            Kind::Hurdle => ffi::BART_KIND_HURDLE,
+            Kind::MulticlassSequential => ffi::BART_KIND_MULTICLASS_SEQUENTIAL,
+            Kind::MulticlassProbitIndependent => ffi::BART_KIND_MULTICLASS_PROBIT_INDEPENDENT,
+            Kind::MulticlassProbit => ffi::BART_KIND_MULTICLASS_PROBIT,
+        }
+    }
+    /// The engine's name: "regression", "classification", "causal", "survival", "competing_risks", "recurrent", "hurdle",
+    /// "multiclass_sequential", "multiclass_probit_independent", "multiclass_probit"
+    pub fn name(self) -> String {
+        text(unsafe { ffi::bart_kind_name(self.code()) })
+    }
+    /// The kind of model in the bytes of a model file
+    pub fn of_bytes(bytes: &[u8]) -> Result<Kind> {
+        let mut kind = 0;
+        check(unsafe { ffi::bart_kind_of(bytes.as_ptr(), bytes.len(), &mut kind) })?;
+        Kind::from_code(kind)
+    }
+    /// The kind of model in a model file
+    pub fn of_file(path: impl AsRef<Path>) -> Result<Kind> {
+        Kind::of_bytes(&std::fs::read(path)?)
+    }
+}
+
+impl std::fmt::Display for Kind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.name())
+    }
+}
+
+/// How a causal model estimates the propensity score
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum Propensity {
+    /// No propensity score
+    None,
+    /// A model of the treatment estimates it
+    Estimated,
+    /// One score per row, between 0 and 1
+    Given(Vec<f64>),
+}
+
+/// The rule that flags rows with too little overlap between treated and untreated (R's `overlap_rule`)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum OverlapRule {
+    Sd,
+    Chisq,
+}
+
+/// The settings of the models built on the fits, besides those of [`Options`]. The defaults are the engine's.
+///
+/// ```
+/// use bartmachine::WrapperOptions;
+/// let w = WrapperOptions::new().num_time_points(8);
+/// assert_eq!((w.coverage, w.num_time_points, w.log_transform), (0.95, 8, true));
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct WrapperOptions {
+    /// The coverage of the intervals computed at fitting time (R's `conf_level`)
+    pub coverage: f64,
+    /// A prior weight per column the model adds (needs [`Options::cov_prior_vec`]): causal "treatment" and, with a propensity score,
+    /// "propensity_score"; survival and competing risks "time"; recurrent "time", "num_previous", "time_since"; hurdle none
+    pub added_weights: Option<Vec<f64>>,
+    /// Causal: the response is 0/1 and the effects are differences of probabilities
+    pub binary: bool,
+    /// Causal: the propensity score
+    pub propensity: Propensity,
+    /// Causal: the rule that flags rows without overlap
+    pub overlap_rule: OverlapRule,
+    /// Causal: the cut of the rule; `None`: 1 for `Sd`, 0.05 for `Chisq`
+    pub overlap_cut: Option<f64>,
+    /// Causal: leave the flagged rows out of the average effects
+    pub exclude_flagged: bool,
+    /// Causal: for display, the level of a binary response coded 1
+    pub event_level: Option<String>,
+    /// Survival, competing risks, recurrent events: the number of times of the grid; 0: every distinct time
+    pub num_time_points: usize,
+    /// Hurdle: model the positive part on the log scale
+    pub log_transform: bool,
+}
+
+impl Default for WrapperOptions {
+    fn default() -> Self {
+        let w = raw_default();
+        WrapperOptions {
+            coverage: w.coverage,
+            added_weights: None,
+            binary: w.binary != 0,
+            propensity: match w.propensity {
+                ffi::BART_PROPENSITY_NONE => Propensity::None,
+                _ => Propensity::Estimated,
+            },
+            overlap_rule: if w.overlap_chisq != 0 { OverlapRule::Chisq } else { OverlapRule::Sd },
+            overlap_cut: Some(w.overlap_cut).filter(|c| !c.is_nan()),
+            exclude_flagged: w.exclude_flagged != 0,
+            event_level: None,
+            num_time_points: w.num_time_points.max(0) as usize,
+            log_transform: w.log_transform != 0,
+        }
+    }
+}
+
+fn raw_default() -> ffi::bart_wrapper_options {
+    // SAFETY: numbers and pointers, for which zero is a value
+    let mut w: ffi::bart_wrapper_options = unsafe { std::mem::zeroed() };
+    unsafe { ffi::bart_wrapper_options_default(&mut w, std::mem::size_of::<ffi::bart_wrapper_options>()) };
+    w
+}
+
+macro_rules! setters {
+    ($($name:ident: $type:ty),* $(,)?) => {$(
+        #[doc = concat!("Sets [`", stringify!($name), "`](WrapperOptions#structfield.", stringify!($name), ").")]
+        #[must_use]
+        pub fn $name(mut self, $name: $type) -> Self {
+            self.$name = $name;
+            self
+        }
+    )*};
+}
+
+impl WrapperOptions {
+    /// The defaults of the engine
+    pub fn new() -> Self {
+        WrapperOptions::default()
+    }
+    setters!(coverage: f64, binary: bool, propensity: Propensity, overlap_rule: OverlapRule, exclude_flagged: bool, num_time_points: usize,
+        log_transform: bool);
+    /// Sets [`added_weights`](WrapperOptions#structfield.added_weights).
+    #[must_use]
+    pub fn added_weights(mut self, weights: impl Into<Vec<f64>>) -> Self {
+        self.added_weights = Some(weights.into());
+        self
+    }
+    /// Sets [`overlap_cut`](WrapperOptions#structfield.overlap_cut).
+    #[must_use]
+    pub fn overlap_cut(mut self, cut: f64) -> Self {
+        self.overlap_cut = Some(cut);
+        self
+    }
+    /// Sets [`event_level`](WrapperOptions#structfield.event_level).
+    #[must_use]
+    pub fn event_level(mut self, level: &str) -> Self {
+        self.event_level = Some(level.to_string());
+        self
+    }
+}
+
+/// The options of C with what they point to
+struct RawWrapperOptions<'w> {
+    options: ffi::bart_wrapper_options,
+    _event_level: Option<CString>,
+    _borrowed: std::marker::PhantomData<&'w WrapperOptions>,
+}
+
+impl<'w> RawWrapperOptions<'w> {
+    fn new(w: &'w WrapperOptions) -> Result<Self> {
+        let mut c = raw_default();
+        c.coverage = w.coverage;
+        if let Some(weights) = &w.added_weights {
+            c.added_weights = weights.as_ptr();
+            c.num_added_weights = int("the number of added weights", weights.len())?;
+        }
+        c.binary = w.binary.into();
+        match &w.propensity {
+            Propensity::None => c.propensity = ffi::BART_PROPENSITY_NONE,
+            Propensity::Estimated => c.propensity = ffi::BART_PROPENSITY_ESTIMATED,
+            Propensity::Given(scores) => {
+                c.propensity = ffi::BART_PROPENSITY_GIVEN;
+                c.propensity_scores = scores.as_ptr();
+            }
+        }
+        c.overlap_chisq = (w.overlap_rule == OverlapRule::Chisq).into();
+        if let Some(cut) = w.overlap_cut {
+            c.overlap_cut = cut;
+        }
+        c.exclude_flagged = w.exclude_flagged.into();
+        let event_level = match &w.event_level {
+            Some(level) => Some(CString::new(level.as_str()).map_err(|_| Error::Invalid("event_level has a zero byte".into()))?),
+            None => None,
+        };
+        if let Some(level) = &event_level {
+            c.event_level = level.as_ptr();
+        }
+        c.num_time_points = int("num_time_points", w.num_time_points)?;
+        c.log_transform = w.log_transform.into();
+        Ok(RawWrapperOptions { options: c, _event_level: event_level, _borrowed: std::marker::PhantomData })
+    }
+}
+
+/// A named array of [`Results`]: numbers, column-major, with their dimensions (one for a vector, rows and columns for a matrix)
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamedArray {
+    pub name: String,
+    pub dims: Vec<usize>,
+    pub values: Vec<f64>,
+}
+
+impl NamedArray {
+    /// The array as a matrix (a vector is one column)
+    pub fn to_matrix(&self) -> Matrix<f64> {
+        let rows = self.dims.first().copied().unwrap_or(self.values.len());
+        let columns = if rows == 0 { 0 } else { self.values.len() / rows };
+        Matrix::from_columns(rows, columns, self.values.clone())
+    }
+}
+
+/// Results by name, as R names them: the numbers are copied out of the engine once
+///
+/// `results["cate_mean"]` is the [`NamedArray`] of that name (it panics if there is none; [`get`](Results::get) does not).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Results {
+    arrays: Vec<NamedArray>,
+}
+
+impl Results {
+    /// Copies and frees results of the engine
+    pub(crate) fn take_raw(pointer: *mut ffi::bart_results) -> Results {
+        struct Free(*mut ffi::bart_results);
+        impl Drop for Free {
+            fn drop(&mut self) {
+                unsafe { ffi::bart_results_free(self.0) }
+            }
+        }
+        let r = Free(pointer);
+        let mut arrays = Vec::new();
+        unsafe {
+            for i in 0..ffi::bart_results_count(r.0) {
+                let length = ffi::bart_results_length(r.0, i).max(0) as usize;
+                let values = ffi::bart_results_values(r.0, i);
+                let values = if length == 0 || values.is_null() { Vec::new() } else { std::slice::from_raw_parts(values, length).to_vec() };
+                let dims = (0..ffi::bart_results_num_dims(r.0, i)).map(|d| ffi::bart_results_dim(r.0, i, d).max(0) as usize).collect();
+                arrays.push(NamedArray { name: text(ffi::bart_results_name(r.0, i)), dims, values });
+            }
+        }
+        Results { arrays }
+    }
+    pub fn get(&self, name: &str) -> Option<&NamedArray> {
+        self.arrays.iter().find(|a| a.name == name)
+    }
+    /// The names, in the engine's order
+    pub fn names(&self) -> impl Iterator<Item = &str> + '_ {
+        self.arrays.iter().map(|a| a.name.as_str())
+    }
+    pub fn iter(&self) -> impl Iterator<Item = &NamedArray> + '_ {
+        self.arrays.iter()
+    }
+    pub fn len(&self) -> usize {
+        self.arrays.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.arrays.is_empty()
+    }
+}
+
+impl std::ops::Index<&str> for Results {
+    type Output = NamedArray;
+    fn index(&self, name: &str) -> &NamedArray {
+        self.get(name).unwrap_or_else(|| panic!("the results have no \"{name}\""))
+    }
+}
+
+fn results(call: impl FnOnce(*mut *mut ffi::bart_results) -> ffi::bart_status) -> Result<Results> {
+    let mut out = std::ptr::null_mut();
+    check(call(&mut out))?;
+    Ok(Results::take_raw(out))
+}
+
+/// The event histories of recurrent events: subject i's event times, increasing and not after `end_time[i]`, in C's form
+struct Histories {
+    offsets: Vec<i32>,
+    times: Vec<f64>,
+}
+
+impl Histories {
+    fn new<H: AsRef<[f64]>>(histories: &[H], end_time: &[f64], num_rows: usize) -> Result<Self> {
+        if histories.len() != num_rows || end_time.len() != num_rows {
+            return invalid(format!(
+                "there are {} histories and {} end times for {num_rows} rows",
+                histories.len(),
+                end_time.len()
+            ));
+        }
+        let mut offsets = vec![0];
+        let mut times = Vec::new();
+        for h in histories {
+            times.extend_from_slice(h.as_ref());
+            offsets.push(int("the number of event times", times.len())?);
+        }
+        Ok(Histories { offsets, times })
+    }
+}
+
+fn rows(name: &str, values: usize, data: &Table<'_>) -> Result<()> {
+    if values != data.num_rows() {
+        return invalid(format!("{name} has {values} rows and the data have {}", data.num_rows()));
+    }
+    Ok(())
+}
+
+/// The names of the columns a model adds to the covariates, which interaction groups may name
+fn added_columns(kind: Kind, w: &WrapperOptions) -> &'static [&'static str] {
+    match kind {
+        Kind::Causal if w.propensity == Propensity::None => &["treatment"],
+        Kind::Causal => &["treatment", "propensity_score"],
+        Kind::Survival | Kind::CompetingRisks => &["time"],
+        Kind::Recurrent => &["time", "num_previous", "time_since"],
+        _ => &[],
+    }
+}
+
+impl Options {
+    /// Individual and average treatment effects (R's `bart_machine_causal()`): `treatment` is 0 or 1 per row, `y` the response (0 or 1 with
+    /// [`WrapperOptions::binary`]).
+    pub fn fit_causal(&self, covariates: &Table<'_>, treatment: &[f64], y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+        self.run().fit_causal(covariates, treatment, y, wrapper)
+    }
+    /// Survival (R's `bart_machine_survival()`): `time` positive, `event` 1 for an event and 0 for censoring
+    pub fn fit_survival(&self, covariates: &Table<'_>, time: &[f64], event: &[i32], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+        self.run().fit_survival(covariates, time, event, wrapper)
+    }
+    /// Competing risks (R's `bart_machine_competing_risks()`): `time` positive, `cause` 0 for censoring and 1, ..., C for the cause, each of
+    /// which must occur (C at least 2)
+    pub fn fit_competing_risks(&self, covariates: &Table<'_>, time: &[f64], cause: &[i32], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+        self.run().fit_competing_risks(covariates, time, cause, wrapper)
+    }
+    /// Recurrent events (R's `bart_machine_recurrent()`): the event times of every subject, increasing and not after its `end_time`
+    pub fn fit_recurrent<H: AsRef<[f64]>>(
+        &self,
+        covariates: &Table<'_>,
+        event_times: &[H],
+        end_time: &[f64],
+        wrapper: &WrapperOptions,
+    ) -> Result<WrapperModel> {
+        self.run().fit_recurrent(covariates, event_times, end_time, wrapper)
+    }
+    /// A hurdle model (R's `bart_machine_hurdle()`) of `y`, which is not negative, with zeros and at least 5 positive values
+    pub fn fit_hurdle(&self, covariates: &Table<'_>, y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+        self.run().fit_hurdle(covariates, y, wrapper)
+    }
+}
+
+impl Run<'_> {
+    fn fit_wrapper(
+        &mut self,
+        covariates: &Table<'_>,
+        kind: Kind,
+        wrapper: &WrapperOptions,
+        call: impl FnOnce(*const ffi::bart_table, &ffi::bart_options, &ffi::bart_wrapper_options, i32, ffi::bart_progress, *mut std::ffi::c_void, *mut *mut ffi::bart_wrapper) -> ffi::bart_status,
+    ) -> Result<WrapperModel> {
+        let table = RawTable::new(covariates)?;
+        let o = RawOptions::with_added_columns(self.options, covariates, false, added_columns(kind, wrapper))?;
+        let w = RawWrapperOptions::new(wrapper)?;
+        let mut model = std::ptr::null_mut();
+        with_progress(&mut self.progress, |progress, user| call(table.as_ptr(), &o.options, &w.options, o.num_threads, progress, user, &mut model))?;
+        WrapperModel::from_raw(model, self.options.num_threads)
+    }
+
+    pub fn fit_causal(&mut self, covariates: &Table<'_>, treatment: &[f64], y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+        rows("treatment", treatment.len(), covariates)?;
+        rows("y", y.len(), covariates)?;
+        if let Propensity::Given(scores) = &wrapper.propensity {
+            rows("the propensity scores", scores.len(), covariates)?;
+        }
+        self.fit_wrapper(covariates, Kind::Causal, wrapper, |t, o, w, threads, progress, user, out| unsafe {
+            ffi::bart_fit_causal(t, treatment.as_ptr(), y.as_ptr(), o, w, threads, progress, user, out)
+        })
+    }
+
+    pub fn fit_survival(&mut self, covariates: &Table<'_>, time: &[f64], event: &[i32], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+        if event.iter().any(|&e| e != 0 && e != 1) {
+            return invalid("the events of survival are 0 (censored) or 1; use fit_competing_risks for several causes");
+        }
+        self.fit_events(covariates, time, event, Kind::Survival, wrapper)
+    }
+
+    pub fn fit_competing_risks(&mut self, covariates: &Table<'_>, time: &[f64], cause: &[i32], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+        if !cause.iter().any(|&c| c > 1) {
+            return invalid("competing risks need at least two causes (1 and 2); use fit_survival for one");
+        }
+        self.fit_events(covariates, time, cause, Kind::CompetingRisks, wrapper)
+    }
+
+    fn fit_events(&mut self, covariates: &Table<'_>, time: &[f64], event: &[i32], kind: Kind, wrapper: &WrapperOptions) -> Result<WrapperModel> {
+        rows("time", time.len(), covariates)?;
+        rows("the events", event.len(), covariates)?;
+        self.fit_wrapper(covariates, kind, wrapper, |t, o, w, threads, progress, user, out| unsafe {
+            ffi::bart_fit_events(t, time.as_ptr(), event.as_ptr(), o, w, threads, progress, user, out)
+        })
+    }
+
+    pub fn fit_recurrent<H: AsRef<[f64]>>(
+        &mut self,
+        covariates: &Table<'_>,
+        event_times: &[H],
+        end_time: &[f64],
+        wrapper: &WrapperOptions,
+    ) -> Result<WrapperModel> {
+        let h = Histories::new(event_times, end_time, covariates.num_rows())?;
+        self.fit_wrapper(covariates, Kind::Recurrent, wrapper, |t, o, w, threads, progress, user, out| unsafe {
+            ffi::bart_fit_recurrent(t, h.offsets.as_ptr(), h.times.as_ptr(), end_time.as_ptr(), o, w, threads, progress, user, out)
+        })
+    }
+
+    pub fn fit_hurdle(&mut self, covariates: &Table<'_>, y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+        rows("y", y.len(), covariates)?;
+        self.fit_wrapper(covariates, Kind::Hurdle, wrapper, |t, o, w, threads, progress, user, out| unsafe {
+            ffi::bart_fit_hurdle(t, y.as_ptr(), o, w, threads, progress, user, out)
+        })
+    }
+}
+
+/// A model built on the fits: causal effects, survival, competing risks, recurrent events or a hurdle model. Its functions for another kind
+/// return [`Error::Invalid`].
+///
+/// Several threads can use it at once; it is freed when it is dropped.
+pub struct WrapperModel {
+    pointer: NonNull<ffi::bart_wrapper>,
+    num_threads: usize,
+}
+
+// SAFETY: as for Model: the engine's wrapper models are read-only after fitting, and only Drop frees one
+unsafe impl Send for WrapperModel {}
+unsafe impl Sync for WrapperModel {}
+
+impl Drop for WrapperModel {
+    fn drop(&mut self) {
+        unsafe { ffi::bart_wrapper_free(self.pointer.as_ptr()) }
+    }
+}
+
+impl std::fmt::Debug for WrapperModel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WrapperModel").field("kind", &self.kind()).field("num_samples", &self.num_samples()).finish_non_exhaustive()
+    }
+}
+
+/// The forest of one role of a [`WrapperModel`]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Role {
+    /// "outcome", "propensity"; "event_1", ...; "intensity"; "zero", "positive"
+    pub name: String,
+    pub num_trees: usize,
+}
+
+impl WrapperModel {
+    fn from_raw(pointer: *mut ffi::bart_wrapper, num_threads: usize) -> Result<Self> {
+        match NonNull::new(pointer) {
+            Some(pointer) => Ok(WrapperModel { pointer, num_threads }),
+            None => Err(Error::Failed("the engine gave no model".into())),
+        }
+    }
+    fn raw(&self) -> *const ffi::bart_wrapper {
+        self.pointer.as_ptr()
+    }
+    fn threads(&self) -> Result<i32> {
+        int("num_threads", self.num_threads)
+    }
+
+    // ---- saving: version 3 of the model file, which R's bart_machine_save() also writes and bart_machine_load() reads
+
+    pub fn save(&self, path: impl AsRef<Path>) -> Result<()> {
+        Ok(std::fs::write(path, self.to_bytes()?)?)
+    }
+    /// Reads a file of one of these kinds (a regression or classification model is refused: see [`load`](crate::load))
+    pub fn load(path: impl AsRef<Path>) -> Result<Self> {
+        WrapperModel::from_bytes(&std::fs::read(path)?)
+    }
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        bytes_of(|buffer, size| unsafe { ffi::bart_wrapper_serialize(self.raw(), buffer, size) })
+    }
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let mut model = std::ptr::null_mut();
+        check(unsafe { ffi::bart_wrapper_deserialize(bytes.as_ptr(), bytes.len(), &mut model) })?;
+        WrapperModel::from_raw(model, all_threads())
+    }
+
+    // ---- what it is
+
+    pub fn kind(&self) -> Kind {
+        Kind::from_code(unsafe { ffi::bart_wrapper_kind(self.raw()) }).unwrap_or(Kind::Regression)
+    }
+    pub fn use_missing_data(&self) -> bool {
+        unsafe { ffi::bart_wrapper_use_missing_data(self.raw()) != 0 }
+    }
+    /// The posterior draws of each forest
+    pub fn num_samples(&self) -> usize {
+        unsafe { ffi::bart_wrapper_num_samples(self.raw()).max(0) as usize }
+    }
+    /// The forests by role
+    pub fn roles(&self) -> Vec<Role> {
+        let m = self.raw();
+        unsafe {
+            (0..ffi::bart_wrapper_num_roles(m))
+                .map(|r| Role { name: text(ffi::bart_wrapper_role(m, r)), num_trees: ffi::bart_wrapper_num_trees(m, r).max(0) as usize })
+                .collect()
+        }
+    }
+    /// The columns of the covariates, which new data must have
+    pub fn training_columns(&self) -> Vec<TrainingColumn> {
+        let m = self.raw();
+        unsafe {
+            (0..ffi::bart_wrapper_num_columns(m))
+                .map(|j| TrainingColumn {
+                    name: text(ffi::bart_wrapper_column_name(m, j)),
+                    levels: (0..ffi::bart_wrapper_column_num_levels(m, j)).map(|l| text(ffi::bart_wrapper_column_level(m, j, l))).collect(),
+                })
+                .collect()
+        }
+    }
+    /// The features of the covariates' model matrix
+    pub fn feature_names(&self) -> Vec<String> {
+        let m = self.raw();
+        unsafe { (0..ffi::bart_wrapper_num_features(m)).map(|j| text(ffi::bart_wrapper_feature_name(m, j))).collect() }
+    }
+    /// For display: the level of a binary response of a causal model coded 1
+    pub fn event_level(&self) -> Option<String> {
+        let level = unsafe { ffi::bart_wrapper_event_level(self.raw()) };
+        (!level.is_null()).then(|| text(level))
+    }
+    /// The threads that predictions use: first those of the options, or all for a loaded model. The results do not depend on it.
+    pub fn num_threads(&self) -> usize {
+        self.num_threads
+    }
+    pub fn set_num_threads(&mut self, num_threads: usize) {
+        self.num_threads = num_threads;
+    }
+
+    /// What R's `print()` and `$estimates` show, which the file holds besides the forests: for causal effects `estimates` (3 x 4: ATE, ATT,
+    /// ATC by mean, sd, lower, upper), `ate_draws`, ...; for the others the grid `times` and counts. The names are in `bart.h`.
+    pub fn summary(&self) -> Result<Results> {
+        results(|out| unsafe { ffi::bart_wrapper_summary(self.raw(), out) })
+    }
+    /// What only fitting gives, at the training rows; empty after loading
+    pub fn fit_results(&self) -> Result<Results> {
+        results(|out| unsafe { ffi::bart_wrapper_fit_results(self.raw(), out) })
+    }
+
+    // ---- predictions
+
+    /// Causal: the effects at new rows (`cate_draws`, `cate_mean`, `cate_sd`, `cate_lower`, `cate_upper`, `mu_0`, `mu_1`, `sd_0`, `sd_1`).
+    /// `propensity_scores`: the rows' if the model was given scores, else `None`.
+    pub fn causal_effects(&self, covariates: &Table<'_>, propensity_scores: Option<&[f64]>, coverage: f64) -> Result<Results> {
+        if let Some(scores) = propensity_scores {
+            rows("the propensity scores", scores.len(), covariates)?;
+        }
+        let t = RawTable::new(covariates)?;
+        let scores = propensity_scores.map_or(std::ptr::null(), <[f64]>::as_ptr);
+        let threads = self.threads()?;
+        results(|out| unsafe { ffi::bart_wrapper_causal_effects(self.raw(), t.as_ptr(), scores, coverage, threads, out) })
+    }
+
+    /// Survival and competing risks: the curves at new rows on the grid of times, the restricted mean survival time up to `horizon` (`None`:
+    /// the last time of the grid), median survival times (infinite where the curve never reaches 1/2) and their summaries as R's `predict()`
+    pub fn event_curves(&self, covariates: &Table<'_>, horizon: Option<f64>, coverage: f64) -> Result<Results> {
+        let t = RawTable::new(covariates)?;
+        let threads = self.threads()?;
+        results(|out| unsafe { ffi::bart_wrapper_event_curves(self.raw(), t.as_ptr(), horizon.unwrap_or(f64::NAN), coverage, threads, out) })
+    }
+
+    /// Survival and competing risks: the ratio of the average hazards of `event` (from 1) over `rows_1` and over `rows_0` at each time of the
+    /// grid and of their sums (last): `mean`, `median`, `lower`, `upper`
+    pub fn hazard_ratio(&self, rows_1: &Table<'_>, rows_0: &Table<'_>, event: usize, coverage: f64) -> Result<Results> {
+        let (t1, t0) = (RawTable::new(rows_1)?, RawTable::new(rows_0)?);
+        let (event, threads) = (int("event", event)?, self.threads()?);
+        results(|out| unsafe { ffi::bart_wrapper_hazard_ratio(self.raw(), t1.as_ptr(), t0.as_ptr(), event, coverage, threads, out) })
+    }
+
+    /// Recurrent events at new subjects with their histories (as for fitting): the person-time records, the intensity and its cumulative sum
+    /// per record, and the expected number of events per subject
+    pub fn recurrent<H: AsRef<[f64]>>(&self, covariates: &Table<'_>, event_times: &[H], end_time: &[f64], coverage: f64) -> Result<Results> {
+        let h = Histories::new(event_times, end_time, covariates.num_rows())?;
+        let t = RawTable::new(covariates)?;
+        let threads = self.threads()?;
+        results(|out| unsafe {
+            ffi::bart_wrapper_recurrent(self.raw(), t.as_ptr(), h.offsets.as_ptr(), h.times.as_ptr(), end_time.as_ptr(), coverage, threads, out)
+        })
+    }
+
+    /// Hurdle: `mean`, `sd`, `lower`, `upper` of E(y | x), the predictive interval `pi_lower`, `pi_upper`, `prob_zero`, `positive_mean` and,
+    /// with `keep_draws`, `mean_draws` and `predictive_draws`. `seed` of the predictive draws: `None` for the model's (a fresh one if it has
+    /// none).
+    pub fn hurdle(&self, covariates: &Table<'_>, coverage: f64, seed: Option<i32>, keep_draws: bool) -> Result<Results> {
+        let t = RawTable::new(covariates)?;
+        let threads = self.threads()?;
+        let seed_pointer = seed.as_ref().map_or(std::ptr::null(), |s| s as *const i32);
+        results(|out| unsafe { ffi::bart_wrapper_hurdle(self.raw(), t.as_ptr(), coverage, seed_pointer, keep_draws.into(), threads, out) })
+    }
+}
+
+/// A model of any kind, as [`load`] gives it
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum AnyModel {
+    /// regression or classification
+    Plain(Model),
+    /// causal effects, survival, competing risks, recurrent events or hurdle
+    Wrapper(WrapperModel),
+    /// three or more classes
+    Multiclass(crate::MulticlassModel),
+}
+
+impl AnyModel {
+    pub fn kind(&self) -> Kind {
+        match self {
+            AnyModel::Plain(m) if m.is_classification() => Kind::Classification,
+            AnyModel::Plain(_) => Kind::Regression,
+            AnyModel::Wrapper(m) => m.kind(),
+            AnyModel::Multiclass(m) => m.kind(),
+        }
+    }
+}
+
+/// Reads a model file of any kind, as [`Kind::of_bytes`] tells it
+///
+/// ```no_run
+/// match bartmachine::load("model.bart")? {
+///     bartmachine::AnyModel::Plain(model) => println!("{} trees", model.num_trees()),
+///     bartmachine::AnyModel::Wrapper(model) => println!("a model of the kind {}", model.kind()),
+///     _ => {}
+/// }
+/// # Ok::<(), bartmachine::Error>(())
+/// ```
+pub fn load(path: impl AsRef<Path>) -> Result<AnyModel> {
+    from_bytes(&std::fs::read(path)?)
+}
+
+/// [`load`] from the bytes of a file
+pub fn from_bytes(bytes: &[u8]) -> Result<AnyModel> {
+    Ok(match Kind::of_bytes(bytes)? {
+        Kind::Regression | Kind::Classification => AnyModel::Plain(Model::from_bytes(bytes)?),
+        Kind::MulticlassSequential | Kind::MulticlassProbitIndependent | Kind::MulticlassProbit => {
+            AnyModel::Multiclass(crate::MulticlassModel::from_bytes(bytes)?)
+        }
+        _ => AnyModel::Wrapper(WrapperModel::from_bytes(bytes)?),
+    })
+}

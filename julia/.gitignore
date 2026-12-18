@@ -1,0 +1,7 @@
+Manifest.toml
+/docs/build/
+/docs/Manifest.toml
+# the library that dev/build.jl compiles for the stand-in of bartmachine_jll
+/dev/engine/
+/dev/build/
+/dev/lib/

@@ -1,0 +1,324 @@
+use crate::engine::{all_threads, check, int, text, RawTable};
+use crate::error::{invalid, Error, Result};
+use crate::{Matrix, Table};
+use bartmachine_sys as ffi;
+use std::path::Path;
+use std::ptr::NonNull;
+
+/// The ends of an interval
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Interval {
+    pub lower: f64,
+    pub upper: f64,
+}
+
+/// How well the chains have converged, judged by the draws of sigma^2 or, for classification, of the number of leaves
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Convergence {
+    /// Split R-hat, which is near 1 when the chains agree. More than about 1.05 asks for a longer burn-in.
+    pub rhat: f64,
+    /// The number of independent draws that would tell as much about the center of the distribution
+    pub ess_bulk: f64,
+    /// The same for its tails
+    pub ess_tail: f64,
+}
+
+/// A column of the data that a model was built with
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrainingColumn {
+    pub name: String,
+    /// The levels of a factor; empty for a column of numbers
+    pub levels: Vec<String>,
+}
+
+/// A fitted model: posterior draws of sums of trees
+///
+/// Several threads can use a model at once. Its memory is freed when it is dropped, and the compiler makes sure that nothing uses it afterwards:
+///
+/// ```compile_fail,E0382
+/// # use bartmachine::{Options, Table};
+/// # let x = [1.0, 2.0, 3.0];
+/// # let table = Table::new().numbers("x", &x).unwrap();
+/// let model = Options::new().fit(&table, &x).unwrap();
+/// drop(model);
+/// model.num_trees(); // error: borrow of moved value
+/// ```
+pub struct Model {
+    pointer: NonNull<ffi::bart_model>,
+    classes: Option<[String; 2]>,
+    num_threads: usize,
+}
+
+// SAFETY: bart.h: "A model may be used by several threads at once as long as none frees it", and only Drop, which owns the model, frees it.
+unsafe impl Send for Model {}
+unsafe impl Sync for Model {}
+
+impl Drop for Model {
+    fn drop(&mut self) {
+        unsafe { ffi::bart_free(self.pointer.as_ptr()) }
+    }
+}
+
+impl Model {
+    pub(crate) fn from_raw(pointer: *mut ffi::bart_model, classes: Option<[String; 2]>, num_threads: usize) -> Result<Self> {
+        match NonNull::new(pointer) {
+            Some(pointer) => Ok(Model { pointer, classes, num_threads }),
+            None => Err(Error::Failed("the engine gave no model".into())),
+        }
+    }
+    pub(crate) fn raw(&self) -> *const ffi::bart_model {
+        self.pointer.as_ptr()
+    }
+
+    // ---- saving
+
+    /// Writes the model to a file that bartMachine's packages for all languages read. The training data are not in it, **nor are the names of the two
+    /// classes** of a classification model: keep them and give them to [`with_classes`](Model::with_classes) after loading.
+    pub fn save(&self, path: impl AsRef<Path>) -> Result<()> {
+        Ok(std::fs::write(path, self.to_bytes()?)?)
+    }
+    /// Reads a model written by [`save`](Model::save), in Rust or another language. It uses all threads; see [`set_num_threads`](Model::set_num_threads).
+    pub fn load(path: impl AsRef<Path>) -> Result<Self> {
+        Model::from_bytes(&std::fs::read(path)?)
+    }
+    /// Writes version `version` of the model file: 2 (what [`save`](Model::save) writes, the compact trees) or 1 (the layout of bartMachine
+    /// 2.2, for programs that read only that). [`load`](Model::load) reads both.
+    pub fn save_version(&self, path: impl AsRef<Path>, version: u32) -> Result<()> {
+        Ok(std::fs::write(path, self.to_bytes_version(version)?)?)
+    }
+    /// What [`save`](Model::save) writes to a file (version 2 of the model file)
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        bytes_of(|buffer, size| unsafe { ffi::bart_serialize(self.raw(), buffer, size) })
+    }
+    /// What [`save_version`](Model::save_version) writes to a file
+    pub fn to_bytes_version(&self, version: u32) -> Result<Vec<u8>> {
+        let version = i32::try_from(version).map_err(|_| Error::Invalid(format!("there is no version {version} of the model file")))?;
+        bytes_of(|buffer, size| unsafe { ffi::bart_serialize_version(self.raw(), version, buffer, size) })
+    }
+    /// A model from the bytes of a file
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let mut model = std::ptr::null_mut();
+        check(unsafe { ffi::bart_deserialize(bytes.as_ptr(), bytes.len(), &mut model) })?;
+        Model::from_raw(model, None, all_threads())
+    }
+
+    // ---- what it is
+
+    /// Whether it predicts the probability of a class
+    pub fn is_classification(&self) -> bool {
+        unsafe { ffi::bart_is_classification(self.raw()) != 0 }
+    }
+    /// The two classes. The second is the one whose probability is predicted. `None` for regression and after [`load`](Model::load).
+    pub fn classes(&self) -> Option<[&str; 2]> {
+        self.classes.as_ref().map(|[other, target]| [other.as_str(), target.as_str()])
+    }
+    /// Names the two classes of a classification model that was loaded. The second is the one whose probability is predicted.
+    pub fn with_classes(mut self, classes: [&str; 2]) -> Result<Self> {
+        if !self.is_classification() {
+            return invalid("a regression model has no classes");
+        }
+        self.classes = Some(classes.map(String::from));
+        Ok(self)
+    }
+    /// The threads that predictions use: first those of the options, or all for a loaded model. The results do not depend on it.
+    pub fn num_threads(&self) -> usize {
+        self.num_threads
+    }
+    pub fn set_num_threads(&mut self, num_threads: usize) {
+        self.num_threads = num_threads;
+    }
+    pub fn num_trees(&self) -> usize {
+        unsafe { ffi::bart_num_trees(self.raw()) as usize }
+    }
+    /// The number of posterior draws
+    pub fn num_samples(&self) -> usize {
+        unsafe { ffi::bart_num_samples(self.raw()) as usize }
+    }
+    /// The columns of the training data, which new data must have
+    pub fn training_columns(&self) -> Vec<TrainingColumn> {
+        let m = self.raw();
+        unsafe {
+            (0..ffi::bart_num_columns(m))
+                .map(|j| TrainingColumn {
+                    name: text(ffi::bart_column_name(m, j)),
+                    levels: (0..ffi::bart_column_num_levels(m, j)).map(|l| text(ffi::bart_column_level(m, j, l))).collect(),
+                })
+                .collect()
+        }
+    }
+    pub fn num_features(&self) -> usize {
+        unsafe { ffi::bart_num_features(self.raw()) as usize }
+    }
+    /// The features, which the trees split on: the columns of numbers, an indicator per level of each factor (`color_red`) and, with
+    /// `missing_indicators`, those of missing values (`M_x`)
+    pub fn feature_names(&self) -> Vec<String> {
+        (0..self.num_features()).map(|j| text(unsafe { ffi::bart_feature_name(self.raw(), j as i32) })).collect()
+    }
+
+    // ---- predictions. The rows of data need the columns of the training data, in any order; others are ignored.
+
+    fn at_rows(&self, data: &Table<'_>, per_row: usize, call: impl FnOnce(*const ffi::bart_table, i32, *mut f64) -> ffi::bart_status) -> Result<Vec<f64>> {
+        let table = RawTable::new(data)?;
+        let Some(size) = data.num_rows().checked_mul(per_row) else {
+            return invalid("the result would be too large");
+        };
+        let mut out = vec![0.0; size];
+        check(call(table.as_ptr(), int("num_threads", self.num_threads)?, out.as_mut_ptr()))?;
+        Ok(out)
+    }
+
+    /// The posterior mean at every row: of the response, or of the probability of the second class. `data` needs the columns of the
+    /// training data, in any order; others are ignored.
+    pub fn predict(&self, data: &Table<'_>) -> Result<Vec<f64>> {
+        self.at_rows(data, 1, |t, threads, out| unsafe { ffi::bart_predict(self.raw(), t, threads, out) })
+    }
+
+    /// The class at every row: the second one where its probability is more than `threshold`
+    pub fn predict_classes(&self, data: &Table<'_>, threshold: f64) -> Result<Vec<&str>> {
+        if !self.is_classification() {
+            return invalid("a regression model has no classes");
+        }
+        let Some([other, target]) = self.classes() else {
+            return invalid("the classes of a loaded model have no names: give them with with_classes()");
+        };
+        Ok(self.predict(data)?.into_iter().map(|p| if p > threshold { target } else { other }).collect())
+    }
+
+    /// All posterior draws of the mean response or the probability: a row per row of the data and a column per draw
+    pub fn posterior(&self, data: &Table<'_>) -> Result<Matrix<f64>> {
+        let draws = self.num_samples();
+        let out = self.at_rows(data, draws, |t, threads, out| unsafe { ffi::bart_posterior(self.raw(), t, threads, out) })?;
+        Ok(Matrix::from_columns(data.num_rows(), draws, out))
+    }
+
+    /// Intervals that hold the mean response, or the probability, with the posterior probability `coverage`
+    pub fn credible_intervals(&self, data: &Table<'_>, coverage: f64) -> Result<Vec<Interval>> {
+        self.at_rows(data, 2, |t, threads, out| unsafe { ffi::bart_credible_intervals(self.raw(), t, coverage, threads, out) }).map(intervals)
+    }
+
+    /// Intervals that hold a new response with probability `coverage` (regression): the exact quantiles of the posterior predictive distribution
+    pub fn prediction_intervals(&self, data: &Table<'_>, coverage: f64) -> Result<Vec<Interval>> {
+        self.intervals_for_new(data, coverage, 0)
+    }
+    /// The same from `draws_per_row` simulated responses per row
+    pub fn simulated_prediction_intervals(&self, data: &Table<'_>, coverage: f64, draws_per_row: usize) -> Result<Vec<Interval>> {
+        if draws_per_row == 0 {
+            return invalid("draws_per_row must be positive");
+        }
+        self.intervals_for_new(data, coverage, draws_per_row)
+    }
+    fn intervals_for_new(&self, data: &Table<'_>, coverage: f64, draws: usize) -> Result<Vec<Interval>> {
+        let draws = int("draws_per_row", draws)?;
+        self.at_rows(data, 2, |t, threads, out| unsafe { ffi::bart_prediction_intervals(self.raw(), t, coverage, draws, threads, out) }).map(intervals)
+    }
+
+    /// Partial dependence: the average over the rows of `data` of the prediction when `feature` (one of [`feature_names`](Model::feature_names)) has
+    /// each of `values`. A row per value and a column per posterior draw. For classification it is on the probit scale.
+    pub fn partial_dependence(&self, data: &Table<'_>, feature: &str, values: &[f64]) -> Result<Matrix<f64>> {
+        let Some(j) = self.feature_names().iter().position(|name| name == feature) else {
+            return invalid(format!("the model has no feature \"{feature}\""));
+        };
+        let table = RawTable::new(data)?;
+        let (num_values, draws) = (int("the number of values", values.len())?, self.num_samples());
+        let mut out = vec![0.0; values.len() * draws];
+        let threads = int("num_threads", self.num_threads)?;
+        check(unsafe {
+            ffi::bart_partial_dependence(self.raw(), table.as_ptr(), j as i32, values.as_ptr(), num_values, threads, out.as_mut_ptr())
+        })?;
+        Ok(Matrix::from_columns(values.len(), draws, out))
+    }
+
+    // ---- what is in it
+
+    /// The posterior draws of sigma^2, the variance of the errors (regression)
+    pub fn sigsqs(&self) -> Result<Vec<f64>> {
+        let mut out = vec![0.0; self.num_samples()];
+        check(unsafe { ffi::bart_sigsqs(self.raw(), out.as_mut_ptr()) })?;
+        Ok(out)
+    }
+    /// The depth of the deepest leaf and the number of nodes of every tree: two matrices with a row per draw and a column per tree
+    pub fn tree_shapes(&self) -> Result<(Matrix<i32>, Matrix<i32>)> {
+        let (rows, columns) = (self.num_samples(), self.num_trees());
+        let (mut depths, mut nodes) = (vec![0; rows * columns], vec![0; rows * columns]);
+        check(unsafe { ffi::bart_tree_shapes(self.raw(), depths.as_mut_ptr(), nodes.as_mut_ptr()) })?;
+        Ok((Matrix::from_columns(rows, columns, depths), Matrix::from_columns(rows, columns, nodes)))
+    }
+    /// The iterations of each chain, the burn-in included: the length of the record of the sampler. A model has the record only in the program
+    /// that built it: for a loaded model this is 0, and the functions that need the record fail.
+    pub fn num_iterations(&self) -> usize {
+        unsafe { ffi::bart_num_iterations(self.raw()) as usize }
+    }
+    pub fn num_chains(&self) -> usize {
+        unsafe { ffi::bart_num_chains(self.raw()) as usize }
+    }
+    pub fn num_burn_in(&self) -> usize {
+        unsafe { ffi::bart_num_burn_in(self.raw()) as usize }
+    }
+    fn record(&self, fill: unsafe extern "C" fn(*const ffi::bart_model, *mut f64) -> ffi::bart_status) -> Result<Matrix<f64>> {
+        let (rows, columns) = (self.num_iterations() + 1, self.num_chains());
+        let mut out = vec![0.0; rows * columns];
+        check(unsafe { fill(self.raw(), out.as_mut_ptr()) })?;
+        Ok(Matrix::from_columns(rows, columns, out))
+    }
+    /// sigma^2 after every iteration, the burn-in included (regression): a column per chain; row 0 is the start
+    pub fn sigsq_record(&self) -> Result<Matrix<f64>> {
+        self.record(ffi::bart_sigsq_record)
+    }
+    /// The share of the trees whose proposal was accepted in every iteration: a column per chain; row 0 is 0
+    pub fn acceptance_record(&self) -> Result<Matrix<f64>> {
+        self.record(ffi::bart_acceptance_record)
+    }
+    /// How often the trees split on each feature: a row per draw and a column per feature
+    pub fn split_counts(&self) -> Result<Matrix<i32>> {
+        let (rows, columns) = (self.num_samples(), self.num_features());
+        let mut out = vec![0; rows * columns];
+        check(unsafe { ffi::bart_split_counts(self.raw(), out.as_mut_ptr()) })?;
+        Ok(Matrix::from_columns(rows, columns, out))
+    }
+    /// The share of every feature among the splits of all draws. The shares are 0 if no tree has a split.
+    pub fn inclusion_proportions(&self) -> Result<Vec<(String, f64)>> {
+        let counts = self.split_counts()?;
+        let sums: Vec<f64> = (0..counts.num_columns()).map(|j| counts.column(j).iter().map(|&c| f64::from(c)).sum()).collect();
+        let total = sums.iter().sum::<f64>().max(1.0);
+        Ok(self.feature_names().into_iter().zip(sums).map(|(name, sum)| (name, sum / total)).collect())
+    }
+    /// How many trees split on one feature below a split on another. Only elements (i, j) with i <= j are counted; the others are 0.
+    pub fn interaction_counts(&self) -> Result<Matrix<i32>> {
+        let p = self.num_features();
+        let mut out = vec![0; p * p];
+        check(unsafe { ffi::bart_interaction_counts(self.raw(), out.as_mut_ptr()) })?;
+        Ok(Matrix::from_columns(p, p, out))
+    }
+    /// Whether the chains have converged
+    pub fn convergence(&self) -> Result<Convergence> {
+        let mut out = [0.0; 3];
+        check(unsafe { ffi::bart_convergence(self.raw(), out.as_mut_ptr()) })?;
+        Ok(Convergence { rhat: out[0], ess_bulk: out[1], ess_tail: out[2] })
+    }
+}
+
+/// Bytes that C writes into a buffer after saying how large it must be
+pub(crate) fn bytes_of(mut write: impl FnMut(*mut u8, &mut usize) -> ffi::bart_status) -> Result<Vec<u8>> {
+    let mut size = 0;
+    check(write(std::ptr::null_mut(), &mut size))?;
+    let mut bytes = vec![0; size];
+    check(write(bytes.as_mut_ptr(), &mut size))?;
+    bytes.truncate(size);
+    Ok(bytes)
+}
+
+fn intervals(ends: Vec<f64>) -> Vec<Interval> {
+    let (lower, upper) = ends.split_at(ends.len() / 2);
+    lower.iter().zip(upper).map(|(&lower, &upper)| Interval { lower, upper }).collect()
+}
+
+impl std::fmt::Debug for Model {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Model")
+            .field("classification", &self.is_classification())
+            .field("num_trees", &self.num_trees())
+            .field("num_samples", &self.num_samples())
+            .field("num_features", &self.num_features())
+            .finish_non_exhaustive()
+    }
+}

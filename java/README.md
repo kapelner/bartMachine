@@ -1,0 +1,102 @@
+# bartMachine for Java
+
+Bayesian Additive Regression Trees (BART) for regression and classification: predictions with credible and prediction intervals, missing values
+handled inside the trees, variable importance and selection, cross-validation, partial dependence and plots. The computation is done by the C++
+engine of the R package [bartMachine](https://github.com/kapelner/bartMachine), called through Java's Foreign Function and Memory API, so the
+results are the same, to the last bit, as in R and every other language the engine has a package for.
+
+```java
+import io.github.kapelner.bartmachine.*;
+
+DataTable x = DataTable.builder().numbers("age", age).numbers("income", income).factor("region", region).build();
+BartOptions options = BartOptions.builder().numChains(4).seed(1).build();
+try (BartModel model = BartModel.fit(x, Response.numeric(y), options)) {
+    double[] mean = model.predict(newData);
+    Intervals future = model.predictionIntervals(newData, 0.95);
+    model.save(Path.of("model.bart"));
+}
+```
+
+## Causal effects, survival, competing risks, recurrent events, hurdle models
+
+`WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
+`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`. Their results are `Results`, arrays by R's names;
+the files they save are read by R and every other package, and `Bart.load` reads a file of any kind.
+
+```java
+WrapperModel causal = WrapperModel.fitCausal(x, treatment, y, options, WrapperOptions.defaults(), RunOptions.defaults());
+Matrix estimates = causal.summary().matrix("estimates");             // ATE, ATT, ATC by mean, sd, lower, upper
+double[] cate = causal.causalEffects(newData, null, 0.95, 4).get("cate_mean");
+causal.save(Path.of("causal.bart"));
+if (Bart.load(Path.of("causal.bart")) instanceof WrapperModel loaded) {
+    System.out.println(loaded.kind());                                // CAUSAL
+}
+```
+
+A response of three or more classes makes a `MulticlassModel` (`Bart.fit` or `MulticlassModel.fit`), as in R's `bartMachine()`, whose file
+holds its class labels.
+
+- [The guide](docs/guide.md): a worked regression, classification, missing values, variable selection, cross-validation, partial dependence,
+  plots, saving models, the models built on the fits, threads. Its code is run and its outputs are real.
+- [The vignette](docs/vignette.md): the counterpart of the R package's vignette, every example of R's article with the same data, seeds and
+  numbers, in Java (`python3 docs/run_vignette.py` runs it and compares its numbers with R's).
+- The API documentation is the Javadoc: `mvn verify` makes `target/bartmachine-0.1.0-javadoc.jar` (and its pages under `target/`).
+- [TESTED.md](TESTED.md): what was tested, where, and what was not.
+
+## Requirements
+
+- Java 22 or later (the Foreign Function and Memory API is final since Java 22). No other dependency.
+- Start Java with `--enable-native-access=ALL-UNNAMED`, or `--enable-native-access=io.github.kapelner.bartmachine` if the jar is on the module
+  path. Without it, Java 24 and later print a warning at the first call, and a later Java will refuse.
+- `java.desktop` is needed only for `Figure.toBufferedImage()`; the module declares it `requires static`.
+
+## Installing
+
+```xml
+<dependency>
+  <groupId>io.github.kapelner</groupId>
+  <artifactId>bartmachine</artifactId>
+  <version>0.1.0</version>
+</dependency>
+```
+
+Version 0.1.0 is not on Maven Central yet. Until it is, build it here (below) and `mvn install`.
+
+## The native library
+
+The engine is a native library (`libbart.so`, `libbart.dylib`, `bart.dll`). It is looked for in this order:
+
+1. the file that the environment variable `BARTMACHINE_LIBRARY` names,
+2. the copy for this platform in the jar (`io/github/kapelner/bartmachine/native/<os>-<arch>/`), which is unpacked into the directory for
+   temporary files when it is first used (on Windows the file stays there, as a loaded library cannot be deleted),
+3. the library path of the system.
+
+The engine uses OpenMP for its threads, so its runtime (`libgomp` on Linux) must be on the machine; every Linux with GCC's runtime libraries
+has it.
+
+## Building
+
+```sh
+./build_native.sh        # compiles the engine for this machine into native/<os>-<arch>/ (needs Python, CMake, a C++17 compiler; see ../bindings/vendor.py)
+mvn verify               # compiles, tests, makes the jar with the native library, the sources and the Javadoc
+python3 docs/run_guide.py --check
+```
+
+`mvn test` works without `build_native.sh` if `BARTMACHINE_LIBRARY` names a library. The tests compare with the reference models in
+`../bindings/reference`, so they run in the repository of bartMachine only. A release has the libraries of all platforms in `native/`
+(`mvn -Prelease` refuses to go on without them).
+
+## Notes
+
+- A model's memory is outside the Java heap: close models (try-with-resources) instead of leaving them to the garbage collector.
+- A file of a model does not hold the names of the classes of a classification model, nor the record of the sampler; see the guide.
+- Calls made from a virtual thread pin its carrier thread while the engine runs.
+- With `numChains` 0 (the default: one chain per thread), a model depends on the number of threads. Set `numChains` and `seed` for results
+  that are the same everywhere.
+
+## License and citation
+
+MIT, as bartMachine. The native library contains code of Eigen (MPL 2.0) and Boost (BSL 1.0); see `THIRD_PARTY`.
+
+Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
+70(4), 1-40. [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)

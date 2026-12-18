@@ -1,0 +1,155 @@
+//! The reference models of bindings/reference, which every language reproduces exactly
+
+use bartmachine::{Model, Options, Response, Table};
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+
+fn folder(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bindings/reference").join(name)
+}
+
+/// The columns of a CSV file by name, as texts
+fn read(name: &str, file: &str) -> Vec<(String, Vec<String>)> {
+    let text = fs::read_to_string(folder(name).join(file)).unwrap();
+    let mut lines = text.lines();
+    let mut columns: Vec<_> = lines.next().unwrap().split(',').map(|h| (h.to_string(), Vec::new())).collect();
+    for line in lines {
+        for (column, field) in columns.iter_mut().zip(line.split(',')) {
+            column.1.push(field.to_string());
+        }
+    }
+    columns
+}
+fn numbers(values: &[String]) -> Vec<f64> {
+    values.iter().map(|v| if v.is_empty() { f64::NAN } else { v.parse().unwrap() }).collect()
+}
+
+struct Reference {
+    name: &'static str,
+    data: HashMap<String, Vec<String>>,
+}
+
+impl Reference {
+    fn new(name: &'static str) -> Self {
+        Reference { name, data: read(name, "data.csv").into_iter().collect() }
+    }
+    fn table(&self) -> Table<'static> {
+        let group: Vec<Option<&String>> = self.data["group"].iter().map(|g| Some(g).filter(|g| !g.is_empty())).collect();
+        Table::new()
+            .numbers("x1", numbers(&self.data["x1"]))
+            .and_then(|t| t.numbers("x2", numbers(&self.data["x2"])))
+            .and_then(|t| t.factor_with_missing("group", &group))
+            .unwrap()
+    }
+    fn fit(&self, num_threads: usize) -> Model {
+        let mut o = Options::new().num_threads(num_threads);
+        for line in fs::read_to_string(folder(self.name).join("options.txt")).unwrap().lines() {
+            let (name, value) = line.split_once('=').unwrap();
+            let value: i32 = value.parse().unwrap();
+            match name {
+                "num_trees" => o.num_trees = value as usize,
+                "num_burn_in" => o.num_burn_in = value as usize,
+                "num_samples" => o.num_samples = value as usize,
+                "num_chains" => o.num_chains = value as usize,
+                "seed" => o.seed = Some(value),
+            "sparse" => o.sparse = value != 0,
+            "sample_k" => o.sample_k = (value >= 0).then_some(value != 0),
+                "classification" => assert_eq!(self.name, "classification"),
+                "use_missing_data" => o.use_missing_data = value != 0,
+                "missing_indicators" => o.missing_indicators = value != 0,
+                _ => panic!("unknown option {name}"),
+            }
+        }
+        let y = &self.data["y"];
+        if self.name == "classification" {
+            o.fit(&self.table(), Response::classes(y).unwrap()).unwrap()
+        } else {
+            o.fit(&self.table(), numbers(y)).unwrap()
+        }
+    }
+    /// Compares what the model predicts with the files, exactly
+    fn check(&self, model: &Model) {
+        let table = self.table();
+        let expected = read(self.name, "predictions.csv");
+        let mut found = vec![model.predict(&table).unwrap()];
+        let mut intervals = vec![model.credible_intervals(&table, 0.95).unwrap()];
+        if !model.is_classification() {
+            intervals.push(model.prediction_intervals(&table, 0.95).unwrap());
+        }
+        for i in intervals {
+            found.push(i.iter().map(|i| i.lower).collect());
+            found.push(i.iter().map(|i| i.upper).collect());
+        }
+        assert_eq!(found.len(), expected.len());
+        for (found, (name, expected)) in found.iter().zip(&expected) {
+            assert_eq!(found, &numbers(expected), "{name}");
+        }
+        let posterior = model.posterior(&table).unwrap();
+        assert_eq!((posterior.num_rows(), posterior.num_columns()), (60, 100));
+        assert_eq!(posterior.row(0).copied().collect::<Vec<_>>(), numbers(&read(self.name, "posterior_row1.csv")[0].1));
+
+        let counts = model.split_counts().unwrap();
+        let expected = read(self.name, "split_counts.csv");
+        assert_eq!(model.feature_names(), expected.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>());
+        for (j, (name, expected)) in expected.iter().enumerate() {
+            let expected: Vec<i32> = expected.iter().map(|v| v.parse().unwrap()).collect();
+            assert_eq!(counts.column(j), expected, "{name}");
+        }
+        if model.is_classification() {
+            assert!(model.sigsqs().is_err());
+        } else {
+            assert_eq!(model.sigsqs().unwrap(), numbers(&read(self.name, "sigsqs.csv")[0].1));
+        }
+    }
+    /// Fitting gives the models of the files, with 1 and 4 threads
+    fn test_fitted(&self) {
+        let bytes = fs::read(folder(self.name).join("model.bart")).unwrap();
+        for num_threads in [1, 4] {
+            let model = self.fit(num_threads);
+            assert_eq!(model.num_threads(), num_threads);
+            self.check(&model);
+            assert!(model.to_bytes().unwrap() == bytes, "the bytes of the saved model differ");
+        }
+        let version_1 = fs::read(folder(self.name).join("model_v1.bart")).unwrap();
+        assert!(self.fit(1).to_bytes_version(1).unwrap() == version_1, "the bytes of version 1 differ");
+    }
+    /// The files load and predict the numbers of the files
+    fn test_loaded(&self) {
+        let bytes = fs::read(folder(self.name).join("model.bart")).unwrap();
+        // a file of 2.2 loads and predicts the same, and saves as version 2
+        let old = Model::load(folder(self.name).join("model_v1.bart")).unwrap();
+        self.check(&old);
+        assert!(old.to_bytes().unwrap() == bytes && old.to_bytes_version(2).unwrap() == bytes);
+        assert!(old.to_bytes_version(7).is_err());
+        let loaded = Model::load(folder(self.name).join("model.bart")).unwrap();
+        self.check(&loaded);
+        assert!(loaded.to_bytes().unwrap() == bytes);
+        assert!(loaded.to_bytes_version(1).unwrap() == fs::read(folder(self.name).join("model_v1.bart")).unwrap());
+        let columns = loaded.training_columns();
+        assert_eq!(columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["x1", "x2", "group"]);
+        assert!(columns[0].levels.is_empty() && columns[2].levels == ["blue", "green", "red"]);
+    }
+}
+
+#[test]
+fn regression_fitted() {
+    Reference::new("regression").test_fitted();
+}
+
+#[test]
+fn regression_loaded() {
+    Reference::new("regression").test_loaded();
+}
+
+#[test]
+fn classification_fitted() {
+    let reference = Reference::new("classification");
+    reference.test_fitted();
+    assert_eq!(reference.fit(1).classes(), Some(["0", "1"]));
+}
+
+#[test]
+fn classification_loaded() {
+    Reference::new("classification").test_loaded();
+}

@@ -1,0 +1,60 @@
+v 3
+d bartmachine 0.1.0-beta: Bayesian additive regression trees (BART) for regression and classification
+d
+d BETA: this package has not yet been run in Stata; its Python part is tested without Stata.
+d Please report what fails: https://github.com/kapelner/bartMachine/issues
+d
+d Requires: Stata version 16 and the Python package bartmachine in the Python that Stata uses
+d (python query; pip install bartmachine)
+d
+d KW: BART
+d KW: Bayesian additive regression trees
+d KW: machine learning
+d KW: nonparametric regression
+d KW: classification
+d
+d Author: Adam Kapelner and the contributors of bartMachine
+d Support: https://github.com/kapelner/bartMachine/issues
+d
+d Distribution-Date: 20261218
+d
+f bartmachine.ado
+f bartmachine_causal.ado
+f bartmachine_competing_risks.ado
+f bartmachine_hurdle.ado
+f bartmachine_survival.ado
+f bartmachine_cv.ado
+f bartmachine_draws.ado
+f bartmachine_drop.ado
+f bartmachine_graph.ado
+f bartmachine_importance.ado
+f bartmachine_interactions.ado
+f bartmachine_p.ado
+f bartmachine_pd.ado
+f bartmachine_permtest.ado
+f bartmachine_rmse.ado
+f bartmachine_save.ado
+f bartmachine_select.ado
+f bartmachine_use.ado
+f bartmachine_causal.sthlp
+f bartmachine_competing_risks.sthlp
+f bartmachine_hurdle.sthlp
+f bartmachine_survival.sthlp
+f bartmachine_cv.sthlp
+f bartmachine_draws.sthlp
+f bartmachine_drop.sthlp
+f bartmachine_graph.sthlp
+f bartmachine_importance.sthlp
+f bartmachine_interactions.sthlp
+f bartmachine_pd.sthlp
+f bartmachine_permtest.sthlp
+f bartmachine_p.sthlp
+f bartmachine_rmse.sthlp
+f bartmachine_save.sthlp
+f bartmachine_select.sthlp
+f bartmachine.sthlp
+f bartmachine_use.sthlp
+f bartmachine_vignette.sthlp
+F bartmachine_stata.py
+f bartmachine_example.do
+f bartmachine_vignette.do

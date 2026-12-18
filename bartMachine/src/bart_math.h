@@ -9,6 +9,8 @@ double sample_variance(const double* x, int n);
 
 // The standard normal lower tail (Cody 1969, as R's pnorm), clamped to [1e-14, 1 - 1e-14]
 double normal_cdf(double x);
+// The same without the clamping, down to the underflow near x = -38 (also for infinite x)
+double normal_cdf_unclamped(double x);
 // Acklam's approximation to the standard normal quantile, with a relative error of about 1e-9 (the sampler uses it)
 double normal_quantile(double p);
 // The same to the precision of a double

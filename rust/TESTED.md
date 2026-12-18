@@ -1,0 +1,122 @@
+# What was run
+
+## The models built on the fits, multiclass classification and the model file of 2.3.0, 2026-12-18
+
+Ubuntu 26.04 (WSL 2), x86-64, rustc and Cargo 1.93.1, g++ 15.2.0 with OpenMP; the engine of this tree (branch v2.3.0, which still reports 2.2.0)
+with the defaults of 2.3.0 (`sparse` on, `sample_k` for classification only), copied by `python3 bindings/vendor.py rust/bartmachine-sys/engine`
+after the references were regenerated with those defaults. Each command ran in a compute slot of one thread (`-j 1`), with `--offline`:
+
+| Command | Result |
+|---|---|
+| `cargo test --all-features --no-fail-fast` | 31 tests passed (functions 14, plots 1, reference 4, wrappers 6, multiclass 3, layout 2, vignette's quick test 1; the long vignette test ignored as usual) and 23 documentation tests (the guide's 12 blocks among them) |
+| `cargo doc --all-features --no-deps` | built, no warnings |
+
+New and changed tests:
+
+- `bartmachine/tests/reference.rs` (4): fitted with 1 and 4 threads, both reference models compared with `==` and saved to the bytes of
+  `model.bart` (version 2), and `to_bytes_version(1)` equal to `model_v1.bart`; loaded, `model.bart` and `model_v1.bart` compared in the same way,
+  saving to version 2 and back to version 1. `options.txt` is read as it is (now with `sparse` and `sample_k`).
+- `bartmachine/tests/wrappers.rs` (6), against `bindings/reference/wrappers`: each of the five kinds fitted gives the bytes of `<kind>.bart` (also
+  through `save`); each file loaded through `bartmachine::load` gives every number of `<kind>_predictions.txt` with `==` (Rust's parser reads `inf`)
+  and saves to the same bytes; causal, competing risks and recurrent with 4 threads give the same bytes and numbers; columns, features, roles,
+  summary and fit results; plain files through the same `load`; refusals (another kind's function, a missing value without `use_missing_data`, a
+  bad coverage, `num_trees = 0`, survival with codes 2, competing risks without them, wrong lengths, a treatment that is not 0/1, added weights
+  without `cov_prior_vec`, the wrong columns, an event that is not in the model); stopping a fit by its progress function; options that reach the
+  engine (`log_transform`, `added_weights` with an interaction group naming `"time"`, `num_time_points`, no propensity, the chi-squared rule,
+  predictive draws with a seed).
+- `bartmachine/tests/multiclass.rs` (3), against `bindings/reference/multiclass`: each method fitted with 1 and 4 threads gives the bytes of
+  `<method>.bart` and the `fit.*` numbers of `<method>_predictions.txt` (and `errors` of the in-sample probabilities the same Brier score);
+  `fit_classes` of three labels gives the default method's file; each file loaded gives `probabilities.mean`, `probabilities.draws` and
+  `credible_intervals` exactly, its labels, class order, reference class and covariances (probit); refusals (also `covariances` of a sequential model) and stopping.
+- `bartmachine-sys/tests/layout.rs`: the new functions in `layout.c` with their C types, `bart_wrapper_options` and `bart_multiclass_options`
+  (size and every offset) and the `BART_KIND_*`, `BART_PROPENSITY_*` and `BART_MULTICLASS_*` constants compared with the header.
+- The guide's older blocks now assert the numbers of the 2.3.0 defaults (and its text says what they show: R-hat stays above 1.05 also with the
+  longer run; with 39 permutations neither selection rule takes a feature).
+
+Not run this time: `cargo test` without features, the vignette's long test, `cargo publish --dry-run`.
+
+## Earlier: version 0.1.0
+
+On 2026-12-18, on one machine: Ubuntu 26.04 (WSL 2) on x86-64, rustc and Cargo 1.93.1, g++ 15.2.0 with OpenMP, the engine of bartMachine 2.2.0
+(`python3 bindings/vendor.py rust/bartmachine-sys/engine`). Dependencies as Cargo resolved them: cc 1.x, and for the features ndarray 0.17 and
+image 0.25.
+
+| Command | Result |
+|---|---|
+| `cargo test --all-features` | 19 tests and 18 documentation tests passed, none ignored |
+| `cargo test` (features `openmp` only) | 18 tests (without the one of `ndarray`) and 18 documentation tests passed |
+| `cargo doc --all-features --no-deps` | built |
+| `cargo publish --dry-run -p bartmachine-sys --allow-dirty` | packed 518 files (979 KiB compressed) and compiled the packed crate; nothing was uploaded |
+| `cargo package --list -p bartmachine` | lists the sources, the guide, the example |
+
+The tests:
+
+- `bartmachine/tests/reference.rs` (2): both reference models of `bindings/reference` fitted with 1 and with 4 threads; predictions, credible and
+  prediction intervals, the posterior draws of row 1, sigma^2 and split counts compared with `==`; the saved bytes equal to `model.bart`;
+  `model.bart` loaded, compared in the same way and saved to the same bytes.
+- `bartmachine/tests/functions.rs` (14, one of them for `ndarray`): every function, every option (each changes the saved model), classes, files and
+  bytes, new data in another order, missing values and unseen levels (a missing level predicts the same whatever levels the new data list),
+  cross-validation, permutation test, variable selection, wrong arguments, the progress function (stopping, and a panic that crosses the engine),
+  a `Stop` raised by another thread, a model shared by 4 threads that each read their own errors.
+- `bartmachine/tests/plots.rs` (1): each of the 13 figures (21 drawings) as JSON, pixels, PNG and, with the feature, `image::RgbaImage`; the record of the
+  sampler (kept draw j of a chain is row `num_burn_in + j` of the record), tree shapes, replicate models, RMSE by number of trees, selection cutoffs,
+  Shapiro-Wilk.
+- `bartmachine-sys/tests/layout.rs` (2): the hand-written declarations against `bart.h`: a C file (`layout.c`) with the type of every function is
+  compiled with `-Werror`, the sizes and offsets of `bart_options` and `bart_grid` that C prints are compared with Rust's, and every `BART_API`
+  function of the header must be declared.
+- Documentation tests (18): the examples of the API and every block of the guide (`docs/guide.md`), whose numbers are assertions. One is a
+  `compile_fail` test: a model cannot be used after it is dropped.
+
+Using a model after it is closed: not possible in Rust; the `compile_fail` test stands for it.
+
+## The vignette with the 2.3.0 defaults and section 6, 2026-12-18
+
+`cargo test --release --test vignette -- --ignored`: passed (534 s): its 62 blocks ran, their outputs are the page's, and every number printed by
+the 41 blocks with R's numbers equals R's (0 mismatches), section 6's 11 blocks among them. the vignette's section 6 ("Models built on the fits": causal effects with the tidy table, survival on `lung` downloaded and checked by SHA-256
+with curves, median, RMST to 365 and the hazard ratio of sex 2 to 1, competing risks, recurrent events, hurdle, and the example of prior weights,
+missing values and interaction constraints naming the added columns) was added, a sentence each for the left-out additions to the sampler and the
+iris example of multiclass classification, and the markers of R's blocks were remapped to the new lines of the `.Rnw` by matching the code (the two
+blocks that are both `bart_machine` in order). Against `bindings/vignette/r_outputs.txt` of the tree with the 2.3.0 defaults (89 blocks of R with
+code; the file's bare duplicate headers, a bug of R's runner, are skipped by the check, which takes the header followed by code and outputs). In a
+compute slot of one thread.
+
+Changed to follow R's vignette: the informed-prior models turn the sparse prior off (`sparse = FALSE` in R); the classification grid tries only
+k = 2 with 50 and 200 trees (R does so when k is drawn); the confusion matrix with the threshold 0.7 is of a model with the default settings, and the
+test of `age` uses the cross-validated settings, as R's code does; numbers are printed as R formats them (a vector with common decimals, matrix
+columns with common decimals). Not compared: R's block 2263, which predicts with a model that R's vignette builds on the data of its example of
+Bayesian causal forests (drawn in R, not in `data/`); the text says so. The prose numbers outside section 6 were not updated, as R's outputs will be
+regenerated once more.
+Figures redrawn and compressed by
+`docs/vignette_tool.py figures`.
+
+## The vignette (`docs/vignette.md`, test `bartmachine/tests/vignette.rs`), 2026-12-18
+
+Same versions, against the engine of this tree as `bindings/vendor.py` copied it that day (other sessions were changing the engine's sources
+meanwhile). Run through the compute slot:
+
+| Command | Result |
+|---|---|
+| `cargo test --release --test vignette -- --ignored` | passed (about 5 minutes): the 50 blocks of the page, word for word in the test, ran; their output is the page's; every number printed by the 31 blocks that print numbers equals the next number of the same blocks of R's vignette (`bindings/vignette/r_outputs.txt`; 35 blocks of R) |
+| `cargo test --release --all-features --doc` | 19 passed (with `Grid::from_points`) |
+| `cargo test --release --all-features` | the 2 tests of `reference.rs` failed: the saved bytes differ from `bindings/reference/*/model.bart`, which other sessions' changes of the engine's model file (`bart_model_file.cpp`) did not regenerate; their predictions, intervals, draws, sigma^2 and split counts still equal the files. The other tests passed |
+| `cargo doc --all-features --no-deps` | built (with the module `vignette`, which points to the page) |
+
+Numbers of R not reproduced: only those of functions the crate leaves out (the prior's OLS estimate of sigma^2, the t-test of the residuals,
+`linearity_test`, the diagnostics beyond sigma^2, `var_selection_by_permute_cv`, the sparse prior's weights); the page says so at each. No block is
+stored instead of run; `rmse_by_num_trees` with 5,000 trees (43 minutes in R) is shown and not run. Threads: two of the runs had
+`OMP_NUM_THREADS=4` inside a compute slot meant for one thread, by mistake; the numbers do not depend on it. The figures are compressed by
+`docs/vignette_tool.py figures` after the run (the engine writes PNG files without compression); that step is not part of the test. Not run: the
+download of `Pima.te` with `curl` (the file was already there; its SHA-256 check through `sha256sum` ran).
+
+# What was not run
+
+- Any other platform: macOS (the path with Homebrew's libomp in `build.rs`, and without OpenMP), Windows and MSVC (`/openmp`, `/bigobj`), other
+  architectures, clang.
+- An older Rust: `rust-version = "1.77"` is declared from the features used (C string literals are not used; `offset_of!` is, in a test) and was not
+  checked with 1.77.
+- `BARTMACHINE_LIBRARY` (linking a library instead of compiling): the code is there, it was not exercised in the end. The layout test skips itself
+  in that mode if there is no `engine/`.
+- `cargo publish` itself, docs.rs, `cargo clippy` and `rustfmt` (neither is installed here; the code was formatted by hand to 160 columns).
+- The pictures were checked to be valid and not empty, not looked at.
+- Ctrl+C: Rust programs end on Ctrl+C unless they handle the signal; `Stop::request` is meant for such a handler and was tested from a thread, not
+  from a signal handler.

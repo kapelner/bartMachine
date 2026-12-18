@@ -1,0 +1,408 @@
+package bartmachine
+
+// The models built on the fits against bindings/reference/wrappers: fitted, the bytes of <kind>.bart; loaded, every number of
+// <kind>_predictions.txt, exactly
+
+import (
+	"bytes"
+	"errors"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+var wrapperKinds = []string{"causal", "survival", "competing_risks", "recurrent", "hurdle"}
+
+type wrapperData struct {
+	columns   map[string][]string
+	histories [][]float64
+}
+
+func readWrapperData(t *testing.T) *wrapperData {
+	t.Helper()
+	_, columns := readColumns(t, "wrappers", "data.csv")
+	d := &wrapperData{columns: columns, histories: make([][]float64, len(columns["x1"]))}
+	_, events := readColumns(t, "wrappers", "event_times.csv")
+	for i, subject := range events["subject"] {
+		s, err := strconv.Atoi(subject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.histories[s-1] = append(d.histories[s-1], floats(t, events["time"][i:i+1])[0])
+	}
+	return d
+}
+
+func (d *wrapperData) n() int { return len(d.columns["x1"]) }
+
+func (d *wrapperData) table(t *testing.T, from, to int) *Table {
+	return NewTable().Numbers("x1", floats(t, d.columns["x1"][from:to])).Numbers("x2", floats(t, d.columns["x2"][from:to])).
+		Factor("g", d.columns["g"][from:to])
+}
+
+func codesOf(t *testing.T, texts []string) []int32 {
+	out := make([]int32, len(texts))
+	for i, s := range texts {
+		v, err := strconv.Atoi(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[i] = int32(v)
+	}
+	return out
+}
+
+// wrapperOptions reads options.txt: the settings of bart_options, and num_time_points for survival and competing risks.
+func wrapperOptions(t *testing.T, threads int) (*Options, int) {
+	opts := DefaultOptions()
+	opts.NumThreads = threads
+	timePoints := 0
+	for _, line := range strings.Split(strings.TrimSpace(string(referenceFile(t, "wrappers", "options.txt"))), "\n") {
+		key, text, _ := strings.Cut(line, "=")
+		value, err := strconv.Atoi(strings.Fields(text)[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch key {
+		case "num_trees":
+			opts.NumTrees = value
+		case "num_burn_in":
+			opts.NumBurnIn = value
+		case "num_samples":
+			opts.NumSamples = value
+		case "num_chains":
+			opts.NumChains = value
+		case "seed":
+			opts.Seed = Seed(int32(value))
+		case "sparse":
+			opts.Sparse = value != 0
+		case "sample_k":
+			opts.SampleK = nil
+			if value >= 0 {
+				opts.SampleK = Bool(value != 0)
+			}
+		case "num_time_points":
+			timePoints = value
+		default:
+			t.Fatalf("unknown option %s", key)
+		}
+	}
+	return opts, timePoints
+}
+
+func fitWrapperReference(t *testing.T, d *wrapperData, kind string, threads int) *WrapperModel {
+	t.Helper()
+	opts, timePoints := wrapperOptions(t, threads)
+	x := d.table(t, 0, d.n())
+	w := DefaultWrapperOptions()
+	events := DefaultWrapperOptions()
+	events.NumTimePoints = timePoints
+	time := floats(t, d.columns["time"])
+	var m *WrapperModel
+	var err error
+	switch kind {
+	case "causal":
+		m, err = FitCausal(background, x, floats(t, d.columns["treatment"]), floats(t, d.columns["y"]), opts, w)
+	case "survival":
+		m, err = FitSurvival(background, x, time, codesOf(t, d.columns["event"]), opts, events)
+	case "competing_risks":
+		m, err = FitCompetingRisks(background, x, time, codesOf(t, d.columns["cause"]), opts, events)
+	case "recurrent":
+		m, err = FitRecurrent(background, x, d.histories, floats(t, d.columns["end_time"]), opts, w)
+	case "hurdle":
+		m, err = FitHurdle(background, x, floats(t, d.columns["y_hurdle"]), opts, nil)
+	}
+	if err != nil {
+		t.Fatalf("%s: %v", kind, err)
+	}
+	return m
+}
+
+type line struct {
+	name   string
+	values []float64
+}
+
+// wrapperPredictions computes what <kind>_predictions.txt holds.
+func wrapperPredictions(t *testing.T, d *wrapperData, kind string, m *WrapperModel) []line {
+	t.Helper()
+	first := d.table(t, 0, 10)
+	type part struct {
+		what string
+		r    Results
+	}
+	var parts []part
+	switch kind {
+	case "causal":
+		parts = append(parts, part{"effects", must(m.CausalEffects(background, first, nil, 0.95))(t)})
+	case "survival", "competing_risks":
+		parts = append(parts, part{"curves", must(m.EventCurves(background, first, math.NaN(), 0.95))(t)})
+		parts = append(parts, part{"hazard_ratio", must(m.HazardRatio(background, first, d.table(t, 10, 20), 1, 0.95))(t)})
+	case "recurrent":
+		parts = append(parts, part{"recurrent", must(m.Recurrent(background, first, d.histories[:10], floats(t, d.columns["end_time"][:10]), 0.95))(t)})
+	case "hurdle":
+		parts = append(parts, part{"hurdle", must(m.Hurdle(background, first, 0.95, nil, false))(t)})
+	}
+	var out []line
+	for _, p := range parts {
+		for _, a := range p.r {
+			out = append(out, line{p.what + "." + a.Name, a.Values})
+		}
+	}
+	return out
+}
+
+func expectedWrapperPredictions(t *testing.T, kind string) []line {
+	var out []line
+	for _, text := range strings.Split(strings.TrimSpace(string(referenceFile(t, "wrappers", kind+"_predictions.txt"))), "\n") {
+		fields := strings.Fields(text)
+		l := line{name: fields[0], values: []float64{}}
+		for _, f := range fields[1:] {
+			v, err := strconv.ParseFloat(f, 64) // exact, and reads "inf"
+			if err != nil {
+				t.Fatal(err)
+			}
+			l.values = append(l.values, v)
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+func sameLines(t *testing.T, kind string, got, want []line) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("%s: %d results, and not %d", kind, len(got), len(want))
+	}
+	for i := range got {
+		if got[i].name != want[i].name || !slices.Equal(got[i].values, want[i].values) {
+			t.Errorf("%s %s: %v, and not %s %v", kind, got[i].name, got[i].values, want[i].name, want[i].values)
+		}
+	}
+}
+
+func TestWrapperFitsGiveTheReferenceBytes(t *testing.T) {
+	d := readWrapperData(t)
+	for _, kind := range wrapperKinds {
+		want := referenceFile(t, "wrappers", kind+".bart")
+		threads := []int{1}
+		if kind != "survival" && kind != "hurdle" {
+			threads = append(threads, 4)
+		}
+		for _, n := range threads {
+			m := fitWrapperReference(t, d, kind, n)
+			if m.Kind().String() != kind {
+				t.Errorf("kind %v, and not %s", m.Kind(), kind)
+			}
+			if !bytes.Equal(must(m.MarshalBinary())(t), want) {
+				t.Errorf("%s with %d threads: the bytes of the saved model differ", kind, n)
+			}
+			fitted := must(m.FitResults())(t)
+			if (len(fitted) == 0) != (kind == "hurdle") {
+				t.Errorf("%s: fit results %v", kind, fitted.Names())
+			}
+			if n == 4 {
+				sameLines(t, kind+" with 4 threads", wrapperPredictions(t, d, kind, m), expectedWrapperPredictions(t, kind))
+			}
+		}
+	}
+}
+
+func TestWrapperFilesPredictTheReference(t *testing.T) {
+	d := readWrapperData(t)
+	roles := map[string][]string{"causal": {"outcome", "propensity"}, "survival": {"event_1"}, "competing_risks": {"event_1", "event_2"},
+		"recurrent": {"intensity"}, "hurdle": {"zero", "positive"}}
+	for _, kind := range wrapperKinds {
+		path := filepath.Join("..", "bindings", "reference", "wrappers", kind+".bart")
+		referenceFile(t, "wrappers", kind+".bart")
+		if k := must(KindOfFile(path))(t); k.String() != kind {
+			t.Errorf("KindOfFile: %v", k)
+		}
+		any := must(LoadAny(path))(t)
+		m, ok := any.(*WrapperModel)
+		if !ok {
+			t.Fatalf("%s: LoadAny gave %T", kind, any)
+		}
+		sameLines(t, kind, wrapperPredictions(t, d, kind, m), expectedWrapperPredictions(t, kind))
+		if !bytes.Equal(must(m.MarshalBinary())(t), referenceFile(t, "wrappers", kind+".bart")) {
+			t.Errorf("%s: saving the loaded model gives other bytes", kind)
+		}
+		if len(must(m.FitResults())(t)) != 0 {
+			t.Errorf("%s: a loaded model has fit results", kind)
+		}
+		var names []string
+		for _, r := range m.Roles() {
+			names = append(names, r.Name)
+			if r.NumTrees != 10 {
+				t.Errorf("%s: %v", kind, r)
+			}
+		}
+		if !slices.Equal(names, roles[kind]) {
+			t.Errorf("%s: roles %v", kind, names)
+		}
+		columns := m.TrainingColumns()
+		if len(columns) != 3 || columns[2].Name != "g" || !slices.Equal(columns[2].Levels, []string{"a", "b", "c"}) {
+			t.Errorf("%s: columns %v", kind, columns)
+		}
+		if !slices.Equal(m.FeatureNames(), []string{"x1", "x2", "g_a", "g_b", "g_c"}) || m.NumSamples() != 100 || m.UseMissingData() {
+			t.Errorf("%s: features %v", kind, m.FeatureNames())
+		}
+		summary := must(m.Summary())(t)
+		if summary.Get("conf_level") == nil {
+			t.Errorf("%s: summary %v", kind, summary.Names())
+		}
+		if kind == "causal" {
+			if e := summary.Get("estimates"); !slices.Equal(e.Dims, []int{3, 4}) || e.Matrix().Cols != 4 {
+				t.Errorf("estimates %v", e.Dims)
+			}
+		}
+		// using a model after it is closed
+		m.Close()
+		if _, err := m.Summary(); !errors.Is(err, ErrClosed) {
+			t.Errorf("after Close: %v", err)
+		}
+		if m.Kind() != 0 || m.Roles() != nil {
+			t.Error("a closed model answers")
+		}
+		m.Close()
+	}
+}
+
+func TestLoadedVersionsAndLoadAny(t *testing.T) {
+	for _, name := range []string{"regression", "classification"} {
+		v1 := referenceFile(t, name, "model_v1.bart")
+		v2 := referenceFile(t, name, "model.bart")
+		old := must(Load(filepath.Join("..", "bindings", "reference", name, "model_v1.bart")))(t)
+		checkReference(t, name, old)
+		if !bytes.Equal(must(old.MarshalBinary())(t), v2) || !bytes.Equal(must(old.MarshalBinaryVersion(2))(t), v2) {
+			t.Errorf("%s: version 1 does not save as version 2", name)
+		}
+		path := filepath.Join(t.TempDir(), "v1.bart")
+		if err := old.SaveVersion(path, 1); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(path); !bytes.Equal(b, v1) {
+			t.Errorf("%s: SaveVersion(1)", name)
+		}
+		if _, err := old.MarshalBinaryVersion(7); err == nil {
+			t.Error("version 7 was written")
+		}
+		any := must(UnmarshalAny(v1))(t)
+		if m, ok := any.(*Model); !ok || m.Kind().String() != name {
+			t.Errorf("UnmarshalAny: %T %v", any, any.Kind())
+		}
+	}
+	if _, err := LoadWrapper(filepath.Join("..", "bindings", "reference", "regression", "model.bart")); err == nil {
+		t.Error("LoadWrapper read a regression model")
+	}
+	if _, err := Load(filepath.Join("..", "bindings", "reference", "wrappers", "hurdle.bart")); err == nil {
+		t.Error("Load read a hurdle model")
+	}
+	if _, err := KindOf([]byte("something else")); err == nil {
+		t.Error("KindOf of nothing")
+	}
+}
+
+func TestWrapperRefusals(t *testing.T) {
+	d := readWrapperData(t)
+	opts, _ := wrapperOptions(t, 1)
+	x := d.table(t, 0, d.n())
+	first := d.table(t, 0, 10)
+	time := floats(t, d.columns["time"])
+	yh := floats(t, d.columns["y_hurdle"])
+	hurdle := must(LoadWrapper(filepath.Join("..", "bindings", "reference", "wrappers", "hurdle.bart")))(t)
+	survival := must(LoadWrapper(filepath.Join("..", "bindings", "reference", "wrappers", "survival.bart")))(t)
+	isInvalid := func(what string, err error) {
+		t.Helper()
+		var e *Error
+		if !errors.As(err, &e) || !e.Invalid {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	_, err := hurdle.EventCurves(background, first, math.NaN(), 0.95)
+	isInvalid("event curves of a hurdle model", err)
+	_, err = survival.Hurdle(background, first, 0.95, nil, false)
+	isInvalid("hurdle of a survival model", err)
+	_, err = survival.CausalEffects(background, first, nil, 0.95)
+	isInvalid("effects of a survival model", err)
+	x1 := floats(t, d.columns["x1"])
+	x1[3] = math.NaN()
+	missing := NewTable().Numbers("x1", x1).Numbers("x2", floats(t, d.columns["x2"])).Factor("g", d.columns["g"])
+	_, err = FitHurdle(background, missing, yh, opts, nil)
+	isInvalid("a missing value", err)
+	w := DefaultWrapperOptions()
+	w.Coverage = 1.5
+	_, err = FitHurdle(background, x, yh, opts, w)
+	isInvalid("coverage 1.5", err)
+	bad := *opts
+	bad.NumTrees = 0
+	_, err = FitHurdle(background, x, yh, &bad, nil)
+	isInvalid("no trees", err)
+	_, err = FitSurvival(background, x, time, codesOf(t, d.columns["cause"]), opts, nil)
+	isInvalid("survival with two causes", err)
+	_, err = FitCompetingRisks(background, x, time, codesOf(t, d.columns["event"]), opts, nil)
+	isInvalid("competing risks with one cause", err)
+	_, err = FitHurdle(background, x, yh[:10], opts, nil)
+	isInvalid("a short response", err)
+	_, err = FitCausal(background, x, floats(t, d.columns["y"]), floats(t, d.columns["y"]), opts, nil)
+	isInvalid("a treatment that is not 0/1", err)
+	w = DefaultWrapperOptions()
+	w.AddedWeights = []float64{1}
+	_, err = FitHurdle(background, x, yh, opts, w)
+	isInvalid("added weights without CovPriorVec", err)
+	_, err = hurdle.Hurdle(background, NewTable().Numbers("x1", []float64{0.5}), 0.95, nil, false)
+	isInvalid("the wrong columns", err)
+	_, err = survival.HazardRatio(background, first, first, 2, 0.95)
+	isInvalid("an event that is not in the model", err)
+	// stopping a fit
+	stopping := *opts
+	stop := errors.New("stop")
+	stopping.Progress = func(float64) error { return stop }
+	if _, err := FitHurdle(background, x, yh, &stopping, nil); !errors.Is(err, stop) {
+		t.Errorf("stopped: %v", err)
+	}
+}
+
+func TestWrapperOptionsReachTheEngine(t *testing.T) {
+	d := readWrapperData(t)
+	opts, _ := wrapperOptions(t, 1)
+	x := d.table(t, 0, d.n())
+	yh := floats(t, d.columns["y_hurdle"])
+	usual := must(FitHurdle(background, x, yh, opts, nil))(t)
+	w := DefaultWrapperOptions()
+	w.LogTransform = false
+	raw := must(FitHurdle(background, x, yh, opts, w))(t)
+	if bytes.Equal(must(usual.MarshalBinary())(t), must(raw.MarshalBinary())(t)) {
+		t.Error("LogTransform changes nothing")
+	}
+	weighted := *opts
+	weighted.CovPriorVec = []float64{1, 1, 2}
+	weighted.InteractionConstraints = [][]string{{"x1", "time"}, {"x2", "g"}}
+	w = DefaultWrapperOptions()
+	w.AddedWeights, w.NumTimePoints = []float64{3}, 5
+	survival := must(FitSurvival(background, x, floats(t, d.columns["time"]), codesOf(t, d.columns["event"]), &weighted, w))(t)
+	if n := len(must(survival.Summary())(t).Values("times")); n != 5 {
+		t.Errorf("%d times", n)
+	}
+	w = DefaultWrapperOptions()
+	w.Propensity, w.OverlapRule, w.ExcludeFlagged = PropensityNone, OverlapChisq, true
+	causal := must(FitCausal(background, x, floats(t, d.columns["treatment"]), floats(t, d.columns["y"]), opts, w))(t)
+	if len(causal.Roles()) != 1 {
+		t.Errorf("roles %v", causal.Roles())
+	}
+	calls := 0
+	counting := *opts
+	counting.Progress = func(float64) error { calls++; return nil }
+	must(FitHurdle(background, x, yh, &counting, nil))(t)
+	if calls == 0 {
+		t.Error("no progress")
+	}
+	draws := must(usual.Hurdle(background, d.table(t, 0, 5), 0.9, Seed(3), true))(t)
+	if !slices.Equal(draws.Get("predictive_draws").Dims, []int{5, 100}) {
+		t.Errorf("draws %v", draws.Get("predictive_draws").Dims)
+	}
+}

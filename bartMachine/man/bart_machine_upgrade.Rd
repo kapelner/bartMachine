@@ -17,6 +17,17 @@ Kept so that scripts written for bartMachine 1.x run. Models built by bartMachin
 loaded, so there is nothing to upgrade and the model is returned as it is. Models saved by 1.x cannot be read: see
 \code{\link{bart_machine_import}}.
 }
+\examples{
+\dontrun{
+X = data.frame(x1 = runif(100), x2 = runif(100))
+y = 3 * X$x1 + rnorm(100)
+bart_machine = bartMachine(X, y, num_trees = 10, verbose = FALSE)
+file = tempfile(fileext = ".rds")
+saveRDS(bart_machine, file)
+bart_machine = bart_machine_upgrade(readRDS(file))
+head(predict(bart_machine, X))
+}
+}
 \seealso{
 \code{\link{bart_machine_export}}, \code{\link{bart_machine_import}}
 }

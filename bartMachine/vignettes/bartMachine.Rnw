@@ -126,13 +126,17 @@
   both large sample sizes and high-dimensional data.
   This vignette updates the article published in the \emph{Journal of
   Statistical Software} \citep{bartMachine} to \pkg{bartMachine}
-  version 2.2.0: every example was rerun, and new sections cover
+  version 2.3.0: every example was rerun, and new sections cover
   multiple MCMC chains and convergence diagnostics, interaction
   constraints, reproducibility, saving and exporting models, and
-  comparing and using \pkg{bartMachine} with other packages. Version 2.2.0 adds
+  comparing and using \pkg{bartMachine} with other packages. Version 2.2.0 added
   a sparse prior that learns which predictors matter, sampling of the leaf
   prior's scale, warm starts, splits on sets of a factor's levels and searches
-  for hyperparameters.
+  for hyperparameters; version 2.3.0 makes the first two defaults and adds
+  multiclass classification, causal effects, survival, competing risks,
+  recurrent events and responses with many zeros, a linear part, random
+  intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian
+  causal forests and a compact model file that every language of the package reads.
 \end{abstract}
 
 \noindent\textbf{Keywords:} Bayesian, machine learning, statistical learning, non-parametric, \proglang{R}, \proglang{C++}.
@@ -149,12 +153,12 @@ Additionally, we include a variety of expanded and new features. We implement th
 
 The original article \citep{bartMachine} has been cited by about 400 works (393 in Semantic Scholar and 412 in OpenAlex in December 2026). Those that used the package applied it, for instance, to choosing between psychotherapies for depression \citep{Cohen2020}, dosing warfarin \citep{Steiner2021}, predicting childhood asthma \citep{Ahmadiankalati2024}, gait analysis in children with cerebral palsy \citep{Schwartz2024}, forecasting peak electricity load \citep{Chen2016}, the reliability of power grids \citep{Dehghani2021}, energy savings in buildings \citep{Touzani2019}, the recovery of forests after fire \citep{Sun2021}, measuring soil carbon \citep{Goodwin2022}, non-response in surveys \citep{Kufner2022}, the success of crowdfunding campaigns \citep{Blanchard2023}, the effects of contact between ethnic groups \citep{Asimovic2024} and the arrival time of solar storms \citep{Chen2025}.
 
-Section~\ref{subsec:whats_new} summarizes what has changed since the original publication. In Section~\ref{sec:background}, we provide an overview of BART with a special emphasis on the features that have been extended. In Section~\ref{sec:package} we provide a general introduction to the package, highlighting the novel features. Section~\ref{sec:regression_features} provides step-by-step examples of the regression capabilities and Section~\ref{sec:classification_features} introduces additional step-by-step examples of features unique to classification problems. Section~\ref{sec:calibration} introduces other BART packages and summarizes a study of calibration that compares them. Section~\ref{sec:interoperability} shows how to use \pkg{bartMachine} models with visualization packages. Section~\ref{sec:roadmap} outlines future plans. We conclude in Section~\ref{sec:discussion}. Appendix~\ref{app:implementation} discusses the details of our algorithm implementation.
+Section~\ref{subsec:whats_new} summarizes what has changed since the original publication. In Section~\ref{sec:background}, we provide an overview of BART with a special emphasis on the features that have been extended. In Section~\ref{sec:package} we provide a general introduction to the package, highlighting the novel features. Section~\ref{sec:regression_features} provides step-by-step examples of the regression capabilities and Section~\ref{sec:classification_features} introduces additional step-by-step examples of features unique to classification problems. Section~\ref{sec:calibration} introduces other BART packages and summarizes a study of calibration that compares them. Section~\ref{sec:languages} shows how models move between \proglang{R} and the package's other languages, and Section~\ref{sec:interoperability} how to use \pkg{bartMachine} models with visualization packages. Section~\ref{sec:roadmap} outlines future plans. We conclude in Section~\ref{sec:discussion}. Appendix~\ref{app:implementation} discusses the details of our algorithm implementation.
 
 
 \subsection{Changes since the Original Publication}\label{subsec:whats_new}
 
-This vignette was first published as \citet{bartMachine}, describing version 1.2.1. All of the examples below were rerun with version 2.2.0, so their output and figures differ from the published article: partly because of Monte Carlo variation, and partly because of the changes listed here. The package's \code{NEWS.md} file has the full record.
+This vignette was first published as \citet{bartMachine}, describing version 1.2.1. All of the examples below were rerun with version 2.3.0, so their output and figures differ from the published article: partly because of Monte Carlo variation, and partly because of the changes listed here. The package's \code{NEWS.md} file has the full record.
 %
 \begin{itemize}
 \item \textbf{A new engine.} In \pkg{bartMachine} $\geq 2.0$ the engine is written in \proglang{C++} and \proglang{Java} is no longer needed: there is nothing to install besides the package and no memory to set aside before loading it. Since version 2.1.0 all computation is done in the engine, and the \proglang{R} functions check their arguments, call it and shape the result. The model is the same: before its random number generator was replaced, the new engine reproduced the trees of the old one exactly, on 32 models that cover all settings. The package is now under the MIT license.
@@ -164,7 +168,7 @@ This vignette was first published as \citet{bartMachine}, describing version 1.2
 \item \textbf{Several MCMC chains and convergence diagnostics.} The number of chains, \code{num\_chains}, no longer has to equal the number of cores, and chains can start from trees drawn from the prior (\code{dispersed\_starts = TRUE}). The new function \code{bart\_machine\_convergence\_diagnostics} reports the split $\hat{R}$, the bulk and tail effective sample sizes \citep{Vehtari2021} and Geweke's \citeyearpar{Geweke1992} $z$-scores, and \code{print} and \code{summary} show the $\hat{R}$ of $\sigsq$ (Section~\ref{subsec:chains}).
 \item \textbf{Reproducibility.} The \code{seed} argument makes a model reproducible on any number of cores, and since version 2.1.0 also everything that is computed with it, such as the folds of cross-validation and the permutations of the tests. Each chain has its own random number generator, and normal and gamma variates are drawn directly instead of from tables pre-drawn in \proglang{R} (so seeded results differ between versions; Section~\ref{subsec:reproducibility}).
 \item \textbf{Interaction constraints.} \code{interaction\_constraints} restricts which predictors may interact, along the whole path from the root of a tree to a leaf in \pkg{bartMachine} $\geq 2.0$ (Section~\ref{subsec:interaction_constraints}).
-\item \textbf{New priors and starts.} Since version 2.2.0, all off by default: \code{sparse = TRUE} learns which predictors to split on (Section~\ref{subsec:cov_prior}), \code{sample\_k = TRUE} draws $k$ along with the trees (Section~\ref{subsec:model_building}), \code{num\_warm\_start} starts the chains from good trees (Section~\ref{subsec:chains}), and \code{factor\_orders} lets a split separate sets of levels of a factor (Section~\ref{subsec:cov_prior}).
+\item \textbf{New priors and starts.} Since version 2.2.0: \code{sparse = TRUE} learns which predictors to split on (Section~\ref{subsec:cov_prior}), \code{sample\_k = TRUE} draws $k$ along with the trees (Section~\ref{subsec:model_building}); since version 2.3.0 both are defaults, \code{sample\_k} for binary classification only (multiclass and ordinal models keep $k$ fixed unless it is given), which changes every seeded result. Off by default: \code{num\_warm\_start} starts the chains from good trees (Section~\ref{subsec:chains}), and \code{factor\_orders} lets a split separate sets of levels of a factor (Section~\ref{subsec:cov_prior}).
 \item \textbf{Searches for hyperparameters.} Since version 2.2.0, \code{bartMachineCV} can search ranges instead of trying every point of a grid (\code{search}, Section~\ref{subsec:model_building}), and covariate tests can stop early (\code{stop\_alpha}, Section~\ref{subsec:variable_effects}).
 \item \textbf{Cross-validation.} For classification, \code{bartMachineCV} chooses hyperparameters by the out-of-fold Brier score by default (\code{loss\_function}), with a new default grid for $k$, and \code{k\_fold\_cv} also reports the Brier score and log loss. The tree prior's $\alpha$ can be cross-validated (\code{alpha\_cvs}, Section~\ref{subsec:model_building}). For regression, the fold models now use the same prior on $\sigsq$ as the final model.
 \item \textbf{Sampler options.} Chains can be thinned (\code{thin}, Section~\ref{subsec:chains}), and split values can be drawn from an evenly spaced grid (\code{num\_cuts}, Section~\ref{subsec:num_cuts}). With \code{change\_any\_node = TRUE}, the change proposal can alter any split of a tree (Appendix~\ref{app:implementation}).
@@ -174,6 +178,8 @@ This vignette was first published as \citet{bartMachine}, describing version 1.2
 \item \textbf{Graphics.} All plots use \pkg{ggplot2}.
 \item \textbf{Interoperability.} Visualization packages can read \pkg{bartMachine} models directly (Section~\ref{sec:interoperability}).
 \item \textbf{Renamed function.} The cross-validated variable selection of Section~\ref{subsec:variable_selection_regression} is \code{var\_selection\_by\_permute\_cv}.
+\item \textbf{New models (2.3.0).} More than two classes (Section~\ref{subsec:multiclass}); models built on the fits for causal effects, survival, competing risks, recurrent events and responses with many zeros (Section~\ref{sec:wrappers}); a linear part and random intercepts, censored and ordinal responses, heteroskedastic BART and Bayesian causal forests (Sections~\ref{subsec:linear_part} to~\ref{subsec:bcf}); and a model file a fraction of the former size that the package's bindings for other languages read too (Section~\ref{subsec:persistence}).
+\item \textbf{New defaults (2.3.0).} \code{sparse = TRUE}, and for binary classification \code{sample\_k = TRUE} with a prior centred on $k$, after the calibration study confirmed them (Section~\ref{sec:roadmap}). Every seeded result differs from version 2.2.0; \code{sparse = FALSE, sample\_k = FALSE} gives the models of 2.2.0.
 \item \textbf{Exact prediction intervals.} Since version 2.2.0, \code{calc\_prediction\_intervals} computes the quantiles of the posterior predictive distribution instead of simulating from it (Section~\ref{subsec:credible_and_prediction_intervals}).
 \end{itemize}
 
@@ -205,7 +211,7 @@ The prior for the BART model has three components: (1) the tree structure itself
 
 We first describe $\prob{\treet{t}}$, the component of the prior which affects the locations of nodes within the tree. Node depth is defined as distance from the root. Thus, the root itself has depth 0, its first child node has depth 1, etc. Nodes at depth $d$ are nonterminal with prior probability $\alpha(1+d)^{-\beta}$ where $\alpha \in (0,1)$ and $\beta \in [0, \infty]$. This component of the tree structure prior has the ability to enforce shallow tree structures, thereby limiting complexity of any single tree and resulting in more model regularization. Default values for these hyperparameters of $\alpha = 0.95$ and $\beta = 2$ are recommended by \citet{Chipman2010}. 
 
-For nonterminal nodes, splitting rules occur in two parts. First, the predictor is randomly selected to serve as the splitting variable. In the original formulation, each available predictor is equally likely to be chosen from a discrete uniform distribution with probability that each variable is selected with probability $1/p$. This is relaxed in our implementation to allow for a generalized Bernoulli distribution where the user specifies $p_1, p_2, \ldots, p_p$ (such that $\sum_{j=1}^p p_j = 1$), where each denotes the probability of the $j$th variable being selected a priori. See Section~\ref{subsec:cov_prior} on the covariate prior feature for further details. Additionally, note that \qu{structural zeroes,} variables that do not have any valid split values, are assigned probability zero in the implementation (see Appendix \ref{subapp:grow_step} for details). Once the splitting variable is chosen, the splitting value is chosen from the multiset (the non-unique set) of available values at the node via the discrete uniform distribution. 
+For nonterminal nodes, splitting rules occur in two parts. First, the predictor is randomly selected to serve as the splitting variable. In the original formulation, each available predictor is equally likely to be chosen from a discrete uniform distribution with probability that each variable is selected with probability $1/p$. This is relaxed in our implementation to allow for a generalized Bernoulli distribution where the user specifies $p_1, p_2, \ldots, p_p$ (such that $\sum_{j=1}^p p_j = 1$), where each denotes the probability of the $j$th variable being selected a priori. See Section~\ref{subsec:cov_prior} on the covariate prior feature for further details; since version 2.3.0 these probabilities are by default themselves drawn from the sparse Dirichlet prior of \citet{Linero2018}, with these values as its mean. Additionally, note that \qu{structural zeroes,} variables that do not have any valid split values, are assigned probability zero in the implementation (see Appendix \ref{subapp:grow_step} for details). Once the splitting variable is chosen, the splitting value is chosen from the multiset (the non-unique set) of available values at the node via the discrete uniform distribution. 
 
 We now describe the prior component $\cprob{\leaf_t}{\treet{t}}$ which controls the leaf parameters. Given a tree with a set of terminal nodes, each terminal node (or leaf) has a continuous parameter (the leaf parameter) representing the \qu{best guess} of the response in this partition of predictor space. This parameter is the fitted value assigned to any observation that lands in that node. The prior on each of the leaf parameters is given as: $\mu_\ell \iid \normnot{\mu_\mu / m}{\sigsq_\mu}$. The expectation, $\mu_\mu$, is picked to be the range center, $(y_{\text{min}} + y_{\text{max}}) / 2$. The range center can be affected by outliers. If this is a concern, the user can log-transform or windsorize the response before model construction. 
 
@@ -562,7 +568,10 @@ $\nu = 3$, and probabilities of the GROW / PRUNE / CHANGE steps is
 28\% / 28\% /44\%. We retain the default number of burn-in Gibbs
 samples (250) as well as the default number of post-burn-in samples
 (1,000). We default the covariates to be equally important \textit{a
-  priori}. Other parameters and their defaults can be found in the
+  priori}, as the prior mean of the probabilities with which they are chosen for
+splits, which since version 2.3.0 are learned from the data (\code{sparse = TRUE},
+Section~\ref{subsec:cov_prior}); for classification $k$ is drawn too
+(\code{sample\_k}). Other parameters and their defaults can be found in the
 package's online manual. Below is a default \pkg{bartMachine}
 model. Here, $\X$ denotes automobile attributes and $\y$ denotes the
 log price of the automobile.
@@ -594,20 +603,20 @@ R> bart_machine
 bartMachine v2.2.0 for regression
 
 training data size: n = 160 and p = 41 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
+built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
 
 sigsq est for y beforehand: 0.014 
-avg sigsq estimate after burn-in: 0.00814 
-split R-hat for sigsq: 1.100 (4 chains)  > 1.01: the chains disagree, see
+avg sigsq estimate after burn-in: 0.00756 
+split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see
 bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
- L1 = 8.4 
- L2 = 0.72 
- rmse = 0.07 
- Pseudo-Rsq = 0.9767
-p-val for shapiro-wilk test of normality of residuals: 0.00545 
-p-val for zero-mean noise: 0.91538 
+ L1 = 7.99 
+ L2 = 0.64 
+ rmse = 0.06 
+ Pseudo-Rsq = 0.9792
+p-val for shapiro-wilk test of normality of residuals: 0.03686 
+p-val for zero-mean noise: 0.98717 
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -644,16 +653,16 @@ R> k_fold_cv(X, y, k_folds = 10, seed = 1)
 \end{CodeInput}
 \begin{CodeOutput}
 $L1_err
-[1] 15.97117
+[1] 15.78809
 
 $L2_err
-[1] 2.819057
+[1] 2.656846
 
 $rmse
-[1] 0.132737
+[1] 0.1288615
 
 $PseudoRsq
-[1] 0.9089274
+[1] 0.9141678
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -703,10 +712,11 @@ the package.
 %
 %R> fig("rmse_num_trees_5", {
 %R>   auto_bm <- bartMachine(auto_X, auto_y, num_chains = 4, seed = 1, verbose = FALSE)
-%R>   set_bart_machine_num_cores(10) # this takes about an hour; with num_chains = 4 the result is that of 4 cores
+%R>   set_bart_machine_num_cores(6) # this takes about an hour; with num_chains = 4 the result does not depend on the cores
 %R>   rmses <- rmse_by_num_trees(auto_bm, num_trees = c(5, 10, 20, 30, 40, 50, 100, 200, 500, 1000, 2000, 5000), num_replicates = 200,
 %R>     verbose = FALSE)
 %R>   set_bart_machine_num_cores(4)
+%R>   print(rmses) # the text quotes the RMSE with 5,000 trees relative to that with 50
 %R>   attr(rmses, "plot") + ggplot2::scale_x_log10(breaks = c(5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000))
 %R> })
 \begin{figure}[!htb]
@@ -739,10 +749,10 @@ cross-validation. The default grid crosses $m \in \braces{50, 200}$,
 $k \in \braces{2, 3, 5}$ and $(\nu, q) \in \braces{(3, 0.90), (3, 0.99), (10, 0.75)}$;
 the out-of-sample error of every grid point is kept in the model's
 \code{cv\_stats}. Here, the cross-validated \pkg{bartMachine} model
-has more trees. It has better in-sample performance (L1 = 7.50, L2 = 0.59 and
-Pseudo-$R^2 = 0.981$) in comparison to the default model (output in
+has more trees. It has better in-sample performance (L1 = 7.30, L2 = 0.56 and
+Pseudo-$R^2 = 0.982$) in comparison to the default model (output in
 this section, page~\pageref{code:default_bart_summary}) and slightly better
-out-of-sample performance (L1 = 15.13, L2 = 2.39 and
+out-of-sample performance (L1 = 15.12, L2 = 2.38 and
 Pseudo-$R^2 = 0.923$) than the default model above, when assessed via the
 code below. (This slightly favors the cross-validated model, as its
 hyperparameters were chosen on the same data.)
@@ -771,7 +781,7 @@ R> tapply(cv_stats[, "oos_error"], cv_stats[, "alpha"], min)
 \end{CodeInput}
 \begin{CodeOutput}
       0.5      0.95 
-0.1328579 0.1292525 
+0.1362750 0.1283312 
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -804,9 +814,13 @@ choice, but they did when more was searched.
 
 The hyperparameter $k$ can also be drawn along with the trees, so
 that one model averages over it: with \code{sample\_k = TRUE} the variance of the
-leaf values has an inverse gamma prior, as in \pkg{stochtree}. On real classification data this
+leaf values has an inverse gamma prior, as in \pkg{stochtree} (for classification centred, since version 2.3.0, on the
+variance that $k$ sets, as \pkg{stochtree}'s scale shrank too much where few of many predictors matter). On real classification data this
 lowered the Brier score about as much as cross-validating $k$ did, in a few percent of
-the time. For regression it made little difference.
+the time. For regression it made little difference. Since version 2.3.0 it is the default for
+binary classification (\code{sample\_k = NULL} means \code{TRUE} there and \code{FALSE} for regression and for
+multiclass and ordinal models),
+and \code{bartMachineCV} then leaves $k$ out of its grid unless \code{k\_cvs} is given.
 
 \noindent Predictions are handled with the \texttt{predict} function. Below are fits for the first seven observations.
 %
@@ -815,7 +829,7 @@ the time. For regression it made little difference.
 R> predict(bart_machine_cv, X[1:7, ])
 \end{CodeInput}
 \begin{CodeOutput}
-[1]  9.482813  9.785467  9.798761 10.057835  9.674815  9.703631  9.901760
+[1]  9.487417  9.773217  9.801512 10.050428  9.673369  9.693852  9.908260
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -842,8 +856,8 @@ R> check_bart_error_assumptions(bart_machine_cv)
 This will display a plot similar to
 Figure~\ref{fig:bart_normality_heteroskedasticity} which contains a
 QQ-plot (to assess normality) as well as a residual-by-predicted plot
-(to assess homoskedasticity). The Shapiro-Wilk test just does not reject
-normality at the 5\% level ($p = 0.06$); the QQ-plot shows a mild
+(to assess homoskedasticity). The Shapiro-Wilk test just rejects
+normality at the 5\% level ($p = 0.049$); the QQ-plot shows a mild
 departure, mostly in the lower tail, and the residual plot
 shows little evidence of heteroskedasticity. (The dashed line of the
 QQ-plot passes through the quartiles, as \proglang{R}'s \code{qqline}
@@ -969,14 +983,14 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk /
 tail ESS; Vehtari et al. 2021)
 4 chains of 250 post burn-in draws each, started from trees drawn from the
 prior
-  sigsq       R-hat 1.169  ESS bulk 16  ESS tail 110  Geweke max|z| 7.03
+  sigsq       R-hat 1.177  ESS bulk 16  ESS tail 42  Geweke max|z| 10.60
               <-- R-hat > 1.01  <-- Geweke |z| > 1.96
-  num_leaves  R-hat 1.214  ESS bulk 15  ESS tail 37  Geweke max|z| 5.03
+  num_leaves  R-hat 1.288  ESS bulk 11  ESS tail 50  Geweke max|z| 5.59
               <-- R-hat > 1.01  <-- Geweke |z| > 1.96
   f(x) at 50 training rows (response scale; 4 chains of 250 draws):
-    R-hat: median 1.372, max 1.846;  ESS bulk: min 6;  ESS tail: min 12
-    50 of 50 rows with R-hat > 1.01: 11 (1.846), 347 (1.794), ...
-    Geweke max|z|: median 4.73, max 17.61;  48 of 50 rows with |z| > 1.96
+    R-hat: median 1.314, max 1.790;  ESS bulk: min 6;  ESS tail: min 14
+    50 of 50 rows with R-hat > 1.01: 480 (1.790), 21 (1.766), ...
+    Geweke max|z|: median 5.51, max 17.84;  48 of 50 rows with |z| > 1.96
 ...
 WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in
 (num_burn_in) or more iterations.
@@ -1010,7 +1024,31 @@ improved accuracy nor made non-convergence more visible. A longer
 burn-in and longer chains are the remedy when $\hat{R}$ is large. The plot of
 Figure~\ref{fig:convergence_diagnostics_chains}, made by
 \code{plot\_convergence\_diagnostics(bart\_machine\_fr)}, shows the slow
-descent of $\sigsq$ in the first chain. With a \code{seed} and
+descent of $\sigsq$ in the first chain.
+
+A longer burn-in brings the chains to the posterior, but that posterior
+need not predict better. On Friedman data with $n = 200$ and the defaults,
+$\sigsq$ keeps falling for 10,000 to 25,000 iterations and then stays near
+0.56, although the true $\sigsq$ is 1 (eight chains of 200,000 iterations, chain
+means 0.52 to 0.59). The trees do not grow meanwhile (about 124 leaves in all
+throughout); they fit more of the noise. This is the posterior of the model, not a
+fault of the sampler: the sampler passes an exact check of $\sigsq$ and of
+several trees on a small problem, and \pkg{dbarts} and \pkg{BART} drift
+the same way, to a level that depends on the candidate split values (\pkg{dbarts}
+0.69 with its grid of 100 cut points and 0.61 with all data values as cut points,
+\pkg{bartMachine} 0.67 with \code{num\_cuts = 100}). Over 20 such data sets,
+20,000 burn-in iterations instead of 250 lowered the mean of $\sigsq$ from 0.96
+to 0.59 and the coverage of 95\% prediction intervals from 0.964 to 0.922
+(standard error of the difference 0.005), and made the RMSE of $f$ 2.5\% worse;
+with $n = 1{,}000$ the RMSE was 13.5\% worse and the coverage fell from 0.972 to 0.940
+(10 data sets; \pkg{BART} on one of them: 18\% worse). With $n = 200$, 200 trees or the
+more informative prior on $\sigsq$ of \code{nu = 10, q = 0.75} made the burn-in matter
+little (coverage 0.958 and 0.955, and 0.980 and 0.972), but not with $n = 1{,}000$ (RMSE
+9\% and 11\% worse). So the default
+burn-in of 250 iterations is not raised: a large $\hat{R}$ of $\sigsq$ at the
+default chain lengths is expected, and what to check is the held-out error and the
+coverage, e.g.\ with \code{k\_fold\_cv}. The code and results are in the
+package repository, \code{calibration/sigma\_drift/}. With a \code{seed} and
 \code{num\_chains}, the model is identical whatever the number of cores
 (Section~\ref{subsec:reproducibility}).
 
@@ -1054,14 +1092,14 @@ R> round(diagnostics$diagnostics[1:2, c("rhat", "ess_bulk", "ess_tail")], 2)
 \end{CodeInput}
 \begin{CodeOutput}
   rhat ess_bulk ess_tail
-1 1.11    23.94   212.36
-2 1.03   118.58   461.26
+1 1.17    16.20    68.51
+2 1.05    63.85   596.95
 \end{CodeOutput}
 \end{CodeChunk}
 %
-\noindent The rows are $\sigsq$ and the number of leaves. Their $\hat{R}$
-fell from 1.17 and 1.21 to 1.11 and 1.03, and the effective sample sizes
-rose, with the same 1,000 draws. The chains still do not agree fully, so
+\noindent The rows are $\sigsq$ and the number of leaves. The $\hat{R}$ of the
+number of leaves fell from 1.29 to 1.05 and that of $\sigsq$ stayed at about 1.17
+(1.18 without thinning), and the effective sample sizes rose (from 16 and 11), with the same 1,000 draws. The chains still do not agree fully, so
 thinning does not replace a longer burn-in. Since version 2.2.0 there is also
 a faster way to a good start: with \code{num\_warm\_start = 5}, the first 5
 burn-in iterations draw every tree from the root down, scoring the split values
@@ -1101,7 +1139,7 @@ R> round(calc_credible_intervals(bart_machine_cv, X[100, ],
 \end{CodeInput}
 \begin{CodeOutput}
      ci_lower ci_upper
-[1,]     8.73     8.98
+[1,]     8.75     8.99
 \end{CodeOutput}
 \begin{CodeInput}
 R> round(calc_prediction_intervals(bart_machine_cv, X[100, ], 
@@ -1109,7 +1147,7 @@ R> round(calc_prediction_intervals(bart_machine_cv, X[100, ],
 \end{CodeInput}
 \begin{CodeOutput}
      pi_lower pi_upper
-[1,]     8.65     9.07
+[1,]     8.66     9.07
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1146,14 +1184,14 @@ R> ci <- calc_credible_intervals(bart_machine_fr, X_test)
 R> mean(ci[, 1] <= f_test & f_test <= ci[, 2])
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 0.9546
+[1] 0.9733
 \end{CodeOutput}
 \begin{CodeInput}
 R> pred <- calc_prediction_intervals(bart_machine_fr, X_test)
 R> mean(pred[, 1] <= y_test & y_test <= pred[, 2])
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 0.967
+[1] 0.9705
 \end{CodeOutput}
 \begin{CodeInput}
 R> plot_y_vs_yhat(bart_machine_fr, X_test[1:500, ], f_test[1:500],
@@ -1163,9 +1201,9 @@ R> plot_y_vs_yhat(bart_machine_fr, X_test[1:500, ], y_test[1:500],
 \end{CodeInput}
 \end{CodeChunk}
 %
-The 95\% credible intervals contain the true $f(\x)$ for 95.46\% of the new
+The 95\% credible intervals contain the true $f(\x)$ for 97.33\% of the new
 observations (Figure~\ref{fig:plot_y_vs_y_hat_with_credible_intervals}), and the
-95\% prediction intervals contain the new response for 96.70\%
+95\% prediction intervals contain the new response for 97.05\%
 (Figure~\ref{fig:plot_y_vs_y_hat_with_prediction_intervals}). (The titles
 and axis labels of the figures were edited for clarity.)
 Section~\ref{sec:calibration} reports the coverage over many data sets.
@@ -1195,13 +1233,13 @@ Without test data, \code{plot\_y\_vs\_yhat} plots the training data.
 \begin{subfigure}[t]{0.48\textwidth}
                 \centering
                 \includegraphics[width=\linewidth]{plot_y_vs_y_hat_cred_ints_5.png}
-                \caption{Credible intervals for $f(\x)$: 95.46\% empirical coverage, average width 3.42}
+                \caption{Credible intervals for $f(\x)$: 97.33\% empirical coverage, average width 3.24}
                 \label{fig:plot_y_vs_y_hat_with_credible_intervals}
         \end{subfigure}\hfill
 \begin{subfigure}[t]{0.48\textwidth}
                 \centering
                 \includegraphics[width=\linewidth]{plot_y_vs_y_hat_pred_ints_5.png}
-                \caption{Prediction intervals for $y$: 96.70\% empirical coverage, average width 5.63}
+                \caption{Prediction intervals for $y$: 97.05\% empirical coverage, average width 5.32}
                 \label{fig:plot_y_vs_y_hat_with_prediction_intervals}
         \end{subfigure}
         \caption{Fitted values for new observations of the Friedman
@@ -1219,14 +1257,14 @@ Without test data, \code{plot\_y\_vs\_yhat} plots the training data.
 \code{num\_chains} or the number of cores is set, a model has a single
 chain, and with the default of 50 trees its credible intervals are too
 narrow. Over 40 simulated data sets of the Friedman function, 95\%
-credible intervals from one chain contained the true $f(\x)$ only 89\% of
-the time for $n = 250$ and 85\% for $n = 1{,}000$. With
+credible intervals from one chain contained the true $f(\x)$ only 91\% of
+the time for $n = 250$ and 86\% for $n = 1{,}000$. With
 \code{num\_chains = 4} and the same total number of posterior draws this
-rose to 97\% for both. One chain explores only part of the posterior, and
+rose to 98\% and 97\%. One chain explores only part of the posterior, and
 the larger the data set, the smaller that part. We therefore recommend
 \code{num\_chains = 4} or more whenever intervals are of interest; the
 chains do not need several cores, although they run faster on them. With
-one chain, prediction intervals also covered somewhat too little (91\% and
+one chain, prediction intervals also covered somewhat too little (92\% and
 94\%, against 96\% and 97\% with four chains).
 
 \subsection{Variable Importance}\label{subsec:variable_importance}
@@ -1277,8 +1315,8 @@ R> vi <- investigate_var_importance(bart_machine_cv, type = "trees",
 R> round(head(vi$avg_var_props, 5), 3)
 \end{CodeInput}
 \begin{CodeOutput}
-curb_weight    city_mpg  horsepower      length       width 
-      0.072       0.069       0.064       0.061       0.055 
+ horsepower curb_weight       width    city_mpg      length 
+      0.089       0.089       0.074       0.067       0.061 
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1347,15 +1385,15 @@ recovers its information from \texttt{length}, \texttt{curb\_weight},
 Figure~\ref{fig:cov_test_body_style} shows the
 results of a test of the putatively most important categorical
 variable, \texttt{body style} (whose dummies are permuted together, to
-preserve the structure of the variable). Its effect is not significant either ($p = 0.41$).
-A test of the ten most important variables together finds an effect
+preserve the structure of the variable). Its effect is not significant either ($p = 0.52$).
+A test of ten of the most important variables together finds an effect
 ($p = 0.03$, Figure~\ref{fig:cov_test_top_10}), but not a strong one, although these
 variables clearly matter. The reason is the test statistic, the
 \textit{in-sample} Pseudo-$R^2$. A model with 200 trees fits its
 training data closely whatever its predictors are: with the ten variables
 permuted, the median Pseudo-$R^2$ is still 0.97, against 0.98 without. Their
 importance is much clearer out-of-sample, where permuting them raises the RMSE
-of 10-fold cross-validation by 36\% (from 0.127 to 0.173). A large $p$ value is
+of 10-fold cross-validation by 38\% (from 0.122 to 0.169). A large $p$ value is
 therefore no proof that a variable is useless, and a $p$ value near 1, as for
 \texttt{width}, is no error: a permuted column is unrelated to the
 other predictors and so can give the trees more ways to fit the training
@@ -1455,7 +1493,7 @@ post-burn-in MCMC iterations for
 $\yhat$. Figure~\ref{fig:pdp_horsepower} plots the PDP along with the
 2.5\%ile and the 97.5\%ile for the variable \texttt{horsepower}. By
 varying over most of the range of \texttt{horsepower}, the price is
-predicted to increase by about \$1,750 (from \$9,570 to \$11,320), holding all else
+predicted to increase by about \$2,180 (from \$9,390 to \$11,580), holding all else
 constant. Figure~\ref{fig:pdp_stroke} plots the PDP along with the
 2.5\%ile and the 97.5\%ile for the variable \texttt{stroke}. This
 predictor seemed to be relatively unimportant according to
@@ -1532,17 +1570,17 @@ training data size: n = 201 and p = 50
 built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
 
 sigsq est for y beforehand: 0.016 
-avg sigsq estimate after burn-in: 0.00922 
-split R-hat for sigsq: 1.163 (4 chains)  > 1.01: the chains disagree, see
+avg sigsq estimate after burn-in: 0.00879 
+split R-hat for sigsq: 1.409 (4 chains)  > 1.01: the chains disagree, see
 bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
- L1 = 11.33 
- L2 = 1.05 
+ L1 = 10.9 
+ L2 = 0.95 
  rmse = 0.07 
- Pseudo-Rsq = 0.9793
-p-val for shapiro-wilk test of normality of residuals: 0.22455 
-p-val for zero-mean noise: 0.93478 
+ Pseudo-Rsq = 0.9811
+p-val for shapiro-wilk test of normality of residuals: 0.22953 
+p-val for zero-mean noise: 0.94426 
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1592,7 +1630,7 @@ R> round(calc_credible_intervals(bart_machine, x_star), 2)
 \end{CodeInput}
 \begin{CodeOutput}
      ci_lower ci_upper
-[1,]     8.64     8.91
+[1,]     8.62      8.9
 \end{CodeOutput}
 \begin{CodeInput}
 R> is.na(x_star[c("curb_weight", "symboling")]) <- TRUE
@@ -1600,7 +1638,7 @@ R> round(calc_credible_intervals(bart_machine, x_star), 2)
 \end{CodeInput}
 \begin{CodeOutput}
      ci_lower ci_upper
-[1,]     8.56     9.22
+[1,]     8.61     9.31
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1629,21 +1667,19 @@ R> vs <- var_selection_by_permute(bart_machine, bottom_margin = 10)
 R> vs$important_vars_local_names
 \end{CodeInput}
 \begin{CodeOutput}
-[1] "horsepower"             "curb_weight"            "city_mpg"              
-[4] "wheel_base"             "width"                  "body_style_convertible"
-[7] "engine_type_ohc"        "engine_type_l"         
+[1] "body_style_convertible" "engine_type_l"         
 \end{CodeOutput}
 \begin{CodeInput}
 R> vs$important_vars_global_max_names
 \end{CodeInput}
 \begin{CodeOutput}
-[1] "horsepower"  "curb_weight"
+character(0)
 \end{CodeOutput}
 \begin{CodeInput}
 R> vs$important_vars_global_se_names
 \end{CodeInput}
 \begin{CodeOutput}
-[1] "horsepower"             "body_style_convertible"
+character(0)
 \end{CodeOutput}
 \end{CodeChunk}
 
@@ -1690,13 +1726,13 @@ classification) as follows:
 R> var_selection_by_permute_cv(bart_machine)
 \end{CodeInput}
 \begin{CodeOutput}
+cross-validation of the selection rules in 5 folds
+final
 $best_method
 [1] "important_vars_local_names"
 
 $important_vars_cv
-[1] "body_style_convertible" "curb_weight"            "engine_type_ohc"       
-[4] "fuel_system_mpfi"       "horsepower"             "length"                
-[7] "peak_rpm"               "width"                 
+[1] "engine_type_ohc"  "fuel_system_mpfi"
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1773,8 +1809,9 @@ observations.
 %
 \begin{CodeChunk}
 \begin{CodeInput}
-R> bart_machine <- bartMachine(X, y, seed = 1)
-R> bart_machine_informed <- bartMachine(X, y, cov_prior_vec = prior, seed = 1)
+R> bart_machine <- bartMachine(X, y, sparse = FALSE, seed = 1)
+R> bart_machine_informed <- bartMachine(X, y, cov_prior_vec = prior,
++    sparse = FALSE, seed = 1)
 R> bart_predict_for_test_data(bart_machine, Xtest, ytest)$rmse
 \end{CodeInput}
 \begin{CodeOutput}
@@ -1789,12 +1826,13 @@ R> bart_predict_for_test_data(bart_machine_informed, Xtest, ytest)$rmse
 \end{CodeChunk}
 %
 There is a substantial improvement in out-of-sample predictive
-performance when a properly informed prior is used.
+performance when a properly informed prior is used. (Both fits fix the weights with
+\code{sparse = FALSE}; see below for the default.)
 
-Which predictors matter is often unknown. Since version 2.2.0 it can be
-learned: with \code{sparse = TRUE}, the weights are parameters with the sparse
+Which predictors matter is often unknown. It can be learned: with \code{sparse = TRUE},
+the default since version 2.3.0 (an option since 2.2.0), the weights are parameters with the sparse
 Dirichlet prior of \citet{Linero2018}, drawn in every Gibbs iteration from the
-second half of the burn-in on:
+second half of the burn-in on, and \code{cov\_prior\_vec} gives their prior means:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
@@ -1928,13 +1966,13 @@ R> bart_machine_constrained <- bartMachine(X, y,
 R> bart_predict_for_test_data(bart_machine, Xtest, ytest)$rmse
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 1.255239
+[1] 1.218388
 \end{CodeOutput}
 \begin{CodeInput}
 R> bart_predict_for_test_data(bart_machine_constrained, Xtest, ytest)$rmse
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 1.195966
+[1] 1.181743
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1970,22 +2008,255 @@ R> bart_machine_grid <- bartMachine(train$X, train$y, num_cuts = 100,
 R> bart_predict_for_test_data(bart_machine_default, test$X, test$y)$rmse
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 42.22626
+[1] 42.26121
 \end{CodeOutput}
 \begin{CodeInput}
 R> bart_predict_for_test_data(bart_machine_grid, test$X, test$y)$rmse
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 36.53168
+[1] 36.35189
 \end{CodeOutput}
 \end{CodeChunk}
 %
 \noindent Over 20 such data sets (seeds 1 to 20) the grid had the lower
-RMSE in all 20 and lowered the average RMSE by 22\%. The RMSE here is
+RMSE in all 20 and lowered the average RMSE by 23\%. The RMSE here is
 dominated by the few extreme observations, however: the median absolute
-error was 3\% \textit{higher} with the grid. For predictors without heavy
+error was 4\% \textit{higher} with the grid. For predictors without heavy
 tails we found the grid neutral or slightly worse, so it is not the
 default.
+
+\subsection{A Linear Part and Random Intercepts}\label{subsec:linear_part}
+
+Version 2.3.0 can add a linear part and random intercepts to the sum of
+trees, as \pkg{stan4bart} \citep{Dorie2022} does with Stan:
+$Y = X_{\mathrm{lin}}\beta + b_{g} + f(\x) + \mathcal{E}$, with
+$\beta \sim \mathcal{N}(0, \mathbf{I})$ on standardized covariates,
+$b_g \sim \mathcal{N}(0, \tau^2)$ and an inverse gamma prior on $\tau^2$.
+Each iteration adds two conjugate Gibbs steps after the trees, so no Stan
+is needed. The columns named in \code{linear\_covariates} and
+\code{random\_intercepts} are then not predictors of the trees, which keeps
+$\beta$ identified. Predictions, credible and prediction intervals include
+both parts; a group that is not in the training data gets the intercept 0,
+and its prediction interval the extra variance $\tau^2$:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(1)
+R> n <- 300
+R> X_sim <- data.frame(x1 = runif(n), x2 = runif(n),
++    g = factor(sample(letters[1:8], n, TRUE)))
+R> b <- setNames(rnorm(8), letters[1:8])
+R> y_sim <- 3 * X_sim$x1 + sin(2 * pi * X_sim$x2) + b[as.character(X_sim$g)] +
++    rnorm(n, 0, 0.3)
+R> bm <- bartMachine(X_sim, y_sim, linear_covariates = "x1",
++    random_intercepts = "g", seed = 1, num_chains = 1, verbose = FALSE)
+R> lp <- get_linear_part(bm)
+R> quantile(lp$beta[, "x1"], c(0.025, 0.5, 0.975))
+\end{CodeInput}
+\begin{CodeOutput}
+    2.5%      50%    97.5% 
+2.806565 2.961763 3.117467 
+\end{CodeOutput}
+\begin{CodeInput}
+R> round(cor(b, colMeans(lp$random_intercepts)), 3)
+\end{CodeInput}
+\begin{CodeOutput}
+[1] 0.999
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent The true slope is 3. The same works for classification, where the linear part is on
+the probit scale and the latent variables of the probit model carry it.
+
+\subsection{Censored Responses}\label{subsec:censoring}
+
+For an accelerated failure time model, give the logarithms of the
+survival or censoring times as \code{y} and the right-censored rows in
+\code{censored}; \code{y\_upper} instead gives interval censoring. In every
+iteration the sampler draws each censored response from its normal
+distribution truncated to the interval in which it is known to lie, before
+the trees are updated, as classification draws its latent variables.
+Predictions are of the uncensored response. Ignoring the censoring biases
+the fit downward (35\% of the rows here are censored):
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(2)
+R> n <- 400
+R> X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
+R> log_t <- 1 + 2 * X_sim$x1 + rnorm(n, 0, 0.3)
+R> log_c <- runif(n, 1, 4)
+R> y_sim <- pmin(log_t, log_c)
+R> censored <- log_t > log_c
+R> aft <- bartMachine(X_sim, y_sim, censored = censored, seed = 2,
++    num_chains = 1, verbose = FALSE)
+R> naive <- bartMachine(X_sim, y_sim, seed = 2, num_chains = 1, verbose = FALSE)
+R> grid <- data.frame(x1 = c(0.1, 0.5, 0.9), x2 = 0.5)
+R> round(rbind(truth = 1 + 2 * grid$x1, aft = predict(aft, grid),
++    naive = predict(naive, grid)), 2)
+\end{CodeInput}
+\begin{CodeOutput}
+      [,1] [,2] [,3]
+truth 1.20 2.00 2.80
+aft   1.11 2.03 2.80
+naive 1.12 1.85 2.29
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\code{bart\_machine\_aft\_survival} gives the survival curves of such a
+model with the summaries of Section~\ref{subsec:survival}. In every
+posterior draw the log-time is normal with the draw's mean $f(\x)$ and
+standard deviation $\sigma$, so $S(t \mid \x)$ is the mean over the
+draws of $1 - \Phi((\log t - f(\x))/\sigma)$, the median survival time
+of a draw is $\exp(f(\x))$, and the restricted mean survival time is the
+area under $S$ (computed by the trapezoid rule on the given times):
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> curves <- bart_machine_aft_survival(aft, grid, times = c(5, 10, 20, 40))
+R> round(curves$survival, 3)
+\end{CodeInput}
+\begin{CodeOutput}
+         5    10    20    40
+[1,] 0.058 0.000 0.000 0.000
+[2,] 0.907 0.192 0.001 0.000
+[3,] 1.000 0.940 0.273 0.003
+\end{CodeOutput}
+\begin{CodeInput}
+R> curves$median_survival
+\end{CodeInput}
+\begin{CodeOutput}
+   estimate     lower     upper
+1  3.049146  2.490416  3.664041
+2  7.581713  6.354699  9.220342
+3 16.441463 13.348138 20.547744
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent The true median survival times are $\exp(1.2) = 3.3$, $\exp(2) = 7.4$
+and $\exp(2.8) = 16.4$.
+
+\subsection{Ordinal Responses}\label{subsec:ordinal}
+
+An ordered factor with three or more levels gives a cumulative probit
+model: level $k$ is observed when $c_{k-1} < f(\x) + \mathcal{E} \le c_k$,
+$\mathcal{E} \sim \mathcal{N}(0, 1)$, with $c_1 = 0$ (the trees carry the
+location). The latent variables are drawn between their cutpoints, and the
+cutpoints by a random-walk Metropolis step on the logarithms of their gaps
+with the latent variables integrated out \citep{Cowles1996}. We chose the
+probit link, rather than the complementary log-log framework of
+\citet{Alam2025}, because it reuses the latent variables of probit
+classification and its exactness can be checked by enumeration
+(Section~\ref{sec:calibration}). \code{predict} returns the class
+probabilities, and \code{get\_cutpoints} the cutpoints:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(3)
+R> n <- 500
+R> X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
+R> z <- 3 * X_sim$x1 + rnorm(n)
+R> y_sim <- cut(z, c(-Inf, 0.5, 1.5, 2.5, Inf), ordered_result = TRUE,
++    labels = c("poor", "fair", "good", "excellent"))
+R> ord <- bartMachine(X_sim, y_sim, seed = 3, num_chains = 1, verbose = FALSE)
+R> round(predict(ord, data.frame(x1 = c(0.1, 0.9), x2 = 0.5)), 3)
+\end{CodeInput}
+\begin{CodeOutput}
+     poor  fair  good excellent
+[1,] 0.44 0.364 0.166     0.030
+[2,] 0.01 0.082 0.290     0.618
+\end{CodeOutput}
+\begin{CodeInput}
+R> round(colMeans(get_cutpoints(ord)), 2)
+\end{CodeInput}
+\begin{CodeOutput}
+ c_1  c_2  c_3 
+0.00 1.05 2.12 
+\end{CodeOutput}
+\end{CodeChunk}
+
+\subsection{Heteroskedastic BART}\label{subsec:heteroskedastic}
+
+With \code{heteroskedastic = TRUE} the noise variance depends on
+$\x$: $s^2(\x)$ is the prior estimate of $\sigma^2$ times the product
+of the leaf values of a second forest of \code{num\_variance\_trees} trees
+with inverse gamma leaves \citep{Pratola2020}, whose prior is that of the
+variance forest of \pkg{stochtree}. The mean forest's leaf updates and
+Metropolis-Hastings ratios then weight each row by $1/s^2(\x)$, and the
+variance forest is updated in the same iteration from the squared residuals,
+on the logarithmic scale. Prediction intervals use the $s^2(\x)$ of each
+row, and \code{bart\_machine\_get\_sd\_posterior} returns the posterior of
+$s(\x)$:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(4)
+R> n <- 500
+R> X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
+R> y_sim <- 4 * X_sim$x1 + rnorm(n, 0, 0.1 + X_sim$x2)
+R> het <- bartMachine(X_sim, y_sim, heteroskedastic = TRUE, seed = 4,
++    num_chains = 1, verbose = FALSE)
+R> new <- data.frame(x1 = 0.5, x2 = c(0.1, 0.5, 0.9))
+R> round(bart_machine_get_sd_posterior(het, new)$sd_hat, 2)
+\end{CodeInput}
+\begin{CodeOutput}
+[1] 0.16 0.60 0.96
+\end{CodeOutput}
+\begin{CodeInput}
+R> round(calc_prediction_intervals(het, new), 2)
+\end{CodeInput}
+\begin{CodeOutput}
+     pi_lower pi_upper
+[1,]     1.50     2.73
+[2,]     0.83     3.45
+[3,]     0.16     4.13
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent The true standard deviations are 0.2, 0.6 and 1.0.
+
+\subsection{Bayesian Causal Forests}\label{subsec:bcf}
+
+\code{bart\_machine\_bcf} fits the Bayesian causal forest of
+\citet{Hahn2020}, $Y = \mu(\x, \hat\pi) + b(\x)Z + \mathcal{E}$ for a
+binary treatment $Z$, in one Gibbs sampler with two forests. The forest of
+the effect $b(\x)$ has 50 shallow trees ($\alpha = 0.25$, $\beta = 3$),
+and its leaf updates weight each row by $Z^2$, so only treated rows inform
+it. The propensity score $\hat\pi$, estimated by a probit bartMachine unless
+it is given, is a predictor of $\mu$. The causal-effect wrapper offers it
+as a method (\code{bart\_machine\_causal(method = "bcf")},
+Section~\ref{subsec:causal}); \code{bart\_machine\_save} and
+\code{bart\_machine\_export} write it to files, as they do the models with
+the other additions of this section. \code{bcf\_effects} gives the effects at
+new rows:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(5)
+R> n <- 500
+R> X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
+R> pi_x <- pnorm(X_sim$x1 - 0.5)
+R> z <- rbinom(n, 1, pi_x)
+R> y_sim <- 3 * X_sim$x1 + (1 + 2 * X_sim$x2) * z + rnorm(n, 0, 0.5)
+R> bcf <- bart_machine_bcf(X_sim, z, y_sim, propensity = pi_x, seed = 5,
++    num_chains = 1, verbose = FALSE)
+R> round(quantile(bcf$ate_draws, c(0.025, 0.5, 0.975)), 2)
+\end{CodeInput}
+\begin{CodeOutput}
+ 2.5%   50% 97.5% 
+ 1.87  1.96  2.05 
+\end{CodeOutput}
+\begin{CodeInput}
+R> round(bcf_effects(bcf, data.frame(x1 = 0.5, x2 = c(0.1, 0.9)),
++    propensity = c(0.5, 0.5))$cate, 2)
+\end{CodeInput}
+\begin{CodeOutput}
+[1] 1.00 2.75
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent The true average effect over the rows is about 2, and the true
+effects at the two new rows are 1.2 and 2.8.
 
 \subsection{Averaging Several Models}\label{subsec:bart_arrays}
 
@@ -2006,11 +2277,11 @@ R> y_hat_arr <- predict_bartMachineArr(bart_machine_arr, Xtest)
 R> sqrt(mean((y_hat_arr - ytest)^2))
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 1.225236
+[1] 1.187795
 \end{CodeOutput}
 \end{CodeChunk}
 %
-\noindent compared with an RMSE of 1.255 for the single model
+\noindent compared with an RMSE of 1.218 for the single model
 (Section~\ref{subsec:interaction_constraints}), at ten times the cost.
 
 
@@ -2040,14 +2311,14 @@ R> bart_machine <- readRDS("bart_demo.rds")
 R> predict(bart_machine, X[1:4, ])
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 11.686036 23.123303 17.265304  5.085983
+[1] 11.793451 22.800002 17.371068  4.943553
 \end{CodeOutput}
 \end{CodeChunk}
 %
 The training data is the same as in the previous section: $n=500$ and
 $p=10$. For the default \pkg{bartMachine} settings ($m=50$, 250
 burn-in MCMC iterations and 1,000 posterior samples), the \code{.rds}
-file took 2.4MB. (Before \pkg{bartMachine} 2.0 a model could be saved only
+file took 1.3MB. (Before \pkg{bartMachine} 2.0 a model could be saved only
 if it was built with \code{serialize = TRUE}. The argument is still
 accepted but is not needed.)
 
@@ -2100,6 +2371,34 @@ $\sigsq$ draws and its trees. The functions that need the training data,
 such as \code{pd\_plot}, \code{investigate\_var\_importance},
 \code{cov\_importance\_test} and \code{k\_fold\_cv}, stop with an error that
 says so.
+
+\textbf{The model file.} Since version 2.3.0, \code{bart\_machine\_save} writes a
+model to the file of the package's engine, which its bindings for other
+languages write and read too (Section~\ref{sec:languages}). For the same data,
+settings and seed every language writes the same bytes, and a loaded model
+predicts bit for bit as the saved one. A tree that keeps the splits of the
+same tree in the sample before is written as its leaf values only, so the file is
+about half the size of the trees' arrays; since version 2.3.0 a model holds its trees
+in this form, which is why the \code{.rds} file above is as small:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> bart_machine_save(bart_machine, "bart_demo.bart")
+R> file.size("bart_demo.bart") / 1e6
+R> loaded <- bart_machine_load("bart_demo.bart")
+R> identical(predict(loaded, X[1:4, ]), predict(bart_machine, X[1:4, ]))
+\end{CodeInput}
+\begin{CodeOutput}
+[1] 1.29143
+[1] TRUE
+\end{CodeOutput}
+\end{CodeChunk}
+%
+The file holds what prediction needs, but no training data and, for a
+classification model with two classes, no class labels (\code{bart\_machine\_load}
+takes them as \code{y\_levels}; a model of three or more classes keeps them); its layout is in
+\code{system.file("model\_file\_format.md", package = "bartMachine")}. It also
+holds the models of Section~\ref{sec:wrappers}.
 
 \subsection{Backwards Compatibility}\label{subsec:backwards_compatibility}
 
@@ -2237,18 +2536,19 @@ R> bart_machine_cv
 \begin{CodeOutput}
 bartMachine v2.2.0 for classification
 
+k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
 training data size: n = 332 and p = 7 
 built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
 
-split R-hat for num leaves: 1.028 (4 chains)  > 1.01: the chains disagree,
-see bart_machine_convergence_diagnostics()
+split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see
+bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No       211.000        12.000        0.054
-actual Yes       38.000        71.000        0.349
-use errors        0.153         0.145        0.151
+actual No       212.000        11.000        0.049
+actual Yes       36.000        73.000        0.330
+use errors        0.145         0.131        0.142
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -2261,23 +2561,20 @@ list the out-of-fold Brier score of each grid point:
 R> round(bart_machine_cv$cv_stats[, c("k", "num_trees", "oos_error")], 4)
 \end{CodeInput}
 \begin{CodeOutput}
-       k num_trees oos_error
-[1,] 2.0        50    0.1563
-[2,] 2.0       200    0.1576
-[3,] 1.0        50    0.1618
-[4,] 1.0       200    0.1662
-[5,] 0.5        50    0.1731
-[6,] 0.5       200    0.1762
+     k num_trees oos_error
+[1,] 2        50    0.1559
+[2,] 2       200    0.1569
 \end{CodeOutput}
 \end{CodeChunk}
 %
-\noindent Since version 1.4.5 the default grid for $k$ is
-$\braces{0.5, 1, 2}$ for classification (it was $\braces{2, 3, 5}$, which
-remains the grid for regression). A smaller $k$ shrinks the probabilities
-less toward the middle, and in our benchmarks the new grid lowered the
-Brier score on held-out data by up to 16\%. On these data $k = 2$ is
-still the best, so the choice is the same. Other grids can be given with
-\code{k\_cvs}.
+\noindent Since version 2.3.0 a classification model draws $k$ along with the
+trees by default (\code{sample\_k}, Section~\ref{subsec:model_building}; the summary
+above gives the posterior mean of its draws), so \code{bartMachineCV} no longer
+cross-validates $k$ for classification: the default grid is $m \in \braces{50, 200}$
+with $k = 2$, the start of the chains. With \code{sample\_k = FALSE} the grid for $k$ is
+$\braces{0.5, 1, 2}$ (since version 1.4.5; a smaller $k$ shrinks the probabilities
+less toward the middle, and in our benchmarks this grid lowered the Brier score on
+held-out data by up to 16\%), and other grids can be given with \code{k\_cvs}.
 
 The type of the response decides the type of the model: a factor with two
 levels gives a classification model and a numeric response a regression
@@ -2293,7 +2590,7 @@ response factor (here ``No''; the package prints a message saying
 which level it is) and all probabilities returned are probabilities of
 the target level. We can see above that the \pkg{bartMachine} at
 times predicts ``No'' for true ``Yes'' outcomes and we suffer from a
-34.9\% error rate for this outcome. We can try to mitigate this error
+33.0\% error rate for this outcome. We can try to mitigate this error
 by \textit{raising} the threshold for predicting ``No'', which
 increases the number of ``Yes'' labels predicted:
 %
@@ -2304,22 +2601,23 @@ R> bartMachine(X, y, prob_rule_class = 0.7, seed = 1)
 \begin{CodeOutput}
 bartMachine v2.2.0 for classification
 
+k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
 training data size: n = 332 and p = 7 
 built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
 
-split R-hat for num leaves: 1.028 (4 chains)  > 1.01: the chains disagree,
-see bart_machine_convergence_diagnostics()
+split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see
+bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
 actual No       177.000        46.000        0.206
-actual Yes       11.000        98.000        0.101
-use errors        0.059         0.319        0.172
+actual Yes       13.000        96.000        0.119
+use errors        0.068         0.324        0.178
 \end{CodeOutput}
 \end{CodeChunk}
 %
-This lowers the model error to 10\% for the ``Yes'' class, but at the
+This lowers the model error to 11.9\% for the ``Yes'' class, but at the
 expense of increasing the error rate for the ``No'' class. We
 encourage the user to cross-validate this rule based on an appropriate
 objective function for the problem at hand.
@@ -2333,19 +2631,19 @@ R> oos_stats$confusion_matrix
 \end{CodeInput}
 \begin{CodeOutput}
            predicted No predicted Yes model errors
-actual No       194.000        29.000        0.130
+actual No       199.000        24.000        0.108
 actual Yes       46.000        63.000        0.422
-use errors        0.192         0.315        0.226
+use errors        0.188         0.276        0.211
 \end{CodeOutput}
 \begin{CodeInput}
 R> oos_stats[c("brier_score", "log_loss")]
 \end{CodeInput}
 \begin{CodeOutput}
 $brier_score
-[1] 0.1504507
+[1] 0.1504092
 
 $log_loss
-[1] 0.4629021
+[1] 0.4653977
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -2362,7 +2660,7 @@ observations:
 R> round(predict(bart_machine_cv, X[1 : 2, ], type = "prob"), 3)
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 0.406 0.914
+[1] 0.410 0.892
 \end{CodeOutput}
 \begin{CodeInput}
 R> predict(bart_machine_cv, X[1:2, ], type = "class")
@@ -2439,8 +2737,8 @@ R> round(calc_credible_intervals(bart_machine_cv, X[1:2, ]), 3)
 \end{CodeInput}
 \begin{CodeOutput}
      ci_lower ci_upper
-[1,]    0.126    0.719
-[2,]    0.760    0.992
+[1,]    0.136    0.737
+[2,]    0.712    0.990
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -2448,6 +2746,457 @@ Other functions work similarly to regression except those that plot
 the responses and those that explicitly depend on RMSE as an error
 metric. \code{bart\_machine\_get\_posterior} returns the posterior draws
 of the probabilities.
+
+\subsection{More than Two Classes}\label{subsec:multiclass}
+
+When \code{y} is a factor with $K > 2$ levels, \code{bartMachine} builds a
+multiclass model, chosen by the argument \code{multiclass\_method} (see
+\code{?bartMachine\_multiclass}). \code{"sequential"} fits $K-1$
+probit models as in \code{BART::mbart}: in the order \code{class\_order} (by
+default that of \code{levels(y)}), model $k$ is fit to the records of classes
+$k, \ldots, K$ and gives $q_k(\x) = \prob{Y = k \mid Y \geq k, \x}$, so that
+$\prob{Y = k \mid \x} = q_k(\x) \prod_{j<k} (1 - q_j(\x))$. The models have
+independent posteriors, so every combination of their draws is a posterior
+draw of the class probabilities. \code{"probit\_independent"} (the default) is the
+multinomial probit of \citet{Kindo2013} with independent latent utilities
+$W_{k} \sim \normnot{G_k(\x)}{1}$, one sum of trees per class and no reference
+class, and \code{"probit"} the multinomial probit with $K-1$ correlated
+utilities relative to \code{reference\_class} and their covariance matrix
+$\bv{\Sigma}$ (whose first diagonal element is 1), drawn from its full
+conditional in the parameterisation of \citet{McCulloch2000}, which keeps every
+step an exact Gibbs step (the samplers of \citet{Kindo2013} and \citet{Xu2025}
+rescale the utilities but not the trees). In every method
+each forest is updated by an ordinary BART step, so the Gibbs sampler draws
+from the exact posterior (checked against an enumeration in
+\code{calibration/multiclass/}). All three are computed by the C++ engine and
+return the same shapes: \code{predict} an $n \times K$ matrix of
+probabilities, \code{bart\_machine\_get\_posterior} also an $n \times$
+\code{num\_samples} $\times K$ array of draws, and
+\code{calc\_credible\_intervals} an $n \times 2 \times K$ array.
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(1)
+R> train = sample(150, 100)
+R> mc = bartMachine(iris[train, 1:4], iris$Species[train],
++    multiclass_method = "sequential", seed = 1, num_chains = 1,
++    verbose = FALSE)
+R> round(predict(mc, iris[-train, 1:4][c(1, 20, 40), ]), 3)
+\end{CodeInput}
+\begin{CodeOutput}
+     setosa versicolor virginica
+[1,]  0.967      0.032     0.001
+[2,]  0.024      0.916     0.060
+[3,]  0.007      0.060     0.933
+\end{CodeOutput}
+\begin{CodeInput}
+R> test = bart_predict_for_test_data(mc, iris[-train, 1:4],
++    iris$Species[-train])
+R> round(unlist(test[c("misclassification_error", "brier_score",
++    "log_loss")]), 3)
+\end{CodeInput}
+\begin{CodeOutput}
+misclassification_error             brier_score                log_loss 
+                  0.040                   0.059                   0.142 
+\end{CodeOutput}
+\end{CodeChunk}
+%
+With \code{multiclass\_method = "probit\_independent"} the same split gives
+misclassification 0.040, Brier score 0.068 and log loss 0.161, and with
+\code{"probit"} 0.040, 0.058 and 0.131. In a first, reduced run of the package's comparison
+(\code{calibration/multiclass/}: 50 trees, 300 training rows, one replicate
+of five simulations with known class probabilities and two folds of six real
+datasets with 3 to 10 classes) the three methods had multiclass Brier scores
+within 0.01 of each other in the simulations, while on the real data one of
+the two probit methods had a lower Brier score than \code{"sequential"} in all
+six datasets (by 0.005 to 0.046), \code{"probit\_independent"} in four of them. Its fit also depends on the order of the
+classes: reversing the order changed the probabilities by 0.01 to 0.05 on
+average, as much as moving the reference class of \code{"probit"} (0.02 to
+0.05). \code{"sequential"} was the fastest (0.1 to 1.6 seconds),
+\code{"probit"} took 0.3 to 1.0 and \code{"probit\_independent"} 1.3 to 6
+(25 with 26 classes), most of it in the integrals of the class probabilities.
+The default is therefore \code{"probit\_independent"}, which treats all
+classes alike; \code{"sequential"} suits classes with a natural order (such as
+ordered categories) and large problems where time matters, and
+\code{"probit"} a few classes whose alternatives may be correlated. On these
+data \pkg{BART}'s \code{mbart2} (a multinomial logit) and \pkg{ranger} were
+better on some datasets (digit recognition and waveform, and glass, iris and
+vehicle), at 75 to 210 times the time of \code{"probit\_independent"} for
+\code{mbart2}. The full study runs monthly on CI
+(Section~\ref{sec:calibration}).
+
+The functions that tune, test and explain a model work for multiclass models
+too, all computed in the engine. \code{bartMachineCV} cross-validates a grid
+of \code{num\_trees\_cvs}, \code{k\_cvs} and \code{alpha\_cvs} by the
+out-of-fold class probabilities (by default their multiclass Brier score);
+\code{cov\_importance\_test} compares the in-sample multiclass Brier score
+of the model with those of models fit with the covariates permuted (one test
+for all classes); \code{pd\_plot} draws the partial dependence of every class
+probability, one panel per class; and
+\code{bart\_machine\_convergence\_diagnostics} reports $\hat{R}$ and the
+effective sample size of the number of leaves of every forest and of every
+class probability at the rows it checks.
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> cv = bartMachineCV(iris[train, 1:4], iris$Species[train],
++    num_trees_cvs = c(20, 50), k_cvs = c(1, 2), k_folds = 3, seed = 1,
++    num_chains = 1, verbose = FALSE)
+R> round(cv$cv_stats[, c("k", "num_trees", "brier_score", "log_loss")], 3)
+\end{CodeInput}
+\begin{CodeOutput}
+     k num_trees brier_score log_loss
+[1,] 1        50       0.090    0.177
+[2,] 2        50       0.094    0.192
+[3,] 1        20       0.106    0.189
+[4,] 2        20       0.114    0.217
+\end{CodeOutput}
+\begin{CodeInput}
+R> mc = bartMachine(iris[train, 1:4], iris$Species[train], seed = 1,
++    num_chains = 1, verbose = FALSE)
+R> pd = pd_plot(mc, j = "Petal.Length", levs = c(0.1, 0.5, 0.9),
++    verbose = FALSE)
+R> round(pd$bart_avg_predictions_by_quantile, 3)
+\end{CodeInput}
+\begin{CodeOutput}
+     setosa versicolor virginica
+[1,]  0.378      0.421     0.201
+[2,]  0.323      0.475     0.202
+[3,]  0.276      0.142     0.582
+\end{CodeOutput}
+\begin{CodeInput}
+R> imp = cov_importance_test(mc, covariates = "Petal.Width",
++    num_permutations = 20, plot = FALSE, verbose = FALSE)
+R> imp$pval
+\end{CodeInput}
+\begin{CodeOutput}
+[1] 0.04761905
+\end{CodeOutput}
+\end{CodeChunk}
+%
+All 20 models with \code{Petal.Width} permuted fit the training data worse
+than the model (the smallest possible p-value with 20 permutations, 1/21).
+
+\section{Models Built on the Fits}\label{sec:wrappers}
+
+Version 2.3.0 adds five models that are built from the regression and
+classification models of the previous sections: causal effects of a
+treatment, survival times, competing risks, recurrent events, and
+responses with many zeros. Each derives data from the user's, fits one or
+more ordinary BART models to them and summarizes their posterior draws.
+All of this is done by the \proglang{C++} engine, so the same models are
+available in every language that the engine is bound to; the
+\proglang{R} functions convert the data and name the results. The
+models take the arguments of \code{bartMachine} that set the prior and
+the chains (\code{num\_trees}, \code{num\_samples}, \code{seed}, \dots),
+with the same defaults, and use the cores set by
+\code{set\_bart\_machine\_num\_cores}. Prior weights of the covariates,
+interaction constraints and missing covariate values work as in
+\code{bartMachine} (Section~\ref{subsec:wrapper_options}).
+
+\subsection{Causal Effects of a Treatment}\label{subsec:causal}
+
+\code{bart\_machine\_causal} estimates the effect of a binary treatment $z$
+on a response as \citet{Hill2011} proposed. The response surface
+$f(\x, z)$ is a BART model with the treatment as one more covariate. Every
+unit is predicted under treatment and under control, and the differences
+$f(\x_i, 1) - f(\x_i, 0)$ of the posterior draws are draws of the
+individual (conditional) effects. Their averages over all units, the
+treated and the controls are draws of the average effect (ATE), the
+average effect on the treated (ATT) and on the controls (ATC); they are
+averages over the units in the data, the conditional average effects of
+\pkg{bartCause}. By default a probit BART model of the treatment is fit
+first, and its posterior mean, the estimated propensity score, becomes a
+covariate of the response model, which protects against the confounding
+that the regularization of the trees can cause \citep{Hahn2020}. A
+binary response is fit by classification, and the effects are then
+differences of probabilities.
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(1)
+R> n <- 500
+R> X <- data.frame(x1 = rnorm(n), x2 = runif(n))
+R> z <- rbinom(n, 1, pnorm(0.5 * X$x1))
+R> y <- X$x1 + 2 * X$x2 + z * (1 + X$x2) + rnorm(n)
+R> causal <- bart_machine_causal(X, z, y, seed = 1)
+R> causal
+\end{CodeInput}
+\begin{CodeOutput}
+bartMachine causal effects of a binary treatment (continuous response)
+n = 500 (263 treated), propensity score as covariate: estimated
+overlap rule "sd" flags 7 units
+
+ estimand estimate     sd lower_95 upper_95   n
+      ATE    1.299 0.1027    1.092    1.498 500
+      ATT    1.307 0.1097    1.089    1.517 263
+      ATC    1.290 0.1082    1.081    1.509 237
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\code{causal\$cate} holds the posterior mean, standard deviation and
+credible interval of every unit's effect, and \code{causal\$cate\_draws}
+their draws; \code{predict} gives them at new covariates. Where treated
+and control units do not overlap, a unit's counterfactual prediction is
+an extrapolation and its posterior is much wider than that of its factual
+prediction. Units are flagged by the rules of \citet{Hill2013}, as in
+\pkg{bartCause} (\code{overlap\_rule = "sd"} or \code{"chisq"}), and are
+left out of the averages with \code{exclude\_flagged = TRUE}. The methods
+\code{tidy} and \code{augment} of the package \pkg{generics} give the
+estimates and the units' effects as data frames:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> generics::tidy(causal)
+\end{CodeInput}
+\begin{CodeOutput}
+  term estimate std.error conf.low conf.high   n
+1  ATE 1.298856 0.1027012 1.091851  1.498197 500
+2  ATT 1.307159 0.1096629 1.089061  1.516982 263
+3  ATC 1.289643 0.1081605 1.080963  1.509333 237
+\end{CodeOutput}
+\end{CodeChunk}
+
+\noindent With \code{method = "bcf"} the effects come from the Bayesian causal
+forest of Section~\ref{subsec:bcf} instead: $f(\x, 0) = \mu(\x)$ and
+$f(\x, 1) = \mu(\x) + b(\x)$, whose second forest shrinks the effect
+toward homogeneity. The averages, the overlap flags, \code{predict} and
+\code{tidy} are as above:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> bart_machine_causal(X, z, y, method = "bcf", seed = 1)
+\end{CodeInput}
+\begin{CodeOutput}
+bartMachine causal effects of a binary treatment by a Bayesian causal
+forest (continuous response)
+n = 500 (263 treated), propensity score as covariate: estimated
+overlap rule "sd" flags 22 units
+
+ estimand estimate     sd lower_95 upper_95   n
+      ATE    1.270 0.1068    1.064    1.478 500
+      ATT    1.286 0.1161    1.054    1.518 263
+      ATC    1.252 0.1130    1.042    1.473 237
+\end{CodeOutput}
+\end{CodeChunk}
+
+\subsection{Survival Times}\label{subsec:survival}
+
+\code{bart\_machine\_survival} fits survival times in discrete time
+\citep{Sparapani2016}. The distinct times, or \code{num\_time\_points}
+quantiles of them, form a grid $t_1 < \dots < t_K$. Every subject becomes
+a record for each grid time up to its own, with the response 1 at its
+time if it had the event then and 0 otherwise, and the grid time as one
+more covariate. Probit BART of these records models the discrete hazard
+$h(t_j \mid \x) = \Phi(f(t_j, \x))$ without assuming proportional
+hazards, and every posterior draw of $f$ gives one of the survival function
+$S(t_j \mid \x) = \prod_{l \leq j} (1 - h(t_l \mid \x))$. We use the
+lung cancer data of the package \pkg{survival}:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> lung <- survival::lung
+R> lung <- na.omit(lung[, c("time", "status", "age", "sex", "ph.ecog")])
+R> X <- lung[, c("age", "sex", "ph.ecog")]
+R> surv <- bart_machine_survival(X, lung$time, lung$status == 2,
++    num_time_points = 20, seed = 1)
+R> new <- data.frame(age = 62, sex = 1:2, ph.ecog = 1)
+R> curves <- predict(surv, new, rmst_horizon = 365)
+R> round(curves$survival[, 1:6], 3)
+\end{CodeInput}
+\begin{CodeOutput}
+        53    81   107   145   167   181
+[1,] 0.939 0.881 0.828 0.775 0.724 0.679
+[2,] 0.970 0.939 0.911 0.880 0.851 0.824
+\end{CodeOutput}
+\begin{CodeInput}
+R> curves$median_survival
+\end{CodeInput}
+\begin{CodeOutput}
+  estimate lower upper
+1      284   210   363
+2      457   332   624
+\end{CodeOutput}
+\begin{CodeInput}
+R> round(curves$rmst, 1)
+\end{CodeInput}
+\begin{CodeOutput}
+  estimate   sd lower upper
+1    257.5 15.6 226.9 287.0
+2    301.4 14.5 271.4 328.3
+\end{CodeOutput}
+\end{CodeChunk}
+%
+The rows are the posterior survival curves of a man and a woman of 62,
+their median survival times in days with 95\% credible intervals, and
+their restricted mean survival times over the first year.
+\code{bart\_machine\_hazard\_ratio} gives the posterior of the ratio of
+the average hazards of two sets of covariates at every grid time, and of
+the hazards summed over the grid (the row \code{"average"}). With every
+patient's sex set to female and to male:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> hr <- bart_machine_hazard_ratio(surv, transform(X, sex = 2), transform(X, sex = 1))
+R> tail(hr, 1)
+\end{CodeInput}
+\begin{CodeOutput}
+      time  estimate    median     lower     upper
+21 average 0.6878696 0.6786875 0.5031516 0.9258533
+\end{CodeOutput}
+\end{CodeChunk}
+
+\subsection{Competing Risks and Recurrent Events}\label{subsec:competing_recurrent}
+
+\code{bart\_machine\_competing\_risks} takes an event code 0 for a censored
+time and $1, \dots, C$ for the type of event \citep{Sparapani2020risks}.
+Model $c$ fits the probability of event $c$ at a grid time for subjects at
+risk that had none of the events $1, \dots, c - 1$ then. The likelihood is
+a product over the models, so their posteriors are independent and their
+draws can be paired. \code{predict} adds the cumulative incidence of each
+type of event, an array of rows, times and types. In a simulation where
+the rate of event 1 grows with $x_1$ and that of event 2 with $x_2$:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(2)
+R> n <- 400
+R> X <- data.frame(x1 = runif(n), x2 = runif(n))
+R> t1 <- rexp(n, 0.1 * exp(2 * X$x1)); t2 <- rexp(n, 0.1 * exp(2 * X$x2))
+R> t_censor <- runif(n, 0, 15)
+R> time <- pmin(t1, t2, t_censor)
+R> cause <- ifelse(time == t_censor, 0, ifelse(t1 < t2, 1, 2))
+R> risks <- bart_machine_competing_risks(X, time, cause, num_time_points = 15,
++    seed = 1)
+R> pred <- predict(risks, data.frame(x1 = c(0.9, 0.1), x2 = c(0.1, 0.9)))
+R> round(pred$incidence[, c(5, 10, 15), ], 3)
+\end{CodeInput}
+\begin{CodeOutput}
+, , event_1
+
+      0.6254741  1.6173695 12.7674382
+[1,]      0.324      0.660      0.846
+[2,]      0.132      0.235      0.303
+
+, , event_2
+
+      0.6254741  1.6173695 12.7674382
+[1,]      0.054      0.099      0.144
+[2,]      0.297      0.546      0.689
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\code{bart\_machine\_recurrent} fits recurrent events
+\citep{Sparapani2020events}. Each subject has a list of event times and an
+end of follow-up; its records run to the end of follow-up and carry, besides
+the covariates and the grid time, the number of its earlier events and the
+time since the last one, so the intensity can depend on the history.
+\code{predict} gives the intensity at every record and its running sum,
+the expected number of events up to that time given the history:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(3)
+R> n <- 200
+R> X <- data.frame(x = runif(n))
+R> end_time <- sample(20:60, n, replace = TRUE)
+R> event_times <- lapply(seq_len(n), function(i)
++    which(runif(end_time[i]) < pnorm(-2 + X$x[i])))
+R> recurrent <- bart_machine_recurrent(X, event_times, end_time, seed = 1)
+R> expected <- predict(recurrent)$expected_events
+R> round(head(cbind(x = X$x, end_time, observed = lengths(event_times),
++    expected), 3), 3)
+\end{CodeInput}
+\begin{CodeOutput}
+      x end_time observed estimate    sd lower upper
+1 0.168       23        1    0.883 0.165 0.545 1.198
+2 0.808       29        2    3.689 0.297 3.131 4.301
+3 0.385       42        1    2.184 0.335 1.459 2.857
+\end{CodeOutput}
+\end{CodeChunk}
+
+\subsection{Responses with Many Zeros}\label{subsec:hurdle}
+
+A response that is zero for many rows and positive otherwise, such as an
+amount spent or an area burnt, fits a single BART model badly: its noise is
+neither normal nor of constant variance. \code{bart\_machine\_hurdle} fits
+two models, as in the two-part models of \citet{Linero2020}: probit BART of
+whether $y > 0$, with probability $p(\x)$, and BART regression of $\log y$
+on the rows with $y > 0$, with mean $\mu(\x)$ and error variance $\sigsq$.
+Each pair of posterior draws gives a draw of the mean response
+$p(\x) \exp(\mu(\x) + \sigsq / 2)$ and one from the posterior predictive
+distribution, which is zero with probability $1 - p(\x)$ and log-normal
+otherwise.
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(4)
+R> n <- 500
+R> X <- data.frame(x1 = runif(n), x2 = runif(n))
+R> y <- ifelse(runif(n) < pnorm(2 * X$x1 - 1), exp(1 + X$x2 + rnorm(n, sd = 0.5)), 0)
+R> hurdle <- bart_machine_hurdle(X, y, seed = 1)
+R> round(predict(hurdle, data.frame(x1 = c(0.1, 0.9), x2 = 0.5))$summary, 3)
+\end{CodeInput}
+\begin{CodeOutput}
+  y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean
+1 1.407    0.632    2.599        0    9.076     0.741         5.417
+2 3.351    2.293    4.765        0    9.533     0.183         4.102
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\code{y\_hat} is the posterior mean of $E(y \mid \x)$ with its credible
+interval; the prediction interval of a new response starts at zero for
+both rows, which have a zero with probability 0.741 and 0.183.
+
+\subsection{Prior Weights, Constraints and Missing Values}\label{subsec:wrapper_options}
+
+The arguments \code{cov\_prior\_vec}, \code{interaction\_constraints},
+\code{use\_missing\_data} and \code{missing\_indicators} of
+\code{bartMachine} work in all five models and apply to every model each
+fits: the response and the propensity model of causal effects, the model of
+every type of event, both parts of the hurdle model. The models add
+columns after the covariates: \code{treatment} and
+\code{propensity\_score}, \code{time}, or \code{time}, \code{num\_previous}
+and \code{time\_since}. A prior vector with a weight per column of the
+covariates gives the added columns weight 1; one with a weight more per
+added column sets theirs too. An added column that no group of
+\code{interaction\_constraints} names joins every group, so it interacts
+with every covariate: by default the treatment effect can vary with the
+covariates and the hazard with time. A group may also name an added
+column, which then belongs to the groups that name it only. With
+\code{use\_missing\_data = TRUE} the covariates may have missing values,
+which the trees handle as in \code{bartMachine} \citep{Kapelner2013} in
+the propensity model and the person-time records too. Here a quarter of
+\code{x2} is missing, and the treatment, in a group of its own, cannot
+interact with the covariates, so the response is additive in it and every
+unit has the same effect:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(5)
+R> n <- 500
+R> X <- data.frame(x1 = rnorm(n), x2 = runif(n))
+R> z <- rbinom(n, 1, pnorm(0.5 * X$x1))
+R> y <- X$x1 + 2 * X$x2 + 1.5 * z + rnorm(n)
+R> X$x2[sample(n, n / 4)] <- NA
+R> causal <- bart_machine_causal(X, z, y, seed = 1, use_missing_data = TRUE,
++    interaction_constraints = list(c("x1", "x2", "propensity_score"),
++    "treatment"))
+R> causal$estimates
+\end{CodeInput}
+\begin{CodeOutput}
+  estimand estimate        sd    lower    upper   n
+1      ATE 1.463629 0.1083797 1.245276 1.684756 500
+2      ATT 1.463629 0.1083797 1.245276 1.684756 247
+3      ATC 1.463629 0.1083797 1.245276 1.684756 253
+\end{CodeOutput}
+\begin{CodeInput}
+R> range(causal$cate$estimate)
+\end{CodeInput}
+\begin{CodeOutput}
+[1] 1.463629 1.463629
+\end{CodeOutput}
+\end{CodeChunk}
 
 \section{Calibration and Other Packages}\label{sec:calibration}
 
@@ -2581,6 +3330,85 @@ replicates per setting, so differences of a few percent should not be
 over-interpreted. The full tables are in \texttt{calibration/REPORT.md} in
 the repository, and the study is rerun every month.
 
+\section{Interoperability with Other Languages}\label{sec:languages}
+
+The engine of \pkg{bartMachine} is written in \proglang{C++} without
+\proglang{R}, and the same engine is available as a package in thirteen other
+languages: \proglang{Python}, \proglang{JavaScript} (\proglang{Node.js} and
+the browser), \proglang{MATLAB} (and \proglang{Octave}), \proglang{Julia},
+\proglang{Java}, \proglang{Ruby}, \proglang{C\#}, \proglang{Rust},
+\proglang{Go}, \proglang{PHP}, \proglang{Stata}, \proglang{Erlang} and
+\proglang{Swift}, besides a \proglang{C} interface for any other language.
+Each package fits and predicts with the same engine and offers the models of
+Sections~\ref{sec:regression_features}--\ref{sec:wrappers}: regression,
+classification with two or more classes, causal effects, survival times,
+competing risks, recurrent events and hurdle models.
+
+All of them read and write the model file of \code{bart\_machine\_save}
+(Section~\ref{subsec:persistence}). A model fitted in one language can
+therefore be loaded in any other with nothing lost: the file holds every tree
+of every kept posterior sample and the $\sigsq$ draws, and the loaded model
+predicts bit for bit as the model that was saved. The engine draws its
+random numbers in the same way on every platform and for any number of
+threads, so the same data, settings and seed give the same model, and the
+same bytes in the file, in every language. The package's tests check both
+properties against reference files that every package must reproduce
+exactly.
+
+For instance, the model of Section~\ref{subsec:persistence}, saved in
+\proglang{R}:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> bart_machine_save(bart_machine, "bart_demo.bart")
+R> write.csv(bart_machine$X[1:4, ], "x_new.csv", row.names = FALSE)
+R> predict(bart_machine, read.csv("x_new.csv"))
+\end{CodeInput}
+\begin{CodeOutput}
+[1] 11.786411 22.810381 17.655042  4.929971
+\end{CodeOutput}
+\end{CodeChunk}
+%
+is loaded in \proglang{Python} by
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+>>> import bartmachine, pandas
+>>> model = bartmachine.load("bart_demo.bart")
+>>> model.predict(pandas.read_csv("x_new.csv"))
+\end{CodeInput}
+\end{CodeChunk}
+%
+which prints the same four numbers, and in \proglang{Ruby} by
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+require "bartmachine"
+model = BartMachine.load("bart_demo.bart")
+\end{CodeInput}
+\end{CodeChunk}
+%
+and similarly in the other languages (\code{BartModel.load} in
+\proglang{Java} and \proglang{C\#}, \code{Model::load} in \proglang{PHP},
+\code{BartModel(contentsOf:)} in \proglang{Swift}). A model fitted in any of
+these languages is read in \proglang{R} by \code{bart\_machine\_load}. (The
+predictions agree bit for bit when the data agree bit for bit:
+\code{write.csv} writes 15 significant digits, so the example predicts in
+\proglang{R}, too, from the file; a value rounded across a split point would
+otherwise give a different prediction in every language, \proglang{R}
+included.)
+
+Two limits remain. The file of a classification model with two classes does
+not hold the labels of the classes; they are given when the model is loaded
+(\code{y\_levels} in \proglang{R}). And the additions to the sampler of
+Sections~\ref{subsec:linear_part}--\ref{subsec:bcf} (a linear part and random
+intercepts, censored and ordinal responses, heteroskedastic BART and
+Bayesian causal forests) cannot yet be saved to the file, so they cannot be
+moved to another language; they are planned for a later version
+(Section~\ref{sec:roadmap}). The packages, their documentation and a guide
+like this vignette for each language are in the folders of the
+\proglang{GitHub} repository named after each language.
+
 \section{Interoperability with Other Packages}\label{sec:interoperability}
 
 A \pkg{bartMachine} model keeps its whole posterior: every tree of every
@@ -2652,12 +3480,12 @@ R> head(trees$structure[, c("var", "splitValue", "terminal", "leafValue",
 # A tibble: 6 x 6
   var   splitValue terminal leafValue iteration treeNum
   <chr>      <dbl> <lgl>        <dbl>     <dbl>   <dbl>
-1 x1        0.716  FALSE      NA              1       1
-2 <NA>     NA      TRUE        0.0704         1       1
-3 <NA>     NA      TRUE        0.117          1       1
-4 x4        0.0794 FALSE      NA              1       2
-5 <NA>     NA      TRUE        0.0486         1       2
-6 <NA>     NA      TRUE        0.0329         1       2
+1 x1         0.716 FALSE      NA              1       1
+2 <NA>      NA     TRUE       -0.127          1       1
+3 x2         0.676 FALSE      NA              1       1
+4 <NA>      NA     TRUE        0.0136         1       1
+5 <NA>      NA     TRUE       -0.124          1       1
+6 x4         0.858 FALSE      NA              1       2
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -2674,11 +3502,11 @@ R> vivi <- viviBart(trees, out = "vivi")
 R> vivi$Vimp[, c("variable", "propMean", "lowerQ", "median", "upperQ")]
 \end{CodeInput}
 \begin{CodeOutput}
-   variable  propMean    lowerQ    median    upperQ
-x1       x1 0.2985666 0.2578341 0.2963759 0.3333333
-x2       x2 0.3003461 0.2631579 0.2963759 0.3333333
-x3       x3 0.2654822 0.2278802 0.2631579 0.3055556
-x4       x4 0.1356050 0.0952381 0.1351351 0.1753676
+   variable   propMean    lowerQ    median     upperQ
+x1       x1 0.37863574 0.3435268 0.3823529 0.41666667
+x2       x2 0.36629772 0.3235294 0.3611111 0.40540541
+x3       x3 0.23386632 0.2000000 0.2285714 0.25714286
+x4       x4 0.02120021 0.0000000 0.0000000 0.02857143
 \end{CodeOutput}
 \begin{CodeInput}
 R> vivi$Vint[, c("var", "propMean", "lowerQ", "median", "upperQ")]
@@ -2687,21 +3515,21 @@ R> vivi$Vint[, c("var", "propMean", "lowerQ", "median", "upperQ")]
 # A tibble: 10 x 5
    var   propMean lowerQ median upperQ
    <chr>    <dbl>  <dbl>  <dbl>  <dbl>
- 1 x1:x1   0.0323 0      0.0290 0.0491
- 2 x1:x2   0.218  0.179  0.212  0.25  
- 3 x1:x3   0.0570 0.0333 0.0541 0.0755
- 4 x1:x4   0.0303 0      0.0312 0.0513
- 5 x2:x2   0.0337 0      0.0303 0.0556
- 6 x2:x3   0.0663 0.0357 0.0625 0.0839
- 7 x2:x4   0.0280 0      0.0263 0.0404
- 8 x3:x3   0.0370 0      0.0318 0.0588
- 9 x3:x4   0.0429 0      0.0357 0.0645
-10 x4:x4   0.0124 0      0      0.0278
+ 1 x1:x1 0.0670   0.0396 0.0667 0.0860
+ 2 x1:x2 0.307    0.275  0.306  0.343 
+ 3 x1:x3 0.0441   0.0270 0.04   0.0667
+ 4 x1:x4 0.00825  0      0      0     
+ 5 x2:x2 0.0475   0.0167 0.0357 0.0696
+ 6 x2:x3 0.0500   0.0310 0.0465 0.0696
+ 7 x2:x4 0.00887  0      0      0     
+ 8 x3:x3 0.0316   0      0.0312 0.0491
+ 9 x3:x4 0.00842  0      0      0     
+10 x4:x4 0.000574 0      0      0     
 \end{CodeOutput}
 \end{CodeChunk}
 %
 \noindent The only interaction in the data generating process, between
-\code{x1} and \code{x2}, accounts for 22\% of the interacting splits,
+\code{x1} and \code{x2}, accounts for 31\% of the interacting splits,
 with a posterior interval (25\% to 75\% quantiles over the draws) far
 from the others. The figures are made by:
 %
@@ -2828,25 +3656,19 @@ versions and their order are a plan and may change; the file
 current state. New models will be optional: unless they are turned on, the
 package will keep fitting the model described in this article.
 
-\textbf{More types of responses and questions (2.3.0).} Several
-extensions can be built on the models that exist today:
-%
-\begin{itemize}
-\item causal effects of a treatment, with credible intervals for average and individual effects \citep{Hill2011};
-\item classification with more than two classes \citep{Kindo2013};
-\item survival times in discrete time \citep{Sparapani2016}, competing risks \citep{Sparapani2020risks} and recurrent events \citep{Sparapani2020events};
-\item responses with many zeros, by combining a model for whether the response is zero with one for its size \citep{Linero2020}.
-\end{itemize}
-%
-Others need additions to the sampler: ordinal responses
-\citep{Alam2025}, censored survival times on a continuous scale, and a
-linear part with random effects for grouped data next to the trees.
+\textbf{More types of responses and questions (2.3.0).} Causal effects,
+survival times, competing risks, recurrent events and responses with many
+zeros are done (Section~\ref{sec:wrappers}), and so are a linear part with
+random intercepts, censored and ordinal responses, heteroskedastic BART and
+Bayesian causal forests. Classification with more than two
+classes \citep{Kindo2013} is next.
 
-\textbf{Better defaults.} Two options of version 2.2.0 did as well as the defaults
+\textbf{Better defaults (2.3.0).} Two options of version 2.2.0 did as well as the old defaults
 or better on nearly all of 35 simulated and real data sets: the sparse Dirichlet prior
 (\code{sparse = TRUE}), and for classification the sampling of $k$
-(\code{sample\_k = TRUE}). If larger studies confirm this, they will become defaults in a later
-version. BART chains mix slowly (Section~\ref{subsec:chains}), so for version 2.2.0 we also tried proposals that move a
+(\code{sample\_k = TRUE}). The calibration study of Section~\ref{subsec:calibration_results} confirmed it
+(RMSE of $f$ 0.81 of the old defaults' on its simulated regression problems, Brier score 0.81 on its real
+classification data sets, prediction intervals as well calibrated), so they are the defaults since version 2.3.0. BART chains mix slowly (Section~\ref{subsec:chains}), so for version 2.2.0 we also tried proposals that move a
 split value a little \citep{Pratola2016} or draw it in proportion to its likelihood. They mixed better per iteration but not per second.
 We have no plans for particle Gibbs samplers \citep{Lakshminarayanan2015}: after a start with trees grown from the root
 \citep{He2019, He2023}, runs 80 times as long lowered the RMSE by no more than 5\%.
@@ -2905,9 +3727,11 @@ gained several MCMC chains with numerical convergence diagnostics,
 interaction constraints, reproducible seeding on any number of cores and
 platforms, a \proglang{C++} engine that needs no other software, and portable model
 export, and its models can
-be explored with \pkg{bartMan} and \pkg{bartXViz}. Version 2.2.0 adds a
+be explored with \pkg{bartMan} and \pkg{bartXViz}. Version 2.2.0 added a
 sparse prior on the split variables, sampling of $k$, warm starts, splits on sets
-of levels and searches for hyperparameters, all as options.
+of levels and searches for hyperparameters; version 2.3.0 makes the sparse prior and,
+for classification, the sampling of $k$ the defaults, and adds models for more than
+two classes, causal effects, survival and other responses, and a compact model file.
 
 \section*{Replication}
 
@@ -2920,8 +3744,10 @@ under the MIT license (versions before 1.4.3 were released under the
 GPL-3). The results of the original article can be replicated via the
 scripts located in the \texttt{bart\_package\_paper} folder within the
 \texttt{git} repository. The output and figures of this vignette were
-produced with version 2.2.0 by the same code, with a \code{seed} for
-every model; the study of Section~\ref{sec:calibration} was run with version 2.1.0.
+produced with version 2.3.0 by the same code, with a \code{seed} for
+every model; the study of Section~\ref{sec:calibration} was run with version 2.1.0
+(its defaults: \code{sparse} off and $k$ fixed), and the comparison of the new defaults
+in Section~\ref{sec:roadmap} with the engine of 2.2.0.
 
 \section*{Acknowledgments}
 

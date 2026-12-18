@@ -1,0 +1,153 @@
+-module(bartmachine_guide_tests).
+-include_lib("eunit/include/eunit.hrl").
+
+%% The code and the numbers of guides/guide.md. If one of them changes, change the guide too.
+
+part(I, By) -> X = I * By, X - trunc(X).
+
+data() ->
+    Rows = lists:seq(1, 200),
+    X1 = [part(I, 0.6180339887) || I <- Rows],
+    X2 = [part(I, 0.7548776662) || I <- Rows],
+    X3 = [part(I, 0.5698402910) || I <- Rows],
+    X4 = [part(I, 0.4142135623) || I <- Rows],
+    Region = [lists:nth(I rem 3 + 1, [<<"north">>, <<"south">>, <<"east">>]) || I <- Rows],
+    Noise = fun(I) -> 0.6 * (part(I, 0.3247179572) + part(I, 0.2207440846) + part(I, 0.8191725134) - 1.5) end,
+    South = fun(I) -> case I rem 3 of 1 -> 2.0; _ -> 0.0 end end,
+    Y = [10.0 * part(I, 0.6180339887) * part(I, 0.7548776662) + 20.0 * (part(I, 0.5698402910) - 0.5) * (part(I, 0.5698402910) - 0.5)
+         + South(I) + Noise(I) || I <- Rows],
+    {[{x1, X1}, {x2, X2}, {x3, X3}, {x4, X4}, {region, Region}], Y}.
+
+new() -> [{x1, [0.5, 0.9]}, {x2, [0.5, 0.9]}, {x3, [0.5, 0.1]}, {x4, [0.5, 0.5]}, {region, [<<"south">>, <<"east">>]}].
+options() -> #{num_chains => 4, seed => 1, num_threads => 1}.
+f(Digits, V) -> float_to_list(V, [{decimals, Digits}]).
+fs(Digits, Vs) -> [f(Digits, V) || V <- Vs].
+rmse(A, B) -> math:sqrt(lists:sum([(P - Q) * (P - Q) || {P, Q} <- lists:zip(A, B)]) / length(A)).
+
+guide_test_() ->
+    {timeout, 600, fun() ->
+        {X, Y} = data(),
+        ?assertEqual(["6.6817", "3.9375", "3.4946"], fs(4, lists:sublist(Y, 3))),
+
+        %% a regression
+        {ok, Model} = bartmachine:fit(X, Y, options()),
+        {ok, #{num_trees := 50, num_samples := 1000, features := Features}} = bartmachine:info(Model),
+        ?assertEqual([<<"x1">>, <<"x2">>, <<"x3">>, <<"x4">>, <<"region_east">>, <<"region_north">>, <<"region_south">>], Features),
+        {ok, Fitted} = bartmachine:predict(Model, X),
+        ?assertEqual("0.161", f(3, rmse(Fitted, Y))),
+        {ok, Mean} = bartmachine:predict(Model, new()),
+        ?assertEqual(["4.51", "11.25"], fs(2, Mean)),
+        {ok, [{CL, CU} | _]} = bartmachine:credible_intervals(Model, new()),
+        ?assertEqual(["3.96", "5.10"], fs(2, [CL, CU])),
+        {ok, [{PL, PU} | _]} = bartmachine:prediction_intervals(Model, new()),
+        ?assertEqual(["3.66", "5.38"], fs(2, [PL, PU])),
+        {ok, [Row1, Row2]} = bartmachine:posterior(Model, new()),
+        ?assertEqual({1000, 0}, {length(Row1), length([ok || {A, B} <- lists:zip(Row1, Row2), A > B])}),
+        {ok, SigSqs} = bartmachine:sigsqs(Model),
+        ?assertEqual("0.32", f(2, math:sqrt(lists:sum(SigSqs) / 1000))),
+        {ok, #{rhat := RHat, ess_bulk := Bulk, ess_tail := Tail}} = bartmachine:convergence(Model),
+        ?assertEqual(["1.080", "33", "424"], [f(3, RHat), f(0, Bulk), f(0, Tail)]),
+        {ok, Longer} = bartmachine:fit(X, Y, (options())#{num_burn_in => 3000, thin => 5}),
+        {ok, #{rhat := RHat2, ess_bulk := Bulk2, ess_tail := Tail2}} = bartmachine:convergence(Longer),
+        ?assertEqual(["1.199", "15", "81"], [f(3, RHat2), f(0, Bulk2), f(0, Tail2)]),
+        {ok, Mean2} = bartmachine:predict(Longer, new()),
+        ?assertEqual(["4.64", "11.26"], fs(2, Mean2)),
+
+        %% classification
+        Labels = [case V > 6 of true -> <<"high">>; false -> <<"low">> end || V <- Y],
+        {ok, Classifier} = bartmachine:fit(X, Labels, (options())#{target => <<"high">>}),
+        ?assertEqual({<<"low">>, <<"high">>}, bartmachine:classes(Classifier)),
+        {ok, P} = bartmachine:predict(Classifier, new()),
+        ?assertEqual(["0.068", "0.990"], fs(3, P)),
+        ?assertEqual({ok, [<<"low">>, <<"high">>]}, bartmachine:predict_classes(Classifier, new())),
+        {ok, InSample} = bartmachine:predict_classes(Classifier, X),
+        ?assertEqual(197, length([ok || {A, A} <- lists:zip(InSample, Labels)])),
+
+        %% missing values
+        {_, X3} = lists:keyfind(x3, 1, X),
+        Holes = [case I rem 10 of 1 -> nil; _ -> V end || {I, V} <- lists:zip(lists:seq(1, 200), X3)],
+        XHoles = lists:keydelete(x4, 1, lists:keyreplace(x3, 1, X, {x3, Holes})),
+        ?assertEqual({error, {invalid, <<"the data have missing values: set use_missing_data">>}}, bartmachine:fit(XHoles, Y, options())),
+        {ok, Tolerant} = bartmachine:fit(XHoles, Y, (options())#{use_missing_data => true, missing_indicators => true}),
+        ?assertEqual({ok, [<<"x1">>, <<"x2">>, <<"x3">>, <<"region_east">>, <<"region_north">>, <<"region_south">>, <<"M_x3">>]},
+                     bartmachine:feature_names(Tolerant)),
+        {ok, Unknown} = bartmachine:predict(Tolerant, [{x1, [0.5]}, {x2, [0.5]}, {x3, [nil]}, {region, [nil]}]),
+        ?assertEqual(["5.01"], fs(2, Unknown)),
+
+        %% which variables matter
+        {ok, Shares} = bartmachine:inclusion_proportions(Model),
+        ?assertEqual(["0.315", "0.297", "0.331", "0.005", "0.011", "0.007", "0.034"], fs(3, [S || {_, S} <- Shares])),
+        {ok, [[_, X1X2, _, X1X4 | _] | _]} = bartmachine:interaction_counts(Model),
+        ?assertEqual({10408, 97}, {X1X2, X1X4}),
+        Small = (options())#{num_trees => 20, num_samples => 200, num_permutations => 19},
+        {ok, #{fit := Fit, p_value := P3}} = bartmachine:permutation_test(X, Y, Small#{columns => [x3]}),
+        {ok, #{p_value := P4}} = bartmachine:permutation_test(X, Y, Small#{columns => [x4]}),
+        ?assertEqual(["0.991", "0.05", "0.70"], [f(3, Fit), f(2, P3), f(2, P4)]),
+        {ok, #{local := Local, global_max := Max}} =
+            bartmachine:select_variables(X, Y, (options())#{num_samples => 200, num_for_average => 5, num_permutations => 39}),
+        ?assertEqual({[], []}, {Local, Max}),
+
+        %% cross-validation
+        {ok, #{predictions := Predictions, points := Points}} =
+            bartmachine:cross_validate(X, Y, (options())#{num_samples => 200, grid => #{k => [2, 3], num_trees => [20, 50]}, folds => 5}),
+        ?assertEqual([#{k => 2, num_trees => 20}, #{k => 2, num_trees => 50}, #{k => 3, num_trees => 20}, #{k => 3, num_trees => 50}], Points),
+        ?assertEqual(["0.504", "0.486", "0.526", "0.455"], [f(3, rmse(Column, Y)) || Column <- Predictions]),
+
+        %% partial dependence
+        {ok, Dependence} = bartmachine:partial_dependence(Model, X, x3, [0.1, 0.3, 0.5, 0.7, 0.9]),
+        ?assertEqual([["6.32", "5.66", "7.03"], ["4.07", "3.60", "4.43"], ["3.20", "3.00", "3.37"], ["3.87", "3.50", "4.22"], ["6.56", "5.87", "7.12"]],
+                     [begin S = lists:sort(Draws), fs(2, [lists:sum(S) / 1000, lists:nth(25, S), lists:nth(975, S)]) end || Draws <- Dependence]),
+
+        %% files and plots
+        {ok, Bytes} = bartmachine:to_binary(Model),
+        {ok, Loaded} = bartmachine:from_binary(Bytes),
+        ?assert(bartmachine:predict(Loaded, X) =:= {ok, Fitted}),
+        {ok, Intervals} = bartmachine:credible_intervals(Model, X),
+        {ok, Figure} = bartmachine:plot_y_vs_yhat(Y, Fitted, #{intervals => Intervals}),
+        {ok, <<137, "PNG", _/binary>>} = bartmachine:figure_png(Figure, #{width => 800, height => 600})
+    end}.
+
+%% The code of the sections on the models built on the fits and on three or more classes
+models_test_() ->
+    {timeout, 600, fun() ->
+        {X, Y} = data(),
+        New = new(),
+        {_, X1} = lists:keyfind(x1, 1, X),
+        {_, X2} = lists:keyfind(x2, 1, X),
+        {_, X4} = lists:keyfind(x4, 1, X),
+        Rows = lists:seq(0, 199),
+        Time = [-math:log(1 - part(I + 1, 0.3247179572)) / math:exp(2 * V) + 0.01 || {I, V} <- lists:zip(Rows, X1)],
+        Event = [case part(I + 1, 0.2207440846) < 0.8 of true -> 1; false -> 0 end || I <- Rows],
+        Spend = [case A < 0.4 of true -> 0.0; false -> math:exp(B + 0.5) end || {A, B} <- lists:zip(X1, X2)],
+
+        Treatment = [case V > 0.5 of true -> 1; false -> 0 end || V <- X4],
+        Shifted = [V + 2 * T || {V, T} <- lists:zip(Y, Treatment)],
+        Opts = #{num_chains => 2, seed => 1, num_threads => 1},
+        {ok, Causal} = bartmachine:fit_causal(X, Treatment, Shifted, Opts),
+        {ok, #{estimates := [[Ate, _Sd, Lower, Upper] | _]}} = bartmachine:summary(Causal),
+        true = abs(Ate - 2) < 0.5 andalso Lower < Ate andalso Ate < Upper,
+        {ok, #{cate_mean := [_, _]}} = bartmachine:causal_effects(Causal, New, #{}),
+
+        {ok, Survival} = bartmachine:fit_survival(X, Time, Event, Opts#{num_time_points => 8}),
+        {ok, #{times := Times, survival_mean := Curves}} = bartmachine:event_curves(Survival, New, #{}),
+        {8, 2} = {length(Times), length(hd(Curves))},
+        {ok, #{mean := Ratios}} = bartmachine:hazard_ratio(Survival, New, New, #{}),
+        ?assertEqual(9, length(Ratios)),
+
+        Path = filename:join(os:getenv("TMPDIR", "/tmp"), "bartmachine_guide_hurdle.bart"),
+        {ok, Hurdle} = bartmachine:fit_hurdle(X, Spend, Opts),
+        ok = bartmachine:save(Hurdle, Path),
+        {ok, Loaded} = bartmachine:load_any(Path),
+        hurdle = bartmachine:kind(Loaded),
+        {ok, #{prob_zero := [_, _]}} = bartmachine:hurdle_predictions(Loaded, New, #{}),
+        file:delete(Path),
+
+        Level = [if V < 3 -> <<"low">>; V < 6 -> <<"middle">>; true -> <<"high">> end || V <- Y],
+        {ok, Multi} = bartmachine:fit(X, Level, Opts),
+        multiclass_probit_independent = bartmachine:kind(Multi),
+        {ok, #{mean := [Row1, _]}} = bartmachine:class_probabilities(Multi, New, #{}),
+        ?assert(abs(lists:sum(Row1) - 1) < 1.0e-9),
+        {ok, [_, <<"high">>]} = bartmachine:predict_multiclass(Multi, New),
+        {ok, Sequential} = bartmachine:fit_multiclass(X, Level, Opts#{method => sequential, class_order => [<<"low">>, <<"middle">>, <<"high">>]}),
+        {ok, #{class_order := [<<"low">>, <<"middle">>, <<"high">>]}} = bartmachine:multiclass_info(Sequential)
+    end}.

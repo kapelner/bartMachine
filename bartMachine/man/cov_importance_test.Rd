@@ -103,6 +103,9 @@ Belinda Phipson, Gordon K. Smyth (2010). Permutation P-values Should Never Be Ze
 Permutations Are Randomly Drawn. Statistical Applications in Genetics and Molecular Biology, 9(1), Article 39.
 \doi{10.2202/1544-6115.1585}
 }
+\seealso{
+\code{\link{bartMachine_multiclass}}
+}
 \author{
 Adam Kapelner and Justin Bleich
 }

@@ -1,0 +1,20 @@
+two trees                          FAIL  2 trees of 441 each; E(sigma^2 | y) exact 0.06076, chains 0.06085 (z = 1.7)
+    tree 1            156 big cells: mean z^2 2.10, largest |z| 4.5
+    tree 2            156 big cells: mean z^2 1.12, largest |z| 2.7
+    pairs               5 big cells: mean z^2 1.08, largest |z| 1.9
+    sigma^2 deciles    10 big cells: mean z^2 26.75, largest |z| 13.5
+two trees, little noise            FAIL  2 trees of 441 each; E(sigma^2 | y) exact 0.01107, chains 0.01107 (z = -0.1)
+    tree 1            167 big cells: mean z^2 0.95, largest |z| 3.1
+    tree 2            167 big cells: mean z^2 1.32, largest |z| 3.8
+    pairs               4 big cells: mean z^2 1.73, largest |z| 2.7
+    sigma^2 deciles    10 big cells: mean z^2 13.38, largest |z| 9.4
+two trees, dispersed starts        FAIL  2 trees of 441 each; E(sigma^2 | y) exact 0.06076, chains 0.06086 (z = 2.2)
+    tree 1            156 big cells: mean z^2 1.79, largest |z| 4.1
+    tree 2            156 big cells: mean z^2 1.33, largest |z| 3.3
+    pairs               5 big cells: mean z^2 1.05, largest |z| 1.7
+    sigma^2 deciles    10 big cells: mean z^2 26.88, largest |z| 12.6
+three trees                        FAIL  3 trees of 441 each; E(sigma^2 | y) exact 0.05851, chains 0.05848 (z = -0.5)
+    tree 1             98 big cells: mean z^2 1.06, largest |z| 3.1
+    tree 2             98 big cells: mean z^2 0.80, largest |z| 2.8
+    tree 3             98 big cells: mean z^2 0.97, largest |z| 4.1
+    sigma^2 deciles    10 big cells: mean z^2 11.94, largest |z| 8.2

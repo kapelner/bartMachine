@@ -1,0 +1,237 @@
+require "etc"
+
+module BartMachine
+  # `points`: the combinations of hyperparameters, as Hashes; `predictions`: a row per row of the data with the prediction at every point, of models that did
+  # not see the row
+  CrossValidation = Struct.new(:points, :predictions)
+
+  # `fit`: of the model to its training data, the pseudo R^2 or, for classification, the share misclassified; `permuted_fits`: of the models of permuted data;
+  # `p_value`: (b + 1) / (number of permutations + 1), where b of them fit at least as well
+  PermutationTest = Struct.new(:fit, :permuted_fits, :p_value, :classification, :num_rows, :columns) do
+    # The fits of the permuted models and that of the model (R: cov_importance_test).
+    # @return [Figure]
+    def figure(title: nil)
+      title ||= columns.empty? ? "bartMachine omnibus test for covariate importance" : "bartMachine test for importance of covariate(s)"
+      Figure.new([Core.figure_permutation_test(fit, permuted_fits.pack("d*"), p_value, classification, num_rows, title.encode("UTF-8"))])
+    end
+  end
+
+  # `inclusion_proportions`: the average share of the splits on every feature; `local`, `global_max` and `global_se`: the features that the three rules choose, of
+  # which the first is the least strict and the second the strictest
+  #
+  # `local_cutoffs`, `global_max_cutoff` and `global_se_cutoffs` are what the share of a feature must exceed to be chosen by each rule.
+  SelectedVariables = Struct.new(:inclusion_proportions, :local, :global_max, :global_se, :local_cutoffs, :global_max_cutoff, :global_se_cutoffs) do
+    # The shares of the features with what they must exceed, by the local and by the global rules (R: var_selection_by_permute).
+    # @param num_plot [Integer, nil] only so many of the features with the largest shares
+    # @return [Figure]
+    def figure(num_plot: nil)
+      features = inclusion_proportions.keys
+      chosen = [local, global_max, global_se].map { |rule| rule.map { |name| features.index(name) }.pack("l*") }
+      Figure.new([Core.figure_variable_selection(features, inclusion_proportions.values.pack("d*"), *chosen, local_cutoffs.values.pack("d*"),
+                                                 global_max_cutoff, global_se_cutoffs.values.pack("d*"), num_plot || features.size)])
+    end
+  end
+
+  # `features`; `proportions`: a row per model with the share of each feature among its splits
+  VarImportance = Struct.new(:features, :proportions) do
+    # @return [Hash{String => Float}] the average share of each feature
+    def mean = features.zip(proportions.transpose.map { |v| v.sum / v.size }).to_h
+
+    # @return [Hash{String => Float}] the standard deviation of the shares between the models
+    def sd
+      features.zip(proportions.transpose.map { |v| Math.sqrt(v.sum { |x| (x - v.sum / v.size)**2 } / (v.size - 1)) }).to_h
+    end
+
+    # The average shares with their standard errors, largest first (R: investigate_var_importance).
+    # @return [Figure]
+    def figure(num_plot: nil)
+      Figure.new([Core.figure_var_importance(features, mean.values.pack("d*"), sd.values.pack("d*"), proportions.size, num_plot || features.size)])
+    end
+  end
+
+  # `features`; `mean` and `sd`: matrices, of which the upper triangle says how often two features interact, on average over the models, and how much that
+  # varies (the rest is NaN); `num_replicates`
+  Interactions = Struct.new(:features, :mean, :sd, :num_replicates) do
+    # The pairs that interact most, with their standard errors (R: interaction_investigator).
+    # @return [Figure]
+    def figure(num_plot: 50)
+      Figure.new([Core.figure_interactions(features, mean.transpose.flatten.pack("d*"), sd.transpose.flatten.pack("d*"), num_replicates, num_plot)])
+    end
+  end
+
+  # `num_trees`; `rmses`: a row per replicate with the error for each number of trees; `in_sample`
+  RmseByNumTrees = Struct.new(:num_trees, :rmses, :in_sample) do
+    # The average RMSE with its spread for every number of trees (R: rmse_by_num_trees).
+    # @return [Figure]
+    def figure
+      Figure.new([Core.figure_rmse_by_num_trees(num_trees.pack("l*"), rmses.transpose.flatten.pack("d*"), rmses.size, in_sample)])
+    end
+  end
+
+  class << self
+    # @return [String] the version of the C++ engine, which is that of the R package it comes from
+    def engine_version = Core::ENGINE_VERSION
+
+    # @return [Hash{Symbol => Object}] the options of a model with their defaults, as the engine has them. nil: not set. The guide explains them.
+    def default_options = Core.default_options.transform_keys(&:to_sym)
+
+    # Fits a BART model.
+    #
+    # @param x the predictors, see {BartMachine}
+    # @param y [Array] the response: numbers for a regression; Strings, Symbols or true and false, with two values, for a classification
+    # @param classification [Boolean, nil] whether numbers in y are classes. By default the type of y decides.
+    # @param positive_class the class whose probability is predicted. By default the second of the two in sorted order.
+    # @param num_threads [Integer, nil] by default as many as there are processors
+    # @param progress [#call, nil] called now and then with the share of the work that is done. If it returns `false`, {Interrupted} is raised.
+    # @param options see {default_options}. With `seed` and `num_chains` the model is the same on every machine and for any number of threads.
+    # @return [Model, MulticlassModel] a {MulticlassModel} if y has more than two classes (as {fit_multiclass}, whose options it then takes)
+    def fit(x, y, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
+      return fit_multiclass(x, y, num_threads: num_threads, progress: progress, **options) if multiclass?(y, classification, positive_class)
+
+      given = MULTICLASS_OPTIONS.select { |name| options.key?(name) && !options[name].nil? }
+      raise ArgumentError, "#{given.first} is an option of models of three or more classes, and y has fewer" unless given.empty?
+
+      options = options.except(*MULTICLASS_OPTIONS)
+      arguments, classes = problem(x, y, classification, positive_class, options)
+      Model.new(Core::Model.fit(*arguments, threads(num_threads), progress), classes)
+    end
+
+    # A model from a file that {Model#save} (or the save of a model of another kind), this engine in another language or R's bart_machine_save()
+    # wrote, of any kind: a {Model} for a regression or classification (version 1 or 2 of the format), else the class of its kind ({CausalModel},
+    # {SurvivalModel}, {RecurrentModel}, {HurdleModel}).
+    # @param classes [Array, nil] the two labels of a classification, the one whose probability is predicted last
+    # @return [Model, WrapperModel]
+    def load(path, classes: nil) = from_bytes(File.binread(path), classes: classes)
+
+    # @param bytes [String] from {Model#to_bytes}, or of a model of any kind, as {load}
+    # @param classes as in {load}
+    # @return [Model, WrapperModel]
+    def from_bytes(bytes, classes: nil)
+      if [20, 21, 22].include?(Core.kind_of(bytes))
+        raise ArgumentError, "a multiclass model holds the labels of its classes" unless classes.nil?
+
+        return MulticlassModel.from_bytes(bytes)
+      end
+      if wrapper_kind?(bytes)
+        raise ArgumentError, "only a classification has classes" unless classes.nil?
+
+        return wrapper_from_bytes(bytes)
+      end
+      Model.new(Core::Model.deserialize(bytes), classes)
+    end
+
+    # Out-of-fold predictions for every combination of values of hyperparameters, for a comparison by any loss.
+    #
+    # @param grid [Hash, Array<Hash>] Arrays of values for any of `k`, `q`, `nu`, `alpha` and `num_trees`, whose every combination is a point (the
+    #   first name varying slowest), or an Array of points, each a Hash of such values (e.g. to pair `nu` and `q`, as R's `nu_q_cvs`); the others are as
+    #   in the options
+    # @param folds [Array<Integer>, nil] the fold, 1, ..., num_folds, of every row; by default at random
+    # @return [CrossValidation]
+    def cross_validate(x, y, grid = {}, num_folds: 5, folds: nil, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
+      arguments, = problem(x, y, classification, positive_class, options)
+      if grid.is_a?(Array)
+        raise ArgumentError, "the grid has no points" if grid.empty?
+
+        points = grid.map { |point| point.transform_keys(&:to_sym) }
+        names = points.first.keys
+        raise ArgumentError, "every point of the grid must have the same names" unless points.all? { |point| point.keys.sort == names.sort }
+      else
+        grid = grid.transform_keys(&:to_sym)
+        names = grid.keys
+        first, *others = grid.values.map(&:to_a)
+        points = first ? first.product(*others).map { |values| names.zip(values).to_h } : [{}]
+        raise ArgumentError, "a part of the grid is empty" if points.empty?
+      end
+      unknown = names - %i[k q nu alpha num_trees]
+      raise ArgumentError, "#{unknown.first} cannot be in the grid: it can have k, q, nu, alpha and num_trees" unless unknown.empty?
+      raise ArgumentError, "folds is empty" if folds && folds.empty?
+
+      columns = names.to_h { |name| [name.to_s, points.map { |p| p[name] }.pack(name == :num_trees ? "l*" : "d*")] }
+      result = Core.cross_validate(*arguments, columns, points.size, (folds || []).pack("l*"), num_folds, threads(num_threads), progress)
+      CrossValidation.new(points, Data.matrix(result, y.to_a.size))
+    end
+
+    # Tests whether columns of the data matter for the response, given the others: their rows are permuted together. Without columns the response is
+    # permuted, which tests all of them.
+    #
+    # @param columns [Array, String, Symbol, Integer, nil] names or numbers from 0
+    # @return [PermutationTest]
+    def permutation_test(x, y, columns = nil, num_permutations: 100, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
+      arguments, = problem(x, y, classification, positive_class, options)
+      which = Array(columns)
+      raise ArgumentError, "columns is empty: leave it out to test all columns" if columns && which.empty?
+
+      numbers = which.map { |c| Data.index(c, arguments[0].map(&:first)) }
+      fit, p_value, *permuted = Core.permutation_test(*arguments, numbers.pack("l*"), num_permutations, threads(num_threads), progress).unpack("d*")
+      PermutationTest.new(fit, permuted, p_value, arguments[2], y.to_a.size, numbers.map { |j| arguments[0][j][0] })
+    end
+
+    # Chooses the features that are split on more often than if the response had nothing to do with them (Bleich et al. 2014).
+    #
+    # @param num_replicates [Integer] models whose shares of the splits are averaged
+    # @param num_trees [Integer] few trees make the features compete
+    # @param alpha [Float] the level, which needs at least 1 / alpha - 1 permutations
+    # @param options [Hash] the options of the models; num_trees and alpha belong to the selection here
+    # @return [SelectedVariables]
+    def select_variables(x, y, num_replicates: 10, num_permutations: 100, num_trees: 20, alpha: 0.05, classification: nil, positive_class: nil, num_threads: nil,
+                         progress: nil, options: {})
+      arguments, = problem(x, y, classification, positive_class, options)
+      features, inclusion, local, global_max, global_se, local_cutoff, global_max_cutoff, global_se_cutoff =
+        Core.select_variables(*arguments, num_replicates, num_permutations, num_trees, alpha, threads(num_threads), progress)
+      rules = [local, global_max, global_se].map { |rule| rule.unpack("l*").map { |j| features[j] } }
+      SelectedVariables.new(features.zip(inclusion.unpack("d*")).to_h, *rules, features.zip(local_cutoff.unpack("d*")).to_h,
+                            global_max_cutoff.unpack1("d"), features.zip(global_se_cutoff.unpack("d*")).to_h)
+    end
+
+    # How much of the splits each feature gets, in several models of the data (R: investigate_var_importance).
+    #
+    # @param num_trees [Integer] few trees make the features compete for the splits
+    # @param count_trees [Boolean] count the trees that use a feature and not its splits
+    # @return [VarImportance]
+    def var_importance(x, y, num_replicates: 5, num_trees: 20, count_trees: false, classification: nil, positive_class: nil, num_threads: nil, progress: nil,
+                       **options)
+      raise ArgumentError, "num_replicates must be at least 2" if num_replicates < 2
+
+      arguments, = problem(x, y, classification, positive_class, options.merge(num_trees: num_trees))
+      features, shares = Core.replicate_inclusion(*arguments, num_replicates, count_trees, threads(num_threads), progress)
+      VarImportance.new(features, Data.matrix(shares, num_replicates))
+    end
+
+    # How often pairs of features are split on in the same tree, one below the other, in several models of the data (R: interaction_investigator).
+    #
+    # @return [Interactions]
+    def interactions(x, y, num_replicates: 5, num_trees: 20, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
+      raise ArgumentError, "num_replicates must be at least 2" if num_replicates < 2
+
+      arguments, = problem(x, y, classification, positive_class, options.merge(num_trees: num_trees))
+      features, mean, sd = Core.replicate_interactions(*arguments, num_replicates, threads(num_threads), progress)
+      Interactions.new(features, Data.matrix(mean, features.size), Data.matrix(sd, features.size), num_replicates)
+    end
+
+    # The error of regressions with several numbers of trees, on rows that are held out at random or, with in_sample, on the training data.
+    #
+    # @return [RmseByNumTrees]
+    def rmse_by_num_trees(x, y, num_trees = [5, 10, 20, 30, 40, 50, 100, 150, 200], num_replicates: 4, in_sample: false, holdout_share: 0.3, num_threads: nil,
+                          progress: nil, **options)
+      arguments, = problem(x, y, false, nil, options)
+      rmses = Core.rmse_by_num_trees(arguments[0], arguments[1], arguments[3], num_trees.pack("l*"), num_replicates, in_sample, holdout_share,
+                                     threads(num_threads), progress)
+      RmseByNumTrees.new(num_trees, Data.matrix(rmses, num_replicates), in_sample)
+    end
+
+    # @private
+    def threads(number) = number || Etc.nprocessors
+
+    private
+
+    def problem(x, y, classification, positive_class, options)
+      table = Data.training(x)
+      response, classes = Data.response(y, classification, positive_class)
+      rows = Data.size(table)
+      raise ArgumentError, "the data have #{rows} rows and the response #{response.bytesize / 8} values" if rows != response.bytesize / 8
+
+      [[table, response, !classes.nil?, Data.options(options, table.map(&:first))], classes]
+    end
+  end
+  private_constant :Core
+end

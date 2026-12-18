@@ -1,0 +1,331 @@
+#include "bart_core.h"
+
+#include "bart_augment.h"
+#include "bart_math.h"
+#include "bart_model.h"
+#include "chain_inspector.h"
+
+#include "catch_amalgamated.hpp"
+
+// The additions to the sampler of 2.3.0 (bart_augment.h)
+
+namespace {
+
+struct Data {
+  int n, p;
+  std::vector<double> x, y, linear;
+  std::vector<int> group, level;
+  std::vector<double> upper, treatment;
+};
+
+// y = 2 x_0 + sin(3 x_1) + group effect + treatment effect + noise whose sd grows with x_2
+Data data(int n, std::uint32_t seed) {
+  bart::Rng rng(seed);
+  Data d{n, 3, std::vector<double>(static_cast<std::size_t>(n) * 3), std::vector<double>(n), std::vector<double>(n), std::vector<int>(n),
+         std::vector<int>(n), std::vector<double>(n), std::vector<double>(n)};
+  for (double& v : d.x) {
+    v = rng.uniform();
+  }
+  const double effects[] = {-1, 0.5, 1.5, 0};
+  for (int i = 0; i < n; i++) {
+    d.group[i] = static_cast<int>(rng.uniform() * 4);
+    d.treatment[i] = rng.uniform() < 0.5 ? 1 : 0;
+    d.linear[i] = d.x[i] - 0.5;
+    d.y[i] = 2 * d.x[i] + std::sin(3 * d.x[n + i]) + effects[d.group[i]] + d.treatment[i] * (1 + d.x[n + i]) +
+             (0.2 + d.x[2 * n + i]) * rng.gaussian();
+    d.upper[i] = rng.uniform() < 0.3 ? bart::INF : d.y[i];
+    d.level[i] = d.y[i] < 0.5 ? 0 : d.y[i] < 1.5 ? 1 : d.y[i] < 2.5 ? 2 : 3;
+  }
+  return d;
+}
+
+}  // namespace
+
+TEST_CASE("truncated normal draws stay within their bounds and have the right mean") {
+  bart::Rng rng(3);
+  const double bounds[][2] = {{-bart::INF, 0}, {1, bart::INF}, {-1, 1}, {2, 2.5}, {-3, -2.9}, {8, 9}, {-bart::INF, -12}, {0.4, 0.6}, {30, 31}};
+  for (const auto& b : bounds) {
+    double sum = 0;
+    const int m = 20000;
+    for (int k = 0; k < m; k++) {
+      const double x = bart::truncated_standard_normal(rng, b[0], b[1]);
+      REQUIRE(x >= b[0]);
+      REQUIRE(x <= b[1]);
+      sum += x;
+    }
+    // the mean of the truncated normal: (phi(a) - phi(b)) / (Phi(b) - Phi(a))
+    const auto phi = [](double v) { return std::isinf(v) ? 0.0 : std::exp(-v * v / 2) / std::sqrt(2 * 3.14159265358979323846); };
+    const double mass = std::exp(bart::ln_normal_mass(b[0], b[1]));
+    const double mean = mass > 1e-300 ? (phi(b[0]) - phi(b[1])) / mass : NAN;
+    INFO("bounds " << b[0] << " " << b[1]);
+    if (std::isfinite(mean)) {
+      CHECK(std::fabs(sum / m - mean) < 0.02 * (1 + std::fabs(mean)));
+    }
+  }
+  CHECK(std::fabs(bart::ln_normal_mass(10, 11) - std::log(7.6198530241605e-24 - 1.9106595744986e-28)) < 1e-6);
+  CHECK(bart::ln_normal_mass(-bart::INF, bart::INF) == 0);
+}
+
+TEST_CASE("the state of a chain with additions is right after every iteration") {
+  for (int mode = 0; mode < 9; mode++) {
+    const Data d = data(80, 10 + mode);
+    bart::Settings s;
+    s.num_trees = 6;
+    s.num_burn_in = 20;
+    s.alpha = 0.99;
+    s.beta = 0.5;
+    s.sample_k = mode == 1;
+    s.sparse = mode == 2;
+    s.change_any_node = mode % 2 == 0;
+    auto a = std::make_shared<bart::Augmentation>();
+    std::vector<double> y = d.y;
+    if (mode == 0 || mode == 1 || mode == 7) {  // linear part, random intercepts
+      a->num_linear = 1;
+      a->linear_x = d.linear;
+      a->num_groups = 4;
+      a->group = d.group;
+    }
+    if (mode == 7 || mode == 8) {  // classification with a linear part; ordinal
+      s.classification = true;
+      for (int i = 0; i < d.n; i++) {
+        y[i] = d.y[i] > 1 ? 1 : 0;
+      }
+    }
+    if (mode == 8) {
+      a->num_levels = 4;
+      a->level = d.level;
+    }
+    if (mode == 2) {
+      a->upper = d.upper;
+    }
+    if (mode == 3 || mode == 4) {  // heteroskedastic, with censoring
+      a->variance_trees = 5;
+      if (mode == 4) {
+        a->upper = d.upper;
+      }
+    }
+    if (mode == 5) {
+      a->treatment = d.treatment;
+      a->num_linear = 1;
+      a->linear_x = d.linear;
+    }
+    if (mode == 6) {
+      a->weights.resize(d.n);
+      for (int i = 0; i < d.n; i++) {
+        a->weights[i] = i % 7 == 0 ? 0 : 0.5 + d.x[i];
+      }
+      a->fixed_sigsq = 0.01;
+    }
+    INFO("mode " << mode);
+    auto response = std::make_shared<const bart::Response>(y, s);
+    auto x = std::make_shared<const bart::Predictors>(d.x, d.n, d.p);
+    bart::Chain chain(x, response, s, 120, 100, bart::Rng(mode));
+    chain.set_extension(bart::make_extension(a, s, x, response, 120, 100, bart::Rng(mode, 5)));
+    while (chain.iterate()) {
+      INFO("iteration " << chain.iteration());
+      REQUIRE(bart::ChainInspector::check(chain) == "");
+      if (bart::Chain* second = chain.extension()->second_chain()) {
+        REQUIRE(bart::ChainInspector::check(*second) == "");
+        REQUIRE(second->iteration() == chain.iteration());
+      }
+    }
+    CHECK(chain.extension()->kept_draws().size() == static_cast<std::size_t>(100 * a->draws_per_sample()));
+    if (a->has_second_forest()) {
+      CHECK(chain.extension()->second_forest()->tree_start.size() == static_cast<std::size_t>(100 * chain.extension()->second_chain()->settings().num_trees + 1));
+    }
+    for (double v : chain.extension()->kept_draws()) {
+      REQUIRE(std::isfinite(v));
+    }
+  }
+}
+
+TEST_CASE("the linear part finds the slope") {
+  // the trees split on another predictor, so that they cannot take over the linear trend
+  bart::Rng rng(4);
+  const int n = 300;
+  std::vector<double> x(2 * n), y(n), linear(n);
+  for (int i = 0; i < n; i++) {
+    linear[i] = rng.uniform() - 0.5;
+    x[i] = rng.uniform();
+    x[n + i] = rng.uniform();
+    y[i] = 5 * linear[i] + std::sin(6 * x[i]) + 0.3 * rng.gaussian();
+  }
+  bart::ModelSpec spec;
+  spec.settings.num_trees = 20;
+  spec.settings.num_burn_in = 200;
+  spec.num_samples = 400;
+  spec.has_seed = true;
+  spec.seed = 9;
+  auto a = std::make_shared<bart::Augmentation>();
+  a->num_linear = 1;
+  a->linear_x = linear;
+  a->linear_prior_var = 100;
+  spec.augmentation = a;
+  const bart::ModelResult r = bart::build_model(spec, std::make_shared<const bart::Predictors>(x, n, 2), y, false, 1, nullptr);
+  REQUIRE(r.augmentation_draws.size() == 400);
+  double mean = 0;
+  for (double b : r.augmentation_draws) {
+    mean += b / 400;
+  }
+  // on the transformed scale the slope is 5 / range(y)
+  const double range = r.scale.y_max - r.scale.y_min;
+  CHECK(std::fabs(mean * range - 5) < 0.3);
+}
+
+TEST_CASE("models with additions have the same bits for any number of threads") {
+  const Data d = data(100, 2);
+  for (int mode = 0; mode < 3; mode++) {
+    bart::ModelSpec spec;
+    spec.settings.num_trees = 10;
+    spec.settings.num_burn_in = 20;
+    spec.num_chains = 3;
+    spec.num_samples = 60;
+    spec.has_seed = true;
+    spec.seed = 17;
+    auto a = std::make_shared<bart::Augmentation>();
+    a->num_linear = 1;
+    a->linear_x = d.linear;
+    if (mode == 1) {
+      a->variance_trees = 4;
+    }
+    if (mode == 2) {
+      a->treatment = d.treatment;
+    }
+    spec.augmentation = a;
+    const auto x = std::make_shared<const bart::Predictors>(d.x, d.n, d.p);
+    const bart::ModelResult one = bart::build_model(spec, x, d.y, false, 1, nullptr), three = bart::build_model(spec, x, d.y, false, 3, nullptr);
+    CHECK(one.forest.value == three.forest.value);
+    CHECK(one.augmentation_draws == three.augmentation_draws);
+    CHECK(one.second_forest.value == three.second_forest.value);
+    CHECK(one.sigsqs == three.sigsqs);
+  }
+}
+
+TEST_CASE("additions that do not fit the data are errors") {
+  bart::Settings s;
+  const auto fails = [&](const std::function<void(bart::Augmentation&)>& set) {
+    bart::Augmentation a;
+    set(a);
+    return [a, &s] { a.check(4, s); };
+  };
+  CHECK_THROWS(fails([](bart::Augmentation& a) { a.num_linear = 1; a.linear_x = {1, 2, 3}; })());
+  CHECK_THROWS(fails([](bart::Augmentation& a) { a.num_linear = 1; a.linear_x = {1, 2, 3, bart::NaN}; })());
+  CHECK_THROWS(fails([](bart::Augmentation& a) { a.num_groups = 2; a.group = {0, 1, 2, 0}; })());
+  CHECK_THROWS(fails([](bart::Augmentation& a) { a.num_levels = 3; a.level = {0, 1, 2, 0}; })());  // needs classification
+  CHECK_THROWS(fails([](bart::Augmentation& a) { a.variance_trees = 3; a.treatment = {0, 1, 0, 1}; })());
+  CHECK_THROWS(fails([](bart::Augmentation& a) { a.upper = {1, 2}; })());
+  CHECK_NOTHROW(fails([](bart::Augmentation& a) { a.num_groups = 2; a.group = {0, 1, 1, 0}; })());
+  CHECK_FALSE(bart::Augmentation().any());
+}
+
+TEST_CASE("the entry points after the fit: posterior, intervals, linear part, cutpoints, treatment effects") {
+  const Data d = data(150, 31);
+  bart::ModelSpec spec;
+  spec.settings.num_trees = 10;
+  spec.settings.num_burn_in = 50;
+  spec.num_samples = 100;
+  spec.has_seed = true;
+  spec.seed = 3;
+  const auto x = std::make_shared<const bart::Predictors>(d.x, d.n, d.p);
+  std::vector<double> raw_linear(d.n);
+  for (int i = 0; i < d.n; i++) {
+    raw_linear[i] = 10 * d.x[i] + 4;  // in other units than the standardized ones the engine samples with
+  }
+  SECTION("regression with a linear part and groups") {
+    bart::Augmentation a;
+    a.num_linear = 1;
+    a.linear_x = raw_linear;
+    a.num_groups = 4;
+    a.group = d.group;
+    // the trees get the other predictors, as build_bart_machine gives them
+    const std::vector<double> others(d.x.begin() + d.n, d.x.end());
+    const bart::AugmentedModel m = bart::build_augmented_model(spec, a, std::make_shared<const bart::Predictors>(others, d.n, 2), d.y, others.data(), 1, nullptr);
+    REQUIRE(m.fit.linear_scale.size() == 1);
+    CHECK(std::fabs(m.fit.linear_center[0] - 9) < 0.6);
+    std::vector<int> groups = d.group;
+    groups[0] = -1;  // a new group
+    const bart::ForestView view = m.result.view(spec, 2);
+    const bart::AugmentedPosterior p = bart::augmented_posterior(view, nullptr, m.fit, others.data(), d.n, raw_linear.data(), groups.data(), false, 2);
+    REQUIRE(p.draws.size() == static_cast<std::size_t>(d.n) * 100);
+    // the in-sample means are the posterior means at the training rows
+    for (int i = 1; i < d.n; i++) {
+      REQUIRE(std::fabs(p.mean[i] - m.result.in_sample_mean[i]) < 1e-9);
+    }
+    // the slope per unit of the raw covariate: 2 per unit of x, so 0.2
+    const bart::LinearPartDraws l = bart::linear_part_draws(m.fit);
+    double beta = 0;
+    for (double b : l.beta) {
+      beta += b / 100;
+    }
+    CHECK(std::fabs(beta - 0.2) < 0.08);
+    CHECK(l.intercepts.size() == 400);
+    CHECK(l.tau_sq.size() == 100);
+    // a new group has the extra variance tau^2
+    CHECK(p.noise_variance[0] > p.noise_variance[1] - 1e-12);
+    const std::vector<double> pi = bart::mixture_intervals(p.draws, p.noise_variance, d.n, 100, 0.9, 2);
+    for (int i = 0; i < d.n; i++) {
+      REQUIRE(pi[i] < p.mean[i]);
+      REQUIRE(p.mean[i] < pi[d.n + i]);
+    }
+    CHECK_THROWS(bart::cutpoint_draws(m.fit));
+  }
+  SECTION("mixture intervals of one normal are its quantiles") {
+    const std::vector<double> means(3, 1.0), variances(3, 4.0);
+    const std::vector<double> pi = bart::mixture_intervals(means, variances, 1, 3, 0.95, 1);
+    CHECK(std::fabs(pi[0] - (1 - 1.959963985 * 2)) < 1e-7);
+    CHECK(std::fabs(pi[1] - (1 + 1.959963985 * 2)) < 1e-7);
+  }
+  SECTION("ordinal") {
+    bart::Augmentation a;
+    a.num_levels = 4;
+    a.level = d.level;
+    const bart::AugmentedModel m = bart::build_augmented_model(spec, a, x, d.y, nullptr, 1, nullptr);
+    CHECK(m.fit.scale.classification);
+    const std::vector<double> cuts = bart::cutpoint_draws(m.fit);
+    REQUIRE(cuts.size() == 300);
+    for (int s = 0; s < 100; s++) {
+      REQUIRE(cuts[s] == 0);
+      REQUIRE(cuts[100 + s] > 0);
+      REQUIRE(cuts[200 + s] > cuts[100 + s]);
+    }
+    const bart::AugmentedPosterior p = bart::augmented_posterior(m.result.view(spec, d.p), nullptr, m.fit, d.x.data(), d.n, nullptr, nullptr, true, 1);
+    for (int i = 0; i < d.n; i++) {
+      double total = 0;
+      for (int l = 0; l < 4; l++) {
+        total += p.class_probs[static_cast<std::size_t>(l) * d.n + i];
+      }
+      REQUIRE(std::fabs(total - 1) < 1e-12);
+    }
+    REQUIRE(p.class_draws.size() == static_cast<std::size_t>(d.n) * 100 * 4);
+  }
+  SECTION("heteroskedastic: the noise follows x_2") {
+    bart::Augmentation a;
+    a.variance_trees = 10;
+    spec.num_samples = 200;
+    spec.settings.num_burn_in = 200;
+    const bart::AugmentedModel m = bart::build_augmented_model(spec, a, x, d.y, nullptr, 1, nullptr);
+    const bart::ForestArrays& f = m.result.second_forest;
+    const bart::ForestView second = {200, 10, d.p, f.tree_start.data(), f.split_attribute.data(), f.value.data(), f.left_child.data(), f.missing_right.data()};
+    std::vector<double> rows = {0.5, 0.5, 0.5, 0.5, 0.05, 0.95};  // two rows, x_2 low and high
+    const bart::AugmentedPosterior p = bart::augmented_posterior(m.result.view(spec, d.p), &second, m.fit, rows.data(), 2, nullptr, nullptr, false, 1);
+    CHECK(p.noise_sd_mean[1] > p.noise_sd_mean[0]);
+  }
+  SECTION("treatment effects") {
+    bart::Augmentation a;
+    a.treatment = d.treatment;
+    a.effect_trees = 10;
+    const bart::AugmentedModel m = bart::build_augmented_model(spec, a, x, d.y, nullptr, 1, nullptr);
+    const bart::ForestArrays& f = m.result.second_forest;
+    const bart::ForestView effect = {100, 10, d.p, f.tree_start.data(), f.split_attribute.data(), f.value.data(), f.left_child.data(), f.missing_right.data()};
+    const bart::EffectPosterior e = bart::treatment_effects(effect, m.fit.scale, d.x.data(), d.n, 0.95, 1);
+    double ate = 0;
+    for (double v : e.ate) {
+      ate += v / 100;
+    }
+    CHECK(std::fabs(ate - 1.5) < 0.5);  // the true effect is 1 + x_1, mean 1.5
+    for (int i = 0; i < d.n; i++) {
+      REQUIRE(e.intervals[i] <= e.mean[i]);
+      REQUIRE(e.mean[i] <= e.intervals[d.n + i]);
+    }
+  }
+}

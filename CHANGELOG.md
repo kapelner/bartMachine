@@ -3,6 +3,18 @@
 Changes to this repository by release. Changes to the R package itself are also listed in
 [`bartMachine/NEWS.md`](bartMachine/NEWS.md), which CRAN and the pkgdown site show.
 
+## 2.3.0 (unreleased)
+
+- The engine's model file is in version 2 of its format: a tree with the splits of the same tree in the sample before, as most
+  have, is written as its leaf values only, the daughters of the splits (which follow from the breadth-first order) are not
+  written, and integers are varints. No compressor is needed and every double is kept, so a model reads back bit for bit. Files of
+  version 1 are still read, and written on request (`bindings/reference/*/model.bart` are such files, reproduced byte for byte).
+  The format is in `bartMachine/src/bart_model_file.{h,cpp}`, R-free, for the R package and every binding; version 3 holds the
+  new kinds of 2.3.0 (causal, survival, competing risks, recurrent events, hurdle). The bindings still use their own writer of
+  version 1 until they switch to it.
+- `cpp_tests/fuzz/model_file.cpp`: a file of version 1 is written in version 2, which must read back to the same bytes.
+- R package: see `bartMachine/NEWS.md` (`bart_machine_save()`, `bart_machine_load()`, smaller models).
+
 ## 2.0.0 (unreleased)
 
 - The Java engine (`bartMachine/java`), its JAR build (`build.xml`), the GPU code and the Java documentation are removed;

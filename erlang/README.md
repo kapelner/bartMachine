@@ -1,0 +1,52 @@
+# bartmachine for Erlang and Elixir
+
+Bayesian additive regression trees (BART): regression and classification with a sum of many small trees, whose posterior distribution gives
+predictions with credible and prediction intervals, the importance of variables, variable selection, partial dependence and more. A NIF over the C++
+engine of the R package [bartMachine](https://github.com/kapelner/bartMachine); a model with a seed is the same, bit for bit, in every language that
+the engine has a package for.
+
+```erlang
+%% rebar.config
+{deps, [bartmachine]}.
+```
+
+```erlang
+X = [{<<"area">>, Areas}, {<<"city">>, Cities}],
+{ok, Model} = bartmachine:fit(X, Prices, #{seed => 1, num_chains => 4}),
+{ok, Means} = bartmachine:predict(Model, NewHomes),
+{ok, Intervals} = bartmachine:prediction_intervals(Model, NewHomes),
+ok = bartmachine:save(Model, "homes.bart").      % read by R, Python, Julia, ... too
+```
+
+```elixir
+# mix.exs: {:bartmachine, "~> 0.1"}
+x = %{"area" => areas, "city" => cities}
+{:ok, model} = :bartmachine.fit(x, prices, %{seed: 1, num_chains: 4})
+{:ok, means} = :bartmachine.predict(model, new_homes)
+```
+
+The models of bartMachine 2.3.0 built on the same forests (`fit_causal/4`, `fit_survival/4`, `fit_competing_risks/4`, `fit_recurrent/4`,
+`fit_hurdle/3`, as R's `bart_machine_causal()`, ...) give their results as maps by R's names, and `fit/3` with three or more classes gives a
+multiclass model, as R's `bartMachine()` does (`fit_multiclass/3` for the other methods). `load_any/1` reads a model file of any kind.
+
+```erlang
+{ok, Causal} = bartmachine:fit_causal(X, Treatment, Y, #{seed => 1, num_chains => 2}),
+{ok, #{estimates := [Ate, Att, Atc]}} = bartmachine:summary(Causal),       % each [Mean, Sd, Lower, Upper]
+{ok, Survival} = bartmachine:fit_survival(X, Time, Event, #{num_time_points => 8}),
+{ok, #{survival_mean := Curves, rmst_mean := Rmst}} = bartmachine:event_curves(Survival, NewRows, #{}).
+```
+
+The build compiles the engine with `make` (see `c_src/Makefile`): it needs make, a C++17 compiler and nothing else, and takes a few minutes.
+The [guide](guides/guide.md) goes through everything, and the [vignette](guides/vignette.md) is the counterpart of R's, with its numbers.
+
+## In a checkout of the repository
+
+```sh
+python3 bindings/vendor.py erlang/c_src/engine      # the engine's sources, which are git-ignored
+cd erlang && rebar3 eunit
+```
+
+To cite: Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
+70(4). doi:10.18637/jss.v070.i04
+
+MIT license. The headers of Eigen (MPL 2.0) and Boost (BSL 1.0) in `c_src/engine/include` keep theirs: see `c_src/engine/LICENSES`.

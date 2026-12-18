@@ -1,0 +1,116 @@
+# What was run
+
+## The models built on the fits, multiclass classification and the model file of 2.3.0, 2026-12-18
+
+Julia 1.13.5, against `libbart.so` compiled with g++ 15.2.0 and OpenMP from `bindings/vendor.py`'s copy of the engine of this tree (branch
+v2.3.0, which still reports 2.2.0; the defaults of 2.3.0: `sparse` on, `sample_k` for classification only), after the references were regenerated
+with those defaults, given with `BARTMACHINE_LIBRARY`. In a compute slot:
+
+| Command | Result |
+|---|---|
+| `julia --project=julia -e 'using Pkg; Pkg.test(; julia_args = ["-t2"])'` | 812 checks in 19 test sets passed |
+| `julia --project=julia/docs julia/docs/make.jl` | stopped at the page Vignette: 28 of its blocks check their numbers against R's vignette (`bindings/vignette/r_outputs.txt`), which was made with the 2.2 defaults and is regenerated later; the guide's, plots' and reference's blocks ran without an error |
+| the same `makedocs` on a scratch copy of `docs/src` without `vignette.md` | built; every example of the guide ran (the new sections included) and `checkdocs = :exports` passed; the only warnings were about the inventory version of the scratch copy |
+
+New and changed tests:
+
+- the reference models: as before, fitted and loaded, now also `model_v1.bart` read and compared, written again as version 2, and
+  `bytes(model; version = 1)` of the fit equal to `model_v1.bart` (in "models built on the fits"); `options.txt` is read as it is (now with
+  `sparse` and `sample_k`).
+- "models built on the fits" (225 checks, `test/wrappers.jl`) against `bindings/reference/wrappers`: each of the five kinds fitted gives the bytes
+  of `<kind>.bart` (also through `write`); causal, competing risks and recurrent with 4 threads give the same bytes and numbers; each file read with
+  `load_model` gives every number of `<kind>_predictions.txt` with `==` (`parse(Float64, "inf")`) and the same bytes; roles, columns, features,
+  summary, fit results, `show`, a closed model; refusals (another kind's function, a missing value without `use_missing_data`, a bad coverage,
+  `num_trees = 0`, an unknown option, survival with code 2, competing risks without it, wrong lengths, a treatment that is not 0/1, added weights
+  without `cov_prior_vec`, an unknown propensity, the wrong columns, an event not in the model); stopping by the progress function; options that
+  reach the engine; the size of `bart_wrapper_options` against the library's.
+- "multiclass classification" (96 checks, `test/multiclass.jl`) against `bindings/reference/multiclass`: each method fitted with 1 and 4 threads
+  gives the bytes of `<method>.bart` and the `fit.*` numbers (and `classification_errors` the same Brier score); `fit(BartModel, X, y)` of three
+  classes gives the default method's file; each file loaded gives `probabilities.mean`, `probabilities.draws` and `credible_intervals` exactly,
+  labels, class order, reference class, covariances (probit); refusals (also `covariances` of a sequential model), stopping, the size of
+  `bart_multiclass_options`.
+- The guide's text was brought in line with the outputs of the 2.3.0 defaults (R-hat stays above 1.05 also with the longer run; with 39 permutations
+  no selection rule takes a feature).
+- "classes": a response of three classes now makes a multiclass model (with `target` it is still refused); "every option reaches the engine" sets
+  `sparse` to the opposite of the default.
+
+
+On 2026-12-18, on one machine: Ubuntu 26.04 (WSL 2) on x86-64, Julia 1.13.5, Tables 1.14.0, StatsAPI 1.8.0, RecipesBase 1.x, Documenter 1.x, against
+`libbart.so` of the engine of bartMachine 2.2.0, compiled here with g++ 15.2.0 and OpenMP from `bindings/vendor.py`'s copy and given with
+`BARTMACHINE_LIBRARY` (the stand-in `dev/bartmachine_jll` was the dependency, through `[sources]`).
+
+| Command | Result |
+|---|---|
+| `julia --project=julia -e 'using Pkg; Pkg.test(; julia_args = ["-t2"])'` | 488 checks in 17 test sets passed |
+| `julia --project=julia/docs julia/docs/make.jl` | the manual built without a warning (`warnonly = false`): the doctest of `fit` and all examples of the guide and of the page on plots ran |
+
+The test sets (`test/runtests.jl`):
+
+- the two reference models of `bindings/reference` (46 and 53 checks): fitted with 1 and with 4 threads; predictions, credible and prediction intervals,
+  the posterior draws of row 1, sigma^2 and split counts compared with `==`; `bytes(model)` equal to `model.bart`; the file read, compared in the
+  same way and written to the same bytes;
+- the size of `bart_options` against the library's own; every function; every option (each changes the saved model); classes (strings, symbols,
+  `Bool`); files and bytes; new data (other order, a table of rows, a matrix and a view of one); missing values and unseen levels (a missing level
+  predicts the same whatever levels the new data list); cross-validation, permutation test, variable selection; wrong arguments;
+- progress functions that print, yield and use the engine, that stop, and that throw; a `StopFlag` raised by another task and, with 2 threads, from
+  another thread; 4 tasks on 2 threads that share a model and read their own errors; every function on a closed model; models freed by the garbage
+  collector;
+- plots (220 checks): each of the 13 figures (20 drawings) as a description, pixels, PNG and `show(io, MIME"image/png", _)`, and through the recipe
+  (`RecipesBase.apply_recipe`: a series per layer, in its panel); the record of the sampler (kept draw j of a chain is row `num_burn_in + j`), tree
+  shapes, replicate models, RMSE by number of trees, cutoffs, Shapiro-Wilk; the JSON reader;
+- Ctrl+C: a second Julia process sends itself SIGINT during a long fit; the fit ends with an `InterruptException` and the engine works afterwards.
+
+## The vignette with the 2.3.0 defaults and section 6, 2026-12-18
+
+`julia --project=docs docs/make.jl` (with the vignette): built with `warnonly = false`, one warning (the page's HTML is 145 KiB); every block ran and
+the hidden `r_check` of the 43 blocks with R's numbers found each printed number among R's in order (0 mismatches), section 6's 11 blocks among them.
+the vignette's section 6 ("Models built on the fits": causal effects with the tidy table, survival on `lung` downloaded and checked by SHA-256
+with curves, median, RMST to 365 and the hazard ratio of sex 2 to 1, competing risks, recurrent events, hurdle, and the example of prior weights,
+missing values and interaction constraints naming the added columns) was added, a sentence each for the left-out additions to the sampler and the
+iris example of multiclass classification, and the markers of R's blocks were remapped to the new lines of the `.Rnw` by matching the code (the two
+blocks that are both `bart_machine` in order). Against `bindings/vignette/r_outputs.txt` of the tree with the 2.3.0 defaults (89 blocks of R with
+code; the file's bare duplicate headers, a bug of R's runner, are skipped by the check, which takes the header followed by code and outputs). In a
+compute slot of one thread.
+
+Changed to follow R's vignette: the informed-prior models turn the sparse prior off (`sparse = FALSE` in R); the classification grid tries only
+k = 2 with 50 and 200 trees (R does so when k is drawn); the confusion matrix with the threshold 0.7 is of a model with the default settings, and the
+test of `age` uses the cross-validated settings, as R's code does; numbers are printed as R formats them (a vector with common decimals, matrix
+columns with common decimals). Not compared: R's block 2263, which predicts with a model that R's vignette builds on the data of its example of
+Bayesian causal forests (drawn in R, not in `data/`); the text says so. The prose numbers outside section 6 were not updated, as R's outputs will be
+regenerated once more.
+Figures redrawn.
+
+## The vignette (`docs/src/vignette.md`, the page Vignette), 2026-12-18
+
+Same versions, against `libbart.so` compiled that day from `bindings/vendor.py`'s copy of the engine of this tree (other sessions were changing the
+engine's sources meanwhile). Run through the compute slot:
+
+| Command | Result |
+|---|---|
+| `julia --project=docs docs/make.jl` | built with `warnonly = false` (one warning: the page's HTML is 125 KiB, above Documenter's 100 KiB notice): every `@example` block of the vignette ran, and the hidden `r_check` of the 34 blocks that print numbers found each of them, as text, among the numbers of the same blocks of R's vignette (`bindings/vignette/r_outputs.txt`), in order |
+| `julia --project=docs docs/run_vignette.jl` (the same blocks without Documenter) | all ran, every check passed (about 2.5 minutes with 4 threads) |
+| the test set "many models" of `test/runtests.jl` (with the grid given as a list of points) | 19 passed |
+| `Pkg.test()` | stopped at the first test set: `bytes(model)` of the reference models differs from `bindings/reference/*/model.bart`, which other sessions' changes of the engine's model file (`bart_model_file.cpp`) did not regenerate; the other checks of those models passed. The other test sets were not run in this way, except "many models" above |
+
+Beyond the other languages, Julia reproduces R's estimate of sigma^2 "beforehand" (0.014 and 0.016, a least-squares fit with `LinearAlgebra`) and
+`linearity_test` (p = 0.00990099). Not reproduced, as the package lacks them: the t-test of the residuals, the diagnostics beyond sigma^2,
+`var_selection_by_permute_cv`, the sparse prior's weights. No block is stored instead of run; `rmse_by_num_trees` with 5,000 trees (43 minutes in R) is
+shown and not run. The figures are the package's PNG pictures (shown by Documenter), not drawn with Plots.jl, which is not installed. Not checked:
+how KaTeX renders the theory's `\tag` inside `aligned` (in the browser); the download of `Pima.te` with `Downloads` (the file was already there; its
+SHA-256 check ran). Threads: some runs had `OMP_NUM_THREADS=4` inside a compute slot meant for one thread, by mistake.
+
+# What was not run
+
+- **`plot(figure)` with Plots.jl.** The recipe (`ext/BartMachineRecipesBaseExt.jl`) was run through RecipesBase only, which checks that it produces
+  series with attributes, not what a backend draws. Colors, sizes, legends and the look next to R's plots are not verified; expect to adjust them.
+  Plots.jl was not installed (it is large).
+- **BinaryBuilder** and so `bartmachine_jll`: `yggdrasil/build_tarballs.jl` was written from the documentation and never run; its commit hash and
+  one checksum are placeholders. Until the JLL exists, `Pkg.add` of this package cannot work; the stand-in in `dev/` is what was tested.
+- `dev/build.jl` (compiling the library for the stand-in): written, not run; the library used was built with the same two commands by hand.
+- Julia 1.10, the declared minimum (`[sources]` needs 1.11; with 1.10 the stand-in must be added with `Pkg.develop`), and 1.11, 1.12. Any other
+  platform.
+- Ctrl+C at the REPL by hand, and Ctrl+C while the call runs in a task that is not the main one: Julia delivers the interrupt to the main task, so
+  there a `StopFlag` is the way (tested).
+- An MLJ interface was not written (see the report): the model types of MLJ must be in the package itself, not in an extension, to be loadable by
+  name, and that needs MLJModelInterface as a dependency.
+- The first `Pkg.instantiate` (downloads and precompilation) ran outside the compute slot by mistake; all tests ran inside it.

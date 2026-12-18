@@ -1,0 +1,36 @@
+name = "BartMachine"
+uuid = "05a4ff2c-a511-4810-841e-f8c40fa58250"
+authors = ["Adam Kapelner <kapelner@qc.cuny.edu>", "Justin Bleich"]
+version = "0.1.0"
+
+[deps]
+Libdl = "8f399da3-3557-5675-b5ff-fb832c97cbdb"
+StatsAPI = "82ae8749-77ed-4fe6-ae5f-f523153014b0"
+Tables = "bd369af6-aec1-5ad0-b16a-f7cc5008161c"
+bartmachine_jll = "3513d0db-115a-5979-9504-ad8b877d5bef"
+
+[weakdeps]
+RecipesBase = "3cdcf5f2-1ef4-517c-9805-6587b60abb01"
+
+[extensions]
+BartMachineRecipesBaseExt = "RecipesBase"
+
+# Until Yggdrasil has built bartmachine_jll (yggdrasil/build_tarballs.jl), a stand-in that finds a library on this machine takes its place.
+# Delete this section and dev/ when the JLL package is registered.
+[sources]
+bartmachine_jll = {path = "dev/bartmachine_jll"}
+
+[compat]
+Libdl = "1"
+RecipesBase = "1"
+StatsAPI = "1"
+Tables = "1"
+bartmachine_jll = "2.2"
+julia = "1.10"
+
+[extras]
+RecipesBase = "3cdcf5f2-1ef4-517c-9805-6587b60abb01"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["RecipesBase", "Test"]

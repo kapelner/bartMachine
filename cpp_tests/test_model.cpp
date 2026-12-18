@@ -1,10 +1,14 @@
 #include <numeric>
+#include <algorithm>
 #include "bart_core.h"
 
 #include "bart_elementary.h"
 #include "bart_least_squares.h"
 #include "bart_math.h"
 #include "bart_model.h"
+#include "bart_options.h"
+#include "bart_preprocess.h"
+#include "bart_rng.h"
 #include "bart_parallel.h"
 
 #include "catch_amalgamated.hpp"
@@ -300,4 +304,55 @@ TEST_CASE("the design of a regression is factored once for all responses, and ca
   // more columns than records
   const bart::LeastSquares wide(bart::Predictors(std::vector<double>(x.begin(), x.begin() + 12), 3, 4), true);
   CHECK(wide.residual_squares({1, 5, 2}) < 1e-20);
+}
+
+TEST_CASE("keep_leaf_y_avg keeps the leaves' average responses and changes no draw") {
+  bart::Rng rng(21);
+  const int n = 120, p = 2;
+  std::vector<double> x(static_cast<std::size_t>(n) * p), y(n);
+  for (double& v : x) {
+    v = rng.uniform();
+  }
+  for (int i = 0; i < n; i++) {
+    y[i] = 3 * x[i] + 0.3 * rng.gaussian();
+  }
+  for (const bool classes : {false, true}) {
+    std::vector<double> response = y;
+    if (classes) {
+      for (double& v : response) {
+        v = v > 1.5;
+      }
+    }
+    bart::Options o;
+    o.num_trees = 8;
+    o.num_burn_in = 30;
+    o.num_samples = 50;
+    o.num_chains = 2;
+    o.has_seed = true;
+    o.seed = 9;
+    bart::ModelMatrix m;
+    m.names = {"a", "b"};
+    m.data_column = {0, 1};
+    m.num_levels = {0, 0};
+    const auto predictors = std::make_shared<const bart::Predictors>(x, n, p);
+    bart::ModelSpec off = bart::model_spec(o, m, classes, 1);
+    off.settings.sample_var_y = classes ? bart::NaN : 0.01;
+    o.keep_leaf_y_avg = true;
+    bart::ModelSpec on = bart::model_spec(o, m, classes, 1);
+    on.settings.sample_var_y = off.settings.sample_var_y;
+    CHECK(on.settings.keep_leaf_y_avg);
+    CHECK_FALSE(off.settings.keep_leaf_y_avg);
+    const bart::ModelResult a = bart::build_model(off, predictors, response, false, 2, nullptr);
+    const bart::ModelResult b = bart::build_model(on, predictors, response, false, 2, nullptr);
+    CHECK(a.forest.leaf_y_avg.empty());
+    CHECK(a.forest.value == b.forest.value);
+    CHECK(a.forest.split_attribute == b.forest.split_attribute);
+    CHECK(a.sigsqs == b.sigsqs);
+    std::size_t leaves = 0;
+    for (const int s : b.forest.split_attribute) {
+      leaves += s < 0;
+    }
+    REQUIRE(b.forest.leaf_y_avg.size() == leaves);
+    CHECK(std::count_if(b.forest.leaf_y_avg.begin(), b.forest.leaf_y_avg.end(), [](double v) { return std::isfinite(v); }) > 0);
+  }
 }

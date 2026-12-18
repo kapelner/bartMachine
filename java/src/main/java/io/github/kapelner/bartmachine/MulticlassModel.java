@@ -1,0 +1,502 @@
+package io.github.kapelner.bartmachine;
+
+import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
+import static java.lang.foreign.ValueLayout.JAVA_DOUBLE;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+
+import java.io.IOException;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.ref.Cleaner;
+import java.lang.ref.Reference;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+
+/**
+ * A model of three or more classes, as R's {@code bartMachine()} with a factor of more than two levels: K - 1 sequential binary probit models, the
+ * multinomial probit with independent utilities (R's default), or with correlated utilities. The file holds the class labels, so a loaded model has
+ * them. It can be used by several threads at once; {@link #close()} frees its memory, as for {@link BartModel}.
+ */
+public final class MulticlassModel implements SavedModel {
+    private static final Cleaner CLEANER = Cleaner.create();
+
+    /** The engine's model. It is freed when it is closed and no call uses it. */
+    private static final class Handle implements Runnable {
+        private final MemorySegment model;
+        private int users;
+        private boolean closed;
+
+        Handle(MemorySegment model) {
+            this.model = model;
+        }
+
+        synchronized void enter() {
+            if (closed) {
+                throw new IllegalStateException("the model is closed");
+            }
+            users++;
+        }
+
+        synchronized void leave() {
+            users--;
+            free();
+        }
+
+        @Override
+        public synchronized void run() {
+            if (!closed) {
+                closed = true;
+                free();
+            }
+        }
+
+        private void free() {
+            if (closed && users == 0) {
+                Native.get(() -> {
+                    Native.MULTICLASS_FREE.invokeExact(model);
+                    return null;
+                });
+            }
+        }
+    }
+
+    private final Handle handle;
+    private final Cleaner.Cleanable cleanable;
+    private final ModelKind kind;
+    private final MulticlassOptions.Method method;
+    private final List<String> classLabels;
+    private final int numDraws;
+    private final int numTrees;
+    private final List<String> classOrder;
+    private final String referenceClass;
+    private final List<String> features;
+    private final List<TrainingColumn> columns;
+
+    private MulticlassModel(MemorySegment model) {
+        this.handle = new Handle(model);
+        this.cleanable = CLEANER.register(this, handle);
+        this.kind = ModelKind.of(Native.get(() -> (int) Native.MULTICLASS_KIND.invokeExact(model)));
+        this.method = MulticlassOptions.Method.values()[Native.get(() -> (int) Native.MULTICLASS_METHOD.invokeExact(model))];
+        int k = Native.get(() -> (int) Native.MULTICLASS_NUM_CLASSES.invokeExact(model));
+        List<String> labels = new ArrayList<>();
+        for (int c = 0; c < k; c++) {
+            int at = c;
+            labels.add(Native.get(() -> Native.string((MemorySegment) Native.MULTICLASS_CLASS_LABEL.invokeExact(model, at))));
+        }
+        this.classLabels = List.copyOf(labels);
+        this.numDraws = Native.get(() -> (int) Native.MULTICLASS_NUM_SAMPLES.invokeExact(model));
+        this.numTrees = Native.get(() -> (int) Native.MULTICLASS_NUM_TREES.invokeExact(model));
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment order = arena.allocate(JAVA_INT, Math.max(1, k));
+            int n = Native.get(() -> (int) Native.MULTICLASS_CLASS_ORDER.invokeExact(model, order));
+            List<String> found = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                found.add(labels.get(order.getAtIndex(JAVA_INT, i)));
+            }
+            this.classOrder = List.copyOf(found);
+        }
+        int reference = Native.get(() -> (int) Native.MULTICLASS_REFERENCE_CLASS.invokeExact(model));
+        this.referenceClass = reference < 0 ? null : labels.get(reference);
+        List<String> names = new ArrayList<>();
+        int numFeatures = Native.get(() -> (int) Native.MULTICLASS_NUM_FEATURES.invokeExact(model));
+        for (int j = 0; j < numFeatures; j++) {
+            int at = j;
+            names.add(Native.get(() -> Native.string((MemorySegment) Native.MULTICLASS_FEATURE_NAME.invokeExact(model, at))));
+        }
+        this.features = List.copyOf(names);
+        List<TrainingColumn> found = new ArrayList<>();
+        int numColumns = Native.get(() -> (int) Native.MULTICLASS_NUM_COLUMNS.invokeExact(model));
+        for (int j = 0; j < numColumns; j++) {
+            int at = j;
+            List<String> levels = new ArrayList<>();
+            int numLevels = Native.get(() -> (int) Native.MULTICLASS_COLUMN_NUM_LEVELS.invokeExact(model, at));
+            for (int l = 0; l < numLevels; l++) {
+                int level = l;
+                levels.add(Native.get(() -> Native.string((MemorySegment) Native.MULTICLASS_COLUMN_LEVEL.invokeExact(model, at, level))));
+            }
+            found.add(new TrainingColumn(Native.get(() -> Native.string((MemorySegment) Native.MULTICLASS_COLUMN_NAME.invokeExact(model, at))),
+                    List.copyOf(levels)));
+        }
+        this.columns = List.copyOf(found);
+    }
+
+    /**
+     * Builds a model.
+     *
+     * @param data the predictors
+     * @param response {@link Response#classes(String[])} of three or more classes
+     * @param options the settings of the fits
+     * @param multiclassOptions the method and its settings
+     * @param run the number of threads and the progress function
+     * @return the model
+     */
+    public static MulticlassModel fit(DataTable data, Response response, BartOptions options, MulticlassOptions multiclassOptions, RunOptions run) {
+        if (!response.isMulticlass()) {
+            throw new IllegalArgumentException("a multiclass model needs three or more classes; use BartModel.fit() for two");
+        }
+        if (response.size() != data.rows()) {
+            throw new IllegalArgumentException("the response has " + response.size() + " values, the data " + data.rows() + " rows");
+        }
+        List<String> classes = response.classes();
+        int[] y = Arrays.stream(response.values()).mapToInt(v -> (int) v).toArray();
+        MemorySegment[] model = new MemorySegment[1];
+        data.use((table, arena) -> {
+            MemorySegment o = options.forCall(data, false, arena);
+            MemorySegment m = multiclassOptions.forCall(classes, arena);
+            MemorySegment labels = arena.allocate(ADDRESS, classes.size());
+            for (int c = 0; c < classes.size(); c++) {
+                labels.setAtIndex(ADDRESS, c, arena.allocateFrom(classes.get(c)));
+            }
+            MemorySegment codes = arena.allocateFrom(JAVA_INT, y);
+            Native.ProgressCall progress = Native.ProgressCall.of(run);
+            MemorySegment stub = Native.ProgressCall.stub(progress, arena);
+            MemorySegment out = arena.allocate(ADDRESS);
+            int k = classes.size();
+            Native.call(() -> (int) Native.FIT_MULTICLASS.invokeExact(table, codes, labels, k, o, m, run.numThreads(), stub, MemorySegment.NULL, out),
+                    progress);
+            model[0] = out.get(ADDRESS, 0);
+        });
+        return new MulticlassModel(model[0]);
+    }
+
+    /**
+     * Reads a multiclass model that this or any other package of bartMachine's engine, or R's {@code bart_machine_save()}, saved.
+     *
+     * @param file the file
+     * @return the model
+     * @throws IOException if the file cannot be read
+     */
+    public static MulticlassModel load(Path file) throws IOException {
+        return fromBytes(Files.readAllBytes(file));
+    }
+
+    /**
+     * Reads a model from the bytes that {@link #toBytes()} gives.
+     *
+     * @param bytes the content of a model file
+     * @return the model
+     */
+    public static MulticlassModel fromBytes(byte[] bytes) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment buffer = arena.allocate(Math.max(1, bytes.length));
+            MemorySegment.copy(bytes, 0, buffer, JAVA_BYTE, 0, bytes.length);
+            MemorySegment out = arena.allocate(ADDRESS);
+            long size = bytes.length;
+            Native.call(() -> (int) Native.MULTICLASS_DESERIALIZE.invokeExact(buffer, size, out));
+            return new MulticlassModel(out.get(ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Saves the model (version 3 of the model file, with the class labels), which the packages of every language and R read.
+     *
+     * @param file the file
+     * @throws IOException if the file cannot be written
+     */
+    @Override
+    public void save(Path file) throws IOException {
+        Files.write(file, toBytes());
+    }
+
+    /**
+     * The content of the file that {@link #save(Path)} writes.
+     *
+     * @return the bytes
+     */
+    @Override
+    public byte[] toBytes() {
+        return use(model -> {
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment size = arena.allocate(JAVA_LONG);
+                Native.call(() -> (int) Native.MULTICLASS_SERIALIZE.invokeExact(model, MemorySegment.NULL, size));
+                MemorySegment buffer = arena.allocate(BartModel.checkedSize(size.get(JAVA_LONG, 0), 1));
+                Native.call(() -> (int) Native.MULTICLASS_SERIALIZE.invokeExact(model, buffer, size));
+                return buffer.toArray(JAVA_BYTE);
+            }
+        });
+    }
+
+    /**
+     * Which kind of model it is.
+     *
+     * @return one of the kinds {@code MULTICLASS_...}
+     */
+    @Override
+    public ModelKind kind() {
+        return kind;
+    }
+
+    /**
+     * The method.
+     *
+     * @return the method
+     */
+    public MulticlassOptions.Method method() {
+        return method;
+    }
+
+    /**
+     * The classes, in the order of the columns of the probabilities (sorted).
+     *
+     * @return the classes
+     */
+    public List<String> classLabels() {
+        return classLabels;
+    }
+
+    /**
+     * The number of posterior draws.
+     *
+     * @return the number of draws
+     */
+    public int numDraws() {
+        return numDraws;
+    }
+
+    /**
+     * The number of trees of every forest.
+     *
+     * @return the number of trees
+     */
+    public int numTrees() {
+        return numTrees;
+    }
+
+    /**
+     * The class of every forest and then the last class: sequential, the order of the binary models; probit, the classes of the utilities and
+     * then the reference class.
+     *
+     * @return the classes
+     */
+    public List<String> classOrder() {
+        return classOrder;
+    }
+
+    /**
+     * Probit: the class whose utility is 0.
+     *
+     * @return the class, or null for the other methods
+     */
+    public String referenceClass() {
+        return referenceClass;
+    }
+
+    /**
+     * The features that the trees split on.
+     *
+     * @return their names, in order
+     */
+    public List<String> featureNames() {
+        return features;
+    }
+
+    /**
+     * The columns of the data that the model was built with, which new data need too.
+     *
+     * @return the columns, in order
+     */
+    public List<TrainingColumn> trainingColumns() {
+        return columns;
+    }
+
+    /**
+     * The posterior mean probability of every class at every row.
+     *
+     * @param data new data
+     * @param numThreads the most threads the engine uses
+     * @return a row per row of the data and a column per class ({@link #classLabels()})
+     */
+    public Matrix probabilities(DataTable data, int numThreads) {
+        int size = BartModel.checkedSize(data.rows(), classLabels.size());
+        double[] out = results(data, size, (model, table, to) ->
+                (int) Native.MULTICLASS_PROBABILITIES.invokeExact(model, table, threads(numThreads), to, MemorySegment.NULL));
+        return new Matrix(data.rows(), classLabels.size(), out);
+    }
+
+    /**
+     * Every posterior draw of the probability of every class.
+     *
+     * @param data new data
+     * @param numThreads the most threads the engine uses
+     * @return by class, a matrix with a row per row of the data and a column per draw
+     */
+    public Map<String, Matrix> probabilityDraws(DataTable data, int numThreads) {
+        int block = BartModel.checkedSize(data.rows(), numDraws);
+        double[] out = results(data, BartModel.checkedSize(block, classLabels.size()), (model, table, to) ->
+                (int) Native.MULTICLASS_PROBABILITIES.invokeExact(model, table, threads(numThreads), MemorySegment.NULL, to));
+        Map<String, Matrix> draws = new LinkedHashMap<>();
+        for (int k = 0; k < classLabels.size(); k++) {
+            draws.put(classLabels.get(k), new Matrix(data.rows(), numDraws, Arrays.copyOfRange(out, block * k, block * (k + 1))));
+        }
+        return draws;
+    }
+
+    /**
+     * Central intervals of the probability of every class.
+     *
+     * @param data new data
+     * @param coverage the probability of each interval, such as 0.95
+     * @param numThreads the most threads the engine uses
+     * @return by class, an interval per row
+     */
+    public Map<String, Intervals> credibleIntervals(DataTable data, double coverage, int numThreads) {
+        int n = data.rows();
+        double[] out = results(data, BartModel.checkedSize(2L * n, classLabels.size()), (model, table, to) ->
+                (int) Native.MULTICLASS_CREDIBLE_INTERVALS.invokeExact(model, table, coverage, threads(numThreads), to));
+        Map<String, Intervals> intervals = new LinkedHashMap<>();
+        for (int k = 0; k < classLabels.size(); k++) {
+            intervals.put(classLabels.get(k), new Intervals(Arrays.copyOfRange(out, 2 * n * k, 2 * n * k + n),
+                    Arrays.copyOfRange(out, 2 * n * k + n, 2 * n * (k + 1))));
+        }
+        return intervals;
+    }
+
+    /**
+     * The most probable class of every row.
+     *
+     * @param data new data
+     * @param numThreads the most threads the engine uses
+     * @return a class per row
+     */
+    public String[] classify(DataTable data, int numThreads) {
+        Matrix p = probabilities(data, numThreads);
+        String[] out = new String[p.rows()];
+        for (int i = 0; i < out.length; i++) {
+            int best = 0;
+            for (int k = 1; k < p.columns(); k++) {
+                if (p.get(i, k) > p.get(i, best)) {
+                    best = k;
+                }
+            }
+            out[i] = classLabels.get(best);
+        }
+        return out;
+    }
+
+    /**
+     * What fitting gives (none after loading): {@code p_hat_train} (n x K), {@code counts} (K x K, actual by predicted), {@code misclassified},
+     * {@code brier}, {@code log_loss} of the in-sample probabilities, {@code num_leaves_1}, ... per forest and, for the probit, {@code sigma22}.
+     *
+     * @return the results
+     */
+    public Results fitResults() {
+        return use(model -> {
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment out = arena.allocate(ADDRESS);
+                Native.call(() -> (int) Native.MULTICLASS_FIT_RESULTS.invokeExact(model, out));
+                return Results.take(out.get(ADDRESS, 0));
+            }
+        });
+    }
+
+    /**
+     * Probit: the covariance of the utilities of every kept draw, in the order of {@link #classOrder()}.
+     *
+     * @return a (K - 1) x (K - 1) matrix per draw
+     * @throws IllegalStateException for the other methods, which have none
+     */
+    public List<Matrix> covariances() {
+        if (method != MulticlassOptions.Method.PROBIT) {
+            throw new IllegalStateException("a model of the method " + method + " has no covariances; only the probit has"); // the engine gives none
+        }
+        int d = classLabels.size() - 1;
+        int block = d * d;
+        double[] all = use(model -> {
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment out = arena.allocate(JAVA_DOUBLE, Math.max(1, (long) block * numDraws));
+                Native.call(() -> (int) Native.MULTICLASS_COVARIANCES.invokeExact(model, out));
+                return out.asSlice(0, (long) block * numDraws * Double.BYTES).toArray(JAVA_DOUBLE);
+            }
+        });
+        List<Matrix> out = new ArrayList<>();
+        for (int s = 0; s < numDraws; s++) {
+            out.add(new Matrix(d, d, Arrays.copyOfRange(all, block * s, block * (s + 1))));
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * The errors of probabilities for the classes: {@code counts} (K x K, actual by predicted), {@code misclassified}, {@code brier},
+     * {@code log_loss}.
+     *
+     * @param y the class of every row
+     * @param probabilities a row per row and a column per class, as {@link #probabilities} gives
+     * @param classLabels the classes of the columns
+     * @return the results
+     */
+    public static Results errors(String[] y, Matrix probabilities, List<String> classLabels) {
+        if (y.length != probabilities.rows() || classLabels.size() != probabilities.columns()) {
+            throw new IllegalArgumentException("the probabilities must have a row per class given and a column per class label");
+        }
+        int[] codes = new int[y.length];
+        for (int i = 0; i < y.length; i++) {
+            codes[i] = classLabels.indexOf(y[i]);
+            if (codes[i] < 0) {
+                throw new IllegalArgumentException("\"" + y[i] + "\" is not one of the classes");
+            }
+        }
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment c = arena.allocateFrom(JAVA_INT, codes.length == 0 ? new int[1] : codes);
+            double[] values = probabilities.toArray();
+            MemorySegment p = arena.allocateFrom(JAVA_DOUBLE, values.length == 0 ? new double[1] : values);
+            MemorySegment out = arena.allocate(ADDRESS);
+            int n = y.length;
+            int k = classLabels.size();
+            Native.call(() -> (int) Native.MULTICLASS_ERRORS.invokeExact(c, p, n, k, out));
+            return Results.take(out.get(ADDRESS, 0));
+        }
+    }
+
+    /** Frees the model's memory, after the calls that still use it. Closing it again does nothing. */
+    @Override
+    public void close() {
+        cleanable.clean();
+    }
+
+    @Override
+    public String toString() {
+        return "MulticlassModel[" + kind.label() + ", classes " + classLabels + ", " + numTrees + " trees, " + numDraws + " draws]";
+    }
+
+    private <T> T use(Function<MemorySegment, T> call) {
+        handle.enter();
+        try {
+            return call.apply(handle.model);
+        } finally {
+            handle.leave();
+            Reference.reachabilityFence(this);
+        }
+    }
+
+    @FunctionalInterface
+    private interface TableCall {
+        int run(MemorySegment model, MemorySegment table, MemorySegment out) throws Throwable;
+    }
+
+    private double[] results(DataTable data, int size, TableCall call) {
+        return use(model -> {
+            double[][] result = new double[1][];
+            data.use((table, arena) -> {
+                MemorySegment out = arena.allocate(JAVA_DOUBLE, Math.max(1, size));
+                Native.call(() -> call.run(model, table, out));
+                result[0] = out.asSlice(0, (long) size * Double.BYTES).toArray(JAVA_DOUBLE);
+            });
+            return result[0];
+        });
+    }
+
+    private static int threads(int numThreads) {
+        if (numThreads < 1) {
+            throw new IllegalArgumentException("numThreads must be at least 1");
+        }
+        return numThreads;
+    }
+}

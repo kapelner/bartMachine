@@ -1,0 +1,868 @@
+#include "bart_core.h"
+#include "bart_augment.h"
+
+#include "bart_elementary.h"
+#include "bart_math.h"
+#include "bart_parallel.h"
+
+#include <algorithm>
+#include <stdexcept>
+
+namespace bart {
+
+namespace {
+
+void fail(const std::string& what) { throw std::invalid_argument(what); }
+bool positive(double v) { return v > 0 && !std::isinf(v); }
+
+}  // namespace
+
+bool Augmentation::any() const {
+  return num_linear > 0 || num_groups > 0 || !upper.empty() || num_levels > 0 || variance_trees > 0 || !treatment.empty() || !weights.empty() ||
+         !std::isnan(fixed_sigsq);
+}
+
+void Augmentation::check(int n, const Settings& s) const {
+  const std::size_t size = static_cast<std::size_t>(n);
+  if (num_linear < 0 || linear_x.size() != static_cast<std::size_t>(num_linear) * size) {
+    fail("the linear part needs a value of each of its columns for every record");
+  }
+  for (double v : linear_x) {
+    if (!std::isfinite(v)) {
+      fail("the linear part has missing or infinite values");
+    }
+  }
+  if (!positive(linear_prior_var)) {
+    fail("the prior variance of the linear part must be positive");
+  }
+  if (num_groups < 0 || (num_groups > 0 && group.size() != size) || (num_groups == 0 && !group.empty())) {
+    fail("random intercepts need the group of every record");
+  }
+  for (int g : group) {
+    if (g < 0 || g >= num_groups) {
+      fail("a group is out of range");
+    }
+  }
+  if (!positive(group_var_shape) || !(std::isnan(group_var_rate) || positive(group_var_rate))) {
+    fail("the prior of the variance of the random intercepts needs a positive shape and rate");
+  }
+  if (!upper.empty() && (s.classification || upper.size() != size)) {
+    fail("censoring needs a regression and an upper bound for every record");
+  }
+  if (num_levels > 0 && (!s.classification || num_levels < 3 || level.size() != size)) {
+    fail("an ordinal response needs at least 3 levels and the level of every record");
+  }
+  if (num_levels == 0 && !level.empty()) {
+    fail("levels without their number");
+  }
+  for (int l : level) {
+    if (l < 0 || l >= num_levels) {
+      fail("a level is out of range");
+    }
+  }
+  if (!positive(cut_prior_var)) {
+    fail("the prior variance of the cutpoints must be positive");
+  }
+  if (variance_trees < 0 || (variance_trees > 0 && s.classification)) {
+    fail("a variance forest needs a regression");
+  }
+  if (!positive(variance_prior_sd) || !(std::isnan(variance_base) || positive(variance_base))) {
+    fail("the prior of the variance forest needs a positive standard deviation and base");
+  }
+  if (!treatment.empty() && (s.classification || treatment.size() != size)) {
+    fail("a treatment forest needs a regression and the treatment of every record");
+  }
+  for (double t : treatment) {
+    if (!std::isfinite(t)) {
+      fail("the treatment has missing or infinite values");
+    }
+  }
+  if (variance_trees > 0 && !treatment.empty()) {
+    fail("a model has at most one second forest");
+  }
+  if (effect_trees < 1 || !(effect_alpha > 0 && effect_alpha <= 1) || !(effect_beta >= 0) || !positive(effect_k)) {
+    fail("the settings of the treatment forest are out of range");
+  }
+  if (!weights.empty()) {
+    if (weights.size() != size || has_second_forest()) {
+      fail("fixed weights need one per record and no second forest");
+    }
+    for (double w : weights) {
+      if (!(w >= 0) || std::isinf(w)) {
+        fail("the weights must be finite and not negative");
+      }
+    }
+  }
+  if (!(std::isnan(fixed_sigsq) || positive(fixed_sigsq)) || (!std::isnan(fixed_sigsq) && (s.classification || variance_trees > 0))) {
+    fail("a fixed sigma^2 must be positive, for a regression without a variance forest");
+  }
+  if (s.num_warm_start > 0 && (has_second_forest() || !weights.empty())) {
+    fail("a warm start cannot be combined with a second forest or weights");
+  }
+}
+
+double ln_normal_mass(double a, double b) {
+  if (a > 0) {  // both in the upper tail, where 1 - Phi loses its digits
+    return portable_log(normal_cdf_unclamped(-a) - normal_cdf_unclamped(-b));
+  }
+  return portable_log(normal_cdf_unclamped(b) - normal_cdf_unclamped(a));
+}
+
+double truncated_standard_normal(Rng& rng, double a, double b) {
+  if (std::isinf(b)) {
+    const double x = rng.lower_truncated_gaussian(a);
+    if (!std::isnan(x)) {
+      return x;
+    }
+    // the rejection sampler gave up: invert the distribution function of -X, which is below -a
+    return std::max(a, -normal_quantile_exact(rng.uniform() * normal_cdf_unclamped(-a)));
+  }
+  if (std::isinf(a)) {
+    return -truncated_standard_normal(rng, -b, INF);
+  }
+  if (b <= 0) {
+    return -truncated_standard_normal(rng, -b, -a);
+  }
+  if (a >= 0.5) {  // in the upper tail: proposals beyond a, of which those up to b are kept, if that is likely enough
+    for (int iter = 0; iter < 20; iter++) {
+      const double x = rng.lower_truncated_gaussian(a);
+      if (std::isnan(x)) {
+        break;
+      }
+      if (x <= b) {
+        return x;
+      }
+    }
+    const double p_a = normal_cdf_unclamped(-a), p_b = normal_cdf_unclamped(-b);
+    return std::min(b, std::max(a, -normal_quantile_exact(p_b + rng.uniform() * (p_a - p_b))));
+  }
+  const double p_a = normal_cdf_unclamped(a), p_b = normal_cdf_unclamped(b);
+  return std::min(b, std::max(a, normal_quantile_exact(p_a + rng.uniform() * (p_b - p_a))));
+}
+
+namespace {
+
+class Additions : public ChainExtension {
+ public:
+  Additions(std::shared_ptr<const Augmentation> a, const Settings& s, std::shared_ptr<const Predictors> x, std::shared_ptr<const Response> y,
+            int num_iterations, int num_kept, const Rng& second_rng)
+      : a_(std::move(a)), y_(std::move(y)), n_(x->n()) {
+    a_->check(n_, s);
+    probit_ = s.classification && a_->num_levels == 0;
+    ordinal_ = a_->num_levels > 0;
+    censored_ = !a_->upper.empty();
+    hetero_ = a_->variance_trees > 0;
+    bcf_ = !a_->treatment.empty();
+    linear_ = a_->num_linear > 0 || a_->num_groups > 0;
+    burn_in_ = s.num_burn_in;
+    ystar_ = y_->y_trans;
+    offset_.assign(n_, 0.0);
+    fit_.assign(n_, 0.0);
+    effect_.assign(n_, 0.0);
+    work_.assign(n_, 0.0);
+    precision_.assign(n_, 1.0);
+    if (censored_) {
+      lower_.resize(n_);
+      upper_.resize(n_);
+      const double range = y_->scale.y_max - y_->scale.y_min;
+      for (int i = 0; i < n_; i++) {
+        const double hi = a_->upper[i];
+        if (std::isnan(hi) || hi < y_->y[i]) {
+          fail("an upper bound of a censored response is missing or below its lower bound");
+        }
+        lower_[i] = y_->y_trans[i];
+        upper_[i] = std::isinf(hi) ? INF : (hi - y_->scale.y_min) / range - 0.5;
+        if (!(upper_[i] > lower_[i])) {  // observed exactly
+          upper_[i] = lower_[i];
+        }
+      }
+    }
+    beta_.assign(a_->num_linear, 0.0);
+    b_.assign(a_->num_groups, 0.0);
+    group_rate_ = std::isnan(a_->group_var_rate) ? (s.classification ? 1.0 : y_->sample_var_y) : a_->group_var_rate;
+    tau2_ = group_rate_;
+    if (ordinal_) {
+      const int k = a_->num_levels;
+      ln_gaps_.assign(k, 0.0);
+      step_sd_.assign(k, 0.5);
+      tries_.assign(k, 0);
+      accepted_.assign(k, 0);
+      cuts_.resize(k + 1);
+      set_cuts(ln_gaps_, cuts_);
+    }
+    if (hetero_ || bcf_) {
+      Settings t = s;
+      t.classification = false;
+      t.sparse = false;
+      t.sample_k = false;
+      t.dispersed_starts = false;
+      t.num_warm_start = 0;
+      if (hetero_) {
+        t.num_trees = a_->variance_trees;
+        const double c = a_->variance_trees / (a_->variance_prior_sd * a_->variance_prior_sd);
+        t.log_variance_leaves = true;
+        t.variance_leaf_shape = c + 0.5;
+        t.variance_leaf_rate = c;
+        base_ = std::isnan(a_->variance_base) ? y_->sample_var_y : a_->variance_base;
+        ln_base_ = portable_log(base_);
+        s2_.assign(n_, base_);
+      } else {
+        t.num_trees = a_->effect_trees;
+        t.alpha = a_->effect_alpha;
+        t.beta = a_->effect_beta;
+        t.k = a_->effect_k;
+      }
+      second_ = std::make_unique<Chain>(x, y_, t, num_iterations, num_kept, second_rng);
+      if (bcf_) {
+        std::vector<double> w(n_);
+        for (int i = 0; i < n_; i++) {
+          w[i] = a_->treatment[i] * a_->treatment[i];
+        }
+        second_->set_weights(w);
+      }
+    }
+  }
+
+  void start(Chain& chain) override {
+    if (!std::isnan(a_->fixed_sigsq)) {
+      chain.fix_sigsq(a_->fixed_sigsq);
+    }
+    if (!a_->weights.empty()) {
+      chain.set_weights(a_->weights);
+    }
+    if (hetero_) {
+      chain.fix_sigsq(1);
+      std::vector<double> w(n_, 1 / base_);
+      chain.set_weights(w);
+      precision_.assign(n_, 1 / base_);
+    }
+    if (second_) {
+      if (bcf_) {
+        second_->fix_sigsq(chain.sigsq());
+      }
+      second_->iterate();
+    }
+    update_working(chain);
+    record(chain);
+  }
+
+  void before_trees(Chain& chain) override {
+    if (!(probit_ || ordinal_ || censored_)) {
+      return;
+    }
+    chain.tree_fits(fit_);
+    Rng& rng = chain.rng();
+    if (ordinal_) {
+      sample_cutpoints(chain);
+    }
+    for (int i = 0; i < n_; i++) {
+      const double mean = offset_[i] + fit_[i] + effect_[i];
+      if (probit_) {
+        ystar_[i] = mean + (chain.response().y[i] == 1 ? truncated_standard_normal(rng, -mean, INF) : truncated_standard_normal(rng, -INF, -mean));
+      } else if (ordinal_) {
+        const int l = a_->level[i];
+        ystar_[i] = mean + truncated_standard_normal(rng, cuts_[l] - mean, cuts_[l + 1] - mean);
+      } else if (upper_[i] > lower_[i]) {
+        const double sd = std::sqrt(chain.sigsq() * (hetero_ ? s2_[i] : 1) / (a_->weights.empty() ? 1 : a_->weights[i]));
+        ystar_[i] = mean + sd * truncated_standard_normal(rng, (lower_[i] - mean) / sd, (upper_[i] - mean) / sd);
+      }
+    }
+    update_working(chain);
+  }
+
+  void after_trees(Chain& chain) override {
+    if (second_ || linear_) {
+      chain.tree_fits(fit_);
+    }
+    if (bcf_) {
+      for (int i = 0; i < n_; i++) {
+        const double t = a_->treatment[i];
+        work_[i] = t != 0 ? (ystar_[i] - offset_[i] - fit_[i]) / t : 0;
+      }
+      second_->set_working_response(work_);
+      second_->fix_sigsq(chain.sigsq());
+      second_->iterate();
+      second_->tree_fits(second_fit_);
+      for (int i = 0; i < n_; i++) {
+        effect_[i] = a_->treatment[i] * second_fit_[i];
+      }
+    }
+    if (hetero_) {
+      for (int i = 0; i < n_; i++) {
+        const double e = ystar_[i] - offset_[i] - fit_[i];
+        work_[i] = portable_log(std::max(e * e, 1e-300)) - ln_base_;
+      }
+      second_->set_working_response(work_);
+      second_->iterate();
+      second_->tree_fits(second_fit_);
+      for (int i = 0; i < n_; i++) {
+        s2_[i] = base_ * portable_exp(second_fit_[i]);
+        precision_[i] = 1 / s2_[i];
+      }
+      chain.set_weights(precision_);
+    }
+    if (linear_) {
+      sample_linear_part(chain);
+    }
+    update_working(chain);
+    record(chain);
+  }
+
+  ForestArrays* second_forest() override { return second_ ? &second_->kept() : nullptr; }
+  Chain* second_chain() override { return second_.get(); }
+
+ private:
+  // the working response of the trees: y* less everything else
+  void update_working(Chain& chain) {
+    for (int i = 0; i < n_; i++) {
+      work_[i] = ystar_[i] - offset_[i] - effect_[i];
+    }
+    chain.set_working_response(work_);
+  }
+
+  void record(const Chain& chain) {
+    if (!chain.kept_now()) {
+      return;
+    }
+    kept_.insert(kept_.end(), beta_.begin(), beta_.end());
+    if (a_->num_groups > 0) {
+      kept_.insert(kept_.end(), b_.begin(), b_.end());
+      kept_.push_back(tau2_);
+    }
+    if (ordinal_) {
+      kept_.insert(kept_.end(), cuts_.begin() + 1, cuts_.end() - 1);
+    }
+  }
+
+  // The precision of record i, 1 / its variance
+  double precision(const Chain& chain, int i) const {
+    return precision_[i] * (a_->weights.empty() ? 1 : a_->weights[i]) / chain.sigsq();
+  }
+
+  // beta given everything else (conjugate normal), then the random intercepts, then tau^2 (conjugate inverse gamma)
+  void sample_linear_part(Chain& chain) {
+    Rng& rng = chain.rng();
+    const int q = a_->num_linear;
+    const double* x = a_->linear_x.data();
+    if (q > 0) {
+      // the precision matrix Q = I / V + X' P X and X' P v, v the residuals without the linear part
+      std::vector<double> m(static_cast<std::size_t>(q) * q, 0.0), rhs(q, 0.0);
+      for (int i = 0; i < n_; i++) {
+        const double p = precision(chain, i);
+        const double v = ystar_[i] - fit_[i] - effect_[i] - (a_->num_groups > 0 ? b_[a_->group[i]] : 0);
+        for (int j = 0; j < q; j++) {
+          const double pxj = p * x[static_cast<std::size_t>(j) * n_ + i];
+          rhs[j] += pxj * v;
+          for (int k = 0; k <= j; k++) {
+            m[static_cast<std::size_t>(j) * q + k] += pxj * x[static_cast<std::size_t>(k) * n_ + i];
+          }
+        }
+      }
+      for (int j = 0; j < q; j++) {
+        m[static_cast<std::size_t>(j) * q + j] += 1 / a_->linear_prior_var;
+      }
+      // Cholesky factor L (lower triangle of m, row-major)
+      for (int j = 0; j < q; j++) {
+        for (int k = 0; k <= j; k++) {
+          double sum = m[static_cast<std::size_t>(j) * q + k];
+          for (int l = 0; l < k; l++) {
+            sum -= m[static_cast<std::size_t>(j) * q + l] * m[static_cast<std::size_t>(k) * q + l];
+          }
+          if (j == k) {
+            if (!(sum > 0)) {
+              throw std::runtime_error("the posterior precision of the linear part is not positive definite");
+            }
+            m[static_cast<std::size_t>(j) * q + j] = std::sqrt(sum);
+          } else {
+            m[static_cast<std::size_t>(j) * q + k] = sum / m[static_cast<std::size_t>(k) * q + k];
+          }
+        }
+      }
+      const auto l = [&](int j, int k) { return m[static_cast<std::size_t>(j) * q + k]; };
+      // the mean Q^-1 rhs and a draw of N(0, Q^-1) = L'^-1 z, by L w = rhs, then L' (mean + noise) = w + z
+      std::vector<double> w(q);
+      for (int j = 0; j < q; j++) {
+        double sum = rhs[j];
+        for (int k = 0; k < j; k++) {
+          sum -= l(j, k) * w[k];
+        }
+        w[j] = sum / l(j, j);
+      }
+      for (int j = 0; j < q; j++) {
+        w[j] += rng.gaussian();
+      }
+      for (int j = q - 1; j >= 0; j--) {
+        double sum = w[j];
+        for (int k = j + 1; k < q; k++) {
+          sum -= l(k, j) * beta_[k];
+        }
+        beta_[j] = sum / l(j, j);
+      }
+    }
+    std::vector<double> linear(n_, 0.0);
+    for (int j = 0; j < q; j++) {
+      for (int i = 0; i < n_; i++) {
+        linear[i] += x[static_cast<std::size_t>(j) * n_ + i] * beta_[j];
+      }
+    }
+    if (a_->num_groups > 0) {
+      const int g_count = a_->num_groups;
+      std::vector<double> precisions(g_count, 0.0), sums(g_count, 0.0);
+      for (int i = 0; i < n_; i++) {
+        const double p = precision(chain, i);
+        const int g = a_->group[i];
+        precisions[g] += p;
+        sums[g] += p * (ystar_[i] - fit_[i] - effect_[i] - linear[i]);
+      }
+      double squares = 0;
+      for (int g = 0; g < g_count; g++) {
+        const double variance = 1 / (precisions[g] + 1 / tau2_);
+        b_[g] = rng.normal(sums[g] * variance, variance);
+        squares += b_[g] * b_[g];
+      }
+      tau2_ = rng.inverse_gamma(a_->group_var_shape + 0.5 * g_count, 1 / (group_rate_ + 0.5 * squares));
+    }
+    for (int i = 0; i < n_; i++) {
+      offset_[i] = linear[i] + (a_->num_groups > 0 ? b_[a_->group[i]] : 0);
+    }
+  }
+
+  // c_1 = 0 and c_k = c_(k-1) + exp(ln_gaps[k])
+  void set_cuts(const std::vector<double>& ln_gaps, std::vector<double>& cuts) const {
+    const int k = a_->num_levels;
+    cuts[0] = -INF;
+    cuts[1] = 0;
+    for (int j = 2; j < k; j++) {
+      cuts[j] = cuts[j - 1] + portable_exp(ln_gaps[j]);
+    }
+    cuts[k] = INF;
+  }
+
+  double ln_likelihood(const std::vector<double>& cuts) const {
+    double sum = 0;
+    for (int i = 0; i < n_; i++) {
+      const double mean = offset_[i] + fit_[i];
+      const int l = a_->level[i];
+      sum += ln_normal_mass(cuts[l] - mean, cuts[l + 1] - mean);
+    }
+    return sum;
+  }
+
+  // The cutpoints given the trees, with the latent variables integrated out (Cowles 1996): a random-walk Metropolis step for every gap, whose
+  // proposal's standard deviation is tuned during the burn-in only
+  void sample_cutpoints(Chain& chain) {
+    Rng& rng = chain.rng();
+    const int k = a_->num_levels;
+    std::vector<double> proposal_gaps = ln_gaps_, proposal_cuts(cuts_.size());
+    double current = ln_likelihood(cuts_);
+    const bool tuning = chain.iteration() < burn_in_;
+    for (int j = 2; j < k; j++) {
+      proposal_gaps[j] = ln_gaps_[j] + step_sd_[j] * rng.gaussian();
+      set_cuts(proposal_gaps, proposal_cuts);
+      const double proposed = ln_likelihood(proposal_cuts);
+      const double ln_r = proposed - current - (proposal_gaps[j] * proposal_gaps[j] - ln_gaps_[j] * ln_gaps_[j]) / (2 * a_->cut_prior_var);
+      if (portable_log(rng.uniform()) < ln_r) {
+        ln_gaps_[j] = proposal_gaps[j];
+        cuts_ = proposal_cuts;
+        current = proposed;
+        accepted_[j]++;
+      } else {
+        proposal_gaps[j] = ln_gaps_[j];
+      }
+      if (tuning && ++tries_[j] == 50) {
+        step_sd_[j] *= accepted_[j] > 22 ? 1.25 : 0.8;  // toward an acceptance rate of 0.44
+        tries_[j] = accepted_[j] = 0;
+      }
+    }
+  }
+
+  std::shared_ptr<const Augmentation> a_;
+  std::shared_ptr<const Response> y_;
+  const int n_;
+  bool probit_, ordinal_, censored_, hetero_, bcf_, linear_;
+  int burn_in_;
+  std::vector<double> ystar_, offset_, fit_, effect_, work_, precision_, second_fit_, s2_;
+  std::vector<double> lower_, upper_;
+  std::vector<double> beta_, b_;
+  double group_rate_, tau2_;
+  std::vector<double> ln_gaps_, step_sd_, cuts_;
+  std::vector<int> tries_, accepted_;
+  double base_ = 1, ln_base_ = 0;
+  std::unique_ptr<Chain> second_;
+};
+
+}  // namespace
+
+std::unique_ptr<ChainExtension> make_extension(std::shared_ptr<const Augmentation> a, const Settings& s, std::shared_ptr<const Predictors> x,
+                                               std::shared_ptr<const Response> y, int num_iterations, int num_kept, const Rng& second_rng) {
+  return std::make_unique<Additions>(std::move(a), s, std::move(x), std::move(y), num_iterations, num_kept, second_rng);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Building and using models with additions
+
+AugmentedModel build_augmented_model(const ModelSpec& spec_in, Augmentation a, std::shared_ptr<const Predictors> x, std::vector<double> y,
+                                     const double* in_sample_rows, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices) {
+  const int n = x->n();
+  if (static_cast<int>(y.size()) != n) {
+    throw std::invalid_argument("the response and the predictors have different numbers of records");
+  }
+  ModelSpec spec = spec_in;
+  AugmentedFit fit;
+  fit.num_linear = a.num_linear;
+  if (a.num_linear > 0) {
+    if (a.linear_x.size() != static_cast<std::size_t>(a.num_linear) * n) {
+      throw std::invalid_argument("the linear part needs a value of each of its columns for every record");
+    }
+    for (int j = 0; j < a.num_linear; j++) {  // standardized, so that the prior of beta does not depend on the units
+      double* column = a.linear_x.data() + static_cast<std::size_t>(j) * n;
+      double mean = 0;
+      for (int i = 0; i < n; i++) {
+        mean += column[i];
+      }
+      mean /= n;
+      const double sd = std::sqrt(sample_variance(column, n));
+      if (!(sd > 0) || !std::isfinite(sd)) {
+        throw std::invalid_argument("a linear covariate is constant or not finite");
+      }
+      for (int i = 0; i < n; i++) {
+        column[i] = (column[i] - mean) / sd;
+      }
+      fit.linear_center.push_back(mean);
+      fit.linear_scale.push_back(sd);
+    }
+  }
+  if (a.num_levels > 0) {  // the engine's 0 / 1 probit response, which the ordinal step ignores
+    if (a.level.size() != y.size()) {
+      throw std::invalid_argument("an ordinal response needs the level of every record");
+    }
+    for (int i = 0; i < n; i++) {
+      y[i] = a.level[i] > 0 ? 1 : 0;
+    }
+    spec.settings.classification = true;
+  }
+  if (a.variance_trees > 0 && std::isnan(a.variance_base)) {
+    a.variance_base = Response(y, spec.settings).sample_var_y;  // the prior estimate of sigma^2, as the chains compute it
+  }
+  a.check(n, spec.settings);
+  spec.augmentation = std::make_shared<const Augmentation>(a);
+  AugmentedModel out;
+  out.result = build_model(spec, x, y, false, num_threads, between_slices);
+  fit.scale = out.result.scale;
+  fit.num_samples = spec.num_samples;
+  fit.num_groups = a.num_groups;
+  fit.num_levels = a.num_levels;
+  fit.heteroskedastic = a.variance_trees > 0;
+  fit.variance_base = a.variance_base;
+  fit.has_effect_forest = !a.treatment.empty();
+  fit.draws = out.result.augmentation_draws;
+  fit.kept_sigsqs = out.result.kept_sigsqs;
+  out.fit = fit;
+  if (in_sample_rows != nullptr) {
+    std::vector<double> raw = a.linear_x;  // back on the scale of the covariates
+    for (int j = 0; j < a.num_linear; j++) {
+      for (int i = 0; i < n; i++) {
+        double& v = raw[static_cast<std::size_t>(j) * n + i];
+        v = v * fit.linear_scale[j] + fit.linear_center[j];
+      }
+    }
+    const ForestView view = out.result.view(spec, x->p());
+    const ForestArrays& f = out.result.second_forest;
+    const ForestView second = {spec.num_samples, a.variance_trees > 0 ? a.variance_trees : a.effect_trees, x->p(), f.tree_start.data(),
+                               f.split_attribute.data(), f.value.data(), f.left_child.data(), f.missing_right.data()};
+    out.result.in_sample_mean = augmented_posterior(view, fit.heteroskedastic ? &second : nullptr, fit, in_sample_rows, n, raw.data(),
+                                                    a.num_groups > 0 ? a.group.data() : nullptr, false, num_threads).mean;
+  }
+  return out;
+}
+
+AugmentedPosterior augmented_posterior(const ForestView& forest, const ForestView* second, const AugmentedFit& fit, const double* x, int n,
+                                       const double* linear, const int* group, bool class_draws, int num_cores) {
+  const int samples = forest.num_samples;
+  if (samples != fit.num_samples || static_cast<int>(fit.draws.size()) != fit.draws_per_sample() * samples ||
+      static_cast<int>(fit.linear_center.size()) != fit.num_linear || static_cast<int>(fit.linear_scale.size()) != fit.num_linear) {
+    throw std::invalid_argument("the draws of the additions do not fit the trees");
+  }
+  if (fit.num_linear > 0 && linear == nullptr) {
+    throw std::invalid_argument("the model has a linear part: give its covariates");
+  }
+  if (fit.num_groups > 0 && group == nullptr) {
+    throw std::invalid_argument("the model has random intercepts: give the groups");
+  }
+  for (int i = 0; fit.num_groups > 0 && i < n; i++) {
+    if (group[i] >= fit.num_groups || group[i] < -1) {
+      throw std::invalid_argument("a group is out of range");
+    }
+  }
+  AugmentedPosterior out;
+  out.n = n;
+  out.num_samples = samples;
+  const std::size_t cells = static_cast<std::size_t>(n) * samples;
+  out.draws.assign(cells, 0.0);
+  const ResponseScale raw{false, -0.5, 0.5};  // the sums of the trees as they are
+  predict(forest, raw, x, n, num_cores, out.draws.data(), nullptr);
+  const int per = fit.draws_per_sample();
+  for (int s = 0; s < samples; s++) {
+    const double* d = fit.draws.data() + static_cast<std::size_t>(s) * per;
+    double* eta = out.draws.data() + static_cast<std::size_t>(s) * n;
+    for (int j = 0; j < fit.num_linear; j++) {
+      const double b = d[j] / fit.linear_scale[j], shift = fit.linear_center[j];
+      const double* column = linear + static_cast<std::size_t>(j) * n;
+      for (int i = 0; i < n; i++) {
+        eta[i] += (column[i] - shift) * b;
+      }
+    }
+    for (int i = 0; fit.num_groups > 0 && i < n; i++) {
+      if (group[i] >= 0) {
+        eta[i] += d[fit.num_linear + group[i]];
+      }
+    }
+  }
+  const bool regression = !fit.scale.classification;
+  if (fit.num_levels > 0) {
+    const int k = fit.num_levels;
+    out.class_probs.assign(static_cast<std::size_t>(n) * k, 0.0);
+    if (class_draws) {
+      out.class_draws.assign(cells * k, 0.0);
+    }
+    for (int s = 0; s < samples; s++) {
+      const double* cuts = fit.draws.data() + static_cast<std::size_t>(s) * per + (per - (k - 1));
+      const double* eta = out.draws.data() + static_cast<std::size_t>(s) * n;
+      for (int i = 0; i < n; i++) {
+        double below = 0;
+        for (int l = 0; l < k; l++) {
+          const double upto = l < k - 1 ? normal_cdf_unclamped(cuts[l] - eta[i]) : 1;
+          const double p = upto - below;
+          below = upto;
+          out.class_probs[static_cast<std::size_t>(l) * n + i] += p;
+          if (class_draws) {
+            out.class_draws[static_cast<std::size_t>(l) * cells + static_cast<std::size_t>(s) * n + i] = p;
+          }
+        }
+      }
+    }
+    for (double& p : out.class_probs) {
+      p /= samples;
+    }
+  } else if (regression) {
+    for (double& v : out.draws) {
+      v = fit.scale.to_response(v);
+    }
+  } else {
+    for (double& v : out.draws) {
+      v = normal_cdf(v);
+    }
+  }
+  out.mean.assign(n, 0.0);
+  for (int s = 0; s < samples; s++) {
+    for (int i = 0; i < n; i++) {
+      out.mean[i] += out.draws[static_cast<std::size_t>(s) * n + i];
+    }
+  }
+  for (double& m : out.mean) {
+    m /= samples;
+  }
+  if (regression) {
+    const double range = fit.scale.y_max - fit.scale.y_min;
+    out.noise_variance.assign(cells, 0.0);
+    if (fit.heteroskedastic) {
+      if (second == nullptr) {
+        throw std::invalid_argument("a heteroskedastic model needs its variance forest");
+      }
+      predict(*second, raw, x, n, num_cores, out.noise_variance.data(), nullptr);
+      for (double& v : out.noise_variance) {
+        v = fit.variance_base * portable_exp(v) * range * range;
+      }
+    } else {
+      for (int s = 0; s < samples; s++) {
+        std::fill(out.noise_variance.begin() + static_cast<std::ptrdiff_t>(s) * n, out.noise_variance.begin() + static_cast<std::ptrdiff_t>(s + 1) * n,
+                  fit.kept_sigsqs[s]);
+      }
+    }
+    for (int s = 0; fit.num_groups > 0 && s < samples; s++) {
+      const double tau_sq = fit.draws[static_cast<std::size_t>(s) * per + fit.num_linear + fit.num_groups] * range * range;
+      for (int i = 0; i < n; i++) {
+        if (group[i] < 0) {
+          out.noise_variance[static_cast<std::size_t>(s) * n + i] += tau_sq;
+        }
+      }
+    }
+    out.noise_sd_mean.assign(n, 0.0);
+    for (int s = 0; s < samples; s++) {
+      for (int i = 0; i < n; i++) {
+        out.noise_sd_mean[i] += std::sqrt(out.noise_variance[static_cast<std::size_t>(s) * n + i]);
+      }
+    }
+    for (double& v : out.noise_sd_mean) {
+      v /= samples;
+    }
+  }
+  return out;
+}
+
+std::vector<double> mixture_intervals(const std::vector<double>& means, const std::vector<double>& variances, int n, int num_samples, double conf,
+                                      int num_cores) {
+  const std::size_t cells = static_cast<std::size_t>(n) * num_samples;
+  if (means.size() != cells || variances.size() != cells || !(conf > 0 && conf < 1)) {
+    throw std::invalid_argument("mixture intervals: wrong sizes or level");
+  }
+  std::vector<double> out(static_cast<std::size_t>(n) * 2);
+  const double probs[2] = {(1 - conf) / 2, (1 + conf) / 2};
+  parallel_blocks(n, num_cores, [&]() {
+    return [&](int i) {
+      double lo = INF, hi = -INF;
+      for (int s = 0; s < num_samples; s++) {
+        const std::size_t at = static_cast<std::size_t>(s) * n + i;
+        const double sd = std::sqrt(variances[at]);
+        lo = std::min(lo, means[at] - 10 * sd);
+        hi = std::max(hi, means[at] + 10 * sd);
+      }
+      for (int e = 0; e < 2; e++) {
+        double a = lo, b = hi;
+        for (int iter = 0; iter < 80 && b - a > 1e-12 * (1 + std::fabs(a)); iter++) {
+          const double mid = 0.5 * (a + b);
+          double cdf = 0;
+          for (int s = 0; s < num_samples; s++) {
+            const std::size_t at = static_cast<std::size_t>(s) * n + i;
+            cdf += normal_cdf_unclamped((mid - means[at]) / std::sqrt(variances[at]));
+          }
+          (cdf / num_samples < probs[e] ? a : b) = mid;
+        }
+        out[static_cast<std::size_t>(e) * n + i] = 0.5 * (a + b);
+      }
+    };
+  });
+  return out;
+}
+
+LinearPartDraws linear_part_draws(const AugmentedFit& fit) {
+  const int samples = fit.num_samples, per = fit.draws_per_sample();
+  const double range = fit.scale.classification ? 1 : fit.scale.y_max - fit.scale.y_min;
+  LinearPartDraws out;
+  out.beta.resize(static_cast<std::size_t>(samples) * fit.num_linear);
+  out.intercepts.resize(static_cast<std::size_t>(samples) * fit.num_groups);
+  out.tau_sq.resize(fit.num_groups > 0 ? samples : 0);
+  for (int s = 0; s < samples; s++) {
+    const double* d = fit.draws.data() + static_cast<std::size_t>(s) * per;
+    for (int j = 0; j < fit.num_linear; j++) {
+      out.beta[static_cast<std::size_t>(j) * samples + s] = d[j] * range / fit.linear_scale[j];
+    }
+    for (int g = 0; g < fit.num_groups; g++) {
+      out.intercepts[static_cast<std::size_t>(g) * samples + s] = d[fit.num_linear + g] * range;
+    }
+    if (fit.num_groups > 0) {
+      out.tau_sq[s] = d[fit.num_linear + fit.num_groups] * range * range;
+    }
+  }
+  return out;
+}
+
+std::vector<double> cutpoint_draws(const AugmentedFit& fit) {
+  if (fit.num_levels < 3) {
+    throw std::invalid_argument("the model is not an ordinal model");
+  }
+  const int samples = fit.num_samples, per = fit.draws_per_sample(), k = fit.num_levels - 1;
+  std::vector<double> out(static_cast<std::size_t>(samples) * k);
+  for (int s = 0; s < samples; s++) {
+    for (int l = 0; l < k; l++) {
+      out[static_cast<std::size_t>(l) * samples + s] = fit.draws[static_cast<std::size_t>(s) * per + per - k + l];
+    }
+  }
+  return out;
+}
+
+EffectPosterior treatment_effects(const ForestView& effect_forest, const ResponseScale& scale, const double* x, int n, double conf, int num_cores) {
+  if (!(conf > 0 && conf < 1)) {
+    throw std::invalid_argument("the level of the intervals must be between 0 and 1");
+  }
+  const int samples = effect_forest.num_samples;
+  EffectPosterior out;
+  out.draws.assign(static_cast<std::size_t>(n) * samples, 0.0);
+  predict(effect_forest, ResponseScale{false, -0.5, 0.5}, x, n, num_cores, out.draws.data(), nullptr);
+  const double range = scale.y_max - scale.y_min;
+  for (double& v : out.draws) {
+    v *= range;
+  }
+  out.mean.assign(n, 0.0);
+  out.ate.assign(samples, 0.0);
+  out.intervals.resize(static_cast<std::size_t>(n) * 2);
+  for (int s = 0; s < samples; s++) {
+    for (int i = 0; i < n; i++) {
+      const double v = out.draws[static_cast<std::size_t>(s) * n + i];
+      out.mean[i] += v;
+      out.ate[s] += v;
+    }
+  }
+  for (double& m : out.mean) {
+    m /= samples;
+  }
+  for (double& a : out.ate) {
+    a /= n;
+  }
+  std::vector<double> row(samples), buffer;
+  for (int i = 0; i < n; i++) {
+    for (int s = 0; s < samples; s++) {
+      row[s] = out.draws[static_cast<std::size_t>(s) * n + i];
+    }
+    const std::pair<double, double> q = central_quantiles(row, (1 - conf) / 2, buffer);
+    out.intervals[i] = q.first;
+    out.intervals[static_cast<std::size_t>(n) + i] = q.second;
+  }
+  return out;
+}
+
+void store_augmented_fit(const AugmentedFit& fit, StoredModel& model) {
+  model.numbers["num_samples"] = {static_cast<double>(fit.num_samples)};
+  model.numbers["num_linear"] = {static_cast<double>(fit.num_linear)};
+  model.numbers["linear_center"] = fit.linear_center;
+  model.numbers["linear_scale"] = fit.linear_scale;
+  model.numbers["num_groups"] = {static_cast<double>(fit.num_groups)};
+  model.numbers["num_levels"] = {static_cast<double>(fit.num_levels)};
+  model.numbers["heteroskedastic"] = {fit.heteroskedastic ? 1.0 : 0.0};
+  model.numbers["variance_base"] = {fit.variance_base};
+  model.numbers["has_effect_forest"] = {fit.has_effect_forest ? 1.0 : 0.0};
+  model.numbers["draws"] = fit.draws;
+  model.numbers["kept_sigsqs"] = fit.kept_sigsqs;
+}
+
+AugmentedFit augmented_fit_of(const StoredModel& model, const std::string& role) {
+  const auto one = [&](const char* name) {
+    const auto it = model.numbers.find(name);
+    if (it == model.numbers.end() || it->second.size() != 1) {
+      throw std::invalid_argument(std::string("the model has no \"") + name + "\"");
+    }
+    return it->second[0];
+  };
+  const auto all = [&](const char* name) {
+    const auto it = model.numbers.find(name);
+    if (it == model.numbers.end()) {
+      throw std::invalid_argument(std::string("the model has no \"") + name + "\"");
+    }
+    return it->second;
+  };
+  AugmentedFit fit;
+  fit.scale = model.forest(role).scale();
+  fit.num_samples = static_cast<int>(one("num_samples"));
+  fit.num_linear = static_cast<int>(one("num_linear"));
+  fit.linear_center = all("linear_center");
+  fit.linear_scale = all("linear_scale");
+  fit.num_groups = static_cast<int>(one("num_groups"));
+  fit.num_levels = static_cast<int>(one("num_levels"));
+  fit.heteroskedastic = one("heteroskedastic") == 1;
+  fit.variance_base = one("variance_base");
+  fit.has_effect_forest = one("has_effect_forest") == 1;
+  fit.draws = all("draws");
+  fit.kept_sigsqs = all("kept_sigsqs");
+  return fit;
+}
+
+ModelKind augmented_kind(const AugmentedFit& fit) {
+  return fit.has_effect_forest ? ModelKind::bcf
+         : fit.num_levels > 0 ? ModelKind::ordinal
+         : fit.heteroskedastic ? ModelKind::heteroskedastic
+         : fit.num_groups > 0 ? ModelKind::random_intercepts
+         : fit.num_linear > 0 ? ModelKind::linear_part
+                              : ModelKind::censored;
+}
+
+}  // namespace bart

@@ -1,0 +1,544 @@
+package bartmachine_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	bartmachine "github.com/kapelner/bartMachine/go"
+)
+
+// The data of the examples: 200 rows without a random number generator. They are multiples of irrational numbers, of which only the part after the
+// point is kept. The response depends on x1, x2, x3 and the region, and not on x4.
+type data struct {
+	x1, x2, x3, x4, y []float64
+	region            []string
+}
+
+func exampleData() *data {
+	part := func(i int, by float64) float64 {
+		_, fraction := math.Modf(float64(i) * by)
+		return fraction
+	}
+	d := new(data)
+	for i := 1; i <= 200; i++ {
+		x1, x2, x3 := part(i, 0.6180339887), part(i, 0.7548776662), part(i, 0.5698402910)
+		region := []string{"north", "south", "east"}[i%3]
+		noise := 0.6 * (part(i, 0.3247179572) + part(i, 0.2207440846) + part(i, 0.8191725134) - 1.5)
+		y := 10*x1*x2 + 20*(x3-0.5)*(x3-0.5) + noise
+		if region == "south" {
+			y += 2
+		}
+		d.x1, d.x2, d.x3, d.x4 = append(d.x1, x1), append(d.x2, x2), append(d.x3, x3), append(d.x4, part(i, 0.4142135623))
+		d.region, d.y = append(d.region, region), append(d.y, y)
+	}
+	return d
+}
+
+func (d *data) table() *bartmachine.Table {
+	return bartmachine.NewTable().Numbers("x1", d.x1).Numbers("x2", d.x2).Numbers("x3", d.x3).Numbers("x4", d.x4).Factor("region", d.region)
+}
+
+// Two new rows to predict at
+func newRows() *bartmachine.Table {
+	return bartmachine.NewTable().Numbers("x1", []float64{0.5, 0.9}).Numbers("x2", []float64{0.5, 0.9}).Numbers("x3", []float64{0.5, 0.1}).
+		Numbers("x4", []float64{0.5, 0.5}).Factor("region", []string{"south", "east"})
+}
+
+// With a seed and a number of chains, a model is the same on every machine and for every number of threads.
+func exampleOptions() *bartmachine.Options {
+	opts := bartmachine.DefaultOptions()
+	opts.NumChains, opts.Seed, opts.NumThreads = 4, bartmachine.Seed(1), 1
+	return opts
+}
+
+func rmse(a, b []float64) float64 {
+	sum := 0.0
+	for i := range a {
+		sum += (a[i] - b[i]) * (a[i] - b[i])
+	}
+	return math.Sqrt(sum / float64(len(a)))
+}
+
+// A regression: predictions with credible intervals for the mean and prediction intervals for new responses, and a look at whether the chains
+// have converged.
+func Example() {
+	ctx := context.Background()
+	d := exampleData()
+	x := d.table()
+	model, err := bartmachine.Fit(ctx, x, bartmachine.Values(d.y), exampleOptions())
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer model.Close()
+	fmt.Println(model.NumTrees(), "trees,", model.NumSamples(), "draws, features", model.FeatureNames())
+
+	inSample, _ := model.Predict(ctx, x)
+	fmt.Printf("RMSE on the training data: %.3f\n", rmse(inSample, d.y))
+
+	mean, _ := model.Predict(ctx, newRows())
+	credible, _ := model.CredibleIntervals(ctx, newRows(), 0.95)
+	future, _ := model.PredictionIntervals(ctx, newRows(), 0.95)
+	for i := range mean {
+		fmt.Printf("row %d: %.2f, mean in [%.2f, %.2f], a new response in [%.2f, %.2f]\n", i+1, mean[i], credible[i].Lower, credible[i].Upper,
+			future[i].Lower, future[i].Upper)
+	}
+
+	// any question about the two rows can be answered from the draws
+	draws, _ := model.Posterior(ctx, newRows())
+	larger := 0
+	for g := range draws.Cols {
+		if draws.At(0, g) > draws.At(1, g) {
+			larger++
+		}
+	}
+	fmt.Printf("P(f(row 1) > f(row 2)) = %.3f\n", float64(larger)/float64(draws.Cols))
+
+	convergence, _ := model.Convergence()
+	sigsqs, _ := model.SigSqs()
+	sum := 0.0
+	for _, s := range sigsqs {
+		sum += s
+	}
+	fmt.Printf("R-hat %.3f, effective sample sizes %.0f and %.0f, sigma about %.2f\n", convergence.RHat, convergence.ESSBulk, convergence.ESSTail,
+		math.Sqrt(sum/float64(len(sigsqs))))
+
+	// An R-hat above 1.05 says that the four chains do not agree yet. A longer burn-in and thinning are the usual remedy; with these data, whose
+	// little noise makes the chains of sigma^2 slow, R-hat stays above 1.05 even so, while the predictions hardly move.
+	opts := exampleOptions()
+	opts.NumBurnIn, opts.Thin = 3000, 5
+	longer, err := bartmachine.Fit(ctx, x, bartmachine.Values(d.y), opts)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer longer.Close()
+	convergence, _ = longer.Convergence()
+	mean, _ = longer.Predict(ctx, newRows())
+	fmt.Printf("with a burn-in of 3000 and every 5th draw: R-hat %.3f, effective sample sizes %.0f and %.0f, means %.2f\n", convergence.RHat,
+		convergence.ESSBulk, convergence.ESSTail, mean)
+	// Output:
+	// 50 trees, 1000 draws, features [x1 x2 x3 x4 region_east region_north region_south]
+	// RMSE on the training data: 0.161
+	// row 1: 4.51, mean in [3.96, 5.10], a new response in [3.66, 5.38]
+	// row 2: 11.25, mean in [10.65, 12.01], a new response in [10.35, 12.24]
+	// P(f(row 1) > f(row 2)) = 0.000
+	// R-hat 1.080, effective sample sizes 33 and 424, sigma about 0.32
+	// with a burn-in of 3000 and every 5th draw: R-hat 1.199, effective sample sizes 15 and 81, means [4.64 11.26]
+}
+
+// A classification: the response has two classes, and the model predicts the probability of one of them.
+func ExampleClassesOf() {
+	ctx := context.Background()
+	d := exampleData()
+	labels := make([]string, len(d.y))
+	for i, y := range d.y {
+		labels[i] = "low"
+		if y > 6 {
+			labels[i] = "high"
+		}
+	}
+	// Classes(labels) would predict the probability of "low", the second class in the order of their bytes
+	model, err := bartmachine.Fit(ctx, d.table(), bartmachine.ClassesOf(labels, "high"), exampleOptions())
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer model.Close()
+	probability, _ := model.Predict(ctx, newRows())
+	credible, _ := model.CredibleIntervals(ctx, newRows(), 0.95)
+	class, _ := model.PredictClasses(ctx, newRows(), 0.5)
+	for i := range class {
+		fmt.Printf("row %d: P(high) = %.3f, in [%.3f, %.3f], so %s\n", i+1, probability[i], credible[i].Lower, credible[i].Upper, class[i])
+	}
+	inSample, _ := model.PredictClasses(ctx, d.table(), 0.5)
+	right := 0
+	for i := range inSample {
+		if inSample[i] == labels[i] {
+			right++
+		}
+	}
+	fmt.Println(right, "of 200 training rows are classified correctly")
+	// Output:
+	// row 1: P(high) = 0.068, in [0.000, 0.374], so low
+	// row 2: P(high) = 0.990, in [0.912, 1.000], so high
+	// 197 of 200 training rows are classified correctly
+}
+
+// Missing values need no imputation: the trees send them to the left or the right, and can split on whether a value is missing.
+func ExampleOptions_missingValues() {
+	ctx := context.Background()
+	d := exampleData()
+	x3 := slices.Clone(d.x3)
+	for i := 0; i < len(x3); i += 10 {
+		x3[i] = math.NaN()
+	}
+	x := bartmachine.NewTable().Numbers("x1", d.x1).Numbers("x2", d.x2).Numbers("x3", x3).Factor("region", d.region)
+
+	opts := exampleOptions()
+	_, err := bartmachine.Fit(ctx, x, bartmachine.Values(d.y), opts)
+	fmt.Println(err)
+
+	opts.UseMissingData, opts.MissingIndicators = true, true
+	model, err := bartmachine.Fit(ctx, x, bartmachine.Values(d.y), opts)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer model.Close()
+	fmt.Println(model.FeatureNames())
+
+	// new data may have missing values too: a NaN, and for a factor the values named as missing, here ""
+	unknown := bartmachine.NewTable().Numbers("x1", []float64{0.5}).Numbers("x2", []float64{0.5}).Numbers("x3", []float64{math.NaN()}).
+		Factor("region", []string{""}, "")
+	mean, err := model.Predict(ctx, unknown)
+	fmt.Printf("%.2f %v\n", mean, err)
+	// Output:
+	// bartmachine: the data have missing values: set use_missing_data
+	// [x1 x2 x3 region_east region_north region_south M_x3]
+	// [5.01] <nil>
+}
+
+// Which variables matter: how often the trees split on each, which pairs they use together, and a permutation test of a column.
+func ExampleTestColumns() {
+	ctx := context.Background()
+	d := exampleData()
+	x, y := d.table(), bartmachine.Values(d.y)
+	model, err := bartmachine.Fit(ctx, x, y, exampleOptions())
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer model.Close()
+	shares, _ := model.InclusionProportions()
+	for j, name := range model.FeatureNames() {
+		fmt.Printf("%-13s %.3f\n", name, shares[j])
+	}
+	pairs, _ := model.InteractionCounts()
+	fmt.Println("trees with x1 and x2 on a path:", pairs.At(0, 1), "; with x1 and x4:", pairs.At(0, 3))
+
+	// does the model fit worse when a column is permuted? 19 permutations can give p = 0.05 at best
+	opts := exampleOptions()
+	opts.NumTrees, opts.NumSamples = 20, 200
+	for _, column := range []string{"x3", "x4"} {
+		test, err := bartmachine.TestColumns(ctx, x, y, opts, []string{column}, 19)
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		fmt.Printf("%s: pseudo R^2 %.3f, with the column permuted at most %.3f, p = %.2f\n", column, test.Fit, slices.Max(test.PermutedFits), test.PValue)
+	}
+	// Output:
+	// x1            0.315
+	// x2            0.297
+	// x3            0.331
+	// x4            0.005
+	// region_east   0.011
+	// region_north  0.007
+	// region_south  0.034
+	// trees with x1 and x2 on a path: 10408 ; with x1 and x4: 97
+	// x3: pseudo R^2 0.991, with the column permuted at most 0.967, p = 0.05
+	// x4: pseudo R^2 0.991, with the column permuted at most 0.993, p = 0.70
+}
+
+// Variable selection compares how often the trees use each feature with how often they do when the response is permuted. With as few as 39
+// permutations and the sparse prior (on by default since bartMachine 2.3.0) no rule chooses a feature here: use more permutations and a larger
+// NumForAverage for a real selection.
+func ExampleSelectVariables() {
+	d := exampleData()
+	opts := exampleOptions()
+	opts.NumSamples = 200
+	selection := bartmachine.Selection{NumForAverage: 5, NumPermutations: 39, NumTrees: 20, Alpha: 0.05}
+	chosen, err := bartmachine.SelectVariables(context.Background(), d.table(), bartmachine.Values(d.y), opts, selection)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println("local:     ", chosen.Local)
+	fmt.Println("global SE: ", chosen.GlobalSE)
+	fmt.Println("global max:", chosen.GlobalMax)
+	// Output:
+	// local:      []
+	// global SE:  []
+	// global max: []
+}
+
+// Cross-validation gives predictions for rows that the models have not seen, for every model of a grid. What to compute from them is up to you;
+// here it is the root mean squared error.
+func ExampleCrossValidate() {
+	d := exampleData()
+	opts := exampleOptions()
+	opts.NumSamples = 200
+	grid := []bartmachine.GridPoint{{K: 2, NumTrees: 20}, {K: 2, NumTrees: 50}, {K: 3, NumTrees: 20}, {K: 3, NumTrees: 50}}
+	out, err := bartmachine.CrossValidate(context.Background(), d.table(), bartmachine.Values(d.y), opts, grid, bartmachine.Folds{Num: 5})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for j, point := range grid {
+		fmt.Printf("k = %v, %d trees: RMSE %.3f\n", point.K, point.NumTrees, rmse(out.Col(j), d.y))
+	}
+	// Output:
+	// k = 2, 20 trees: RMSE 0.504
+	// k = 2, 50 trees: RMSE 0.486
+	// k = 3, 20 trees: RMSE 0.526
+	// k = 3, 50 trees: RMSE 0.455
+}
+
+// Partial dependence: the average prediction when one feature is set to a value in all rows, with its uncertainty.
+func ExampleModel_PartialDependence() {
+	ctx := context.Background()
+	d := exampleData()
+	model, err := bartmachine.Fit(ctx, d.table(), bartmachine.Values(d.y), exampleOptions())
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer model.Close()
+	values := []float64{0.1, 0.3, 0.5, 0.7, 0.9}
+	dependence, err := model.PartialDependence(ctx, d.table(), "x3", values)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for i, v := range values {
+		draws := dependence.Row(i)
+		slices.Sort(draws)
+		sum := 0.0
+		for _, v := range draws {
+			sum += v
+		}
+		// the 25th and the 975th of 1000 draws
+		fmt.Printf("x3 = %.1f: %.2f (%.2f to %.2f)\n", v, sum/float64(len(draws)), draws[24], draws[974])
+	}
+	// Output:
+	// x3 = 0.1: 6.32 (5.66 to 7.03)
+	// x3 = 0.3: 4.07 (3.60 to 4.43)
+	// x3 = 0.5: 3.20 (3.00 to 3.37)
+	// x3 = 0.7: 3.87 (3.50 to 4.22)
+	// x3 = 0.9: 6.56 (5.87 to 7.12)
+}
+
+// A saved model is a file that bartMachine's packages for all languages read. It predicts the same everywhere.
+func ExampleModel_Save() {
+	ctx := context.Background()
+	d := exampleData()
+	model, err := bartmachine.Fit(ctx, d.table(), bartmachine.Values(d.y), exampleOptions())
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer model.Close()
+	path := filepath.Join(os.TempDir(), "example.bart")
+	defer os.Remove(path)
+	if err := model.Save(path); err != nil {
+		fmt.Println(err)
+		return
+	}
+	loaded, err := bartmachine.Load(path)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer loaded.Close()
+	before, _ := model.Predict(ctx, newRows())
+	after, _ := loaded.Predict(ctx, newRows())
+	fmt.Println(slices.Equal(before, after), loaded.TrainingColumns())
+	// Output:
+	// true [{x1 []} {x2 []} {x3 []} {x4 []} {region [east north south]}]
+}
+
+// A context ends any call, here a fit that would take very long.
+func ExampleFit_context() {
+	d := exampleData()
+	opts := exampleOptions()
+	opts.NumSamples = 100_000_000
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	_, err := bartmachine.Fit(ctx, d.table(), bartmachine.Values(d.y), opts)
+	fmt.Println(errors.Is(err, context.DeadlineExceeded))
+	// Output: true
+}
+
+// The progress function gets the share of the work that is done. Its error ends the call.
+func ExampleOptions_progress() {
+	d := exampleData()
+	opts := exampleOptions()
+	tooLong := errors.New("that takes too long")
+	opts.Progress = func(share float64) error {
+		if share > 0.25 {
+			return tooLong
+		}
+		return nil
+	}
+	_, err := bartmachine.Fit(context.Background(), d.table(), bartmachine.Values(d.y), opts)
+	fmt.Println(err)
+	// Output: that takes too long
+}
+
+// The models built on the fits: causal effects. A treatment that adds 2 to the response; the summary holds R's estimates of the average effects
+// (ATE, ATT, ATC by mean, sd, lower, upper) and CausalEffects gives the individual effects at new rows.
+func ExampleFitCausal() {
+	d := exampleData()
+	treatment, y := make([]float64, 200), make([]float64, 200)
+	for i := range y {
+		if d.x4[i] > 0.5 {
+			treatment[i] = 1
+		}
+		y[i] = d.y[i] + 2*treatment[i]
+	}
+	opts := exampleOptions()
+	opts.NumChains = 2
+	model, err := bartmachine.FitCausal(context.Background(), d.table(), treatment, y, opts, nil)
+	if err != nil {
+		panic(err)
+	}
+	defer model.Close()
+	summary, _ := model.Summary()
+	estimates := summary.Get("estimates").Matrix() // rows ATE, ATT, ATC; columns mean, sd, lower, upper
+	ate := estimates.Row(0)
+	fmt.Println("estimates:", estimates.Rows, "x", estimates.Cols)
+	fmt.Println("ATE near 2:", math.Abs(ate[0]-2) < 0.5, "and inside its interval:", ate[2] < ate[0] && ate[0] < ate[3])
+	effects, _ := model.CausalEffects(context.Background(), newRows(), nil, 0.95)
+	fmt.Println("draws of the effects:", effects.Get("cate_draws").Dims)
+	// Output:
+	// estimates: 3 x 4
+	// ATE near 2: true and inside its interval: true
+	// draws of the effects: [2 1000]
+}
+
+// Survival: the hazard grows with x1. EventCurves gives the survival curves on a grid of 8 times, a column per new row, and the restricted mean
+// survival time; HazardRatio compares two groups of rows. FitCompetingRisks and FitRecurrent work in the same way.
+func ExampleFitSurvival() {
+	d := exampleData()
+	part := func(i int, by float64) float64 {
+		_, fraction := math.Modf(float64(i+1) * by)
+		return fraction
+	}
+	time, event := make([]float64, 200), make([]int32, 200)
+	for i := range time {
+		time[i] = -math.Log(1-part(i, 0.3247179572))/math.Exp(2*d.x1[i]) + 0.01
+		if part(i, 0.2207440846) < 0.8 {
+			event[i] = 1
+		}
+	}
+	opts := exampleOptions()
+	opts.NumChains = 2
+	w := bartmachine.DefaultWrapperOptions()
+	w.NumTimePoints = 8
+	model, err := bartmachine.FitSurvival(context.Background(), d.table(), time, event, opts, w)
+	if err != nil {
+		panic(err)
+	}
+	defer model.Close()
+	curves, _ := model.EventCurves(context.Background(), newRows(), math.NaN(), 0.95)
+	fmt.Println("times:", len(curves.Values("times")), "survival_mean:", curves.Get("survival_mean").Dims)
+	s := curves.Get("survival_mean").Matrix().Col(0)
+	fmt.Println("decreasing:", slices.IsSortedFunc(s, func(a, b float64) int { return -cmpFloat(a, b) }))
+	ratio, _ := model.HazardRatio(context.Background(), newRows(), newRows(), 1, 0.95)
+	fmt.Println("hazard ratios:", len(ratio.Values("mean")))
+	// Output:
+	// times: 8 survival_mean: [8 2]
+	// decreasing: true
+	// hazard ratios: 9
+}
+
+func cmpFloat(a, b float64) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+	return 0
+}
+
+// A hurdle model of a response with many zeros, saved and read back with LoadAny, which reads a model file of any kind.
+func ExampleFitHurdle() {
+	d := exampleData()
+	spend := make([]float64, 200)
+	for i := range spend {
+		if d.x1[i] >= 0.4 {
+			spend[i] = math.Exp(d.x2[i] + 0.5)
+		}
+	}
+	opts := exampleOptions()
+	opts.NumChains = 2
+	model, err := bartmachine.FitHurdle(context.Background(), d.table(), spend, opts, nil)
+	if err != nil {
+		panic(err)
+	}
+	newRows := bartmachine.NewTable().Numbers("x1", []float64{0.1, 0.9}).Numbers("x2", []float64{0.5, 0.5}).Numbers("x3", []float64{0.5, 0.5}).
+		Numbers("x4", []float64{0.5, 0.5}).Factor("region", []string{"south", "south"})
+	p, _ := model.Hurdle(context.Background(), newRows, 0.95, nil, false)
+	zero := p.Values("prob_zero")
+	fmt.Println("more zeros at x1 = 0.1:", zero[0] > zero[1])
+
+	path := filepath.Join(os.TempDir(), "example_hurdle.bart")
+	defer os.Remove(path)
+	if err := model.Save(path); err != nil {
+		panic(err)
+	}
+	loaded, err := bartmachine.LoadAny(path)
+	if err != nil {
+		panic(err)
+	}
+	defer loaded.Close()
+	fmt.Println("kind:", loaded.Kind())
+	_, isWrapper := loaded.(*bartmachine.WrapperModel)
+	fmt.Println("a *WrapperModel:", isWrapper)
+	// Output:
+	// more zeros at x1 = 0.1: true
+	// kind: hurdle
+	// a *WrapperModel: true
+}
+
+// Three or more classes: FitClasses makes a multiclass model, as R's bartMachine() does (the multinomial probit with independent utilities by
+// default); FitMulticlass takes MulticlassOptions for the other methods. The file holds the class labels.
+func ExampleFitMulticlass() {
+	d := exampleData()
+	level := make([]string, len(d.y))
+	for i, y := range d.y {
+		switch {
+		case y < 3:
+			level[i] = "low"
+		case y < 6:
+			level[i] = "middle"
+		default:
+			level[i] = "high"
+		}
+	}
+	opts := exampleOptions()
+	opts.NumChains = 2
+	any, err := bartmachine.FitClasses(context.Background(), d.table(), level, opts)
+	if err != nil {
+		panic(err)
+	}
+	model := any.(*bartmachine.MulticlassModel)
+	defer model.Close()
+	fmt.Println("kind:", model.Kind(), "classes:", model.ClassLabels())
+	p, _ := model.Probabilities(context.Background(), newRows()) // a row per row, a column per class
+	fmt.Println("rows sum to 1:", math.Abs(p.Row(0)[0]+p.Row(0)[1]+p.Row(0)[2]-1) < 1e-9)
+	classes, _ := model.PredictClasses(context.Background(), newRows())
+	fmt.Println("the second row:", classes[1])
+
+	m := bartmachine.DefaultMulticlassOptions()
+	m.Method, m.ClassOrder = bartmachine.Sequential, []string{"low", "middle", "high"}
+	sequential, err := bartmachine.FitMulticlass(context.Background(), d.table(), level, opts, m)
+	if err != nil {
+		panic(err)
+	}
+	defer sequential.Close()
+	fmt.Println("order:", sequential.ClassOrder())
+	// Output:
+	// kind: multiclass_probit_independent classes: [high low middle]
+	// rows sum to 1: true
+	// the second row: high
+	// order: [low middle high]
+}
