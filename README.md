@@ -1,6 +1,8 @@
 # bartMachine <img src="bartMachine/man/figures/logo.png" align="right" height="139" alt="bartMachine hex logo" />
 
 [![CRAN status](https://www.r-pkg.org/badges/version/bartMachine)](https://CRAN.R-project.org/package=bartMachine)
+[![CRAN downloads per month](https://cranlogs.r-pkg.org/badges/bartMachine)](https://cran.r-project.org/package=bartMachine)
+[![CRAN downloads, total](https://cranlogs.r-pkg.org/badges/grand-total/bartMachine)](https://cran.r-project.org/package=bartMachine)
 [![R-universe version](https://kapelner.r-universe.dev/bartMachine/badges/version)](https://kapelner.r-universe.dev/bartMachine)
 [![R-universe checks](https://kapelner.r-universe.dev/bartMachine/badges/checks)](https://kapelner.r-universe.dev/bartMachine)
 [![R-CMD-check](https://github.com/kapelner/bartMachine/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/kapelner/bartMachine/actions/workflows/R-CMD-check.yaml)
