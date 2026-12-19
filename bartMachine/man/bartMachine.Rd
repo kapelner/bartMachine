@@ -50,6 +50,7 @@ bartMachine(
   y_upper = NULL,
   heteroskedastic = FALSE,
   num_variance_trees = 50L,
+  ordinal_link = "probit",
   multiclass_method = "probit_independent",
   class_order = NULL,
   reference_class = NULL,
@@ -103,6 +104,7 @@ build_bart_machine(
   y_upper = NULL,
   heteroskedastic = FALSE,
   num_variance_trees = 50L,
+  ordinal_link = "probit",
   multiclass_method = "probit_independent",
   class_order = NULL,
   reference_class = NULL,
@@ -313,6 +315,12 @@ the leaf updates of the mean forest weight each row by \eqn{1 / s^2(x)}. Predict
 posterior is returned by \code{\link{bart_machine_get_sd_posterior}}. Regression only. Default \code{FALSE}.}
 
 \item{num_variance_trees}{The number of trees of the variance forest with \code{heteroskedastic = TRUE}. Default 50.}
+
+\item{ordinal_link}{The link of an ordinal model (an ordered factor \code{y} with three or more levels): \code{"probit"} (the default) or
+\code{"cloglog"}, the cumulative complementary log-log model \eqn{P(y \le k) = 1 - \exp(-\exp(c_k - f(x)))} (since 2.3.0), sampled with latent
+exponential times and gamma leaves on the rates (Alam & Linero 2025). Its class-probability intervals are calibrated when the data
+are cloglog, where the probit model's are not in the highest level (see the vignette). It cannot be combined with
+\code{linear_covariates}, \code{random_intercepts} or censoring.}
 
 \item{multiclass_method}{How a factor response with more than two levels (K classes) is modelled; see \code{\link{bartMachine_multiclass}}.
 \code{"sequential"}: K - 1 binary probit models of P(class k | not one of the classes before k), in the order \code{class_order}.

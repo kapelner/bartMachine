@@ -45,6 +45,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		y_upper = NULL,
 		heteroskedastic = FALSE,
 		num_variance_trees = 50L,
+		ordinal_link = "probit",
 		multiclass_method = "probit_independent",
 		class_order = NULL,
 		reference_class = NULL,
@@ -130,7 +131,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			mget(multiclass_passed_arguments(), envir = environment())))
 	}
 	#the additions to the sampler of 2.3.0 (bart_package_sampler_additions.R); the column of the random intercepts is not a predictor of the trees
-	additions = setup_sampler_additions(X, y, linear_covariates, random_intercepts, censored, y_upper, heteroskedastic, num_variance_trees)
+	additions = setup_sampler_additions(X, y, linear_covariates, random_intercepts, censored, y_upper, heteroskedastic, num_variance_trees, ordinal_link)
 	group_values = NULL
 	linear_values = NULL
 	X_given = X
@@ -202,7 +203,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		cat("bartMachine factors created...\n")
 	}
 	
-	if (sum(is.na(y_remaining)) > 0){
+	if (anyNA(y_remaining)){
 		stop("You cannot have any missing data in your response vector.")
 	}
 	if (pred_type == "regression"){
@@ -312,7 +313,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		num_chains = num_cores
 	}
 
-	mh_prob_steps = mh_prob_steps / sum(mh_prob_steps) #make sure it's a prob vec
+	mh_prob_steps = mh_prob_steps / engine_sum(mh_prob_steps) #make sure it's a prob vec (the sum by the engine, the same bits everywhere)
 	
 	if (length(cov_prior_vec) != 0){
 		#put in checks here for user to make sure the covariate prior vec is the correct length
@@ -494,7 +495,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			p_hat_train = predict_ordinal(structure(bart_machine, class = "bartMachine"), X_given, "prob")
 			bart_machine$p_hat_train = p_hat_train
 			bart_machine$y_hat_train = factor(y_levels[max.col(p_hat_train, ties.method = "first")], levels = y_levels, ordered = TRUE)
-			bart_machine$misclassification_error = mean(as.character(bart_machine$y_hat_train) != as.character(y))
+			bart_machine$misclassification_error = sum(as.character(bart_machine$y_hat_train) != as.character(y)) / length(y) #same bits: a count of logicals (an integer) divided once
 		}
 		if (verbose){
 			cat("done\n")
@@ -525,9 +526,9 @@ build_bart_machine_without_gibbs_sampling = function(...){
 confusion_matrix = function(counts, y_levels){
 	m = matrix(0, 3, 3, dimnames = list(c(paste("actual", y_levels), "use errors"), c(paste("predicted", y_levels), "model errors")))
 	m[1 : 2, 1 : 2] = counts
-	m[3, 1 : 2] = round(c(m[2, 1], m[1, 2]) / colSums(m[1 : 2, 1 : 2]), 3)
-	m[1 : 2, 3] = round(c(m[1, 2], m[2, 1]) / rowSums(m[1 : 2, 1 : 2]), 3)
-	m[3, 3] = round((m[1, 2] + m[2, 1]) / sum(counts), 3)
+	m[3, 1 : 2] = round(c(m[2, 1], m[1, 2]) / colSums(m[1 : 2, 1 : 2]), 3) #same bits: sums of counts, exact
+	m[1 : 2, 3] = round(c(m[1, 2], m[2, 1]) / rowSums(m[1 : 2, 1 : 2]), 3) #same bits: sums of counts, exact
+	m[3, 3] = round((m[1, 2] + m[2, 1]) / sum(counts), 3) #same bits: a sum of counts, exact
 	m
 }
 

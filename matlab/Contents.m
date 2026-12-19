@@ -29,7 +29,11 @@
 %   plotConvergenceDiagnostics, plotErrorAssumptions, plotYVsYhat, plotSigsqsHistogram, plotPartialDependence
 %
 % Many models
+%   bartmachine.fitArray          - R's bartMachineArr: a model and replicates of it
+%   bartmachine.averagePrediction - the average of the predictions of several models (R's predict() of a bartMachineArr)
 %   bartmachine.crossValidate     - out-of-fold predictions over a grid of hyperparameters
+%   bartmachine.regressionErrors  - L1, L2, RMSE and pseudo R^2 of predictions, as R's
+%   bartmachine.classificationErrors - counts, misclassification, Brier score and log loss of probabilities, as R's
 %   bartmachine.permutationTest   - tests whether columns matter
 %   bartmachine.selectVariables   - chooses the features that matter
 %   bartmachine.varImportance     - the share of the splits of each feature, over several models

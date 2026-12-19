@@ -143,6 +143,30 @@ struct BartModel::Data {
   std::vector<double> encode(const Table& data) const;
 };
 
+// A model from what the engine built of a problem (a friend of BartModel, which keeps its data private)
+struct ModelAssembly {
+  static BartModel make(const Problem& problem, const FitOptions& options, ModelResult&& result) {
+    const auto shared = std::make_shared<BartModel::Data>();
+    BartModel::Data& m = *shared;
+    for (const DataColumn& c : problem.table.columns) {
+      m.columns_.push_back({c.name, c.is_factor, c.levels});
+    }
+    m.use_missing_data_ = options.use_missing_data;
+    m.missing_indicators_ = options.use_missing_data && options.missing_indicators;
+    m.features_ = problem.matrix.names;
+    m.spec_ = problem.spec;
+    m.forest_ = std::move(result.forest);
+    m.scale_ = result.scale;
+    if (!options.classification) {
+      m.kept_sigsqs_ = std::move(result.kept_sigsqs);
+      m.sigsq_record_ = std::move(result.sigsqs);
+    }
+    m.num_iterations_ = problem.spec.num_iterations();
+    m.mh_record_ = std::move(result.mh_record);
+    return BartModel(shared);
+  }
+};
+
 BartModel BartModel::fit(const Table& data, const double* y, const FitOptions& options, int num_threads, const ShareDone& progress) {
   const Problem problem(data, y, options, num_threads);
   const double total = static_cast<double>(problem.spec.num_iterations()) * problem.spec.num_chains;
@@ -153,25 +177,22 @@ BartModel BartModel::fit(const Table& data, const double* y, const FitOptions& o
     }
     report(progress, done / total);
   });
-  const auto shared = std::make_shared<Data>();
-  Data& m = *shared;
-  for (const DataColumn& c : problem.table.columns) {
-    m.columns_.push_back({c.name, c.is_factor, c.levels});
-  }
-  m.use_missing_data_ = options.use_missing_data;
-  m.missing_indicators_ = options.use_missing_data && options.missing_indicators;
-  m.features_ = problem.matrix.names;
-  m.spec_ = problem.spec;
-  m.forest_ = std::move(result.forest);
-  m.scale_ = result.scale;
-  if (!options.classification) {
-    m.kept_sigsqs_ = std::move(result.kept_sigsqs);
-    m.sigsq_record_ = std::move(result.sigsqs);
-  }
-  m.num_iterations_ = problem.spec.num_iterations();
-  m.mh_record_ = std::move(result.mh_record);
-  return BartModel(shared);
+  return ModelAssembly::make(problem, options, std::move(result));
 }
+
+std::vector<BartModel> BartModel::replicates(const Table& data, const double* y, const FitOptions& options, int num_models, int num_threads,
+                                             const ShareDone& progress) {
+  require(num_models >= 1, "there must be at least one model");
+  const Problem problem(data, y, options, num_threads);
+  std::vector<ModelResult> results = bart::replicates(problem.spec, problem.data, num_models, num_threads, builds_done(progress, num_models));
+  std::vector<BartModel> out;
+  out.reserve(results.size());
+  for (ModelResult& r : results) {
+    out.push_back(ModelAssembly::make(problem, options, std::move(r)));
+  }
+  return out;
+}
+
 
 std::vector<unsigned char> BartModel::serialize(int version) const {
   require(version == 1 || version == 2, "the model file has versions 1 and 2 for this kind of model");
@@ -251,6 +272,22 @@ const std::vector<double>& BartModel::sigsqs() const { return data_->kept_sigsqs
 void BartModel::predict(const Table& data, int num_threads, double* mean) const {
   const std::vector<double> x = data_->encode(data);
   bart::predict(data_->view(), data_->scale_, x.data(), data.num_rows, num_threads, nullptr, mean);
+}
+
+void BartModel::average_prediction(const std::vector<const BartModel*>& models, const Table& data, int num_threads, double* mean) {
+  require(!models.empty() && mean != nullptr, "there are no models, or nowhere to put the result");
+  std::vector<ForestView> views;
+  std::vector<ResponseScale> scales;
+  for (const BartModel* m : models) {
+    require(m != nullptr, "a model is missing");
+    require(m->data_->features_ == models[0]->data_->features_ && m->data_->scale_.classification == models[0]->data_->scale_.classification,
+            "the models must be fitted to the same columns, all regressions or all classifications");
+    views.push_back(m->data_->view());
+    scales.push_back(m->data_->scale_);
+  }
+  const std::vector<double> x = models[0]->data_->encode(data);
+  const std::vector<double> r = bart::average_prediction(views, scales, x.data(), data.num_rows, num_threads);
+  std::copy(r.begin(), r.end(), mean);
 }
 
 void BartModel::posterior(const Table& data, int num_threads, double* draws) const {
@@ -447,6 +484,23 @@ SelectedVariables select_variables(const Table& data, const double* y, const Fit
     out.global_se_cutoff.push_back(selection.permuted_mean[j] + selection.global_se_constant * std::max(selection.permuted_se[j], selection.se_floor));
   }
   return out;
+}
+
+std::vector<double> regression_error_values(const double* y, const double* prediction, int n) {
+  require(n > 0 && y != nullptr && prediction != nullptr, "there are no rows");
+  const RegressionErrors e = regression_errors(y, prediction, n);
+  return {e.l1, e.l2, e.rmse, e.pseudo_rsq};
+}
+
+std::vector<double> classification_error_values(const double* y, const double* prob, int n, double prob_rule, int* counts) {
+  require(n > 0 && y != nullptr && prob != nullptr && counts != nullptr, "there are no rows, or nowhere to put the counts");
+  const ClassificationErrors e = classification_errors(y, prob, n, prob_rule);
+  for (int a = 0; a < 2; a++) {
+    for (int b = 0; b < 2; b++) {
+      counts[2 * a + b] = e.counts[a][b];
+    }
+  }
+  return {e.misclassified, e.brier, e.log_loss};
 }
 
 }  // namespace bart

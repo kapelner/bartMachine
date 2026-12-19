@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `bartmachine.fitArray(X, y, numModels, ...)`: R's `bartMachineArr(bartMachine(X, y, ...), R = numModels)`, the fit and the engine's
+  replicates, bit for bit; with `averagePrediction` R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
+- `bartmachine.averagePrediction(models, X)`: the average of the predictions of several models, by the engine (R's `predict()` of a
+  `bartMachineArr`).
+- `bartmachine.regressionErrors` and `bartmachine.classificationErrors`: the errors of predictions as R computes them (L1, L2, RMSE, pseudo
+  R^2; the counts, misclassification, Brier score and log loss, with a probability rule), by the engine, so they have R's bits. The vignette and
+  the guide use them.
+- The averages that R also shows are the engine's (`bart_reduce`), so they have R's bits: `Mean` of `bartmachine.varImportance`. The
+  vignette's average of the sigma^2 draws and its partial-dependence prices use it too (`bartmachine.internal.reduce`).
 - The groups of the interaction constraints of the models built on the fits may name the columns that a model adds (`treatment`,
   `propensity_score`, `time`, `num_previous`, `time_since`), as R's do, or number them after the covariates.
 

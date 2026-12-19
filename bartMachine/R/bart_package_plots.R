@@ -117,7 +117,7 @@ plot_tree_depths = function(bart_machine){
 	row_maxs = matrixStats::rowMaxs(tree_depths_after_burn_in)
 	summary_df = data.frame(
 		iter = iter,
-		mean = rowMeans(tree_depths_after_burn_in),
+		mean = engine_row_means(tree_depths_after_burn_in),
 		min = row_mins,
 		max = row_maxs
 	)
@@ -208,7 +208,7 @@ plot_tree_num_nodes = function(bart_machine){
 	row_maxs = matrixStats::rowMaxs(tree_num_nodes_and_leaves_after_burn_in)
 	summary_df = data.frame(
 		iter = iter,
-		mean = rowMeans(tree_num_nodes_and_leaves_after_burn_in),
+		mean = engine_row_means(tree_num_nodes_and_leaves_after_burn_in),
 		min = row_mins,
 		max = row_maxs
 	)
@@ -260,13 +260,13 @@ plot_mh_acceptance_reject = function(bart_machine){
 	
 	mh_acceptance_reject = get_mh_acceptance_reject(bart_machine)
 	a_r_before_burn_in = mh_acceptance_reject[["a_r_before_burn_in"]]
-	a_r_before_burn_in_avg_over_trees = rowSums(a_r_before_burn_in) / bart_machine$num_trees
+	a_r_before_burn_in_avg_over_trees = rowSums(a_r_before_burn_in) / bart_machine$num_trees #same bits: counts of accepted steps (0 / 1), exact
 	
 	num_chains = bart_machine_get_num_chains(bart_machine)
 	a_r_after_burn_in_avgs_over_trees = list()
 	for (c in 1 : num_chains){
 		a_r_after_burn_in = mh_acceptance_reject[["a_r_after_burn_in"]][[c]]
-		a_r_after_burn_in_avgs_over_trees[[c]] = rowSums(a_r_after_burn_in) / bart_machine$num_trees		
+		a_r_after_burn_in_avgs_over_trees[[c]] = rowSums(a_r_after_burn_in) / bart_machine$num_trees #same bits: counts of accepted steps (0 / 1), exact
 	}	
 	
 	num_after_burn_in_per_core = length(a_r_after_burn_in_avgs_over_trees[[1]])
@@ -454,7 +454,7 @@ plot_y_vs_yhat = function(bart_machine, new_data = NULL, new_y = NULL, credible_
 		ci_a = credible_intervals[, 1]
 		ci_b = credible_intervals[, 2]
 		y_in_ppi = new_y >= ci_a & new_y <= ci_b
-		prop_ys_in_ppi = sum(y_in_ppi) / length(y_in_ppi)
+		prop_ys_in_ppi = sum(y_in_ppi) / length(y_in_ppi) #same bits: a count of logicals (an integer) divided once
 		
 		plot_title = paste(
 			ifelse(in_sample, "In-Sample", "Out-of-Sample"),
@@ -504,7 +504,7 @@ plot_y_vs_yhat = function(bart_machine, new_data = NULL, new_y = NULL, credible_
 		ci_a = prediction_intervals[, 1]
 		ci_b = prediction_intervals[, 2]
 		y_in_ppi = new_y >= ci_a & new_y <= ci_b
-		prop_ys_in_ppi = sum(y_in_ppi) / length(y_in_ppi)
+		prop_ys_in_ppi = sum(y_in_ppi) / length(y_in_ppi) #same bits: a count of logicals (an integer) divided once
 		
 		plot_title = paste(
 			ifelse(in_sample, "In-Sample", "Out-of-Sample"),
@@ -661,7 +661,7 @@ get_sigsqs = function(bart_machine, after_burn_in = TRUE, plot_hist = FALSE, con
 	  plot_title = paste("Histogram of ", ifelse(plot_sigma ==T, "Sigmas", "Sigma^2s"),  " After Burn-in", sep = "")
 	  plot_xlab = paste(
 	  	"Avg = ",
-	  	round(mean(var_est_to_plot, na.rm = TRUE), 2),
+	  	round(engine_mean(var_est_to_plot, na_rm = TRUE), 2),
 	  	", ",
 	  	100 * conf_level,
 	  	"% Credible Interval = [",
@@ -673,7 +673,7 @@ get_sigsqs = function(bart_machine, after_burn_in = TRUE, plot_hist = FALSE, con
 	  )
 	  p = ggplot2::ggplot(plot_df, ggplot2::aes(x = var_est)) +
 	  	ggplot2::geom_histogram(bins = 100, fill = "gray70", color = "white") +
-	  	ggplot2::geom_vline(xintercept = mean(var_est_to_plot, na.rm = TRUE), color = "blue") +
+	  	ggplot2::geom_vline(xintercept = engine_mean(var_est_to_plot, na_rm = TRUE), color = "blue") +
 	  	ggplot2::geom_vline(xintercept = c(ppi_a, ppi_b), color = "red") +
 	  	ggplot2::labs(title = plot_title, x = plot_xlab, y = "Count")
 	  if (verbose){
@@ -707,7 +707,7 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 	
 	#first look at sigsqs: the average and interval are of the draws that go with the kept trees
 	sigsqs_after_burnin = get_sigsqs_after_burn_in(bart_machine)
-	avg_sigsqs_after_burn_in = mean(sigsqs_after_burnin, na.rm = TRUE)
+	avg_sigsqs_after_burn_in = engine_mean(sigsqs_after_burnin, na_rm = TRUE)
 
 	ppi_sigsqs = quantile(sigsqs_after_burnin, c(.025, .975))
 	plot_df = data.frame(
@@ -836,7 +836,7 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 		cat("\n")
 	}
 	
-	avg_var_props = colMeans(var_props)
+	avg_var_props = engine_col_means(var_props)
 	names(avg_var_props) = bart_machine$training_data_features_with_missing_features
 	sd_var_props = matrixStats::colSds(var_props)
 	names(sd_var_props) = bart_machine$training_data_features_with_missing_features
@@ -1312,7 +1312,7 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 			if (prop_data < 1) seed_or_from_r(bart_machine$seed) else 0L, #only sampling rows needs random numbers
 			as.integer(bart_machine_num_cores()))
 	
-	bart_avg_predictions_by_quantile = rowMeans(bart_avg_predictions_by_quantile_by_gibbs)
+	bart_avg_predictions_by_quantile = engine_row_means(bart_avg_predictions_by_quantile_by_gibbs)
 	bart_avg_predictions_lower = as.numeric(matrixStats::rowQuantiles(
 		bart_avg_predictions_by_quantile_by_gibbs,
 		probs = lower_ci
@@ -1428,7 +1428,7 @@ rmse_by_num_trees = function(bart_machine, ..., num_trees = c(5, seq(10, 50, 10)
 		cat("\n")
 	}
 	
-	rmse_means = colMeans(rmses, na.rm = TRUE)
+	rmse_means = engine_col_means(rmses, na_rm = TRUE)
 
 	if (plot){ ##plotting
 		if (num_replicates > 1){

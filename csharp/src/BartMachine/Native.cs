@@ -100,6 +100,31 @@ internal static unsafe partial class Native
 
     [LibraryImport(Library)] internal static partial byte* bart_last_error();
     [LibraryImport(Library)] internal static partial byte* bart_version();
+    [LibraryImport(Library)] internal static partial int bart_regression_errors(double* y, double* prediction, int n, double* result);
+    [LibraryImport(Library)] internal static partial int bart_classification_errors(double* y, double* prob, int n, double probRule, int* counts, double* result);
+    [LibraryImport(Library)] internal static partial int bart_replicates(TableHandle data, double* y, Options* options, int numModels, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* models);
+    [LibraryImport(Library)] internal static partial int bart_average_prediction(nint* models, int numModels, TableHandle data, int numThreads, double* result);
+    [LibraryImport(Library)] internal static partial int bart_reduce(double* x, int n, int m, int ofRows, int mean, int skipNan, double* result);
+
+    /// <summary>
+    /// The sums or means of the rows or columns of an n x m matrix, column by column, as R computes them (the engine's reduce_matrix): plain double sums in
+    /// index order from 0, a mean divided once by its count, and with skipNaN NaN left out of the sum and the count. The same bits on every platform; every
+    /// sum or mean that R also shows goes through it.
+    /// </summary>
+    internal static double[] Reduce(double[] x, int n, int m, bool ofRows, bool mean, bool skipNaN)
+    {
+        if ((long)n * m != x.Length)
+        {
+            throw new ArgumentException($"the matrix has {x.Length} numbers, not {n} x {m}");
+        }
+        double[] result = new double[Math.Max(1, ofRows ? n : m)];
+        double[] input = x.Length == 0 ? [0] : x;
+        fixed (double* from = input, to = result)
+        {
+            Check(bart_reduce(from, n, m, ofRows ? 1 : 0, mean ? 1 : 0, skipNaN ? 1 : 0, to));
+        }
+        return result[..(ofRows ? n : m)];
+    }
     [LibraryImport(Library)] internal static partial nint bart_table_new(int numRows);
     [LibraryImport(Library)] internal static partial void bart_table_free(nint table);
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)] internal static partial int bart_table_add_numbers(TableHandle table, string name, double* numbers);

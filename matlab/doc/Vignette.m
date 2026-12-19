@@ -233,7 +233,7 @@ disp(bart_machine)
 % residuals. The toolbox has no Shapiro-Wilk test, but the QQ plot of |plotErrorAssumptions| has its $p$ value in its title, to three decimals
 % (R prints five); the $t$-test of zero mean is computed with |betainc|.
 
-summarizeRegression(bart_machine, X, y, 590);
+summarizeRegression(bart_machine, X, y, 599);
 
 %%
 % The model has 41 features, as in R: the numeric columns and one indicator per level of each factor. The split $\hat{R}$ above 1.01 says that
@@ -248,8 +248,8 @@ cv = bartmachine.crossValidate(X, y, struct(), 'NumFolds', 10, 'Seed', 1, 'NumCh
 oos = errorsOf(y, cv.Predictions(:, 1));
 fprintf('%.6f ', cv.Predictions(1:7, 1)); fprintf('...\n');
 fprintf('L1_err %.7g, L2_err %.7g, rmse %.7g, PseudoRsq %.7g\n', oos.L1_err, oos.L2_err, oos.rmse, oos.PseudoRsq);
-check(642, 'y_hat', cv.Predictions(:, 1)); check(642, 'L1_err', oos.L1_err); check(642, 'L2_err', oos.L2_err);
-check(642, 'rmse', oos.rmse); check(642, 'PseudoRsq', oos.PseudoRsq);
+check(651, 'y_hat', cv.Predictions(:, 1)); check(651, 'L1_err', oos.L1_err); check(651, 'L2_err', oos.L2_err);
+check(651, 'rmse', oos.rmse); check(651, 'PseudoRsq', oos.PseudoRsq);
 
 %%
 % The pseudo-$R^2$ is lower out of sample than in sample, so the model overfits slightly (the training sets of cross-validation are also 10%
@@ -274,7 +274,7 @@ bartmachine.plot(rmses);
 
 [bart_machine_cv, best, cvStats] = cvModel(X, y);
 fprintf('the winner: k = %g, nu = %g, q = %g, m = %d\n', best.K, best.Nu, best.Q, best.NumTrees);
-check(727, 'k', best.K); check(727, 'nu', best.Nu); check(727, 'q', best.Q); check(727, 'num_trees', best.NumTrees);
+check(737, 'k', best.K); check(737, 'nu', best.Nu); check(737, 'q', best.Q); check(737, 'num_trees', best.NumTrees);
 
 %%
 % The cross-validated model has more trees. Its in-sample errors are lower than those of the default model, and its out-of-sample errors are
@@ -283,7 +283,7 @@ check(727, 'k', best.K); check(727, 'nu', best.Nu); check(727, 'q', best.Q); che
 cv = bartmachine.crossValidate(X, y, struct(), 'NumFolds', 10, 'Seed', 1, 'NumChains', 1, 'K', 2, 'Nu', 3, 'Q', 0.99, 'NumTrees', 200);
 oos = errorsOf(y, cv.Predictions(:, 1));
 fprintf('L1_err %.7g, L2_err %.7g, rmse %.7g, PseudoRsq %.7g\n', oos.L1_err, oos.L2_err, oos.rmse, oos.PseudoRsq);
-check(751, 'L1_err', oos.L1_err); check(751, 'L2_err', oos.L2_err); check(751, 'rmse', oos.rmse); check(751, 'PseudoRsq', oos.PseudoRsq);
+check(761, 'L1_err', oos.L1_err); check(761, 'L2_err', oos.L2_err); check(761, 'rmse', oos.rmse); check(761, 'PseudoRsq', oos.PseudoRsq);
 
 %%
 % The hyperparameter $\alpha$ of the tree prior can be cross-validated too. Here we add the value 0.5, which favors smaller trees; the lowest
@@ -292,7 +292,7 @@ check(751, 'L1_err', oos.L1_err); check(751, 'L2_err', oos.L2_err); check(751, '
 [~, ~, cvStatsAlpha] = cvModel(X, y, [0.5 0.95]);
 minima = [min(cvStatsAlpha(cvStatsAlpha(:, 5) == 0.5, 6)), min(cvStatsAlpha(cvStatsAlpha(:, 5) == 0.95, 6))];
 fprintf('alpha 0.5: %.7f   alpha 0.95: %.7f\n', minima);
-check(766, 'min_oos_error', minima);
+check(776, 'min_oos_error', minima);
 
 %%
 % The default wins on these data. Each additional value multiplies the number of models built (here 36 points instead of 18). R's
@@ -303,7 +303,7 @@ check(766, 'min_oos_error', minima);
 
 yHat = predict(bart_machine_cv, rowsOf(X, 1:7));
 fprintf('%.6f ', yHat); fprintf('\n');
-check(817, 'y_hat', yHat);
+check(828, 'y_hat', yHat);
 
 %% Assumption checking
 % The mean-centeredness of the noise is the $t$-test of the summary above. Normality and heteroskedasticity are assessed by a QQ plot and a plot
@@ -325,7 +325,7 @@ plotErrorAssumptions(bart_machine_cv, X, y);
 residuals = olsResiduals(bart_machine, X, y);
 linearity = bartmachine.permutationTest(X, residuals, 'NumPermutations', 100, 'Seed', 1, 'NumChains', 4);
 fprintf('p value: %.8f\n', linearity.PValue);
-check(880, 'pval', linearity.PValue);
+check(891, 'pval', linearity.PValue);
 
 %%
 % None of the 100 models built on permuted residuals predicted them as well as the model of the actual residuals, which gives the smallest $p$
@@ -354,7 +354,7 @@ bart_machine_fr = bartmachine.fit(X_fr, y_fr, 'NumChains', 4, 'DispersedStarts',
 c = convergence(bart_machine_fr);
 fprintf('4 chains of %d post burn-in draws each\nsigsq  R-hat %.3f  ESS bulk %.0f  ESS tail %.0f\n', bart_machine_fr.NumSamples / 4, ...
         c.Rhat, c.EssBulk, c.EssTail);
-check(961, 'sigsq_rhat', c.Rhat); check(961, 'sigsq_ess_bulk', c.EssBulk); check(961, 'sigsq_ess_tail', c.EssTail);
+check(972, 'sigsq_rhat', c.Rhat); check(972, 'sigsq_ess_bulk', c.EssBulk); check(972, 'sigsq_ess_tail', c.EssTail);
 
 %%
 % |convergence| gives the rank-normalized split $\hat{R}$ and the bulk and tail effective sample sizes (ESS) of Vehtari et al. (2021) for the
@@ -372,7 +372,7 @@ plotConvergenceDiagnostics(bart_machine_fr);
 bart_machine_thin = bartmachine.fit(X_fr, y_fr, 'NumChains', 4, 'DispersedStarts', true, 'Thin', 20, 'Seed', 1);
 c = convergence(bart_machine_thin);
 fprintf('sigsq: rhat %.2f, ess_bulk %.2f, ess_tail %.2f\n', c.Rhat, c.EssBulk, c.EssTail);
-check(1075, 'sigsq', [c.Rhat, c.EssBulk, c.EssTail]);
+check(1086, 'sigsq', [c.Rhat, c.EssBulk, c.EssTail]);
 
 %%
 % $\hat{R}$ fell from 1.17 to 1.11 and the effective sample sizes rose, with the same 1,000 draws. The chains still do not agree fully, so
@@ -387,7 +387,7 @@ check(1075, 'sigsq', [c.Rhat, c.EssBulk, c.EssTail]);
 ci = credibleIntervals(bart_machine_cv, rowsOf(X, 100), 'Coverage', 0.95);
 pi_ = predictionIntervals(bart_machine_cv, rowsOf(X, 100), 'Coverage', 0.95);
 fprintf('credible interval   %.2f %.2f\nprediction interval %.2f %.2f\n', ci, pi_);
-check(1125, 'ci', ci); check(1133, 'pi', pi_);
+check(1136, 'ci', ci); check(1144, 'pi', pi_);
 
 %%
 % Both return a matrix with a row per observation and its lower and upper ends. The prediction interval is wider, since it includes the noise.
@@ -403,7 +403,7 @@ ci = credibleIntervals(bart_machine_fr, X_test);
 pred = predictionIntervals(bart_machine_fr, X_test);
 coverage = [mean(ci(:, 1) <= f_test & f_test <= ci(:, 2)), mean(pred(:, 1) <= y_test & y_test <= pred(:, 2))];
 fprintf('credible intervals that contain f(x): %.4f\nprediction intervals that contain y: %.4f\n', coverage);
-check(1171, 'coverage', coverage(1)); check(1178, 'coverage', coverage(2));
+check(1182, 'coverage', coverage(1)); check(1189, 'coverage', coverage(2));
 
 %%
 
@@ -439,7 +439,7 @@ vi = bartmachine.varImportance(X, y, 'CountTrees', true, 'NumReplicates', 5, mod
 for i = 1:5
     fprintf('%-12s %.3f\n', vi.Features{order(i)}, shares(i));
 end
-check(1301, 'props', shares(1:5)); check(1301, 'names', vi.Features(order(1:5)));
+check(1312, 'props', shares(1:5)); check(1312, 'names', vi.Features(order(1:5)));
 
 %%
 % The counts per posterior draw are |splitCounts| of a model.
@@ -467,7 +467,7 @@ for i = 1:4
     pvals(i) = tests{i}.PValue;
     fprintf('%-22s p = %.3f\n', names{i}, pvals(i));
 end
-check(1404, 'pvals', pvals);
+check(1415, 'pvals', pvals);
 
 %%
 
@@ -492,12 +492,13 @@ end
 levels = [0.05 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 0.95];
 plotPartialDependence(bart_machine_cv, X, 'horsepower', unique(quantile7(X.horsepower, levels)));
 plotPartialDependence(bart_machine_cv, X, 'stroke', unique(quantile7(X.stroke, levels)));
-prices = exp(mean(partialDependence(bart_machine_cv, X, 'horsepower', quantile7(X.horsepower, [0.05 0.95])), 2))';
+% the means over the draws, as R's: by the engine, which adds in R's order
+prices = exp(bartmachine.internal.reduce(partialDependence(bart_machine_cv, X, 'horsepower', quantile7(X.horsepower, [0.05 0.95])), 2, true))';
 fprintf('price at the 5%% and 95%% quantiles of horsepower: %.0f and %.0f\n', round(prices / 10) * 10);
-check(1494, 'prices', prices);
+check(1505, 'prices', prices);
 
 %%
-% Over most of the range of |horsepower|, the price is predicted to rise by about 1,750 dollars (from 9,570 to 11,320, the exponentials of the
+% Over most of the range of |horsepower|, the price is predicted to rise by about 2,180 dollars (from 9,390 to 11,580, the exponentials of the
 % partial dependence at the 5% and 95% quantiles), all else held constant. |stroke| has a very small, nonlinear effect. |partialDependence|
 % returns the average for every posterior draw (values $\times$ draws), for custom plots; R's |prop_data|, a random share of the rows, is a
 % subset of the rows here.
@@ -511,7 +512,7 @@ automobileAll = readCsv(fullfile(DATA, 'automobile.csv'));
 [X, y] = withoutField(automobileAll, 'log_price');
 bart_machine = bartmachine.fit(X, y, 'UseMissingData', true, 'MissingIndicators', true, 'Seed', 1, 'NumChains', 4);
 fprintf('Missing data feature ON: n = %d, p = %d\n', numel(y), numel(bart_machine.Features));
-summarizeRegression(bart_machine, X, y, 1551);
+summarizeRegression(bart_machine, X, y, 1562);
 
 %%
 % (For the least-squares estimate of $\sigma^2$ in the summary, a missing value is replaced by the mean of its column, as the engine does.)
@@ -523,7 +524,7 @@ completeModel = bartmachine.fit(Xc, yc, 'NumSamples', 10, 'NumBurnIn', 10, 'Seed
 completeFeatures = completeModel.Features;
 newFeatures = bart_machine.Features(~ismember(bart_machine.Features, completeFeatures));
 disp(newFeatures)
-check(1581, 'names', newFeatures);
+check(1592, 'names', newFeatures);
 
 %%
 % Missing data are also handled in prediction, and missingness widens the credible intervals. For the rest of this section we use a model
@@ -536,7 +537,7 @@ x_star.curb_weight = NaN;
 x_star.symboling = NaN;
 after = credibleIntervals(bart_machine, x_star);
 fprintf('%.2f %.2f\n', before, after);
-check(1616, 'ci', before); check(1624, 'ci', after);
+check(1627, 'ci', before); check(1635, 'ci', after);
 
 %%
 % To impute missing values instead, do so before calling |fit|.
@@ -549,7 +550,7 @@ check(1616, 'ci', before); check(1624, 'ci', after);
 
 vs = bartmachine.selectVariables(X, y, 'Model', {'UseMissingData', true, 'Seed', 1, 'NumChains', 1});
 rules = {'Local', 'GlobalMax', 'GlobalSe'};
-ruleLines = [1654 1663 1669];
+ruleLines = [1665 1672 1678];
 for r = 1:3
     chosen = vs.(rules{r});
     [~, which] = ismember(chosen, vs.Features);
@@ -581,12 +582,12 @@ p = 5; p0 = 95;
 prior = [10 * ones(1, p), ones(1, p0)];
 [X, y] = withoutField(readCsv(fullfile(DATA, 'friedman_informed_train.csv')), 'y');
 [Xtest, ytest] = withoutField(readCsv(fullfile(DATA, 'friedman_informed_test.csv')), 'y');
-rmseOf = @(model, X, y) sqrt(mean((predict(model, X) - y) .^ 2));
+rmseOf = @(model, X, y) getfield(bartmachine.regressionErrors(y, predict(model, X)), 'rmse');   % by the engine, as R's
 
 bart_machine = bartmachine.fit(X, y, 'Sparse', false, 'Seed', 1, 'NumChains', 4);
 bart_machine_informed = bartmachine.fit(X, y, 'CovPriorVec', prior, 'Sparse', false, 'Seed', 1, 'NumChains', 4);
 fprintf('%.6f\n%.6f\n', rmseOf(bart_machine, Xtest, ytest), rmseOf(bart_machine_informed, Xtest, ytest));
-check(1802, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(1811, 'rmse', rmseOf(bart_machine_informed, Xtest, ytest));
+check(1811, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(1820, 'rmse', rmseOf(bart_machine_informed, Xtest, ytest));
 
 %%
 % A properly informed prior improves the out-of-sample predictions substantially. (Both fits fix the weights with |'Sparse', false|; see below
@@ -596,7 +597,7 @@ check(1802, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(1811, 'rmse', rms
 
 bart_machine_sparse = bartmachine.fit(X, y, 'Sparse', true, 'Seed', 1, 'NumChains', 4);
 fprintf('%.6f\n', rmseOf(bart_machine_sparse, Xtest, ytest));
-check(1829, 'rmse', rmseOf(bart_machine_sparse, Xtest, ytest));
+check(1838, 'rmse', rmseOf(bart_machine_sparse, Xtest, ytest));
 
 %%
 % R also reports the posterior means of the weights (|split_probs| of the fit of the model in R), which single out the five predictors that matter;
@@ -637,7 +638,7 @@ bartmachine.plot(pairs, 'NumPlot', 10);
 [Xtest, ytest] = withoutField(readCsv(fullfile(DATA, 'friedman_interactions_test.csv')), 'y');
 bart_machine_constrained = bartmachine.fit(X, y, 'InteractionConstraints', {{'X1', 'X2'}, {'X3'}, {'X4'}, {'X5'}}, 'Seed', 1, 'NumChains', 4);
 fprintf('%.6f\n%.6f\n', rmseOf(bart_machine, Xtest, ytest), rmseOf(bart_machine_constrained, Xtest, ytest));
-check(1951, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(1962, 'rmse', rmseOf(bart_machine_constrained, Xtest, ytest));
+check(1960, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(1971, 'rmse', rmseOf(bart_machine_constrained, Xtest, ytest));
 
 %%
 % The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the out-of-sample
@@ -653,7 +654,7 @@ check(1951, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(1962, 'rmse', rms
 bart_machine_default = bartmachine.fit(Xh, yh, 'Seed', 2, 'NumChains', 4);
 bart_machine_grid = bartmachine.fit(Xh, yh, 'NumCuts', 100, 'Seed', 2, 'NumChains', 4);
 fprintf('%.5f\n%.5f\n', rmseOf(bart_machine_default, Xh_test, yh_test), rmseOf(bart_machine_grid, Xh_test, yh_test));
-check(1988, 'rmse', rmseOf(bart_machine_default, Xh_test, yh_test)); check(2004, 'rmse', rmseOf(bart_machine_grid, Xh_test, yh_test));
+check(1997, 'rmse', rmseOf(bart_machine_default, Xh_test, yh_test)); check(2013, 'rmse', rmseOf(bart_machine_grid, Xh_test, yh_test));
 
 %%
 % The RMSE here is dominated by a few extreme observations; for predictors without heavy tails the grid is neutral or slightly worse, so it is
@@ -666,10 +667,22 @@ check(1988, 'rmse', rmseOf(bart_machine_default, Xh_test, yh_test)); check(2004,
 % Forests").
 
 %% Averaging several models
-% R's |bartMachineArr| builds several models with the settings of a model and averages their predictions, which averages over modes of the
-% posterior (several chains do this within one model). The toolbox does not have it: the seeds of R's replicate models are derived inside the
-% engine, so models fitted here with other seeds would not give R's numbers. Several chains (|'NumChains'|) are the way to average over modes
-% within one model.
+% The Gibbs sampler can spend a long time near one mode of the posterior of the sum of trees, so models built on the same data can differ
+% somewhat. Averaging the predictions of several models is a simple way to average over such modes (several chains do this within one model).
+% R's |bartMachineArr| builds |R| models (10 by default) with the settings of a given model; |bartmachine.fitArray| builds the same models from
+% the data and the options, the first being the model of |bartmachine.fit|, and |bartmachine.averagePrediction| averages their predictions as
+% R's |predict_bartMachineArr|. On the Friedman data with 10 covariates and the 1,000 test observations of "Interaction constraints":
+
+[Xarr, yarr] = withoutField(readCsv(fullfile(DATA, 'friedman_interactions_train.csv')), 'y');
+[Xarr_test, yarr_test] = withoutField(readCsv(fullfile(DATA, 'friedman_interactions_test.csv')), 'y');
+bart_machine_arr = bartmachine.fitArray(Xarr, yarr, 10, 'Seed', 1, 'NumChains', 4);   % R's bartMachineArr(bart_machine, R = 10)
+y_hat_arr = bartmachine.averagePrediction(bart_machine_arr, Xarr_test);
+rmseArr = sqrt(mean((y_hat_arr - yarr_test) .^ 2));
+fprintf('%.6f\n', rmseArr);
+check(2285, 'rmse', rmseArr);
+
+%%
+% The RMSE is lower than that of the single model (above), at ten times the cost.
 
 %% Saving models, and reading them in every language
 % A model is saved in the engine's own file format, which every language of bartMachine reads: R with |bart_machine_load| (and writes with
@@ -678,19 +691,19 @@ check(1988, 'rmse', rmseOf(bart_machine_default, Xh_test, yh_test)); check(2004,
 % "Backwards compatibility" sections (R's |saveRDS| and its own export format concern R alone). In MATLAB a model can also be stored in a
 % MAT-file with the built-in |save|, which keeps the labels of the classes.
 
-bart_machine = bartmachine.fit(X, y, 'Seed', 1, 'NumChains', 4);
+bart_machine = bartmachine.fit(X, y, 'Seed', 1, 'NumChains', 4);   % R's bartMachine(X, y, seed = 1), on the Friedman data above
 modelFile = [tempname() '.bart'];
-save(bart_machine, modelFile);
-delete(bart_machine);
-bart_machine = bartmachine.load(modelFile);
-yHat = predict(bart_machine, rowsOf(X, 1:4));
-fprintf('%.6f ', yHat); fprintf('\n');
-delete(modelFile);
+save(bart_machine, modelFile);                                     % R's bart_machine_save(bart_machine, "bart_demo.bart")
+loaded = bartmachine.load(modelFile);                              % R's bart_machine_load, in this or any other language
+yHat = predict(loaded, rowsOf(X, 1:4));
+fileInfo = dir(modelFile);
+sameBits = isequal(yHat, predict(bart_machine, rowsOf(X, 1:4)));
+fprintf('%.6f ', yHat); fprintf('\n%.5f %d\n', fileInfo.bytes / 1e6, sameBits);
+check(2319, 'y_hat', yHat'); check(2396, 'size', fileInfo.bytes / 1e6); check(2396, 'same', double(sameBits));
 
 %%
-% The training data are the Friedman data above ($n = 500$, $p = 10$). R's example fits the data of its subsection on Bayesian causal forests,
-% which R draws with its random numbers and this vignette leaves out, so its four predictions are not repeated here. The file has the trees, the $\sigma^2$ draws and how new data are made
-% into the model's features; it has neither the training data nor the labels of the classes of a classification (give them to
+% The training data are the Friedman data above ($n = 500$, $p = 10$); the file is that of R, byte for byte, and its size is R's. The file has
+% the trees, the $\sigma^2$ draws and how new data are made into the model's features; it has neither the training data nor the labels of the classes of a classification (give them to
 % |bartmachine.load|). A loaded model predicts and gives intervals, but functions that need the training data, and the plots of the sampler's
 % record, need the model to be fitted again.
 
@@ -703,7 +716,7 @@ bm4 = bartmachine.fit(X, y, 'NumChains', 4, 'Seed', 1, 'NumThreads', 4);
 bm1 = bartmachine.fit(X, y, 'NumChains', 4, 'Seed', 1, 'NumThreads', 1);
 same = isequal(predict(bm4, X), predict(bm1, X));
 disp(same)
-check(2396, 'same', same);
+check(2480, 'same', same);
 
 %%
 % Without a seed, models get a random seed and differ from run to run. A model with a given seed is the same on every platform and in every
@@ -727,19 +740,19 @@ fprintf('%d No, %d Yes\n', sum(strcmp(y, 'No')), sum(strcmp(y, 'Yes')));
 
 [bart_machine_cv, best, cvStats] = cvModelClassification(X, y, 'No');
 fprintf('the winner: k = %g, m = %d\n', best.K, best.NumTrees);
-check(2449, 'k', best.K); check(2449, 'num_trees', best.NumTrees);
+check(2533, 'k', best.K); check(2533, 'num_trees', best.NumTrees);
 
 %%
 % |summarizeClassification| shows what R's |print| shows: the split $\hat{R}$, for classification of the number of leaves, and the confusion
 % matrix in sample.
 
-summarizeClassification(bart_machine_cv, X, y, 2460);
+summarizeClassification(bart_machine_cv, X, y, 2544);
 
 %%
 % The out-of-fold Brier score of each point of the grid ($k$, $m$, Brier score), best first:
 
 fprintf('k = %.1f, m = %3d: %.4f\n', cvStats');
-check(2486, 'table', reshape(cvStats', 1, []));
+check(2571, 'table', reshape(cvStats', 1, []));
 
 %%
 % A numeric response is a regression unless |'Classification', true| is given; cellstr, string,
@@ -750,7 +763,7 @@ check(2486, 'table', reshape(cvStats', 1, []));
 % builds a new model with its default settings for it (|bartMachine(X, y, prob_rule_class = 0.7, seed = 1)|), and so do we:
 
 bart_machine_07 = bartmachine.fit(X, y, 'PositiveClass', 'No', 'Seed', 1, 'NumChains', 4);
-summarizeClassification(bart_machine_07, X, y, 2527, 0.7);
+summarizeClassification(bart_machine_07, X, y, 2609, 0.7);
 
 %%
 % This lowers the error for the "Yes" class, at the expense of the "No" class; the threshold can be cross-validated for the objective at
@@ -758,15 +771,12 @@ summarizeClassification(bart_machine_07, X, y, 2527, 0.7);
 
 cv = bartmachine.crossValidate(X, y, struct(), 'NumFolds', 10, 'Seed', 1, 'NumChains', 4, 'PositiveClass', 'No');
 pNo = cv.Predictions(:, 1);
-labels = repmat({'Yes'}, numel(y), 1);
-labels(pNo > 0.5) = {'No'};
-confusion = confusionTable(y, labels, {'No', 'Yes'});
-isNo = double(strcmp(y, 'No'));
-clipped = min(max(pNo, 1e-15), 1 - 1e-15);
-brier = mean((pNo - isNo) .^ 2);
-logLoss = -mean(isNo .* log(clipped) + (1 - isNo) .* log(1 - clipped));
+oos = bartmachine.classificationErrors(strcmp(y, 'No'), pNo);   % the counts, Brier score and log loss, by the engine as R's
+confusion = confusionTable(oos.counts, {'No', 'Yes'});
+brier = oos.brier_score;
+logLoss = oos.log_loss;
 fprintf('\nbrier_score %.7f, log_loss %.7f\n', brier, logLoss);
-check(2556, 'table', reshape(confusion', 1, [])); check(2566, 'brier_score', brier); check(2566, 'log_loss', logLoss);
+check(2639, 'table', reshape(confusion', 1, [])); check(2649, 'brier_score', brier); check(2649, 'log_loss', logLoss);
 
 %%
 % Both probabilities (of the target "No") and labels can be predicted:
@@ -775,7 +785,7 @@ prob = predict(bart_machine_cv, rowsOf(X, 1:2));
 labels = predictClass(bart_machine_cv, rowsOf(X, 1:2));
 fprintf('%.3f %.3f\n', prob);
 fprintf('%s %s\n', labels{:});
-check(2587, 'prob', prob); check(2593, 'labels', labels);
+check(2670, 'prob', prob); check(2676, 'labels', labels);
 
 %%
 % In the covariate tests of "Variable effects", the statistic is now the share misclassified, and the $p$ value is the share of the samples, the
@@ -784,7 +794,7 @@ check(2587, 'prob', prob); check(2593, 'labels', labels);
 ageTest = bartmachine.permutationTest(X, y, 'Columns', 'age', 'PositiveClass', 'No', 'K', best.K, 'NumTrees', best.NumTrees, 'Seed', 1, ...
     'NumChains', 4);
 fprintf('p = %.3f\n', ageTest.PValue);
-check(2615, 'pval', ageTest.PValue);
+check(2698, 'pval', ageTest.PValue);
 bartmachine.plot(ageTest);
 
 %%
@@ -799,7 +809,7 @@ plotPartialDependence(bart_machine_cv, X, 'glu', unique(quantile7(X.glu, levels)
 
 ci = credibleIntervals(bart_machine_cv, rowsOf(X, 1:2));
 fprintf('%.3f %.3f\n', ci');
-check(2663, 'ci', ci');
+check(2746, 'ci', ci');
 
 %%
 % |posterior| returns the draws of the probabilities.
@@ -838,7 +848,7 @@ fprintf('overlap rule "sd" flags %d units\n', s.num_flagged);
 estimates = [s.estimates, s.num_averaged(:)];   % ATE, ATT, ATC: estimate, sd, lower, upper, n
 names = {'ATE', 'ATT', 'ATC'};
 for i = 1:3, fprintf('%s %8.3f %8.4f %8.3f %8.3f %4d\n', names{i}, estimates(i, :)); end
-check(2792, 'estimates', reshape(estimates', 1, [])); check(2792, 'treated', s.num_treated); check(2792, 'flagged', s.num_flagged);
+check(2927, 'estimates', reshape(estimates', 1, [])); check(2927, 'treated', s.num_treated); check(2927, 'flagged', s.num_flagged);
 
 %%
 % |fitResults(causal)| holds the posterior mean, standard deviation and credible interval of every unit's effect (|cate_mean|, ...) and their draws
@@ -849,7 +859,7 @@ check(2792, 'estimates', reshape(estimates', 1, [])); check(2792, 'treated', s.n
 
 fprintf('%-4s %10s %10s %10s %10s %4s\n', 'term', 'estimate', 'std.error', 'conf.low', 'conf.high', 'n');
 for i = 1:3, fprintf('%-4s %10.7g %10.7g %10.7g %10.7g %4d\n', names{i}, estimates(i, :)); end
-check(2825, 'tidy', reshape(estimates', 1, []));
+check(2960, 'tidy', reshape(estimates', 1, []));
 
 %% Survival times
 % |bartmachine.fitSurvival| fits survival times in discrete time (Sparapani et al. 2016). The distinct times, or |'NumTimePoints'| quantiles of
@@ -867,19 +877,19 @@ surv = bartmachine.fitSurvival(lungX, lung.time(keep), double(lung.status(keep) 
 curves = predict(surv, struct('age', [62; 62], 'sex', [1; 2], 'ph_ecog', [1; 1]), 'Horizon', 365);
 fprintf('%7g', curves.times(1:6)); fprintf('\n');
 fprintf('%7.3f%7.3f%7.3f%7.3f%7.3f%7.3f\n', curves.survival_mean(1:6, :));
-check(2850, 'times', curves.times(1:6)); check(2850, 'survival', reshape(curves.survival_mean(1:6, :), 1, []));
+check(3008, 'times', curves.times(1:6)); check(3008, 'survival', reshape(curves.survival_mean(1:6, :), 1, []));
 
 %%
 
 medianSurvival = [curves.median_estimate, curves.median_lower, curves.median_upper];
 disp(medianSurvival)
-check(2865, 'median', reshape(medianSurvival', 1, []));
+check(3023, 'median', reshape(medianSurvival', 1, []));
 
 %%
 
 rmst = [curves.rmst_mean, curves.rmst_sd, curves.rmst_lower, curves.rmst_upper];
 disp(round(10 * rmst) / 10)
-check(2873, 'rmst', reshape(rmst', 1, []));
+check(3031, 'rmst', reshape(rmst', 1, []));
 
 %%
 % The rows are the posterior survival curves of a man and a woman of 62, their median survival times in days with 95% credible intervals, and
@@ -892,7 +902,7 @@ men = lungX; men.sex(:) = 1;
 hr = hazardRatio(surv, women, men);
 average = [hr.mean(end), hr.median(end), hr.lower(end), hr.upper(end)];
 disp(average)
-check(2892, 'average', average);
+check(3050, 'average', average);
 
 %% Competing risks and recurrent events
 % |bartmachine.fitCompetingRisks| takes an event code 0 for a censored time and $1, \dots, C$ for the type of event (Sparapani et al. 2020).
@@ -911,7 +921,7 @@ event1 = pred.incidence_mean(at, 1:2)';   % rows of the new data x grid times
 event2 = pred.incidence_mean(at, 3:4)';
 fprintf('event_1\n'); disp(round(1000 * event1) / 1000)
 fprintf('event_2\n'); disp(round(1000 * event2) / 1000)
-check(2914, 'times', pred.times(at)); check(2914, 'event_1', reshape(event1', 1, [])); check(2914, 'event_2', reshape(event2', 1, []));
+check(3072, 'times', pred.times(at)); check(3072, 'event_1', reshape(event1', 1, [])); check(3072, 'event_2', reshape(event2', 1, []));
 
 %%
 % |bartmachine.fitRecurrent| fits recurrent events (Sparapani et al. 2020). Each subject has a list of event times and an end of follow-up; its
@@ -928,7 +938,7 @@ observed = cellfun(@numel, eventTimes);
 recurrentTable = [subjects.x(1:3), subjects.end_time(1:3), observed(1:3), expected.expected_mean(1:3), expected.expected_sd(1:3), ...
     expected.expected_lower(1:3), expected.expected_upper(1:3)];
 disp(round(1000 * recurrentTable) / 1000)
-check(2951, 'table', reshape(recurrentTable', 1, []));
+check(3109, 'table', reshape(recurrentTable', 1, []));
 
 %% Responses with many zeros
 % A response that is zero for many rows and positive otherwise, such as an amount spent or an area burnt, fits a single BART model badly: its
@@ -944,7 +954,7 @@ h = predict(hurdle, struct('x1', [0.1; 0.9], 'x2', [0.5; 0.5]));
 hurdleTable = [h.mean, h.lower, h.upper, h.pi_lower, h.pi_upper, h.prob_zero, h.positive_mean];
 fprintf('y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean\n');
 disp(round(1000 * hurdleTable) / 1000)
-check(2985, 'summary', reshape(hurdleTable', 1, []));
+check(3143, 'summary', reshape(hurdleTable', 1, []));
 fprintf(['y_hat is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for ' ...
          'both rows, which have a zero with probability %.3f and %.3f.\n'], h.prob_zero);
 
@@ -966,18 +976,38 @@ causal = bartmachine.fitCausal(struct('x1', optionsData.x1, 'x2', optionsData.x2
 s = summary(causal);
 estimates = [s.estimates, s.num_averaged(:)];
 disp(estimates)
-check(3028, 'estimates', reshape(estimates', 1, []));
+check(3186, 'estimates', reshape(estimates', 1, []));
 f = fitResults(causal);
 fprintf('%.7g %.7g\n', min(f.cate_mean), max(f.cate_mean));
-check(3046, 'range', [min(f.cate_mean), max(f.cate_mean)]);
+check(3204, 'range', [min(f.cate_mean), max(f.cate_mean)]);
+
+%% Interoperability with other languages
+% Every language of bartMachine reads and writes the model file of |bart_machine_save|, and a loaded model predicts bit for bit as the saved one.
+% R's example saves the model of "Model persistence" and writes its first four rows with |write.csv| (which keeps 15 significant digits) for
+% another language to predict; here the file saved above is loaded and predicts those rows, read back from such a CSV file:
+
+friedmanX = withoutField(readCsv(fullfile(DATA, 'friedman_interactions_train.csv')), 'y');
+csvFile = [tempname() '.csv'];
+names = fieldnames(friedmanX)';
+out = fopen(csvFile, 'w');   % R's write.csv(bart_machine$X[1:4, ], "x_new.csv", row.names = FALSE): 15 significant digits
+fprintf(out, '%s\n', strjoin(names, ','));
+for i = 1:4
+    fprintf(out, '%s\n', strjoin(cellfun(@(n) sprintf('%.15g', friedmanX.(n)(i)), names, 'UniformOutput', false), ','));
+end
+fclose(out);
+demo = bartmachine.load(modelFile);   % the file of bart_machine_save, from R or any other language
+yNew = predict(demo, readCsv(csvFile));
+fprintf('%.6f ', yNew); fprintf('\n');
+check(3373, 'y_hat', yNew');
+delete(csvFile); delete(modelFile);
 
 %% Discussion
 % |bartmachine| gives MATLAB and Octave the engine of the R package: the same models, bit for bit, for the same data, options and seed, and model
 % files that every language reads. What R's package does in R itself (the summaries of a model, the searches of |bartMachineCV|, |k_fold_cv|'s
 % error statistics, the linearity test) takes a few lines on the out-of-fold predictions and permutation tests that the engine computes, as shown
 % above. Not in the toolbox: a Shapiro-Wilk test of its own (its $p$ value is in the title of the QQ plot, to three decimals), R's convergence
-% diagnostics beyond $\sigma^2$ (or the number of leaves), the cross-validated choice among the variable selection rules, the replicate models of
-% |bartMachineArr|, the posterior split probabilities of the sparse prior, the hyperparameter searches other than a grid, and the additions to the
+% diagnostics beyond $\sigma^2$ (or the number of leaves), the cross-validated choice among the variable selection rules,
+% the posterior split probabilities of the sparse prior, the hyperparameter searches other than a grid, and the additions to the
 % sampler of version 2.3.0 (a linear part and random intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian causal forests),
 % which join once the bindings wrap them. R's vignette also compares bartMachine with other
 % BART packages in a calibration study (see R's vignette).

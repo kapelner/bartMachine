@@ -25,6 +25,17 @@
       progress function; `bart_multiclass_covariances()` for methods without covariances (refused); `scripts/vignette/run_examples.R` ran the
       examples in its own environment, so the vignette's `b` and `time` overwrote its loop variable (88 empty blocks, the "incompatible
       dimensions" error of the random-intercepts example); the vignette's sampler examples overwrote the automobile `X`, `y` of the save demo.
+- [x] **R's engine-side numbers in every binding, bit for bit.** The C interface gained what R computes in the engine and the bindings had
+      computed in their own language: `bart_reduce()` (the engine's `reduce_matrix`: R's means of variable importance, partial dependence,
+      `rmse_by_num_trees`, the sigma^2 draws and the tree shapes), `bart_regression_errors()` and `bart_classification_errors()` (R's
+      `bart_errors_cpp`: L1, L2, rmse, pseudo-R^2; counts, misclassification, Brier, log loss, in sample and in `k_fold_cv`),
+      `bart_average_prediction()` and `bart_replicates()` (R's `bartMachineArr` and `predict_bartMachineArr`). All 13 packages use them in
+      place of their own sums (numpy's pairwise mean, Java's compensated `average()`, Julia's pairwise `sum`, ...), each with a test that its
+      result `==` the engine's. Evidence: `bindings/reference/{regression,classification}/array_predictions.csv` (the reference fit and 2
+      replicates, averaged) equal R's `predict_bartMachineArr(bartMachineArr(bm, R = 3), X)` (identical, regression and classification with
+      missing values), and every package reproduces them with 1 and 4 threads; the vignettes' "Averaging Several Models" now gives R's numbers.
+      Still computed in each language, as R computes them outside the engine: the OLS sigma^2 estimate, the importance sd (`matrixStats::colSds`)
+      and the vignette's coverage shares. The C++ plot code's tree-shape means were sums of quotients; now R's sum then divide.
 - [x] **The vignettes of every language have the section "Models built on the fits"** (causal effects, survival on `lung`, downloaded like
       `Pima.te`, competing risks, recurrent events, hurdle, prior weights / constraints / missing values), and every number they print equals
       R's (`bindings/vignette/r_outputs.txt`, from the fixed `run_examples.R`); counts per language in each `TESTED.md`.

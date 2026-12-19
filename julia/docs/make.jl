@@ -30,4 +30,12 @@ makedocs(;
     warnonly = false,
 )
 
-# deploying: see scratchpad/release/julia.md; `deploydocs(repo = "github.com/kapelner/bartMachine.git", dirname = "julia")`
+# Deploying (.github/workflows/julia-docs.yml): into the folder julia/ of the gh-pages branch, beside the R package's site; dev/ from master,
+# stable/ and vX.Y.Z/ from TagBot's tags BartMachine-vX.Y.Z. Outside GitHub Actions, or without the key DOCUMENTER_KEY, it does nothing.
+deploydocs(;
+    repo = "github.com/kapelner/bartMachine.git",
+    dirname = "julia",
+    devbranch = "master",
+    tag_prefix = "BartMachine-",
+    push_preview = false,
+)

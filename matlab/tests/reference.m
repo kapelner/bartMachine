@@ -22,6 +22,8 @@ for i = 1:numel(settings)
     ref.options = [ref.options, {names.(parts{1}), value}];
 end
 ref.predictions = numeric(readCsv(at('predictions.csv')));
+array = numeric(readCsv(at('array_predictions.csv')));
+ref.arrayPredictions = array.mean;
 draws = numeric(readCsv(at('posterior_row1.csv')));
 ref.posteriorRow1 = draws.draw';
 ref.sigsqs = zeros(0, 1);

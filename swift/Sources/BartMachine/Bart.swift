@@ -1,6 +1,32 @@
 import CBart
 import Foundation
 
+/// The errors of predictions of a numeric response, as R's `summary()` and `k_fold_cv()` show them (computed by the engine, the same bits as R):
+/// see ``Bart/regressionErrors(_:_:)``.
+public struct RegressionErrors: Sendable, Equatable {
+    /// The sum of the absolute errors.
+    public let l1: Double
+    /// The sum of the squared errors.
+    public let l2: Double
+    /// The root mean squared error.
+    public let rmse: Double
+    /// One minus the share of the variance of the response that the predictions leave.
+    public let pseudoRsq: Double
+}
+
+/// The errors of predicted probabilities of a binary response, as R's `summary()` and `k_fold_cv()` show them (computed by the engine, the same
+/// bits as R): see ``Bart/classificationErrors(_:_:probRule:)``.
+public struct ClassificationErrors: Sendable, Equatable {
+    /// `counts[actual][predicted]`, where 0 is the class whose probability is given and 1 the other.
+    public let counts: [[Int]]
+    /// The share of the rows predicted wrongly.
+    public let misclassified: Double
+    /// The Brier score: the mean squared difference between the probability and the 0/1 outcome.
+    public let brier: Double
+    /// The mean negative log likelihood of the outcomes.
+    public let logLoss: Double
+}
+
 /// The result of ``Bart/crossValidate(_:_:options:grid:folds:run:)``.
 public struct CrossValidation: Sendable {
     /// The out-of-fold prediction for every row of the data (rows) at every point of the grid (columns).
@@ -126,7 +152,7 @@ public struct VariableImportance: Sendable {
 
     /// The average share of every feature over the models.
     public var mean: [Double] {
-        (0..<inclusion.columnCount).map { inclusion.column($0).reduce(0, +) / Double(inclusion.rowCount) }
+        inclusion.columnMeans()
     }
 
     /// The standard deviation of the share of every feature over the models; NaN with one model.
@@ -165,6 +191,94 @@ public enum Bart {
     public static var engineVersion: String { String(cString: bart_version()) }
 
     /// A call of a function that builds models.
+    /// More models of the same data with the same settings, with other trees: with the model that ``BartModel/fit(_:_:options:run:)`` builds from
+    /// these data and settings first, they are R's `bartMachineArr(model, R = numModels + 1)`, to the last bit (their seeds follow from the
+    /// settings' seed). Average their predictions with ``averagePrediction(_:_:threads:stop:)``.
+    /// - Parameters:
+    ///   - data: the predictors of the model
+    ///   - response: its response
+    ///   - options: its settings
+    ///   - numModels: how many more models
+    ///   - run: the number of threads, the progress function and the flag that stops the call
+    public static func replicates(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numModels: Int,
+                                  run: RunOptions = RunOptions()) throws -> [BartModel] {
+        guard numModels >= 1, let count = Int32(exactly: numModels) else { throw BartError.invalidArgument("numModels must be at least 1") }
+        if let classes = response.allClasses {
+            throw BartError.invalidArgument("replicates are of regression and classification models, not of \(classes.count) classes")
+        }
+        var out = [OpaquePointer?](repeating: nil, count: numModels)
+        try build(data, response, options, run) { table, y, o, progress, user in
+            try check(bart_replicates(table, y, o, count, try run.threadCount(), progress, user, &out))
+        }
+        return out.map { BartModel($0!, classLabels: response.classLabels) }
+    }
+
+    /// R's `bartMachineArr`: the model of these data and settings and `numModels - 1` more with other trees, to the last bit R's
+    /// `bartMachineArr(bartMachine(...), R = numModels)`. Average their predictions with ``averagePrediction(_:_:threads:stop:)``. With a model
+    /// already built, ``replicates(_:_:options:numModels:run:)`` gives the others.
+    public static func modelArray(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numModels: Int = 10,
+                                  run: RunOptions = RunOptions()) throws -> [BartModel] {
+        [try BartModel.fit(data, response, options: options, run: run)] + (try replicates(data, response, options: options, numModels: numModels - 1, run: run))
+    }
+
+    /// The average of the posterior means of several models at every row, as R's `predict()` of a `bartMachineArr` computes it (by the engine): for
+    /// example of models of the same data built with different seeds, which average over the modes of the posterior that each sampler visits.
+    /// - Parameters:
+    ///   - models: models with the same columns, all for regression or all for classification
+    ///   - data: new data
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    ///   - stop: stops the call from elsewhere
+    public static func averagePrediction(_ models: [BartModel], _ data: DataTable, threads: Int? = nil, stop: StopFlag? = nil) throws -> [Double] {
+        guard !models.isEmpty else { throw BartError.invalidArgument("there are no models to average") }
+        let n = try RunOptions(threads: threads).threadCount()
+        let handles: [OpaquePointer?] = models.map { $0.model }
+        var out = [Double](repeating: 0, count: max(1, data.rowCount))
+        try data.withTable { table in
+            try RunOptions(threads: 1, stop: stop).run { _, _ in
+                try check(bart_average_prediction(handles, Int32(models.count), table, n, &out))
+            }
+        }
+        withExtendedLifetime(models) {}
+        return Array(out.prefix(data.rowCount))
+    }
+
+    /// The errors of predictions of a numeric response, computed by the engine as R's `summary()` (in sample) and `k_fold_cv()` (out of fold)
+    /// compute them.
+    /// - Parameters:
+    ///   - y: the response
+    ///   - prediction: a prediction per value of the response
+    public static func regressionErrors(_ y: [Double], _ prediction: [Double]) throws -> RegressionErrors {
+        guard y.count == prediction.count else {
+            throw BartError.invalidArgument("there are \(y.count) responses and \(prediction.count) predictions")
+        }
+        var out = [Double](repeating: 0, count: 4)
+        try check(bart_regression_errors(y + [0], prediction + [0], Int32(y.count), &out))
+        return RegressionErrors(l1: out[0], l2: out[1], rmse: out[2], pseudoRsq: out[3])
+    }
+
+    /// The errors of predicted probabilities of a binary response, computed by the engine as R's `summary()` (in sample) and `k_fold_cv()` (out of
+    /// fold) compute them.
+    /// - Parameters:
+    ///   - y: 1 for the class whose probability is given (R's first level, the target), 0 for the other
+    ///   - probability: the probability of that class per row
+    ///   - probRule: the class is predicted where its probability is above this (R's `prob_rule_class`)
+    public static func classificationErrors(_ y: [Double], _ probability: [Double], probRule: Double = 0.5) throws -> ClassificationErrors {
+        guard y.count == probability.count else {
+            throw BartError.invalidArgument("there are \(y.count) responses and \(probability.count) predictions")
+        }
+        var counts = [Int32](repeating: 0, count: 4)
+        var out = [Double](repeating: 0, count: 3)
+        try check(bart_classification_errors(y + [0], probability + [0], Int32(y.count), probRule, &counts, &out))
+        return ClassificationErrors(counts: [[Int(counts[0]), Int(counts[1])], [Int(counts[2]), Int(counts[3])]], misclassified: out[0], brier: out[1],
+                                    logLoss: out[2])
+    }
+
+    /// The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2 (``BartModel/sigsqs()``): a plain sum in
+    /// order, divided once by the count (the engine's reduction, the same bits as R on every platform).
+    public static func mean(_ values: [Double]) -> Double {
+        reduce(values, values.count, 1, ofRows: false, mean: true, skipNaN: false)[0]
+    }
+
     /// Reads a model file of any kind: a ``BartModel`` for regression and classification, a ``WrapperModel`` for the models built on the fits, a
     /// ``MulticlassModel`` for three or more classes.
     public static func load(contentsOf url: URL) throws -> SavedModel {
@@ -262,12 +376,9 @@ public enum Bart {
             }
         }
         let predictions = Matrix(rowCount: data.rowCount, columnCount: points.count, values: out)
-        let errors: [Double] = points.indices.map { g in
-            let sum = zip(predictions.column(g), response.values).reduce(0.0) { sum, pair in
-                let (p, y) = pair
-                return sum + (response.classLabels == nil ? (p - y) * (p - y) : ((p > 0.5) == (y == 1) ? 0 : 1))
-            }
-            return response.classLabels == nil ? (sum / Double(data.rowCount)).squareRoot() : sum / Double(data.rowCount)
+        let errors: [Double] = try points.indices.map { g in // by the engine, as R's k_fold_cv()
+            response.classLabels == nil ? try regressionErrors(response.values, predictions.column(g)).rmse
+                : try classificationErrors(response.values, predictions.column(g)).misclassified
         }
         return CrossValidation(predictions: predictions, errors: errors, best: errors.firstIndex(of: errors.min()!)!, points: points)
     }

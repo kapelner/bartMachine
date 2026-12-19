@@ -39,6 +39,9 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
   censoring); the sampler imputes the censored responses in every iteration.
 * Ordinal responses: an ordered factor with three or more levels gives a cumulative probit model; `predict()` returns class
   probabilities and `get_cutpoints()` the cutpoints.
+* Ordinal models have `ordinal_link = "cloglog"`, the cumulative complementary log-log model (Alam & Linero 2025), sampled exactly with
+  latent exponential times and gamma leaves; its class-probability intervals are calibrated on cloglog data, where those of the default
+  probit link under-cover in the highest level.
 * `heteroskedastic = TRUE`: heteroskedastic BART (Pratola et al. 2020) with a variance forest of `num_variance_trees` trees; prediction
   intervals use the noise variance of each row, and `bart_machine_get_sd_posterior()` returns the posterior of s(x).
 * `bart_machine_bcf()` fits Bayesian causal forests (Hahn, Murray & Carvalho 2020) with a second, more strongly shrunk forest for the
@@ -79,6 +82,12 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
   n = 250), with the same Brier score elsewhere (0.998 of before on simulated, 0.993 on real data). Seeded classification results change again.
 * `predict()` of `bart_machine_survival()` / `bart_machine_competing_risks()`: `average_rmst` is averaged in the engine in a fixed order, so its
   last digits no longer depend on the platform (it was R's `colMeans()`, which sums in long double).
+
+* Means and sums that the R layer took with R's `mean()`, `colMeans()`, `rowMeans()` and `colSums()` (which add in long double, whose width
+  differs between platforms) are now plain double sums in a fixed order in the engine: the averages of `investigate_var_importance()`,
+  `pd_plot()`, `rmse_by_num_trees()`, the sigma^2 estimate of `summary()`, the tree-depth and node plots, the sigma^2 histogram, the choice
+  of `var_selection_by_permute_cv()` and the normalisation of `mh_prob_steps`. Results can differ from 2.2.0 in the last bits only (at most
+  1e-12 relative); seeded fits are unchanged.
 
 # bartMachine 2.2.0
 

@@ -17,6 +17,10 @@
   still load.
 - The option `sample_k` is `undefined` by default: the engine's default, which now samples k for classification only. The other defaults are the
   engine's too (`sparse` is now on by default).
+- `average_prediction/2,3`: the average of the predictions of several models, as R's `predict()` of a `bartMachineArr`, bit for bit (the engine's
+  `bart_average_prediction`, on a dirty CPU scheduler); the vignette's "averaging several models" uses it.
+- `replicates/4` and `fit_array/3,4`: R's `bartMachineArr`, bit for bit (the engine's `bart_replicates`, on a dirty CPU scheduler); the vignette's
+  "averaging several models" now gives R's models.
 
 ## 0.1.0
 

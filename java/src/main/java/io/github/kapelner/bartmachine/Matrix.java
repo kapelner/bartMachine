@@ -90,21 +90,31 @@ public final class Matrix {
     }
 
     /**
-     * The average of every row: of posterior draws, the posterior means.
+     * The average of every row: of posterior draws, the posterior means. As R's summaries compute it (the engine's reduction: the same bits as R).
      *
      * @return an average per row
      */
     public double[] rowMeans() {
-        double[] out = new double[rows];
-        for (int j = 0; j < columns; j++) {
-            for (int i = 0; i < rows; i++) {
-                out[i] += values[i + rows * j];
-            }
-        }
-        for (int i = 0; i < rows; i++) {
-            out[i] /= columns;
-        }
-        return out;
+        return Native.reduce(values, rows, columns, true, true, false);
+    }
+
+    /**
+     * The average of every column, as R's summaries compute it (the engine's reduction: the same bits as R).
+     *
+     * @return an average per column
+     */
+    public double[] columnMeans() {
+        return Native.reduce(values, rows, columns, false, true, false);
+    }
+
+    /**
+     * The average of every column, leaving out missing values (NaN), as R's {@code colMeans(x, na.rm = TRUE)} in bartMachine's summaries, such as
+     * the errors of {@link Bart#rmseByNumTrees}.
+     *
+     * @return an average per column; NaN for a column of NaN only
+     */
+    public double[] columnMeansSkippingNaN() {
+        return Native.reduce(values, rows, columns, false, true, true);
     }
 
     /**

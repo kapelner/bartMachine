@@ -319,6 +319,22 @@ Model fit(VALUE columns, VALUE y, bool classification, VALUE given, int num_thre
   return *model;
 }
 
+// num_models more models with the same options (R's bartMachineArr: the fit and these), bit for bit: an Array of Model
+VALUE replicates(VALUE columns, VALUE y, bool classification, VALUE given, int num_models, int num_threads, VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const bart::FitOptions o = options(given, classification);
+  std::vector<Model> models;
+  run_with_progress(progress, [&](const bart::ShareDone& report) {
+    models = Model::replicates(data.table, response.data(), o, num_models, num_threads, report);
+  });
+  Rice::Array out;
+  for (Model& m : models) {
+    out.push(std::move(m));
+  }
+  return out.value();
+}
+
 Model deserialize(VALUE given) {
   const std::string bytes = bytes_of(given);
   return Model::deserialize(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size());
@@ -344,6 +360,18 @@ VALUE predict(const Model& model, VALUE columns, int num_rows, int num_threads) 
   const Data data(columns, num_rows);
   std::vector<double> out(num_rows);
   run([&] { model.predict(data.table, num_threads, out.data()); });
+  return packed(out);
+}
+
+// The average of the predictions of an Array of models at the rows (R's predict() of a bartMachineArr, the engine's average_prediction)
+VALUE average_prediction(VALUE models, VALUE columns, int num_rows, int num_threads) {
+  std::vector<const Model*> given;
+  for (long i = 0; i < length(models); i++) {
+    given.push_back(Rice::Data_Object<Model>(rb_ary_entry(models, i)).get());
+  }
+  const Data data(columns, num_rows);
+  std::vector<double> out(num_rows);
+  run([&] { Model::average_prediction(given, data.table, num_threads, out.data()); });
   return packed(out);
 }
 
@@ -510,6 +538,39 @@ using bart::plot::Figure;
 VALUE figure_json(const Figure& figure) { return text(figure.to_json()); }
 VALUE figure_render(const Figure& figure, int width, int height, double scale) { return packed(figure.render(width, height, scale)); }
 VALUE figure_png(const Figure& figure, int width, int height, double scale) { return packed(figure.png(width, height, scale)); }
+
+// Sums or means of the rows (of_rows) or columns of an n x m column-major matrix of packed doubles, by the engine: R's averages bit for bit
+VALUE reduce(VALUE x, int n, int m, bool of_rows, bool mean, bool skip_nan) {
+  const std::vector<double> values = unpacked<double>(x);
+  if (n < 0 || m < 0 || values.size() != static_cast<std::size_t>(n) * static_cast<std::size_t>(m)) {
+    throw Rice::Exception(rb_eArgError, "the matrix must have n * m numbers");
+  }
+  return packed(bart::reduce_matrix(values.data(), n, m, of_rows, mean, skip_nan));
+}
+
+// The errors of predictions as R computes them (bart_errors_cpp), from packed doubles: {L1, L2, rmse, pseudo R^2} packed; and for a classification
+// (y 1 for the class whose probability prob is, predicted when prob > prob_rule) [counts packed as int32, actual x predicted row-major with that class
+// first, {misclassified, Brier, log loss} packed]
+VALUE regression_errors(VALUE y, VALUE prediction) {
+  const std::vector<double> a = unpacked<double>(y), b = unpacked<double>(prediction);
+  if (a.size() != b.size()) {
+    throw Rice::Exception(rb_eArgError, "there must be one prediction per value of y");
+  }
+  return packed(bart::regression_error_values(a.data(), b.data(), static_cast<int>(a.size())));
+}
+
+VALUE classification_errors(VALUE y, VALUE prob, double prob_rule) {
+  const std::vector<double> a = unpacked<double>(y), b = unpacked<double>(prob);
+  if (a.size() != b.size()) {
+    throw Rice::Exception(rb_eArgError, "there must be one probability per value of y");
+  }
+  std::vector<std::int32_t> counts(4);
+  const std::vector<double> values = bart::classification_error_values(a.data(), b.data(), static_cast<int>(a.size()), prob_rule, counts.data());
+  VALUE out = protect(rb_ary_new);
+  protect(rb_ary_push, out, packed(counts));
+  protect(rb_ary_push, out, packed(values));
+  return out;
+}
 
 VALUE png_of(VALUE pixels, int width, int height) {
   const std::string rgba = bytes_of(pixels);
@@ -917,6 +978,12 @@ void Init_bartmachine() {
         .define_method("to_json", &figure_json, value)
         .define_method("render", &figure_render, value, Rice::Arg("width"), Rice::Arg("height"), Rice::Arg("scale"))
         .define_method("png", &figure_png, value, Rice::Arg("width"), Rice::Arg("height"), Rice::Arg("scale"));
+    core.define_singleton_function("reduce", &reduce, value, given("x"), Rice::Arg("n"), Rice::Arg("m"), Rice::Arg("of_rows"), Rice::Arg("mean"),
+                                   Rice::Arg("skip_nan"));
+    core.define_singleton_function("average_prediction", &average_prediction, value, given("models"), given("columns"), Rice::Arg("num_rows"),
+                                   Rice::Arg("num_threads"));
+    core.define_singleton_function("regression_errors", &regression_errors, value, given("y"), given("prediction"));
+    core.define_singleton_function("classification_errors", &classification_errors, value, given("y"), given("prob"), Rice::Arg("prob_rule"));
     core.define_singleton_function("png_of", &png_of, value, given("pixels"), Rice::Arg("width"), Rice::Arg("height"));
     core.define_singleton_function("figure_residuals_qq", &figure_residuals_qq, given("residuals"));
     core.define_singleton_function("figure_residuals_vs", &figure_residuals_vs, given("x"), given("residuals"), Rice::Arg("x_is_fitted"));
@@ -998,6 +1065,8 @@ void Init_bartmachine() {
                        Rice::Arg("num_threads"));
     Rice::define_class_under<Model>(core, "Model")
         .define_singleton_function("fit", &fit, given("columns"), given("y"), Rice::Arg("classification"), given("options"), Rice::Arg("num_threads"), given("progress"))
+        .define_singleton_function("replicates", &replicates, value, given("columns"), given("y"), Rice::Arg("classification"), given("options"),
+                                   Rice::Arg("num_models"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("deserialize", &deserialize, given("bytes"))
         .define_method("classification?", &Model::classification)
         .define_method("num_samples", &Model::num_samples)

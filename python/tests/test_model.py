@@ -315,3 +315,61 @@ def test_the_package_does_not_import_pandas_or_sklearn():
     code = "import sys, bartmachine; bartmachine.fit([[1, 2], [3, 4], [5, 7]], [1, 2, 3], num_samples=5, num_threads=1); print('pandas' in sys.modules, 'sklearn' in sys.modules)"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
     assert out.split() == ["False", "False"]
+
+
+def test_errors_are_the_engines():
+    """regression_errors and classification_errors: R's names, and the numbers of the engine's errors (R's bart_errors_cpp) with =="""
+    from bartmachine import _core
+
+    y, prediction = [1.0, 2.0, 3.0, 5.0], [1.0, 2.5, 4.0, 4.0]
+    errors = bartmachine.regression_errors(y, prediction)
+    assert list(errors) == ["L1_err", "L2_err", "rmse", "PseudoRsq"]
+    assert list(errors.values()) == _core.regression_errors(y, prediction)
+    assert errors["L1_err"] == 2.5 and errors["L2_err"] == 2.25 and errors["rmse"] == np.sqrt(2.25 / 4)
+    assert np.isclose(errors["PseudoRsq"], 1 - 2.25 / 8.75, rtol=1e-15)
+    actual, prob = [True, False, True, False, True], [0.9, 0.2, 0.4, 0.6, 0.7]
+    errors = bartmachine.classification_errors(actual, prob)
+    counts, values = _core.classification_errors([1.0, 0.0, 1.0, 0.0, 1.0], prob, 0.5)
+    assert errors["counts"].tolist() == counts.tolist() == [[2, 1], [1, 1]]  # actual by predicted, the class of the probabilities first
+    assert [errors[k] for k in ("misclassification_error", "brier_score", "log_loss")] == values and errors["misclassification_error"] == 0.4
+    assert np.isclose(errors["brier_score"], np.mean((np.array(prob) - np.array(actual)) ** 2), rtol=1e-15)
+    assert bartmachine.classification_errors(actual, prob, prob_rule=0.65)["counts"].tolist() == [[2, 1], [0, 2]]
+    with pytest.raises(ValueError, match="one prediction"):
+        bartmachine.regression_errors(y, prediction[:3])
+    with pytest.raises(ValueError, match="for the class"):
+        bartmachine.classification_errors([2, 0], [0.1, 0.2])
+
+
+def test_cross_validated_errors_are_the_engines(data):
+    """The errors of out-of-fold predictions, as R's k_fold_cv reports them, from the engine"""
+    from bartmachine import _core
+
+    X, y = data
+    cv = bartmachine.cross_validate(X, y, num_folds=3, **SMALL)
+    errors = bartmachine.regression_errors(y, cv.predictions[:, 0])
+    assert list(errors.values()) == _core.regression_errors(y.tolist(), cv.predictions[:, 0].tolist())
+    assert np.isclose(errors["rmse"], np.sqrt(np.mean((cv.predictions[:, 0] - y) ** 2)), rtol=1e-12)
+
+
+def test_average_prediction_is_the_engines(data):
+    """average_prediction: R's predict() of a bartMachineArr, by the engine"""
+    from bartmachine import _core
+
+    X, y = data
+    first = bartmachine.fit(X, y, **SMALL)
+    second = bartmachine.fit(X, y, **{**SMALL, "seed": SMALL.get("seed", 1) + 1})
+    assert np.array_equal(bartmachine.average_prediction([first, first], X), first.predict(X))
+    assert np.array_equal(bartmachine.average_prediction([first], X), first.predict(X))
+    table, rows = first._table(X)
+    both = bartmachine.average_prediction([first, second], X, num_threads=THREADS)
+    assert np.array_equal(both, _core.average_prediction([first._core, second._core], table, rows, 1))
+    assert not np.array_equal(both, first.predict(X)) and np.allclose(both, (first.predict(X) + second.predict(X)) / 2, rtol=1e-12)
+    # models of other columns, or a regression with a classification, are refused
+    other = bartmachine.fit(X[:, :2], y, **SMALL)
+    with pytest.raises(ValueError):
+        bartmachine.average_prediction([first, other], X)
+    classifier = bartmachine.fit(X, y > np.median(y), **SMALL)
+    with pytest.raises(ValueError):
+        bartmachine.average_prediction([first, classifier], X)
+    with pytest.raises(ValueError):
+        bartmachine.average_prediction([], X)

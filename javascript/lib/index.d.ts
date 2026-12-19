@@ -197,6 +197,31 @@ export class BartMachine {
 
 /** The version of the C++ engine, which is that of the R package it comes from */
 export function engineVersion(): string;
+/**
+ * Sums or means of the rows (`ofRows`) or the columns of a matrix (an array of numbers is one column), by the engine in plain double arithmetic and
+ * index order: R's averages bit for bit. `skipNan`: NaN (and null) left out of the sums and counts; with none left a mean is NaN, a sum 0. The package averages with it.
+ * @internal
+ */
+/** R's `bartMachineArr(bartMachine(x, y, ...), R = numModels)`: the model that {@link fit} gives and `numModels - 1` more of the same data and
+ * options with other trees (the engine's replicates, whose seeds follow from `seed`), bit for bit; {@link averagePrediction} averages their
+ * predictions as R's `predict()` of a `bartMachineArr`. `onProgress` is called for the first model, then for the others. */
+export function fitArray(x: Data, y: ArrayLike<Label>, numModels?: number, options?: FitOptions): Promise<BartMachine[]>;
+/** The average of the predictions of several models at the rows of x, by the engine (R's `predict()` of a `bartMachineArr`): of the response
+ * or, for classification, of the probability of `classes[1]`. The models must have the same columns (as models of the same data do) and be all
+ * regressions or all classifications. */
+export function averagePrediction(models: BartMachine[], x: Data, options?: CallOptions): Promise<Float64Array>;
+/** The errors of predictions of y, by the engine, with the bits of R's (the in-sample errors of a model, `k_fold_cv`): the sum of the absolute
+ * errors, the sum of their squares, the RMSE and the pseudo R^2 (1 - L2 / the sum of squares of y around its mean). */
+export function regressionErrors(y: ArrayLike<number>, prediction: ArrayLike<number>): { L1_err: number; L2_err: number; rmse: number; PseudoRsq: number };
+/** The errors of the probabilities of a class, by the engine, with the bits of R's (`k_fold_cv`, the confusion matrix of a model). `y`: true (or 1)
+ * where the row is of the class whose probability `prob` is, false (0) otherwise; `probRule`: the class is predicted where its probability is above
+ * it (R's `prob_rule_class`, 0.5). `counts`: actual by predicted, that class first. */
+export function classificationErrors(
+  y: ArrayLike<boolean | number>,
+  prob: ArrayLike<number>,
+  options?: { probRule?: number },
+): { counts: [[number, number], [number, number]]; misclassification_error: number; brier_score: number; log_loss: number };
+export function reduce(x: Matrix | ArrayLike<number | null>, options?: { ofRows?: boolean; mean?: boolean; skipNan?: boolean }): Float64Array;
 /** The options of a model with their defaults, as the engine has them. null: not set. */
 export function defaultOptions(): Required<ModelOptions>;
 /**
@@ -666,5 +691,10 @@ declare const api: {
   fitHurdle: typeof fitHurdle;
   MulticlassModel: typeof MulticlassModel;
   fitMulticlass: typeof fitMulticlass;
+  reduce: typeof reduce;
+  regressionErrors: typeof regressionErrors;
+  averagePrediction: typeof averagePrediction;
+  fitArray: typeof fitArray;
+  classificationErrors: typeof classificationErrors;
 };
 export default api;

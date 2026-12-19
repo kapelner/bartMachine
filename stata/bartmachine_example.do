@@ -26,6 +26,8 @@ predict plo phi, prediction
 * Every posterior draw of the regression function, in draw1, draw2, ...
 predict draw, draws
 summarize yhat lo hi plo phi draw1 draw2
+* The errors in the training data (L1, L2, RMSE, pseudo R-squared), as R's summary computes them
+bartmachine_errors price yhat
 drop draw*
 
 * Has the sampler converged? e(rhat) should be near 1; the graph shows sigma^2 and the trees by iteration.

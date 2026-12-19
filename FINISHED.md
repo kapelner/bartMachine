@@ -1689,6 +1689,23 @@ Details, numbers and the files: `changes/v2.3.0b-fixes.md`.
       breastcancer Brier 1.027; in a 100-record fit the sparse prior puts 0.56 instead of 0.67 of the split probability on the useful predictors.
       Rejected: sampling k only after the burn-in (lost part of the letter-task gains).
 
+- [x] **The remaining reductions over rows or draws of the R layer moved into the engine or marked** (`changes/v2.3.0d-reduce.md`). New engine function `reduce_matrix()`
+      (`bart_summaries.h`; R bridge `bart_reduce_cpp`, R helpers `engine_row_means`, `engine_col_means`, `engine_col_sums`, `engine_mean`,
+      `engine_sum` in `bart_package_inits.R`), used for: `investigate_var_importance` (`avg_var_props`), `pd_plot` (`bart_avg_predictions_by_quantile`),
+      `rmse_by_num_trees` (`rmse_means`), `sigsq_est` (summary), the tree-depth and nodes plots, the sigma^2 histogram (mean line and label) and the
+      sigma^2 average of the convergence plots, `var_selection_by_permute_cv` (`which.min` of the column sums of errors), and
+      `mh_prob_steps / sum(mh_prob_steps)` (identical bits for the default; seeded fits unchanged). The in-sample misclassification error of
+      ordinal models is now `sum(...) / n` (an exact integer count divided once instead of R's long double mean). Marked `#same bits:` (exact
+      or printed only): counts of logicals (Geweke and R-hat flags, the permutation p-value, coverage shares of `plot_y_vs_yhat`), sums of
+      confusion-matrix counts, of numbers of nodes and of accepted steps, and the drawing widths of `print_tree_illustrations`. `sum(is.na(.)) > 0`
+      became `anyNA()`. `scripts/check_r_reductions.py` now covers every file of `bartMachine/R` (EXEMPT holds only the generated `RcppExports.R`).
+      Evidence: `tests/testthat/test-engine-reductions.R` (the helpers equal R's sums and means to 1e-12 relative, with names, NA and NaN; exact for
+      integer counts; the fixed order shown by `((1 + 1e-16) + 1e-16) - 1`; `pd_plot`, `sigsq_est`, `investigate_var_importance` and the ordinal
+      misclassification error equal R's to 1e-12); Catch2 `reduce_matrix` in `cpp_tests/test_summaries.cpp`. Checks: `checks` ok (check_r_reductions ok with EXEMPT = {RcppExports.R}),
+      `check_unity_build_safety.sh` ok, `test-cpp` ok (22 of 22), `sanitize address` ok, R tests (test-engine-reductions, coverage-plots,
+      coverage-builders, coverage-selection, convergence-diagnostics, summary-print, sampler-additions, multiclass, coverage-predict-misc)
+      1109 passed, `bit-identity HEAD tree` ok (no difference).
+
 ### Wrappers on the existing fits
 
 Common to all: the functions take the arguments of `bartMachine()` that set the prior and the chains through `...` (with its defaults;
@@ -1848,12 +1865,33 @@ Merged into the main checkout by the track itself: export format version 2 is ve
   Brier seq 0.757 / mnpi 0.717 / mbart 0.749 / ranger 0.588, accuracy 0.543 / 0.577 / 0.537 / 0.670, seconds 1.8 / 22 / 137 / 0.25;
   order_mad_seq 0.017.
   bartMachineCV: multiclass responses are not supported (it stops with a message saying so); tuning would need a multiclass CV loss in the engine.
-- [x] Default: `"probit_independent"` (provisional until the full CI run). In the reduced run the three methods were within 0.01 in Brier score
+- [x] Default: `"probit_independent"` (provisional until the full-size run; confirmed below). In the reduced run the three methods were within 0.01 in Brier score
   in every simulation, but on the real data one of the two probit methods had a lower Brier score than `"sequential"` in all six datasets
   (by 0.005-0.046), `"probit_independent"` in four; it does not depend on the order of the levels (`"sequential"` changed by 0.012-0.049 on
   average when the order was reversed) and needs no reference class (`"probit"` changed by 0.017-0.055). Cost: 1.3-6 s per fit and
   prediction (25 s with 26 classes) against 0.1-1.6 s for `"sequential"` and 0.3-1.0 s for `"probit"`. Documented when to use which
   (vignette subsection `subsec:multiclass`, `?bartMachine_multiclass`, `multiclass_method` in `?bartMachine`).
+- [x] "Run the components sim-multiclass, bench-multiclass and bench-multiclass-letters at full size ... and confirm or change the
+      provisional default": confirmed, `"probit_independent"` stays. At full size (200 trees, n = 500, 1000 kept draws):
+      - sim-multiclass, locally (30 replicates of each of the 5 settings; bartMachine only, `calibration/investigate_multiclass_default/`,
+        not committed): the three methods are within 0.007 in log loss and 0.005 in Brier score in every setting. `"sequential"` is ahead by
+        at most 0.007 in log loss (mnp-corr-3, ordinal-4); `"probit_independent"` is ahead with 26 classes (2.886 against 2.910). Credible
+        intervals of the true class probabilities cover 96-99% for all three.
+      - bench-multiclass, locally (10 folds of each of the 6 datasets): `"probit_independent"` has the lower log loss than `"sequential"`
+        on digit_rec (0.214 / 0.225), glass (0.814 / 0.834) and waveform (0.329 / 0.339), the higher on iris, wine_red and vehicle (by
+        0.006-0.014). The full `"probit"` is best of the three on glass and vehicle (log loss 0.746, 0.487) but is not fit above 6
+        classes; ranger has the lowest log loss on 3 of the 6 (glass, iris, wine_red), the highest on digit_rec and waveform.
+      - bench-multiclass-letters, on CI (run 50313856252, 10 folds of 1800 rows, 26 classes): `"probit_independent"` accuracy 0.762,
+        log loss 1.07, Brier 0.42; `"sequential"` 0.732 / 1.20 / 0.48; BART::mbart 0.740 / 1.24 / 0.49 (1420 s a fold, against 34 s);
+        ranger 0.844 / 0.84 / 0.33.
+      Reasons: it is never behind by more than a hair, clearly ahead with many classes, and depends on neither the order of the levels
+      (reversing it changed `"sequential"`'s probabilities by 0.011-0.047 on average) nor a reference class (`"probit"`: 0.014-0.046).
+      It costs 2-4.5 times the time of `"sequential"` (1-27 s a fit).
+      Making them fit on CI: sim-multiclass and bench-multiclass ran into the 6-hour job limit with no rows. One replicate of every
+      setting took 64 min locally, 59 of them BART::mbart2 (single-threaded, 9-18 min a fit) and mbart; bartMachine 5-35 s. The other BART
+      packages now run only on the first `competitor_reps` replicates (on real data the first 2 folds), each replicate prints a line, and
+      the workflow runs one shard per setting (sim-multiclass-<setting>, 5) and per dataset (bench-multiclass-<dataset>, 6;
+      `run_multiclass_shard()` in `study_multiclass.R`, dispatched from `run_study.R`).
 
 
 Decided against: (1) one-vs-rest (probabilities need renormalising, draws are not posterior draws); (2) Kindo et al.'s and Xu et al.'s
@@ -1885,6 +1923,12 @@ At the user's decision (relayed by the zip-compression session): off by default,
       wrappers, BCF (and its propensity model), multiclass forests and a model with a linear part collect them, with unchanged results.
       Not added to `scripts/dev/bit_identity_fits.R`: the option does not touch the sampling (it only copies `y_avg`, which every leaf
       update computes anyway, when a sample is kept).
+
+- [x] **`print()` and `summary()` of models read from a model file** (done by the zip session): such a file holds no training n, build time,
+      cores, burn-in or sigma^2 estimate, and `print(bart_machine_load(...))` stopped with "missing value". `summary.bartMachine` now prints
+      what is known ("n = unknown (loaded from a model file)", the build line without the unknown parts, sig_sq_est only when numeric). Tests:
+      `tests/testthat/test-print-every-object.R` prints (and summarises) every kind of object, fitted, loaded and imported, the 2.2.0
+      fixtures and the 1.4.5 exports.
 
 #### Multiclass versions of the remaining functions
 
@@ -2054,6 +2098,19 @@ All in the R-free engine (`bartMachine/src/bart_augment.{h,cpp}`, small additive
 - Calibration: `calibration/study_sampler.R` (components sim-linear-part, sim-grouped, sim-aft, sim-ordinal,
   sim-heteroskedastic-forest, sim-bcf, bench-forestfires-hetero; hooks in `run_study.R`, `analyze_study.R`, and the workflow matrix,
   with stan4bart and bcf added to its packages). Local reduced-size results in `calibration/sampler_additions/` (README with tables).
+- [x] "Bayesian causal forests: ... Check at the full CI size and with the targeted-selection settings where BCF is expected to gain"
+      (open after the local run, where at n = 500 with 50 trees `bart_machine_bcf()` did not beat the S-learner). Full size on CI
+      (run 50313856252, component sim-bcf: 200 trees, n = 500 and 2000, 100 replicates; stochtree and bcf on the first 10). The
+      simulation is already the targeted-selection design of Hahn, Murray & Carvalho (2020, section 6: the propensity rises with the
+      prognostic function). CATE RMSE, homogeneous / heterogeneous effect:
+
+      | n | `bart_machine_bcf()` | S-learner (bartMachine, treatment as a predictor) | stochtree::bcf |
+      |---|---|---|---|
+      | 500 | 0.279 / 0.616 | 0.412 / 0.652 | 0.368 / 0.717 |
+      | 2000 | 0.110 / 0.308 | 0.199 / 0.347 | 0.187 / 0.383 |
+
+      BCF now wins in all four cells. CATE interval coverage 0.95-0.995 (stochtree 0.89 in the heterogeneous setting), ATE coverage
+      0.93-0.98. It takes 0.56 s per fit against 20-23 s for stochtree::bcf and bcf::bcf.
 
 #### Linear and mixed-effects part
 
@@ -2137,13 +2194,51 @@ All in the R-free engine (`bartMachine/src/bart_augment.{h,cpp}`, small additive
 - [x] **The four calibration items** (`changes/v2.3.0b-calfix.md`, `calibration/sampler_additions/README.md`; n = 500, 50 trees, 2 chains,
       10 replicates, comparators 5, sim-bcf 3, with the 2.3.0 defaults for sim-linear-part, sim-aft, sim-ordinal and sim-bcf):
     - sim-ordinal has a cumulative cloglog truth too: log loss 1.17 (bartMachine, probit) against 1.18 (stochtree, cloglog), probability RMSE
-      0.073 against 0.080, but interval coverage 0.893 (open in ROADMAP). On probit data 1.17 against 1.22, 0.064 against 0.096, coverage 0.983.
+      0.073 against 0.080, but interval coverage 0.893 (fixed by the cloglog link, below). On probit data 1.17 against 1.22, 0.064 against 0.096, coverage 0.983.
     - BART::abart's shift was abart's own: bias +0.007 at 11% censoring, +0.83 to +0.98 at 58-64%, whether centred or not (bartMachine's AFT
       +0.010 on the same data). A light-censoring setting (14%) agrees (RMSE of f 0.159 against 0.158); heavy censoring (62%) 0.232 against 1.36.
     - stan4bart without random effects works: the adapter writes the formula into the call (`bquote()`); RMSE of f 0.186 (bartMachine with the
       linear part) against 0.222 (stan4bart) and 0.238 (without the linear part).
     - sim-bcf: CATE RMSE 0.280 / 0.676 (bartMachine BCF), 0.272 / 0.657 (S-learner), 0.418 / 0.709 (stochtree::bcf); ATE bias -0.04 / -0.01
       against -0.11 / -0.10 (stochtree) and -0.14 / -0.16 (bcf::bcf); 0.44 s per fit against 7.5-9.6 s. Comparator threads capped at 1.
+
+#### A cloglog link for ordinal models
+
+- [x] **A cumulative cloglog link for ordinal models** (`ordinal_link = "cloglog"`; `changes/v2.3.0d-cloglog.md`). The item: "Ordinal intervals on cloglog data: the class-probability intervals of the (probit) ordinal model cover 0.893 ...; study a cloglog
+    link (Alam & Linero 2025) or wider intervals."
+    - Why: link misspecification, not a too-narrow posterior. Per level (4 data sets, n = 500, 50 trees; `diag` probe): the probit model on
+      cloglog data has small mean bias in every level (|bias| <= 0.007) but covers only 0.805 in the highest level (interval width 0.278),
+      against 0.97-0.98 in the others; on probit data it covers 0.966-0.988 in every level. The mirror holds: the new cloglog model covers
+      0.990-0.997 on cloglog data and only 0.752 in the lowest level on probit data. The asymmetric link shapes the extreme level's
+      probability as a function of f(x); widening all intervals would not fix that.
+    - Built (option a): `Augmentation::ordinal_link = 1`; the trees' leaves are logs of gamma factors of the rate lambda(x) = exp(eta)
+      (new leaf model `Settings::log_rate_leaves`, shape m / d^2 + 1/2, rate m / d^2, d = `cloglog_prior_sd` = 1.5, the prior of the variance
+      forest's leaves); per iteration the cutpoints by the same random-walk Metropolis step as the probit model with the latent times
+      integrated out (likelihood exp(-e^{c_k} lambda) - exp(-e^{c_(k+1)} lambda)), then T_i ~ Exp(lambda_i) truncated to (e^{c_k}, e^{c_(k+1)}]
+      by inverting its distribution function, working response -log T_i. eta is reported negated as the latent mean, so larger means higher
+      levels for both links. Off by default; it refuses a linear part, groups, censoring and second forests.
+    - Exact posterior check (`exact_check.R`, 16 runs x 200,000 draws, 441 trees, the gamma leaves and the cutpoint integrated out
+      numerically): "ordinal, cloglog link" total variation 0.0097, mean z^2 1.43, largest |z| 3.6; with change any node 0.0091, 1.49, 3.7; ok.
+      The probit ordinal check passes as before (0.0090, 0.63, 2.7).
+    - Calibration sim-ordinal, rerun (merged defaults, n = 500, 50 trees, 10 replicates, stochtree 5), coverage of 95% intervals of the true
+      class probabilities, log loss, RMSE of the probabilities (se):
+
+      | truth | fit | coverage (all levels) | coverage, worst level | log loss | RMSE |
+      |---|---|---|---|---|---|
+      | cloglog | bartMachine, cloglog link | 0.962 (0.012) | 0.904 (level 3) | 1.161 (0.006) | 0.0645 (0.0025) |
+      | | bartMachine, probit link | 0.893 (0.009) | 0.772 (level 4) | 1.172 (0.005) | 0.0728 (0.0025) |
+      | | stochtree, cumulative cloglog | | | 1.182 (0.006) | 0.0803 (0.0034) |
+      | probit | bartMachine, probit link | 0.983 (0.003) | 0.942 (level 4) | 1.172 (0.009) | 0.0641 (0.0023) |
+      | | bartMachine, cloglog link | 0.902 (0.005) | 0.769 (level 1) | 1.184 (0.008) | 0.0741 (0.0024) |
+      | | stochtree, cumulative cloglog | | | 1.218 (0.011) | 0.0956 (0.0019) |
+
+      The right link restores the coverage; the probit default stays, and the cloglog link is the choice for data with a cloglog shape
+      (e.g. grouped survival times), where it beats stochtree's model of the same link in log loss and RMSE.
+    - Tests: Catch2 (`test_augment.cpp`: chain invariants after every iteration in a cloglog mode, the mass function and expm1 against closed
+      forms, the entry points, the stored link); R (`test-sampler-additions.R`: fit on cloglog data, RMSE of the class probabilities < 0.1,
+      latent mean ordered, .rds export and model-file round trips, refusals). Results: `RESULT checks ok` (includes the unity build check),
+      `RESULT test-cpp ok` (23 suites), `RESULT bit-identity ok HEAD tree` (DIFFERENT: none), `RESULT test ok passed=236` (test-sampler-additions,
+      test-model-file, test-export), `RESULT sanitize ok address`.
 
 ### Second forests
 
@@ -2179,6 +2274,34 @@ All in the R-free engine (`bartMachine/src/bart_augment.{h,cpp}`, small additive
   2.8). Calibration: the component sim-bcf (bartMachine BCF, an S-learner, stochtree::bcf, bcf::bcf) ran once at 3 replicates
   before a bug fix and was then starved of compute slots for 80 minutes, so **no local BCF numbers are reported**; it runs in the
   CI matrix.
+
+### The vignette for 2.3.0
+
+- [x] **The vignette regenerated for v2.3.0** (`changes/v2.3.0-vignette.md`): every example rerun on a v2.3.0 install (the four printed
+      summaries show v2.3.0), every changed output and quoted number updated, the figures regenerated; new text for the defaults, the model
+      file (save and load), the section "Interoperability with Other Languages" (from the bindings session) and the cloglog link of ordinal
+      models. Fixed on the way: the example runner loaded `data()` into the global environment while the examples ran in their own, so the
+      missing-data section had fit 160 complete rows instead of 201 (and the variable-selection outputs built on it were wrong); undefined
+      `\bm{x}` and `\given`; `\exp(...)`, which the document's `\exp{...}` macro printed as "exp (()" in five formulas; the PDF compacted
+      (1,831 KB to 876 KB), which removes R CMD check's size warning. Checks: the prebuilt vignettes match their sources, no "??" in the 71-page
+      PDF; `R CMD check --as-cran`: 1 WARNING (`-march=native` from this machine's `~/.R/Makevars`) and 2 NOTEs (the sandbox's proxy for CRAN's
+      URLs; example lines over 100 characters in three Rd files).
+
+### Releasing the other languages: the work done once
+
+- [x] **Stata checks the version of the Python package it finds** (`changes/v2.3.0-lang-ci.md`): before a fit, `bartmachine.ado` reads
+      `bartmachine.__version__` and stops with r(498) and the pip command (`pip install "bartmachine==0.1.*"`) if its major and minor
+      version differ from the ado's own. Tests: `pytest stata/tests/test_static.py` 80 passed; the CI step tests the check against the fake `sfi`.
+- Written and linted (actionlint with shellcheck), not yet run on GitHub, so their ROADMAP items stay open: `languages.yml` (every language on
+  Linux, macOS and Windows, the reference comparison, the Rust and Erlang packaging dry runs), `native-libraries.yml` (manylinux_2_28 with
+  OpenMP; macOS single-threaded; Windows MinGW with static runtimes), `release-java.yml`, `release-csharp.yml`, `split-php-swift.yml`,
+  `release-go.yml`, `release-python.yml` (cibuildwheel, manylinux and musllinux), `release-js.yml`, `release-matlab.yml` (with
+  `matlab/package_toolbox.m`, toolbox UUID a2bf801f-7820-44cb-9a64-e4b5ff4afa08), `julia-tagbot.yml`, `julia-docs.yml` (and the Julia manual in
+  `pkgdown.yaml`). Checked locally: the linux-x86_64 library built in manylinux_2_28 (needs glibc 2.14 at most) equals the reference model in
+  all 300 numbers; `cargo publish --workspace --dry-run` and `rebar3 hex build` succeed and package the engine; Erlang's inline comparison
+  equal in 60 rows; cibuildwheel lists 24 wheels; the sdist (544 engine files) passes `twine check --strict`; `npm pack --dry-run` packs the
+  engine and wasm files; MATLAB R2026b builds the .mltbx. The decisions and what the maintainer must set up are in
+  `changes/v2.3.0-lang-ci.md`, `v2.3.0-lang-release.md` and `v2.3.0-lang-publish.md`.
 
 ## 2.5.0: GPU backend and other languages
 

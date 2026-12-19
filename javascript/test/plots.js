@@ -46,6 +46,57 @@ export function plotSuite(name, bart, { files }) {
       await assert.rejects(bart.varImportance(X, Y, { numReplicates: 1 }), /at least 2/);
     });
 
+    test("the engine's sums and means, which are R's bit for bit", () => {
+      const x = new bart.Matrix(Float64Array.from([1, NaN, 2, NaN, NaN, NaN]), 3, 2);  // 3 x 2, column-major: the second column all NaN
+      const means = bart.reduce(x, { mean: true, skipNan: true });
+      assert.ok(means instanceof Float64Array && means.length === 2 && means[0] === 1.5 && Number.isNaN(means[1]));
+      assert.ok(Number.isNaN(bart.reduce(x, { mean: true })[0]));
+      assert.deepEqual(Array.from(bart.reduce(x, { ofRows: true, skipNan: true })), [1, 0, 2]);
+      const sums = bart.reduce(new bart.Matrix(Float64Array.from([0.1, 1, 0.2, 2, 0.3, 3]), 2, 3), { ofRows: true });
+      assert.deepEqual(Array.from(sums), [0.1 + 0.2 + 0.3, 6]);
+      assert.deepEqual(Array.from(bart.reduce([1e16, 1, -1e16, 1])), [1]);  // plain doubles in index order, not compensated
+      assert.deepEqual(Array.from(bart.reduce([1, null, 3], { mean: true, skipNan: true })), [2]);
+      const columnMeans = bart.reduce(importance.proportions, { mean: true });
+      importance.features.forEach((f, j) => assert.equal(importance.mean[f], columnMeans[j]));
+    });
+
+    test("the errors of predictions are the engine's (R's bart_errors_cpp)", async () => {
+      const y = [1, 2, 3, 5], prediction = [1, 2.5, 4, 4];
+      const errors = bart.regressionErrors(y, prediction);
+      assert.deepEqual(Object.keys(errors), ["L1_err", "L2_err", "rmse", "PseudoRsq"]);
+      assert.ok(errors.L1_err === 2.5 && errors.L2_err === 2.25 && Math.abs(errors.PseudoRsq - (1 - 2.25 / 8.75)) < 1e-15);
+      const prob = [0.9, 0.2, 0.4, 0.6, 0.7];
+      const classes = bart.classificationErrors([true, false, true, false, true], prob);
+      assert.deepEqual(classes.counts, [[2, 1], [1, 1]]); // actual by predicted, the class of the probabilities first
+      assert.equal(classes.misclassification_error, 0.4);
+      assert.ok(Math.abs(classes.brier_score - (0.01 + 0.04 + 0.36 + 0.36 + 0.09) / 5) < 1e-15);
+      assert.deepEqual(bart.classificationErrors([1, 0, 1, 0, 1], prob, { probRule: 0.65 }).counts, [[2, 1], [0, 2]]);
+      assert.throws(() => bart.regressionErrors(y, prediction.slice(0, 3)), /one prediction/);
+      assert.throws(() => bart.classificationErrors([2, 0], [0.1, 0.2]), /for the class/);
+      // out-of-fold predictions, as R's k_fold_cv reports them: the same numbers for the same data, by == (no tolerance)
+      const cv = await bart.crossValidate(X, Y, {}, { ...SMALL, numFolds: 3 });
+      const oof = cv.predictions.column(0);
+      assert.deepEqual(bart.regressionErrors(Y, oof), bart.regressionErrors(Float64Array.from(Y), Float64Array.from(oof)));
+      const e = bart.regressionErrors(Y, oof);
+      assert.ok(Math.abs(e.rmse - Math.sqrt(Array.from(oof, (p, i) => (p - Y[i]) ** 2).reduce((a, b) => a + b) / Y.length)) < 1e-12);
+    });
+
+    test("averagePrediction is the engine's average of the models' predictions (R's predict() of a bartMachineArr)", async () => {
+      const second = await bart.fit(X, Y, { ...SMALL, seed: 99 });
+      const one = await model.predict(X);
+      assert.deepEqual(await bart.averagePrediction([model, model], X), one);
+      assert.deepEqual(await bart.averagePrediction([model], X), one);
+      const both = await bart.averagePrediction([model, second], X, { numThreads: 1 });
+      assert.notDeepEqual(both, one);
+      const two = await second.predict(X);
+      both.forEach((m, i) => assert.ok(Math.abs(m - (one[i] + two[i]) / 2) < 1e-12));
+      assert.deepEqual(await bart.averagePrediction([second, model], X), await bart.averagePrediction([second, model], X, { numThreads: 2 }));
+      const other = await bart.fit(X.map((r) => r.slice(0, 2)), Y, SMALL); // other columns
+      await assert.rejects(bart.averagePrediction([model, other], X));
+      await assert.rejects(bart.averagePrediction([model, classifier], X));
+      await assert.rejects(bart.averagePrediction([], X), /one or more models/);
+    });
+
     test("every figure has a description and pixels", async () => {
       const { plots } = bart;
       figures = {

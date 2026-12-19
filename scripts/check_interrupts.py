@@ -44,6 +44,7 @@ LONG = {
     "bart_search_hyperparameters_cpp": ["cross_validate", "next_candidates"],
     "bart_cross_validate_selection_cpp": ["cross_validate_selection"],
     "bart_select_variables_cpp": ["select_variables"],
+    "bart_reduce_cpp": ["reduce_matrix"],
     "bart_multiclass_build_cpp": ["build_multinomial", "build_sequential"],
     "bart_multiclass_probabilities_cpp": ["multinomial_probabilities", "multiclass_probabilities"],
     "bart_multiclass_intervals_cpp": ["credible_intervals"],

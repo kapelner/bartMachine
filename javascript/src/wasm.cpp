@@ -259,6 +259,19 @@ val fit(const val& table, const val& y, bool classification, const val& given, i
   });
 }
 
+// num_models more models with the same options (R's bartMachineArr: the fit and these), bit for bit: { value: an array of Model } or { error }
+val replicates(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, int num_models) {
+  return guarded([&] {
+    const Problem p(table, y, classification, given);
+    std::vector<bart::BartModel> models = bart::BartModel::replicates(p.data.table, p.y.data(), p.options, num_models, threads, report_to(on_progress));
+    val out = val::array();
+    for (bart::BartModel& m : models) {
+      out.call<void>("push", val(std::make_shared<Model>(std::move(m))));
+    }
+    return out;
+  });
+}
+
 val deserialize(const val& given) {
   return guarded([&] {
     const std::vector<unsigned char> bytes = numbers_of<unsigned char>(given);
@@ -759,6 +772,55 @@ val figure(const std::string& kind, const val& a) {
   });
 }
 
+// reduce(x, n, m, ofRows, mean, skipNan): sums or means of the rows or columns of the n x m column-major Float64Array x, by the engine (R's bit for bit)
+val reduce(const val& given, int n, int m, bool of_rows, bool mean, bool skip_nan) {
+  return guarded([&] {
+    const std::vector<double> x = numbers_of<double>(given);
+    if (n < 0 || m < 0 || x.size() != static_cast<std::size_t>(n) * static_cast<std::size_t>(m)) {
+      throw std::invalid_argument("the matrix must have n * m numbers");
+    }
+    return array_of(bart::reduce_matrix(x.data(), n, m, of_rows, mean, skip_nan));
+  });
+}
+
+// average_prediction(models, table, rows, threads): the average of the models' predictions at the rows (R's predict() of a bartMachineArr);
+// { value } or { error }
+val average_prediction(const val& models, const val& table, int rows, int threads) {
+  return guarded([&] {
+    std::vector<const bart::BartModel*> given;
+    const int n = models["length"].as<int>();
+    for (int i = 0; i < n; i++) {
+      given.push_back(&models[i].as<Model*>(emscripten::allow_raw_pointers())->model());
+    }
+    const Data data(table, rows);
+    std::vector<double> out(rows);
+    bart::BartModel::average_prediction(given, data.table, threads, out.data());
+    return array_of(out);
+  });
+}
+
+// regression_errors(y, prediction) and classification_errors(y, prob, probRule): as in the addon, R's errors (bart_errors_cpp)
+val regression_errors(const val& y_given, const val& prediction_given) {
+  return guarded([&] {
+    const std::vector<double> y = numbers_of<double>(y_given), prediction = numbers_of<double>(prediction_given);
+    if (y.size() != prediction.size()) throw std::invalid_argument("there must be one prediction per value of y");
+    return array_of(bart::regression_error_values(y.data(), prediction.data(), static_cast<int>(y.size())));
+  });
+}
+
+val classification_errors(const val& y_given, const val& prob_given, double prob_rule) {
+  return guarded([&] {
+    const std::vector<double> y = numbers_of<double>(y_given), prob = numbers_of<double>(prob_given);
+    if (y.size() != prob.size()) throw std::invalid_argument("there must be one probability per value of y");
+    std::vector<int> counts(4);
+    const std::vector<double> values = bart::classification_error_values(y.data(), prob.data(), static_cast<int>(y.size()), prob_rule, counts.data());
+    val out = val::object();
+    out.set("counts", array_of(counts));
+    out.set("values", array_of(values));
+    return out;
+  });
+}
+
 val png_of(const val& given, int width, int height) {
   return guarded([&] {
     const std::vector<unsigned char> pixels = numbers_of<unsigned char>(given);
@@ -797,10 +859,15 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("rmse_by_num_trees", &rmse_by_num_trees);
   emscripten::function("figure", &figure);
   emscripten::function("png_of", &png_of);
+  emscripten::function("reduce", &reduce);
+  emscripten::function("average_prediction", &average_prediction);
+  emscripten::function("regression_errors", &regression_errors);
+  emscripten::function("classification_errors", &classification_errors);
   emscripten::constant("engine_version", std::string(BART_VERSION));
   emscripten::function("default_options", &default_options);
   emscripten::function("fit", &fit);
   emscripten::function("deserialize", &deserialize);
+  emscripten::function("replicates", &replicates);
   emscripten::function("cross_validate", &cross_validate);
   emscripten::function("permutation_test", &permutation_test);
   emscripten::function("select_variables", &select_variables);

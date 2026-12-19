@@ -98,6 +98,22 @@ def test_fit_gives_what_the_ado_file_posts(regression):
     assert math.isclose(sum(values[0]), 1.0)
 
 
+def test_sigsq_mean_is_the_engine_reduce_of_the_draws(regression):
+    """e(sigsq_mean): the average of the draws of sigma^2 by the engine's reduction (R's bits), not by Stata's summarize"""
+    import numpy as np
+    from bartmachine import _core
+
+    x = np.array([[1.0, np.nan], [np.nan, np.nan], [2.0, np.nan]])  # the reduction the package uses: NaN skipped, none left NaN, rows summed
+    means = _core.reduce(x, False, True, True)
+    assert means[0] == 1.5 and np.isnan(means[1]) and _core.reduce(x, True, False, True).tolist() == [1.0, 0.0, 2.0]
+    sigsqs = bartmachine_stata._MODELS["bartmachine"].model.sigsqs
+    assert float(regression.fitted.macros["sigsq_mean"]) == _core.reduce(sigsqs, False, True, False)[0]
+
+
+def test_sigsq_mean_is_missing_for_a_classification(classification):
+    assert classification.fitted.macros["sigsq_mean"] == "."
+
+
 def test_fit_is_the_fit_of_the_python_package(regression, tmp_path):
     import bartmachine
     import numpy as np
@@ -349,9 +365,11 @@ def test_cross_validation(regression):
     values, rows, cols = regression.matrix("m_cv")
     assert cols == ["k", "trees", "rmse"] and rows == ["point1", "point2", "point3", "point4"]
     assert [v[:2] for v in values] == [[1, 5], [1, 10], [3, 5], [3, 10]]
+    import bartmachine
+
     y = np.array(regression.column("y"))
-    for j, row in enumerate(values):  # the loss is that of the out-of-fold predictions, which generate() keeps
-        assert row[2] == float(np.sqrt(np.mean((np.array(regression.column(f"oof{j + 1}")) - y) ** 2)))
+    for j, row in enumerate(values):  # the loss is the engine's RMSE (R's bits) of the out-of-fold predictions, which generate() keeps
+        assert row[2] == bartmachine.regression_errors(y, regression.column(f"oof{j + 1}"))["rmse"]
     best = int(result.macros["best"])
     assert values[best - 1][2] == min(v[2] for v in values) == float(result.macros["best_loss"])
     assert result.macros["best_options"] == f"k({int(values[best - 1][0])}) trees({int(values[best - 1][1])})"
@@ -371,9 +389,64 @@ def test_cross_validation_of_a_classification(classification):
     result = classification.ok("cv", model="bartmachine", options=f"kgrid(2) folds(2) generate(p) {REFIT}")
     values, _, cols = classification.matrix("m_cv")
     assert cols == ["k", "misclassification"] and result.macros["loss"] == "misclassification"
+    import bartmachine
+    import numpy as np
+
     p, c = classification.column("p1"), classification.column("c")
     assert values[0][1] == sum((a > 0.5) != (b == 1.0) for a, b in zip(p, c)) / 70
+    assert values[0][1] == bartmachine.classification_errors(np.array(c) == 1.0, p)["misclassification_error"]
     assert values[0][1] < 0.4
+
+
+def test_predict_average_is_the_engines(regression):
+    """predict, average(names): the engine's average of the models' posterior means (R's predict() of a bartMachineArr)"""
+    import bartmachine
+    import numpy as np
+
+    regression.ok("predict", newvars="one", model="bartmachine", options="", clevel="95")
+    regression.ok("predict", newvars="twice", model="bartmachine", options="average(bartmachine bartmachine)", clevel="95")
+    assert regression.column("twice") == regression.column("one")
+    regression.ok("fit", depvar="y", indepvars="a b g", factorvars="g", options=SMALL.replace("seed(3)", "seed(99)") + " name(other)")
+    regression.ok("predict", newvars="both", model="bartmachine", options="average(bartmachine other)", clevel="95")
+    first, other = bartmachine_stata._MODELS["bartmachine"].model, bartmachine_stata._MODELS["other"].model
+    data = small_data()
+    X = {"a": np.array(data["a"]), "b": np.array(data["b"]), "g": data["g"]}
+    assert regression.column("both") == bartmachine.average_prediction([first, other], X).tolist()
+    assert regression.column("both") != regression.column("one")
+    # other predictors, a classification, or another kind of prediction are refused
+    regression.ok("fit", depvar="y", indepvars="a b", factorvars="", options=SMALL + " name(fewer)")
+    assert regression.call("predict", newvars="x1", model="bartmachine", options="average(bartmachine fewer)", clevel="95").rc != 0
+    regression.ok("fit", depvar="c", indepvars="a b g", factorvars="g", options="classification " + SMALL + " name(cls)")
+    assert regression.call("predict", newvars="x2", model="bartmachine", options="average(bartmachine cls)", clevel="95").rc == 198
+    assert regression.call("predict", newvars="x3 x4", model="bartmachine", options="credible average(other)", clevel="95").rc == 198
+    assert regression.call("predict", newvars="x5", model="bartmachine", options="average(nosuch)", clevel="95").rc == 301
+
+
+def test_errors_are_those_of_the_engine(regression):
+    """bartmachine_errors: R's names, the engine's numbers, =="""
+    import bartmachine
+    import numpy as np
+
+    regression.ok("predict", newvars="yhat", model="bartmachine", options="", clevel="95")
+    y, yhat = regression.column("y"), regression.column("yhat")
+    result = regression.ok("errors", varlist="y yhat", options="")
+    expected = bartmachine.regression_errors(y, yhat)
+    assert result.macros["classification"] == "0" and result.macros["n"] == "70"
+    assert {name: float(result.macros[name]) for name in expected} == expected
+    assert "PseudoRsq" in result.shown
+    # a classification: the probability of positive(); probrule() moves the threshold, the counts are actual by predicted, that class first
+    p = [0.1 + 0.8 * (i % 7) / 6 for i in range(70)]
+    c = [1.0 if i % 3 else 2.0 for i in range(70)]
+    regression.set_data({**small_data(), "p": p, "cls": c})
+    for rule in (0.5, 0.7):
+        result = regression.ok("errors", varlist="cls p", options=f"classification positive(1) probrule({rule})", m_counts="__counts")
+        expected = bartmachine.classification_errors(np.array(c) == 1.0, p, prob_rule=rule)
+        assert [float(result.macros[k]) for k in ("misclassification_error", "brier_score", "log_loss")] == [
+            expected[k] for k in ("misclassification_error", "brier_score", "log_loss")]
+        assert regression.matrix("m_counts")[0] == expected["counts"].tolist()
+    assert regression.call("errors", varlist="y", options="").rc == 198
+    assert regression.call("errors", varlist="y yhat", options="probrule(0.5)").rc == 198
+    assert regression.call("errors", varlist="cls p", options="classification probrule(2)").rc == 198
 
 
 def test_cross_validation_with_pairs_of_nu_and_q(regression):
@@ -391,13 +464,13 @@ def test_cross_validation_with_pairs_of_nu_and_q(regression):
     X = {"a": np.array(data["a"]), "b": np.array(data["b"]), "g": data["g"]}
     points = [{"k": k, "nu": nu, "q": q, "num_trees": m} for k in (1, 3) for nu, q in ((3, 0.9), (10, 0.75)) for m in (5, 10)]
     cv = bartmachine.cross_validate(X, np.array(data["y"]), points, num_folds=3, num_threads=THREADS, num_burn_in=20, num_samples=40, num_chains=2, seed=3)
-    rmse = np.sqrt(np.mean((cv.predictions - np.array(data["y"])[:, None]) ** 2, axis=0))
-    assert [v[4] for v in values] == rmse.tolist()
+    assert [v[4] for v in values] == [bartmachine.regression_errors(data["y"], column)["rmse"] for column in cv.predictions.T]
     for bad in ("nuqgrid(3 0.9 10)", "nuqgrid(3 0.9) nugrid(3)", "nuqgrid(3 0.9) qgrid(0.9)", "loss(brier)"):
         assert regression.call("cv", model="bartmachine", options=f"{bad} folds(3) {REFIT}").rc == 198, bad
 
 
 def test_cross_validation_of_a_classification_by_brier_score_and_log_loss(classification):
+    import bartmachine
     import numpy as np
 
     for loss in ("brier", "log"):
@@ -407,11 +480,13 @@ def test_cross_validation_of_a_classification_by_brier_score_and_log_loss(classi
         target = (np.array(classification.column("c")) == 1.0).astype(float)
         for j, row in enumerate(values):
             p = np.array(classification.column(f"p{loss}{j + 1}"))
+            # the engine's (R's bits), which agree with the definitions
+            assert row[1] == bartmachine.classification_errors(target, p)["brier_score" if loss == "brier" else "log_loss"]
             if loss == "brier":
-                assert row[1] == float(np.mean((p - target) ** 2))
+                assert np.isclose(row[1], np.mean((p - target) ** 2), rtol=1e-12, atol=0)
             else:
-                p = np.clip(p, 1e-15, 1 - 1e-15)
-                assert row[1] == float(-np.mean(target * np.log(p) + (1 - target) * np.log(1 - p)))
+                q = np.clip(p, 1e-15, 1 - 1e-15)
+                assert np.isclose(row[1], -np.mean(target * np.log(q) + (1 - target) * np.log(1 - q)), rtol=1e-12, atol=0)
     assert classification.call("cv", model="bartmachine", options=f"loss(rmse) folds(2) {REFIT}").rc == 198
 
 

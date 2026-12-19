@@ -79,8 +79,10 @@ multiclass_bart_package <- function(fun, X, y, X_test, seed) {
 }
 
 # every method on one split; records under (setting, n, rep)
-run_multiclass_methods <- function(setting, X, y, X_test, y_test, rep, seed, p_true = NULL, full_probit = TRUE, sensitivity = FALSE) {
+run_multiclass_methods <- function(setting, X, y, X_test, y_test, rep, seed, p_true = NULL, full_probit = TRUE, sensitivity = FALSE,
+                                   other_packages = TRUE) {
   K <- nlevels(y)
+  started <- proc.time()[["elapsed"]]
   y_levels <- levels(y)
   metrics <- list()
   timed <- function(expr) { t <- proc.time()[["elapsed"]]; v <- expr; list(value = v, secs = proc.time()[["elapsed"]] - t) }
@@ -105,7 +107,7 @@ run_multiclass_methods <- function(setting, X, y, X_test, y_test, rep, seed, p_t
     if (!is.null(other)) metrics$ref_mad_mnp <- mean(abs(other - fits[["mnp"]]))
   }
   for (pkg in intersect(c("mbart", "mbart2"), if (requireNamespace("BART", quietly = TRUE)) c("mbart", "mbart2") else character())) {
-    if (!"BART" %in% competitors) next
+    if (!other_packages || !"BART" %in% competitors) next
     if (pkg == "mbart2" && K > 10) next  # its multinomial-logit sampler is single-threaded and too slow for 26 classes
     r <- tryCatch(timed(multiclass_bart_package(getExportedValue("BART", pkg), X, y, X_test, seed)),
       error = function(e) { message(pkg, " failed: ", conditionMessage(e)); NULL })
@@ -119,11 +121,13 @@ run_multiclass_methods <- function(setting, X, y, X_test, y_test, rep, seed, p_t
     })
     metrics <- c(metrics, multiclass_metrics("ranger", r$value, y_test, r$secs, NULL, p_true))
   }
-  if (requireNamespace("mpbart", quietly = TRUE) && K <= 4) {
+  if (other_packages && requireNamespace("mpbart", quietly = TRUE) && K <= 4) {
     r <- tryCatch(timed(mpbart_probabilities(X, y, X_test, seed)), error = function(e) { message("mpbart failed: ", conditionMessage(e)); NULL })
     if (is.null(r)) metrics$error_mpbart <- 1 else metrics <- c(metrics, multiclass_metrics("mpbart", r$value, y_test, r$secs, NULL, p_true))
   }
   record(setting, nrow(X), rep, metrics)
+  # one line per replicate or fold: a shard stopped by the job time limit then shows how far it got
+  message(format(Sys.time(), "%H:%M:%S"), " ", setting, " rep ", rep, ": ", round(proc.time()[["elapsed"]] - started), " s")
 }
 
 # mpbart (Kindo et al.): its predictions are classes only, so its "probabilities" are the share of its posterior draws of the class
@@ -185,8 +189,12 @@ multiclass_dgps <- list(
   }
 )
 
-run_sim_multiclass <- function() {
-  for (setting in names(multiclass_dgps)) {
+# settings / datasets: a subset, for a CI shard per setting (sim-multiclass-<setting>) or dataset (bench-multiclass-<dataset>);
+# their rows are recorded under the base component. One shard for all of them outlasts the 6-hour job limit: one replicate of
+# every setting took 64 min locally (6 threads), 59 of them BART::mbart2 (single-threaded, 544-1089 s a fit) and mbart.
+run_sim_multiclass <- function(settings = names(multiclass_dgps)) {
+  stopifnot(all(settings %in% names(multiclass_dgps)))
+  for (setting in settings) {
     for (r in seq_len(reps)) {
       seed <- 970000L + 1000L * match(setting, names(multiclass_dgps)) + r
       set.seed(seed)
@@ -197,7 +205,8 @@ run_sim_multiclass <- function() {
       train <- seq_len(n)
       if (any(table(y[train]) == 0)) { record(setting, n, r, list(skipped_empty_class = 1)); next }
       guarded(setting, run_multiclass_methods(setting, X[train, ], y[train], X[-train, ], y[-train], r, seed,
-        p_true = truth$probs[-train, ], full_probit = setting != "sparse-26", sensitivity = r <= 5))
+        p_true = truth$probs[-train, ], full_probit = setting != "sparse-26", sensitivity = r <= 5,
+        other_packages = r <= competitor_reps))  # BART::mbart / mbart2 and mpbart: the first competitor_reps, as elsewhere
     }
   }
 }
@@ -236,13 +245,32 @@ bench_multiclass_task <- function(name, full_probit = TRUE) {
       y_train <- d$y[train]
       if (any(table(y_train) == 0)) next  # a class only in the test fold: no method can learn it
       guarded(name, run_multiclass_methods(name, d$X[train, , drop = FALSE], y_train, d$X[!train, , drop = FALSE],
-        factor(d$y[!train], levels = levels(d$y)), f, 990000L + f, full_probit = full_probit && nlevels(d$y) <= 6, sensitivity = f <= 2))
+        factor(d$y[!train], levels = levels(d$y)), f, 990000L + f, full_probit = full_probit && nlevels(d$y) <= 6, sensitivity = f <= 2,
+        other_packages = f <= MULTICLASS_OTHER_FOLDS))
     }
   })
 }
 
-run_bench_multiclass <- function() {
-  for (name in c("r_iris", "r_waveform", "vehicle", "r_glass", "r_wine_red", "r_digit_rec")) bench_multiclass_task(name)
+MULTICLASS_DATASETS <- c("r_iris", "r_waveform", "vehicle", "r_glass", "r_wine_red", "r_digit_rec")
+# the other BART packages on the first folds only: mbart2 at 6 classes took 1089 s a fit on 500 rows; these hold up to 2000
+MULTICLASS_OTHER_FOLDS <- 2L
+run_bench_multiclass <- function(datasets = MULTICLASS_DATASETS) {
+  stopifnot(all(datasets %in% MULTICLASS_DATASETS))
+  for (name in datasets) bench_multiclass_task(name)
+}
+
+# component names with a suffix (the CI shards): sim-multiclass-<setting>, bench-multiclass-<dataset>. The rows are recorded
+# under the base component (record() reads the global `component`). Returns FALSE for any other name.
+run_multiclass_shard <- function(name) {
+  for (base in c("sim-multiclass", "bench-multiclass")) {
+    prefix <- paste0(base, "-")
+    if (!startsWith(name, prefix) || name == "bench-multiclass-letters") next
+    component <<- base
+    part <- substring(name, nchar(prefix) + 1)
+    if (base == "sim-multiclass") run_sim_multiclass(part) else run_bench_multiclass(part)
+    return(TRUE)
+  }
+  FALSE
 }
 
 run_bench_multiclass_letters <- function() bench_multiclass_task("c_letterrecognition", full_probit = FALSE)

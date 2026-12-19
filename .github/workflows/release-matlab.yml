@@ -1,0 +1,198 @@
+# Builds the MATLAB toolbox bartmachine (matlab/): the MEX file on Linux, Windows and macOS (Apple silicon and Intel) with
+# matlab-actions/setup-matlab (licensed automatically for public repositories), each tested with tests/runTests, and the source-only .mltbx
+# (matlab/package_toolbox.m; File Exchange refuses toolboxes that contain MEX files). On a tag, a GitHub release gets the .mltbx and one zip of
+# the MEX file per platform, to be unpacked into the toolbox's folder (it holds +bartmachine/+internal/bartmex.<mexext>).
+#
+#   tag matlab-vX.Y.Z    build, test, package, check the tag against +bartmachine/version.m, and create the release (not marked latest, so
+#                        that the R package's release stays the repository's latest)
+#   workflow_dispatch    build, test and package only; the MATLAB release to build with can be chosen
+#
+# The MEX files are built with the oldest release that runs on every runner here (R2023b: the first native on Apple silicon), so that they
+# load in that release and every later one; package_toolbox.m sets MinimumMatlabRelease to the same. Whether R2023b's mex accepts the
+# runners' compilers (GCC 13, Visual Studio 2022, Xcode 16) was not checked before the first run: if it does not, raise the release here and
+# in package_toolbox.m together.
+#
+# OPEN DECISION (changes/v2.3.0-lang-publish.md): File Exchange, linked to a repository, follows every release of that repository. If it is
+# linked to kapelner/bartMachine it would also see the releases of R and of every other language; a repository of the toolbox's own
+# (kapelner/bartmachine-matlab) would avoid that, and this workflow would then push the release there instead.
+name: release-matlab
+
+on:
+  push:
+    tags: ['matlab-v*']
+  workflow_dispatch:
+    inputs:
+      matlab-release:
+        description: 'MATLAB release to build the MEX files and the toolbox with'
+        type: string
+        default: R2023b
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-matlab-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  MATLAB_RELEASE: ${{ inputs.matlab-release || 'R2023b' }}
+
+jobs:
+  engine:
+    name: engine (bindings/vendor.py)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version of the toolbox, and the tag
+        id: version
+        run: |
+          version=$(sed -n "s/^v = '\(.*\)';/\1/p" matlab/+bartmachine/version.m)
+          [ -n "$version" ] || { echo "::error::no version in matlab/+bartmachine/version.m"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "matlab-v$version" ]; then
+            echo "::error::the tag $GITHUB_REF_NAME does not match version $version in matlab/+bartmachine/version.m"
+            exit 1
+          fi
+
+      # bindings/vendor.py takes Eigen, Boost and xoshiro.h from the R packages RcppEigen, BH and dqrng (binaries from Posit's package manager)
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install RcppEigen, BH and dqrng
+        run: Rscript -e 'install.packages(c("RcppEigen", "BH", "dqrng"))'
+
+      - name: Copy the engine into matlab/engine
+        run: python3 bindings/vendor.py matlab/engine
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: matlab-engine
+          path: matlab/engine
+          if-no-files-found: error
+
+  mex:
+    name: MEX ${{ matrix.name }}
+    needs: engine
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: glnxa64, os: ubuntu-latest, ext: mexa64 }
+          - { name: win64, os: windows-latest, ext: mexw64 }
+          - { name: maca64, os: macos-15, ext: mexmaca64 }
+          - { name: maci64, os: macos-15-intel, ext: mexmaci64 }
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: matlab-engine
+          path: matlab/engine
+
+      - uses: matlab-actions/setup-matlab@v3
+        with:
+          release: ${{ env.MATLAB_RELEASE }}
+          cache: true
+
+      # make.m compiles into +bartmachine/+internal; runTests ends with an error if a test fails (macOS: no OpenMP, one thread)
+      - uses: matlab-actions/run-command@v3
+        with:
+          command: cd matlab; make; disp(mexext); addpath tests; runTests
+
+      - name: Zip the MEX file
+        shell: bash
+        run: |
+          cd matlab
+          ls -l +bartmachine/+internal/bartmex.*
+          file="+bartmachine/+internal/bartmex.${{ matrix.ext }}"
+          [ -f "$file" ] || { echo "::error::$file was not built"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/zip"
+          zip="$RUNNER_TEMP/zip/bartmex-${{ matrix.name }}.zip"
+          if [ "$RUNNER_OS" = Windows ]; then
+            pwsh -NoProfile -Command "Compress-Archive -Path '$file' -DestinationPath '$(cygpath -w "$zip")'"
+          else
+            zip "$zip" "$file"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: matlab-mex-${{ matrix.name }}
+          path: ${{ runner.temp }}/zip/*.zip
+          if-no-files-found: error
+
+  toolbox:
+    name: toolbox (.mltbx)
+    needs: engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: matlab-engine
+          path: matlab/engine
+
+      - uses: matlab-actions/setup-matlab@v3
+        with:
+          release: ${{ env.MATLAB_RELEASE }}
+          cache: true
+
+      - uses: matlab-actions/run-command@v3
+        with:
+          command: cd matlab; package_toolbox
+
+      # a .mltbx is a zip archive (Open Packaging Conventions): the engine must be inside, and no binary
+      - name: Check the toolbox
+        run: |
+          mltbx=$(ls matlab/build/bartmachine-*.mltbx)
+          unzip -l "$mltbx" > "$RUNNER_TEMP/list.txt"
+          cat "$RUNNER_TEMP/list.txt"
+          grep -q 'engine/VERSION' "$RUNNER_TEMP/list.txt" || { echo "::error::engine/VERSION is not in the toolbox"; exit 1; }
+          grep -q 'make.m' "$RUNNER_TEMP/list.txt" || { echo "::error::make.m is not in the toolbox"; exit 1; }
+          if grep -E '\.(mex[a-z0-9]*|o|obj|so|dylib|dll)$' "$RUNNER_TEMP/list.txt"; then echo "::error::the toolbox holds a binary file"; exit 1; fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: matlab-toolbox
+          path: matlab/build/bartmachine-*.mltbx
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    needs: [engine, mex, toolbox]
+    if: startsWith(github.ref, 'refs/tags/matlab-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: matlab/CHANGELOG.md
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: matlab-mex-*
+          path: assets
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: matlab-toolbox
+          path: assets
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.engine.outputs.version }}
+        run: |
+          ls -l assets
+          # the section of matlab/CHANGELOG.md for this version, if it has one
+          awk -v v="$VERSION" '/^## / { on = index($0, v) > 0; next } on' matlab/CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          {
+            echo
+            echo "Install bartmachine-$VERSION.mltbx, then run \`make\` once (a C++17 compiler is needed; see \`mex -setup C++\`)."
+            echo "Or skip the compile: unzip the bartmex zip of your platform into the toolbox's folder."
+          } >> "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" assets/*.mltbx assets/*.zip --verify-tag --latest=false \
+            --title "bartmachine $VERSION for MATLAB" --notes-file "$RUNNER_TEMP/notes.md"

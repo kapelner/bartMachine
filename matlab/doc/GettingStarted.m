@@ -66,7 +66,8 @@ disp(bartmachine.defaultOptions())
 % |predict| gives the posterior mean. New data have the columns of the training data by name, in any order, or, as a matrix, in the same order.
 
 yHat = predict(model, X(test, :));
-fprintf('RMSE on the held-out rows: %.2f (the noise has standard deviation 1)\n', sqrt(mean((yHat - y(test)) .^ 2)));
+heldOut = bartmachine.regressionErrors(y(test), yHat);   % also L1_err, L2_err and PseudoRsq, as R computes them
+fprintf('RMSE on the held-out rows: %.2f (the noise has standard deviation 1)\n', heldOut.rmse);
 
 %% Intervals
 % A credible interval is for the regression function f(x), a prediction interval for a new response at x, which also has the noise. The
@@ -124,7 +125,8 @@ classifier = bartmachine.fit(X(train, :), labels(train), 'PositiveClass', 'high'
 disp(classifier.Classes)
 p = predict(classifier, X(test, :));
 disp(round(1000 * p(1:4)') / 1000)
-fprintf('accuracy: %.2f\n', mean(strcmp(predictClass(classifier, X(test, :)), labels(test))));
+classErrors = bartmachine.classificationErrors(strcmp(labels(test), 'high'), p);   % 'high': the class of the probabilities
+fprintf('accuracy: %.2f, Brier score: %.4f, log loss: %.4f\n', 1 - classErrors.misclassification_error, classErrors.brier_score, classErrors.log_loss);
 
 %% Missing values and factors
 % A column of texts is a factor: the trees split on an indicator per level. Missing values are an error unless |'UseMissingData', true|. With
@@ -208,7 +210,11 @@ plotPartialDependence(model, X(train, :), 'x3', values);
 % any loss can then compare them.
 
 cv = bartmachine.crossValidate(X(train, :), y(train), struct('K', [1 2 3 5], 'NumTrees', [20 50]), small{:}, 'NumFolds', 5);
-errors = sqrt(mean((cv.Predictions - repmat(y(train), 1, numel(cv.Points))) .^ 2, 1));
+errors = zeros(1, numel(cv.Points));
+for g = 1:numel(cv.Points)
+    e = bartmachine.regressionErrors(y(train), cv.Predictions(:, g));   % by the engine, as R's
+    errors(g) = e.rmse;
+end
 [~, order] = sort(errors);
 for g = order(1:4)
     fprintf('K = %g, NumTrees = %3d: RMSE %.3f\n', cv.Points(g).K, cv.Points(g).NumTrees, errors(g));

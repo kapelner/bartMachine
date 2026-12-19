@@ -22,7 +22,8 @@ new() -> [{x1, [0.5, 0.9]}, {x2, [0.5, 0.9]}, {x3, [0.5, 0.1]}, {x4, [0.5, 0.5]}
 options() -> #{num_chains => 4, seed => 1, num_threads => 1}.
 f(Digits, V) -> float_to_list(V, [{decimals, Digits}]).
 fs(Digits, Vs) -> [f(Digits, V) || V <- Vs].
-rmse(A, B) -> math:sqrt(lists:sum([(P - Q) * (P - Q) || {P, Q} <- lists:zip(A, B)]) / length(A)).
+%% the RMSE of a prediction for the response, as R computes it
+rmse(Prediction, Y) -> {ok, #{rmse := R}} = bartmachine:regression_errors(Y, Prediction), R.
 
 guide_test_() ->
     {timeout, 600, fun() ->
@@ -44,7 +45,7 @@ guide_test_() ->
         {ok, [Row1, Row2]} = bartmachine:posterior(Model, new()),
         ?assertEqual({1000, 0}, {length(Row1), length([ok || {A, B} <- lists:zip(Row1, Row2), A > B])}),
         {ok, SigSqs} = bartmachine:sigsqs(Model),
-        ?assertEqual("0.32", f(2, math:sqrt(lists:sum(SigSqs) / 1000))),
+        ?assertEqual("0.32", f(2, math:sqrt(bartmachine:mean(SigSqs)))),
         {ok, #{rhat := RHat, ess_bulk := Bulk, ess_tail := Tail}} = bartmachine:convergence(Model),
         ?assertEqual(["1.080", "33", "424"], [f(3, RHat), f(0, Bulk), f(0, Tail)]),
         {ok, Longer} = bartmachine:fit(X, Y, (options())#{num_burn_in => 3000, thin => 5}),
@@ -58,10 +59,13 @@ guide_test_() ->
         {ok, Classifier} = bartmachine:fit(X, Labels, (options())#{target => <<"high">>}),
         ?assertEqual({<<"low">>, <<"high">>}, bartmachine:classes(Classifier)),
         {ok, P} = bartmachine:predict(Classifier, new()),
-        ?assertEqual(["0.068", "0.990"], fs(3, P)),
+        ?assertEqual(["0.038", "0.996"], fs(3, P)),
         ?assertEqual({ok, [<<"low">>, <<"high">>]}, bartmachine:predict_classes(Classifier, new())),
-        {ok, InSample} = bartmachine:predict_classes(Classifier, X),
-        ?assertEqual(197, length([ok || {A, A} <- lists:zip(InSample, Labels)])),
+        %% the confusion matrix as R's summary computes it: 1 for the class whose probability the model predicts
+        {ok, InSample} = bartmachine:predict(Classifier, X),
+        {ok, #{counts := [[Right1, _], [_, Right2]]}} =
+            bartmachine:classification_errors([case L of <<"high">> -> 1.0; _ -> 0.0 end || L <- Labels], InSample, 0.5),
+        ?assertEqual(198, Right1 + Right2),
 
         %% missing values
         {_, X3} = lists:keyfind(x3, 1, X),
@@ -96,7 +100,7 @@ guide_test_() ->
         %% partial dependence
         {ok, Dependence} = bartmachine:partial_dependence(Model, X, x3, [0.1, 0.3, 0.5, 0.7, 0.9]),
         ?assertEqual([["6.32", "5.66", "7.03"], ["4.07", "3.60", "4.43"], ["3.20", "3.00", "3.37"], ["3.87", "3.50", "4.22"], ["6.56", "5.87", "7.12"]],
-                     [begin S = lists:sort(Draws), fs(2, [lists:sum(S) / 1000, lists:nth(25, S), lists:nth(975, S)]) end || Draws <- Dependence]),
+                     [begin S = lists:sort(Draws), fs(2, [bartmachine:mean(Draws), lists:nth(25, S), lists:nth(975, S)]) end || Draws <- Dependence]),
 
         %% files and plots
         {ok, Bytes} = bartmachine:to_binary(Model),

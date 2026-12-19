@@ -40,7 +40,7 @@ The model is for regression because `y` is numbers. How well does it fit the dat
 
 ```@example guide
 fitted = predict(model, X)
-rmse(a, b) = sqrt(sum(abs2, a .- b) / length(a))
+rmse(prediction, y) = regression_errors(y, prediction).rmse   # as R's summary computes it
 rmse(fitted, y)
 ```
 
@@ -69,7 +69,7 @@ size(draws), count(draws[1, :] .> draws[2, :]) / size(draws, 2)
 The standard deviation of the noise, which is 0.3 in these data:
 
 ```@example guide
-sqrt(sum(sigsqs(model)) / num_samples(model))
+sqrt(engine_mean(sigsqs(model)))   # the mean as R computes it
 ```
 
 ### Has the sampler converged?
@@ -111,7 +111,9 @@ predict_classes(classifier, X_new), credible_intervals(classifier, X_new)
 ```
 
 ```@example guide
-count(predict_classes(classifier, X) .== labels)     # of 200
+# the confusion matrix as R's summary computes it: 1 for the class whose probability the model predicts
+c = classification_errors(Float64.(labels .== "high"), predict(classifier, X)).counts
+c[1, 1] + c[2, 2]     # of 200
 ```
 
 ## Missing values
@@ -193,7 +195,7 @@ How does the prediction change with one feature, averaged over the others?
 ```@example guide
 values = [0.1, 0.3, 0.5, 0.7, 0.9]
 dependence = partial_dependence(model, X, "x3", values)      # a row per value, a column per draw
-[(x3 = v, mean = sum(dependence[i, :]) / 1000, lower = sort(dependence[i, :])[25], upper = sort(dependence[i, :])[975]) for (i, v) in enumerate(values)]
+[(x3 = v, mean = engine_mean(dependence[i, :]), lower = sort(dependence[i, :])[25], upper = sort(dependence[i, :])[975]) for (i, v) in enumerate(values)]
 ```
 
 The curve is the parabola `20 (x3 - 0.5)^2` that the data were made with, found without being told its shape.

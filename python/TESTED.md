@@ -88,6 +88,20 @@ defaults of engine 2.3.0 (`sparse` on, `sample_k` -1):
   `docs/make_guide_notebook.py` (it was a script outside the repository).
 - Not repeated in this round: the source distribution and `twine check`.
 
+## Final R outputs of 2.3.0, the engine's reductions and errors, and arrays of models (2026-12-18)
+
+- Suites after the engine's reductions (`bart_reduce`), errors (`bart_regression_errors`, `bart_classification_errors`), `average_prediction` and
+  `fit_array` (`bart_replicates`) were added: `pytest python/tests` (with `-W error::UserWarning`): **297 passed, 4 skipped**; `mypy --strict`: no
+  issues. Among them: `fit_array` of the reference fit with 2 more models, averaged by `average_prediction`, equals
+  `bindings/reference/{regression,classification}/array_predictions.csv` (R's `predict_bartMachineArr`) exactly.
+- **The vignette** against the final `bindings/vignette/r_outputs.txt` of 2.3.0 (97 blocks, lines 505-3621): `python docs/check_vignette.py` made and ran
+  the notebook and compared **95 numbers in 56 blocks: every number equals R's**. New since the last run: R's "Averaging Several Models" (`fit_array`
+  and `average_prediction`, line 2285), the saved model of "Model persistence" (its four predictions, line 2319; the size of the file and that the
+  loaded model predicts as the fitted one, line 2396) and "Interoperability with Other Languages" (the four rows read back from a CSV file written
+  with 15 significant digits, as R's `write.csv`, line 3373); the prices of the partial dependence on horsepower now equal R's text ($9,390 and
+  $11,580). `docs/guide.ipynb` was made again and ran in place. `sphinx-build` built the documentation; with `-W` it stops only because the sandbox
+  cannot reach the intersphinx inventories.
+
 ## Not run
 
 - macOS and Windows; CPython 3.11 to 3.13; free-threaded builds; clang and MSVC; a build without OpenMP.

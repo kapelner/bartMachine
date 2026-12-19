@@ -35,7 +35,7 @@ module BartMachine
   # `features`; `proportions`: a row per model with the share of each feature among its splits
   VarImportance = Struct.new(:features, :proportions) do
     # @return [Hash{String => Float}] the average share of each feature
-    def mean = features.zip(proportions.transpose.map { |v| v.sum / v.size }).to_h
+    def mean = features.zip(BartMachine.reduce(proportions, of_rows: false, mean: true)).to_h
 
     # @return [Hash{String => Float}] the standard deviation of the shares between the models
     def sd
@@ -72,6 +72,57 @@ module BartMachine
     # @return [String] the version of the C++ engine, which is that of the R package it comes from
     def engine_version = Core::ENGINE_VERSION
 
+    # The average of the predictions of several models at the rows of x, by the engine (R's predict() of a bartMachineArr): of the response or, for
+    # classification, of the probability of the last of their classes. The models must have the same columns (as models of the same data do) and be
+    # all regressions or all classifications.
+    # @param models [Array<Model>]
+    # @return [Array<Float>]
+    def average_prediction(models, x, num_threads: nil)
+      models = models.to_a
+      raise ArgumentError, "give one or more models (BartMachine::Model)" if models.empty? || !models.all?(Model)
+
+      data, rows = models.first.send(:table, x)
+      Core.average_prediction(models.map(&:core), data, rows, threads(num_threads)).unpack("d*")
+    end
+
+    # The errors of predictions of y, by the engine, with the bits of R's (the in-sample errors of a model, k_fold_cv).
+    # @return [Hash{String => Float}] "L1_err" (the sum of the absolute errors), "L2_err" (the sum of their squares), "rmse" and "PseudoRsq"
+    #   (1 - L2 / the sum of squares of y around its mean)
+    def regression_errors(y, prediction)
+      l1, l2, rmse, rsq = Core.regression_errors(numbers(y, "y").pack("d*"), numbers(prediction, "prediction").pack("d*")).unpack("d*")
+      { "L1_err" => l1, "L2_err" => l2, "rmse" => rmse, "PseudoRsq" => rsq }
+    end
+
+    # The errors of the probabilities of a class, by the engine, with the bits of R's (k_fold_cv, the confusion matrix of a model).
+    # @param y [Array] true (or 1) where the row is of the class whose probability prob is, false (or 0) otherwise
+    # @param prob_rule [Float] the class is predicted where its probability is above this (R's prob_rule_class)
+    # @return [Hash{String => Object}] "counts" (2 x 2, actual by predicted, that class first), "misclassification_error" (the share),
+    #   "brier_score" and "log_loss"
+    def classification_errors(y, prob, prob_rule: 0.5)
+      actual = y.to_a.map do |v|
+        case v
+        when true, 1, 1.0 then 1.0
+        when false, 0, 0.0 then 0.0
+        else raise ArgumentError, "y must be true (or 1) for the class of the probabilities and false (or 0) otherwise"
+        end
+      end
+      counts, values = Core.classification_errors(actual.pack("d*"), numbers(prob, "prob").pack("d*"), Float(prob_rule))
+      misclassified, brier, log_loss = values.unpack("d*")
+      { "counts" => counts.unpack("l*").each_slice(2).to_a, "misclassification_error" => misclassified, "brier_score" => brier, "log_loss" => log_loss }
+    end
+
+    # Sums or means of the rows (of_rows) or the columns of a matrix (an Array of rows; a vector, an Array of numbers, is one column), by the engine in
+    # plain double arithmetic and index order: R's averages bit for bit. skip_nan: leave NaN and nil out of the sums and counts (none left: a mean is NaN, a sum 0).
+    # @private
+    # @return [Array<Float>]
+    def reduce(x, of_rows:, mean:, skip_nan: false)
+      rows = x.to_a.map { |row| row.is_a?(Array) ? row : [row] }
+      raise ArgumentError, "the rows of the matrix have different lengths" if rows.map(&:size).uniq.size > 1
+
+      values = rows.transpose.flatten.map { |v| v.nil? ? Float::NAN : Float(v) }
+      Core.reduce(values.pack("d*"), rows.size, rows.empty? ? 0 : rows.first.size, of_rows, mean, skip_nan).unpack("d*")
+    end
+
     # @return [Hash{Symbol => Object}] the options of a model with their defaults, as the engine has them. nil: not set. The guide explains them.
     def default_options = Core.default_options.transform_keys(&:to_sym)
 
@@ -94,6 +145,21 @@ module BartMachine
       options = options.except(*MULTICLASS_OPTIONS)
       arguments, classes = problem(x, y, classification, positive_class, options)
       Model.new(Core::Model.fit(*arguments, threads(num_threads), progress), classes)
+    end
+
+    # R's bartMachineArr(bartMachine(x, y, ...), R = num_models): the model that {fit} gives and num_models - 1 more of the same data and options with
+    # other trees (the engine's replicates, whose seeds follow from seed:), bit for bit. {average_prediction} averages their predictions as R's
+    # predict() of a bartMachineArr. progress is called for the first model, then for the others.
+    # @return [Array<Model>]
+    def fit_array(x, y, num_models = 10, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
+      raise ArgumentError, "num_models must be at least 1" if num_models < 1
+      raise ArgumentError, "an array of models is for regressions and classifications of two classes" if multiclass?(y, classification, positive_class)
+
+      first = fit(x, y, classification: classification, positive_class: positive_class, num_threads: num_threads, progress: progress, **options)
+      return [first] if num_models == 1
+
+      arguments, classes = problem(x, y, classification, positive_class, options.except(*MULTICLASS_OPTIONS))
+      [first] + Core::Model.replicates(*arguments, num_models - 1, threads(num_threads), progress).map { |core| Model.new(core, classes) }
     end
 
     # A model from a file that {Model#save} (or the save of a model of another kind), this engine in another language or R's bart_machine_save()
@@ -223,6 +289,12 @@ module BartMachine
     def threads(number) = number || Etc.nprocessors
 
     private
+
+    def numbers(x, name)
+      x.to_a.map { |v| v.nil? ? Float::NAN : Float(v) }
+    rescue ArgumentError, TypeError
+      raise ArgumentError, "#{name} must be numbers"
+    end
 
     def problem(x, y, classification, positive_class, options)
       table = Data.training(x)

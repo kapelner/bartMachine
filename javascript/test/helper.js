@@ -35,6 +35,7 @@ export function reference(kind) {
     x: { x1: numbers(data.x1), x2: numbers(data.x2), group: data.group },
     y: numbers(data.y),
     predictions: table("predictions.csv"),
+    arrayPredictions: table("array_predictions.csv").mean,
     posteriorRow1: table("posterior_row1.csv").draw,
     sigsqs: classification ? [] : table("sigsqs.csv").sigsq,
     splitCounts: table("split_counts.csv"),

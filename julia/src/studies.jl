@@ -148,7 +148,7 @@ function replicate_inclusion(X, y; num_models::Integer = 5, count_trees::Bool = 
                 table, y, c, int32(:num_models, num_models), count_trees, threads, progress, user, shares)
         end
     end
-    mean = vec(sum(shares; dims = 1)) ./ num_models
+    mean = engine_mean(shares; dims = 1)   # as R's investigate_var_importance(): the engine's column means
     sd = [sqrt(sum(abs2, shares[:, j] .- mean[j]) / (num_models - 1)) for j in eachindex(mean)]
     return (; features, shares, mean, sd)
 end

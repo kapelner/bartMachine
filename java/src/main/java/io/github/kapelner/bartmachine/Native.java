@@ -70,6 +70,12 @@ final class Native {
 
     static final MethodHandle LAST_ERROR = function("bart_last_error", FunctionDescriptor.of(ADDRESS));
     static final MethodHandle VERSION = function("bart_version", FunctionDescriptor.of(ADDRESS));
+    static final MethodHandle REGRESSION_ERRORS = returnsInt("bart_regression_errors", ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle CLASSIFICATION_ERRORS =
+            returnsInt("bart_classification_errors", ADDRESS, ADDRESS, JAVA_INT, JAVA_DOUBLE, ADDRESS, ADDRESS);
+    static final MethodHandle REPLICATES = returnsInt("bart_replicates", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle AVERAGE_PREDICTION = returnsInt("bart_average_prediction", ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle REDUCE = returnsInt("bart_reduce", ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS);
     static final MethodHandle TABLE_NEW = function("bart_table_new", FunctionDescriptor.of(ADDRESS, JAVA_INT));
     static final MethodHandle TABLE_FREE = function("bart_table_free", FunctionDescriptor.ofVoid(ADDRESS));
     static final MethodHandle TABLE_ADD_NUMBERS = returnsInt("bart_table_add_numbers", ADDRESS, ADDRESS, ADDRESS);
@@ -240,6 +246,24 @@ final class Native {
     @FunctionalInterface
     interface Get<T> {
         T run() throws Throwable;
+    }
+
+    /**
+     * The sums or means of the rows or columns of an n x m matrix, column by column, as R computes them (the engine's reduce_matrix): plain double
+     * sums in index order from 0, a mean divided once by its count, and with skipNaN NaN left out of the sum and the count. The same bits on every
+     * platform; every sum or mean that R also shows goes through it.
+     */
+    static double[] reduce(double[] x, int n, int m, boolean ofRows, boolean mean, boolean skipNaN) {
+        if ((long) n * m != x.length) {
+            throw new IllegalArgumentException("the matrix has " + x.length + " numbers, not " + n + " x " + m);
+        }
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment in = arena.allocateFrom(JAVA_DOUBLE, x.length == 0 ? new double[1] : x);
+            int length = ofRows ? n : m;
+            MemorySegment out = arena.allocate(JAVA_DOUBLE, Math.max(1, length));
+            call(() -> (int) REDUCE.invokeExact(in, n, m, ofRows ? 1 : 0, mean ? 1 : 0, skipNaN ? 1 : 0, out));
+            return length == 0 ? new double[0] : out.asSlice(0, (long) length * Double.BYTES).toArray(JAVA_DOUBLE);
+        }
     }
 
     /** Makes the call, which ends early if this thread is interrupted, and turns a bad status into an exception. */

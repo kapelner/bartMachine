@@ -15,8 +15,8 @@ in lowercase, and cannot be abbreviated.
 Fitted models live in this module, in `_MODELS`, by name: Stata keeps one Python session until `python clear` or its exit. e(model_name)
 holds the name, so `estimates store` and `estimates restore` work as long as the model was not dropped or replaced.
 
-The binding holds no statistics, with one exception: the summary of the cross-validation (RMSE, or the share misclassified, of the out-of-fold
-predictions of each point of the grid), in `cv`. The quantiles at which `pd` evaluates a variable are those of R's pd_plot()."""
+The binding holds no statistics: even the summary of the cross-validation in `cv` (RMSE, or the share misclassified, Brier score or log loss, of
+the out-of-fold predictions of each point of the grid) comes from the engine's errors, as R's. The quantiles at which `pd` evaluates a variable are those of R's pd_plot()."""
 import inspect
 import json
 import math
@@ -499,6 +499,7 @@ def _model_results(name, fitted):
         _set("bm_thin", fitted.options.get("thin"))
         _set("bm_num_features", len(features))
         _set("bm_rhat", None)
+        _set("bm_sigsq_mean", None)
         _set("bm_ess_bulk", None)
         _set("bm_ess_tail", None)
         _set("bm_engine", _bm().engine_version())
@@ -529,6 +530,8 @@ def _model_results(name, fitted):
     _set("bm_thin", model.thin)
     _set("bm_num_features", len(features))
     _set("bm_rhat", convergence.rhat)
+    # the average of the draws of sigma^2, by the engine's reduction, which adds in R's order: the bits of R's summary
+    _set("bm_sigsq_mean", None if model.classification else float(_bm()._core.reduce(model.sigsqs, False, True, False)[0]))
     _set("bm_ess_bulk", convergence.ess_bulk)
     _set("bm_ess_tail", convergence.ess_tail)
     _set("bm_engine", _bm().engine_version())
@@ -590,9 +593,12 @@ def fit():
     mine, options = read_options(
         _get("bm_options"),
         {"classification": "flag", "positive": "real", "name": "word", "method": "word", "classorder": "reals", "referenceclass": "real",
-         **COMMON_OPTIONS},
+         "array": "int", **COMMON_OPTIONS},
     )
     name = _model_name(mine)
+    _set("bm_arr", "")
+    if "array" in mine and mine["array"] < 1:
+        raise StataError(198, "array() must be at least 1")
     if not indepvars:
         raise StataError(102, "too few variables specified: bartmachine needs a response and at least one predictor")
     if depvar in indepvars:
@@ -618,6 +624,8 @@ def fit():
     classification = "classification" in mine
     multiclass = {"method": "method", "classorder": "class_order", "referenceclass": "reference_class"}
     if classification and "positive" not in mine and len(set(y)) > 2:
+        if "array" in mine:
+            raise StataError(198, "option array() is for regressions and classifications of two classes")
         given = {python: mine[name] for name, python in multiclass.items() if name in mine}
         # with value labels on every value the classes are the labels, as R's factor levels are; else the numbers
         texts = _value_texts(depvar, y)
@@ -643,15 +651,24 @@ def fit():
             raise StataError(198, f"option {stata_name}() is for responses of three or more classes, with the option classification")
     report, finish = _progress(_log(mine))
     try:
-        model = bm.fit(
-            X, np.array(y, dtype=np.float64), classification=classification, positive_class=mine.get("positive"), num_threads=_threads(mine),
-            progress=report, **options,
-        )
+        arguments = dict(classification=classification, positive_class=mine.get("positive"), num_threads=_threads(mine), progress=report, **options)
+        if "array" in mine:
+            # R's bartMachineArr(fit, R = array): the fit and array - 1 replicates, kept as name, name_2, ..., for predict, average()
+            models = bm.fit_array(X, np.array(y, dtype=np.float64), mine["array"], **arguments)
+        else:
+            models = [bm.fit(X, np.array(y, dtype=np.float64), **arguments)]
     finally:
         finish()
+    model = models[0]
+    names = [name] + [f"{name}_{j}" for j in range(2, len(models) + 1)]
+    for other, more in zip(names[1:], models[1:]):
+        _MODELS[other] = Fitted(more, depvar, indepvars, factorvars, more.classes, options, len(y))
     fitted = Fitted(model, depvar, indepvars, factorvars, model.classes, options, len(y))
     _MODELS[name] = fitted
     _model_results(name, fitted)
+    if len(models) > 1:
+        _set("bm_arr", " ".join(names))
+        _say(f"(an array of {len(models)} models, as R's bartMachineArr: {' '.join(names)}; predict newvar, average(`e(arr)') averages them)")
 
 
 def _training_data(fitted, touse, options):
@@ -685,7 +702,7 @@ def _refit_options(fitted, given):
 
 
 def predict():
-    """predict newvar(s) [if] [in] [, mean | pr | class | credible | prediction | draws  level(#) threshold(#) threads(#)]"""
+    """predict newvar(s) [if] [in] [, mean | pr | class | credible | prediction | draws  level(#) threshold(#) average(names) threads(#)]"""
     import numpy as np
 
     fitted = _model(any_kind=True)
@@ -698,7 +715,7 @@ def predict():
         raise StataError(103, "too many variables specified")
     kinds = ("mean", "pr", "class", "credible", "prediction", "draws")
     own = {kind: "flag" for kind in kinds}
-    own.update({"level": "real", "threshold": "real", "threads": "int"})
+    own.update({"level": "real", "threshold": "real", "average": "words", "threads": "int"})
     mine, _ = read_options(_get("bm_options"), own, engine=False)
     chosen = [kind for kind in kinds if kind in mine]
     if len(chosen) > 1:
@@ -716,6 +733,19 @@ def predict():
         raise StataError(198, "prediction intervals are for regressions; the model is a classification")
     if "threshold" in mine and kind != "class":
         raise StataError(198, "option threshold() needs option class")
+    # average(names): the average of the posterior means of these models, by the engine (R's predict() of a bartMachineArr)
+    averaged = []
+    if "average" in mine:
+        if kind != "mean":
+            raise StataError(198, "option average() gives the average of posterior means (or probabilities): not with " + kind)
+        if not mine["average"]:
+            raise StataError(198, "average() needs the names of models")
+        for name in mine["average"]:
+            other = _model(name)
+            if other.model.classification != model.classification:
+                current = _get("bm_model")
+                raise StataError(198, f"the model {name} is a {'classification' if other.model.classification else 'regression'}, and {current} is not")
+            averaged.append(other.model)
     wanted = 2 if kind in ("credible", "prediction") else 1
     if len(newvars) != wanted:
         what = "two new variables, for the lower and the upper end" if wanted == 2 else "one new variable"
@@ -747,7 +777,9 @@ def predict():
     percent = _g(percent)
     columns = []
     if keep:
-        if kind == "mean":
+        if kind == "mean" and averaged:
+            columns = [_bm().average_prediction(averaged, at, num_threads=threads)]
+        elif kind == "mean":
             columns = [model.predict(at, num_threads=threads)]
         elif kind == "class":
             columns = [model.predict_class(at, threshold=mine.get("threshold", 0.5), num_threads=threads)]
@@ -761,6 +793,8 @@ def predict():
         labels = [f"Pr({fitted.depvar or 'y'} = {number_text(fitted.classes[1])})" if fitted.classes else "Posterior mean"]
         if model.classification and not fitted.classes:
             labels = ["Pr(second class)"]
+        if averaged:
+            labels = [f"Average of {labels[0][0].lower()}{labels[0][1:]} over {len(averaged)} models"]
     elif kind == "class":
         labels = ["Predicted class"]
     elif kind == "credible":
@@ -1205,18 +1239,13 @@ def cv():
     finally:
         finish()
     predictions = np.asarray(result.predictions, dtype=np.float64)
-    # The one statistic that this binding computes itself: the loss of the out-of-fold predictions of every point of the grid
+    # the loss of the out-of-fold predictions of every point of the grid, by the engine (R's bits)
     if classification:
         actual = (y == fitted.classes[1]).astype(np.float64)
-        clipped = np.clip(predictions, 1e-15, 1 - 1e-15)
-        losses = [
-            float(np.mean((predictions[:, j] > 0.5) != (actual == 1))) if loss == "misclassification"
-            else float(np.mean((predictions[:, j] - actual) ** 2)) if loss == "brier"
-            else float(-np.mean(actual * np.log(clipped[:, j]) + (1 - actual) * np.log(1 - clipped[:, j])))
-            for j in range(predictions.shape[1])
-        ]
+        key = {"misclassification": "misclassification_error", "brier": "brier_score", "log": "log_loss"}[loss]
+        losses = [float(_bm().classification_errors(actual, predictions[:, j])[key]) for j in range(predictions.shape[1])]
     else:
-        losses = [float(np.sqrt(np.mean((predictions[:, j] - y) ** 2))) for j in range(predictions.shape[1])]
+        losses = [float(_bm().regression_errors(y, predictions[:, j])["rmse"]) for j in range(predictions.shape[1])]
     stata_name = {python: stata[: -len("grid")] for stata, python in grids.items()}
     grid_names = names
     names = [stata_name[python] for python in grid_names]
@@ -1850,10 +1879,56 @@ def graph_data():
 
 # ---- What the ado files call
 
+def errors():
+    """bartmachine_errors depvar prediction [if] [in] [, classification positive(#) probrule(#)]: the errors of predictions, as R computes them"""
+    import numpy as np
+
+    mine, _ = read_options(_get("bm_options"), {"classification": "flag", "positive": "real", "probrule": "real"}, engine=False)
+    names = _get("bm_varlist").split()
+    if len(names) != 2:
+        raise StataError(198, "give two variables: the outcome and its prediction (or, with classification, the probability)")
+    if "classification" not in mine and ("positive" in mine or "probrule" in mine):
+        raise StataError(198, "positive() and probrule() are for classification")
+    if not 0 <= mine.get("probrule", 0.5) <= 1:
+        raise StataError(198, "probrule() must be between 0 and 1")
+    _need(names)
+    touse = _get("bm_touse")
+    y, prediction = (np.array(_numeric(name, touse)) for name in names)
+    keep = ~(np.isnan(y) | np.isnan(prediction))
+    y, prediction = y[keep], prediction[keep]
+    if not len(y):
+        raise StataError(2000, "no observations")
+    _set("bm_n", len(y))
+    if "classification" not in mine:
+        result = _bm().regression_errors(y, prediction)
+        _set("bm_L1_err", result["L1_err"])
+        _set("bm_L2_err", result["L2_err"])
+        _set("bm_rmse", result["rmse"])
+        _set("bm_PseudoRsq", result["PseudoRsq"])
+        _set("bm_classification", 0)
+        _say(f"Errors of {names[1]} for {names[0]} ({len(y)} observations), as R's:")
+        _say(f"  L1_err = {result['L1_err']:.7g}   L2_err = {result['L2_err']:.7g}   rmse = {result['rmse']:.7g}   PseudoRsq = {result['PseudoRsq']:.7g}")
+        return
+    positive = mine.get("positive", 1.0)
+    rule = mine.get("probrule", 0.5)
+    # the class of the probabilities (R's first level) is 1, the others 0; it is predicted where its probability is above probrule (prob_rule_class)
+    result = _bm().classification_errors(y == positive, prediction, prob_rule=rule)
+    counts = result["counts"].tolist()
+    _matrix(_get("bm_m_counts"), [[float(v) for v in row] for row in counts], ["positive", "other"], ["positive", "other"])
+    _set("bm_misclassification_error", result["misclassification_error"])
+    _set("bm_brier_score", result["brier_score"])
+    _set("bm_log_loss", result["log_loss"])
+    _set("bm_classification", 1)
+    _say(f"Errors of the probabilities {names[1]} of {names[0]} == {_g(positive)} ({len(y)} observations), as R's:")
+    _say(f"  actual by predicted (that class first): {counts[0][0]} {counts[0][1]} / {counts[1][0]} {counts[1][1]}")
+    _say(f"  misclassification_error = {result['misclassification_error']:.7g}   brier_score = {result['brier_score']:.7g}   "
+         f"log_loss = {result['log_loss']:.7g}")
+
+
 COMMANDS = {
     "fit": fit, "predict": predict, "importance": importance, "interactions": interactions, "select": select, "permtest": permtest, "cv": cv,
     "rmse": rmse, "pd": pd, "save": save, "use": use, "draws": draws, "drop": drop, "graph": graph, "graph_data": graph_data,
-    "causal": causal, "survival": survival, "competing_risks": competing_risks, "hurdle": hurdle,
+    "causal": causal, "survival": survival, "competing_risks": competing_risks, "hurdle": hurdle, "errors": errors,
 }
 
 

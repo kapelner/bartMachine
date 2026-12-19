@@ -60,6 +60,16 @@ void Augmentation::check(int n, const Settings& s) const {
       fail("a level is out of range");
     }
   }
+  if (ordinal_link != 0 && (ordinal_link != 1 || num_levels == 0 || num_linear > 0 || num_groups > 0 || has_second_forest() || !upper.empty() ||
+                            !s.log_rate_leaves)) {
+    fail("the cloglog link is for ordinal models without a linear part, groups or a second forest");
+  }
+  if (num_levels > 0 && ordinal_link == 0 && s.log_rate_leaves) {
+    fail("rate leaves need the cloglog link");
+  }
+  if (!positive(cloglog_prior_sd)) {
+    fail("the prior standard deviation of the cloglog model must be positive");
+  }
   if (!positive(cut_prior_var)) {
     fail("the prior variance of the cutpoints must be positive");
   }
@@ -99,6 +109,23 @@ void Augmentation::check(int n, const Settings& s) const {
   if (s.num_warm_start > 0 && (has_second_forest() || !weights.empty())) {
     fail("a warm start cannot be combined with a second forest or weights");
   }
+}
+
+double expm1_negative(double x) {
+  if (x < 1e-5) {  // the series, as 1 - exp(-x) would lose the digits of a small x
+    return -x * (1 - x / 2 * (1 - x / 3));
+  }
+  return portable_exp(-x) - 1;
+}
+
+double ln_cloglog_mass(double c_lower, double c_upper, double eta) {
+  // P(exp(c_lower) < T <= exp(c_upper)) for T ~ Exp(exp(eta)) = exp(-A) - exp(-B), A = exp(c_lower + eta) < B = exp(c_upper + eta)
+  const double a = std::isinf(c_lower) ? 0 : portable_exp(c_lower + eta);
+  if (std::isinf(c_upper)) {
+    return -a;
+  }
+  const double b = portable_exp(c_upper + eta);
+  return -a + portable_log(-expm1_negative(b - a));
 }
 
 double ln_normal_mass(double a, double b) {
@@ -150,6 +177,7 @@ class Additions : public ChainExtension {
     a_->check(n_, s);
     probit_ = s.classification && a_->num_levels == 0;
     ordinal_ = a_->num_levels > 0;
+    cloglog_ = ordinal_ && a_->ordinal_link == 1;
     censored_ = !a_->upper.empty();
     hetero_ = a_->variance_trees > 0;
     bcf_ = !a_->treatment.empty();
@@ -259,6 +287,18 @@ class Additions : public ChainExtension {
       const double mean = offset_[i] + fit_[i] + effect_[i];
       if (probit_) {
         ystar_[i] = mean + (chain.response().y[i] == 1 ? truncated_standard_normal(rng, -mean, INF) : truncated_standard_normal(rng, -INF, -mean));
+      } else if (ordinal_ && cloglog_) {
+        // T ~ Exp(exp(mean)) between exp(c_l) and exp(c_(l+1)), by inverting its distribution function; the working response is -log T
+        const int l = a_->level[i];
+        const double rate = portable_exp(mean), lo = l == 0 ? 0 : portable_exp(cuts_[l]);
+        double extra;
+        if (l + 1 == a_->num_levels) {
+          extra = rng.exponential() / rate;
+        } else {
+          const double mass = -expm1_negative(rate * (portable_exp(cuts_[l + 1]) - lo));  // P(T - lo <= width)
+          extra = -portable_log1p(-rng.uniform() * mass) / rate;
+        }
+        ystar_[i] = -portable_log(lo + extra);
       } else if (ordinal_) {
         const int l = a_->level[i];
         ystar_[i] = mean + truncated_standard_normal(rng, cuts_[l] - mean, cuts_[l + 1] - mean);
@@ -443,7 +483,7 @@ class Additions : public ChainExtension {
     for (int i = 0; i < n_; i++) {
       const double mean = offset_[i] + fit_[i];
       const int l = a_->level[i];
-      sum += ln_normal_mass(cuts[l] - mean, cuts[l + 1] - mean);
+      sum += cloglog_ ? ln_cloglog_mass(cuts[l], cuts[l + 1], mean) : ln_normal_mass(cuts[l] - mean, cuts[l + 1] - mean);
     }
     return sum;
   }
@@ -479,7 +519,7 @@ class Additions : public ChainExtension {
   std::shared_ptr<const Augmentation> a_;
   std::shared_ptr<const Response> y_;
   const int n_;
-  bool probit_, ordinal_, censored_, hetero_, bcf_, linear_;
+  bool probit_, ordinal_, cloglog_, censored_, hetero_, bcf_, linear_;
   int burn_in_;
   std::vector<double> ystar_, offset_, fit_, effect_, work_, precision_, second_fit_, s2_;
   std::vector<double> lower_, upper_;
@@ -540,6 +580,14 @@ AugmentedModel build_augmented_model(const ModelSpec& spec_in, Augmentation a, s
       y[i] = a.level[i] > 0 ? 1 : 0;
     }
     spec.settings.classification = true;
+    if (a.ordinal_link == 1) {  // gamma leaves on the rates, with the prior of the variance forest's leaves
+      const double c = spec.settings.num_trees / (a.cloglog_prior_sd * a.cloglog_prior_sd);
+      spec.settings.log_rate_leaves = true;
+      spec.settings.variance_leaf_shape = c + 0.5;
+      spec.settings.variance_leaf_rate = c;
+      spec.settings.sample_k = false;
+      spec.settings.dispersed_starts = false;
+    }
   }
   if (a.variance_trees > 0 && std::isnan(a.variance_base)) {
     a.variance_base = Response(y, spec.settings).sample_var_y;  // the prior estimate of sigma^2, as the chains compute it
@@ -552,6 +600,7 @@ AugmentedModel build_augmented_model(const ModelSpec& spec_in, Augmentation a, s
   fit.num_samples = spec.num_samples;
   fit.num_groups = a.num_groups;
   fit.num_levels = a.num_levels;
+  fit.ordinal_link = a.ordinal_link;
   fit.heteroskedastic = a.variance_trees > 0;
   fit.variance_base = a.variance_base;
   fit.has_effect_forest = !a.treatment.empty();
@@ -631,7 +680,7 @@ AugmentedPosterior augmented_posterior(const ForestView& forest, const ForestVie
       for (int i = 0; i < n; i++) {
         double below = 0;
         for (int l = 0; l < k; l++) {
-          const double upto = l < k - 1 ? normal_cdf_unclamped(cuts[l] - eta[i]) : 1;
+          const double upto = l == k - 1 ? 1 : fit.ordinal_link == 1 ? -expm1_negative(portable_exp(cuts[l] + eta[i])) : normal_cdf_unclamped(cuts[l] - eta[i]);
           const double p = upto - below;
           below = upto;
           out.class_probs[static_cast<std::size_t>(l) * n + i] += p;
@@ -643,6 +692,11 @@ AugmentedPosterior augmented_posterior(const ForestView& forest, const ForestVie
     }
     for (double& p : out.class_probs) {
       p /= samples;
+    }
+    if (fit.ordinal_link == 1) {  // the latent mean: -eta, so that larger values mean higher levels, as for the probit link
+      for (double& v : out.draws) {
+        v = -v;
+      }
     }
   } else if (regression) {
     for (double& v : out.draws) {
@@ -818,6 +872,9 @@ void store_augmented_fit(const AugmentedFit& fit, StoredModel& model) {
   model.numbers["linear_scale"] = fit.linear_scale;
   model.numbers["num_groups"] = {static_cast<double>(fit.num_groups)};
   model.numbers["num_levels"] = {static_cast<double>(fit.num_levels)};
+  if (fit.ordinal_link != 0) {  // absent for the probit link, so that the files of 2.3.0 keep their bytes
+    model.numbers["ordinal_link"] = {static_cast<double>(fit.ordinal_link)};
+  }
   model.numbers["heteroskedastic"] = {fit.heteroskedastic ? 1.0 : 0.0};
   model.numbers["variance_base"] = {fit.variance_base};
   model.numbers["has_effect_forest"] = {fit.has_effect_forest ? 1.0 : 0.0};
@@ -848,6 +905,7 @@ AugmentedFit augmented_fit_of(const StoredModel& model, const std::string& role)
   fit.linear_scale = all("linear_scale");
   fit.num_groups = static_cast<int>(one("num_groups"));
   fit.num_levels = static_cast<int>(one("num_levels"));
+  fit.ordinal_link = model.numbers.count("ordinal_link") == 0 ? 0 : static_cast<int>(one("ordinal_link"));
   fit.heteroskedastic = one("heteroskedastic") == 1;
   fit.variance_base = one("variance_base");
   fit.has_effect_forest = one("has_effect_forest") == 1;

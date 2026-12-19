@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <new>
 
 // The C interface: it converts arguments for the C++ one (bindings/cpp/bart.hpp) and turns exceptions into status codes
@@ -255,6 +256,32 @@ const char* bart_last_error(void) { return last_error.c_str(); }
 
 const char* bart_version(void) { return BART_VERSION; }
 
+bart_status bart_reduce(const double* x, int32_t n, int32_t m, int32_t of_rows, int32_t mean, int32_t skip_nan, double* out) {
+  return guarded([&] {
+    require(n >= 0 && m >= 0 && out != nullptr && (x != nullptr || static_cast<int64_t>(n) * m == 0), "no matrix, or nowhere to put the result");
+    const std::vector<double> r = bart::reduce_matrix(x, n, m, of_rows != 0, mean != 0, skip_nan != 0);
+    std::copy(r.begin(), r.end(), out);
+  });
+}
+
+bart_status bart_regression_errors(const double* y, const double* prediction, int32_t n, double* out) {
+  return guarded([&] {
+    require(out != nullptr, "nowhere to put the result");
+    const std::vector<double> r = bart::regression_error_values(y, prediction, n);
+    std::copy(r.begin(), r.end(), out);
+  });
+}
+
+bart_status bart_classification_errors(const double* y, const double* prob, int32_t n, double prob_rule, int32_t* counts, double* out) {
+  return guarded([&] {
+    require(out != nullptr && counts != nullptr, "nowhere to put the result");
+    int c[4];
+    const std::vector<double> r = bart::classification_error_values(y, prob, n, prob_rule, c);
+    std::copy(c, c + 4, counts);
+    std::copy(r.begin(), r.end(), out);
+  });
+}
+
 void bart_options_default(bart_options* o, size_t size) {
   if (o != nullptr) {
     bart_options all = defaults();
@@ -341,6 +368,24 @@ bart_status bart_fit(const bart_table* data, const double* y, const bart_options
 
 void bart_free(bart_model* model) { delete model; }
 
+bart_status bart_replicates(const bart_table* data, const double* y, const bart_options* o, int32_t num_models, int32_t num_threads,
+                            bart_progress progress, void* user, bart_model** out) {
+  return guarded([&] {
+    require(out != nullptr && num_models >= 1, "there must be at least one model, and somewhere to put them");
+    std::fill(out, out + num_models, nullptr);
+    const bart::Table& t = table(data);
+    std::vector<bart::BartModel> models = bart::BartModel::replicates(t, y, options(o, static_cast<int>(t.columns.size())), num_models,
+                                                                      num_threads, share_done(progress, user));
+    std::vector<std::unique_ptr<bart_model>> made;
+    for (bart::BartModel& m : models) {
+      made.push_back(std::make_unique<bart_model>(bart_model{std::move(m)}));
+    }
+    for (int32_t i = 0; i < num_models; i++) {
+      out[i] = made[static_cast<std::size_t>(i)].release();
+    }
+  });
+}
+
 bart_status bart_serialize(const bart_model* model, unsigned char* buffer, size_t* size) {
   return bart_serialize_version(model, 2, buffer, size);
 }
@@ -412,6 +457,17 @@ const char* bart_feature_name(const bart_model* m, int32_t feature) {
 
 bart_status bart_predict(const bart_model* model, const bart_table* data, int32_t num_threads, double* out) {
   return guarded([&] { checked(model, out).predict(table(data), num_threads, out); });
+}
+
+bart_status bart_average_prediction(const bart_model* const* models, int32_t num_models, const bart_table* data, int32_t num_threads, double* out) {
+  return guarded([&] {
+    require(models != nullptr && num_models > 0, "there are no models");
+    std::vector<const bart::BartModel*> all;
+    for (int32_t i = 0; i < num_models; i++) {
+      all.push_back(&checked(models[i], out));
+    }
+    bart::BartModel::average_prediction(all, table(data), num_threads, out);
+  });
 }
 
 bart_status bart_posterior(const bart_model* model, const bart_table* data, int32_t num_threads, double* out) {

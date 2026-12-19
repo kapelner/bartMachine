@@ -61,17 +61,21 @@ reversed it is -0.54, so the documented convention (1 = event) is the one in use
 including the offset (abart's own survival curves use it as the mean of log T). bartMachine's AFT on the same data: bias 0.010. So
 abart is biased under heavy censoring in this simulation; under light censoring the two agree (RMSE 0.159 and 0.158).
 
-## sim-ordinal (n = 500, 4 levels; rerun with the merged defaults and a cloglog truth, 2.3.0b)
+## sim-ordinal (n = 500, 4 levels; both truths, both links of bartMachine; rerun with the merged defaults, 2.3.0d)
 
-| truth | fit | log loss | accuracy | RMSE of class probabilities | coverage of class probabilities | k |
-|---|---|---|---|---|---|---|
-| cumulative probit | bartMachine (cumulative probit) | 1.17 (0.009) | 0.444 | 0.064 (0.002) | 0.983 | 10 |
-| | stochtree (cumulative cloglog) | 1.22 (0.010) | 0.419 | 0.096 (0.002) | | 5 |
-| cumulative cloglog | bartMachine (cumulative probit) | 1.17 (0.005) | 0.438 | 0.073 (0.003) | 0.893 | 10 |
-| | stochtree (cumulative cloglog) | 1.18 (0.006) | 0.434 | 0.080 (0.003) | | 5 |
+| truth | fit | coverage of class probabilities (all / worst level) | log loss | RMSE of class probabilities | k |
+|---|---|---|---|---|---|
+| cumulative probit | bartMachine, probit link | 0.983 / 0.942 | 1.172 (0.009) | 0.0641 (0.0023) | 10 |
+| | bartMachine, cloglog link | 0.902 / 0.769 | 1.184 (0.008) | 0.0741 (0.0024) | 10 |
+| | stochtree (cumulative cloglog) | | 1.218 (0.011) | 0.0956 (0.0019) | 5 |
+| cumulative cloglog | bartMachine, cloglog link | 0.962 / 0.904 | 1.161 (0.006) | 0.0645 (0.0025) | 10 |
+| | bartMachine, probit link | 0.893 / 0.772 | 1.172 (0.005) | 0.0728 (0.0025) | 10 |
+| | stochtree (cumulative cloglog) | | 1.182 (0.006) | 0.0803 (0.0034) | 5 |
 
-On cloglog data, stochtree's own link, the two are close (log loss 1.18 against 1.17, RMSE 0.080 against 0.073), but bartMachine's
-95% intervals of the class probabilities cover only 0.893 there: the wrong link shows in the intervals, not in the point estimates.
+The under-coverage of the wrong link is link misspecification: the point estimates are nearly unbiased in every level (|bias| <= 0.007 in a
+4-data-set probe), but the extreme level on the link's light side is covered 0.77 (per-level coverage, widths and biases are in the CSV as
+`prob_ci_coverage_level_k_*`, `prob_ci_width_level_k_*`, `prob_bias_level_k_*`). `ordinal_link = "cloglog"` (2.3.0d) fixes it on cloglog
+data and beats stochtree's cumulative cloglog model in log loss and RMSE.
 
 ## sim-heteroskedastic-forest (n = 500)
 

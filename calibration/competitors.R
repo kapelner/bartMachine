@@ -218,7 +218,7 @@ fit_predict_flexBART <- function(X, y, X_test, seed, type, cores) {
 # mem_probe() only: the study fits, times and meters bartMachine in run_study.R
 fit_predict_bartMachine <- function(X, y, X_test, seed, type, cores) {
   yy <- if (type == "regression" || is.factor(y)) y else factor(y, levels = 0:1)
-  m <- bartMachine::bartMachine(X, yy, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_iterations_after_burn_in = ITER,
+  m <- bartMachine::bartMachine(X, yy, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_samples = ITER,
     dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, thin = THIN, seed = seed, verbose = FALSE)
   if (type == "regression") invisible(bartMachine::bart_machine_get_posterior(m, X_test))
   else invisible(predict(m, X_test, type = "prob", verbose = FALSE))
@@ -229,7 +229,7 @@ fit_predict_bartMachineCV <- function(X, y, X_test, seed, type, cores) {
   set.seed(seed)  # bartMachineCV draws its cross-validation folds from R's generator
   yy <- if (type == "regression") y else factor(y, levels = 0:1)
   cv_args <- list(X, yy, num_tree_cvs = NUM_TREES, num_burn_in = BURN_IN,
-    num_iterations_after_burn_in = ITER, dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, thin = THIN,
+    num_samples = ITER, dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, thin = THIN,
     seed = seed, verbose = FALSE)
   if (!is.null(CV_ALPHAS)) cv_args$alpha_cvs <- CV_ALPHAS  # the alpha_cvs study variant only
   fit <- quietly(do.call(bartMachine::bartMachineCV, cv_args))

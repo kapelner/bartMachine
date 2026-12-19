@@ -1,0 +1,171 @@
+# Builds the Python package bartmachine (python/): the sdist, with the engine copied in by bindings/vendor.py, and the wheels made from that
+# sdist by cibuildwheel, so that what users compile from the sdist is what the wheels were built from. Publishes by trusted publishing (OIDC,
+# no token): TestPyPI first, then PyPI after the approval that the `pypi` environment asks for.
+#
+#   tag python-vX.Y.Z    build, check the tag against python/pyproject.toml, publish to TestPyPI, then to PyPI
+#   workflow_dispatch    build only; with "testpypi" ticked, also publish to TestPyPI (a version can be uploaded only once there too)
+#
+# Maintainer setup, once (foreign_language_release.md, Python, sections 1 and 4): the environments `testpypi` and `pypi` in the repository
+# settings (`pypi` with a required reviewer), and a pending trusted publisher on pypi.org and on test.pypi.org with owner kapelner, repository
+# bartMachine, workflow release-python.yml, environment pypi resp. testpypi.
+#
+# Platforms: those of [tool.cibuildwheel] in python/pyproject.toml (CPython 3.11 to 3.14, no 32-bit), on one runner per architecture:
+# Linux x86_64 and aarch64 (manylinux_2_28 and musllinux_1_2), macOS arm64 and x86_64, Windows x86_64. musllinux is built: the engine needs
+# nothing but the C++ runtime and OpenMP, which auditwheel copies into the wheel; numpy has musllinux wheels for both architectures, so the
+# test of every wheel runs there too; and without them `pip install bartmachine` on Alpine (common in containers) compiles the engine, which
+# takes minutes and needs g++ and CMake. Windows ARM64 is not built (cibuildwheel calls it experimental); those users get the sdist.
+name: release-python
+
+on:
+  push:
+    tags: ['python-v*']
+  workflow_dispatch:
+    inputs:
+      testpypi:
+        description: 'Also publish to TestPyPI'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-python-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sdist:
+    name: sdist (with the engine)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version of the package, and the tag
+        id: version
+        run: |
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('python/pyproject.toml', 'rb'))['project']['version'])")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "python-v$version" ]; then
+            echo "::error::the tag $GITHUB_REF_NAME does not match version $version in python/pyproject.toml"
+            exit 1
+          fi
+
+      # bindings/vendor.py takes Eigen, Boost and xoshiro.h from the R packages RcppEigen, BH and dqrng (binaries from Posit's package manager)
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install RcppEigen, BH and dqrng
+        run: Rscript -e 'install.packages(c("RcppEigen", "BH", "dqrng"))'
+
+      - name: Copy the engine into python/engine
+        run: python3 bindings/vendor.py python/engine
+
+      - name: Build the sdist
+        run: pipx run build --sdist --outdir dist python
+
+      - name: Check the sdist
+        run: |
+          sdist=$(ls dist/bartmachine-*.tar.gz)
+          n=$(tar -tzf "$sdist" | grep -c '/engine/') || true
+          echo "$n files under engine/"
+          [ "$n" -gt 0 ] || { echo "::error::the engine is not in the sdist"; exit 1; }
+          for f in VERSION LICENSES CMakeLists.txt; do
+            tar -tzf "$sdist" | grep -q "/engine/$f\$" || { echo "::error::engine/$f is not in the sdist"; exit 1; }
+          done
+          pipx run twine check --strict "$sdist"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cibw-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  wheels:
+    name: wheels ${{ matrix.name }}
+    needs: sdist
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-latest }
+          - { name: linux-aarch64, os: ubuntu-24.04-arm }
+          - { name: macos-arm64, os: macos-15 }
+          - { name: macos-x86_64, os: macos-15-intel }
+          - { name: windows-x86_64, os: windows-latest }
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: cibw-sdist
+          path: sdist
+
+      - name: Find the sdist
+        shell: bash
+        run: echo "SDIST=$(ls sdist/bartmachine-*.tar.gz)" >> "$GITHUB_ENV"
+
+      # The configuration is [tool.cibuildwheel] of the pyproject.toml inside the sdist. macOS: Apple's clang has no OpenMP, CMake finds none,
+      # and the wheels run on one thread with the same results (see the comment in python/pyproject.toml). The minimum macOS is that of the
+      # Node addon (javascript/binding.gyp). Windows: MSVC's OpenMP needs vcomp140.dll, which cibuildwheel does not bundle by itself (it has
+      # no default repair step on Windows), so delvewheel copies it into the wheel.
+      - uses: pypa/cibuildwheel@v4.4.0
+        with:
+          package-dir: ${{ env.SDIST }}
+          output-dir: wheelhouse
+        env:
+          CIBW_ENVIRONMENT_MACOS: MACOSX_DEPLOYMENT_TARGET=11.0
+          CIBW_BEFORE_BUILD_WINDOWS: pip install delvewheel
+          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: delvewheel repair --add-path C:/Windows/System32 -w {dest_dir} {wheel}
+
+      - name: Check the wheels
+        shell: bash
+        run: |
+          ls -l wheelhouse
+          pipx run twine check --strict wheelhouse/*.whl
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cibw-wheels-${{ matrix.name }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+
+  testpypi:
+    name: publish to TestPyPI
+    needs: [sdist, wheels]
+    if: github.event_name == 'push' || inputs.testpypi
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/bartmachine/${{ needs.sdist.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cibw-*
+          path: dist
+          merge-multiple: true
+      - run: ls -l dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  pypi:
+    name: publish to PyPI
+    needs: [sdist, testpypi]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/python-v')
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/bartmachine/${{ needs.sdist.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cibw-*
+          path: dist
+          merge-multiple: true
+      - run: ls -l dist
+      - uses: pypa/gh-action-pypi-publish@release/v1

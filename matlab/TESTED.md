@@ -75,6 +75,17 @@ On Linux x86-64 (Ubuntu 26.04 under WSL2), engine 2.2.0, compiled by g++ 15 with
 
 The tests ran with 1 thread for most fits (the machine was shared; `BARTMACHINE_THREADS`), and with 4 threads where 1 and 4 are compared.
 
+## Final R outputs of 2.3.0, the engine's reductions and errors, and arrays of models (2026-12-18)
+
+- Suites after the engine's reductions, errors (`bartmachine.regressionErrors`, `classificationErrors`), `averagePrediction` and `fitArray` were
+  added: Octave 11.1.0 `runTests()`: **57 tests, 0 failed**; MATLAB R2026b Update 3 (outside the sandbox): **57 tests, 0 failed**. Among them:
+  `fitArray` of the reference fit with 2 more models, averaged, equals `bindings/reference/{regression,classification}/array_predictions.csv` exactly.
+- **The vignette** against the final `bindings/vignette/r_outputs.txt` of 2.3.0 (97 blocks): `python3 doc/check_vignette.py` (Octave) compared **95
+  numbers in 56 blocks: every number equals R's**; in MATLAB R2026b, `Vignette.m` run with `matlab -batch` and compared by `check_vignette.py
+  --numbers`: the same, **95 of 95**. New: R's "Averaging Several Models" (line 2285), the saved model of "Model persistence" (lines 2319 and
+  2396) and "Interoperability with Other Languages" (line 3373); the prices of the partial dependence now equal R's text. `doc/GettingStarted.m`
+  ran in Octave and was published in MATLAB.
+
 ## Not run
 
 - **Ctrl+C.** MATLAB and Octave ran in batch mode, where no key can be pressed, so neither `utIsInterruptPending` (MATLAB) nor

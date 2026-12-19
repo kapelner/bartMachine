@@ -292,14 +292,28 @@ public struct Matrix: Sendable, Equatable {
         return Array(values[(rowCount * column)..<(rowCount * (column + 1))])
     }
 
-    /// The average of every row: of posterior draws, the posterior means.
+    /// The average of every row: of posterior draws, the posterior means. As R's summaries compute it (the engine's reduction: the same bits as R).
     public var rowMeans: [Double] {
-        var sums = [Double](repeating: 0, count: rowCount)
-        for j in 0..<columnCount {
-            for i in 0..<rowCount {
-                sums[i] += values[i + rowCount * j]
-            }
-        }
-        return sums.map { $0 / Double(columnCount) }
+        reduce(values, rowCount, columnCount, ofRows: true, mean: true, skipNaN: false)
     }
+
+    /// The average of every column, as R's summaries compute it. With `skippingNaN`, as R's `colMeans(x, na.rm = TRUE)` in bartMachine's
+    /// summaries, such as of the errors of ``Bart/rmseByNumTrees(_:_:options:numTrees:numReplicates:inSample:heldOut:run:)``; a column of NaN
+    /// only then gives NaN.
+    public func columnMeans(skippingNaN: Bool = false) -> [Double] {
+        reduce(values, rowCount, columnCount, ofRows: false, mean: true, skipNaN: skippingNaN)
+    }
+}
+
+/// The sums or means of the rows or columns of an n x m matrix, column by column, as R computes them (the engine's reduce_matrix): plain double sums
+/// in index order from 0, a mean divided once by its count, and with `skipNaN` NaN left out of the sum and the count. The same bits on every
+/// platform; every sum or mean that R also shows goes through it.
+func reduce(_ x: [Double], _ n: Int, _ m: Int, ofRows: Bool, mean: Bool, skipNaN: Bool) -> [Double] {
+    precondition(x.count == n * m, "the matrix has \(x.count) numbers, not \(n) x \(m)")
+    let length = ofRows ? n : m
+    var out = [Double](repeating: 0, count: max(1, length))
+    let input = x.isEmpty ? [0] : x
+    let status = bart_reduce(input, Int32(n), Int32(m), ofRows ? 1 : 0, mean ? 1 : 0, skipNaN ? 1 : 0, &out)
+    precondition(status == 0, String(cString: bart_last_error()))
+    return Array(out.prefix(length))
 }

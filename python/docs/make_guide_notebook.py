@@ -96,7 +96,7 @@ with the same columns in the same order.
 
 code("""
 y_hat = model.predict(X[test])
-rmse = np.sqrt(np.mean((y_hat - y[test]) ** 2))
+rmse = bartmachine.regression_errors(y[test], y_hat)["rmse"]   # also L1_err, L2_err and PseudoRsq, as R computes them
 print(f"RMSE on the held-out rows: {rmse:.2f} (the noise has standard deviation 1; a constant prediction gives {y[test].std():.2f})")
 """)
 
@@ -165,7 +165,8 @@ labels = np.where(y > np.median(y), "high", "low")
 classifier = bartmachine.fit(X[train], labels[train], seed=1, num_chains=4, num_threads=2)
 p = classifier.predict(X[test])
 print(classifier.classes, p[:5].round(3))
-print("accuracy:", np.mean(classifier.predict_class(X[test]) == labels[test]))
+errors = bartmachine.classification_errors(labels[test] == classifier.classes[1], p)   # the class whose probability p is
+print("accuracy:", 1 - errors["misclassification_error"], " Brier score:", round(errors["brier_score"], 4), " log loss:", round(errors["log_loss"], 4))
 classifier.credible_intervals(X[test])[:3].round(3)   # for the probability
 """)
 
@@ -187,7 +188,7 @@ y_groups = y + 3 * (data.group == "c")
 with_missing = bartmachine.fit(data[train], y_groups[train], use_missing_data=True, missing_indicators=True, seed=1, num_chains=4, num_threads=2)
 print(with_missing.features)
 print(with_missing.columns)
-np.sqrt(np.mean((with_missing.predict(data[test]) - y_groups[test]) ** 2))
+bartmachine.regression_errors(y_groups[test], with_missing.predict(data[test]))["rmse"]
 """)
 
 md("""
@@ -280,7 +281,7 @@ can then compare them.
 code("""
 cv = bartmachine.cross_validate(X[train], y[train], {"k": [1, 2, 3, 5], "num_trees": [20, 50]}, num_folds=5, num_burn_in=100, num_samples=200,
                                 num_chains=2, seed=1, num_threads=2)
-errors = np.sqrt(np.mean((cv.predictions - np.asarray(y[train])[:, None]) ** 2, axis=0))
+errors = np.array([bartmachine.regression_errors(y[train], column)["rmse"] for column in cv.predictions.T])
 table = pd.DataFrame(cv.points).assign(rmse=errors.round(3))
 table.sort_values("rmse").head(4)
 """)

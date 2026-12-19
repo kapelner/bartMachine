@@ -26,7 +26,9 @@ Console.WriteLine($"engine {Bart.EngineVersion}");
 ```
 
 ```text
-engine 2.2.0
+/home/kapelner/workspace/bartMachine/csharp/src/BartMachine/BartMachine.csproj : warning NU1900: Error occurred while getting package vulnerability data: Unable to load the service index for source https://api.nuget.org/v3/index.json. [/home/kapelner/workspace/bartMachine/csharp/docs/GuideRunner/GuideRunner.csproj]
+/home/kapelner/workspace/bartMachine/csharp/src/BartMachine/BartMachine.csproj : warning NU1900: Error occurred while getting package vulnerability data: Unable to load the service index for source https://api.nuget.org/v3/index.json.
+engine 2.3.0
 ```
 
 ## A regression
@@ -75,7 +77,7 @@ using BartModel model = BartModel.Fit(x, yTrain, options);
 Console.WriteLine(model);
 
 double[] predicted = model.Predict(xNew);
-double rmse = Math.Sqrt(predicted.Zip(yNew, (a, b) => (a - b) * (a - b)).Average());
+double rmse = Bart.RegressionErrors(yNew, predicted).Rmse;
 Console.WriteLine($"RMSE on the held-out rows: {rmse:F3}");
 ```
 
@@ -160,15 +162,15 @@ the one that `Response.Classes(values, positive)` names.
 Response classes = Response.Classes(yTrain.Select(v => v > 14 ? "high" : "low"), "high");
 using BartModel classifier = BartModel.Fit(x, classes, options);
 double[] probability = classifier.Predict(xNew);
-string[] predictedClass = classifier.Classify(xNew);
-int right = Enumerable.Range(0, 100).Count(i => predictedClass[i] == (yNew[i] > 14 ? "high" : "low"));
+int[,] counts = Bart.ClassificationErrors(yNew.Select(v => v > 14 ? 1.0 : 0.0).ToArray(), probability).Counts; // [actual, predicted], 0 = "high"
+int right = counts[0, 0] + counts[1, 1];
 Console.WriteLine(classifier.Labels);
 Console.WriteLine($"P(high) of the first held-out row: {probability[0]:F3}; {right} of 100 held-out rows are classified rightly");
 ```
 
 ```text
 ClassLabels { Negative = low, Positive = high }
-P(high) of the first held-out row: 0.198; 96 of 100 held-out rows are classified rightly
+P(high) of the first held-out row: 0.189; 96 of 100 held-out rows are classified rightly
 ```
 
 ## Missing values
@@ -309,7 +311,7 @@ double[] values = [0.1, 0.3, 0.5, 0.7, 0.9];
 double[,] dependence = model.PartialDependence(x, "x3", values);
 for (int v = 0; v < values.Length; v++)
 {
-    Console.WriteLine($"x3 = {values[v]:F1}: {Enumerable.Range(0, model.NumDraws).Average(g => dependence[v, g]):F2}");
+    Console.WriteLine($"x3 = {values[v]:F1}: {Bart.RowMeans(dependence)[v]:F2}");
 }
 ```
 
@@ -420,10 +422,10 @@ Console.WriteLine($"CATE at w1 = 0.1 and 0.9: {cate[0]:F3} {cate[1]:F3}");
 
 ```text
 WrapperModel[causal, forests outcome, propensity, 1000 draws, 2 features]
-ATE 1.524 [1.457, 1.595]
-ATT 1.579 [1.509, 1.650]
-ATC 1.473 [1.396, 1.548]
-CATE at w1 = 0.1 and 0.9: 1.100 1.962
+ATE 1.523 [1.450, 1.595]
+ATT 1.585 [1.506, 1.665]
+ATC 1.465 [1.386, 1.535]
+CATE at w1 = 0.1 and 0.9: 1.070 1.969
 ```
 
 A survival model on a grid of 10 times; `EventCurves` gives the curves, the restricted mean survival time and the median survival time
@@ -454,8 +456,8 @@ using (WrapperModel survival = WrapperModel.FitSurvival(w, time, events, small, 
 
 ```text
 24 results, such as times, survival_mean, survival_lower, survival_upper
-S(t) at the last of 10 times: 0.166 and 0.032; RMST 2.039 and 0.840
-hazard ratio of w1 = 0.9 to 0.1, over all times: 1.909
+S(t) at the last of 10 times: 0.139 and 0.019; RMST 2.042 and 0.703
+hazard ratio of w1 = 0.9 to 0.1, over all times: 2.048
 ```
 
 `FitRecurrent` takes the event times of every subject as a list of lists, `FitCompetingRisks` event codes 1, 2, ... (0 for censoring), and
@@ -483,7 +485,7 @@ using (ISavedModel saved = Bart.Load(causalFile))
 
 ```text
 causal, forests outcome, propensity, fit results after loading: 0
-CATE at w1 = 0.9 again: 1.962
+CATE at w1 = 0.9 again: 1.969
 ```
 
 ## Three or more classes

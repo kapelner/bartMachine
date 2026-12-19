@@ -82,6 +82,9 @@ pub struct Options {
     pub interaction_constraints: Vec<Vec<String>>,
     /// The threads to use. By default, as many as the process may use at once.
     pub num_threads: usize,
+    /// The kept trees also hold the average response of the training rows in every leaf (as R's `keep_leaf_y_avg`); it changes no draw, and the
+    /// model file never holds them
+    pub keep_leaf_y_avg: bool,
 }
 
 impl Default for Options {
@@ -117,6 +120,7 @@ impl Default for Options {
             cov_prior_vec: None,
             interaction_constraints: Vec::new(),
             num_threads: all_threads(),
+            keep_leaf_y_avg: o.keep_leaf_y_avg != 0,
         }
     }
 }
@@ -142,6 +146,7 @@ impl Options {
         num_trees: usize, num_burn_in: usize, num_samples: usize, alpha: f64, beta: f64, k: f64, q: f64, nu: f64, mh_prob_steps: [f64; 3],
         num_chains: usize, thin: usize, num_cuts: usize, dispersed_starts: bool, change_any_node: bool, sparse: bool,
         num_warm_start: usize, factor_orders: usize, use_missing_data: bool, missing_indicators: bool, s_sq_y: VarianceEstimate, num_threads: usize,
+        keep_leaf_y_avg: bool,
     );
 
     /// Sets [`sig_sq_est`](Options#structfield.sig_sq_est).
@@ -233,6 +238,7 @@ impl<'o> RawOptions<'o> {
             }
             c.sig_sq_est = v;
         }
+        c.keep_leaf_y_avg = o.keep_leaf_y_avg.into();
         c.has_seed = o.seed.is_some().into();
         c.seed = o.seed.unwrap_or(0);
         if let Some(weights) = &o.cov_prior_vec {

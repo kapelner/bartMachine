@@ -100,7 +100,7 @@ BartMachine.default_options.each_slice(4) { |part| puts part.map { |name, value|
 
 ```ruby
 y_hat = model.predict(x_test)
-rmse = Math.sqrt(y_hat.zip(y[test]).sum { |a, b| (a - b)**2 } / y_hat.size)
+rmse = BartMachine.regression_errors(y[test], y_hat)["rmse"] # also L1_err, L2_err and PseudoRsq, as R computes them
 puts format("RMSE on the held-out rows: %.2f (the noise has standard deviation 1)", rmse)
 ```
 
@@ -182,8 +182,8 @@ labels = y.map { |v| v > median ? "high" : "low" }
 classifier = BartMachine.fit(x_train, labels[train], positive_class: "high", seed: 1, num_chains: 4, num_threads: 2)
 p classifier.classes
 p classifier.predict(x_test).first(4).map { |v| v.round(3) }
-predicted = classifier.predict_class(x_test)
-puts "accuracy: #{predicted.zip(labels[test]).count { |a, b| a == b }.fdiv(predicted.size)}"
+errors = BartMachine.classification_errors(labels[test].map { |v| v == "high" }, classifier.predict(x_test)) # "high": the class of the probabilities
+puts format("accuracy: %.3f, Brier score: %.4f, log loss: %.4f", 1 - errors["misclassification_error"], errors["brier_score"], errors["log_loss"])
 p classifier.credible_intervals(x_test).first.map { |v| v.round(3) } # for the probability
 ```
 

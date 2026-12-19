@@ -13,13 +13,9 @@ public record CrossValidation(Matrix predictions, double[] errors, int best) {
         double[] y = response.values();
         double[] errors = new double[predictions.columns()];
         int best = 0;
-        for (int g = 0; g < errors.length; g++) {
-            double sum = 0;
-            for (int i = 0; i < y.length; i++) {
-                double p = predictions.get(i, g);
-                sum += response.isClassification() ? ((p > 0.5) == (y[i] == 1) ? 0 : 1) : (p - y[i]) * (p - y[i]);
-            }
-            errors[g] = response.isClassification() ? sum / y.length : Math.sqrt(sum / y.length);
+        for (int g = 0; g < errors.length; g++) { // by the engine, as R's k_fold_cv()
+            errors[g] = response.isClassification() ? Bart.classificationErrors(y, predictions.column(g), 0.5).misclassified()
+                    : Bart.regressionErrors(y, predictions.column(g)).rmse();
             best = errors[g] < errors[best] ? g : best;
         }
         return new CrossValidation(predictions, errors, best);

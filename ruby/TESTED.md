@@ -65,6 +65,16 @@ engine has new source files; one build job), against the reference files regener
   R's subsections on the additions to the sampler, which the bindings do not wrap yet.
 - Not repeated in this round: `gem build` and the install from the gem file.
 
+## Final R outputs of 2.3.0, the engine's reductions and errors, and arrays of models (2026-12-18)
+
+- Suites after the engine's reductions, errors (`BartMachine.regression_errors`, `classification_errors`), `average_prediction` and `fit_array`
+  were added: `rake test`: **66 runs, 1126 assertions, 0 failures, 0 errors, 0 skips**. Among them: `fit_array` of the reference fit with 2 more
+  models, averaged, equals `bindings/reference/{regression,classification}/array_predictions.csv` exactly.
+- **The vignette** against the final `bindings/vignette/r_outputs.txt` of 2.3.0 (97 blocks): `python3 guide/check_vignette.py` built
+  `guide/vignette.md` and compared **95 numbers in 56 blocks: every number equals R's**, with R's "Averaging Several Models" (line 2285), the saved
+  model of "Model persistence" (lines 2319 and 2396) and "Interoperability with Other Languages" (line 3373) new. `guide/build.rb` made
+  `guide/guide.md` again.
+
 ## Not run
 
 - In the vignette: R's `rmse_by_num_trees` with 200 replicates and up to 5,000 trees (the vignette runs the gem's defaults and compares no number),

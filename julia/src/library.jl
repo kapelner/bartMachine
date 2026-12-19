@@ -112,3 +112,59 @@ function engine(f; progress = nothing, stop::Union{Nothing, StopFlag} = nothing)
     end
     return nothing
 end
+
+"""
+    engine_sum(x; dims = 1, skipnan = false)
+    engine_mean(x; dims = 1, skipnan = false)
+
+Sums or means as R's bartMachine computes them (the engine's reduction): plain sums in index order, a mean divided once by its count, so that they
+equal R's bit for bit (Julia's `sum` and `mean` add pairwise, which can differ in the last bits). Of a vector, a number; of a matrix, the columns
+(`dims = 1`) or the rows (`dims = 2`). With `skipnan`, `NaN` values are left out of the sum and the count; a column or row without any number then
+gives `NaN`.
+"""
+engine_sum(x; dims::Integer = 1, skipnan::Bool = false) = engine_reduce(x, dims, false, skipnan)
+"The means as R's bartMachine computes them; see [`engine_sum`](@ref)."
+engine_mean(x; dims::Integer = 1, skipnan::Bool = false) = engine_reduce(x, dims, true, skipnan)
+
+function engine_reduce(x::AbstractVector, dims, mean, skipnan)
+    return engine_reduce(reshape(collect(Float64, x), :, 1), 1, mean, skipnan)[1]
+end
+function engine_reduce(x::AbstractMatrix, dims, mean, skipnan)
+    dims in (1, 2) || throw(ArgumentError("dims must be 1 (the columns) or 2 (the rows)"))
+    m = convert(Matrix{Float64}, x)
+    n, k = size(m)
+    out = Vector{Float64}(undef, dims == 1 ? k : n)
+    engine() do _, _
+        ccall(sym(:bart_reduce), Int32, (Ptr{Float64}, Int32, Int32, Int32, Int32, Int32, Ptr{Float64}),
+            m, int32(:rows, n), int32(:columns, k), dims == 2, mean, skipnan, out)
+    end
+    return out
+end
+
+"""
+    regression_errors(y, prediction)
+
+The errors of predictions of `y` as R's bartMachine computes them (its summary, `k_fold_cv` and `bart_predict_for_test_data`), bit for bit:
+`(; L1, L2, rmse, pseudo_rsq)`, the sums of the absolute and of the squared errors, the RMSE and 1 - L2 / the sum of squared deviations from the mean.
+"""
+function regression_errors(y::AbstractVector{<:Real}, prediction::AbstractVector{<:Real})
+    length(y) == length(prediction) || throw(ArgumentError("there are $(length(y)) responses and $(length(prediction)) predictions"))
+    a, b, out = Float64.(y), Float64.(prediction), zeros(4)
+    engine((_, _) -> ccall(sym(:bart_regression_errors), Int32, (Ptr{Float64}, Ptr{Float64}, Int32, Ptr{Float64}), a, b, int32(:rows, length(a)), out))
+    return (; L1 = out[1], L2 = out[2], rmse = out[3], pseudo_rsq = out[4])
+end
+
+"""
+    classification_errors(y, prob; prob_rule = 0.5)
+
+The errors of `prob`, the probabilities of the first class, for `y`, 1 for a row of the first class and 0 for the second, as R's bartMachine computes
+them, bit for bit: `(; counts, misclassified, brier, log_loss)`, `counts[actual, predicted]` with 1 for the first class; a row is predicted to be of
+the first class when its probability is above `prob_rule`.
+"""
+function classification_errors(y::AbstractVector{<:Real}, prob::AbstractVector{<:Real}; prob_rule::Real = 0.5)
+    length(y) == length(prob) || throw(ArgumentError("there are $(length(y)) responses and $(length(prob)) probabilities"))
+    a, b, counts, out = Float64.(y), Float64.(prob), zeros(Int32, 4), zeros(3)
+    engine((_, _) -> ccall(sym(:bart_classification_errors), Int32, (Ptr{Float64}, Ptr{Float64}, Int32, Cdouble, Ptr{Int32}, Ptr{Float64}),
+        a, b, int32(:rows, length(a)), prob_rule, counts, out))
+    return (; counts = Int[counts[1] counts[2]; counts[3] counts[4]], misclassified = out[1], brier = out[2], log_loss = out[3])
+end

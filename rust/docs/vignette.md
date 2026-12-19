@@ -293,10 +293,7 @@ fn r7(x: f64) -> f64 {
 fn summary_text(model: &Model, x: &Table, y: &[f64]) -> bartmachine::Result<String> {
     let fitted = model.predict(x)?;
     let e: Vec<f64> = y.iter().zip(&fitted).map(|(y, f)| y - f).collect();
-    let n = y.len() as f64;
-    let l2: f64 = e.iter().map(|e| e * e).sum();
-    let mean = y.iter().sum::<f64>() / n;
-    let sst: f64 = y.iter().map(|y| (y - mean) * (y - mean)).sum();
+    let errors = bartmachine::regression_errors(y, &fitted)?; // L1, L2, rmse and pseudo-R^2, as R's summary computes them
     let c = model.convergence()?;
     let sigsqs = model.sigsqs()?;
     Ok(format!(
@@ -313,13 +310,13 @@ fn summary_text(model: &Model, x: &Table, y: &[f64]) -> bartmachine::Result<Stri
         model.num_trees(),
         model.num_burn_in(),
         model.num_samples(),
-        round(sigsqs.iter().sum::<f64>() / sigsqs.len() as f64, 5),
+        round(bartmachine::mean(&sigsqs), 5),
         c.rhat,
         model.num_chains(),
-        round(e.iter().map(|e| e.abs()).sum(), 2),
-        round(l2, 2),
-        round((l2 / n).sqrt(), 2),
-        round(1.0 - l2 / sst, 4),
+        round(errors.l1, 2),
+        round(errors.l2, 2),
+        round(errors.rmse, 2),
+        round(errors.pseudo_rsq, 4),
         round(plot::shapiro_wilk(&e)?.1, 5),
     ))
 }
@@ -340,7 +337,7 @@ in-sample statistics:
  Pseudo-Rsq = 0.9792
 p-val for shapiro-wilk test of normality of residuals: 0.03686
 ```
-<!-- R: 590 -->
+<!-- R: 599 -->
 
 Line 2 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 5 is the model's estimate of
 $\sigma^2$, the average of its draws, and line 6 the split $\hat{R}$ of those draws across the four chains: values above 1.01 suggest that the chains
@@ -353,22 +350,14 @@ is based (0.014 here), and a $t$-test of the mean of the residuals against zero.
 Rust (a least-squares fit and the $t$ distribution), so they are left out.
 
 Out-of-sample statistics show how much a model overfits. [`Options::cross_validate`] gives the out-of-fold predictions of $k$-fold
-cross-validation; R's `k_fold_cv` adds the errors, which are a few lines here. The folds are drawn from the seed, as in R. For regression, the
+cross-validation; R's `k_fold_cv` adds the errors, which [`regression_errors`] computes as R does. The folds are drawn from the seed, as in R. For regression, the
 models of the folds have one chain each, as in R:
 
 ```rust
-fn errors(y: &[f64], y_hat: &[f64]) -> (f64, f64, f64, f64) {
-    let n = y.len() as f64;
-    let mean = y.iter().sum::<f64>() / n;
-    let l1: f64 = y.iter().zip(y_hat).map(|(a, b)| (a - b).abs()).sum();
-    let l2: f64 = y.iter().zip(y_hat).map(|(a, b)| (a - b) * (a - b)).sum();
-    let sst: f64 = y.iter().map(|a| (a - mean) * (a - mean)).sum();
-    (l1, l2, (l2 / n).sqrt(), 1.0 - l2 / sst)
-}
 fn k_fold_cv(options: &Options, x: &Table, y: &[f64], k_folds: usize) -> bartmachine::Result<String> {
     let y_hat = options.cross_validate(x, y, &Grid::new(), &Folds::Random(k_folds))?;
-    let (l1, l2, rmse, pseudo_rsq) = errors(y, y_hat.column(0));
-    Ok(format!("L1_err {}\nL2_err {}\nrmse {}\nPseudoRsq {}", r7(l1), r7(l2), r7(rmse), r7(pseudo_rsq)))
+    let e = bartmachine::regression_errors(y, y_hat.column(0))?; // as R's k_fold_cv computes them
+    Ok(format!("L1_err {}\nL2_err {}\nrmse {}\nPseudoRsq {}", r7(e.l1), r7(e.l2), r7(e.rmse), r7(e.pseudo_rsq)))
 }
 println!("{}", k_fold_cv(&options.clone().seed(1).num_chains(1), &x, &y, 10)?);
 ```
@@ -378,7 +367,7 @@ L2_err 2.656846
 rmse 0.1288615
 PseudoRsq 0.9141678
 ```
-<!-- R: 642 -->
+<!-- R: 651 -->
 
 The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller).
 
@@ -419,7 +408,7 @@ fn fit_cv(options: &Options, x: &Table, y: &[f64], alpha_cvs: &[f64]) -> bartmac
         }
     }
     let cv = options.clone().num_chains(1).cross_validate(x, y, &Grid::from_points(grid.clone()), &Folds::Random(5))?;
-    let oos_error: Vec<f64> = (0..grid.len()).map(|g| errors(y, cv.column(g)).2).collect();
+    let oos_error: Vec<f64> = (0..grid.len()).map(|g| bartmachine::regression_errors(y, cv.column(g)).map(|e| e.rmse)).collect::<bartmachine::Result<_>>()?;
     let best = grid[(0..grid.len()).fold(0, |b, g| if oos_error[g] < oos_error[b] { g } else { b })];
     let o = options.clone().num_chains(4).k(best.k.unwrap()).nu(best.nu.unwrap()).q(best.q.unwrap());
     let model = o.alpha(best.alpha.unwrap()).num_trees(best.num_trees.unwrap()).fit(x, y)?;
@@ -433,7 +422,7 @@ println!("bartMachine CV win: k: {k} nu, q: {nu}, {q} m: {m}");
 ```text
 bartMachine CV win: k: 2 nu, q: 3, 0.99 m: 200
 ```
-<!-- R: 727 -->
+<!-- R: 737 -->
 
 The winning model has more trees. Its in-sample statistics are better than those of the default model, and so is its out-of-sample error, assessed
 with the same folds (which favors it slightly, as its hyperparameters were chosen on the same data):
@@ -448,7 +437,7 @@ L2_err 2.38429
 rmse 0.122073
 PseudoRsq 0.922973
 ```
-<!-- R: 751 -->
+<!-- R: 761 -->
 
 The hyperparameter $\alpha$ of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5,
 which favors smaller trees, doubles the grid to 36 points; the lowest out-of-sample RMSE at each value of $\alpha$ shows that the default wins:
@@ -474,7 +463,7 @@ println!("      0.5      0.95\n{}", r_vector(&[lowest(0.5), lowest(0.95)]));
       0.5      0.95
 0.1362750 0.1283312
 ```
-<!-- R: 766 -->
+<!-- R: 776 -->
 
 R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
 `sample_k = TRUE` draws $k$ along with the trees, so that one model averages over it. The crate has the option `sample_k`, but not the searches.
@@ -488,7 +477,7 @@ println!("{}", r_vector(&bart_machine_cv.model.predict(&first_seven)?));
 ```text
 9.487417 9.773217 9.801512 10.050428 9.673369 9.693852 9.908260
 ```
-<!-- R: 817 -->
+<!-- R: 828 -->
 
 ## Assumption checking
 
@@ -507,7 +496,7 @@ std::fs::write("residuals.png", plot::residuals_vs(&fitted_cv, &residuals, plot:
 ![QQ-plot of the residuals](vignette/residuals_qq.png)
 ![Residuals against the fitted values](vignette/residuals.png)
 
-The Shapiro-Wilk test just does not reject normality at the 5% level; the QQ-plot shows a mild departure, mostly in the lower tail, and the residual
+The Shapiro-Wilk test just rejects normality at the 5% level ($p = 0.049$); the QQ-plot shows a mild departure, mostly in the lower tail, and the residual
 plot shows little evidence of heteroskedasticity.
 
 The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`
@@ -555,7 +544,7 @@ println!("sigsq  R-hat {:.3}  ESS bulk {:.0}  ESS tail {:.0}", c.rhat, c.ess_bul
 ```text
 sigsq  R-hat 1.177  ESS bulk 16  ESS tail 42
 ```
-<!-- R: 961 -->
+<!-- R: 972 -->
 
 R's `bart_machine_convergence_diagnostics` reports the same for the number of leaves and for the posterior draws of $f(\mathbf{x})$ at 50 training
 rows, and Geweke's $z$-scores of every chain. The crate computes these diagnostics for $\sigma^2$ only (for classification, for the number of leaves),
@@ -581,7 +570,7 @@ println!("sigsq  rhat {:.2}  ess_bulk {:.2}  ess_tail {:.2}", c.rhat, c.ess_bulk
 ```text
 sigsq  rhat 1.17  ess_bulk 16.20  ess_tail 68.51
 ```
-<!-- R: 1075 -->
+<!-- R: 1086 -->
 
 $\hat{R}$ fell and the effective sample sizes rose, with the same 1,000 draws, but the chains still do not agree fully: thinning does not replace a
 longer burn-in. With `num_warm_start(5)`, the first 5 burn-in iterations instead draw every tree from the root down, scoring the split values of all
@@ -617,7 +606,7 @@ println!("{}", ends(&bart_machine_cv.model.credible_intervals(&row_100, 0.95)?, 
 ```text
 8.75 8.99
 ```
-<!-- R: 1125 -->
+<!-- R: 1136 -->
 
 ```rust
 println!("{}", ends(&bart_machine_cv.model.prediction_intervals(&row_100, 0.95)?, 2));
@@ -625,7 +614,7 @@ println!("{}", ends(&bart_machine_cv.model.prediction_intervals(&row_100, 0.95)?
 ```text
 8.66 9.07
 ```
-<!-- R: 1133 -->
+<!-- R: 1144 -->
 
 The prediction interval is wider, as it has the noise too. [`Model::posterior`] returns the draws themselves, a row per row of the data and a column
 per draw, from which any posterior summary can be computed.
@@ -644,7 +633,7 @@ println!("{}", covered(&ci, &f_test));
 ```text
 0.9733
 ```
-<!-- R: 1171 -->
+<!-- R: 1182 -->
 
 ```rust
 let pred = bart_machine_fr.prediction_intervals(&x_test, 0.95)?;
@@ -653,10 +642,10 @@ println!("{}", covered(&pred, &y_test));
 ```text
 0.9705
 ```
-<!-- R: 1178 -->
+<!-- R: 1189 -->
 
-The 95% credible intervals contain the true $f(\mathbf{x})$ for 95.46% of the new observations, and the 95% prediction intervals contain the new
-response for 96.70%. The plots show the first 500 of them, against the true $f(\mathbf{x})$ and against $y$:
+The 95% credible intervals contain the true $f(\mathbf{x})$ for 97.33% of the new observations, and the 95% prediction intervals contain the new
+response for 97.05%. The plots show the first 500 of them, against the true $f(\mathbf{x})$ and against $y$:
 
 ```rust
 let y_hat_test = bart_machine_fr.predict(&x_test)?;
@@ -706,7 +695,7 @@ println!("{}\n{}", names.join(" "), shares.join(" "));
 horsepower curb_weight width city_mpg length
 0.089 0.089 0.074 0.067 0.061
 ```
-<!-- R: 1301 -->
+<!-- R: 1312 -->
 
 [`Model::split_counts`] gives the number of splits on each feature in each posterior draw, and [`Model::inclusion_proportions`] their shares.
 
@@ -737,7 +726,7 @@ p_val =  0.5247525
 p_val =  0.02970297
 p_val =  0.00990099
 ```
-<!-- R: 1404 -->
+<!-- R: 1415 -->
 
 `body_style` is a factor: its indicators are permuted together. Neither `width` nor `body_style` has a significant effect at the 5% level, and the
 ten most split-on variables together have an effect, but not a strong one, although they clearly matter. The reason is the test statistic, the
@@ -828,7 +817,7 @@ in-sample statistics:
  Pseudo-Rsq = 0.9811
 p-val for shapiro-wilk test of normality of residuals: 0.22953
 ```
-<!-- R: 1551 -->
+<!-- R: 1562 -->
 
 The model has the 41 rows with missing values, and $p$ rose from 41 to 50. The nine new predictors are two levels of `engine_location` and
 `fuel_system` that only the rows with missing values have, and the indicators of the five predictors with missing values:
@@ -853,7 +842,7 @@ println!("{}", ends(&bart_machine.credible_intervals(&x_star.table()?, 0.95)?, 2
 ```text
 8.62 8.9
 ```
-<!-- R: 1616 -->
+<!-- R: 1627 -->
 
 ```rust
 for (name, column) in x_star.names.iter().zip(x_star.columns.iter_mut()) {
@@ -866,7 +855,7 @@ println!("{}", ends(&bart_machine.credible_intervals(&x_star.table()?, 0.95)?, 2
 ```text
 8.61 9.31
 ```
-<!-- R: 1624 -->
+<!-- R: 1635 -->
 
 To impute missing values instead, do so before fitting.
 
@@ -915,8 +904,9 @@ with 5 predictors that matter and 95 that do not, and $\sigma = 1$: 500 observat
 `set.seed(11)`). We give the five true covariates ten times the weight of the others and compare the RMSE on the test data:
 
 ```rust
-fn rmse(a: &[f64], b: &[f64]) -> f64 {
-    (a.iter().zip(b).map(|(a, b)| (a - b) * (a - b)).sum::<f64>() / a.len() as f64).sqrt()
+// the RMSE of predictions for a response, as R's bart_predict_for_test_data() computes it
+fn rmse(prediction: &[f64], y: &[f64]) -> f64 {
+    bartmachine::regression_errors(y, prediction).map_or(f64::NAN, |e| e.rmse)
 }
 let prior: Vec<f64> = (0..100).map(|j| if j < 5 { 10.0 } else { 1.0 }).collect();
 let train = read_csv(&data.join("friedman_informed_train.csv"));
@@ -932,7 +922,7 @@ println!("{}", r7(rmse(&bart_machine_informed.predict(&x_test)?, &y_test)));
 1.570589
 1.247462
 ```
-<!-- R: 1802 1811 -->
+<!-- R: 1811 1820 -->
 
 Both models turn off the sparse prior, which is on by default since bartMachine 2.3.0, so that the weights are the only prior information. A correctly
 informed prior improves the predictions substantially. Which predictors matter is often unknown; with `sparse(true)` the weights are parameters with the sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from the second half of the burn-in on:
@@ -944,7 +934,7 @@ println!("{}", r7(rmse(&bart_machine_sparse.predict(&x_test)?, &y_test)));
 ```text
 1.230399
 ```
-<!-- R: 1829 -->
+<!-- R: 1838 -->
 
 In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter; the crate does not
 return them. By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a
@@ -988,7 +978,7 @@ println!("{}", r7(rmse(&bart_machine_constrained.predict(&x_test)?, &y_test)));
 1.218388
 1.181743
 ```
-<!-- R: 1951 1962 -->
+<!-- R: 1960 1971 -->
 
 The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed
 prior does.
@@ -1013,7 +1003,7 @@ println!("{}", r7(rmse(&bart_machine_grid.predict(&x_heavy_test)?, &y_heavy_test
 42.26121
 36.35189
 ```
-<!-- R: 1988 2004 -->
+<!-- R: 1997 2013 -->
 
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was 3%
 *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
@@ -1027,32 +1017,21 @@ responses, heteroskedastic BART and Bayesian causal forests. The crate does not 
 
 The Gibbs sampler can spend a long time near one mode of the posterior, so models of the same data differ somewhat; averaging the predictions of
 several models averages over such modes. R's `bartMachineArr` builds 9 more models with the settings of a model, whose seeds it derives from the
-model's seed, and `predict_bartMachineArr` averages the predictions of the 10. The crate has no such function, but the seeds are derived as the engine
-derives them (with SplitMix64), so a few lines give R's models:
+model's seed, and `predict_bartMachineArr` averages the predictions of the 10. [`Options::replicates`] builds R's 9 models with the options of the
+model, and [`average_prediction`] averages the predictions as R does ([`Options::fit_array`] builds all 10 at once):
 
 ```rust
-fn derived_seed(seed: i32, stream: u64) -> i32 {
-    let mut z = (seed as u64).wrapping_add(stream.wrapping_add(1).wrapping_mul(0x9e3779b97f4a7c15));
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-    ((z ^ (z >> 31)) >> 32) as u32 as i32
-}
-let mut y_hat_arr = bart_machine.predict(&x_test)?;
-for b in 0..9 {
-    let replicate = options.clone().seed(derived_seed(1, 2 * b + 1)).num_chains(4).fit(&x, &y)?;
-    for (sum, p) in y_hat_arr.iter_mut().zip(replicate.predict(&x_test)?) {
-        *sum += p;
-    }
-}
-let y_hat_arr: Vec<f64> = y_hat_arr.iter().map(|s| s / 10.0).collect();
+let replicates = options.clone().seed(1).num_chains(4).replicates(&x, &y, 9)?;
+let arr: Vec<&Model> = std::iter::once(&bart_machine).chain(&replicates).collect();
+let y_hat_arr = bartmachine::average_prediction(&arr, &x_test)?;
 println!("{}", r7(rmse(&y_hat_arr, &y_test)));
 ```
 ```text
 1.187795
 ```
-<!-- R: 2229 -->
+<!-- R: 2285 -->
 
-The RMSE is lower than the 1.255 of the single model, at ten times the cost.
+The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 
 ## Saving models, and sharing them with other languages
 
@@ -1064,7 +1043,15 @@ not in the file, nor the names of the two classes of a classification model (giv
 let bart_machine = options.clone().seed(1).num_chains(4).fit(&x, &y)?;
 let demo = std::env::temp_dir().join("bart_demo.bart");
 bart_machine.save(&demo)?;
+let first_four = train.rows(&[0, 1, 2, 3]).without(&["y"]).table()?;
+println!("{}", r7(std::fs::metadata(&demo)?.len() as f64 / 1e6));
+println!("{}", Model::load(&demo)?.predict(&first_four)? == bart_machine.predict(&first_four)?);
 ```
+```text
+1.29143
+true
+```
+<!-- R: 2396 -->
 
 In a new program:
 
@@ -1076,9 +1063,26 @@ println!("{}", r_vector(&bart_machine.predict(&first_four)?));
 ```text
 11.793451 22.800002 17.371068 4.943553
 ```
+<!-- R: 2319 -->
 
-These numbers are not compared with R's: in R's vignette the model saved here is built on the data of the example of Bayesian causal forests (left
-out above, as its data are drawn in R), not on those of this section.
+R's vignette goes on to move this model between languages: R saves it and writes the first four rows of its data to `x_new.csv` with `write.csv`,
+which writes 15 significant digits, and every language predicts from that file the same four numbers, which differ a little from those above because
+the rows were rounded. Here the rows are written as `write.csv` writes them, and read back:
+
+```rust
+let rows = train.rows(&[0, 1, 2, 3]).without(&["y"]);
+let mut csv = rows.names.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(",") + "\n";
+for i in 0..4 {
+    csv += &(rows.names.iter().map(|n| format!("{:.14e}", rows.numbers(n)[i])).collect::<Vec<_>>().join(",") + "\n");
+}
+let x_new = std::env::temp_dir().join("x_new.csv");
+std::fs::write(&x_new, csv)?;
+println!("{}", r_vector(&bart_machine.predict(&read_csv(&x_new).table()?)?));
+```
+```text
+11.786411 22.810381 17.655042 4.929971
+```
+<!-- R: 3373 -->
 
 The functions that need the training data, such as `cross_validate` and `permutation_test`, take it as an argument, so they work with a model that was
 loaded, given the data. What a loaded model does not have is the record of its sampler, which `plot_sigsqs` and `plot_acceptance` need.
@@ -1141,7 +1145,8 @@ start of every chain; the models of the folds have four chains here:
 ```rust
 let y = Response::target_class(&labels, "No")?;
 let is_no: Vec<f64> = labels.iter().map(|l| f64::from(l == "No")).collect();
-let brier = |p: &[f64]| p.iter().zip(&is_no).map(|(p, o)| (p - o) * (p - o)).sum::<f64>() / p.len() as f64;
+// the Brier score as R computes it: 1 for the first class, "No", whose probability the model predicts
+let brier = |p: &[f64]| bartmachine::classification_errors(&is_no, p, 0.5).map_or(f64::NAN, |e| e.brier);
 let mut grid = Vec::new();
 for k in [2.0] {
     for num_trees in [50, 200] {
@@ -1156,17 +1161,19 @@ let model = options.clone().k(k).num_trees(m).seed(1).num_chains(4).fit(&x, y.cl
 println!("bartMachine CV win: k: {k} m: {m}");
 ```
 ```text
-bartMachine CV win: k: 2 m: 200
+bartMachine CV win: k: 2 m: 50
 ```
-<!-- R: 2449 -->
+<!-- R: 2533 -->
 
 R's summary of a classification model gives the split $\hat{R}$ of the number of leaves (there is no $\sigma^2$) and the confusion matrix of the
 training data, with the error rates of the rows and of the columns:
 
 ```rust
+// the counts of the engine (as R's summary), "No" being the first class, whose probability the model predicts
 fn confusion_matrix(p: &[f64], labels: &[String], rule: f64) -> String {
-    let n = |actual: &str, predicted_no: bool| labels.iter().zip(p).filter(|(l, &p)| *l == actual && (p > rule) == predicted_no).count() as f64;
-    let m = [[n("No", true), n("No", false)], [n("Yes", true), n("Yes", false)]];
+    let is_no: Vec<f64> = labels.iter().map(|l| f64::from(l == "No")).collect();
+    let c = bartmachine::classification_errors(&is_no, p, rule).unwrap().counts;
+    let m = c.map(|row| row.map(f64::from));
     format!(
         "           predicted No predicted Yes model errors\n\
          actual No  {:13.3}  {:13.3}  {:13.3}\n\
@@ -1182,14 +1189,14 @@ println!("split R-hat for num leaves: {:.3} ({} chains)\n", model.convergence()?
 println!("{}", confusion_matrix(&probabilities, &labels, 0.5));
 ```
 ```text
-split R-hat for num leaves: 1.018 (4 chains)
+split R-hat for num leaves: 1.090 (4 chains)
 
            predicted No predicted Yes model errors
-actual No        211.000         12.000          0.054
-actual Yes        40.000         69.000          0.367
-use errors         0.159          0.148          0.157
+actual No        212.000         11.000          0.049
+actual Yes        36.000         73.000          0.330
+use errors         0.145          0.131          0.142
 ```
-<!-- R: 2460 -->
+<!-- R: 2544 -->
 
 The out-of-fold Brier score of each grid point, from the lowest:
 
@@ -1201,12 +1208,12 @@ for g in order {
 }
 ```
 ```text
-2 200 0.1565
-2 50 0.1573
+2 50 0.1559
+2 200 0.1569
 ```
-<!-- R: 2486 -->
+<!-- R: 2571 -->
 
-With $k$ drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.
+With $k$ drawn in every model, the grid compares only the numbers of trees: 50 trees win on these data, by a little.
 
 The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
 predicts more "Yes". As R's vignette, we do so with a model of the default settings (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`); the
@@ -1219,32 +1226,31 @@ println!("{}", confusion_matrix(&default_model.predict(&x)?, &labels, 0.7));
 ```text
            predicted No predicted Yes model errors
 actual No        177.000         46.000          0.206
-actual Yes        14.000         95.000          0.128
-use errors         0.073          0.326          0.181
+actual Yes        13.000         96.000          0.119
+use errors         0.068          0.324          0.178
 ```
-<!-- R: 2527 -->
+<!-- R: 2609 -->
 
-This lowers the error for "Yes" to 10%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
+This lowers the error for "Yes" to 12%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
 problem. Out-of-sample statistics, from 10-fold cross-validation:
 
 ```rust
 let oos = options.clone().seed(1).num_chains(4).cross_validate(&x, y.clone(), &Grid::new(), &Folds::Random(10))?;
 let oos = oos.column(0);
-let clip = |p: f64| p.clamp(1e-15, 1.0 - 1e-15);
-let log_loss = -oos.iter().zip(&is_no).map(|(&p, &o)| if o == 1.0 { clip(p).ln() } else { (1.0 - clip(p)).ln() }).sum::<f64>() / oos.len() as f64;
+let errors = bartmachine::classification_errors(&is_no, oos, 0.5)?; // as R's k_fold_cv computes them
 println!("{}\n", confusion_matrix(oos, &labels, 0.5));
-println!("brier_score {}\nlog_loss {}", r7(brier(oos)), r7(log_loss));
+println!("brier_score {}\nlog_loss {}", r7(errors.brier), r7(errors.log_loss));
 ```
 ```text
            predicted No predicted Yes model errors
-actual No        202.000         21.000          0.094
-actual Yes        49.000         60.000          0.450
-use errors         0.195          0.259          0.211
+actual No        199.000         24.000          0.108
+actual Yes        46.000         63.000          0.422
+use errors         0.188          0.276          0.211
 
-brier_score 0.1501124
-log_loss 0.4631573
+brier_score 0.1504092
+log_loss 0.4653977
 ```
-<!-- R: 2556 2566 -->
+<!-- R: 2639 2649 -->
 
 Probabilities of "No" and class labels:
 
@@ -1254,9 +1260,9 @@ let p: Vec<String> = model.predict(&first_two)?.iter().map(|p| format!("{p:.3}")
 println!("{}", p.join(" "));
 ```
 ```text
-0.352 0.911
+0.410 0.892
 ```
-<!-- R: 2587 -->
+<!-- R: 2670 -->
 
 ```rust
 println!("{:?}", model.predict_classes(&first_two, 0.5)?);
@@ -1275,13 +1281,13 @@ let figure = plot::permutation_test(&age, true, labels.len(), "bartMachine test 
 std::fs::write("cov_test_age.png", figure.png(800, 600, 1.0)?)?;
 ```
 ```text
-p_val =  0.01980198
+p_val =  0.00990099
 ```
-<!-- R: 2615 -->
+<!-- R: 2698 -->
 
 ![The test of age](vignette/cov_test_age.png)
 
-Its effect is not significant at the 5% level, although it comes close. Partial dependence is on the probit scale of the probability of "No", which
+Its p-value is about 0.01, so its effect is significant at the 5% level. Partial dependence is on the probit scale of the probability of "No", which
 falls with glucose roughly linearly:
 
 ```rust
@@ -1296,10 +1302,10 @@ Credible intervals are on the probability scale; prediction intervals do not exi
 println!("{}", ends(&model.credible_intervals(&first_two, 0.95)?, 3));
 ```
 ```text
-0.118 0.65
-0.708 0.99
+0.136 0.737
+0.712 0.990
 ```
-<!-- R: 2663 -->
+<!-- R: 2746 -->
 
 [`Model::posterior`] returns the draws of the probabilities.
 
@@ -1363,13 +1369,13 @@ println!(
 ```
 ```text
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 11 units
+overlap rule "sd" flags 7 units
            estimate        sd  lower_95  upper_95         n
-      ATE     1.303    0.1008     1.098     1.488       500
-      ATT     1.322    0.1081     1.110     1.526       263
-      ATC     1.282    0.1059     1.074     1.495       237
+      ATE     1.299    0.1027     1.092     1.498       500
+      ATT     1.307    0.1097     1.089     1.517       263
+      ATC     1.290    0.1082     1.081     1.509       237
 ```
-<!-- R: 2792 -->
+<!-- R: 2927 -->
 
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here
 the same table:
@@ -1388,11 +1394,11 @@ println!(
 ```
 ```text
            estimate std.error  conf.low conf.high         n
-      ATE  1.303219 0.1007546  1.098185  1.488302       500
-      ATT  1.321966 0.1080667  1.110485  1.526249       263
-      ATC  1.282416 0.1059407  1.073866  1.494561       237
+      ATE  1.298856 0.1027012  1.091851  1.498197       500
+      ATT  1.307159 0.1096629  1.089061  1.516982       263
+      ATC  1.289643 0.1081605  1.080963  1.509333       237
 ```
-<!-- R: 2825 -->
+<!-- R: 2960 -->
 
 [`WrapperModel::causal_effects`] gives the individual effects at new rows, and [`WrapperModel::fit_results`] those at the training rows (`cate_mean`,
 `cate_lower`, ...).
@@ -1437,10 +1443,10 @@ for i in 0..2 {
 ```
 ```text
 53 81 107 145 167 181
-[1,] 0.944 0.891 0.840 0.787 0.739 0.695
-[2,] 0.972 0.944 0.918 0.889 0.862 0.837
+[1,] 0.939 0.881 0.828 0.775 0.724 0.679
+[2,] 0.970 0.939 0.911 0.880 0.851 0.824
 ```
-<!-- R: 2850 -->
+<!-- R: 3008 -->
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
 grid:
@@ -1458,10 +1464,10 @@ println!(
 ```
 ```text
            estimate     lower     upper
-        1       301       210       404
-        2       457       332       735
+        1       284       210       363
+        2       457       332       624
 ```
-<!-- R: 2865 -->
+<!-- R: 3023 -->
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
@@ -1478,10 +1484,10 @@ println!(
 ```
 ```text
            estimate        sd     lower     upper
-        1     262.1      16.0     232.2     295.0
-        2     306.0      13.2     275.2     328.4
+        1     257.5      15.6     226.9     287.0
+        2     301.4      14.5     271.4     328.3
 ```
-<!-- R: 2873 -->
+<!-- R: 3031 -->
 
 The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the
 grid and over the whole grid (the last row):
@@ -1496,9 +1502,9 @@ let last = |name: &str| r7(*hr[name].values.last().unwrap());
 println!("{} average {} {} {} {}", k + 1, last("mean"), last("median"), last("lower"), last("upper"));
 ```
 ```text
-21 average 0.674985 0.673993 0.4885931 0.8763253
+21 average 0.6878696 0.6786875 0.5031516 0.9258533
 ```
-<!-- R: 2892 -->
+<!-- R: 3050 -->
 
 Women die at about two thirds of the rate of men.
 
@@ -1530,17 +1536,17 @@ for c in 0..2 {
 , , event_1
 
 0.6254741 1.6173695 12.7674382
-[1,] 0.332 0.642 0.825
-[2,] 0.112 0.209 0.278
+[1,] 0.324 0.660 0.846
+[2,] 0.132 0.235 0.303
 
 , , event_2
 
 0.6254741 1.6173695 12.7674382
-[1,] 0.063 0.112 0.164
-[2,] 0.266 0.544 0.714
+[1,] 0.054 0.099 0.144
+[2,] 0.297 0.546 0.689
 
 ```
-<!-- R: 2914 -->
+<!-- R: 3072 -->
 
 ## Recurrent events
 
@@ -1577,11 +1583,11 @@ println!(
 ```
 ```text
                   x  end_time  observed  estimate        sd     lower     upper
-        1     0.168        23         1     0.804     0.163     0.505     1.160
-        2     0.808        29         2     3.689     0.436     2.817     4.548
-        3     0.385        42         1     2.419     0.398     1.723     3.244
+        1     0.168        23         1     0.883     0.165     0.545     1.198
+        2     0.808        29         2     3.689     0.297     3.131     4.301
+        3     0.385        42         1     2.184     0.335     1.459     2.857
 ```
-<!-- R: 2951 -->
+<!-- R: 3109 -->
 
 ## Responses with many zeros
 
@@ -1600,12 +1606,12 @@ println!("{}", table_text(&["1".into(), "2".into()], &columns));
 ```
 ```text
               y_hat  ci_lower  ci_upper  pi_lower  pi_upper prob_zero positive_mean
-        1     1.479     0.796     2.406         0     9.076     0.727     5.417
-        2     3.260     2.326     4.452         0     9.490     0.205     4.102
+        1     1.407     0.632     2.599         0     9.076     0.741     5.417
+        2     3.351     2.293     4.765         0     9.533     0.183     4.102
 ```
-<!-- R: 2985 -->
+<!-- R: 3143 -->
 
-The probability of a zero falls from 0.73 to 0.21 between the two rows.
+The probability of a zero falls from 0.74 to 0.18 between the two rows.
 
 ## Prior weights, constraints and missing values
 
@@ -1642,11 +1648,11 @@ fn names_of_estimands() -> Vec<String> {
 ```
 ```text
            estimate        sd     lower     upper         n
-    1 ATE  1.496982 0.1062418  1.277775  1.709988       500
-    2 ATT  1.496982 0.1062418  1.277775  1.709988       247
-    3 ATC  1.496982 0.1062418  1.277775  1.709988       253
+    1 ATE  1.463629 0.1083797  1.245276  1.684756       500
+    2 ATT  1.463629 0.1083797  1.245276  1.684756       247
+    3 ATC  1.463629 0.1083797  1.245276  1.684756       253
 ```
-<!-- R: 3028 -->
+<!-- R: 3186 -->
 
 The individual effects are all the same:
 
@@ -1655,9 +1661,9 @@ let cate = &constrained.fit_results()?["cate_mean"].values;
 println!("{} {}", r7(cate.iter().copied().fold(f64::INFINITY, f64::min)), r7(cate.iter().copied().fold(f64::NEG_INFINITY, f64::max)));
 ```
 ```text
-1.496982 1.496982
+1.463629 1.463629
 ```
-<!-- R: 3046 -->
+<!-- R: 3204 -->
 
 # Discussion
 

@@ -201,6 +201,10 @@ bart_hurdle_predict_cpp <- function(zero_model, positive_model, log_transform, f
     .Call(`_bartMachine_bart_hurdle_predict_cpp`, zero_model, positive_model, log_transform, features, columns, n, coverage, seed, keep_draws, num_cores)
 }
 
+bart_reduce_cpp <- function(x, of_rows, mean, na_rm) {
+    .Call(`_bartMachine_bart_reduce_cpp`, x, of_rows, mean, na_rm)
+}
+
 bart_summarize_rows_cpp <- function(draws, coverage) {
     .Call(`_bartMachine_bart_summarize_rows_cpp`, draws, coverage)
 }

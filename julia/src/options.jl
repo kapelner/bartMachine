@@ -30,6 +30,7 @@ struct COptions
     num_interaction_groups::Int32
     interaction_group_starts::Ptr{Int32}
     interaction_columns::Ptr{Int32}
+    keep_leaf_y_avg::Int32   # added in 2.3.0
 end
 
 function c_defaults()
@@ -38,7 +39,7 @@ function c_defaults()
     return o[]
 end
 
-const FLAGS = (:dispersed_starts, :change_any_node, :sparse, :use_missing_data, :missing_indicators)
+const FLAGS = (:dispersed_starts, :change_any_node, :sparse, :keep_leaf_y_avg, :use_missing_data, :missing_indicators)
 const NUMBERS = (:num_trees, :num_burn_in, :num_samples, :alpha, :beta, :k, :q, :nu, :num_chains, :thin, :num_cuts, :num_warm_start, :factor_orders)
 
 """
@@ -71,6 +72,7 @@ The options of a model with their defaults, which are the engine's. Every functi
 | `seed` | the seed of the random numbers; `nothing`: a different model every time |
 | `cov_prior_vec` | how often each column of the data is tried for splits, relative to the others; `nothing`: equally |
 | `interaction_constraints` | groups of names of columns that may interact, such as `[["x1"], ["x2", "x3"]]`; empty: all may |
+| `keep_leaf_y_avg` | the kept trees also hold the average response of the training rows in every leaf; it changes no draw, and the model file never holds them |
 | `num_threads` | the threads to use; by default all of the machine (`Sys.CPU_THREADS`). They are the engine's own, not Julia's. |
 
 The names are those of the R package bartMachine, whose help says more.
@@ -131,7 +133,7 @@ function with_options(f, o::NamedTuple, data::Data, classification::Bool; added 
             int32(:factor_orders, o.factor_orders), o.use_missing_data, o.missing_indicators, o.s_sq_y === :variance ? 1 : 0,
             o.sig_sq_est === nothing ? NaN : o.sig_sq_est, o.seed !== nothing, o.seed === nothing ? 0 : int32(:seed, o.seed),
             o.cov_prior_vec === nothing ? C_NULL : pointer(weights), length(starts) - 1,
-            length(starts) == 1 ? C_NULL : pointer(starts), length(starts) == 1 ? C_NULL : pointer(members),
+            length(starts) == 1 ? C_NULL : pointer(starts), length(starts) == 1 ? C_NULL : pointer(members), o.keep_leaf_y_avg,
         )
         f(Ref(c), int32(:num_threads, o.num_threads))
     end

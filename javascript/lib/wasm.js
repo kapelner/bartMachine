@@ -165,6 +165,10 @@ export function createWasmApi(module, io) {
       const done = job(() => module.fit(...args));
       return { promise: done.promise.then((model) => new CoreModel(model)), stop() {} };
     },
+    replicates(...args) {
+      const done = job(() => module.replicates(...args));
+      return { promise: done.promise.then((models) => Array.from(models, (model) => new CoreModel(model))), stop() {} };
+    },
     cross_validate: (...args) => job(() => module.cross_validate(...args)),
     permutation_test: (...args) => job(() => module.permutation_test(...args)),
     select_variables: (...args) => job(() => module.select_variables(...args)),
@@ -173,6 +177,10 @@ export function createWasmApi(module, io) {
     rmse_by_num_trees: (...args) => job(() => module.rmse_by_num_trees(...args)),
     figure: (kind, a) => new CoreFigure(unwrap(module.figure(kind, a.model ? { ...a, model: a.model.raw() } : a))),
     png_of: (pixels, width, height) => unwrap(module.png_of(pixels, width, height)),
+    reduce: (x, n, m, ofRows, mean, skipNan) => unwrap(module.reduce(x, n, m, ofRows, mean, skipNan)),
+    average_prediction: (models, table, rows, threads) => job(() => module.average_prediction(models.map((m) => m.raw()), table, rows, threads)),
+    regression_errors: (y, prediction) => unwrap(module.regression_errors(y, prediction)),
+    classification_errors: (y, prob, probRule) => unwrap(module.classification_errors(y, prob, probRule)),
     default_wrapper_options: () => module.default_wrapper_options(),
     kind_of: (bytes) => unwrap(module.kind_of(bytes)),
     deserialize_wrapper: (bytes) => new CoreWrapper(unwrap(module.deserialize_wrapper(bytes))),

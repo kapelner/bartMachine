@@ -20,6 +20,8 @@
    :members:
 .. autoclass:: bartmachine.Convergence
    :members:
+.. autofunction:: bartmachine.fit_array
+.. autofunction:: bartmachine.average_prediction
 .. autoexception:: bartmachine.Interrupted
 ```
 
@@ -78,6 +80,16 @@ The models built on the fits (R's `bart_machine_causal()`, `bart_machine_surviva
 .. autofunction:: bartmachine.rmse_by_num_trees
 .. autoclass:: bartmachine.RmseByNumTrees
    :members:
+```
+
+## Errors
+
+The errors of predictions as R computes them, by the engine, so that they have R's bits: for the out-of-fold predictions of `cross_validate`,
+predictions of test data, or the fit of a model to its training data.
+
+```{eval-rst}
+.. autofunction:: bartmachine.regression_errors
+.. autofunction:: bartmachine.classification_errors
 ```
 
 ## Plots

@@ -61,6 +61,17 @@ final class Model
     }
 
     /**
+     * Takes over a model that the engine built.
+     *
+     * @param ?array{string, string} $classLabels
+     * @internal
+     */
+    public static function of(CData $model, ?array $classLabels): self
+    {
+        return new self($model, $classLabels);
+    }
+
+    /**
      * Builds a model.
      *
      * @param Response|array<int|float> $response what to predict, one value per row: numbers, or Response::classes()

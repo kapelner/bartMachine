@@ -1,0 +1,278 @@
+# Builds the npm package bartmachine (javascript/): the Node prebuilds on five runners (`npm run prebuild`: prebuildify --napi, one file per
+# platform for every Node version), the WebAssembly files (`npm run build:wasm`, Emscripten), and the tarball that holds them with the engine,
+# made once and tested on every platform with install scripts off, so that each platform loads its prebuild and compiles nothing.
+#
+#   tag javascript-vX.Y.Z   build, check the tag against javascript/package.json, and publish the tarball by trusted publishing (OIDC)
+#                           when the repository variable NPM_TRUSTED_PUBLISHING is 'true'
+#   workflow_dispatch       build only
+#
+# The tag prefix is the folder's name, as for every other language (foreign_language_release.md, "Rules for every language").
+#
+# npm has no pending trusted publishers: a trusted publisher can be set only on a package that exists. So the FIRST release is by hand: run
+# this workflow on the tag (NPM_TRUSTED_PUBLISHING unset, so nothing is published), download the artifact npm-tarball, check it, and run
+# `npm publish bartmachine-X.Y.Z.tgz` with the maintainer's account (2FA). Then, on npmjs.com, package bartmachine, Settings, Trusted
+# Publisher: GitHub Actions, user kapelner, repository bartMachine, workflow release-js.yml, environment npm (it must publish within 2 days of
+# being saved), create the environment `npm` in the repository settings, and set NPM_TRUSTED_PUBLISHING to 'true'. From the second release
+# on, the tag publishes.
+#
+# Linux prebuilds are compiled in a Debian 11 container (glibc 2.31) so that they load on older distributions than the runner's; they link
+# GCC's libgomp dynamically (libgomp1 must be installed, as it is wherever g++ is). macOS prebuilds link Homebrew's static libomp.a
+# (javascript/scripts/openmp.cjs), so no dylib is shipped. musl (Alpine) gets no prebuild and compiles at install.
+name: release-js
+
+on:
+  push:
+    tags: ['javascript-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-js-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  engine:
+    name: engine (bindings/vendor.py)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version of the package, and the tag
+        id: version
+        run: |
+          version=$(node -p "require('./javascript/package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "javascript-v$version" ]; then
+            echo "::error::the tag $GITHUB_REF_NAME does not match version $version in javascript/package.json"
+            exit 1
+          fi
+
+      # bindings/vendor.py takes Eigen, Boost and xoshiro.h from the R packages RcppEigen, BH and dqrng (binaries from Posit's package manager)
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install RcppEigen, BH and dqrng
+        run: Rscript -e 'install.packages(c("RcppEigen", "BH", "dqrng"))'
+
+      - name: Copy the engine into javascript/engine
+        run: python3 bindings/vendor.py javascript/engine
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: js-engine
+          path: javascript/engine
+          if-no-files-found: error
+
+  prebuild:
+    name: prebuild ${{ matrix.name }}
+    needs: engine
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-latest, container: 'node:22-bullseye' }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, container: 'node:22-bullseye' }
+          - { name: darwin-arm64, os: macos-15 }
+          - { name: darwin-x64, os: macos-15-intel }
+          - { name: win32-x64, os: windows-latest }
+    defaults:
+      run:
+        shell: bash
+        working-directory: javascript
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        if: matrix.container == ''
+        with:
+          node-version: '22'
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: js-engine
+          path: javascript/engine
+
+      - name: libomp for macOS (linked statically)
+        if: runner.os == 'macOS'
+        run: brew install libomp
+
+      # --ignore-scripts: the install script (node-gyp-build) would compile the addon once more
+      - run: npm install --ignore-scripts --no-audit --no-fund
+
+      - run: npm run prebuild
+
+      - name: What the prebuild links
+        run: |
+          ls -lR prebuilds
+          case "$RUNNER_OS" in
+            Linux) ldd prebuilds/*/*.node; objdump -T prebuilds/*/*.node | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1 ;;
+            macOS) otool -L prebuilds/*/*.node
+                   if otool -L prebuilds/*/*.node | grep -q libomp; then echo "::error::the prebuild needs libomp.dylib"; exit 1; fi ;;
+          esac
+
+      # the tests load the prebuild: node-gyp-build prefers build/, so it goes
+      - name: Test the prebuild
+        run: |
+          rm -rf build
+          npm test
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: js-prebuild-${{ matrix.name }}
+          path: javascript/prebuilds
+          if-no-files-found: error
+
+  wasm:
+    name: WebAssembly
+    needs: engine
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: javascript
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      # the version with which the wasm files were built and tested on the maintainer's machine (javascript/TESTED.md)
+      - uses: mymindstorm/setup-emsdk@v16
+        with:
+          version: 3.1.69
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: js-engine
+          path: javascript/engine
+
+      - run: emcc --version
+
+      - run: npm run build:wasm
+        env:
+          JOBS: 4
+
+      - run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Test the wasm files
+        run: node --test test/wasm.test.js
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: js-wasm
+          path: javascript/wasm
+          if-no-files-found: error
+
+  pack:
+    name: tarball
+    needs: [engine, prebuild, wasm]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: javascript
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: js-engine
+          path: javascript/engine
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: js-prebuild-*
+          path: javascript/prebuilds
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: js-wasm
+          path: javascript/wasm
+
+      - name: Check what goes into the tarball
+        run: |
+          npm pack --dry-run --json > "$RUNNER_TEMP/files.json"
+          node -e '
+            const files = require(process.argv[1])[0].files.map((f) => f.path);
+            const want = ["linux-x64", "linux-arm64", "darwin-arm64", "darwin-x64", "win32-x64"].map((p) => "prebuilds/" + p + "/");
+            const missing = want.filter((p) => !files.some((f) => f.startsWith(p)));
+            for (const f of ["wasm/bartmachine.mjs", "wasm/bartmachine.wasm", "engine/VERSION", "engine/LICENSES", "binding.gyp"]) if (!files.includes(f)) missing.push(f);
+            const unwanted = files.filter((f) => /^(build|node_modules)\/|\.tgz$/.test(f));
+            console.log(files.length, "files;", files.filter((f) => f.startsWith("engine/")).length, "under engine/");
+            console.log(files.filter((f) => /^(prebuilds|wasm)\//.test(f)).join("\n"));
+            if (missing.length || unwanted.length) { console.error("missing:", missing, "unwanted:", unwanted); process.exit(1); }
+          ' "$RUNNER_TEMP/files.json"
+
+      - run: npm pack
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: npm-tarball
+          path: javascript/bartmachine-*.tgz
+          if-no-files-found: error
+
+  # the tarball as users get it, on every platform: installed without scripts, so a missing or broken prebuild fails instead of being compiled,
+  # and checked against the reference model (60 predictions compared with ==)
+  check:
+    name: check the tarball ${{ matrix.os }}
+    needs: pack
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            bindings/reference
+            scripts/install_all_language_packages_checks
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm-tarball
+          path: tarball
+      - name: Install and check
+        run: |
+          mkdir "$RUNNER_TEMP/user" && cd "$RUNNER_TEMP/user"
+          npm init -y > /dev/null
+          npm install --ignore-scripts --no-audit --no-fund "$GITHUB_WORKSPACE"/tarball/bartmachine-*.tgz
+          NODE_PATH="$PWD/node_modules" node "$GITHUB_WORKSPACE/scripts/install_all_language_packages_checks/check.cjs" \
+            "$GITHUB_WORKSPACE/bindings/reference/regression"
+
+  publish:
+    name: publish to npm
+    needs: [engine, check]
+    if: startsWith(github.ref, 'refs/tags/javascript-v') && vars.NPM_TRUSTED_PUBLISHING == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/bartmachine/v/${{ needs.engine.outputs.version }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      # trusted publishing needs npm 11.5.1 or later
+      - run: npm install -g npm@latest && npm --version
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm-tarball
+          path: tarball
+      - run: npm publish --access public tarball/bartmachine-*.tgz

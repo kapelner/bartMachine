@@ -233,6 +233,10 @@ run_recurrent <- function() {
     d <- simulate(n); d_test <- simulate(n_test)
     t0 <- elapsed()
     fit <- do.call(bart_machine_recurrent, c(list(X = d$X, event_times = d$event_times, end_time = d$end_time), bm_args(seed)))
+    # the model knows no day after the last of its time grid: end the test subjects' follow-up there
+    last_day <- max(fit$times)
+    d_test$end_time <- pmin(d_test$end_time, last_day)
+    d_test$event_times <- lapply(d_test$event_times, function(e) e[e <= last_day])
     pred <- predict(fit, d_test$X, d_test$event_times, d_test$end_time)
     secs <- elapsed() - t0
     records <- pred$records

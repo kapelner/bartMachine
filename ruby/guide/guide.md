@@ -36,7 +36,7 @@ puts BartMachine::VERSION, BartMachine.engine_version
 
 ```
 0.1.0
-2.2.0
+2.3.0
 ```
 
 ## Data
@@ -123,7 +123,7 @@ interaction_constraints: nil
 
 ```ruby
 y_hat = model.predict(x_test)
-rmse = Math.sqrt(y_hat.zip(y[test]).sum { |a, b| (a - b)**2 } / y_hat.size)
+rmse = BartMachine.regression_errors(y[test], y_hat)["rmse"] # also L1_err, L2_err and PseudoRsq, as R computes them
 puts format("RMSE on the held-out rows: %.2f (the noise has standard deviation 1)", rmse)
 ```
 
@@ -229,16 +229,16 @@ labels = y.map { |v| v > median ? "high" : "low" }
 classifier = BartMachine.fit(x_train, labels[train], positive_class: "high", seed: 1, num_chains: 4, num_threads: 2)
 p classifier.classes
 p classifier.predict(x_test).first(4).map { |v| v.round(3) }
-predicted = classifier.predict_class(x_test)
-puts "accuracy: #{predicted.zip(labels[test]).count { |a, b| a == b }.fdiv(predicted.size)}"
+errors = BartMachine.classification_errors(labels[test].map { |v| v == "high" }, classifier.predict(x_test)) # "high": the class of the probabilities
+puts format("accuracy: %.3f, Brier score: %.4f, log loss: %.4f", 1 - errors["misclassification_error"], errors["brier_score"], errors["log_loss"])
 p classifier.credible_intervals(x_test).first.map { |v| v.round(3) } # for the probability
 ```
 
 ```
 ["low", "high"]
-[0.116, 0.55, 0.079, 0.307]
-accuracy: 0.9
-[0.0, 0.576]
+[0.116, 0.508, 0.057, 0.198]
+accuracy: 0.910, Brier score: 0.0794, log loss: 0.2727
+[0.0, 0.608]
 ```
 
 ## Missing values and factors
@@ -508,10 +508,10 @@ puts "individual effects: #{effects["cate_mean"].map { |v| v.round(2) }}"
 
 ```
 #<BartMachine::CausalModel causal, forests outcome, propensity, 200 draws, 4 features>
-ATE  1.595 (1.434, 1.743), n = 200
-ATT  1.657 (1.501, 1.808), n = 106
-ATC  1.526 (1.352, 1.699), n = 94
-individual effects: [1.42, 1.75, 1.84]
+ATE  1.582 (1.451, 1.731), n = 200
+ATT  1.644 (1.483, 1.801), n = 106
+ATC  1.512 (1.358, 1.666), n = 94
+individual effects: [1.63, 1.67, 1.76]
 ```
 
 Survival on a grid of times (Sparapani et al. 2016): the curves of new rows, the median survival time (`Infinity` where a curve stays above 1/2),
@@ -536,9 +536,9 @@ p risks.roles
 
 ```
 grid: [0.08, 0.15, 0.23, 0.32, 0.42, 0.54, 0.72, 1.0, 1.45, 3.2]
-survival of row 1: [0.916, 0.85, 0.789, 0.72, 0.652, 0.566, 0.464, 0.366, 0.266, 0.092]
-RMST: [1.295, 1.19, 1.034], median: [0.72, 0.72, 0.535]
-hazard ratio of dose 0.9 to 0.1 over the grid: 1.319
+survival of row 1: [0.917, 0.855, 0.795, 0.72, 0.64, 0.544, 0.446, 0.357, 0.252, 0.081]
+RMST: [1.257, 1.209, 1.149], median: [0.72, 0.72, 0.72]
+hazard ratio of dose 0.9 to 0.1 over the grid: 1.087
 ["event_1", "event_2"]
 ```
 
@@ -564,11 +564,11 @@ puts "#{again.class}, same predictions: #{again.predict(first.call(3))["mean"] =
 ```
 
 ```
-expected events by the end of follow-up: [0.77, 0.65, 0.48], observed: [0, 0, 0]
-mean           [1.065, 2.087, 1.95]
-lower          [0.561, 1.545, 1.567]
-upper          [1.633, 2.625, 2.444]
-prob_zero      [0.596, 0.266, 0.073]
+expected events by the end of follow-up: [0.73, 0.64, 0.64], observed: [0, 0, 0]
+mean           [1.055, 2.168, 1.954]
+lower          [0.599, 1.426, 1.53]
+upper          [1.632, 2.806, 2.432]
+prob_zero      [0.6, 0.239, 0.072]
 positive_mean  [2.628, 2.845, 2.105]
 BartMachine::HurdleModel, same predictions: true
 ```

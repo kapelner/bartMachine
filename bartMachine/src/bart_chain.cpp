@@ -102,6 +102,17 @@ Chain::Chain(std::shared_ptr<const Predictors> x, std::shared_ptr<const Response
     fixed_sigsq_ = true;
     ln_variance_leaf_prior_ = s_.variance_leaf_shape * portable_log(s_.variance_leaf_rate) - log_gamma(s_.variance_leaf_shape);
   }
+  if (s_.log_rate_leaves) {
+    if (!(s_.variance_leaf_shape > 0 && s_.variance_leaf_rate > 0) || std::isinf(s_.variance_leaf_shape) || std::isinf(s_.variance_leaf_rate)) {
+      throw std::invalid_argument("the prior of the rate leaves needs a positive shape and rate");
+    }
+    if (s_.log_variance_leaves || s_.num_warm_start > 0 || s_.sample_k || s_.dispersed_starts) {
+      throw std::invalid_argument("rate leaves cannot be combined with variance leaves, a warm start, sample_k or dispersed starts");
+    }
+    custom_ = true;
+    fixed_sigsq_ = true;
+    ln_variance_leaf_prior_ = s_.variance_leaf_shape * portable_log(s_.variance_leaf_rate) - log_gamma(s_.variance_leaf_shape);
+  }
 
   // leaves, predictors and split values are counted, and none exceeds n, p or num_cuts
   ln_counts_.resize(static_cast<std::size_t>(std::max({n_, x_->p(), s_.num_cuts})) + 2);
@@ -989,8 +1000,8 @@ void Chain::partition(Node* node) {
     int count[2] = {0, 0};
     for_split_records(node, [&](int i, int goes_left) {
       const int d = 1 - goes_left;
-      sum[d] += s_.log_variance_leaves ? portable_exp(residuals_[i]) : weights_[i] * residuals_[i];
-      weight[d] += s_.log_variance_leaves ? 1.0 : weights_[i];
+      sum[d] += s_.log_variance_leaves ? portable_exp(residuals_[i]) : s_.log_rate_leaves ? portable_exp(-residuals_[i]) : weights_[i] * residuals_[i];
+      weight[d] += s_.log_variance_leaves || s_.log_rate_leaves ? 1.0 : weights_[i];
       count[d]++;
     });
     node->left->n = count[0];
@@ -1865,8 +1876,8 @@ void Chain::set_weights(const std::vector<double>& w) {
   if (static_cast<int>(w.size()) != n_) {
     throw std::invalid_argument("the weights have the wrong length");
   }
-  if (s_.log_variance_leaves || s_.num_warm_start > 0) {
-    throw std::invalid_argument("weights cannot be combined with variance leaves or a warm start");
+  if (s_.log_variance_leaves || s_.log_rate_leaves || s_.num_warm_start > 0) {
+    throw std::invalid_argument("weights cannot be combined with variance or rate leaves or a warm start");
   }
   for (double v : w) {
     if (!(v >= 0) || std::isinf(v)) {
@@ -1881,7 +1892,13 @@ void Chain::set_weights(const std::vector<double>& w) {
 // the marginal likelihood is, but for factors that are the same for every tree, sqrt(sigma^2 / v) exp(sigsq_mu sum^2 / (2 sigma^2 v)), v = sigma^2 + weight sigsq_mu.
 // Variance leaves: exp(r_i) / s^2 ~ chi^2_1 with s^2 ~ InvGamma(a, b); with sum = sum exp(r_i) and weight their number, the marginal likelihood is, but for such
 // factors, b^a / Gamma(a) Gamma(a + weight / 2) / (b + sum / 2)^(a + weight / 2).
+// Rate leaves: T_i ~ Exp(lambda Lambda_i), Lambda_i = exp(the other trees), lambda ~ Gamma(a, b); with sum = sum T_i Lambda_i = sum exp(-r_i) and weight their
+// number, the marginal likelihood is, but for factors the same for every tree, b^a / Gamma(a) Gamma(a + weight) / (b + sum)^(a + weight).
 double Chain::ln_leaf(double weight, double sum) const {
+  if (s_.log_rate_leaves) {
+    const double a = s_.variance_leaf_shape + weight;
+    return ln_variance_leaf_prior_ + log_gamma(a) - a * portable_log(s_.variance_leaf_rate + sum);
+  }
   if (s_.log_variance_leaves) {
     const double a = s_.variance_leaf_shape + 0.5 * weight;
     return ln_variance_leaf_prior_ + log_gamma(a) - a * portable_log(s_.variance_leaf_rate + 0.5 * sum);
@@ -1892,7 +1909,11 @@ double Chain::ln_leaf(double weight, double sum) const {
 
 void Chain::sample_custom_leaf(Tree& tree, Node* node) {
   const double sum = response_sum(node), weight = node->weight;
-  if (s_.log_variance_leaves) {
+  if (s_.log_rate_leaves) {
+    // the logarithm of lambda ~ Gamma(a + n, b + sum)
+    node->y_avg = -portable_log(sum / weight);
+    node->leaf_value = rng_.ln_gamma(s_.variance_leaf_shape + weight) - portable_log(s_.variance_leaf_rate + sum);
+  } else if (s_.log_variance_leaves) {
     // the logarithm of s^2 ~ InvGamma(a + n / 2, b + sum / 2)
     node->y_avg = portable_log(sum / weight);
     node->leaf_value = portable_log(s_.variance_leaf_rate + 0.5 * sum) - rng_.ln_gamma(s_.variance_leaf_shape + 0.5 * weight);
@@ -1909,6 +1930,11 @@ void Chain::custom_sums(Node* node) {
   if (s_.log_variance_leaves) {
     for (int i : node->records()) {
       sum += portable_exp(residuals_[i]);
+    }
+    weight = node->n;
+  } else if (s_.log_rate_leaves) {
+    for (int i : node->records()) {
+      sum += portable_exp(-residuals_[i]);
     }
     weight = node->n;
   } else {

@@ -64,6 +64,7 @@ Stata 16 or later, with its Python integration, and the Python package `bartmach
 | `bartmachine_permtest` | permutation test of predictors |
 | `bartmachine_cv` | cross-validation over a grid of hyperparameters |
 | `bartmachine_rmse` | RMSE by number of trees |
+| `bartmachine_errors` | the errors of predictions as R computes them (L1, L2, RMSE, pseudo R²; misclassification, Brier score, log loss) |
 | `bartmachine_graph kind` | the graphs of the R package: `convergence`, `errors`, `yvsyhat`, `sigsq`, `pd`, `importance`, `interactions`, `rmse`, `permtest`, `select` |
 | `bartmachine_draws` | the posterior draws of sigma^2 or of the split counts, as a CSV file |
 | `bartmachine_save`, `bartmachine_use` | models in files that every language of bartMachine reads |

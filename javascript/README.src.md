@@ -76,7 +76,7 @@ console.log(bart.defaultOptions());
 
 ```js
 const yHat = await model.predict(xTest);
-const rmse = (a, b) => Math.sqrt(a.reduce((sum, v, i) => sum + (v - b[i]) ** 2, 0) / a.length);
+const rmse = (yHat, y) => bart.regressionErrors(y, yHat).rmse; // the engine's errors, as R's: also L1_err, L2_err and PseudoRsq
 console.log("RMSE on the held-out rows:", rmse(yHat, yTest).toFixed(2), "(the noise has standard deviation 1)");
 ```
 
@@ -158,8 +158,9 @@ const median = [...y].sort((a, b) => a - b)[n / 2];
 const labels = y.map((v) => (v > median ? "high" : "low"));
 const classifier = await bart.fit(xTrain, labels.slice(0, 200), { positiveClass: "high", seed: 1, numChains: 4, numThreads: 2 });
 console.log(classifier.classes, Array.from((await classifier.predict(xTest)).subarray(0, 4), (p) => p.toFixed(3)));
-const predicted = await classifier.predictClass(xTest);
-console.log("accuracy:", predicted.filter((label, i) => label === labels[200 + i]).length / predicted.length);
+const classErrors = bart.classificationErrors(labels.slice(200).map((v) => v === "high"), await classifier.predict(xTest)); // "high": the class of the probabilities
+console.log("accuracy:", (1 - classErrors.misclassification_error).toFixed(3), "Brier score:", classErrors.brier_score.toFixed(4),
+  "log loss:", classErrors.log_loss.toFixed(4));
 ```
 
 ## Missing values and factors

@@ -32,10 +32,11 @@ Steps that could not be checked are marked where they appear. Nothing has been p
   Yggdrasil for Julia), they are built in CI on Linux, macOS and Windows, never on a developer's machine. Where it does not (crates.io, Go modules,
   Hex, Composer, the Swift Package Index, MATLAB File Exchange, Stata), the package compiles the engine on the user's machine, which needs a C++17
   compiler; its README says so.
-- **CI and the work done once.** There is no workflow for the packages yet (`.github/workflows/` has the R package's only). The workflows that
-  every release below needs (tests of every language on Linux, macOS and Windows, the comparison with the reference models, the native
-  libraries, wheels, prebuilds, MEX files, the split repositories, Go's release branch, TagBot) are open items of ROADMAP.md, 2.3.0, "Releasing
-  the other languages: the work done once". The sections below describe them; until they exist, the steps that use them cannot be run.
+- **CI and the work done once.** The workflows that every release below needs are written in `.github/workflows/` but have not run on GitHub
+  yet: `languages.yml` (tests of every language, the comparison with the reference models, the Rust and Erlang dry runs),
+  `native-libraries.yml` (the five platforms' `libbart`, reused by the release workflows), `release-python.yml`, `release-js.yml`,
+  `release-matlab.yml`, `release-java.yml`, `release-csharp.yml`, `release-go.yml`, `split-php-swift.yml`, `julia-tagbot.yml` and
+  `julia-docs.yml`. Their first run is part of the first release of each language: expect fixes.
 - **Accounts.** Use the maintainer's own accounts, with two-factor authentication, and trusted publishing (short-lived tokens from GitHub
   Actions) wherever the registry offers it. A first release is often by hand, because several registries can set up trusted publishing only for
   a package that exists.
@@ -70,7 +71,7 @@ Notes for the maintainer. Package: `python/` in kapelner/bartMachine, distributi
 OpenMP). Everything below was checked against the linked pages on 2026-12-18 unless a sentence is marked "(not checked)" or
 "(could not verify: ...)". Registry rules change: re-read the linked page before you rely on a step.
 
-Before the first release, `.github/workflows/` needs the wheel workflow (ROADMAP.md, 2.3.0). (`README.md` and `CHANGELOG.md` exist since
+The wheels are built by `.github/workflows/release-python.yml` (not run on GitHub yet). (`README.md` and `CHANGELOG.md` exist since
 2026-12-18.)
 
 ### 1. Accounts and one-time setup
@@ -141,19 +142,16 @@ Apple's compiler has OpenMP switched off and Apple ships no `libomp.dylib`, so a
 ([R for macOS: OpenMP](https://mac.r-project.org/openmp/)). For the wheel this means: either `libomp.dylib` is copied into the wheel, or the
 engine is compiled without OpenMP and runs on one thread (results are the same; see the comment in `python/pyproject.toml`).
 
-The current configuration takes the first route: `before-all = "brew install libomp"`, `OpenMP_ROOT` set to Homebrew's folder, and delocate copies
-the library into the wheel. Two warnings from the cibuildwheel FAQ apply to it:
+The current configuration takes the second route: no libomp, so CMake finds no OpenMP and the macOS wheels run on one thread, with
+`MACOSX_DEPLOYMENT_TARGET=11.0` (`release-python.yml`). Homebrew's libomp is not used: Homebrew compiles for the macOS version of the build
+machine, delocate (0.11.0 and later) refuses a bundled library newer than the wheel's target, and the cibuildwheel FAQ says "it's strongly
+recommended to not use brew for native library dependencies". To ship multi-threaded macOS wheels later, compile libomp from source in
+`before-all` (where cibuildwheel has set `MACOSX_DEPLOYMENT_TARGET`) and give CMake `OpenMP_ROOT` (the comment in `python/pyproject.toml`).
 
-- Homebrew compiles libraries for the macOS version of the build machine, and delocate (0.11.0 and later) checks that every bundled library
-  matches the wheel's target macOS version. The configuration sets `MACOSX_DEPLOYMENT_TARGET = "14.0"`. On a `macos-15` runner Homebrew's libomp
-  targets macOS 15, so expect delocate to fail until the target is raised to the runner's version or the wheel is built on `macos-14`
-  (not checked: nothing was built for these notes).
-- The FAQ says "it's strongly recommended to not use brew for native library dependencies". The alternative is to compile libomp from source in
-  `before-all`, where cibuildwheel has already set `MACOSX_DEPLOYMENT_TARGET`. That gives wheels for older macOS versions; decide after the first
-  CI run.
-
-On Linux, auditwheel copies GCC's `libgomp` into the wheel. On Windows the MSVC OpenMP runtime is `vcomp140.dll`; whether delvewheel copies it or
-treats it as a system library was not checked.
+On Linux, auditwheel copies GCC's `libgomp` into the wheel. On Windows the wheels use the MSVC OpenMP runtime `vcomp140.dll`. cibuildwheel has
+no repair step on Windows by default, so `release-python.yml` adds one: `delvewheel repair --add-path C:/Windows/System32`. Whether delvewheel
+really copies `vcomp140.dll` (it leaves out some of the MSVC runtime's DLLs) shows only on the first run: look inside the first Windows wheel. (The native library of Java, C# and PHP is built differently on Windows: MinGW with
+static runtimes, `native-libraries.yml`; on macOS it too is single-threaded.)
 
 ### 4. Trusted publishing or tokens
 
@@ -169,7 +167,7 @@ Settings on PyPI, because the project does not exist yet
    - PyPI project name: `bartmachine`
    - Owner: `kapelner`
    - Repository name: `bartMachine`
-   - Workflow filename: the file in `.github/workflows/`, for example `python-wheels.yml`
+   - Workflow filename: `release-python.yml`
    - Environment name: `pypi`
 3. Click "Add". Repeat on test.pypi.org with environment `testpypi`.
 
@@ -415,12 +413,12 @@ What npm supports on 2026-12-18:
 Settings on npmjs.com after the first publish:
 
 1. Packages, `bartmachine`, Settings, "Trusted Publisher", choose GitHub Actions.
-2. Organization or user `kapelner`, Repository `bartMachine`, Workflow filename (file name only, with `.yml`, e.g. `npm-publish.yml`),
+2. Organization or user `kapelner`, Repository `bartMachine`, Workflow filename (file name only, with `.yml`: `release-js.yml`),
    Environment name optional.
 3. Or from the command line (npm 11.15.0 or later, 2FA on the account):
 
    ```sh
-   npm trust github bartmachine --file npm-publish.yml --repo kapelner/bartMachine --allow-publish
+   npm trust github bartmachine --file release-js.yml --repo kapelner/bartMachine --allow-publish
    ```
 
 Things the page warns about: npm does not verify the configuration when you save it; a new configuration "must complete its first successful
@@ -486,7 +484,8 @@ top of `bindings/vendor.py`).
    node -e "import('bartmachine').then(m => console.log(Object.keys(m)))"
    npm install /path/to/javascript/bartmachine-0.1.0.tgz --build-from-source
    ```
-6. Tag and push the tag. The prefix `js-` is a suggestion: plain `v...` tags are versions of the R package.
+6. Tag and push the tag `javascript-vX.Y.Z` (the folder's name, as for every language; plain `v...` tags are versions of the R package, and
+   `release-js.yml` starts on `javascript-v*`).
 
    ```sh
    git tag -a javascript-v0.1.0 -m "bartmachine 0.1.0 for JavaScript"
@@ -654,7 +653,7 @@ does not allow that. So:
 
 1. **File Exchange toolbox (`.mltbx`), source only:** `+bartmachine`, `src/`, `engine/`, `make.m`, `tests/`, the Getting Started guide. The user
    runs `mex -setup C++` once and then `make`. Say so in the first lines of the summary and of the guide.
-2. **Prebuilt MEX files as extra files of the GitHub release**, one zip per platform, each to be unpacked into `+bartmachine/private/`. Build
+2. **Prebuilt MEX files as extra files of the GitHub release**, one zip per platform, each to be unpacked into `+bartmachine/+internal/`. Build
    them on GitHub Actions with [matlab-actions/setup-matlab](https://github.com/matlab-actions/setup-matlab) and `matlab-actions/run-command`
    on Linux, Windows and macOS runners; for public repositories MATLAB is licensed automatically there. Which compiler MATLAB finds on each
    runner was not checked.
@@ -711,7 +710,7 @@ From a clean checkout. Step 2 needs python3, g++ and R with RcppEigen, BH and dq
 3. Remove what must not be in the File Exchange toolbox: the MEX file just built, and object files.
 
    ```sh
-   rm -f +bartmachine/private/bartmex.mex* *.o *.obj
+   rm -f +bartmachine/+internal/bartmex.mex* *.o *.obj
    ```
 4. Package. The programmatic way exists since R2023a
    ([packageToolbox](https://www.mathworks.com/help/matlab/ref/matlab.addons.toolbox.packagetoolbox.html)). Save as `matlab/package.m`, with
@@ -878,20 +877,21 @@ Registering (<https://github.com/JuliaRegistries/Registrator.jl>):
 3. Registrator opens a pull request to <https://github.com/JuliaRegistries/General>. A **new package waits 3 days** for comments; a new version
    15 minutes. Watch the pull request: people do comment on names and on missing documentation.
 
-Tags and releases: add `.github/workflows/TagBot.yml` (copy `example.yml` from <https://github.com/JuliaRegistries/TagBot>) with
+Tags and releases: `.github/workflows/julia-tagbot.yml` (TagBot's `example.yml`) runs TagBot with
 
 ```yaml
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           subdir: julia
-          # ssh: ${{ secrets.DOCUMENTER_KEY }}   # so that the tag starts the documentation build
+          ssh: ${{ secrets.DOCUMENTER_KEY }}   # so that the tag starts the documentation build (a tag pushed with GITHUB_TOKEN starts no workflow)
 ```
 
-TagBot then creates the tag `BartMachine-v0.1.0` and a GitHub release after the registration is merged. (The workflow is an open item of ROADMAP.md, 2.3.0.)
+TagBot then creates the tag `BartMachine-v0.1.0` and a GitHub release after the registration is merged.
 
-Documentation: `julia/docs/make.jl` builds the Documenter site; hosting it needs a workflow that runs it and `deploydocs(repo =
-"github.com/kapelner/bartMachine.git", dirname = "julia", …)` with a deploy key (`DocumenterTools.genkeys`). The R package's pkgdown site already uses
-`gh-pages`: deploy into a subdirectory (`dirname`) so the two do not overwrite each other. Not set up; I could not test deploying.
+Documentation: `julia/docs/make.jl` builds the Documenter site and deploys it with `deploydocs(dirname = "julia", tag_prefix = "BartMachine-", …)`;
+`.github/workflows/julia-docs.yml` runs it. It needs a deploy key (`DocumenterTools.genkeys`: the public key as a deploy key with write access,
+the private one as the secret `DOCUMENTER_KEY`). The R package's pkgdown site already uses `gh-pages`, hence the subdirectory `julia`, so the
+two do not overwrite each other. Not run yet.
 
 ### Later releases, and withdrawing one
 

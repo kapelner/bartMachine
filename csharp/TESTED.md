@@ -47,7 +47,20 @@ Last run: 2026-12-18, on one machine: Ubuntu 26.04 under WSL2, x64. Nothing here
 
 ## The vignette
 
-**The round of the 2.3.0 defaults (2026-12-18, the latest).** docs/vignette.md was run again by `python3 docs/run_vignette.py` with the engine of the tree of that time
+**The final round for v2.3.0 (2026-12-18, the latest).** Against the final `bindings/vignette/r_outputs.txt` (97 blocks, from the finished
+`.Rnw`, lines 505-3621), with the engine of the current tree. The markers of R's blocks were moved to the new line numbers; the saved-model
+example is compared now (R's 2319, the four predictions of the reloaded model, and 2396, the size of the model file and that the loaded model
+predicts the same); the prose quotes the new numbers (the classification section's 50 trees, 33.0% and 11.9%, the hurdle model's 0.741 and 0.183).
+`python3 docs/run_vignette.py` regenerated it and `--check` then passed: all 67 code blocks ran, the outputs are the
+program's, and **46 blocks are compared with R's, every number equal** (none left). R's blocks not compared, and why: setup and plots without
+numbers; `rmse_by_num_trees` with R's 5,000 trees (a figure only), `linearity_test`, `var_selection_by_permute_cv` and the sparse prior's
+`split_probs` (not in the package); the variable importance counted by trees (R counts the model's own trees, which the C interface does not
+give); the sampler additions of 2.3.0 (linear part and random intercepts, censored, ordinal, heteroskedastic, Bayesian causal forests, and the
+causal wrapper's `method = "bcf"`), which the package does not wrap yet; R's `bart_machine_export`; the multiclass examples on `iris`, which is
+not among the vignette's data; the interoperability demo (block 3373: R saves a model and predicts four rows of `x_new.csv`; not mirrored); and
+the sections on the R packages bartMan and bartXViz.
+
+**Earlier rounds.** **The round of the 2.3.0 defaults (2026-12-18).** docs/vignette.md was run again by `python3 docs/run_vignette.py` with the engine of the tree of that time
 (the 2.3.0 defaults, multiclass, the models built on the fits), against `bindings/vignette/r_outputs.txt` of R with the same defaults (177
 blocks). Added: the section "Models Built on the Fits" (causal effects, the estimates as a table, survival on `lung` with curves, median, RMST to
 365 and the hazard ratio, competing risks, recurrent events, the hurdle model, and prior weights, constraints naming the added columns and missing

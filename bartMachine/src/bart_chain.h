@@ -43,6 +43,10 @@ struct Settings {
   // heteroskedastic BART, bart_augment.h): each exp(leaf value) has an inverse gamma prior with this shape and rate. sigma^2 is then fixed at 1.
   bool log_variance_leaves = false;
   double variance_leaf_shape = NaN, variance_leaf_rate = NaN;
+  // The leaf values are logarithms of rates, the product of whose exponentials is the rate lambda of an exponential latent time T_i, given to the chain
+  // as the working response -log T_i (the cumulative cloglog ordinal model, bart_augment.h): each exp(leaf value) has a gamma prior with the shape and
+  // rate above. sigma^2 is not used. Classification is allowed (for the 0 / 1 response the ordinal model ignores).
+  bool log_rate_leaves = false;
   // the kept trees hold their leaves' average responses (Options::keep_leaf_y_avg); it changes nothing in the sampling
   bool keep_leaf_y_avg = false;
 };

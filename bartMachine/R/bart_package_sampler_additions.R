@@ -4,7 +4,9 @@
 ##R checks the arguments, converts the data and names the results.
 
 ##private: the additions that build_bart_machine was asked for, checked, with what they need of the data. NULL if none.
-setup_sampler_additions = function(X, y, linear_covariates, random_intercepts, censored, y_upper, heteroskedastic, num_variance_trees){
+setup_sampler_additions = function(X, y, linear_covariates, random_intercepts, censored, y_upper, heteroskedastic, num_variance_trees,
+		ordinal_link = "probit"){
+	assert_choice(ordinal_link, c("probit", "cloglog"))
 	assert_character(linear_covariates, min.len = 1, unique = TRUE, any.missing = FALSE, null.ok = TRUE)
 	assert_string(random_intercepts, null.ok = TRUE)
 	assert_logical(censored, any.missing = FALSE, null.ok = TRUE)
@@ -12,10 +14,16 @@ setup_sampler_additions = function(X, y, linear_covariates, random_intercepts, c
 	assert_flag(heteroskedastic)
 	assert_int(num_variance_trees, lower = 1)
 	ordinal = is.ordered(y) && nlevels(y) > 2
+	if (ordinal_link != "probit" && !ordinal){
+		stop("ordinal_link is for ordered factors with three or more levels.", call. = FALSE)
+	}
 	if (is.null(linear_covariates) && is.null(random_intercepts) && is.null(censored) && is.null(y_upper) && !heteroskedastic && !ordinal){
 		return(NULL)
 	}
 	out = list(ordinal = ordinal, heteroskedastic = heteroskedastic, num_variance_trees = as.integer(num_variance_trees))
+	if (ordinal_link != "probit"){ #only then, so that models with the probit link are the objects of 2.3.0
+		out$ordinal_link = ordinal_link
+	}
 	if (!is.null(X) && !inherits(X, "data.frame")){
 		stop("The training data X must be a data frame.", call. = FALSE)
 	}
@@ -107,6 +115,9 @@ additions_for_engine = function(additions, processed_data, ordinal_levels){
 	if (isTRUE(additions$ordinal)){
 		out$level = as.integer(ordinal_levels) - 1L
 		out$num_levels = nlevels(ordinal_levels)
+		if (identical(additions$ordinal_link, "cloglog")){
+			out$ordinal_link = 1L
+		}
 	}
 	if (isTRUE(additions$heteroskedastic)){
 		out$variance_trees = additions$num_variance_trees
@@ -165,7 +176,8 @@ stop_if_sampler_additions = function(bart_machine, what){
 #' set.seed(1)
 #' n = 200
 #' X = data.frame(x1 = runif(n), x2 = runif(n), g = factor(sample(letters[1:5], n, TRUE)))
-#' y = 3 * X$x1 + sin(4 * X$x2) + c(a = -1, b = 0, c = 1, d = 0.5, e = -0.5)[as.character(X$g)] + rnorm(n, 0, 0.3)
+#' y = 3 * X$x1 + sin(4 * X$x2) + c(a = -1, b = 0, c = 1, d = 0.5, e = -0.5)[as.character(X$g)] +
+#'   rnorm(n, 0, 0.3)
 #' bart_machine = build_bart_machine(X, y, linear_covariates = "x1", random_intercepts = "g")
 #' draws = get_linear_part(bart_machine)
 #' colMeans(draws$beta)
@@ -252,7 +264,8 @@ bart_machine_get_sd_posterior = function(bart_machine, new_data){
 #' n = 500
 #' X = data.frame(x1 = runif(n), x2 = runif(n))
 #' latent = 3 * X$x1 + X$x2 + rnorm(n)
-#' y = cut(latent, c(-Inf, 1, 2, 3, Inf), labels = c("low", "mid", "high", "top"), ordered_result = TRUE)
+#' y = cut(latent, c(-Inf, 1, 2, 3, Inf), labels = c("low", "mid", "high", "top"),
+#'   ordered_result = TRUE)
 #' bart_machine = build_bart_machine(X, y)
 #' cutpoints = get_cutpoints(bart_machine)
 #' colMeans(cutpoints)

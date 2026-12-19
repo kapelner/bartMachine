@@ -210,7 +210,7 @@ model wrongly. Version 2 has every component of version 1 and one more, `additio
 | Field | Type | Content |
 |---|---|---|
 | `description` | list | `ordinal`, `heteroskedastic`, `censored` (logical; `censored` since 2.3.0, absent in older files), `num_variance_trees`, `linear$names` (the training columns of the linear part, numeric, also columns of the model matrix), `group$name` and `group$levels` (the column of the random intercepts, which is not a column of the model matrix, and its levels in the order of the codes) |
-| `fit` | list | The engine's `bart::AugmentedFit` (`src/bart_augment.h`): `num_samples`, `num_linear`, `linear_center`, `linear_scale`, `num_groups`, `num_levels`, `heteroskedastic`, `variance_base`, `has_effect_forest`, `draws`, `kept_sigsqs` |
+| `fit` | list | The engine's `bart::AugmentedFit` (`src/bart_augment.h`): `num_samples`, `num_linear`, `linear_center`, `linear_scale`, `num_groups`, `num_levels`, `heteroskedastic`, `variance_base`, `has_effect_forest`, `draws`, `kept_sigsqs`, and `ordinal_link` = 1 for an ordinal model with the cloglog link (absent for the probit link) |
 | `second_trees` | list or absent | The variance forest: `num_trees`, `tree_start` and `nodes` as in "Trees" |
 
 `fit$draws` holds, for each kept sample in tree order, `draws_per_sample = num_linear + (num_groups > 0 ? num_groups + 1 : 0) + (num_levels > 0 ? num_levels - 1 : 0)` numbers, on the
@@ -220,7 +220,9 @@ intercepts of the groups and their variance tau^2, then the cutpoints c_1 = 0, .
 **Posterior draw** of sample `g` at a row with linear covariates `x_lin` and group code `h` (0-based in `group$levels`; -1 for a level
 not in them): `eta = sum of the trees + sum_j (x_lin[j] - linear_center[j]) / linear_scale[j] * beta[j] + (h >= 0 ? b[h] : 0)`; a
 regression maps `eta` as in "Response"; an ordinal model gives the class probabilities `Phi(c_k - eta) - Phi(c_(k-1) - eta)` with
-`c_0 = -Inf`, `c_K = Inf` (the levels are `response$y_levels`, in their order). The **noise variance** of a draw on the scale of `y`
+`c_0 = -Inf`, `c_K = Inf` (the levels are `response$y_levels`, in their order); with `ordinal_link` = 1 (cloglog) the sum of the trees
+`eta` is the logarithm of a rate and the class probabilities are `exp(-exp(c_(k-1) + eta)) - exp(-exp(c_k + eta))`, so
+`P(y <= level k) = 1 - exp(-exp(c_k + eta))` (the description's `ordinal_link` is then `"cloglog"`). The **noise variance** of a draw on the scale of `y`
 is `kept_sigsqs[g]`, or with `heteroskedastic` `variance_base * exp(sum of the variance trees of sample g) * (y_max - y_min)^2`, plus
 `tau^2 (y_max - y_min)^2` for a new group. Censoring changes only how the model was fit (`bart_machine_aft_survival()` reads
 `censored`).

@@ -14,7 +14,11 @@ for alpha = alphaCvs
     end
 end
 cv = bartmachine.crossValidate(X, y, points, 'NumFolds', 5, 'Seed', 1, 'NumChains', 1);
-rmse = sqrt(mean((cv.Predictions - repmat(y(:), 1, numel(points))) .^ 2, 1));
+rmse = zeros(1, numel(points));
+for j = 1:numel(points)
+    e = bartmachine.regressionErrors(y, cv.Predictions(:, j));   % by the engine, as R's
+    rmse(j) = e.rmse;
+end
 [~, b] = min(rmse);
 best = points(b);
 stats = [[points.K]', [points.Nu]', [points.Q]', [points.NumTrees]', [points.Alpha]', rmse(:)];

@@ -57,6 +57,7 @@ program define bartmachine_use, eclass
     ereturn scalar thin = `bm_thin'
     ereturn scalar num_features = `bm_num_features'
     ereturn scalar rhat = `bm_rhat'
+    ereturn scalar sigsq_mean = `bm_sigsq_mean'
     ereturn scalar ess_bulk = `bm_ess_bulk'
     ereturn scalar ess_tail = `bm_ess_tail'
     ereturn scalar usemissing = `bm_usemissing'

@@ -27,7 +27,7 @@ print("engine \(Bart.engineVersion)")
 ```
 
 ```text
-engine 2.2.0
+engine 2.3.0
 ```
 
 ## A regression
@@ -85,8 +85,7 @@ print(model)
 
 func text(_ value: Double, _ digits: Int = 3) -> String { String(format: "%.\(digits)f", value) }
 let predicted = try model.predict(xNew)
-let squares = zip(predicted, yNew).reduce(0) { $0 + ($1.0 - $1.1) * ($1.0 - $1.1) }
-print("RMSE on the held-out rows: \(text((squares / 100).squareRoot()))")
+print("RMSE on the held-out rows: \(text(try Bart.regressionErrors(yNew, predicted).rmse))")
 ```
 
 ```text
@@ -116,7 +115,7 @@ All draws are there too, as a ``Matrix`` with a row per row of the data and a co
 ```swift
 let draws = try model.posterior(xNew)
 print("\(draws.rowCount) x \(draws.columnCount), the first draws of the first row: \(draws.row(0).prefix(3).map { text($0) }.joined(separator: ", "))")
-let sigma = try model.sigsqs().map { $0.squareRoot() }.reduce(0, +) / Double(model.numDraws)
+let sigma = Bart.mean(try model.sigsqs().map { $0.squareRoot() })
 print("posterior mean of sigma: \(text(sigma)) (the data were made with 1)")
 ```
 
@@ -172,15 +171,15 @@ the one that `Response.classes(_:positive:)` names.
 let classes = try Response.classes(yTrain.map { $0 > 14 ? "high" : "low" }, positive: "high")
 let classifier = try BartModel.fit(x, classes, options: options)
 let probability = try classifier.predict(xNew)
-let predictedClass = try classifier.classify(xNew)
-let right = (0..<100).filter { predictedClass[$0] == (yNew[$0] > 14 ? "high" : "low") }.count
+let classCounts = try Bart.classificationErrors(yNew.map { $0 > 14 ? 1 : 0 }, probability).counts // [actual][predicted], 0 = "high"
+let right = classCounts[0][0] + classCounts[1][1]
 print(classifier.classLabels!)
 print("P(high) of the first held-out row: \(text(probability[0])); \(right) of 100 held-out rows are classified rightly")
 ```
 
 ```text
 ClassLabels(negative: "low", positive: "high")
-P(high) of the first held-out row: 0.012; 90 of 100 held-out rows are classified rightly
+P(high) of the first held-out row: 0.013; 90 of 100 held-out rows are classified rightly
 ```
 
 ## Missing values
@@ -419,10 +418,10 @@ print(String(format: "CATE at w1 = 0.1 and 0.9: %.3f %.3f", cate[0], cate[1]))
 
 ```text
 WrapperModel(causal, forests outcome, propensity, 1000 draws, 2 features)
-ATE 1.487 [1.421, 1.561]
-ATT 1.549 [1.476, 1.631]
-ATC 1.430 [1.354, 1.508]
-CATE at w1 = 0.1 and 0.9: 1.083 1.825
+ATE 1.476 [1.405, 1.554]
+ATT 1.540 [1.459, 1.624]
+ATC 1.418 [1.341, 1.503]
+CATE at w1 = 0.1 and 0.9: 1.103 1.795
 ```
 
 A survival model on a grid of 10 times; `eventCurves` gives the curves, the restricted mean survival time and the median survival time
@@ -454,8 +453,8 @@ print(String(format: "hazard ratio of w1 = 0.9 to 0.1, over all times: %.3f", ra
 
 ```text
 24 results, such as times, survival_mean, survival_lower, survival_upper
-S(t) at the last of 10 times: 0.162 and 0.064; RMST 1.609 and 1.011
-hazard ratio of w1 = 0.9 to 0.1, over all times: 1.512
+S(t) at the last of 10 times: 0.228 and 0.096; RMST 1.926 and 1.248
+hazard ratio of w1 = 0.9 to 0.1, over all times: 1.600
 ```
 
 `fitRecurrent` takes the event times of every subject as an array of arrays, `fitCompetingRisks` event codes 1, 2, ... (0 for censoring), and
@@ -476,7 +475,7 @@ case .bart, .multiclass:
 
 ```text
 causal, forests outcome, propensity, fit results after loading: 0
-CATE at w1 = 0.9 again: 1.825
+CATE at w1 = 0.9 again: 1.795
 ```
 
 ## Three or more classes

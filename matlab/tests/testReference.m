@@ -1,7 +1,8 @@
 function tests = testReference()
 %TESTREFERENCE The reference models, compared exactly
 tests = {@regressionWith1Thread, @regressionWith4Threads, @classificationWith1Thread, @classificationWith4Threads, @regressionFileLoads, ...
-         @classificationFileLoads, @tablesGiveTheSameModels, @regressionVersion1Loads, @classificationVersion1Loads};
+         @classificationFileLoads, @tablesGiveTheSameModels, @regressionVersion1Loads, @classificationVersion1Loads, @regressionArray, ...
+         @classificationArray};
 end
 
 function regressionWith1Thread(), fitted('regression', 1); end
@@ -10,6 +11,17 @@ function classificationWith1Thread(), fitted('classification', 1); end
 function classificationWith4Threads(), fitted('classification', 4); end
 function regressionFileLoads(), loaded('regression'); end
 function classificationFileLoads(), loaded('classification'); end
+
+function regressionArray(), arrayOfModels('regression'); end
+function classificationArray(), arrayOfModels('classification'); end
+
+function arrayOfModels(kind)
+% the fit and 2 replicates (R's bartMachineArr(fit, R = 3)), averaged: R's predict_bartMachineArr, bit for bit
+ref = reference(kind);
+models = bartmachine.fitArray(ref.X, ref.y, 3, ref.options{:}, 'NumThreads', 2);
+assert(numel(models) == 3 && isequal(models{1}.toBytes(), ref.bytes) && ~isequal(models{2}.toBytes(), models{3}.toBytes()));
+assert(isequal(bartmachine.averagePrediction(models, ref.X), ref.arrayPredictions(:)), 'the average is not R''s predict_bartMachineArr');
+end
 
 function fitted(kind, threads)
 ref = reference(kind);

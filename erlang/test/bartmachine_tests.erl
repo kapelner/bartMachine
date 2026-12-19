@@ -34,6 +34,10 @@ reference_data(Name) ->
 
 fit_reference(Name, Threads) ->
     {X, Y} = reference_data(Name),
+    {ok, Model} = bartmachine:fit(X, Y, reference_options(Name, Threads)),
+    Model.
+
+reference_options(Name, Threads) ->
     {ok, Text} = file:read_file(filename:join([?REFERENCE, Name, "options.txt"])),
     Options = lists:foldl(fun(Line, Acc) ->
                               [Key, Value] = binary:split(Line, <<"=">>),
@@ -45,8 +49,7 @@ fit_reference(Name, Threads) ->
                                   _ -> Acc#{binary_to_atom(Key) => binary_to_integer(Value)}
                               end
                           end, #{num_threads => Threads}, binary:split(Text, <<"\n">>, [global, trim_all])),
-    {ok, Model} = bartmachine:fit(X, Y, Options),
-    Model.
+    Options.
 
 check_reference(Name, Model) ->
     {X, _} = reference_data(Name),
@@ -91,6 +94,24 @@ reference_test_() ->
         ?assert(bartmachine:to_binary(Loaded) =:= {ok, Bytes}),
         ?assertEqual({ok, [{<<"x1">>, []}, {<<"x2">>, []}, {<<"group">>, [<<"blue">>, <<"green">>, <<"red">>]}]}, bartmachine:training_columns(Loaded)),
         Name =:= "classification" andalso ?assertEqual({<<"0">>, <<"1">>}, bartmachine:classes(fit_reference(Name, 1)))
+    end)} || Name <- ["regression", "classification"]].
+
+%% R's bartMachineArr(fit, R = 3), averaged as R's predict() of it does
+reference_array_test_() ->
+    [{Name, ?T(begin
+        {X, Y} = reference_data(Name),
+        {_, Expected} = read(Name, "array_predictions.csv"),
+        {ok, Bytes} = file:read_file(filename:join([?REFERENCE, Name, "model.bart"])),
+        [begin
+             Options = reference_options(Name, Threads),
+             {ok, [First | _] = Arr} = bartmachine:fit_array(X, Y, 3, Options),
+             ?assertEqual(3, length(Arr)),
+             ?assert(bartmachine:to_binary(First) =:= {ok, Bytes}),
+             ?assert(bartmachine:average_prediction(Arr, X) =:= {ok, numbers(maps:get(<<"mean">>, Expected))}),
+             {ok, Replicates} = bartmachine:replicates(X, Y, 2, Options),
+             ?assert([bartmachine:to_binary(M) || M <- Replicates] =:= [bartmachine:to_binary(M) || M <- tl(Arr)])
+         end || Threads <- [1, 4]],
+        ?assertMatch({error, {invalid, _}}, bartmachine:replicates(X, Y, 0, reference_options(Name, 1)))
     end)} || Name <- ["regression", "classification"]].
 
 %% ---- every function at least once, and what must be an error

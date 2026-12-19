@@ -9,6 +9,9 @@ fit
 default_options
 predict
 predict_classes
+replicates
+fit_array
+average_prediction
 posterior
 credible_intervals
 prediction_intervals
@@ -77,6 +80,14 @@ reference_class
 class_probabilities
 classification_errors
 covariances
+```
+
+## Sums and means as R computes them
+
+```@docs
+engine_sum
+engine_mean
+regression_errors
 ```
 
 ## Many models

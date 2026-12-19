@@ -1221,6 +1221,13 @@ Rcpp::List bart_hurdle_predict_cpp(Rcpp::List zero_model, Rcpp::List positive_mo
   return out;
 }
 
+// Sums or means of the rows or columns of a matrix (a vector: one column) in plain double arithmetic, the same bits on every platform (bart_summaries.h)
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_reduce_cpp(Rcpp::NumericMatrix x, bool of_rows, bool mean, bool na_rm) {
+  const std::vector<double> out = bart::reduce_matrix(x.begin(), x.nrow(), x.ncol(), of_rows, mean, na_rm);
+  return Rcpp::NumericVector(out.begin(), out.end());
+}
+
 // The posterior mean, standard deviation and central interval of each row of a matrix of draws
 // [[Rcpp::export]]
 Rcpp::List bart_summarize_rows_cpp(Rcpp::NumericMatrix draws, double coverage) {
@@ -1264,6 +1271,8 @@ std::shared_ptr<const bart::Augmentation> augmentation(const Rcpp::List& l) {
   a->upper = optional_doubles(l, "upper");
   a->level = optional_ints(l, "level");
   a->num_levels = static_cast<int>(optional_double(l, "num_levels", 0));
+  a->ordinal_link = static_cast<int>(optional_double(l, "ordinal_link", 0));
+  a->cloglog_prior_sd = optional_double(l, "cloglog_prior_sd", a->cloglog_prior_sd);
   a->cut_prior_var = optional_double(l, "cut_prior_var", a->cut_prior_var);
   a->variance_trees = static_cast<int>(optional_double(l, "variance_trees", 0));
   a->variance_prior_sd = optional_double(l, "variance_prior_sd", a->variance_prior_sd);
@@ -1292,12 +1301,16 @@ Rcpp::List forest_to_r(const bart::ForestArrays& f, int num_trees, int p, bool c
 
 
 Rcpp::List augmented_fit_to_r(const bart::AugmentedFit& f) {
-  return Rcpp::List::create(Rcpp::Named("num_samples") = f.num_samples, Rcpp::Named("num_linear") = f.num_linear,
+  Rcpp::List out = Rcpp::List::create(Rcpp::Named("num_samples") = f.num_samples, Rcpp::Named("num_linear") = f.num_linear,
                             Rcpp::Named("linear_center") = f.linear_center, Rcpp::Named("linear_scale") = f.linear_scale,
                             Rcpp::Named("num_groups") = f.num_groups, Rcpp::Named("num_levels") = f.num_levels,
                             Rcpp::Named("heteroskedastic") = f.heteroskedastic, Rcpp::Named("variance_base") = f.variance_base,
                             Rcpp::Named("has_effect_forest") = f.has_effect_forest, Rcpp::Named("draws") = f.draws,
                             Rcpp::Named("kept_sigsqs") = f.kept_sigsqs);
+  if (f.ordinal_link != 0) {  // only for the cloglog link, so that the lists (and exported files) of other models stay as in 2.3.0
+    out["ordinal_link"] = f.ordinal_link;
+  }
+  return out;
 }
 
 // the AugmentedFit of a model: its forest's scale and the list augmented_fit_to_r made
@@ -1310,6 +1323,7 @@ bart::AugmentedFit augmented_fit(const Rcpp::List& forest, const Rcpp::List& a) 
   f.linear_scale = Rcpp::as<std::vector<double>>(a["linear_scale"]);
   f.num_groups = Rcpp::as<int>(a["num_groups"]);
   f.num_levels = Rcpp::as<int>(a["num_levels"]);
+  f.ordinal_link = a.containsElementNamed("ordinal_link") ? Rcpp::as<int>(a["ordinal_link"]) : 0;  // absent in models of 2.3.0
   f.heteroskedastic = Rcpp::as<bool>(a["heteroskedastic"]);
   f.variance_base = Rcpp::as<double>(a["variance_base"]);
   f.has_effect_forest = Rcpp::as<bool>(a["has_effect_forest"]);

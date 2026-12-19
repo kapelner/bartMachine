@@ -134,6 +134,18 @@ ordinal <- list(augment = list(level = LEVEL, num_levels = 3, cut_prior_var = CU
     integrate(Vectorize(function(d) { cuts <- c(-Inf, 0, exp(d), Inf); box(cuts[LEVEL + 1], cuts[LEVEL + 2], Sig) * dnorm(d, 0, sqrt(CUT_VAR)) }),
       -7, 7, rel.tol = 1e-8)$value }))
 
+# the cloglog link: T_i ~ Exp(lambda) with lambda ~ Gamma(A, B) in each leaf (one tree: A = 1 / 1.5^2 + 1/2, B = 1 / 1.5^2), level k when
+# exp(c_k) < T <= exp(c_(k+1)); per leaf the class probabilities exp(-e^c_k lambda) - exp(-e^c_(k+1) lambda) are integrated over lambda, then the
+# product over the leaves over the cutpoint d
+CLOGLOG_SHAPE <- 1 / 1.5^2 + 0.5; CLOGLOG_RATE <- 1 / 1.5^2
+ordinal_cloglog <- list(augment = list(level = LEVEL, num_levels = 3, cut_prior_var = CUT_VAR, ordinal_link = 1), y = as.integer(LEVEL > 0),
+  settings = list(classification = TRUE),
+  exact = cached(function(leaves) {
+    leaf_mass <- function(S, e) integrate(Vectorize(function(ll) { lam <- exp(ll)
+      prod(exp(-e[LEVEL[S] + 1] * lam) - exp(-e[LEVEL[S] + 2] * lam)) * dgamma(lam, CLOGLOG_SHAPE, CLOGLOG_RATE) * lam }), -30, 8, rel.tol = 1e-9)$value
+    integrate(Vectorize(function(d) { e <- c(0, 1, exp(exp(d)), Inf)  # exp of the cutpoints -Inf, 0, exp(d), Inf
+      prod(vapply(leaves, leaf_mass, 0, e = e)) * dnorm(d, 0, sqrt(CUT_VAR)) }), -7, 7, rel.tol = 1e-8)$value }))
+
 check <- function(name, o = list(), X = X0, settings = list(), mh = c(2.5, 2.5) / 9) {
   if (!grepl(Sys.getenv("ONLY", ""), name)) return(TRUE)
   trees <- enumerate(X, seq_along(y), 0, integer(0), o)
@@ -222,5 +234,7 @@ ok <- c(
   check("variance leaves", o = variance_leaves),
   check("variance leaves, change any node", o = variance_leaves, settings = any_node),
   check("probit with a linear part", o = probit_linear),
-  check("ordinal, three levels", o = ordinal))
+  check("ordinal, three levels", o = ordinal),
+  check("ordinal, cloglog link", o = ordinal_cloglog),
+  check("ordinal, cloglog link, change any node", o = ordinal_cloglog, settings = any_node))
 quit(status = as.integer(!all(ok)))

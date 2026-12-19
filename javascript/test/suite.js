@@ -47,6 +47,14 @@ export function suite(name, bart, { threaded }) {
           assert.ok(Buffer.from(model.toBytes()).equals(ref.bytes), "saving gives the bytes of model.bart");
         });
       }
+      // the fit and 2 replicates (R's bartMachineArr(fit, R = 3)), averaged: R's predict_bartMachineArr, bit for bit
+      test(`an array of ${kind} models reproduces R's`, async () => {
+        const models = await bart.fitArray(ref.x, ref.y, 3, { ...ref.options, numThreads: 2 });
+        assert.equal(models.length, 3);
+        assert.ok(Buffer.from(models[0].toBytes()).equals(ref.bytes));
+        assert.ok(!Buffer.from(models[1].toBytes()).equals(Buffer.from(models[2].toBytes())));
+        same(await bart.averagePrediction(models, ref.x), ref.arrayPredictions);
+      });
       test(`the file of ${kind} loads`, async () => {
         const model = bart.fromBytes(new Uint8Array(ref.bytes));
         await check(model, ref, 1);

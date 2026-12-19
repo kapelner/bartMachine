@@ -587,6 +587,20 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     watched(p.call.progress, [&](const bart::ShareDone& report) {
       out[0] = keep(bart::BartModel::fit(p.data.table, p.y.data(), p.call.options, p.call.num_threads, report));
     });
+  } else if (command == "replicates") {  // (data, y, options, number of models): the numbers of so many more models (R's bartMachineArr)
+    arguments(4);
+    const Problem p(in[1], in[2], in[3]);
+    const int num_models = integer_of(in[4], "the number of models");
+    std::vector<bart::BartModel> more;
+    watched(p.call.progress, [&](const bart::ShareDone& report) {
+      more = bart::BartModel::replicates(p.data.table, p.y.data(), p.call.options, num_models, p.call.num_threads, report);
+    });
+    out[0] = mxCreateDoubleMatrix(1, more.size(), mxREAL);
+    for (std::size_t i = 0; i < more.size(); i++) {
+      mxArray* number = keep(std::move(more[i]));
+      mxGetPr(out[0])[i] = mxGetScalar(number);
+      mxDestroyArray(number);
+    }
   } else if (command == "deserialize") {
     arguments(1);
     require(mxIsUint8(in[1]), "the bytes of a model must be uint8");
@@ -624,6 +638,31 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     arguments(1);
     const std::vector<double>& s = model_of(in[1]).sigsqs();
     out[0] = matrix(s, s.size(), 1);
+  } else if (command == "regression_errors") {  // (y, prediction): [L1 L2 rmse pseudoR2], as R's
+    arguments(2);
+    const std::vector<double> y = numbers_of(in[1]), prediction = numbers_of(in[2]);
+    require(y.size() == prediction.size(), "there must be one prediction per value of y");
+    out[0] = matrix(bart::regression_error_values(y.data(), prediction.data(), static_cast<int>(y.size())), 1, 4);
+  } else if (command == "classification_errors") {  // (y, prob, prob rule): [misclassified brier log_loss] and the counts (2 x 2, actual x predicted)
+    arguments(3);
+    const std::vector<double> y = numbers_of(in[1]), prob = numbers_of(in[2]);
+    require(y.size() == prob.size(), "there must be one probability per value of y");
+    int counts[4];
+    const std::vector<double> values = bart::classification_error_values(y.data(), prob.data(), static_cast<int>(y.size()), scalar_of(in[3]), counts);
+    out[0] = matrix(values, 1, 3);
+    if (nlhs > 1) {
+      out[1] = matrix(std::vector<double>{static_cast<double>(counts[0]), static_cast<double>(counts[2]), static_cast<double>(counts[1]),
+                                          static_cast<double>(counts[3])}, 2, 2);  // column-major from the engine's row-major
+    }
+  } else if (command == "reduce") {  // (x, of rows, mean, skip NaN): sums or means of the rows (a column) or the columns (a row) of x, R's bit for bit
+    arguments(4);
+    require(is_numbers(in[1]) && mxGetNumberOfDimensions(in[1]) == 2, "a matrix of doubles was expected");
+    const std::size_t n = mxGetM(in[1]), m = mxGetN(in[1]);
+    require(n <= 2147483647u && m <= 2147483647u, "the matrix is too large");
+    const bool of_rows = scalar_of(in[2]) != 0;
+    const std::vector<double> r = bart::reduce_matrix(mxGetPr(in[1]), static_cast<int>(n), static_cast<int>(m), of_rows, scalar_of(in[3]) != 0,
+                                                      scalar_of(in[4]) != 0);
+    out[0] = of_rows ? matrix(r, r.size(), 1) : matrix(r, 1, r.size());
   } else if (command == "split_counts" || command == "interaction_counts") {
     arguments(1);
     const bart::BartModel& m = model_of(in[1]);
@@ -668,6 +707,26 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
         out[0] = mxCreateDoubleMatrix(values.size(), m.num_samples(), mxREAL);
         m.partial_dependence(data.table, integer_of(in[4], "the feature") - 1, values, threads, mxGetPr(out[0]));
       }
+    });
+  } else if (command == "average") {  // (numbers of the models, data, threads): the average of their predictions (R's predict() of a bartMachineArr)
+    arguments(3);
+    std::vector<bart::BartModel> given;  // copies, which share the trees
+    for (const double id : numbers_of(in[1])) {
+      const auto found = models().find(id);
+      if (found == models().end()) {
+        throw Failure("bartmachine:closed", "the model was closed, or it is of another session");
+      }
+      given.push_back(found->second);
+    }
+    std::vector<const bart::BartModel*> pointers;
+    for (const bart::BartModel& m : given) {
+      pointers.push_back(&m);
+    }
+    const Data data(in[2]);
+    const int threads = integer_of(in[3], "num_threads");
+    watched(nullptr, [&](const bart::ShareDone&) {
+      out[0] = mxCreateDoubleMatrix(data.table.num_rows, 1, mxREAL);
+      bart::BartModel::average_prediction(pointers, data.table, threads, mxGetPr(out[0]));
     });
   } else if (command == "cv") {  // (data, y, options, grid, folds, number of folds)
     arguments(6);

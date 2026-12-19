@@ -162,7 +162,7 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutations
 	} else {
 		permutation_samples_of_error <= observed_error_estimate
 	}
-	pval = (sum(at_least_as_good) + 1) / (length(permutation_samples_of_error) + 1)
+	pval = (sum(at_least_as_good) + 1) / (length(permutation_samples_of_error) + 1) #same bits: a count of logicals
 	
 	plot_obj = NULL
 	if (plot){

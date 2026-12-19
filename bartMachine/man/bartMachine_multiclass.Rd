@@ -67,7 +67,8 @@ What the other functions do with a multiclass model: \code{predict}, \code{\link
 \dontrun{
 model = bartMachine(iris[, 1 : 4], iris$Species, seed = 1, num_chains = 1)
 head(predict(model, iris[, 1 : 4]))
-model_probit = bartMachine(iris[, 1 : 4], iris$Species, multiclass_method = "probit_independent", seed = 1, num_chains = 1)
+model_probit = bartMachine(iris[, 1 : 4], iris$Species, multiclass_method = "probit_independent",
+  seed = 1, num_chains = 1)
 table(predict(model_probit, iris[, 1 : 4], type = "class"), iris$Species)
 }
 }

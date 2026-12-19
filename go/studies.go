@@ -259,17 +259,22 @@ type ReplicateInclusion struct {
 }
 
 // MeanSD returns the mean and the standard deviation (NaN with one model) of the shares of every feature.
+// The means are the engine's column means, as R's investigate_var_importance() computes them.
 func (r *ReplicateInclusion) MeanSD() (mean, sd []float64) {
 	n := float64(r.Shares.Rows)
+	mean, err := Reduce(r.Shares, false, true, false)
+	if err != nil {
+		mean = make([]float64, r.Shares.Cols)
+		for j := range mean {
+			mean[j] = math.NaN()
+		}
+	}
 	for j := range r.Shares.Cols {
-		sum, squares := 0.0, 0.0
+		squares := 0.0
 		for _, v := range r.Shares.Col(j) {
-			sum += v
+			squares += (v - mean[j]) * (v - mean[j])
 		}
-		for _, v := range r.Shares.Col(j) {
-			squares += (v - sum/n) * (v - sum/n)
-		}
-		mean, sd = append(mean, sum/n), append(sd, math.Sqrt(squares/(n-1)))
+		sd = append(sd, math.Sqrt(squares/(n-1)))
 	}
 	return mean, sd
 }

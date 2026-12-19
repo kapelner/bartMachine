@@ -65,6 +65,13 @@ jobs:
       - name: Write llms.txt
         run: Rscript scripts/dev/build_llms_txt.R bartMachine bartMachine/docs
 
+      # Pages is built by this workflow, so the gh-pages branch is not served: the Julia manual that julia-docs.yml's
+      # deploydocs pushes into gh-pages/julia/ goes online only by being copied into the site here.
+      - name: Add the Julia manual (folder julia/ of the gh-pages branch, written by julia-docs.yml)
+        if: github.event_name != 'pull_request'
+        run: |
+          git fetch --depth 1 origin gh-pages && git archive FETCH_HEAD julia | tar -x -C bartMachine/docs || echo "no Julia manual yet"
+
       - name: Upload GitHub Pages artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5

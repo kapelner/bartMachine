@@ -414,4 +414,29 @@ std::vector<double> projection_weights(const ForestView& f, const double* x, int
   return weights;
 }
 
+std::vector<double> reduce_matrix(const double* x, int n, int m, bool of_rows, bool mean, bool skip_nan) {
+  if (n < 0 || m < 0) {
+    throw std::invalid_argument("a matrix cannot have a negative size");
+  }
+  const int num_out = of_rows ? n : m, length = of_rows ? m : n;
+  std::vector<double> out(num_out, 0.0);
+  for (int a = 0; a < num_out; a++) {
+    if (a % 1024 == 0) {
+      check_for_interrupt();
+    }
+    double s = 0;
+    std::int64_t c = 0;
+    for (int b = 0; b < length; b++) {
+      const double v = of_rows ? x[a + static_cast<std::size_t>(n) * b] : x[b + static_cast<std::size_t>(n) * a];
+      if (skip_nan && std::isnan(v)) {
+        continue;
+      }
+      s += v;
+      c++;
+    }
+    out[a] = mean ? (c > 0 ? s / static_cast<double>(c) : NaN) : s;
+  }
+  return out;
+}
+
 }  // namespace bart

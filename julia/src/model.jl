@@ -77,6 +77,42 @@ function StatsAPI.fit(::Type{BartModel}, X, y; target = nothing, progress = noth
     return BartModel(out[], response.classes, o.num_threads)
 end
 
+"""
+    replicates(X, y, num_models; target = nothing, progress = nothing, stop = nothing, options...)
+
+`num_models` more models of `y` at the rows of `X` with the same options, with other trees: with the model of [`fit`](@ref) first, they are R's
+`bartMachineArr(model, R = num_models + 1)`, bit for bit, as their seeds follow from `seed`. [`average_prediction`](@ref) averages their
+predictions. For regression and two classes.
+"""
+function replicates(X, y, num_models::Integer; target = nothing, progress = nothing, stop = nothing, options...)
+    num_models >= 1 || throw(ArgumentError("there must be at least one replicate"))
+    o = merged(options)
+    data, response = problem(X, y, target)
+    out = fill(C_NULL, num_models)
+    with_problem(data, response, o) do table, y, c, threads
+        engine(; progress, stop) do progress, user
+            ccall(sym(:bart_replicates), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Int32, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Ptr{Cvoid}}),
+                table, y, c, int32(:num_models, num_models), threads, progress, user, out)
+        end
+    end
+    # the engine gives all the models or none
+    return [BartModel(p, response.classes, o.num_threads) for p in out]
+end
+
+"""
+    fit_array(X, y, num_models = 10; options...)
+
+R's `bartMachineArr(model, R = num_models)`: the model of [`fit`](@ref) and `num_models - 1` [`replicates`](@ref), whose predictions
+[`average_prediction`](@ref) averages as R's `predict()` does. The keywords are those of [`replicates`](@ref).
+"""
+function fit_array(X, y, num_models::Integer = 10; target = nothing, progress = nothing, stop = nothing, options...)
+    num_models >= 1 || throw(ArgumentError("there must be at least one model"))
+    first_model = fit(BartModel, X, y; target, progress, stop, options...)
+    first_model isa BartModel || throw(ArgumentError("an array is of models for regression or two classes"))
+    num_models == 1 && return [first_model]
+    return [first_model; replicates(X, y, num_models - 1; target, progress, stop, options...)]
+end
+
 function problem(X, y, target)
     data, response = Data(X), Response(y, target)
     length(response.y) == data.num_rows || throw(ArgumentError("the response has $(length(response.y)) rows and the data have $(data.num_rows)"))
@@ -238,6 +274,28 @@ function StatsAPI.predict(model::BartModel, X; stop = nothing)
         ccall(sym(:bart_predict), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Int32, Ptr{Float64}), m, table, threads, out)
     end
     return vec(out)
+end
+
+"""
+    average_prediction(models, X; stop = nothing)
+
+The average of the predictions of several models at every row of `X`, as R's `predict()` of a `bartMachineArr` (bit for bit): models of the same
+data with different seeds, which must have the same columns and be all for regression or all for classification. It uses the threads of the first
+model.
+"""
+function average_prediction(models::AbstractVector{BartModel}, X; stop = nothing)
+    isempty(models) && throw(ArgumentError("there are no models to average"))
+    first_model = first(models)
+    data = Data(X, first_model)
+    out = Vector{Float64}(undef, data.num_rows)
+    GC.@preserve models with_table(data) do table
+        handles = Ptr{Cvoid}[handle(m) for m in models]
+        engine(; stop) do _, _
+            ccall(sym(:bart_average_prediction), Int32, (Ptr{Ptr{Cvoid}}, Int32, Ptr{Cvoid}, Int32, Ptr{Float64}),
+                handles, int32(:num_models, length(models)), table, int32(:num_threads, first_model.num_threads), out)
+        end
+    end
+    return out
 end
 
 """

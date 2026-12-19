@@ -60,6 +60,9 @@ public sealed unsafe class BartModel : ISavedModel
     /// <summary>The columns of the data that the model was built with, which new data need too.</summary>
     public IReadOnlyList<TrainingColumn> TrainingColumns { get; }
 
+    /// <summary>Takes over a model that the engine built.</summary>
+    internal static BartModel Of(nint handle, ClassLabels? labels) => new(handle, labels);
+
     /// <summary>Builds a model.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict, one value per row: an array of numbers, or <see cref="Response.Classes(IEnumerable{string}, string?)"/>.</param>

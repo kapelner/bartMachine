@@ -78,9 +78,6 @@ splits the data into separate leaves that each hold one constant.
 
 `sparse = TRUE` and, for binary classification, `sample_k = TRUE` are the defaults, with the leaf-variance prior centred on `k` (FINISHED.md, 2.3.0).
 
-- [ ] Move the remaining reductions over rows or draws of `investigate_var_importance()`, `pd_plot()`, `rmse_by_num_trees()` and the in-sample
-      misclassification error into the engine, and extend `scripts/check_r_reductions.py` to `bart_package_plots.R` and `bart_package_builders.R`.
-
 ### Wrappers on the existing fits, and multinomial probit
 
 New response types and questions answered by wrapping the existing regression and classification fits, with no engine change. The one exception is
@@ -92,23 +89,14 @@ C++, and R keeps the interface and the plots.
 
 Sequential binary, multinomial probit with Sigma = I and with a full Sigma are done, exactly checked, saved and documented.
 
-- [ ] Run the components `sim-multiclass`, `bench-multiclass` and `bench-multiclass-letters` at full size on CI (simulations that favour each
-      method; real data with 3 to 10 classes and the 26 letters), and confirm or change the provisional default `"probit_independent"`.
+- [ ] Rerun the 11 multiclass shards on CI (sim-multiclass-<setting>, bench-multiclass-<dataset>), to add the BART::mbart / mbart2
+      comparison at full size; the default is decided (FINISHED.md). Open until those shards pass within the 6-hour limit.
 
-
-### Left from the additions to the sampler and the second forests (done: FINISHED.md, 2.3.0)
-
-The linear and mixed-effects part, censored responses, ordinal responses, heteroskedastic BART and Bayesian causal forests are done.
-
-- [ ] Ordinal intervals on cloglog data: the class-probability intervals of the (probit) ordinal model cover 0.893 when the truth is a
-      cumulative cloglog (0.983 on probit data); log loss is level with stochtree's cloglog model (1.17 against 1.18). Study a cloglog
-      link (Alam & Linero 2025) or wider intervals.
-- [ ] Bayesian causal forests: at n = 500 with 50 trees, `bart_machine_bcf()` did not beat the S-learner in CATE RMSE (0.280 / 0.676 against
-      0.272 / 0.657, homogeneous / heterogeneous; 3 replicates). Check at the full CI size and with the targeted-selection settings where BCF
-      is expected to gain.
 
 ### Releasing the other languages: the work done once
 
+Each workflow below is written and passes actionlint; what each needs from the maintainer (accounts, secrets, environments, the split
+repositories) and what its first run must show are in `changes/v2.3.0-lang-ci.md`, `v2.3.0-lang-release.md` and `v2.3.0-lang-publish.md`.
 `foreign_language_release.md` says how to release each language's package. What it needs done once in the repository, before any first
 release, is here; accounts, tokens and the first uploads stay the maintainer's (2.5.0). Every workflow runs on pushes that touch its folder,
 `bindings/` or the engine, and the release workflows on their tags only (`<folder>-vX.Y.Z`).
@@ -116,34 +104,43 @@ release, is here; accounts, tokens and the first uploads stay the maintainer's (
 - [ ] **One CI workflow that tests every language** on Linux, macOS and Windows: build each package against the engine of the commit
       (`bindings/vendor.py`) and run its tests, with the reference models compared exactly. A language whose toolchain a runner lacks
       (MATLAB needs `matlab-actions/setup-matlab`, Stata cannot run at all) says so in the job instead of passing silently.
+      Workflow written, not yet run (`languages.yml`); open until its first run on GitHub passes.
 - [ ] **One job that compares every language with the reference models** (`bindings/reference/`, `sha256sum -c SHA256SUMS` first) and
       fails on any difference in the last bit, so that an engine change that breaks one language shows at once.
+      Workflow written, not yet run (the jobs `engine` and `reference` of `languages.yml`); open until its first run on GitHub passes.
 - [ ] **One reusable workflow for the five native libraries** (`linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `macos-x86_64`,
       `windows-x86_64`) that the Java jar, the C# package and the PHP split repository carry. Decide and test there, once for all three:
       Linux in a `manylinux` container (old glibc), OpenMP on macOS (ship `libomp` or build single-threaded), OpenMP on Windows (`vcomp140.dll`
       or MinGW with a static runtime). Only the Linux x86-64 library was ever built.
+      Workflow written, not yet run (`native-libraries.yml`, with `scripts/build_native_library.sh`, `check_native_library.py` and `place_native_libraries.sh`); open until its first run on GitHub passes.
 - [ ] **Python:** a wheel workflow with cibuildwheel (the platforms of `[tool.cibuildwheel]` in `python/pyproject.toml`; decide on musllinux),
       publishing to TestPyPI and then PyPI by trusted publishing from the environments `testpypi` and `pypi`.
+      Workflow written, not yet run (`release-python.yml`); open until its first run on GitHub passes.
 - [ ] **JavaScript:** a workflow that builds the Node prebuilds (`npm run prebuild` on five runners), merges `prebuilds/`, builds the wasm files
       (`npm run build:wasm`) and packs the tarball; publishing through trusted publishing after the first release by hand.
+      Workflow written, not yet run (`release-js.yml`); open until its first run on GitHub passes.
 - [ ] **MATLAB:** a workflow that builds the MEX files with `matlab-actions/setup-matlab` on Linux, Windows and macOS for the GitHub release;
       a packaging script for the `.mltbx` (`ToolboxOptions`, with a toolbox UUID generated once and never changed, `MinimumMatlabRelease`);
       decide whether the toolbox gets its own repository (`kapelner/bartmachine-matlab`), since File Exchange follows every release of the
       repository it is linked to.
+      Workflow written, not yet run (`release-matlab.yml`, `matlab/package_toolbox.m`); open until its first run on GitHub passes.
 - [ ] **Julia:** the TagBot workflow (`subdir: julia`), and a Documenter workflow that deploys `julia/docs` into a subfolder of `gh-pages`
       (`dirname = "julia"`) next to the pkgdown site, with its deploy key. The Yggdrasil recipe (`julia/yggdrasil/build_tarballs.jl`) still
       holds a zero commit hash and is not run: run it once locally with BinaryBuilder.
+      Workflow written, not yet run (`julia-tagbot.yml`, `julia-docs.yml`, and a step in `pkgdown.yaml`); open until its first run on GitHub passes.
 - [ ] **Java and C#:** release workflows that take the five libraries and build the jar (`mvn -Prelease`, signed with the GPG key from
       secrets) and the NuGet package (`dotnet pack -p:AllPlatforms=true`, trusted publishing).
+      Workflow written, not yet run (`release-java.yml`, `release-csharp.yml`); open until its first run on GitHub passes.
 - [ ] **PHP and Swift:** a workflow that keeps the split repositories (`kapelner/bartmachine-php`, `kapelner/bartMachine-swift`) up to date with
       `git subtree split`, and at a release commits what the main repository ignores (PHP: `lib/` with the five libraries and `engine/`; Swift:
       `Sources/CBartEngine` from `bindings/vendor.py`) before tagging `X.Y.Z` there. The two repositories are created by the maintainer.
+      Workflow written, not yet run (`split-php-swift.yml`); open until its first run on GitHub passes.
 - [ ] **Go:** a workflow that makes the release branch (never merged back) with the output of `go/vendor_engine.py` committed, and tags
       `go/vX.Y.Z` on it.
+      Workflow written, not yet run (`release-go.yml`); open until its first run on GitHub passes.
 - [ ] **Rust and Erlang:** a check that `cargo publish --dry-run` (both crates) and `rebar3 hex build` succeed, since they compile on users'
       machines and nothing else tests the packaged sources.
-- [ ] **Stata:** `bartmachine.ado` checks the version of the Python package it finds (the two are installed separately and drift apart);
-      today it only names the pip command when the import fails.
+      Workflow written, not yet run (the job `packaging` of `languages.yml`); open until its first run on GitHub passes.
 
 ### Last: the R package moves to `R/`
 
@@ -168,7 +165,9 @@ the caches and prediction. They wait until the earlier releases are done and a s
 
 ### Log-linear multinomial and count regression (Murray 2021)
 
-Only if both multiclass methods of 2.3.0 (sequential binary and multinomial probit) disappoint; that waits for their full-size run (2.3.0, open).
+Only if both multiclass methods of 2.3.0 (sequential binary and multinomial probit) disappoint. At full size (FINISHED.md, 2.3.0) they match or beat BART::mbart (26 letters: log loss 1.07 against 1.24, at 1/40 of its
+time) and trail a ranger probability forest on 4 of 7 real datasets; the BART::mbart2 (multinomial logit) comparison comes with the CI
+rerun of the multiclass shards. Still to decide whether that counts as disappointing.
 
 - [ ] Murray's (2021) log-linear multinomial logistic BART. It
       needs a log-gamma leaf prior with conjugate updates under data augmentation, which changes

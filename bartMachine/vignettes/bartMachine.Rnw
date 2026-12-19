@@ -600,10 +600,10 @@ and to be reminded of the input data and model hyperparameters.
 R> bart_machine
 \end{CodeInput}
 \begin{CodeOutput}
-bartMachine v2.2.0 for regression
+bartMachine v2.3.0 for regression
 
 training data size: n = 160 and p = 41 
-built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
@@ -1563,11 +1563,11 @@ rows omitted (Section~\ref{subsec:model_building}).
 R> bart_machine
 \end{CodeInput}
 \begin{CodeOutput}
-bartMachine v2.2.0 for regression
+bartMachine v2.3.0 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.016 
 avg sigsq estimate after burn-in: 0.00879 
@@ -2108,7 +2108,7 @@ model with the summaries of Section~\ref{subsec:survival}. In every
 posterior draw the log-time is normal with the draw's mean $f(\x)$ and
 standard deviation $\sigma$, so $S(t \mid \x)$ is the mean over the
 draws of $1 - \Phi((\log t - f(\x))/\sigma)$, the median survival time
-of a draw is $\exp(f(\x))$, and the restricted mean survival time is the
+of a draw is $\exp{f(\x)}$, and the restricted mean survival time is the
 area under $S$ (computed by the trapezoid rule on the given times):
 %
 \begin{CodeChunk}
@@ -2133,8 +2133,8 @@ R> curves$median_survival
 \end{CodeOutput}
 \end{CodeChunk}
 %
-\noindent The true median survival times are $\exp(1.2) = 3.3$, $\exp(2) = 7.4$
-and $\exp(2.8) = 16.4$.
+\noindent The true median survival times are $\exp{1.2} = 3.3$, $\exp{2} = 7.4$
+and $\exp{2.8} = 16.4$.
 
 \subsection{Ordinal Responses}\label{subsec:ordinal}
 
@@ -2143,12 +2143,23 @@ model: level $k$ is observed when $c_{k-1} < f(\x) + \mathcal{E} \le c_k$,
 $\mathcal{E} \sim \mathcal{N}(0, 1)$, with $c_1 = 0$ (the trees carry the
 location). The latent variables are drawn between their cutpoints, and the
 cutpoints by a random-walk Metropolis step on the logarithms of their gaps
-with the latent variables integrated out \citep{Cowles1996}. We chose the
-probit link, rather than the complementary log-log framework of
-\citet{Alam2025}, because it reuses the latent variables of probit
-classification and its exactness can be checked by enumeration
-(Section~\ref{sec:calibration}). \code{predict} returns the class
-probabilities, and \code{get\_cutpoints} the cutpoints:
+with the latent variables integrated out \citep{Cowles1996}. The probit
+link is the default. \code{ordinal\_link = "cloglog"} gives instead the
+cumulative complementary log-log model,
+$P(y \le k) = 1 - \exp{-\exp{c_k - f(\x)}}$, as in \citet{Alam2025}:
+the sampler draws for each row a latent exponential time with rate
+$\lambda(\x) = e^{-f(\x)}$ between $e^{c_{k-1}}$ and $e^{c_k}$, and the
+trees' leaves are the logarithms of gamma-distributed factors of
+$\lambda$, so every step is a conjugate Gibbs or Metropolis step whose
+exactness is checked by enumeration (Section~\ref{sec:calibration}). The link
+matters mostly for the intervals: on data simulated with one link, the
+95\% intervals of the class probabilities of the model with the other
+link covered 0.77 in the outermost level (0.89 to 0.90 over all levels),
+against 0.96 to 0.98 over all levels with the right link, while the
+log loss differed by about 1\% and the error of the probabilities by 13 to
+16\%; on cloglog data the cloglog link also had a lower log loss than
+\pkg{stochtree}'s cumulative cloglog model (1.161 against 1.182). \code{predict} returns the class probabilities, and
+\code{get\_cutpoints} the cutpoints:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
@@ -2534,11 +2545,11 @@ R> bart_machine_cv <- bartMachineCV(X, y, seed = 1, verbose = TRUE)
 R> bart_machine_cv
 \end{CodeInput}
 \begin{CodeOutput}
-bartMachine v2.2.0 for classification
+bartMachine v2.3.0 for classification
 
 k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see
 bart_machine_convergence_diagnostics()
@@ -2599,11 +2610,11 @@ increases the number of ``Yes'' labels predicted:
 R> bartMachine(X, y, prob_rule_class = 0.7, seed = 1)
 \end{CodeInput}
 \begin{CodeOutput}
-bartMachine v2.2.0 for classification
+bartMachine v2.3.0 for classification
 
 k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see
 bart_machine_convergence_diagnostics()
@@ -2680,8 +2691,8 @@ model itself, with \textit{lower or equal} misclassification error. (Equal error
 and count since version 2.1.0; leaving them out made the test reject too
 often.) Figure~\ref{fig:covariate_test_age} illustrates the test
 for the predictor \texttt{age}: its effect on the prediction of
-\texttt{Diabetes}, controlling for other predictors, is not significant
-at the 5\% level, although it comes close ($p = 0.059$). The code is:
+\texttt{Diabetes}, controlling for other predictors, is significant
+($p = 1/101 \approx 0.0099$, the smallest value possible with 100 null samples). The code is:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
@@ -3124,7 +3135,7 @@ two models, as in the two-part models of \citet{Linero2020}: probit BART of
 whether $y > 0$, with probability $p(\x)$, and BART regression of $\log y$
 on the rows with $y > 0$, with mean $\mu(\x)$ and error variance $\sigsq$.
 Each pair of posterior draws gives a draw of the mean response
-$p(\x) \exp(\mu(\x) + \sigsq / 2)$ and one from the posterior predictive
+$p(\x) \exp{\mu(\x) + \sigsq / 2}$ and one from the posterior predictive
 distribution, which is zero with probability $1 - p(\x)$ and log-normal
 otherwise.
 %

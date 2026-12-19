@@ -21,6 +21,130 @@ final class Bart
     }
 
     /**
+     * The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2 (Model::sigsqs()): a plain sum in order,
+     * divided once by the count (the engine's reduction, the same bits as R on every platform).
+     *
+     * @param list<int|float> $values
+     */
+    public static function mean(array $values): float
+    {
+        return Native::reduce(pack('d*', ...array_map(floatval(...), $values)), count($values), 1, false, true, false)[0];
+    }
+
+    /**
+     * More models of the same data with the same settings, with other trees: with the model that Model::fit() builds from these data and settings
+     * first, they are R's bartMachineArr(model, R = $numModels + 1), to the last bit (their seeds follow from the settings' seed). Average their
+     * predictions with averagePrediction().
+     *
+     * @param Response|array<int|float> $response as for Model::fit()
+     * @param ?callable(float): mixed $progress as for Model::fit()
+     * @return list<Model>
+     */
+    public static function replicates(DataTable $data, Response|array $response, ?Options $options, int $numModels, int $numThreads = 1,
+        ?callable $progress = null, ?float $timeLimit = null): array
+    {
+        $response = self::response($response);
+        if ($numModels < 1) {
+            throw new \InvalidArgumentException('numModels must be at least 1');
+        }
+        if ($response->isMulticlass()) {
+            throw new \InvalidArgumentException('replicates are of regression and classification models, not of ' . count($response->classes) . ' classes');
+        }
+        $out = Library::ffi()->new("bart_model*[$numModels]");
+        self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
+            $ffi->bart_replicates($table, $y, FFI::addr($o), $numModels, Native::threads($numThreads), $callback, null, $out));
+        $models = [];
+        for ($i = 0; $i < $numModels; $i++) {
+            $models[] = Model::of($out[$i], $response->labels);
+        }
+        return $models;
+    }
+
+    /**
+     * R's bartMachineArr: the model of these data and settings and $numModels - 1 more with other trees, to the last bit R's
+     * bartMachineArr(bartMachine(...), R = $numModels). Average their predictions with averagePrediction(). With a model already built,
+     * replicates() gives the others.
+     *
+     * @param Response|array<int|float> $response as for Model::fit()
+     * @return list<Model>
+     */
+    public static function modelArray(DataTable $data, Response|array $response, ?Options $options = null, int $numModels = 10, int $numThreads = 1): array
+    {
+        return [Model::fit($data, $response, $options, $numThreads), ...self::replicates($data, $response, $options, $numModels - 1, $numThreads)];
+    }
+
+    /**
+     * The average of the posterior means of several models at every row, as R's predict() of a bartMachineArr computes it (by the engine): for
+     * example of models of the same data built with different seeds, which average over the modes of the posterior that each sampler visits.
+     *
+     * @param list<Model> $models models with the same columns, all for regression or all for classification
+     * @return list<float> a value per row
+     */
+    public static function averagePrediction(array $models, DataTable $data, int $numThreads = 1, ?float $timeLimit = null): array
+    {
+        if ($models === []) {
+            throw new \InvalidArgumentException('there are no models to average');
+        }
+        $ffi = Library::ffi();
+        $handles = $ffi->new('bart_model*[' . count($models) . ']');
+        foreach (array_values($models) as $i => $model) {
+            if (!$model instanceof Model) {
+                throw new \InvalidArgumentException('the models must be Model objects');
+            }
+            $handles[$i] = $model->handle();
+        }
+        $out = $ffi->new('double[' . max(1, $data->rows) . ']');
+        $count = count($models);
+        $threads = Native::threads($numThreads);
+        $data->use(static fn (CData $table) => Native::run(static fn (): int =>
+            $ffi->bart_average_prediction($handles, $count, $table, $threads, $out), null, $timeLimit, false));
+        $result = Native::readDoubles($out, $data->rows);
+        unset($models); // the models were kept alive until here
+        return $result;
+    }
+
+    /**
+     * The errors of predictions of a numeric response, computed by the engine as R's summary() (in sample) and k_fold_cv() (out of fold) compute them.
+     *
+     * @param list<int|float> $y the response
+     * @param list<int|float> $prediction a prediction per value of the response
+     */
+    public static function regressionErrors(array $y, array $prediction): RegressionErrors
+    {
+        [$ys, $ps] = self::pair($y, $prediction);
+        $out = Library::ffi()->new('double[4]');
+        Native::check(Library::ffi()->bart_regression_errors($ys, $ps, count($y), $out));
+        return new RegressionErrors($out[0], $out[1], $out[2], $out[3]);
+    }
+
+    /**
+     * The errors of predicted probabilities of a binary response, computed by the engine as R's summary() (in sample) and k_fold_cv() (out of fold)
+     * compute them.
+     *
+     * @param list<int|float> $y 1 for the class whose probability is given (R's first level, the target), 0 for the other
+     * @param list<int|float> $probability the probability of that class per row
+     * @param float $probRule the class is predicted where its probability is above this (R's prob_rule_class)
+     */
+    public static function classificationErrors(array $y, array $probability, float $probRule = 0.5): ClassificationErrors
+    {
+        [$ys, $ps] = self::pair($y, $probability);
+        $ffi = Library::ffi();
+        $counts = $ffi->new('int32_t[4]');
+        $out = $ffi->new('double[3]');
+        Native::check($ffi->bart_classification_errors($ys, $ps, count($y), $probRule, $counts, $out));
+        return new ClassificationErrors([[$counts[0], $counts[1]], [$counts[2], $counts[3]]], $out[0], $out[1], $out[2]);
+    }
+
+    /** @return array{CData, CData} */
+    private static function pair(array $y, array $prediction): array
+    {
+        if (count($y) !== count($prediction)) {
+            throw new \InvalidArgumentException('there are ' . count($y) . ' responses and ' . count($prediction) . ' predictions');
+        }
+        return [Native::doubles(array_values($y)), Native::doubles(array_values($prediction))];
+    }
+
+    /**
      * Reads a model file of any kind: a Model for regression and classification, a WrapperModel for the models built on the fits, a
      * MulticlassModel for three or more classes.
      *
@@ -136,13 +260,9 @@ final class Bart
             $ffi->bart_cross_validate($table, $y, FFI::addr($o), FFI::addr($g), $fold, $numFolds, Native::threads($numThreads), $callback, null, $out));
         $predictions = new Matrix($data->rows, count($points), FFI::string($out, 8 * $size));
         $errors = [];
-        foreach ($points as $at => $_) {
-            $sum = 0.0;
-            foreach ($predictions->column($at) as $i => $p) {
-                $y = $response->values[$i];
-                $sum += $response->isClassification() ? (($p > 0.5) === ($y === 1.0) ? 0 : 1) : ($p - $y) ** 2;
-            }
-            $errors[] = $response->isClassification() ? $sum / $data->rows : sqrt($sum / $data->rows);
+        foreach ($points as $at => $_) { // by the engine, as R's k_fold_cv()
+            $errors[] = $response->isClassification() ? self::classificationErrors($response->values, $predictions->column($at), 0.5)->misclassified
+                : self::regressionErrors($response->values, $predictions->column($at))->rmse;
         }
         return new CrossValidation($predictions, $errors, array_search(min($errors), $errors, true),
             array_map(static fn (array $point): Options => $options->with(...$point), $points));

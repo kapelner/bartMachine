@@ -8,6 +8,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <array>
 #include <optional>
 #include <type_traits>
 
@@ -311,6 +312,17 @@ PYBIND11_MODULE(_core, m) {
                     const double* response = y.data();
                     const bart::ShareDone report = with_lock(progress);
                     return run([&] { return bart::BartModel::fit(data.table, response, o, num_threads, report); });
+                  })
+      // num_models more models with the same options (R's bartMachineArr: the fit and these), bit for bit
+      .def_static("replicates",
+                  [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, int num_models, int num_threads,
+                     const py::object& progress) {
+                    check_length(y, static_cast<int>(y.size()));
+                    const Data data(columns, static_cast<int>(y.size()));
+                    const bart::FitOptions o = options(given, classification);
+                    const double* response = y.data();
+                    const bart::ShareDone report = with_lock(progress);
+                    return run([&] { return bart::BartModel::replicates(data.table, response, o, num_models, num_threads, report); });
                   })
       .def("serialize",
            [](const bart::BartModel& model, int version) {
@@ -721,6 +733,35 @@ PYBIND11_MODULE(_core, m) {
         const std::vector<std::uint8_t> file = figure.png(width, height, scale);
         return py::bytes(reinterpret_cast<const char*>(file.data()), file.size());
       });
+  // Sums or means of the rows (of_rows) or columns of a matrix (a vector: one column), by the engine: R's averages bit for bit
+  m.def("reduce", [](const py::array_t<double, py::array::f_style | py::array::forcecast>& x, bool of_rows, bool mean, bool skip_nan) {
+    if (x.ndim() != 1 && x.ndim() != 2) throw std::invalid_argument("reduce needs a vector or a matrix");
+    const int n = static_cast<int>(x.shape(0)), m = x.ndim() == 2 ? static_cast<int>(x.shape(1)) : 1;
+    const std::vector<double> out = bart::reduce_matrix(x.data(), n, m, of_rows, mean, skip_nan);
+    return py::array_t<double>(static_cast<py::ssize_t>(out.size()), out.data());
+  });
+  // The average of the predictions of models of the same columns at the rows (R's predict() of a bartMachineArr, the engine's average_prediction)
+  m.def("average_prediction", [](const std::vector<const bart::BartModel*>& models, const py::list& columns, int num_rows, int num_threads) {
+    const Data data(columns, num_rows);
+    Numbers out(num_rows);
+    double* to = out.mutable_data();
+    run([&] { bart::BartModel::average_prediction(models, data.table, num_threads, to); });
+    return out;
+  });
+  // The errors of predictions as R computes them (bart_errors_cpp): {L1, L2, rmse, pseudo R^2}; and for a classification (y 1 for the class whose
+  // probability prob is, which is predicted when prob > prob_rule) the counts, actual x predicted with that class first, and {misclassified, Brier, log loss}
+  m.def("regression_errors", [](const std::vector<double>& y, const std::vector<double>& prediction) {
+    if (y.size() != prediction.size()) throw std::invalid_argument("there must be one prediction per value of y");
+    return bart::regression_error_values(y.data(), prediction.data(), static_cast<int>(y.size()));
+  });
+  m.def("classification_errors", [](const std::vector<double>& y, const std::vector<double>& prob, double prob_rule) {
+    if (y.size() != prob.size()) throw std::invalid_argument("there must be one probability per value of y");
+    std::array<int, 4> counts{};
+    const std::vector<double> values = bart::classification_error_values(y.data(), prob.data(), static_cast<int>(y.size()), prob_rule, counts.data());
+    py::array_t<int> table(std::vector<py::ssize_t>{2, 2});
+    std::copy(counts.begin(), counts.end(), table.mutable_data());  // row-major, as the engine gives them
+    return py::make_tuple(table, values);
+  });
   m.def("png_of", [](const py::array_t<std::uint8_t, py::array::c_style | py::array::forcecast>& pixels) {
     if (pixels.ndim() != 3 || pixels.shape(2) != 4) {
       throw std::invalid_argument("pixels must be height x width x 4");

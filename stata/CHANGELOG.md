@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `bartmachine ..., array(#)`: R's `bartMachineArr(fit, R = #)`, the fit and the engine's replicates, bit for bit, kept as name, name_2, ...
+  (`e(arr)`); `predict newvar, average(`e(arr)')` is R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
+- `predict newvar, average(names)`: the average of the posterior means of several models in memory, by the engine (R's `predict()` of a
+  `bartMachineArr`).
+- `bartmachine_errors depvar prediction [, classification positive(#) probrule(#)]`: the errors as R computes them, by the engine, in r()
+  with R's names (`r(L1_err)`, `r(L2_err)`, `r(rmse)`, `r(PseudoRsq)`; `r(misclassification_error)`, `r(brier_score)`, `r(log_loss)`,
+  `r(counts)`). The losses of `bartmachine_cv` are the engine's too, and the vignette uses the command in place of `summarize`.
+- `e(sigsq_mean)`: the average of the draws of sigma^2 by the engine's reduction, with the bits of R's summary (the vignette shows it in place
+  of `summarize` of the draws); the mean shares of `bartmachine_importance` are the engine's too.
 - `interactionconstraints()` of the models built on the fits may name the columns that a model adds (`treatment`, `propensity_score`, `time`);
   `e(num_treated)`; `predict ..., rmst horizon(#)` (and with `credible`) for the restricted mean survival time up to a horizon.
 

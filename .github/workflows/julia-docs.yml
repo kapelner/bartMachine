@@ -1,0 +1,80 @@
+# Builds the manual of BartMachine.jl (julia/docs, Documenter; the examples of the guide and the vignette run while it is built) and deploys it
+# with deploydocs (julia/docs/make.jl) into the folder julia/ of the gh-pages branch: julia/dev from master, julia/stable and julia/vX.Y.Z from
+# TagBot's tags BartMachine-vX.Y.Z. Pull requests build it without deploying.
+#
+# Maintainer setup, once: the deploy key (DocumenterTools.genkeys(user = "kapelner", repo = "bartMachine")): its public half as a deploy key of
+# the repository with write access, its private half as the secret DOCUMENTER_KEY (julia-tagbot.yml uses the same key).
+#
+# GitHub Pages of this repository is built by a workflow (pkgdown.yaml uploads bartMachine/docs with actions/deploy-pages), not served from the
+# gh-pages branch. Until pkgdown.yaml copies the folder julia/ of gh-pages into what it uploads, the manual is deployed to gh-pages but not
+# served: see changes/v2.3.0-lang-publish.md. After a deployment this workflow starts pkgdown.yaml, so that the site then picks it up.
+#
+# Until bartmachine_jll is registered (julia/yggdrasil), the library comes from the stand-in julia/dev/bartmachine_jll, built here by
+# julia/dev/build.jl (bindings/vendor.py, which needs the R packages RcppEigen, BH and dqrng, and CMake).
+name: julia-docs
+
+on:
+  push:
+    branches: [master]
+    tags: ['BartMachine-v*']
+    paths:
+      - 'julia/**'
+      - 'bindings/**'
+      - 'bartMachine/src/bart_*'
+      - '.github/workflows/julia-docs.yml'
+  pull_request:
+    paths:
+      - 'julia/**'
+      - 'bindings/**'
+      - 'bartMachine/src/bart_*'
+      - '.github/workflows/julia-docs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: julia-docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install RcppEigen, BH and dqrng
+        run: Rscript -e 'install.packages(c("RcppEigen", "BH", "dqrng"))'
+
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1'
+      - uses: julia-actions/cache@v3
+
+      - name: Build the stand-in of bartmachine_jll
+        run: julia julia/dev/build.jl
+
+      - name: Install the documentation's environment
+        run: |
+          julia --project=julia/docs -e '
+            using Pkg
+            Pkg.develop([PackageSpec(path = "julia/dev/bartmachine_jll"), PackageSpec(path = "julia")])
+            Pkg.instantiate()'
+
+      - name: Build and deploy
+        run: julia --project=julia/docs julia/docs/make.jl
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}
+
+      - name: Rebuild the site, so that it takes the new manual
+        if: github.event_name == 'push' && github.repository == 'kapelner/bartMachine'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pkgdown.yaml --ref master

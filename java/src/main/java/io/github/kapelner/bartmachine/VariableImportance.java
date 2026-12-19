@@ -15,13 +15,7 @@ public record VariableImportance(List<String> featureNames, Matrix inclusion) {
      * @return a share per feature
      */
     public double[] mean() {
-        double[] mean = new double[inclusion.columns()];
-        for (int j = 0; j < mean.length; j++) {
-            for (double v : inclusion.column(j)) {
-                mean[j] += v / inclusion.rows();
-            }
-        }
-        return mean;
+        return inclusion.columnMeans();
     }
 
     /**

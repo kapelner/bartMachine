@@ -895,6 +895,19 @@ export function createApi(core, io) {
     return new BartMachine(await run(options, (report) => core.fit(...p.args, report)), p.classes);
   }
 
+  // R's bartMachineArr(bartMachine(x, y, ...), R = numModels): the model that fit() gives and numModels - 1 more of the same data and options with other
+  // trees (the engine's replicates, whose seeds follow from seed), bit for bit. averagePrediction() averages their predictions as R's predict() of a
+  // bartMachineArr. onProgress is called for the first model, then for the others.
+  async function fitArray(x, y, numModels = 10, options = {}) {
+    if (!(Number.isInteger(numModels) && numModels >= 1)) throw invalid("numModels must be an integer of at least 1");
+    if (multiclassLabels(y, options.classification, options.positiveClass)) throw invalid("an array of models is for regressions and classifications of two classes");
+    const first = await fit(x, y, options);
+    if (numModels === 1) return [first];
+    const p = problem(x, y, options);
+    const more = await run(options, (report) => core.replicates(...p.args, report, numModels - 1));
+    return [first, ...Array.from(more, (m) => new BartMachine(m, p.classes))];
+  }
+
   async function crossValidate(x, y, grid = {}, options = {}) {
     const p = problem(x, y, options, ["numFolds", "folds"]);
     let names, points;
@@ -938,7 +951,49 @@ export function createApi(core, io) {
     };
   }
 
-  const columnMeans = (m) => Array.from({ length: m.columns }, (_, j) => m.column(j).reduce((a, b) => a + b, 0) / m.rows);
+  const floats = (x, name) => {
+    if (!(x instanceof Float64Array) && !ArrayBuffer.isView(x) && !Array.isArray(x)) throw new TypeError(`${name} must be an array of numbers`);
+    return Float64Array.from(x, (v) => (isMissing(v) ? NaN : Number(v)));
+  };
+
+  // The average of the predictions of several models at the rows of x, by the engine (R's predict() of a bartMachineArr). The models must have the
+  // same columns (as models of the same data do) and be all regressions or all classifications.
+  async function averagePrediction(models, x, options = {}) {
+    if (!Array.isArray(models) || models.length === 0 || !models.every((m) => m instanceof BartMachine)) {
+      throw invalid("give one or more models (BartMachine)");
+    }
+    const cores = models.map((m) => m[CORE]());
+    const [table, rows] = newTable(x, models[0].columns);
+    return run(options, () => core.average_prediction(cores, table, rows, threads(options)));
+  }
+
+  // The errors of predictions of y, by the engine, with the bits of R's (the in-sample errors of a model, k_fold_cv)
+  function regressionErrors(y, prediction) {
+    const [L1_err, L2_err, rmse, PseudoRsq] = guardedCore(() => core.regression_errors(floats(y, "y"), floats(prediction, "prediction")));
+    return { L1_err, L2_err, rmse, PseudoRsq };
+  }
+
+  // The errors of the probabilities of a class, by the engine, with the bits of R's: y true (or 1) where the row is of that class; the class is
+  // predicted where its probability is above probRule (R's prob_rule_class)
+  function classificationErrors(y, prob, { probRule = 0.5 } = {}) {
+    const actual = Float64Array.from(y, (v) => {
+      if (v === true || v === 1) return 1;
+      if (v === false || v === 0) return 0;
+      throw new TypeError("y must be true (or 1) for the class of the probabilities and false (or 0) otherwise");
+    });
+    const result = guardedCore(() => core.classification_errors(actual, floats(prob, "prob"), Number(probRule)));
+    const counts = Int32Array.from(result.counts);
+    const [misclassification_error, brier_score, log_loss] = result.values;
+    return { counts: [[counts[0], counts[1]], [counts[2], counts[3]]], misclassification_error, brier_score, log_loss };
+  }
+
+  // Sums or means of the rows (ofRows) or the columns of a Matrix (an array of numbers: one column), by the engine in plain double arithmetic and index
+  // order: R's averages bit for bit. skipNan: NaN (and null) left out of the sums and counts (none left: a mean is NaN, a sum 0).
+  function reduce(x, { ofRows = false, mean = false, skipNan = false } = {}) {
+    const m = x instanceof Matrix ? x : new Matrix(Float64Array.from(x, (v) => (isMissing(v) ? NaN : Number(v))), x.length, 1);
+    const data = m.data instanceof Float64Array ? m.data : Float64Array.from(m.data);
+    return Float64Array.from(guardedCore(() => core.reduce(data, m.rows, m.columns, ofRows, mean, skipNan)));
+  }
 
   async function varImportance(x, y, options = {}) {
     const { numReplicates = 5, numTrees = 20, countTrees = false, ...rest } = options;
@@ -946,7 +1001,7 @@ export function createApi(core, io) {
     const p = problem(x, y, { ...rest, numTrees });
     const result = await run(options, (report) => core.replicate_inclusion(...p.args, report, numReplicates, countTrees));
     const proportions = new Matrix(result.shares, numReplicates, result.features.length);
-    const means = columnMeans(proportions);
+    const means = Array.from(reduce(proportions, { mean: true }));
     const sds = means.map((mean, j) => Math.sqrt(proportions.column(j).reduce((a, v) => a + (v - mean) ** 2, 0) / (numReplicates - 1)));
     const byName = (values) => Object.fromEntries(result.features.map((name, j) => [name, values[j]]));
     return {
@@ -1023,6 +1078,7 @@ export function createApi(core, io) {
   return {
     BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion: () => core.engine_version, fit, load, fromBytes, crossValidate,
     permutationTest, selectVariables, varImportance, interactions, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel,
-    fitCausal, fitSurvival, fitCompetingRisks, fitRecurrent, fitHurdle, MulticlassModel, fitMulticlass,
+    fitCausal, fitSurvival, fitCompetingRisks, fitRecurrent, fitHurdle, MulticlassModel, fitMulticlass, reduce,
+    regressionErrors, classificationErrors, averagePrediction, fitArray,
   };
 }

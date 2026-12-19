@@ -191,6 +191,10 @@ func TestEveryOptionReachesTheEngine(t *testing.T) {
 			t.Errorf("%s changes nothing", name)
 		}
 	}
+	// KeepLeafYAvg changes no draw, and the file never holds the averages
+	if DefaultOptions().KeepLeafYAvg || !bytes.Equal(usual, marshal(fit(func(o *Options) { o.KeepLeafYAvg = true }))) {
+		t.Error("KeepLeafYAvg is on by default or changed the model")
+	}
 	pairs := must(fit(func(o *Options) { o.InteractionConstraints = groups }).InteractionCounts())(t)
 	if sum(pairs.Row(0)[1:]) != 0 {
 		t.Error("x1 interacts, against the constraints")

@@ -42,7 +42,7 @@ impl Reference {
             .and_then(|t| t.factor_with_missing("group", &group))
             .unwrap()
     }
-    fn fit(&self, num_threads: usize) -> Model {
+    fn options(&self, num_threads: usize) -> Options {
         let mut o = Options::new().num_threads(num_threads);
         for line in fs::read_to_string(folder(self.name).join("options.txt")).unwrap().lines() {
             let (name, value) = line.split_once('=').unwrap();
@@ -61,12 +61,33 @@ impl Reference {
                 _ => panic!("unknown option {name}"),
             }
         }
+        o
+    }
+    fn response(&self) -> Response<'static> {
         let y = &self.data["y"];
         if self.name == "classification" {
-            o.fit(&self.table(), Response::classes(y).unwrap()).unwrap()
+            Response::classes(y).unwrap()
         } else {
-            o.fit(&self.table(), numbers(y)).unwrap()
+            numbers(y).into()
         }
+    }
+    fn fit(&self, num_threads: usize) -> Model {
+        self.options(num_threads).fit(&self.table(), self.response()).unwrap()
+    }
+    /// R's bartMachineArr(fit, R = 3), averaged as R's predict() of it does
+    fn test_array(&self) {
+        let table = self.table();
+        let expected = numbers(&read(self.name, "array_predictions.csv")[0].1);
+        for num_threads in [1, 4] {
+            let arr = self.options(num_threads).fit_array(&table, self.response(), 3).unwrap();
+            assert_eq!(arr.len(), 3);
+            assert!(arr[0].to_bytes().unwrap() == fs::read(folder(self.name).join("model.bart")).unwrap());
+            let average = bartmachine::average_prediction(&arr.iter().collect::<Vec<_>>(), &table).unwrap();
+            assert!(average == expected, "the average of the array differs from R's");
+            let replicates = self.options(num_threads).replicates(&table, self.response(), 2).unwrap();
+            assert!(replicates.iter().zip(&arr[1..]).all(|(a, b)| a.to_bytes().unwrap() == b.to_bytes().unwrap()));
+        }
+        assert!(self.options(1).replicates(&table, self.response(), 0).is_err());
     }
     /// Compares what the model predicts with the files, exactly
     fn check(&self, model: &Model) {
@@ -152,4 +173,14 @@ fn classification_fitted() {
 #[test]
 fn classification_loaded() {
     Reference::new("classification").test_loaded();
+}
+
+#[test]
+fn regression_array() {
+    Reference::new("regression").test_array();
+}
+
+#[test]
+fn classification_array() {
+    Reference::new("classification").test_array();
 }

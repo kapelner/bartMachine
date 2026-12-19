@@ -1,0 +1,155 @@
+# Keeps the split repositories of PHP and Swift up to date (foreign_language_release.md, "The package must be at the root of a repository"):
+# Composer and SwiftPM read a package only from the root of a repository, so php/ and swift/ are each published as a repository of their own,
+# made by `git subtree split` (the same commits always give the same history, so every push is a fast-forward):
+#
+#   php/    ->  kapelner/bartmachine-php     (Packagist: kapelner/bartmachine)
+#   swift/  ->  kapelner/bartMachine-swift   (Swift Package Index)
+#
+# On a push to master that touches the folder (or by hand): the split goes to the branch main of the repository.
+# On a tag php-vX.Y.Z or swift-vX.Y.Z: one commit on top of the split adds what the main repository ignores, and is tagged X.Y.Z there (only
+# the tag is pushed; main stays the plain split):
+#   PHP:    lib/<os>-<arch>/ with the five libraries of native-libraries.yml (Composer runs no build script), and engine/ (the engine's sources,
+#           for vendor/bin/bartmachine-build on other platforms)
+#   Swift:  Sources/CBartEngine, the engine's sources from bindings/vendor.py, which SwiftPM compiles (one thread)
+# A tag of a split repository is never moved: the job refuses if X.Y.Z exists there.
+#
+# Set once by the maintainer: create the two repositories (empty), add to each a deploy key with write access, and put the private keys in the
+# secrets PHP_SPLIT_DEPLOY_KEY and SWIFT_SPLIT_DEPLOY_KEY. Without its secret a job says so and does nothing.
+name: split-php-swift
+
+on:
+  push:
+    branches: [master]
+    paths: ['php/**', 'swift/**', '.github/workflows/split-php-swift.yml']
+    tags: ['php-v*', 'swift-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: split-php-swift-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native:
+    if: startsWith(github.ref, 'refs/tags/php-v') || startsWith(github.ref, 'refs/tags/swift-v')
+    uses: ./.github/workflows/native-libraries.yml
+    with:
+      libraries: ${{ startsWith(github.ref, 'refs/tags/php-v') }}
+
+  split:
+    needs: native
+    if: ${{ !cancelled() && needs.native.result != 'failure' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {folder: php, repository: kapelner/bartmachine-php, secret: PHP_SPLIT_DEPLOY_KEY}
+          - {folder: swift, repository: kapelner/bartMachine-swift, secret: SWIFT_SPLIT_DEPLOY_KEY}
+    runs-on: ubuntu-24.04
+    name: split ${{ matrix.folder }}
+    env:
+      FOLDER: ${{ matrix.folder }}
+      TARGET: git@github.com:${{ matrix.repository }}.git
+    steps:
+      - name: what to do
+        env:
+          DEPLOY_KEY: ${{ secrets[matrix.secret] }}
+        run: |
+          case $GITHUB_REF in
+            "refs/tags/$FOLDER-v"*) mode=release; v=${GITHUB_REF_NAME#"$FOLDER"-v} ;;
+            refs/tags/*) mode=skip; echo "the tag $GITHUB_REF_NAME is not $FOLDER's: nothing to do" ;;
+            *) mode=update ;;
+          esac
+          if [ "$mode" != skip ] && [ -z "$DEPLOY_KEY" ]; then
+            mode=skip
+            echo "::warning title=$FOLDER split skipped::the secret ${{ matrix.secret }} is not set, so ${{ matrix.repository }} was not updated (see the top of .github/workflows/split-php-swift.yml)"
+          fi
+          if [ "$mode" != skip ]; then
+            mkdir -p ~/.ssh && printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/split_key && chmod 600 ~/.ssh/split_key
+            echo "GIT_SSH_COMMAND=ssh -i $HOME/.ssh/split_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" >> "$GITHUB_ENV"
+          fi
+          echo "MODE=$mode" >> "$GITHUB_ENV"
+          echo "V=${v:-}" >> "$GITHUB_ENV"
+          echo "mode: $mode ${v:-}"
+      - uses: actions/checkout@v7
+        if: env.MODE != 'skip'
+        with:
+          fetch-depth: 0
+      - name: git subtree split --prefix=${{ matrix.folder }}
+        if: env.MODE != 'skip'
+        run: |
+          git subtree split --prefix="$FOLDER" -b split
+          git log --oneline -1 split
+
+      - name: push the split to main
+        if: env.MODE == 'update'
+        run: git push "$TARGET" split:refs/heads/main
+
+      - name: the release commit's base
+        if: env.MODE == 'release'
+        run: |
+          echo "$V" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "::error::$V is not a version X.Y.Z"; exit 1; }
+          grep -qF "$V" "$FOLDER/CHANGELOG.md" || { echo "::error::$FOLDER/CHANGELOG.md does not mention $V"; exit 1; }
+          if git ls-remote --exit-code "$TARGET" "refs/tags/$V" >/dev/null; then
+            echo "::error::$V is tagged in ${{ matrix.repository }} already: a tag there is never moved"; exit 1
+          fi
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo "RELEASE=$RUNNER_TEMP/release" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/release" split
+      - uses: actions/download-artifact@v8
+        if: env.MODE == 'release'
+        with:
+          name: bart-engine
+          path: ${{ runner.temp }}/engine
+      - uses: actions/download-artifact@v8
+        if: env.MODE == 'release' && matrix.folder == 'php'
+        with:
+          pattern: libbart-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/native
+
+      - name: PHP - lib/ and engine/
+        if: env.MODE == 'release' && matrix.folder == 'php'
+        run: |
+          scripts/place_native_libraries.sh "$RUNNER_TEMP/native" php "$RELEASE/lib"
+          cp -R "$RUNNER_TEMP/engine" "$RELEASE/engine"
+          cd "$RELEASE"
+          # the split repository's .gitignore must not ignore them
+          sed -i -e '\#^/lib/$#d' -e '\#^/engine/$#d' .gitignore
+          composer validate --strict
+          composer install --no-dev --no-interaction --quiet
+          php -d ffi.enable=1 -r 'require "vendor/autoload.php"; echo "engine ", Kapelner\BartMachine\Bart::engineVersion(), " from lib/\n";'
+          rm -rf vendor composer.lock
+          git add -f .gitignore lib engine
+      - name: Swift - Sources/CBartEngine
+        if: env.MODE == 'release' && matrix.folder == 'swift'
+        run: |
+          cp -R "$RUNNER_TEMP/engine" "$RELEASE/Sources/CBartEngine"
+          cd "$RELEASE"
+          sed -i -e '\#^Sources/CBartEngine/$#d' .gitignore
+          swift package dump-package > /dev/null   # the Swift Package Index requires valid output
+          swift build
+          git add -f .gitignore Sources/CBartEngine
+      - name: commit, tag ${{ env.V }} and push the tag
+        if: env.MODE == 'release'
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          # nothing may be left out by a pattern of .gitignore
+          for d in lib engine Sources/CBartEngine; do
+            [ -d "$d" ] || continue
+            staged=$(git ls-files "$d" | wc -l); there=$(find "$d" -type f | wc -l)
+            echo "$d: $staged of $there files staged"
+            test "$staged" = "$there"
+          done
+          git commit -q -m "$FOLDER $V: the files that the main repository does not hold" \
+            -m "Made by .github/workflows/split-php-swift.yml of kapelner/bartMachine at $GITHUB_SHA ($GITHUB_REF_NAME)."
+          git tag -a "$V" -m "$FOLDER $V (kapelner/bartMachine $GITHUB_REF_NAME)"
+          git push "$TARGET" "refs/tags/$V"
+      - name: main follows, if it can fast-forward
+        if: env.MODE == 'release'
+        run: |
+          git push "$TARGET" split:refs/heads/main ||
+            echo "::warning::main of ${{ matrix.repository }} is ahead of the split of $GITHUB_REF_NAME; it was left as it is"

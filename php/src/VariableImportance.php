@@ -18,11 +18,7 @@ final class VariableImportance
     /** @return list<float> the average share of every feature over the models */
     public function mean(): array
     {
-        $out = [];
-        for ($j = 0; $j < $this->inclusion->columns; $j++) {
-            $out[] = array_sum($this->inclusion->column($j)) / $this->inclusion->rows;
-        }
-        return $out;
+        return $this->inclusion->columnMeans();
     }
 
     /** @return list<float> the standard deviation of the share of every feature over the models; NAN with one model */

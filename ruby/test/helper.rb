@@ -4,7 +4,7 @@ require "bartmachine"
 # The reference models of bindings/reference, which every language reproduces bit by bit
 class Reference
   FOLDER = ENV.fetch("BARTMACHINE_REFERENCE", File.expand_path("../../bindings/reference", __dir__))
-  attr_reader :x, :y, :options, :classification, :predictions, :posterior_row1, :sigsqs, :split_counts, :bytes, :path
+  attr_reader :x, :y, :options, :classification, :predictions, :array_predictions, :posterior_row1, :sigsqs, :split_counts, :bytes, :path
 
   def initialize(kind)
     folder = File.join(FOLDER, kind)
@@ -15,6 +15,7 @@ class Reference
     @classification = @options.delete(:classification) == 1
     @options = Reference.typed(@options)
     @predictions = read(File.join(folder, "predictions.csv")).transform_values { |v| floats(v) }
+    @array_predictions = floats(read(File.join(folder, "array_predictions.csv"))["mean"])
     @posterior_row1 = floats(read(File.join(folder, "posterior_row1.csv"))["draw"])
     @sigsqs = @classification ? [] : floats(read(File.join(folder, "sigsqs.csv"))["sigsq"])
     @split_counts = read(File.join(folder, "split_counts.csv")).transform_values { |v| v.map { |n| Integer(n) } }

@@ -1,6 +1,7 @@
 #include "bart_core.h"
 
 #include "bart_augment.h"
+#include "bart_model_file.h"
 #include "bart_math.h"
 #include "bart_model.h"
 #include "chain_inspector.h"
@@ -41,6 +42,18 @@ Data data(int n, std::uint32_t seed) {
 
 }  // namespace
 
+TEST_CASE("the probabilities of the cloglog link") {
+  CHECK(std::fabs(bart::expm1_negative(1e-8) - std::expm1(-1e-8)) < 1e-22);
+  CHECK(std::fabs(bart::expm1_negative(2) - std::expm1(-2)) < 1e-15);
+  // P(exp(c_l) < T <= exp(c_u)) for T ~ Exp(exp(eta)) against the closed form
+  const double c_l = -0.3, c_u = 0.8, eta = 0.4;
+  const double expected = std::exp(-std::exp(c_l + eta)) - std::exp(-std::exp(c_u + eta));
+  CHECK(std::fabs(bart::ln_cloglog_mass(c_l, c_u, eta) - std::log(expected)) < 1e-13);
+  CHECK(bart::ln_cloglog_mass(-bart::INF, bart::INF, 1.0) == 0);
+  CHECK(std::fabs(bart::ln_cloglog_mass(0, bart::INF, 0.5) + std::exp(0.5)) < 1e-14);
+  CHECK(std::isfinite(bart::ln_cloglog_mass(0, 1e-9, -3)));
+}
+
 TEST_CASE("truncated normal draws stay within their bounds and have the right mean") {
   bart::Rng rng(3);
   const double bounds[][2] = {{-bart::INF, 0}, {1, bart::INF}, {-1, 1}, {2, 2.5}, {-3, -2.9}, {8, 9}, {-bart::INF, -12}, {0.4, 0.6}, {30, 31}};
@@ -67,7 +80,7 @@ TEST_CASE("truncated normal draws stay within their bounds and have the right me
 }
 
 TEST_CASE("the state of a chain with additions is right after every iteration") {
-  for (int mode = 0; mode < 9; mode++) {
+  for (int mode = 0; mode < 10; mode++) {
     const Data d = data(80, 10 + mode);
     bart::Settings s;
     s.num_trees = 6;
@@ -85,15 +98,21 @@ TEST_CASE("the state of a chain with additions is right after every iteration") 
       a->num_groups = 4;
       a->group = d.group;
     }
-    if (mode == 7 || mode == 8) {  // classification with a linear part; ordinal
+    if (mode == 7 || mode == 8 || mode == 9) {  // classification with a linear part; ordinal (probit, cloglog)
       s.classification = true;
       for (int i = 0; i < d.n; i++) {
         y[i] = d.y[i] > 1 ? 1 : 0;
       }
     }
-    if (mode == 8) {
+    if (mode == 8 || mode == 9) {
       a->num_levels = 4;
       a->level = d.level;
+    }
+    if (mode == 9) {  // the cloglog link: gamma rate leaves
+      a->ordinal_link = 1;
+      s.log_rate_leaves = true;
+      s.variance_leaf_shape = 2;
+      s.variance_leaf_rate = 1.5;
     }
     if (mode == 2) {
       a->upper = d.upper;
@@ -274,6 +293,53 @@ TEST_CASE("the entry points after the fit: posterior, intervals, linear part, cu
     const std::vector<double> pi = bart::mixture_intervals(means, variances, 1, 3, 0.95, 1);
     CHECK(std::fabs(pi[0] - (1 - 1.959963985 * 2)) < 1e-7);
     CHECK(std::fabs(pi[1] - (1 + 1.959963985 * 2)) < 1e-7);
+  }
+  SECTION("ordinal with the cloglog link") {
+    bart::Augmentation a;
+    a.num_levels = 4;
+    a.level = d.level;
+    a.ordinal_link = 1;
+    const bart::AugmentedModel m = bart::build_augmented_model(spec, a, x, d.y, nullptr, 1, nullptr);
+    CHECK(m.fit.ordinal_link == 1);
+    const std::vector<double> cuts = bart::cutpoint_draws(m.fit);
+    for (int s = 0; s < 100; s++) {
+      REQUIRE(cuts[s] == 0);
+      REQUIRE(cuts[200 + s] > cuts[100 + s]);
+    }
+    const bart::AugmentedPosterior p = bart::augmented_posterior(m.result.view(spec, d.p), nullptr, m.fit, d.x.data(), d.n, nullptr, nullptr, true, 1);
+    double agree = 0;
+    for (int i = 0; i < d.n; i++) {
+      double total = 0, best = -1;
+      int most = 0;
+      for (int l = 0; l < 4; l++) {
+        const double q = p.class_probs[static_cast<std::size_t>(l) * d.n + i];
+        total += q;
+        if (q > best) {
+          best = q;
+          most = l;
+        }
+      }
+      REQUIRE(std::fabs(total - 1) < 1e-12);
+      agree += most == d.level[i] ? 1.0 / d.n : 0;
+    }
+    CHECK(agree > 0.4);  // better than the 0.25 of chance on these data
+    // the latent mean grows with the level (it is -eta for the cloglog link)
+    double low = 0, high = 0;
+    int num_low = 0, num_high = 0;
+    for (int i = 0; i < d.n; i++) {
+      if (d.level[i] == 0) {
+        low += p.mean[i];
+        num_low++;
+      } else if (d.level[i] == 3) {
+        high += p.mean[i];
+        num_high++;
+      }
+    }
+    CHECK(high / num_high > low / num_low);
+    // the model file keeps the link
+    bart::StoredModel stored;
+    bart::store_augmented_fit(m.fit, stored);
+    CHECK(stored.numbers.at("ordinal_link") == std::vector<double>{1});
   }
   SECTION("ordinal") {
     bart::Augmentation a;

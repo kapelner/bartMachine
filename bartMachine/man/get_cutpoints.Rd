@@ -23,7 +23,8 @@ set.seed(1)
 n = 500
 X = data.frame(x1 = runif(n), x2 = runif(n))
 latent = 3 * X$x1 + X$x2 + rnorm(n)
-y = cut(latent, c(-Inf, 1, 2, 3, Inf), labels = c("low", "mid", "high", "top"), ordered_result = TRUE)
+y = cut(latent, c(-Inf, 1, 2, 3, Inf), labels = c("low", "mid", "high", "top"),
+  ordered_result = TRUE)
 bart_machine = build_bart_machine(X, y)
 cutpoints = get_cutpoints(bart_machine)
 colMeans(cutpoints)

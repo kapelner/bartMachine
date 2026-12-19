@@ -20,7 +20,7 @@ if (has("stan4bart")) suppressPackageStartupMessages(library(stan4bart))
 timed <- function(expr) { t0 <- proc.time()[["elapsed"]]; value <- expr; list(value = value, seconds = proc.time()[["elapsed"]] - t0) }
 # runs a competitor; on an error records nothing for it and says why
 attempt <- function(name, expr) tryCatch(expr, error = function(e) { message(name, " failed: ", conditionMessage(e)); NULL })
-suffixed <- function(metrics, who) setNames(metrics, paste0(names(metrics), "_", who))
+# suffixed() comes from competitors.R (sourced first); a copy here without its empty-input guard replaced it and broke every simulation
 
 fit_bm <- function(X, y, seed, ...) bartMachine(X, y, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_samples = ITER, num_chains = NUM_CHAINS,
   seed = seed, verbose = FALSE, ...)
@@ -192,12 +192,20 @@ run_ordinal <- function() {
     y_int <- findInterval(f + link$noise(n + N_TEST), cuts[2 : 4]) + 1L
     y <- factor(y_int, levels = 1 : 4, ordered = TRUE)
     tr <- seq_len(n); te <- n + seq_len(N_TEST)
-    bm <- timed(fit_bm(X[tr, ], y[tr], seed))
-    P <- predict(bm$value, X[te, ])
-    draws <- bartMachine:::additions_posterior(bm$value, bartMachine:::prepare_prediction_data(bm$value, X[te, ]), class_draws = TRUE)$class_draws
-    lo <- apply(draws, c(1, 3), quantile, 0.025); hi <- apply(draws, c(1, 3), quantile, 0.975)
-    metrics <- suffixed(c(ordinal_metrics(P, y_int[te], P_true[te, ]), prob_ci_coverage = mean(lo <= P_true[te, ] & P_true[te, ] <= hi),
-      seconds = bm$seconds), "bartmachine")
+    # bartMachine with each link (2.3.0d): coverage of the class probabilities overall and per level, and the mean width of their intervals
+    metrics <- list()
+    for (link_name in c("probit", "cloglog")) {
+      bm <- timed(fit_bm(X[tr, ], y[tr], seed, ordinal_link = link_name))
+      P <- predict(bm$value, X[te, ])
+      draws <- bartMachine:::additions_posterior(bm$value, bartMachine:::prepare_prediction_data(bm$value, X[te, ]), class_draws = TRUE)$class_draws
+      lo <- apply(draws, c(1, 3), quantile, 0.025); hi <- apply(draws, c(1, 3), quantile, 0.975)
+      covered <- lo <= P_true[te, ] & P_true[te, ] <= hi
+      per_level <- setNames(as.list(colMeans(covered)), paste0("prob_ci_coverage_level_", 1 : 4))
+      width_level <- setNames(as.list(colMeans(hi - lo)), paste0("prob_ci_width_level_", 1 : 4))
+      bias_level <- setNames(as.list(colMeans(P - P_true[te, ])), paste0("prob_bias_level_", 1 : 4))
+      metrics <- c(metrics, suffixed(c(ordinal_metrics(P, y_int[te], P_true[te, ]), prob_ci_coverage = mean(covered), per_level, width_level, bias_level,
+        seconds = bm$seconds), if (link_name == "probit") "bartmachine" else "bartmachine_cloglog"))
+    }
     if (r <= competitor_reps && has("stochtree")) {
       st <- attempt("stochtree", timed(stochtree::bart(X_train = as.matrix(X[tr, ]), y_train = y_int[tr] - 1, X_test = as.matrix(X[te, ]), num_gfr = 0,
         num_burnin = BURN_IN, num_mcmc = ITER, general_params = list(outcome_model = stochtree::OutcomeModel(outcome = "ordinal", link = "cloglog"),

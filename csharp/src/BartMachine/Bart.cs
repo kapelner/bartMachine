@@ -6,6 +6,173 @@ public static unsafe class Bart
     /// <summary>The version of the engine, which is not that of this package.</summary>
     public static string EngineVersion => Native.Text(Native.bart_version())!;
 
+    /// <summary>The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2: a plain sum in order, divided once by the
+    /// count (the engine's reduction, the same bits as R on every platform).</summary>
+    /// <param name="values">The numbers.</param>
+    /// <returns>Their mean.</returns>
+    public static double Mean(IReadOnlyList<double> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        return Native.Reduce(values.ToArray(), values.Count, 1, false, true, false)[0];
+    }
+
+    /// <summary>The average of every row of a matrix, as R's summaries compute it, such as the curve of partial dependence over its draws.</summary>
+    /// <param name="matrix">The matrix.</param>
+    /// <returns>An average per row.</returns>
+    public static double[] RowMeans(double[,] matrix)
+    {
+        ArgumentNullException.ThrowIfNull(matrix);
+        return Native.Reduce(ColumnMajor(matrix), matrix.GetLength(0), matrix.GetLength(1), true, true, false);
+    }
+
+    /// <summary>The average of every column of a matrix, as R's summaries compute it; with <paramref name="skipNaN"/>, as R's
+    /// <c>colMeans(x, na.rm = TRUE)</c>, such as for the errors of <see cref="RmseByNumTrees"/>.</summary>
+    /// <param name="matrix">The matrix.</param>
+    /// <param name="skipNaN">Whether NaN is left out of the sum and the count; a column of NaN only then gives NaN.</param>
+    /// <returns>An average per column.</returns>
+    public static double[] ColumnMeans(double[,] matrix, bool skipNaN = false)
+    {
+        ArgumentNullException.ThrowIfNull(matrix);
+        return Native.Reduce(ColumnMajor(matrix), matrix.GetLength(0), matrix.GetLength(1), false, true, skipNaN);
+    }
+
+    /// <summary>More models of the same data with the same settings, with other trees: with the model that <see cref="BartModel.Fit"/> builds from these
+    /// data and settings first, they are R's <c>bartMachineArr(model, R = numModels + 1)</c>, to the last bit (their seeds follow from the settings' seed).
+    /// Average their predictions with <see cref="AveragePrediction"/>.</summary>
+    /// <param name="data">The predictors of the model.</param>
+    /// <param name="response">Its response.</param>
+    /// <param name="options">Its settings.</param>
+    /// <param name="numModels">How many more models.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <returns>The models, each to be disposed of.</returns>
+    public static BartModel[] Replicates(BartData data, Response response, BartOptions? options, int numModels, int numThreads = 0,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        if (numModels < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(numModels), "numModels must be at least 1");
+        }
+        if (response.ManyClasses != null)
+        {
+            throw new ArgumentException($"replicates are of regression and classification models, not of {response.ManyClasses.Length} classes");
+        }
+        nint[] handles = new nint[numModels];
+        Call(data, response, options, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
+        {
+            fixed (nint* to = handles)
+            {
+                return Native.bart_replicates(table, y, o, numModels, Threads(numThreads), run.Progress, user, to);
+            }
+        }));
+        return Array.ConvertAll(handles, h => BartModel.Of(h, response.Labels));
+    }
+
+    /// <summary>R's bartMachineArr: the model of these data and settings and numModels - 1 more with other trees, to the last bit R's
+    /// <c>bartMachineArr(bartMachine(...), R = numModels)</c>. Average their predictions with <see cref="AveragePrediction"/>. With a model already built,
+    /// <see cref="Replicates"/> gives the others.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response">The response.</param>
+    /// <param name="options">The settings.</param>
+    /// <param name="numModels">The number of models, at least 2 (R's default is 10).</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <returns>The models, each to be disposed of.</returns>
+    public static BartModel[] ModelArray(BartData data, Response response, BartOptions? options, int numModels = 10, int numThreads = 0) =>
+        [BartModel.Fit(data, response, options, numThreads), .. Replicates(data, response, options, numModels - 1, numThreads)];
+
+    /// <summary>The average of the posterior means of several models at every row, as R's predict() of a bartMachineArr computes it (by the engine): for
+    /// example of models of the same data built with different seeds, which average over the modes of the posterior that each sampler visits.</summary>
+    /// <param name="models">Models with the same columns, all for regression or all for classification.</param>
+    /// <param name="data">New data.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <returns>A value per row.</returns>
+    public static double[] AveragePrediction(IReadOnlyList<BartModel> models, BartData data, int numThreads = 0)
+    {
+        ArgumentNullException.ThrowIfNull(models);
+        ArgumentNullException.ThrowIfNull(data);
+        if (models.Count == 0)
+        {
+            throw new ArgumentException("there are no models to average");
+        }
+        int threads = Threads(numThreads);
+        nint[] handles = new nint[models.Count];
+        int added = 0;
+        try
+        {
+            foreach (BartModel model in models)
+            {
+                bool success = false;
+                model.Handle.DangerousAddRef(ref success);
+                handles[added++] = model.Handle.DangerousGetHandle();
+            }
+            double[] result = new double[Math.Max(1, data.Rows)];
+            data.Use(table =>
+            {
+                fixed (nint* h = handles)
+                fixed (double* to = result)
+                {
+                    Native.Check(Native.bart_average_prediction(h, handles.Length, table, threads, to));
+                }
+            });
+            return result[..data.Rows];
+        }
+        finally
+        {
+            for (int i = 0; i < added; i++)
+            {
+                models[i].Handle.DangerousRelease();
+            }
+        }
+    }
+
+    /// <summary>The errors of predictions of a numeric response, computed by the engine as R's summary() (in sample) and k_fold_cv() (out of fold) compute
+    /// them.</summary>
+    /// <param name="y">The response.</param>
+    /// <param name="prediction">A prediction per value of the response.</param>
+    /// <returns>L1, L2, RMSE and pseudo-R^2.</returns>
+    public static BartMachine.RegressionErrors RegressionErrors(IReadOnlyList<double> y, IReadOnlyList<double> prediction)
+    {
+        double[] ys = Same(y, prediction), ps = [.. prediction, 0];
+        double[] result = new double[4];
+        fixed (double* a = ys, b = ps, to = result)
+        {
+            Native.Check(Native.bart_regression_errors(a, b, y.Count, to));
+        }
+        return new BartMachine.RegressionErrors(result[0], result[1], result[2], result[3]);
+    }
+
+    /// <summary>The errors of predicted probabilities of a binary response, computed by the engine as R's summary() (in sample) and k_fold_cv() (out of
+    /// fold) compute them.</summary>
+    /// <param name="y">1 for the class whose probability is given (R's first level, the target), 0 for the other.</param>
+    /// <param name="probability">The probability of that class per row.</param>
+    /// <param name="probRule">The class is predicted where its probability is above this (R's prob_rule_class).</param>
+    /// <returns>The counts of actual and predicted classes, the misclassified share, the Brier score and the log loss.</returns>
+    public static BartMachine.ClassificationErrors ClassificationErrors(IReadOnlyList<double> y, IReadOnlyList<double> probability, double probRule = 0.5)
+    {
+        double[] ys = Same(y, probability), ps = [.. probability, 0];
+        int[] counts = new int[4];
+        double[] result = new double[3];
+        fixed (double* a = ys, b = ps, to = result)
+        fixed (int* c = counts)
+        {
+            Native.Check(Native.bart_classification_errors(a, b, y.Count, probRule, c, to));
+        }
+        return new BartMachine.ClassificationErrors(new int[,] { { counts[0], counts[1] }, { counts[2], counts[3] } }, result[0], result[1], result[2]);
+    }
+
+    private static double[] Same(IReadOnlyList<double> y, IReadOnlyList<double> prediction)
+    {
+        ArgumentNullException.ThrowIfNull(y);
+        ArgumentNullException.ThrowIfNull(prediction);
+        if (y.Count != prediction.Count)
+        {
+            throw new ArgumentException($"there are {y.Count} responses and {prediction.Count} predictions");
+        }
+        return [.. y, 0]; // never empty, so that there is an address
+    }
+
     /// <summary>The engine's name of a kind of model, which is R's.</summary>
     /// <param name="kind">A kind.</param>
     /// <returns>Such as "competing_risks"; "unknown" for a code that the engine does not know.</returns>
@@ -113,15 +280,10 @@ public static unsafe class Bart
         }));
         double[,] predictions = Matrix(data.Rows, points.Count, results);
         double[] errors = new double[points.Count];
-        for (int g = 0; g < errors.Length; g++)
+        for (int g = 0; g < errors.Length; g++) // by the engine, as R's k_fold_cv()
         {
-            double sum = 0;
-            for (int i = 0; i < data.Rows; i++)
-            {
-                double p = predictions[i, g], y = response.Values[i];
-                sum += response.Labels == null ? (p - y) * (p - y) : (p > 0.5) == (y == 1) ? 0 : 1;
-            }
-            errors[g] = response.Labels == null ? Math.Sqrt(sum / data.Rows) : sum / data.Rows;
+            double[] column = Enumerable.Range(0, data.Rows).Select(i => predictions[i, g]).ToArray();
+            errors[g] = response.Labels == null ? RegressionErrors(response.Values, column).Rmse : ClassificationErrors(response.Values, column, 0.5).Misclassified;
         }
         return new CrossValidation(predictions, errors, Array.IndexOf(errors, errors.Min()));
     }

@@ -145,6 +145,13 @@ public final class BartModel implements SavedModel {
     }
 
     /**
+     * Takes over models that the engine built.
+     */
+    static BartModel of(MemorySegment model, ClassLabels labels) {
+        return new BartModel(model, labels);
+    }
+
+    /**
      * Reads a model that this or any other package of bartMachine's engine saved. The file does not hold the names of the classes; see
      * {@link #withClassLabels}.
      *
@@ -631,6 +638,17 @@ public final class BartModel implements SavedModel {
             handle.leave();
             Reference.reachabilityFence(this);
         }
+    }
+
+    /** The engine's model, held for the time of a call of several models; leave() it after. */
+    MemorySegment enter() {
+        handle.enter();
+        return handle.model;
+    }
+
+    void leave() {
+        handle.leave();
+        Reference.reachabilityFence(this);
     }
 
     @FunctionalInterface

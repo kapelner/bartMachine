@@ -9,7 +9,7 @@ print_tree_illustrations_to_files = function(bart_machine, samples = seq_len(bar
 		trees = tree_layouts(bart_machine, samples[i])
 		widths = vapply(trees, function(tree) max(tree$x) + 1, numeric(1))
 		deepest = max(vapply(trees, function(tree) max(tree$depth), numeric(1)))
-		grDevices::png(files[i], width = min(30000, 90 * sum(widths)), height = 90 * (deepest + 2))
+		grDevices::png(files[i], width = min(30000, 90 * sum(widths)), height = 90 * (deepest + 2)) #same bits: drawing only (whole widths of tree layouts)
 		tryCatch(draw_trees(trees, widths, deepest, samples[i]), finally = grDevices::dev.off())
 	}
 	invisible(files)
@@ -56,7 +56,7 @@ draw_trees = function(trees, widths, deepest, sample){
 	offset = 0
 	for (m in seq_along(trees)){
 		tree = trees[[m]]
-		pushViewport(viewport(x = unit(offset / sum(widths), "npc"), width = unit(widths[m] / sum(widths), "npc"), just = "left",
+		pushViewport(viewport(x = unit(offset / sum(widths), "npc"), width = unit(widths[m] / sum(widths), "npc"), just = "left", #same bits: drawing only
 			xscale = c(0, widths[m]), yscale = c(deepest + 1, -1)))
 		grid.rect(gp = gpar(col = "gray80", fill = NA))
 		grid.text(paste0("sample ", sample, ", tree ", m), y = unit(-0.7, "native"), gp = gpar(fontsize = 9, col = "gray40"))

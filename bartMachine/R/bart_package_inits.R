@@ -175,10 +175,31 @@ get_var_props_over_chain = function(bart_machine, type = "splits"){
 	attribute_props
 }
 
+##private: sums and means by the engine (bart_reduce_cpp, reduce_matrix in src/bart_summaries.h): plain double sums in index order, the same
+##bits on every platform, unlike R's sum, mean, rowMeans, colMeans, rowSums and colSums, which add in long double. The names of the rows or
+##columns are kept, as R's functions keep them.
+engine_reduce = function(x, of_rows, mean, na_rm){
+	names_kept = if (is.null(dim(x))) NULL else if (of_rows) rownames(x) else colnames(x)
+	if (is.null(dim(x))){
+		x = matrix(as.double(x), ncol = 1)
+	} else {
+		x = as.matrix(x)
+		storage.mode(x) = "double"
+	}
+	out = bart_reduce_cpp(x, of_rows, mean, na_rm)
+	names(out) = names_kept
+	out
+}
+engine_row_means = function(x, na_rm = FALSE) engine_reduce(x, TRUE, TRUE, na_rm)
+engine_col_means = function(x, na_rm = FALSE) engine_reduce(x, FALSE, TRUE, na_rm)
+engine_col_sums = function(x, na_rm = FALSE) engine_reduce(x, FALSE, FALSE, na_rm)
+engine_mean = function(x, na_rm = FALSE) engine_reduce(x, FALSE, TRUE, na_rm)
+engine_sum = function(x, na_rm = FALSE) engine_reduce(x, FALSE, FALSE, na_rm)
+
 ##private function called in summary() 
 sigsq_est = function(bart_machine){
 	check_model(bart_machine)
-	mean(get_sigsqs_after_burn_in(bart_machine)) #the draws that go with the kept trees
+	engine_mean(get_sigsqs_after_burn_in(bart_machine)) #the draws that go with the kept trees
 }
 
 #There's no standard R function for this.

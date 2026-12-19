@@ -38,6 +38,22 @@ class TestPlots < Minitest::Test
     }
   end
 
+  # the engine's sums and means, with which the gem averages what R averages, so that the bits are R's
+  def test_engine_reduce
+    nan = Float::NAN
+    x = [[1.0, nan], [nan, nan], [2.0, nan]] # 3 x 2, the second column all NaN
+    means = BartMachine.reduce(x, of_rows: false, mean: true, skip_nan: true)
+    assert_equal 2, means.size
+    assert_equal 1.5, means[0]
+    assert_predicate means[1], :nan?
+    assert_predicate BartMachine.reduce(x, of_rows: false, mean: true)[0], :nan?
+    assert_equal [1.0, 0.0, 2.0], BartMachine.reduce(x, of_rows: true, mean: false, skip_nan: true)
+    assert_equal [0.1 + 0.2 + 0.3, 6.0], BartMachine.reduce([[0.1, 0.2, 0.3], [1, 2, 3]], of_rows: true, mean: false)
+    assert_equal [1.0], BartMachine.reduce([1e16, 1, -1e16, 1], of_rows: false, mean: false) # plain doubles in index order, not Ruby's compensated sum
+    assert_equal [2.0], BartMachine.reduce([1, nil, 3], of_rows: false, mean: true, skip_nan: true)
+    assert_equal BartMachine.reduce(IMPORTANCE.proportions, of_rows: false, mean: true), IMPORTANCE.mean.values
+  end
+
   def test_results_behind_the_plots
     assert_equal [%w[x1 x2 x3], 3, 3], [IMPORTANCE.features, IMPORTANCE.proportions.size, IMPORTANCE.proportions[0].size]
     IMPORTANCE.proportions.each { |row| assert_in_delta 1, row.sum, 1e-12 }

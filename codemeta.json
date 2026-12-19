@@ -4,7 +4,7 @@
   "identifier": "bartMachine",
   "name": "bartMachine: Bayesian Additive Regression Trees",
   "description": "Fits Bayesian additive regression trees (BART), a Bayesian nonparametric machine-learning method, for regression and classification. Provides posterior inference, credible and prediction intervals, variable selection, interaction analysis, partial-dependence plots and cross-validation. The sampler is written in C++ and runs its chains in parallel.",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "license": "https://spdx.org/licenses/MIT",
   "codeRepository": "https://github.com/kapelner/bartMachine",
   "issueTracker": "https://github.com/kapelner/bartMachine/issues",

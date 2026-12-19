@@ -43,6 +43,17 @@ def check_predictions(stata, ref, threads=THREADS):
     assert f"d{len(ref.posterior_row1) + 1}" not in stata.state.variables
 
 
+def test_an_array_reproduces_r(stata, ref):
+    """array(3): the fit and 2 more models (R's bartMachineArr(fit, R = 3)); predict, average(): R's predict_bartMachineArr, bit for bit"""
+    load(stata, ref)
+    result = stata.ok("fit", depvar="y", indepvars="x1 x2 group", factorvars="group", options=f"{ref.options} array(3) threads({THREADS}) nolog")
+    assert result.macros["arr"] == "bartmachine bartmachine_2 bartmachine_3"
+    stata.ok("predict", newvars="avg", model="bartmachine", options=f"average({result.macros['arr']}) threads({THREADS})", clevel="95")
+    assert stata.column("avg") == read(ref.path.parent / "array_predictions.csv")["mean"]
+    fit(stata, ref)
+    assert stata.state.locals["bm_arr"] == ""
+
+
 @pytest.mark.parametrize("group", ["string", "labelled"])
 def test_fit_reproduces_the_reference(stata, ref, group, tmp_path):
     load(stata, ref, group)

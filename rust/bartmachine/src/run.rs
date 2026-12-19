@@ -203,6 +203,30 @@ impl Options {
         self.run().fit(data, response)
     }
 
+    /// `num_models` more models of the data with these options, with other trees: with the model of [`Options::fit`] first, they are R's
+    /// `bartMachineArr(model, R = num_models + 1)`, bit for bit, as their seeds follow from the seed of the options. See [`Options::fit_array`].
+    pub fn replicates<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
+        self.run().replicates(data, response, num_models)
+    }
+
+    /// R's `bartMachineArr(model, R = num_models)`: the model of [`Options::fit`] and `num_models - 1` [replicates](Options::replicates), whose
+    /// predictions [`average_prediction`](crate::average_prediction) averages as R's `predict()` does. R's default is 10 models.
+    ///
+    /// ```
+    /// use bartmachine::{average_prediction, Options, Table};
+    /// let x: Vec<f64> = (0..50).map(|i| f64::from(i) / 50.0).collect();
+    /// let table = Table::new().numbers("x", &x)?;
+    /// let options = Options::new().num_trees(10).num_samples(100).num_chains(1).num_threads(1).seed(1);
+    /// let arr = options.fit_array(&table, &x, 3)?;
+    /// assert!(arr[0].to_bytes()? == options.fit(&table, &x)?.to_bytes()?);
+    /// let y_hat = average_prediction(&arr.iter().collect::<Vec<_>>(), &table)?;
+    /// # assert_eq!(y_hat.len(), 50);
+    /// # Ok::<(), bartmachine::Error>(())
+    /// ```
+    pub fn fit_array<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
+        self.run().fit_array(data, response, num_models)
+    }
+
     /// Out-of-fold predictions of the models of a grid: a row per row of the data and a column for each of [`Grid::points`]
     pub fn cross_validate<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, grid: &Grid, folds: &Folds) -> Result<Matrix<f64>> {
         self.run().cross_validate(data, response, grid, folds)
@@ -244,6 +268,34 @@ impl Run<'_> {
             ffi::bart_fit(table.as_ptr(), response.y.as_ptr(), &o.options, o.num_threads, progress, user, &mut model)
         })?;
         Model::from_raw(model, response.classes, self.options.num_threads)
+    }
+
+    pub fn replicates<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
+        let response = checked(data, response)?;
+        if num_models == 0 {
+            return invalid("there must be at least one replicate");
+        }
+        let table = RawTable::new(data)?;
+        let o = RawOptions::new(self.options, data, response.classes.is_some())?;
+        let count = int("num_models", num_models)?;
+        let mut out = vec![std::ptr::null_mut(); num_models];
+        // the engine gives all the models or none
+        with_progress(&mut self.progress, |progress, user| unsafe {
+            ffi::bart_replicates(table.as_ptr(), response.y.as_ptr(), &o.options, count, o.num_threads, progress, user, out.as_mut_ptr())
+        })?;
+        out.into_iter().map(|pointer| Model::from_raw(pointer, response.classes.clone(), self.options.num_threads)).collect()
+    }
+
+    pub fn fit_array<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
+        let response = checked(data, response)?;
+        if num_models == 0 {
+            return invalid("there must be at least one model");
+        }
+        let mut models = vec![self.fit(data, response.clone())?];
+        if num_models > 1 {
+            models.extend(self.replicates(data, response, num_models - 1)?);
+        }
+        Ok(models)
     }
 
     pub fn cross_validate<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, grid: &Grid, folds: &Folds) -> Result<Matrix<f64>> {
@@ -390,7 +442,8 @@ pub struct ReplicateInclusion {
 impl ReplicateInclusion {
     /// The mean share of every feature
     pub fn mean(&self) -> Vec<f64> {
-        (0..self.shares.num_columns()).map(|j| self.shares.column(j).iter().sum::<f64>() / self.shares.num_rows() as f64).collect()
+        // as R's investigate_var_importance(): the column means of the engine's reduction
+        crate::reduce(&self.shares, crate::Over::Columns, true, false).unwrap_or_else(|_| vec![f64::NAN; self.shares.num_columns()])
     }
     /// The standard deviation of the shares of every feature; NaN with one model
     pub fn sd(&self) -> Vec<f64> {

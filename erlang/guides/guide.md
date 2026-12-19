@@ -51,14 +51,14 @@ Options = #{num_chains => 4, seed => 1, num_threads => 1},
 %% #{num_trees => 50, num_samples => 1000, classification => false,
 %%   features => [<<"x1">>, <<"x2">>, <<"x3">>, <<"x4">>, <<"region_east">>, <<"region_north">>, <<"region_south">>], ...}
 
-{ok, Fitted} = bartmachine:predict(Model, X).                  % the RMSE against Y is 0.161
+{ok, Fitted} = bartmachine:predict(Model, X).                  % bartmachine:regression_errors(Y, Fitted): rmse 0.161, as R computes it
 
 New = [{x1, [0.5, 0.9]}, {x2, [0.5, 0.9]}, {x3, [0.5, 0.1]}, {x4, [0.5, 0.5]}, {region, [<<"south">>, <<"east">>]}],
 {ok, Mean} = bartmachine:predict(Model, New).                  % [4.51, 11.25]
 {ok, Credible} = bartmachine:credible_intervals(Model, New).   % [{3.96, 5.10}, ...]: where the mean is, with 95% probability
 {ok, Future} = bartmachine:prediction_intervals(Model, New).   % [{3.66, 5.38}, ...]: where a new response will be
 {ok, [Row1, Row2]} = bartmachine:posterior(Model, New).        % 1000 draws for each row; in none of them is row 1 above row 2
-{ok, SigSqs} = bartmachine:sigsqs(Model).                      % math:sqrt of their mean: 0.32; the noise has 0.3
+{ok, SigSqs} = bartmachine:sigsqs(Model).                      % math:sqrt(bartmachine:mean(SigSqs)): 0.32; the noise has 0.3
 ```
 
 The model is for regression because `Y` is numbers. New data are matched to the training data by the names of the columns, in any order. The
@@ -92,9 +92,11 @@ their texts are sorted (`<<"yes">>`, `true`), here of the one asked for with `ta
 Labels = [case V > 6 of true -> <<"high">>; false -> <<"low">> end || V <- Y],
 {ok, Classifier} = bartmachine:fit(X, Labels, Options#{target => <<"high">>}),
 bartmachine:classes(Classifier).                 % {<<"low">>, <<"high">>}
-bartmachine:predict(Classifier, New).            % {ok, [0.068, 0.990]}
+bartmachine:predict(Classifier, New).            % {ok, [0.038, 0.996]}
 bartmachine:predict_classes(Classifier, New).    % {ok, [<<"low">>, <<"high">>]}
-bartmachine:predict_classes(Classifier, X).      % 197 of the 200 are the labels
+{ok, InSample} = bartmachine:predict(Classifier, X),
+bartmachine:classification_errors([case L of <<"high">> -> 1.0; _ -> 0.0 end || L <- Labels], InSample, 0.5).
+%% counts [[A, B], [C, D]] with A + D = 198 of the 200 right, as R's summary computes them
 ```
 
 ## Missing values

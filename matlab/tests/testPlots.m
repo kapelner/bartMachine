@@ -1,6 +1,6 @@
 function tests = testPlots()
 %TESTPLOTS The results behind the plots, and every plot drawn once
-tests = {@resultsBehindThePlots, @selectionCutoffs, @plotsOfAModel, @plotsOfResults, @whatCannotBePlotted};
+tests = {@engineReduce, @resultsBehindThePlots, @selectionCutoffs, @plotsOfAModel, @plotsOfResults, @whatCannotBePlotted};
 end
 
 function [model, classifier] = fitted()
@@ -16,6 +16,23 @@ end
 function options = fewTrees()
 [~, ~, options] = small();
 options = options(3:end);  % without NumTrees
+end
+
+function engineReduce()
+% the engine's sums and means, with which the toolbox averages what R averages, so that the bits are R's
+reduce = @bartmachine.internal.reduce;
+x = [1 NaN; NaN NaN; 2 NaN];  % the second column all NaN
+means = reduce(x, 1, true, true);
+assert(isequal(size(means), [1 2]) && means(1) == 1.5 && isnan(means(2)));
+allNan = reduce(x, 1, true);
+assert(isnan(allNan(1)));
+assert(isequal(reduce(x, 2, false, true), [1; 0; 2]));
+assert(isequal(reduce([0.1 0.2 0.3; 1 2 3], 2, false), [0.1 + 0.2 + 0.3; 6]));
+assert(reduce([1e16; 1; -1e16; 1], 1, false) == 1);  % plain doubles in index order
+[X, y, ~] = small();
+options = fewTrees();
+importance = bartmachine.varImportance(X, y, options{:}, 'NumReplicates', 3, 'NumTrees', 5);
+assert(isequal(importance.Mean, reduce(importance.Proportions, 1, true)));
 end
 
 function resultsBehindThePlots()

@@ -61,3 +61,45 @@ impl<T> From<Matrix<T>> for ndarray::Array2<T> {
         ndarray::Array2::from_shape_vec((m.num_rows, m.num_columns).f(), m.data).expect("the shape of a matrix")
     }
 }
+
+/// Sums or means of the rows or the columns of a matrix, as R's bartMachine computes them (the engine's reduction): plain sums in index order,
+/// a mean divided once by its count, so that they equal R's bit for bit. With `skip_nan`, NaN values are left out of the sum and the count; a
+/// row or column without any number then gives NaN.
+///
+/// ```
+/// use bartmachine::{reduce, Matrix, Over};
+/// let x = Matrix::from_columns(2, 2, vec![1.0, f64::NAN, 3.0, 5.0]);
+/// assert_eq!(reduce(&x, Over::Columns, true, true)?, [1.0, 4.0]);
+/// assert_eq!(reduce(&x, Over::Rows, false, false)?[0], 4.0);
+/// # Ok::<(), bartmachine::Error>(())
+/// ```
+pub fn reduce(x: &Matrix<f64>, over: Over, mean: bool, skip_nan: bool) -> crate::Result<Vec<f64>> {
+    reduce_slice(x.as_slice(), x.num_rows(), x.num_columns(), over, mean, skip_nan)
+}
+
+/// The mean of numbers, as R's bartMachine computes it: [`reduce`] of a vector
+pub fn mean(values: &[f64]) -> f64 {
+    reduce_slice(values, values.len(), 1, Over::Columns, true, false).map_or(f64::NAN, |m| m[0])
+}
+
+/// What [`reduce`] reduces
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Over {
+    /// a number per row
+    Rows,
+    /// a number per column
+    Columns,
+}
+
+pub(crate) fn reduce_slice(x: &[f64], n: usize, m: usize, over: Over, mean: bool, skip_nan: bool) -> crate::Result<Vec<f64>> {
+    use crate::engine::{check, int};
+    let (rows, columns) = (int("the number of rows", n)?, int("the number of columns", m)?);
+    if Some(x.len()) != n.checked_mul(m) {
+        return Err(crate::Error::Invalid("the matrix must have rows x columns numbers".into()));
+    }
+    let mut out = vec![0.0; if over == Over::Rows { n } else { m }];
+    check(unsafe {
+        bartmachine_sys::bart_reduce(x.as_ptr(), rows, columns, i32::from(over == Over::Rows), i32::from(mean), i32::from(skip_nan), out.as_mut_ptr())
+    })?;
+    Ok(out)
+}

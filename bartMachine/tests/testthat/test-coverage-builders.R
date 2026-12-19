@@ -229,7 +229,7 @@ test_that("build_bart_machine_cv validates its inputs", {
     call_cv(X = d$X, y = d$y, num_trees_cvs = 5, k_cvs = 2, folds_vec = c(1, 2, rep(1:2, 19))),
     "folds_vec must be"
   )
-  expect_error(call_cv(X = d$X, y = as.character(d$y), num_trees_cvs = 5, k_cvs = 2), "numeric response or a factor with two levels")
+  expect_error(call_cv(X = d$X, y = as.character(d$y), num_trees_cvs = 5, k_cvs = 2), "needs a numeric response or a factor")
   expect_error(
     call_cv(X = dc$X, y = dc$y, num_trees_cvs = 5, k_cvs = 2, nu_q_cvs = list(c(3, 0.9))),
     "must be set to NULL"

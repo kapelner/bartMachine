@@ -1,0 +1,87 @@
+# Makes the release of the Go module github.com/kapelner/bartMachine/go (foreign_language_release.md, "Releasing the Go module").
+#
+# `go get` runs no script and cgo compiles only the files in the package's folder, so the released commit must hold the engine's sources that
+# go/vendor_engine.py makes and ordinary branches ignore. From the commit of the tag go-vX.Y.Z (or, by hand, of the branch chosen with a
+# version), this workflow makes the branch go-release-vX.Y.Z (never merged back) with one commit on top that adds those sources, tests it, and
+# tags that commit go/vX.Y.Z (a module in a subfolder needs the folder as the tag's prefix). Then it asks the Go module proxy for the version,
+# which also makes pkg.go.dev list it. A tag is for ever (the proxy and the checksum database keep what they saw first): the workflow refuses
+# to run if the tag or the branch exists already.
+name: release-go
+
+on:
+  push:
+    tags: ['go-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: the version, X.Y.Z (without v); the release is made from the branch or tag chosen above
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-go
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # pushes the branch and the tag
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: the version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then v=$INPUT_VERSION; else v=${GITHUB_REF_NAME#go-v}; fi
+          echo "$v" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "::error::$v is not a version X.Y.Z"; exit 1; }
+          if [ "${v%%.*}" -ge 2 ]; then echo "::error::v2 and later need the module path suffix /v2 (go.mod), and tags go/v2.x.y"; exit 1; fi
+          if git ls-remote --exit-code origin "refs/tags/go/v$v" >/dev/null; then echo "::error::the tag go/v$v exists already: a Go tag is never moved"; exit 1; fi
+          if git ls-remote --exit-code origin "refs/heads/go-release-v$v" >/dev/null; then echo "::error::the branch go-release-v$v exists already"; exit 1; fi
+          grep -qF "$v" go/CHANGELOG.md || { echo "::error::go/CHANGELOG.md does not mention $v"; exit 1; }
+          echo "V=$v" >> "$GITHUB_ENV"
+      # go/vendor_engine.py runs bindings/vendor.py, which copies the headers of Eigen, Boost and xoshiro.h from these R packages
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - run: install.packages(c("RcppEigen", "BH", "dqrng"))
+        shell: Rscript {0}
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: the release branch, with the engine's sources
+        run: |
+          git switch -c "go-release-v$V"
+          python3 go/vendor_engine.py
+          # -f: they are git-ignored; nothing may be left out (the repository's .gitignore has patterns such as log* and *.o)
+          git add -f go/internal/engine go/zengine.go go/zengine_*.cpp
+          staged=$(git ls-files go/internal/engine | wc -l); there=$(find go/internal/engine -type f | wc -l)
+          echo "go/internal/engine: $staged of $there files staged"
+          test "$staged" = "$there"
+          git status --short | grep -v '^A ' && { echo "::error::vendor_engine.py changed tracked files"; exit 1; } || true
+      - name: go vet and go test (the reference tests run here, inside the repository)
+        working-directory: go
+        run: |
+          go vet .
+          go test .
+      - name: commit, tag go/v${{ env.V }}, push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "go: the engine's sources for go/v$V" -m "Made by .github/workflows/release-go.yml from $(git rev-parse --short HEAD~0) ($GITHUB_REF_NAME)."
+          git tag -a "go/v$V" -m "Go module github.com/kapelner/bartMachine/go v$V"
+          git push origin "go-release-v$V" "refs/tags/go/v$V"
+      - name: the Go module proxy knows it
+        working-directory: ${{ runner.temp }}
+        run: |
+          for _ in 1 2 3 4 5 6; do
+            if GOPROXY=https://proxy.golang.org GOFLAGS=-mod=mod go list -m "github.com/kapelner/bartMachine/go@v$V"; then exit 0; fi
+            sleep 30
+          done
+          echo "::warning::proxy.golang.org did not list v$V yet; run: GOPROXY=https://proxy.golang.org go list -m github.com/kapelner/bartMachine/go@v$V"

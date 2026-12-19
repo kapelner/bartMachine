@@ -164,3 +164,18 @@ TEST_CASE("descriptions of nodes and projection weights") {
   }
   CHECK(row == Catch::Approx(1));
 }
+
+TEST_CASE("reduce_matrix: plain double sums and means of rows or columns in index order, NaN left out on request") {
+  // 3 x 2, column-major
+  const std::vector<double> x = {1, 2, 3, 10, std::numeric_limits<double>::quiet_NaN(), 30};
+  CHECK(bart::reduce_matrix(x.data(), 3, 2, false, false, true) == std::vector<double>{6, 40});
+  CHECK(bart::reduce_matrix(x.data(), 3, 2, false, true, true) == std::vector<double>{2, 20});
+  const std::vector<double> rows = bart::reduce_matrix(x.data(), 3, 2, true, true, true);
+  CHECK(rows == std::vector<double>{5.5, 2, 16.5});
+  CHECK(std::isnan(bart::reduce_matrix(x.data(), 3, 2, false, true, false)[1]));
+  const std::vector<double> nan_only = {std::numeric_limits<double>::quiet_NaN()};
+  CHECK(std::isnan(bart::reduce_matrix(nan_only.data(), 1, 1, false, true, true)[0]));
+  // the order is fixed: ((1 + 1e-16) + 1e-16) - 1 in doubles is 0, not the 2e-16 of a wider sum
+  const std::vector<double> v = {1, 1e-16, 1e-16, -1};
+  CHECK(bart::reduce_matrix(v.data(), 4, 1, false, false, false)[0] == ((1.0 + 1e-16) + 1e-16) - 1.0);
+}

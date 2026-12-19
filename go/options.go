@@ -74,6 +74,9 @@ type Options struct {
 	InteractionConstraints [][]string
 	// NumThreads is the number of threads; at first GOMAXPROCS.
 	NumThreads int
+	// KeepLeafYAvg: the kept trees also hold the average response of the training rows in every leaf (R's keep_leaf_y_avg); it changes no draw,
+	// and the model file never holds them.
+	KeepLeafYAvg bool
 	// Progress, if not nil, is called now and then with the share of the work that is done. An error stops the call, which returns that error.
 	// It runs on the goroutine of the call, and must not end it with runtime.Goexit, as testing.T.FailNow does.
 	Progress func(share float64) error
@@ -97,7 +100,7 @@ func DefaultOptions() *Options {
 		NumWarmStart: int(c.num_warm_start), FactorOrders: int(c.factor_orders),
 		UseMissingData: c.use_missing_data != 0, MissingIndicators: c.missing_indicators != 0,
 		SSqY: VarianceEstimate(c.s_sq_y), SigSqEst: float64(c.sig_sq_est),
-		NumThreads: runtime.GOMAXPROCS(0),
+		NumThreads: runtime.GOMAXPROCS(0), KeepLeafYAvg: c.keep_leaf_y_avg != 0,
 	}
 	for i, p := range c.mh_prob_steps {
 		o.MHProbSteps[i] = float64(p)
@@ -151,6 +154,7 @@ func (s *session) optionsAdding(o *Options, t *Table, classification bool, added
 		c.sample_k = flag(*o.SampleK)
 	}
 	c.use_missing_data, c.missing_indicators = flag(o.UseMissingData), flag(o.MissingIndicators)
+	c.keep_leaf_y_avg = flag(o.KeepLeafYAvg)
 	if !math.IsNaN(o.SigSqEst) {
 		c.sig_sq_est = C.double(o.SigSqEst)
 	}

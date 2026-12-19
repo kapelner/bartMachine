@@ -217,4 +217,47 @@ class TestModel < Minitest::Test
     expected = MODEL.predict(X)
     assert_equal [expected] * 8, Array.new(8) { Thread.new { MODEL.predict(X, num_threads: 1) } }.map(&:value)
   end
+
+  # regression_errors and classification_errors: R's names, and the numbers of the engine's errors (R's bart_errors_cpp) with ==
+  def test_errors_are_the_engines
+    core = BartMachine.const_get(:Core)
+    y = [1.0, 2.0, 3.0, 5.0]
+    prediction = [1.0, 2.5, 4.0, 4.0]
+    errors = BartMachine.regression_errors(y, prediction)
+    assert_equal %w[L1_err L2_err rmse PseudoRsq], errors.keys
+    assert_equal core.regression_errors(y.pack("d*"), prediction.pack("d*")).unpack("d*"), errors.values
+    assert_equal [2.5, 2.25], errors.values_at("L1_err", "L2_err")
+    assert_in_delta 1 - (2.25 / 8.75), errors["PseudoRsq"], 1e-15
+    prob = [0.9, 0.2, 0.4, 0.6, 0.7]
+    errors = BartMachine.classification_errors([true, false, true, false, true], prob)
+    counts, values = core.classification_errors([1.0, 0.0, 1.0, 0.0, 1.0].pack("d*"), prob.pack("d*"), 0.5)
+    assert_equal [[2, 1], [1, 1]], errors["counts"] # actual by predicted, the class of the probabilities first
+    assert_equal counts.unpack("l*").each_slice(2).to_a, errors["counts"]
+    assert_equal values.unpack("d*"), errors.values_at("misclassification_error", "brier_score", "log_loss")
+    assert_equal 0.4, errors["misclassification_error"]
+    assert_equal [[2, 1], [0, 2]], BartMachine.classification_errors([1, 0, 1, 0, 1], prob, prob_rule: 0.65)["counts"]
+    assert_raises(ArgumentError) { BartMachine.regression_errors(y, prediction.first(3)) }
+    assert_raises(ArgumentError) { BartMachine.classification_errors([2, 0], [0.1, 0.2]) }
+    cv = BartMachine.cross_validate(X, Y, num_folds: 3, **SMALL)
+    oof = cv.predictions.map(&:first)
+    assert_equal core.regression_errors(Y.pack("d*"), oof.pack("d*")).unpack("d*"), BartMachine.regression_errors(Y, oof).values
+  end
+
+  # average_prediction: R's predict() of a bartMachineArr, by the engine
+  def test_average_prediction_is_the_engines
+    core = BartMachine.const_get(:Core)
+    second = BartMachine.fit(X, Y, **SMALL.merge(seed: 99))
+    assert_equal MODEL.predict(X), BartMachine.average_prediction([MODEL, MODEL], X)
+    assert_equal MODEL.predict(X), BartMachine.average_prediction([MODEL], X)
+    both = BartMachine.average_prediction([MODEL, second], X, num_threads: 1)
+    data, rows = MODEL.send(:table, X)
+    assert_equal core.average_prediction([MODEL.core, second.core], data, rows, 2).unpack("d*"), both
+    refute_equal MODEL.predict(X), both
+    MODEL.predict(X).zip(second.predict(X), both).each { |a, b, m| assert_in_delta((a + b) / 2, m, 1e-12) }
+    other = BartMachine.fit(X.map { |row| row.first(2) }, Y, **SMALL)
+    assert_raises(ArgumentError) { BartMachine.average_prediction([MODEL, other], X) }
+    classifier = BartMachine.fit(X, Y.map { |v| v > 2 }, **SMALL)
+    assert_raises(ArgumentError) { BartMachine.average_prediction([MODEL, classifier], X) }
+    assert_raises(ArgumentError) { BartMachine.average_prediction([], X) }
+  end
 end

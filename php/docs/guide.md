@@ -34,7 +34,7 @@ echo 'engine ', Bart::engineVersion(), "\n";
 ```
 
 ```text
-engine 2.2.0
+engine 2.3.0
 ```
 
 ## A regression
@@ -79,8 +79,7 @@ printf("%s model, %d trees, %d draws, %d features\n", $model->isClassification ?
     $model->numDraws, count($model->featureNames));
 
 $predicted = $model->predict($xNew);
-$squares = array_sum(array_map(static fn (float $a, float $b): float => ($a - $b) ** 2, $predicted, $yNew));
-printf("RMSE on the held-out rows: %.3f\n", sqrt($squares / 100));
+printf("RMSE on the held-out rows: %.3f\n", Bart::regressionErrors($yNew, $predicted)->rmse);
 ```
 
 ```text
@@ -114,7 +113,7 @@ All draws are there too, as a `Matrix` with a row per row of the data and a colu
 $draws = $model->posterior($xNew);
 printf("%d x %d, the first draws of the first row: %s\n", $draws->rows, $draws->columns,
     implode(', ', array_map(static fn (float $v): string => sprintf('%.3f', $v), array_slice($draws->row(0), 0, 3))));
-printf("posterior mean of sigma: %.3f (the data were made with 1)\n", array_sum(array_map(sqrt(...), $model->sigsqs())) / $model->numDraws);
+printf("posterior mean of sigma: %.3f (the data were made with 1)\n", Bart::mean(array_map(sqrt(...), $model->sigsqs())));
 ```
 
 ```text
@@ -166,18 +165,15 @@ the one that `Response::classes($values, $positive)` names.
 $labels = array_map(static fn (float $v): string => $v > 14 ? 'high' : 'low', $yTrain);
 $classifier = Model::fit($x, Response::classes($labels, 'high'), $options);
 $probability = $classifier->predict($xNew);
-$predictedClass = $classifier->classify($xNew);
-$right = 0;
-foreach ($yNew as $i => $value) {
-    $right += $predictedClass[$i] === ($value > 14 ? 'high' : 'low') ? 1 : 0;
-}
+$counts = Bart::classificationErrors(array_map(static fn (float $v): float => $v > 14 ? 1.0 : 0.0, $yNew), $probability)->counts; // 0 = 'high'
+$right = $counts[0][0] + $counts[1][1];
 echo 'the other class and the predicted one: ', implode(', ', $classifier->classLabels), "\n";
 printf("P(high) of the first held-out row: %.3f; %d of 100 held-out rows are classified rightly\n", $probability[0], $right);
 ```
 
 ```text
 the other class and the predicted one: low, high
-P(high) of the first held-out row: 0.985; 89 of 100 held-out rows are classified rightly
+P(high) of the first held-out row: 0.990; 91 of 100 held-out rows are classified rightly
 ```
 
 ## Missing values
@@ -408,10 +404,10 @@ printf("CATE at w1 = 0.1 and 0.9: %.3f %.3f\n", $cate[0], $cate[1]);
 
 ```text
 causal, forests outcome, propensity
-ATE 1.494 [1.425, 1.567]
-ATT 1.546 [1.474, 1.622]
-ATC 1.443 [1.368, 1.523]
-CATE at w1 = 0.1 and 0.9: 1.008 1.840
+ATE 1.508 [1.445, 1.576]
+ATT 1.554 [1.486, 1.622]
+ATC 1.462 [1.390, 1.536]
+CATE at w1 = 0.1 and 0.9: 1.020 1.859
 ```
 
 A survival model on a grid of 10 times; `eventCurves()` gives the curves, the restricted mean survival time and the median survival time
@@ -437,8 +433,8 @@ printf("hazard ratio of w1 = 0.9 to 0.1, over all times: %.3f\n", end($ratio));
 
 ```text
 24 results, such as times, survival_mean, survival_lower, survival_upper
-S(t) at the last of 10 times: 0.064 and 0.021; RMST 1.710 and 0.972
-hazard ratio of w1 = 0.9 to 0.1, over all times: 1.423
+S(t) at the last of 10 times: 0.053 and 0.018; RMST 1.677 and 1.008
+hazard ratio of w1 = 0.9 to 0.1, over all times: 1.369
 ```
 
 `fitRecurrent()` takes the event times of every subject as an array of arrays, `fitCompetingRisks()` event codes 1, 2, ... (0 for
@@ -455,7 +451,7 @@ printf("CATE at w1 = 0.9 again: %.3f\n", $loaded->causalEffects($two, numThreads
 
 ```text
 Kapelner\BartMachine\WrapperModel: causal, fit results after loading: 0
-CATE at w1 = 0.9 again: 1.840
+CATE at w1 = 0.9 again: 1.859
 ```
 
 ## Three or more classes

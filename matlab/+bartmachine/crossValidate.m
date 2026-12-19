@@ -4,7 +4,8 @@ function result = crossValidate(X, y, grid, varargin)
 %   Nu, Alpha and NumTrees, on all folds but one, and predicts the rows of that fold. result.Points is a struct array with the combinations, and
 %   result.Predictions is rows x points, for a comparison by any loss:
 %       cv = bartmachine.crossValidate(X, y, struct('K', [1 2 3 5]), 'Seed', 1);
-%       rmse = sqrt(mean((cv.Predictions - y) .^ 2, 1));
+%       for j = 1:numel(cv.Points), e(j) = bartmachine.regressionErrors(y, cv.Predictions(:, j)); end
+%       rmse = [e.rmse];   % R's errors, by the engine
 %
 %   A struct array of more than one element is a list of points instead, each with the same fields, e.g. to pair Nu and Q as R's nu_q_cvs:
 %       grid = struct('Nu', {3, 3, 10}, 'Q', {0.9, 0.99, 0.75});

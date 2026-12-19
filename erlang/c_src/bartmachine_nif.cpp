@@ -228,6 +228,9 @@ struct Options {
 #undef INT
 #undef NUMBER
 #undef FLAG
+    if (!(get("keep_leaf_y_avg") && get_flag(env, value, &o.keep_leaf_y_avg))) {
+      return false;
+    }
     // undefined: the engine's default, which depends on the kind of model
     if (!get("sample_k") || !(is_atom(env, value, "undefined") || get_flag(env, value, &o.sample_k))) {
       return false;
@@ -466,6 +469,7 @@ ERL_NIF_TERM nif_default_options(ErlNifEnv* env, int, const ERL_NIF_TERM[]) {
   put("num_cuts", enif_make_int(env, o.num_cuts));
   put("dispersed_starts", flag(o.dispersed_starts));
   put("change_any_node", flag(o.change_any_node));
+  put("keep_leaf_y_avg", flag(o.keep_leaf_y_avg));
   put("sample_k", o.sample_k < 0 ? atom(env, "undefined") : flag(o.sample_k));
   put("sparse", flag(o.sparse));
   put("num_warm_start", enif_make_int(env, o.num_warm_start));
@@ -528,6 +532,55 @@ ERL_NIF_TERM nif_fit(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       return bart_fit(table.table, y.data, &options.o, options.num_threads, progress.function(), &progress, &model);
     });
     return status == BART_OK ? new_model(env, model) : error_of(env, status, message);
+  });
+}
+
+// replicates(Columns, NumRows, Y, Options, NumModels, Progress, CallerFlag, UserFlag) -> {ok, [Ref]}: the models of R's bartMachineArr after
+// the first
+ERL_NIF_TERM nif_replicates(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    Table table;
+    Array<double> y;
+    Options options;
+    Progress progress;
+    Flags flags;
+    int32_t count = 0;
+    if (!table.read(env, argv[0], argv[1]) || !y.read(env, argv[2]) || !get_int(env, argv[4], &count) || !progress.read(env, argv[5]) ||
+        !flags.read(env, argv[6], argv[7])) {
+      return enif_make_badarg(env);
+    }
+    if (!table.problem.empty()) {
+      return invalid(env, table.problem);
+    }
+    if (count < 1 || count > 1000000) {
+      return invalid(env, "there must be at least one replicate");
+    }
+    if (y.size != static_cast<std::size_t>(table.num_rows) || !options.read(env, argv[3], table.num_columns)) {
+      return enif_make_badarg(env);
+    }
+    std::vector<bart_model*> models(static_cast<std::size_t>(count), nullptr);
+    std::string message;
+    const bart_status status = on_thread(env, flags, &message, [&] {
+      return bart_replicates(table.table, y.data, &options.o, count, options.num_threads, progress.function(), &progress, models.data());
+    });
+    if (status != BART_OK) {
+      return error_of(env, status, message);  // the engine gives all the models or none
+    }
+    // a model whose resource is made belongs to the garbage collector; the others are freed here if memory runs out
+    std::vector<ERL_NIF_TERM> terms;
+    for (std::size_t i = 0; i < models.size(); i++) {
+      Model* resource = static_cast<Model*>(enif_alloc_resource(MODEL, sizeof(Model)));
+      if (resource == nullptr) {
+        for (std::size_t j = i; j < models.size(); j++) {
+          bart_free(models[j]);
+        }
+        return error_of(env, BART_FAILED, "out of memory");
+      }
+      resource->model = models[i];
+      terms.push_back(enif_make_resource(env, resource));
+      enif_release_resource(resource);
+    }
+    return ok(env, enif_make_list_from_array(env, terms.data(), static_cast<unsigned>(terms.size())));
   });
 }
 
@@ -676,6 +729,39 @@ ERL_NIF_TERM nif_predict(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     } else {
       return enif_make_badarg(env);
     }
+    return status == BART_OK ? ok(env, binary_of(env, out)) : error_of(env, status, message);
+  });
+}
+
+// average_prediction(Models, Columns, NumRows, NumThreads, CallerFlag, UserFlag) -> {ok, Binary}: R's average of a bartMachineArr
+ERL_NIF_TERM nif_average_prediction(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    unsigned count = 0;
+    Table table;
+    Flags flags;
+    int32_t threads;
+    if (!enif_get_list_length(env, argv[0], &count) || count > 1000000 || !table.read(env, argv[1], argv[2]) || !get_int(env, argv[3], &threads) ||
+        !flags.read(env, argv[4], argv[5])) {
+      return enif_make_badarg(env);
+    }
+    // the terms of argv keep the models alive until the NIF returns
+    std::vector<const bart_model*> models;
+    ERL_NIF_TERM list = argv[0], head;
+    while (enif_get_list_cell(env, list, &head, &list)) {
+      const bart_model* m = model_of(env, head);
+      if (m == nullptr) {
+        return enif_make_badarg(env);
+      }
+      models.push_back(m);
+    }
+    if (!table.problem.empty()) {
+      return invalid(env, table.problem);
+    }
+    std::vector<double> out(table.num_rows);
+    std::string message;
+    const bart_status status = on_thread(env, flags, &message, [&] {
+      return bart_average_prediction(models.data(), static_cast<int32_t>(models.size()), table.table, threads, out.data());
+    });
     return status == BART_OK ? ok(env, binary_of(env, out)) : error_of(env, status, message);
   });
 }
@@ -1613,6 +1699,59 @@ ERL_NIF_TERM nif_multiclass_errors(ErlNifEnv* env, int, const ERL_NIF_TERM argv[
   });
 }
 
+// reduce(Binary of n x m doubles, column-major, N, M, OfRows, Mean, SkipNaN): bart_reduce()
+ERL_NIF_TERM nif_reduce(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    Array<double> x;
+    int32_t n, m, of_rows, mean, skip_nan;
+    if (!x.read(env, argv[0]) || !get_int(env, argv[1], &n) || !get_int(env, argv[2], &m) || !get_flag(env, argv[3], &of_rows) ||
+        !get_flag(env, argv[4], &mean) || !get_flag(env, argv[5], &skip_nan) || n < 0 || m < 0 ||
+        x.size != static_cast<std::size_t>(n) * static_cast<std::size_t>(m)) {
+      return enif_make_badarg(env);
+    }
+    std::vector<double> out(of_rows != 0 ? n : m);
+    const bart_status status = bart_reduce(x.or_null(), n, m, of_rows, mean, skip_nan, out.data());
+    return status == BART_OK ? ok(env, binary_of(env, out)) : error_of(env, status, bart_last_error());
+  });
+}
+
+// errors(Y, Prediction, Rule): Rule undefined for bart_regression_errors -> {ok, {L1, L2, Rmse, PseudoRsq}}; a number for
+// bart_classification_errors -> {ok, {[A, B, C, D], Misclassified, Brier, LogLoss}}
+ERL_NIF_TERM nif_errors(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    Array<double> y, p;
+    if (!y.read(env, argv[0]) || !p.read(env, argv[1]) || y.size != p.size || y.size > 2147483647u) {
+      return enif_make_badarg(env);
+    }
+    const int32_t n = static_cast<int32_t>(y.size);
+    double rule;
+    if (is_atom(env, argv[2], "undefined")) {
+      double out[4];
+      const bart_status status = bart_regression_errors(y.or_null(), p.or_null(), n, out);
+      if (status != BART_OK) {
+        return error_of(env, status, bart_last_error());
+      }
+      return ok(env, enif_make_tuple4(env, enif_make_double(env, out[0]), enif_make_double(env, out[1]), enif_make_double(env, out[2]),
+                                      enif_make_double(env, out[3])));
+    }
+    if (!get_number(env, argv[2], &rule)) {
+      return enif_make_badarg(env);
+    }
+    int32_t counts[4];
+    double out[3];
+    const bart_status status = bart_classification_errors(y.or_null(), p.or_null(), n, rule, counts, out);
+    if (status != BART_OK) {
+      return error_of(env, status, bart_last_error());
+    }
+    ERL_NIF_TERM c[4];
+    for (int i = 0; i < 4; i++) {
+      c[i] = enif_make_int(env, counts[i]);
+    }
+    return ok(env, enif_make_tuple4(env, enif_make_list_from_array(env, c, 4), enif_make_double(env, out[0]), enif_make_double(env, out[1]),
+                                    enif_make_double(env, out[2])));
+  });
+}
+
 int load(ErlNifEnv* env, void**, ERL_NIF_TERM) {
   const ErlNifResourceFlags flags = static_cast<ErlNifResourceFlags>(ERL_NIF_RT_CREATE | ERL_NIF_RT_TAKEOVER);
   ErlNifResourceTypeInit stop = {nullptr, nullptr, owner_down, 3, nullptr};
@@ -1637,6 +1776,8 @@ ErlNifFunc functions[] = {
     {"info", 1, nif_info, 0},
     {"data", 2, nif_data, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"predict", 7, nif_predict, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"average_prediction", 6, nif_average_prediction, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"replicates", 8, nif_replicates, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"study", 8, nif_study, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"plot", 1, nif_plot, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"figure", 5, nif_figure, ERL_NIF_DIRTY_JOB_CPU_BOUND},
@@ -1656,6 +1797,8 @@ ErlNifFunc functions[] = {
     {"multiclass_info", 1, nif_multiclass_info, 0},
     {"multiclass_call", 5, nif_multiclass_call, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"multiclass_errors", 3, nif_multiclass_errors, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"reduce", 6, nif_reduce, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"errors", 3, nif_errors, ERL_NIF_DIRTY_JOB_CPU_BOUND},
 };
 
 }  // namespace

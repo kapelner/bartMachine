@@ -1,0 +1,827 @@
+# Tests the packages of the other languages (python/, javascript/, matlab/, julia/, java/, ruby/, csharp/, rust/, go/, php/, stata/, erlang/,
+# swift/ and the C interface bindings/c) on Linux, macOS and Windows, each built against the engine of the commit, and compares every one with
+# the reference models of bindings/reference: all 60 predictions of the regression model must equal predictions.csv in the last bit.
+#
+#   changes     which languages a push or pull request touched (its folder, bindings/, the engine); workflow_dispatch runs all of them
+#   engine      first `sha256sum -c` of the reference models, then the headers that bindings/vendor.py needs (Eigen, Boost.Random,
+#               xoshiro.h), taken from the R packages RcppEigen, BH and dqrng once, here, so that no other job needs R. Each job then runs
+#               `python bindings/vendor.py <package>/engine` itself with BART_INCLUDE_DIRS set to them (this job checks that this gives the
+#               same copy of the engine as R's headers do).
+#   <language>  build, compare with the reference models (scripts/install_all_language_packages_checks/, or the language's own reference
+#               test where there is no such program), then the language's tests. A runner without the language's toolchain says so in a
+#               notice: Octave runs on Linux only (MATLAB covers macOS and Windows), Swift and Erlang have no Windows job, Stata cannot run on
+#               CI at all.
+#   packaging   `cargo publish --workspace --dry-run` (both crates) and `rebar3 hex build`: what users compile from crates.io and Hex.
+#   reference   the result of the comparison with the reference models, for every language and runner; fails if any failed.
+#
+# MATLAB needs no licence on a public repository (matlab-actions/setup-matlab); on a private one its jobs fail at setup.
+name: languages
+
+on:
+  push:
+    branches: ['**']
+    paths: &paths
+      - 'python/**'
+      - 'javascript/**'
+      - 'matlab/**'
+      - 'julia/**'
+      - 'java/**'
+      - 'ruby/**'
+      - 'csharp/**'
+      - 'rust/**'
+      - 'go/**'
+      - 'php/**'
+      - 'stata/**'
+      - 'erlang/**'
+      - 'swift/**'
+      - 'bindings/**'
+      - 'bartMachine/src/**'
+      - 'bartMachine/DESCRIPTION'
+      - 'cpp_tests/**'
+      - 'scripts/install_all_language_packages_checks/**'
+      - '.github/workflows/languages.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read   # dorny/paths-filter reads the files of a pull request
+
+concurrency:
+  group: languages-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  REF: bindings/reference/regression
+  CHECKS: scripts/install_all_language_packages_checks
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      any: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.changes != '[]' }}
+      python: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.python == 'true' }}
+      javascript: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.javascript == 'true' }}
+      matlab: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.matlab == 'true' }}
+      julia: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.julia == 'true' }}
+      java: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.java == 'true' }}
+      ruby: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.ruby == 'true' }}
+      csharp: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.csharp == 'true' }}
+      rust: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.rust == 'true' }}
+      go: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.go == 'true' }}
+      php: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.php == 'true' }}
+      stata: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.stata == 'true' }}
+      erlang: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.erlang == 'true' }}
+      swift: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.swift == 'true' }}
+      c: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.c == 'true' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v3
+        id: filter
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          # every language also follows the engine, the interfaces in bindings/, the reference models and this file
+          filters: |
+            shared: &shared
+              - 'bindings/**'
+              - 'bartMachine/src/**'
+              - 'bartMachine/DESCRIPTION'
+              - 'scripts/install_all_language_packages_checks/**'
+              - '.github/workflows/languages.yml'
+            python: [*shared, 'python/**']
+            javascript: [*shared, 'javascript/**']
+            matlab: [*shared, 'matlab/**']
+            julia: [*shared, 'julia/**']
+            java: [*shared, 'java/**']
+            ruby: [*shared, 'ruby/**']
+            csharp: [*shared, 'csharp/**']
+            rust: [*shared, 'rust/**']
+            go: [*shared, 'go/**']
+            php: [*shared, 'php/**']
+            stata: [*shared, 'stata/**', 'python/**']
+            erlang: [*shared, 'erlang/**']
+            swift: [*shared, 'swift/**']
+            c: [*shared, 'cpp_tests/**']
+
+  engine:
+    needs: changes
+    if: needs.changes.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The reference models are those of SHA256SUMS
+        run: cd bindings/reference && sha256sum -c SHA256SUMS
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install RcppEigen, BH and dqrng
+        run: Rscript -e 'install.packages(c("RcppEigen", "BH", "dqrng"))'
+      - name: Copy the engine with R's headers
+        run: python3 bindings/vendor.py "$RUNNER_TEMP/engine"
+      - name: Split the headers the engine uses into the three directories of BART_INCLUDE_DIRS
+        run: |
+          h=$RUNNER_TEMP/headers
+          mkdir -p "$h/eigen" "$h/boost" "$h/dqrng"
+          cp -r "$RUNNER_TEMP/engine/include/Eigen" "$h/eigen/"
+          cp -r "$RUNNER_TEMP/engine/include/boost" "$h/boost/"
+          cp "$RUNNER_TEMP/engine/include/xoshiro.h" "$RUNNER_TEMP/engine/include/mystdint.h" "$h/dqrng/"
+      - name: The same engine from these headers alone
+        run: |
+          h=$RUNNER_TEMP/headers
+          BART_INCLUDE_DIRS="$h/eigen;$h/boost;$h/dqrng" python3 bindings/vendor.py "$RUNNER_TEMP/engine2"
+          diff -r "$RUNNER_TEMP/engine" "$RUNNER_TEMP/engine2"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+          retention-days: 3
+
+  python:
+    needs: [changes, engine]
+    if: needs.changes.outputs.python == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py python/engine
+      - name: Build and install
+        run: python -m pip install ./python pytest pandas scikit-learn matplotlib
+      - name: Compare with the reference models
+        working-directory: ${{ runner.temp }}
+        run: python "$GITHUB_WORKSPACE/$CHECKS/check.py" "$GITHUB_WORKSPACE/$REF"
+      - name: Tests
+        run: python -m pytest python/tests
+
+  javascript:
+    needs: [changes, engine]
+    if: needs.changes.outputs.javascript == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py javascript/engine
+      - name: Build the Node addon (npm install compiles it with node-gyp)
+        working-directory: javascript
+        run: npm install --no-audit --no-fund
+      # The WebAssembly build (npm run build:wasm, Emscripten) is made and tested by the workflow of the JavaScript release.
+      - name: Compare with the reference models
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir -p node_path && cp -r "$GITHUB_WORKSPACE/javascript" node_path/bartmachine
+          NODE_PATH=$PWD/node_path node "$GITHUB_WORKSPACE/$CHECKS/check.cjs" "$GITHUB_WORKSPACE/$REF"
+      - name: Tests
+        working-directory: javascript
+        run: node --test test/node.test.js
+      - name: Type declarations
+        if: runner.os == 'Linux'
+        working-directory: javascript
+        run: npm run test:types
+
+  matlab:
+    needs: [changes, engine]
+    if: needs.changes.outputs.matlab == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py matlab/engine
+      - uses: matlab-actions/setup-matlab@v2
+        with:
+          release: latest
+      - name: Build the MEX file
+        uses: matlab-actions/run-command@v2
+        with:
+          command: cd('matlab'); make
+      - name: Compare with the reference models
+        uses: matlab-actions/run-command@v2
+        env:
+          BARTMACHINE_REF: ${{ github.workspace }}/bindings/reference/regression
+        with:
+          command: addpath(fullfile(pwd, 'matlab')); run(fullfile(pwd, 'scripts', 'install_all_language_packages_checks', 'check_matlab.m'))
+      - name: Tests
+        uses: matlab-actions/run-command@v2
+        with:
+          command: cd(fullfile('matlab', 'tests')); runTests
+
+  octave:
+    needs: [changes, engine]
+    if: needs.changes.outputs.matlab == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Octave on Linux only
+        run: echo "::notice title=Octave::Octave is tested on Linux only; on macOS and Windows the job matlab builds and tests the same files with MATLAB."
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$RUNNER_TEMP/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python3 bindings/vendor.py matlab/engine
+      - name: Install Octave
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends octave liboctave-dev
+      - name: Build the MEX file
+        run: octave --no-gui --no-window-system --eval "cd('matlab'); make"
+      - name: Compare with the reference models
+        env:
+          BARTMACHINE_REF: ${{ github.workspace }}/bindings/reference/regression
+        run: octave --no-gui --no-window-system --path "$PWD/matlab" "$CHECKS/check_matlab.m"
+      - name: Tests
+        run: octave --no-gui --no-window-system --eval "cd(fullfile('matlab', 'tests')); runTests"
+
+  julia:
+    needs: [changes, engine]
+    if: needs.changes.outputs.julia == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: python3 on Windows (julia/dev/build.jl calls python3)
+        if: runner.os == 'Windows'
+        run: '[ -e "$pythonLocation/python3.exe" ] || cp "$pythonLocation/python.exe" "$pythonLocation/python3.exe"'
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1'
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit and compile it (julia/dev/build.jl runs bindings/vendor.py)
+        run: julia julia/dev/build.jl
+      - name: Install the dependencies
+        run: julia --project=julia -e 'using Pkg; Pkg.instantiate()'
+      - name: Compare with the reference models
+        run: julia --project=julia "$CHECKS/check.jl" "$REF"
+      - name: Tests
+        run: julia --project=julia -e 'using Pkg; Pkg.test(; julia_args = ["-t2"])'
+
+  java:
+    needs: [changes, engine]
+    if: needs.changes.outputs.java == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      # Maven's own Guava calls sun.misc.Unsafe, which JDK 24 and later warn about
+      MAVEN_OPTS: --sun-misc-unsafe-memory-access=allow
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'   # the pom needs JDK 22 or later (the foreign function API)
+          cache: maven
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py java/engine
+      - name: Build the native library
+        run: bash java/build_native.sh
+      - name: Build the jar
+        working-directory: java
+        run: mvn -B -ntp -DskipTests package
+      - name: Compare with the reference models
+        run: |
+          for f in java/target/bartmachine-*.jar; do case $f in *-sources.jar | *-javadoc.jar) ;; *) jar=$f ;; esac; done
+          java --enable-native-access=ALL-UNNAMED -cp "$jar" "$CHECKS/Consumer.java" "$REF"
+      - name: Tests
+        working-directory: java
+        run: mvn -B -ntp test
+
+  ruby:
+    needs: [changes, engine]
+    if: needs.changes.outputs.ruby == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      MAKEFLAGS: -j4   # the extension compiles for about 10 minutes on one thread
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py ruby/ext/bartmachine/engine
+      - name: Install the dependencies (rice, minitest, rake-compiler)
+        working-directory: ruby
+        run: bundle install
+      - name: Compile the extension
+        working-directory: ruby
+        run: bundle exec rake compile
+      - name: Compare with the reference models
+        run: ruby -I ruby/lib "$CHECKS/check.rb" "$REF"
+      - name: Tests
+        working-directory: ruby
+        run: bundle exec rake test
+
+  csharp:
+    needs: [changes, engine]
+    if: needs.changes.outputs.csharp == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      DOTNET_NOLOGO: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py csharp/engine
+      - name: Build the native library
+        run: bash csharp/build_native.sh
+      - name: Compare with the reference models (the package from a local feed, as a user gets it)
+        run: |
+          feed=$RUNNER_TEMP/feed consumer=$RUNNER_TEMP/consumer
+          dotnet pack csharp/src/BartMachine -c Release -o "$feed" --nologo
+          mkdir -p "$consumer" && cp "$CHECKS/Program.cs" "$CHECKS/Consumer.csproj" "$consumer/"
+          printf '%s\n' '<configuration><packageSources>' \
+            "<add key=\"local\" value=\"$feed\" />" \
+            '<add key="nuget.org" value="https://api.nuget.org/v3/index.json" />' \
+            '</packageSources></configuration>' > "$consumer/nuget.config"
+          dotnet run --project "$consumer" -- "$GITHUB_WORKSPACE/$REF"
+      - name: Tests
+        run: dotnet test csharp/tests/BartMachine.Tests -c Release
+
+  rust:
+    needs: [changes, engine]
+    if: needs.changes.outputs.rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py rust/bartmachine-sys/engine
+      # no program in scripts/install_all_language_packages_checks: the crate's own reference test compares with == as they do
+      - name: Compare with the reference models
+        working-directory: rust
+        run: cargo test --all-features -p bartmachine --test reference
+      - name: Tests
+        working-directory: rust
+        run: cargo test --all-features --no-fail-fast
+
+  go:
+    needs: [changes, engine]
+    if: needs.changes.outputs.go == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit where cgo compiles it (go/vendor_engine.py runs bindings/vendor.py)
+        run: python go/vendor_engine.py
+      - name: Compare with the reference models
+        working-directory: go
+        run: go test -count=1 -run '^TestReference$' -v .
+      - name: Tests
+        working-directory: go
+        run: go test -count=1 .
+
+  php:
+    needs: [changes, engine]
+    if: needs.changes.outputs.php == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: ffi, gd
+          tools: composer
+          coverage: none
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py php/engine
+      - name: Install the dependencies
+        working-directory: php
+        run: composer install --no-interaction --no-progress
+      - name: Build the native library into lib/ (vendor/bin/bartmachine-build)
+        working-directory: php
+        run: bash bin/bartmachine-build
+      - name: Compare with the reference models
+        run: |
+          consumer=$RUNNER_TEMP/consumer
+          mkdir -p "$consumer/vendor" && cp "$CHECKS/consumer.php" "$consumer/"
+          printf '<?php\nreturn require %s;\n' "'$GITHUB_WORKSPACE/php/vendor/autoload.php'" > "$consumer/vendor/autoload.php"
+          php "$consumer/consumer.php" "$GITHUB_WORKSPACE/$REF"
+      - name: Tests
+        working-directory: php
+        run: php vendor/bin/phpunit
+
+  swift:
+    needs: [changes, engine]
+    if: needs.changes.outputs.swift == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: No Windows job
+        if: runner.os == 'Linux'
+        run: echo "::notice title=Swift::not tested on Windows; the package is tested on Linux and macOS with the engine compiled by SwiftPM (one thread, no OpenMP)."
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: The Swift toolchain of the runner
+        run: |
+          if ! command -v swift; then echo "::error title=Swift::this runner has no Swift toolchain"; exit 1; fi
+          swift --version
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$RUNNER_TEMP/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit where SwiftPM compiles it
+        run: python bindings/vendor.py swift/Sources/CBartEngine
+      # no program in scripts/install_all_language_packages_checks: the package's own reference test compares exactly as they do
+      - name: Compare with the reference models
+        working-directory: swift
+        run: swift test --filter ReferenceTests
+      - name: Tests
+        working-directory: swift
+        run: swift test
+
+  erlang:
+    needs: [changes, engine]
+    if: needs.changes.outputs.erlang == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: No Windows job
+        if: runner.os == 'Linux'
+        run: echo "::notice title=Erlang::not tested on Windows; rebar.config builds the NIF with make on Unix systems only."
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: erlef/setup-beam@v1
+        if: runner.os == 'Linux'
+        with:
+          otp-version: '28'
+          rebar3-version: '3.25'
+      - name: Erlang and rebar3 from Homebrew (erlef/setup-beam has no macOS)
+        if: runner.os == 'macOS'
+        run: brew install erlang rebar3
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$RUNNER_TEMP/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py erlang/c_src/engine
+      - name: Compile (the hook builds the NIF)
+        working-directory: erlang
+        run: rebar3 compile
+      - name: Compare with the reference models
+        run: |
+          # as scripts/install_all_language_packages.sh does: there is no program for Erlang in install_all_language_packages_checks
+          ERL_LIBS=erlang/_build/default/lib erl -noshell -eval '
+              Ref = "'"$REF"'",
+              {ok, _} = application:ensure_all_started(bartmachine),
+              Rows = tl(string:split(string:trim(element(2, file:read_file(Ref ++ "/data.csv"))), "\n", all)),
+              Cols = [string:split(R, ",", all) || R <- Rows],
+              Num = fun(<<>>) -> nil; (V) -> binary_to_float(V) end,
+              X = [{x1, [Num(lists:nth(1, C)) || C <- Cols]}, {x2, [Num(lists:nth(2, C)) || C <- Cols]}, {group, [lists:nth(3, C) || C <- Cols]}],
+              Want = [binary_to_float(hd(string:split(L, ","))) || L <- tl(string:split(string:trim(element(2, file:read_file(Ref ++ "/predictions.csv"))), "\n", all))],
+              {ok, M} = bartmachine:load(Ref ++ "/model.bart"),
+              {ok, Got} = bartmachine:predict(M, X),
+              Equal = Got =:= Want,
+              io:format("equal: ~p, ~p rows~n", [Equal, length(Got)]),
+              halt(case Equal of true -> 0; false -> 1 end).'
+      - name: Tests
+        working-directory: erlang
+        run: rebar3 eunit
+
+  stata:
+    needs: [changes, engine]
+    if: needs.changes.outputs.stata == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Stata cannot run here
+        run: |
+          echo "::notice title=Stata::Stata cannot run on CI (it needs a licence). This job runs bartmachine_stata.py against the stand-in for Stata's sfi (stata/tests), and the version check of bartmachine.ado, with the Python package built from this commit."
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$RUNNER_TEMP/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the Python package
+        run: python bindings/vendor.py python/engine
+      - name: Build and install the Python package that Stata uses
+        run: python -m pip install ./python pytest
+      - name: The version check of bartmachine.ado
+        run: |
+          python - <<'EOF'
+          # runs the python: lines of stata/bartmachine.ado that read the two versions, against the stand-in for sfi, and the ado file's test
+          import fnmatch, sys
+          from pathlib import Path
+          stata = Path("stata").resolve()
+          sys.path[:0] = [str(stata / "tests" / "fake_sfi"), str(stata)]
+          import sfi, bartmachine_stata, bartmachine
+          lines = [l.strip()[len("python: "):] for l in (stata / "bartmachine.ado").read_text().splitlines() if l.strip().startswith("python: ")]
+          check = [l for l in lines if '"py_want"' in l or '"py_version"' in l]
+          assert len(check) == 2, check
+          env = {"sfi": sfi, "bartmachine_stata": bartmachine_stata}
+          for line in check:
+              exec(line, env)
+          want, found = sfi.Macro.getLocal("py_want"), sfi.Macro.getLocal("py_version")
+          print(f"bartmachine for Stata {bartmachine_stata.VERSION} wants {want}.x; the Python package is {found}")
+          assert found == bartmachine.__version__
+          assert want == ".".join(bartmachine_stata.VERSION.split("-")[0].split(".")[:2])
+          # strmatch("`py_version'", "`py_want'.*") of the ado file
+          assert fnmatch.fnmatchcase(found, want + ".*"), "the versions of python/ and stata/ disagree: bartmachine.ado would stop"
+          for other, ok in ((want + ".9", True), ("9.9.0", False), (want + "0.0", False)):
+              assert fnmatch.fnmatchcase(other, want + ".*") == ok, other
+          EOF
+      - name: Tests
+        run: python -m pytest stata/tests
+
+  c:
+    name: c (bindings/c)
+    needs: [changes, engine]
+    if: needs.changes.outputs.c == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, tests: '^(c_interface|c_wrappers|plot_gallery|python)$'}
+          - {os: macos-latest, tests: '^(c_interface|c_wrappers|plot_gallery|python)$'}
+          # MinGW's GCC with Ninja: cpp_tests/ uses GCC's warning flags (MSVC builds the same library in the jobs java, csharp and php, and in
+          # vendor.py --check below). Python's ctypes would not find MinGW's runtime, so its test is left out here.
+          - {os: windows-latest, tests: '^(c_interface|c_wrappers|plot_gallery)$', cmake: '-G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++'}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$(cygpath -m "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: The copy of the engine compiles by itself (bindings/vendor.py --check)
+        run: python bindings/vendor.py "$RUNNER_TEMP/engine" --check
+      - name: Build the C interface and its tests (cpp_tests/)
+        run: |
+          cmake -S cpp_tests -B build ${{ matrix.cmake }} -DCMAKE_BUILD_TYPE=Release -DBART_INCLUDE_DIRS="$BART_INCLUDE_DIRS" \
+            -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PWD/build/bin"
+          cmake --build build -j 4 --target bart test_c_interface test_c_wrappers plot_gallery
+      # test_c_interface fits and loads the reference models; test_c_wrappers compares with bindings/reference/wrappers
+      - name: Compare with the reference models, and tests
+        run: ctest --test-dir build -R '${{ matrix.tests }}' --output-on-failure
+
+  packaging:
+    name: packaging (${{ matrix.name }})
+    needs: [changes, engine]
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.erlang == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: 'cargo publish --dry-run', language: rust}
+          - {name: 'rebar3 hex build', language: erlang}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$RUNNER_TEMP/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        if: matrix.language == 'rust'
+      - name: Both crates as crates.io would get them (cargo publish --workspace verifies bartmachine against the packaged bartmachine-sys)
+        if: matrix.language == 'rust'
+        run: |
+          python3 bindings/vendor.py rust/bartmachine-sys/engine
+          cd rust
+          cargo publish --workspace --dry-run
+          n=$(cargo package --list -p bartmachine-sys | grep -c '^engine/') || true
+          echo "$n files of the engine in bartmachine-sys"
+          [ "$n" -gt 0 ] || { echo "::error::the engine is not in the crate bartmachine-sys"; exit 1; }
+      - uses: erlef/setup-beam@v1
+        if: matrix.language == 'erlang'
+        with:
+          otp-version: '28'
+          rebar3-version: '3.25'
+      - name: The package as Hex would get it
+        if: matrix.language == 'erlang'
+        run: |
+          python3 bindings/vendor.py erlang/c_src/engine
+          cd erlang
+          rebar3 hex build
+          for f in _build/default/lib/bartmachine/hex/bartmachine-*.tar; do case $f in *-docs.tar) ;; *) tarball=$f ;; esac; done
+          n=$(tar -xOf "$tarball" contents.tar.gz | tar -tzf - | grep -c '^c_src/engine/') || true
+          echo "$n files of the engine in $tarball"
+          [ "$n" -gt 0 ] || { echo "::error::the engine is not in the Hex package"; exit 1; }
+
+  reference:
+    name: reference models (every language)
+    needs: [changes, engine, python, javascript, matlab, octave, julia, java, ruby, csharp, rust, go, php, swift, erlang, stata, c, packaging]
+    if: always() && needs.changes.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every language that ran reproduced the reference models (a failed job failed its comparison or its tests)
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | select(.key != "changes") | "\(.value.result)\t\(.key)"' | sort -k2 | column -t
+          bad=$(echo "$NEEDS" | jq -r '[to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | .key] | join(" ")')
+          if [ -n "$bad" ]; then echo "::error title=languages::failed: $bad"; exit 1; fi
+          echo "skipped = not touched by this change"

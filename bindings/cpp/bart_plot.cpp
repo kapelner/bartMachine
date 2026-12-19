@@ -4,6 +4,7 @@
 
 #include "bart_font.h"
 #include "bart_math.h"
+#include "bart_summaries.h"
 
 #include <algorithm>
 #include <array>
@@ -52,16 +53,9 @@ double quantile(std::vector<double> values, double p) {
   return values.empty() ? NaN : quantile_type7(values, p);
 }
 
+// the mean of the numbers that are not NaN (NaN if none), by the engine's reduce_matrix: as R's averages, bit for bit
 double mean_of(const std::vector<double>& v) {
-  double sum = 0;
-  int n = 0;
-  for (double x : v) {
-    if (!std::isnan(x)) {
-      sum += x;
-      n++;
-    }
-  }
-  return n == 0 ? NaN : sum / n;
+  return v.empty() ? NaN : reduce_matrix(v.data(), static_cast<int>(v.size()), 1, false, true, true)[0];
 }
 
 double sd_of(const double* v, int n) {
@@ -973,13 +967,15 @@ Figure shapes(const BartModel& model, bool depths, const std::string& title, con
   p.title = title;
   p.x_label = "MCMC Iteration";
   p.y_label = y_label;
-  std::vector<double> iter(draws), mean(draws, 0), lo(draws, INFINITY), hi(draws, -INFINITY);
+  std::vector<double> iter(draws), lo(draws, INFINITY), hi(draws, -INFINITY);
   std::iota(iter.begin(), iter.end(), 1.0);
+  // the mean over the trees of each draw, as R's (draws x trees, column-major: rows are draws)
+  const std::vector<double> all(v.begin(), v.end());
+  const std::vector<double> mean = reduce_matrix(all.data(), draws, trees, true, true, false);
   for (int k = 0; k < trees; k++) {
     std::vector<double> y(draws);
     for (int i = 0; i < draws; i++) {
       y[i] = v[static_cast<std::size_t>(k) * draws + i];
-      mean[i] += y[i] / trees;
       lo[i] = std::min(lo[i], y[i]);
       hi[i] = std::max(hi[i], y[i]);
     }

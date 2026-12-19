@@ -6,6 +6,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- NU1900: the vulnerability audit could not reach the feed (offline). Known vulnerable packages (NU1901-NU1904) still fail the build. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900</WarningsNotAsErrors>
     <AnalysisLevel>latest</AnalysisLevel>
     <IsAotCompatible>true</IsAotCompatible>
 

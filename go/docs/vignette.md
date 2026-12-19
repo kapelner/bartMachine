@@ -348,20 +348,12 @@ func Must[T any](v T, err error) T {
 
 func Summary(ctx context.Context, model *bartmachine.Model, x *bartmachine.Table, y []float64) string {
 	fitted := Must(model.Predict(ctx, x))
-	n := float64(len(y))
 	e := make([]float64, len(y))
-	var l1, l2, mean, sst, sigsq float64
 	for i := range y {
 		e[i] = y[i] - fitted[i]
-		l1, l2, mean = l1+math.Abs(e[i]), l2+e[i]*e[i], mean+y[i]/n
 	}
-	for i := range y {
-		sst += (y[i] - mean) * (y[i] - mean)
-	}
-	sigsqs := Must(model.SigSqs())
-	for _, s := range sigsqs {
-		sigsq += s / float64(len(sigsqs))
-	}
+	errors := Must(bartmachine.ErrorsOfRegression(y, fitted)) // L1, L2, rmse and pseudo-R^2, as R's summary computes them
+	sigsq := bartmachine.Mean(Must(model.SigSqs()))           // the mean as R computes it
 	c := Must(model.Convergence())
 	_, p := Must2(bartmachine.ShapiroWilk(e))
 	return fmt.Sprintf("Model for regression\ntraining data size: n = %d and p = %d\n%d chains, %d trees, %d burn-in and %d post. samples\n\n"+
@@ -370,7 +362,7 @@ func Summary(ctx context.Context, model *bartmachine.Model, x *bartmachine.Table
 		"p-val for shapiro-wilk test of normality of residuals: %v",
 		len(y), model.NumFeatures(), model.NumChains(), model.NumTrees(), model.NumBurnIn(), model.NumSamples(),
 		Round(sigsq, 5), c.RHat, model.NumChains(),
-		Round(l1, 2), Round(l2, 2), Round(math.Sqrt(l2/n), 2), Round(1-l2/sst, 4), Round(p, 5))
+		Round(errors.L1, 2), Round(errors.L2, 2), Round(errors.RMSE, 2), Round(errors.PseudoRsq, 4), Round(p, 5))
 }
 
 func Must2[T, U any](t T, u U, err error) (T, U) {
@@ -399,7 +391,7 @@ in-sample statistics:
  Pseudo-Rsq = 0.9792
 p-val for shapiro-wilk test of normality of residuals: 0.03686
 ```
-<!-- R: 590 -->
+<!-- R: 599 -->
 
 Line 2 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 5 is the model's estimate of
 $\sigma^2$, the average of its draws, and line 6 the split $\hat{R}$ of those draws across the four chains: values above 1.01 suggest that the chains
@@ -412,26 +404,14 @@ is based (0.014 here), and a $t$-test of the mean of the residuals against zero.
 Go (a least-squares fit and the $t$ distribution), so they are left out.
 
 Out-of-sample statistics show how much a model overfits. `CrossValidate` gives the out-of-fold predictions of $k$-fold cross-validation; R's
-`k_fold_cv` adds the errors, which are a few lines here. The folds are drawn from the seed, as in R. For regression, the models of the folds have one
+`k_fold_cv` adds the errors, which `ErrorsOfRegression` computes as R does. The folds are drawn from the seed, as in R. For regression, the models of the folds have one
 chain each, as in R:
 
 ```go
-func Errors(y, yHat []float64) (l1, l2, rmse, pseudoRsq float64) {
-	n := float64(len(y))
-	var mean, sst float64
-	for i := range y {
-		l1, l2, mean = l1+math.Abs(y[i]-yHat[i]), l2+(y[i]-yHat[i])*(y[i]-yHat[i]), mean+y[i]/n
-	}
-	for i := range y {
-		sst += (y[i] - mean) * (y[i] - mean)
-	}
-	return l1, l2, math.Sqrt(l2 / n), 1 - l2/sst
-}
-
 func KFoldCV(ctx context.Context, x *bartmachine.Table, y []float64, o *bartmachine.Options, kFolds int) string {
 	yHat := Must(bartmachine.CrossValidate(ctx, x, bartmachine.Values(y), o, nil, bartmachine.Folds{Num: kFolds}))
-	l1, l2, rmse, pseudoRsq := Errors(y, yHat.Col(0))
-	return fmt.Sprintf("L1_err %v\nL2_err %v\nrmse %v\nPseudoRsq %v", R7(l1), R7(l2), R7(rmse), R7(pseudoRsq))
+	e := Must(bartmachine.ErrorsOfRegression(y, yHat.Col(0))) // as R's k_fold_cv computes them
+	return fmt.Sprintf("L1_err %v\nL2_err %v\nrmse %v\nPseudoRsq %v", R7(e.L1), R7(e.L2), R7(e.RMSE), R7(e.PseudoRsq))
 }
 ```
 
@@ -444,7 +424,7 @@ L2_err 2.656846
 rmse 0.1288615
 PseudoRsq 0.9141678
 ```
-<!-- R: 642 -->
+<!-- R: 651 -->
 
 The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller).
 
@@ -489,8 +469,7 @@ func BartMachineCV(ctx context.Context, x *bartmachine.Table, y []float64, o fun
 	out := CV{Grid: grid}
 	best := 0
 	for g := range grid {
-		_, _, rmse, _ := Errors(y, cv.Col(g))
-		out.OOSError = append(out.OOSError, rmse)
+		out.OOSError = append(out.OOSError, Must(bartmachine.ErrorsOfRegression(y, cv.Col(g))).RMSE)
 		if out.OOSError[g] < out.OOSError[best] {
 			best = g
 		}
@@ -512,7 +491,7 @@ fmt.Printf("bartMachine CV win: k: %v nu, q: %v, %v m: %v\n", best.K, best.Nu, b
 ```text
 bartMachine CV win: k: 2 nu, q: 3, 0.99 m: 200
 ```
-<!-- R: 727 -->
+<!-- R: 737 -->
 
 The winning model has more trees. Its in-sample statistics are better than those of the default model, and so is its out-of-sample error, assessed
 with the same folds (which favors it slightly, as its hyperparameters were chosen on the same data):
@@ -527,7 +506,7 @@ L2_err 2.38429
 rmse 0.122073
 PseudoRsq 0.922973
 ```
-<!-- R: 751 -->
+<!-- R: 761 -->
 
 The hyperparameter $\alpha$ of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5,
 which favors smaller trees, doubles the grid to 36 points; the lowest out-of-sample RMSE at each value of $\alpha$ shows that the default wins:
@@ -544,7 +523,7 @@ fmt.Printf("      0.5      0.95\n%s\n", RVector([]float64{lowest[0.5], lowest[0.
       0.5      0.95
 0.1362750 0.1283312
 ```
-<!-- R: 766 -->
+<!-- R: 776 -->
 
 R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
 `sample_k = TRUE` draws $k$ along with the trees, so that one model averages over it. The package has the option `SampleK`, but not the searches.
@@ -575,7 +554,7 @@ fmt.Println(RVector(Must(bartMachineCV.Model.Predict(ctx, firstSeven))))
 ```text
 9.487417 9.773217 9.801512 10.050428 9.673369 9.693852 9.908260
 ```
-<!-- R: 817 -->
+<!-- R: 828 -->
 
 ## Assumption checking
 
@@ -612,7 +591,7 @@ SavePNG("residuals.png", figure, err, 800, 600)
 ![QQ-plot of the residuals](vignette/residuals_qq.png)
 ![Residuals against the fitted values](vignette/residuals.png)
 
-The Shapiro-Wilk test just does not reject normality at the 5% level; the QQ-plot shows a mild departure, mostly in the lower tail, and the residual
+The Shapiro-Wilk test just rejects normality at the 5% level ($p = 0.049$); the QQ-plot shows a mild departure, mostly in the lower tail, and the residual
 plot shows little evidence of heteroskedasticity.
 
 The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`
@@ -665,7 +644,7 @@ fmt.Printf("sigsq  R-hat %.3f  ESS bulk %.0f  ESS tail %.0f\n", c.RHat, c.ESSBul
 ```text
 sigsq  R-hat 1.177  ESS bulk 16  ESS tail 42
 ```
-<!-- R: 961 -->
+<!-- R: 972 -->
 
 R's `bart_machine_convergence_diagnostics` reports the same for the number of leaves and for the posterior draws of $f(\mathbf{x})$ at 50 training
 rows, and Geweke's $z$-scores of every chain. The package computes these diagnostics for $\sigma^2$ only (for classification, for the number of
@@ -693,7 +672,7 @@ fmt.Printf("sigsq  rhat %.2f  ess_bulk %.2f  ess_tail %.2f\n", c.RHat, c.ESSBulk
 ```text
 sigsq  rhat 1.17  ess_bulk 16.20  ess_tail 68.51
 ```
-<!-- R: 1075 -->
+<!-- R: 1086 -->
 
 $\hat{R}$ fell and the effective sample sizes rose, with the same 1,000 draws, but the chains still do not agree fully: thinning does not replace a
 longer burn-in. With `NumWarmStart = 5`, the first 5 burn-in iterations instead draw every tree from the root down, scoring the split values of all
@@ -754,7 +733,7 @@ fmt.Println(Ends(Must(bartMachineCV.Model.CredibleIntervals(ctx, row100, 0.95)),
 ```text
 8.75 8.99
 ```
-<!-- R: 1125 -->
+<!-- R: 1136 -->
 
 ```go
 fmt.Println(Ends(Must(bartMachineCV.Model.PredictionIntervals(ctx, row100, 0.95)), 2))
@@ -762,7 +741,7 @@ fmt.Println(Ends(Must(bartMachineCV.Model.PredictionIntervals(ctx, row100, 0.95)
 ```text
 8.66 9.07
 ```
-<!-- R: 1133 -->
+<!-- R: 1144 -->
 
 The prediction interval is wider, as it has the noise too. `Posterior` returns the draws themselves, a row per row of the data and a column per draw,
 from which any posterior summary can be computed.
@@ -789,7 +768,7 @@ fmt.Println(covered(ci, fTest))
 ```text
 0.9733
 ```
-<!-- R: 1171 -->
+<!-- R: 1182 -->
 
 ```go
 pred := Must(bartMachineFr.PredictionIntervals(ctx, xTest, 0.95))
@@ -798,10 +777,10 @@ fmt.Println(covered(pred, yTest))
 ```text
 0.9705
 ```
-<!-- R: 1178 -->
+<!-- R: 1189 -->
 
-The 95% credible intervals contain the true $f(\mathbf{x})$ for 95.46% of the new observations, and the 95% prediction intervals contain the new
-response for 96.70%. The plots show the first 500 of them, against the true $f(\mathbf{x})$ and against $y$:
+The 95% credible intervals contain the true $f(\mathbf{x})$ for 97.33% of the new observations, and the 95% prediction intervals contain the new
+response for 97.05%. The plots show the first 500 of them, against the true $f(\mathbf{x})$ and against $y$:
 
 ```go
 yHatTest := Must(bartMachineFr.Predict(ctx, xTest))
@@ -855,7 +834,7 @@ fmt.Println(strings.Join(shares, " "))
 horsepower curb_weight width city_mpg length
 0.089 0.089 0.074 0.067 0.061
 ```
-<!-- R: 1301 -->
+<!-- R: 1312 -->
 
 `SplitCounts` gives the number of splits on each feature in each posterior draw, and `InclusionProportions` their shares.
 
@@ -886,7 +865,7 @@ p_val =  0.5247525
 p_val =  0.02970297
 p_val =  0.00990099
 ```
-<!-- R: 1404 -->
+<!-- R: 1415 -->
 
 `body_style` is a factor: its indicators are permuted together. Neither `width` nor `body_style` has a significant effect at the 5% level, and the
 ten most split-on variables together have an effect, but not a strong one, although they clearly matter. The reason is the test statistic, the
@@ -988,7 +967,7 @@ in-sample statistics:
  Pseudo-Rsq = 0.9811
 p-val for shapiro-wilk test of normality of residuals: 0.22953
 ```
-<!-- R: 1551 -->
+<!-- R: 1562 -->
 
 The model has the 41 rows with missing values, and $p$ rose from 41 to 50. The nine new predictors are two levels of `engine_location` and
 `fuel_system` that only the rows with missing values have, and the indicators of the five predictors with missing values:
@@ -1018,7 +997,7 @@ fmt.Println(Ends(Must(bartMachine.CredibleIntervals(ctx, xStar.Table(), 0.95)), 
 ```text
 8.62 8.9
 ```
-<!-- R: 1616 -->
+<!-- R: 1627 -->
 
 ```go
 for j := range xStar {
@@ -1031,7 +1010,7 @@ fmt.Println(Ends(Must(bartMachine.CredibleIntervals(ctx, xStar.Table(), 0.95)), 
 ```text
 8.61 9.31
 ```
-<!-- R: 1624 -->
+<!-- R: 1635 -->
 
 To impute missing values instead, do so before fitting.
 
@@ -1082,12 +1061,9 @@ with 5 predictors that matter and 95 that do not, and $\sigma = 1$: 500 observat
 `set.seed(11)`). We give the five true covariates ten times the weight of the others and compare the RMSE on the test data:
 
 ```go
-func RMSE(a, b []float64) float64 {
-	var sum float64
-	for i := range a {
-		sum += (a[i] - b[i]) * (a[i] - b[i])
-	}
-	return math.Sqrt(sum / float64(len(a)))
+// RMSE is the RMSE of a prediction for a response, as R's bart_predict_for_test_data() computes it.
+func RMSE(prediction, y []float64) float64 {
+	return Must(bartmachine.ErrorsOfRegression(y, prediction)).RMSE
 }
 ```
 
@@ -1114,7 +1090,7 @@ fmt.Println(R7(RMSE(Must(bartMachineInformed.Predict(ctx, xTest)), yTest)))
 1.570589
 1.247462
 ```
-<!-- R: 1802 1811 -->
+<!-- R: 1811 1820 -->
 
 Both models turn off the sparse prior, which is on by default since bartMachine 2.3.0, so that the weights are the only prior information. A correctly
 informed prior improves the predictions substantially. Which predictors matter is often unknown; with `Sparse` the weights are parameters with the sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from the second half of the burn-in on:
@@ -1127,7 +1103,7 @@ fmt.Println(R7(RMSE(Must(bartMachineSparse.Predict(ctx, xTest)), yTest)))
 ```text
 1.230399
 ```
-<!-- R: 1829 -->
+<!-- R: 1838 -->
 
 In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter; the package does not
 return them. By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a
@@ -1174,7 +1150,7 @@ fmt.Println(R7(RMSE(Must(bartMachineConstrained.Predict(ctx, xTest)), yTest)))
 1.218388
 1.181743
 ```
-<!-- R: 1951 1962 -->
+<!-- R: 1960 1971 -->
 
 The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed
 prior does.
@@ -1200,7 +1176,7 @@ fmt.Println(R7(RMSE(Must(bartMachineGrid.Predict(ctx, xHeavyTest)), yHeavyTest))
 42.26121
 36.35189
 ```
-<!-- R: 1988 2004 -->
+<!-- R: 1997 2013 -->
 
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was 3%
 *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
@@ -1214,37 +1190,20 @@ responses, heteroskedastic BART and Bayesian causal forests. The package does no
 
 The Gibbs sampler can spend a long time near one mode of the posterior, so models of the same data differ somewhat; averaging the predictions of
 several models averages over such modes. R's `bartMachineArr` builds 9 more models with the settings of a model, whose seeds it derives from the
-model's seed, and `predict_bartMachineArr` averages the predictions of the 10. The package has no such function, but the seeds are derived as the
-engine derives them (with SplitMix64), so a few lines give R's models:
+model's seed, and `predict_bartMachineArr` averages the predictions of the 10. `Replicates` builds R's 9 models with the options of the model, and
+`AveragePrediction` averages the predictions as R does (`FitArray` builds all 10 at once):
 
 ```go
-func DerivedSeed(seed int32, stream uint64) int32 {
-	z := uint64(int64(seed)) + (stream+1)*0x9e3779b97f4a7c15
-	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
-	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
-	return int32(uint32((z ^ (z >> 31)) >> 32))
-}
-```
-
-```go
-yHatArr := Must(bartMachine.Predict(ctx, xTest))
-for b := range uint64(9) {
-	replicate := Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(DerivedSeed(1, 2*b+1), 4)))
-	for i, p := range Must(replicate.Predict(ctx, xTest)) {
-		yHatArr[i] += p
-	}
-}
-for i := range yHatArr {
-	yHatArr[i] /= 10
-}
+replicates := Must(bartmachine.Replicates(ctx, x, bartmachine.Values(y), options(1, 4), 9))
+yHatArr := Must(bartmachine.AveragePrediction(ctx, append([]*bartmachine.Model{bartMachine}, replicates...), xTest))
 fmt.Println(R7(RMSE(yHatArr, yTest)))
 ```
 ```text
 1.187795
 ```
-<!-- R: 2229 -->
+<!-- R: 2285 -->
 
-The RMSE is lower than the 1.255 of the single model, at ten times the cost.
+The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 
 ## Saving models, and sharing them with other languages
 
@@ -1258,21 +1217,56 @@ demo := filepath.Join(os.TempDir(), "bart_demo.bart")
 if err := bartMachine.Save(demo); err != nil {
 	panic(err)
 }
+firstFour := train.Rows([]int{0, 1, 2, 3}).Without("y").Table()
+fmt.Println(R7(float64(Must(os.Stat(demo)).Size()) / 1e6))
+fmt.Println(slices.Equal(Must(Must(bartmachine.Load(demo)).Predict(ctx, firstFour)), Must(bartMachine.Predict(ctx, firstFour))))
 ```
+```text
+1.29143
+true
+```
+<!-- R: 2396 -->
 
 In a new program:
 
 ```go
 bartMachine = Must(bartmachine.Load(demo))
-firstFour := train.Rows([]int{0, 1, 2, 3}).Without("y").Table()
+firstFour = train.Rows([]int{0, 1, 2, 3}).Without("y").Table()
 fmt.Println(RVector(Must(bartMachine.Predict(ctx, firstFour))))
 ```
 ```text
 11.793451 22.800002 17.371068 4.943553
 ```
+<!-- R: 2319 -->
 
-These numbers are not compared with R's: in R's vignette the model saved here is built on the data of the example of Bayesian causal forests (left
-out above, as its data are drawn in R), not on those of this section.
+R's vignette goes on to move this model between languages: R saves it and writes the first four rows of its data to `x_new.csv` with `write.csv`,
+which writes 15 significant digits, and every language predicts from that file the same four numbers, which differ a little from those above because
+the rows were rounded. Here the rows are written as `write.csv` writes them, and read back:
+
+```go
+rows := train.Rows([]int{0, 1, 2, 3}).Without("y")
+var lines []string
+for i := -1; i < 4; i++ {
+	var fields []string
+	for _, c := range rows {
+		if i < 0 {
+			fields = append(fields, strconv.Quote(c.Name))
+		} else {
+			fields = append(fields, strconv.FormatFloat(c.Numbers[i], 'e', 14, 64))
+		}
+	}
+	lines = append(lines, strings.Join(fields, ","))
+}
+xNew := filepath.Join(os.TempDir(), "x_new.csv")
+if err := os.WriteFile(xNew, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+	panic(err)
+}
+fmt.Println(RVector(Must(bartMachine.Predict(ctx, ReadCSV(xNew).Table()))))
+```
+```text
+11.786411 22.810381 17.655042 4.929971
+```
+<!-- R: 3373 -->
 
 The functions that need the training data, such as `CrossValidate` and `TestColumns`, take it as an argument, so they work with a model that was
 loaded, given the data. What a loaded model does not have is the record of its sampler, which `PlotSigSqs` and `PlotAcceptance` need.
@@ -1350,17 +1344,14 @@ start of every chain; the models of the folds have four chains here:
 
 ```go
 classes := bartmachine.ClassesOf(labels, "No")
-brier := func(p []float64) float64 {
-	var sum float64
-	for i := range p {
-		o := 0.0
-		if labels[i] == "No" {
-			o = 1
-		}
-		sum += (p[i] - o) * (p[i] - o)
+// 1 for the first class, "No", whose probability the model predicts; the Brier score as R computes it
+isNo := make([]float64, len(labels))
+for i, label := range labels {
+	if label == "No" {
+		isNo[i] = 1
 	}
-	return sum / float64(len(p))
 }
+brier := func(p []float64) float64 { return Must(bartmachine.ErrorsOfClassification(isNo, p, 0.5)).Brier }
 var grid []bartmachine.GridPoint
 for _, k := range []float64{2} {
 	for _, numTrees := range []int{50, 200} {
@@ -1382,25 +1373,28 @@ model = Must(bartmachine.Fit(ctx, x, classes, options(1, 4, chosen)))
 fmt.Printf("bartMachine CV win: k: %v m: %v\n", k, m)
 ```
 ```text
-bartMachine CV win: k: 2 m: 200
+bartMachine CV win: k: 2 m: 50
 ```
-<!-- R: 2449 -->
+<!-- R: 2533 -->
 
 R's summary of a classification model gives the split $\hat{R}$ of the number of leaves (there is no $\sigma^2$) and the confusion matrix of the
 training data, with the error rates of the rows and of the columns:
 
 ```go
+// ConfusionMatrix writes the counts of the engine (as R's summary), "No" being the first class, whose probability the model predicts.
 func ConfusionMatrix(p []float64, labels []string, rule float64) string {
-	var m [2][2]float64
+	isNo := make([]float64, len(labels))
 	for i, label := range labels {
-		row, column := 0, 0
-		if label == "Yes" {
-			row = 1
+		if label == "No" {
+			isNo[i] = 1
 		}
-		if p[i] <= rule {
-			column = 1
+	}
+	counts := Must(bartmachine.ErrorsOfClassification(isNo, p, rule)).Counts
+	var m [2][2]float64
+	for i := range 2 {
+		for j := range 2 {
+			m[i][j] = float64(counts[i][j])
 		}
-		m[row][column]++
 	}
 	return fmt.Sprintf("           predicted No predicted Yes model errors\n"+
 		"actual No  %13.3f  %13.3f  %13.3f\nactual Yes %13.3f  %13.3f  %13.3f\nuse errors %13.3f  %13.3f  %13.3f",
@@ -1416,14 +1410,14 @@ fmt.Printf("split R-hat for num leaves: %.3f (%d chains)\n\n", Must(model.Conver
 fmt.Println(ConfusionMatrix(probabilities, labels, 0.5))
 ```
 ```text
-split R-hat for num leaves: 1.018 (4 chains)
+split R-hat for num leaves: 1.090 (4 chains)
 
            predicted No predicted Yes model errors
-actual No        211.000         12.000          0.054
-actual Yes        40.000         69.000          0.367
-use errors         0.159          0.148          0.157
+actual No        212.000         11.000          0.049
+actual Yes        36.000         73.000          0.330
+use errors         0.145          0.131          0.142
 ```
-<!-- R: 2460 -->
+<!-- R: 2544 -->
 
 The out-of-fold Brier score of each grid point, from the lowest:
 
@@ -1435,12 +1429,12 @@ for _, g := range order {
 }
 ```
 ```text
-2 200 0.1565
-2 50 0.1573
+2 50 0.1559
+2 200 0.1569
 ```
-<!-- R: 2486 -->
+<!-- R: 2571 -->
 
-With $k$ drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.
+With $k$ drawn in every model, the grid compares only the numbers of trees: 50 trees win on these data, by a little.
 
 The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
 predicts more "Yes". As R's vignette, we do so with a model of the default settings (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`); the
@@ -1453,38 +1447,30 @@ fmt.Println(ConfusionMatrix(Must(defaultModel.Predict(ctx, x)), labels, 0.7))
 ```text
            predicted No predicted Yes model errors
 actual No        177.000         46.000          0.206
-actual Yes        14.000         95.000          0.128
-use errors         0.073          0.326          0.181
+actual Yes        13.000         96.000          0.119
+use errors         0.068          0.324          0.178
 ```
-<!-- R: 2527 -->
+<!-- R: 2609 -->
 
-This lowers the error for "Yes" to 10%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
+This lowers the error for "Yes" to 12%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
 problem. Out-of-sample statistics, from 10-fold cross-validation:
 
 ```go
 oos := Must(bartmachine.CrossValidate(ctx, x, classes, options(1, 4), nil, bartmachine.Folds{Num: 10})).Col(0)
-var logLoss float64
-for i, p := range oos {
-	p = min(max(p, 1e-15), 1-1e-15)
-	if labels[i] == "No" {
-		logLoss -= math.Log(p) / float64(len(oos))
-	} else {
-		logLoss -= math.Log(1-p) / float64(len(oos))
-	}
-}
+oosErrors := Must(bartmachine.ErrorsOfClassification(isNo, oos, 0.5)) // as R's k_fold_cv computes them
 fmt.Println(ConfusionMatrix(oos, labels, 0.5))
-fmt.Printf("\nbrier_score %v\nlog_loss %v\n", R7(brier(oos)), R7(logLoss))
+fmt.Printf("\nbrier_score %v\nlog_loss %v\n", R7(oosErrors.Brier), R7(oosErrors.LogLoss))
 ```
 ```text
            predicted No predicted Yes model errors
-actual No        202.000         21.000          0.094
-actual Yes        49.000         60.000          0.450
-use errors         0.195          0.259          0.211
+actual No        199.000         24.000          0.108
+actual Yes        46.000         63.000          0.422
+use errors         0.188          0.276          0.211
 
-brier_score 0.1501124
-log_loss 0.4631573
+brier_score 0.1504092
+log_loss 0.4653977
 ```
-<!-- R: 2556 2566 -->
+<!-- R: 2639 2649 -->
 
 Probabilities of "No" and class labels:
 
@@ -1497,9 +1483,9 @@ for _, p := range Must(model.Predict(ctx, firstTwo)) {
 fmt.Println(strings.Join(probabilitiesOfNo, " "))
 ```
 ```text
-0.352 0.911
+0.410 0.892
 ```
-<!-- R: 2587 -->
+<!-- R: 2670 -->
 
 ```go
 fmt.Println(Must(model.PredictClasses(ctx, firstTwo, 0.5)))
@@ -1518,13 +1504,13 @@ figure, err = age.Plot(true, len(labels), "bartMachine test for importance of co
 SavePNG("cov_test_age.png", figure, err, 800, 600)
 ```
 ```text
-p_val =  0.01980198
+p_val =  0.00990099
 ```
-<!-- R: 2615 -->
+<!-- R: 2698 -->
 
 ![The test of age](vignette/cov_test_age.png)
 
-Its effect is not significant at the 5% level, although it comes close. Partial dependence is on the probit scale of the probability of "No", which
+Its p-value is about 0.01, so its effect is significant at the 5% level. Partial dependence is on the probit scale of the probability of "No", which
 falls with glucose roughly linearly:
 
 ```go
@@ -1540,10 +1526,10 @@ Credible intervals are on the probability scale; prediction intervals do not exi
 fmt.Println(Ends(Must(model.CredibleIntervals(ctx, firstTwo, 0.95)), 3))
 ```
 ```text
-0.118 0.65
-0.708 0.99
+0.136 0.737
+0.712 0.990
 ```
-<!-- R: 2663 -->
+<!-- R: 2746 -->
 
 `Posterior` returns the draws of the probabilities.
 
@@ -1610,13 +1596,13 @@ fmt.Println(TableText(estimands, NamedColumn{"estimate", RColumn(estimates.Col(0
 ```
 ```text
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 11 units
+overlap rule "sd" flags 7 units
            estimate        sd  lower_95  upper_95         n
-      ATE     1.303    0.1008     1.098     1.488       500
-      ATT     1.322    0.1081     1.110     1.526       263
-      ATC     1.282    0.1059     1.074     1.495       237
+      ATE     1.299    0.1027     1.092     1.498       500
+      ATT     1.307    0.1097     1.089     1.517       263
+      ATC     1.290    0.1082     1.081     1.509       237
 ```
-<!-- R: 2792 -->
+<!-- R: 2927 -->
 
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here
 the same table:
@@ -1627,11 +1613,11 @@ fmt.Println(TableText(estimands, NamedColumn{"estimate", RColumn(estimates.Col(0
 ```
 ```text
            estimate std.error  conf.low conf.high         n
-      ATE  1.303219 0.1007546  1.098185  1.488302       500
-      ATT  1.321966 0.1080667  1.110485  1.526249       263
-      ATC  1.282416 0.1059407  1.073866  1.494561       237
+      ATE  1.298856 0.1027012  1.091851  1.498197       500
+      ATT  1.307159 0.1096629  1.089061  1.516982       263
+      ATC  1.289643 0.1081605  1.080963  1.509333       237
 ```
-<!-- R: 2825 -->
+<!-- R: 2960 -->
 
 `CausalEffects` gives the individual effects at new rows, and `FitResults` those at the training rows (`cate_mean`, `cate_lower`, ...).
 
@@ -1696,10 +1682,10 @@ for i := range 2 {
 ```
 ```text
 53 81 107 145 167 181
-[1,] 0.944 0.891 0.840 0.787 0.739 0.695
-[2,] 0.972 0.944 0.918 0.889 0.862 0.837
+[1,] 0.939 0.881 0.828 0.775 0.724 0.679
+[2,] 0.970 0.939 0.911 0.880 0.851 0.824
 ```
-<!-- R: 2850 -->
+<!-- R: 3008 -->
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
 grid:
@@ -1710,10 +1696,10 @@ fmt.Println(TableText([]string{"1", "2"}, NamedColumn{"estimate", Format(curves.
 ```
 ```text
            estimate     lower     upper
-        1       301       210       404
-        2       457       332       735
+        1       284       210       363
+        2       457       332       624
 ```
-<!-- R: 2865 -->
+<!-- R: 3023 -->
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
@@ -1724,10 +1710,10 @@ fmt.Println(TableText([]string{"1", "2"}, NamedColumn{"estimate", RColumn(curves
 ```
 ```text
            estimate        sd     lower     upper
-        1     262.1      16.0     232.2     295.0
-        2     306.0      13.2     275.2     328.4
+        1     257.5      15.6     226.9     287.0
+        2     301.4      14.5     271.4     328.3
 ```
-<!-- R: 2873 -->
+<!-- R: 3031 -->
 
 The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the
 grid and over the whole grid (the last row):
@@ -1745,9 +1731,9 @@ last := func(name string) float64 { v := hr.Values(name); return R7(v[len(v)-1])
 fmt.Println(len(times)+1, "average", last("mean"), last("median"), last("lower"), last("upper"))
 ```
 ```text
-21 average 0.674985 0.673993 0.4885931 0.8763253
+21 average 0.6878696 0.6786875 0.5031516 0.9258533
 ```
-<!-- R: 2892 -->
+<!-- R: 3050 -->
 
 Women die at about two thirds of the rate of men.
 
@@ -1783,17 +1769,17 @@ for c := range 2 {
 , , event_1
 
 0.6254741 1.6173695 12.7674382
-[1,] 0.332 0.642 0.825
-[2,] 0.112 0.209 0.278
+[1,] 0.324 0.660 0.846
+[2,] 0.132 0.235 0.303
 
 , , event_2
 
 0.6254741 1.6173695 12.7674382
-[1,] 0.063 0.112 0.164
-[2,] 0.266 0.544 0.714
+[1,] 0.054 0.099 0.144
+[2,] 0.297 0.546 0.689
 
 ```
-<!-- R: 2914 -->
+<!-- R: 3072 -->
 
 ## Recurrent events
 
@@ -1819,11 +1805,11 @@ fmt.Println(TableText([]string{"1", "2", "3"}, NamedColumn{"x", RColumn(subjects
 ```
 ```text
                   x  end_time  observed  estimate        sd     lower     upper
-        1     0.168        23         1     0.804     0.163     0.505     1.160
-        2     0.808        29         2     3.689     0.436     2.817     4.548
-        3     0.385        42         1     2.419     0.398     1.723     3.244
+        1     0.168        23         1     0.883     0.165     0.545     1.198
+        2     0.808        29         2     3.689     0.297     3.131     4.301
+        3     0.385        42         1     2.184     0.335     1.459     2.857
 ```
-<!-- R: 2951 -->
+<!-- R: 3109 -->
 
 ## Responses with many zeros
 
@@ -1843,12 +1829,12 @@ fmt.Println(TableText([]string{"1", "2"}, hurdleColumns...))
 ```
 ```text
               y_hat  ci_lower  ci_upper  pi_lower  pi_upper prob_zero positive_mean
-        1     1.479     0.796     2.406         0     9.076     0.727     5.417
-        2     3.260     2.326     4.452         0     9.490     0.205     4.102
+        1     1.407     0.632     2.599         0     9.076     0.741     5.417
+        2     3.351     2.293     4.765         0     9.533     0.183     4.102
 ```
-<!-- R: 2985 -->
+<!-- R: 3143 -->
 
-The probability of a zero falls from 0.73 to 0.21 between the two rows.
+The probability of a zero falls from 0.74 to 0.18 between the two rows.
 
 ## Prior weights, constraints and missing values
 
@@ -1873,11 +1859,11 @@ fmt.Println(TableText([]string{"1 ATE", "2 ATT", "3 ATC"}, NamedColumn{"estimate
 ```
 ```text
            estimate        sd     lower     upper         n
-    1 ATE  1.496982 0.1062418  1.277775  1.709988       500
-    2 ATT  1.496982 0.1062418  1.277775  1.709988       247
-    3 ATC  1.496982 0.1062418  1.277775  1.709988       253
+    1 ATE  1.463629 0.1083797  1.245276  1.684756       500
+    2 ATT  1.463629 0.1083797  1.245276  1.684756       247
+    3 ATC  1.463629 0.1083797  1.245276  1.684756       253
 ```
-<!-- R: 3028 -->
+<!-- R: 3186 -->
 
 The individual effects are all the same:
 
@@ -1886,9 +1872,9 @@ cate := Must(constrainedCausal.FitResults()).Values("cate_mean")
 fmt.Println(R7(slices.Min(cate)), R7(slices.Max(cate)))
 ```
 ```text
-1.496982 1.496982
+1.463629 1.463629
 ```
-<!-- R: 3046 -->
+<!-- R: 3204 -->
 
 # Discussion
 

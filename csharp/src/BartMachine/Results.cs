@@ -1,5 +1,21 @@
 namespace BartMachine;
 
+/// <summary>The errors of predictions of a numeric response, as R's summary() and k_fold_cv() show them (computed by the engine, the same bits as R): see
+/// <see cref="Bart.RegressionErrors"/>.</summary>
+/// <param name="L1">The sum of the absolute errors.</param>
+/// <param name="L2">The sum of the squared errors.</param>
+/// <param name="Rmse">The root mean squared error.</param>
+/// <param name="PseudoRsq">One minus the share of the variance of the response that the predictions leave.</param>
+public sealed record RegressionErrors(double L1, double L2, double Rmse, double PseudoRsq);
+
+/// <summary>The errors of predicted probabilities of a binary response, as R's summary() and k_fold_cv() show them (computed by the engine, the same bits
+/// as R): see <see cref="Bart.ClassificationErrors"/>.</summary>
+/// <param name="Counts">[actual, predicted], where 0 is the class whose probability is given and 1 the other.</param>
+/// <param name="Misclassified">The share of the rows predicted wrongly.</param>
+/// <param name="Brier">The Brier score: the mean squared difference between the probability and the 0/1 outcome.</param>
+/// <param name="LogLoss">The mean negative log likelihood of the outcomes.</param>
+public sealed record ClassificationErrors(int[,] Counts, double Misclassified, double Brier, double LogLoss);
+
 /// <summary>The ends of an interval per row of the data.</summary>
 /// <param name="Lower">The lower ends.</param>
 /// <param name="Upper">The upper ends.</param>
@@ -58,7 +74,7 @@ public sealed record VariableImportance(IReadOnlyList<string> FeatureNames, doub
 
     /// <summary>The average share of every feature over the models.</summary>
     /// <returns>A share per feature.</returns>
-    public double[] Mean() => Enumerable.Range(0, FeatureNames.Count).Select(j => Of(j).Average()).ToArray();
+    public double[] Mean() => Bart.ColumnMeans(Inclusion);
 
     /// <summary>The standard deviation of the share of every feature over the models.</summary>
     /// <returns>A standard deviation per feature; NaN with one model.</returns>

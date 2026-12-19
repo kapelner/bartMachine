@@ -60,6 +60,27 @@ The test sets (`test/runtests.jl`):
   shapes, replicate models, RMSE by number of trees, cutoffs, Shapiro-Wilk; the JSON reader;
 - Ctrl+C: a second Julia process sends itself SIGINT during a long fit; the fit ends with an `InterruptException` and the engine works afterwards.
 
+## The vignette against R's final outputs of v2.3.0, 2026-12-18
+
+`julia --project=docs docs/make.jl`: built with `warnonly = false` (one warning: the page's HTML is above Documenter's 100 KiB notice): its 76
+`@example` blocks ran, and the hidden `r_check` of the 47 blocks with R's numbers (49 blocks of R, the linearity test among them) found every
+printed number among R's, in order (0 mismatches). Against the final `bindings/vignette/r_outputs.txt` of v2.3.0 (97 blocks of R, lines 505-3621). The markers were remapped to the new lines by
+matching the code (the two blocks that are both `bart_machine`, and the two `curves$median_survival`, in order). New comparisons: the save demo
+(R's 2396: the file is 1.29143 MB, as R's, and the loaded model predicts the same), the prediction of the loaded model (2319), which R's vignette
+now makes on the same data, and R's new "Interoperability with Other Languages" (3373), mirrored: the first four rows written with 15 significant
+digits as `write.csv` writes them, read back and predicted, giving R's four numbers. The averaging block uses `replicates` and gives R's 1.187795.
+Prose brought in line with the outputs: the coverages (97.33% and 97.05%), the Shapiro-Wilk test of the cross-validated model (p = 0.049: it just
+rejects), the classification grid (50 trees win), the "Yes" error with the threshold 0.7 (12%), the test of `glu` (p about 0.01: significant), the
+probability of a zero of the hurdle model (0.74 to 0.18), the RMSE of the single model (1.218). R's own prose still says p = 0.059 for `glu`
+(R's output is 0.00990099). In a compute slot of one thread.
+
+Not compared (48 of R's 97 blocks): blocks that print no numbers (setup, fits that print only progress, figures: 505, 548, 580, 851, 911, 1175,
+1196, 1283, 1505, 1549, 1616, 1773, 1784, 1897, 2309, 2720, 3548, 3621); blocks that print only names or labels (1665, 1672, 1678, 2342, 2480, 2676);
+`rmse_by_num_trees` over 200 splits (690, about an hour; the function is there, the page does not run it); the cross-validated choice of a
+selection rule (1725) and the posterior split probabilities (1845), which the package does not return; the additions to the sampler, not wrapped yet
+(2043, 2060, 2083, 2115, 2125, 2165, 2180, 2203, 2216, 2245, 2260, 2978); the iris example of multiclass classification, left out with a sentence
+(2789, 2803, 2852, 2865, 2878); bartMan and bartXViz, packages of R (3462, 3485, 3510, 3522).
+
 ## The vignette with the 2.3.0 defaults and section 6, 2026-12-18
 
 `julia --project=docs docs/make.jl` (with the vignette): built with `warnonly = false`, one warning (the page's HTML is 145 KiB); every block ran and

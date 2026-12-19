@@ -1,7 +1,7 @@
 function tests = testModel()
 %TESTMODEL Every function of the toolbox, errors, stopping and deleted models
 tests = {@versionsAndDefaults, @shapes, @partialDependence, @everyOptionIsUsed, @missingValuesAndLevelsOfNewData, @levelsAreSortedByBytes, @classes, ...
-         @crossValidation, @permutations, @variableSelection, @errors, @progressStopsAFit, @deletedModels};
+         @crossValidation, @errorsOfPredictions, @averageOfModels, @permutations, @variableSelection, @errors, @progressStopsAFit, @deletedModels};
 end
 
 function model = fitted()
@@ -243,4 +243,46 @@ expectError(@() same.predict(X), '.');
 expectError(@() same.toBytes(), '.');
 expectError(@() same.sigsqs(), '.');
 assert(isequal(size(fitted().predict(X)), [80 1]));  % other models are not touched
+end
+
+function errorsOfPredictions()
+% regressionErrors and classificationErrors: R's names, and the numbers of the engine's errors (R's bart_errors_cpp) with ==
+y = [1; 2; 3; 5];
+prediction = [1; 2.5; 4; 4];
+e = bartmachine.regressionErrors(y, prediction);
+assert(isequal(fieldnames(e)', {'L1_err', 'L2_err', 'rmse', 'PseudoRsq'}));
+assert(isequal([e.L1_err, e.L2_err, e.rmse, e.PseudoRsq], bartmachine.internal.bartmex('regression_errors', y, prediction)));
+assert(e.L1_err == 2.5 && e.L2_err == 2.25 && abs(e.PseudoRsq - (1 - 2.25 / 8.75)) < 1e-15);
+prob = [0.9; 0.2; 0.4; 0.6; 0.7];
+c = bartmachine.classificationErrors(logical([1; 0; 1; 0; 1]), prob);
+[values, counts] = bartmachine.internal.bartmex('classification_errors', [1; 0; 1; 0; 1], prob, 0.5);
+assert(isequal(c.counts, [2 1; 1 1]) && isequal(c.counts, counts));  % actual by predicted, the class of the probabilities first
+assert(isequal([c.misclassification_error, c.brier_score, c.log_loss], values) && c.misclassification_error == 0.4);
+c7 = bartmachine.classificationErrors([1 0 1 0 1], prob, 0.65);
+assert(isequal(c7.counts, [2 1; 0 2]));
+expectError(@() bartmachine.regressionErrors(y, prediction(1:3)), 'one prediction');
+expectError(@() bartmachine.classificationErrors([2 0], [0.1 0.2]), 'for the class');
+[X, yy, options] = small();
+cv = bartmachine.crossValidate(X, yy, struct(), options{:}, 'NumFolds', 3);
+e = bartmachine.regressionErrors(yy, cv.Predictions(:, 1));
+assert(isequal([e.L1_err, e.L2_err, e.rmse, e.PseudoRsq], bartmachine.internal.bartmex('regression_errors', yy(:), cv.Predictions(:, 1))));
+end
+
+function averageOfModels()  % not averagePrediction: Octave would take it for bartmachine.averagePrediction
+% bartmachine.averagePrediction: R's predict() of a bartMachineArr, by the engine
+[X, y, options] = small();
+first = bartmachine.fit(X, y, options{:});
+second = bartmachine.fit(X, y, options{:}, 'Seed', 99);
+one = first.predict(X);
+assert(isequal(bartmachine.averagePrediction({first, first}, X), one));
+assert(isequal(bartmachine.averagePrediction({first}, X), one));
+both = bartmachine.averagePrediction({first, second}, X, 'NumThreads', 1);
+assert(isequal(both, bartmachine.internal.bartmex('average', [first.Id, second.Id], bartmachine.internal.toColumns(X, first.Info), 2)));
+assert(~isequal(both, one) && max(abs(both - (one + second.predict(X)) / 2)) < 1e-12);
+assert(isequal(bartmachine.averagePrediction([first, second], X), both));   % an array of models, as a cell
+other = bartmachine.fit(X(:, 1:2), y, options{:});
+expectError(@() bartmachine.averagePrediction({first, other}, X), '.');
+classifier = bartmachine.fit(X, y > median(y), options{:});
+expectError(@() bartmachine.averagePrediction({first, classifier}, X), '.');
+expectError(@() bartmachine.averagePrediction({}, X), 'one or more models');
 end

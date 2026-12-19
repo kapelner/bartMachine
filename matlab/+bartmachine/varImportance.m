@@ -14,6 +14,6 @@ function result = varImportance(X, y, varargin)
 if call.NumReplicates < 2, bartmachine.internal.fail('NumReplicates must be at least 2'); end
 r = bartmachine.internal.bartmex('inclusion', columns, numbers, engine, call.NumReplicates, logical(call.CountTrees));
 features = bartmachine.internal.utf8text(r.features);
-result = struct('Features', {features}, 'Proportions', r.shares, 'Mean', mean(r.shares, 1), 'Sd', std(r.shares, 0, 1), ...
+result = struct('Features', {features}, 'Proportions', r.shares, 'Mean', bartmachine.internal.reduce(r.shares, 1, true), 'Sd', std(r.shares, 0, 1), ...
                 'Plot', struct('Kind', 'var_importance', 'num_replicates', call.NumReplicates));
 end

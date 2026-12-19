@@ -61,7 +61,9 @@ stored_additions = function(object){
 		missing_indicators = isTRUE(object$use_missing_data_dummies_as_covars), columns = stored_columns(object$X), forests = forests,
 		numbers = c(augmented_numbers(augmented), list(num_variance_trees = as.numeric(additions$num_variance_trees),
 			prob_rule_class = if (is.null(object$prob_rule_class)) 0.5 else object$prob_rule_class,
-			censored = as.numeric(!is.null(additions$upper) || isTRUE(additions$censored)))),
+			censored = as.numeric(!is.null(additions$upper) || isTRUE(additions$censored))),
+			#the cloglog link of an ordinal model (2.3.0d); absent for the probit link, whose files keep their bytes
+			if (!is.null(augmented$ordinal_link)) list(ordinal_link = as.numeric(augmented$ordinal_link))),
 		texts = texts)
 }
 
@@ -88,6 +90,10 @@ loaded_additions = function(model, prob_rule_class){
 	augmented = augmented_of_numbers(numbers)
 	description = list(ordinal = pred_type == "ordinal", heteroskedastic = augmented$heteroskedastic, num_variance_trees = as.integer(numbers$num_variance_trees),
 		censored = isTRUE(numbers$censored == 1))
+	if (!is.null(numbers$ordinal_link)){
+		augmented$ordinal_link = as.integer(numbers$ordinal_link)
+		description$ordinal_link = "cloglog"
+	}
 	if (!is.null(texts$linear_names)) description$linear = list(names = texts$linear_names)
 	if (!is.null(texts$group_name)) description$group = list(name = texts$group_name, levels = texts$group_levels)
 	exported$format_version = 2L

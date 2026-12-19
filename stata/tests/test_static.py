@@ -32,7 +32,7 @@ def closure(function):
 
 def test_there_are_ado_and_help_files():
     # besides the help file of every command, that of the vignette
-    assert len(ADOS) == 18 and {p.stem for p in ADOS} | {"bartmachine_vignette"} == {p.stem for p in HELPS}
+    assert len(ADOS) == 19 and {p.stem for p in ADOS} | {"bartmachine_vignette"} == {p.stem for p in HELPS}
     assert (STATA / "bartmachine.ado").exists() and (STATA / "bartmachine_p.ado").exists()
 
 

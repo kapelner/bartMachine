@@ -339,7 +339,7 @@ print.bartMachine_convergence = function(x, max_rows_shown = 10, ...){
 			cat(sprintf("    R-hat: median %s, max %s;  ESS bulk: min %s;  ESS tail: min %s\n",
 				fmt_num(median(f$rhat, na.rm = TRUE), 3), fmt_num(max(f$rhat, na.rm = TRUE), 3),
 				fmt_num(min(f$ess_bulk, na.rm = TRUE), 0), fmt_num(min(f$ess_tail, na.rm = TRUE), 0)))
-			num_flagged = sum(f$flag)
+			num_flagged = sum(f$flag) #same bits: a count of logicals
 			cat(sprintf("    %d of %d rows with R-hat > %s", num_flagged, nrow(f), thr))
 			if (num_flagged > 0){
 				flagged = f[f$flag, , drop = FALSE]
@@ -354,13 +354,13 @@ print.bartMachine_convergence = function(x, max_rows_shown = 10, ...){
 			if (has_geweke && any(!is.na(f$geweke_z_max))){
 				cat(sprintf("    Geweke max|z|: median %s, max %s;  %d of %d rows with |z| > %s\n",
 					fmt_num(median(f$geweke_z_max, na.rm = TRUE), 2), fmt_num(max(f$geweke_z_max, na.rm = TRUE), 2),
-					sum(f$geweke_flag), nrow(f), gthr))
+					sum(f$geweke_flag), nrow(f), gthr)) #same bits: a count of logicals, printed
 			}
 		}
 	}
 	if (has_geweke){
 		cat(sprintf("Geweke z (within each chain, mean of the first %s vs the last %s of the draws): %d of %d quantities with max|z| > %s",
-			paste0(100 * x$geweke_frac[1], "%"), paste0(100 * x$geweke_frac[2], "%"), sum(d$geweke_flag), nrow(d), gthr))
+			paste0(100 * x$geweke_frac[1], "%"), paste0(100 * x$geweke_frac[2], "%"), sum(d$geweke_flag), nrow(d), gthr)) #same bits: a count of logicals, printed
 		cat(" (with many chains and quantities some flags occur by chance).\n")
 	}
 	if (is.na(x$max_rhat)){
@@ -449,7 +449,7 @@ get_num_leaves_by_chain = function(bart_machine){
 	if (!is.null(bart_machine$fit$num_leaves)){
 		return(after_burn_in_by_chain(bart_machine, bart_machine$fit$num_leaves))
 	}
-	num_nodes = rowSums(get_tree_num_nodes_and_leaves(bart_machine)) #an imported model has the kept trees only
+	num_nodes = rowSums(get_tree_num_nodes_and_leaves(bart_machine)) #same bits: sums of numbers of nodes, exact. An imported model has the kept trees only
 	num_leaves = (num_nodes + bart_machine$num_trees) / 2 #a binary tree with k nodes has (k + 1) / 2 leaves
 	kept_draws_to_chains(num_leaves, kept_draws_chain_layout(bart_machine))
 }

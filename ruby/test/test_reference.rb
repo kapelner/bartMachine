@@ -15,6 +15,15 @@ class TestReference < Minitest::Test
       end
     end
 
+    # the fit and 2 replicates (R's bartMachineArr(fit, R = 3)), averaged: R's predict_bartMachineArr, bit for bit
+    define_method("test_an_array_of_#{kind}_models_reproduces_r") do
+      models = BartMachine.fit_array(ref.x, ref.y, 3, classification: ref.classification, num_threads: THREADS, **ref.options)
+      assert_equal 3, models.size
+      assert_equal ref.bytes, models.first.to_bytes
+      refute_equal models[1].to_bytes, models[2].to_bytes
+      assert_equal ref.array_predictions, BartMachine.average_prediction(models, ref.x, num_threads: THREADS)
+    end
+
     define_method("test_the_file_of_#{kind}_loads") do
       model = BartMachine.load(ref.path)
       check(model, ref, 1)

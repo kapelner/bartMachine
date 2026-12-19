@@ -111,6 +111,38 @@ test_that("ordinal responses give class probabilities and ordered cutpoints", {
 	expect_error(get_cutpoints(build_bart_machine(X, z, num_trees = 5, num_burn_in = 5, num_samples = 5, verbose = FALSE)), "not an ordinal")
 })
 
+test_that("the cloglog link of ordinal models fits cloglog data, survives export and is refused where it does not apply", {
+	set.seed(16)
+	n = 400
+	X = data.frame(x1 = runif(n), x2 = runif(n))
+	f = 3 * X$x1 - 1
+	cuts = c(-Inf, 0, 1, 2, Inf)
+	z = f + log(-log(1 - runif(n)))  #P(z <= c) = 1 - exp(-exp(c - f))
+	y = cut(z, cuts, labels = c("a", "b", "c", "d"), ordered_result = TRUE)
+	bm = build_bart_machine(X, y, ordinal_link = "cloglog", num_trees = 20, num_burn_in = 300, num_samples = 300, seed = 16, num_chains = 1,
+		verbose = FALSE)
+	expect_equal(bm$additions$ordinal_link, "cloglog")
+	p = predict(bm, X)
+	expect_equal(unname(rowSums(p)), rep(1, n), tolerance = 1e-10)
+	truth = sapply(1 : 4, function(k) (1 - exp(-exp(cuts[k + 1] - f))) - (1 - exp(-exp(cuts[k] - f))))
+	expect_lt(sqrt(mean((p - truth)^2)), 0.1)
+	cutpoints = get_cutpoints(bm)
+	expect_true(all(cutpoints[, 1] == 0 & cutpoints[, 3] > cutpoints[, 2]))
+	#the latent mean grows with the level, as for the probit link
+	latent = bart_machine_get_posterior(bm, X)$y_hat
+	expect_gt(mean(latent[y == "d"]), mean(latent[y == "a"]))
+	file = tempfile(fileext = ".rds")
+	bart_machine_export(bm, file)
+	expect_equal(predict(bart_machine_import(file), X[1 : 5, ]), p[1 : 5, ])
+	model_file = tempfile(fileext = ".bart")
+	bart_machine_save(bm, model_file)
+	expect_equal(predict(bart_machine_load(model_file), X[1 : 5, ]), p[1 : 5, ])
+	expect_error(build_bart_machine(X, f, ordinal_link = "cloglog", verbose = FALSE), "ordered factors")
+	expect_error(build_bart_machine(X, y, ordinal_link = "logit", verbose = FALSE))
+	expect_error(build_bart_machine(cbind(X, x3 = runif(n)), y, ordinal_link = "cloglog", linear_covariates = "x3", num_trees = 5, num_burn_in = 5,
+		num_samples = 5, verbose = FALSE), "cloglog")
+})
+
 test_that("heteroskedastic BART follows the noise level", {
 	set.seed(7)
 	n = 600

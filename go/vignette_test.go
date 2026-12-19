@@ -325,20 +325,12 @@ func Must[T any](v T, err error) T {
 
 func Summary(ctx context.Context, model *bartmachine.Model, x *bartmachine.Table, y []float64) string {
 	fitted := Must(model.Predict(ctx, x))
-	n := float64(len(y))
 	e := make([]float64, len(y))
-	var l1, l2, mean, sst, sigsq float64
 	for i := range y {
 		e[i] = y[i] - fitted[i]
-		l1, l2, mean = l1+math.Abs(e[i]), l2+e[i]*e[i], mean+y[i]/n
 	}
-	for i := range y {
-		sst += (y[i] - mean) * (y[i] - mean)
-	}
-	sigsqs := Must(model.SigSqs())
-	for _, s := range sigsqs {
-		sigsq += s / float64(len(sigsqs))
-	}
+	errors := Must(bartmachine.ErrorsOfRegression(y, fitted)) // L1, L2, rmse and pseudo-R^2, as R's summary computes them
+	sigsq := bartmachine.Mean(Must(model.SigSqs()))           // the mean as R computes it
 	c := Must(model.Convergence())
 	_, p := Must2(bartmachine.ShapiroWilk(e))
 	return fmt.Sprintf("Model for regression\ntraining data size: n = %d and p = %d\n%d chains, %d trees, %d burn-in and %d post. samples\n\n"+
@@ -347,7 +339,7 @@ func Summary(ctx context.Context, model *bartmachine.Model, x *bartmachine.Table
 		"p-val for shapiro-wilk test of normality of residuals: %v",
 		len(y), model.NumFeatures(), model.NumChains(), model.NumTrees(), model.NumBurnIn(), model.NumSamples(),
 		Round(sigsq, 5), c.RHat, model.NumChains(),
-		Round(l1, 2), Round(l2, 2), Round(math.Sqrt(l2/n), 2), Round(1-l2/sst, 4), Round(p, 5))
+		Round(errors.L1, 2), Round(errors.L2, 2), Round(errors.RMSE, 2), Round(errors.PseudoRsq, 4), Round(p, 5))
 }
 
 func Must2[T, U any](t T, u U, err error) (T, U) {
@@ -357,22 +349,10 @@ func Must2[T, U any](t T, u U, err error) (T, U) {
 	return t, u
 }
 
-func Errors(y, yHat []float64) (l1, l2, rmse, pseudoRsq float64) {
-	n := float64(len(y))
-	var mean, sst float64
-	for i := range y {
-		l1, l2, mean = l1+math.Abs(y[i]-yHat[i]), l2+(y[i]-yHat[i])*(y[i]-yHat[i]), mean+y[i]/n
-	}
-	for i := range y {
-		sst += (y[i] - mean) * (y[i] - mean)
-	}
-	return l1, l2, math.Sqrt(l2 / n), 1 - l2/sst
-}
-
 func KFoldCV(ctx context.Context, x *bartmachine.Table, y []float64, o *bartmachine.Options, kFolds int) string {
 	yHat := Must(bartmachine.CrossValidate(ctx, x, bartmachine.Values(y), o, nil, bartmachine.Folds{Num: kFolds}))
-	l1, l2, rmse, pseudoRsq := Errors(y, yHat.Col(0))
-	return fmt.Sprintf("L1_err %v\nL2_err %v\nrmse %v\nPseudoRsq %v", R7(l1), R7(l2), R7(rmse), R7(pseudoRsq))
+	e := Must(bartmachine.ErrorsOfRegression(y, yHat.Col(0))) // as R's k_fold_cv computes them
+	return fmt.Sprintf("L1_err %v\nL2_err %v\nrmse %v\nPseudoRsq %v", R7(e.L1), R7(e.L2), R7(e.RMSE), R7(e.PseudoRsq))
 }
 
 type CV struct {
@@ -397,8 +377,7 @@ func BartMachineCV(ctx context.Context, x *bartmachine.Table, y []float64, o fun
 	out := CV{Grid: grid}
 	best := 0
 	for g := range grid {
-		_, _, rmse, _ := Errors(y, cv.Col(g))
-		out.OOSError = append(out.OOSError, rmse)
+		out.OOSError = append(out.OOSError, Must(bartmachine.ErrorsOfRegression(y, cv.Col(g))).RMSE)
 		if out.OOSError[g] < out.OOSError[best] {
 			best = g
 		}
@@ -498,19 +477,9 @@ func PDPlot(ctx context.Context, model *bartmachine.Model, x *bartmachine.Table,
 	return bartmachine.PlotPartialDependence(values, averages, 0.95, feature, model.IsClassification())
 }
 
-func RMSE(a, b []float64) float64 {
-	var sum float64
-	for i := range a {
-		sum += (a[i] - b[i]) * (a[i] - b[i])
-	}
-	return math.Sqrt(sum / float64(len(a)))
-}
-
-func DerivedSeed(seed int32, stream uint64) int32 {
-	z := uint64(int64(seed)) + (stream+1)*0x9e3779b97f4a7c15
-	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
-	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
-	return int32(uint32((z ^ (z >> 31)) >> 32))
+// RMSE is the RMSE of a prediction for a response, as R's bart_predict_for_test_data() computes it.
+func RMSE(prediction, y []float64) float64 {
+	return Must(bartmachine.ErrorsOfRegression(y, prediction)).RMSE
 }
 
 func PimaTe(data string) Frame {
@@ -538,17 +507,20 @@ func PimaTe(data string) Frame {
 	return ReadCSV(file).Without("rownames")
 }
 
+// ConfusionMatrix writes the counts of the engine (as R's summary), "No" being the first class, whose probability the model predicts.
 func ConfusionMatrix(p []float64, labels []string, rule float64) string {
-	var m [2][2]float64
+	isNo := make([]float64, len(labels))
 	for i, label := range labels {
-		row, column := 0, 0
-		if label == "Yes" {
-			row = 1
+		if label == "No" {
+			isNo[i] = 1
 		}
-		if p[i] <= rule {
-			column = 1
+	}
+	counts := Must(bartmachine.ErrorsOfClassification(isNo, p, rule)).Counts
+	var m [2][2]float64
+	for i := range 2 {
+		for j := range 2 {
+			m[i][j] = float64(counts[i][j])
 		}
-		m[row][column]++
 	}
 	return fmt.Sprintf("           predicted No predicted Yes model errors\n"+
 		"actual No  %13.3f  %13.3f  %13.3f\nactual Yes %13.3f  %13.3f  %13.3f\nuse errors %13.3f  %13.3f  %13.3f",
@@ -654,20 +626,20 @@ func vignette() {
 	endBlock()
 
 	fmt.Println(Summary(ctx, bartMachine, x, y))
-	endBlock(590)
+	endBlock(599)
 
 	fmt.Println(KFoldCV(ctx, x, y, options(1, 1), 10))
-	endBlock(642)
+	endBlock(651)
 
 	seeded := func(numChains int) *bartmachine.Options { return options(1, numChains) }
 	bartMachineCV := BartMachineCV(ctx, x, y, seeded, []float64{0.95})
 	best := bartMachineCV.Best
 	fmt.Printf("bartMachine CV win: k: %v nu, q: %v, %v m: %v\n", best.K, best.Nu, best.Q, best.NumTrees)
-	endBlock(727)
+	endBlock(737)
 
 	cvSettings := func(o *bartmachine.Options) { o.K, o.Nu, o.Q, o.NumTrees = best.K, best.Nu, best.Q, best.NumTrees }
 	fmt.Println(KFoldCV(ctx, x, y, options(1, 1, cvSettings), 10))
-	endBlock(751)
+	endBlock(761)
 
 	withAlpha := BartMachineCV(ctx, x, y, seeded, []float64{0.5, 0.95})
 	lowest := map[float64]float64{0.5: math.Inf(1), 0.95: math.Inf(1)}
@@ -675,11 +647,11 @@ func vignette() {
 		lowest[point.Alpha] = min(lowest[point.Alpha], withAlpha.OOSError[g])
 	}
 	fmt.Printf("      0.5      0.95\n%s\n", RVector([]float64{lowest[0.5], lowest[0.95]}))
-	endBlock(766)
+	endBlock(776)
 
 	firstSeven := automobile.Rows(complete[:7]).Without("log_price").Table()
 	fmt.Println(RVector(Must(bartMachineCV.Model.Predict(ctx, firstSeven))))
-	endBlock(817)
+	endBlock(828)
 
 	fittedCV := Must(bartMachineCV.Model.Predict(ctx, x))
 	residuals := make([]float64, len(y))
@@ -709,7 +681,7 @@ func vignette() {
 	bartMachineFr := Must(bartmachine.Fit(ctx, xFr, bartmachine.Values(yFr), options(1, 4, dispersed)))
 	c := Must(bartMachineFr.Convergence())
 	fmt.Printf("sigsq  R-hat %.3f  ESS bulk %.0f  ESS tail %.0f\n", c.RHat, c.ESSBulk, c.ESSTail)
-	endBlock(961)
+	endBlock(972)
 
 	figure, err = bartMachineFr.PlotSigSqs()
 	SavePNG("sigsqs_friedman.png", figure, err, 800, 600)
@@ -719,14 +691,14 @@ func vignette() {
 	bartMachineThin := Must(bartmachine.Fit(ctx, xFr, bartmachine.Values(yFr), options(1, 4, thinned)))
 	c = Must(bartMachineThin.Convergence())
 	fmt.Printf("sigsq  rhat %.2f  ess_bulk %.2f  ess_tail %.2f\n", c.RHat, c.ESSBulk, c.ESSTail)
-	endBlock(1075)
+	endBlock(1086)
 
 	row100 := automobile.Rows(complete[99:100]).Without("log_price").Table()
 	fmt.Println(Ends(Must(bartMachineCV.Model.CredibleIntervals(ctx, row100, 0.95)), 2))
-	endBlock(1125)
+	endBlock(1136)
 
 	fmt.Println(Ends(Must(bartMachineCV.Model.PredictionIntervals(ctx, row100, 0.95)), 2))
-	endBlock(1133)
+	endBlock(1144)
 
 	test := ReadCSV(filepath.Join(data, "friedman_intervals_test.csv"))
 	xTest, fTest, yTest := test.Without("y", "f").Table(), test.Column("f").Numbers, test.Column("y").Numbers
@@ -741,11 +713,11 @@ func vignette() {
 	}
 	ci := Must(bartMachineFr.CredibleIntervals(ctx, xTest, 0.95))
 	fmt.Println(covered(ci, fTest))
-	endBlock(1171)
+	endBlock(1182)
 
 	pred := Must(bartMachineFr.PredictionIntervals(ctx, xTest, 0.95))
 	fmt.Println(covered(pred, yTest))
-	endBlock(1178)
+	endBlock(1189)
 
 	yHatTest := Must(bartMachineFr.Predict(ctx, xTest))
 	figure, err = bartmachine.PlotYVsYHat(fTest[:500], yHatTest[:500], ci[:500], bartmachine.CredibleIntervals, 0.95, false)
@@ -770,7 +742,7 @@ func vignette() {
 	}
 	fmt.Println(strings.Join(names, " "))
 	fmt.Println(strings.Join(shares, " "))
-	endBlock(1301)
+	endBlock(1312)
 
 	covTest := func(columns ...string) *bartmachine.PermutationTest {
 		return Must(bartmachine.TestColumns(ctx, x, bartmachine.Values(y), options(1, 4, cvSettings), columns, 100))
@@ -782,7 +754,7 @@ func vignette() {
 	for _, test := range []*bartmachine.PermutationTest{width, bodyStyle, top10, omnibus} {
 		fmt.Println("p_val = ", R7(test.PValue))
 	}
-	endBlock(1404)
+	endBlock(1415)
 
 	figure, err = width.Plot(false, len(y), "bartMachine test for importance of covariate(s): width")
 	SavePNG("cov_test_width.png", figure, err, 800, 600)
@@ -805,7 +777,7 @@ func vignette() {
 	withIndicators := func(o *bartmachine.Options) { o.UseMissingData, o.MissingIndicators = true, true }
 	bartMachineMissing := Must(bartmachine.Fit(ctx, xAll, bartmachine.Values(yAll), options(1, 4, withIndicators)))
 	fmt.Println("Missing data feature ON\n" + Summary(ctx, bartMachineMissing, xAll, yAll))
-	endBlock(1551)
+	endBlock(1562)
 
 	var newFeatures []string
 	for _, feature := range bartMachineMissing.FeatureNames() {
@@ -820,7 +792,7 @@ func vignette() {
 	bartMachine = Must(bartmachine.Fit(ctx, xAll, bartmachine.Values(yAll), options(1, 4, missingData)))
 	xStar := automobile.Rows([]int{19}).Without("log_price")
 	fmt.Println(Ends(Must(bartMachine.CredibleIntervals(ctx, xStar.Table(), 0.95)), 2))
-	endBlock(1616)
+	endBlock(1627)
 
 	for j := range xStar {
 		if xStar[j].Name == "curb_weight" || xStar[j].Name == "symboling" {
@@ -828,7 +800,7 @@ func vignette() {
 		}
 	}
 	fmt.Println(Ends(Must(bartMachine.CredibleIntervals(ctx, xStar.Table(), 0.95)), 2))
-	endBlock(1624)
+	endBlock(1635)
 
 	selection := bartmachine.Selection{NumForAverage: 10, NumPermutations: 100, NumTrees: 20, Alpha: 0.05}
 	vs := Must(bartmachine.SelectVariables(ctx, xAll, bartmachine.Values(yAll), options(1, 1, missingData), selection))
@@ -862,12 +834,12 @@ func vignette() {
 	bartMachineInformed := Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4, informed, notSparse)))
 	fmt.Println(R7(RMSE(Must(bartMachine.Predict(ctx, xTest)), yTest)))
 	fmt.Println(R7(RMSE(Must(bartMachineInformed.Predict(ctx, xTest)), yTest)))
-	endBlock(1802, 1811)
+	endBlock(1811, 1820)
 
 	sparse := func(o *bartmachine.Options) { o.Sparse = true }
 	bartMachineSparse := Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4, sparse)))
 	fmt.Println(R7(RMSE(Must(bartMachineSparse.Predict(ctx, xTest)), yTest)))
-	endBlock(1829)
+	endBlock(1838)
 
 	train = ReadCSV(filepath.Join(data, "friedman_interactions_train.csv"))
 	x, y = train.Without("y").Table(), train.Column("y").Numbers
@@ -885,7 +857,7 @@ func vignette() {
 	bartMachineConstrained := Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4, constrained)))
 	fmt.Println(R7(RMSE(Must(bartMachine.Predict(ctx, xTest)), yTest)))
 	fmt.Println(R7(RMSE(Must(bartMachineConstrained.Predict(ctx, xTest)), yTest)))
-	endBlock(1951, 1962)
+	endBlock(1960, 1971)
 
 	heavy := ReadCSV(filepath.Join(data, "heavy_tailed_train.csv"))
 	heavyTest := ReadCSV(filepath.Join(data, "heavy_tailed_test.csv"))
@@ -896,32 +868,47 @@ func vignette() {
 	bartMachineGrid := Must(bartmachine.Fit(ctx, xHeavy, bartmachine.Values(yHeavy), options(2, 4, grid100)))
 	fmt.Println(R7(RMSE(Must(bartMachineDefault.Predict(ctx, xHeavyTest)), yHeavyTest)))
 	fmt.Println(R7(RMSE(Must(bartMachineGrid.Predict(ctx, xHeavyTest)), yHeavyTest)))
-	endBlock(1988, 2004)
+	endBlock(1997, 2013)
 
-	yHatArr := Must(bartMachine.Predict(ctx, xTest))
-	for b := range uint64(9) {
-		replicate := Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(DerivedSeed(1, 2*b+1), 4)))
-		for i, p := range Must(replicate.Predict(ctx, xTest)) {
-			yHatArr[i] += p
-		}
-	}
-	for i := range yHatArr {
-		yHatArr[i] /= 10
-	}
+	replicates := Must(bartmachine.Replicates(ctx, x, bartmachine.Values(y), options(1, 4), 9))
+	yHatArr := Must(bartmachine.AveragePrediction(ctx, append([]*bartmachine.Model{bartMachine}, replicates...), xTest))
 	fmt.Println(R7(RMSE(yHatArr, yTest)))
-	endBlock(2229)
+	endBlock(2285)
 
 	bartMachine = Must(bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4)))
 	demo := filepath.Join(os.TempDir(), "bart_demo.bart")
 	if err := bartMachine.Save(demo); err != nil {
 		panic(err)
 	}
-	endBlock()
+	firstFour := train.Rows([]int{0, 1, 2, 3}).Without("y").Table()
+	fmt.Println(R7(float64(Must(os.Stat(demo)).Size()) / 1e6))
+	fmt.Println(slices.Equal(Must(Must(bartmachine.Load(demo)).Predict(ctx, firstFour)), Must(bartMachine.Predict(ctx, firstFour))))
+	endBlock(2396)
 
 	bartMachine = Must(bartmachine.Load(demo))
-	firstFour := train.Rows([]int{0, 1, 2, 3}).Without("y").Table()
+	firstFour = train.Rows([]int{0, 1, 2, 3}).Without("y").Table()
 	fmt.Println(RVector(Must(bartMachine.Predict(ctx, firstFour))))
-	endBlock()
+	endBlock(2319)
+
+	rows := train.Rows([]int{0, 1, 2, 3}).Without("y")
+	var lines []string
+	for i := -1; i < 4; i++ {
+		var fields []string
+		for _, c := range rows {
+			if i < 0 {
+				fields = append(fields, strconv.Quote(c.Name))
+			} else {
+				fields = append(fields, strconv.FormatFloat(c.Numbers[i], 'e', 14, 64))
+			}
+		}
+		lines = append(lines, strings.Join(fields, ","))
+	}
+	xNew := filepath.Join(os.TempDir(), "x_new.csv")
+	if err := os.WriteFile(xNew, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		panic(err)
+	}
+	fmt.Println(RVector(Must(bartMachine.Predict(ctx, ReadCSV(xNew).Table()))))
+	endBlock(3373)
 
 	fourThreads := options(1, 4)
 	fourThreads.NumThreads = 4
@@ -939,17 +926,14 @@ func vignette() {
 	endBlock()
 
 	classes := bartmachine.ClassesOf(labels, "No")
-	brier := func(p []float64) float64 {
-		var sum float64
-		for i := range p {
-			o := 0.0
-			if labels[i] == "No" {
-				o = 1
-			}
-			sum += (p[i] - o) * (p[i] - o)
+	// 1 for the first class, "No", whose probability the model predicts; the Brier score as R computes it
+	isNo := make([]float64, len(labels))
+	for i, label := range labels {
+		if label == "No" {
+			isNo[i] = 1
 		}
-		return sum / float64(len(p))
 	}
+	brier := func(p []float64) float64 { return Must(bartmachine.ErrorsOfClassification(isNo, p, 0.5)).Brier }
 	var grid []bartmachine.GridPoint
 	for _, k := range []float64{2} {
 		for _, numTrees := range []int{50, 200} {
@@ -969,37 +953,29 @@ func vignette() {
 	chosen := func(o *bartmachine.Options) { o.K, o.NumTrees = k, m }
 	model = Must(bartmachine.Fit(ctx, x, classes, options(1, 4, chosen)))
 	fmt.Printf("bartMachine CV win: k: %v m: %v\n", k, m)
-	endBlock(2449)
+	endBlock(2533)
 
 	probabilities := Must(model.Predict(ctx, x))
 	fmt.Printf("split R-hat for num leaves: %.3f (%d chains)\n\n", Must(model.Convergence()).RHat, model.NumChains())
 	fmt.Println(ConfusionMatrix(probabilities, labels, 0.5))
-	endBlock(2460)
+	endBlock(2544)
 
 	order := Seq(0, len(grid))
 	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(oosError[a], oosError[b]) })
 	for _, g := range order {
 		fmt.Printf("%v %d %.4f\n", grid[g].K, grid[g].NumTrees, oosError[g])
 	}
-	endBlock(2486)
+	endBlock(2571)
 
 	defaultModel := Must(bartmachine.Fit(ctx, x, classes, options(1, 4)))
 	fmt.Println(ConfusionMatrix(Must(defaultModel.Predict(ctx, x)), labels, 0.7))
-	endBlock(2527)
+	endBlock(2609)
 
 	oos := Must(bartmachine.CrossValidate(ctx, x, classes, options(1, 4), nil, bartmachine.Folds{Num: 10})).Col(0)
-	var logLoss float64
-	for i, p := range oos {
-		p = min(max(p, 1e-15), 1-1e-15)
-		if labels[i] == "No" {
-			logLoss -= math.Log(p) / float64(len(oos))
-		} else {
-			logLoss -= math.Log(1-p) / float64(len(oos))
-		}
-	}
+	oosErrors := Must(bartmachine.ErrorsOfClassification(isNo, oos, 0.5)) // as R's k_fold_cv computes them
 	fmt.Println(ConfusionMatrix(oos, labels, 0.5))
-	fmt.Printf("\nbrier_score %v\nlog_loss %v\n", R7(brier(oos)), R7(logLoss))
-	endBlock(2556, 2566)
+	fmt.Printf("\nbrier_score %v\nlog_loss %v\n", R7(oosErrors.Brier), R7(oosErrors.LogLoss))
+	endBlock(2639, 2649)
 
 	firstTwo := pima.Rows([]int{0, 1}).Without("type").Table()
 	var probabilitiesOfNo []string
@@ -1007,7 +983,7 @@ func vignette() {
 		probabilitiesOfNo = append(probabilitiesOfNo, strconv.FormatFloat(p, 'f', 3, 64))
 	}
 	fmt.Println(strings.Join(probabilitiesOfNo, " "))
-	endBlock(2587)
+	endBlock(2670)
 
 	fmt.Println(Must(model.PredictClasses(ctx, firstTwo, 0.5)))
 	endBlock()
@@ -1016,14 +992,14 @@ func vignette() {
 	fmt.Println("p_val = ", R7(age.PValue))
 	figure, err = age.Plot(true, len(labels), "bartMachine test for importance of covariate(s): age")
 	SavePNG("cov_test_age.png", figure, err, 800, 600)
-	endBlock(2615)
+	endBlock(2698)
 
 	figure, err = PDPlot(ctx, model, x, pima.Column("glu").Numbers, "glu")
 	SavePNG("pd_glu.png", figure, err, 800, 600)
 	endBlock()
 
 	fmt.Println(Ends(Must(model.CredibleIntervals(ctx, firstTwo, 0.95)), 3))
-	endBlock(2663)
+	endBlock(2746)
 
 	causalData := ReadCSV(filepath.Join(data, "causal.csv"))
 	causal := Must(bartmachine.FitCausal(ctx, causalData.Without("z", "y").Table(), causalData.Column("z").Numbers, causalData.Column("y").Numbers,
@@ -1037,11 +1013,11 @@ func vignette() {
 	counts := Format([]float64{n, treated, n - treated})
 	fmt.Println(TableText(estimands, NamedColumn{"estimate", RColumn(estimates.Col(0), 4, true)}, NamedColumn{"sd", RColumn(estimates.Col(1), 4, true)},
 		NamedColumn{"lower_95", RColumn(estimates.Col(2), 4, true)}, NamedColumn{"upper_95", RColumn(estimates.Col(3), 4, true)}, NamedColumn{"n", counts}))
-	endBlock(2792)
+	endBlock(2927)
 
 	fmt.Println(TableText(estimands, NamedColumn{"estimate", RColumn(estimates.Col(0), 7, true)}, NamedColumn{"std.error", RColumn(estimates.Col(1), 7, true)},
 		NamedColumn{"conf.low", RColumn(estimates.Col(2), 7, true)}, NamedColumn{"conf.high", RColumn(estimates.Col(3), 7, true)}, NamedColumn{"n", counts}))
-	endBlock(2825)
+	endBlock(2960)
 
 	lung := Lung(data)
 	event := make([]int32, lung.NumRows())
@@ -1061,16 +1037,16 @@ func vignette() {
 	for i := range 2 {
 		fmt.Printf("[%d,] %s\n", i+1, strings.Join(RColumn(survival.Col(i)[:6], 3, false), " "))
 	}
-	endBlock(2850)
+	endBlock(3008)
 
 	fmt.Println(TableText([]string{"1", "2"}, NamedColumn{"estimate", Format(curves.Values("median_estimate"))},
 		NamedColumn{"lower", Format(curves.Values("median_lower"))}, NamedColumn{"upper", Format(curves.Values("median_upper"))}))
-	endBlock(2865)
+	endBlock(3023)
 
 	fmt.Println(TableText([]string{"1", "2"}, NamedColumn{"estimate", RColumn(curves.Values("rmst_mean"), 1, false)},
 		NamedColumn{"sd", RColumn(curves.Values("rmst_sd"), 1, false)}, NamedColumn{"lower", RColumn(curves.Values("rmst_lower"), 1, false)},
 		NamedColumn{"upper", RColumn(curves.Values("rmst_upper"), 1, false)}))
-	endBlock(2873)
+	endBlock(3031)
 
 	withSex := func(sex float64) *bartmachine.Table {
 		sexes := make([]float64, lung.NumRows())
@@ -1082,7 +1058,7 @@ func vignette() {
 	hr := Must(surv.HazardRatio(ctx, withSex(2), withSex(1), 1, 0.95))
 	last := func(name string) float64 { v := hr.Values(name); return R7(v[len(v)-1]) }
 	fmt.Println(len(times)+1, "average", last("mean"), last("median"), last("lower"), last("upper"))
-	endBlock(2892)
+	endBlock(3050)
 
 	risksData := ReadCSV(filepath.Join(data, "competing_risks.csv"))
 	cause := make([]int32, risksData.NumRows())
@@ -1105,7 +1081,7 @@ func vignette() {
 		}
 		fmt.Println()
 	}
-	endBlock(2914)
+	endBlock(3072)
 
 	subjects := ReadCSV(filepath.Join(data, "recurrent.csv"))
 	events := ReadCSV(filepath.Join(data, "recurrent_events.csv"))
@@ -1121,7 +1097,7 @@ func vignette() {
 	fmt.Println(TableText([]string{"1", "2", "3"}, NamedColumn{"x", RColumn(subjects.Column("x").Numbers[:3], 3, false)},
 		NamedColumn{"end_time", Format(endTime[:3])}, NamedColumn{"observed", Format(observed)}, NamedColumn{"estimate", firstThree("expected_mean")},
 		NamedColumn{"sd", firstThree("expected_sd")}, NamedColumn{"lower", firstThree("expected_lower")}, NamedColumn{"upper", firstThree("expected_upper")}))
-	endBlock(2951)
+	endBlock(3109)
 
 	hurdleData := ReadCSV(filepath.Join(data, "hurdle.csv"))
 	hurdle := Must(bartmachine.FitHurdle(ctx, hurdleData.Without("y").Table(), hurdleData.Column("y").Numbers, options(1, 4), nil))
@@ -1132,7 +1108,7 @@ func vignette() {
 		hurdleColumns = append(hurdleColumns, NamedColumn{header, RColumn(p.Values(name), 3, false)})
 	}
 	fmt.Println(TableText([]string{"1", "2"}, hurdleColumns...))
-	endBlock(2985)
+	endBlock(3143)
 
 	optionsData := ReadCSV(filepath.Join(data, "wrapper_options.csv"))
 	constraints := func(o *bartmachine.Options) {
@@ -1147,11 +1123,11 @@ func vignette() {
 	fmt.Println(TableText([]string{"1 ATE", "2 ATT", "3 ATC"}, NamedColumn{"estimate", RColumn(estimates.Col(0), 7, true)},
 		NamedColumn{"sd", RColumn(estimates.Col(1), 7, true)}, NamedColumn{"lower", RColumn(estimates.Col(2), 7, true)},
 		NamedColumn{"upper", RColumn(estimates.Col(3), 7, true)}, NamedColumn{"n", Format([]float64{n, treated, n - treated})}))
-	endBlock(3028)
+	endBlock(3186)
 
 	cate := Must(constrainedCausal.FitResults()).Values("cate_mean")
 	fmt.Println(R7(slices.Min(cate)), R7(slices.Max(cate)))
-	endBlock(3046)
+	endBlock(3204)
 	// END OF BLOCKS
 }
 

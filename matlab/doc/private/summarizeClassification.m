@@ -5,7 +5,8 @@ if nargin < 5, threshold = 0.5; end
 c = model.convergence();
 fprintf('bartmachine for classification: n = %d, p = %d, %d trees\n', numel(y), numel(model.Features), model.NumTrees);
 fprintf('split R-hat for num leaves: %.3f\n\n', c.Rhat);
-confusion = confusionTable(y, model.predictClass(X, 'Threshold', threshold), {model.Classes{2}, model.Classes{1}});
+errors = bartmachine.classificationErrors(strcmp(y, model.Classes{2}), model.predict(X), threshold);   % by the engine, as R's
+confusion = confusionTable(errors.counts, {model.Classes{2}, model.Classes{1}});
 check(line, 'rhat', c.Rhat);
 check(line, 'table', reshape(confusion', 1, []));
 end

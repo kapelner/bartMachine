@@ -19,6 +19,7 @@ const api = createApi(core, {
 export const {
   BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion, fit, load, fromBytes, crossValidate, permutationTest, selectVariables,
   varImportance, interactions, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel, fitCausal, fitSurvival,
-  fitCompetingRisks, fitRecurrent, fitHurdle, MulticlassModel, fitMulticlass,
+  fitCompetingRisks, fitRecurrent, fitHurdle, MulticlassModel, fitMulticlass, reduce,
+  regressionErrors, classificationErrors, averagePrediction, fitArray,
 } = api;
 export default api;

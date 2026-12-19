@@ -366,6 +366,68 @@ def fit(
     return BartMachine(_core.BartModel.fit(*problem.args, _threads(num_threads), progress), problem.classes)
 
 
+def fit_array(
+    X: Any,
+    y: Any,
+    num_models: int = 10,
+    *,
+    classification: bool | None = None,
+    positive_class: Any = None,
+    num_threads: int | None = None,
+    progress: Progress | None = None,
+    **options: Unpack[Options],
+) -> list[BartMachine]:
+    """R's ``bartMachineArr(bartMachine(X, y, ...), R = num_models)``: the model that :func:`fit` gives and ``num_models - 1`` more of the same data
+    and options with other trees (the engine's replicates, whose seeds follow from ``seed``), bit for bit. :func:`average_prediction` averages
+    their predictions as R's ``predict()`` of a ``bartMachineArr``. ``progress`` is called for the first model, then for the others."""
+    if num_models < 1:
+        raise ValueError("num_models must be at least 1")
+    problem = _Problem(X, y, classification, positive_class, dict(options))
+    if problem.classes is not None and len(problem.classes) != 2:
+        raise ValueError("an array of models is for regressions and classifications of two classes")
+    first = BartMachine(_core.BartModel.fit(*problem.args, _threads(num_threads), progress), problem.classes)
+    more = _core.BartModel.replicates(*problem.args, num_models - 1, _threads(num_threads), progress) if num_models > 1 else []
+    return [first] + [BartMachine(core, problem.classes) for core in more]
+
+
+def average_prediction(models: Sequence[BartMachine], X: Any, *, num_threads: int | None = None) -> Floats:
+    """The average of the predictions of several models at the rows of X, by the engine (R's ``predict()`` of a ``bartMachineArr``): of the
+    response or, for classification, of the probability of ``classes[1]``. The models must have the same columns (as models of the same data do)
+    and be all regressions or all classifications."""
+    models = list(models)
+    if not models or not all(isinstance(m, BartMachine) for m in models):
+        raise ValueError("give one or more models (BartMachine)")
+    table, rows = models[0]._table(X)
+    return _core.average_prediction([m._core for m in models], table, rows, _threads(num_threads))
+
+
+def regression_errors(y: Any, prediction: Any) -> dict[str, float]:
+    """The errors of predictions of y, by the engine, with the bits of R's (the in-sample errors of a model, ``k_fold_cv``): ``L1_err`` (the sum of
+    the absolute errors), ``L2_err`` (the sum of their squares), ``rmse`` and ``PseudoRsq`` (1 - L2 / the sum of squares of y around its mean)."""
+    l1, l2, rmse, rsq = _core.regression_errors(_numbers(y, "y"), _numbers(prediction, "prediction"))
+    return {"L1_err": l1, "L2_err": l2, "rmse": rmse, "PseudoRsq": rsq}
+
+
+def classification_errors(y: Any, prob: Any, prob_rule: float = 0.5) -> dict[str, Any]:
+    """The errors of the probabilities of a class, by the engine, with the bits of R's (``k_fold_cv``, the confusion matrix of a model).
+
+    :param y: True (or 1) where the row is of the class whose probability ``prob`` is, False (0) otherwise.
+    :param prob_rule: the class is predicted where its probability is above this (R's ``prob_rule_class``).
+    :returns: ``counts`` (2 x 2, actual by predicted, that class first), ``misclassification_error`` (the share), ``brier_score`` and ``log_loss``."""
+    actual = _numbers(y, "y")
+    if not np.isin(actual, (0.0, 1.0)).all():
+        raise ValueError("y must be 1 (or True) for the class of the probabilities and 0 (False) otherwise")
+    counts, (misclassified, brier, log_loss) = _core.classification_errors(actual, _numbers(prob, "prob"), float(prob_rule))
+    return {"counts": counts, "misclassification_error": misclassified, "brier_score": brier, "log_loss": log_loss}
+
+
+def _numbers(x: Any, name: str) -> Floats:
+    out = np.asarray(x, dtype=np.float64)
+    if out.ndim != 1:
+        raise ValueError(f"{name} must be a vector")
+    return out
+
+
 @dataclass(frozen=True)
 class CrossValidation:
     points: list[dict[str, float]]  #: the combinations of hyperparameters
@@ -523,8 +585,8 @@ class VarImportance:
 
     @property
     def mean(self) -> dict[str, float]:
-        """The average share of each feature."""
-        return dict(zip(self.features, self.proportions.mean(axis=0).tolist()))
+        """The average share of each feature (the engine's column means, R's bit for bit)."""
+        return dict(zip(self.features, _core.reduce(self.proportions, False, True, False).tolist()))
 
     @property
     def sd(self) -> dict[str, float]:

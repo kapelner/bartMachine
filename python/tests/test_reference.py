@@ -41,6 +41,13 @@ def test_saving_gives_the_same_bytes(fitted, ref, tmp_path):
     assert (tmp_path / "model.bart").read_bytes() == ref.bytes
 
 
+def test_an_array_of_models_reproduces_r(ref):
+    """The fit and 2 replicates (R's bartMachineArr(fit, R = 3)), averaged: R's predict_bartMachineArr, bit for bit"""
+    models = bartmachine.fit_array(ref.X, ref.y, 3, classification=ref.classification, num_threads=THREADS, **ref.options)
+    assert len(models) == 3 and models[0].to_bytes() == ref.bytes and models[1].to_bytes() != models[2].to_bytes()
+    assert bartmachine.average_prediction(models, ref.X, num_threads=THREADS).tolist() == ref.array_predictions
+
+
 def test_the_file_of_the_reference_loads(ref):
     model = bartmachine.load(ref.path)
     check(model, ref, 1)

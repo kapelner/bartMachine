@@ -56,6 +56,7 @@
 #                  rel_log_loss_missing_handling; the same with the suffix _dummies for a second variant that also
 #                  adds the missingness dummies (use_missing_data_dummies_as_covars = TRUE)
 #   sim-multiclass, bench-multiclass, bench-multiclass-letters: multiclass classification, see study_multiclass.R
+#   sim-multiclass-<setting>, bench-multiclass-<dataset>: one setting or dataset per CI shard (study_multiclass.R)
 #   bench-letters  c_letterrecognition as one-vs-rest tasks for 4 letters (about 4% positives each), 2000 rows each
 #   bench-ctr23-1..4  OpenML-CTR23, the curated suite of 35 regression tasks (OpenML study 353), downloaded at run
 #                  time, split over 4 shards, each dataset capped at 3000 rows
@@ -162,9 +163,9 @@ CLASS_OPTIONS <- parse_options(arg("class-options", ""))
 fit_bart <- function(X, y, seed, ...) {
   extra <- c(EXTRA_OPTIONS, if (is.factor(y)) CLASS_OPTIONS)
   if (!length(extra))
-    return(bartMachine(X, y, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_iterations_after_burn_in = ITER,
+    return(bartMachine(X, y, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_samples = ITER,
       dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, thin = THIN, seed = seed, verbose = FALSE, ...))
-  do.call(bartMachine, c(list(X, y, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_iterations_after_burn_in = ITER,
+  do.call(bartMachine, c(list(X, y, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_samples = ITER,
     dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, thin = THIN, seed = seed, verbose = FALSE),
     extra, list(...)))
 }
@@ -808,7 +809,8 @@ switch(component,
   "sim-multiclass" = run_sim_multiclass(),
   "bench-multiclass" = run_bench_multiclass(),
   "bench-multiclass-letters" = run_bench_multiclass_letters(),
-  if (startsWith(component, "bench-ctr23-")) bench_ctr23()
+  if (run_multiclass_shard(component)) invisible(NULL)
+  else if (startsWith(component, "bench-ctr23-")) bench_ctr23()
   else if (startsWith(component, "bench-pmlb-")) bench_pmlb()
   else if (component %in% SAMPLER_COMPONENTS) run_sampler_component(component)
   else if (component %in% names(dgps)) run_simulation(dgps[[component]])

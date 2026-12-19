@@ -66,6 +66,12 @@ std::vector<NodeDescription> describe_tree(const ForestView& forest, int k, cons
 // records in the leaf of a row of x_star.
 std::vector<double> projection_weights(const ForestView& forest, const double* x, int n, const double* x_star, int n_star, int num_threads);
 
+// Sums or means of the rows (of_rows) or the columns of an n x m column-major matrix, in plain double arithmetic: each in index order, starting
+// from 0, a mean then divided once by its count. So they have the same bits on every platform (R's rowMeans, colMeans, mean and sum add in
+// long double, whose width depends on the platform). With skip_nan, NaN entries (R's NA too) are left out of the sum and of the count; a row
+// or column with none left is NaN. A vector is a matrix with one column (of_rows false: its sum or mean).
+std::vector<double> reduce_matrix(const double* x, int n, int m, bool of_rows, bool mean, bool skip_nan);
+
 }  // namespace bart
 
 #endif

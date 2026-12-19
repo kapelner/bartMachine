@@ -24,7 +24,8 @@ on the probit scale). The draws belong to the same kept samples as the trees, in
 set.seed(1)
 n = 200
 X = data.frame(x1 = runif(n), x2 = runif(n), g = factor(sample(letters[1:5], n, TRUE)))
-y = 3 * X$x1 + sin(4 * X$x2) + c(a = -1, b = 0, c = 1, d = 0.5, e = -0.5)[as.character(X$g)] + rnorm(n, 0, 0.3)
+y = 3 * X$x1 + sin(4 * X$x2) + c(a = -1, b = 0, c = 1, d = 0.5, e = -0.5)[as.character(X$g)] +
+  rnorm(n, 0, 0.3)
 bart_machine = build_bart_machine(X, y, linear_covariates = "x1", random_intercepts = "g")
 draws = get_linear_part(bart_machine)
 colMeans(draws$beta)

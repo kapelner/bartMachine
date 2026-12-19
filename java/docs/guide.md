@@ -33,7 +33,7 @@ System.out.println("engine " + Bart.engineVersion());
 ```
 
 ```text
-engine 2.2.0
+engine 2.3.0
 ```
 
 ## A regression
@@ -77,11 +77,7 @@ BartModel model = BartModel.fit(x, Response.numeric(yTrain), options);
 System.out.println(model);
 
 double[] predicted = model.predict(xNew);
-double squares = 0;
-for (int i = 0; i < yNew.length; i++) {
-    squares += Math.pow(predicted[i] - yNew[i], 2);
-}
-System.out.printf("RMSE on the held-out rows: %.3f%n", Math.sqrt(squares / yNew.length));
+System.out.printf("RMSE on the held-out rows: %.3f%n", Bart.regressionErrors(yNew, predicted).rmse());
 ```
 
 ```text
@@ -116,7 +112,7 @@ Matrix draws = model.posterior(xNew);
 System.out.println(draws + ", the first draws of the first row: "
         + Arrays.stream(draws.row(0)).limit(3).mapToObj(v -> String.format("%.3f", v)).collect(Collectors.joining(", ")));
 System.out.printf("posterior mean of sigma: %.3f (the data were made with 1)%n",
-        Arrays.stream(model.sigsqs()).map(Math::sqrt).average().getAsDouble());
+        Bart.mean(Arrays.stream(model.sigsqs()).map(Math::sqrt).toArray()));
 ```
 
 ```text
@@ -180,18 +176,16 @@ for (int i = 0; i < 200; i++) {
 Response classes = Response.classes(label, "high");
 BartModel classifier = BartModel.fit(x, classes, options);
 double[] probability = classifier.predict(xNew);
-String[] predictedClass = classifier.classify(xNew, 0.5);
-int right = 0;
-for (int i = 0; i < 100; i++) {
-    right += predictedClass[i].equals(yNew[i] > 14 ? "high" : "low") ? 1 : 0;
-}
+double[] isHigh = Arrays.stream(yNew).map(v -> v > 14 ? 1 : 0).toArray();
+int[][] counts = Bart.classificationErrors(isHigh, probability, 0.5).counts(); // [actual][predicted], 0 = "high"
+int right = counts[0][0] + counts[1][1];
 System.out.println(classifier.classLabels());
 System.out.printf("P(high) of the first held-out row: %.3f; %d of 100 held-out rows are classified rightly%n", probability[0], right);
 ```
 
 ```text
 ClassLabels[negative=low, positive=high]
-P(high) of the first held-out row: 0.028; 89 of 100 held-out rows are classified rightly
+P(high) of the first held-out row: 0.012; 91 of 100 held-out rows are classified rightly
 ```
 
 ## Missing values
@@ -438,10 +432,10 @@ System.out.printf("CATE at w1 = 0.1 and 0.9: %.3f %.3f%n", effects.get("cate_mea
 
 ```text
 WrapperModel[causal, forests [outcome, propensity], 1000 draws, 2 features]
-ATE 1.558 [1.482, 1.632]
-ATT 1.631 [1.547, 1.713]
-ATC 1.481 [1.401, 1.558]
-CATE at w1 = 0.1 and 0.9: 1.222 2.045
+ATE 1.547 [1.476, 1.619]
+ATT 1.611 [1.527, 1.689]
+ATC 1.479 [1.401, 1.555]
+CATE at w1 = 0.1 and 0.9: 1.127 1.993
 ```
 
 A survival model on a grid of 10 times; `eventCurves` gives the curves, the restricted mean survival time and the median survival time
@@ -470,8 +464,8 @@ try (WrapperModel survival = WrapperModel.fitSurvival(w, time, event, small, Wra
 
 ```text
 24 results, such as [times, survival_mean, survival_lower, survival_upper]
-S(t) at the last of 10 times: 0.183 and 0.050; RMST 1.774 and 0.886
-hazard ratio of w1 = 0.9 to 0.1, over all times: 1.714
+S(t) at the last of 10 times: 0.197 and 0.052; RMST 1.893 and 0.916
+hazard ratio of w1 = 0.9 to 0.1, over all times: 1.795
 ```
 
 `fitRecurrent` takes the event times of every subject as a `double[][]`, `fitCompetingRisks` event codes 1, 2, ... (0 for censoring), and
@@ -495,7 +489,7 @@ switch (Bart.load(causalFile)) {
 
 ```text
 causal, forests [outcome, propensity], fit results after loading: []
-CATE at w1 = 0.9 again: 2.045
+CATE at w1 = 0.9 again: 1.993
 ```
 
 ## Three or more classes

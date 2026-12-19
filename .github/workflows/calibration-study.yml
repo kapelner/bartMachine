@@ -78,9 +78,19 @@ jobs:
           - bench-highdim
           - bench-missing
           - bench-letters
-          # multiclass classification (calibration/study_multiclass.R)
-          - sim-multiclass
-          - bench-multiclass
+          # multiclass classification (calibration/study_multiclass.R): one shard per setting or dataset, since one shard for
+          # all outlasted the 6-hour job limit (BART::mbart2 alone takes 9-18 min a fit); rows go under sim-/bench-multiclass
+          - sim-multiclass-mnp-indep-3
+          - sim-multiclass-mnp-corr-3
+          - sim-multiclass-ordinal-4
+          - sim-multiclass-rare-6
+          - sim-multiclass-sparse-26
+          - bench-multiclass-r_iris
+          - bench-multiclass-r_waveform
+          - bench-multiclass-vehicle
+          - bench-multiclass-r_glass
+          - bench-multiclass-r_wine_red
+          - bench-multiclass-r_digit_rec
           - bench-multiclass-letters
           # downloaded collections: OpenML-CTR23 and PMLB, 4 shards each
           - bench-ctr23-1

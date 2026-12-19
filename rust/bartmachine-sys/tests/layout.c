@@ -5,6 +5,9 @@
 
 static const char* (*last_error)(void) = bart_last_error;
 static const char* (*version)(void) = bart_version;
+static int32_t (*regression_errors)(const double*, const double*, int32_t, double*) = bart_regression_errors;
+static int32_t (*classification_errors)(const double*, const double*, int32_t, double, int32_t*, double*) = bart_classification_errors;
+static int32_t (*reduce)(const double*, int32_t, int32_t, int32_t, int32_t, int32_t, double*) = bart_reduce;
 static bart_table* (*table_new)(int32_t) = bart_table_new;
 static void (*table_free)(bart_table*) = bart_table_free;
 static int32_t (*add_numbers)(bart_table*, const char*, const double*) = bart_table_add_numbers;
@@ -17,6 +20,8 @@ static void (*stop_request)(bart_stop*) = bart_stop_request;
 static void (*stop_reset)(bart_stop*) = bart_stop_reset;
 static void (*set_stop)(const bart_stop*) = bart_set_stop;
 static int32_t (*fit)(const bart_table*, const double*, const bart_options*, int32_t, int (*)(double, void*), void*, bart_model**) = bart_fit;
+static int32_t (*replicates)(const bart_table*, const double*, const bart_options*, int32_t, int32_t, int (*)(double, void*), void*,
+                             bart_model**) = bart_replicates;
 static void (*model_free)(bart_model*) = bart_free;
 static int32_t (*save)(const bart_model*, const char*) = bart_save;
 static int32_t (*load)(const char*, bart_model**) = bart_load;
@@ -27,6 +32,7 @@ static const char* (*name_of[])(const bart_model*, int32_t) = {bart_column_name,
 static int32_t (*num_levels)(const bart_model*, int32_t) = bart_column_num_levels;
 static const char* (*level)(const bart_model*, int32_t, int32_t) = bart_column_level;
 static int32_t (*predict[])(const bart_model*, const bart_table*, int32_t, double*) = {bart_predict, bart_posterior};
+static int32_t (*average_prediction)(const bart_model* const*, int32_t, const bart_table*, int32_t, double*) = bart_average_prediction;
 static int32_t (*credible)(const bart_model*, const bart_table*, double, int32_t, double*) = bart_credible_intervals;
 static int32_t (*prediction)(const bart_model*, const bart_table*, double, int32_t, int32_t, double*) = bart_prediction_intervals;
 static int32_t (*dependence)(const bart_model*, const bart_table*, int32_t, const double*, int32_t, int32_t, double*) = bart_partial_dependence;
@@ -171,6 +177,7 @@ int main(void) {
   OPTION(num_interaction_groups);
   OPTION(interaction_group_starts);
   OPTION(interaction_columns);
+  OPTION(keep_leaf_y_avg);
   GRID(num_points);
   GRID(k);
   GRID(q);

@@ -1,5 +1,6 @@
 package io.github.kapelner.bartmachine;
 
+import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import static java.lang.foreign.ValueLayout.JAVA_DOUBLE;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
@@ -25,6 +26,155 @@ public final class Bart {
      */
     public static String engineVersion() {
         return Native.get(() -> Native.string((MemorySegment) Native.VERSION.invokeExact()));
+    }
+
+    /**
+     * The mean of numbers as R's summaries compute it, such as the average of the draws of sigma^2 ({@link BartModel#sigsqs()}): a plain sum in
+     * order, divided once by the count (the engine's reduction, the same bits as R on every platform).
+     *
+     * @param values the numbers
+     * @return their mean; NaN for none
+     */
+    public static double mean(double[] values) {
+        return Native.reduce(values, values.length, 1, false, true, false)[0];
+    }
+
+    /**
+     * More models of the same data with the same settings, with other trees: with the model that {@link BartModel#fit} builds from these data and
+     * settings first, they are R's {@code bartMachineArr(model, R = numModels + 1)}, to the last bit (their seeds follow from the settings' seed).
+     * Average their predictions with {@link #averagePrediction}.
+     *
+     * @param data the predictors of the model
+     * @param response its response
+     * @param options its settings
+     * @param numModels how many more models
+     * @param run the number of threads and the progress function
+     * @return the models, each to be closed
+     */
+    public static List<BartModel> replicates(DataTable data, Response response, BartOptions options, int numModels, RunOptions run) {
+        if (numModels < 1) {
+            throw new IllegalArgumentException("numModels must be at least 1");
+        }
+        if (response.isMulticlass()) {
+            throw new IllegalArgumentException("replicates are of regression and classification models, not of " + response.classes().size() + " classes");
+        }
+        List<BartModel> models = new ArrayList<>();
+        call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            MemorySegment out = arena.allocate(ADDRESS, numModels);
+            Native.call(() -> (int) Native.REPLICATES.invokeExact(table, y, o, numModels, run.numThreads(), stub, MemorySegment.NULL, out), progress);
+            for (int i = 0; i < numModels; i++) {
+                models.add(BartModel.of(out.getAtIndex(ADDRESS, i), response.classLabels()));
+            }
+        });
+        return List.copyOf(models);
+    }
+
+    /**
+     * R's {@code bartMachineArr}: the model of these data and settings and {@code numModels - 1} more with other trees, to the last bit R's
+     * {@code bartMachineArr(bartMachine(...), R = numModels)}. Average their predictions with {@link #averagePrediction}. With a model already
+     * built, {@link #replicates} gives the others.
+     *
+     * @param data the predictors
+     * @param response the response
+     * @param options the settings
+     * @param numModels the number of models, at least 2 (R's default is 10)
+     * @param run the number of threads and the progress function
+     * @return the models, each to be closed
+     */
+    public static List<BartModel> modelArray(DataTable data, Response response, BartOptions options, int numModels, RunOptions run) {
+        List<BartModel> models = new ArrayList<>();
+        models.add(BartModel.fit(data, response, options, run));
+        models.addAll(replicates(data, response, options, numModels - 1, run));
+        return List.copyOf(models);
+    }
+
+    /**
+     * The average of the posterior means of several models at every row, as R's {@code predict()} of a {@code bartMachineArr} computes it (by the
+     * engine): for example of models of the same data built with different seeds, which average over the modes of the posterior that each sampler
+     * visits.
+     *
+     * @param models models with the same columns, all for regression or all for classification
+     * @param data new data
+     * @param numThreads the most threads the engine uses
+     * @return a value per row
+     */
+    public static double[] averagePrediction(List<BartModel> models, DataTable data, int numThreads) {
+        if (models.isEmpty()) {
+            throw new IllegalArgumentException("there are no models to average");
+        }
+        if (numThreads < 1) {
+            throw new IllegalArgumentException("numThreads must be at least 1");
+        }
+        int entered = 0;
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment handles = arena.allocate(ADDRESS, models.size());
+            for (BartModel model : models) {
+                handles.setAtIndex(ADDRESS, entered, model.enter());
+                entered++;
+            }
+            double[][] result = new double[1][];
+            int count = models.size();
+            data.use((table, inner) -> {
+                MemorySegment out = inner.allocate(JAVA_DOUBLE, Math.max(1, data.rows()));
+                Native.call(() -> (int) Native.AVERAGE_PREDICTION.invokeExact(handles, count, table, numThreads, out));
+                result[0] = out.asSlice(0, (long) data.rows() * Double.BYTES).toArray(JAVA_DOUBLE);
+            });
+            return result[0];
+        } finally {
+            for (int i = 0; i < entered; i++) {
+                models.get(i).leave();
+            }
+        }
+    }
+
+    /**
+     * The errors of predictions of a numeric response, computed by the engine as R's {@code summary()} (in sample) and {@code k_fold_cv()} (out of
+     * fold) compute them.
+     *
+     * @param y the response
+     * @param prediction a prediction per value of the response
+     * @return L1, L2, RMSE and pseudo-R^2
+     */
+    public static RegressionErrors regressionErrors(double[] y, double[] prediction) {
+        checkLengths(y, prediction);
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment ys = arena.allocateFrom(JAVA_DOUBLE, y.length == 0 ? new double[1] : y);
+            MemorySegment ps = arena.allocateFrom(JAVA_DOUBLE, prediction.length == 0 ? new double[1] : prediction);
+            MemorySegment out = arena.allocate(JAVA_DOUBLE, 4);
+            int n = y.length;
+            Native.call(() -> (int) Native.REGRESSION_ERRORS.invokeExact(ys, ps, n, out));
+            return new RegressionErrors(out.getAtIndex(JAVA_DOUBLE, 0), out.getAtIndex(JAVA_DOUBLE, 1), out.getAtIndex(JAVA_DOUBLE, 2),
+                    out.getAtIndex(JAVA_DOUBLE, 3));
+        }
+    }
+
+    /**
+     * The errors of predicted probabilities of a binary response, computed by the engine as R's {@code summary()} (in sample) and
+     * {@code k_fold_cv()} (out of fold) compute them.
+     *
+     * @param y 1 for the class whose probability is given (R's first level, the target), 0 for the other
+     * @param probability the probability of that class per row
+     * @param probRule the class is predicted where its probability is above this, such as 0.5 (R's {@code prob_rule_class})
+     * @return the counts of actual and predicted classes, the misclassified share, the Brier score and the log loss
+     */
+    public static ClassificationErrors classificationErrors(double[] y, double[] probability, double probRule) {
+        checkLengths(y, probability);
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment ys = arena.allocateFrom(JAVA_DOUBLE, y.length == 0 ? new double[1] : y);
+            MemorySegment ps = arena.allocateFrom(JAVA_DOUBLE, probability.length == 0 ? new double[1] : probability);
+            MemorySegment counts = arena.allocate(JAVA_INT, 4);
+            MemorySegment out = arena.allocate(JAVA_DOUBLE, 3);
+            int n = y.length;
+            Native.call(() -> (int) Native.CLASSIFICATION_ERRORS.invokeExact(ys, ps, n, probRule, counts, out));
+            int[][] table = {{counts.getAtIndex(JAVA_INT, 0), counts.getAtIndex(JAVA_INT, 1)}, {counts.getAtIndex(JAVA_INT, 2), counts.getAtIndex(JAVA_INT, 3)}};
+            return new ClassificationErrors(table, out.getAtIndex(JAVA_DOUBLE, 0), out.getAtIndex(JAVA_DOUBLE, 1), out.getAtIndex(JAVA_DOUBLE, 2));
+        }
+    }
+
+    private static void checkLengths(double[] y, double[] prediction) {
+        if (y.length != prediction.length) {
+            throw new IllegalArgumentException("there are " + y.length + " responses and " + prediction.length + " predictions");
+        }
     }
 
     /**

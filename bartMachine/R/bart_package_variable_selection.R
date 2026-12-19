@@ -335,7 +335,7 @@ var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NU
 			prior_variance_settings(bart_machine), match(folds_vec, folds), length(folds), as.integer(num_replicates),
 			as.integer(num_permutations), alpha, bart_machine$prob_rule_class, as.integer(bart_machine_num_cores()), verbose)
 	methods = c("important_vars_local_names", "important_vars_global_max_names", "important_vars_global_se_names")
-	best_method = methods[which.min(colSums(error_by_method))]
+	best_method = methods[which.min(engine_col_sums(error_by_method))]
 
 	#now (finally) do var selection on the entire data and then return the vars from the best method found via cross-validation
 	if (verbose){

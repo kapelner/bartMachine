@@ -59,7 +59,7 @@ assert_eq!(model.feature_names(), ["x1", "x2", "x3", "x4", "region_east", "regio
 
 // how well it fits the data it has seen
 let fitted = model.predict(&table)?;
-let rmse = (fitted.iter().zip(&d.y).map(|(f, y)| (f - y).powi(2)).sum::<f64>() / 200.0).sqrt();
+let rmse = bartmachine::regression_errors(&d.y, &fitted)?.rmse; // as R's summary computes it
 assert_eq!(format!("{rmse:.3}"), "0.161");
 
 // two new rows
@@ -85,7 +85,7 @@ assert_eq!((draws.num_rows(), draws.num_columns(), above), (2, 1000, 0));
 
 // the standard deviation of the noise, which is 0.3 in these data
 let sigsqs = model.sigsqs()?;
-assert_eq!(format!("{:.2}", (sigsqs.iter().sum::<f64>() / 1000.0).sqrt()), "0.32");
+assert_eq!(format!("{:.2}", bartmachine::mean(&sigsqs).sqrt()), "0.32"); // the mean as R computes it
 # Ok::<(), bartmachine::Error>(())
 ```
 
@@ -132,14 +132,16 @@ let labels: Vec<&str> = d.y.iter().map(|&y| if y > 6.0 { "high" } else { "low" }
 let options = Options::new().num_chains(4).seed(1).num_threads(1);
 let model = options.fit(&table, Response::target_class(&labels, "high")?)?;
 assert_eq!(model.classes(), Some(["low", "high"]));
-assert_eq!(format!("{:.3?}", model.predict(&new)?), "[0.068, 0.990]");
+assert_eq!(format!("{:.3?}", model.predict(&new)?), "[0.038, 0.996]");
 assert_eq!(model.predict_classes(&new, 0.5)?, ["low", "high"]);
 
 let credible = model.credible_intervals(&new, 0.95)?;
-assert_eq!(format!("{:.3} to {:.3}", credible[0].lower, credible[0].upper), "0.000 to 0.374");
+assert_eq!(format!("{:.3} to {:.3}", credible[0].lower, credible[0].upper), "0.000 to 0.232");
 
-let right = model.predict_classes(&table, 0.5)?.iter().zip(&labels).filter(|(a, b)| a == b).count();
-assert_eq!(right, 197);
+// the confusion matrix as R's summary computes it: 1 for the class whose probability the model predicts
+let is_high: Vec<f64> = labels.iter().map(|&l| f64::from(l == "high")).collect();
+let errors = bartmachine::classification_errors(&is_high, &model.predict(&table)?, 0.5)?;
+assert_eq!(errors.counts[0][0] + errors.counts[1][1], 198); // of 200 right
 # Ok::<(), bartmachine::Error>(())
 ```
 
@@ -230,8 +232,8 @@ let rmse: Vec<String> = grid
     .iter()
     .enumerate()
     .map(|(j, point)| {
-        let sum: f64 = out.column(j).iter().zip(&d.y).map(|(p, y)| (p - y).powi(2)).sum();
-        format!("k {} trees {}: {:.3}", point.k.unwrap(), point.num_trees.unwrap(), (sum / 200.0).sqrt())
+        let rmse = bartmachine::regression_errors(&d.y, out.column(j)).map_or(f64::NAN, |e| e.rmse); // as R computes it
+        format!("k {} trees {}: {:.3}", point.k.unwrap(), point.num_trees.unwrap(), rmse)
     })
     .collect();
 assert_eq!(rmse, ["k 2 trees 20: 0.504", "k 2 trees 50: 0.486", "k 3 trees 20: 0.526", "k 3 trees 50: 0.455"]);
@@ -255,9 +257,10 @@ let dependence = model.partial_dependence(&table, "x3", &values)?;
 let lines: Vec<String> = (0..values.len())
     .map(|i| {
         let mut draws: Vec<f64> = dependence.row(i).copied().collect();
+        let mean = bartmachine::mean(&draws); // as R's pd_plot() averages them, in the order of the draws
         draws.sort_by(f64::total_cmp);
         // the mean, and the 25th and the 975th of 1000 draws
-        format!("{:.2} ({:.2} to {:.2})", draws.iter().sum::<f64>() / 1000.0, draws[24], draws[974])
+        format!("{mean:.2} ({:.2} to {:.2})", draws[24], draws[974])
     })
     .collect();
 assert_eq!(lines, ["6.32 (5.66 to 7.03)", "4.07 (3.60 to 4.43)", "3.20 (3.00 to 3.37)", "3.87 (3.50 to 4.22)", "6.56 (5.87 to 7.12)"]);

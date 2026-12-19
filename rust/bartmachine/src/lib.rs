@@ -43,6 +43,7 @@
 
 mod engine;
 mod error;
+mod errors;
 mod matrix;
 mod model;
 mod multiclass;
@@ -54,8 +55,9 @@ mod wrappers;
 
 pub use engine::{engine_version, Stop};
 pub use error::{Error, Result};
-pub use matrix::Matrix;
-pub use model::{Convergence, Interval, Model, TrainingColumn};
+pub use errors::{classification_errors, regression_errors, ClassificationErrors, RegressionErrors};
+pub use matrix::{mean, reduce, Matrix, Over};
+pub use model::{average_prediction, Convergence, Interval, Model, TrainingColumn};
 pub use multiclass::{MulticlassMethod, MulticlassModel, MulticlassOptions};
 pub use options::{Options, VarianceEstimate};
 pub use plot::Figure;

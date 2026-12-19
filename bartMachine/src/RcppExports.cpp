@@ -772,6 +772,20 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_reduce_cpp
+Rcpp::NumericVector bart_reduce_cpp(Rcpp::NumericMatrix x, bool of_rows, bool mean, bool na_rm);
+RcppExport SEXP _bartMachine_bart_reduce_cpp(SEXP xSEXP, SEXP of_rowsSEXP, SEXP meanSEXP, SEXP na_rmSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< bool >::type of_rows(of_rowsSEXP);
+    Rcpp::traits::input_parameter< bool >::type mean(meanSEXP);
+    Rcpp::traits::input_parameter< bool >::type na_rm(na_rmSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_reduce_cpp(x, of_rows, mean, na_rm));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_summarize_rows_cpp
 Rcpp::List bart_summarize_rows_cpp(Rcpp::NumericMatrix draws, double coverage);
 RcppExport SEXP _bartMachine_bart_summarize_rows_cpp(SEXP drawsSEXP, SEXP coverageSEXP) {
@@ -1113,6 +1127,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_recurrent_predict_cpp", (DL_FUNC) &_bartMachine_bart_recurrent_predict_cpp, 10},
     {"_bartMachine_bart_hurdle_fit_cpp", (DL_FUNC) &_bartMachine_bart_hurdle_fit_cpp, 7},
     {"_bartMachine_bart_hurdle_predict_cpp", (DL_FUNC) &_bartMachine_bart_hurdle_predict_cpp, 10},
+    {"_bartMachine_bart_reduce_cpp", (DL_FUNC) &_bartMachine_bart_reduce_cpp, 4},
     {"_bartMachine_bart_summarize_rows_cpp", (DL_FUNC) &_bartMachine_bart_summarize_rows_cpp, 2},
     {"_bartMachine_bart_build_augmented_cpp", (DL_FUNC) &_bartMachine_bart_build_augmented_cpp, 7},
     {"_bartMachine_bart_augmented_posterior_cpp", (DL_FUNC) &_bartMachine_bart_augmented_posterior_cpp, 8},

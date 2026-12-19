@@ -10,10 +10,8 @@ import re
 import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bartMachine", "R")
-# Every file of bartMachine/R is checked, so a new one is covered without anyone remembering to add it, except these older ones, whose
-# reductions are still to move into the engine (ROADMAP.md, 2.3.0, "Defaults"): remove a file from the list once it is done.
-EXEMPT = {"bart_package_builders.R", "bart_package_plots.R", "bart_package_convergence.R", "bart_package_f_tests.R", "bart_package_inits.R",
-          "bart_package_variable_selection.R", "bart_tree_illustrations.R", "RcppExports.R"}
+# Every file of bartMachine/R is checked, so a new one is covered without anyone remembering to add it.
+EXEMPT = {"RcppExports.R"}  # generated: it only calls the engine
 REDUCTION = re.compile(r"\b(mean|colMeans|rowMeans|colSums|rowSums|sum|cumsum|prod|var|sd|weighted\.mean)\s*\(")
 
 

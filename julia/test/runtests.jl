@@ -19,8 +19,7 @@ function reference_data(name)
     return X, name == "regression" ? numbers(d["y"]) : d["y"]
 end
 
-function fit_reference(name, num_threads)
-    X, y = reference_data(name)
+function reference_options(name)
     options = Dict{Symbol, Any}()
     for line in readlines(joinpath(REFERENCE, name, "options.txt"))
         key, value = split(line, '=')
@@ -28,7 +27,12 @@ function fit_reference(name, num_threads)
         options[Symbol(key)] = key in ("use_missing_data", "missing_indicators", "sparse") ? value == "1" :
                                key == "sample_k" ? (value == "-1" ? nothing : value == "1") : parse(Int, value)
     end
-    return fit(BartModel, X, y; num_threads, options...)
+    return options
+end
+
+function fit_reference(name, num_threads)
+    X, y = reference_data(name)
+    return fit(BartModel, X, y; num_threads, reference_options(name)...)
 end
 
 function check_reference(name, model)
@@ -71,6 +75,19 @@ end
     @test bytes(loaded) == read(file)
     @test training_columns(loaded) == ["x1" => String[], "x2" => String[], "group" => ["blue", "green", "red"]]
     name == "classification" && @test class_names(fit_reference(name, 1)) == ("0", "1")
+end
+
+# R's bartMachineArr(fit, R = 3), averaged as R's predict() of it does
+@testset "reference array: $name" for name in ("regression", "classification")
+    X, y = reference_data(name)
+    expected = numbers(read_columns(name, "array_predictions.csv")[2]["mean"])
+    for num_threads in (1, 4)
+        arr = fit_array(X, y, 3; num_threads, reference_options(name)...)
+        @test length(arr) == 3 && bytes(arr[1]) == read(joinpath(REFERENCE, name, "model.bart"))
+        @test average_prediction(arr, X) == expected
+        @test bytes.(replicates(X, y, 2; num_threads, reference_options(name)...)) == bytes.(arr[2:3])
+    end
+    @test_throws ArgumentError replicates(X, y, 0; reference_options(name)...)
 end
 
 const N = 120
@@ -144,7 +161,10 @@ end
         @test bytes(fit(BartModel, X, Y; SMALL..., change...)) != usual
     end
     @test Set(keys(default_options())) == Set([keys(SMALL)..., :alpha, :beta, :k, :q, :nu, :mh_prob_steps, :thin, :num_cuts, :dispersed_starts, :change_any_node,
-        :sample_k, :sparse, :num_warm_start, :factor_orders, :s_sq_y, :sig_sq_est, :use_missing_data, :missing_indicators, :cov_prior_vec, :interaction_constraints])
+        :sample_k, :sparse, :num_warm_start, :factor_orders, :s_sq_y, :sig_sq_est, :use_missing_data, :missing_indicators, :cov_prior_vec, :interaction_constraints,
+        :keep_leaf_y_avg])
+    # keep_leaf_y_avg changes no draw, and the file never holds the averages
+    @test default_options().keep_leaf_y_avg === false && bytes(fit(BartModel, X, Y; SMALL..., keep_leaf_y_avg = true)) == usual
     pairs = interaction_counts(fit(BartModel, X, Y; SMALL..., interaction_constraints = groups))
     @test all(==(0), pairs[1, 2:end])
     holes = (; x1 = [missing; X.x1[2:end]])
@@ -466,6 +486,7 @@ end
 # Ctrl+C: a separate process, which sends itself the signal while the engine runs
 include("wrappers.jl")
 include("multiclass.jl")
+include("reduce.jl")
 
 @testset "Ctrl+C" begin
     script = """

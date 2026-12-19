@@ -57,12 +57,13 @@ func exampleOptions() *bartmachine.Options {
 	return opts
 }
 
-func rmse(a, b []float64) float64 {
-	sum := 0.0
-	for i := range a {
-		sum += (a[i] - b[i]) * (a[i] - b[i])
+// rmse is the RMSE of a prediction for the response y, as R computes it.
+func rmse(prediction, y []float64) float64 {
+	e, err := bartmachine.ErrorsOfRegression(y, prediction)
+	if err != nil {
+		return math.NaN()
 	}
-	return math.Sqrt(sum / float64(len(a)))
+	return e.RMSE
 }
 
 // A regression: predictions with credible intervals for the mean and prediction intervals for new responses, and a look at whether the chains
@@ -102,12 +103,8 @@ func Example() {
 
 	convergence, _ := model.Convergence()
 	sigsqs, _ := model.SigSqs()
-	sum := 0.0
-	for _, s := range sigsqs {
-		sum += s
-	}
 	fmt.Printf("R-hat %.3f, effective sample sizes %.0f and %.0f, sigma about %.2f\n", convergence.RHat, convergence.ESSBulk, convergence.ESSTail,
-		math.Sqrt(sum/float64(len(sigsqs))))
+		math.Sqrt(bartmachine.Mean(sigsqs))) // the mean as R computes it
 
 	// An R-hat above 1.05 says that the four chains do not agree yet. A longer burn-in and thinning are the usual remedy; with these data, whose
 	// little noise makes the chains of sigma^2 slow, R-hat stays above 1.05 even so, while the predictions hardly move.
@@ -157,18 +154,20 @@ func ExampleClassesOf() {
 	for i := range class {
 		fmt.Printf("row %d: P(high) = %.3f, in [%.3f, %.3f], so %s\n", i+1, probability[i], credible[i].Lower, credible[i].Upper, class[i])
 	}
-	inSample, _ := model.PredictClasses(ctx, d.table(), 0.5)
-	right := 0
-	for i := range inSample {
-		if inSample[i] == labels[i] {
-			right++
+	// the confusion matrix as R's summary computes it: 1 for the class whose probability the model predicts
+	isHigh := make([]float64, len(labels))
+	for i, label := range labels {
+		if label == "high" {
+			isHigh[i] = 1
 		}
 	}
-	fmt.Println(right, "of 200 training rows are classified correctly")
+	inSample, _ := model.Predict(ctx, d.table())
+	errors, _ := bartmachine.ErrorsOfClassification(isHigh, inSample, 0.5)
+	fmt.Println(errors.Counts[0][0]+errors.Counts[1][1], "of 200 training rows are classified correctly")
 	// Output:
-	// row 1: P(high) = 0.068, in [0.000, 0.374], so low
-	// row 2: P(high) = 0.990, in [0.912, 1.000], so high
-	// 197 of 200 training rows are classified correctly
+	// row 1: P(high) = 0.038, in [0.000, 0.232], so low
+	// row 2: P(high) = 0.996, in [0.961, 1.000], so high
+	// 198 of 200 training rows are classified correctly
 }
 
 // Missing values need no imputation: the trees send them to the left or the right, and can split on whether a value is missing.
@@ -309,13 +308,10 @@ func ExampleModel_PartialDependence() {
 	}
 	for i, v := range values {
 		draws := dependence.Row(i)
+		mean := bartmachine.Mean(draws) // as R's pd_plot() averages them, in the order of the draws
 		slices.Sort(draws)
-		sum := 0.0
-		for _, v := range draws {
-			sum += v
-		}
 		// the 25th and the 975th of 1000 draws
-		fmt.Printf("x3 = %.1f: %.2f (%.2f to %.2f)\n", v, sum/float64(len(draws)), draws[24], draws[974])
+		fmt.Printf("x3 = %.1f: %.2f (%.2f to %.2f)\n", v, mean, draws[24], draws[974])
 	}
 	// Output:
 	// x3 = 0.1: 6.32 (5.66 to 7.03)

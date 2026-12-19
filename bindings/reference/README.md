@@ -8,6 +8,7 @@ number of threads. Each of `regression/` and `classification/` (which has missin
 | `data.csv` | the predictors `x1`, `x2` (numbers) and `group` (a factor), and the response `y`; an empty field is a missing value |
 | `options.txt` | the settings that differ from the defaults, `name=value`, named as in `bindings/c/bart.h` |
 | `predictions.csv` | at the rows of `data.csv`: posterior mean, 95% credible interval and, for regression, the exact 95% prediction interval |
+| `array_predictions.csv` | R's `bartMachineArr(model, R = 3)`: the model and `bart_replicates()` of 2 more, their predictions at the rows of `data.csv` averaged by `bart_average_prediction()`; checked against R (`predict_bartMachineArr`), identical |
 | `posterior_row1.csv` | every posterior draw of f (a probability for classification) at the first row |
 | `sigsqs.csv` | the draws of sigma^2 (regression) |
 | `split_counts.csv` | the number of splits on each feature (columns, named) in each draw |

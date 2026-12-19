@@ -251,15 +251,10 @@ class Report {
         double[] yHat = model.predict(x);
         return IntStream.range(0, y.length).mapToDouble(i -> y[i] - yHat[i]).toArray();
     }
-    /** L1, L2, RMSE and pseudo-R^2 of predictions */
+    /** L1, L2, RMSE and pseudo-R^2 of predictions, computed by the engine as R computes them */
     static double[] errors(double[] y, double[] yHat) {
-        double mean = Arrays.stream(y).average().orElseThrow(), l1 = 0, l2 = 0, total = 0;
-        for (int i = 0; i < y.length; i++) {
-            l1 += Math.abs(y[i] - yHat[i]);
-            l2 += (y[i] - yHat[i]) * (y[i] - yHat[i]);
-            total += (y[i] - mean) * (y[i] - mean);
-        }
-        return new double[] {l1, l2, Math.sqrt(l2 / y.length), 1 - l2 / total};
+        RegressionErrors e = Bart.regressionErrors(y, yHat);
+        return new double[] {e.l1(), e.l2(), e.rmse(), e.pseudoRsq()};
     }
     static void regression(BartModel model, DataTable x, double[] y) {
         double[] e = errors(y, model.predict(x));
@@ -268,19 +263,21 @@ class Report {
         System.out.printf("training data size: n = %d and p = %d%n", y.length, model.featureNames().size());
         System.out.printf("%d chains, %d trees, %d burn-in and %d post. samples%n%n", model.numChains(), model.numTrees(), model.numBurnIn(),
                 model.numDraws());
-        System.out.println("avg sigsq estimate after burn-in: " + round(Arrays.stream(model.sigsqs()).average().orElseThrow(), 5));
+        System.out.println("avg sigsq estimate after burn-in: " + round(Bart.mean(model.sigsqs()), 5));
         System.out.printf("split R-hat for sigsq: %.3f (%d chains)%n%n", c.rhat(), model.numChains());
         System.out.printf("in-sample statistics:%n L1 = %s%n L2 = %s%n rmse = %s%n Pseudo-Rsq = %s%n", round(e[0], 2), round(e[1], 2),
                 round(e[2], 2), round(e[3], 4));
         System.out.println("p-val for shapiro-wilk test of normality of residuals: "
                 + round(Bart.shapiroWilk(residuals(model, x, y)).pValue(), 5));
     }
-    /** R's confusion matrix: rows the actual classes, columns the predicted ones, with the shares of errors */
-    static void confusion(String[] actual, String[] predicted, List<String> levels) {
-        int[][] n = new int[2][2];
-        for (int i = 0; i < actual.length; i++) {
-            n[levels.indexOf(actual[i])][levels.indexOf(predicted[i])]++;
-        }
+    /**
+     * R's confusion matrix: rows the actual classes, columns the predicted ones, with the shares of errors. The counts come from the engine, as R's:
+     * levels.get(0) is the class whose probability is given, predicted where it is above probRule.
+     */
+    static void confusion(String[] actual, double[] probability, double probRule, List<String> levels) {
+        double[] isFirst = Arrays.stream(actual).mapToDouble(v -> v.equals(levels.get(0)) ? 1 : 0).toArray();
+        ClassificationErrors errors = Bart.classificationErrors(isFirst, probability, probRule);
+        int[][] n = errors.counts();
         String a = levels.get(0), b = levels.get(1);
         System.out.printf("%-10s %12s %13s %12s%n", "", "predicted " + a, "predicted " + b, "model errors");
         for (int i = 0; i < 2; i++) {
@@ -288,7 +285,7 @@ class Report {
                     (double) n[i][1 - i] / (n[i][0] + n[i][1]));
         }
         System.out.printf("%-10s %12.3f %13.3f %12.3f%n", "use errors", (double) n[1][0] / (n[0][0] + n[1][0]),
-                (double) n[0][1] / (n[0][1] + n[1][1]), (double) (n[0][1] + n[1][0]) / actual.length);
+                (double) n[0][1] / (n[0][1] + n[1][1]), errors.misclassified());
     }
     static void classification(BartModel model, DataTable x, String[] y, double probRuleClass) {
         System.out.println("bartMachine for classification\n");
@@ -297,7 +294,7 @@ class Report {
                 model.numDraws());
         System.out.printf("split R-hat for num leaves: %.3f (%d chains)%n%nconfusion matrix:%n%n", model.convergence().rhat(), model.numChains());
         ClassLabels labels = model.classLabels();
-        confusion(y, model.classify(x, probRuleClass), List.of(labels.positive(), labels.negative()));
+        confusion(y, model.predict(x), probRuleClass, List.of(labels.positive(), labels.negative()));
     }
 }
 
@@ -305,7 +302,7 @@ System.out.println("bartMachine engine " + Bart.engineVersion());
 ```
 
 ```text
-bartMachine engine 2.2.0
+bartMachine engine 2.3.0
 ```
 
 The class `ClassLabels` and the order of the levels in `Report.confusion` are explained in the section on classification.
@@ -353,7 +350,7 @@ BartModel[regression, 50 trees, 1000 draws, 41 features]
 
 R prints a summary of the model. `Report.regression` prints the same lines (R's numbers, which the script checks):
 
-<!-- R: 590 -->
+<!-- R: 599 -->
 ```java
 Report.regression(bartMachine, x, y);
 ```
@@ -386,7 +383,7 @@ for which Java has no $t$ distribution.
 Out-of-sample statistics, to see how much the model overfits, come from $k$-fold cross-validation. `Bart.crossValidate` predicts every row by a
 model built without its fold; with a seed, the folds are R's. R builds the models of the folds of a regression with one chain each, so we do too:
 
-<!-- R: 642 -->
+<!-- R: 651 -->
 ```java
 CrossValidation tenFold = Bart.crossValidate(x, Response.numeric(y), BartOptions.builder().numChains(1).seed(1).build(),
         Grid.builder().k(2).build(), 10, run);
@@ -427,7 +424,7 @@ with 5 folds. A `Grid` holds every combination of the values it is given, so the
 That matters for the numbers: settings that differ only in $(\nu, q)$ share one model per fold, whose posterior draws are reweighted by the ratio of
 the priors of $\sigma^2$, and which model they share depends on the settings in the grid. The winner is then built on all the data:
 
-<!-- R: 727 -->
+<!-- R: 737 -->
 ```java
 Grid regressionGrid = Grid.concat(
         Grid.builder().k(2, 3, 5).nu(3).q(0.9).numTrees(50, 200).build(),
@@ -460,7 +457,7 @@ in sample: L1 7.3, L2 0.56, pseudo-R^2 0.982
 
 Out of sample, by 10-fold cross-validation with its settings:
 
-<!-- R: 751 -->
+<!-- R: 761 -->
 ```java
 CrossValidation tenFoldCv = Bart.crossValidate(x, Response.numeric(y), cvOptions.toBuilder().numChains(1).build(), Grid.builder().k(2).build(),
         10, run);
@@ -479,7 +476,7 @@ PseudoRsq 0.922973
 The hyperparameter $\alpha$ of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. By default it
 stays at 0.95; here we add 0.5, which favors smaller trees, and print the lowest out-of-fold RMSE at each value:
 
-<!-- R: 766 -->
+<!-- R: 776 -->
 ```java
 Grid alphaGrid = Grid.concat(
         Grid.builder().k(2, 3, 5).nu(3).q(0.9).alpha(0.5, 0.95).numTrees(50, 200).build(),
@@ -509,7 +506,7 @@ percent of the time; for regression it made little difference.
 
 Predictions are made with `predict`. Here are the fits of the first seven observations:
 
-<!-- R: 817 -->
+<!-- R: 828 -->
 ```java
 double[] firstSeven = bartMachineCv.predict(xFrame.rows(0, 7).table());
 System.out.println(Arrays.stream(firstSeven).mapToObj(v -> Report.round(v, 6)).collect(Collectors.joining(" ")));
@@ -574,7 +571,7 @@ iterations that the BART sampler needs to reach the region of high posterior pro
 We illustrate with the Friedman function (equation (8) in the section on informed priors) with $n = 500$ and $p = 10$ predictors, five of which
 are noise. R draws these data with its own random numbers, so they are read from the file that R wrote:
 
-<!-- R: 961 -->
+<!-- R: 972 -->
 ```java
 Frame friedman = Frame.read(data.resolve("friedman_chains.csv"));
 DataTable xFr = friedman.without("y").table();
@@ -610,7 +607,7 @@ Plots.sigsqs(bartMachineFr).savePng(figures.resolve("convergence_chains_sigsqs.p
 Successive draws of a chain are strongly autocorrelated. With `thin(20)`, a chain runs 20 Gibbs iterations after burn-in for every draw it
 keeps, so the same number of draws covers a longer stretch of the chain. For the model above:
 
-<!-- R: 1075 -->
+<!-- R: 1086 -->
 ```java
 BartModel bartMachineThin = BartModel.fit(xFr, Response.numeric(yFr),
         BartOptions.builder().numChains(4).dispersedStarts(true).thin(20).seed(1).build(), run);
@@ -635,7 +632,7 @@ Bayesian credible intervals for the conditional expectation $E(Y \mid \mathbf{X}
 sample, a new response is normal around its prediction with that sample's $\sigma^2$, so the posterior predictive distribution is an equal mixture
 of as many normal distributions as there are samples, and the interval has its quantiles as ends. For the 100th observation of the training data:
 
-<!-- R: 1125 -->
+<!-- R: 1136 -->
 ```java
 DataTable row100 = xFrame.rows(99).table();
 Intervals credible = bartMachineCv.credibleIntervals(row100, 0.95);
@@ -647,7 +644,7 @@ ci_lower ci_upper
 8.75 8.99
 ```
 
-<!-- R: 1133 -->
+<!-- R: 1144 -->
 ```java
 Intervals prediction = bartMachineCv.predictionIntervals(row100, 0.95);
 System.out.println("pi_lower pi_upper\n" + Report.round(prediction.lower()[0], 2) + " " + Report.round(prediction.upper()[0], 2));
@@ -665,7 +662,7 @@ How often the intervals contain their target can be checked when $f$ is known. A
 the true $f(\mathbf{x})$; a prediction interval is for a new response, so it is compared with responses that were not used to build the model.
 We use the model of the Friedman function above and 10,000 new observations (drawn by R, with $f$):
 
-<!-- R: 1171 -->
+<!-- R: 1182 -->
 ```java
 Frame test = Frame.read(data.resolve("friedman_intervals_test.csv"));
 DataTable xTest = test.without("y", "f").table();
@@ -679,7 +676,7 @@ System.out.println((double) fCovered / fTest.length);
 0.9733
 ```
 
-<!-- R: 1178 -->
+<!-- R: 1189 -->
 ```java
 Intervals pred = bartMachineFr.predictionIntervals(xTest, 0.95);
 long yCovered = IntStream.range(0, yTest.length).filter(i -> pred.lower()[i] <= yTest[i] && yTest[i] <= pred.upper()[i]).count();
@@ -767,7 +764,7 @@ A set of covariates is tested by permuting their rows together, which keeps the 
 names of the columns to permute, none for the omnibus test; a factor is permuted as one column, with all its indicators. The models of the null
 samples have the settings of the model, also its number of chains, and are built in parallel:
 
-<!-- R: 1404 -->
+<!-- R: 1415 -->
 ```java
 List<List<String>> covariateSets = List.of(List.of("width"), List.of("body_style"), List.of("width", "curb_weight", "city_mpg", "length",
         "horsepower", "body_style", "engine_size", "highway_mpg", "peak_rpm", "wheel_base"), List.of());
@@ -857,7 +854,7 @@ BartModel bartMachineMissing = BartModel.fit(xAll, Response.numeric(yAll),
         BartOptions.builder().numChains(4).seed(1).useMissingData(true).missingIndicators(true).build(), run);
 ```
 
-<!-- R: 1551 -->
+<!-- R: 1562 -->
 ```java
 Report.regression(bartMachineMissing, xAll, yAll);
 ```
@@ -898,7 +895,7 @@ Missing values are also handled in prediction, where they make the credible inte
 the missing-value indicators, as in the replication scripts of the original article. Suppose that `curb_weight` and `symboling` were unavailable
 for the 20th automobile:
 
-<!-- R: 1616 -->
+<!-- R: 1627 -->
 ```java
 BartModel bartMachineMissing2 = BartModel.fit(xAll, Response.numeric(yAll), BartOptions.builder().numChains(4).seed(1).useMissingData(true).build(),
         run);
@@ -912,7 +909,7 @@ ci_lower ci_upper
 8.62 8.9
 ```
 
-<!-- R: 1624 -->
+<!-- R: 1635 -->
 ```java
 Intervals after = bartMachineMissing2.credibleIntervals(xStar.withMissing("curb_weight", "symboling").table(), 0.95);
 System.out.println("ci_lower ci_upper\n" + Report.round(after.lower()[0], 2) + " " + Report.round(after.upper()[0], 2));
@@ -966,7 +963,7 @@ $$y = 10\sin(\pi x_1 x_2) + 20(x_3 - 0.5)^2 + 10 x_4 + 5 x_5 + \varepsilon, \qqu
 with $\sigma = 1$, five predictors that matter and 95 that do not, 500 observations for training and 500 for testing (drawn by R). The prior gives
 the five true covariates ten times the weight of the others; weights are normalized by the engine:
 
-<!-- R: 1802 -->
+<!-- R: 1811 -->
 ```java
 Frame informedTrain = Frame.read(data.resolve("friedman_informed_train.csv")), informedTest = Frame.read(data.resolve("friedman_informed_test.csv"));
 DataTable xInf = informedTrain.without("y").table(), xInfTest = informedTest.without("y").table();
@@ -982,7 +979,7 @@ System.out.println(Report.signif(Report.errors(yInfTest, bartMachineDefault.pred
 1.570589
 ```
 
-<!-- R: 1811 -->
+<!-- R: 1820 -->
 ```java
 System.out.println(Report.signif(Report.errors(yInfTest, bartMachineInformed.predict(xInfTest))[2], 7));
 ```
@@ -997,7 +994,7 @@ Which predictors matter is often unknown. It can be learned: with `sparse(true)`
 weights are parameters with the sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from the second half of the burn-in on,
 and the prior vector gives their prior means:
 
-<!-- R: 1829 -->
+<!-- R: 1838 -->
 ```java
 BartModel bartMachineSparse = BartModel.fit(xInf, Response.numeric(yInf), BartOptions.builder().numChains(4).seed(1).sparse(true).build(), run);
 System.out.println(Report.signif(Report.errors(yInfTest, bartMachineSparse.predict(xInfTest))[2], 7));
@@ -1058,7 +1055,7 @@ indicators). Below splits on predictors of the groups, a node may only split on 
 that belong to no group are unconstrained. A group of one predictor makes its effect additive. In the Friedman function only $x_1$ and $x_2$
 interact, so we allow this interaction alone and compare with the default model on 1,000 test observations:
 
-<!-- R: 1951 -->
+<!-- R: 1960 -->
 ```java
 Frame interTest = Frame.read(data.resolve("friedman_interactions_test.csv"));
 DataTable xItTest = interTest.without("y").table();
@@ -1072,7 +1069,7 @@ System.out.println(Report.signif(Report.errors(yItTest, bartMachineIt.predict(xI
 1.218388
 ```
 
-<!-- R: 1962 -->
+<!-- R: 1971 -->
 ```java
 System.out.println(Report.signif(Report.errors(yItTest, bartMachineConstrained.predict(xItTest))[2], 7));
 ```
@@ -1090,7 +1087,7 @@ By default the split value of a rule is drawn from the distinct values of the pr
 that many evenly spaced cuts over the range of the predictor, as other BART implementations do. Such a grid has few cuts where the values are dense
 and many among the extreme values, so it can help with heavy-tailed predictors. Three log-normal predictors, two with a linear effect (drawn by R):
 
-<!-- R: 1988 -->
+<!-- R: 1997 -->
 ```java
 Frame heavyTrain = Frame.read(data.resolve("heavy_tailed_train.csv")), heavyTest = Frame.read(data.resolve("heavy_tailed_test.csv"));
 DataTable xHeavy = heavyTrain.without("y").table(), xHeavyTest = heavyTest.without("y").table();
@@ -1104,7 +1101,7 @@ System.out.println(Report.signif(Report.errors(yHeavyTest, bartMachineHeavy.pred
 42.26121
 ```
 
-<!-- R: 2004 -->
+<!-- R: 2013 -->
 ```java
 System.out.println(Report.signif(Report.errors(yHeavyTest, bartMachineGrid.predict(xHeavyTest))[2], 7));
 ```
@@ -1128,9 +1125,26 @@ R's vignette continues with five additions to the sampler of version 2.3.0, whic
 
 ### Averaging several models
 
-Averaging the predictions of several models built on the same data averages over the modes of the posterior that each Gibbs sampler visits (several
-chains do this within one model). R's `bartMachineArr` builds them with seeds derived from the model's; this package has no such function, and
-models built here with other seeds would not be R's, so the example (R's test RMSE 1.188 against 1.218 for one model) is left out.
+The Gibbs sampler can spend a long time near one mode of the posterior of the sum of trees, so models built on the same data can differ somewhat.
+Averaging the predictions of several models is a simple way to average over such modes (several chains do this within one model). R's
+`bartMachineArr` builds `R` models (10 by default) with the settings of a given model, and `predict_bartMachineArr` averages their predictions. Here
+`Bart.replicates` builds the other models, with the same seeds as R's, so that with the model they are R's array to the last bit, and `Bart.averagePrediction` averages
+their predictions (both by the engine). On the Friedman data with 10 covariates and the 1,000 test observations of the section on interaction
+constraints:
+
+<!-- R: 2285 -->
+```java
+List<BartModel> bartMachineArr = new ArrayList<>(List.of(bartMachineIt));
+bartMachineArr.addAll(Bart.replicates(xIt, Response.numeric(yIt), itOptions, 9, run));
+double[] yHatArr = Bart.averagePrediction(bartMachineArr, xItTest, run.numThreads());
+System.out.println(Report.signif(Report.errors(yItTest, yHatArr)[2], 7));
+```
+
+```text
+1.187795
+```
+
+compared with an RMSE of 1.218 for the single model, at ten times the cost.
 
 ### Saving models
 
@@ -1138,9 +1152,10 @@ A model is saved in the engine's own format, which every bartMachine package rea
 reads R's export format; the engine's format is read by the packages of the other languages), Python, Julia and the others, and predicts the same
 bits. The training data are not saved.
 
-R's example saves a model of the data of its section on Bayesian causal forests, which is left out here, so this one saves a model of the
-sections on interactions above, and its predictions are not R's numbers.
+As in R's example, the model of the interaction data above (R's `bartMachine(X, y, seed = 1)`) is saved, loaded again and asked for the first
+four rows:
 
+<!-- R: 2319 -->
 ```java
 Path saved = Files.createTempFile("bart_demo", ".bart");
 bartMachineIt.save(saved);
@@ -1153,6 +1168,26 @@ Files.delete(saved);
 
 ```text
 11.793451 22.800002 17.371068 4.943553
+```
+
+The file is the engine's model file, which R's `bart_machine_save` writes too, with the same bytes for the same model. Its size in megabytes,
+and whether the loaded model predicts the same:
+
+<!-- R: 2396 -->
+```java
+Path demo = Files.createTempFile("bart_demo", ".bart");
+bartMachineIt.save(demo);
+System.out.println(Files.size(demo) / 1e6);
+try (BartModel loadedDemo = BartModel.load(demo)) {
+    DataTable firstFourRows = interTrain.without("y").rows(0, 4).table();
+    System.out.println(Arrays.equals(loadedDemo.predict(firstFourRows), bartMachineIt.predict(firstFourRows)));
+}
+Files.delete(demo);
+```
+
+```text
+1.29143
+true
 ```
 
 A loaded model predicts and gives intervals, its draws of $\sigma^2$ and its trees, but the functions that need the training data (partial
@@ -1218,7 +1253,7 @@ the second label in sorted order unless it is told otherwise, so we tell it "No"
 For classification, R's `bartMachineCV` chooses by the out-of-fold Brier score (the mean squared difference between the predicted probability
 and the 0/1 outcome), over $k = 2$ and $m \in \{50, 200\}$ (with `sample_k`, which draws $k$ for classification by default since version 2.3.0, $k$ is only the start of its draws, so R's default grid for classification has the one value 2), with the folds' models built with one chain per core, four:
 
-<!-- R: 2449 -->
+<!-- R: 2533 -->
 ```java
 Response diabetesResponse = Response.classes(diabetes, "No");
 Grid classificationGrid = Grid.builder().k(2).numTrees(50, 200).build();
@@ -1227,7 +1262,7 @@ double[] isNo = Arrays.stream(diabetes).mapToDouble(v -> v.equals("No") ? 1 : 0)
 double[] brier = new double[classificationGrid.size()];
 for (int g = 0; g < brier.length; g++) {
     double[] probabilities = pimaCv.predictions().column(g);
-    brier[g] = IntStream.range(0, isNo.length).mapToDouble(i -> Math.pow(probabilities[i] - isNo[i], 2)).average().orElseThrow();
+    brier[g] = Bart.classificationErrors(isNo, probabilities, 0.5).brier();
 }
 int best = IntStream.range(0, brier.length).reduce((a, b) -> brier[b] < brier[a] ? b : a).orElseThrow();
 BartOptions pimaOptions = classificationGrid.at(best, BartOptions.builder().numChains(4).seed(1).build());
@@ -1236,13 +1271,13 @@ System.out.printf("  bartMachine CV win: k: %s m: %d%n", Report.round(pimaOption
 ```
 
 ```text
-  bartMachine CV win: k: 2 m: 200
+  bartMachine CV win: k: 2 m: 50
 ```
 
 (`CrossValidation.errors()` is the misclassification rate for classification, R's `loss_function = "misclassification"`; the Brier score and the
 log loss are computed from the out-of-fold probabilities.)
 
-<!-- R: 2460 -->
+<!-- R: 2544 -->
 ```java
 Report.classification(bartMachinePima, xPima, diabetes, 0.5);
 ```
@@ -1251,22 +1286,22 @@ Report.classification(bartMachinePima, xPima, diabetes, 0.5);
 bartMachine for classification
 
 training data size: n = 332 and p = 7
-4 chains, 200 trees, 250 burn-in and 1000 post. samples
+4 chains, 50 trees, 250 burn-in and 1000 post. samples
 
-split R-hat for num leaves: 1.018 (4 chains)
+split R-hat for num leaves: 1.090 (4 chains)
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No       211.000        12.000        0.054
-actual Yes       40.000        69.000        0.367
-use errors        0.159         0.148        0.157
+actual No       212.000        11.000        0.049
+actual Yes       36.000        73.000        0.330
+use errors        0.145         0.131        0.142
 ```
 
 For classification, $\hat{R}$ is that of the number of leaves, since there is no $\sigma^2$. The out-of-fold Brier score of every grid point,
 lowest first:
 
-<!-- R: 2486 -->
+<!-- R: 2571 -->
 ```java
 System.out.println("  k num_trees oos_error");
 IntStream.range(0, brier.length).boxed().sorted(Comparator.comparingDouble(g -> brier[g])).forEach(g -> System.out.printf("%s %d %s%n",
@@ -1276,18 +1311,18 @@ IntStream.range(0, brier.length).boxed().sorted(Comparator.comparingDouble(g -> 
 
 ```text
   k num_trees oos_error
-2 200 0.1565
-2 50 0.1573
+2 50 0.1559
+2 200 0.1569
 ```
 
-On these data 200 trees are better than 50.
+On these data 50 trees are better than 200.
 
 R's classification models have a threshold, `prob_rule_class`, above which the probability of the target class ("No") classifies a row as "No".
-The model has an error rate of 36.7% for "Yes". *Raising* the threshold for "No" predicts "Yes" more often. In this package the threshold is an
+The model has an error rate of 33.0% for "Yes". *Raising* the threshold for "No" predicts "Yes" more often. In this package the threshold is an
 argument of `classify`, not a setting of the model. R's example builds a model with the default settings (50 trees) and `prob_rule_class = 0.7`; here that model is
 given the threshold when it classifies:
 
-<!-- R: 2527 -->
+<!-- R: 2609 -->
 ```java
 BartModel bartMachinePimaDefault = BartModel.fit(xPima, diabetesResponse, BartOptions.builder().numChains(4).seed(1).build(), run);
 Report.classification(bartMachinePimaDefault, xPima, diabetes, 0.7);
@@ -1299,62 +1334,56 @@ bartMachine for classification
 training data size: n = 332 and p = 7
 4 chains, 50 trees, 250 burn-in and 1000 post. samples
 
-split R-hat for num leaves: 1.036 (4 chains)
+split R-hat for num leaves: 1.090 (4 chains)
 
 confusion matrix:
 
            predicted No predicted Yes model errors
 actual No       177.000        46.000        0.206
-actual Yes       14.000        95.000        0.128
-use errors        0.073         0.326        0.181
+actual Yes       13.000        96.000        0.119
+use errors        0.068         0.324        0.178
 ```
 
-This lowers the error for "Yes" to 12.8%, at the expense of the error for "No". The threshold should be chosen for the problem at hand.
+This lowers the error for "Yes" to 11.9%, at the expense of the error for "No". The threshold should be chosen for the problem at hand.
 
 Out-of-sample statistics, by 10-fold cross-validation:
 
-<!-- R: 2556 -->
+<!-- R: 2639 -->
 ```java
 CrossValidation pimaTenFold = Bart.crossValidate(xPima, diabetesResponse, BartOptions.builder().numChains(4).seed(1).build(),
         Grid.builder().k(2).build(), 10, run);
 double[] oosProbabilities = pimaTenFold.predictions().column(0);
-Report.confusion(diabetes, IntStream.range(0, isNo.length).mapToObj(i -> oosProbabilities[i] > 0.5 ? "No" : "Yes").toArray(String[]::new),
-        List.of("No", "Yes"));
+Report.confusion(diabetes, oosProbabilities, 0.5, List.of("No", "Yes"));
 ```
 
 ```text
            predicted No predicted Yes model errors
-actual No       202.000        21.000        0.094
-actual Yes       49.000        60.000        0.450
-use errors        0.195         0.259        0.211
+actual No       199.000        24.000        0.108
+actual Yes       46.000        63.000        0.422
+use errors        0.188         0.276        0.211
 ```
 
-<!-- R: 2566 -->
+<!-- R: 2649 -->
 ```java
-double oosBrier = 0, logLoss = 0;
-for (int i = 0; i < isNo.length; i++) {
-    double q = Math.min(Math.max(oosProbabilities[i], 1e-15), 1 - 1e-15);
-    oosBrier += Math.pow(oosProbabilities[i] - isNo[i], 2) / isNo.length;
-    logLoss -= (isNo[i] * Math.log(q) + (1 - isNo[i]) * Math.log(1 - q)) / isNo.length;
-}
-System.out.println("brier_score " + Report.signif(oosBrier, 7) + "\nlog_loss " + Report.signif(logLoss, 7));
+ClassificationErrors oosErrors = Bart.classificationErrors(isNo, oosProbabilities, 0.5);
+System.out.println("brier_score " + Report.signif(oosErrors.brier(), 7) + "\nlog_loss " + Report.signif(oosErrors.logLoss(), 7));
 ```
 
 ```text
-brier_score 0.1501124
-log_loss 0.4631573
+brier_score 0.1504092
+log_loss 0.4653977
 ```
 
 Probabilities (of "No") and labels can be predicted for any rows:
 
-<!-- R: 2587 -->
+<!-- R: 2670 -->
 ```java
 DataTable firstTwo = pima.without("type").rows(0, 2).table();
 System.out.println(Arrays.stream(bartMachinePima.predict(firstTwo)).mapToObj(v -> Report.round(v, 3)).collect(Collectors.joining(" ")));
 ```
 
 ```text
-0.352 0.911
+0.41 0.892
 ```
 
 ```java
@@ -1368,7 +1397,7 @@ Yes No
 In the covariate tests, the statistic is the misclassification error instead of the pseudo-$R^2$, and the $p$ value is the share of the samples,
 the model counted among them, with a *lower or equal* error. The test of `age`:
 
-<!-- R: 2615 -->
+<!-- R: 2698 -->
 ```java
 PermutationTest ageTest = Bart.permutationTest(xPima, diabetesResponse, pimaOptions, List.of("age"), 100, run);
 System.out.println("p = " + Report.signif(ageTest.pValue(), 7));
@@ -1376,7 +1405,7 @@ Plots.permutationTest(ageTest, true, xPima.rows(), "bartMachine test for importa
 ```
 
 ```text
-p = 0.01980198
+p = 0.00990099
 ```
 
 ![Test of age](vignette-figures/cov_test_age.png)
@@ -1395,7 +1424,7 @@ Plots.partialDependence(bartMachinePima, xPima, "glu", gluAt, 0.95).savePng(figu
 As glucose increases, the probit of not having diabetes decreases roughly linearly. Credible intervals are on the probability scale; prediction
 intervals do not exist for classification, as the probit model has no noise term:
 
-<!-- R: 2663 -->
+<!-- R: 2746 -->
 ```java
 Intervals pimaIntervals = bartMachinePima.credibleIntervals(firstTwo, 0.95);
 System.out.println("ci_lower ci_upper");
@@ -1406,8 +1435,8 @@ for (int i = 0; i < 2; i++) {
 
 ```text
 ci_lower ci_upper
-0.118 0.65
-0.708 0.99
+0.136 0.737
+0.712 0.99
 ```
 
 `posterior()` gives the draws of the probabilities.
@@ -1442,7 +1471,7 @@ posterior mean, the estimated propensity score, becomes a covariate of the respo
 regularization of the trees can cause (Hahn, Murray and Carvalho 2020). A binary response is fit by classification (`WrapperOptions.binary`), and
 the effects are then differences of probabilities.
 
-<!-- R: 2792 -->
+<!-- R: 2927 -->
 ```java
 Frame causalData = Frame.read(data.resolve("causal.csv"));
 BartOptions wrapperFits = BartOptions.builder().numChains(4).seed(1).build();
@@ -1465,12 +1494,12 @@ for (int i = 0; i < 3; i++) {
 ```text
 causal effects of a binary treatment (continuous response)
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 11 units
+overlap rule "sd" flags 7 units
 
  estimand estimate     sd lower_95 upper_95   n
-      ATE    1.303 0.1008    1.098    1.488 500
-      ATT    1.322 0.1081     1.11    1.526 263
-      ATC    1.282 0.1059    1.074    1.495 237
+      ATE    1.299 0.1027    1.092    1.498 500
+      ATT    1.307 0.1097    1.089    1.517 263
+      ATC     1.29 0.1082    1.081    1.509 237
 ```
 
 `causal.fitResults()` holds the posterior mean, standard deviation and credible interval of every unit's effect (`cate_mean`, `cate_sd`,
@@ -1479,7 +1508,7 @@ overlap, a unit's counterfactual prediction is an extrapolation and its posterio
 flagged by the rules of Hill and Su (2013), as in bartCause (`WrapperOptions.Builder.overlapRule`: `SD` or `CHISQ`), and are left out of the
 averages with `excludeFlagged(true)`. R's `tidy()` gives the estimates as a data frame; in Java they are the rows of `estimates`:
 
-<!-- R: 2825 -->
+<!-- R: 2960 -->
 ```java
 System.out.println("term  estimate std.error  conf.low conf.high   n");
 for (int i = 0; i < 3; i++) {
@@ -1490,9 +1519,9 @@ for (int i = 0; i < 3; i++) {
 
 ```text
 term  estimate std.error  conf.low conf.high   n
-ATE   1.303219 0.1007546  1.098185  1.488302 500
-ATT   1.321966 0.1080667  1.110485  1.526249 263
-ATC   1.282416 0.1059407  1.073866  1.494561 237
+ATE   1.298856 0.1027012  1.091851  1.498197 500
+ATT   1.307159 0.1096629  1.089061  1.516982 263
+ATC   1.289643 0.1081605  1.080963  1.509333 237
 ```
 
 ### Survival times
@@ -1504,7 +1533,7 @@ $h(t_j \mid \mathbf{x}) = \Phi(f(t_j, \mathbf{x}))$ without assuming proportiona
 function $S(t_j \mid \mathbf{x}) = \prod_{l \leq j} (1 - h(t_l \mid \mathbf{x}))$. We use the lung cancer data `lung` of the R package survival,
 which is under the LGPL and so is downloaded, once, like `Pima.te` below:
 
-<!-- R: 2850 -->
+<!-- R: 3008 -->
 ```java
 Path lungFile = data.resolve("downloaded/lung.csv");
 String lungUrl = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv";
@@ -1543,11 +1572,11 @@ for (int i = 0; i < 2; i++) {
 
 ```text
          53    81   107   145   167   181
-[1,]  0.944 0.891  0.84 0.787 0.739 0.695
-[2,]  0.972 0.944 0.918 0.889 0.862 0.837
+[1,]  0.939 0.881 0.828 0.775 0.724 0.679
+[2,]   0.97 0.939 0.911  0.88 0.851 0.824
 ```
 
-<!-- R: 2865 -->
+<!-- R: 3023 -->
 ```java
 System.out.println("estimate lower upper");
 for (int i = 0; i < 2; i++) {
@@ -1558,11 +1587,11 @@ for (int i = 0; i < 2; i++) {
 
 ```text
 estimate lower upper
-     301   210   404
-     457   332   735
+     284   210   363
+     457   332   624
 ```
 
-<!-- R: 2873 -->
+<!-- R: 3031 -->
 ```java
 System.out.println("estimate   sd lower upper");
 for (int i = 0; i < 2; i++) {
@@ -1573,15 +1602,15 @@ for (int i = 0; i < 2; i++) {
 
 ```text
 estimate   sd lower upper
-   262.1   16 232.2   295
-     306 13.2 275.2 328.4
+   257.5 15.6 226.9   287
+   301.4 14.5 271.4 328.3
 ```
 
 The rows are the posterior survival curves of a man and a woman of 62, their median survival times in days with 95% credible intervals, and their
 restricted mean survival times over the first year. `hazardRatio` gives the posterior of the ratio of the average hazards of two sets of
 covariates at every grid time, and of the hazards summed over the grid (the last element). With every patient's sex set to female and to male:
 
-<!-- R: 2892 -->
+<!-- R: 3050 -->
 ```java
 Frame women = lung.withMissing("sex"), men = lung.withMissing("sex");
 Arrays.fill(women.texts("sex"), "2");
@@ -1595,7 +1624,7 @@ System.out.printf("average %s %s %s %s%n", Report.signif(hr.get("mean")[last], 7
 
 ```text
    time estimate   median     lower     upper
-average 0.674985 0.673993 0.4885931 0.8763253
+average 0.6878696 0.6786875 0.5031516 0.9258533
 ```
 
 ### Competing risks and recurrent events
@@ -1605,7 +1634,7 @@ $c$ fits the probability of event $c$ at a grid time for subjects at risk that h
 product over the models, so their posteriors are independent and their draws can be paired. `eventCurves` adds the cumulative incidence of each
 type of event. In a simulation where the rate of event 1 grows with $x_1$ and that of event 2 with $x_2$ (drawn by R):
 
-<!-- R: 2914 -->
+<!-- R: 3072 -->
 ```java
 Frame risksData = Frame.read(data.resolve("competing_risks.csv"));
 WrapperModel risks = WrapperModel.fitCompetingRisks(risksData.without("time", "cause").table(), risksData.numbers("time"),
@@ -1631,14 +1660,14 @@ for (int c = 0; c < 2; c++) {
 , , event_1
 
        0.6254741  1.6173695 12.7674382
-[1,]       0.332      0.642      0.825
-[2,]       0.112      0.209      0.278
+[1,]       0.324       0.66      0.846
+[2,]       0.132      0.235      0.303
 
 , , event_2
 
        0.6254741  1.6173695 12.7674382
-[1,]       0.063      0.112      0.164
-[2,]       0.266      0.544      0.714
+[1,]       0.054      0.099      0.144
+[2,]       0.297      0.546      0.689
 
 ```
 
@@ -1647,7 +1676,7 @@ records run to the end of follow-up and carry, besides the covariates and the gr
 last one, so the intensity can depend on the history. `recurrent` gives the intensity at every record and its running sum, the expected number of
 events up to that time given the history:
 
-<!-- R: 2951 -->
+<!-- R: 3109 -->
 ```java
 Frame subjects = Frame.read(data.resolve("recurrent.csv")), events = Frame.read(data.resolve("recurrent_events.csv"));
 double[] endTime = subjects.numbers("end_time");
@@ -1674,9 +1703,9 @@ for (int i = 0; i < 3; i++) {
 
 ```text
       x end_time observed estimate    sd lower upper
-1 0.168       23        1    0.804 0.163 0.505  1.16
-2 0.808       29        2    3.689 0.436 2.817 4.548
-3 0.385       42        1    2.419 0.398 1.723 3.244
+1 0.168       23        1    0.883 0.165 0.545 1.198
+2 0.808       29        2    3.689 0.297 3.131 4.301
+3 0.385       42        1    2.184 0.335 1.459 2.857
 ```
 
 ### Responses with many zeros
@@ -1687,7 +1716,7 @@ BART of whether $y > 0$, with probability $p(\mathbf{x})$, and BART regression o
 error variance $\sigma^2$. Each pair of posterior draws gives a draw of the mean response $p(\mathbf{x}) \exp(\mu(\mathbf{x}) + \sigma^2 / 2)$ and one
 from the posterior predictive distribution, which is zero with probability $1 - p(\mathbf{x})$ and log-normal otherwise.
 
-<!-- R: 2985 -->
+<!-- R: 3143 -->
 ```java
 Frame hurdleData = Frame.read(data.resolve("hurdle.csv"));
 WrapperModel hurdle = WrapperModel.fitHurdle(hurdleData.without("y").table(), hurdleData.numbers("y"), wrapperFits, WrapperOptions.defaults(), run);
@@ -1704,12 +1733,12 @@ for (int i = 0; i < 2; i++) {
 
 ```text
   y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean
-1    1.479    0.796    2.406        0    9.076    0.727    5.417
-2     3.26    2.326    4.452        0     9.49    0.205    4.102
+1    1.407    0.632    2.599        0    9.076    0.741    5.417
+2    3.351    2.293    4.765        0    9.533    0.183    4.102
 ```
 
 `y_hat` is the posterior mean of $E(y \mid \mathbf{x})$ with its credible interval; the prediction interval of a new response starts at zero for both
-rows, which have a zero with probability 0.727 and 0.205.
+rows, which have a zero with probability 0.741 and 0.183.
 
 ### Prior weights, constraints and missing values
 
@@ -1723,7 +1752,7 @@ with the covariates and the hazard with time. A group may also name an added col
 model and the person-time records too. Here a quarter of `x2` is missing (empty fields of the file), and the treatment, in a group of its own,
 cannot interact with the covariates, so the response is additive in it and every unit has the same effect:
 
-<!-- R: 3028 -->
+<!-- R: 3186 -->
 ```java
 Frame optionsData = Frame.read(data.resolve("wrapper_options.csv"));
 WrapperModel constrained = WrapperModel.fitCausal(optionsData.without("z", "y").table(), optionsData.numbers("z"), optionsData.numbers("y"),
@@ -1744,19 +1773,19 @@ for (int i = 0; i < 3; i++) {
 
 ```text
   estimand estimate        sd    lower    upper   n
-1      ATE 1.496982 0.1062418 1.277775 1.709988 500
-2      ATT 1.496982 0.1062418 1.277775 1.709988 247
-3      ATC 1.496982 0.1062418 1.277775 1.709988 253
+1      ATE 1.463629 0.1083797 1.245276 1.684756 500
+2      ATT 1.463629 0.1083797 1.245276 1.684756 247
+3      ATC 1.463629 0.1083797 1.245276 1.684756 253
 ```
 
-<!-- R: 3046 -->
+<!-- R: 3204 -->
 ```java
 double[] cate = constrained.fitResults().get("cate_mean");
 System.out.println(Report.signif(Arrays.stream(cate).min().orElseThrow(), 7) + " " + Report.signif(Arrays.stream(cate).max().orElseThrow(), 7));
 ```
 
 ```text
-1.496982 1.496982
+1.463629 1.463629
 ```
 
 ## Discussion

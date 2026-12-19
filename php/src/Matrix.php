@@ -43,19 +43,24 @@ final class Matrix
     }
 
     /**
-     * The average of every row: of posterior draws, the posterior means.
+     * The average of every row: of posterior draws, the posterior means. As R's summaries compute it (the engine's reduction: the same bits as R).
      *
      * @return list<float>
      */
     public function rowMeans(): array
     {
-        $sums = array_fill(0, $this->rows, 0.0);
-        for ($j = 0; $j < $this->columns; $j++) {
-            foreach ($this->column($j) as $i => $v) {
-                $sums[$i] += $v;
-            }
-        }
-        return array_map(fn (float $s): float => $s / $this->columns, $sums);
+        return Native::reduce($this->bytes, $this->rows, $this->columns, true, true, false);
+    }
+
+    /**
+     * The average of every column, as R's summaries compute it. With $skipNan, as R's colMeans(x, na.rm = TRUE) in bartMachine's summaries, such as
+     * of the errors of Bart::rmseByNumTrees(); a column of NaN only then gives NaN.
+     *
+     * @return list<float>
+     */
+    public function columnMeans(bool $skipNan = false): array
+    {
+        return Native::reduce($this->bytes, $this->rows, $this->columns, false, true, $skipNan);
     }
 
     /** @return list<list<float>> an array per row */

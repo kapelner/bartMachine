@@ -21,6 +21,10 @@
   `sample_k(bool)` sets it. The other defaults are the engine's too (`sparse` is now on by default).
 - `bartmachine-sys` declares the new functions of `bart.h` (`bart_save_version`, `bart_serialize_version`, `bart_fit_causal`, ...,
   `bart_wrapper_*`, `bart_kind_*`, `bart_results_*`).
+- `average_prediction(&[&Model], &Table)`: the average of the predictions of several models, as R's `predict()` of a `bartMachineArr`, bit for
+  bit (the engine's `bart_average_prediction`); the vignette's "averaging several models" uses it.
+- `Options::replicates` and `Options::fit_array` (also on `Run`, with a progress function): R's `bartMachineArr`, bit for bit (the engine's
+  `bart_replicates`); the vignette's "averaging several models" now gives R's models.
 
 ## 0.1.0
 

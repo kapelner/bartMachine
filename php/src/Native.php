@@ -24,6 +24,29 @@ final class Native
     /** A struct with the one C function that all progress functions go through: PHP never frees such a function before the request ends */
     private static ?CData $callback = null;
 
+    /**
+     * The sums or means of the rows or columns of an n x m matrix, given as its bytes column by column, as R computes them (the engine's
+     * reduce_matrix): plain double sums in index order from 0, a mean divided once by its count, and with $skipNan NaN left out of the sum and the
+     * count. The same bits on every platform; every sum or mean that R also shows goes through it.
+     *
+     * @return list<float>
+     */
+    public static function reduce(string $bytes, int $n, int $m, bool $ofRows, bool $mean, bool $skipNan): array
+    {
+        if (strlen($bytes) !== 8 * $n * $m) {
+            throw new \InvalidArgumentException('the matrix has ' . intdiv(strlen($bytes), 8) . " numbers, not $n x $m");
+        }
+        $ffi = Library::ffi();
+        $x = $ffi->new('double[' . max(1, $n * $m) . ']');
+        if ($bytes !== '') {
+            FFI::memcpy($x, $bytes, strlen($bytes));
+        }
+        $length = $ofRows ? $n : $m;
+        $out = $ffi->new('double[' . max(1, $length) . ']');
+        self::check($ffi->bart_reduce($x, $n, $m, (int) $ofRows, (int) $mean, (int) $skipNan, $out));
+        return self::readDoubles($out, $length);
+    }
+
     /** Throws for a bad status of a call that cannot take long. */
     public static function check(int $status): void
     {

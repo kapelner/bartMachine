@@ -9,8 +9,11 @@ for k = 2
     end
 end
 cv = bartmachine.crossValidate(X, y, points, 'NumFolds', 5, 'Seed', 1, 'NumChains', 4, 'PositiveClass', target);
-isTarget = double(strcmp(y(:), target));
-brier = mean((cv.Predictions - repmat(isTarget, 1, numel(points))) .^ 2, 1);
+brier = zeros(1, numel(points));
+for j = 1:numel(points)
+    e = bartmachine.classificationErrors(strcmp(y(:), target), cv.Predictions(:, j));   % by the engine, as R's
+    brier(j) = e.brier_score;
+end
 [~, b] = min(brier);
 best = points(b);
 [~, order] = sort(brier);

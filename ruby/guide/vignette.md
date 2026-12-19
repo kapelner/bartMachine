@@ -110,7 +110,7 @@ puts "bartmachine #{BartMachine::VERSION}, engine #{BartMachine.engine_version};
 ```
 
 ```
-bartmachine 0.1.0, engine 2.2.0; 160 rows, 24 columns
+bartmachine 0.1.0, engine 2.3.0; 160 rows, 24 columns
 ```
 
 ### Model building
@@ -129,7 +129,8 @@ p bart_machine
 
 R's `print` of a model summarizes it. The Ruby model has the parts; the function below puts them together as R does: the estimate of sigma^2 by
 ordinary least squares that sets the prior of sigma^2 (computed here in plain Ruby, as the engine computes it: with a missing value replaced by the
-mean of its column, and the variance of the residuals with divisor n - 1), the average of the sigma^2 draws, their split R-hat over the chains, and
+mean of its column, and the variance of the residuals with divisor n - 1), the average of the sigma^2 draws (by `BartMachine.reduce`, the engine's
+sums and means, which add in R's order, so that the bits match), their split R-hat over the chains, and
 the in-sample errors with the t-test of zero mean of the residuals. The gem has no Shapiro-Wilk test of its own; the engine computes it for the QQ plot
 of the residuals (`BartMachine::Plots.error_assumptions`), whose title gives its p value to 3 decimals, and we read it from there.
 
@@ -209,10 +210,12 @@ def shapiro_from_figure(model, x, y)
 end
 
 def summary(model, x, y, line)
-  e = y.zip(model.predict(x, num_threads: THREADS)).map { |a, b| a - b }
+  y_hat = model.predict(x, num_threads: THREADS)
+  e = y.zip(y_hat).map { |a, b| a - b }
+  errors = BartMachine.regression_errors(y, y_hat) # by the engine, as R's
   r = model.convergence
-  numbers = { sig_sq_est: variance(ols_residuals(model, x, y)), sigsq: mean(model.sigsqs), rhat: r.rhat, L1: e.sum(&:abs), L2: e.sum { |v| v * v },
-              rmse: Math.sqrt(e.sum { |v| v * v } / e.size), rsq: 1 - e.sum { |v| v * v } / y.sum { |v| (v - mean(y))**2 },
+  numbers = { sig_sq_est: variance(ols_residuals(model, x, y)), sigsq: BartMachine.reduce(model.sigsqs, of_rows: false, mean: true)[0], rhat: r.rhat,
+              L1: errors["L1_err"], L2: errors["L2_err"], rmse: errors["rmse"], rsq: errors["PseudoRsq"],
               shapiro3: shapiro_from_figure(model, x, y), ttest: t_test(e) }
   check(line, **numbers)
   puts "bartmachine for regression: n = #{y.size}, p = #{model.features.size}, #{model.num_trees} trees, #{model.num_chains} chains, " \
@@ -225,7 +228,7 @@ def summary(model, x, y, line)
   puts format("p-val for zero-mean noise: %.5f", numbers[:ttest])
 end
 
-summary(bart_machine, x, y, 590)
+summary(bart_machine, x, y, 599)
 ```
 
 ```
@@ -247,16 +250,13 @@ of hyperparameters (here one point, the defaults), for a comparison by any loss.
 regression R builds the fold models with one chain, so we give `num_chains: 1`.
 
 ```ruby
-def errors(y, y_hat)
-  e = y.zip(y_hat).map { |a, b| a - b }
-  l2 = e.sum { |v| v * v }
-  { L1_err: e.sum(&:abs), L2_err: l2, rmse: Math.sqrt(l2 / y.size), PseudoRsq: 1 - l2 / y.sum { |v| (v - mean(y))**2 } }
-end
+# L1, L2, RMSE and pseudo-R^2, by the engine as R's
+def errors(y, y_hat) = BartMachine.regression_errors(y, y_hat).transform_keys(&:to_sym)
 
 cv = BartMachine.cross_validate(x, y, num_folds: 10, seed: 1, num_chains: 1, num_threads: THREADS)
 y_hat = cv.predictions.map(&:first)
 oos = errors(y, y_hat)
-check(642, y_hat: y_hat, **oos)
+check(651, y_hat: y_hat, **oos)
 p y_hat.first(7).map { |v| v.round(6) }
 p oos.transform_values { |v| v.round(7) }
 ```
@@ -299,7 +299,7 @@ NU_Q = [[3, 0.9], [3, 0.99], [10, 0.75]].freeze
 def cv_model(x, y, k_cvs: [2, 3, 5], num_trees_cvs: [50, 200], alpha_cvs: [0.95], seed: 1, **options)
   points = alpha_cvs.product(k_cvs, NU_Q, num_trees_cvs).map { |alpha, k, (nu, q), m| { num_trees: m, nu: nu, q: q, k: k, alpha: alpha } }
   cv = BartMachine.cross_validate(x, y, points, num_folds: 5, seed: seed, num_chains: 1, num_threads: THREADS, **options)
-  rmse = points.each_index.map { |j| Math.sqrt(mean(cv.predictions.each_with_index.map { |row, i| (row[j] - y[i])**2 })) }
+  rmse = points.each_index.map { |j| BartMachine.regression_errors(y, cv.predictions.map { |row| row[j] })["rmse"] }
   best = rmse.each_index.min_by { |j| [rmse[j], j] }
   cv_stats = points.each_with_index.map { |point, j| point.merge(oos_error: rmse[j]) }.sort_by.with_index { |s, j| [s[:oos_error], j] }
   model = BartMachine.fit(x, y, seed: seed, num_chains: 4, num_threads: THREADS, **points[best], **options)
@@ -307,7 +307,7 @@ def cv_model(x, y, k_cvs: [2, 3, 5], num_trees_cvs: [50, 200], alpha_cvs: [0.95]
 end
 
 bart_machine_cv, best, cv_stats = cv_model(x, y)
-check(727, k: best[:k], nu: best[:nu], q: best[:q], num_trees: best[:num_trees])
+check(737, k: best[:k], nu: best[:nu], q: best[:q], num_trees: best[:num_trees])
 p best
 ```
 
@@ -321,7 +321,7 @@ lower (this slightly favors it, as its hyperparameters were chosen on the same d
 ```ruby
 cv = BartMachine.cross_validate(x, y, num_folds: 10, seed: 1, num_chains: 1, k: 2, nu: 3, q: 0.99, num_trees: 200, num_threads: THREADS)
 oos = errors(y, cv.predictions.map(&:first))
-check(751, **oos)
+check(761, **oos)
 p oos.transform_values { |v| v.round(7) }
 ```
 
@@ -335,7 +335,7 @@ RMSE at each value of alpha:
 ```ruby
 _, _, cv_stats_alpha = cv_model(x, y, alpha_cvs: [0.5, 0.95])
 lowest = cv_stats_alpha.group_by { |s| s[:alpha] }.sort.to_h.transform_values { |stats| stats.map { |s| s[:oos_error] }.min }
-check(766, min_oos_error: lowest.values)
+check(776, min_oos_error: lowest.values)
 p lowest.transform_values { |v| v.round(7) }
 ```
 
@@ -351,7 +351,7 @@ Predictions are made with `predict`. Below are those for the first seven observa
 
 ```ruby
 first7 = bart_machine_cv.predict(rows(x, 0...7), num_threads: THREADS)
-check(817, y_hat: first7)
+check(828, y_hat: first7)
 p first7.map { |v| v.round(6) }
 ```
 
@@ -387,7 +387,7 @@ shown.)
 ```ruby
 residuals = ols_residuals(bart_machine, x, y)
 linearity = BartMachine.permutation_test(x, residuals, num_permutations: 100, seed: 1, num_chains: 4, num_threads: THREADS)
-check(880, pval: linearity.p_value)
+check(891, pval: linearity.p_value)
 p linearity.p_value
 ```
 
@@ -425,7 +425,7 @@ y_fr = friedman["y"]
 x_fr = without(friedman, "y")
 bart_machine_fr = BartMachine.fit(x_fr, y_fr, num_chains: 4, dispersed_starts: true, seed: 1, num_threads: THREADS)
 c = bart_machine_fr.convergence
-check(961, sigsq_rhat: c.rhat, sigsq_ess_bulk: c.ess_bulk, sigsq_ess_tail: c.ess_tail)
+check(972, sigsq_rhat: c.rhat, sigsq_ess_bulk: c.ess_bulk, sigsq_ess_tail: c.ess_tail)
 puts "#{bart_machine_fr.num_chains} chains of #{bart_machine_fr.num_samples / bart_machine_fr.num_chains} post burn-in draws each"
 puts format("sigsq  R-hat %.3f  ESS bulk %.0f  ESS tail %.0f", c.rhat, c.ess_bulk, c.ess_tail)
 ```
@@ -453,7 +453,7 @@ chain, at about k times the sampling time but the same memory and prediction tim
 ```ruby
 bart_machine_thin = BartMachine.fit(x_fr, y_fr, num_chains: 4, dispersed_starts: true, thin: 20, seed: 1, num_threads: THREADS)
 c = bart_machine_thin.convergence
-check(1075, sigsq: [c.rhat, c.ess_bulk, c.ess_tail])
+check(1086, sigsq: [c.rhat, c.ess_bulk, c.ess_tail])
 puts format("sigsq  rhat %.2f  ess_bulk %.2f  ess_tail %.2f", c.rhat, c.ess_bulk, c.ess_tail)
 ```
 
@@ -474,8 +474,8 @@ quantiles as ends. For the 100th observation of the training data:
 ```ruby
 ci = bart_machine_cv.credible_intervals(rows(x, [99]), coverage: 0.95, num_threads: THREADS)
 pi = bart_machine_cv.prediction_intervals(rows(x, [99]), coverage: 0.95, num_threads: THREADS)
-check(1125, ci: ci)
-check(1133, pi: pi)
+check(1136, ci: ci)
+check(1144, pi: pi)
 p ci.map { |row| row.map { |v| v.round(2) } }
 p pi.map { |row| row.map { |v| v.round(2) } }
 ```
@@ -498,8 +498,8 @@ x_test = without(test, "y", "f")
 covered = ->(ends, truth) { ends.zip(truth).count { |(lo, hi), v| lo <= v && v <= hi }.fdiv(truth.size) }
 ci = bart_machine_fr.credible_intervals(x_test, num_threads: THREADS)
 pred = bart_machine_fr.prediction_intervals(x_test, num_threads: THREADS)
-check(1171, coverage: covered.call(ci, f_test))
-check(1178, coverage: covered.call(pred, y_test))
+check(1182, coverage: covered.call(ci, f_test))
+check(1189, coverage: covered.call(pred, y_test))
 p covered.call(ci, f_test)
 p covered.call(pred, y_test)
 first500 = rows(x_test, 0...500)
@@ -546,7 +546,7 @@ on repeatedly count for less:
 ```ruby
 vi = BartMachine.var_importance(x, y, count_trees: true, num_replicates: 5, **model_options)
 top = vi.mean.sort_by.with_index { |(_, share), j| [-share, j] }.first(5).to_h
-check(1301, props: top.values, names: top.keys)
+check(1312, props: top.values, names: top.keys)
 p top.transform_values { |v| v.round(3) }
 ```
 
@@ -574,7 +574,7 @@ tests = {
   "the 10 most split-on" => BartMachine.permutation_test(x, y, top_10, **cv_options),
   "all covariates" => BartMachine.permutation_test(x, y, **cv_options)
 }
-check(1404, pvals: tests.values.map(&:p_value))
+check(1415, pvals: tests.values.map(&:p_value))
 p tests.transform_values { |test| test.p_value.round(3) }
 tests.each_with_index { |(name, test), j| picture(test.figure(title: name), "permutation_test_#{j + 1}", width: 700, height: 500) }
 ```
@@ -614,8 +614,10 @@ end
   picture(BartMachine::Plots.partial_dependence(bart_machine_cv, x, feature, values, num_threads: THREADS), "pd_#{feature}", width: 700, height: 500)
 end
 horsepower = [0.05, 0.95].map { |p| quantile(x["horsepower"], p) }
-prices = bart_machine_cv.partial_dependence(x, "horsepower", horsepower, num_threads: THREADS).map { |draws| Math.exp(mean(draws)) }
-check(1494, prices: prices)
+# the means over the draws, as R's (by the engine)
+prices = BartMachine.reduce(bart_machine_cv.partial_dependence(x, "horsepower", horsepower, num_threads: THREADS), of_rows: true, mean: true)
+                    .map { |v| Math.exp(v) }
+check(1505, prices: prices)
 p prices.map { |v| v.round(-1) }
 ```
 
@@ -626,7 +628,7 @@ p prices.map { |v| v.round(-1) }
 ![Partial dependence on horsepower](images/vignette_pd_horsepower.png)
 ![Partial dependence on stroke](images/vignette_pd_stroke.png)
 
-Over most of the range of `horsepower`, the price is predicted to rise by about 1,750 dollars (from 9,570 to 11,320 dollars, the exponentials of the partial
+Over most of the range of `horsepower`, the price is predicted to rise by about 2,180 dollars (from 9,390 to 11,580 dollars, the exponentials of the partial
 dependence at the 5% and 95% quantiles), all else held constant. `stroke` has a very small, nonlinear effect. `partial_dependence` returns the
 average for every posterior draw (a row of draws per value), for custom plots; R's `prop_data`, a random share of the rows, is a subset of the rows
 here.
@@ -642,7 +644,7 @@ y = automobile_all["log_price"]
 x = without(automobile_all, "log_price")
 bart_machine = BartMachine.fit(x, y, use_missing_data: true, missing_indicators: true, seed: 1, num_chains: 4, num_threads: THREADS)
 puts "Missing data feature ON: n = #{y.size}, p = #{bart_machine.features.size}"
-summary(bart_machine, x, y, 1551)
+summary(bart_machine, x, y, 1562)
 ```
 
 ```
@@ -664,7 +666,7 @@ p-val for zero-mean noise: 0.94426
 complete_all = complete(automobile_all)
 complete_features = BartMachine.fit(without(complete_all, "log_price"), complete_all["log_price"], num_samples: 10, num_burn_in: 10, seed: 1).features
 new_features = bart_machine.features - complete_features
-check(1581, names: new_features)
+check(1592, names: new_features)
 p new_features
 ```
 
@@ -681,8 +683,8 @@ x_star = rows(x, [19])
 before = bart_machine.credible_intervals(x_star, num_threads: THREADS)
 x_star = x_star.merge("curb_weight" => [nil], "symboling" => [nil])
 after = bart_machine.credible_intervals(x_star, num_threads: THREADS)
-check(1616, ci: before)
-check(1624, ci: after)
+check(1627, ci: before)
+check(1635, ci: after)
 p before.map { |row| row.map { |v| v.round(2) } }
 p after.map { |row| row.map { |v| v.round(2) } }
 ```
@@ -704,9 +706,9 @@ models of permuted responses get one chain, and the options of the model:
 ```ruby
 vs = BartMachine.select_variables(x, y, num_threads: THREADS, options: { use_missing_data: true, seed: 1, num_chains: 1 })
 by_share = ->(names) { names.sort_by { |name| -vs.inclusion_proportions[name] } }
-check(1654, names: by_share.call(vs.local))
-check(1663, names: by_share.call(vs.global_max))
-check(1669, names: by_share.call(vs.global_se))
+check(1665, names: by_share.call(vs.local))
+check(1672, names: by_share.call(vs.global_max))
+check(1678, names: by_share.call(vs.global_se))
 p by_share.call(vs.local)
 p by_share.call(vs.global_max)
 p by_share.call(vs.global_se)
@@ -739,19 +741,19 @@ train = read("friedman_informed_train.csv")
 test = read("friedman_informed_test.csv")
 y, x = train["y"], without(train, "y")
 ytest, xtest = test["y"], without(test, "y")
-def rmse(model, x, y) = Math.sqrt(mean(model.predict(x, num_threads: THREADS).zip(y).map { |a, b| (a - b)**2 }))
+def rmse(model, x, y) = BartMachine.regression_errors(y, model.predict(x, num_threads: THREADS))["rmse"]
 
 bart_machine = BartMachine.fit(x, y, sparse: false, seed: 1, num_chains: 4, num_threads: THREADS)
 bart_machine_informed = BartMachine.fit(x, y, cov_prior_vec: prior, sparse: false, seed: 1, num_chains: 4, num_threads: THREADS)
-check(1802, rmse: rmse(bart_machine, xtest, ytest))
-check(1811, rmse: rmse(bart_machine_informed, xtest, ytest))
+check(1811, rmse: rmse(bart_machine, xtest, ytest))
+check(1820, rmse: rmse(bart_machine_informed, xtest, ytest))
 p rmse(bart_machine, xtest, ytest)
 p rmse(bart_machine_informed, xtest, ytest)
 ```
 
 ```
-1.570589183358035
-1.2474622079017683
+1.5705891833580345
+1.247462207901768
 ```
 
 A properly informed prior improves the out-of-sample predictions substantially. (Both fits fix the weights with `sparse: false`; see below for the
@@ -761,12 +763,12 @@ weights are parameters with the sparse Dirichlet prior of Linero (2018), drawn i
 
 ```ruby
 bart_machine_sparse = BartMachine.fit(x, y, sparse: true, seed: 1, num_chains: 4, num_threads: THREADS)
-check(1829, rmse: rmse(bart_machine_sparse, xtest, ytest))
+check(1838, rmse: rmse(bart_machine_sparse, xtest, ytest))
 p rmse(bart_machine_sparse, xtest, ytest)
 ```
 
 ```
-1.230399351994876
+1.2303993519948762
 ```
 
 R also reports the posterior means of the weights (`bart_machine_sparse$fit$split_probs`), which single out the five predictors that matter; the gem
@@ -815,15 +817,15 @@ test = read("friedman_interactions_test.csv")
 ytest, xtest = test["y"], without(test, "y")
 bart_machine_constrained = BartMachine.fit(x, y, interaction_constraints: [%w[X1 X2], ["X3"], ["X4"], ["X5"]], seed: 1, num_chains: 4,
                                                  num_threads: THREADS)
-check(1951, rmse: rmse(bart_machine, xtest, ytest))
-check(1962, rmse: rmse(bart_machine_constrained, xtest, ytest))
+check(1960, rmse: rmse(bart_machine, xtest, ytest))
+check(1971, rmse: rmse(bart_machine_constrained, xtest, ytest))
 p rmse(bart_machine, xtest, ytest)
 p rmse(bart_machine_constrained, xtest, ytest)
 ```
 
 ```
-1.2183876365019892
-1.181742641445096
+1.2183876365019883
+1.1817426414450958
 ```
 
 The noise predictors x_6, ..., x_10 belong to no group and remain unconstrained. Correct constraints improve the out-of-sample performance, as an
@@ -840,15 +842,15 @@ train = read("heavy_tailed_train.csv")
 test = read("heavy_tailed_test.csv")
 bart_machine_default = BartMachine.fit(without(train, "y"), train["y"], seed: 2, num_chains: 4, num_threads: THREADS)
 bart_machine_grid = BartMachine.fit(without(train, "y"), train["y"], num_cuts: 100, seed: 2, num_chains: 4, num_threads: THREADS)
-check(1988, rmse: rmse(bart_machine_default, without(test, "y"), test["y"]))
-check(2004, rmse: rmse(bart_machine_grid, without(test, "y"), test["y"]))
+check(1997, rmse: rmse(bart_machine_default, without(test, "y"), test["y"]))
+check(2013, rmse: rmse(bart_machine_grid, without(test, "y"), test["y"]))
 p rmse(bart_machine_default, without(test, "y"), test["y"])
 p rmse(bart_machine_grid, without(test, "y"), test["y"])
 ```
 
 ```
 42.26120573106561
-36.351886057144526
+36.351886057144505
 ```
 
 The RMSE here is dominated by a few extreme observations; for predictors without heavy tails the grid is neutral or slightly worse, so it is not the
@@ -862,9 +864,29 @@ vignette ("A Linear Part and Random Intercepts", "Censored Responses", "Ordinal 
 
 ### Averaging several models
 
-R's `bartMachineArr` builds several models with the settings of a model and averages their predictions, which averages over modes of the posterior
-(several chains do this within one model). The gem does not have it: the seeds of R's replicate models are derived inside the engine, so models
-fitted here with other seeds would not give R's numbers. Several chains (`num_chains:`) are the way to average over modes within one model.
+The Gibbs sampler can spend a long time near one mode of the posterior of the sum of trees, so models built on the same data can differ somewhat.
+Averaging the predictions of several models is a simple way to average over such modes (several chains do this within one model). R's
+`bartMachineArr` builds `R` models (10 by default) with the settings of a given model; `BartMachine.fit_array` builds the same models from the data
+and the options, the first being the model of `BartMachine.fit`, and `BartMachine.average_prediction` averages their predictions as R's
+`predict_bartMachineArr`. On the Friedman data with 10 covariates and the 1,000 test observations of "Interaction constraints":
+
+```ruby
+train = read("friedman_interactions_train.csv")
+y, x = train["y"], without(train, "y")
+test = read("friedman_interactions_test.csv")
+ytest, xtest = test["y"], without(test, "y")
+bart_machine_arr = BartMachine.fit_array(x, y, 10, seed: 1, num_chains: 4, num_threads: THREADS) # R's bartMachineArr(bart_machine, R = 10)
+y_hat_arr = BartMachine.average_prediction(bart_machine_arr, xtest, num_threads: THREADS)
+rmse_arr = Math.sqrt(mean(y_hat_arr.zip(ytest).map { |a, b| (a - b)**2 }))
+check(2285, rmse: rmse_arr)
+p rmse_arr
+```
+
+```
+1.187794953540463
+```
+
+The RMSE is lower than that of the single model (above), at ten times the cost.
 
 ### Saving models, and reading them in every language
 
@@ -875,21 +897,26 @@ writes the same bytes, and a loaded model predicts bit for bit as the saved one 
 classes.
 
 ```ruby
-bart_machine = BartMachine.fit(x, y, seed: 1, num_chains: 4, num_threads: THREADS)
+bart_machine = BartMachine.fit(x, y, seed: 1, num_chains: 4, num_threads: THREADS) # R's bartMachine(X, y, seed = 1), on the Friedman data above
 path = File.join(Dir.mktmpdir, "bart_demo.bart")
-bart_machine.save(path)
-bart_machine = BartMachine.load(path)
-first4 = bart_machine.predict(rows(x, 0...4), num_threads: THREADS)
+bart_machine.save(path)                # R's bart_machine_save(bart_machine, "bart_demo.bart")
+loaded = BartMachine.load(path)        # R's bart_machine_load("bart_demo.bart"), in this or any other language
+first4 = loaded.predict(rows(x, 0...4), num_threads: THREADS)
+size = File.size(path) / 1e6
+same = first4 == bart_machine.predict(rows(x, 0...4), num_threads: THREADS)
+check(2319, y_hat: first4)
+check(2396, size: size, same: same ? 1 : 0)
 p first4.map { |v| v.round(6) }
+p [size, same]
 ```
 
 ```
 [11.793451, 22.800002, 17.371068, 4.943553]
+[1.29143, true]
 ```
 
-The training data are the Friedman data above (n = 500, p = 10). R's example fits the data of its subsection on Bayesian causal forests, which R
-draws with its random numbers and this vignette leaves out, so its four predictions are not repeated here. The file has the trees, the sigma^2 draws and how new data are made into the
-model's features; it has neither the training data nor the labels of the classes of a classification (give them to `load` as `classes:`). A loaded
+The training data are the Friedman data above (n = 500, p = 10); the file is that of R, byte for byte, and its size is R's. The file has the trees,
+the sigma^2 draws and how new data are made into the model's features; it has neither the training data nor the labels of the classes of a classification (give them to `load` as `classes:`). A loaded
 model predicts and gives intervals, but functions that need the training data, and the plots of the sampler's record, need the model to be fitted
 again.
 
@@ -902,7 +929,7 @@ same. The seed also determines everything that the functions of many models draw
 ```ruby
 bm4 = BartMachine.fit(x, y, num_chains: 4, seed: 1, num_threads: 4)
 bm1 = BartMachine.fit(x, y, num_chains: 4, seed: 1, num_threads: 1)
-check(2396, same: bm4.predict(x, num_threads: 1) == bm1.predict(x, num_threads: 1))
+check(2480, same: bm4.predict(x, num_threads: 1) == bm1.predict(x, num_threads: 1))
 p bm4.predict(x, num_threads: 1) == bm1.predict(x, num_threads: 1)
 ```
 
@@ -950,29 +977,30 @@ def cv_model_classification(x, y, k_cvs: [2], num_trees_cvs: [50, 200], seed: 1,
   points = k_cvs.product(num_trees_cvs).map { |k, m| { num_trees: m, k: k } }
   cv = BartMachine.cross_validate(x, y, points, num_folds: 5, seed: seed, num_chains: 4, num_threads: THREADS, **options)
   target = y.map { |v| v == options[:positive_class] ? 1.0 : 0.0 }
-  brier = points.each_index.map { |j| mean(cv.predictions.each_with_index.map { |row, i| (row[j] - target[i])**2 }) }
+  brier = points.each_index.map { |j| BartMachine.classification_errors(target, cv.predictions.map { |row| row[j] })["brier_score"] }
   best = brier.each_index.min_by { |j| [brier[j], j] }
   cv_stats = points.each_with_index.map { |point, j| point.merge(oos_error: brier[j]) }.sort_by.with_index { |s, j| [s[:oos_error], j] }
   [BartMachine.fit(x, y, seed: seed, num_chains: 4, num_threads: THREADS, **points[best], **options), points[best], cv_stats]
 end
 
 bart_machine_cv, best, cv_stats = cv_model_classification(x, y, positive_class: "No")
-check(2449, k: best[:k], num_trees: best[:num_trees])
+check(2533, k: best[:k], num_trees: best[:num_trees])
 p best
 ```
 
 ```
-{num_trees: 200, k: 2}
+{num_trees: 50, k: 2}
 ```
 
 ```ruby
-# R's confusion matrix: counts, the error of each actual class (model errors) and of each predicted class (use errors)
-def confusion_matrix(y, labels, classes = %w[No Yes])
-  counts = classes.map { |a| classes.map { |b| y.zip(labels).count { |u, v| u == a && v == b }.to_f } }
-  model_errors = counts.each_with_index.map { |row, i| 1 - row[i] / row.sum }
-  use_errors = classes.each_index.map { |j| 1 - counts[j][j] / counts.sum { |row| row[j] } }
-  total = 1 - classes.each_index.sum { |i| counts[i][i] } / counts.flatten.sum
-  counts.each_with_index.map { |row, i| row + [model_errors[i]] } + [use_errors + [total]]
+# R's confusion matrix, from the counts of the engine (actual x predicted, "No" first): the counts, the error of each actual class (model errors)
+# and of each predicted class (use errors), computed as R does
+def confusion_matrix(counts)
+  c = counts.map { |row| row.map(&:to_f) }
+  model_errors = [c[0][1] / (c[0][0] + c[0][1]), c[1][0] / (c[1][0] + c[1][1])]
+  use_errors = [c[1][0] / (c[0][0] + c[1][0]), c[0][1] / (c[0][1] + c[1][1])]
+  total = (c[0][1] + c[1][0]) / (c[0][0] + c[0][1] + c[1][0] + c[1][1])
+  c.each_with_index.map { |row, i| row + [model_errors[i]] } + [use_errors + [total]]
 end
 
 def show_table(table)
@@ -983,33 +1011,33 @@ end
 def summary_classification(model, x, y, line, threshold: 0.5)
   puts "bartmachine for classification: n = #{y.size}, p = #{model.features.size}, #{model.num_trees} trees, #{model.num_chains} chains"
   puts format("split R-hat for num leaves: %.3f", model.convergence.rhat)
-  table = confusion_matrix(y, model.predict_class(x, threshold: threshold, num_threads: THREADS))
+  table = confusion_matrix(BartMachine.classification_errors(y.map { |v| v == "No" }, model.predict(x, num_threads: THREADS), prob_rule: threshold)["counts"])
   check(line, rhat: model.convergence.rhat, table: table.map { |row| row.map { |v| v.round(3) } })
   show_table(table)
 end
 
-summary_classification(bart_machine_cv, x, y, 2460)
+summary_classification(bart_machine_cv, x, y, 2544)
 ```
 
 ```
-bartmachine for classification: n = 332, p = 7, 200 trees, 4 chains
-split R-hat for num leaves: 1.018
+bartmachine for classification: n = 332, p = 7, 50 trees, 4 chains
+split R-hat for num leaves: 1.090
               predicted No predicted Yes  model errors
-actual No          211.000        12.000         0.054
-actual Yes          40.000        69.000         0.367
-use errors           0.159         0.148         0.157
+actual No          212.000        11.000         0.049
+actual Yes          36.000        73.000         0.330
+use errors           0.145         0.131         0.142
 ```
 
 For classification, R-hat is computed on the number of leaves. The out-of-fold Brier score of each point of the grid:
 
 ```ruby
-check(2486, table: cv_stats.map { |s| [s[:k], s[:num_trees], s[:oos_error]] })
+check(2571, table: cv_stats.map { |s| [s[:k], s[:num_trees], s[:oos_error]] })
 cv_stats.each { |s| puts format("k %3.1f  num_trees %3d  oos_error %.4f", s[:k], s[:num_trees], s[:oos_error]) }
 ```
 
 ```
-k 2.0  num_trees 200  oos_error 0.1565
-k 2.0  num_trees  50  oos_error 0.1573
+k 2.0  num_trees  50  oos_error 0.1559
+k 2.0  num_trees 200  oos_error 0.1569
 ```
 
 A response of the numbers 0 and 1 is a regression unless `classification: true` is given; Strings, Symbols and
@@ -1021,16 +1049,16 @@ with its default settings for it (`bartMachine(X, y, prob_rule_class = 0.7, seed
 
 ```ruby
 bart_machine_07 = BartMachine.fit(x, y, positive_class: "No", seed: 1, num_chains: 4, num_threads: THREADS)
-summary_classification(bart_machine_07, x, y, 2527, threshold: 0.7)
+summary_classification(bart_machine_07, x, y, 2609, threshold: 0.7)
 ```
 
 ```
 bartmachine for classification: n = 332, p = 7, 50 trees, 4 chains
-split R-hat for num leaves: 1.036
+split R-hat for num leaves: 1.090
               predicted No predicted Yes  model errors
 actual No          177.000        46.000         0.206
-actual Yes          14.000        95.000         0.128
-use errors           0.073         0.326         0.181
+actual Yes          13.000        96.000         0.119
+use errors           0.068         0.324         0.178
 ```
 
 This lowers the error for the "Yes" class, at the expense of the "No" class; the threshold can be cross-validated for the objective at hand.
@@ -1039,22 +1067,21 @@ Out-of-sample statistics by 10-fold cross-validation (R builds the fold models o
 ```ruby
 cv = BartMachine.cross_validate(x, y, num_folds: 10, seed: 1, num_chains: 4, positive_class: "No", num_threads: THREADS)
 p_no = cv.predictions.map(&:first)
-table = confusion_matrix(y, p_no.map { |v| v > 0.5 ? "No" : "Yes" })
+oos = BartMachine.classification_errors(y.map { |v| v == "No" }, p_no) # the counts, Brier score and log loss, by the engine as R's
+table = confusion_matrix(oos["counts"])
 show_table(table)
-target = y.map { |v| v == "No" ? 1.0 : 0.0 }
-brier = mean(p_no.zip(target).map { |q, t| (q - t)**2 })
-log_loss = -mean(p_no.zip(target).map { |q, t| q = q.clamp(1e-15, 1 - 1e-15); t * Math.log(q) + (1 - t) * Math.log(1 - q) })
-check(2556, table: table.map { |row| row.map { |v| v.round(3) } })
-check(2566, brier_score: brier, log_loss: log_loss)
+brier, log_loss = oos.values_at("brier_score", "log_loss")
+check(2639, table: table.map { |row| row.map { |v| v.round(3) } })
+check(2649, brier_score: brier, log_loss: log_loss)
 p({ brier_score: brier.round(7), log_loss: log_loss.round(7) })
 ```
 
 ```
               predicted No predicted Yes  model errors
-actual No          202.000        21.000         0.094
-actual Yes          49.000        60.000         0.450
-use errors           0.195         0.259         0.211
-{brier_score: 0.1501124, log_loss: 0.4631573}
+actual No          199.000        24.000         0.108
+actual Yes          46.000        63.000         0.422
+use errors           0.188         0.276         0.211
+{brier_score: 0.1504092, log_loss: 0.4653977}
 ```
 
 Both probabilities (of the target "No") and labels can be predicted:
@@ -1063,14 +1090,14 @@ Both probabilities (of the target "No") and labels can be predicted:
 first2 = rows(x, 0...2)
 prob = bart_machine_cv.predict(first2, num_threads: THREADS)
 labels = bart_machine_cv.predict_class(first2, num_threads: THREADS)
-check(2587, prob: prob)
-check(2593, labels: labels)
+check(2670, prob: prob)
+check(2676, labels: labels)
 p prob.map { |v| v.round(3) }
 p labels
 ```
 
 ```
-[0.352, 0.911]
+[0.41, 0.892]
 ["Yes", "No"]
 ```
 
@@ -1079,13 +1106,13 @@ counted with them, with a *lower or equal* error. For `age`:
 
 ```ruby
 age_test = BartMachine.permutation_test(x, y, "age", positive_class: "No", **best, seed: 1, num_chains: 4, num_threads: THREADS)
-check(2615, pval: age_test.p_value)
+check(2698, pval: age_test.p_value)
 p age_test.p_value.round(3)
 picture(age_test.figure(title: "age"), "permutation_test_age", width: 700, height: 500)
 ```
 
 ```
-0.02
+0.01
 ```
 
 ![The test of age](images/vignette_permutation_test_age.png)
@@ -1105,12 +1132,12 @@ target; prediction intervals do not exist for classification:
 
 ```ruby
 ci = bart_machine_cv.credible_intervals(first2, num_threads: THREADS)
-check(2663, ci: ci)
+check(2746, ci: ci)
 p ci.map { |row| row.map { |v| v.round(3) } }
 ```
 
 ```
-[[0.118, 0.65], [0.708, 0.99]]
+[[0.136, 0.737], [0.712, 0.99]]
 ```
 
 `posterior` returns the draws of the probabilities.
@@ -1152,18 +1179,18 @@ puts "n = #{s["num_units"][0].to_i} (#{s["num_treated"][0].to_i} treated), prope
 puts "overlap rule \"sd\" flags #{s["num_flagged"][0].to_i} units"
 e = causal.estimates
 estimates = e["estimand"].each_index.map { |i| %w[estimate sd lower upper n].map { |k| e[k][i] } }
-check(2792, estimates: estimates.flatten, treated: s["num_treated"], flagged: s["num_flagged"])
+check(2927, estimates: estimates.flatten, treated: s["num_treated"], flagged: s["num_flagged"])
 puts format("%-8s %8s %8s %8s %8s %4s", "estimand", "estimate", "sd", "lower", "upper", "n")
 e["estimand"].each_with_index { |name, i| puts format("%-8s %8.3f %8.4f %8.3f %8.3f %4d", name, *estimates[i]) }
 ```
 
 ```
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 11 units
+overlap rule "sd" flags 7 units
 estimand estimate       sd    lower    upper    n
-ATE         1.303   0.1008    1.098    1.488  500
-ATT         1.322   0.1081    1.110    1.526  263
-ATC         1.282   0.1059    1.074    1.495  237
+ATE         1.299   0.1027    1.092    1.498  500
+ATT         1.307   0.1097    1.089    1.517  263
+ATC         1.290   0.1082    1.081    1.509  237
 ```
 
 `causal.fit_results` holds the posterior mean, standard deviation and credible interval of every unit's effect (`cate_mean`, ...) and their draws
@@ -1173,16 +1200,16 @@ extrapolation and its posterior is much wider than that of its factual predictio
 data frame; in Ruby `causal.estimates` is a Hash of columns, here with broom's names and R's 7 digits:
 
 ```ruby
-check(2825, tidy: estimates.flatten)
+check(2960, tidy: estimates.flatten)
 puts format("%-4s %10s %10s %10s %10s %4s", "term", "estimate", "std.error", "conf.low", "conf.high", "n")
 e["estimand"].each_with_index { |name, i| puts format("%-4s %10.7g %10.7g %10.7g %10.7g %4d", name, *estimates[i]) }
 ```
 
 ```
 term   estimate  std.error   conf.low  conf.high    n
-ATE    1.303219  0.1007546   1.098185   1.488302  500
-ATT    1.321966  0.1080667   1.110485   1.526249  263
-ATC    1.282416  0.1059407   1.073866   1.494561  237
+ATE    1.298856  0.1027012   1.091851   1.498197  500
+ATT    1.307159  0.1096629   1.089061   1.516982  263
+ATC    1.289643  0.1081605   1.080963   1.509333  237
 ```
 
 ### Survival times
@@ -1213,37 +1240,37 @@ new = { "age" => [62, 62], "sex" => [1, 2], "ph.ecog" => [1, 1] }
 curves = surv.predict(new, horizon: 365, num_threads: THREADS)
 times = curves["times"].first(6)
 survival = [0, 1].map { |row| curves["survival_mean"].first(6).map { |time_row| time_row[row] } }
-check(2850, times: times, survival: survival.flatten)
+check(3008, times: times, survival: survival.flatten)
 puts times.map { |t| format("%7g", t) }.join
 survival.each { |row| puts row.map { |v| format("%7.3f", v) }.join }
 ```
 
 ```
      53     81    107    145    167    181
-  0.944  0.891  0.840  0.787  0.739  0.695
-  0.972  0.944  0.918  0.889  0.862  0.837
+  0.939  0.881  0.828  0.775  0.724  0.679
+  0.970  0.939  0.911  0.880  0.851  0.824
 ```
 
 ```ruby
 median = [0, 1].map { |i| %w[median_estimate median_lower median_upper].map { |k| curves[k][i] } }
-check(2865, median: median.flatten)
+check(3023, median: median.flatten)
 median.each { |row| p row }
 ```
 
 ```
-[301.0, 210.0, 404.0]
-[457.0, 332.0, 735.0]
+[284.0, 210.0, 363.0]
+[457.0, 332.0, 624.0]
 ```
 
 ```ruby
 rmst = [0, 1].map { |i| %w[rmst_mean rmst_sd rmst_lower rmst_upper].map { |k| curves[k][i] } }
-check(2873, rmst: rmst.flatten)
+check(3031, rmst: rmst.flatten)
 rmst.each { |row| p row.map { |v| v.round(1) } }
 ```
 
 ```
-[262.1, 16.0, 232.2, 295.0]
-[306.0, 13.2, 275.2, 328.4]
+[257.5, 15.6, 226.9, 287.0]
+[301.4, 14.5, 271.4, 328.3]
 ```
 
 The rows are the posterior survival curves of a man and a woman of 62, their median survival times in days with 95% credible intervals, and their
@@ -1253,12 +1280,12 @@ covariates at every grid time and, last, of the hazards summed over the grid (R'
 ```ruby
 hr = surv.hazard_ratio(x.merge("sex" => [2] * x["sex"].size), x.merge("sex" => [1] * x["sex"].size), num_threads: THREADS)
 average = %w[mean median lower upper].map { |k| hr[k].last }
-check(2892, average: average)
+check(3050, average: average)
 p average
 ```
 
 ```
-[0.6749850484513125, 0.6739930321559573, 0.4885930616630992, 0.876325263996712]
+[0.6878696377973924, 0.6786875498027725, 0.5031516439334676, 0.9258532979479079]
 ```
 
 ### Competing risks and recurrent events
@@ -1276,7 +1303,7 @@ risks = BartMachine.fit_competing_risks(risks_data.slice("x1", "x2"), risks_data
 pred = risks.predict({ "x1" => [0.9, 0.1], "x2" => [0.1, 0.9] }, num_threads: THREADS)
 at = [4, 9, 14]
 incidence = (0...2).map { |c| (0...2).map { |row| at.map { |j| pred["incidence_mean"][j][(2 * c) + row] } } }
-check(2914, times: at.map { |j| pred["times"][j] }, event_1: incidence[0].flatten, event_2: incidence[1].flatten)
+check(3072, times: at.map { |j| pred["times"][j] }, event_1: incidence[0].flatten, event_2: incidence[1].flatten)
 incidence.each_with_index do |table, c|
   puts "event_#{c + 1}", at.map { |j| format("%11.7g", pred["times"][j]) }.join
   table.each { |row| puts row.map { |v| format("%11.3f", v) }.join }
@@ -1286,12 +1313,12 @@ end
 ```
 event_1
   0.6254741   1.617369   12.76744
-      0.332      0.642      0.825
-      0.112      0.209      0.278
+      0.324      0.660      0.846
+      0.132      0.235      0.303
 event_2
   0.6254741   1.617369   12.76744
-      0.063      0.112      0.164
-      0.266      0.544      0.714
+      0.054      0.099      0.144
+      0.297      0.546      0.689
 ```
 
 `BartMachine.fit_recurrent` fits recurrent events (Sparapani et al. 2020). Each subject has a list of event times and an end of follow-up; its records
@@ -1309,14 +1336,14 @@ expected = recurrent.predict(subjects.slice("x"), event_times, subjects["end_tim
 table = (0...3).map do |i|
   [subjects["x"][i], subjects["end_time"][i], event_times[i].size, *%w[expected_mean expected_sd expected_lower expected_upper].map { |k| expected[k][i] }]
 end
-check(2951, table: table.flatten)
+check(3109, table: table.flatten)
 table.each { |row| p row.map { |v| v.round(3) } }
 ```
 
 ```
-[0.168, 23.0, 1, 0.804, 0.163, 0.505, 1.16]
-[0.808, 29.0, 2, 3.689, 0.436, 2.817, 4.548]
-[0.385, 42.0, 1, 2.419, 0.398, 1.723, 3.244]
+[0.168, 23.0, 1, 0.883, 0.165, 0.545, 1.198]
+[0.808, 29.0, 2, 3.689, 0.297, 3.131, 4.301]
+[0.385, 42.0, 1, 2.184, 0.335, 1.459, 2.857]
 ```
 
 ### Responses with many zeros
@@ -1333,7 +1360,7 @@ hurdle = BartMachine.fit_hurdle(hurdle_data.slice("x1", "x2"), hurdle_data["y"],
 h = hurdle.predict({ "x1" => [0.1, 0.9], "x2" => [0.5, 0.5] }, num_threads: THREADS)
 names = %w[mean lower upper pi_lower pi_upper prob_zero positive_mean]
 summary = [0, 1].map { |i| names.map { |k| h[k][i] } }
-check(2985, summary: summary.flatten)
+check(3143, summary: summary.flatten)
 puts %w[y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean].join(" ")
 summary.each { |row| puts row.map { |v| format("%.3f", v) }.join(" ") }
 puts "y_hat is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for both " \
@@ -1342,9 +1369,9 @@ puts "y_hat is the posterior mean of E(y | x) with its credible interval; the pr
 
 ```
 y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean
-1.479 0.796 2.406 0.000 9.076 0.727 5.417
-3.260 2.326 4.452 0.000 9.490 0.205 4.102
-y_hat is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for both rows, which have a zero with probability 0.727 and 0.205.
+1.407 0.632 2.599 0.000 9.076 0.741 5.417
+3.351 2.293 4.765 0.000 9.533 0.183 4.102
+y_hat is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for both rows, which have a zero with probability 0.741 and 0.183.
 ```
 
 ### Prior weights, constraints and missing values
@@ -1365,18 +1392,43 @@ causal = BartMachine.fit_causal(options_data.slice("x1", "x2"), options_data["z"
                                 use_missing_data: true, interaction_constraints: [%w[x1 x2 propensity_score], %w[treatment]])
 e = causal.estimates
 estimates = e["estimand"].each_index.map { |i| %w[estimate sd lower upper n].map { |k| e[k][i] } }
-check(3028, estimates: estimates.flatten)
+check(3186, estimates: estimates.flatten)
 e["estimand"].each_with_index { |name, i| puts format("%-4s %10.7g %10.7g %10.7g %10.7g %4d", name, *estimates[i]) }
 cate = causal.fit_results["cate_mean"]
-check(3046, range: cate.minmax)
+check(3204, range: cate.minmax)
 p cate.minmax
 ```
 
 ```
-ATE    1.496982  0.1062418   1.277775   1.709988  500
-ATT    1.496982  0.1062418   1.277775   1.709988  247
-ATC    1.496982  0.1062418   1.277775   1.709988  253
-[1.4969823801270699, 1.4969823801270712]
+ATE    1.463629  0.1083797   1.245276   1.684756  500
+ATT    1.463629  0.1083797   1.245276   1.684756  247
+ATC    1.463629  0.1083797   1.245276   1.684756  253
+[1.463628548893107, 1.4636285488931078]
+```
+
+### Interoperability with other languages
+
+Every language of bartMachine reads and writes the model file of `bart_machine_save`, and a loaded model predicts bit for bit as the saved one. R's
+example saves the model of "Model persistence" and writes its first four rows with `write.csv` (which keeps 15 significant digits) for another
+language to predict; here the file saved above is loaded and predicts those rows, read back from such a CSV file:
+
+```ruby
+friedman = without(read("friedman_interactions_train.csv"), "y")
+csv = File.join(Dir.mktmpdir, "x_new.csv")
+# R's write.csv(bart_machine$X[1:4, ], "x_new.csv", row.names = FALSE): 15 significant digits
+CSV.open(csv, "w") do |out|
+  out << friedman.keys
+  4.times { |i| out << friedman.values.map { |column| format("%.15g", column[i]) } }
+end
+model = BartMachine.load(path) # the file of bart_machine_save, from R or any other language
+x_new = CSV.read(csv, headers: true).then { |t| t.headers.to_h { |name| [name, t[name].map { |v| Float(v) }] } }
+y_new = model.predict(x_new, num_threads: THREADS)
+check(3373, y_hat: y_new)
+p y_new.map { |v| v.round(6) }
+```
+
+```
+[11.786411, 22.810381, 17.655042, 4.929971]
 ```
 
 ## Discussion
@@ -1385,7 +1437,7 @@ The gem gives Ruby the engine of the R package: the same models, bit for bit, fo
 language reads. What R's package does in R itself (the summaries of a model, the searches of `bartMachineCV`, `k_fold_cv`'s error statistics, the
 linearity test) takes a few lines of Ruby on the out-of-fold predictions and permutation tests that the engine computes, as shown above. Not in the
 gem: a Shapiro-Wilk test with more than the 3 decimals of the QQ plot's title, R's convergence diagnostics beyond sigma^2 (or the number of leaves),
-the cross-validated choice among the variable selection rules, the replicate models of `bartMachineArr`, the posterior split probabilities of the
+the cross-validated choice among the variable selection rules, the posterior split probabilities of the
 sparse prior, the hyperparameter searches other than a grid, and the additions to the sampler of version 2.3.0 (a linear part and random intercepts,
 censored and ordinal responses, heteroskedastic BART, Bayesian causal forests), which join once the bindings wrap them. R's vignette also compares bartMachine with other BART packages in a calibration study (see R's vignette).
 

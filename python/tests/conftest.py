@@ -35,6 +35,7 @@ def reference(kind):
     return SimpleNamespace(
         kind=kind, X=X, y=y, options=options, classification=classification,
         predictions=read(folder / "predictions.csv"),
+        array_predictions=read(folder / "array_predictions.csv")["mean"],
         posterior_row1=read(folder / "posterior_row1.csv")["draw"],
         sigsqs=None if classification else read(folder / "sigsqs.csv")["sigsq"],
         split_counts=read(folder / "split_counts.csv", int),

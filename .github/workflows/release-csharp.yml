@@ -1,0 +1,99 @@
+# Releases the C# package (csharp/) to nuget.org, on a tag csharp-vX.Y.Z only (foreign_language_release.md, "Releasing the C# package").
+#
+# The package carries the five native libraries of native-libraries.yml under runtimes/<rid>/native/; `dotnet pack -p:AllPlatforms=true`
+# refuses to pack without all five. The push uses nuget.org's trusted publishing: no API key is stored, the workflow trades its GitHub identity
+# token for a key that lives one hour.
+#
+# Set once by the maintainer:
+#   on nuget.org, a trusted publishing policy: owner kapelner, repository bartMachine, workflow file release-csharp.yml, environment nuget
+#   the secret NUGET_USER: the nuget.org user name (profile name, not the e-mail) that owns the policy
+# If nuget.org cannot make a policy before the package exists, push the first version by hand (dotnet nuget push with an API key) from the
+# artifact `csharp-release` of a run of this workflow, and add the policy after.
+name: release-csharp
+
+on:
+  push:
+    tags: ['csharp-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-csharp
+  cancel-in-progress: false
+
+jobs:
+  native:
+    uses: ./.github/workflows/native-libraries.yml
+
+  release:
+    needs: native
+    runs-on: ubuntu-24.04
+    environment: nuget
+    permissions:
+      contents: write   # the GitHub release
+      id-token: write   # trusted publishing
+    env:
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          # the package targets net8.0; the tests take the newest SDK's framework
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: the tag is the package's version
+        working-directory: csharp
+        run: |
+          tag=${GITHUB_REF_NAME#csharp-v}
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/BartMachine/BartMachine.csproj)
+          echo "tag $GITHUB_REF_NAME, BartMachine.csproj $version"
+          if [ "$tag" != "$version" ]; then echo "::error::the tag says $tag but BartMachine.csproj says $version"; exit 1; fi
+          grep -qF "$version" CHANGELOG.md || { echo "::error::csharp/CHANGELOG.md does not mention $version"; exit 1; }
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: libbart-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/native
+      - run: scripts/place_native_libraries.sh "$RUNNER_TEMP/native" csharp csharp/runtimes
+      - name: dotnet test (Linux x86-64, with the library just built)
+        run: dotnet test csharp/tests/BartMachine.Tests -c Release
+      - name: dotnet pack -p:AllPlatforms=true
+        run: dotnet pack csharp/src/BartMachine -c Release -p:AllPlatforms=true -o csharp/artifacts
+      - name: the package holds the five libraries
+        run: |
+          pkg=csharp/artifacts/BartMachine.${GITHUB_REF_NAME#csharp-v}.nupkg
+          unzip -l "$pkg" | grep 'runtimes/'
+          test "$(unzip -l "$pkg" | grep -cE 'runtimes/[^/]+/native/(libbart\.so|libbart\.dylib|bart\.dll)$')" = 5
+      - uses: actions/upload-artifact@v7
+        with:
+          name: csharp-release
+          path: csharp/artifacts/
+          if-no-files-found: error
+      - name: the secret NUGET_USER is there
+        env:
+          NUGET_USER: ${{ secrets.NUGET_USER }}
+        run: |
+          if [ -z "$NUGET_USER" ]; then
+            echo "::error title=secret missing::set NUGET_USER and the trusted publishing policy on nuget.org (see the top of .github/workflows/release-csharp.yml); the package is in the artifact csharp-release"
+            exit 1
+          fi
+      - uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+      - name: dotnet nuget push (the .snupkg beside it goes along)
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          dotnet nuget push "csharp/artifacts/BartMachine.${GITHUB_REF_NAME#csharp-v}.nupkg" \
+            --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "C# $GITHUB_REF_NAME" \
+            --notes "BartMachine ${GITHUB_REF_NAME#csharp-v} on nuget.org. See csharp/CHANGELOG.md." \
+            csharp/artifacts/*.nupkg

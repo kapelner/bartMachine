@@ -72,6 +72,8 @@ pub struct bart_options {
     pub num_interaction_groups: i32,
     pub interaction_group_starts: *const i32,
     pub interaction_columns: *const i32,
+    /// added in 2.3.0
+    pub keep_leaf_y_avg: i32,
 }
 
 #[repr(C)]
@@ -150,6 +152,10 @@ pub type bart_interrupt = Option<unsafe extern "C" fn(user: *mut c_void) -> c_in
 extern "C" {
     pub fn bart_last_error() -> *const c_char;
     pub fn bart_version() -> *const c_char;
+    pub fn bart_regression_errors(y: *const c_double, prediction: *const c_double, n: i32, out: *mut c_double) -> bart_status;
+    pub fn bart_classification_errors(y: *const c_double, prob: *const c_double, n: i32, prob_rule: c_double, counts: *mut i32, out: *mut c_double)
+        -> bart_status;
+    pub fn bart_reduce(x: *const c_double, n: i32, m: i32, of_rows: i32, mean: i32, skip_nan: i32, out: *mut c_double) -> bart_status;
 
     pub fn bart_table_new(num_rows: i32) -> *mut bart_table;
     pub fn bart_table_free(table: *mut bart_table);
@@ -181,6 +187,16 @@ extern "C" {
         out: *mut *mut bart_model,
     ) -> bart_status;
     pub fn bart_free(model: *mut bart_model);
+    pub fn bart_replicates(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        num_models: i32,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_model,
+    ) -> bart_status;
 
     pub fn bart_save(model: *const bart_model, path: *const c_char) -> bart_status;
     pub fn bart_save_version(model: *const bart_model, path: *const c_char, version: i32) -> bart_status;
@@ -200,6 +216,13 @@ extern "C" {
     pub fn bart_feature_name(model: *const bart_model, feature: i32) -> *const c_char;
 
     pub fn bart_predict(model: *const bart_model, data: *const bart_table, num_threads: i32, out: *mut c_double) -> bart_status;
+    pub fn bart_average_prediction(
+        models: *const *const bart_model,
+        num_models: i32,
+        data: *const bart_table,
+        num_threads: i32,
+        out: *mut c_double,
+    ) -> bart_status;
     pub fn bart_posterior(model: *const bart_model, data: *const bart_table, num_threads: i32, out: *mut c_double) -> bart_status;
     pub fn bart_credible_intervals(
         model: *const bart_model,

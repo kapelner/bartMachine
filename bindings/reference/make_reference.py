@@ -62,8 +62,8 @@ def make(name, names, columns, y, settings):
     for k, v in settings.items():
         setattr(options, k, v)
     options.has_seed = 1
-    model = c.c_void_p()
-    check(lib.bart_fit(table, (D * n)(*[float(v) for v in y]), c.byref(options), 1, None, None, c.byref(model)))
+    model, response = c.c_void_p(), (D * n)(*[float(v) for v in y])
+    check(lib.bart_fit(table, response, c.byref(options), 1, None, None, c.byref(model)))
     draws, features = lib.bart_num_samples(model), lib.bart_num_features(model)
     mean, credible, future = (D * n)(), (D * (2 * n))(), (D * (2 * n))()
     check(lib.bart_predict(model, table, 1, mean))
@@ -76,6 +76,13 @@ def make(name, names, columns, y, settings):
         check(lib.bart_sigsqs(model, sigsqs))
         write(to / "sigsqs.csv", ["sigsq"], [sigsqs[:]])
     write(to / "predictions.csv", header, results)
+    # R's bartMachineArr(model, R = 3): the model and 2 replicates, their predictions averaged
+    replicates, average = (c.c_void_p * 2)(), (D * n)()
+    check(lib.bart_replicates(table, response, c.byref(options), 2, 1, None, None, replicates))
+    check(lib.bart_average_prediction((c.c_void_p * 3)(model, replicates[0], replicates[1]), 3, table, 1, average))
+    write(to / "array_predictions.csv", ["mean"], [average[:]])
+    for r in replicates:
+        lib.bart_free(c.c_void_p(r))
     posterior = (D * (n * draws))()
     check(lib.bart_posterior(model, table, 1, posterior))
     write(to / "posterior_row1.csv", ["draw"], [posterior[::n]])

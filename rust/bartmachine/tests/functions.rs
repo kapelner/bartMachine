@@ -123,6 +123,9 @@ fn every_option_reaches_the_engine() {
     other("use_missing_data", b().use_missing_data(true));
     other("cov_prior_vec", b().cov_prior_vec([5.0, 1.0, 1.0]));
     other("interaction_constraints", b().interaction_constraints([&["x1"][..], &["x2", "group"]]));
+    // keep_leaf_y_avg changes no draw, and the file never holds the averages
+    assert!(!Options::new().keep_leaf_y_avg);
+    assert!(base.clone().keep_leaf_y_avg(true).fit(&table, &d.y).unwrap().to_bytes().unwrap() == usual, "keep_leaf_y_avg changed the model");
 
     let mut holes = d.x1.clone();
     holes[0] = f64::NAN;

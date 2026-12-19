@@ -60,6 +60,10 @@ struct TrainingColumn {
 class BartModel {
  public:
   static BartModel fit(const Table& data, const double* y, const FitOptions& options, int num_threads, const ShareDone& progress = nullptr);
+  // num_models more models of the same data with the same options, with other trees: R's bartMachineArr(model, R = num_models + 1) holds the model
+  // fitted with these options and these, bit for bit (the engine's replicates, whose seeds follow from options.seed).
+  static std::vector<BartModel> replicates(const Table& data, const double* y, const FitOptions& options, int num_models, int num_threads,
+                                           const ShareDone& progress = nullptr);
 
   // A model as the bytes of a model file (bartMachine/inst/model_file_format.md), on any machine. The training data are not kept.
   // version 2 (compact trees) is the default; version 1 is the layout of 2.2, which every version reads. Both are read.
@@ -78,6 +82,9 @@ class BartModel {
   // At the rows of data, which needs the columns of the training data by name, in any order. A factor may list any levels in any order: rows do not
   // depend on each other. A level that the training data did not have is none of theirs, which differs from a missing value. For classification, probabilities.
   void predict(const Table& data, int num_threads, double* mean) const;                                // num_rows
+  // The average over models of their predictions at the rows of data, as R's predict() of a bartMachineArr (the engine's average_prediction):
+  // the models were fitted to the same data, so they have the same columns. num_rows numbers into mean.
+  static void average_prediction(const std::vector<const BartModel*>& models, const Table& data, int num_threads, double* mean);
   void posterior(const Table& data, int num_threads, double* draws) const;                             // num_rows x num_samples
   void credible_intervals(const Table& data, double coverage, int num_threads, double* ends) const;    // num_rows x 2
   // the same shape; draws_per_row: 0 for the exact quantiles, else so many simulated responses per row
@@ -104,6 +111,7 @@ class BartModel {
   Convergence convergence() const;
 
  private:
+  friend struct ModelAssembly;  // in bart.cpp: makes a model of what the engine built
   struct Data;  // in bart.cpp
   explicit BartModel(std::shared_ptr<const Data> data) : data_(std::move(data)) {}
   std::shared_ptr<const Data> data_;  // copies of a model share it
@@ -142,6 +150,17 @@ Interactions replicate_interactions(const Table& data, const double* y, const Fi
 // num_replicates x num_trees.size(): the RMSE of models with that many trees, on a share held_out of the rows held out at random, or in sample (regression)
 std::vector<double> rmse_by_num_trees(const Table& data, const double* y, const FitOptions& options, const std::vector<int>& num_trees,
                                       int num_replicates, bool in_sample, double held_out, int num_threads, const ShareDone& progress = nullptr);
+
+// Sums or means of the rows (of_rows) or columns of an n x m column-major matrix: plain double sums in index order, a mean divided once by its
+// count; with skip_nan, NaN entries left out (none left: NaN). R's averages bit for bit (the engine's, declared in bart_summaries.h).
+std::vector<double> reduce_matrix(const double* x, int n, int m, bool of_rows, bool mean, bool skip_nan);
+
+// R's in-sample errors of a model (summary(), the engine's regression_errors / classification_errors) bit for bit.
+// Regression: {L1, L2, rmse, pseudo R^2} of the predictions for y.
+std::vector<double> regression_error_values(const double* y, const double* prediction, int n);
+// Classification: y 1 for the first class, 0 for the second; prob the probability of the first, which is predicted when above prob_rule.
+// counts: 4 numbers, [actual][predicted] row-major with 0 for the first class; returns {misclassified share, Brier score, log loss}.
+std::vector<double> classification_error_values(const double* y, const double* prob, int n, double prob_rule, int* counts);
 
 // The names of the columns that the trees of a model of this data would split on
 std::vector<std::string> features_of(const Table& data, const FitOptions& options);

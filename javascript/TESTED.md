@@ -69,6 +69,17 @@ On 2026-12-18, Node 22.22.1, node-gyp 12.1.0, g++ 15, Emscripten 3.1.69, the eng
   R's subsections on the additions to the sampler, which the bindings do not wrap yet.
 - Not repeated in this round: the browser example.
 
+## Final R outputs of 2.3.0, the engine's reductions and errors, and arrays of models (2026-12-18)
+
+- Suites after the engine's reductions, errors (`regressionErrors`, `classificationErrors`), `averagePrediction` and `fitArray` were added:
+  `node --test test/node.test.js`: **66 tests, 66 passed**; `node --test test/wasm.test.js`: **65 tests, 65 passed**; `tsc` on the types: no
+  errors. Among them: `fitArray` of the reference fit with 2 more models, averaged, equals `bindings/reference/{regression,classification}/
+  array_predictions.csv` exactly, in Node and in WebAssembly.
+- **The vignette** against the final `bindings/vignette/r_outputs.txt` of 2.3.0 (97 blocks): `python3 scripts/check_vignette.py` built
+  `docs/vignette.md` and compared **95 numbers in 56 blocks: every number equals R's**, with R's "Averaging Several Models" (line 2285), the saved
+  model of "Model persistence" (lines 2319 and 2396) and "Interoperability with Other Languages" (line 3373) new. `scripts/build_readme.mjs` wrote
+  `README.md` again (25 blocks).
+
 ## Not run
 
 - **The browser example in a browser.** Headless Chrome 159 returned an empty document on this machine in three attempts, so the page, its Web Worker and

@@ -428,6 +428,10 @@ void check_stored_kind(const StoredModel& m) {
         model_file_require(m.kind == ModelKind::ordinal && m.texts.count("y_levels") == 1 && m.texts.at("y_levels").size() == num_levels,
                            "an ordinal model needs its kind and its levels");
       }
+      if (m.numbers.count("ordinal_link") == 1) {  // the cloglog link of an ordinal model (2.3.0d); absent: probit
+        model_file_require(num_levels > 0 && m.numbers.at("ordinal_link").size() == 1 && m.numbers.at("ordinal_link")[0] == 1,
+                           "\"ordinal_link\" must be 1 (cloglog), for an ordinal model");
+      }
       break;
     }
     case ModelKind::multiclass_sequential:

@@ -40,6 +40,12 @@ struct Augmentation {
   int num_levels = 0;
   std::vector<int> level;
   double cut_prior_var = 1;
+  // the link of the ordinal model: 0, probit (above); 1, cumulative cloglog: P(y <= level k) = 1 - exp(-exp(c_(k+1)) lambda(x)), lambda(x) = exp(eta(x))
+  // the exponential of the sum of trees with gamma leaves (Settings::log_rate_leaves, shape m / d^2 + 1/2 and rate m / d^2, d = cloglog_prior_sd),
+  // sampled with latent times T ~ Exp(lambda) between exp(c_k) and exp(c_(k+1)) (as in Alam & Linero 2025). It goes with no linear part, groups
+  // or second forest. Larger eta means lower levels; what the model reports as its latent mean is -eta.
+  int ordinal_link = 0;
+  double cloglog_prior_sd = 1.5;
   // heteroskedastic BART: the number of trees of the variance forest (0: none). Each exp(leaf value) ~ InvGamma(m / d^2 + 1/2, m / d^2), d =
   // variance_prior_sd, so that log s^2(x) has the prior mean about log sigma_0^2 and the standard deviation about d (as stochtree's variance forest).
   // sigma_0^2: variance_base, NaN: the prior estimate of sigma^2 (Response::sample_var_y)
@@ -94,6 +100,7 @@ struct AugmentedFit {
   std::vector<double> linear_center, linear_scale;  // the linear covariates are standardized with these before they meet beta
   int num_groups = 0;
   int num_levels = 0;                // ordinal: the number of levels, else 0
+  int ordinal_link = 0;              // ordinal: 0 probit, 1 cloglog (Augmentation::ordinal_link)
   bool heteroskedastic = false;
   double variance_base = NaN;        // sigma_0^2 of the variance forest, on the transformed scale
   bool has_effect_forest = false;    // Bayesian causal forests
@@ -162,6 +169,10 @@ ModelKind augmented_kind(const AugmentedFit& fit);
 
 // N(0, 1) given a <= X <= b (a < b, either may be infinite)
 double truncated_standard_normal(Rng& rng, double a, double b);
+// exp(-x) - 1 for x >= 0, accurate for small x
+double expm1_negative(double x);
+// log P(exp(c_lower) < T <= exp(c_upper)) for T ~ Exp(exp(eta)); c_lower may be -INF and c_upper INF
+double ln_cloglog_mass(double c_lower, double c_upper, double eta);
 // log(Phi(b) - Phi(a)) for a < b, accurate in both tails
 double ln_normal_mass(double a, double b);
 

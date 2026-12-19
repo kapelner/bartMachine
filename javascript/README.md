@@ -36,7 +36,7 @@ console.log(bart.engineVersion());
 ```
 
 ```
-2.2.0
+2.3.0
 ```
 
 ## Data
@@ -118,7 +118,7 @@ console.log(bart.defaultOptions());
 
 ```js
 const yHat = await model.predict(xTest);
-const rmse = (a, b) => Math.sqrt(a.reduce((sum, v, i) => sum + (v - b[i]) ** 2, 0) / a.length);
+const rmse = (yHat, y) => bart.regressionErrors(y, yHat).rmse; // the engine's errors, as R's: also L1_err, L2_err and PseudoRsq
 console.log("RMSE on the held-out rows:", rmse(yHat, yTest).toFixed(2), "(the noise has standard deviation 1)");
 ```
 
@@ -227,13 +227,14 @@ const median = [...y].sort((a, b) => a - b)[n / 2];
 const labels = y.map((v) => (v > median ? "high" : "low"));
 const classifier = await bart.fit(xTrain, labels.slice(0, 200), { positiveClass: "high", seed: 1, numChains: 4, numThreads: 2 });
 console.log(classifier.classes, Array.from((await classifier.predict(xTest)).subarray(0, 4), (p) => p.toFixed(3)));
-const predicted = await classifier.predictClass(xTest);
-console.log("accuracy:", predicted.filter((label, i) => label === labels[200 + i]).length / predicted.length);
+const classErrors = bart.classificationErrors(labels.slice(200).map((v) => v === "high"), await classifier.predict(xTest)); // "high": the class of the probabilities
+console.log("accuracy:", (1 - classErrors.misclassification_error).toFixed(3), "Brier score:", classErrors.brier_score.toFixed(4),
+  "log loss:", classErrors.log_loss.toFixed(4));
 ```
 
 ```
-[ 'low', 'high' ] [ '0.263', '0.699', '0.305', '0.712' ]
-accuracy: 0.85
+[ 'low', 'high' ] [ '0.192', '0.757', '0.278', '0.785' ]
+accuracy: 0.810 Brier score: 0.1160 log loss: 0.3560
 ```
 
 ## Missing values and factors
@@ -511,17 +512,17 @@ console.log(again instanceof bart.HurdleModel, (await again.predict(head(3))).me
 ```
 
 ```
-ATE 1.603 (1.467, 1.715) n = 300
-ATT 1.661 (1.526, 1.799) n = 149
-ATC 1.546 (1.411, 1.664) n = 151
-individual effects: [ '1.86', '1.87', '1.47' ]
-survival of row 1: 0.910 0.827 0.748 0.650 0.549 0.454 0.361 0.262 0.167 0.059
-RMST: [ '1.031', '0.968', '1.254' ] median: [ '0.517', '0.517', '0.655' ]
-hazard ratio of dose 0.9 to 0.1 over the grid: 1.328
-mean           2.453 2.941 0.491
-lower          2.078 2.403 0.214
-upper          2.913 3.684 0.842
-prob_zero      0.102 0.092 0.806
+ATE 1.598 (1.485, 1.738) n = 300
+ATT 1.698 (1.587, 1.833) n = 149
+ATC 1.499 (1.361, 1.675) n = 151
+individual effects: [ '1.85', '2.11', '1.55' ]
+survival of row 1: 0.930 0.849 0.771 0.692 0.594 0.494 0.402 0.298 0.190 0.072
+RMST: [ '1.129', '1.128', '1.105' ] median: [ '0.517', '0.517', '0.517' ]
+hazard ratio of dose 0.9 to 0.1 over the grid: 1.414
+mean           2.470 2.981 0.597
+lower          2.009 2.390 0.201
+upper          2.969 3.625 1.171
+prob_zero      0.096 0.080 0.764
 positive_mean  2.735 3.241 2.521
 true true
 ```
@@ -556,7 +557,7 @@ try {
 ```
 
 ```
-0.09 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
+0.08 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
 stopped: TimeoutError
 stopped: BartError INTERRUPTED
 ```

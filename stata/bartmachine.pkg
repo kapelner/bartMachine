@@ -26,6 +26,7 @@ f bartmachine_survival.ado
 f bartmachine_cv.ado
 f bartmachine_draws.ado
 f bartmachine_drop.ado
+f bartmachine_errors.ado
 f bartmachine_graph.ado
 f bartmachine_importance.ado
 f bartmachine_interactions.ado
@@ -43,6 +44,7 @@ f bartmachine_survival.sthlp
 f bartmachine_cv.sthlp
 f bartmachine_draws.sthlp
 f bartmachine_drop.sthlp
+f bartmachine_errors.sthlp
 f bartmachine_graph.sthlp
 f bartmachine_importance.sthlp
 f bartmachine_interactions.sthlp

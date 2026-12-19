@@ -821,6 +821,27 @@ Napi::Value fit(const Napi::CallbackInfo& info) {
   });
 }
 
+// (..., onProgress, number of models): num_models more models with the same options (R's bartMachineArr: the fit and these), bit for bit
+Napi::Value replicates(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const auto p = std::make_shared<Problem>(info);
+    const int num_models = integer(info[6]);
+    const auto models = std::make_shared<std::vector<bart::BartModel>>();
+    return Job::start(
+        info.Env(), info[5],
+        [=](const bart::ShareDone& report) {
+          *models = bart::BartModel::replicates(p->data.table, p->y.data(), p->options, num_models, p->num_threads, report);
+        },
+        [=](Napi::Env env) {
+          auto out = Napi::Array::New(env, models->size());
+          for (std::uint32_t i = 0; i < models->size(); i++) {
+            out.Set(i, Model::make(env, std::move((*models)[i])));
+          }
+          return Napi::Value(out);
+        });
+  });
+}
+
 Napi::Value deserialize(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
     const auto bytes = info[0].As<Napi::Uint8Array>();
@@ -1014,6 +1035,67 @@ Napi::Value figure(const Napi::CallbackInfo& info) {
 }
 
 // (pixels, width, height): a PNG file
+// average_prediction(models, table, rows, threads): a job with the average of the models' predictions at the rows (R's predict() of a bartMachineArr)
+Napi::Value average_prediction(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const auto given = info[0].As<Napi::Array>();
+    auto models = std::make_shared<std::vector<bart::BartModel>>();
+    for (std::uint32_t i = 0; i < given.Length(); i++) {
+      models->push_back(Model::of(given.Get(i)));  // copies, which share the trees, so that the job keeps them
+    }
+    const int num_rows = integer(info[2]), threads = integer(info[3]);
+    const auto data = std::make_shared<Data>(info[1], num_rows);
+    const auto out = std::make_shared<std::vector<double>>();
+    return Job::start(
+        info.Env(), info.Env().Null(),
+        [=](const bart::ShareDone&) {
+          std::vector<const bart::BartModel*> pointers;
+          for (const bart::BartModel& m : *models) {
+            pointers.push_back(&m);
+          }
+          out->resize(num_rows);
+          bart::BartModel::average_prediction(pointers, data->table, threads, out->data());
+        },
+        [=](Napi::Env env) { return array_of(env, *out); });
+  });
+}
+
+// reduce(x, n, m, ofRows, mean, skipNan): sums or means of the rows or columns of the n x m column-major Float64Array x, by the engine (R's bit for bit)
+Napi::Value reduce(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const std::vector<double> x = numbers_of<double>(info[0]);
+    const int n = integer(info[1]), m = integer(info[2]);
+    if (n < 0 || m < 0 || x.size() != static_cast<std::size_t>(n) * static_cast<std::size_t>(m)) {
+      throw std::invalid_argument("the matrix must have n * m numbers");
+    }
+    return array_of(info.Env(), bart::reduce_matrix(x.data(), n, m, info[3].ToBoolean(), info[4].ToBoolean(), info[5].ToBoolean()));
+  });
+}
+
+// regression_errors(y, prediction): Float64Array {L1, L2, rmse, pseudo R^2}; classification_errors(y, prob, probRule): { counts: Int32Array (actual x
+// predicted, row-major, the class of the probabilities first), values: Float64Array {misclassified, Brier, log loss} }; as R's (bart_errors_cpp)
+Napi::Value regression_errors(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const std::vector<double> y = numbers_of<double>(info[0]), prediction = numbers_of<double>(info[1]);
+    if (y.size() != prediction.size()) throw std::invalid_argument("there must be one prediction per value of y");
+    return array_of(info.Env(), bart::regression_error_values(y.data(), prediction.data(), static_cast<int>(y.size())));
+  });
+}
+
+Napi::Value classification_errors(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const std::vector<double> y = numbers_of<double>(info[0]), prob = numbers_of<double>(info[1]);
+    if (y.size() != prob.size()) throw std::invalid_argument("there must be one probability per value of y");
+    std::vector<std::int32_t> counts(4);
+    const std::vector<double> values =
+        bart::classification_error_values(y.data(), prob.data(), static_cast<int>(y.size()), info[2].As<Napi::Number>().DoubleValue(), counts.data());
+    auto out = Napi::Object::New(info.Env());
+    out.Set("counts", array_of(info.Env(), counts));
+    out.Set("values", array_of(info.Env(), values));
+    return Napi::Value(out);
+  });
+}
+
 Napi::Value png_of(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
     const auto pixels = info[0].As<Napi::Uint8Array>();
@@ -1167,10 +1249,15 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   exports.Set("rmse_by_num_trees", Napi::Function::New(env, rmse_by_num_trees));
   exports.Set("figure", Napi::Function::New(env, figure));
   exports.Set("png_of", Napi::Function::New(env, png_of));
+  exports.Set("reduce", Napi::Function::New(env, reduce));
+  exports.Set("average_prediction", Napi::Function::New(env, average_prediction));
+  exports.Set("regression_errors", Napi::Function::New(env, regression_errors));
+  exports.Set("classification_errors", Napi::Function::New(env, classification_errors));
   exports.Set("engine_version", BART_VERSION);
   exports.Set("default_options", Napi::Function::New(env, default_options));
   exports.Set("fit", Napi::Function::New(env, fit));
   exports.Set("deserialize", Napi::Function::New(env, deserialize));
+  exports.Set("replicates", Napi::Function::New(env, replicates));
   exports.Set("cross_validate", Napi::Function::New(env, cross_validate));
   exports.Set("permutation_test", Napi::Function::New(env, permutation_test));
   exports.Set("select_variables", Napi::Function::New(env, select_variables));

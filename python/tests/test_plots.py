@@ -53,6 +53,23 @@ def figures(data, model, classifier):
     }
 
 
+def test_engine_reduce_is_plain_double_arithmetic_in_index_order(data):
+    """The engine's sums and means, with which the package averages what R averages, so that the bits are R's"""
+    from bartmachine import _core
+
+    x = np.array([[1.0, np.nan], [np.nan, np.nan], [2.0, np.nan]])  # 3 x 2, the second column all NaN
+    means = _core.reduce(x, False, True, True)
+    assert means.shape == (2,) and means[0] == 1.5 and np.isnan(means[1])
+    assert np.isnan(_core.reduce(x, False, True, False)[0])
+    assert _core.reduce(x, True, False, True).tolist() == [1.0, 0.0, 2.0]
+    assert _core.reduce(np.array([[0.1, 0.2, 0.3], [1.0, 2.0, 3.0]]), True, False, False).tolist() == [0.1 + 0.2 + 0.3, 6.0]
+    assert _core.reduce(np.array([[0.1, 0.2, 0.3], [1.0, 2.0, 3.0]]).T, False, False, False).tolist() == [0.1 + 0.2 + 0.3, 6.0]  # any layout
+    assert _core.reduce([1e16, 1.0, -1e16, 1.0], False, False, False).tolist() == [1.0]  # not compensated, not pairwise
+    X, y = data
+    importance = bartmachine.var_importance(X, y, num_replicates=3, num_trees=5, **OPTIONS)
+    assert list(importance.mean.values()) == _core.reduce(importance.proportions, False, True, False).tolist()
+
+
 def test_results_behind_the_plots(data, model):
     X, y = data
     importance = bartmachine.var_importance(X, y, num_replicates=3, num_trees=5, **OPTIONS)

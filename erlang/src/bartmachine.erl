@@ -25,8 +25,9 @@ process dies or when a flag given as the option `stop` is raised (`new_stop/0`, 
 Models are freed by the garbage collector.
 """.
 
+-export([reduce/2, mean/1, regression_errors/2, classification_errors/3]).
 -export([default_options/0, engine_version/0, new_stop/0, stop/1, reset/1]).
--export([fit/2, fit/3, predict/2, predict/3, predict_classes/2, predict_classes/3, posterior/2, posterior/3, credible_intervals/2,
+-export([fit/2, fit/3, replicates/4, fit_array/3, fit_array/4, predict/2, predict/3, average_prediction/2, average_prediction/3, predict_classes/2, predict_classes/3, posterior/2, posterior/3, credible_intervals/2,
          credible_intervals/3, prediction_intervals/2, prediction_intervals/3, partial_dependence/4, partial_dependence/5]).
 -export([info/1, feature_names/1, training_columns/1, classes/1, set_classes/3, set_num_threads/2, sigsqs/1, split_counts/1,
          inclusion_proportions/1, interaction_counts/1, convergence/1, tree_shapes/1, sigsq_record/1, acceptance_record/1]).
@@ -68,7 +69,8 @@ The options of a model with their defaults, which are the engine's. Every functi
 
 `num_trees`, `num_burn_in`, `num_samples`, `alpha`, `beta`, `k`, `q`, `nu`, `mh_prob_steps` (a tuple of three probabilities), `num_chains` (0: one per
 thread), `thin`, `num_cuts`, `dispersed_starts`, `change_any_node`, `sample_k` (`undefined`: the engine's default, which samples `k` for classification only), `sparse`, `num_warm_start`, `factor_orders`, `use_missing_data`,
-`missing_indicators`, `s_sq_y` (`ols` or `variance`), `sig_sq_est` (`undefined`: computed), `seed` (`undefined`: a different model every time),
+`missing_indicators`, `keep_leaf_y_avg` (the kept trees also hold the average response of the training rows in every leaf; it changes no draw, and
+the model file never holds them), `s_sq_y` (`ols` or `variance`), `sig_sq_est` (`undefined`: computed), `seed` (`undefined`: a different model every time),
 `cov_prior_vec` (`undefined`, or a weight per column), `interaction_constraints` (groups of names of columns that may interact; `[]`: all may) and
 `num_threads` (the threads of the engine; by default the logical processors). The names are those of the R package bartMachine, whose help says
 what each does.
@@ -84,6 +86,64 @@ default_threads() ->
         N when is_integer(N), N > 0 -> N;
         _ -> erlang:system_info(schedulers)
     end.
+
+-doc """
+Sums or means of the columns or the rows of a matrix (a list of rows), as R's bartMachine computes them (the engine's reduction): plain sums in
+index order, a mean divided once by its count, so that they equal R's bit for bit (`lists:sum/1` can differ in the last bits). Options: `over`
+(`columns`, the default, or `rows`), `mean` (`true`, the default) and `skip_nan` (`false`): with it, `nan` values are left out of the sum and the
+count, and a column or row without any number gives `nan`.
+""".
+-spec reduce([[number_or_missing()]], options()) -> result([number_or_missing()]).
+reduce(Rows, Opts) ->
+    guarded(fun() ->
+        check_keys(Opts, [over, mean, skip_nan]),
+        is_list(Rows) andalso lists:all(fun is_list/1, Rows) orelse invalid("a matrix is a list of rows"),
+        M = case Rows of [] -> 0; [First | _] -> length(First) end,
+        lists:all(fun(R) -> length(R) =:= M end, Rows) orelse invalid("the rows of a matrix must have the same length"),
+        OfRows = case maps:get(over, Opts, columns) of columns -> false; rows -> true; _ -> invalid("over must be columns or rows") end,
+        Flag = fun(K, D) -> case maps:get(K, Opts, D) of B when is_boolean(B) -> B; _ -> invalid(io_lib:format("~p must be true or false", [K])) end end,
+        case bartmachine_nif:reduce(by_columns(matrix, Rows), length(Rows), M, OfRows, Flag(mean, true), Flag(skip_nan, false)) of
+            {ok, Bin} -> {ok, floats(Bin)};
+            Error -> Error
+        end
+    end).
+
+-doc "The mean of numbers, as R's bartMachine computes it: `reduce/2` of a vector. `nan` for no numbers.".
+-spec mean([number_or_missing()]) -> number_or_missing().
+mean([]) -> nan;
+mean(Values) ->
+    {ok, [M]} = reduce([[V] || V <- Values], #{}),
+    M.
+
+-doc """
+The errors of predictions of `Y`, as R's bartMachine computes them (its summary, `k_fold_cv` and `bart_predict_for_test_data`), bit for bit:
+`#{l1, l2, rmse, pseudo_rsq}`, the sums of the absolute and of the squared errors, the RMSE and 1 - L2 / the sum of squared deviations from the mean.
+""".
+-spec regression_errors([number()], [number()]) -> result(#{l1 := float(), l2 := float(), rmse := float(), pseudo_rsq := number_or_missing()}).
+regression_errors(Y, Prediction) ->
+    guarded(fun() ->
+        is_list(Y) andalso is_list(Prediction) andalso length(Y) =:= length(Prediction) orelse invalid("the response and the predictions must be lists of the same length"),
+        case bartmachine_nif:errors(doubles(y, Y), doubles(prediction, Prediction), undefined) of
+            {ok, {L1, L2, Rmse, PseudoRsq}} -> {ok, #{l1 => L1, l2 => L2, rmse => Rmse, pseudo_rsq => PseudoRsq}};
+            Error -> Error
+        end
+    end).
+
+-doc """
+The errors of `Prob`, the probabilities of the first class, for `Y`, 1 for a row of the first class and 0 for the second, as R's bartMachine computes
+them, bit for bit: `#{counts, misclassified, brier, log_loss}`, `counts` the rows `[[A, B], [C, D]]` of the confusion matrix (actual by predicted,
+the first class first); a row is predicted to be of the first class when its probability is above `ProbRule`.
+""".
+-spec classification_errors([number()], [number()], number()) -> result(map()).
+classification_errors(Y, Prob, ProbRule) ->
+    guarded(fun() ->
+        is_list(Y) andalso is_list(Prob) andalso length(Y) =:= length(Prob) orelse invalid("the response and the probabilities must be lists of the same length"),
+        case bartmachine_nif:errors(doubles(y, Y), doubles(prob, Prob), number(prob_rule, ProbRule)) of
+            {ok, {[A, B, C, D], Misclassified, Brier, LogLoss}} ->
+                {ok, #{counts => [[A, B], [C, D]], misclassified => Misclassified, brier => Brier, log_loss => LogLoss}};
+            Error -> Error
+        end
+    end).
 
 -doc "The version of the engine, which is that of the R package bartMachine, not of this application.".
 -spec engine_version() -> binary().
@@ -139,6 +199,51 @@ fit_two(X, Y, Opts) ->
         end
     end).
 
+-doc """
+`NumModels` more models of `Y` at the rows of `X` with the options of `fit/3`, with other trees: with the model of `fit/3` first, they are R's
+`bartMachineArr(Model, R = NumModels + 1)`, bit for bit, as their seeds follow from the option `seed`. `average_prediction/2` averages their
+predictions. For regression and two classes; the options are those of `fit/3`.
+""".
+-spec replicates(table(), response(), pos_integer(), options()) -> result([model()]).
+replicates(X, Y, NumModels, Opts) ->
+    guarded(fun() ->
+        is_integer(NumModels) andalso NumModels >= 1 orelse invalid("there must be at least one replicate"),
+        {Table, Response, Options} = problem(X, Y, Opts, [target]),
+        {Columns, N, _} = Table,
+        {YBin, _, Classes} = Response,
+        case bartmachine_nif:replicates(Columns, N, YBin, Options, NumModels, progress(Opts), caller_flag(), user_flag(Opts)) of
+            {ok, Refs} -> {ok, [{bartmachine_model, Ref, Classes, maps:get(num_threads, Options)} || Ref <- Refs]};
+            Error -> Error
+        end
+    end).
+
+-doc #{equiv => fit_array(X, Y, 10, #{})}.
+-spec fit_array(table(), response(), options()) -> result([model()]).
+fit_array(X, Y, Opts) -> fit_array(X, Y, 10, Opts).
+
+-doc """
+R's `bartMachineArr(Model, R = NumModels)`: the model of `fit/3` and `NumModels - 1` replicates (`replicates/4`), whose predictions
+`average_prediction/2` averages as R's `predict()` does. R's default is 10 models.
+""".
+-spec fit_array(table(), response(), pos_integer(), options()) -> result([model()]).
+fit_array(X, Y, NumModels, Opts) ->
+    guarded(fun() ->
+        is_integer(NumModels) andalso NumModels >= 1 orelse invalid("there must be at least one model"),
+        First = case fit(X, Y, Opts) of
+                    {ok, {bartmachine_model, _, _, _} = M} -> M;
+                    {ok, _} -> invalid("an array is of models for regression or two classes");
+                    Error -> throw_error(Error)
+                end,
+        case NumModels of
+            1 -> {ok, [First]};
+            _ ->
+                case replicates(X, Y, NumModels - 1, Opts) of
+                    {ok, More} -> {ok, [First | More]};
+                    Error2 -> Error2
+                end
+        end
+    end).
+
 -doc #{equiv => predict(Model, X, #{})}.
 -spec predict(model(), table()) -> result([float()]).
 predict(Model, X) -> predict(Model, X, #{}).
@@ -150,6 +255,30 @@ training data, by name and in any order; others are ignored. Option: `stop`.
 -spec predict(model(), table(), options()) -> result([float()]).
 predict(Model, X, Opts) ->
     guarded(fun() -> {ok, {Bin, _}} = at_rows(Model, mean, X, Opts, []), {ok, floats(Bin)} end).
+
+-doc #{equiv => average_prediction(Models, X, #{})}.
+-spec average_prediction([model()], table()) -> result([float()]).
+average_prediction(Models, X) -> average_prediction(Models, X, #{}).
+
+-doc """
+The average of the predictions of several models at every row of `X`, as R's `predict()` of a `bartMachineArr` (bit for bit): models of the same
+data with different seeds, which must have the same columns and be all for regression or all for classification. It uses the threads of the first
+model. Option: `stop`.
+""".
+-spec average_prediction([model()], table(), options()) -> result([float()]).
+average_prediction(Models, X, Opts) ->
+    guarded(fun() ->
+        check_keys(Opts, [stop]),
+        is_list(Models) andalso Models =/= [] orelse invalid("there are no models to average"),
+        lists:all(fun(M) -> is_tuple(M) andalso tuple_size(M) =:= 4 andalso element(1, M) =:= bartmachine_model end, Models)
+            orelse invalid("this is not a list of models"),
+        [{bartmachine_model, _, _, Threads} = First | _] = Models,
+        {Columns, N, _} = table_for(First, X),
+        case bartmachine_nif:average_prediction([element(2, M) || M <- Models], Columns, N, Threads, caller_flag(), user_flag(Opts)) of
+            {ok, Bin} -> {ok, floats(Bin)};
+            Error -> Error
+        end
+    end).
 
 -doc #{equiv => predict_classes(Model, X, #{})}.
 -spec predict_classes(model(), table()) -> result([term()]).
@@ -485,7 +614,7 @@ replicate_inclusion(X, Y, Opts) ->
         case study({replicate_inclusion, Models, maps:get(count_trees, Opts, false) =:= true}, Problem, Opts) of
             {ok, Bin} ->
                 ByFeature = chunks(floats(Bin), Models),
-                Mean = [lists:sum(Column) / Models || Column <- ByFeature],
+                {ok, Mean} = reduce(transpose(ByFeature), #{}),   % as R's investigate_var_importance(): the engine's column means
                 SD = [case Models of
                           1 -> nan;
                           _ -> math:sqrt(lists:sum([(V - M) * (V - M) || V <- Column]) / (Models - 1))

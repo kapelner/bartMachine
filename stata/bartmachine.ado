@@ -66,6 +66,17 @@ program define bartmachine, eclass
     python: import sys, os, sfi
     python: sys.path.insert(0, os.path.dirname(os.path.abspath(sfi.Macro.getLocal("bm_pyfile"))))
     python: import bartmachine_stata
+    * The Python package bartmachine is installed apart from these files (pip), so the two can drift apart: its major and minor version must be
+    * those of this file (0.1.0-beta goes with 0.1.x). A missing package is reported by bartmachine_stata.run with the pip command.
+    local py_want
+    local py_version
+    python: sfi.Macro.setLocal("py_want", ".".join(bartmachine_stata.VERSION.split("-")[0].split(".")[:2]))
+    python: import importlib.util; sfi.Macro.setLocal("py_version", str(__import__("bartmachine").__version__) if importlib.util.find_spec("bartmachine") else "")
+    if "`py_version'" != "" & !strmatch("`py_version'", "`py_want'.*") {
+        display as error "the Python package bartmachine is version `py_version', but this bartmachine for Stata needs version `py_want'.x;"
+        display as error `"install it in the Python that Stata uses (see python query) with: pip install "bartmachine==`py_want'.*""'
+        exit 498
+    }
     python: bartmachine_stata.run("fit")
     if "`bm_rc'" != "0" {
         exit `bm_rc'
@@ -82,6 +93,7 @@ program define bartmachine, eclass
     ereturn scalar thin = `bm_thin'
     ereturn scalar num_features = `bm_num_features'
     ereturn scalar rhat = `bm_rhat'
+    ereturn scalar sigsq_mean = `bm_sigsq_mean'
     ereturn scalar ess_bulk = `bm_ess_bulk'
     ereturn scalar ess_tail = `bm_ess_tail'
     ereturn scalar usemissing = `bm_usemissing'
@@ -94,6 +106,7 @@ program define bartmachine, eclass
     ereturn local indepvars "`bm_indepvars_out'"
     ereturn local depvar "`bm_depvar_out'"
     ereturn local model_name "`bm_name'"
+    ereturn local arr "`bm_arr'"
     ereturn local title "Bayesian additive regression trees"
     ereturn local predict "bartmachine_p"
     ereturn matrix inclusion = `bm_m_inclusion'

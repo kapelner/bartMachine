@@ -76,13 +76,14 @@ Typed without arguments, {cmd:bartmachine} shows the last model again.
 
 {syntab:Reporting}
 {synopt:{opt name(name)}}the name under which the model is kept in memory; default {cmd:bartmachine}{p_end}
+{synopt:{opt array(#)}}R's {cmd:bartMachineArr(fit, R = #)}: the model and #-1 more of the same data and options with other trees, bit for bit as R's, kept as {it:name}, {it:name}{cmd:_2}, ...; {cmd:predict} {it:newvar}{cmd:, average(`e(arr)')} averages their predictions{p_end}
 {synopt:{opt nolog}}do not show the progress of the sampler{p_end}
 {synoptline}
 {p 4 6 2}
 Options are written in full and in lowercase: they are read by the package's Python module and cannot be abbreviated.
 An on/off option of the engine can be turned off with {cmd:no} before its name, for example {cmd:nosparse}.{p_end}
 {p 4 6 2}
-An option that is not given has the default of the engine. With engine 2.2.0 these are trees(50), burnin(250), samples(1000), alpha(0.95), beta(2),
+An option that is not given has the default of the engine. With engine 2.3.0 these are trees(50), burnin(250), samples(1000), alpha(0.95), beta(2),
 k(2), q(0.9), nu(3), chains(0), thin(1), numcuts(0), warmstart(0), factororders(0), mhprobsteps(2.5 2.5 4) and ssqy(mse). The list of the engine
 that is installed is shown by {cmd:python: import bartmachine; print(bartmachine.default_options())}.{p_end}
 
@@ -190,6 +191,7 @@ of this model.
 {synopt:{helpb bartmachine_permtest}}permutation test of whether predictors matter{p_end}
 {synopt:{helpb bartmachine_cv}}cross-validation over a grid of hyperparameters{p_end}
 {synopt:{helpb bartmachine_rmse}}out-of-sample RMSE by number of trees{p_end}
+{synopt:{helpb bartmachine_errors}}the errors of predictions or probabilities, as R computes them (L1, L2, RMSE, pseudo R-squared; misclassification, Brier score, log loss){p_end}
 {synopt:{helpb bartmachine_graph}}the graphs: convergence, errors, fitted against actual, and those of the commands above{p_end}
 {synopt:{helpb bartmachine_draws}}the posterior draws of sigma^2 or of the numbers of splits, as a CSV file{p_end}
 {synopt:{helpb bartmachine_save}}save the model in a file that every language of bartMachine reads{p_end}
@@ -263,6 +265,7 @@ These examples were not run in Stata (see the note at the top); {cmd:bartmachine
 {synopt:{cmd:e(thin)}}thinning{p_end}
 {synopt:{cmd:e(num_features)}}number of features that the trees split on{p_end}
 {synopt:{cmd:e(rhat)}}split R-hat of the draws of sigma^2 or, for a classification, of the number of leaves{p_end}
+{synopt:{cmd:e(sigsq_mean)}}average of the draws of sigma^2, with the bits of R's summary (missing for a classification){p_end}
 {synopt:{cmd:e(ess_bulk)}}effective number of independent draws, for means{p_end}
 {synopt:{cmd:e(ess_tail)}}the same for the ends of intervals{p_end}
 {synopt:{cmd:e(usemissing)}}1 if the model takes missing values{p_end}
@@ -280,6 +283,7 @@ These examples were not run in Stata (see the note at the top); {cmd:bartmachine
 {synopt:{cmd:e(features)}}names of the features: the numeric predictors, {it:varname}{cmd:_}{it:level} for every level of a factor, and
 {cmd:M_}{it:feature} for the indicators of missing values{p_end}
 {synopt:{cmd:e(model_name)}}name of the model in Stata's Python session{p_end}
+{synopt:{cmd:e(arr)}}with {opt array()}: the names of the models of the array{p_end}
 {synopt:{cmd:e(engine_version)}}version of the C++ engine{p_end}
 {synopt:{cmd:e(has_esample)}}1 after {cmd:bartmachine}, 0 after {cmd:bartmachine_use}{p_end}
 {synopt:{cmd:e(predict)}}{cmd:bartmachine_p}{p_end}

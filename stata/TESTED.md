@@ -96,6 +96,17 @@ replicates up to 5,000 trees, and no number of it is compared. The run takes abo
 So the vignette shows that the Python layer gives R's numbers for these commands and options. Whether Stata parses the do-file, and what its own
 commands print, is as unverified as everything below.
 
+## Final R outputs of 2.3.0, the engine's reductions and errors, and arrays of models (2026-12-18)
+
+- `python -m pytest stata/tests` after the engine's reductions and errors (`e(sigsq_mean)`, `bartmachine_errors`, the losses of
+  `bartmachine_cv`), `predict, average()` and `array(#)` were added: **165 tests passed**. Among them: `array(3)` of the reference fit and
+  `predict, average()` give `bindings/reference/{regression,classification}/array_predictions.csv` exactly.
+- **The vignette** against the final `bindings/vignette/r_outputs.txt` of 2.3.0 (97 blocks): `python stata/tests/vignette_run.py` ran the do-file
+  without Stata, wrote `bartmachine_vignette.sthlp` again and compared **89 numbers in 53 blocks: every number equals R's**, with R's "Averaging
+  Several Models" (`array(10)` and `predict, average()`, line 2285) and the saved model of "Model persistence" (lines 2319 and 2396) new. Not
+  compared: the hazard ratio of competing risks (3050) and recurrent events (3109), which the package lacks, and "Interoperability with Other
+  Languages" (3373), whose rows R writes with `write.csv` (15 significant digits), which `export delimited` does not reproduce.
+
 ## What was not run, and is therefore unverified
 
 Everything below was written from Stata's documentation as remembered. Each item is a place where the first run in Stata may fail.

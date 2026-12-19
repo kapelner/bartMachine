@@ -1,0 +1,30 @@
+# TagBot for BartMachine.jl (julia/): after the General registry merges a version that Registrator opened (comment
+# "@JuliaRegistrator register subdir=julia" on the commit), JuliaTagBot comments on the issue that Registrator's app opened here, which starts
+# this workflow; TagBot then tags the commit BartMachine-vX.Y.Z (subdir packages get the package's name as tag prefix) and makes a GitHub release.
+#
+# ssh: the deploy key whose private half is the secret DOCUMENTER_KEY (with write access). A tag pushed with GITHUB_TOKEN starts no other
+# workflow; pushed with the key, it starts julia-docs.yml, which deploys the manual of the version. Maintainer setup, once:
+# DocumenterTools.genkeys(user = "kapelner", repo = "bartMachine"), the public key as a deploy key with write access, the private one as the
+# secret DOCUMENTER_KEY. From the template https://github.com/JuliaRegistries/TagBot/blob/master/example.yml.
+name: julia-tagbot
+
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: read
+  pull-requests: read
+
+jobs:
+  TagBot:
+    if: github.event_name == 'workflow_dispatch' || github.actor == 'JuliaTagBot'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: JuliaRegistries/TagBot@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          ssh: ${{ secrets.DOCUMENTER_KEY }}
+          subdir: julia
