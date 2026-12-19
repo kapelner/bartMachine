@@ -1,6 +1,18 @@
 # Changes
 
-## Unreleased
+## 2.3.0 (unreleased)
+
+The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: a 2.3.x package
+holds the engine of 2.3 and gives the same results for a seed; the patch number is the package's own.
+
+It has models for regression and classification with every option of the engine; predictions, posterior draws, credible and prediction
+intervals, partial dependence; what is in a model; saving and loading in the engine's format; cross-validation, permutation tests, variable
+selection, replicate models; the plots of the R package as pixels and PNG files; progress messages, and flags that stop long calls.
+
+Also: `cross_validate/3` takes a grid as a list of its points (`[#{nu => 3, q => 0.9}, ...]`), for settings that go together, such as R's pairs of
+`nu` and `q`; and the guide `guides/vignette.md`, the counterpart of R's vignette, whose code is the test `bartmachine_vignette_tests`.
+
+Added since the first draft:
 
 - The vignette has R's section 6, "Models built on the fits" (causal effects, survival on `lung`, competing risks, recurrent events, hurdle, and
   prior weights, constraints and missing values), follows R's vignette of the 2.3.0 defaults, and is checked against its outputs.
@@ -21,13 +33,10 @@
   `bart_average_prediction`, on a dirty CPU scheduler); the vignette's "averaging several models" uses it.
 - `replicates/4` and `fit_array/3,4`: R's `bartMachineArr`, bit for bit (the engine's `bart_replicates`, on a dirty CPU scheduler); the vignette's
   "averaging several models" now gives R's models.
-
-## 0.1.0
-
-The first version: models for regression and classification with every option of the engine; predictions, posterior draws, credible and prediction
-intervals, partial dependence; what is in a model; saving and loading in the engine's format; cross-validation, permutation tests, variable
-selection, replicate models; the plots of the R package as pixels and PNG files; progress messages, and flags that stop long calls. Made for the
-engine of bartMachine 2.2.0.
-
-Also: `cross_validate/3` takes a grid as a list of its points (`[#{nu => 3, q => 0.9}, ...]`), for settings that go together, such as R's pairs of
-`nu` and `q`; and the guide `guides/vignette.md`, the counterpart of R's vignette, whose code is the test `bartmachine_vignette_tests`.
+- `summary/1,2` of a model and `print/1`: R's `summary()` / `print()`, line for line (the engine's `bart_summary`), with the options `classes`
+  and `prob_rule`; `summary/1` of a model built on the fits still gives its results; `num_rows/1` (and `num_rows` in `info/1`). The vignette
+  prints the summaries with them.
+- Argument names follow R's 2.1.0 scheme: the options `conf_level` (was `coverage`, also of the models built on the fits),
+  `num_draws_per_row`, `prob_rule` (`predict_classes/3`), `num_replicates` (`select_variables/3`, `replicate_inclusion/3`,
+  `replicate_interactions/3` and its result) and `holdout_share` (`rmse_by_num_trees/3`). `summary/1` is always a model's summary text; the
+  results of a model built on the fits are `wrapper_summary/1`.

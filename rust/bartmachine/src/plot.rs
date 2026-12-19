@@ -147,7 +147,7 @@ pub fn var_importance(inclusion: &ReplicateInclusion, num_plot: usize) -> Result
     let names = c_names(&inclusion.features)?;
     let pointers: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
     let (mean, sd) = (inclusion.mean(), inclusion.sd());
-    let (p, models, shown) = (int("the number of features", names.len())?, int("num_models", inclusion.shares.num_rows())?, int("num_plot", num_plot)?);
+    let (p, models, shown) = (int("the number of features", names.len())?, int("num_replicates", inclusion.shares.num_rows())?, int("num_plot", num_plot)?);
     Figure::new(|out| unsafe { ffi::bart_plot_var_importance(pointers.as_ptr(), mean.as_ptr(), sd.as_ptr(), p, models, shown, out) })
 }
 
@@ -155,7 +155,7 @@ pub fn var_importance(inclusion: &ReplicateInclusion, num_plot: usize) -> Result
 pub fn interactions(interactions: &ReplicateInteractions, num_plot: usize) -> Result<Figure> {
     let names = c_names(&interactions.features)?;
     let pointers: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
-    let (p, models, shown) = (int("the number of features", names.len())?, int("num_models", interactions.num_models)?, int("num_plot", num_plot)?);
+    let (p, models, shown) = (int("the number of features", names.len())?, int("num_replicates", interactions.num_replicates)?, int("num_plot", num_plot)?);
     Figure::new(|out| unsafe {
         ffi::bart_plot_interactions(pointers.as_ptr(), interactions.mean.as_slice().as_ptr(), interactions.sd.as_slice().as_ptr(), p, models, shown, out)
     })
@@ -173,7 +173,7 @@ pub fn partial_dependence(values: &[f64], averages: &Matrix<f64>, conf_level: f6
 
 /// The errors of models by their number of trees
 pub fn rmse_by_num_trees(rmse: &RmseByNumTrees) -> Result<Figure> {
-    let sizes = rmse.num_trees.iter().map(|&t| int("num_trees", t)).collect::<Result<Vec<i32>>>()?;
+    let sizes = rmse.tree_counts.iter().map(|&t| int("tree_counts", t)).collect::<Result<Vec<i32>>>()?;
     same_length(sizes.len(), rmse.rmse.num_columns())?;
     let replicates = int("num_replicates", rmse.rmse.num_rows())?;
     Figure::new(|out| unsafe {

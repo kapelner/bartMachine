@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace BartMachine.Tests;
 
@@ -61,6 +62,37 @@ public class ReferenceTests
         finally
         {
             File.Delete(file);
+        }
+    }
+
+    private static string Masked(string text) => Regex.Replace(text, "built in [0-9.]+ (secs|mins)", "built in TIME");
+
+    private static void CheckSummary(Reference r, string file, string actual) =>
+        Assert.Equal(Masked(File.ReadAllText(Path.Combine(r.Folder, file))), Masked(actual));
+
+    [Theory]
+    [InlineData("regression")]
+    [InlineData("classification")]
+    public void TheSummaryIsRs(string name)
+    {
+        var r = new Reference(name);
+        var labels = new ClassLabels("0", "1");
+        using (BartModel model = r.Fit(1))
+        {
+            Assert.Equal(r.Data.Rows, model.NumRows);
+            CheckSummary(r, "summary_fit.txt", model.Summary(labels));
+            CheckSummary(r, "summary_fit.txt", model.Summary());
+            if (model.IsClassification)
+            {
+                CheckSummary(r, "summary_fit_prob_rule_0.7.txt", model.Summary(labels, 0.7));
+            }
+            Assert.StartsWith("BartModel[", model.ToString());
+        }
+        using (BartModel model = BartModel.Load(Path.Combine(r.Folder, "model.bart")))
+        {
+            Assert.Equal(0, model.NumRows);
+            CheckSummary(r, "summary_loaded.txt", model.Summary(labels));
+            CheckSummary(r, "summary_loaded.txt", model.Summary());
         }
     }
 

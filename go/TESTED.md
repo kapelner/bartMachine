@@ -35,7 +35,7 @@ New and changed tests:
 
 Not run this time: `go test -race`, the vendoring check with a second module, the vignette test.
 
-## Earlier: version 0.1.0
+## Earlier: the first draft (then numbered 0.1.0), with the engine of 2.2.0
 
 On 2026-12-18, on one machine: Ubuntu 26.04 (WSL 2) on x86-64, Go 1.26.8 (`GOTOOLCHAIN=local`), cgo with g++ 15.2.0 and OpenMP, the engine of
 bartMachine 2.2.0 (`python3 go/vendor_engine.py`). The module has no dependencies.
@@ -61,6 +61,23 @@ The tests:
   image); the record of the sampler (kept draw j of a chain is row `NumBurnIn + j`), tree shapes, replicate models, RMSE by number of trees, cutoffs,
   Shapiro-Wilk.
 - `example_test.go`: the guide. `go test` compares what each example prints with its `// Output:` comment.
+
+## Argument names of R's 2.1.0 scheme, 2026-12-19
+
+`go test -count=1 -v .`: 28 tests (8 subtests) and 14 examples passed. The vignette with 4 threads: passed, 0 mismatches.
+
+## Version 2.3.0, 2026-12-19
+
+The version is the engine's major.minor (bartMachine/DESCRIPTION, written by `scripts/sync_version.py`). Module path now `github.com/kapelner/bartMachine/go/v2` (go.mod, imports, docs). `go vet` and `go test -count=1 -v .`: 28 tests (8 subtests) and 14 examples passed. `go test -tags vignette -run Vignette` with 4 threads: passed (139 s), 0 mismatches with R.
+
+## R's summary through `bart_summary`, 2026-12-19
+
+`go test -count=1 -v .`: 28 tests (8 subtests, `TestReference/{regression,classification}/summary` among them) and 14 examples passed. The
+summary tests compare `Summary()` (classification also `SummaryWith([]string{"0", "1"}, 0.7)`) of the fitted reference models (1 thread) and of
+`model.bart` loaded with R's `summary_*.txt`, whole, build time masked: equal; `NumRows` 60 and 0; `String` a line. `go test -tags vignette -run
+Vignette` with 4 threads: passed (117 s); 44 blocks with R's numbers (48 of R), 0 mismatches. The vignette prints R's summaries with the package's call (R's blocks 599, 1562, 2544 and 2609; the hand-built summary text and the hand-built
+confusion matrix of those blocks are gone); those four models leave the chains unset and run on four threads, which is the same model as four chains
+and makes the summary say "on 4 cores, 50 trees" as R's. The vignette's check masks `built in [0-9.]+ (secs|mins)` on both sides.
 
 ## The vignette against R's final outputs of v2.3.0, 2026-12-18
 

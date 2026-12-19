@@ -52,7 +52,9 @@ julia> x = collect(0.01:0.01:1); X = (; x, group = [isodd(i) ? "a" : "b" for i i
 
 julia> y = 5 .* x .+ 2 .* (X.group .== "a");
 
-julia> model = fit(BartModel, X, y; seed = 1, num_chains = 2)
+julia> model = fit(BartModel, X, y; seed = 1, num_chains = 2);
+
+julia> print(model)
 BartModel for regression: 50 trees, 1000 posterior draws, 3 features (x, group_a, group_b)
 
 julia> round.(predict(model, (x = [0.5], group = ["a"])), digits = 1)
@@ -239,6 +241,44 @@ function Base.show(io::IO, model::BartModel)
     print(io, "BartModel for $kind: $(num_trees(model)) trees, $(num_samples(model)) posterior draws, $(length(names)) features ($shown)")
 end
 
+"""
+    summary_text(model; classes = class_names(model), prob_rule = 0.5)
+
+R's `summary()` (and `print()`) of the model: the text of R's `summary.bartMachine`, line for line. The REPL shows it for a model (`show` with
+`MIME"text/plain"`), as R prints a model; `print(model)` and `show(io, model)` give one line. A classification model names its classes in the
+confusion matrix: `classes` are `(other, target)` as [`class_names`](@ref) gives them (the target is R's level coded 1), or `nothing` for "1" and
+"0". `prob_rule` is the cut-off of the confusion matrix (R's `prob_rule_class`). A model that was read, as in R, has no in-sample statistics.
+"""
+function summary_text(model::BartModel; classes = class_names(model), prob_rule::Real = 0.5)
+    label_1, label_0 = classes === nothing ? (nothing, nothing) : (string(classes[2]), string(classes[1]))
+    size = Ref{Csize_t}(0)
+    function call(buffer)
+        GC.@preserve model buffer begin
+            engine() do _, _
+                ccall(sym(:bart_summary), Int32, (Ptr{Cvoid}, Ptr{UInt8}, Ptr{UInt8}, Float64, Ptr{UInt8}, Ref{Csize_t}),
+                    handle(model), something(label_1, C_NULL), something(label_0, C_NULL), prob_rule, buffer, size)
+            end
+        end
+    end
+    call(C_NULL)
+    text = Vector{UInt8}(undef, size[])
+    call(text)
+    last = findlast(!=(0x00), text)
+    return last === nothing ? "" : String(text[1:last])
+end
+
+"""
+    num_rows(model)
+
+The number of rows of the training data; 0 for a model that was read, whose file does not keep it.
+"""
+num_rows(model::BartModel) = Int(ccall(sym(:bart_num_rows), Int32, (Ptr{Cvoid},), handle(model)))
+
+function Base.show(io::IO, ::MIME"text/plain", model::BartModel)
+    isopen(model) || return print(io, "BartModel (closed)")
+    print(io, rstrip(summary_text(model), '\n'))
+end
+
 # ---- predictions
 
 # New data in the form of the training data: a column in which everything is missing is a column of numbers if it was one.
@@ -299,15 +339,15 @@ function average_prediction(models::AbstractVector{BartModel}, X; stop = nothing
 end
 
 """
-    predict_classes(model, X; threshold = 0.5)
+    predict_classes(model, X; prob_rule = 0.5)
 
-The class at every row of `X`: the target class where its probability is more than `threshold`.
+The class at every row of `X`: the target class where its probability is more than `prob_rule` (R's `prob_rule_class`).
 """
-function predict_classes(model::BartModel, X; threshold::Real = 0.5, stop = nothing)
+function predict_classes(model::BartModel, X; prob_rule::Real = 0.5, stop = nothing)
     is_classification(model) || throw(ArgumentError("a regression model has no classes"))
     model.classes === nothing && throw(ArgumentError("the classes of a model from a file have no names: give them with set_classes!()"))
     other, target = model.classes
-    return [p > threshold ? target : other for p in predict(model, X; stop)]
+    return [p > prob_rule ? target : other for p in predict(model, X; stop)]
 end
 
 """
@@ -322,26 +362,26 @@ function posterior(model::BartModel, X; stop = nothing)
 end
 
 """
-    credible_intervals(model, X; coverage = 0.95)
+    credible_intervals(model, X; conf_level = 0.95)
 
-Intervals that hold the mean response, or the probability, with the posterior probability `coverage`: a row per row of `X`, with the lower and the upper end.
+Intervals that hold the mean response, or the probability, with the posterior probability `conf_level`: a row per row of `X`, with the lower and the upper end.
 """
-function credible_intervals(model::BartModel, X; coverage::Real = 0.95, stop = nothing)
+function credible_intervals(model::BartModel, X; conf_level::Real = 0.95, stop = nothing)
     return at_rows(model, X, 2, stop) do m, table, threads, out
-        ccall(sym(:bart_credible_intervals), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Float64, Int32, Ptr{Float64}), m, table, coverage, threads, out)
+        ccall(sym(:bart_credible_intervals), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Float64, Int32, Ptr{Float64}), m, table, conf_level, threads, out)
     end
 end
 
 """
-    prediction_intervals(model, X; coverage = 0.95, draws_per_row = 0)
+    prediction_intervals(model, X; conf_level = 0.95, num_draws_per_row = 0)
 
-Intervals that hold a new response with probability `coverage` (regression): a row per row of `X`, with the lower and the upper end. They are the exact
-quantiles of the posterior predictive distribution or, with `draws_per_row`, those of so many simulated responses per row.
+Intervals that hold a new response with probability `conf_level` (regression): a row per row of `X`, with the lower and the upper end. They are the exact
+quantiles of the posterior predictive distribution or, with `num_draws_per_row`, those of so many simulated responses per row.
 """
-function prediction_intervals(model::BartModel, X; coverage::Real = 0.95, draws_per_row::Integer = 0, stop = nothing)
+function prediction_intervals(model::BartModel, X; conf_level::Real = 0.95, num_draws_per_row::Integer = 0, stop = nothing)
     return at_rows(model, X, 2, stop) do m, table, threads, out
         ccall(sym(:bart_prediction_intervals), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Float64, Int32, Int32, Ptr{Float64}),
-            m, table, coverage, int32(:draws_per_row, draws_per_row), threads, out)
+            m, table, conf_level, int32(:num_draws_per_row, num_draws_per_row), threads, out)
     end
 end
 

@@ -1,7 +1,15 @@
 # Changelog
 
-## Unreleased
+## 2.3.0 (unreleased)
 
+The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
+engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
+
+- Argument names follow R's 2.1.0 scheme: `conf_level` (was `coverage`) in the intervals, plots and wrapper models, `num_draws_per_row`
+  (was `draws_per_row`), `num_replicates` in `select_variables` (was `num_for_average`), `tree_counts` (was `sizes`; the attribute of the
+  result was `num_trees`) in `rmse_by_num_trees`, and `prob_rule` in `predict_class` (was `threshold`).
+- `BartMachine.summary(labels=None, prob_rule=0.5)` and `print(model)`: R's `summary()` / `print()` of a model, line for line, from the engine
+  (`repr` stays one line). The vignette shows it for R's summaries.
 - `fit_array(X, y, num_models=10, ...)`: R's `bartMachineArr(bartMachine(X, y, ...), R = num_models)`, the fit and the engine's replicates, bit
   for bit; with `average_prediction` R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
 - `average_prediction(models, X)`: the average of the predictions of several models, by the engine (R's `predict()` of a `bartMachineArr`).
@@ -24,8 +32,6 @@
   Results are dicts of NumPy arrays under R's names. Their files are version 3 of the model file, which R reads too.
 - `load` and `from_bytes` return the class of a file's kind (they ask the engine for it).
 - `save` and `to_bytes` take `version`: 2, the default, writes compact trees; 1 the layout of bartMachine 2.2. Files of both versions load.
-
-## 0.1.0 (not yet released)
 
 The first version, on the engine of bartMachine 2.2.0.
 

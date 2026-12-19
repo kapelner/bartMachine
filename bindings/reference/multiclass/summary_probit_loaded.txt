@@ -1,0 +1,10 @@
+bartMachine v2.3.0 for multiclass classification (3 classes, method "probit")
+
+reference class: lo 
+posterior mean of the covariance of the utilities:
+       hi   mid
+hi  1.000 0.314
+mid 0.314 0.805
+training data size: n = NA 
+built in NA secs with 10 trees per forest, NA burn-in and 100 post. samples
+

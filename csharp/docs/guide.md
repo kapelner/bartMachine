@@ -86,6 +86,10 @@ BartModel[regression, 50 trees, 1000 draws, 10 features]
 RMSE on the held-out rows: 1.279
 ```
 
+`Summary()` gives the text of R's `summary(model)` and `print(model)`, line for line: the settings, how long the build took, the estimates of sigma^2,
+R-hat, and how well the model fits its training data (`ToString()` is the one line above). Optional arguments name the classes of a classification
+model and set the probability of its confusion matrix.
+
 `Predict` gives the posterior mean. Two kinds of intervals come with it. A credible interval is for the expected response at a row, and says
 how well the model knows it. A prediction interval is for a new response, with its noise, so it is wider.
 
@@ -246,7 +250,7 @@ which shares are larger than they would be if the response had nothing to do wit
 the numbers here are smaller to keep the guide fast.
 
 ```csharp
-VariableSelection selection = Bart.SelectVariables(x, yTrain, options, numForAverage: 5, numPermutations: 40, numTrees: 20, alpha: 0.05);
+VariableSelection selection = Bart.SelectVariables(x, yTrain, options, numReplicates: 5, numPermutations: 40, numTrees: 20, alpha: 0.05);
 Console.WriteLine($"local:      {string.Join(", ", selection.Local)}");
 Console.WriteLine($"global SE:  {string.Join(", ", selection.GlobalSe)}");
 Console.WriteLine($"global max: {string.Join(", ", selection.GlobalMax)}");

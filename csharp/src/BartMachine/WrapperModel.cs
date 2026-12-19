@@ -63,7 +63,7 @@ public interface ISavedModel : IDisposable
 /// <para>Results are <see cref="NamedArrays"/>, with R's names. <see cref="Summary"/> is what R's print() and $estimates show, <see cref="FitResults"/> what only
 /// fitting gives (none after loading). The model is saved as version 3 of the model file, which R's bart_machine_load() reads; <see cref="Bart.Load"/> reads
 /// any file.</para>
-/// <para><see cref="Dispose"/> frees its memory, as for <see cref="BartModel"/>. A number of threads of 0 means one per processor; a coverage of null that
+/// <para><see cref="Dispose"/> frees its memory, as for <see cref="BartModel"/>. A number of threads of 0 means one per processor; a conf_level of null that
 /// of the model (<see cref="ConfLevel"/>).</para>
 /// </remarks>
 public sealed unsafe class WrapperModel : ISavedModel
@@ -411,11 +411,11 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <summary>Causal effects at new rows: "cate_draws" (rows x draws), "cate_mean", "cate_sd", "cate_lower", "cate_upper", "mu_0", "mu_1", "sd_0", "sd_1".</summary>
     /// <param name="covariates">New rows.</param>
     /// <param name="propensityScores">Their propensity scores if the model was given scores, else null.</param>
-    /// <param name="coverage">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
+    /// <param name="confLevel">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The results.</returns>
-    public NamedArrays CausalEffects(BartData covariates, IReadOnlyList<double>? propensityScores = null, double? coverage = null, int numThreads = 0,
+    public NamedArrays CausalEffects(BartData covariates, IReadOnlyList<double>? propensityScores = null, double? confLevel = null, int numThreads = 0,
         CancellationToken cancellationToken = default)
     {
         double[]? scores = propensityScores?.ToArray();
@@ -423,7 +423,7 @@ public sealed unsafe class WrapperModel : ISavedModel
         {
             fixed (double* s = scores)
             {
-                return Native.bart_wrapper_causal_effects(model, table, s, coverage ?? ConfLevel, Bart.Threads(numThreads), result);
+                return Native.bart_wrapper_causal_effects(model, table, s, confLevel ?? ConfLevel, Bart.Threads(numThreads), result);
             }
         });
     }
@@ -435,14 +435,14 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// </summary>
     /// <param name="covariates">New rows.</param>
     /// <param name="horizon">The end of the RMST; null for the last time of the grid.</param>
-    /// <param name="coverage">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
+    /// <param name="confLevel">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The results.</returns>
-    public NamedArrays EventCurves(BartData covariates, double? horizon = null, double? coverage = null, int numThreads = 0,
+    public NamedArrays EventCurves(BartData covariates, double? horizon = null, double? confLevel = null, int numThreads = 0,
         CancellationToken cancellationToken = default) =>
         Take(covariates, cancellationToken, (table, result) =>
-            Native.bart_wrapper_event_curves(model, table, horizon ?? double.NaN, coverage ?? ConfLevel, Bart.Threads(numThreads), result));
+            Native.bart_wrapper_event_curves(model, table, horizon ?? double.NaN, confLevel ?? ConfLevel, Bart.Threads(numThreads), result));
 
     /// <summary>
     /// Survival and competing risks: the ratio of the average hazards of an event over two sets of rows at every time of the grid, and of their sums (last):
@@ -451,18 +451,18 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <param name="rows1">The rows of the numerator.</param>
     /// <param name="rows0">The rows of the denominator.</param>
     /// <param name="eventType">The type of event, from 1.</param>
-    /// <param name="coverage">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
+    /// <param name="confLevel">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The results.</returns>
-    public NamedArrays HazardRatio(BartData rows1, BartData rows0, int eventType = 1, double? coverage = null, int numThreads = 0,
+    public NamedArrays HazardRatio(BartData rows1, BartData rows0, int eventType = 1, double? confLevel = null, int numThreads = 0,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(rows0);
         return Take(rows1, cancellationToken, (first, result) =>
         {
             int status = 0;
-            rows0.Use(second => status = Native.bart_wrapper_hazard_ratio(model, first, second, eventType, coverage ?? ConfLevel, Bart.Threads(numThreads), result));
+            rows0.Use(second => status = Native.bart_wrapper_hazard_ratio(model, first, second, eventType, confLevel ?? ConfLevel, Bart.Threads(numThreads), result));
             return status;
         });
     }
@@ -474,11 +474,11 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <param name="covariates">A row per subject.</param>
     /// <param name="eventTimes">The times of the events of every subject, as for fitting.</param>
     /// <param name="endTime">The end of the observation of every subject.</param>
-    /// <param name="coverage">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
+    /// <param name="confLevel">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The results.</returns>
-    public NamedArrays Recurrent(BartData covariates, IReadOnlyList<IReadOnlyList<double>> eventTimes, IReadOnlyList<double> endTime, double? coverage = null,
+    public NamedArrays Recurrent(BartData covariates, IReadOnlyList<IReadOnlyList<double>> eventTimes, IReadOnlyList<double> endTime, double? confLevel = null,
         int numThreads = 0, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(covariates);
@@ -493,7 +493,7 @@ public sealed unsafe class WrapperModel : ISavedModel
             fixed (int* first = offsets)
             fixed (double* times = flat, ends = end)
             {
-                return Native.bart_wrapper_recurrent(model, table, first, times, ends, coverage ?? ConfLevel, Bart.Threads(numThreads), result);
+                return Native.bart_wrapper_recurrent(model, table, first, times, ends, confLevel ?? ConfLevel, Bart.Threads(numThreads), result);
             }
         });
     }
@@ -503,18 +503,18 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// "positive_mean", and with <paramref name="keepDraws"/> "mean_draws" and "predictive_draws" (rows x draws).
     /// </summary>
     /// <param name="covariates">New rows.</param>
-    /// <param name="coverage">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
+    /// <param name="confLevel">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
     /// <param name="seed">The seed of the predictive draws; null for the model's (a fresh one if it has none).</param>
     /// <param name="keepDraws">Whether to return the draws.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The results.</returns>
-    public NamedArrays Hurdle(BartData covariates, double? coverage = null, int? seed = null, bool keepDraws = false, int numThreads = 0,
+    public NamedArrays Hurdle(BartData covariates, double? confLevel = null, int? seed = null, bool keepDraws = false, int numThreads = 0,
         CancellationToken cancellationToken = default) =>
         Take(covariates, cancellationToken, (table, result) =>
         {
             int given = seed ?? 0;
-            return Native.bart_wrapper_hurdle(model, table, coverage ?? ConfLevel, seed == null ? null : &given, keepDraws ? 1 : 0, Bart.Threads(numThreads),
+            return Native.bart_wrapper_hurdle(model, table, confLevel ?? ConfLevel, seed == null ? null : &given, keepDraws ? 1 : 0, Bart.Threads(numThreads),
                 result);
         });
 

@@ -39,3 +39,34 @@
 - [x] **The vignettes of every language have the section "Models built on the fits"** (causal effects, survival on `lung`, downloaded like
       `Pima.te`, competing risks, recurrent events, hurdle, prior weights / constraints / missing values), and every number they print equals
       R's (`bindings/vignette/r_outputs.txt`, from the fixed `run_examples.R`); counts per language in each `TESTED.md`.
+- [x] **R's `summary()` / `print()` of a model in every language, line for line** (`bart_summary()`, `BartModel::summary()`): the version
+      line, the settings that are on, n and p, the build, the sigma^2 estimates, the split R-hat line, the in-sample statistics with the
+      Shapiro-Wilk and zero-mean p-values, or the confusion matrix; a loaded model says, as R, what a model file does not keep. A fitted model
+      keeps its in-sample fit (R's `run_in_sample = TRUE`), which changes no draw: every reference file regenerates byte-identical. R's text
+      of the reference fits and loaded models is in `bindings/reference/*/summary_*.txt` (`make_summary_reference.R`); the C text equals it
+      in all five, the build time left out. With more than 5000 residuals, R and the engine test the same 5000 evenly spaced ones
+      (`changes/v2.3.0-normality-sample.md`).
+      Java, C#, PHP and Swift: `summary()` / `Summary()` (optional class labels, `prob_rule`), the training row count, and a one-line
+      `__toString()` for PHP's model, which had none; reference tests compare the whole text with R's files (Java 80, C# 79, PHP 80,
+      Swift 47 tests pass), and the vignettes print R's four summary blocks through the package, equal to R's text. Their vignette builds
+      also rebuild the C# DocFX site and the Swift DocC archive (not on CI).
+      Python, Ruby, JavaScript (Node and WebAssembly), MATLAB/Octave and Stata: `summary()` (Python `print(model)`, Ruby `puts model`,
+      MATLAB `disp(model)`; Stata prints it at the end of `bartmachine`, its replay and `bartmachine_use`), with the binary model's own
+      class labels by default; the reference tests equal R's files and the vignettes' four summary blocks equal R's text (Python 299, Ruby
+      68, Node 68 and wasm 67, Octave and MATLAB R2026b 59 each, Stata 167 tests pass). Their vignette builds also rebuild Sphinx, YARD,
+      typedoc and the Octave-published vignette page (not on CI).
+      Rust (`summary`, `summary_with`), Go (`Summary`, `SummaryWith`, and a one-line `String()`, which it lacked), Julia (`summary_text`;
+      the REPL shows the summary through `show(io, MIME"text/plain", model)`) and Erlang (`summary/1,2`, `print/1`), with `num_rows`; the
+      reference tests equal R's files and the vignettes' summary blocks equal R's text (Rust 39 + 28 doc tests, Go 28 + 14 examples, Julia
+      856 checks, Erlang 33 of 34: `dying_caller_test` failed by time only while the slots were busy, and passes alone). Erlang's vignette
+      tool also rebuilds its ex_doc pages (not on CI).
+- [x] **The bindings' API reviewed and fixed before 2.3.0 freezes it until 3.0** (the user's decisions, 2026-12-19): the C and C++
+      interfaces and all 13 packages use R's 2.1.0 argument names, each in its language's casing: `conf_level` (was `coverage`, also the
+      field of `bart_wrapper_options`; the engine keeps `coverage`), `num_draws_per_row`, `num_replicates` (variable importance,
+      interactions, variable selection; `bart_replicates` keeps `num_models`, which counts models), `holdout_share`; `tree_counts` for
+      the tree counts of `rmse_by_num_trees` in every package; `prob_rule` for the classification cut-off everywhere (Stata `probrule()`,
+      `treecounts()`; it keeps its `level(#)` and `holdout(#)`). Also: Go's `TestColumns` is `PermuteColumns`, Erlang's wrapper results
+      are `wrapper_summary/1`, `reduce` is internal in Ruby and JavaScript as in Python, and `replicates()` needs no options in C# and PHP
+      (9 more models by default, R's 10 with the model). Nothing was published, so the old names are gone without aliases. Every suite,
+      reference test and vignette check passes (Erlang's `dying_caller_test` fails by time only in full runs); the reference files
+      regenerate byte-identical.

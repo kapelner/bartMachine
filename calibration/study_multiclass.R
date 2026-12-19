@@ -192,10 +192,10 @@ multiclass_dgps <- list(
 # settings / datasets: a subset, for a CI shard per setting (sim-multiclass-<setting>) or dataset (bench-multiclass-<dataset>);
 # their rows are recorded under the base component. One shard for all of them outlasts the 6-hour job limit: one replicate of
 # every setting took 64 min locally (6 threads), 59 of them BART::mbart2 (single-threaded, 544-1089 s a fit) and mbart.
-run_sim_multiclass <- function(settings = names(multiclass_dgps)) {
+run_sim_multiclass <- function(settings = names(multiclass_dgps), part = 1L, parts = 1L) {
   stopifnot(all(settings %in% names(multiclass_dgps)))
   for (setting in settings) {
-    for (r in seq_len(reps)) {
+    for (r in in_part(seq_len(reps), part, parts)) {
       seed <- 970000L + 1000L * match(setting, names(multiclass_dgps)) + r
       set.seed(seed)
       n <- MULTICLASS_N
@@ -229,7 +229,7 @@ read_multiclass <- function(name) {
   list(X = d[, setdiff(names(d), response)], y = factor(d[[response]]))
 }
 
-bench_multiclass_task <- function(name, full_probit = TRUE) {
+bench_multiclass_task <- function(name, full_probit = TRUE, part = 1L, parts = 1L) {
   guarded(name, {
     d <- read_multiclass(name)
     set.seed(980000L + sum(utf8ToInt(name)))
@@ -240,7 +240,7 @@ bench_multiclass_task <- function(name, full_probit = TRUE) {
     }
     d$y <- droplevels(d$y)
     folds <- sample(rep(seq_len(FOLDS), length.out = nrow(d$X)))
-    for (f in seq_len(FOLDS)) {
+    for (f in in_part(seq_len(FOLDS), part, parts)) {  # the folds are drawn first, so every part sees the same folds
       train <- folds != f
       y_train <- d$y[train]
       if (any(table(y_train) == 0)) next  # a class only in the test fold: no method can learn it
@@ -254,23 +254,41 @@ bench_multiclass_task <- function(name, full_probit = TRUE) {
 MULTICLASS_DATASETS <- c("r_iris", "r_waveform", "vehicle", "r_glass", "r_wine_red", "r_digit_rec")
 # the other BART packages on the first folds only: mbart2 at 6 classes took 1089 s a fit on 500 rows; these hold up to 2000
 MULTICLASS_OTHER_FOLDS <- 2L
-run_bench_multiclass <- function(datasets = MULTICLASS_DATASETS) {
+run_bench_multiclass <- function(datasets = MULTICLASS_DATASETS, part = 1L, parts = 1L) {
   stopifnot(all(datasets %in% MULTICLASS_DATASETS))
-  for (name in datasets) bench_multiclass_task(name)
+  for (name in datasets) bench_multiclass_task(name, part = part, parts = parts)
 }
 
-# component names with a suffix (the CI shards): sim-multiclass-<setting>, bench-multiclass-<dataset>. The rows are recorded
-# under the base component (record() reads the global `component`). Returns FALSE for any other name.
+# Part k of n: every n-th replicate or fold, starting at the k-th. Each replicate and fold has its own seed, so the parts together
+# give the same rows as one shard; taking every n-th spreads the first replicates, where the other packages run, over the parts.
+in_part <- function(ids, part, parts) {
+  stopifnot(parts >= 1L, part >= 1L, part <= parts)
+  ids[(ids - 1L) %% parts == part - 1L]
+}
+
+# component names with a suffix (the CI shards): sim-multiclass-<setting>[-<k>of<n>], bench-multiclass-<dataset>[-<k>of<n>],
+# bench-multiclass-letters-<k>of<n>; -<k>of<n> runs part k of n (in_part()). The rows are recorded under the base component
+# (record() reads the global `component`). Returns FALSE for any other name.
 run_multiclass_shard <- function(name) {
+  part <- 1L; parts <- 1L
+  split <- regmatches(name, regexec("^(.+)-([0-9]+)of([0-9]+)$", name))[[1]]
+  if (length(split)) { name <- split[2]; part <- as.integer(split[3]); parts <- as.integer(split[4]) }
+  if (name == "bench-multiclass-letters") {
+    component <<- name
+    run_bench_multiclass_letters(part, parts)
+    return(TRUE)
+  }
   for (base in c("sim-multiclass", "bench-multiclass")) {
     prefix <- paste0(base, "-")
-    if (!startsWith(name, prefix) || name == "bench-multiclass-letters") next
+    if (!startsWith(name, prefix)) next
     component <<- base
-    part <- substring(name, nchar(prefix) + 1)
-    if (base == "sim-multiclass") run_sim_multiclass(part) else run_bench_multiclass(part)
+    which <- substring(name, nchar(prefix) + 1)
+    if (base == "sim-multiclass") run_sim_multiclass(which, part, parts) else run_bench_multiclass(which, part, parts)
     return(TRUE)
   }
   FALSE
 }
 
-run_bench_multiclass_letters <- function() bench_multiclass_task("c_letterrecognition", full_probit = FALSE)
+run_bench_multiclass_letters <- function(part = 1L, parts = 1L) {
+  bench_multiclass_task("c_letterrecognition", full_probit = FALSE, part = part, parts = parts)
+}

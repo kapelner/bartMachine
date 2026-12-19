@@ -115,7 +115,7 @@ public struct PermutationTest: Sendable {
     public let pValue: Double
 }
 
-/// The result of ``Bart/selectVariables(_:_:options:numForAverage:numPermutations:numTrees:alpha:run:)``: the features chosen by the three rules
+/// The result of ``Bart/selectVariables(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)``: the features chosen by the three rules
 /// of Bleich et al. (2014). A feature is chosen by a rule if its inclusion exceeds the rule's cutoff; the cutoffs are infinite if nothing can be
 /// chosen.
 public struct VariableSelection: Sendable {
@@ -137,7 +137,7 @@ public struct VariableSelection: Sendable {
     public let globalMaxCutoff: Double
 }
 
-/// The result of ``Bart/variableImportance(_:_:options:numModels:countTrees:run:)``: how much models of the same data use each feature.
+/// The result of ``Bart/variableImportance(_:_:options:numReplicates:countTrees:run:)``: how much models of the same data use each feature.
 public struct VariableImportance: Sendable {
     /// The features, in the order of the model.
     public let featureNames: [String]
@@ -164,7 +164,7 @@ public struct VariableImportance: Sendable {
     }
 }
 
-/// The result of ``Bart/interactions(_:_:options:numModels:run:)``: how often two features interact, that is, how often a tree splits on one
+/// The result of ``Bart/interactions(_:_:options:numReplicates:run:)``: how often two features interact, that is, how often a tree splits on one
 /// below a split on the other.
 public struct Interactions: Sendable {
     /// The features, in the order of the model.
@@ -174,14 +174,14 @@ public struct Interactions: Sendable {
     /// Its standard deviation over the models, in the same places.
     public let sd: Matrix
     /// The number of models.
-    public let numModels: Int
+    public let numReplicates: Int
 
     /// Counts of models, for example to combine results before they are plotted.
-    public init(featureNames: [String], mean: Matrix, sd: Matrix, numModels: Int) {
+    public init(featureNames: [String], mean: Matrix, sd: Matrix, numReplicates: Int) {
         self.featureNames = featureNames
         self.mean = mean
         self.sd = sd
-        self.numModels = numModels
+        self.numReplicates = numReplicates
     }
 }
 
@@ -198,9 +198,9 @@ public enum Bart {
     ///   - data: the predictors of the model
     ///   - response: its response
     ///   - options: its settings
-    ///   - numModels: how many more models
+    ///   - numModels: how many more models: 9 by default, which with the model itself are R's default of 10
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func replicates(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numModels: Int,
+    public static func replicates(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numModels: Int = 9,
                                   run: RunOptions = RunOptions()) throws -> [BartModel] {
         guard numModels >= 1, let count = Int32(exactly: numModels) else { throw BartError.invalidArgument("numModels must be at least 1") }
         if let classes = response.allClasses {
@@ -409,12 +409,12 @@ public enum Bart {
     ///   - data: the predictors
     ///   - response: what to predict
     ///   - options: the settings of the models, except for the number of trees
-    ///   - numForAverage: the number of models whose shares of splits are averaged
+    ///   - numReplicates: the number of models whose shares of splits are averaged
     ///   - numPermutations: the number of models of a permuted response; nothing can be chosen if 1 / (numPermutations + 1) is larger than alpha
     ///   - numTrees: the number of trees of every model: few, so that the features compete
     ///   - alpha: the level of the rules
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func selectVariables(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numForAverage: Int,
+    public static func selectVariables(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numReplicates: Int,
                                        numPermutations: Int, numTrees: Int, alpha: Double = 0.05, run: RunOptions = RunOptions()) throws -> VariableSelection {
         let features = try featureNames(data, options: options, classification: response.classLabels != nil)
         let p = features.count
@@ -422,7 +422,7 @@ public enum Bart {
         var chosen = [Int32](repeating: 0, count: 3 * p)
         var globalMax = 0.0
         try build(data, response, options, run) { table, y, o, progress, user in
-            try check(bart_select_variables_with_cutoffs(table, y, o, int32(numForAverage), int32(numPermutations), int32(numTrees), alpha,
+            try check(bart_select_variables_with_cutoffs(table, y, o, int32(numReplicates), int32(numPermutations), int32(numTrees), alpha,
                                                          try run.threadCount(), progress, user, &inclusion, &chosen, &local, &globalMax, &globalSe))
         }
         let rule = { (r: Int) in features.indices.filter { chosen[r * p + $0] != 0 }.map { features[$0] } }
@@ -454,17 +454,17 @@ public enum Bart {
     ///   - data: the predictors
     ///   - response: what to predict
     ///   - options: the settings of the models
-    ///   - numModels: the number of models
+    ///   - numReplicates: the number of models
     ///   - countTrees: whether to count the trees that use a feature instead of the splits on it
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func variableImportance(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numModels: Int,
+    public static func variableImportance(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numReplicates: Int,
                                           countTrees: Bool = false, run: RunOptions = RunOptions()) throws -> VariableImportance {
         let features = try featureNames(data, options: options, classification: response.classLabels != nil)
-        var out = [Double](repeating: 0, count: max(1, numModels) * features.count)
+        var out = [Double](repeating: 0, count: max(1, numReplicates) * features.count)
         try build(data, response, options, run) { table, y, o, progress, user in
-            try check(bart_replicate_inclusion(table, y, o, int32(numModels), countTrees ? 1 : 0, try run.threadCount(), progress, user, &out))
+            try check(bart_replicate_inclusion(table, y, o, int32(numReplicates), countTrees ? 1 : 0, try run.threadCount(), progress, user, &out))
         }
-        return VariableImportance(featureNames: features, inclusion: Matrix(rowCount: numModels, columnCount: features.count, values: out))
+        return VariableImportance(featureNames: features, inclusion: Matrix(rowCount: numReplicates, columnCount: features.count, values: out))
     }
 
     /// How often pairs of features interact in models of the same data (R's `interaction_investigator()`).
@@ -472,18 +472,18 @@ public enum Bart {
     ///   - data: the predictors
     ///   - response: what to predict
     ///   - options: the settings of the models
-    ///   - numModels: the number of models
+    ///   - numReplicates: the number of models
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func interactions(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numModels: Int,
+    public static func interactions(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numReplicates: Int,
                                     run: RunOptions = RunOptions()) throws -> Interactions {
         let features = try featureNames(data, options: options, classification: response.classLabels != nil)
         let p = features.count
         var mean = [Double](repeating: 0, count: p * p), sd = mean
         try build(data, response, options, run) { table, y, o, progress, user in
-            try check(bart_replicate_interactions(table, y, o, int32(numModels), try run.threadCount(), progress, user, &mean, &sd))
+            try check(bart_replicate_interactions(table, y, o, int32(numReplicates), try run.threadCount(), progress, user, &mean, &sd))
         }
         return Interactions(featureNames: features, mean: Matrix(rowCount: p, columnCount: p, values: mean),
-                            sd: Matrix(rowCount: p, columnCount: p, values: sd), numModels: numModels)
+                            sd: Matrix(rowCount: p, columnCount: p, values: sd), numReplicates: numReplicates)
     }
 
     /// The error of models with different numbers of trees (R's `rmse_by_num_trees()`). Regression only.
@@ -491,21 +491,21 @@ public enum Bart {
     ///   - data: the predictors
     ///   - response: what to predict
     ///   - options: the settings of the models, except for the number of trees
-    ///   - numTrees: the numbers of trees to compare
+    ///   - treeCounts: the numbers of trees to compare
     ///   - numReplicates: the number of models of every size
     ///   - inSample: whether the error is that on the training data; otherwise on rows held out at random
-    ///   - heldOut: the share of the rows that is held out
+    ///   - holdoutShare: the share of the rows that is held out
     ///   - run: the number of threads, the progress function and the flag that stops the call
     /// - Returns: the root mean squared error of every replicate (rows) for every number of trees (columns)
-    public static func rmseByNumTrees(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numTrees: [Int], numReplicates: Int,
-                                      inSample: Bool = false, heldOut: Double = 0.2, run: RunOptions = RunOptions()) throws -> Matrix {
-        let sizes = numTrees.map(int32) + [0]
-        var out = [Double](repeating: 0, count: max(1, numReplicates) * max(1, numTrees.count))
+    public static func rmseByNumTrees(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), treeCounts: [Int], numReplicates: Int,
+                                      inSample: Bool = false, holdoutShare: Double = 0.2, run: RunOptions = RunOptions()) throws -> Matrix {
+        let counts = treeCounts.map(int32) + [0]
+        var out = [Double](repeating: 0, count: max(1, numReplicates) * max(1, treeCounts.count))
         try build(data, response, options, run) { table, y, o, progress, user in
-            try check(bart_rmse_by_num_trees(table, y, o, sizes, Int32(numTrees.count), int32(numReplicates), inSample ? 1 : 0, heldOut,
+            try check(bart_rmse_by_num_trees(table, y, o, counts, Int32(treeCounts.count), int32(numReplicates), inSample ? 1 : 0, holdoutShare,
                                              try run.threadCount(), progress, user, &out))
         }
-        return Matrix(rowCount: numReplicates, columnCount: numTrees.count, values: Array(out.prefix(numReplicates * numTrees.count)))
+        return Matrix(rowCount: numReplicates, columnCount: treeCounts.count, values: Array(out.prefix(numReplicates * treeCounts.count)))
     }
 
     /// The Shapiro-Wilk test of normality of 3 to 5000 numbers, as R's `shapiro.test()`, for example of residuals.

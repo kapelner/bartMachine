@@ -169,7 +169,7 @@ class BartModelTest {
             assertEquals(wide.lower()[i], simulated.lower()[i], 0.5);
             assertEquals(wide.upper()[i], simulated.upper()[i], 0.5);
         }
-        assertMessage("coverage", assertThrows(IllegalArgumentException.class, () -> model.credibleIntervals(regression.data, 2)));
+        assertMessage("conf_level", assertThrows(IllegalArgumentException.class, () -> model.credibleIntervals(regression.data, 2)));
         assertThrows(IllegalArgumentException.class, () -> classifier.predictionIntervals(classification.data, 0.95));
     }
 

@@ -7,10 +7,14 @@
 #include "bart_options.h"
 #include "bart_preprocess.h"
 #include "bart_rng.h"
+#include "bart_summaries.h"
 #include "bart_wrappers.h"
 
 #include <algorithm>
+#include <chrono>
+#include <climits>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 
 namespace bart {
@@ -102,7 +106,7 @@ std::vector<TrainingColumn> training_columns(const WrapperTable& t) {
 void wrapper_options(const WrapperFitOptions& o, const WrapperTable& t, int A, WrapperOptions& out) {
   wrapper_require(!o.classification, "the wrappers choose the kind of each of their models: classification must be false");
   wrapper_require(o.factor_orders == 0, "the wrappers do not take factor_orders");
-  wrapper_require(o.coverage > 0 && o.coverage < 1, "coverage must be between 0 and 1");
+  wrapper_require(o.conf_level > 0 && o.conf_level < 1, "conf_level must be between 0 and 1");
   static_cast<Options&>(out) = o;
   out.use_missing_data = o.use_missing_data;
   out.missing_indicators = o.use_missing_data && o.missing_indicators;
@@ -212,6 +216,205 @@ std::vector<std::string> with(std::vector<std::string> features, std::initialize
   return features;
 }
 
+
+// ---- R's formatting of numbers, for the printed summaries (R's src/main/format.c, with scipen 0) ----
+
+// R's scientific(): the sign, the power of 10 and the significant digits (at most digits) of x, and whether rounding to them widens it
+void text_scientific(double x, int digits, bool* neg, int* kpower, int* nsig, bool* rounding_widens) {
+  static const long double powers[] = {1e0L, 1e1L, 1e2L, 1e3L, 1e4L, 1e5L, 1e6L, 1e7L, 1e8L, 1e9L, 1e10L, 1e11L, 1e12L, 1e13L, 1e14L, 1e15L,
+                                       1e16L, 1e17L, 1e18L, 1e19L, 1e20L, 1e21L, 1e22L};
+  if (x == 0) {
+    *neg = false;
+    *kpower = 0;
+    *nsig = 1;
+    *rounding_widens = false;
+    return;
+  }
+  *neg = x < 0;
+  const double alpha = std::fabs(x);
+  int kp = static_cast<int>(std::floor(std::log10(alpha))) - digits + 1;
+  long double r_prec = alpha;
+  if (std::abs(kp) < 10) {
+    if (kp > 0) {
+      r_prec /= powers[kp];
+    } else if (kp < 0) {
+      r_prec *= powers[-kp];
+    }
+  } else if (kp <= -308 /* R_dec_min_exponent */) {
+    r_prec = (r_prec * 1e303L) / std::pow(10.0L, kp + 303);
+  } else {
+    r_prec /= std::pow(10.0L, kp);
+  }
+  if (r_prec < powers[digits - 1]) {
+    r_prec *= 10.0L;
+    kp--;
+  }
+  long double a = std::nearbyint(r_prec);
+  *nsig = digits;
+  for (int j = 1; j <= digits; j++) {
+    a /= 10.0L;
+    if (a == std::floor(a)) {
+      (*nsig)--;
+    } else {
+      break;
+    }
+  }
+  if (*nsig == 0 && digits > 0) {
+    *nsig = 1;
+    kp += 1;
+  }
+  *kpower = kp + digits - 1;
+  // does rounding to digits make the number need a digit more on the left (9.9999 -> 10.000)?
+  int rgt = digits - *kpower;
+  rgt = rgt < 0 ? 0 : rgt > 22 ? 22 : rgt;
+  const long double fuzz = 0.5L / powers[rgt];
+  *rounding_widens = *kpower > 0 && *kpower <= 22 && alpha < powers[*kpower] - fuzz;
+}
+
+// R's format(x, digits = digits) of a vector: a common width, fixed or scientific notation, as print() and format() write numbers (cat()
+// formats each number alone, with digits 7; as.character() and paste() with 15)
+std::vector<std::string> text_format(const std::vector<double>& x, int digits) {
+  bool any_neg = false, any_nan = false, pos_inf = false, neg_inf = false;
+  int rgt = INT_MIN, mxsl = INT_MIN, mxns = INT_MIN, mxl = INT_MIN, mnl = INT_MAX;
+  for (double v : x) {
+    if (std::isnan(v)) {
+      any_nan = true;
+    } else if (std::isinf(v)) {
+      (v > 0 ? pos_inf : neg_inf) = true;
+    } else {
+      bool neg, widens;
+      int kpower, nsig;
+      text_scientific(v, digits, &neg, &kpower, &nsig, &widens);
+      int left = kpower + 1;
+      if (widens) {
+        left--;
+      }
+      const int sleft = (neg ? 1 : 0) + (left <= 0 ? 1 : left);
+      const int right = nsig - left;
+      any_neg = any_neg || neg;
+      rgt = std::max(rgt, right);
+      mxl = std::max(mxl, left);
+      mnl = std::min(mnl, left);
+      mxsl = std::max(mxsl, sleft);
+      mxns = std::max(mxns, nsig);
+    }
+  }
+  if (mxl < 0) {
+    mxsl = 1 + (any_neg ? 1 : 0);
+  }
+  if (rgt < 0) {
+    rgt = 0;
+  }
+  const int fixed_width = mxsl + rgt + (rgt != 0);
+  int e = (mxl > 100 || mnl <= -99) ? 2 : 1, d = 0, w = 0;
+  if (mxns != INT_MIN) {
+    d = mxns - 1;
+    w = (any_neg ? 1 : 0) + (d > 0) + d + 4 + e;
+    if (fixed_width <= w) {
+      e = 0;
+      d = rgt;
+      w = fixed_width;
+    }
+  } else {
+    e = 0;
+  }
+  if (any_nan) {
+    w = std::max(w, 3);
+  }
+  if (pos_inf) {
+    w = std::max(w, 3);
+  }
+  if (neg_inf) {
+    w = std::max(w, 4);
+  }
+  std::vector<std::string> out;
+  for (double v : x) {
+    char buffer[512];
+    if (std::isnan(v)) {
+      std::snprintf(buffer, sizeof buffer, "%*s", w, "NaN");
+    } else if (std::isinf(v)) {
+      std::snprintf(buffer, sizeof buffer, "%*s", w, v > 0 ? "Inf" : "-Inf");
+    } else if (e != 0) {
+      std::snprintf(buffer, sizeof buffer, d > 0 ? "%#*.*e" : "%*.*e", w, d, v);
+    } else {
+      std::snprintf(buffer, sizeof buffer, "%*.*f", w, d, v == 0 ? 0.0 : v);
+    }
+    out.emplace_back(buffer);
+  }
+  return out;
+}
+
+// one number as R's cat() (digits 7) or as.character() / paste() (digits 15) writes it
+std::string text_number(double x, int digits = 7) { return text_format({x}, digits)[0]; }
+
+// R's round(x, digits), as summary() takes it
+double text_round(double x, int digits) {
+  if (!std::isfinite(x)) {
+    return x;
+  }
+  const double scale = std::pow(10.0, digits);
+  return std::nearbyint(x * scale) / scale;
+}
+
+// R's signif(x, digits) (fprec in src/nmath/fprec.c)
+double text_signif(double x, int digits) {
+  if (!std::isfinite(x) || x == 0) {
+    return x;
+  }
+  const double sign = x < 0 ? -1.0 : 1.0;
+  x = std::fabs(x);
+  const double l10 = std::log10(x);
+  int e10 = static_cast<int>(digits - 1 - std::floor(l10));
+  if (std::fabs(l10) < 308 - 2) {
+    double p10 = 1.0;
+    if (e10 > 308) {
+      p10 = std::pow(10.0, e10 - 308);
+      e10 = 308;
+    }
+    if (e10 > 0) {
+      const double pow10 = std::pow(10.0, e10);
+      return sign * (std::nearbyint(x * pow10 * p10) / pow10) / p10;
+    }
+    const double pow10 = std::pow(10.0, -e10);
+    return sign * (std::nearbyint(x / pow10) * pow10);
+  }
+  return sign * x;
+}
+
+std::string text_pad_left(const std::string& s, std::size_t width) { return std::string(width > s.size() ? width - s.size() : 0, ' ') + s; }
+std::string text_pad_right(const std::string& s, std::size_t width) { return s + std::string(width > s.size() ? width - s.size() : 0, ' '); }
+
+// print() of a table (R's print.data.frame or print.default of a matrix): columns of cells, right-aligned under their names; the row
+// names left-aligned in front (none: R's row.names = FALSE, which leaves an empty column of names)
+std::string text_table(const std::vector<std::string>& row_names, const std::vector<std::string>& names,
+                       const std::vector<std::vector<std::string>>& columns) {
+  std::size_t row_width = 0;
+  for (const std::string& r : row_names) {
+    row_width = std::max(row_width, r.size());
+  }
+  std::vector<std::size_t> widths;
+  for (std::size_t j = 0; j < columns.size(); j++) {
+    std::size_t w = names[j].size();
+    for (const std::string& c : columns[j]) {
+      w = std::max(w, c.size());
+    }
+    widths.push_back(w);
+  }
+  const std::size_t rows = columns.empty() ? 0 : columns[0].size();
+  std::string out(row_width, ' ');
+  for (std::size_t j = 0; j < columns.size(); j++) {
+    out += " " + text_pad_left(names[j], widths[j]);
+  }
+  out += "\n";
+  for (std::size_t i = 0; i < rows; i++) {
+    out += text_pad_right(row_names.empty() ? std::string() : row_names[i], row_width);
+    for (std::size_t j = 0; j < columns.size(); j++) {
+      out += " " + text_pad_left(columns[j][i], widths[j]);
+    }
+    out += "\n";
+  }
+  return out;
+}
 }  // namespace
 
 struct WrapperModel::Data {
@@ -270,7 +473,7 @@ WrapperModel WrapperModel::fit_causal(const Table& covariates, const double* tre
   o.overlap_rule = options.overlap_chisq ? OverlapRule::chisq : OverlapRule::sd;
   o.overlap_cut = options.overlap_cut;
   o.exclude_flagged = options.exclude_flagged;
-  o.coverage = options.coverage;
+  o.coverage = options.conf_level;  // the engine calls it coverage
   CausalFit f = bart::fit_causal(t.columns, t.n, treatment, y, o, num_threads, progress_of(progress, mode == 1 ? 2 : 1, o));
 
   const auto shared = std::make_shared<Data>();
@@ -317,7 +520,7 @@ WrapperModel WrapperModel::fit_events(const Table& covariates, const double* tim
   EventOptions o;
   wrapper_options(options, t, 1, o);
   o.num_time_points = options.num_time_points;
-  o.coverage = options.coverage;
+  o.coverage = options.conf_level;  // the engine calls it coverage
   const std::vector<int> events(event, event + t.n);
   int C = 0;
   for (int e : events) {
@@ -364,7 +567,7 @@ WrapperModel WrapperModel::fit_recurrent(const Table& covariates, const EventHis
   EventOptions o;
   wrapper_options(options, t, 3, o);
   o.num_time_points = options.num_time_points;
-  o.coverage = options.coverage;
+  o.coverage = options.conf_level;  // the engine calls it coverage
   const std::vector<int> offsets(histories.offsets, histories.offsets + t.n + 1);
   Histories h;
   h.offsets = offsets.data();
@@ -398,7 +601,7 @@ WrapperModel WrapperModel::fit_hurdle(const Table& covariates, const double* y, 
   HurdleOptions o;
   wrapper_options(options, t, 0, o);
   o.log_transform = options.log_transform;
-  o.coverage = options.coverage;
+  o.coverage = options.conf_level;  // the engine calls it coverage
   HurdleFit f = bart::fit_hurdle(t.columns, t.n, y, o, num_threads, progress_of(progress, 2, o));
 
   const auto shared = std::make_shared<Data>();
@@ -485,10 +688,71 @@ Results WrapperModel::summary() const {
   return out;
 }
 
-Results WrapperModel::causal_effects(const Table& covariates, const double* propensity_scores, double coverage, int num_threads) const {
+std::string WrapperModel::summary_text() const {
+  const Data& d = *data_;
+  const auto number = [&](const char* name) { return d.numbers(name).at(0); };
+  const auto integer = [](double v) { return std::to_string(static_cast<long long>(v)); };
+  const StoredForest& first = d.stored.forests.front().second;
+  std::string out;
+  if (d.kind() == KIND_CAUSAL) {
+    const bool binary = number("binary") == 1;
+    const int mode = static_cast<int>(number("propensity_mode"));
+    out += std::string("bartMachine causal effects of a binary treatment (") + (binary ? "binary" : "continuous") + " response" +
+           (binary ? ", effects on P(y = " + d.event_level + ")" : "") + ")\n";
+    out += "n = " + integer(number("num_units")) + " (" + integer(number("num_treated")) + " treated), propensity score as covariate: " +
+           (mode == 0 ? "no" : mode == 2 ? "given" : "estimated") + "\n";
+    out += std::string("overlap rule \"") + (number("overlap_rule") == 1 ? "chisq" : "sd") + "\" flags " + integer(number("num_flagged")) +
+           " units" + (number("exclude_flagged") == 1 ? " (left out of the averages)" : "") + "\n\n";
+    // print(estimates, digits = 4, row.names = FALSE)
+    const std::vector<double>& e = d.numbers("estimates");  // 3 x 4: mean, sd, lower, upper
+    const std::vector<double>& averaged = d.numbers("num_averaged");
+    const std::string level = text_number(text_round(100 * number("conf_level"), 1), 15);
+    std::vector<std::vector<std::string>> columns = {{"ATE", "ATT", "ATC"}};
+    for (int j = 0; j < 4; j++) {
+      columns.push_back(text_format({e.at(3 * j), e.at(3 * j + 1), e.at(3 * j + 2)}, 4));
+    }
+    columns.push_back({integer(averaged.at(0)), integer(averaged.at(1)), integer(averaged.at(2))});
+    out += text_table({"", "", ""}, {"estimand", "estimate", "sd", "lower_" + level, "upper_" + level, "n"}, columns);
+  } else if (d.kind() == KIND_SURVIVAL || d.kind() == KIND_COMPETING_RISKS || d.kind() == KIND_RECURRENT) {
+    // a fitted model's counts are R's integers, a loaded one's numbers of the file (doubles, which R may write as 1e+05)
+    const bool loaded = d.fit_results.empty();
+    const auto count = [&](double v, int digits) { return loaded ? text_number(v, digits) : integer(v); };
+    const std::vector<double>& times = d.numbers("times");
+    const std::string what = d.kind() == KIND_SURVIVAL ? "discrete-time survival" : d.kind() == KIND_COMPETING_RISKS ? "competing risks" : "recurrent events";
+    out += "bartMachine " + what + " model: n = " + count(number("num_subjects"), 7) + " subjects, " + count(number("num_records"), 7) +
+           " person-time records, " + std::to_string(times.size()) + " grid times from " +
+           text_number(*std::min_element(times.begin(), times.end())) + " to " + text_number(*std::max_element(times.begin(), times.end())) + "\n";
+    if (d.kind() == KIND_RECURRENT) {
+      out += count(number("num_events"), 7) + " events\n";
+    } else {
+      std::string events;
+      for (double v : d.numbers("event_counts")) {
+        events += (events.empty() ? "" : ", ") + count(v, 15);
+      }
+      out += count(number("num_censored"), 15) + " censored; events: " + events + " \n";
+    }
+    out += "models: " + std::to_string(d.stored.forests.size()) + " probit BART fits with " + std::to_string(first.num_trees) + " trees and " +
+           std::to_string(first.num_samples) + " posterior samples\n";
+  } else if (d.kind() == KIND_HURDLE) {
+    const double rows = number("num_rows"), zeros = number("num_zeros");
+    out += "bartMachine two-part (hurdle) model: n = " + integer(rows) + ", " + integer(zeros) + " zeros (" + text_number(text_round(100 * zeros / rows, 1)) +
+           "%), positive part " + (number("log_transform") == 1 ? "on the log scale" : "on the original scale") + "\n";
+    // R's mean() adds in long double; printed to 4 digits, the plain sum gives the same text
+    const std::vector<double>& sigsqs = d.stored.forest("positive").kept_sigsqs;
+    const double mean = reduce_matrix(sigsqs.data(), static_cast<int>(sigsqs.size()), 1, false, true, false)[0];
+    out += "zero part: probit BART on all rows; positive part: BART regression on " + integer(rows - zeros) + " rows, posterior mean of sigma^2 " +
+           text_number(text_signif(mean, 4)) + "\n";
+    out += "each with " + std::to_string(first.num_trees) + " trees and " + std::to_string(first.num_samples) + " posterior samples\n";
+  } else {
+    wrapper_require(false, "the model has a kind without a summary");
+  }
+  return out;
+}
+
+Results WrapperModel::causal_effects(const Table& covariates, const double* propensity_scores, double conf_level, int num_threads) const {
   const Data& d = *data_;
   d.check_kind({KIND_CAUSAL}, "causal_effects");
-  wrapper_require(coverage > 0 && coverage < 1, "coverage must be between 0 and 1");
+  wrapper_require(conf_level > 0 && conf_level < 1, "conf_level must be between 0 and 1");
   const auto t = d.table(covariates);
   const int mode = static_cast<int>(count_of(d.stored.numbers, "propensity_mode"));
   wrapper_require((mode == 2) == (propensity_scores != nullptr),
@@ -505,19 +769,19 @@ Results WrapperModel::causal_effects(const Table& covariates, const double* prop
     }
   }
   const CausalEffects e = bart::causal_effects(outcome, mode == 1 ? &scores_model : nullptr, propensity_scores, d.features, t->columns, t->n,
-                                               coverage, num_threads);
+                                               conf_level, num_threads);
   Results r;
   add_effects(r, e, t->n);
   return r;
 }
 
-Results WrapperModel::event_curves(const Table& covariates, double horizon, double coverage, int num_threads) const {
+Results WrapperModel::event_curves(const Table& covariates, double horizon, double conf_level, int num_threads) const {
   const Data& d = *data_;
   d.check_kind({KIND_SURVIVAL, KIND_COMPETING_RISKS}, "event_curves");
-  wrapper_require(coverage > 0 && coverage < 1, "coverage must be between 0 and 1");
+  wrapper_require(conf_level > 0 && conf_level < 1, "conf_level must be between 0 and 1");
   const auto t = d.table(covariates);
   const std::vector<double>& times = d.numbers("times");
-  const EventCurves c = event_curves_at(d.event_models(), d.features, times, t->columns, t->n, horizon, coverage, num_threads);
+  const EventCurves c = event_curves_at(d.event_models(), d.features, times, t->columns, t->n, horizon, conf_level, num_threads);
   const int K = static_cast<int>(times.size());
   Results r;
   r.push_back(vec("times", times));
@@ -539,10 +803,10 @@ Results WrapperModel::event_curves(const Table& covariates, double horizon, doub
   r.push_back(mat("average_hazard", c.average_hazard, K));
   // the summaries R's predict() gives
   const int G = t->n > 0 ? static_cast<int>(c.rmst.size()) / t->n : 0;
-  add_summary(r, "rmst", summarize_rows(c.rmst, t->n, G, coverage));
-  add_summary(r, "average_rmst", summarize_rows(c.average_rmst, 1, G, coverage));  // the engine averages in subject order
+  add_summary(r, "rmst", summarize_rows(c.rmst, t->n, G, conf_level));
+  add_summary(r, "average_rmst", summarize_rows(c.average_rmst, 1, G, conf_level));  // the engine averages in subject order
   r.push_back(number("rmst_horizon", std::isnan(horizon) ? times.back() : std::min(horizon, times.back())));
-  const DrawSummary average = summarize_rows(c.average_survival, K, G, coverage);
+  const DrawSummary average = summarize_rows(c.average_survival, K, G, conf_level);
   r.push_back(vec("average_survival_mean", average.mean));
   r.push_back(vec("average_survival_lower", average.lower));
   r.push_back(vec("average_survival_upper", average.upper));
@@ -552,7 +816,7 @@ Results WrapperModel::event_curves(const Table& covariates, double horizon, doub
     for (int cause = 0; cause < C; cause++) {
       const std::vector<double> part(c.average_incidence.begin() + static_cast<std::ptrdiff_t>(cause) * K * G,
                                      c.average_incidence.begin() + static_cast<std::ptrdiff_t>(cause + 1) * K * G);
-      const DrawSummary a = summarize_rows(part, K, G, coverage);
+      const DrawSummary a = summarize_rows(part, K, G, conf_level);
       mean.insert(mean.end(), a.mean.begin(), a.mean.end());
       lower.insert(lower.end(), a.lower.begin(), a.lower.end());
       upper.insert(upper.end(), a.upper.begin(), a.upper.end());
@@ -564,22 +828,22 @@ Results WrapperModel::event_curves(const Table& covariates, double horizon, doub
   return r;
 }
 
-Results WrapperModel::hazard_ratio(const Table& rows_1, const Table& rows_0, int event, double coverage, int num_threads) const {
+Results WrapperModel::hazard_ratio(const Table& rows_1, const Table& rows_0, int event, double conf_level, int num_threads) const {
   const Data& d = *data_;
   d.check_kind({KIND_SURVIVAL, KIND_COMPETING_RISKS}, "hazard_ratio");
-  wrapper_require(coverage > 0 && coverage < 1, "coverage must be between 0 and 1");
+  wrapper_require(conf_level > 0 && conf_level < 1, "conf_level must be between 0 and 1");
   wrapper_require(event >= 1 && event <= static_cast<int>(d.stored.forests.size()), "event must be the code of a type of event of the model");
   const auto t1 = d.table(rows_1);
   const auto t0 = d.table(rows_0);
   const HazardRatio h = bart::hazard_ratio(d.event_models(), d.features, d.numbers("times"), t1->columns, t1->n, t0->columns, t0->n, event,
-                                           coverage, num_threads);
+                                           conf_level, num_threads);
   return {vec("mean", h.mean), vec("median", h.median), vec("lower", h.lower), vec("upper", h.upper)};
 }
 
-Results WrapperModel::recurrent(const Table& covariates, const EventHistories& histories, double coverage, int num_threads) const {
+Results WrapperModel::recurrent(const Table& covariates, const EventHistories& histories, double conf_level, int num_threads) const {
   const Data& d = *data_;
   d.check_kind({KIND_RECURRENT}, "recurrent");
-  wrapper_require(coverage > 0 && coverage < 1, "coverage must be between 0 and 1");
+  wrapper_require(conf_level > 0 && conf_level < 1, "conf_level must be between 0 and 1");
   const auto t = d.table(covariates);
   wrapper_require(histories.offsets != nullptr && histories.end_time != nullptr, "there are no histories");
   wrapper_require(histories.offsets[0] == 0, "the offsets of the histories must start at 0");
@@ -593,7 +857,7 @@ Results WrapperModel::recurrent(const Table& covariates, const EventHistories& h
   h.times = histories.event_times;
   h.end_time = histories.end_time;
   const RecurrentPrediction p =
-      recurrent_at(view_of(d.stored.forest("intensity")), d.features, d.numbers("times"), t->columns, t->n, h, coverage, num_threads);
+      recurrent_at(view_of(d.stored.forest("intensity")), d.features, d.numbers("times"), t->columns, t->n, h, conf_level, num_threads);
   Results r;
   add_records(r, p.records, true);
   add_summary(r, "intensity", p.intensity);
@@ -605,10 +869,10 @@ Results WrapperModel::recurrent(const Table& covariates, const EventHistories& h
   return r;
 }
 
-Results WrapperModel::hurdle(const Table& covariates, double coverage, const std::int32_t* seed, bool keep_draws, int num_threads) const {
+Results WrapperModel::hurdle(const Table& covariates, double conf_level, const std::int32_t* seed, bool keep_draws, int num_threads) const {
   const Data& d = *data_;
   d.check_kind({KIND_HURDLE}, "hurdle");
-  wrapper_require(coverage > 0 && coverage < 1, "coverage must be between 0 and 1");
+  wrapper_require(conf_level > 0 && conf_level < 1, "conf_level must be between 0 and 1");
   const auto t = d.table(covariates);
   std::int32_t s;
   if (seed != nullptr) {
@@ -618,7 +882,7 @@ Results WrapperModel::hurdle(const Table& covariates, double coverage, const std
     s = std::isnan(stored) ? fresh_seed() : static_cast<std::int32_t>(stored);
   }
   const HurdlePrediction p = hurdle_at(view_of(d.stored.forest("zero")), view_of(d.stored.forest("positive")),
-                                       count_of(d.stored.numbers, "log_transform") == 1, d.features, t->columns, t->n, coverage, s, keep_draws,
+                                       count_of(d.stored.numbers, "log_transform") == 1, d.features, t->columns, t->n, conf_level, s, keep_draws,
                                        num_threads);
   Results r;
   r.push_back(vec("mean", p.mean.mean));
@@ -678,6 +942,9 @@ struct Multiclass::Data {
   MulticlassFileInfo info;
   std::vector<TrainingColumn> columns;
   Results fit_results;
+  // what R's summary() prints about the training data and the build, only in the program that built the model
+  int num_rows = 0, num_burn_in = -1;
+  double build_seconds = NaN;
 
   std::vector<double> encode(const Table& data) const {
     const WrapperTable t(data, &columns);
@@ -688,6 +955,7 @@ struct Multiclass::Data {
 
 Multiclass Multiclass::fit(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels, const MulticlassFitOptions& options,
                            int num_threads, const ShareDone& progress) {
+  const auto start = std::chrono::steady_clock::now();
   const WrapperTable t(data);
   wrapper_require(!options.classification, "a multiclass model sets classification itself: it must be false");
   const int K = static_cast<int>(class_labels.size());
@@ -775,6 +1043,9 @@ Multiclass Multiclass::fit(const Table& data, const std::int32_t* y, const std::
   if (!d.model.sigma22.empty()) {
     r.push_back(mat("sigma22", d.model.sigma22, spec.model.num_iterations() + 1));
   }
+  d.num_rows = t.n;
+  d.num_burn_in = spec.model.settings.num_burn_in;
+  d.build_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
   return Multiclass(shared);
 }
 
@@ -820,13 +1091,13 @@ void Multiclass::probabilities(const Table& data, int num_threads, double* mean,
   multiclass_probabilities(view_of(data_->model), x.data(), data.num_rows, data_->info.num_mc, num_threads, draws, mean);
 }
 
-void Multiclass::credible_intervals(const Table& data, double coverage, int num_threads, double* intervals) const {
-  wrapper_require(coverage > 0 && coverage < 1, "coverage must be between 0 and 1");
+void Multiclass::credible_intervals(const Table& data, double conf_level, int num_threads, double* intervals) const {
+  wrapper_require(conf_level > 0 && conf_level < 1, "conf_level must be between 0 and 1");
   wrapper_require(intervals != nullptr, "there is nowhere to put the intervals");
   const int n = data.num_rows, S = num_samples(), K = num_classes();
   std::vector<double> draws(static_cast<std::size_t>(n) * S * K);
   probabilities(data, num_threads, nullptr, draws.data());
-  multiclass_intervals(draws.data(), n, S, K, coverage, num_threads, intervals);
+  multiclass_intervals(draws.data(), n, S, K, conf_level, num_threads, intervals);
 }
 
 Results Multiclass::errors(const std::int32_t* y, const double* prob, int n, int num_classes) {
@@ -838,6 +1109,82 @@ Results Multiclass::errors(const std::int32_t* y, const double* prob, int n, int
   const MulticlassErrors e = multiclass_errors(classes.data(), prob, n, num_classes);
   return {mat("counts", std::vector<double>(e.counts.begin(), e.counts.end()), num_classes), number("misclassified", e.misclassified),
           number("brier", e.brier), number("log_loss", e.log_loss)};
+}
+
+std::string Multiclass::summary(const std::string& version) const {
+  const Data& d = *data_;
+  const std::vector<std::string>& labels = d.info.class_labels;
+  const int K = num_classes();
+  static const char* const methods[] = {"sequential", "probit_independent", "probit"};
+  std::string out = "bartMachine v" + version + " for multiclass classification (" + std::to_string(K) + " classes, method \"" +
+                    methods[static_cast<int>(d.model.method)] + "\")\n\n";
+  if (d.model.method == MulticlassMethod::sequential) {
+    std::string order;
+    for (int c : class_order()) {
+      order += (order.empty() ? "" : ", ") + labels[static_cast<std::size_t>(c)];
+    }
+    out += "class order: " + order + " \n";
+  }
+  if (d.model.method == MulticlassMethod::probit) {
+    out += "reference class: " + labels[static_cast<std::size_t>(d.model.last_class)] + " \n";
+    out += "posterior mean of the covariance of the utilities:\n";
+    // print(round(apply(covariances, 1 : 2, mean), 3)): R's mean() adds in long double; rounded to 3 decimals, the plain sum gives the same
+    const int D = static_cast<int>(d.model.forest_class.size());
+    const std::vector<double>& c = d.model.covariances;
+    const int S = static_cast<int>(c.size()) / std::max(1, D * D);
+    const std::vector<double> means = reduce_matrix(c.data(), D * D, S, true, true, false);
+    std::vector<std::string> names;
+    for (int f : d.model.forest_class) {
+      names.push_back(labels[static_cast<std::size_t>(f)]);
+    }
+    std::vector<std::vector<std::string>> columns;
+    for (int j = 0; j < D; j++) {
+      std::vector<double> column;
+      for (int i = 0; i < D; i++) {
+        column.push_back(text_round(means[static_cast<std::size_t>(i + D * j)], 3));
+      }
+      columns.push_back(text_format(column, 7));
+    }
+    out += text_table(names, names, columns);
+  }
+  const bool built_here = d.num_burn_in >= 0;
+  out += "training data size: n = " + (built_here ? std::to_string(d.num_rows) : std::string("NA")) + " \n";
+  out += "built in " + (std::isfinite(d.build_seconds) ? text_number(text_round(d.build_seconds, 2)) : std::string("NA")) + " secs with " +
+         std::to_string(num_trees()) + " trees per forest, " + (built_here ? std::to_string(d.num_burn_in) : std::string("NA")) + " burn-in and " +
+         std::to_string(num_samples()) + " post. samples\n\n";
+  if (!d.fit_results.empty()) {
+    // the confusion matrix of R's multiclass_errors(): actual classes in rows, predicted in columns, the error rates in the margins
+    const std::vector<double>& counts = find(d.fit_results, "counts").values;  // [actual + K * predicted]
+    std::vector<std::vector<double>> m(static_cast<std::size_t>(K + 1), std::vector<double>(static_cast<std::size_t>(K + 1), 0.0));  // by column
+    for (int a = 0; a < K; a++) {
+      for (int p = 0; p < K; p++) {
+        m[p][a] = counts[static_cast<std::size_t>(a + K * p)];
+      }
+    }
+    for (int k = 0; k < K; k++) {
+      double column = 0, row = 0;
+      for (int i = 0; i < K; i++) {
+        column += m[k][i];
+        row += m[i][k];
+      }
+      m[k][K] = text_round(1 - m[k][k] / std::max(column, 1.0), 3);
+      m[K][k] = text_round(1 - m[k][k] / std::max(row, 1.0), 3);
+    }
+    m[K][K] = text_round(find(d.fit_results, "misclassified").values.at(0), 3);
+    std::vector<std::string> rows, names;
+    for (int k = 0; k < K; k++) {
+      rows.push_back("actual " + labels[static_cast<std::size_t>(k)]);
+      names.push_back("predicted " + labels[static_cast<std::size_t>(k)]);
+    }
+    rows.emplace_back("use errors");
+    names.emplace_back("model errors");
+    std::vector<std::vector<std::string>> columns;
+    for (const std::vector<double>& column : m) {
+      columns.push_back(text_format(column, 7));
+    }
+    out += "confusion matrix:\n\n" + text_table(rows, names, columns);
+  }
+  return out;
 }
 
 }  // namespace bart

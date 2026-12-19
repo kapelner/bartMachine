@@ -19,7 +19,7 @@ using Tables: Tables
 import bartmachine_jll
 
 export engine_sum, engine_mean, regression_errors, classification_errors
-export BartModel, StopFlag, fit, predict, average_prediction, replicates, fit_array, predict_classes, posterior, credible_intervals, prediction_intervals, partial_dependence
+export BartModel, StopFlag, fit, predict, summary_text, num_rows, average_prediction, replicates, fit_array, predict_classes, posterior, credible_intervals, prediction_intervals, partial_dependence
 export sigsqs, split_counts, inclusion_proportions, interaction_counts, convergence
 export feature_names, training_columns, num_trees, num_samples, num_features, is_classification, class_names, set_classes!, engine_version
 export default_options, cross_validate, permutation_test, select_variables, bytes, request!, reset!

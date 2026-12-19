@@ -143,7 +143,7 @@ def test_classification_and_the_positive_class(classification):
     assert (macros["classification"], macros["class0"], macros["class1"]) == ("1", "0.0", "1.0")
     classification.ok("predict", newvars="p", model="bartmachine", options=f"pr threads({THREADS})", clevel="95")
     classification.ok("predict", newvars="k", model="bartmachine", options=f"class threads({THREADS})", clevel="95")
-    classification.ok("predict", newvars="k9", model="bartmachine", options=f"class threshold(0.9) threads({THREADS})", clevel="95")
+    classification.ok("predict", newvars="k9", model="bartmachine", options=f"class probrule(0.9) threads({THREADS})", clevel="95")
     p, k, k9 = classification.column("p"), classification.column("k"), classification.column("k9")
     assert all(0 <= v <= 1 for v in p)
     assert k == [float(v > 0.5) for v in p] and k9 == [float(v > 0.9) for v in p]
@@ -239,7 +239,7 @@ def test_errors_of_fit_and_predict(regression):
         ("mean draws", "m", 198, "only one of"),
         ("credible", "m", 102, "two new variables"),
         ("", "m n", 103, "one new variable"),
-        ("threshold(0.3)", "m", 198, "needs option class"),
+        ("probrule(0.3)", "m", 198, "needs option class"),
         ("level(5)", "m", 198, "level"),
         ("trees(5)", "m", 198, "option trees() not allowed"),
         ("", "a", 110, "already defined"),
@@ -491,15 +491,15 @@ def test_cross_validation_of_a_classification_by_brier_score_and_log_loss(classi
 
 
 def test_rmse_by_number_of_trees(regression):
-    result = regression.ok("rmse", model="bartmachine", options=f"sizes(5 10) replicates(2) holdout(0.4) {REFIT}")
+    result = regression.ok("rmse", model="bartmachine", options=f"treecounts(5 10) replicates(2) holdout(0.4) {REFIT}")
     values, rows, cols = regression.matrix("m_rmse")
     assert rows == ["replicate1", "replicate2"] and cols == ["trees5", "trees10"]
     assert all(0 < v < 5 for row in values for v in row)
-    assert (result.macros["sizes"], result.macros["insample"]) == ("5 10", "0")
-    result = regression.ok("rmse", model="bartmachine", options=f"sizes(5) replicates(2) insample {REFIT}")
+    assert (result.macros["treecounts"], result.macros["insample"]) == ("5 10", "0")
+    result = regression.ok("rmse", model="bartmachine", options=f"treecounts(5) replicates(2) insample {REFIT}")
     assert result.macros["insample"] == "1"
     result = regression.call("rmse", model="bartmachine", options=f"trees(5) {REFIT}")
-    assert result.rc == 198 and "sizes()" in result.error
+    assert result.rc == 198 and "treecounts()" in result.error
     regression.ok("fit", depvar="c", indepvars="a b g", factorvars="g", options="classification name(cls) " + SMALL)
     assert regression.call("rmse", model="cls", options=REFIT).rc == 198
 
@@ -604,3 +604,35 @@ def test_options_with_lists_reach_the_engine(stata):
     assert counts[0][1] == 0 and counts[1][2] == 0  # a and b, and b and g, may not interact
     result = stata.call("fit", depvar="y", indepvars="a b g", factorvars="g", options=SMALL + " covpriorvec(5 1)")
     assert result.rc == 198 and result.error.startswith("bartmachine: ")
+
+
+# ---- bartmachine, setup
+
+
+def test_setup_passes_with_the_package(stata):
+    import bartmachine
+
+    result = stata.ok("setup", python="/opt/python/bin/python3")
+    assert result.macros["setup_ok"] == "1" and result.macros["setup_version"] == bartmachine.__version__
+    assert "[ok]   a tiny fit works" in result.shown and "[fail]" not in result.shown
+
+
+def test_setup_names_the_fix_when_the_package_is_missing(stata, monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "bartmachine", None)  # import bartmachine raises ImportError
+    want = ".".join(bartmachine_stata.VERSION.split("-")[0].split(".")[:2])
+    result = stata.ok("setup", python="/opt/python/bin/python3")
+    assert result.macros["setup_ok"] == "0" and result.macros["setup_version"] == ""
+    assert "[fail] the Python package bartmachine does not import" in result.shown
+    assert f'"/opt/python/bin/python3" -m pip install "bartmachine=={want}.*"' in result.shown
+    assert "externally managed" in result.shown and "python set exec" in result.shown and "-m venv" in result.shown
+
+
+def test_setup_names_the_fix_when_the_version_does_not_go_with_this_package(stata, monkeypatch):
+    import bartmachine
+
+    monkeypatch.setattr(bartmachine, "__version__", "9.9.0")
+    result = stata.ok("setup", python="/opt/python/bin/python3")
+    assert result.macros["setup_ok"] == "0" and result.macros["setup_version"] == "9.9.0"
+    assert "is not of the version this package needs" in result.shown and "-m pip install" in result.shown

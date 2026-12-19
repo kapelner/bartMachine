@@ -6,14 +6,17 @@
   prints. The script is run from docs/, and saves the figures into docs/vignette-figures/.
 - A block preceded by the line <!-- R: N --> prints numbers of R's vignette: those of the code block that starts at line N of
   bartMachine/vignettes/bartMachine.Rnw, as bindings/vignette/r_outputs.txt has them. Every number that the block prints must be one of them, printed
-  with the same digits, in the same order (R may print more).
+  with the same digits, in the same order (R may print more). A block that prints the summary of a model (from its line "bartMachine v")
+  must print R's text exactly. How long a build took ("built in 0.1 secs") is left out of every comparison.
 
 Without arguments the script runs and its outputs are written into the vignette. --check runs it and fails if the vignette's outputs are not
 the script's. --compare does not run it and only compares the outputs in the vignette with R's. All three fail if a number differs from R's;
 blocks whose code R has not run yet (not in r_outputs.txt) are listed as not compared.
 
 Needs `composer install`, PHP with FFI, the native library (BARTMACHINE_LIBRARY or lib/) and, the first time, the internet (Pima.te is
-downloaded, see bindings/vignette/README.md). The threads are BARTMACHINE_THREADS, else 4."""
+downloaded, see bindings/vignette/README.md). The threads are BARTMACHINE_THREADS, else 4.
+The models whose summary is shown have a chain per thread, as R's have one per core, and the summary names the cores: the outputs are R's with
+4 threads only (compute_slot.sh sets BARTMACHINE_THREADS: set it to 4 after it)."""
 import re
 import subprocess
 import sys
@@ -39,10 +42,20 @@ def run_program(blocks):
     return run.stdout
 
 
+def rebuild_docs_site():
+    """No docs site shows the vignette: the package has no generated documentation, and docs/vignette.md is read as it is."""
+
+
 # ---- from here on the same in every package --------------------------------------------------------------------------------------------
 
 BLOCK = re.compile(r"```" + FENCE + r"\n(.*?)```\n(?:\n```text\n(.*?)```\n)?", re.S)
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
+# R's summary says how long the build took, which is never the same twice: it is left out of every comparison
+BUILD_TIME = re.compile(r"built in [0-9.]+ (secs|mins)")
+
+
+def masked(text):
+    return BUILD_TIME.sub("built in TIME", text)
 
 
 def theory_parts():
@@ -84,7 +97,12 @@ def compare_with_r(text):
         if line not in outputs:
             missing.append(line)
             continue
-        ours, theirs = NUMBER.findall(printed), NUMBER.findall(outputs[line])
+        if "bartMachine v" in printed:
+            # a summary of a model: the whole text must be R's, from its first line on
+            ours, theirs = (masked(t[t.find("bartMachine v"):]).rstrip() for t in (printed, outputs[line]))
+            if ours != theirs:
+                failures.append(f"line {line}: the summary is not R's:\n{ours}\n----- R:\n{theirs}")
+        ours, theirs = NUMBER.findall(masked(printed)), NUMBER.findall(masked(outputs[line]))
         at = 0
         for number in ours:
             while at < len(theirs) and not same_number(number, theirs[at]):
@@ -111,6 +129,8 @@ def main():
             out.append(f"```{FENCE}\n{b.group(1)}```\n" + (f"\n```text\n{printed}```\n" if printed else ""))
             at = b.end()
         new = "".join(out) + text[at:]
+        if masked(new) == masked(VIGNETTE.read_text()):
+            new = VIGNETTE.read_text()
         if "--check" in sys.argv:
             if new != VIGNETTE.read_text():
                 sys.exit(f"the outputs in {VIGNETTE.name} are not those of its code (or the theory changed): run {sys.argv[0]}")
@@ -118,6 +138,7 @@ def main():
         else:
             VIGNETTE.write_text(new)
             print(f"{VIGNETTE.name}: {len(blocks)} blocks ran, outputs written")
+            rebuild_docs_site()
         text = new
     compared, missing, failures = compare_with_r(text)
     print(f"compared with R: {compared} blocks" + (f"; not yet in r_outputs.txt: lines {', '.join(map(str, missing))}" if missing else ""))

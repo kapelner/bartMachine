@@ -127,10 +127,10 @@ class _Bart(BaseEstimator):  # type: ignore[misc]
         check_is_fitted(self)
         return self.model_.posterior(self._validated(X), num_threads=self._num_threads())
 
-    def credible_intervals(self, X: Any, coverage: float = 0.95) -> NDArray[np.float64]:
+    def credible_intervals(self, X: Any, conf_level: float = 0.95) -> NDArray[np.float64]:
         """See :meth:`bartmachine.BartMachine.credible_intervals`."""
         check_is_fitted(self)
-        return self.model_.credible_intervals(self._validated(X), coverage=coverage, num_threads=self._num_threads())
+        return self.model_.credible_intervals(self._validated(X), conf_level=conf_level, num_threads=self._num_threads())
 
     @property
     def feature_importances_(self) -> NDArray[np.float64]:
@@ -162,10 +162,10 @@ class BartRegressor(RegressorMixin, _Bart):  # type: ignore[misc]
         check_is_fitted(self)
         return self.model_.predict(self._validated(X), num_threads=self._num_threads())
 
-    def prediction_intervals(self, X: Any, coverage: float = 0.95) -> NDArray[np.float64]:
+    def prediction_intervals(self, X: Any, conf_level: float = 0.95) -> NDArray[np.float64]:
         """See :meth:`bartmachine.BartMachine.prediction_intervals`."""
         check_is_fitted(self)
-        return self.model_.prediction_intervals(self._validated(X), coverage=coverage, num_threads=self._num_threads())
+        return self.model_.prediction_intervals(self._validated(X), conf_level=conf_level, num_threads=self._num_threads())
 
 
 class BartClassifier(ClassifierMixin, _Bart):  # type: ignore[misc]

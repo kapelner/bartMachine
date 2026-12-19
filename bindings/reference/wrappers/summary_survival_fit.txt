@@ -1,0 +1,3 @@
+bartMachine discrete-time survival model: n = 80 subjects, 358 person-time records, 8 grid times from 0.109 to 4.099
+19 censored; events: 61 
+models: 1 probit BART fits with 10 trees and 100 posterior samples

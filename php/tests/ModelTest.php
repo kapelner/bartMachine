@@ -205,7 +205,7 @@ final class ModelTest extends TestCase
             self::assertEqualsWithDelta($wide->lower[$i], $simulated->lower[$i], 0.5);
             self::assertEqualsWithDelta($wide->upper[$i], $simulated->upper[$i], 0.5);
         }
-        $this->assertThrows(\InvalidArgumentException::class, 'coverage', static fn () => self::$model->credibleIntervals($data, 2));
+        $this->assertThrows(\InvalidArgumentException::class, 'conf_level', static fn () => self::$model->credibleIntervals($data, 2));
         $this->assertThrows(\InvalidArgumentException::class, '', static fn () => self::$classifier->predictionIntervals(self::$classification->data));
     }
 

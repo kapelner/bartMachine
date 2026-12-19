@@ -1,4 +1,4 @@
-# Keeps the split repositories of PHP and Swift up to date (foreign_language_release.md, "The package must be at the root of a repository"):
+# Keeps the split repositories of PHP and Swift up to date (foreign_language_releases/php.md and swift.md, "The package must be at the root of a repository"):
 # Composer and SwiftPM read a package only from the root of a repository, so php/ and swift/ are each published as a repository of their own,
 # made by `git subtree split` (the same commits always give the same history, so every push is a fast-forward):
 #
@@ -6,8 +6,9 @@
 #   swift/  ->  kapelner/bartMachine-swift   (Swift Package Index)
 #
 # On a push to master that touches the folder (or by hand): the split goes to the branch main of the repository.
-# On a tag php-vX.Y.Z or swift-vX.Y.Z: one commit on top of the split adds what the main repository ignores, and is tagged X.Y.Z there (only
-# the tag is pushed; main stays the plain split):
+# On a tag php-vX.Y.Z or swift-vX.Y.Z: X.Y must be the major.minor of bartMachine/DESCRIPTION (the engine's; the job refuses another). One
+# commit on top of the split adds what the main repository ignores, and is tagged X.Y.Z there (only the tag is pushed; main stays the plain
+# split):
 #   PHP:    lib/<os>-<arch>/ with the five libraries of native-libraries.yml (Composer runs no build script), and engine/ (the engine's sources,
 #           for vendor/bin/bartmachine-build on other platforms)
 #   Swift:  Sources/CBartEngine, the engine's sources from bindings/vendor.py, which SwiftPM compiles (one thread)
@@ -91,6 +92,12 @@ jobs:
         if: env.MODE == 'release'
         run: |
           echo "$V" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "::error::$V is not a version X.Y.Z"; exit 1; }
+          # the packages carry the engine's major.minor (ROADMAP.md, "Versions"): bartMachine/DESCRIPTION's; the patch is the package's own
+          engine=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
+          [ "${V%.*}" = "${engine%.*}" ] || {
+            echo "::error::$V is not of the engine's major.minor: bartMachine/DESCRIPTION has $engine, so the tag must be $FOLDER-v${engine%.*}.<patch>"
+            exit 1
+          }
           grep -qF "$V" "$FOLDER/CHANGELOG.md" || { echo "::error::$FOLDER/CHANGELOG.md does not mention $V"; exit 1; }
           if git ls-remote --exit-code "$TARGET" "refs/tags/$V" >/dev/null; then
             echo "::error::$V is tagged in ${{ matrix.repository }} already: a tag there is never moved"; exit 1

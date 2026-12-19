@@ -1,0 +1,158 @@
+# One stage of the calibration study, called by calibration-study.yml: its shards in parallel, then one report and one pull
+# request carrying it. Scripts: calibration/run_study.R (a shard) and calibration/analyze_study.R (the report and gate).
+on:
+  workflow_call:
+    inputs:
+      stage:
+        description: 'Name of the stage, used in the artifact names and the report branch (core, extended)'
+        required: true
+        type: string
+      components:
+        description: 'JSON array of run_study.R components, one shard each'
+        required: true
+        type: string
+      reps:
+        description: 'Replicates per simulated setting (and prior draws for SBC)'
+        required: true
+        type: string
+      report:
+        description: 'Path of the report in the repository, e.g. calibration/REPORT.md'
+        required: true
+        type: string
+      title:
+        description: 'What the stage covers, for the pull request title'
+        required: true
+        type: string
+      branch_prefix:
+        description: 'Branch of the report pull request, before the name of the base branch (calibration-report-, ...)'
+        required: true
+        type: string
+
+name: calibration-stage
+
+permissions:
+  contents: read
+
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    name: study (${{ matrix.component }})
+    timeout-minutes: 360  # GitHub's maximum for hosted runners
+    strategy:
+      fail-fast: false
+      matrix:
+        component: ${{ fromJSON(inputs.components) }}
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Installing R can fail when the runner's apt mirror is briefly unreachable (apt exit code 100): try again once
+      # after a pause instead of losing the shard
+      - id: setup_r
+        uses: r-lib/actions/setup-r@v2
+        continue-on-error: true
+        with:
+          use-public-rspm: true
+
+      - if: steps.setup_r.outcome == 'failure'
+        run: sleep 60
+
+      - if: steps.setup_r.outcome == 'failure'
+        uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          # randomForest (a baseline, and r_imports85's data; only a Suggests of bartMachine since 1.4.5), and the other
+          # BART packages compared in calibration/competitors.R; public RSPM serves Ubuntu binaries, pak
+          # installs any system libraries they need, and the library is cached between runs
+          extra-packages: >-
+            local::., any::randomForest, any::ranger, any::jsonlite, any::foreign,
+            any::BART, any::dbarts, any::BayesTree, any::stochtree, any::flexBART,
+            any::bartCause, any::grf, any::generics, any::stan4bart, any::bcf, any::mvtnorm, any::mlbench, any::posterior
+          dependencies: '"hard"'
+
+      - name: Run ${{ matrix.component }}
+        run: |
+          Rscript calibration/run_study.R \
+            --component "${{ matrix.component }}" \
+            --reps "${{ inputs.reps }}" \
+            --cores "$(nproc)" \
+            --out "calibration-${{ matrix.component }}.csv"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          # "shard-<stage>-", not "calibration-": the report job downloads shard-<stage>-*, which must match neither the
+          # calibration-report-* artifacts (a rerun of failed shards would otherwise also read the previous attempt's report,
+          # which holds a copy of every shard's CSV, and count each row twice) nor the other stage's shards
+          name: shard-${{ inputs.stage }}-${{ matrix.component }}
+          path: calibration-${{ matrix.component }}.csv
+
+  analyze:
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    # only this job writes: it opens or updates the pull request carrying calibration/REPORT.md
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: setup_r
+        uses: r-lib/actions/setup-r@v2
+        continue-on-error: true
+
+      - if: steps.setup_r.outcome == 'failure'
+        run: sleep 60
+
+      - if: steps.setup_r.outcome == 'failure'
+        uses: r-lib/actions/setup-r@v2
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: shard-${{ inputs.stage }}-*
+          path: results
+
+      - name: Report and gate
+        id: report
+        run: Rscript calibration/analyze_study.R --in results --report calibration-report.md
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: calibration-report-${{ inputs.stage }}
+          path: |
+            calibration-report.md
+            results/
+
+      - name: Copy the report into the repository
+        if: ${{ always() && hashFiles('calibration-report.md') != '' }}
+        run: cp calibration-report.md "${{ inputs.report }}"
+
+      # One open pull request at a time per stage and base branch, on a fixed branch for them (core: calibration-report-master,
+      # calibration-report-v2.3.0, ...; extended: calibration-report-extended-v2.3.0, ...): later runs update it until it is merged, and the next run after a merge opens
+      # a new one. A branch shared between bases would hold a report commit from the other base, and the pull request
+      # step would fail on it. It is updated even when the gate fails (the run itself still goes red). Needs
+      # the repository setting Settings > Actions > General > "Allow GitHub Actions to create and approve pull
+      # requests". Pull requests opened with GITHUB_TOKEN don't trigger other workflows, so no checks run on it.
+      - name: Open or update the report pull request
+        if: ${{ always() && hashFiles('calibration-report.md') != '' }}
+        uses: peter-evans/create-pull-request@v8
+        with:
+          add-paths: ${{ inputs.report }}
+          branch: ${{ inputs.branch_prefix }}${{ github.ref_name }}
+          delete-branch: true
+          commit-message: "Calibration report (${{ inputs.stage }}) for ${{ github.sha }}"
+          title: "Calibration report, ${{ inputs.title }} (${{ steps.report.outcome == 'success' && 'gate passed' || 'gate FAILED or fits failed' }})"
+          body: |
+            Calibration study report from [run ${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) on commit ${{ github.sha }}.
+
+            Gate and fit check: **${{ steps.report.outcome == 'success' && 'passed' || 'failed (see the run log and the report)' }}**.
+
+            The report replaces `${{ inputs.report }}`; the per-shard CSVs are in the run's `calibration-report-${{ inputs.stage }}` artifact.
+            Opened automatically by the calibration-study workflow; merging it only updates that file.

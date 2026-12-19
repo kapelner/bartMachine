@@ -28,6 +28,21 @@ out = source.gsub(/^```ruby\n(.*?)^```\n/m) do
   text = printed.string
   text.empty? ? "```ruby\n#{code}```\n" : "```ruby\n#{code}```\n\n```\n#{text.chomp}\n```\n"
 end
-File.write(File.join(here, "vignette.md"),
-           out.sub("It is made from `guide/vignette.src.md` by", "It is made from `guide/vignette.src.md` (edit that file, not this one) by"))
+page = out.sub("It is made from `guide/vignette.src.md` by", "It is made from `guide/vignette.src.md` (edit that file, not this one) by")
+# R's summary says how long the fit took: a page that differs only there is kept as it was
+time = ->(text) { text.gsub(/built in [0-9.]+ (secs|mins)/, "built in TIME") }
+target = File.join(here, "vignette.md")
+File.write(target, page) unless File.exist?(target) && time.call(File.read(target)) == time.call(page)
 puts "wrote guide/vignette.md and guide/vignette_theory.md"
+
+# The YARD pages (doc/) hold the vignette too: build them again, so that their copy is never older than guide/vignette.md. Not on CI, where the
+# docs workflow builds them.
+unless ENV["CI"]
+  begin
+    require "yard"
+    Dir.chdir(File.expand_path("..", here)) { YARD::CLI::Yardoc.run("--quiet") }
+    puts "rebuilt the YARD pages, doc/"
+  rescue LoadError
+    puts "YARD is not installed: the YARD pages (doc/) were not rebuilt"
+  end
+end

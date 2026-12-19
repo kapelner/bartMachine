@@ -63,6 +63,26 @@ The tests:
   decompressed, are the engine's); what cannot be drawn is an error;
 - `bartmachine_guide_tests`: the code of `guides/guide.md` with the numbers that the guide prints.
 
+## Argument names of R's 2.1.0 scheme, 2026-12-19
+
+`rebar3 eunit`: 33 of 34 passed (`dying_caller_test` by time only, as before). The vignette test with 4 threads: passed, 0 mismatches.
+
+## Version 2.3.0, 2026-12-19
+
+The version is the engine's major.minor (bartMachine/DESCRIPTION, written by `scripts/sync_version.py`). `rebar3 eunit`: 33 of 34 passed; `dying_caller_test` failed by time only (over 10 s; it has failed so in the last three full runs and passes alone). The vignette test with 4 threads: passed, 0 mismatches with R.
+
+## R's summary through `bart_summary`, 2026-12-19
+
+`rebar3 eunit`: 33 of 34 tests passed, with `reference_summary_test_` (regression, classification): `summary/1` (classification also
+`summary/2` with `classes => {<<"0">>, <<"1">>}, prob_rule => 0.7`) of the fitted reference models (1 thread) and of `model.bart` loaded equal R's
+`summary_*.txt`, build time masked; `num_rows/1` 60 and 0. The one failure, twice in the full suite, was `dying_caller_test` by time only (over
+10 s while the machine was loaded); alone it passed twice. `BARTMACHINE_VIGNETTE=1 rebar3 eunit --module=bartmachine_vignette_tests` with 4
+threads: passed; 44 blocks with R's numbers (48 of R), 0 mismatches. The vignette prints R's summaries with the package's call (R's blocks 599, 1562, 2544 and 2609; the hand-built summary text and the hand-built
+confusion matrix of those blocks are gone); those four models leave the chains unset and run on four threads, which is the same model as four chains
+and makes the summary say "on 4 cores, 50 trees" as R's. The vignette's check masks `built in [0-9.]+ (secs|mins)` on both sides.
+`guides/vignette_tool.py outputs` now also rebuilds doc/ (`rebar3 ex_doc`, which renders the vignette) unless CI is set; here it could not, as the plugin
+rebar3_ex_doc is not in the offline Hex cache.
+
 ## The vignette against R's final outputs of v2.3.0, 2026-12-18
 
 `BARTMACHINE_VIGNETTE=1 rebar3 eunit --module=bartmachine_vignette_tests`: passed (354 s): its 64 blocks ran, their outputs are the page's

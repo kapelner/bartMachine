@@ -122,7 +122,7 @@ public final class WrapperOptions {
      * @return such as 0.95
      */
     public double confLevel() {
-        return values.get(JAVA_DOUBLE, at("coverage"));
+        return values.get(JAVA_DOUBLE, at("conf_level"));
     }
 
     /**
@@ -160,7 +160,7 @@ public final class WrapperOptions {
          * @return this builder
          */
         public Builder confLevel(double confLevel) {
-            values.set(JAVA_DOUBLE, at("coverage"), confLevel);
+            values.set(JAVA_DOUBLE, at("conf_level"), confLevel);
             return this;
         }
 

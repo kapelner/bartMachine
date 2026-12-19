@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -226,6 +227,39 @@ func TestReference(t *testing.T) {
 			opts, y := referenceProblem(t, name, 1)
 			if _, err := Replicates(background, table, y, opts, 0); err == nil {
 				t.Error("no replicates were not refused")
+			}
+		})
+		t.Run(name+"/summary", func(t *testing.T) {
+			// R's print() of the fit (1 thread) and of the file, with the build time masked
+			buildTime := regexp.MustCompile(`built in [0-9.]+ (secs|mins)`)
+			mask := func(text string) string { return buildTime.ReplaceAllString(text, "built in TIME") }
+			check := func(file, found string, err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if want := mask(string(referenceFile(t, name, file))); mask(found) != want {
+					t.Errorf("%s: the summary is\n%s\nand R's\n%s", file, found, want)
+				}
+			}
+			m := fitReference(t, name, 1)
+			if m.NumRows() != 60 {
+				t.Errorf("NumRows: %d", m.NumRows())
+			}
+			text, err := m.Summary()
+			check("summary_fit.txt", text, err)
+			if name == "classification" {
+				text, err = m.SummaryWith([]string{"0", "1"}, 0.7)
+				check("summary_fit_prob_rule_0.7.txt", text, err)
+			}
+			loaded := must(Load(filepath.Join("..", "bindings", "reference", name, "model.bart")))(t)
+			if loaded.NumRows() != 0 {
+				t.Errorf("NumRows of a loaded model: %d", loaded.NumRows())
+			}
+			text, err = loaded.Summary()
+			check("summary_loaded.txt", text, err)
+			if !strings.HasPrefix(loaded.String(), "bartmachine.Model for ") {
+				t.Errorf("String: %s", loaded)
 			}
 		})
 		t.Run(name+"/loaded", func(t *testing.T) {

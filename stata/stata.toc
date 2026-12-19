@@ -1,6 +1,6 @@
 v 3
-d bartMachine for Stata 0.1.0-beta: Bayesian additive regression trees (BART)
+d bartMachine for Stata 2.3.0-beta: Bayesian additive regression trees (BART)
 d Adam Kapelner and the contributors of bartMachine, https://github.com/kapelner/bartMachine
-d BETA: this package has not yet been run in Stata. Reports: https://github.com/kapelner/bartMachine/issues
+d BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 16 to 18, Windows or macOS. Reports: https://github.com/kapelner/bartMachine/issues
 d Needs Stata 16 or later and the Python package bartmachine (pip install bartmachine)
-p bartmachine Bayesian additive regression trees, over the Python package bartmachine (0.1.0-beta)
+p bartmachine Bayesian additive regression trees, over the Python package bartmachine (2.3.0-beta)

@@ -75,17 +75,20 @@ seed are set, which make the result the same on every machine and for any number
 ```php
 $options = new Options(numChains: 4, seed: 1);
 $model = Model::fit($x, $yTrain, $options);
-printf("%s model, %d trees, %d draws, %d features\n", $model->isClassification ? 'classification' : 'regression', $model->numTrees,
-    $model->numDraws, count($model->featureNames));
+echo $model, "\n";
 
 $predicted = $model->predict($xNew);
 printf("RMSE on the held-out rows: %.3f\n", Bart::regressionErrors($yNew, $predicted)->rmse);
 ```
 
 ```text
-regression model, 50 trees, 1000 draws, 10 features
+BartModel[regression, 50 trees, 1000 draws, 10 features]
 RMSE on the held-out rows: 1.590
 ```
+
+`summary()` gives the text of R's `summary(model)` and `print(model)`, line for line: the settings, how long the build took, the estimates of sigma^2,
+R-hat, and how well the model fits its training data (`echo $model` is the one line above). Optional arguments name the classes of a classification
+model and set the probability of its confusion matrix.
 
 `predict()` gives the posterior mean. Two kinds of intervals come with it. A credible interval is for the expected response at a row, and
 says how well the model knows it. A prediction interval is for a new response, with its noise, so it is wider.
@@ -245,7 +248,7 @@ response (Bleich et al. 2014). Its three rules differ in how strict they are. R'
 trees; the numbers here are smaller to keep the guide fast.
 
 ```php
-$selection = Bart::selectVariables($x, $yTrain, $options, numForAverage: 5, numPermutations: 40, numTrees: 20, alpha: 0.05);
+$selection = Bart::selectVariables($x, $yTrain, $options, numReplicates: 5, numPermutations: 40, numTrees: 20, alpha: 0.05);
 echo 'local:      ', implode(', ', $selection->local), "\n";
 echo 'global SE:  ', implode(', ', $selection->globalSe), "\n";
 echo 'global max: ', implode(', ', $selection->globalMax), "\n";

@@ -272,7 +272,7 @@ fn many_models() {
     assert!((all.p_value - 0.05).abs() < 1e-12 && all.fit < 0.2, "{all:?}");
     assert!(message(options.permutation_test(&table, &d.y, &["x9"], 19)).contains("x9"));
 
-    let selection = Selection { num_for_average: 2, num_permutations: 19, num_trees: 10, alpha: 0.05 };
+    let selection = Selection { num_replicates: 2, num_permutations: 19, num_trees: 10, alpha: 0.05 };
     let selected = options.select_variables(&table, &d.y, selection).unwrap();
     assert_eq!(selected.features, ["x1", "x2", "group_a", "group_b", "group_c"]);
     assert!((selected.inclusion.iter().sum::<f64>() - 1.0).abs() < 1e-9);

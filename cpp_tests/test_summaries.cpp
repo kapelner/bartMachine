@@ -7,6 +7,9 @@
 
 #include "catch_amalgamated.hpp"
 
+#include <algorithm>
+#include <numeric>
+
 namespace {
 struct Fitted {
   int n = 150, p = 3;
@@ -163,6 +166,55 @@ TEST_CASE("descriptions of nodes and projection weights") {
     row += w[i * 150 + 3];
   }
   CHECK(row == Catch::Approx(1));
+}
+
+TEST_CASE("the trees of a sample, the leaves shared with training rows, and what the posterior of a leaf value needs") {
+  const Fitted f(false);
+  const bart::ForestView view = f.view();
+  const std::vector<std::vector<bart::NodeDescription>> trees = bart::describe_sample(view, 2, f.x.data(), 150, nullptr, 0.1, 0.2);
+  REQUIRE(static_cast<int>(trees.size()) == view.num_trees);
+  std::vector<int> leaf(150);
+  for (int m = 0; m < view.num_trees; m++) {
+    bart::find_leaves(view, 2 * view.num_trees + m, f.x.data(), 150, leaf.data());
+    const std::vector<bart::NodeDescription> one = bart::describe_tree(view, 2 * view.num_trees + m, leaf, nullptr, 0.1, 0.2);
+    REQUIRE(one.size() == trees[m].size());
+    for (std::size_t i = 0; i < one.size(); i++) {
+      CHECK(one[i].num_records == trees[m][i].num_records);
+      CHECK((one[i].is_leaf ? one[i].posterior_variance == trees[m][i].posterior_variance : std::isnan(trees[m][i].posterior_variance)));
+    }
+  }
+  CHECK(bart::describe_sample(view, 2, nullptr, 0, nullptr, 0.1, 0.2)[0][0].num_records == -1);
+  CHECK_THROWS(bart::describe_sample(view, view.num_samples, nullptr, 0, nullptr, 0.1, 0.2));
+  // same_leaf_indicators: row s of the first 7 and training row i, as the leaves say
+  std::vector<unsigned char> same(static_cast<std::size_t>(7) * view.num_samples * view.num_trees * 150);
+  std::vector<double> x_star;  // the first 7 rows
+  for (int j = 0; j < f.p; j++) {
+    x_star.insert(x_star.end(), f.x.begin() + 150 * j, f.x.begin() + 150 * j + 7);
+  }
+  bart::same_leaf_indicators(view, f.x.data(), 150, x_star.data(), 7, same.data());
+  long agree = 0;
+  for (int g = 0; g < view.num_samples; g++) {
+    for (int m = 0; m < view.num_trees; m++) {
+      bart::find_leaves(view, g * view.num_trees + m, f.x.data(), 150, leaf.data());
+      for (int i = 0; i < 150; i++) {
+        for (int s = 0; s < 7; s++) {
+          agree += same[s + 7 * (g + static_cast<std::size_t>(view.num_samples) * (m + static_cast<std::size_t>(view.num_trees) * i))] == (leaf[s] == leaf[i]);
+        }
+      }
+    }
+  }
+  CHECK(agree == static_cast<long>(same.size()));
+  // R's ((3 or 1/2) / (k sqrt(m)))^2, and the sigma^2 of the iteration before a kept sample: 2 chains of burn-in 3 and 4 kept samples thinned by 2,
+  // a record of 3 + 2 * 4 + 1 = 12 rows per chain
+  CHECK(bart::leaf_prior_variance(false, 2, 50) == (0.5 / (2 * std::sqrt(50.0))) * (0.5 / (2 * std::sqrt(50.0))));
+  CHECK(bart::leaf_prior_variance(true, 2, 50) == (3 / (2 * std::sqrt(50.0))) * (3 / (2 * std::sqrt(50.0))));
+  std::vector<double> record(24);
+  std::iota(record.begin(), record.end(), 0.0);
+  CHECK(bart::sigsq_before_kept_sample(true, record.data(), 8, 2, 3, 2, 0, 2) == 1);
+  CHECK(std::isnan(bart::sigsq_before_kept_sample(false, nullptr, 8, 2, 3, 2, 0, 2)));
+  CHECK(bart::sigsq_before_kept_sample(false, record.data(), 8, 2, 3, 2, 0, 2) == 3 / 4.0);         // iteration 4, row 3 of chain 0
+  CHECK(bart::sigsq_before_kept_sample(false, record.data(), 8, 2, 3, 2, 5, 2) == (12 + 5) / 4.0);  // iteration 6, row 5 of chain 1
+  CHECK(std::isnan(bart::sigsq_before_kept_sample(false, record.data(), 1, 1, 0, 1, 0, 2)));       // the starting trees
 }
 
 TEST_CASE("reduce_matrix: plain double sums and means of rows or columns in index order, NaN left out on request") {

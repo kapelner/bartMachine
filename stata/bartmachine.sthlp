@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 0.1.0-beta  18dec2026}{...}
+{* *! version 2.3.0-beta  18dec2026}{...}
 {vieweralsosee "bartmachine postestimation" "help bartmachine##postestimation"}{...}
 {viewerjumpto "Syntax" "bartmachine##syntax"}{...}
 {viewerjumpto "Description" "bartmachine##description"}{...}
@@ -8,7 +8,7 @@
 {viewerjumpto "Examples" "bartmachine##examples"}{...}
 {viewerjumpto "Stored results" "bartmachine##results"}{...}
 {pstd}
-{err:BETA 0.1.0: this package has not yet been run in Stata.} Its Python part is tested without Stata; no ado file, help file or do-file was ever executed, because the maintainer has no Stata licence.
+{err:BETA: run in StataNow 19.5 MP on Linux, where its test suite passes; not yet tried in Stata 16 to 18, on Windows or on macOS.}
 Please report what fails, and what works, at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
 {title:Title}
@@ -23,6 +23,12 @@ Please report what fails, and what works, at {browse "https://github.com/kapelne
 
 {p 8 20 2}
 {cmd:bartmachine} {depvar} {it:predictors} {ifin} [{cmd:,} {it:options}]
+
+{p 8 20 2}
+{cmd:bartmachine} [{cmd:,} {opt prob:rule(#)}]    (replay: the results of the last model again)
+
+{p 8 20 2}
+{cmd:bartmachine, setup}    (checks that Stata, its Python and the Python package {cmd:bartmachine} work together)
 
 {pstd}
 {it:predictors} is a list of variables. A variable written as {cmd:i.}{it:varname} is a factor; a string variable is always a factor.
@@ -89,7 +95,33 @@ that is installed is shown by {cmd:python: import bartmachine; print(bartmachine
 
 
 {marker description}{...}
+{title:Getting started}
+
+{pstd}
+{cmd:bartmachine} needs Stata 16 or later and Python 3.11 or later with the Python package {cmd:bartmachine}, of the same major.minor as this
+package (2.3, the engine of bartMachine 2.3):{p_end}
+
+{phang2}1. {cmd:python query} shows the Python that Stata uses, {cmd:python search} the Pythons it can find, and
+{cmd:python set exec "}{it:/full/path/to/python}{cmd:", permanently} chooses one (then restart Stata). Without a Python, install one from
+python.org or with the system's package manager.{p_end}
+{phang2}2. In a terminal (not in Stata), install the package into that Python: {cmd:"}{it:/full/path/to/python}{cmd:" -m pip install "bartmachine==2.3.*"}.
+On Linux and macOS the system Python is often "externally managed" and pip refuses; then make a virtual environment
+({cmd:python3 -m venv ~/bartmachine-venv}, {cmd:~/bartmachine-venv/bin/python -m pip install "bartmachine==2.3.*"}) and give its Python to
+Stata with {cmd:python set exec}. On Windows (not tried) the Python of a virtual environment is {it:venv}{cmd:\Scripts\python.exe}.{p_end}
+{phang2}3. Install this package: {cmd:net install bartmachine, from(}{it:...}{cmd:)} (see Examples).{p_end}
+{phang2}4. {cmd:bartmachine, setup} checks each step on a line of its own (Stata's version, the Python, that it starts, that {cmd:bartmachine}
+imports with a version that goes with this package, a tiny fit), and for a failure prints the exact command that fixes it on this machine; it
+installs nothing. It stores {cmd:r(ok)} (1 or 0), {cmd:r(python)} and {cmd:r(bartmachine_version)}.{p_end}
+
 {title:Description}
+
+{pstd}
+{bf:The output} is a header with the model in memory, followed, for a regression or a classification of two classes, by R's {cmd:summary()}
+(what R's {cmd:print()} shows) of the model, line for line, from the engine: the settings, the size of the training data, the time the fit took,
+sigma^2 before and after, the split R-hat, and the in-sample errors with the tests of the residuals or, for a classification, the confusion matrix
+(classes named by their value labels). {cmd:bartmachine} without a varlist shows it again; {opt probrule(#)} sets the probability above which the
+class {cmd:e(class1)} is predicted in the confusion matrix (R's {cmd:prob_rule_class}; default 0.5). A model loaded with {helpb bartmachine_use}
+has no in-sample information, as in R.{p_end}
 
 {pstd}
 {cmd:bartmachine} fits a Bayesian additive regression tree model (Chipman, George and McCulloch 2010): the response is a sum of many small
@@ -124,7 +156,7 @@ keep both.
 {pstd}
 {bf:Installation.} In Stata:
 
-{phang2}{cmd:. net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-v0.1.0-beta/stata/") replace}{p_end}
+{phang2}{cmd:. net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-v2.3.0-beta/stata/") replace}{p_end}
 
 {pstd}
 Then install the Python package into the Python that Stata uses. {cmd:python query} shows which one that is, and
@@ -159,7 +191,8 @@ a predictor is missing.
 
 {phang}
 {opt seed(#)} and {opt chains(#)} together make a fit reproducible. With {cmd:chains(0)}, the default, there is one chain per thread, so the result
-depends on the machine: give both options for results that can be repeated.
+depends on the machine: give both options for results that can be repeated ({opt seed()} with {opt threads(#)} fixes it too, as R's cores
+do). The commands that fit the model again (cross-validation, importance, ...) then use as many chains as the model has.
 
 {phang}
 {opt threads(#)} is the number of threads of this command. If it is not given, the environment variable {cmd:BARTMACHINE_THREADS} is used if it
@@ -249,6 +282,10 @@ These examples were not run in Stata (see the note at the top); {cmd:bartmachine
 
 {marker results}{...}
 {title:Stored results}
+
+{pstd}
+{cmd:bartmachine, setup} stores {cmd:r(ok)} (1 if everything works, else 0), {cmd:r(python)} (the Python that Stata uses) and
+{cmd:r(bartmachine_version)} (the version of the Python package {cmd:bartmachine}, empty if it does not import).{p_end}
 
 {pstd}
 {cmd:bartmachine} stores the following in {cmd:e()}:

@@ -338,7 +338,7 @@ public final class Bart {
             MemorySegment local = arena.allocate(JAVA_DOUBLE, num);
             MemorySegment globalSe = arena.allocate(JAVA_DOUBLE, num);
             MemorySegment globalMax = arena.allocate(JAVA_DOUBLE);
-            Native.call(() -> (int) Native.SELECT_VARIABLES_WITH_CUTOFFS.invokeExact(table, y, o, settings.numForAverage(), settings.numPermutations(),
+            Native.call(() -> (int) Native.SELECT_VARIABLES_WITH_CUTOFFS.invokeExact(table, y, o, settings.numReplicates(), settings.numPermutations(),
                     settings.numTrees(), settings.alpha(), run.numThreads(), stub, MemorySegment.NULL, inclusion, chosen, local, globalMax, globalSe),
                     progress);
             List<List<String>> rules = new ArrayList<>(); // local, global max, global SE
@@ -391,23 +391,23 @@ public final class Bart {
      * @param data the predictors
      * @param response what to predict
      * @param options the settings of the models
-     * @param numModels the number of models
+     * @param numReplicates the number of models
      * @param countTrees whether to count the trees that use a feature instead of the splits on it
      * @param run the number of threads and the progress function
      * @return the share of every feature in every model
      */
-    public static VariableImportance variableImportance(DataTable data, Response response, BartOptions options, int numModels, boolean countTrees,
+    public static VariableImportance variableImportance(DataTable data, Response response, BartOptions options, int numReplicates, boolean countTrees,
             RunOptions run) {
         List<String> features = featureNames(data, options, response.isClassification());
-        int size = BartModel.checkedSize(Math.max(1, numModels), features.size());
+        int size = BartModel.checkedSize(Math.max(1, numReplicates), features.size());
         double[][] shares = new double[1][];
         call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment out = arena.allocate(JAVA_DOUBLE, size);
-            Native.call(() -> (int) Native.REPLICATE_INCLUSION.invokeExact(table, y, o, numModels, countTrees ? 1 : 0, run.numThreads(), stub,
+            Native.call(() -> (int) Native.REPLICATE_INCLUSION.invokeExact(table, y, o, numReplicates, countTrees ? 1 : 0, run.numThreads(), stub,
                     MemorySegment.NULL, out), progress);
             shares[0] = out.toArray(JAVA_DOUBLE);
         });
-        return new VariableImportance(features, new Matrix(numModels, features.size(), shares[0]));
+        return new VariableImportance(features, new Matrix(numReplicates, features.size(), shares[0]));
     }
 
     /**
@@ -416,11 +416,11 @@ public final class Bart {
      * @param data the predictors
      * @param response what to predict
      * @param options the settings of the models
-     * @param numModels the number of models
+     * @param numReplicates the number of models
      * @param run the number of threads and the progress function
      * @return the average and the standard deviation of the counts of every pair
      */
-    public static Interactions interactions(DataTable data, Response response, BartOptions options, int numModels, RunOptions run) {
+    public static Interactions interactions(DataTable data, Response response, BartOptions options, int numReplicates, RunOptions run) {
         List<String> features = featureNames(data, options, response.isClassification());
         int p = features.size();
         int size = BartModel.checkedSize(p, p);
@@ -428,9 +428,9 @@ public final class Bart {
         call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment mean = arena.allocate(JAVA_DOUBLE, size);
             MemorySegment sd = arena.allocate(JAVA_DOUBLE, size);
-            Native.call(() -> (int) Native.REPLICATE_INTERACTIONS.invokeExact(table, y, o, numModels, run.numThreads(), stub, MemorySegment.NULL, mean,
+            Native.call(() -> (int) Native.REPLICATE_INTERACTIONS.invokeExact(table, y, o, numReplicates, run.numThreads(), stub, MemorySegment.NULL, mean,
                     sd), progress);
-            result[0] = new Interactions(features, new Matrix(p, p, mean.toArray(JAVA_DOUBLE)), new Matrix(p, p, sd.toArray(JAVA_DOUBLE)), numModels);
+            result[0] = new Interactions(features, new Matrix(p, p, mean.toArray(JAVA_DOUBLE)), new Matrix(p, p, sd.toArray(JAVA_DOUBLE)), numReplicates);
         });
         return result[0];
     }
@@ -441,25 +441,25 @@ public final class Bart {
      * @param data the predictors
      * @param response what to predict
      * @param options the settings of the models, except for the number of trees
-     * @param numTrees the numbers of trees to compare
+     * @param treeCounts the numbers of trees to compare
      * @param numReplicates the number of models of every size
      * @param inSample whether the error is that on the training data; otherwise on rows held out at random
-     * @param heldOut the share of the rows that is held out, such as 0.2
+     * @param holdoutShare the share of the rows that is held out, such as 0.2
      * @param run the number of threads and the progress function
      * @return the root mean squared error of every replicate (rows) for every number of trees (columns)
      */
-    public static Matrix rmseByNumTrees(DataTable data, Response response, BartOptions options, int[] numTrees, int numReplicates, boolean inSample,
-            double heldOut, RunOptions run) {
-        int size = BartModel.checkedSize(Math.max(1, numReplicates), Math.max(1, numTrees.length));
+    public static Matrix rmseByNumTrees(DataTable data, Response response, BartOptions options, int[] treeCounts, int numReplicates, boolean inSample,
+            double holdoutShare, RunOptions run) {
+        int size = BartModel.checkedSize(Math.max(1, numReplicates), Math.max(1, treeCounts.length));
         double[][] errors = new double[1][];
         call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment out = arena.allocate(JAVA_DOUBLE, size);
-            MemorySegment sizes = arena.allocateFrom(JAVA_INT, numTrees.length == 0 ? new int[1] : numTrees);
-            Native.call(() -> (int) Native.RMSE_BY_NUM_TREES.invokeExact(table, y, o, sizes, numTrees.length, numReplicates, inSample ? 1 : 0, heldOut,
+            MemorySegment counts = arena.allocateFrom(JAVA_INT, treeCounts.length == 0 ? new int[1] : treeCounts);
+            Native.call(() -> (int) Native.RMSE_BY_NUM_TREES.invokeExact(table, y, o, counts, treeCounts.length, numReplicates, inSample ? 1 : 0, holdoutShare,
                     run.numThreads(), stub, MemorySegment.NULL, out), progress);
             errors[0] = out.toArray(JAVA_DOUBLE);
         });
-        return new Matrix(numReplicates, numTrees.length, errors[0]);
+        return new Matrix(numReplicates, treeCounts.length, errors[0]);
     }
 
     /**

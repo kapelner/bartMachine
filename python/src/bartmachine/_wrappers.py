@@ -132,7 +132,7 @@ class WrapperModel:
         return {role: self._core.num_trees(role) for role in self.roles}
 
     @property
-    def coverage(self) -> float:
+    def conf_level(self) -> float:
         """That of the intervals at fitting time (R's ``conf_level``), the default of the predictions' intervals."""
         return float(self.summary()["conf_level"][0])
 
@@ -152,8 +152,8 @@ class WrapperModel:
     def _table(self, X: Any) -> tuple[Table, int]:
         return new_table(X, self._core.columns)
 
-    def _coverage(self, coverage: float | None) -> float:
-        return self.coverage if coverage is None else float(coverage)
+    def _conf_level(self, conf_level: float | None) -> float:
+        return self.conf_level if conf_level is None else float(conf_level)
 
     # ---- Files
 
@@ -180,16 +180,16 @@ class CausalModel(WrapperModel):
         e = s["estimates"]
         return {"estimand": ["ATE", "ATT", "ATC"], "estimate": e[:, 0], "sd": e[:, 1], "lower": e[:, 2], "upper": e[:, 3], "n": s["num_averaged"].astype(np.int64)}
 
-    def predict(self, X: Any, *, propensity: Sequence[float] | Floats | None = None, coverage: float | None = None,
+    def predict(self, X: Any, *, propensity: Sequence[float] | Floats | None = None, conf_level: float | None = None,
                 num_threads: int | None = None) -> Results:
         """The individual (conditional) effects at the rows of X: ``cate_draws`` (rows x draws), ``cate_mean``, ``cate_sd``, ``cate_lower``,
         ``cate_upper``, ``mu_0``, ``mu_1``, ``sd_0``, ``sd_1``.
 
         :param propensity: the propensity scores of the rows, if the model was given scores when it was fitted (and only then).
-        :param coverage: of the intervals; by default that of the model."""
+        :param conf_level: of the intervals; by default that of the model."""
         table, rows = self._table(X)
         scores = None if propensity is None else _vector("propensity", propensity, rows)
-        return _results(self._core.causal_effects(table, rows, scores, self._coverage(coverage), _threads(num_threads)))
+        return _results(self._core.causal_effects(table, rows, scores, self._conf_level(conf_level), _threads(num_threads)))
 
 
 class SurvivalModel(WrapperModel):
@@ -208,7 +208,7 @@ class SurvivalModel(WrapperModel):
         """The number of types of event (1 for survival)."""
         return len(self.roles)
 
-    def predict(self, X: Any, *, horizon: float | None = None, coverage: float | None = None, num_threads: int | None = None) -> Results:
+    def predict(self, X: Any, *, horizon: float | None = None, conf_level: float | None = None, num_threads: int | None = None) -> Results:
         """The curves at the rows of X on the grid of K times: ``times``; ``survival_mean``, ``survival_lower``, ``survival_upper`` (K x rows);
         for competing risks ``incidence_mean``, ``incidence_lower``, ``incidence_upper`` (K x rows * events, event after event); ``rmst`` and
         ``median`` (rows x draws); ``median_estimate``, ``median_lower``, ``median_upper`` (inf where the curve stays above 1/2);
@@ -220,13 +220,13 @@ class SurvivalModel(WrapperModel):
         :param horizon: the end of the restricted mean survival time (R's ``rmst_horizon``); by default the last time of the grid, and at most that."""
         table, rows = self._table(X)
         end = math.nan if horizon is None else float(horizon)
-        return _results(self._core.event_curves(table, rows, end, self._coverage(coverage), _threads(num_threads)))
+        return _results(self._core.event_curves(table, rows, end, self._conf_level(conf_level), _threads(num_threads)))
 
-    def hazard_ratio(self, X1: Any, X0: Any, *, event: int = 1, coverage: float | None = None, num_threads: int | None = None) -> Results:
+    def hazard_ratio(self, X1: Any, X0: Any, *, event: int = 1, conf_level: float | None = None, num_threads: int | None = None) -> Results:
         """The ratio of the average hazard of the type of event (from 1) over the rows of X1 to that over the rows of X0, at each time of the
         grid and, in the last element, of their sums over the grid (R: ``bart_machine_hazard_ratio()``): ``mean``, ``median``, ``lower``, ``upper``."""
         one, zero = self._table(X1), self._table(X0)
-        return _results(self._core.hazard_ratio(*one, *zero, int(event), self._coverage(coverage), _threads(num_threads)))
+        return _results(self._core.hazard_ratio(*one, *zero, int(event), self._conf_level(conf_level), _threads(num_threads)))
 
 
 class RecurrentModel(WrapperModel):
@@ -239,7 +239,7 @@ class RecurrentModel(WrapperModel):
         """The grid of times."""
         return self.summary()["times"]
 
-    def predict(self, X: Any, event_times: Sequence[Sequence[float]], end_time: Sequence[float] | Floats, *, coverage: float | None = None,
+    def predict(self, X: Any, event_times: Sequence[Sequence[float]], end_time: Sequence[float] | Floats, *, conf_level: float | None = None,
                 num_threads: int | None = None) -> Results:
         """For subjects with covariates X and their histories (the times of their events, increasing, and the ends of their follow-up): per
         record (subject and grid time of its follow-up) ``record_subject`` (from 0), ``record_time`` (from 1), ``record_y``,
@@ -248,7 +248,7 @@ class RecurrentModel(WrapperModel):
         ``expected_sd``, ``expected_lower``, ``expected_upper``: the expected number of events up to the end of the follow-up."""
         table, rows = self._table(X)
         histories = _histories(event_times, end_time, rows)
-        return _results(self._core.recurrent(table, rows, *histories, self._coverage(coverage), _threads(num_threads)))
+        return _results(self._core.recurrent(table, rows, *histories, self._conf_level(conf_level), _threads(num_threads)))
 
 
 class HurdleModel(WrapperModel):
@@ -256,14 +256,14 @@ class HurdleModel(WrapperModel):
 
     _kinds = ("hurdle",)
 
-    def predict(self, X: Any, *, coverage: float | None = None, seed: int | None = None, keep_draws: bool = False,
+    def predict(self, X: Any, *, conf_level: float | None = None, seed: int | None = None, keep_draws: bool = False,
                 num_threads: int | None = None) -> Results:
         """At the rows of X: ``mean``, ``sd``, ``lower``, ``upper`` of E(y | x); ``pi_lower``, ``pi_upper``, the prediction interval of a new
         response; ``prob_zero``; ``positive_mean``; with ``keep_draws`` also ``mean_draws`` and ``predictive_draws`` (rows x draws).
 
         :param seed: of the predictive draws; by default the model's seed (or a fresh one if it had none)."""
         table, rows = self._table(X)
-        return _results(self._core.hurdle(table, rows, self._coverage(coverage), seed, bool(keep_draws), _threads(num_threads)))
+        return _results(self._core.hurdle(table, rows, self._conf_level(conf_level), seed, bool(keep_draws), _threads(num_threads)))
 
 
 _CLASSES: dict[str, type[WrapperModel]] = {"causal": CausalModel, "survival": SurvivalModel, "competing_risks": SurvivalModel,
@@ -297,7 +297,7 @@ def fit_causal(
     overlap_cut: float | None = None,
     exclude_flagged: bool | None = None,
     event_level: str | None = None,
-    coverage: float | None = None,
+    conf_level: float | None = None,
     added_weights: Sequence[float] | None = None,
     num_threads: int | None = None,
     progress: Progress | None = None,
@@ -316,7 +316,7 @@ def fit_causal(
     :param overlap_cut: the cut of that rule; by default 1 for sd and 0.05 for chisq.
     :param exclude_flagged: leave the units without overlap out of the averages.
     :param event_level: for display: the level of a binary response that is coded 1.
-    :param coverage: of the intervals at fitting time (R's ``conf_level``; 0.95 by default).
+    :param conf_level: of the intervals at fitting time (R's ``conf_level``; 0.95 by default).
     :param added_weights: with ``cov_prior_vec``, the weights of the columns the model adds: ``treatment`` and, with a propensity score,
         ``propensity_score``.
     :param options: those of :func:`bartmachine.fit` (:class:`bartmachine.Options`), for every forest; ``factor_orders`` is not taken. The groups
@@ -334,13 +334,13 @@ def fit_causal(
         else:
             mode, scores = 2, _vector("propensity", propensity, rows)
     wrapper = _wrapper(binary=binary, propensity=mode, propensity_scores=scores, overlap_chisq=None if overlap_rule is None else overlap_rule == "chisq",
-                       overlap_cut=overlap_cut, exclude_flagged=exclude_flagged, event_level=event_level, coverage=coverage, added_weights=added_weights)
+                       overlap_cut=overlap_cut, exclude_flagged=exclude_flagged, event_level=event_level, conf_level=conf_level, added_weights=added_weights)
     core = _core.WrapperModel.fit_causal(table, rows, _vector("treatment", treatment, rows), _vector("y", y, rows), given, wrapper,
                                          _threads(num_threads), progress)
     return CausalModel(core)
 
 
-def _events(X: Any, time: Any, event: Any, num_time_points: int | None, coverage: float | None, added_weights: Sequence[float] | None,
+def _events(X: Any, time: Any, event: Any, num_time_points: int | None, conf_level: float | None, added_weights: Sequence[float] | None,
             num_threads: int | None, progress: Progress | None, options: dict[str, Any], competing: bool) -> SurvivalModel:
     table, rows, given = _covariates(X, options, ["time"])
     codes = np.asarray(event)
@@ -353,7 +353,7 @@ def _events(X: Any, time: Any, event: Any, num_time_points: int | None, coverage
         raise ValueError("event must be 0 (censored) or 1: for more types of event, use fit_competing_risks")
     if competing and codes.max(initial=0) < 2:
         raise ValueError("competing risks need at least two types of event (codes 1 and 2): for one, use fit_survival")
-    wrapper = _wrapper(num_time_points=num_time_points, coverage=coverage, added_weights=added_weights)
+    wrapper = _wrapper(num_time_points=num_time_points, conf_level=conf_level, added_weights=added_weights)
     return SurvivalModel(_core.WrapperModel.fit_events(table, rows, _vector("time", time, rows), codes, given, wrapper, _threads(num_threads), progress))
 
 
@@ -363,7 +363,7 @@ def fit_survival(
     event: Sequence[int] | NDArray[Any],
     *,
     num_time_points: int | None = None,
-    coverage: float | None = None,
+    conf_level: float | None = None,
     added_weights: Sequence[float] | None = None,
     num_threads: int | None = None,
     progress: Progress | None = None,
@@ -377,7 +377,7 @@ def fit_survival(
     :param num_time_points: the grid has so many quantiles of the times; by default every distinct time.
     :param added_weights: with ``cov_prior_vec``, the weight of the column ``time``.
     :param options: as in :func:`fit_causal`."""
-    return _events(X, time, event, num_time_points, coverage, added_weights, num_threads, progress, dict(options), False)
+    return _events(X, time, event, num_time_points, conf_level, added_weights, num_threads, progress, dict(options), False)
 
 
 def fit_competing_risks(
@@ -386,7 +386,7 @@ def fit_competing_risks(
     event: Sequence[int] | NDArray[Any],
     *,
     num_time_points: int | None = None,
-    coverage: float | None = None,
+    conf_level: float | None = None,
     added_weights: Sequence[float] | None = None,
     num_threads: int | None = None,
     progress: Progress | None = None,
@@ -394,7 +394,7 @@ def fit_competing_risks(
 ) -> SurvivalModel:
     """Competing risks (R: ``bart_machine_competing_risks()``): as :func:`fit_survival`, with event 0 for censored and 1, ..., C for the type
     of event (each must occur, C at least 2), a model per type."""
-    return _events(X, time, event, num_time_points, coverage, added_weights, num_threads, progress, dict(options), True)
+    return _events(X, time, event, num_time_points, conf_level, added_weights, num_threads, progress, dict(options), True)
 
 
 def fit_recurrent(
@@ -403,7 +403,7 @@ def fit_recurrent(
     end_time: Sequence[float] | NDArray[Any],
     *,
     num_time_points: int | None = None,
-    coverage: float | None = None,
+    conf_level: float | None = None,
     added_weights: Sequence[float] | None = None,
     num_threads: int | None = None,
     progress: Progress | None = None,
@@ -417,7 +417,7 @@ def fit_recurrent(
     :param added_weights: with ``cov_prior_vec``, the weights of ``time``, ``num_previous`` and ``time_since``."""
     table, rows, given = _covariates(X, dict(options), ["time", "num_previous", "time_since"])
     histories = _histories(event_times, end_time, rows)
-    wrapper = _wrapper(num_time_points=num_time_points, coverage=coverage, added_weights=added_weights)
+    wrapper = _wrapper(num_time_points=num_time_points, conf_level=conf_level, added_weights=added_weights)
     return RecurrentModel(_core.WrapperModel.fit_recurrent(table, rows, *histories, given, wrapper, _threads(num_threads), progress))
 
 
@@ -426,7 +426,7 @@ def fit_hurdle(
     y: Sequence[float] | NDArray[Any],
     *,
     log_transform: bool | None = None,
-    coverage: float | None = None,
+    conf_level: float | None = None,
     num_threads: int | None = None,
     progress: Progress | None = None,
     **options: Unpack[Options],
@@ -437,7 +437,7 @@ def fit_hurdle(
     :param y: not negative, with zeros and at least 5 positive values.
     :param log_transform: model the positive part on the log scale (the engine's default: True)."""
     table, rows, given = _covariates(X, dict(options))
-    wrapper = _wrapper(log_transform=log_transform, coverage=coverage)
+    wrapper = _wrapper(log_transform=log_transform, conf_level=conf_level)
     return HurdleModel(_core.WrapperModel.fit_hurdle(table, rows, _vector("y", y, rows), given, wrapper, _threads(num_threads), progress))
 
 

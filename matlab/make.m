@@ -24,27 +24,31 @@ target = fullfile(here, '+bartmachine', '+internal');
 openmp = ~any(strcmp(varargin, 'noopenmp')) && ~ismac;
 define = ['-DBART_VERSION_NUMBER=' version];
 
+% as R's build (bartMachine/configure): no assertions, and without GCC's warnings about Eigen's SIMD types (-Wignored-attributes on __m128 and
+% the like), which say nothing about our code
+quiet = ' -DNDEBUG -DEIGEN_NO_DEBUG -Wno-ignored-attributes';
+
 if exist('OCTAVE_VERSION', 'builtin')
-    flags = '-O3 -std=gnu++17';
+    flags = ['-O3 -std=gnu++17' quiet];
     if openmp
         flags = [flags ' -fopenmp'];
         setenv('LDFLAGS', [strtrim(mkoctfile('-p', 'LDFLAGS')) ' -fopenmp']);
     end
     setenv('CXXFLAGS', [strtrim(mkoctfile('-p', 'CXXFLAGS')) ' ' flags]);
     mkoctfile('--mex', '-DBART_OCTAVE', define, includes{:}, '-o', fullfile(target, 'bartmex'), sources{:});
-    delete('*.o');
+    if ~isempty(dir('*.o')), delete('*.o'); end   % mkoctfile may leave its objects here
 else
     arguments = [{'-R2018a', define}, includes, {'-outdir', target, '-output', 'bartmex'}];
     if ispc
         if openmp, arguments{end + 1} = 'COMPFLAGS=$COMPFLAGS /openmp /std:c++17'; end
     else
-        flags = '-O3 -std=c++17';
+        flags = ['-O3 -std=c++17' quiet];
         if openmp
             flags = [flags ' -fopenmp'];
             arguments{end + 1} = 'LDFLAGS=$LDFLAGS -fopenmp';
         end
         arguments{end + 1} = ['CXXFLAGS=$CXXFLAGS ' flags];
-        arguments{end + 1} = 'CXXOPTIMFLAGS=-O3 -DNDEBUG';
+        arguments{end + 1} = 'CXXOPTIMFLAGS=-O3 -DNDEBUG -DEIGEN_NO_DEBUG';
     end
     if any(strcmp(varargin, 'nointerrupt'))
         mex(arguments{:}, sources{:});

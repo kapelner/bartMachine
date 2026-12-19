@@ -204,12 +204,12 @@ function plot_residuals(x, residuals; against::Symbol = :fitted)
 end
 
 """
-    plot_y_vs_yhat(y, y_hat; intervals = nothing, kind = :credible, coverage = 0.95, in_sample = true)
+    plot_y_vs_yhat(y, y_hat; intervals = nothing, kind = :credible, conf_level = 0.95, in_sample = true)
 
 Fitted against actual values, as R's `plot_y_vs_yhat()`. `intervals` is what [`credible_intervals`](@ref) or [`prediction_intervals`](@ref) returned
-(then `kind = :prediction`) with this `coverage`. `in_sample` says in the title whether the rows are those of the training data.
+(then `kind = :prediction`) with this `conf_level`. `in_sample` says in the title whether the rows are those of the training data.
 """
-function plot_y_vs_yhat(y, y_hat; intervals = nothing, kind::Symbol = :credible, coverage::Real = 0.95, in_sample::Bool = true)
+function plot_y_vs_yhat(y, y_hat; intervals = nothing, kind::Symbol = :credible, conf_level::Real = 0.95, in_sample::Bool = true)
     kind in (:credible, :prediction) || throw(ArgumentError("kind must be :credible or :prediction"))
     y, y_hat = doubles(y), doubles(y_hat)
     same_length(y, y_hat)
@@ -218,7 +218,7 @@ function plot_y_vs_yhat(y, y_hat; intervals = nothing, kind::Symbol = :credible,
     code = intervals === nothing ? 0 : kind === :credible ? 1 : 2
     return Figure() do out
         ccall(sym(:bart_plot_y_vs_yhat), Int32, (Ptr{Float64}, Ptr{Float64}, Ptr{Float64}, Ptr{Float64}, Int32, Int32, Float64, Int32, Ref{Ptr{Cvoid}}),
-            y, y_hat, isempty(lower) ? C_NULL : lower, isempty(upper) ? C_NULL : upper, length(y), code, coverage, in_sample, out)
+            y, y_hat, isempty(lower) ? C_NULL : lower, isempty(upper) ? C_NULL : upper, length(y), code, conf_level, in_sample, out)
     end
 end
 
@@ -235,12 +235,12 @@ plot_tree_num_nodes(model::BartModel) = of_model(:bart_plot_tree_num_nodes, mode
 plot_tree_depths(model::BartModel) = of_model(:bart_plot_tree_depths, model)
 
 """
-    plot_sigsq_histogram(model; coverage = 0.95, sigma = false)
+    plot_sigsq_histogram(model; conf_level = 0.95, sigma = false)
 
 The histogram of the draws of sigma^2, or with `sigma = true` of sigma, with a credible interval (regression), as R's `get_sigsqs(plot_hist = TRUE)`.
 """
-plot_sigsq_histogram(model::BartModel; coverage::Real = 0.95, sigma::Bool = false) = GC.@preserve model Figure() do out
-    ccall(sym(:bart_plot_sigsq_histogram), Int32, (Ptr{Cvoid}, Float64, Int32, Ref{Ptr{Cvoid}}), handle(model), coverage, sigma, out)
+plot_sigsq_histogram(model::BartModel; conf_level::Real = 0.95, sigma::Bool = false) = GC.@preserve model Figure() do out
+    ccall(sym(:bart_plot_sigsq_histogram), Int32, (Ptr{Cvoid}, Float64, Int32, Ref{Ptr{Cvoid}}), handle(model), conf_level, sigma, out)
 end
 
 """
@@ -266,21 +266,21 @@ function plot_interactions(interactions; num_plot::Integer = 20)
     features, mean, sd = String.(interactions.features), doubles(interactions.mean), doubles(interactions.sd)
     return Figure() do out
         ccall(sym(:bart_plot_interactions), Int32, (Ptr{Cstring}, Ptr{Float64}, Ptr{Float64}, Int32, Int32, Int32, Ref{Ptr{Cvoid}}),
-            features, mean, sd, length(features), interactions.num_models, num_plot, out)
+            features, mean, sd, length(features), interactions.num_replicates, num_plot, out)
     end
 end
 
 """
-    plot_partial_dependence(values, averages, feature; coverage = 0.95, classification = false)
+    plot_partial_dependence(values, averages, feature; conf_level = 0.95, classification = false)
 
 Partial dependence, as R's `pd_plot()`: `averages` is what [`partial_dependence`](@ref) returned for `feature` at `values`.
 """
-function plot_partial_dependence(values, averages::AbstractMatrix, feature; coverage::Real = 0.95, classification::Bool = false)
+function plot_partial_dependence(values, averages::AbstractMatrix, feature; conf_level::Real = 0.95, classification::Bool = false)
     values, draws = doubles(values), convert(Matrix{Float64}, averages)
     length(values) == size(draws, 1) || throw(ArgumentError("there must be a row of averages per value"))
     return Figure() do out
         ccall(sym(:bart_plot_partial_dependence), Int32, (Ptr{Float64}, Int32, Ptr{Float64}, Int32, Float64, Cstring, Int32, Ref{Ptr{Cvoid}}),
-            values, length(values), draws, size(draws, 2), coverage, String(feature), classification, out)
+            values, length(values), draws, size(draws, 2), conf_level, String(feature), classification, out)
     end
 end
 
@@ -290,7 +290,7 @@ end
 The errors of models by their number of trees: `result` is what [`rmse_by_num_trees`](@ref) returned.
 """
 function plot_rmse_by_num_trees(result)
-    sizes, rmse = Int32.(result.num_trees), convert(Matrix{Float64}, result.rmse)
+    sizes, rmse = Int32.(result.tree_counts), convert(Matrix{Float64}, result.rmse)
     length(sizes) == size(rmse, 2) || throw(ArgumentError("there must be a column of errors per number of trees"))
     return Figure() do out
         ccall(sym(:bart_plot_rmse_by_num_trees), Int32, (Ptr{Int32}, Int32, Ptr{Float64}, Int32, Int32, Ref{Ptr{Cvoid}}),

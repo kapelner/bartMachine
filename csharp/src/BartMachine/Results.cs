@@ -92,8 +92,8 @@ public sealed record VariableImportance(IReadOnlyList<string> FeatureNames, doub
 /// <param name="FeatureNames">The features, in the order of the model.</param>
 /// <param name="Mean">The average count over the models, for features i &lt;= j at [i, j]; NaN below the diagonal.</param>
 /// <param name="Sd">Its standard deviation over the models, in the same places.</param>
-/// <param name="NumModels">The number of models.</param>
-public sealed record Interactions(IReadOnlyList<string> FeatureNames, double[,] Mean, double[,] Sd, int NumModels);
+/// <param name="NumReplicates">The number of models.</param>
+public sealed record Interactions(IReadOnlyList<string> FeatureNames, double[,] Mean, double[,] Sd, int NumReplicates);
 
 /// <summary>The Shapiro-Wilk test of normality, as R's shapiro.test().</summary>
 /// <param name="W">The statistic.</param>

@@ -235,7 +235,7 @@ def convergence_diagnostics(model: BartMachine, plots: Sequence[str] = ("sigsqs"
 
 
 def y_vs_yhat(
-    model: BartMachine, X: Any, y: Any, *, intervals: str | None = None, coverage: float = 0.95, in_sample: bool = True, num_threads: int | None = None
+    model: BartMachine, X: Any, y: Any, *, intervals: str | None = None, conf_level: float = 0.95, in_sample: bool = True, num_threads: int | None = None
 ) -> Figure:
     """The fitted against the actual values of a regression (R: ``plot_y_vs_yhat``), with ``intervals="credible"`` or ``"prediction"`` and whether each
     covers the actual value. in_sample: whether X, y are the training data, for the title."""
@@ -246,17 +246,17 @@ def y_vs_yhat(
     actual = np.asarray(y, dtype=np.float64).tolist()
     ends = np.empty((0, 2))
     if intervals == "credible":
-        ends = model.credible_intervals(X, coverage=coverage, num_threads=num_threads)
+        ends = model.credible_intervals(X, conf_level=conf_level, num_threads=num_threads)
     elif intervals == "prediction":
-        ends = model.prediction_intervals(X, coverage=coverage, num_threads=num_threads)
+        ends = model.prediction_intervals(X, conf_level=conf_level, num_threads=num_threads)
     fitted = model.predict(X, num_threads=num_threads).tolist()
-    return Figure([_core.figure_y_vs_yhat(actual, fitted, ends[:, 0].tolist(), ends[:, 1].tolist(), kinds[intervals], coverage, in_sample)])
+    return Figure([_core.figure_y_vs_yhat(actual, fitted, ends[:, 0].tolist(), ends[:, 1].tolist(), kinds[intervals], conf_level, in_sample)])
 
 
-def sigsqs_histogram(model: BartMachine, *, coverage: float = 0.95, sigma: bool = False) -> Figure:
+def sigsqs_histogram(model: BartMachine, *, conf_level: float = 0.95, sigma: bool = False) -> Figure:
     """The posterior draws of sigma^2, or of sigma, with their mean and a credible interval (R: ``get_sigsqs(plot_hist = TRUE)``)."""
     _regression(model, "the histogram of sigma^2")
-    return Figure([_core.figure_sigsq_histogram(model._core, coverage, sigma)])
+    return Figure([_core.figure_sigsq_histogram(model._core, conf_level, sigma)])
 
 
 #: The quantiles at which R's pd_plot evaluates a feature
@@ -264,11 +264,11 @@ PD_QUANTILES = (0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 
 
 def partial_dependence(
-    model: BartMachine, X: Any, feature: int | str, values: Sequence[float] | NDArray[np.float64], *, coverage: float = 0.95, num_threads: int | None = None
+    model: BartMachine, X: Any, feature: int | str, values: Sequence[float] | NDArray[np.float64], *, conf_level: float = 0.95, num_threads: int | None = None
 ) -> Figure:
     """The partial dependence of the prediction on a feature (R: ``pd_plot``): its average over the rows of X at each of the values, with a credible
     interval. R takes the quantiles :data:`PD_QUANTILES` of the feature: ``np.unique(np.quantile(x, bartmachine.plots.PD_QUANTILES))``."""
     at = [float(v) for v in values]
     draws = model.partial_dependence(X, feature, at, num_threads=num_threads)
     name = feature if isinstance(feature, str) else model.features[feature]
-    return Figure([_core.figure_partial_dependence(at, draws.ravel(order="F").tolist(), model.num_samples, coverage, name, model.classification)])
+    return Figure([_core.figure_partial_dependence(at, draws.ravel(order="F").tolist(), model.num_samples, conf_level, name, model.classification)])

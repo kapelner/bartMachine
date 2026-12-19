@@ -114,8 +114,8 @@ Figure interactions(const std::vector<std::string>& features, const Interactions
 Figure partial_dependence(const std::vector<double>& values, const std::vector<double>& averages, int num_samples, double conf_level,
                           const std::string& feature, bool classification);
 
-// rmse_by_num_trees(): rmses, num_replicates x num_trees.size()
-Figure rmse_by_num_trees(const std::vector<int>& num_trees, const std::vector<double>& rmses, int num_replicates, bool in_sample);
+// rmse_by_num_trees(): rmses, num_replicates x tree_counts.size()
+Figure rmse_by_num_trees(const std::vector<int>& tree_counts, const std::vector<double>& rmses, int num_replicates, bool in_sample);
 
 // cov_importance_test() and linearity_test(): title is the first line of R's, e.g. "bartMachine omnibus test for covariate importance"
 Figure permutation_test(const PermutationTest& test, bool classification, int num_rows, const std::string& title);

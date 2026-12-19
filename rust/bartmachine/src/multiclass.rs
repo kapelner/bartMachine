@@ -327,11 +327,11 @@ impl MulticlassModel {
         Ok(NamedArray { name: "draws".into(), dims: vec![n, s, k], values: draws })
     }
     /// The central intervals of every class probability: dimensions rows x 2 (lower, upper) x classes
-    pub fn credible_intervals(&self, data: &Table<'_>, coverage: f64) -> Result<NamedArray> {
+    pub fn credible_intervals(&self, data: &Table<'_>, conf_level: f64) -> Result<NamedArray> {
         let t = RawTable::new(data)?;
         let (n, k) = (data.num_rows(), self.num_classes());
         let mut out = vec![0.0; n * 2 * k];
-        check(unsafe { ffi::bart_multiclass_credible_intervals(self.raw(), t.as_ptr(), coverage, int("num_threads", self.num_threads)?, out.as_mut_ptr()) })?;
+        check(unsafe { ffi::bart_multiclass_credible_intervals(self.raw(), t.as_ptr(), conf_level, int("num_threads", self.num_threads)?, out.as_mut_ptr()) })?;
         Ok(NamedArray { name: "credible_intervals".into(), dims: vec![n, 2, k], values: out })
     }
     /// The class of every row with the largest probability

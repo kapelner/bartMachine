@@ -1544,9 +1544,9 @@ Figure partial_dependence(const std::vector<double>& values, const std::vector<d
   return {{p}};
 }
 
-Figure rmse_by_num_trees(const std::vector<int>& num_trees, const std::vector<double>& rmses, int num_replicates, bool in_sample) {
-  const std::size_t k = num_trees.size();
-  require(k >= 1 && num_replicates >= 1 && rmses.size() == k * num_replicates, "rmses must be num_replicates x num_trees.size()");
+Figure rmse_by_num_trees(const std::vector<int>& tree_counts, const std::vector<double>& rmses, int num_replicates, bool in_sample) {
+  const std::size_t k = tree_counts.size();
+  require(k >= 1 && num_replicates >= 1 && rmses.size() == k * num_replicates, "rmses must be num_replicates x tree_counts.size()");
   std::vector<double> x, mean, lower, upper;
   for (std::size_t j = 0; j < k; j++) {
     std::vector<double> col;
@@ -1557,7 +1557,7 @@ Figure rmse_by_num_trees(const std::vector<int>& num_trees, const std::vector<do
     if (!std::isfinite(m)) {
       continue;
     }
-    x.push_back(num_trees[j]);
+    x.push_back(tree_counts[j]);
     mean.push_back(m);
     lower.push_back(m - 1.96 * sd / std::sqrt(static_cast<double>(num_replicates)));
     upper.push_back(m + 1.96 * sd / std::sqrt(static_cast<double>(num_replicates)));

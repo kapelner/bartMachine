@@ -389,9 +389,9 @@ func (m *MulticlassModel) ProbabilityDraws(ctx context.Context, x *Table) (Named
 }
 
 // CredibleIntervals returns the central intervals of every class probability: dimensions rows x 2 (lower, upper) x classes.
-func (m *MulticlassModel) CredibleIntervals(ctx context.Context, x *Table, coverage float64) (NamedArray, error) {
+func (m *MulticlassModel) CredibleIntervals(ctx context.Context, x *Table, confLevel float64) (NamedArray, error) {
 	out, n, err := m.at(ctx, x, func(n, _, k int) int { return 2 * n * k }, func(t *C.bart_table, threads C.int32_t, out *C.double) C.bart_status {
-		return C.bart_multiclass_credible_intervals(m.model, t, C.double(coverage), threads, out)
+		return C.bart_multiclass_credible_intervals(m.model, t, C.double(confLevel), threads, out)
 	})
 	return NamedArray{Name: "credible_intervals", Dims: []int{n, 2, len(m.ClassLabels())}, Values: out}, err
 }

@@ -3,7 +3,7 @@
 This is the counterpart in Go of the vignette of the R package bartMachine, *bartMachine: Machine Learning with Bayesian Additive Regression Trees*
 (Kapelner and Bleich 2016, Journal of Statistical Software 70(4), [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04), brought up to
 date with version 2.2.0). It has the same sections, data, settings and seeds, with the code, outputs and figures of the package
-`github.com/kapelner/bartMachine/go`.
+`github.com/kapelner/bartMachine/go/v2`.
 
 Every block of code below is run by the test `vignette_test.go`, which has the blocks word for word (blocks that declare types and functions at the
 level of the file, the others in the order of this page in one test function). The output under a block is what it printed, and the test compares
@@ -28,7 +28,7 @@ are built, and everything computed from them, by the same code as in R: a model 
 language.
 
 ```sh
-go get github.com/kapelner/bartMachine/go
+go get github.com/kapelner/bartMachine/go/v2
 ```
 
 The first build compiles the engine, which needs a C++17 compiler and `CGO_ENABLED=1`, and nothing else.
@@ -151,8 +151,9 @@ options decide this:
   is the same for every number of threads and on every machine.
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`NumChains = 4` where R leaves it to the number of cores, and the seeds that R gives. `options` makes the options of a model from the defaults, the
-number of threads that the machine allows, and the changes it is given:
+`NumChains = 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
+thread on four threads (`onFourThreads`), which is the same model, as R's summary mentions the chains only when they were set. `options` makes the
+options of a model from the defaults, the number of threads that the machine allows, and the changes it is given:
 
 ```go
 ctx := context.Background()
@@ -168,6 +169,8 @@ options := func(seed int32, numChains int, changes ...func(o *bartmachine.Option
 	}
 	return o
 }
+// R's models have a chain per core on four cores: with NumChains 0 and four threads, a model is the same and its summary says so
+onFourThreads := func(o *bartmachine.Options) { o.NumThreads = 4 }
 ```
 
 Every long call takes a `context.Context`: cancelling it, or a `Progress` function that returns an error, ends the call within about 0.1 seconds. A
@@ -319,14 +322,14 @@ and GROW / PRUNE / CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn
 important *a priori*. A default model:
 
 ```go
-bartMachine, err := bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4))
+bartMachine, err := bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 0, onFourThreads))
 if err != nil {
 	panic(err)
 }
 ```
 
-The model is for regression because the response is `Values`. R prints a summary of a model; the same in Go, from what the package returns. `Round`
-rounds as R's `round` does, and `R7` gives the 7 significant digits that R prints:
+The model is for regression because the response is `Values`. `Summary` gives R's summary of a model (what R prints for `bart_machine`), line for
+line. `Round` rounds as R's `round` does, and `R7` gives the 7 significant digits that R prints; the next blocks use them:
 
 ```go
 func Round(x float64, digits int) float64 {
@@ -345,63 +348,39 @@ func Must[T any](v T, err error) T {
 	}
 	return v
 }
-
-func Summary(ctx context.Context, model *bartmachine.Model, x *bartmachine.Table, y []float64) string {
-	fitted := Must(model.Predict(ctx, x))
-	e := make([]float64, len(y))
-	for i := range y {
-		e[i] = y[i] - fitted[i]
-	}
-	errors := Must(bartmachine.ErrorsOfRegression(y, fitted)) // L1, L2, rmse and pseudo-R^2, as R's summary computes them
-	sigsq := bartmachine.Mean(Must(model.SigSqs()))           // the mean as R computes it
-	c := Must(model.Convergence())
-	_, p := Must2(bartmachine.ShapiroWilk(e))
-	return fmt.Sprintf("Model for regression\ntraining data size: n = %d and p = %d\n%d chains, %d trees, %d burn-in and %d post. samples\n\n"+
-		"avg sigsq estimate after burn-in: %v\nsplit R-hat for sigsq: %.3f (%d chains)\n\n"+
-		"in-sample statistics:\n L1 = %v\n L2 = %v\n rmse = %v\n Pseudo-Rsq = %v\n"+
-		"p-val for shapiro-wilk test of normality of residuals: %v",
-		len(y), model.NumFeatures(), model.NumChains(), model.NumTrees(), model.NumBurnIn(), model.NumSamples(),
-		Round(sigsq, 5), c.RHat, model.NumChains(),
-		Round(errors.L1, 2), Round(errors.L2, 2), Round(errors.RMSE, 2), Round(errors.PseudoRsq, 4), Round(p, 5))
-}
-
-func Must2[T, U any](t T, u U, err error) (T, U) {
-	if err != nil {
-		panic(err)
-	}
-	return t, u
-}
 ```
 
 ```go
-fmt.Println(Summary(ctx, bartMachine, x, y))
+fmt.Println(Must(bartMachine.Summary()))
 ```
 ```text
-Model for regression
-training data size: n = 160 and p = 41
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+bartMachine v2.3.0 for regression
 
-avg sigsq estimate after burn-in: 0.00756
-split R-hat for sigsq: 1.259 (4 chains)
+training data size: n = 160 and p = 41 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+sigsq est for y beforehand: 0.014 
+avg sigsq estimate after burn-in: 0.00756 
+split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
- L1 = 7.99
- L2 = 0.64
- rmse = 0.06
+ L1 = 7.99 
+ L2 = 0.64 
+ rmse = 0.06 
  Pseudo-Rsq = 0.9792
-p-val for shapiro-wilk test of normality of residuals: 0.03686
+p-val for shapiro-wilk test of normality of residuals: 0.03686 
+p-val for zero-mean noise: 0.98717 
+
+
 ```
 <!-- R: 599 -->
 
-Line 2 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 5 is the model's estimate of
-$\sigma^2$, the average of its draws, and line 6 the split $\hat{R}$ of those draws across the four chains: values above 1.01 suggest that the chains
-have not converged to the same distribution (see *Multiple chains and convergence diagnostics* below). Then come in-sample statistics and a test of the
-normality of the residuals, which is rejected at the 5% level here. Non-normal residuals call for caution with what relies on the normality of the
-noise, such as prediction intervals.
-
-R's summary has two more lines: the estimate of $\sigma^2$ "beforehand", the mean squared error of a linear regression on which the prior of $\sigma^2$
-is based (0.014 here), and a $t$-test of the mean of the residuals against zero. The package returns neither, and both need more than a few lines of
-Go (a least-squares fit and the $t$ distribution), so they are left out.
+Line 3 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 4 records the time it took to
+build the model, the threads ("cores") and the settings. Line 6 is the mean squared error of a linear regression, on which the prior of $\sigma^2$ is
+based, line 7 the model's estimate of $\sigma^2$, the average of its draws, and line 8 the split $\hat{R}$ of those draws across the four chains:
+values above 1.01 suggest that the chains have not converged to the same distribution (see *Multiple chains and convergence diagnostics* below). Then
+come in-sample statistics and tests of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal
+residuals call for caution with what relies on the normality of the noise, such as prediction intervals.
 
 Out-of-sample statistics show how much a model overfits. `CrossValidate` gives the out-of-fold predictions of $k$-fold cross-validation; R's
 `k_fold_cv` adds the errors, which `ErrorsOfRegression` computes as R does. The folds are drawn from the seed, as in R. For regression, the models of the folds have one
@@ -849,7 +828,7 @@ permuted instead. The models of the null samples have the settings of the model,
 
 ```go
 covTest := func(columns ...string) *bartmachine.PermutationTest {
-	return Must(bartmachine.TestColumns(ctx, x, bartmachine.Values(y), options(1, 4, cvSettings), columns, 100))
+	return Must(bartmachine.PermuteColumns(ctx, x, bartmachine.Values(y), options(1, 4, cvSettings), columns, 100))
 }
 width := covTest("width")
 bodyStyle := covTest("body_style")
@@ -948,24 +927,29 @@ the missing values are added to the predictors. A model of all 201 automobiles:
 ```go
 xAll, yAll := automobile.Without("log_price").Table(), automobile.Column("log_price").Numbers
 withIndicators := func(o *bartmachine.Options) { o.UseMissingData, o.MissingIndicators = true, true }
-bartMachineMissing := Must(bartmachine.Fit(ctx, xAll, bartmachine.Values(yAll), options(1, 4, withIndicators)))
-fmt.Println("Missing data feature ON\n" + Summary(ctx, bartMachineMissing, xAll, yAll))
+bartMachineMissing := Must(bartmachine.Fit(ctx, xAll, bartmachine.Values(yAll), options(1, 0, onFourThreads, withIndicators)))
+fmt.Println(Must(bartMachineMissing.Summary()))
 ```
 ```text
-Missing data feature ON
-Model for regression
-training data size: n = 201 and p = 50
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+bartMachine v2.3.0 for regression
 
-avg sigsq estimate after burn-in: 0.00879
-split R-hat for sigsq: 1.409 (4 chains)
+Missing data feature ON
+training data size: n = 201 and p = 50 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+sigsq est for y beforehand: 0.016 
+avg sigsq estimate after burn-in: 0.00879 
+split R-hat for sigsq: 1.409 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
- L1 = 10.9
- L2 = 0.95
- rmse = 0.07
+ L1 = 10.9 
+ L2 = 0.95 
+ rmse = 0.07 
  Pseudo-Rsq = 0.9811
-p-val for shapiro-wilk test of normality of residuals: 0.22953
+p-val for shapiro-wilk test of normality of residuals: 0.22953 
+p-val for zero-mean noise: 0.94426 
+
+
 ```
 <!-- R: 1562 -->
 
@@ -1023,7 +1007,7 @@ null proportions, and the *global SE* one by a threshold from the mean and stand
 all predictors. The local rule is the least strict and the global max rule the strictest. The models on permuted responses have one chain, as in R:
 
 ```go
-selection := bartmachine.Selection{NumForAverage: 10, NumPermutations: 100, NumTrees: 20, Alpha: 0.05}
+selection := bartmachine.Selection{NumReplicates: 10, NumPermutations: 100, NumTrees: 20, Alpha: 0.05}
 vs := Must(bartmachine.SelectVariables(ctx, xAll, bartmachine.Values(yAll), options(1, 1, missingData), selection))
 byInclusion := func(names []string) string {
 	share := func(name string) float64 { return vs.Inclusion[slices.Index(vs.Features, name)] }
@@ -1268,7 +1252,7 @@ fmt.Println(RVector(Must(bartMachine.Predict(ctx, ReadCSV(xNew).Table()))))
 ```
 <!-- R: 3373 -->
 
-The functions that need the training data, such as `CrossValidate` and `TestColumns`, take it as an argument, so they work with a model that was
+The functions that need the training data, such as `CrossValidate` and `PermuteColumns`, take it as an argument, so they work with a model that was
 loaded, given the data. What a loaded model does not have is the record of its sampler, which `PlotSigSqs` and `PlotAcceptance` need.
 
 ## Reproducibility
@@ -1289,7 +1273,7 @@ fmt.Println(slices.Equal(Must(bm4.Predict(ctx, x)), Must(bm1.Predict(ctx, x))))
 true
 ```
 
-The seed also decides every random step of the functions that use it: the folds of `CrossValidate`, the permutations of `TestColumns` and
+The seed also decides every random step of the functions that use it: the folds of `CrossValidate`, the permutations of `PermuteColumns` and
 `SelectVariables`, and the models of `InclusionOfReplicates` and `InteractionsOfReplicates`. Calling one of them twice gives the same result; to see
 how much a result varies, use another seed. Without a seed, models differ from run to run.
 
@@ -1369,7 +1353,7 @@ for g := range grid {
 }
 k, m := grid[bestPoint].K, grid[bestPoint].NumTrees
 chosen := func(o *bartmachine.Options) { o.K, o.NumTrees = k, m }
-model = Must(bartmachine.Fit(ctx, x, classes, options(1, 4, chosen)))
+model = Must(bartmachine.Fit(ctx, x, classes, options(1, 0, onFourThreads, chosen)))
 fmt.Printf("bartMachine CV win: k: %v m: %v\n", k, m)
 ```
 ```text
@@ -1378,10 +1362,11 @@ bartMachine CV win: k: 2 m: 50
 <!-- R: 2533 -->
 
 R's summary of a classification model gives the split $\hat{R}$ of the number of leaves (there is no $\sigma^2$) and the confusion matrix of the
-training data, with the error rates of the rows and of the columns:
+training data, with the error rates of the rows and of the columns. `ConfusionMatrix` makes the same table of other predictions (the out-of-fold ones
+below):
 
 ```go
-// ConfusionMatrix writes the counts of the engine (as R's summary), "No" being the first class, whose probability the model predicts.
+// ConfusionMatrix writes the counts of the engine (as R's k_fold_cv), "No" being the first class, whose probability the model predicts.
 func ConfusionMatrix(p []float64, labels []string, rule float64) string {
 	isNo := make([]float64, len(labels))
 	for i, label := range labels {
@@ -1405,17 +1390,25 @@ func ConfusionMatrix(p []float64, labels []string, rule float64) string {
 ```
 
 ```go
-probabilities := Must(model.Predict(ctx, x))
-fmt.Printf("split R-hat for num leaves: %.3f (%d chains)\n\n", Must(model.Convergence()).RHat, model.NumChains())
-fmt.Println(ConfusionMatrix(probabilities, labels, 0.5))
+fmt.Println(Must(model.Summary()))
 ```
 ```text
-split R-hat for num leaves: 1.090 (4 chains)
+bartMachine v2.3.0 for classification
+
+k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+training data size: n = 332 and p = 7 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+
+confusion matrix:
 
            predicted No predicted Yes model errors
-actual No        212.000         11.000          0.049
-actual Yes        36.000         73.000          0.330
-use errors         0.145          0.131          0.142
+actual No       212.000        11.000        0.049
+actual Yes       36.000        73.000        0.330
+use errors        0.145         0.131        0.142
+
+
 ```
 <!-- R: 2544 -->
 
@@ -1441,14 +1434,27 @@ predicts more "Yes". As R's vignette, we do so with a model of the default setti
 threshold does not change the model, only its labels:
 
 ```go
-defaultModel := Must(bartmachine.Fit(ctx, x, classes, options(1, 4)))
-fmt.Println(ConfusionMatrix(Must(defaultModel.Predict(ctx, x)), labels, 0.7))
+defaultModel := Must(bartmachine.Fit(ctx, x, classes, options(1, 0, onFourThreads)))
+other, target, _ := defaultModel.Classes()
+fmt.Println(Must(defaultModel.SummaryWith([]string{other, target}, 0.7)))
 ```
 ```text
+bartMachine v2.3.0 for classification
+
+k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+training data size: n = 332 and p = 7 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+
+confusion matrix:
+
            predicted No predicted Yes model errors
-actual No        177.000         46.000          0.206
-actual Yes        13.000         96.000          0.119
-use errors         0.068          0.324          0.178
+actual No       177.000        46.000        0.206
+actual Yes       13.000        96.000        0.119
+use errors        0.068         0.324        0.178
+
+
 ```
 <!-- R: 2609 -->
 
@@ -1498,7 +1504,7 @@ In the permutation tests of *Variable effects*, the share of misclassified rows 
 of samples, again counting the model itself, with a *lower or equal* error. For `age`:
 
 ```go
-age := Must(bartmachine.TestColumns(ctx, x, classes, options(1, 4, chosen), []string{"age"}, 100))
+age := Must(bartmachine.PermuteColumns(ctx, x, classes, options(1, 4, chosen), []string{"age"}, 100))
 fmt.Println("p_val = ", R7(age.PValue))
 figure, err = age.Plot(true, len(labels), "bartMachine test for importance of covariate(s): age")
 SavePNG("cov_test_age.png", figure, err, 800, 600)

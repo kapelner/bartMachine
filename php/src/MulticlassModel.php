@@ -206,14 +206,14 @@ final class MulticlassModel
      *
      * @return array<string, Intervals> by class
      */
-    public function credibleIntervals(DataTable $data, float $coverage = 0.95, int $numThreads = 1, ?float $timeLimit = null): array
+    public function credibleIntervals(DataTable $data, float $confLevel = 0.95, int $numThreads = 1, ?float $timeLimit = null): array
     {
         $model = $this->handle();
         $n = $data->rows;
         $size = Native::size(2 * $n, count($this->classLabels));
         $out = $this->ffi->new('double[' . max(1, $size) . ']');
         $data->use(fn (CData $table) => Native::run(fn (): int =>
-            $this->ffi->bart_multiclass_credible_intervals($model, $table, $coverage, Native::threads($numThreads), $out), null, $timeLimit, false));
+            $this->ffi->bart_multiclass_credible_intervals($model, $table, $confLevel, Native::threads($numThreads), $out), null, $timeLimit, false));
         $all = Native::readDoubles($out, $size);
         $intervals = [];
         foreach ($this->classLabels as $k => $label) {

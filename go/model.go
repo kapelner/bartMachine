@@ -6,6 +6,7 @@ import "C"
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"runtime"
 	"sync"
@@ -355,8 +356,8 @@ func (m *Model) Predict(ctx context.Context, x *Table) ([]float64, error) {
 	return out.Data, nil
 }
 
-// PredictClasses returns the class at every row of x: the target class where its probability is more than threshold.
-func (m *Model) PredictClasses(ctx context.Context, x *Table, threshold float64) ([]string, error) {
+// PredictClasses returns the class at every row of x: the target class where its probability is more than probRule (R's prob_rule_class).
+func (m *Model) PredictClasses(ctx context.Context, x *Table, probRule float64) ([]string, error) {
 	p, err := m.Predict(ctx, x)
 	if err != nil {
 		return nil, err
@@ -368,7 +369,7 @@ func (m *Model) PredictClasses(ctx context.Context, x *Table, threshold float64)
 	labels := make([]string, len(p))
 	for i := range p {
 		labels[i] = other
-		if p[i] > threshold {
+		if p[i] > probRule {
 			labels[i] = target
 		}
 	}
@@ -396,34 +397,34 @@ func intervals(ends *Matrix[float64], err error) ([]Interval, error) {
 	return out, nil
 }
 
-// CredibleIntervals returns, for every row of x, an interval that holds the mean response, or the probability, with the posterior probability coverage.
-func (m *Model) CredibleIntervals(ctx context.Context, x *Table, coverage float64) ([]Interval, error) {
+// CredibleIntervals returns, for every row of x, an interval that holds the mean response, or the probability, with the posterior probability confLevel.
+func (m *Model) CredibleIntervals(ctx context.Context, x *Table, confLevel float64) ([]Interval, error) {
 	return intervals(m.at(ctx, x, columns(2), func(x *C.bart_table, threads C.int32_t, out *C.double) C.bart_status {
-		return C.bart_credible_intervals(m.model, x, C.double(coverage), threads, out)
+		return C.bart_credible_intervals(m.model, x, C.double(confLevel), threads, out)
 	}))
 }
 
-// PredictionIntervals returns, for every row of x, an interval that holds a new response with probability coverage (regression): the exact
+// PredictionIntervals returns, for every row of x, an interval that holds a new response with probability confLevel (regression): the exact
 // quantiles of the posterior predictive distribution.
-func (m *Model) PredictionIntervals(ctx context.Context, x *Table, coverage float64) ([]Interval, error) {
-	return m.intervalsForNew(ctx, x, coverage, 0)
+func (m *Model) PredictionIntervals(ctx context.Context, x *Table, confLevel float64) ([]Interval, error) {
+	return m.intervalsForNew(ctx, x, confLevel, 0)
 }
 
-// SimulatedPredictionIntervals is PredictionIntervals from drawsPerRow simulated responses per row.
-func (m *Model) SimulatedPredictionIntervals(ctx context.Context, x *Table, coverage float64, drawsPerRow int) ([]Interval, error) {
-	if drawsPerRow < 1 {
-		return nil, invalid("drawsPerRow must be positive")
+// SimulatedPredictionIntervals is PredictionIntervals from numDrawsPerRow simulated responses per row.
+func (m *Model) SimulatedPredictionIntervals(ctx context.Context, x *Table, confLevel float64, numDrawsPerRow int) ([]Interval, error) {
+	if numDrawsPerRow < 1 {
+		return nil, invalid("numDrawsPerRow must be positive")
 	}
-	return m.intervalsForNew(ctx, x, coverage, drawsPerRow)
+	return m.intervalsForNew(ctx, x, confLevel, numDrawsPerRow)
 }
 
-func (m *Model) intervalsForNew(ctx context.Context, x *Table, coverage float64, drawsPerRow int) ([]Interval, error) {
-	draws, err := int32Of("drawsPerRow", drawsPerRow)
+func (m *Model) intervalsForNew(ctx context.Context, x *Table, confLevel float64, numDrawsPerRow int) ([]Interval, error) {
+	draws, err := int32Of("numDrawsPerRow", numDrawsPerRow)
 	if err != nil {
 		return nil, err
 	}
 	return intervals(m.at(ctx, x, columns(2), func(x *C.bart_table, threads C.int32_t, out *C.double) C.bart_status {
-		return C.bart_prediction_intervals(m.model, x, C.double(coverage), draws, threads, out)
+		return C.bart_prediction_intervals(m.model, x, C.double(confLevel), draws, threads, out)
 	}))
 }
 
@@ -619,4 +620,65 @@ func AveragePrediction(ctx context.Context, models []*Model, x *Table) ([]float6
 		return s.check(C.bart_average_prediction((**C.bart_model)(pointers), count, table, threads, s.numbers(out)))
 	})
 	return out, err
+}
+
+// Summary returns R's summary() (and print()) of the model: the text of R's summary.bartMachine, line for line. A classification model names its
+// classes in the confusion matrix (those of Classes, else "1" and "0") and uses the cut-off probRule 0.5; see SummaryWith. A loaded model, as in R, has no
+// in-sample statistics. String gives a line instead.
+func (m *Model) Summary() (string, error) {
+	var classes []string
+	if other, target, known := m.Classes(); known {
+		classes = []string{other, target}
+	}
+	return m.SummaryWith(classes, 0.5)
+}
+
+// SummaryWith is Summary with the names of the two classes, nil or in the order of Classes (other, then target, whose probability is predicted:
+// R's level coded 1), and the cut-off probRule of the confusion matrix (R's prob_rule_class).
+func (m *Model) SummaryWith(classes []string, probRule float64) (string, error) {
+	if classes != nil && len(classes) != 2 {
+		return "", invalid("a classification model has two classes, not %d", len(classes))
+	}
+	var out []byte
+	err := m.use(context.Background(), func(s *session) error {
+		var label1, label0 *C.char
+		if classes != nil {
+			label1, label0 = C.CString(classes[1]), C.CString(classes[0])
+			defer C.free(unsafe.Pointer(label1))
+			defer C.free(unsafe.Pointer(label0))
+		}
+		var size C.size_t
+		if err := s.check(C.bart_summary(m.model, label1, label0, C.double(probRule), nil, &size)); err != nil {
+			return err
+		}
+		out = make([]byte, size)
+		if err := s.check(C.bart_summary(m.model, label1, label0, C.double(probRule), (*C.char)(unsafe.Pointer(&out[0])), &size)); err != nil {
+			return err
+		}
+		for len(out) > 0 && out[len(out)-1] == 0 {
+			out = out[:len(out)-1]
+		}
+		return nil
+	})
+	return string(out), err
+}
+
+// NumRows returns the number of rows of the training data, or 0 for a loaded model, whose file does not keep it.
+func (m *Model) NumRows() int {
+	return m.number(func() C.int32_t { return C.bart_num_rows(m.model) })
+}
+
+// String describes the model in a line, such as "bartmachine.Model for regression, 50 trees, 1000 draws, 3 features"; Summary gives R's summary.
+func (m *Model) String() string {
+	m.mu.RLock()
+	closed := m.model == nil
+	m.mu.RUnlock()
+	if closed {
+		return "bartmachine.Model (closed)"
+	}
+	kind := "regression"
+	if m.IsClassification() {
+		kind = "classification"
+	}
+	return fmt.Sprintf("bartmachine.Model for %s, %d trees, %d draws, %d features", kind, m.NumTrees(), m.NumSamples(), m.NumFeatures())
 }

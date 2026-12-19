@@ -37,10 +37,12 @@ final class Bart
      * predictions with averagePrediction().
      *
      * @param Response|array<int|float> $response as for Model::fit()
+     * @param ?Options $options the settings; null for the defaults
+     * @param int $numModels how many more models: 9 by default, which with the model itself are R's default of 10
      * @param ?callable(float): mixed $progress as for Model::fit()
      * @return list<Model>
      */
-    public static function replicates(DataTable $data, Response|array $response, ?Options $options, int $numModels, int $numThreads = 1,
+    public static function replicates(DataTable $data, Response|array $response, ?Options $options = null, int $numModels = 9, int $numThreads = 1,
         ?callable $progress = null, ?float $timeLimit = null): array
     {
         $response = self::response($response);
@@ -332,7 +334,7 @@ final class Bart
      *
      * @param Response|array<int|float> $response
      * @param Options $options the settings of the models, except for the number of trees
-     * @param int $numForAverage the number of models whose shares of splits are averaged
+     * @param int $numReplicates the number of models whose shares of splits are averaged
      * @param int $numPermutations the number of models of a permuted response; nothing can be chosen if 1 / ($numPermutations + 1) > $alpha
      * @param int $numTrees the number of trees of every model: few, so that the features compete
      * @param float $alpha the level of the rules
@@ -341,7 +343,7 @@ final class Bart
         DataTable $data,
         Response|array $response,
         Options $options,
-        int $numForAverage,
+        int $numReplicates,
         int $numPermutations,
         int $numTrees,
         float $alpha = 0.05,
@@ -359,7 +361,7 @@ final class Bart
         $globalSe = $ffi->new("double[$p]");
         $globalMax = $ffi->new('double');
         self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->bart_select_variables_with_cutoffs($table, $y, FFI::addr($o), $numForAverage, $numPermutations, $numTrees, $alpha,
+            $ffi->bart_select_variables_with_cutoffs($table, $y, FFI::addr($o), $numReplicates, $numPermutations, $numTrees, $alpha,
                 Native::threads($numThreads), $callback, null, $inclusion, $chosen, $local, FFI::addr($globalMax), $globalSe));
         $flags = Native::readInts($chosen, 3 * $p);
         // the engine's order of the rules: local, global max, global SE
@@ -393,14 +395,14 @@ final class Bart
      * How much models of the same data use each feature (R's investigate_var_importance()).
      *
      * @param Response|array<int|float> $response
-     * @param int $numModels the number of models
+     * @param int $numReplicates the number of models
      * @param bool $countTrees whether to count the trees that use a feature instead of the splits on it
      */
     public static function variableImportance(
         DataTable $data,
         Response|array $response,
         Options $options,
-        int $numModels,
+        int $numReplicates,
         bool $countTrees = false,
         int $numThreads = 1,
         ?callable $progress = null,
@@ -408,24 +410,24 @@ final class Bart
     ): VariableImportance {
         $response = self::response($response);
         $features = self::featureNames($data, $options, $response->isClassification());
-        $size = Native::size(max(1, $numModels), count($features));
+        $size = Native::size(max(1, $numReplicates), count($features));
         $out = Library::ffi()->new("double[$size]");
         self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->bart_replicate_inclusion($table, $y, FFI::addr($o), $numModels, (int) $countTrees, Native::threads($numThreads), $callback, null, $out));
-        return new VariableImportance($features, new Matrix($numModels, count($features), FFI::string($out, 8 * $numModels * count($features))));
+            $ffi->bart_replicate_inclusion($table, $y, FFI::addr($o), $numReplicates, (int) $countTrees, Native::threads($numThreads), $callback, null, $out));
+        return new VariableImportance($features, new Matrix($numReplicates, count($features), FFI::string($out, 8 * $numReplicates * count($features))));
     }
 
     /**
      * How often pairs of features interact in models of the same data (R's interaction_investigator()).
      *
      * @param Response|array<int|float> $response
-     * @param int $numModels the number of models
+     * @param int $numReplicates the number of models
      */
     public static function interactions(
         DataTable $data,
         Response|array $response,
         Options $options,
-        int $numModels,
+        int $numReplicates,
         int $numThreads = 1,
         ?callable $progress = null,
         ?float $timeLimit = null,
@@ -437,8 +439,8 @@ final class Bart
         $mean = Library::ffi()->new("double[$size]");
         $sd = Library::ffi()->new("double[$size]");
         self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->bart_replicate_interactions($table, $y, FFI::addr($o), $numModels, Native::threads($numThreads), $callback, null, $mean, $sd));
-        return new Interactions($features, new Matrix($p, $p, FFI::string($mean, 8 * $size)), new Matrix($p, $p, FFI::string($sd, 8 * $size)), $numModels);
+            $ffi->bart_replicate_interactions($table, $y, FFI::addr($o), $numReplicates, Native::threads($numThreads), $callback, null, $mean, $sd));
+        return new Interactions($features, new Matrix($p, $p, FFI::string($mean, 8 * $size)), new Matrix($p, $p, FFI::string($sd, 8 * $size)), $numReplicates);
     }
 
     /**
@@ -446,31 +448,31 @@ final class Bart
      *
      * @param Response|array<int|float> $response
      * @param Options $options the settings of the models, except for the number of trees
-     * @param list<int> $numTrees the numbers of trees to compare
+     * @param list<int> $treeCounts the numbers of trees to compare
      * @param int $numReplicates the number of models of every size
      * @param bool $inSample whether the error is that on the training data; otherwise on rows held out at random
-     * @param float $heldOut the share of the rows that is held out
+     * @param float $holdoutShare the share of the rows that is held out
      * @return Matrix the root mean squared error of every replicate (rows) for every number of trees (columns)
      */
     public static function rmseByNumTrees(
         DataTable $data,
         Response|array $response,
         Options $options,
-        array $numTrees,
+        array $treeCounts,
         int $numReplicates,
         bool $inSample = false,
-        float $heldOut = 0.2,
+        float $holdoutShare = 0.2,
         int $numThreads = 1,
         ?callable $progress = null,
         ?float $timeLimit = null,
     ): Matrix {
-        $sizes = Native::ints(array_values($numTrees));
-        $size = Native::size(max(1, $numReplicates), max(1, count($numTrees)));
+        $counts = Native::ints(array_values($treeCounts));
+        $size = Native::size(max(1, $numReplicates), max(1, count($treeCounts)));
         $out = Library::ffi()->new("double[$size]");
         self::build($data, self::response($response), $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->bart_rmse_by_num_trees($table, $y, FFI::addr($o), $sizes, count($numTrees), $numReplicates, (int) $inSample, $heldOut,
+            $ffi->bart_rmse_by_num_trees($table, $y, FFI::addr($o), $counts, count($treeCounts), $numReplicates, (int) $inSample, $holdoutShare,
                 Native::threads($numThreads), $callback, null, $out));
-        return new Matrix($numReplicates, count($numTrees), FFI::string($out, 8 * $numReplicates * count($numTrees)));
+        return new Matrix($numReplicates, count($treeCounts), FFI::string($out, 8 * $numReplicates * count($treeCounts)));
     }
 
     /**

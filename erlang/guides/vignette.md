@@ -153,7 +153,9 @@ options decide this:
   and `num_chains`, a model is the same for every number of threads and on every machine.
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`num_chains => 4` where R leaves it to the number of cores, and the seeds that R gives. The number of threads is whatever the machine allows:
+`num_chains => 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
+thread on four threads (`num_threads => 4`), which is the same model, as R's summary mentions the chains only when they were set. The number of
+threads is otherwise whatever the machine allows:
 
 ```erlang
 NumThreads = case os:getenv("OMP_NUM_THREADS") of false -> erlang:system_info(logical_processors); Threads -> list_to_integer(Threads) end,
@@ -221,12 +223,12 @@ and GROW / PRUNE / CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn
 important *a priori*. A default model:
 
 ```erlang
-{ok, BartMachine} = bartmachine:fit(X, Y, Options(1, 4, #{})).
+{ok, BartMachine} = bartmachine:fit(X, Y, Options(1, 0, #{num_threads => 4})).
 ```
 
-The model is for regression because `Y` is numbers. R prints a summary of a model; the same in Erlang, from what the application returns. `Round`
-rounds as R's `round` does, `R7` gives the 7 significant digits that R prints, `Show` writes a number as R does (without a trailing `.0`) and `Fixed`
-with so many decimals:
+The model is for regression because `Y` is numbers. `bartmachine:print/1` prints R's summary of a model (what R prints for `bart_machine`), line
+for line, and `bartmachine:summary/1` gives it as a binary. `Round` rounds as R's `round` does, `R7` gives the 7 significant digits that R prints,
+`Show` writes a number as R does (without a trailing `.0`) and `Fixed` with so many decimals; the next blocks use them:
 
 ```erlang
 Round = fun(V, Digits) -> binary_to_float(float_to_binary(float(V), [{decimals, Digits}])) end,
@@ -236,51 +238,35 @@ Show = fun(V) when is_integer(V) -> integer_to_list(V);
        end,
 Fixed = fun(V, Digits) -> float_to_list(float(V), [{decimals, Digits}]) end,
 Sum = fun(L) -> lists:foldl(fun(A, B) -> A + B end, 0.0, L) end,
-Summary = fun(Model, X0, Y0) ->
-    {ok, Fitted} = bartmachine:predict(Model, X0),
-    E = [A - B || {A, B} <- lists:zip(Y0, Fitted)],
-    N = length(Y0),
-    %% L1, L2, rmse and pseudo-R^2, as R's summary computes them
-    {ok, #{l1 := L1, l2 := L2, rmse := Rmse, pseudo_rsq := PseudoRsq}} = bartmachine:regression_errors(Y0, Fitted),
-    {ok, #{num_trees := Trees, num_samples := Samples, features := Features, num_chains := Chains, num_burn_in := BurnIn}} = bartmachine:info(Model),
-    {ok, SigSqs} = bartmachine:sigsqs(Model),
-    {ok, #{rhat := RHat}} = bartmachine:convergence(Model),
-    {ok, {_, P}} = bartmachine:shapiro_wilk(E),
-    io_lib:format("Model for regression~ntraining data size: n = ~b and p = ~b~n~b chains, ~b trees, ~b burn-in and ~b post. samples~n~n"
-                  "avg sigsq estimate after burn-in: ~s~nsplit R-hat for sigsq: ~s (~b chains)~n~n"
-                  "in-sample statistics:~n L1 = ~s~n L2 = ~s~n rmse = ~s~n Pseudo-Rsq = ~s~n"
-                  "p-val for shapiro-wilk test of normality of residuals: ~s~n",
-                  [N, length(Features), Chains, Trees, BurnIn, Samples, Show(Round(bartmachine:mean(SigSqs), 5)), Fixed(RHat, 3), Chains,
-                   Show(Round(L1, 2)), Show(Round(L2, 2)), Show(Round(Rmse, 2)), Show(Round(PseudoRsq, 4)), Show(Round(P, 5))])
-end,
-io:format("~s", [Summary(BartMachine, X, Y)]).
+ok = bartmachine:print(BartMachine).
 ```
 ```text
-Model for regression
-training data size: n = 160 and p = 41
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+bartMachine v2.3.0 for regression
 
-avg sigsq estimate after burn-in: 0.00756
-split R-hat for sigsq: 1.259 (4 chains)
+training data size: n = 160 and p = 41 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+sigsq est for y beforehand: 0.014 
+avg sigsq estimate after burn-in: 0.00756 
+split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
- L1 = 7.99
- L2 = 0.64
- rmse = 0.06
+ L1 = 7.99 
+ L2 = 0.64 
+ rmse = 0.06 
  Pseudo-Rsq = 0.9792
-p-val for shapiro-wilk test of normality of residuals: 0.03686
+p-val for shapiro-wilk test of normality of residuals: 0.03686 
+p-val for zero-mean noise: 0.98717 
+
 ```
 <!-- R: 599 -->
 
-Line 2 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 5 is the model's estimate of
-$\sigma^2$, the average of its draws, and line 6 the split $\hat{R}$ of those draws across the four chains: values above 1.01 suggest that the chains
-have not converged to the same distribution (see *Multiple chains and convergence diagnostics* below). Then come in-sample statistics and a test of the
-normality of the residuals, which is rejected at the 5% level here. Non-normal residuals call for caution with what relies on the normality of the
-noise, such as prediction intervals.
-
-R's summary has two more lines: the estimate of $\sigma^2$ "beforehand", the mean squared error of a linear regression on which the prior of $\sigma^2$
-is based (0.014 here), and a $t$-test of the mean of the residuals against zero. The application returns neither, and both need more than a few lines
-of Erlang (a least-squares fit and the $t$ distribution), so they are left out.
+Line 3 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 4 records the time it took to
+build the model, the threads ("cores") and the settings. Line 6 is the mean squared error of a linear regression, on which the prior of $\sigma^2$ is
+based, line 7 the model's estimate of $\sigma^2$, the average of its draws, and line 8 the split $\hat{R}$ of those draws across the four chains:
+values above 1.01 suggest that the chains have not converged to the same distribution (see *Multiple chains and convergence diagnostics* below). Then
+come in-sample statistics and tests of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal
+residuals call for caution with what relies on the normality of the noise, such as prediction intervals.
 
 Out-of-sample statistics show how much a model overfits. `bartmachine:cross_validate/3` gives the out-of-fold predictions of $k$-fold
 cross-validation; R's `k_fold_cv` adds the errors, which are a few lines here. The folds are drawn from the seed, as in R. For regression, the models
@@ -314,7 +300,7 @@ How does the number of trees $m$ change the out-of-sample error? R's vignette an
 
 ```erlang-not-run
 {ok, RMSEs} = bartmachine:rmse_by_num_trees(X, Y, Options(1, 4, #{tree_counts => [5, 10, 20, 30, 40, 50, 100, 200, 500, 1000, 2000, 5000],
-                                                                  num_replicates => 200, held_out => 0.3})),
+                                                                  num_replicates => 200, holdout_share => 0.3})),
 {ok, Figure} = bartmachine:plot_rmse_by_num_trees(RMSEs).
 ```
 
@@ -526,7 +512,7 @@ Ends = fun(Intervals, Digits) ->
     lists:join("\n", [[L, " ", U] || {L, U} <- lists:zip(RColumn(Lower, Digits, decimals), RColumn(Upper, Digits, decimals))])
 end,
 Row100 = Rows([100], X),
-{ok, CI100} = bartmachine:credible_intervals(CVModel, Row100, #{coverage => 0.95}),
+{ok, CI100} = bartmachine:credible_intervals(CVModel, Row100, #{conf_level => 0.95}),
 io:format("~s~n", [Ends(CI100, 2)]).
 ```
 ```text
@@ -535,7 +521,7 @@ io:format("~s~n", [Ends(CI100, 2)]).
 <!-- R: 1136 -->
 
 ```erlang
-{ok, PI100} = bartmachine:prediction_intervals(CVModel, Row100, #{coverage => 0.95}),
+{ok, PI100} = bartmachine:prediction_intervals(CVModel, Row100, #{conf_level => 0.95}),
 io:format("~s~n", [Ends(PI100, 2)]).
 ```
 ```text
@@ -602,7 +588,7 @@ trees each and the other settings of the cross-validated model). `bartmachine:re
 
 ```erlang
 TwentyTrees = CVSettings#{num_trees => 20},
-{ok, Inclusion} = bartmachine:replicate_inclusion(X, Y, Options(1, 4, TwentyTrees#{num_models => 20})),
+{ok, Inclusion} = bartmachine:replicate_inclusion(X, Y, Options(1, 4, TwentyTrees#{num_replicates => 20})),
 Save("var_importance.png", bartmachine:plot_var_importance(Inclusion, #{}), 1200, 600).
 ```
 
@@ -614,7 +600,7 @@ once:
 
 ```erlang
 {ok, #{features := TreeFeatures, mean := TreeMean}} =
-    bartmachine:replicate_inclusion(X, Y, Options(1, 4, TwentyTrees#{num_models => 5, count_trees => true})),
+    bartmachine:replicate_inclusion(X, Y, Options(1, 4, TwentyTrees#{num_replicates => 5, count_trees => true})),
 Top5 = lists:sublist(lists:sort(fun({A, _}, {B, _}) -> A >= B end, lists:zip(TreeMean, TreeFeatures)), 5),
 io:format("~s~n~s~n", [lists:join(" ", [F || {_, F} <- Top5]), lists:join(" ", [Show(Round(M, 3)) || {M, _} <- Top5])]).
 ```
@@ -720,24 +706,28 @@ indicators of the missing values are added to the predictors. A model of all 201
 ```erlang
 XAll = Without([<<"log_price">>], Automobile),
 YAll = Column(<<"log_price">>, Automobile),
-{ok, BartMachineMissing} = bartmachine:fit(XAll, YAll, Options(1, 4, #{use_missing_data => true, missing_indicators => true})),
-io:format("Missing data feature ON~n~s", [Summary(BartMachineMissing, XAll, YAll)]).
+{ok, BartMachineMissing} = bartmachine:fit(XAll, YAll, Options(1, 0, #{num_threads => 4, use_missing_data => true, missing_indicators => true})),
+ok = bartmachine:print(BartMachineMissing).
 ```
 ```text
-Missing data feature ON
-Model for regression
-training data size: n = 201 and p = 50
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+bartMachine v2.3.0 for regression
 
-avg sigsq estimate after burn-in: 0.00879
-split R-hat for sigsq: 1.409 (4 chains)
+Missing data feature ON
+training data size: n = 201 and p = 50 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+sigsq est for y beforehand: 0.016 
+avg sigsq estimate after burn-in: 0.00879 
+split R-hat for sigsq: 1.409 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
- L1 = 10.9
- L2 = 0.95
- rmse = 0.07
+ L1 = 10.9 
+ L2 = 0.95 
+ rmse = 0.07 
  Pseudo-Rsq = 0.9811
-p-val for shapiro-wilk test of normality of residuals: 0.22953
+p-val for shapiro-wilk test of normality of residuals: 0.22953 
+p-val for zero-mean noise: 0.94426 
+
 ```
 <!-- R: 1562 -->
 
@@ -788,7 +778,7 @@ null proportions, and the *global SE* one by a threshold from the mean and stand
 all predictors. The local rule is the least strict and the global max rule the strictest. The models on permuted responses have one chain, as in R:
 
 ```erlang
-{ok, VS} = bartmachine:select_variables(XAll, YAll, Options(1, 1, #{use_missing_data => true, num_for_average => 10, num_permutations => 100,
+{ok, VS} = bartmachine:select_variables(XAll, YAll, Options(1, 1, #{use_missing_data => true, num_replicates => 10, num_permutations => 100,
                                                                     selection_num_trees => 20, selection_alpha => 0.05})),
 #{features := VSFeatures, inclusion := VSInclusion} = VS,
 ByInclusion = fun(Names) ->
@@ -867,7 +857,7 @@ interactions the model uses. On the Friedman function with 10 covariates (500 ob
 InteractionsTrain = ReadCSV(filename:join(Data, "friedman_interactions_train.csv")),
 {XInt, YInt} = {Without([<<"y">>], InteractionsTrain), Column(<<"y">>, InteractionsTrain)},
 {ok, BartMachineInt} = bartmachine:fit(XInt, YInt, Options(1, 4, #{})),
-{ok, Interactions} = bartmachine:replicate_interactions(XInt, YInt, Options(1, 4, #{num_trees => 20, num_models => 25})),
+{ok, Interactions} = bartmachine:replicate_interactions(XInt, YInt, Options(1, 4, #{num_trees => 20, num_replicates => 25})),
 Save("interactions.png", bartmachine:plot_interactions(Interactions, #{num_plot => 10}), 1200, 600).
 ```
 
@@ -1060,7 +1050,7 @@ PimaGrid = [#{num_trees => M, k => K} || K <- [2], M <- [50, 200]],
 {ok, #{predictions := PimaCV}} = bartmachine:cross_validate(XP, Labels, Options(1, 4, #{target => <<"No">>, grid => PimaGrid})),
 PimaErrors = [Brier(P) || P <- PimaCV],
 PimaBest = lists:nth(ArgMin(PimaErrors), PimaGrid),
-{ok, PimaModel} = bartmachine:fit(XP, Labels, Options(1, 4, PimaBest#{target => <<"No">>})),
+{ok, PimaModel} = bartmachine:fit(XP, Labels, Options(1, 0, PimaBest#{num_threads => 4, target => <<"No">>})),
 io:format("bartMachine CV win: k: ~p m: ~p~n", [maps:get(k, PimaBest), maps:get(num_trees, PimaBest)]).
 ```
 ```text
@@ -1069,11 +1059,12 @@ bartMachine CV win: k: 2 m: 50
 <!-- R: 2533 -->
 
 R's summary of a classification model gives the split $\hat{R}$ of the number of leaves (there is no $\sigma^2$) and the confusion matrix of the
-training data, with the error rates of the rows and of the columns:
+training data, with the error rates of the rows and of the columns. `Confusion` makes the same table of other predictions (the out-of-fold ones
+below):
 
 ```erlang
 Confusion = fun(P, Rule) ->
-    %% the counts of the engine, as R's summary
+    %% the counts of the engine, as R's k_fold_cv
     {ok, #{counts := [[A0, B0], [C0, D0]]}} = bartmachine:classification_errors([case L of <<"No">> -> 1.0; _ -> 0.0 end || L <- Labels], P, Rule),
     [A, B, C, D] = [float(V) || V <- [A0, B0, C0, D0]],
     F = fun(V) -> string:pad(Fixed(V, 3), 13, leading) end,
@@ -1081,18 +1072,24 @@ Confusion = fun(P, Rule) ->
                   "actual No  ~s  ~s  ~s~nactual Yes ~s  ~s  ~s~nuse errors ~s  ~s  ~s~n",
                   [F(A), F(B), F(B / (A + B)), F(C), F(D), F(C / (C + D)), F(C / (A + C)), F(B / (B + D)), F((B + C) / (A + B + C + D))])
 end,
-{ok, Probabilities} = bartmachine:predict(PimaModel, XP),
-{ok, #{rhat := PimaRHat}} = bartmachine:convergence(PimaModel),
-{ok, #{num_chains := PimaChains}} = bartmachine:info(PimaModel),
-io:format("split R-hat for num leaves: ~s (~b chains)~n~n~s", [Fixed(PimaRHat, 3), PimaChains, Confusion(Probabilities, 0.5)]).
+ok = bartmachine:print(PimaModel).
 ```
 ```text
-split R-hat for num leaves: 1.090 (4 chains)
+bartMachine v2.3.0 for classification
+
+k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+training data size: n = 332 and p = 7 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+
+confusion matrix:
 
            predicted No predicted Yes model errors
-actual No        212.000         11.000          0.049
-actual Yes        36.000         73.000          0.330
-use errors         0.145          0.131          0.142
+actual No       212.000        11.000        0.049
+actual Yes       36.000        73.000        0.330
+use errors        0.145         0.131        0.142
+
 ```
 <!-- R: 2544 -->
 
@@ -1114,15 +1111,26 @@ predicts more "Yes". As R's vignette, we do so with a model of the default setti
 threshold does not change the model, only its labels:
 
 ```erlang
-{ok, DefaultModel} = bartmachine:fit(XP, Labels, Options(1, 4, #{target => <<"No">>})),
-{ok, DefaultProbabilities} = bartmachine:predict(DefaultModel, XP),
-io:format("~s", [Confusion(DefaultProbabilities, 0.7)]).
+{ok, DefaultModel} = bartmachine:fit(XP, Labels, Options(1, 0, #{num_threads => 4, target => <<"No">>})),
+{ok, DefaultSummary} = bartmachine:summary(DefaultModel, #{prob_rule => 0.7}),
+io:format("~ts", [DefaultSummary]).
 ```
 ```text
+bartMachine v2.3.0 for classification
+
+k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+training data size: n = 332 and p = 7 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+
+confusion matrix:
+
            predicted No predicted Yes model errors
-actual No        177.000         46.000          0.206
-actual Yes        13.000         96.000          0.119
-use errors         0.068          0.324          0.178
+actual No       177.000        46.000        0.206
+actual Yes       13.000        96.000        0.119
+use errors        0.068         0.324        0.178
+
 ```
 <!-- R: 2609 -->
 
@@ -1238,7 +1246,7 @@ Rows whose propensity score is far from those of the other group are flagged (th
 CausalData = ReadCSV(filename:join(Data, "causal.csv")),
 {ok, Causal} = bartmachine:fit_causal(Without([<<"z">>, <<"y">>], CausalData), Column(<<"z">>, CausalData), Column(<<"y">>, CausalData),
                                       Options(1, 4, #{})),
-{ok, #{estimates := Estimates, num_units := [NUnits], num_treated := [NTreated], num_flagged := [NFlagged]}} = bartmachine:summary(Causal),
+{ok, #{estimates := Estimates, num_units := [NUnits], num_treated := [NTreated], num_flagged := [NFlagged]}} = bartmachine:wrapper_summary(Causal),
 EstimateColumn = fun(Rows, J, Digits) -> RColumn([lists:nth(J, Row) || Row <- Rows], Digits, significant) end,
 Counts = [Integer(NUnits), Integer(NTreated), Integer(NUnits - NTreated)],
 io:format("n = ~s (~s treated), propensity score as covariate: estimated~noverlap rule \"sd\" flags ~s units~n~s~n",
@@ -1458,7 +1466,7 @@ OptionsData = ReadCSV(filename:join(Data, "wrapper_options.csv")),
 {ok, ConstrainedCausal} = bartmachine:fit_causal(Without([<<"z">>, <<"y">>], OptionsData), Column(<<"z">>, OptionsData), Column(<<"y">>, OptionsData),
                                                  Options(1, 4, #{use_missing_data => true,
                                                                  interaction_constraints => [[x1, x2, propensity_score], [treatment]]})),
-{ok, #{estimates := CEstimates, num_units := [CUnits], num_treated := [CTreated]}} = bartmachine:summary(ConstrainedCausal),
+{ok, #{estimates := CEstimates, num_units := [CUnits], num_treated := [CTreated]}} = bartmachine:wrapper_summary(ConstrainedCausal),
 io:format("~s~n", [RTable(["1 ATE", "2 ATT", "3 ATC"], [{"estimate", EstimateColumn(CEstimates, 1, 7)}, {"sd", EstimateColumn(CEstimates, 2, 7)},
                                                         {"lower", EstimateColumn(CEstimates, 3, 7)}, {"upper", EstimateColumn(CEstimates, 4, 7)},
                                                         {"n", [Integer(CUnits), Integer(CTreated), Integer(CUnits - CTreated)]}])]).

@@ -26,6 +26,7 @@ classdef BartMachine < handle
     %     inclusionProportions - the share of the splits on each feature
     %     interactionCounts    - how often two features are split on in one tree
     %     convergence          - R-hat and effective sample sizes
+    %     summary              - R's summary() text of the model (disp shows it)
     %     treeDepths, treeNumNodes - the shapes of the trees
     %     samplerRecord        - sigma^2 and the acceptance of proposals by iteration
     %     plotConvergenceDiagnostics - how the sampler went
@@ -87,12 +88,12 @@ classdef BartMachine < handle
         end
 
         function labels = predictClass(obj, X, varargin)
-            %PREDICTCLASS The label of each row of X: Classes(2) where its probability is above 'Threshold' (0.5 by default).
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Threshold', 0.5));
+            %PREDICTCLASS The label of each row of X: Classes(2) where its probability is above 'ProbRule' (R's prob_rule_class; 0.5 by default).
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ProbRule', 0.5));
             if ~obj.Classification, bartmachine.internal.fail('the model is a regression'); end
             if isempty(obj.Classes), bartmachine.internal.fail('the model was loaded without the labels of its classes: give them as ''Classes'' to load or fromBytes'); end
             p = obj.predict(X, 'NumThreads', call.NumThreads);
-            labels = reshape(obj.Classes(1 + (p > call.Threshold)), [], 1);
+            labels = reshape(obj.Classes(1 + (p > call.ProbRule)), [], 1);
         end
 
         function draws = posterior(obj, X, varargin)
@@ -103,17 +104,17 @@ classdef BartMachine < handle
 
         function ends = credibleIntervals(obj, X, varargin)
             %CREDIBLEINTERVALS The ends of central intervals for f, or for the probability, at each row of X: rows x 2.
-            %   'Coverage' is 0.95 by default.
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Coverage', 0.95));
-            ends = bartmachine.internal.bartmex('credible', obj.number(), bartmachine.internal.toColumns(X, obj.Info), call.NumThreads, call.Coverage);
+            %   'ConfLevel' is 0.95 by default.
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ConfLevel', 0.95));
+            ends = bartmachine.internal.bartmex('credible', obj.number(), bartmachine.internal.toColumns(X, obj.Info), call.NumThreads, call.ConfLevel);
         end
 
         function ends = predictionIntervals(obj, X, varargin)
             %PREDICTIONINTERVALS The ends of central intervals for a new response at each row of X: rows x 2 (regression).
-            %   They are the exact quantiles of the posterior predictive distribution or, with 'DrawsPerRow', n, those of n simulated responses per row.
-            %   'Coverage' is 0.95 by default.
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Coverage', 0.95, 'DrawsPerRow', 0));
-            ends = bartmachine.internal.bartmex('prediction', obj.number(), bartmachine.internal.toColumns(X, obj.Info), call.NumThreads, call.Coverage, call.DrawsPerRow);
+            %   They are the exact quantiles of the posterior predictive distribution or, with 'NumDrawsPerRow', n, those of n simulated responses per row.
+            %   'ConfLevel' is 0.95 by default.
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ConfLevel', 0.95, 'NumDrawsPerRow', 0));
+            ends = bartmachine.internal.bartmex('prediction', obj.number(), bartmachine.internal.toColumns(X, obj.Info), call.NumThreads, call.ConfLevel, call.NumDrawsPerRow);
         end
 
         function draws = partialDependence(obj, X, feature, values, varargin)
@@ -154,6 +155,29 @@ classdef BartMachine < handle
             %   ends of intervals), of the draws of sigma^2 or, for classification, of the number of leaves. NaN where they cannot be computed.
             v = bartmachine.internal.bartmex('convergence', obj.number());
             c = struct('Rhat', v(1), 'EssBulk', v(2), 'EssTail', v(3));
+        end
+
+        function text = summary(obj, varargin)
+            %SUMMARY R's summary() (and print()) of the model, line for line: a char array.
+            %   SUMMARY(model) gives the settings, the size of the training data, the time it took, sigma^2 before and after, the split R-hat, and
+            %   the in-sample errors with the tests of the residuals or, for classification, the confusion matrix. A loaded model has no in-sample
+            %   information, as in R. disp(model), and typing the model's name, show it.
+            %   SUMMARY(..., 'Labels', {name1, name0}) names the class whose probability is predicted and the other (R's levels coded 1 and 0);
+            %   by default Classes(2) and Classes(1), or '1' and '0' for a model loaded without them. SUMMARY(..., 'ProbRule', p): the class is
+            %   predicted where its probability is above p, for the confusion matrix (R's prob_rule_class, 0.5).
+            call = bartmachine.internal.ownOptions(varargin, struct('Labels', [], 'ProbRule', 0.5));
+            names = {};
+            if ~isempty(call.Labels)
+                labels = call.Labels;
+                if ~iscell(labels), labels = num2cell(labels); end
+                if numel(labels) ~= 2, error('bartmachine:value', 'Labels must be the names of the two classes'); end
+                names = cellfun(@bartmachine.internal.labelText, labels(:)', 'UniformOutput', false);
+            elseif obj.Classification && ~isempty(obj.Classes)
+                classes = obj.Classes;
+                if ~iscell(classes), classes = num2cell(classes); end
+                names = {bartmachine.internal.labelText(classes{2}), bartmachine.internal.labelText(classes{1})};
+            end
+            text = bartmachine.internal.utf8text(bartmachine.internal.bartmex('summary', obj.number(), names, double(call.ProbRule)));
         end
 
         function depths = treeDepths(obj)
@@ -214,40 +238,40 @@ classdef BartMachine < handle
         function [fig, ax] = plotYVsYhat(obj, X, y, varargin)
             %PLOTYVSYHAT The fitted against the actual values of a regression (R: plot_y_vs_yhat).
             %   PLOTYVSYHAT(model, X, y, 'Intervals', 'credible') or 'prediction' adds intervals and whether each covers the actual value.
-            %   'Coverage' is 0.95 by default. 'InSample', false says in the title that X, y are not the training data.
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Intervals', 'none', 'Coverage', 0.95, 'InSample', true));
+            %   'ConfLevel' is 0.95 by default. 'InSample', false says in the title that X, y are not the training data.
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Intervals', 'none', 'ConfLevel', 0.95, 'InSample', true));
             obj.regression('the plot of y against its fit');
             kind = find(strcmp(call.Intervals, {'none', 'credible', 'prediction'}), 1) - 1;
             if isempty(kind), bartmachine.internal.fail('Intervals must be ''none'', ''credible'' or ''prediction'''); end
             ends = zeros(0, 2);
             if kind == 1
-                ends = obj.credibleIntervals(X, 'Coverage', call.Coverage, 'NumThreads', call.NumThreads);
+                ends = obj.credibleIntervals(X, 'ConfLevel', call.ConfLevel, 'NumThreads', call.NumThreads);
             elseif kind == 2
-                ends = obj.predictionIntervals(X, 'Coverage', call.Coverage, 'NumThreads', call.NumThreads);
+                ends = obj.predictionIntervals(X, 'ConfLevel', call.ConfLevel, 'NumThreads', call.NumThreads);
             end
             a = struct('y', double(y(:)), 'y_hat', obj.predict(X, 'NumThreads', call.NumThreads), 'lower', ends(:, 1), 'upper', ends(:, 2), ...
-                       'intervals', kind, 'conf_level', call.Coverage, 'in_sample', logical(call.InSample));
+                       'intervals', kind, 'conf_level', call.ConfLevel, 'in_sample', logical(call.InSample));
             [fig, ax] = bartmachine.internal.drawFigure({describe('y_vs_yhat', a)}, 1);
         end
 
         function [fig, ax] = plotSigsqsHistogram(obj, varargin)
             %PLOTSIGSQSHISTOGRAM The posterior draws of sigma^2 with their mean and a credible interval (R: get_sigsqs(plot_hist = TRUE)).
-            %   'Sigma', true shows sigma. 'Coverage' is 0.95 by default.
-            call = bartmachine.internal.ownOptions(varargin, struct('Coverage', 0.95, 'Sigma', false));
+            %   'Sigma', true shows sigma. 'ConfLevel' is 0.95 by default.
+            call = bartmachine.internal.ownOptions(varargin, struct('ConfLevel', 0.95, 'Sigma', false));
             obj.regression('the histogram of sigma^2');
-            a = struct('model', obj.number(), 'conf_level', call.Coverage, 'sigma', logical(call.Sigma));
+            a = struct('model', obj.number(), 'conf_level', call.ConfLevel, 'sigma', logical(call.Sigma));
             [fig, ax] = bartmachine.internal.drawFigure({describe('sigsq_histogram', a)}, 1);
         end
 
         function [fig, ax] = plotPartialDependence(obj, X, feature, values, varargin)
             %PLOTPARTIALDEPENDENCE The partial dependence of the prediction on a feature (R: pd_plot).
             %   PLOTPARTIALDEPENDENCE(model, X, feature, values) draws the average prediction over the rows of X at each of the values, with a
-            %   credible interval ('Coverage', 0.95 by default). R takes quantiles of the feature:
+            %   credible interval ('ConfLevel', 0.95 by default). R takes quantiles of the feature:
             %       values = unique(quantile(x, [0.05 0.1:0.1:0.9 0.95]));
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Coverage', 0.95));
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ConfLevel', 0.95));
             draws = obj.partialDependence(X, feature, values, 'NumThreads', call.NumThreads);
             which = bartmachine.internal.columnNumbers(feature, obj.Features, 'feature');
-            a = struct('values', double(values(:)), 'averages', draws(:), 'num_samples', obj.NumSamples, 'conf_level', call.Coverage, ...
+            a = struct('values', double(values(:)), 'averages', draws(:), 'num_samples', obj.NumSamples, 'conf_level', call.ConfLevel, ...
                        'feature', obj.Features{which}, 'classification', obj.Classification);
             [fig, ax] = bartmachine.internal.drawFigure({describe('partial_dependence', a)}, 1);
         end
@@ -277,10 +301,12 @@ classdef BartMachine < handle
         end
 
         function disp(obj)
-            %DISP Shows what kind of model it is.
-            kinds = {'regression', 'classification'};
-            fprintf('  bartmachine.BartMachine: %s, %d trees, %d draws, %d features\n', kinds{1 + obj.Classification}, obj.NumTrees, obj.NumSamples, ...
-                    numel(obj.Features));
+            %DISP Shows R's print() of the model: its summary.
+            if ~isscalar(obj)
+                fprintf('  %s array of bartmachine.BartMachine models\n', mat2str(size(obj)));
+                return
+            end
+            fprintf('%s', obj.summary());
         end
     end
 

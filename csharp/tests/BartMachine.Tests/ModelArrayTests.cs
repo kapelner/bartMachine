@@ -24,4 +24,14 @@ public class ModelArrayTests
         }
         Assert.Throws<ArgumentOutOfRangeException>(() => Bart.Replicates(r.Data, r.Response, r.Options, 0, 1));
     }
+
+    [Fact]
+    public void TheSettingsOfReplicatesAreOptional()
+    {
+        var r = new Reference("regression");
+        BartModel[] models = Bart.Replicates(r.Data, r.Response, numModels: 1, numThreads: 1);
+        Assert.Single(models);
+        Assert.Equal(new BartOptions().NumTrees, models[0].NumTrees);
+        models[0].Dispose();
+    }
 }

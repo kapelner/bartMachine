@@ -130,10 +130,10 @@ public static unsafe class Plots
     /// <param name="yHat">Its prediction, per row.</param>
     /// <param name="intervals">The intervals of the predictions; null with <see cref="IntervalKind.None"/>.</param>
     /// <param name="kind">What the intervals are.</param>
-    /// <param name="coverage">Their probability, for the title.</param>
+    /// <param name="confLevel">Their probability, for the title.</param>
     /// <param name="inSample">Whether the rows are the training data, for the title.</param>
     /// <returns>The figure.</returns>
-    public static Figure YVsYhat(double[] y, double[] yHat, Intervals? intervals, IntervalKind kind, double coverage = 0.95, bool inSample = true)
+    public static Figure YVsYhat(double[] y, double[] yHat, Intervals? intervals, IntervalKind kind, double confLevel = 0.95, bool inSample = true)
     {
         double[]? lower = kind == IntervalKind.None ? null : intervals?.Lower ?? throw new ArgumentNullException(nameof(intervals));
         double[]? upper = kind == IntervalKind.None ? null : intervals!.Upper;
@@ -142,7 +142,7 @@ public static unsafe class Plots
         {
             fixed (double* a = y, b = yHat, l = lower, u = upper)
             {
-                return Native.bart_plot_y_vs_yhat(a, b, l, u, y.Length, (int)kind, coverage, inSample ? 1 : 0, figure);
+                return Native.bart_plot_y_vs_yhat(a, b, l, u, y.Length, (int)kind, confLevel, inSample ? 1 : 0, figure);
             }
         });
     }
@@ -152,26 +152,26 @@ public static unsafe class Plots
     /// <param name="data">The data, taken to be the training data in the title.</param>
     /// <param name="y">The response, per row.</param>
     /// <param name="kind">Which intervals to draw.</param>
-    /// <param name="coverage">Their probability.</param>
+    /// <param name="confLevel">Their probability.</param>
     /// <returns>The figure.</returns>
-    public static Figure YVsYhat(BartModel model, BartData data, double[] y, IntervalKind kind = IntervalKind.Credible, double coverage = 0.95)
+    public static Figure YVsYhat(BartModel model, BartData data, double[] y, IntervalKind kind = IntervalKind.Credible, double confLevel = 0.95)
     {
         Intervals? intervals = kind switch
         {
-            IntervalKind.Credible => model.CredibleIntervals(data, coverage),
-            IntervalKind.Prediction => model.PredictionIntervals(data, coverage),
+            IntervalKind.Credible => model.CredibleIntervals(data, confLevel),
+            IntervalKind.Prediction => model.PredictionIntervals(data, confLevel),
             _ => null,
         };
-        return YVsYhat(y, model.Predict(data), intervals, kind, coverage);
+        return YVsYhat(y, model.Predict(data), intervals, kind, confLevel);
     }
 
     /// <summary>The histogram of the draws of sigma^2, with a credible interval (R's get_sigsqs(plot_hist = TRUE)). Regression only.</summary>
     /// <param name="model">A regression model.</param>
-    /// <param name="coverage">The probability of the interval.</param>
+    /// <param name="confLevel">The probability of the interval.</param>
     /// <param name="sigma">Whether to show sigma instead of sigma^2.</param>
     /// <returns>The figure.</returns>
-    public static Figure SigsqHistogram(BartModel model, double coverage = 0.95, bool sigma = false) =>
-        Build(figure => Native.bart_plot_sigsq_histogram(model.Handle, coverage, sigma ? 1 : 0, figure));
+    public static Figure SigsqHistogram(BartModel model, double confLevel = 0.95, bool sigma = false) =>
+        Build(figure => Native.bart_plot_sigsq_histogram(model.Handle, confLevel, sigma ? 1 : 0, figure));
 
     /// <summary>The inclusion proportions of the features, with error bars over the models (R's investigate_var_importance()).</summary>
     /// <param name="importance">The result of <see cref="Bart.VariableImportance"/>.</param>
@@ -202,7 +202,7 @@ public static unsafe class Plots
         {
             fixed (double* m = mean, s = sd)
             {
-                return Native.bart_plot_interactions((byte**)names, m, s, p, interactions.NumModels, numPlot <= 0 ? p * (p + 1) / 2 : numPlot, figure);
+                return Native.bart_plot_interactions((byte**)names, m, s, p, interactions.NumReplicates, numPlot <= 0 ? p * (p + 1) / 2 : numPlot, figure);
             }
         }));
     }
@@ -212,9 +212,9 @@ public static unsafe class Plots
     /// <param name="averages">The result of <see cref="BartModel.PartialDependence"/>: an element per value and draw.</param>
     /// <param name="feature">The name of the feature, for the label.</param>
     /// <param name="classification">Whether the model is one for classification, whose averages are on the probit scale.</param>
-    /// <param name="coverage">The probability of the band.</param>
+    /// <param name="confLevel">The probability of the band.</param>
     /// <returns>The figure.</returns>
-    public static Figure PartialDependence(double[] values, double[,] averages, string feature, bool classification, double coverage = 0.95)
+    public static Figure PartialDependence(double[] values, double[,] averages, string feature, bool classification, double confLevel = 0.95)
     {
         if (averages.GetLength(0) != values.Length)
         {
@@ -225,7 +225,7 @@ public static unsafe class Plots
         {
             fixed (double* v = values, a = columns)
             {
-                return Native.bart_plot_partial_dependence(v, values.Length, a, averages.GetLength(1), coverage, *(byte**)name, classification ? 1 : 0, figure);
+                return Native.bart_plot_partial_dependence(v, values.Length, a, averages.GetLength(1), confLevel, *(byte**)name, classification ? 1 : 0, figure);
             }
         }));
     }
@@ -235,29 +235,29 @@ public static unsafe class Plots
     /// <param name="data">The data to average over, such as the training data.</param>
     /// <param name="feature">One of <see cref="BartModel.FeatureNames"/>.</param>
     /// <param name="values">The values of the feature.</param>
-    /// <param name="coverage">The probability of the band.</param>
+    /// <param name="confLevel">The probability of the band.</param>
     /// <returns>The figure.</returns>
-    public static Figure PartialDependence(BartModel model, BartData data, string feature, double[] values, double coverage = 0.95) =>
-        PartialDependence(values, model.PartialDependence(data, feature, values), feature, model.IsClassification, coverage);
+    public static Figure PartialDependence(BartModel model, BartData data, string feature, double[] values, double confLevel = 0.95) =>
+        PartialDependence(values, model.PartialDependence(data, feature, values), feature, model.IsClassification, confLevel);
 
     /// <summary>The error by the number of trees (R's rmse_by_num_trees()).</summary>
-    /// <param name="numTrees">The numbers of trees.</param>
+    /// <param name="treeCounts">The numbers of trees.</param>
     /// <param name="rmses">The result of <see cref="Bart.RmseByNumTrees"/>: an element per replicate and number of trees.</param>
     /// <param name="inSample">Whether the errors are those on the training data, for the title.</param>
     /// <returns>The figure.</returns>
-    public static Figure RmseByNumTrees(int[] numTrees, double[,] rmses, bool inSample = false)
+    public static Figure RmseByNumTrees(int[] treeCounts, double[,] rmses, bool inSample = false)
     {
-        if (rmses.GetLength(1) != numTrees.Length)
+        if (rmses.GetLength(1) != treeCounts.Length)
         {
             throw new ArgumentException("there must be a column of errors per number of trees");
         }
         double[] columns = Bart.ColumnMajor(rmses);
         return Build(figure =>
         {
-            fixed (int* sizes = numTrees)
+            fixed (int* counts = treeCounts)
             fixed (double* errors = columns)
             {
-                return Native.bart_plot_rmse_by_num_trees(sizes, numTrees.Length, errors, rmses.GetLength(0), inSample ? 1 : 0, figure);
+                return Native.bart_plot_rmse_by_num_trees(counts, treeCounts.Length, errors, rmses.GetLength(0), inSample ? 1 : 0, figure);
             }
         });
     }

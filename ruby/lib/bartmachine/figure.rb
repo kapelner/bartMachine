@@ -128,34 +128,34 @@ module BartMachine
     # The fitted against the actual values of a regression (R: plot_y_vs_yhat), with `intervals: :credible` or `:prediction` and whether each covers the
     # actual value. in_sample: whether x, y are the training data, for the title.
     # @return [Figure]
-    def y_vs_yhat(model, x, y, intervals: nil, coverage: 0.95, in_sample: true, num_threads: nil)
+    def y_vs_yhat(model, x, y, intervals: nil, conf_level: 0.95, in_sample: true, num_threads: nil)
       regression!(model, "the plot of y against its fit")
       kind = { nil => 0, credible: 1, prediction: 2 }.fetch(intervals&.to_sym) { raise ArgumentError, "intervals must be nil, :credible or :prediction" }
       ends =
         case kind
-        when 1 then model.credible_intervals(x, coverage: coverage, num_threads: num_threads)
-        when 2 then model.prediction_intervals(x, coverage: coverage, num_threads: num_threads)
+        when 1 then model.credible_intervals(x, conf_level: conf_level, num_threads: num_threads)
+        when 2 then model.prediction_intervals(x, conf_level: conf_level, num_threads: num_threads)
         else []
         end
       fitted = model.predict(x, num_threads: num_threads)
       Figure.new([Core.figure_y_vs_yhat(y.to_a.map(&:to_f).pack("d*"), fitted.pack("d*"), ends.map(&:first).pack("d*"), ends.map(&:last).pack("d*"), kind,
-                                        coverage.to_f, in_sample)])
+                                        conf_level.to_f, in_sample)])
     end
 
     # The posterior draws of sigma^2, or with `sigma: true` of sigma, with their mean and a credible interval (R: get_sigsqs(plot_hist = TRUE)).
     # @return [Figure]
-    def sigsqs_histogram(model, coverage: 0.95, sigma: false)
+    def sigsqs_histogram(model, conf_level: 0.95, sigma: false)
       regression!(model, "the histogram of sigma^2")
-      Figure.new([Core.figure_sigsq_histogram(model.core, coverage.to_f, sigma)])
+      Figure.new([Core.figure_sigsq_histogram(model.core, conf_level.to_f, sigma)])
     end
 
     # The partial dependence of the prediction on a feature (R: pd_plot): its average over the rows of x at each of the values, with a credible interval.
     # R takes the quantiles {PD_QUANTILES} of the feature.
     # @return [Figure]
-    def partial_dependence(model, x, feature, values, coverage: 0.95, num_threads: nil)
+    def partial_dependence(model, x, feature, values, conf_level: 0.95, num_threads: nil)
       draws = model.partial_dependence(x, feature, values, num_threads: num_threads)
       name = feature.is_a?(Integer) ? model.features[feature] : feature.to_s
-      Figure.new([Core.figure_partial_dependence(values.map(&:to_f).pack("d*"), draws.transpose.flatten.pack("d*"), model.num_samples, coverage.to_f,
+      Figure.new([Core.figure_partial_dependence(values.map(&:to_f).pack("d*"), draws.transpose.flatten.pack("d*"), model.num_samples, conf_level.to_f,
                                                  name.encode("UTF-8"), model.classification?)])
     end
 

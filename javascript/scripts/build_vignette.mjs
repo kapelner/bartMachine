@@ -2,7 +2,7 @@
 // the working directory, and puts what it printed below it. Copies the overview of BART and the appendix, which do not depend on the language, from
 // bindings/vignette/theory.md into docs/vignette_theory.md.
 //   node scripts/build_vignette.mjs        (the addon must be built; BARTMACHINE_VIGNETTE_NUMBERS: where to write the numbers that are compared with R's)
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { crc32, deflateSync, inflateSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -49,7 +49,10 @@ const vignette = source
     return printed === "" ? block : `${block}\n\`\`\`\n${printed}\n\`\`\`\n`;
   })
   .replace("It is made from `docs/vignette.src.md` by", "It is made from `docs/vignette.src.md` (edit that file, not this one) by");
-writeFileSync(join(docs, "vignette.md"), vignette);
+// R's summary says how long the fit took: a page that differs only there is kept as it was
+const timeMasked = (text) => text.replace(/built in [0-9.]+ (secs|mins)/g, "built in TIME");
+const vignetteFile = join(docs, "vignette.md");
+if (!existsSync(vignetteFile) || timeMasked(readFileSync(vignetteFile, "utf8")) !== timeMasked(vignette)) writeFileSync(vignetteFile, vignette);
 
 // The engine writes PNG files quickly rather than small: compress the images again, which leaves their pixels as they are
 function recompress(file) {
@@ -79,3 +82,19 @@ function recompress(file) {
 }
 for (const name of readdirSync(join(docs, "images"))) if (name.endsWith(".png")) recompress(join(docs, "images", name));
 console.log(`wrote docs/vignette.md with the output of ${blocks.length} blocks, and docs/vignette_theory.md`);
+
+// The typedoc pages (docs/api) hold the vignette too: build them again, so that their copy is never older than docs/vignette.md. Not on CI, where
+// the docs workflow builds them.
+if (!process.env.CI) {
+  const { createRequire } = await import("node:module");
+  const { spawnSync } = await import("node:child_process");
+  // typedoc/bin/typedoc, in the folders where Node looks for packages (node_modules up the tree, NODE_PATH); its exports do not list the bin file
+  const { existsSync: exists } = await import("node:fs");
+  const folders = createRequire(import.meta.url).resolve.paths("typedoc") ?? [];
+  const typedoc = folders.map((folder) => join(folder, "typedoc", "bin", "typedoc")).find((file) => exists(file)) ?? null;
+  if (!typedoc) console.log("typedoc is not installed: the API pages (docs/api) were not rebuilt");
+  if (typedoc) {
+    const run = spawnSync(process.execPath, [typedoc, "--logLevel", "Error"], { cwd: join(docs, ".."), stdio: "inherit" });
+    console.log(run.status === 0 ? "rebuilt the API pages, docs/api" : "could not rebuild the API pages (typedoc failed)");
+  }
+}

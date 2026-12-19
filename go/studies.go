@@ -108,7 +108,7 @@ func CrossValidate(ctx context.Context, x *Table, y Response, opts *Options, gri
 	return out, nil
 }
 
-// A PermutationTest is the result of TestColumns.
+// A PermutationTest is the result of PermuteColumns.
 type PermutationTest struct {
 	// Fit of the model to its training data: the pseudo R^2, or the share of rows misclassified at the probability 1/2
 	Fit float64
@@ -118,9 +118,9 @@ type PermutationTest struct {
 	PValue float64
 }
 
-// TestColumns tests whether columns of x help to explain the response: their rows are permuted together, and the model fitted again, numPermutations
+// PermuteColumns tests whether columns of x help to explain the response: their rows are permuted together, and the model fitted again, numPermutations
 // times. With no columns, the test is of all of them, by permuting the response.
-func TestColumns(ctx context.Context, x *Table, y Response, opts *Options, columns []string, numPermutations int) (*PermutationTest, error) {
+func PermuteColumns(ctx context.Context, x *Table, y Response, opts *Options, columns []string, numPermutations int) (*PermutationTest, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
@@ -154,8 +154,8 @@ func TestColumns(ctx context.Context, x *Table, y Response, opts *Options, colum
 
 // Selection says how SelectVariables works. Start from DefaultSelection.
 type Selection struct {
-	// NumForAverage models of the data give the average shares of the splits.
-	NumForAverage int
+	// NumReplicates models of the data give the average shares of the splits.
+	NumReplicates int
 	// NumPermutations models of permuted responses give their null distribution. Nothing can be chosen if 1 / (NumPermutations + 1) > Alpha.
 	NumPermutations int
 	// NumTrees of these models; few trees make the features compete.
@@ -166,7 +166,7 @@ type Selection struct {
 
 // DefaultSelection returns the defaults of R's var_selection_by_permute().
 func DefaultSelection() Selection {
-	return Selection{NumForAverage: 10, NumPermutations: 100, NumTrees: 20, Alpha: 0.05}
+	return Selection{NumReplicates: 10, NumPermutations: 100, NumTrees: 20, Alpha: 0.05}
 }
 
 // SelectedVariables is the result of SelectVariables.
@@ -203,7 +203,7 @@ func SelectVariables(ctx context.Context, x *Table, y Response, opts *Options, s
 			return &Error{Message: "the engine counts the features of the data differently"}
 		}
 		var sizes [3]C.int32_t
-		for i, size := range []int{selection.NumForAverage, selection.NumPermutations, selection.NumTrees} {
+		for i, size := range []int{selection.NumReplicates, selection.NumPermutations, selection.NumTrees} {
 			if sizes[i], err = int32Of("a number of the Selection", size); err != nil {
 				return err
 			}
@@ -279,13 +279,13 @@ func (r *ReplicateInclusion) MeanSD() (mean, sd []float64) {
 	return mean, sd
 }
 
-// InclusionOfReplicates returns the share of every feature among the splits (countTrees: among the trees that use it) in numModels models of the data,
+// InclusionOfReplicates returns the share of every feature among the splits (countTrees: among the trees that use it) in numReplicates models of the data,
 // as R's investigate_var_importance().
-func InclusionOfReplicates(ctx context.Context, x *Table, y Response, opts *Options, numModels int, countTrees bool) (*ReplicateInclusion, error) {
+func InclusionOfReplicates(ctx context.Context, x *Table, y Response, opts *Options, numReplicates int, countTrees bool) (*ReplicateInclusion, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
-	if numModels < 1 {
+	if numReplicates < 1 {
 		return nil, invalid("there must be at least one model")
 	}
 	out := new(ReplicateInclusion)
@@ -294,11 +294,11 @@ func InclusionOfReplicates(ctx context.Context, x *Table, y Response, opts *Opti
 		if out.Features, err = s.namesOfFeatures(p); err != nil {
 			return err
 		}
-		models, err := int32Of("numModels", numModels)
+		models, err := int32Of("numReplicates", numReplicates)
 		if err != nil {
 			return err
 		}
-		out.Shares = newMatrix[float64](numModels, len(out.Features))
+		out.Shares = newMatrix[float64](numReplicates, len(out.Features))
 		return s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
 			return C.bart_replicate_inclusion(p.table, p.y, p.options, models, flag(countTrees), p.numThreads, progress, user, s.numbers(out.Shares.Data))
 		})
@@ -312,26 +312,26 @@ func InclusionOfReplicates(ctx context.Context, x *Table, y Response, opts *Opti
 // ReplicateInteractions says how often pairs of features interact in several models of the same data. Only elements (i, j) with i <= j are counted;
 // the others are NaN.
 type ReplicateInteractions struct {
-	Features  []string
-	NumModels int
-	Mean, SD  *Matrix[float64]
+	Features      []string
+	NumReplicates int
+	Mean, SD      *Matrix[float64]
 }
 
-// InteractionsOfReplicates counts the interactions of pairs of features over numModels models of the data, as R's interaction_investigator().
-func InteractionsOfReplicates(ctx context.Context, x *Table, y Response, opts *Options, numModels int) (*ReplicateInteractions, error) {
+// InteractionsOfReplicates counts the interactions of pairs of features over numReplicates models of the data, as R's interaction_investigator().
+func InteractionsOfReplicates(ctx context.Context, x *Table, y Response, opts *Options, numReplicates int) (*ReplicateInteractions, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
-	if numModels < 1 {
+	if numReplicates < 1 {
 		return nil, invalid("there must be at least one model")
 	}
-	out := &ReplicateInteractions{NumModels: numModels}
+	out := &ReplicateInteractions{NumReplicates: numReplicates}
 	err := problem(ctx, x, y, opts, func(s *session, p *data) error {
 		var err error
 		if out.Features, err = s.namesOfFeatures(p); err != nil {
 			return err
 		}
-		models, err := int32Of("numModels", numModels)
+		models, err := int32Of("numReplicates", numReplicates)
 		if err != nil {
 			return err
 		}
@@ -348,27 +348,27 @@ func InteractionsOfReplicates(ctx context.Context, x *Table, y Response, opts *O
 
 // RMSEByNumTrees holds the errors of models with several numbers of trees.
 type RMSEByNumTrees struct {
-	NumTrees []int
+	TreeCounts []int
 	// InSample: the errors are those of the training data.
 	InSample bool
 	// RMSE has a row per replicate and a column per number of trees.
 	RMSE *Matrix[float64]
 }
 
-// RMSEOfNumTrees returns the RMSE of models with each of numTrees trees (regression): on the training data if heldOut is 0, else on that share of the
+// RMSEOfNumTrees returns the RMSE of models with each of treeCounts trees (regression): on the training data if holdoutShare is 0, else on that share of the
 // rows, held out at random, as R's rmse_by_num_trees().
-func RMSEOfNumTrees(ctx context.Context, x *Table, y Response, opts *Options, numTrees []int, numReplicates int, heldOut float64) (*RMSEByNumTrees, error) {
+func RMSEOfNumTrees(ctx context.Context, x *Table, y Response, opts *Options, treeCounts []int, numReplicates int, holdoutShare float64) (*RMSEByNumTrees, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
-	if numReplicates < 1 || len(numTrees) == 0 {
+	if numReplicates < 1 || len(treeCounts) == 0 {
 		return nil, invalid("there must be a number of trees and a replicate")
 	}
-	out := &RMSEByNumTrees{NumTrees: numTrees, InSample: heldOut == 0}
+	out := &RMSEByNumTrees{TreeCounts: treeCounts, InSample: holdoutShare == 0}
 	err := problem(ctx, x, y, opts, func(s *session, p *data) error {
-		sizes := make([]int32, len(numTrees))
-		for i, trees := range numTrees {
-			size, err := int32Of("numTrees", trees)
+		sizes := make([]int32, len(treeCounts))
+		for i, trees := range treeCounts {
+			size, err := int32Of("treeCounts", trees)
 			if err != nil {
 				return err
 			}
@@ -378,7 +378,7 @@ func RMSEOfNumTrees(ctx context.Context, x *Table, y Response, opts *Options, nu
 		if err != nil {
 			return err
 		}
-		share := heldOut
+		share := holdoutShare
 		if out.InSample {
 			share = 0.2 // not used
 		}

@@ -51,11 +51,7 @@ check_bart_error_assumptions = function(bart_machine, hetero_plot = "yhats", ver
 	y_hat = bart_machine$y_hat
 	
 	#plot/test for normality
-	if (length(es) > 5000){
-		normal_p_val = shapiro.test(sample(es, 5000))$p.value
-	} else {
-		normal_p_val = shapiro.test(es)$p.value
-	}
+	normal_p_val = shapiro.test(normality_sample(es))$p.value
 
 	n = length(es)
 	qq_df = data.frame(
@@ -1004,6 +1000,14 @@ plot_convergence_diagnostics = function(bart_machine, plots = c("sigsqs", "mh_ac
 }
 
 ##private function
+#private function: the residuals shapiro.test() takes (3 to 5000): all, or 5000 evenly spaced in the order of the training rows. Not
+#sample(es, 5000), which changed the p-value from one call to the next and moved the user's random number stream; the bindings of the
+#other languages take the same 5000 (bart_summary(), plot_check_assumptions()), so every language prints the same p-value.
+normality_sample = function(es){
+	n = length(es)
+	if (n <= 5000) es else es[floor((0 : 4999) * n / 5000) + 1]
+}
+
 shapiro_wilk_p_val = function(vec){
 	tryCatch(shapiro.test(vec)$p.value, error = function(e){})
 }

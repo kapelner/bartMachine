@@ -205,7 +205,7 @@ func (r *ReplicateInclusion) Plot(numPlot int) (*Figure, error) {
 func (r *ReplicateInteractions) Plot(numPlot int) (*Figure, error) {
 	return newFigure(func(s *session, out **C.bart_figure) error {
 		return s.check(C.bart_plot_interactions(s.names(r.Features), s.numbers(r.Mean.Data), s.numbers(r.SD.Data), C.int32_t(len(r.Features)),
-			C.int32_t(r.NumModels), C.int32_t(numPlot), out))
+			C.int32_t(r.NumReplicates), C.int32_t(numPlot), out))
 	})
 }
 
@@ -222,8 +222,8 @@ func PlotPartialDependence(values []float64, averages *Matrix[float64], confLeve
 
 // Plot draws the errors by the number of trees.
 func (r *RMSEByNumTrees) Plot() (*Figure, error) {
-	sizes := make([]int32, len(r.NumTrees))
-	for i, trees := range r.NumTrees {
+	sizes := make([]int32, len(r.TreeCounts))
+	for i, trees := range r.TreeCounts {
 		sizes[i] = int32(trees)
 	}
 	if err := sameLength(len(sizes), r.RMSE.Cols); err != nil {

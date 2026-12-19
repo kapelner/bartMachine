@@ -1,6 +1,8 @@
 /* The models built on the existing fits through the C interface, against bindings/reference/wrappers (which R reproduces: check_wrappers_in_r.R):
  * every file loads as its kind and saves to its own bytes, and the predictions at the first 10 rows are those of <kind>_predictions.txt, bit for
- * bit. Also: the same fit with 1 and 3 threads, progress, refusals. test_c_wrappers <reference dir>/wrappers */
+ * bit. Also: the same fit with 1 and 3 threads, progress, refusals. The printed summaries of the fitted and loaded models of every kind, and of
+ * the multiclass models of bindings/reference/multiclass, equal R's text (summary_*.txt, make_kind_summary_reference.R) byte for byte.
+ * test_c_wrappers <reference dir>/wrappers */
 #include "bart.h"
 
 #include <math.h>
@@ -41,7 +43,11 @@ static unsigned char* read_file(const char* name, size_t* size) {
 
 /* The first rows of data.csv: x1, x2 and the codes of g */
 #define ROWS 80
-static double x1[ROWS], x2[ROWS], treatment[ROWS], y_causal[ROWS], y_hurdle[ROWS], end_time[ROWS];
+static double x1[ROWS], x2[ROWS], treatment[ROWS], y_causal[ROWS], y_hurdle[ROWS], end_time[ROWS], time_[ROWS];
+static int32_t event_[ROWS], cause[ROWS];
+/* the event times of every subject, for fits */
+static int32_t all_offsets[ROWS + 1];
+static double all_event_times[ROWS * 100];
 /* the event times of the first 10 subjects, as bart_wrapper_recurrent() takes them */
 static int32_t offsets[11];
 static double event_times[ROWS * 10];
@@ -60,9 +66,9 @@ static void read_data(void) {
     end += 2;
     treatment[i] = strtod(end + 1, &end);
     y_causal[i] = strtod(end + 1, &end);
-    for (int skip = 0; skip < 3; skip++) { /* time, event, cause */
-      strtod(end + 1, &end);
-    }
+    time_[i] = strtod(end + 1, &end);
+    event_[i] = (int32_t)strtol(end + 1, &end, 10);
+    cause[i] = (int32_t)strtol(end + 1, &end, 10);
     end_time[i] = strtod(end + 1, &end);
     y_hurdle[i] = strtod(end + 1, &end);
     line = strchr(end, '\n') + 1;
@@ -70,7 +76,7 @@ static void read_data(void) {
   free(text);
   text = (char*)read_file("event_times.csv", &size);
   line = strchr(text, '\n') + 1;
-  int count = 0;
+  int count = 0, all = 0;
   for (char* end; *line != 0; line = strchr(end, '\n') + 1) {
     const long subject = strtol(line, &end, 10);
     const double time = strtod(end + 1, &end);
@@ -79,6 +85,10 @@ static void read_data(void) {
       for (long s = subject; s <= 10; s++) {
         offsets[s] = count;
       }
+    }
+    all_event_times[all++] = time; /* the file is sorted by subject */
+    for (long s = subject; s <= ROWS; s++) {
+      all_offsets[s] = all;
     }
   }
   free(text);
@@ -120,6 +130,37 @@ static void same_as_file(const char* predictions, const char* label, bart_result
   }
 }
 
+/* text equals the file, byte for byte; with skip_time, except the number in "built in <number> secs" */
+static void same_text(const char* text, const char* file, int skip_time) {
+  size_t size;
+  char* expected = (char*)read_file(file, &size);
+  int same;
+  const char *a = strstr(text, "built in "), *b = strstr(expected, "built in ");
+  if (skip_time && a != NULL && b != NULL) {
+    const char *a_end = strstr(a, " secs"), *b_end = strstr(b, " secs");
+    same = a_end != NULL && b_end != NULL && a - text == b - expected && strncmp(text, expected, (size_t)(a - text)) == 0 &&
+           strcmp(a_end, b_end) == 0;
+  } else {
+    same = !skip_time && strcmp(text, expected) == 0;
+  }
+  if (!same) {
+    fprintf(stderr, "%s differs; the C text:\n%s", file, text);
+  }
+  CHECK(same);
+  free(expected);
+}
+
+static void same_wrapper_text(const bart_wrapper* model, const char* file) {
+  size_t size = 0;
+  CHECK(bart_wrapper_summary_text(model, NULL, &size) == BART_OK && size > 1);
+  char* text = malloc(size);
+  size_t small = size - 1;
+  CHECK(bart_wrapper_summary_text(model, text, &small) == BART_INVALID);
+  CHECK(bart_wrapper_summary_text(model, text, &size) == BART_OK && strlen(text) + 1 == size);
+  same_text(text, file, 0);
+  free(text);
+}
+
 static void kind_file(const char* name, int32_t kind) {
   char file[256], predictions_file[256];
   snprintf(file, sizeof file, "%s.bart", name);
@@ -149,6 +190,9 @@ static void kind_file(const char* name, int32_t kind) {
   bart_results_free(r);
   CHECK(bart_wrapper_fit_results(model, &r) == BART_OK && bart_results_count(r) == 0);
   bart_results_free(r);
+  char summary_file[256];
+  snprintf(summary_file, sizeof summary_file, "summary_%s_loaded.txt", name);
+  same_wrapper_text(model, summary_file);
 
   size_t text_size;
   char* predictions = (char*)read_file(predictions_file, &text_size);
@@ -182,6 +226,66 @@ static void kind_file(const char* name, int32_t kind) {
   free(predictions);
   bart_wrapper_free(model);
   free(bytes);
+}
+
+/* the multiclass models of ../multiclass: summaries of the loaded files and of the C fits, against R's */
+#define MC_ROWS 90
+static void multiclass_summaries(const bart_options* o) {
+  static double mx1[MC_ROWS], mx2[MC_ROWS];
+  static int32_t mg[MC_ROWS], my[MC_ROWS];
+  static const char* LABELS[] = {"hi", "lo", "mid"};
+  size_t size;
+  char* text = (char*)read_file("../multiclass/data.csv", &size);
+  char* line = strchr(text, '\n') + 1;
+  for (int i = 0; i < MC_ROWS; i++) {
+    char* end;
+    mx1[i] = strtod(line, &end);
+    mx2[i] = strtod(end + 1, &end);
+    mg[i] = (int32_t)(end[1] - 'a');
+    end += 3;
+    my[i] = strncmp(end, "hi", 2) == 0 ? 0 : strncmp(end, "lo", 2) == 0 ? 1 : 2;
+    line = strchr(end, '\n') + 1;
+  }
+  free(text);
+  bart_table* t = bart_table_new(MC_ROWS);
+  CHECK(bart_table_add_numbers(t, "x1", mx1) == BART_OK);
+  CHECK(bart_table_add_numbers(t, "x2", mx2) == BART_OK);
+  CHECK(bart_table_add_factor(t, "g", mg, LEVELS, 3) == BART_OK);
+  const char* methods[] = {"sequential", "probit_independent", "probit"};
+  const int32_t codes[] = {BART_MULTICLASS_SEQUENTIAL, BART_MULTICLASS_PROBIT_INDEPENDENT, BART_MULTICLASS_PROBIT};
+  for (int k = 0; k < 3; k++) {
+    char file[256];
+    bart_multiclass* model = NULL;
+    for (int fitted = 0; fitted <= 1; fitted++) {
+      if (fitted) {
+        bart_multiclass_options m;
+        bart_multiclass_options_default(&m, sizeof m);
+        const int32_t order[] = {1, 2, 0}; /* lo, mid, hi */
+        m.method = codes[k];
+        if (codes[k] == BART_MULTICLASS_SEQUENTIAL) {
+          m.class_order = order;
+          m.num_class_order = 3;
+        } else if (codes[k] == BART_MULTICLASS_PROBIT) {
+          m.reference_class = 1;
+        }
+        CHECK(bart_fit_multiclass(t, my, LABELS, 3, o, &m, 2, NULL, NULL, &model) == BART_OK);
+      } else {
+        snprintf(file, sizeof file, "%s/../multiclass/%s.bart", dir, methods[k]);
+        CHECK(bart_multiclass_load(file, &model) == BART_OK);
+      }
+      size_t length = 0;
+      CHECK(bart_multiclass_summary(model, NULL, &length) == BART_OK && length > 1);
+      char* summary = malloc(length);
+      CHECK(bart_multiclass_summary(model, summary, &length) == BART_OK && strlen(summary) + 1 == length);
+      snprintf(file, sizeof file, "../multiclass/summary_%s_%s.txt", methods[k], fitted ? "fit" : "loaded");
+      same_text(summary, file, fitted);
+      free(summary);
+      bart_multiclass_free(model);
+      model = NULL;
+    }
+  }
+  CHECK(bart_multiclass_summary(NULL, NULL, &size) == BART_INVALID);
+  bart_table_free(t);
 }
 
 static int calls = 0;
@@ -221,7 +325,7 @@ int main(int argc, char** argv) {
   o.seed = 7;
   bart_wrapper_options w;
   bart_wrapper_options_default(&w, sizeof w);
-  CHECK(w.coverage == 0.95 && w.propensity == BART_PROPENSITY_ESTIMATED && isnan(w.overlap_cut) && w.log_transform == 1);
+  CHECK(w.conf_level == 0.95 && w.propensity == BART_PROPENSITY_ESTIMATED && isnan(w.overlap_cut) && w.log_transform == 1);
   bart_table* all = table_of(0, ROWS);
   const char* names[] = {"causal.bart", "hurdle.bart"};
   for (int k = 0; k < 2; k++) {
@@ -240,6 +344,7 @@ int main(int argc, char** argv) {
       own = size + 1;
       CHECK(bart_wrapper_serialize(model, mine, &own) == BART_OK && own == size && memcmp(mine, bytes, size) == 0);
       free(mine);
+      same_wrapper_text(model, k == 0 ? "summary_causal_fit.txt" : "summary_hurdle_fit.txt");
       bart_results* r = NULL;
       CHECK(bart_wrapper_fit_results(model, &r) == BART_OK);
       CHECK(k == 1 || (bart_results_index(r, "cate_draws") >= 0 && bart_results_dim(r, bart_results_index(r, "cate_draws"), 0) == ROWS &&
@@ -249,6 +354,25 @@ int main(int argc, char** argv) {
     }
     free(bytes);
   }
+  /* the fitted models of the other kinds print as R's */
+  {
+    bart_wrapper* model = NULL;
+    w.num_time_points = 8;
+    CHECK(bart_fit_events(all, time_, event_, &o, &w, 2, NULL, NULL, &model) == BART_OK);
+    same_wrapper_text(model, "summary_survival_fit.txt");
+    bart_wrapper_free(model);
+    CHECK(bart_fit_events(all, time_, cause, &o, &w, 2, NULL, NULL, &model) == BART_OK);
+    same_wrapper_text(model, "summary_competing_risks_fit.txt");
+    bart_wrapper_free(model);
+    w.num_time_points = 0;
+    CHECK(bart_fit_recurrent(all, all_offsets, all_event_times, end_time, &o, &w, 2, NULL, NULL, &model) == BART_OK);
+    same_wrapper_text(model, "summary_recurrent_fit.txt");
+    bart_wrapper_free(model);
+    size_t size = 0;
+    CHECK(bart_wrapper_summary_text(NULL, NULL, &size) == BART_INVALID);
+  }
+  multiclass_summaries(&o);
+
   /* refusals */
   bart_wrapper* model = NULL;
   CHECK(bart_fit_hurdle(all, y_hurdle, &o, NULL, 1, stop_now, NULL, &model) == BART_INTERRUPTED && model == NULL);

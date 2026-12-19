@@ -176,3 +176,6 @@ calibration/versions/results/
 
 # Draft notes to the maintainers of the packages that use bartMachine (private) #
 metadata/maintainer_notes/
+
+# Local scratch for trying installs of the language packages (never committed) #
+foreign_language_releases/temp_install/

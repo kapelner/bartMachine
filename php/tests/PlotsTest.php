@@ -121,14 +121,14 @@ final class PlotsTest extends TestCase
         self::check(Plots::interactions($interactions, 6), 'x1 x x2');
         self::check(Plots::interactions($interactions), 'x1 x x2');
 
-        $sizes = [2, 10, 20];
-        $errors = Bart::rmseByNumTrees($r->data, $r->response, self::small(), $sizes, 2);
+        $treeCounts = [2, 10, 20];
+        $errors = Bart::rmseByNumTrees($r->data, $r->response, self::small(), $treeCounts, 2);
         self::assertSame([2, 3], [$errors->rows, $errors->columns]);
         self::assertTrue(min($errors->row(0)) > 0 && max($errors->row(1)) < 10);
-        self::check(Plots::rmseByNumTrees($sizes, $errors), 'layers');
-        self::check(Plots::rmseByNumTrees($sizes, Bart::rmseByNumTrees($r->data, $r->response, self::small(), $sizes, 2, true), true), 'layers');
+        self::check(Plots::rmseByNumTrees($treeCounts, $errors), 'layers');
+        self::check(Plots::rmseByNumTrees($treeCounts, Bart::rmseByNumTrees($r->data, $r->response, self::small(), $treeCounts, 2, true), true), 'layers');
         $c = self::$classification;
-        $this->assertThrows(\InvalidArgumentException::class, static fn () => Bart::rmseByNumTrees($c->data, $c->response, $c->options, $sizes, 2, true));
+        $this->assertThrows(\InvalidArgumentException::class, static fn () => Bart::rmseByNumTrees($c->data, $c->response, $c->options, $treeCounts, 2, true));
 
         $test = Bart::permutationTest($r->data, $r->response, self::small(), ['x1'], 9);
         self::check(Plots::permutationTest($test, false, 60, 'a test of x1'), 'a test of x1');

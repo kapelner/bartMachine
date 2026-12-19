@@ -181,6 +181,11 @@ class Model {
     m_.interaction_counts(out.data());
     return array_of(out);
   }
+  // R's summary() text for this engine's version; labels: [] or the names of the levels coded 1 and 0; { value } or { error }
+  val summary(const val& labels, double prob_rule) const {
+    return guarded([&] { return val(m_.summary(BART_VERSION, emscripten::vecFromJSArray<std::string>(labels), prob_rule)); });
+  }
+  int num_rows() const { return m_.num_rows(); }
   val convergence() const {
     const bart::Convergence c = m_.convergence();
     return array_of(std::vector<double>{c.rhat, c.ess_bulk, c.ess_tail});
@@ -191,12 +196,12 @@ class Model {
   val posterior(const val& table, int rows, int threads) const {
     return fill(table, rows, static_cast<std::size_t>(rows) * m_.num_samples(), [&](const bart::Table& t, double* to) { m_.posterior(t, threads, to); });
   }
-  val credible_intervals(const val& table, int rows, int threads, double coverage) const {
-    return fill(table, rows, 2 * static_cast<std::size_t>(rows), [&](const bart::Table& t, double* to) { m_.credible_intervals(t, coverage, threads, to); });
+  val credible_intervals(const val& table, int rows, int threads, double conf_level) const {
+    return fill(table, rows, 2 * static_cast<std::size_t>(rows), [&](const bart::Table& t, double* to) { m_.credible_intervals(t, conf_level, threads, to); });
   }
-  val prediction_intervals(const val& table, int rows, int threads, double coverage, int draws) const {
+  val prediction_intervals(const val& table, int rows, int threads, double conf_level, int draws) const {
     return fill(table, rows, 2 * static_cast<std::size_t>(rows),
-                [&](const bart::Table& t, double* to) { m_.prediction_intervals(t, coverage, draws, threads, to); });
+                [&](const bart::Table& t, double* to) { m_.prediction_intervals(t, conf_level, draws, threads, to); });
   }
   val tree_shapes() const {
     std::vector<int> depths(static_cast<std::size_t>(m_.num_samples()) * m_.num_trees()), num_nodes(depths.size());
@@ -311,7 +316,7 @@ O wrapper_options_of(const val& given, const val& wrapper) {
     }
   };
   take("added_weights", o.added_weights);
-  take("coverage", o.coverage);
+  take("conf_level", o.conf_level);
   if constexpr (std::is_same_v<O, bart::CausalFitOptions>) {
     take("binary", o.binary);
     int propensity = static_cast<int>(o.propensity);
@@ -337,7 +342,7 @@ val default_wrapper_options() {
   const bart::EventFitOptions e;
   const bart::HurdleFitOptions h;
   val out = val::object();
-  out.set("coverage", c.coverage);
+  out.set("conf_level", c.conf_level);
   out.set("added_weights", val::null());
   out.set("binary", c.binary);
   out.set("propensity", static_cast<int>(c.propensity));
@@ -399,7 +404,7 @@ class Wrapper {
   val serialize() const { return copy_of(m_.serialize(), "Uint8Array"); }
   val summary() const { return results_of(m_.summary()); }
   val fit_results() const { return results_of(m_.fit_results()); }
-  val causal_effects(const val& table, int rows, int threads, const val& scores, double coverage) const {
+  val causal_effects(const val& table, int rows, int threads, const val& scores, double conf_level) const {
     return guarded([&] {
       const Data data(table, rows);
       std::vector<double> given;
@@ -410,29 +415,29 @@ class Wrapper {
           throw std::invalid_argument("there must be one propensity score per row");
         }
       }
-      return results_of(m_.causal_effects(data.table, has ? given.data() : nullptr, coverage, threads));
+      return results_of(m_.causal_effects(data.table, has ? given.data() : nullptr, conf_level, threads));
     });
   }
-  val event_curves(const val& table, int rows, int threads, double horizon, double coverage) const {
+  val event_curves(const val& table, int rows, int threads, double horizon, double conf_level) const {
     return guarded([&] {
       const Data data(table, rows);
-      return results_of(m_.event_curves(data.table, horizon, coverage, threads));
+      return results_of(m_.event_curves(data.table, horizon, conf_level, threads));
     });
   }
-  val hazard_ratio(const val& table_1, int rows_1, const val& table_0, int rows_0, int threads, int event, double coverage) const {
+  val hazard_ratio(const val& table_1, int rows_1, const val& table_0, int rows_0, int threads, int event, double conf_level) const {
     return guarded([&] {
       const Data one(table_1, rows_1), zero(table_0, rows_0);
-      return results_of(m_.hazard_ratio(one.table, zero.table, event, coverage, threads));
+      return results_of(m_.hazard_ratio(one.table, zero.table, event, conf_level, threads));
     });
   }
-  val recurrent(const val& table, int rows, int threads, const val& offsets, const val& times, const val& end_time, double coverage) const {
+  val recurrent(const val& table, int rows, int threads, const val& offsets, const val& times, const val& end_time, double conf_level) const {
     return guarded([&] {
       const Data data(table, rows);
       const Histories h(offsets, times, end_time, rows);
-      return results_of(m_.recurrent(data.table, h.view, coverage, threads));
+      return results_of(m_.recurrent(data.table, h.view, conf_level, threads));
     });
   }
-  val hurdle(const val& table, int rows, int threads, double coverage, const val& seed, bool keep_draws) const {
+  val hurdle(const val& table, int rows, int threads, double conf_level, const val& seed, bool keep_draws) const {
     return guarded([&] {
       const Data data(table, rows);
       std::int32_t s = 0;
@@ -440,7 +445,7 @@ class Wrapper {
       if (has) {
         set("seed", s, seed);
       }
-      return results_of(m_.hurdle(data.table, coverage, has ? &s : nullptr, keep_draws, threads));
+      return results_of(m_.hurdle(data.table, conf_level, has ? &s : nullptr, keep_draws, threads));
     });
   }
 
@@ -568,11 +573,11 @@ class MulticlassModel {
       return out;
     });
   }
-  val credible_intervals(const val& table, int rows, int threads, double coverage) const {
+  val credible_intervals(const val& table, int rows, int threads, double conf_level) const {
     return guarded([&] {
       const Data data(table, rows);
       std::vector<double> out(static_cast<std::size_t>(rows) * 2 * m_.num_classes());
-      m_.credible_intervals(data.table, coverage, threads, out.data());
+      m_.credible_intervals(data.table, conf_level, threads, out.data());
       return array_of(out);
     });
   }
@@ -686,12 +691,12 @@ val replicate_interactions(const val& table, const val& y, bool classification, 
   });
 }
 
-val rmse_by_num_trees(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, const val& sizes,
-                      int replicates, bool in_sample, double held_out) {
+val rmse_by_num_trees(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, const val& tree_counts,
+                      int replicates, bool in_sample, double holdout_share) {
   return guarded([&] {
     const Problem p(table, y, classification, given);
     return array_of(
-        bart::rmse_by_num_trees(p.data.table, p.y.data(), p.options, numbers_of<int>(sizes), replicates, in_sample, held_out, threads, report_to(on_progress)));
+        bart::rmse_by_num_trees(p.data.table, p.y.data(), p.options, numbers_of<int>(tree_counts), replicates, in_sample, holdout_share, threads, report_to(on_progress)));
   });
 }
 
@@ -747,7 +752,7 @@ val figure(const std::string& kind, const val& a) {
     } else if (kind == "partial_dependence") {
       f = plot::partial_dependence(numbers("values"), numbers("averages"), whole("num_samples"), real("conf_level"), text("feature"), flag("classification"));
     } else if (kind == "rmse_by_num_trees") {
-      f = plot::rmse_by_num_trees(integers("num_trees"), numbers("rmses"), whole("num_replicates"), flag("in_sample"));
+      f = plot::rmse_by_num_trees(integers("tree_counts"), numbers("rmses"), whole("num_replicates"), flag("in_sample"));
     } else if (kind == "permutation_test") {
       bart::PermutationTest test;
       test.fit = real("fit");
@@ -848,7 +853,9 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("prediction_intervals", &Model::prediction_intervals)
       .function("partial_dependence", &Model::partial_dependence)
       .function("tree_shapes", &Model::tree_shapes)
-      .function("record", &Model::record);
+      .function("record", &Model::record)
+      .function("summary", &Model::summary)
+      .function("num_rows", &Model::num_rows);
   emscripten::class_<Figure>("Figure")
       .smart_ptr<std::shared_ptr<Figure>>("FigurePointer")
       .function("json", &Figure::json)

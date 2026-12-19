@@ -147,7 +147,7 @@ public class BartModelTests(Models models) : IClassFixture<Models>
             Assert.Equal(wide.Lower[i], simulated.Lower[i], 0.5);
             Assert.Equal(wide.Upper[i], simulated.Upper[i], 0.5);
         }
-        Assert.Contains("coverage", Assert.Throws<ArgumentException>(() => model.CredibleIntervals(regression.Data, 2)).Message);
+        Assert.Contains("conf_level", Assert.Throws<ArgumentException>(() => model.CredibleIntervals(regression.Data, 2)).Message);
         Assert.Throws<ArgumentException>(() => classifier.PredictionIntervals(classification.Data));
     }
 

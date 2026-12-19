@@ -79,7 +79,7 @@ y = f + rng.normal(size=n)
 
 train, test = np.arange(n) < 200, np.arange(n) >= 200
 model = bartmachine.fit(X[train], y[train], seed=1, num_chains=4, num_threads=2)
-model
+print(model)   # R's print(model): its summary, from the engine (also model.summary()); repr(model) is one line
 """)
 
 md("""
@@ -108,8 +108,8 @@ prediction intervals are the exact quantiles of the posterior predictive distrib
 """)
 
 code("""
-credible = model.credible_intervals(X[test], coverage=0.95)
-prediction = model.prediction_intervals(X[test], coverage=0.95)
+credible = model.credible_intervals(X[test], conf_level=0.95)
+prediction = model.prediction_intervals(X[test], conf_level=0.95)
 print("first rows: f, its credible interval, y, its prediction interval")
 print(np.column_stack([f[test], credible, y[test], prediction])[:4].round(2))
 print(f"credible intervals that hold f:   {np.mean((credible[:, 0] <= f[test]) & (f[test] <= credible[:, 1])):.0%}")

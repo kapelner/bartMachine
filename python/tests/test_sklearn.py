@@ -50,7 +50,7 @@ def test_in_tools_of_scikit_learn(data):
     labels = np.where(y > y.mean(), "yes", "no")
     classifier = clone(BartClassifier(**SMALL)).fit(X, labels)
     assert classifier.classes_.tolist() == ["no", "yes"] and classifier.score(X, labels) > 0.85
-    assert BartRegressor(**SMALL).fit(X, y).prediction_intervals(X, coverage=0.9).shape == (len(X), 2)
+    assert BartRegressor(**SMALL).fit(X, y).prediction_intervals(X, conf_level=0.9).shape == (len(X), 2)
     assert bartmachine.default_options().keys() - {"seed"} == BartRegressor().get_params().keys() - {"random_state", "n_jobs"}
 
 

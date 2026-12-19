@@ -1,5 +1,5 @@
-*! version 0.1.0-beta  18dec2026  bartMachine for Stata: RMSE by number of trees
-*! NOT YET RUN IN STATA (the maintainer has no licence): this file was written with care but never executed.
+*! version 2.3.0-beta  18dec2026  bartMachine for Stata: RMSE by number of trees
+*! BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 16 to 18, on Windows or on macOS. Reports are welcome.
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bartmachine_rmse, rclass
     version 16
@@ -28,6 +28,6 @@ program define bartmachine_rmse, rclass
     display as text "RMSE of each replicate (rows) by number of trees (columns)"
     matrix list `bm_m_rmse', noheader format(%9.4f)
     return scalar insample = `bm_insample'
-    return local sizes "`bm_sizes'"
+    return local treecounts "`bm_treecounts'"
     return matrix rmse = `bm_m_rmse'
 end

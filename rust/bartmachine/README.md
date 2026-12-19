@@ -7,7 +7,7 @@ every language that the engine has a package for.
 
 ```toml
 [dependencies]
-bartmachine = "0.1"
+bartmachine = "2.3"
 ```
 
 The build compiles the engine: it needs a C++17 compiler and nothing else.

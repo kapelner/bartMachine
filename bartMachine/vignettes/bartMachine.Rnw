@@ -137,6 +137,7 @@
   recurrent events and responses with many zeros, a linear part, random
   intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian
   causal forests and a compact model file that every language of the package reads.
+  The same engine is also available as a package in thirteen other languages.
 \end{abstract}
 
 \noindent\textbf{Keywords:} Bayesian, machine learning, statistical learning, non-parametric, \proglang{R}, \proglang{C++}.
@@ -148,6 +149,34 @@
 Ensemble-of-trees methods have become popular choices for forecasting in both regression and classification problems. Algorithms such as random forests \citep{Breiman2001} and stochastic gradient boosting \citep{Friedman2002} are two well-established and widely employed procedures. Recent advances in ensemble methods include dynamic trees \citep{Taddy2011} and Bayesian additive regression trees \citep[BART;][]{Chipman2010}, which depart from predecessors in that they rely on an underlying Bayesian probability model rather than a pure algorithm. BART has demonstrated substantial promise in a wide variety of simulations and real world applications such as predicting avalanches on mountain roads \citep{Blattenberger2014}, predicting how transcription factors interact with DNA \citep{Zhou2008} and predicting movie box office revenues \citep{Eliashberg2010}. This paper introduces \pkg{bartMachine} \citep{bartMachine}, a new \proglang{R} \citep{Rlang} package available from the Comprehensive \proglang{R} Archive Network (CRAN) at \url{https://CRAN.R-project.org/package=bartMachine} that significantly expands the capabilities of using BART for data analysis. 
 
 The goal of \pkg{bartMachine} is to provide a fast, easy-to-use, visualization-rich machine learning package for \proglang{R} users. Our implementation of BART is written in \proglang{C++}, needs no other software, and is integrated into \proglang{R} via \pkg{Rcpp} \citep{Rcpp}. Our algorithm is fast and parallelized, allowing computation on as many cores as desired. Not only is the model construction itself parallelized, but the additional features such as prediction, cross-validation, variable selection, and many others are divided across cores as well.  
+
+The engine does not depend on \proglang{R}, and since version 2.3.0 the same engine is also available as a package in thirteen other languages: \proglang{Python}, \proglang{JavaScript}, \proglang{MATLAB} (and \proglang{Octave}), \proglang{Julia}, \proglang{Java}, \proglang{Ruby}, \proglang{C\#}, \proglang{Rust}, \proglang{Go}, \proglang{PHP}, \proglang{Stata}, \proglang{Erlang} (and \proglang{Elixir}) and \proglang{Swift}, with a \proglang{C} interface for any other language. Every package gives the same models for the same data, settings and seed, and all of them read and write the same model file, so a model fitted in one language can be used in any other (Section~\ref{sec:languages}). Table~\ref{tab:languages} lists the registry where each package will be published, as \proglang{R}'s is on CRAN. Until then, each is installed from its folder of the repository \url{https://github.com/kapelner/bartMachine}, named after its language.
+
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{lll}
+\hline
+Language & Package & Registry \\
+\hline
+\href{https://kapelner.github.io/bartMachine/python/}{\proglang{Python}} & \code{bartmachine} & PyPI \\
+\href{https://kapelner.github.io/bartMachine/javascript/}{\proglang{JavaScript}} & \code{bartmachine} & npm \\
+\href{https://kapelner.github.io/bartMachine/matlab/}{\proglang{MATLAB}, \proglang{Octave}} & \code{bartmachine} & MATLAB File Exchange, Octave Packages \\
+\href{https://kapelner.github.io/bartMachine/julia/}{\proglang{Julia}} & \code{BartMachine} & the General registry \\
+\href{https://kapelner.github.io/bartMachine/java/}{\proglang{Java}} & \code{io.github.kapelner:bartmachine} & Maven Central \\
+\href{https://kapelner.github.io/bartMachine/ruby/}{\proglang{Ruby}} & \code{bartmachine} & RubyGems.org \\
+\href{https://kapelner.github.io/bartMachine/csharp/}{\proglang{C\#}} & \code{BartMachine} & NuGet \\
+\href{https://kapelner.github.io/bartMachine/rust/}{\proglang{Rust}} & \code{bartmachine} & crates.io \\
+\href{https://kapelner.github.io/bartMachine/go/}{\proglang{Go}} & \code{github.com/kapelner/bartMachine/go/v2} & the Go module proxy \\
+\href{https://kapelner.github.io/bartMachine/php/}{\proglang{PHP}} & \code{kapelner/bartmachine} & Packagist \\
+\href{https://kapelner.github.io/bartMachine/stata/}{\proglang{Stata}} & \code{bartmachine} & \proglang{GitHub} (\code{net install}), SSC later \\
+\href{https://kapelner.github.io/bartMachine/erlang/}{\proglang{Erlang}, \proglang{Elixir}} & \code{bartmachine} & Hex \\
+\href{https://kapelner.github.io/bartMachine/swift/}{\proglang{Swift}} & \code{BartMachine} & the Swift Package Index \\
+\hline
+\end{tabular}
+\caption{The packages of the other languages and the registries they will be published on. Each language's name links to its vignette on the package's website. None is published yet: until a package is, it is installed from its folder of \url{https://github.com/kapelner/bartMachine}, and its row will then link to its page, as CRAN's does for \proglang{R}.}
+\label{tab:languages}
+\end{table}
 
 Additionally, we include a variety of expanded and new features. We implement the ability to save trees in memory and provide convenience functions for prediction on test data as well as the ability to save models across \proglang{R} sessions. We also include plotting functions for both posterior credible and predictive intervals and plots for visually inspecting the convergence of BART's MCMC chain. We expand variable importance exploration to include permutation tests and interaction detection. We implement recently developed features for BART including a formal approach to variable selection and the ability to incorporate prior information for covariates \citep{Bleich2014}. We also implement the strategy found in \citet{Kapelner2013} to incorporate missing data during training and handle missingness during prediction.
 
@@ -180,6 +209,7 @@ This vignette was first published as \citet{bartMachine}, describing version 1.2
 \item \textbf{Renamed function.} The cross-validated variable selection of Section~\ref{subsec:variable_selection_regression} is \code{var\_selection\_by\_permute\_cv}.
 \item \textbf{New models (2.3.0).} More than two classes (Section~\ref{subsec:multiclass}); models built on the fits for causal effects, survival, competing risks, recurrent events and responses with many zeros (Section~\ref{sec:wrappers}); a linear part and random intercepts, censored and ordinal responses, heteroskedastic BART and Bayesian causal forests (Sections~\ref{subsec:linear_part} to~\ref{subsec:bcf}); and a model file a fraction of the former size that the package's bindings for other languages read too (Section~\ref{subsec:persistence}).
 \item \textbf{New defaults (2.3.0).} \code{sparse = TRUE}, and for binary classification \code{sample\_k = TRUE} with a prior centred on $k$, after the calibration study confirmed them (Section~\ref{sec:roadmap}). Every seeded result differs from version 2.2.0; \code{sparse = FALSE, sample\_k = FALSE} gives the models of 2.2.0.
+\item \textbf{Other languages (2.3.0).} Packages for thirteen other languages on the same engine, which read and write the same model file (Table~\ref{tab:languages} and Section~\ref{sec:languages}).
 \item \textbf{Exact prediction intervals.} Since version 2.2.0, \code{calc\_prediction\_intervals} computes the quantiles of the posterior predictive distribution instead of simulating from it (Section~\ref{subsec:credible_and_prediction_intervals}).
 \end{itemize}
 
@@ -256,7 +286,7 @@ All $2m+1$ steps represent a \textit{single} Gibbs iteration. We have observed t
 
 \subsection{BART for Classification} \label{subsec:probit_bart}
 
-BART can easily be modified to handle classification problems for categorical response variables. In \citet{Chipman2010}, only binary outcomes were explored but recent work has extended BART to the multiclass problem \citep{Kindo2013}. Our implementation handles binary classification and we plan to implement multiclass outcomes in a future release.
+BART can easily be modified to handle classification problems for categorical response variables. In \citet{Chipman2010}, only binary outcomes were explored but recent work has extended BART to the multiclass problem \citep{Kindo2013}. Since version 2.3.0 our implementation handles more than two classes as well (Section~\ref{subsec:multiclass}); this section describes the binary case.
 
 For the binary classification problem (coded with outcomes ``0'' and ``1''), we assume a probit model,
 \beqn
@@ -3414,11 +3444,15 @@ not hold the labels of the classes; they are given when the model is loaded
 (\code{y\_levels} in \proglang{R}). And the additions to the sampler of
 Sections~\ref{subsec:linear_part}--\ref{subsec:bcf} (a linear part and random
 intercepts, censored and ordinal responses, heteroskedastic BART and
-Bayesian causal forests) cannot yet be saved to the file, so they cannot be
-moved to another language; they are planned for a later version
-(Section~\ref{sec:roadmap}). The packages, their documentation and a guide
+Bayesian causal forests) are saved to the file by \proglang{R}, but the
+other languages cannot fit or use them yet; that is planned
+(Section~\ref{sec:roadmap}), as are several of \proglang{R}'s extras, such as
+the printed summaries of the models of Section~\ref{sec:wrappers} and the full
+convergence diagnostics. The packages, their documentation and a guide
 like this vignette for each language are in the folders of the
-\proglang{GitHub} repository named after each language.
+\proglang{GitHub} repository named after each language; the vignettes are
+also on the package's website (\url{https://kapelner.github.io/bartMachine/},
+menu ``Other languages'', and Table~\ref{tab:languages}).
 
 \section{Interoperability with Other Packages}\label{sec:interoperability}
 
@@ -3667,12 +3701,14 @@ versions and their order are a plan and may change; the file
 current state. New models will be optional: unless they are turned on, the
 package will keep fitting the model described in this article.
 
-\textbf{More types of responses and questions (2.3.0).} Causal effects,
-survival times, competing risks, recurrent events and responses with many
-zeros are done (Section~\ref{sec:wrappers}), and so are a linear part with
-random intercepts, censored and ordinal responses, heteroskedastic BART and
-Bayesian causal forests. Classification with more than two
-classes \citep{Kindo2013} is next.
+\textbf{Done in version 2.3.0.} Causal effects, survival times, competing
+risks, recurrent events and responses with many zeros
+(Section~\ref{sec:wrappers}); a linear part with random intercepts, censored
+and ordinal responses, heteroskedastic BART \citep{Pratola2020} and Bayesian
+causal forests \citep{Hahn2020} (Sections~\ref{subsec:linear_part}
+to~\ref{subsec:bcf}); classification with more than two
+classes \citep{Kindo2013} (Section~\ref{subsec:multiclass}); and the packages
+of the other languages (Section~\ref{sec:languages}).
 
 \textbf{Better defaults (2.3.0).} Two options of version 2.2.0 did as well as the old defaults
 or better on nearly all of 35 simulated and real data sets: the sparse Dirichlet prior
@@ -3684,16 +3720,14 @@ split value a little \citep{Pratola2016} or draw it in proportion to its likelih
 We have no plans for particle Gibbs samplers \citep{Lakshminarayanan2015}: after a start with trees grown from the root
 \citep{He2019, He2023}, runs 80 times as long lowered the RMSE by no more than 5\%.
 
-\textbf{Models with a second set of trees (2.3.0).} Heteroskedastic BART
-\citep{Pratola2020} models the variance of the noise by its own trees. With
-a single $\sigsq$, prediction intervals are too wide where the noise is low
-and too narrow where it is high. Bayesian causal forests
-\citep{Hahn2020} use separate trees for the effect of a treatment.
-
-\textbf{Other kinds of trees (2.4.0).} The last group changes the trees
+\textbf{Other errors and other kinds of trees (2.4.0).} Quantile BART and
+errors from a Dirichlet-process mixture, both small additions now that the
+sampler takes a weight and an offset per record. Then changes to the trees
 themselves: log-linear trees for counts and for many classes
-\citep{Murray2021} and, as a research project, soft splits
-\citep{Linero2018soft}, which suit smooth functions better.
+\citep{Murray2021}, if the two methods for many classes of
+Section~\ref{subsec:multiclass} prove insufficient, and, as a research
+project, soft splits \citep{Linero2018soft}, which suit smooth functions
+better.
 
 \textbf{GPUs of all major vendors (2.5.0).} Prediction passes every record
 down every tree of every posterior draw, which suits a graphics processing
@@ -3716,12 +3750,14 @@ well suited. For very large data sets a sampler designed for a GPU reports
 large gains \citep{Petrillo2024}, and we will examine whether that is
 worthwhile.
 
-\textbf{Other languages (2.5.0).} The engine does not depend on
-\proglang{R}. Since version 2.1.0 it holds everything that is computed, and the
-repository has a \proglang{C++} and a \proglang{C} interface to it. On top of
-these we plan packages for \proglang{Python} (first), \proglang{JavaScript},
-\proglang{MATLAB}, \proglang{Julia}, \proglang{Java}, \proglang{Ruby},
-\proglang{C\#}, \proglang{Rust}, \proglang{Go} and \proglang{PHP}.
+\textbf{The other languages (2.5.0).} Their packages offer the models of
+\proglang{R} except the additions to the sampler of
+Sections~\ref{subsec:linear_part}--\ref{subsec:bcf}, and a few of
+\proglang{R}'s extras: printed summaries of the models of
+Section~\ref{sec:wrappers}, the full convergence diagnostics, the node
+functions and the searches for hyperparameters. Most of these are computed by
+the engine already and need only the interface to each language. The labels
+of a binary classification model will also be stored in the model file.
 
 \section{Discussion}\label{sec:discussion}
 

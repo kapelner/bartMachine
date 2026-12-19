@@ -53,12 +53,12 @@ class TestWrappers < Minitest::Test
   def predictions(model, kind, num_threads: 1)
     first = rows(0, 10)
     case kind
-    when "causal" then { "effects" => model.predict(first, coverage: 0.95, num_threads: num_threads) }
+    when "causal" then { "effects" => model.predict(first, conf_level: 0.95, num_threads: num_threads) }
     when "survival", "competing_risks"
-      { "curves" => model.predict(first, coverage: 0.95, num_threads: num_threads),
-        "hazard_ratio" => model.hazard_ratio(first, rows(10, 20), event: 1, coverage: 0.95, num_threads: num_threads) }
-    when "recurrent" then { "recurrent" => model.predict(first, HISTORIES[0...10], numbers("end_time")[0...10], coverage: 0.95, num_threads: num_threads) }
-    else { "hurdle" => model.predict(first, coverage: 0.95, num_threads: num_threads) }
+      { "curves" => model.predict(first, conf_level: 0.95, num_threads: num_threads),
+        "hazard_ratio" => model.hazard_ratio(first, rows(10, 20), event: 1, conf_level: 0.95, num_threads: num_threads) }
+    when "recurrent" then { "recurrent" => model.predict(first, HISTORIES[0...10], numbers("end_time")[0...10], conf_level: 0.95, num_threads: num_threads) }
+    else { "hurdle" => model.predict(first, conf_level: 0.95, num_threads: num_threads) }
     end
   end
 
@@ -103,7 +103,7 @@ class TestWrappers < Minitest::Test
       assert_equal 100, model.num_samples
       assert_equal({ "x1" => nil, "x2" => nil, "g" => %w[a b c] }, model.columns)
       assert_equal %w[x1 x2 g_a g_b g_c], model.features
-      assert_in_delta 0.95, model.coverage, 0
+      assert_in_delta 0.95, model.conf_level, 0
       refute model.use_missing_data?
       results = model.fit_results
       case kind
@@ -143,8 +143,8 @@ class TestWrappers < Minitest::Test
     assert_raises(ArgumentError) { BartMachine.fit_hurdle(X, numbers("y_hurdle"), num_tree: 10) }
     error = assert_raises(ArgumentError) { BartMachine.fit_hurdle(X, numbers("y_hurdle"), factor_orders: 2, **COMMON, num_threads: 1) }
     assert_match(/factor_orders/, error.message)
-    error = assert_raises(ArgumentError) { BartMachine.fit_hurdle(X, numbers("y_hurdle"), coverage: 1.5, **COMMON, num_threads: 1) }
-    assert_match(/coverage/, error.message)
+    error = assert_raises(ArgumentError) { BartMachine.fit_hurdle(X, numbers("y_hurdle"), conf_level: 1.5, **COMMON, num_threads: 1) }
+    assert_match(/conf_level/, error.message)
     assert_raises(ArgumentError) { BartMachine.fit_causal(X, numbers("treatment"), numbers("y"), overlap_rule: "max") }
     assert_raises(ArgumentError) { BartMachine.fit_survival(X, numbers("time"), numbers("cause").map(&:to_i)) }
     assert_raises(ArgumentError) { BartMachine.fit_competing_risks(X, numbers("time"), numbers("event").map(&:to_i)) }
@@ -164,7 +164,7 @@ class TestWrappers < Minitest::Test
     assert_equal base, fit("hurdle", num_threads: 1, log_transform: true).to_bytes
     assert_equal %w[outcome], fit("causal", num_threads: 1, propensity: false).roles
     given = fit("causal", num_threads: 1, propensity: Array.new(N, 0.5), overlap_rule: "chisq", exclude_flagged: true)
-    effects = given.predict(rows(0, 4), propensity: [0.5] * 4, coverage: 0.5)
+    effects = given.predict(rows(0, 4), propensity: [0.5] * 4, conf_level: 0.5)
     assert_equal 4, effects["cate_draws"].size
     weighted = fit("survival", num_threads: 1, cov_prior_vec: [1, 1, 1], added_weights: [2.0])
     refute_equal File.binread(File.join(FOLDER, "survival.bart")), weighted.to_bytes

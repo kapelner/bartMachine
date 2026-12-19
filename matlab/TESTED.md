@@ -86,6 +86,27 @@ The tests ran with 1 thread for most fits (the machine was shared; `BARTMACHINE_
   2396) and "Interoperability with Other Languages" (line 3373); the prices of the partial dependence now equal R's text. `doc/GettingStarted.m`
   ran in Octave and was published in MATLAB.
 
+## R's summary() through the engine's bart_summary (2026-12-19)
+
+- `summary(model, 'Labels', ..., 'ProbRule', ...)`, and `disp(model)` (typing its name) shows it: Octave 11.1.0 `runTests()`: **59 tests, 0
+  failed**; MATLAB R2026b Update 3: **59 tests, 0 failed**. The summary test compares the reference fit (1 thread; labels '1', '0'; ProbRule 0.7)
+  and `model.bart` loaded with `bindings/reference/*/summary_*.txt`, the build time masked: equal; `disp` shows the same text.
+- The vignette prints R's summaries with `showSummary` (the model's `summary`; the hand-built `summarizeRegression`, `summarizeClassification` and
+  `tTestP` are gone): `python3 doc/check_vignette.py` (Octave) and the run in MATLAB R2026b (`--numbers`): the whole text of blocks 599, 1562,
+  2544 and 2609 equals R's (the fits with 4 threads, chains following them, as R's), and **every number equals R's** (73 numbers and 4 summaries),
+  in both. The check now also publishes the vignette in Octave (`html/Vignette.html`); `doc/GettingStarted.m` was published in MATLAB.
+
+## Option names of R's 2.1.0 scheme (2026-12-19)
+
+After the renames (`'ConfLevel'`, `'NumDrawsPerRow'`, `'ProbRule'` in `predictClass`, `treeCounts` / `TreeCounts` in `rmseByNumTrees`, the
+property `WrapperModel.ConfLevel`; the MEX file too), the engine re-vendored (the C struct field is now `conf_level`) and the MEX file rebuilt
+with `make` in each:
+
+- **Octave 11.1.0**: `runTests()`: **59 tests, 0 failed**. `python3 doc/check_vignette.py` (`BARTMACHINE_THREADS=4`): **every number equals R's**;
+  `doc/GettingStarted.m` ran from start to end.
+- **MATLAB R2026b Update 3** (outside the sandbox): `runTests()`: **59 tests, 0 failed**; `Vignette.m` run with `matlab -batch` and compared by
+  `check_vignette.py --numbers`: **every number equals R's**; `publish` rebuilt `html/Vignette.html` with its figures.
+
 ## Not run
 
 - **Ctrl+C.** MATLAB and Octave ran in batch mode, where no key can be pressed, so neither `utIsInterruptPending` (MATLAB) nor

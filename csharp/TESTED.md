@@ -1,6 +1,6 @@
 # What was tested
 
-Last run: 2026-12-18, on one machine: Ubuntu 26.04 under WSL2, x64. Nothing here was run on macOS, Windows or ARM.
+Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x64. Nothing here was run on macOS, Windows or ARM.
 
 | | Version |
 |---|---|
@@ -9,6 +9,22 @@ Last run: 2026-12-18, on one machine: Ubuntu 26.04 under WSL2, x64. Nothing here
 | Tests | xunit 2.9.3, xunit.runner.visualstudio 4.0.2, Microsoft.NET.Test.Sdk 18.13.0 |
 
 ## Run, and passed
+
+**The API round (2026-12-19).** After the renames to R's 2.1.0 names (conf_level, num_draws_per_row, num_replicates, tree_counts, holdout_share,
+prob_rule) and with an engine built from the tree of that day (the C struct field `conf_level`): `dotnet test`: **80 passed** (a new test builds
+replicates without settings); the reference tests among them; the guide's 21 blocks ran and `--check` passed; the vignette's `--check` passed with
+`BARTMACHINE_THREADS=4` (46 blocks compared with R's, every number equal).
+
+**The version round (2026-12-19).** The package is now version 2.3.0, the engine's major.minor (`scripts/sync_version.py --check` agrees). With an
+engine built from the tree of that day, `dotnet test` passed again (**79 passed**); the guide's 21 blocks ran and `--check` passed; the vignette's
+`--check` passed with `BARTMACHINE_THREADS=4` (46 blocks compared with R's, every number equal, the 4 summaries R's text).
+
+**The summary round (2026-12-19).** With an engine built from the tree of that day (`bart_summary`, `bart_num_rows`; a fit keeps its in-sample fit),
+`dotnet test` passed: **79 passed**. `ReferenceTests.TheSummaryIsRs` fits both reference models with 1 thread and compares the whole text of
+`Summary()` with `bindings/reference/*/summary_fit.txt` (R's `print()` of the same fit), for classification with the labels "1" and "0" and also
+`summary_fit_prob_rule_0.7.txt` at probability 0.7; then `model.bart` loaded, against `summary_loaded.txt`; the build time (`built in [0-9.]+
+(secs|mins)`) masked on both sides. Both with the labels given and with the defaults; `NumRows` checked (the rows, 0 when loaded); the one-line form
+unchanged. The guide's 21 blocks ran again and `--check` passed.
 
 - `dotnet test -maxcpucount:1`, with the native library built from the working tree of 2026-12-18 after the model-file merge and the addition of the multiclass models, with the defaults of 2.3.0 (sparse prior, `sample_k` for classification) and the regenerated reference files
   (`python3 bindings/vendor.py` and CMake) through `BARTMACHINE_LIBRARY` (the same file is in `runtimes/linux-x64/native/`):
@@ -38,7 +54,7 @@ Last run: 2026-12-18, on one machine: Ubuntu 26.04 under WSL2, x64. Nothing here
     predict, and that finalizers free models (about 5 GB of them, with the process staying under 3 GB).
   - `PlotsTests` (6): every plot as PNG (signature and size in its header), pixels and JSON; the record of the sampler; tree shapes; the
     Shapiro-Wilk test against the value of R's `shapiro.test()`.
-- `dotnet pack -c Release` (not run again after the models built on the fits were added): `BartMachine.0.1.0.nupkg` with `lib/net8.0/BartMachine.dll` and its XML documentation,
+- `dotnet pack -c Release` (not run again after the models built on the fits were added): `BartMachine.<version>.nupkg` (then 0.1.0) with `lib/net8.0/BartMachine.dll` and its XML documentation,
   `runtimes/linux-x64/native/libbart.so`, the README and the license, and the symbols package. `-p:AllPlatforms=true` refused, as it should
   with four platforms missing.
 - That package used from a new console project (likewise not run again) (through a local package source, on .NET 10): a fit and a prediction, with the native library
@@ -47,7 +63,17 @@ Last run: 2026-12-18, on one machine: Ubuntu 26.04 under WSL2, x64. Nothing here
 
 ## The vignette
 
-**The final round for v2.3.0 (2026-12-18, the latest).** Against the final `bindings/vignette/r_outputs.txt` (97 blocks, from the finished
+**The summary round (2026-12-19, the latest).** R's summaries in the vignette (R's blocks 599, 1562, 2544 and 2609) are now printed by
+`Summary(labels, probRule)` instead of the vignette's own regression and classification helpers of `Report`, which were deleted. The four models whose
+summary is shown leave the number of chains at 0 (one per thread, four), as R's default, run with 4 threads (`BARTMACHINE_THREADS=4`; with others the
+summaries name other cores and chains), so that the line "built in ... on 4 cores, 50 trees, ..." is R's (with chains set, R and the engine add "4
+chains,"); every result is bit-identical to that with four chains set. `run_vignette.py` now compares a block that prints a summary with R's text
+exactly, from its first line, besides the numbers, and masks the build time in every comparison and in `--check`. Regenerated, then `--check` passed:
+**46 blocks compared with R's, every number equal, the 4 summaries equal to R's text**. The vignette build now rebuilds the DocFX site (`docfx
+docs/docfx.json`, docs/_site) after writing the vignette, except on CI; docfx is not installed on this machine, so that step only printed that the
+site was not rebuilt (and with `CI=1` it was skipped, as it should be).
+
+**The final round for v2.3.0 (2026-12-18).** Against the final `bindings/vignette/r_outputs.txt` (97 blocks, from the finished
 `.Rnw`, lines 505-3621), with the engine of the current tree. The markers of R's blocks were moved to the new line numbers; the saved-model
 example is compared now (R's 2319, the four predictions of the reloaded model, and 2396, the size of the model file and that the loaded model
 predicts the same); the prose quotes the new numbers (the classification section's 50 trees, 33.0% and 11.9%, the hurdle model's 0.741 and 0.183).

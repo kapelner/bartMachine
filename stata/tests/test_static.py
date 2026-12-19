@@ -1,4 +1,4 @@
-"""Checks of the files that nobody could run here: the ado files, the help files, the do-file and the package files, read as texts. They catch
+"""Checks of the ado files, the help files, the do-file and the package files, read as texts. They catch
 slips (a file that is not listed, a macro that one side sets and the other does not read), not errors of Stata's syntax: see ../TESTED.md."""
 import inspect
 import re
@@ -8,6 +8,7 @@ import pytest
 import bartmachine_stata
 from conftest import STATA
 
+VERSION = re.search(r"^Version:\s*(\S+)", (STATA.parent / "bartMachine" / "DESCRIPTION").read_text(), re.M).group(1) + "-beta"
 ADOS = sorted(STATA.glob("*.ado"))
 HELPS = sorted(STATA.glob("*.sthlp"))
 ISSUES = "https://github.com/kapelner/bartMachine/issues"
@@ -45,19 +46,20 @@ def test_the_package_file_lists_every_file():
     installed = {p.name for pattern in ("*.ado", "*.sthlp", "*.py", "*.do") for p in STATA.glob(pattern)}
     assert set(listed) == installed
     assert lines[0].startswith("v 3")
-    assert any(line.startswith("d ") and "0.1.0-beta" in line for line in lines)
-    assert any("not yet been run in Stata" in line for line in lines)
+    assert any(line.startswith("d ") and VERSION in line for line in lines)
+    assert any("StataNow 19.5 MP" in line and "not yet tried" in line for line in lines)
     toc = (STATA / "stata.toc").read_text()
-    assert toc.splitlines()[0].startswith("v 3") and re.search(r"^p bartmachine ", toc, re.M) and "0.1.0-beta" in toc
-    assert "not yet been run in Stata" in toc
+    assert toc.splitlines()[0].startswith("v 3") and re.search(r"^p bartmachine ", toc, re.M) and VERSION in toc
+    assert "StataNow 19.5 MP" in toc and "not yet tried" in toc
 
 
 def test_the_version_is_the_same_everywhere():
-    assert bartmachine_stata.VERSION == "0.1.0-beta"
+    # the engine's version (bartMachine/DESCRIPTION, which scripts/sync_version.py writes everywhere), as a beta
+    assert bartmachine_stata.VERSION == VERSION
     for path in ADOS:
-        assert path.read_text().startswith("*! version 0.1.0-beta "), path.name
-    assert "## 0.1.0-beta" in (STATA / "CHANGELOG.md").read_text()
-    assert "stata-v0.1.0-beta" in (STATA / "README.md").read_text()
+        assert path.read_text().startswith(f"*! version {VERSION} "), path.name
+    assert f"## {VERSION}" in (STATA / "CHANGELOG.md").read_text()
+    assert f"stata-v{VERSION}" in (STATA / "README.md").read_text()
 
 
 @pytest.mark.parametrize("path", ADOS, ids=lambda p: p.name)
@@ -65,7 +67,7 @@ def test_ado_file(path):
     text = path.read_text()
     lines = text.splitlines()
     assert re.match(r"\*! version \d+\.\d+\.\d+\S*\s+\d{2}[a-z]{3}\d{4}\s+\S", lines[0])
-    assert "NOT YET RUN IN STATA" in lines[1] and ISSUES in lines[2]
+    assert "BETA" in lines[1] and "StataNow 19.5 MP" in lines[1] and "not yet tried" in lines[1] and ISSUES in lines[2]
     programs = re.findall(r"^program define (\w+)", text, re.M)
     assert programs and programs[0] == path.stem
     assert len(programs) == len(re.findall(r"^end\s*$", text, re.M))
@@ -88,7 +90,11 @@ def test_ado_file(path):
     for command in commands:
         assert command in bartmachine_stata.COMMANDS
     assert text.count("quietly findfile bartmachine_stata.py") == 1
-    assert text.index("findfile bartmachine_stata.py") < text.index("python: import bartmachine_stata") < text.index("bartmachine_stata.run(")
+    assert text.index("findfile bartmachine_stata.py") < text.index("python: import bartmachine_stata")
+    if "program define LoadPython" in text:  # the loading in a subprogram, called before every run (bartmachine.ado: the fit and its replay)
+        assert text.count("    LoadPython\n") == text.count("bartmachine_stata.run(")
+    else:
+        assert text.index("python: import bartmachine_stata") < text.index("bartmachine_stata.run(")
     assert 'python: sys.path.insert(0, os.path.dirname(os.path.abspath(sfi.Macro.getLocal("bm_pyfile"))))' in text
     assert text.count("bartmachine_stata.run(") == text.count('if "`bm_rc\'" != "0" {')
 
@@ -138,9 +144,9 @@ def test_help_file(path):
     text = path.read_text()
     lines = text.splitlines()
     assert lines[0] == "{smcl}"
-    assert lines[1].startswith("{* *! version 0.1.0-beta")
+    assert lines[1].startswith(f"{{* *! version {VERSION}")
     head = "\n".join(lines[:12])
-    assert "has not yet been run in Stata" in head and ISSUES in head
+    assert "StataNow 19.5 MP" in head and "not yet tried" in head and ISSUES in head
     for number, line in enumerate(lines, 1):
         assert smcl_balanced(line), f"{path.name}:{number}: {line}"
         assert "\t" not in line
@@ -195,7 +201,7 @@ def test_help_files_document_the_stored_results_and_options(path):
 
 def test_the_do_file_uses_every_command():
     text = (STATA / "bartmachine_example.do").read_text()
-    assert "has not yet been run in Stata" in text.split("\n", 12)[0] + "".join(text.split("\n")[:12])
+    assert "StataNow 19.5 MP" in "".join(text.split("\n")[:12]) and "not yet tried" in "".join(text.split("\n")[:12])
     for path in ADOS:
         command = "predict" if path.stem == "bartmachine_p" else path.stem
         assert re.search(rf"^\s*(?:quietly )?{command}\b", text, re.M), command
@@ -206,7 +212,7 @@ def test_the_do_file_uses_every_command():
 @pytest.mark.parametrize("name", ["bartmachine_example.do", "bartmachine_vignette.do"])
 def test_the_do_files_use_options_that_exist(name):
     text = (STATA / name).read_text()
-    assert "has not yet been run in Stata" in "".join(text.split("\n")[:12])
+    assert "StataNow 19.5 MP" in "".join(text.split("\n")[:12])
     # only options that exist
     for line in text.splitlines():
         line = line.strip()
@@ -215,8 +221,12 @@ def test_the_do_files_use_options_that_exist(name):
             continue
         ado = STATA / f"{match.group(1)}.ado"
         assert ado.exists(), line
-        command = re.findall(r'bartmachine_stata\.run\("(\w+)"\)', ado.read_text())[0]
-        allowed = set(re.findall(r'"(\w+)"', closure(bartmachine_stata.COMMANDS[command]))) | set(bartmachine_stata.ENGINE_OPTIONS) | set(bartmachine_stata.COMMON_OPTIONS)
+        allowed = set(bartmachine_stata.ENGINE_OPTIONS) | set(bartmachine_stata.COMMON_OPTIONS)
+        if re.match(r"(?:quietly )?bartmachine\s*,", line):  # the replay of bartmachine: its own options
+            allowed |= set(re.findall(r"syntax \[, (\w+)\(", ado.read_text().lower()))
+        else:
+            command = re.findall(r'bartmachine_stata\.run\("(\w+)"\)', ado.read_text())[0]
+            allowed |= set(re.findall(r'"(\w+)"', closure(bartmachine_stata.COMMANDS[command])))
         # a flag of the engine is turned off with no<name>
         allowed |= {"no" + name for name, (_, kind) in bartmachine_stata.ENGINE_OPTIONS.items() if kind == "flag"}
         # an option in a macro (`best') is checked where the macro is used up
@@ -226,10 +236,12 @@ def test_the_do_files_use_options_that_exist(name):
 
 def test_the_documents_are_honest_about_what_was_run():
     readme = (STATA / "README.md").read_text()
-    assert "has not yet been run in Stata" in "\n".join(readme.splitlines()[:6]) and ISSUES in "\n".join(readme.splitlines()[:6])
-    assert "net install bartmachine, from(" in readme and "pip install bartmachine" in readme and "python query" in readme
+    assert "beta" in "\n".join(readme.splitlines()[:6]).lower() and ISSUES in "\n".join(readme.splitlines()[:6])
+    assert "run_in_stata.py" in readme
+    assert "net install bartmachine, from(" in readme and 'pip install "bartmachine==' in readme and "python query" in readme
+    assert "bartmachine, setup" in readme
     tested = (STATA / "TESTED.md").read_text()
-    for words in ("No ado file", "Data.get", "findfile", "Break", "macro", "fake"):
+    for words in ("StataNow 19.5", "run_in_stata.py", "Break", "fake", "Stata 16"):
         assert words in tested, words
     assert (STATA / "LICENSE").read_text() == (STATA.parent / "LICENSE").read_text()
     assert "__pycache__" in (STATA / ".gitignore").read_text()
@@ -249,7 +261,7 @@ def test_the_defaults_that_the_help_files_state_are_those_of_the_python_package(
     assert f"level of the selection; default {default(bartmachine.select_variables, 'alpha')}" in select
     assert f"default of the Python package: {default(bartmachine.permutation_test, 'num_permutations')}" in (STATA / "bartmachine_permtest.sthlp").read_text()
     rmse = (STATA / "bartmachine_rmse.sthlp").read_text()
-    assert "default of the Python package: " + " ".join(str(m) for m in default(bartmachine.rmse_by_num_trees, "sizes")) in rmse
+    assert "default of the Python package: " + " ".join(str(m) for m in default(bartmachine.rmse_by_num_trees, "tree_counts")) in rmse
     assert f"fits per number of trees; default {default(bartmachine.rmse_by_num_trees, 'num_replicates')}" in rmse
     assert f"is held out; default {default(bartmachine.rmse_by_num_trees, 'holdout_share')}" in rmse
     assert f"at random; default {default(bartmachine.cross_validate, 'num_folds')}" in (STATA / "bartmachine_cv.sthlp").read_text()

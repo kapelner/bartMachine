@@ -130,7 +130,7 @@ pub const BART_PROPENSITY_GIVEN: i32 = 2;
 #[derive(Debug, Clone, Copy)]
 pub struct bart_wrapper_options {
     pub size: usize,
-    pub coverage: c_double,
+    pub conf_level: c_double,
     pub added_weights: *const c_double,
     pub num_added_weights: i32,
     pub binary: i32,
@@ -227,15 +227,15 @@ extern "C" {
     pub fn bart_credible_intervals(
         model: *const bart_model,
         data: *const bart_table,
-        coverage: c_double,
+        conf_level: c_double,
         num_threads: i32,
         out: *mut c_double,
     ) -> bart_status;
     pub fn bart_prediction_intervals(
         model: *const bart_model,
         data: *const bart_table,
-        coverage: c_double,
-        draws_per_row: i32,
+        conf_level: c_double,
+        num_draws_per_row: i32,
         num_threads: i32,
         out: *mut c_double,
     ) -> bart_status;
@@ -285,7 +285,7 @@ extern "C" {
         data: *const bart_table,
         y: *const c_double,
         options: *const bart_options,
-        num_for_average: i32,
+        num_replicates: i32,
         num_permutations: i32,
         num_trees: i32,
         alpha: c_double,
@@ -308,7 +308,7 @@ extern "C" {
         data: *const bart_table,
         y: *const c_double,
         options: *const bart_options,
-        num_models: i32,
+        num_replicates: i32,
         count_trees: i32,
         num_threads: i32,
         progress: bart_progress,
@@ -319,7 +319,7 @@ extern "C" {
         data: *const bart_table,
         y: *const c_double,
         options: *const bart_options,
-        num_models: i32,
+        num_replicates: i32,
         num_threads: i32,
         progress: bart_progress,
         user: *mut c_void,
@@ -330,11 +330,11 @@ extern "C" {
         data: *const bart_table,
         y: *const c_double,
         options: *const bart_options,
-        num_trees: *const i32,
-        num_sizes: i32,
+        tree_counts: *const i32,
+        num_tree_counts: i32,
         num_replicates: i32,
         in_sample: i32,
-        held_out: c_double,
+        holdout_share: c_double,
         num_threads: i32,
         progress: bart_progress,
         user: *mut c_void,
@@ -344,7 +344,7 @@ extern "C" {
         data: *const bart_table,
         y: *const c_double,
         options: *const bart_options,
-        num_for_average: i32,
+        num_replicates: i32,
         num_permutations: i32,
         num_trees: i32,
         alpha: c_double,
@@ -361,6 +361,60 @@ extern "C" {
     pub fn bart_figure_free(figure: *mut bart_figure);
     pub fn bart_figure_render(figure: *const bart_figure, width: i32, height: i32, scale: c_double, out: *mut u8) -> bart_status;
     pub fn bart_figure_png(figure: *const bart_figure, width: i32, height: i32, scale: c_double, buffer: *mut u8, size: *mut usize) -> bart_status;
+    pub fn bart_summary(
+        model: *const bart_model,
+        label_1: *const c_char,
+        label_0: *const c_char,
+        prob_rule: c_double,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+    pub fn bart_num_rows(model: *const bart_model) -> i32;
+    // the shared layer's functions of R's diagnostics and printed outputs (declared; the safe crate does not wrap them yet)
+    pub fn bart_convergence_diagnostics(
+        model: *const bart_model,
+        training: *const bart_table,
+        num_rows: i32,
+        rows: *const i32,
+        rhat_threshold: c_double,
+        geweke_frac1: c_double,
+        geweke_frac2: c_double,
+        geweke_z_threshold: c_double,
+        num_threads: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_convergence_text(diagnostics: *const bart_results, max_rows_shown: i32, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_leaves(model: *const bart_model, data: *const bart_table, out: *mut i32) -> bart_status;
+    pub fn bart_model_matrix(data: *const bart_table, options: *const bart_options, out: *mut c_double) -> bart_status;
+    pub fn bart_multiclass_summary(model: *const bart_multiclass, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_node_table(model: *const bart_model, training: *const bart_table, sample: i32, out: *mut *mut bart_results) -> bart_status;
+    pub fn bart_ols_residuals(data: *const bart_table, y: *const c_double, out: *mut c_double) -> bart_status;
+    pub fn bart_permutation_stop_after(stop_alpha: c_double, num_permutations: i32, out: *mut i32) -> bart_status;
+    pub fn bart_permutation_test_ex(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        columns: *const i32,
+        num_columns: i32,
+        num_permutations: i32,
+        stop_after: i32,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        fit: *mut c_double,
+        permuted_fits: *mut c_double,
+        num_done: *mut i32,
+        p_value: *mut c_double,
+    ) -> bart_status;
+    pub fn bart_projection_weights(
+        model: *const bart_model,
+        training: *const bart_table,
+        new_data: *const bart_table,
+        num_threads: i32,
+        out: *mut c_double,
+    ) -> bart_status;
+    pub fn bart_same_leaf(model: *const bart_model, training: *const bart_table, new_data: *const bart_table, out: *mut u8) -> bart_status;
+    pub fn bart_wrapper_summary_text(model: *const bart_wrapper, buffer: *mut c_char, size: *mut usize) -> bart_status;
     pub fn bart_figure_json(figure: *const bart_figure, buffer: *mut c_char, size: *mut usize) -> bart_status;
     pub fn bart_png_of(rgba: *const u8, width: i32, height: i32, buffer: *mut u8, size: *mut usize) -> bart_status;
     pub fn bart_plot_residuals_qq(residuals: *const c_double, n: i32, out: *mut *mut bart_figure) -> bart_status;
@@ -410,8 +464,8 @@ extern "C" {
         out: *mut *mut bart_figure,
     ) -> bart_status;
     pub fn bart_plot_rmse_by_num_trees(
-        num_trees: *const i32,
-        num_sizes: i32,
+        tree_counts: *const i32,
+        num_tree_counts: i32,
         rmses: *const c_double,
         num_replicates: i32,
         in_sample: i32,
@@ -521,7 +575,7 @@ extern "C" {
         model: *const bart_wrapper,
         covariates: *const bart_table,
         propensity_scores: *const c_double,
-        coverage: c_double,
+        conf_level: c_double,
         num_threads: i32,
         out: *mut *mut bart_results,
     ) -> bart_status;
@@ -529,7 +583,7 @@ extern "C" {
         model: *const bart_wrapper,
         covariates: *const bart_table,
         horizon: c_double,
-        coverage: c_double,
+        conf_level: c_double,
         num_threads: i32,
         out: *mut *mut bart_results,
     ) -> bart_status;
@@ -538,7 +592,7 @@ extern "C" {
         rows_1: *const bart_table,
         rows_0: *const bart_table,
         event: i32,
-        coverage: c_double,
+        conf_level: c_double,
         num_threads: i32,
         out: *mut *mut bart_results,
     ) -> bart_status;
@@ -548,14 +602,14 @@ extern "C" {
         offsets: *const i32,
         event_times: *const c_double,
         end_time: *const c_double,
-        coverage: c_double,
+        conf_level: c_double,
         num_threads: i32,
         out: *mut *mut bart_results,
     ) -> bart_status;
     pub fn bart_wrapper_hurdle(
         model: *const bart_wrapper,
         covariates: *const bart_table,
-        coverage: c_double,
+        conf_level: c_double,
         seed: *const i32,
         keep_draws: i32,
         num_threads: i32,
@@ -604,7 +658,7 @@ extern "C" {
     pub fn bart_multiclass_credible_intervals(
         model: *const bart_multiclass,
         data: *const bart_table,
-        coverage: c_double,
+        conf_level: c_double,
         num_threads: i32,
         intervals: *mut c_double,
     ) -> bart_status;

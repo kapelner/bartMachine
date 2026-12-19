@@ -117,17 +117,17 @@ final class Plots
      *
      * @param list<int|float> $y the response, per row
      * @param int $intervals Plots::NONE, Plots::CREDIBLE or Plots::PREDICTION
-     * @param float $coverage the probability of the intervals
+     * @param float $confLevel the probability of the intervals
      */
-    public static function yVsYhat(Model $model, DataTable $data, array $y, int $intervals = self::CREDIBLE, float $coverage = 0.95): Figure
+    public static function yVsYhat(Model $model, DataTable $data, array $y, int $intervals = self::CREDIBLE, float $confLevel = 0.95): Figure
     {
         $ends = match ($intervals) {
             self::NONE => null,
-            self::CREDIBLE => $model->credibleIntervals($data, $coverage),
-            self::PREDICTION => $model->predictionIntervals($data, $coverage),
+            self::CREDIBLE => $model->credibleIntervals($data, $confLevel),
+            self::PREDICTION => $model->predictionIntervals($data, $confLevel),
             default => throw new \InvalidArgumentException('intervals must be Plots::NONE, Plots::CREDIBLE or Plots::PREDICTION'),
         };
-        return self::yVsYhatOf($y, $model->predict($data), $ends, $intervals, $coverage, true);
+        return self::yVsYhatOf($y, $model->predict($data), $ends, $intervals, $confLevel, true);
     }
 
     /**
@@ -137,10 +137,10 @@ final class Plots
      * @param list<float> $yHat its prediction, per row
      * @param ?Intervals $ends the intervals of the predictions; null with Plots::NONE
      * @param int $intervals what they are: Plots::NONE, Plots::CREDIBLE or Plots::PREDICTION
-     * @param float $coverage their probability, for the title
+     * @param float $confLevel their probability, for the title
      * @param bool $inSample whether the rows are the training data, for the title
      */
-    public static function yVsYhatOf(array $y, array $yHat, ?Intervals $ends, int $intervals, float $coverage = 0.95, bool $inSample = true): Figure
+    public static function yVsYhatOf(array $y, array $yHat, ?Intervals $ends, int $intervals, float $confLevel = 0.95, bool $inSample = true): Figure
     {
         if ($intervals !== self::NONE && $ends === null) {
             throw new \InvalidArgumentException('there are no intervals');
@@ -152,7 +152,7 @@ final class Plots
         $lower = $ends === null ? null : Native::doubles($ends->lower);
         $upper = $ends === null ? null : Native::doubles($ends->upper);
         return self::build(static fn (FFI $ffi, CData $out): int =>
-            $ffi->bart_plot_y_vs_yhat($a, $b, $lower, $upper, count($y), $intervals, $coverage, (int) $inSample, $out));
+            $ffi->bart_plot_y_vs_yhat($a, $b, $lower, $upper, count($y), $intervals, $confLevel, (int) $inSample, $out));
     }
 
     /**
@@ -160,9 +160,9 @@ final class Plots
      *
      * @param bool $sigma whether to show sigma instead of sigma^2
      */
-    public static function sigsqHistogram(Model $model, float $coverage = 0.95, bool $sigma = false): Figure
+    public static function sigsqHistogram(Model $model, float $confLevel = 0.95, bool $sigma = false): Figure
     {
-        return self::build(static fn (FFI $ffi, CData $out): int => $ffi->bart_plot_sigsq_histogram($model->handle(), $coverage, (int) $sigma, $out));
+        return self::build(static fn (FFI $ffi, CData $out): int => $ffi->bart_plot_sigsq_histogram($model->handle(), $confLevel, (int) $sigma, $out));
     }
 
     /**
@@ -198,7 +198,7 @@ final class Plots
         $sd = self::matrix($ffi, $interactions->sd);
         $show = $numPlot <= 0 ? intdiv($p * ($p + 1), 2) : $numPlot;
         $figure = self::build(static fn (FFI $ffi, CData $out): int =>
-            $ffi->bart_plot_interactions($names, $mean, $sd, $p, $interactions->numModels, $show, $out));
+            $ffi->bart_plot_interactions($names, $mean, $sd, $p, $interactions->numReplicates, $show, $out));
         unset($keep);
         return $figure;
     }
@@ -210,9 +210,9 @@ final class Plots
      * @param string $feature one of $model->featureNames
      * @param list<int|float> $values the values of the feature
      */
-    public static function partialDependence(Model $model, DataTable $data, string $feature, array $values, float $coverage = 0.95): Figure
+    public static function partialDependence(Model $model, DataTable $data, string $feature, array $values, float $confLevel = 0.95): Figure
     {
-        return self::partialDependenceOf($values, $model->partialDependence($data, $feature, $values), $feature, $model->isClassification, $coverage);
+        return self::partialDependenceOf($values, $model->partialDependence($data, $feature, $values), $feature, $model->isClassification, $confLevel);
     }
 
     /**
@@ -223,7 +223,7 @@ final class Plots
      * @param string $feature the name of the feature, for the label
      * @param bool $classification whether the model is one for classification, whose averages are on the probit scale
      */
-    public static function partialDependenceOf(array $values, Matrix $averages, string $feature, bool $classification, float $coverage = 0.95): Figure
+    public static function partialDependenceOf(array $values, Matrix $averages, string $feature, bool $classification, float $confLevel = 0.95): Figure
     {
         if ($averages->rows !== count($values)) {
             throw new \InvalidArgumentException('there must be a row of averages per value');
@@ -233,26 +233,26 @@ final class Plots
         $a = self::matrix($ffi, $averages);
         Native::text($feature, 'the name of the feature');
         return self::build(static fn (FFI $ffi, CData $out): int =>
-            $ffi->bart_plot_partial_dependence($v, count($values), $a, $averages->columns, $coverage, $feature, (int) $classification, $out));
+            $ffi->bart_plot_partial_dependence($v, count($values), $a, $averages->columns, $confLevel, $feature, (int) $classification, $out));
     }
 
     /**
      * The error by the number of trees (R's rmse_by_num_trees()).
      *
-     * @param list<int> $numTrees the numbers of trees
+     * @param list<int> $treeCounts the numbers of trees
      * @param Matrix $rmses the result of Bart::rmseByNumTrees(): a row per replicate and a column per number of trees
      * @param bool $inSample whether the errors are those on the training data, for the title
      */
-    public static function rmseByNumTrees(array $numTrees, Matrix $rmses, bool $inSample = false): Figure
+    public static function rmseByNumTrees(array $treeCounts, Matrix $rmses, bool $inSample = false): Figure
     {
-        if ($rmses->columns !== count($numTrees)) {
+        if ($rmses->columns !== count($treeCounts)) {
             throw new \InvalidArgumentException('there must be a column of errors per number of trees');
         }
         $ffi = Library::ffi();
-        $sizes = Native::ints(array_values($numTrees));
+        $counts = Native::ints(array_values($treeCounts));
         $errors = self::matrix($ffi, $rmses);
         return self::build(static fn (FFI $ffi, CData $out): int =>
-            $ffi->bart_plot_rmse_by_num_trees($sizes, count($numTrees), $errors, $rmses->rows, (int) $inSample, $out));
+            $ffi->bart_plot_rmse_by_num_trees($counts, count($treeCounts), $errors, $rmses->rows, (int) $inSample, $out));
     }
 
     /**

@@ -123,7 +123,7 @@ public final class BartModel: @unchecked Sendable {
         try self.init(serialized: Data(contentsOf: url), classLabels: classLabels)
     }
 
-    /// Reads a model from the bytes that ``serialized()`` gives.
+    /// Reads a model from the bytes that ``serialized(version:)`` gives.
     /// - Parameters:
     ///   - data: the content of a file of a model
     ///   - classLabels: the names of the classes of a classification model, which the bytes do not hold
@@ -194,13 +194,13 @@ public final class BartModel: @unchecked Sendable {
         return try results(data, count: data.rowCount, stop: stop) { bart_predict(self.model, $0, n, $1) }
     }
 
-    /// The class of every row: the positive one if its probability is above the threshold.
-    public func classify(_ data: DataTable, threshold: Double = 0.5, threads: Int? = nil) throws -> [String] {
+    /// The class of every row: the positive one if its probability is above `probRule` (R's `prob_rule_class`).
+    public func classify(_ data: DataTable, probRule: Double = 0.5, threads: Int? = nil) throws -> [String] {
         guard isClassification else { throw BartError.invalidArgument("a regression model has no classes") }
         guard let labels = classLabels else {
             throw BartError.invalidArgument("the file of a model does not hold the names of its classes: give them when loading it")
         }
-        return try predict(data, threads: threads).map { $0 > threshold ? labels.positive : labels.negative }
+        return try predict(data, threads: threads).map { $0 > probRule ? labels.positive : labels.negative }
     }
 
     /// Every posterior draw at every row: a row per row of the data and a column per draw.
@@ -211,25 +211,25 @@ public final class BartModel: @unchecked Sendable {
     }
 
     /// Central intervals for the expected response (or the probability), which say how well the model knows it.
-    public func credibleIntervals(_ data: DataTable, coverage: Double = 0.95, threads: Int? = nil, stop: StopFlag? = nil) throws -> Intervals {
+    public func credibleIntervals(_ data: DataTable, confLevel: Double = 0.95, threads: Int? = nil, stop: StopFlag? = nil) throws -> Intervals {
         let n = try Self.threadCount(threads)
-        let ends = try results(data, count: 2 * data.rowCount, stop: stop) { bart_credible_intervals(self.model, $0, coverage, n, $1) }
+        let ends = try results(data, count: 2 * data.rowCount, stop: stop) { bart_credible_intervals(self.model, $0, confLevel, n, $1) }
         return Intervals(lower: Array(ends.prefix(data.rowCount)), upper: Array(ends.suffix(data.rowCount)))
     }
 
     /// Central intervals for a new response, with its noise. Regression only.
     /// - Parameters:
     ///   - data: new data
-    ///   - coverage: the probability of each interval
-    ///   - drawsPerRow: 0 for the exact quantiles of the posterior predictive distribution, else the number of simulated responses per row whose
+    ///   - confLevel: the probability of each interval
+    ///   - numDrawsPerRow: 0 for the exact quantiles of the posterior predictive distribution, else the number of simulated responses per row whose
     ///     quantiles are taken
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
-    public func predictionIntervals(_ data: DataTable, coverage: Double = 0.95, drawsPerRow: Int = 0, threads: Int? = nil,
+    public func predictionIntervals(_ data: DataTable, confLevel: Double = 0.95, numDrawsPerRow: Int = 0, threads: Int? = nil,
                                     stop: StopFlag? = nil) throws -> Intervals {
         let n = try Self.threadCount(threads)
         let ends = try results(data, count: 2 * data.rowCount, stop: stop) {
-            bart_prediction_intervals(self.model, $0, coverage, Int32(clamping: drawsPerRow), n, $1)
+            bart_prediction_intervals(self.model, $0, confLevel, Int32(clamping: numDrawsPerRow), n, $1)
         }
         return Intervals(lower: Array(ends.prefix(data.rowCount)), upper: Array(ends.suffix(data.rowCount)))
     }
@@ -294,6 +294,31 @@ public final class BartModel: @unchecked Sendable {
         try check(bart_convergence(model, &out))
         return Convergence(rhat: out[0], essBulk: out[1], essTail: out[2])
     }
+
+    /// The text R's `summary()` and `print()` show for the model, line for line: the settings, the size of the training data, how long the build
+    /// took, sigma^2 or the convergence of the chains and, for a model of ``fit(_:_:options:run:)``, how well it fits its training data (for
+    /// classification the confusion matrix). A model that was loaded does not keep its training data, so its text says so, as in R.
+    /// ``description`` stays one line.
+    ///
+    /// - Parameters:
+    ///   - classLabels: the names of the classes; nil: ``classLabels``, else "1" and "0". Ignored for regression.
+    ///   - probRule: the probability above which the confusion matrix predicts the positive class (R's `prob_rule_class`)
+    /// - Returns: the text, ending in a newline
+    public func summary(classLabels: ClassLabels? = nil, probRule: Double = 0.5) throws -> String {
+        let names = isClassification ? classLabels ?? self.classLabels : nil
+        func call(_ one: UnsafePointer<CChar>?, _ zero: UnsafePointer<CChar>?) throws -> String {
+            var size = 0
+            try check(bart_summary(model, one, zero, probRule, nil, &size))
+            var text = [CChar](repeating: 0, count: max(1, size))
+            try check(bart_summary(model, one, zero, probRule, &text, &size))
+            return String(cString: text)
+        }
+        guard let names else { return try call(nil, nil) }
+        return try names.positive.withCString { one in try names.negative.withCString { zero in try call(one, zero) } }
+    }
+
+    /// The number of rows of the training data of a model of ``fit(_:_:options:run:)``; 0 for a model that was loaded.
+    public var numRows: Int { Int(bart_num_rows(model)) }
 
     /// The depth of the deepest leaf of every tree: `depths[draw][tree]`.
     public func treeDepths() throws -> [[Int]] {

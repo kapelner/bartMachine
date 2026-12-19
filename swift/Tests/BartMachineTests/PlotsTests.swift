@@ -39,48 +39,48 @@ final class PlotsTests: XCTestCase {
         try check(try Plots.treeDepths(model), "layers")
         try check(try Plots.acceptance(classifier), "layers")
         for kind in [Plots.IntervalKind.none, .credible, .prediction] {
-            try check(try Plots.yVsYhat(model, data: regression.data, y: y, intervals: kind, coverage: 0.9), "Fitted")
+            try check(try Plots.yVsYhat(model, data: regression.data, y: y, intervals: kind, confLevel: 0.9), "Fitted")
         }
         try check(try Plots.sigsqHistogram(model), "bars")
-        try check(try Plots.sigsqHistogram(model, coverage: 0.9, sigma: true), "bars")
+        try check(try Plots.sigsqHistogram(model, confLevel: 0.9, sigma: true), "bars")
         try check(try Plots.partialDependence(model, data: regression.data, feature: "x1", values: [0.1, 0.3, 0.5, 0.7, 0.9]), "x1")
         try check(try Plots.partialDependence(classifier, data: classification.data, feature: "x2", values: [0.2, 0.8]), "x2")
     }
 
     func testEveryPlotOfManyModels() throws {
         let small = BartModelTests.small
-        let importance = try Bart.variableImportance(regression.data, regression.response, options: small, numModels: 3, run: one)
+        let importance = try Bart.variableImportance(regression.data, regression.response, options: small, numReplicates: 3, run: one)
         XCTAssertEqual(importance.featureNames, model.featureNames)
         XCTAssertEqual(importance.inclusion.rowCount, 3)
         XCTAssertEqual(importance.inclusion.row(1).reduce(0, +), 1, accuracy: 1e-12)
         XCTAssertEqual(importance.inclusion.column(0).reduce(0, +) / 3, importance.mean[0], accuracy: 1e-15)
         XCTAssertGreaterThan(importance.sd[0], 0)
         try check(try Plots.variableImportance(importance), "x1")
-        let single = try Bart.variableImportance(regression.data, regression.response, options: small, numModels: 1, countTrees: true, run: one)
+        let single = try Bart.variableImportance(regression.data, regression.response, options: small, numReplicates: 1, countTrees: true, run: one)
         XCTAssertTrue(single.sd[0].isNaN)
         try check(try Plots.variableImportance(single, numPlot: 3), "x1")
 
-        let interactions = try Bart.interactions(regression.data, regression.response, options: small, numModels: 3, run: one)
+        let interactions = try Bart.interactions(regression.data, regression.response, options: small, numReplicates: 3, run: one)
         XCTAssertEqual(interactions.mean.rowCount, 5)
         XCTAssertTrue(interactions.mean[0, 1] > 0 && interactions.mean[1, 0].isNaN)
         try check(try Plots.interactions(interactions, numPlot: 6), "x1 x x2")
         try check(try Plots.interactions(interactions), "x1 x x2")
 
-        let sizes = [2, 10, 20]
-        let errors = try Bart.rmseByNumTrees(regression.data, regression.response, options: small, numTrees: sizes, numReplicates: 2, run: one)
+        let treeCounts = [2, 10, 20]
+        let errors = try Bart.rmseByNumTrees(regression.data, regression.response, options: small, treeCounts: treeCounts, numReplicates: 2, run: one)
         XCTAssertEqual([errors.rowCount, errors.columnCount], [2, 3])
         XCTAssertTrue(errors.values.allSatisfy { $0 > 0 && $0 < 10 })
-        try check(try Plots.rmseByNumTrees(numTrees: sizes, rmses: errors), "layers")
-        let inSample = try Bart.rmseByNumTrees(regression.data, regression.response, options: small, numTrees: sizes, numReplicates: 2, inSample: true,
+        try check(try Plots.rmseByNumTrees(treeCounts: treeCounts, rmses: errors), "layers")
+        let inSample = try Bart.rmseByNumTrees(regression.data, regression.response, options: small, treeCounts: treeCounts, numReplicates: 2, inSample: true,
                                                run: one)
-        try check(try Plots.rmseByNumTrees(numTrees: sizes, rmses: inSample, inSample: true), "layers")
-        XCTAssertThrowsError(try Bart.rmseByNumTrees(classification.data, classification.response, options: classification.options, numTrees: sizes,
+        try check(try Plots.rmseByNumTrees(treeCounts: treeCounts, rmses: inSample, inSample: true), "layers")
+        XCTAssertThrowsError(try Bart.rmseByNumTrees(classification.data, classification.response, options: classification.options, treeCounts: treeCounts,
                                                      numReplicates: 2, inSample: true, run: one))
 
         let test = try Bart.permutationTest(regression.data, regression.response, options: small, columns: ["x1"], numPermutations: 9, run: one)
         try check(try Plots.permutationTest(test, classification: false, rowCount: 60, title: "a test of x1"), "a test of x1")
 
-        let selection = try Bart.selectVariables(regression.data, regression.response, options: small, numForAverage: 2, numPermutations: 19,
+        let selection = try Bart.selectVariables(regression.data, regression.response, options: small, numReplicates: 2, numPermutations: 19,
                                                  numTrees: 10, run: one)
         let json = try Plots.variableSelection(selection).json()
         let panels = (try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])?["panels"] as? [Any]

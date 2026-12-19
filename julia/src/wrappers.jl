@@ -4,7 +4,7 @@
 # bart_wrapper_options of bart.h. The test compares its size with the library's.
 struct CWrapperOptions
     size::Csize_t
-    coverage::Cdouble
+    conf_level::Cdouble
     added_weights::Ptr{Cdouble}
     num_added_weights::Int32
     binary::Int32
@@ -35,7 +35,7 @@ models take both as keywords.
 
 | | |
 |---|---|
-| `coverage` | of the intervals computed at fitting time (R's `conf_level`) |
+| `conf_level` | the level of the intervals computed at fitting time (as R's) |
 | `added_weights` | `nothing`, or a prior weight per column the model adds (needs `cov_prior_vec`): causal `treatment` and, with a propensity score, `propensity_score`; survival and competing risks `time`; recurrent `time`, `num_previous`, `time_since`; hurdle none. `interaction_constraints` may name these columns too. |
 | `binary` | causal: the response is 0/1 and the effects are differences of probabilities |
 | `propensity` | causal: `:estimated` (a model of the treatment), `:none`, or `:given` with `propensity_scores`, one per row |
@@ -48,7 +48,7 @@ models take both as keywords.
 function default_wrapper_options()
     w = c_wrapper_defaults()
     return (;
-        coverage = w.coverage, added_weights = nothing, binary = w.binary != 0, propensity = PROPENSITY[Int(w.propensity)],
+        conf_level = w.conf_level, added_weights = nothing, binary = w.binary != 0, propensity = PROPENSITY[Int(w.propensity)],
         propensity_scores = nothing, overlap_rule = w.overlap_chisq != 0 ? :chisq : :sd, overlap_cut = isnan(w.overlap_cut) ? nothing : w.overlap_cut,
         exclude_flagged = w.exclude_flagged != 0, event_level = nothing, num_time_points = Int(w.num_time_points), log_transform = w.log_transform != 0,
     )
@@ -76,7 +76,7 @@ function with_wrapper_options(f, w::NamedTuple)
     d = c_wrapper_defaults()
     GC.@preserve held scores level begin
         c = CWrapperOptions(
-            d.size, w.coverage, w.added_weights === nothing ? C_NULL : pointer(held), length(weights),
+            d.size, w.conf_level, w.added_weights === nothing ? C_NULL : pointer(held), length(weights),
             w.binary, Dict(v => k for (k, v) in PROPENSITY)[w.propensity], w.propensity_scores === nothing ? C_NULL : pointer(scores),
             w.overlap_rule === :chisq, w.overlap_cut === nothing ? NaN : w.overlap_cut, w.exclude_flagged,
             w.event_level === nothing ? C_NULL : pointer(level), int32(:num_time_points, w.num_time_points), w.log_transform,
@@ -272,86 +272,86 @@ fit_results(model::BartWrapperModel) = results(model) do m, _, out
 end
 
 """
-    causal_effects(model, X; propensity_scores = nothing, coverage = 0.95)
+    causal_effects(model, X; propensity_scores = nothing, conf_level = 0.95)
 
 The effects at the rows of `X`: `cate_draws` (rows × draws), `cate_mean`, `cate_sd`, `cate_lower`, `cate_upper`, `mu_0`, `mu_1`, `sd_0`, `sd_1`.
 `propensity_scores`: the rows' if the model was given scores.
 """
-function causal_effects(model::BartWrapperModel, X; propensity_scores = nothing, coverage::Real = 0.95)
+function causal_effects(model::BartWrapperModel, X; propensity_scores = nothing, conf_level::Real = 0.95)
     data = Data(X)
     scores = propensity_scores === nothing ? nothing : Float64.(propensity_scores)
     scores === nothing || rows("the propensity scores", scores, data)
     with_table(data) do table
         results(model) do m, threads, out
             ccall(sym(:bart_wrapper_causal_effects), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}, Cdouble, Int32, Ref{Ptr{Cvoid}}),
-                m, table, scores === nothing ? C_NULL : scores, coverage, threads, out)
+                m, table, scores === nothing ? C_NULL : scores, conf_level, threads, out)
         end
     end
 end
 
 """
-    event_curves(model, X; horizon = nothing, coverage = 0.95)
+    event_curves(model, X; horizon = nothing, conf_level = 0.95)
 
 Survival and competing risks: the curves at the rows of `X` on the grid of times (`survival_mean` is times × rows, ...), the restricted mean
 survival time up to `horizon` (`nothing`: the last time of the grid), median survival times (`Inf` where the curve never reaches 1/2) and their
 summaries as R's `predict()`.
 """
-function event_curves(model::BartWrapperModel, X; horizon = nothing, coverage::Real = 0.95)
+function event_curves(model::BartWrapperModel, X; horizon = nothing, conf_level::Real = 0.95)
     with_table(Data(X)) do table
         results(model) do m, threads, out
             ccall(sym(:bart_wrapper_event_curves), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Cdouble, Cdouble, Int32, Ref{Ptr{Cvoid}}),
-                m, table, horizon === nothing ? NaN : horizon, coverage, threads, out)
+                m, table, horizon === nothing ? NaN : horizon, conf_level, threads, out)
         end
     end
 end
 
 """
-    hazard_ratio(model, X1, X0; event = 1, coverage = 0.95)
+    hazard_ratio(model, X1, X0; event = 1, conf_level = 0.95)
 
 Survival and competing risks: the ratio of the average hazards of `event` over the rows of `X1` and over those of `X0` at each time of the grid and
 of their sums (last): `mean`, `median`, `lower`, `upper`.
 """
-function hazard_ratio(model::BartWrapperModel, X1, X0; event::Integer = 1, coverage::Real = 0.95)
+function hazard_ratio(model::BartWrapperModel, X1, X0; event::Integer = 1, conf_level::Real = 0.95)
     with_table(Data(X1)) do t1
         with_table(Data(X0)) do t0
             results(model) do m, threads, out
                 ccall(sym(:bart_wrapper_hazard_ratio), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Cvoid}, Int32, Cdouble, Int32, Ref{Ptr{Cvoid}}),
-                    m, t1, t0, int32(:event, event), coverage, threads, out)
+                    m, t1, t0, int32(:event, event), conf_level, threads, out)
             end
         end
     end
 end
 
 """
-    recurrent_events(model, X, event_times, end_time; coverage = 0.95)
+    recurrent_events(model, X, event_times, end_time; conf_level = 0.95)
 
 Recurrent events at new subjects with their histories (as for [`fit_recurrent`](@ref)): the person-time records (`record_subject`, `record_time`,
 ...), the intensity and its cumulative sum per record, and the expected number of events per subject (`expected_mean`, ...).
 """
-function recurrent_events(model::BartWrapperModel, X, event_times::AbstractVector, end_time::AbstractVector; coverage::Real = 0.95)
+function recurrent_events(model::BartWrapperModel, X, event_times::AbstractVector, end_time::AbstractVector; conf_level::Real = 0.95)
     data = Data(X)
     offsets, times, ends = histories(event_times, end_time, data)
     with_table(data) do table
         results(model) do m, threads, out
             ccall(sym(:bart_wrapper_recurrent), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Int32}, Ptr{Float64}, Ptr{Float64}, Cdouble, Int32, Ref{Ptr{Cvoid}}),
-                m, table, offsets, times, ends, coverage, threads, out)
+                m, table, offsets, times, ends, conf_level, threads, out)
         end
     end
 end
 
 """
-    hurdle_predictions(model, X; coverage = 0.95, seed = nothing, keep_draws = false)
+    hurdle_predictions(model, X; conf_level = 0.95, seed = nothing, keep_draws = false)
 
 Hurdle: `mean`, `sd`, `lower`, `upper` of E(y | x), the predictive interval `pi_lower`, `pi_upper`, `prob_zero`, `positive_mean` and, with
 `keep_draws`, `mean_draws` and `predictive_draws` (rows × draws). `seed` of the predictive draws: `nothing` for the model's (a fresh one if it has
 none).
 """
-function hurdle_predictions(model::BartWrapperModel, X; coverage::Real = 0.95, seed = nothing, keep_draws::Bool = false)
+function hurdle_predictions(model::BartWrapperModel, X; conf_level::Real = 0.95, seed = nothing, keep_draws::Bool = false)
     s = seed === nothing ? C_NULL : Ref{Int32}(int32(:seed, seed))
     with_table(Data(X)) do table
         results(model) do m, threads, out
             ccall(sym(:bart_wrapper_hurdle), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Cdouble, Ptr{Int32}, Int32, Int32, Ref{Ptr{Cvoid}}),
-                m, table, coverage, s, keep_draws, threads, out)
+                m, table, conf_level, s, keep_draws, threads, out)
         end
     end
 end
@@ -624,14 +624,14 @@ function class_probabilities(model::BartMulticlassModel, X; draws::Bool = false)
 end
 
 """
-    credible_intervals(model::BartMulticlassModel, X; coverage = 0.95, stop = nothing)
+    credible_intervals(model::BartMulticlassModel, X; conf_level = 0.95, stop = nothing)
 
 The central intervals of every class probability: an array rows × 2 (lower, upper) × classes.
 """
-function credible_intervals(model::BartMulticlassModel, X; coverage::Real = 0.95, stop = nothing)
+function credible_intervals(model::BartMulticlassModel, X; conf_level::Real = 0.95, stop = nothing)
     out = zeros(Data(X).num_rows, 2, length(class_names(model)))
     mcall(model, X; stop) do m, table, threads
-        ccall(sym(:bart_multiclass_credible_intervals), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Cdouble, Int32, Ptr{Float64}), m, table, coverage, threads, out)
+        ccall(sym(:bart_multiclass_credible_intervals), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Cdouble, Int32, Ptr{Float64}), m, table, conf_level, threads, out)
     end
     return out
 end

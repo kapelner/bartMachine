@@ -16,6 +16,10 @@ Convergence convergence(const double* draws, int num_draws, int num_chains);
 // standard error from the spectral densities at frequency 0 (of autoregressive models chosen by AIC), as the coda package
 double geweke_z(const double* draws, int num_draws, double first, double last);
 
+// A probability on the probit scale, as the convergence diagnostics take the draws of f(x) of a classification model: the standard normal
+// quantile of p clamped to [1e-15, 1 - 1e-15] (R's qnorm(pmin(pmax(p, 1e-15), 1 - 1e-15)) to the last bits, the same on every platform)
+double probit_scale(double p);
+
 // The errors of predictions
 struct RegressionErrors {
   double l1 = 0, l2 = 0, rmse = NaN, pseudo_rsq = NaN;

@@ -93,12 +93,16 @@ BartModel(regression, 50 trees, 1000 draws, 10 features)
 RMSE on the held-out rows: 1.475
 ```
 
+`summary()` gives the text of R's `summary(model)` and `print(model)`, line for line: the settings, how long the build took, the estimates of σ²,
+R-hat, and how well the model fits its training data (`print(model)` is the one line above). Optional arguments name the classes of a classification
+model and set the probability of its confusion matrix.
+
 `predict` gives the posterior mean. Two kinds of intervals come with it. A credible interval is for the expected response at a row, and says
 how well the model knows it. A prediction interval is for a new response, with its noise, so it is wider.
 
 ```swift
-let credible = try model.credibleIntervals(xNew, coverage: 0.95)
-let prediction = try model.predictionIntervals(xNew, coverage: 0.95)
+let credible = try model.credibleIntervals(xNew, confLevel: 0.95)
+let prediction = try model.predictionIntervals(xNew, confLevel: 0.95)
 let covered = (0..<100).filter { prediction.lower[$0] <= yNew[$0] && yNew[$0] <= prediction.upper[$0] }.count
 print("first held-out row: predicted \(text(predicted[0], 2)), credible [\(text(credible.lower[0], 2)), \(text(credible.upper[0], 2))], "
     + "prediction [\(text(prediction.lower[0], 2)), \(text(prediction.upper[0], 2))], observed \(text(yNew[0], 2))")
@@ -253,7 +257,7 @@ which shares are larger than they would be if the response had nothing to do wit
 the numbers here are smaller to keep the guide fast.
 
 ```swift
-let selection = try Bart.selectVariables(x, .numeric(yTrain), options: options, numForAverage: 5, numPermutations: 40, numTrees: 20, alpha: 0.05)
+let selection = try Bart.selectVariables(x, .numeric(yTrain), options: options, numReplicates: 5, numPermutations: 40, numTrees: 20, alpha: 0.05)
 print("local:      \(selection.local.joined(separator: ", "))")
 print("global SE:  \(selection.globalSe.joined(separator: ", "))")
 print("global max: \(selection.globalMax.joined(separator: ", "))")

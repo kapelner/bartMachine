@@ -1,0 +1,158 @@
+# Releasing `BartMachine.jl` to Julia's General registry, and its binaries through Yggdrasil
+
+Part of [Releasing bartMachine for other languages](README.md), whose rules apply to every language.
+
+## Start here
+
+```sh
+foreign_language_releases/ready_releases.sh --check julia
+```
+
+The script builds nothing for Julia: the General registry takes `BartMachine` from the repository, and Yggdrasil builds `bartmachine_jll`. With
+`--check` it runs `Pkg.test()` in `julia/`. Until step 4 below that tests against the stand-in for the JLL in `julia/dev/`, which uses the library
+in `julia/dev/lib/`; the script does not rebuild it, so run `julia julia/dev/build.jl` first for the tests to use the release commit's engine.
+The steps start directly.
+
+## Release, step by step
+
+Two things are released, in this order: the binaries (`bartmachine_jll`, made by BinaryBuilder on Yggdrasil's servers) and then the package
+(`BartMachine`, in `julia/`), which depends on them.
+
+1. Put the hash of the released commit (pushed to GitHub) in `julia/yggdrasil/build_tarballs.jl` in place of the zeros, set `version` there to
+   the engine's version, and check the SHA-256 of the dqrng tarball if its version changed.
+2. Optional: try the recipe on your own Linux machine ("Trying the recipe locally" below).
+3. Fork <https://github.com/JuliaPackaging/Yggdrasil>, copy the recipe to `B/bartmachine/build_tarballs.jl` on a fresh branch (not the fork's
+   default branch), and open a pull request titled `[bartmachine] New recipe, v2.3.0` (the engine's version, as `version` in the recipe; for
+   later engine versions, a pull request that changes version and commit hash). Answer the reviewers until it is merged; `bartmachine_jll` is
+   then registered in General by itself.
+4. In `julia/Project.toml` delete the `[sources]` section, and delete `julia/dev/` (the stand-in) and the git-ignored `julia/Manifest.toml`,
+   which records the stand-in's path. Set `[compat] bartmachine_jll` to the engine version the JLL has. Test against the real JLL and commit:
+
+   ```sh
+   julia --project=julia -e 'using Pkg; Pkg.test()'
+   ```
+5. First release only: install the Registrator GitHub app on `kapelner/bartMachine`, and make the documentation's deploy key: the public key of
+   `DocumenterTools.genkeys(user = "kapelner", repo = "bartMachine")` as a deploy key with write access, the private one as the secret
+   `DOCUMENTER_KEY`.
+6. Comment on the commit to release (on the default branch; another needs `branch=`):
+
+   ```
+   @JuliaRegistrator register subdir=julia
+
+   Release notes:
+
+   First release: BART for regression and classification, ...
+   ```
+7. Watch the pull request Registrator opens in <https://github.com/JuliaRegistries/General>: a new package waits 3 days, a new version 15
+   minutes. First release only: ask there (and in `#pkg-registration` on the Julia Slack) for the manual merge that the repository URL rule
+   needs ("Registry rules" below).
+8. After the merge, TagBot (`julia-tagbot.yml`) creates the tag `BartMachine-vX.Y.Z` and a GitHub release, and the tag starts `julia-docs.yml`,
+   which deploys the manual. Check both.
+9. Announce ("Announcing" below).
+
+10. First release only, once the package is published: its download badge. Nothing to set: `scripts/badges/counts.json` already has the
+    package's UUID, and the weekly `download-badges.yml` finds it in the package servers' logs once it is registered. Once the file
+    `julia.json` is on the branch `badges`, add the badge at the top of the repository's `README.md`, after the CRAN download badges, and to
+    `julia/README.md`, and check that it shows a number:
+
+    ```markdown
+    [![Julia downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fkapelner%2FbartMachine%2Fbadges%2Fjulia.json)](https://juliahub.com/ui/Packages/General/BartMachine)
+    ```
+
+## Explanations
+
+### The name
+
+Checked on 2026-12-18 in `Registry.toml` of General: there is no `BartMachine`; the nearest names are `BartIO` and `BART_jll` (far enough for the
+automatic name check).
+
+### What the script does for Julia
+
+Nothing is built: there is no artifact to upload. `ready_releases.sh --check julia` runs `julia --project=julia -e 'using Pkg; Pkg.test()'` with
+its own depot (`temp_install/.cache/julia`), holding a compute slot. While `julia/Project.toml` has the `[sources]` section, `bartmachine_jll` is
+the stand-in in `julia/dev/bartmachine_jll`, which has no binaries and points to the library `julia/dev/build.jl` compiles (it copies the engine
+with `bindings/vendor.py` and builds it with CMake; it needs python3 with R's RcppEigen, BH and dqrng or `BART_INCLUDE_DIRS`, CMake and a C++17
+compiler).
+
+### The binaries: Yggdrasil
+
+The engine must be reachable at a commit: the recipe names a commit of `kapelner/bartMachine` by its hash (it has a placeholder of zeros now, and
+says "NOT RUN YET").
+
+Their CI builds it for every platform (Linux glibc and musl on x86-64, i686, aarch64, armv6l/7l, ppc64le, riscv64; macOS x86-64 and arm64;
+Windows; FreeBSD), each with both C++ string ABIs. Reviewers check: sources pinned by hash, the license installed (`install_license`), no "Linked
+library ... could not be resolved" in the audit, the oldest GCC that works (`preferred_gcc_version`; C++17 needs 8 or so; they ask to avoid 11+),
+and `julia_compat`. On merge, the JLL package `bartmachine_jll` is created at `JuliaBinaryWrappers/bartmachine_jll.jl` and registered in General
+by itself (JLL registrations wait 15 minutes).
+
+The UUID of `bartmachine_jll` is fixed by its name (BinaryBuilder derives it): `3513d0db-115a-5979-9504-ad8b877d5bef`, which `julia/Project.toml`
+already has. If Yggdrasil's maintainers want another name (they usually keep upstream's spelling, which would be `bartMachine`), the UUID changes:
+compute it as `julia/yggdrasil/README.md` shows and change `Project.toml` and `src/BartMachine.jl`.
+
+Every later engine version needs a new Yggdrasil pull request (version and commit hash), before the Julia package that needs it.
+
+`[compat] bartmachine_jll` in `julia/Project.toml` is `"2.2"` now, while the recipe's `version` is 2.3.0: set it to what the JLL is registered
+as.
+
+### Trying the recipe locally
+
+`julia --project=. -e 'using Pkg; Pkg.add("BinaryBuilder")'`, then `julia build_tarballs.jl --verbose --debug x86_64-linux-gnu-cxx11` and
+`--deploy=local` to get the JLL into `~/.julia/dev`. It needs Linux with user namespaces (or Docker) and downloads compilers of several GB.
+**I could not run this here** (no downloads of toolchains).
+
+### Registry rules
+
+Rules that the automatic merge checks (<https://juliaregistries.github.io/RegistryCI.jl/stable/guidelines/>): the name is an identifier starting
+with a capital, at least 5 characters, no "julia", not ending in "jl", not within Damerau-Levenshtein distance 3 of an existing name; every
+dependency and `julia` have an upper-bounded `[compat]` entry (they have; JLLs are exempt); version without pre-release; the package installs and
+loads; an OSI license **in the package's own directory**: for a subdirectory package a copy, not a link (`julia/LICENSE` is one).
+
+One rule fails and needs a human: "Repo URL must end with `/PackageName.jl.git`". The repository is `bartMachine.git`. Either ask in the
+registration pull request (and in `#pkg-registration` on the Julia Slack) for a manual merge, which is given for subdirectory packages of
+multi-language repositories, or mirror `julia/` into a repository `kapelner/BartMachine.jl` (a `git subtree split`) and register that. I could not
+check which the maintainers prefer today.
+
+Registering is done by Registrator (<https://github.com/JuliaRegistries/Registrator.jl>). People do comment on names and on missing
+documentation during the waiting period.
+
+### Tags and releases: TagBot
+
+`.github/workflows/julia-tagbot.yml` (TagBot's `example.yml`) runs TagBot with
+
+```yaml
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          subdir: julia
+          ssh: ${{ secrets.DOCUMENTER_KEY }}   # so that the tag starts the documentation build (a tag pushed with GITHUB_TOKEN starts no workflow)
+```
+
+TagBot then creates the tag `BartMachine-vX.Y.Z` and a GitHub release after the registration is merged. This is one of the tag exceptions in
+[README.md](README.md): no `julia-vX.Y.Z` tag is made by hand.
+
+### Documentation
+
+`julia/docs/make.jl` builds the Documenter site and deploys it with `deploydocs(dirname = "julia", tag_prefix = "BartMachine-", ...)`;
+`.github/workflows/julia-docs.yml` runs it. It needs the deploy key (`DocumenterTools.genkeys`: the public key as a deploy key with write access,
+the private one as the secret `DOCUMENTER_KEY`). The R package's pkgdown site already uses `gh-pages`, hence the subdirectory `julia`, so the two
+do not overwrite each other. Not run yet.
+
+### Later releases, and withdrawing one
+
+- Raise `version` in `Project.toml`, comment `@JuliaRegistrator register subdir=julia` again. Versions must be the next patch, minor or major
+  (2.3.0 to 2.3.1, 2.4.0 or 3.0.0; nothing skipped). A breaking release must say "breaking" in its release notes or the automatic merge refuses.
+- Versions follow the engine: 2.3.x holds the engine of bartMachine 2.3 (DESCRIPTION's major.minor); a new engine raises the minor
+  number, and the patch number is the package's own (`scripts/sync_version.py` writes `Project.toml`).
+- A broken version is **yanked** by a pull request to General that adds `yanked = true` under that version in `B/BartMachine/Versions.toml`; Pkg
+  then does not choose it, existing manifests still install it. Release a fixed patch version as well. A version can never be registered again
+  with other contents.
+
+### Announcing
+
+<https://discourse.julialang.org> category "Package Announcements" (the usual place; tag `ann`), the `#statistics` and `#machine-learning`
+channels of the Julia Slack/Zulip, and JuliaHub indexes the documentation by itself. An MLJ interface is what Julia's ML users will ask for first;
+it is not written (see the report).
+
+### Checked / not checked
+
+Checked here: the package's tests on Julia 1.13.5 against a library built on this machine (`julia/TESTED.md`). Not done: BinaryBuilder, any
+platform but Linux x86-64, Julia 1.10 (the declared minimum), Registrator, TagBot, deploying the documentation.

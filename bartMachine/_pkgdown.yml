@@ -19,12 +19,42 @@ home:
 
 navbar:
   structure:
-    left: [intro, reference, articles, try, news]
+    left: [intro, languages, reference, articles, try, news]
     right: [search, github]
   components:
     intro:
       text: Vignette
       href: articles/bartMachine.html
+    # the vignettes of the other languages' packages, made by scripts/vignette/build_language_pages.py (Julia's: its Documenter manual)
+    languages:
+      text: Other languages
+      menu:
+      - text: Python
+        href: python/index.html
+      - text: JavaScript
+        href: javascript/index.html
+      - text: MATLAB and Octave
+        href: matlab/index.html
+      - text: Julia
+        href: julia/index.html
+      - text: Java
+        href: java/index.html
+      - text: Ruby
+        href: ruby/index.html
+      - text: "C#"
+        href: csharp/index.html
+      - text: Rust
+        href: rust/index.html
+      - text: Go
+        href: go/index.html
+      - text: PHP
+        href: php/index.html
+      - text: Stata
+        href: stata/index.html
+      - text: Erlang and Elixir
+        href: erlang/index.html
+      - text: Swift
+        href: swift/index.html
     try:
       text: Try it
       href: try.html

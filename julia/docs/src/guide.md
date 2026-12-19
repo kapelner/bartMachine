@@ -168,13 +168,13 @@ test_x3.fit, test_x3.p_value, test_x4.p_value
 Variable selection: which features are used more often than in models of a permuted response?
 
 ```@example guide
-selected = select_variables(X, y; num_for_average = 5, num_permutations = 39, options..., num_samples = 200)
+selected = select_variables(X, y; num_replicates = 5, num_permutations = 39, options..., num_samples = 200)
 selected.local_names, selected.global_se, selected.global_max
 ```
 
 The three rules differ in how strict they are: `local_names` compares each feature with its own permuted shares, `global_max` with the largest
 permuted share of any feature, `global_se` lies between. With as few as 39 permutations and the sparse prior (on by default since bartMachine
-2.3.0) no rule takes a feature here: use more permutations and a larger `num_for_average` for a real selection. `replicate_inclusion` and `replicate_interactions` repeat the counts over several models, to
+2.3.0) no rule takes a feature here: use more permutations and a larger `num_replicates` for a real selection. `replicate_inclusion` and `replicate_interactions` repeat the counts over several models, to
 see how stable they are.
 
 ## Cross-validation

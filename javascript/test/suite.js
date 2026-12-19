@@ -55,6 +55,23 @@ export function suite(name, bart, { threaded }) {
         assert.ok(!Buffer.from(models[1].toBytes()).equals(Buffer.from(models[2].toBytes())));
         same(await bart.averagePrediction(models, ref.x), ref.arrayPredictions);
       });
+      // summary of the reference fit (1 thread) and of model.bart loaded: R's print(model), line for line, the build time masked
+      test(`the summary of ${kind} is R's`, async () => {
+        const mask = (text) => text.replace(/built in [0-9.]+ (secs|mins)/g, "built in TIME");
+        const file = (name) => mask(readFileSync(ref.path.replace("model.bart", name), "utf8"));
+        const labels = ref.classification ? ["1", "0"] : null;
+        const model = await bart.fit(ref.x, ref.y, { ...ref.options, numThreads: 1 });
+        assert.equal(model.numRows, ref.y.length);
+        assert.equal(mask(model.summary({ labels })), file("summary_fit.txt"));
+        if (ref.classification) {
+          assert.equal(model.summary(), model.summary({ labels: ["1", "0"] }));
+          assert.equal(mask(model.summary({ labels, probRule: 0.7 })), file("summary_fit_prob_rule_0.7.txt"));
+        }
+        const loaded = bart.fromBytes(new Uint8Array(ref.bytes));
+        assert.equal(loaded.numRows, 0);
+        assert.equal(mask(loaded.summary({ labels })), file("summary_loaded.txt"));
+        assert.match(Object.prototype.toString.call(loaded), /bartmachine.BartMachine/);
+      });
       test(`the file of ${kind} loads`, async () => {
         const model = bart.fromBytes(new Uint8Array(ref.bytes));
         await check(model, ref, 1);
@@ -88,6 +105,9 @@ export function suite(name, bart, { threaded }) {
 
     test("versions and defaults", async () => {
       assert.match(bart.engineVersion(), /^\d+\.\d+\.\d+$/);
+      // the package's major.minor is the engine's (2.3.x holds the engine of 2.3); the patch number is the package's own
+      const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+      assert.deepEqual(version.split(".").slice(0, 2), bart.engineVersion().split(".").slice(0, 2));
       const defaults = bart.defaultOptions();
       assert.deepEqual([defaults.numTrees, defaults.mhProbSteps, defaults.seed, defaults.sparse, defaults.sSqY], [50, [2.5, 2.5, 4], null, true, "mse"]);
       assert.ok(Buffer.from((await bart.fit(X, Y, { ...defaults, ...SMALL })).toBytes()).equals(bytes));
@@ -99,10 +119,10 @@ export function suite(name, bart, { threaded }) {
       assert.deepEqual([draws.rows, draws.columns], [80, 40]);
       const mean = await model.predict(X);
       assert.ok(Math.abs(draws.row(3).reduce((a, b) => a + b) / 40 - mean[3]) < 1e-9);
-      const credible = await model.credibleIntervals(X, { coverage: 0.5 }), future = await model.predictionIntervals(X, { coverage: 0.5 });
+      const credible = await model.credibleIntervals(X, { confLevel: 0.5 }), future = await model.predictionIntervals(X, { confLevel: 0.5 });
       const width = (ends) => ends.column(1).reduce((a, b) => a + b) - ends.column(0).reduce((a, b) => a + b);
       assert.ok(width(future) > width(credible) && credible.column(0).every((low, i) => low <= credible.get(i, 1)));
-      const simulated = await model.predictionIntervals(X, { coverage: 0.5, drawsPerRow: 50 });
+      const simulated = await model.predictionIntervals(X, { confLevel: 0.5, numDrawsPerRow: 50 });
       assert.notDeepEqual(simulated.data, future.data);
       assert.equal(model.sigsqs().length, 40);
       const shares = model.inclusionProportions();
@@ -251,7 +271,7 @@ export function suite(name, bart, { threaded }) {
         [() => model.predict({ x1: [1], x3: [1] }), /no column "x2"/],
         [() => model.predict({ x1: [1], x2: ["a"], x3: [1] }), /must not be a factor/],
         [() => model.predict([]), /data are empty/],
-        [() => model.credibleIntervals(X, { coverage: 95 }), /coverage/],
+        [() => model.credibleIntervals(X, { confLevel: 95 }), /conf_level/],
       ];
       for (const [call, pattern] of cases) await rejects(call(), pattern);
       await assert.rejects(bart.fit(X, Y, { trees: 1 }), TypeError);

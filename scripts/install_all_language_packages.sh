@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
-# Builds the bartMachine packages of the other languages from this checkout and installs them for this user (no sudo, nothing in system
+# Builds the bartMachine packages of R and the other languages from this checkout and installs them for this user (no sudo, nothing in system
 # folders), then checks each from $HOME: it loads bindings/reference/regression/model.bart and compares all 60 predictions with
 # predictions.csv exactly (==). Prints the time each language took to compile and to install.
 #
 #   scripts/install_all_language_packages.sh [--rebuild] [LANGUAGE...]
 #
-#   LANGUAGE   python ruby js octave matlab java csharp php swift julia erlang rust go (default: all)
+#   LANGUAGE   R python ruby js octave matlab stata java csharp php swift julia erlang rust go (default: all)
 #   --rebuild  copy the engine into each package again and compile everything from scratch, with ccache, pip's and Cargo's caches off.
-#              Without it, a package is compiled only if its built file is missing. Ruby's gem and the Node addon are compiled by
-#              their install, so their compile time is part of the install time either way.
+#              Without it, a package is compiled only if its built file is missing. R, Ruby's gem and the Node addon are compiled by
+#              their install (R's every time), so their compile time is part of the install time either way.
+#
+# R: installs bartMachine into your default R library, as the post-merge hook does (scripts/rebuild_after_pull.sh): from a copy of
+# bartMachine/ (scripts/copy_package.sh; R CMD INSTALL in the working tree would write build products into bartMachine/src), and not
+# while a run holds the default library's lock. Only a person runs this step (AGENTS.md: agents use private libraries).
 #
 # Compiles hold a compute slot (scripts/dev/compute_slot.sh), as every build on this machine does.
+{  # the whole script is one block, so bash reads all of it before running: editing the file during a run cannot change that run
 set -u
 export PATH="$HOME/.juliaup/bin:$HOME/.local/bin:$PATH"   # juliaup, npm -g --prefix ~/.local
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -24,13 +29,18 @@ ONLY=()
 for a in "$@"; do
     case "$a" in
         --rebuild) REBUILD=1 ;;
-        -h | --help) sed -n '2,13p' "$0"; exit 0 ;;
+        -h | --help) sed -n '2,17p' "$0"; exit 0 ;;
         -*) echo "unknown option $a" >&2; exit 2 ;;
         *) ONLY+=("$a") ;;
     esac
 done
 if [ "$REBUILD" = 1 ]; then export CCACHE_DISABLE=1 PIP_NO_CACHE_DIR=1; fi
 RESULTS=()
+# each package's own version, from its manifest (scripts/sync_version.py keeps their major.minor that of bartMachine/DESCRIPTION)
+V_RUBY=$(sed -n 's/^ *VERSION = "\([^"]*\)".*/\1/p' "$REPO/ruby/lib/bartmachine/version.rb")
+V_JS=$(sed -n 's/^  "version": "\([^"]*\)",/\1/p' "$REPO/javascript/package.json")
+V_JAVA=$(sed -n 's#^  <version>\([^<]*\)</version>#\1#p' "$REPO/java/pom.xml")
+V_CS=$(sed -n 's#^ *<Version>\([^<]*\)</Version>#\1#p' "$REPO/csharp/src/BartMachine/BartMachine.csproj")
 
 want() { [ ${#ONLY[@]} -eq 0 ] && return 0; for l in "${ONLY[@]}"; do [ "$l" = "$1" ] && return 0; done; return 1; }
 now() { date +%s.%N; }
@@ -66,6 +76,18 @@ native_lib() {  # native_lib LANGUAGE
     cp "$LIB" "$REPO/csharp/runtimes/linux-x64/native/"; cp "$LIB" "$REPO/php/lib/linux-x86_64/"
 }
 
+r_() {  # R CMD INSTALL of a copy of bartMachine/ into the default library; it compiles and installs in one go (counted as install)
+    local locks="${BARTMACHINE_SLOT_DIR:-/tmp/bartmachine-slots}" lock copy
+    mkdir -p "$locks"
+    exec {lock}>>"$locks/default-lib.lock"
+    flock -n -x "$lock" || { echo "a run is using the default R library: not reinstalling (try again when it is done)"; return 1; }
+    copy=$(mktemp -d)
+    (cd "$REPO" && scripts/copy_package.sh "$copy")
+    timed R install "$SLOT" R CMD INSTALL "$copy/bartMachine"
+    rm -rf "$copy"
+    exec {lock}>&-
+    Rscript "$CHECKS/check.R" "$REF"
+}
 python_() {
     local env=~/.venvs/bartmachine
     [ -x $env/bin/python ] || uv venv --python /usr/bin/python3 $env
@@ -81,21 +103,21 @@ python_() {
     $env/bin/python "$CHECKS/check.py" "$REF"
 }
 ruby_() {  # rbenv's Ruby: gem install goes into ~/.rbenv; it compiles the extension (several minutes)
-    if needs_build "$REPO/ruby/pkg/bartmachine-0.1.0.gem"; then
+    if needs_build "$REPO/ruby/pkg/bartmachine-$V_RUBY.gem"; then
         vendor "$REPO/ruby/ext/bartmachine/engine"
-        timed ruby compile bash -c "cd '$REPO/ruby' && mkdir -p pkg && gem build bartmachine.gemspec --output pkg/bartmachine-0.1.0.gem"
+        timed ruby compile bash -c "cd '$REPO/ruby' && mkdir -p pkg && gem build bartmachine.gemspec --output pkg/bartmachine-$V_RUBY.gem"
     fi
-    timed ruby install "$SLOT" gem install --no-document "$REPO/ruby/pkg/bartmachine-0.1.0.gem"
+    timed ruby install "$SLOT" gem install --no-document "$REPO/ruby/pkg/bartmachine-$V_RUBY.gem"
     ruby "$CHECKS/check.rb" "$REF"
 }
 js() {  # the tarball holds the engine's sources and the WebAssembly build; npm install compiles the Node addon
-    if needs_build "$REPO/javascript/bartmachine-0.1.0.tgz"; then
+    if needs_build "$REPO/javascript/bartmachine-$V_JS.tgz"; then
         vendor "$REPO/javascript/engine"
         rm -rf "$REPO/javascript/build/wasm"
         timed js compile "$SLOT" bash "$REPO/javascript/scripts/build_wasm.sh"
         timed js compile bash -c "cd '$REPO/javascript' && npm pack --silent >/dev/null"
     fi
-    timed js install "$SLOT" npm install -g --prefix ~/.local "$REPO/javascript/bartmachine-0.1.0.tgz"
+    timed js install "$SLOT" npm install -g --prefix ~/.local "$REPO/javascript/bartmachine-$V_JS.tgz"
     bashrc_line 'export NODE_PATH="$HOME/.local/lib/node_modules${NODE_PATH:+:$NODE_PATH}"'
     NODE_PATH=~/.local/lib/node_modules node "$CHECKS/check.cjs" "$REF"
 }
@@ -123,6 +145,22 @@ matlab_() {
     echo "startup.m: $up/startup.m"
     BARTMACHINE_REF=$REF matlab -batch "run('$CHECKS/check_matlab.m')"
 }
+stata_() {  # net install into your ado folder (PLUS), and Stata's Python set, permanently, to the environment of the python step
+    local stata=${STATA:-}
+    for s in stata-mp stata-se stata "$HOME"/stata/stata-mp "$HOME"/stata/stata-se "$HOME"/stata/stata; do
+        [ -n "$stata" ] && break; command -v "$s" > /dev/null 2>&1 && stata=$(command -v "$s")
+    done
+    [ -n "$stata" ] || { echo "no Stata found (set STATA=/path/to/stata-mp)"; return 1; }
+    [ -x ~/.venvs/bartmachine/bin/python ] || { echo "run the python step first: Stata's commands run on the Python package"; return 1; }
+    local work; work=$(mktemp -d); cd "$work"
+    printf '%s\n' "net install bartmachine, from(\"$REPO/stata\") replace" \
+        "python set exec \"$HOME/.venvs/bartmachine/bin/python\", permanently" > install.do
+    timed stata install "$stata" -b do install.do
+    grep -q '^r([0-9]*);' install.log && { cat install.log; return 1; }
+    cp "$CHECKS/check_stata.do" . && "$stata" -b do check_stata.do "$REF"
+    grep -E '^stata equal|^r\([0-9]+\);' check_stata.log
+    ! grep -q '^r([0-9]*);' check_stata.log
+}
 java_() {  # the pom needs JDK 22 or later; the jar carries libbart.so
     export JAVA_HOME
     JAVA_HOME=$(ls -d /usr/lib/jvm/java-2[2-9]-openjdk-* /usr/lib/jvm/java-[3-9][0-9]-openjdk-* 2>/dev/null | sort -V | tail -1)
@@ -130,23 +168,23 @@ java_() {  # the pom needs JDK 22 or later; the jar carries libbart.so
     # Maven's own Guava calls sun.misc.Unsafe, which JDK 24+ warns about: allowed for Maven only
     export MAVEN_OPTS="--sun-misc-unsafe-memory-access=allow"
     native_lib java
-    local jar=$REPO/java/target/bartmachine-0.1.0.jar
+    local jar=$REPO/java/target/bartmachine-$V_JAVA.jar
     if needs_build "$jar" || native_new; then timed java compile bash -c "cd '$REPO/java' && mvn -q clean package -DskipTests"; fi
     timed java install bash -c "cd '$REPO/java' && mvn -q install -DskipTests"
     "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED \
-        -cp ~/.m2/repository/io/github/kapelner/bartmachine/0.1.0/bartmachine-0.1.0.jar "$CHECKS/Consumer.java" "$REF"
+        -cp ~/.m2/repository/io/github/kapelner/bartmachine/$V_JAVA/bartmachine-$V_JAVA.jar "$CHECKS/Consumer.java" "$REF"
 }
 csharp() {
     export DOTNET_NOLOGO=1   # the welcome banner of dotnet's first run
     native_lib csharp
-    local pkg=$REPO/csharp/artifacts/BartMachine.0.1.0.nupkg
+    local pkg=$REPO/csharp/artifacts/BartMachine.$V_CS.nupkg
     if needs_build "$pkg" || native_new; then
         timed csharp compile "$SLOT" dotnet pack "$REPO/csharp/src/BartMachine" -c Release -o "$REPO/csharp/artifacts" --nologo -v quiet
     fi
     install_() {
         mkdir -p ~/.nuget/local-feed && cp "$pkg" ~/.nuget/local-feed/
         dotnet nuget list source | grep -q bartmachine-local || dotnet nuget add source ~/.nuget/local-feed --name bartmachine-local
-        rm -rf ~/.nuget/packages/bartmachine   # a cached copy of an older build of 0.1.0
+        rm -rf ~/.nuget/packages/bartmachine   # a cached copy of an older build of the same version
     }
     timed csharp install install_
     mkdir -p "$WORK/csharp" && cp "$CHECKS/Program.cs" "$CHECKS/Consumer.csproj" "$WORK/csharp/"
@@ -201,11 +239,11 @@ go_() {  # no install: a module requires it with a replace line, and go build co
     python3 "$REPO/go/vendor_engine.py" | tail -1
     local flags=(); [ "$REBUILD" = 1 ] && flags=(-a)
     timed go compile "$SLOT" bash -c "cd '$REPO/go' && go build ${flags[*]} ."
-    echo "go.mod:  require github.com/kapelner/bartMachine/go v0.0.0"
-    echo "         replace github.com/kapelner/bartMachine/go => $REPO/go"
+    echo "go.mod:  require github.com/kapelner/bartMachine/go/v2 v2.3.0"
+    echo "         replace github.com/kapelner/bartMachine/go/v2 => $REPO/go"
 }
 
-step python python_; step ruby ruby_; step js js; step octave octave_; step matlab matlab_; step java java_
+step R r_; step python python_; step ruby ruby_; step js js; step octave octave_; step matlab matlab_; step stata stata_; step java java_
 step csharp csharp; step php php_; step swift swift_; step julia julia_; step erlang erlang_; step rust rust_; step go go_
 
 echo; echo "=================== summary$([ "$REBUILD" = 1 ] && echo ' (--rebuild)') ==================="
@@ -216,11 +254,10 @@ for r in "${RESULTS[@]}"; do
 done
 cat <<EOF
 
-compile "-": nothing was compiled (the built file was there; --rebuild compiles it again). Ruby and JavaScript compile during install.
+compile "-": nothing was compiled (the built file was there; --rebuild compiles it again). R, Ruby and JavaScript compile during install.
 Java, C#, PHP and Swift share libbart.so: its compile time is under the first of them that ran.
-Stata (in Stata; untested here, no licence):
-    net install bartmachine, from("$REPO/stata") replace
-    python set exec "$HOME/.venvs/bartmachine/bin/python", permanently
 Open a new shell (or: source ~/.bashrc) for the Python environment, NODE_PATH and ERL_LIBS.
 EOF
 rm -rf "$WORK"
+exit
+}

@@ -1,6 +1,6 @@
 {
   "name": "bartmachine",
-  "version": "0.1.0",
+  "version": "2.3.0",
   "description": "Bayesian additive regression trees (BART) for regression and classification, in Node and the browser",
   "license": "(MIT AND MPL-2.0 AND BSL-1.0 AND CC0-1.0)",
   "author": "Adam Kapelner <kapelner@qc.cuny.edu>",

@@ -9,6 +9,7 @@ language that the engine has a package for.
 using BartMachine
 
 model = fit(BartModel, X, y; seed = 1, num_chains = 4)    # X: a DataFrame, any table of Tables.jl, or a matrix
+model                                                      # the REPL shows R's print() of the model; summary_text(model) gives it
 predict(model, X_new)
 prediction_intervals(model, X_new)
 plot_y_vs_yhat(y, predict(model, X))                       # shows itself in a notebook; plot(figure) with Plots.jl

@@ -6,7 +6,7 @@
 #                           when the repository variable NPM_TRUSTED_PUBLISHING is 'true'
 #   workflow_dispatch       build only
 #
-# The tag prefix is the folder's name, as for every other language (foreign_language_release.md, "Rules for every language").
+# The tag prefix is the folder's name, as for every other language (foreign_language_releases/README.md, "Rules for every language").
 #
 # npm has no pending trusted publishers: a trusted publisher can be set only on a package that exists. So the FIRST release is by hand: run
 # this workflow on the tag (NPM_TRUSTED_PUBLISHING unset, so nothing is published), download the artifact npm-tarball, check it, and run

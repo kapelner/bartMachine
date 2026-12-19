@@ -151,7 +151,7 @@ impl SelectedVariables {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Selection {
     /// Models of the data whose shares of splits are averaged
-    pub num_for_average: usize,
+    pub num_replicates: usize,
     /// Models of data with a permuted response. Nothing can be chosen if 1 / (num_permutations + 1) > alpha.
     pub num_permutations: usize,
     /// The trees of these models; few trees make the features compete
@@ -163,7 +163,7 @@ pub struct Selection {
 impl Default for Selection {
     /// The defaults of R's `var_selection_by_permute()`
     fn default() -> Self {
-        Selection { num_for_average: 10, num_permutations: 100, num_trees: 20, alpha: 0.05 }
+        Selection { num_replicates: 10, num_permutations: 100, num_trees: 20, alpha: 0.05 }
     }
 }
 
@@ -393,7 +393,7 @@ impl Run<'_> {
         let mut inclusion = vec![0.0; features.len()];
         let mut chosen = vec![0; 3 * features.len()];
         let s = selection;
-        let (average, permutations) = (int("num_for_average", s.num_for_average)?, int("num_permutations", s.num_permutations)?);
+        let (average, permutations) = (int("num_replicates", s.num_replicates)?, int("num_permutations", s.num_permutations)?);
         let trees = int("num_trees", s.num_trees)?;
         with_progress(&mut self.progress, |progress, user| unsafe {
             ffi::bart_select_variables_with_cutoffs(
@@ -458,7 +458,7 @@ impl ReplicateInclusion {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplicateInteractions {
     pub features: Vec<String>,
-    pub num_models: usize,
+    pub num_replicates: usize,
     pub mean: Matrix<f64>,
     pub sd: Matrix<f64>,
 }
@@ -466,7 +466,7 @@ pub struct ReplicateInteractions {
 /// The errors of models with several numbers of trees, made by [`Options::rmse_by_num_trees`]
 #[derive(Debug, Clone, PartialEq)]
 pub struct RmseByNumTrees {
-    pub num_trees: Vec<usize>,
+    pub tree_counts: Vec<usize>,
     /// Whether the errors are those of the training data
     pub in_sample: bool,
     /// A row per replicate and a column per number of trees
@@ -474,68 +474,68 @@ pub struct RmseByNumTrees {
 }
 
 impl Options {
-    /// The share of every feature among the splits (`count_trees`: among the trees that use it) in `num_models` models of the data, as R's
+    /// The share of every feature among the splits (`count_trees`: among the trees that use it) in `num_replicates` models of the data, as R's
     /// `investigate_var_importance()`
-    pub fn replicate_inclusion<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize, count_trees: bool) -> Result<ReplicateInclusion> {
-        self.run().replicate_inclusion(data, response, num_models, count_trees)
+    pub fn replicate_inclusion<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize, count_trees: bool) -> Result<ReplicateInclusion> {
+        self.run().replicate_inclusion(data, response, num_replicates, count_trees)
     }
-    /// How often pairs of features interact, over `num_models` models of the data, as R's `interaction_investigator()`
-    pub fn replicate_interactions<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<ReplicateInteractions> {
-        self.run().replicate_interactions(data, response, num_models)
+    /// How often pairs of features interact, over `num_replicates` models of the data, as R's `interaction_investigator()`
+    pub fn replicate_interactions<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize) -> Result<ReplicateInteractions> {
+        self.run().replicate_interactions(data, response, num_replicates)
     }
-    /// The RMSE of models with each of `num_trees` trees (regression): on the training data (`held_out` is `None`), or on that share of the rows,
+    /// The RMSE of models with each of `tree_counts` trees (regression): on the training data (`holdout_share` is `None`), or on that share of the rows,
     /// held out at random, as R's `rmse_by_num_trees()`
     pub fn rmse_by_num_trees<'y>(
         &self,
         data: &Table<'_>,
         response: impl Into<Response<'y>>,
-        num_trees: &[usize],
+        tree_counts: &[usize],
         num_replicates: usize,
-        held_out: Option<f64>,
+        holdout_share: Option<f64>,
     ) -> Result<RmseByNumTrees> {
-        self.run().rmse_by_num_trees(data, response, num_trees, num_replicates, held_out)
+        self.run().rmse_by_num_trees(data, response, tree_counts, num_replicates, holdout_share)
     }
 }
 
 impl Run<'_> {
-    pub fn replicate_inclusion<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize, count_trees: bool) -> Result<ReplicateInclusion> {
+    pub fn replicate_inclusion<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize, count_trees: bool) -> Result<ReplicateInclusion> {
         let response = checked(data, response)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, response.classes.is_some())?;
         let features = names_of_features(&table, &o)?;
-        let models = int("num_models", num_models)?;
-        let mut out = vec![0.0; num_models * features.len()];
+        let replicates = int("num_replicates", num_replicates)?;
+        let mut out = vec![0.0; num_replicates * features.len()];
         with_progress(&mut self.progress, |progress, user| unsafe {
-            ffi::bart_replicate_inclusion(table.as_ptr(), response.y.as_ptr(), &o.options, models, count_trees.into(), o.num_threads, progress, user, out.as_mut_ptr())
+            ffi::bart_replicate_inclusion(table.as_ptr(), response.y.as_ptr(), &o.options, replicates, count_trees.into(), o.num_threads, progress, user, out.as_mut_ptr())
         })?;
-        Ok(ReplicateInclusion { shares: Matrix::from_columns(num_models, features.len(), out), features })
+        Ok(ReplicateInclusion { shares: Matrix::from_columns(num_replicates, features.len(), out), features })
     }
 
-    pub fn replicate_interactions<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<ReplicateInteractions> {
+    pub fn replicate_interactions<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_replicates: usize) -> Result<ReplicateInteractions> {
         let response = checked(data, response)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, response.classes.is_some())?;
         let features = names_of_features(&table, &o)?;
-        let (models, p) = (int("num_models", num_models)?, features.len());
+        let (replicates, p) = (int("num_replicates", num_replicates)?, features.len());
         let (mut mean, mut sd) = (vec![0.0; p * p], vec![0.0; p * p]);
         with_progress(&mut self.progress, |progress, user| unsafe {
-            ffi::bart_replicate_interactions(table.as_ptr(), response.y.as_ptr(), &o.options, models, o.num_threads, progress, user, mean.as_mut_ptr(), sd.as_mut_ptr())
+            ffi::bart_replicate_interactions(table.as_ptr(), response.y.as_ptr(), &o.options, replicates, o.num_threads, progress, user, mean.as_mut_ptr(), sd.as_mut_ptr())
         })?;
-        Ok(ReplicateInteractions { features, num_models, mean: Matrix::from_columns(p, p, mean), sd: Matrix::from_columns(p, p, sd) })
+        Ok(ReplicateInteractions { features, num_replicates, mean: Matrix::from_columns(p, p, mean), sd: Matrix::from_columns(p, p, sd) })
     }
 
     pub fn rmse_by_num_trees<'y>(
         &mut self,
         data: &Table<'_>,
         response: impl Into<Response<'y>>,
-        num_trees: &[usize],
+        tree_counts: &[usize],
         num_replicates: usize,
-        held_out: Option<f64>,
+        holdout_share: Option<f64>,
     ) -> Result<RmseByNumTrees> {
         let response = checked(data, response)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, response.classes.is_some())?;
-        let sizes = num_trees.iter().map(|&t| int("num_trees", t)).collect::<Result<Vec<i32>>>()?;
+        let sizes = tree_counts.iter().map(|&t| int("tree_counts", t)).collect::<Result<Vec<i32>>>()?;
         let replicates = int("num_replicates", num_replicates)?;
         if replicates < 1 || sizes.is_empty() {
             return invalid("there must be a number of trees and a replicate");
@@ -549,14 +549,14 @@ impl Run<'_> {
                 sizes.as_ptr(),
                 sizes.len() as i32,
                 replicates,
-                held_out.is_none().into(),
-                held_out.unwrap_or(0.2),
+                holdout_share.is_none().into(),
+                holdout_share.unwrap_or(0.2),
                 o.num_threads,
                 progress,
                 user,
                 out.as_mut_ptr(),
             )
         })?;
-        Ok(RmseByNumTrees { num_trees: num_trees.to_vec(), in_sample: held_out.is_none(), rmse: Matrix::from_columns(num_replicates, sizes.len(), out) })
+        Ok(RmseByNumTrees { tree_counts: tree_counts.to_vec(), in_sample: holdout_share.is_none(), rmse: Matrix::from_columns(num_replicates, sizes.len(), out) })
     }
 }

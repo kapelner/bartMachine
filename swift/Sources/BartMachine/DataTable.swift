@@ -298,7 +298,7 @@ public struct Matrix: Sendable, Equatable {
     }
 
     /// The average of every column, as R's summaries compute it. With `skippingNaN`, as R's `colMeans(x, na.rm = TRUE)` in bartMachine's
-    /// summaries, such as of the errors of ``Bart/rmseByNumTrees(_:_:options:numTrees:numReplicates:inSample:heldOut:run:)``; a column of NaN
+    /// summaries, such as of the errors of ``Bart/rmseByNumTrees(_:_:options:treeCounts:numReplicates:inSample:holdoutShare:run:)``; a column of NaN
     /// only then gives NaN.
     public func columnMeans(skippingNaN: Bool = false) -> [Double] {
         reduce(values, rowCount, columnCount, ofRows: false, mean: true, skipNaN: skippingNaN)

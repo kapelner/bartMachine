@@ -77,8 +77,8 @@ bart_model_matrix_cpp <- function(columns, n, missing_indicators, features, fact
     .Call(`_bartMachine_bart_model_matrix_cpp`, columns, n, missing_indicators, features, factor_orders)
 }
 
-bart_nodes_cpp <- function(forest, g, leaves, sigsq, sigsq_mu) {
-    .Call(`_bartMachine_bart_nodes_cpp`, forest, g, leaves, sigsq, sigsq_mu)
+bart_nodes_cpp <- function(forest, g, x, classification, sigsqs, num_samples, num_chains, num_burn_in, thin, k) {
+    .Call(`_bartMachine_bart_nodes_cpp`, forest, g, x, classification, sigsqs, num_samples, num_chains, num_burn_in, thin, k)
 }
 
 bart_random_folds_cpp <- function(n, num_folds, seed) {
@@ -105,8 +105,8 @@ bart_permuted_inclusion_cpp <- function(x, y, settings, prior, num_for_average, 
     .Call(`_bartMachine_bart_permuted_inclusion_cpp`, x, y, settings, prior, num_for_average, num_permuted, num_cores, verbose)
 }
 
-bart_permuted_fit_cpp <- function(x, y, settings, prior, columns, num_permuted, prob_rule, num_cores, verbose, stop_after, limit) {
-    .Call(`_bartMachine_bart_permuted_fit_cpp`, x, y, settings, prior, columns, num_permuted, prob_rule, num_cores, verbose, stop_after, limit)
+bart_permuted_fit_cpp <- function(x, y, settings, prior, columns, num_permuted, prob_rule, num_cores, verbose, stop_alpha, limit) {
+    .Call(`_bartMachine_bart_permuted_fit_cpp`, x, y, settings, prior, columns, num_permuted, prob_rule, num_cores, verbose, stop_alpha, limit)
 }
 
 bart_cross_validate_cpp <- function(x, y, settings, prior, fold, num_folds, grid, share_models, num_cores, verbose) {
@@ -141,8 +141,8 @@ bart_sigsq_prior_quantiles_cpp <- function(nu, q) {
     .Call(`_bartMachine_bart_sigsq_prior_quantiles_cpp`, nu, q)
 }
 
-bart_convergence_cpp <- function(draws, geweke_first, geweke_last) {
-    .Call(`_bartMachine_bart_convergence_cpp`, draws, geweke_first, geweke_last)
+bart_convergence_cpp <- function(draws, geweke_first, geweke_last, probit = FALSE) {
+    .Call(`_bartMachine_bart_convergence_cpp`, draws, geweke_first, geweke_last, probit)
 }
 
 bart_errors_cpp <- function(y, prediction, classification, prob_rule) {

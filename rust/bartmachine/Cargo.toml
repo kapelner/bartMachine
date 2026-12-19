@@ -25,7 +25,7 @@ ndarray = ["dep:ndarray"]
 image = ["dep:image"]
 
 [dependencies]
-bartmachine-sys = { version = "0.1.0", path = "../bartmachine-sys", default-features = false }
+bartmachine-sys = { version = "2.3.0", path = "../bartmachine-sys", default-features = false }
 ndarray = { version = ">=0.16, <0.18", optional = true }
 image = { version = "0.25", optional = true, default-features = false }
 

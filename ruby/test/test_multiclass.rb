@@ -74,7 +74,7 @@ class TestMulticlass < Minitest::Test
       [1, 4].each do |threads|
         assert_equal want["probabilities.mean"], flat(model.predict(FIRST, num_threads: threads))
         assert_equal want["probabilities.draws"], flat3(model.posterior(FIRST, num_threads: threads))
-        assert_equal want["credible_intervals"], flat3(model.credible_intervals(FIRST, coverage: 0.95, num_threads: threads))
+        assert_equal want["credible_intervals"], flat3(model.credible_intervals(FIRST, conf_level: 0.95, num_threads: threads))
       end
     end
   end

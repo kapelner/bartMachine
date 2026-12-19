@@ -158,16 +158,16 @@ public final class Plots {
      * @param yHat its prediction, per row
      * @param intervals the intervals of the predictions, or null with {@link IntervalKind#NONE}
      * @param kind what the intervals are
-     * @param coverage their probability, for the title
+     * @param confLevel their probability, for the title
      * @param inSample whether the rows are the training data, for the title
      * @return the figure
      */
-    public static Figure yVsYhat(double[] y, double[] yHat, Intervals intervals, IntervalKind kind, double coverage, boolean inSample) {
+    public static Figure yVsYhat(double[] y, double[] yHat, Intervals intervals, IntervalKind kind, double confLevel, boolean inSample) {
         double[] lower = kind == IntervalKind.NONE ? null : intervals.lower();
         double[] upper = kind == IntervalKind.NONE ? null : intervals.upper();
         sameLength(y.length, yHat, lower, upper);
         return build((arena, out) -> (int) Native.PLOT_Y_VS_YHAT.invokeExact(numbers(arena, y), numbers(arena, yHat), numbers(arena, lower),
-                numbers(arena, upper), y.length, kind.ordinal(), coverage, inSample ? 1 : 0, out));
+                numbers(arena, upper), y.length, kind.ordinal(), confLevel, inSample ? 1 : 0, out));
     }
 
     /**
@@ -177,28 +177,28 @@ public final class Plots {
      * @param data the data, taken to be the training data in the title
      * @param y the response, per row
      * @param kind which intervals to draw
-     * @param coverage their probability, such as 0.95
+     * @param confLevel their probability, such as 0.95
      * @return the figure
      */
-    public static Figure yVsYhat(BartModel model, DataTable data, double[] y, IntervalKind kind, double coverage) {
+    public static Figure yVsYhat(BartModel model, DataTable data, double[] y, IntervalKind kind, double confLevel) {
         Intervals intervals = switch (kind) {
             case NONE -> null;
-            case CREDIBLE -> model.credibleIntervals(data, coverage);
-            case PREDICTION -> model.predictionIntervals(data, coverage);
+            case CREDIBLE -> model.credibleIntervals(data, confLevel);
+            case PREDICTION -> model.predictionIntervals(data, confLevel);
         };
-        return yVsYhat(y, model.predict(data), intervals, kind, coverage, true);
+        return yVsYhat(y, model.predict(data), intervals, kind, confLevel, true);
     }
 
     /**
      * The histogram of the draws of sigma^2, with a credible interval (R's {@code get_sigsqs(plot_hist = TRUE)}). Regression only.
      *
      * @param model a regression model
-     * @param coverage the probability of the interval, such as 0.95
+     * @param confLevel the probability of the interval, such as 0.95
      * @param sigma whether to show sigma instead of sigma^2
      * @return the figure
      */
-    public static Figure sigsqHistogram(BartModel model, double coverage, boolean sigma) {
-        return model.use(m -> build((arena, out) -> (int) Native.PLOT_SIGSQ_HISTOGRAM.invokeExact(m, coverage, sigma ? 1 : 0, out)));
+    public static Figure sigsqHistogram(BartModel model, double confLevel, boolean sigma) {
+        return model.use(m -> build((arena, out) -> (int) Native.PLOT_SIGSQ_HISTOGRAM.invokeExact(m, confLevel, sigma ? 1 : 0, out)));
     }
 
     /**
@@ -226,7 +226,7 @@ public final class Plots {
         List<String> features = interactions.featureNames();
         int show = numPlot <= 0 ? features.size() * (features.size() + 1) / 2 : numPlot;
         return build((arena, out) -> (int) Native.PLOT_INTERACTIONS.invokeExact(texts(arena, features), numbers(arena, interactions.mean().toArray()),
-                numbers(arena, interactions.sd().toArray()), features.size(), interactions.numModels(), show, out));
+                numbers(arena, interactions.sd().toArray()), features.size(), interactions.numReplicates(), show, out));
     }
 
     /**
@@ -234,17 +234,17 @@ public final class Plots {
      *
      * @param values the values of the feature
      * @param averages the result of {@link BartModel#partialDependence}: a row per value and a column per draw
-     * @param coverage the probability of the band, such as 0.95
+     * @param confLevel the probability of the band, such as 0.95
      * @param feature the name of the feature, for the label
      * @param classification whether the model is one for classification, whose averages are on the probit scale
      * @return the figure
      */
-    public static Figure partialDependence(double[] values, Matrix averages, double coverage, String feature, boolean classification) {
+    public static Figure partialDependence(double[] values, Matrix averages, double confLevel, String feature, boolean classification) {
         if (averages.rows() != values.length) {
             throw new IllegalArgumentException("there must be a row of averages per value");
         }
         return build((arena, out) -> (int) Native.PLOT_PARTIAL_DEPENDENCE.invokeExact(numbers(arena, values), values.length,
-                numbers(arena, averages.toArray()), averages.columns(), coverage, arena.allocateFrom(feature), classification ? 1 : 0, out));
+                numbers(arena, averages.toArray()), averages.columns(), confLevel, arena.allocateFrom(feature), classification ? 1 : 0, out));
     }
 
     /**
@@ -254,26 +254,26 @@ public final class Plots {
      * @param data the data to average over, such as the training data
      * @param feature one of {@link BartModel#featureNames()}
      * @param values the values of the feature
-     * @param coverage the probability of the band, such as 0.95
+     * @param confLevel the probability of the band, such as 0.95
      * @return the figure
      */
-    public static Figure partialDependence(BartModel model, DataTable data, String feature, double[] values, double coverage) {
-        return partialDependence(values, model.partialDependence(data, feature, values), coverage, feature, model.isClassification());
+    public static Figure partialDependence(BartModel model, DataTable data, String feature, double[] values, double confLevel) {
+        return partialDependence(values, model.partialDependence(data, feature, values), confLevel, feature, model.isClassification());
     }
 
     /**
      * The error by the number of trees (R's {@code rmse_by_num_trees()}).
      *
-     * @param numTrees the numbers of trees
+     * @param treeCounts the numbers of trees
      * @param rmses the result of {@link Bart#rmseByNumTrees}: a row per replicate and a column per number of trees
      * @param inSample whether the errors are those on the training data, for the title
      * @return the figure
      */
-    public static Figure rmseByNumTrees(int[] numTrees, Matrix rmses, boolean inSample) {
-        if (rmses.columns() != numTrees.length) {
+    public static Figure rmseByNumTrees(int[] treeCounts, Matrix rmses, boolean inSample) {
+        if (rmses.columns() != treeCounts.length) {
             throw new IllegalArgumentException("there must be a column of errors per number of trees");
         }
-        return build((arena, out) -> (int) Native.PLOT_RMSE_BY_NUM_TREES.invokeExact(arena.allocateFrom(JAVA_INT, numTrees), numTrees.length,
+        return build((arena, out) -> (int) Native.PLOT_RMSE_BY_NUM_TREES.invokeExact(arena.allocateFrom(JAVA_INT, treeCounts), treeCounts.length,
                 numbers(arena, rmses.toArray()), rmses.rows(), inSample ? 1 : 0, out));
     }
 

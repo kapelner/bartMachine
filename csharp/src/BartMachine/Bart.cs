@@ -41,13 +41,13 @@ public static unsafe class Bart
     /// Average their predictions with <see cref="AveragePrediction"/>.</summary>
     /// <param name="data">The predictors of the model.</param>
     /// <param name="response">Its response.</param>
-    /// <param name="options">Its settings.</param>
-    /// <param name="numModels">How many more models.</param>
+    /// <param name="options">Its settings; null for the defaults.</param>
+    /// <param name="numModels">How many more models: 9 by default, which with the model itself are R's default of 10.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The models, each to be disposed of.</returns>
-    public static BartModel[] Replicates(BartData data, Response response, BartOptions? options, int numModels, int numThreads = 0,
+    public static BartModel[] Replicates(BartData data, Response response, BartOptions? options = null, int numModels = 9, int numThreads = 0,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(response);
@@ -325,7 +325,7 @@ public static unsafe class Bart
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
     /// <param name="options">The settings of the models, except for the number of trees.</param>
-    /// <param name="numForAverage">The number of models whose shares of splits are averaged.</param>
+    /// <param name="numReplicates">The number of models whose shares of splits are averaged.</param>
     /// <param name="numPermutations">The number of models of a permuted response; nothing can be chosen if 1 / (numPermutations + 1) is larger than alpha.</param>
     /// <param name="numTrees">The number of trees of every model: few, so that the features compete.</param>
     /// <param name="alpha">The level of the rules, such as 0.05.</param>
@@ -333,7 +333,7 @@ public static unsafe class Bart
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The features chosen by each of three rules.</returns>
-    public static VariableSelection SelectVariables(BartData data, Response response, BartOptions options, int numForAverage, int numPermutations, int numTrees,
+    public static VariableSelection SelectVariables(BartData data, Response response, BartOptions options, int numReplicates, int numPermutations, int numTrees,
         double alpha, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
         IReadOnlyList<string> features = FeatureNames(data, options, response.Labels != null);
@@ -348,7 +348,7 @@ public static unsafe class Bart
             fixed (double* shares = inclusion, l = local, g = globalSe)
             fixed (int* to = chosen)
             {
-                status = Native.bart_select_variables_with_cutoffs(table, y, o, numForAverage, numPermutations, numTrees, alpha, Threads(numThreads),
+                status = Native.bart_select_variables_with_cutoffs(table, y, o, numReplicates, numPermutations, numTrees, alpha, Threads(numThreads),
                     run.Progress, user, shares, to, l, &max, g);
             }
             globalMax = max;
@@ -383,37 +383,37 @@ public static unsafe class Bart
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
     /// <param name="options">The settings of the models.</param>
-    /// <param name="numModels">The number of models.</param>
+    /// <param name="numReplicates">The number of models.</param>
     /// <param name="countTrees">Whether to count the trees that use a feature instead of the splits on it.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The share of every feature in every model.</returns>
-    public static VariableImportance VariableImportance(BartData data, Response response, BartOptions options, int numModels, bool countTrees = false,
+    public static VariableImportance VariableImportance(BartData data, Response response, BartOptions options, int numReplicates, bool countTrees = false,
         int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
         IReadOnlyList<string> features = FeatureNames(data, options, response.Labels != null);
-        double[] results = new double[CheckedSize((long)Math.Max(1, numModels) * features.Count)];
+        double[] results = new double[CheckedSize((long)Math.Max(1, numReplicates) * features.Count)];
         Call(data, response, options, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
         {
             fixed (double* to = results)
             {
-                return Native.bart_replicate_inclusion(table, y, o, numModels, countTrees ? 1 : 0, Threads(numThreads), run.Progress, user, to);
+                return Native.bart_replicate_inclusion(table, y, o, numReplicates, countTrees ? 1 : 0, Threads(numThreads), run.Progress, user, to);
             }
         }));
-        return new VariableImportance(features, Matrix(numModels, features.Count, results));
+        return new VariableImportance(features, Matrix(numReplicates, features.Count, results));
     }
 
     /// <summary>How often pairs of features interact in models of the same data (R's interaction_investigator()).</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
     /// <param name="options">The settings of the models.</param>
-    /// <param name="numModels">The number of models.</param>
+    /// <param name="numReplicates">The number of models.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The average and the standard deviation of the counts of every pair.</returns>
-    public static Interactions Interactions(BartData data, Response response, BartOptions options, int numModels, int numThreads = 0,
+    public static Interactions Interactions(BartData data, Response response, BartOptions options, int numReplicates, int numThreads = 0,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
         IReadOnlyList<string> features = FeatureNames(data, options, response.Labels != null);
@@ -423,38 +423,38 @@ public static unsafe class Bart
         {
             fixed (double* m = mean, s = sd)
             {
-                return Native.bart_replicate_interactions(table, y, o, numModels, Threads(numThreads), run.Progress, user, m, s);
+                return Native.bart_replicate_interactions(table, y, o, numReplicates, Threads(numThreads), run.Progress, user, m, s);
             }
         }));
-        return new Interactions(features, Matrix(p, p, mean), Matrix(p, p, sd), numModels);
+        return new Interactions(features, Matrix(p, p, mean), Matrix(p, p, sd), numReplicates);
     }
 
     /// <summary>The error of models with different numbers of trees (R's rmse_by_num_trees()). Regression only.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
     /// <param name="options">The settings of the models, except for the number of trees.</param>
-    /// <param name="numTrees">The numbers of trees to compare.</param>
+    /// <param name="treeCounts">The numbers of trees to compare.</param>
     /// <param name="numReplicates">The number of models of every size.</param>
     /// <param name="inSample">Whether the error is that on the training data; otherwise on rows held out at random.</param>
-    /// <param name="heldOut">The share of the rows that is held out.</param>
+    /// <param name="holdoutShare">The share of the rows that is held out.</param>
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The root mean squared error of every replicate (first index) for every number of trees (second index).</returns>
-    public static double[,] RmseByNumTrees(BartData data, Response response, BartOptions options, int[] numTrees, int numReplicates, bool inSample = false,
-        double heldOut = 0.2, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    public static double[,] RmseByNumTrees(BartData data, Response response, BartOptions options, int[] treeCounts, int numReplicates, bool inSample = false,
+        double holdoutShare = 0.2, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
-        double[] results = new double[CheckedSize((long)Math.Max(1, numReplicates) * Math.Max(1, numTrees.Length))];
+        double[] results = new double[CheckedSize((long)Math.Max(1, numReplicates) * Math.Max(1, treeCounts.Length))];
         Call(data, response, options, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
         {
-            fixed (int* sizes = numTrees)
+            fixed (int* counts = treeCounts)
             fixed (double* to = results)
             {
-                return Native.bart_rmse_by_num_trees(table, y, o, sizes, numTrees.Length, numReplicates, inSample ? 1 : 0, heldOut, Threads(numThreads),
+                return Native.bart_rmse_by_num_trees(table, y, o, counts, treeCounts.Length, numReplicates, inSample ? 1 : 0, holdoutShare, Threads(numThreads),
                     run.Progress, user, to);
             }
         }));
-        return Matrix(numReplicates, numTrees.Length, results);
+        return Matrix(numReplicates, treeCounts.Length, results);
     }
 
     /// <summary>The Shapiro-Wilk test of normality, for example of residuals.</summary>

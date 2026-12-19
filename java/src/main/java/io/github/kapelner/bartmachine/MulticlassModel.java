@@ -343,14 +343,14 @@ public final class MulticlassModel implements SavedModel {
      * Central intervals of the probability of every class.
      *
      * @param data new data
-     * @param coverage the probability of each interval, such as 0.95
+     * @param confLevel the probability of each interval, such as 0.95
      * @param numThreads the most threads the engine uses
      * @return by class, an interval per row
      */
-    public Map<String, Intervals> credibleIntervals(DataTable data, double coverage, int numThreads) {
+    public Map<String, Intervals> credibleIntervals(DataTable data, double confLevel, int numThreads) {
         int n = data.rows();
         double[] out = results(data, BartModel.checkedSize(2L * n, classLabels.size()), (model, table, to) ->
-                (int) Native.MULTICLASS_CREDIBLE_INTERVALS.invokeExact(model, table, coverage, threads(numThreads), to));
+                (int) Native.MULTICLASS_CREDIBLE_INTERVALS.invokeExact(model, table, confLevel, threads(numThreads), to));
         Map<String, Intervals> intervals = new LinkedHashMap<>();
         for (int k = 0; k < classLabels.size(); k++) {
             intervals.put(classLabels.get(k), new Intervals(Arrays.copyOfRange(out, 2 * n * k, 2 * n * k + n),

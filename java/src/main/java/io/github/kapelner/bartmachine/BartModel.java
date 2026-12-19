@@ -11,6 +11,7 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.ref.Cleaner;
 import java.lang.ref.Reference;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -347,13 +348,13 @@ public final class BartModel implements SavedModel {
     }
 
     /**
-     * The class of every row: the positive one if its probability is above the threshold.
+     * The class of every row: the positive one if its probability is above {@code probRule}.
      *
      * @param data new data
-     * @param threshold between 0 and 1, such as 0.5
+     * @param probRule between 0 and 1, such as 0.5 (R's {@code prob_rule_class})
      * @return the name of a class per row
      */
-    public String[] classify(DataTable data, double threshold) {
+    public String[] classify(DataTable data, double probRule) {
         if (!classification) {
             throw new IllegalStateException("a regression model has no classes");
         }
@@ -363,7 +364,7 @@ public final class BartModel implements SavedModel {
         double[] p = predict(data);
         String[] out = new String[p.length];
         for (int i = 0; i < p.length; i++) {
-            out[i] = p[i] > threshold ? labels.positive() : labels.negative();
+            out[i] = p[i] > probRule ? labels.positive() : labels.negative();
         }
         return out;
     }
@@ -395,49 +396,49 @@ public final class BartModel implements SavedModel {
      * Central intervals for the expected response (or the probability), which say how well the model knows it.
      *
      * @param data new data
-     * @param coverage the probability of each interval, such as 0.95
+     * @param confLevel the probability of each interval, such as 0.95
      * @return an interval per row
      */
-    public Intervals credibleIntervals(DataTable data, double coverage) {
-        return credibleIntervals(data, coverage, RunOptions.defaults().numThreads());
+    public Intervals credibleIntervals(DataTable data, double confLevel) {
+        return credibleIntervals(data, confLevel, RunOptions.defaults().numThreads());
     }
 
     /**
      * Central intervals for the expected response (or the probability), which say how well the model knows it.
      *
      * @param data new data
-     * @param coverage the probability of each interval, such as 0.95
+     * @param confLevel the probability of each interval, such as 0.95
      * @param numThreads the most threads the engine uses
      * @return an interval per row
      */
-    public Intervals credibleIntervals(DataTable data, double coverage, int numThreads) {
+    public Intervals credibleIntervals(DataTable data, double confLevel, int numThreads) {
         return intervals(data, (model, table, arena, out) ->
-                (int) Native.CREDIBLE_INTERVALS.invokeExact(model, table, coverage, threads(numThreads), out));
+                (int) Native.CREDIBLE_INTERVALS.invokeExact(model, table, confLevel, threads(numThreads), out));
     }
 
     /**
      * Central intervals for a new response, with its noise: the exact quantiles of the posterior predictive distribution. Regression only.
      *
      * @param data new data
-     * @param coverage the probability of each interval, such as 0.95
+     * @param confLevel the probability of each interval, such as 0.95
      * @return an interval per row
      */
-    public Intervals predictionIntervals(DataTable data, double coverage) {
-        return predictionIntervals(data, coverage, 0, RunOptions.defaults().numThreads());
+    public Intervals predictionIntervals(DataTable data, double confLevel) {
+        return predictionIntervals(data, confLevel, 0, RunOptions.defaults().numThreads());
     }
 
     /**
      * Central intervals for a new response, with its noise. Regression only.
      *
      * @param data new data
-     * @param coverage the probability of each interval, such as 0.95
-     * @param drawsPerRow 0 for exact quantiles, else the number of simulated responses per row whose quantiles are taken
+     * @param confLevel the probability of each interval, such as 0.95
+     * @param numDrawsPerRow 0 for exact quantiles, else the number of simulated responses per row whose quantiles are taken
      * @param numThreads the most threads the engine uses
      * @return an interval per row
      */
-    public Intervals predictionIntervals(DataTable data, double coverage, int drawsPerRow, int numThreads) {
+    public Intervals predictionIntervals(DataTable data, double confLevel, int numDrawsPerRow, int numThreads) {
         return intervals(data, (model, table, arena, out) ->
-                (int) Native.PREDICTION_INTERVALS.invokeExact(model, table, coverage, drawsPerRow, threads(numThreads), out));
+                (int) Native.PREDICTION_INTERVALS.invokeExact(model, table, confLevel, numDrawsPerRow, threads(numThreads), out));
     }
 
     /**
@@ -539,6 +540,50 @@ public final class BartModel implements SavedModel {
                 return new Convergence(out.getAtIndex(JAVA_DOUBLE, 0), out.getAtIndex(JAVA_DOUBLE, 1), out.getAtIndex(JAVA_DOUBLE, 2));
             }
         });
+    }
+
+    /**
+     * The text R's {@code summary()} and {@code print()} show for the model, line for line: the settings, the size of the training data, how long
+     * the build took, sigma^2 or the convergence of the chains and, for a model of {@link Bart#fit}, how well it fits its training data (for
+     * classification the confusion matrix at probability 0.5). A model that was loaded does not keep its training data, so its text says so, as in R.
+     * {@link #toString()} stays one line.
+     *
+     * @return the text, ending in a newline
+     */
+    public String summary() {
+        return summary(labels, 0.5);
+    }
+
+    /**
+     * The text of {@link #summary()}, with the names of the classes and the probability above which the confusion matrix predicts the positive
+     * class (R's {@code prob_rule_class}).
+     *
+     * @param labels the names of the classes, or null: those the model knows, else "1" and "0"; ignored for regression
+     * @param probRule the cut-off probability, in (0, 1)
+     * @return the text, ending in a newline
+     */
+    public String summary(ClassLabels labels, double probRule) {
+        ClassLabels names = labels != null ? labels : this.labels;
+        return use(model -> {
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment one = names == null || !classification ? MemorySegment.NULL : arena.allocateFrom(names.positive());
+                MemorySegment zero = names == null || !classification ? MemorySegment.NULL : arena.allocateFrom(names.negative());
+                MemorySegment size = arena.allocate(JAVA_LONG);
+                Native.call(() -> (int) Native.SUMMARY.invokeExact(model, one, zero, probRule, MemorySegment.NULL, size));
+                MemorySegment buffer = arena.allocate(checkedSize(size.get(JAVA_LONG, 0), 1));
+                Native.call(() -> (int) Native.SUMMARY.invokeExact(model, one, zero, probRule, buffer, size));
+                return new String(buffer.asSlice(0, size.get(JAVA_LONG, 0) - 1).toArray(JAVA_BYTE), StandardCharsets.UTF_8);
+            }
+        });
+    }
+
+    /**
+     * The number of rows of the training data, for a model of {@link Bart#fit}; 0 for a model that was loaded.
+     *
+     * @return the number of rows
+     */
+    public int numRows() {
+        return use(model -> Native.get(() -> (int) Native.NUM_ROWS.invokeExact(model)));
     }
 
     /**

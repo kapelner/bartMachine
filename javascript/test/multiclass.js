@@ -71,7 +71,7 @@ export function multiclassSuite(name, bart, { threaded }) {
         for (const numThreads of [1, many]) {
           assert.deepEqual(Array.from((await model.predict(first, { numThreads })).data), want["probabilities.mean"]);
           assert.deepEqual(Array.from((await model.posterior(first, { numThreads })).data), want["probabilities.draws"]);
-          assert.deepEqual(Array.from((await model.credibleIntervals(first, { coverage: 0.95, numThreads })).data), want.credible_intervals);
+          assert.deepEqual(Array.from((await model.credibleIntervals(first, { confLevel: 0.95, numThreads })).data), want.credible_intervals);
         }
       });
     }

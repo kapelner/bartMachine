@@ -77,6 +77,23 @@ end
     name == "classification" && @test class_names(fit_reference(name, 1)) == ("0", "1")
 end
 
+# R's print() of the reference fit (1 thread) and of the file, with the build time masked
+@testset "reference summary: $name" for name in ("regression", "classification")
+    mask(text) = replace(text, r"built in [0-9.]+ (secs|mins)" => "built in TIME")
+    expected(file) = mask(read(joinpath(REFERENCE, name, file), String))
+    model = fit_reference(name, 1)
+    @test mask(summary_text(model)) == expected("summary_fit.txt")
+    @test num_rows(model) == 60
+    @test mask(sprint(show, MIME("text/plain"), model)) == rstrip(expected("summary_fit.txt"), '\n')
+    @test startswith(sprint(show, model), "BartModel for ")
+    if name == "classification"
+        @test mask(summary_text(model; classes = ("0", "1"), prob_rule = 0.7)) == expected("summary_fit_prob_rule_0.7.txt")
+    end
+    loaded = read(joinpath(REFERENCE, name, "model.bart"), BartModel)
+    @test num_rows(loaded) == 0
+    @test mask(summary_text(loaded)) == expected("summary_loaded.txt")
+end
+
 # R's bartMachineArr(fit, R = 3), averaged as R's predict() of it does
 @testset "reference array: $name" for name in ("regression", "classification")
     X, y = reference_data(name)
@@ -130,11 +147,11 @@ end
     @test sqrt(sum(abs2, mean .- Y) / N) < 0.5
     draws = posterior(model, X)
     @test size(draws) == (N, 60) && isapprox(vec(sum(draws; dims = 2)) ./ 60, mean; atol = 1e-9)
-    credible = credible_intervals(model, X; coverage = 0.9)
+    credible = credible_intervals(model, X; conf_level = 0.9)
     @test all(credible[:, 1] .<= mean .<= credible[:, 2])
-    exact, simulated = prediction_intervals(model, X; coverage = 0.9), prediction_intervals(model, X; coverage = 0.9, draws_per_row = 5000)
+    exact, simulated = prediction_intervals(model, X; conf_level = 0.9), prediction_intervals(model, X; conf_level = 0.9, num_draws_per_row = 5000)
     @test exact != simulated && maximum(abs, exact .- simulated) < 0.3
-    @test occursin("coverage", message(() -> credible_intervals(model, X; coverage = 1.5)))
+    @test occursin("conf_level", message(() -> credible_intervals(model, X; conf_level = 1.5)))
     shares = inclusion_proportions(model)
     @test first.(shares) == feature_names(model) && sum(last.(shares)) ≈ 1 && shares[1][2] > shares[2][2]
     pairs = interaction_counts(model)
@@ -289,10 +306,10 @@ end
     @test occursin("x9", message(() -> permutation_test(X, Y; columns = ["x9"], SMALL...)))
     @test occursin("permutation", message(() -> permutation_test(X, Y; num_permutations = 0, SMALL...)))
 
-    selected = select_variables(X, Y; num_for_average = 2, num_permutations = 19, selection_num_trees = 10, SMALL...)
+    selected = select_variables(X, Y; num_replicates = 2, num_permutations = 19, selection_num_trees = 10, SMALL...)
     @test selected.features == ["x1", "x2", "group_a", "group_b", "group_c"] && sum(selected.inclusion) ≈ 1
     @test "x1" in selected.local_names && !("x2" in selected.global_max)
-    orders = select_variables(X, Y; num_for_average = 2, num_permutations = 19, selection_num_trees = 10, SMALL..., factor_orders = 3)
+    orders = select_variables(X, Y; num_replicates = 2, num_permutations = 19, selection_num_trees = 10, SMALL..., factor_orders = 3)
     @test orders.features == feature_names(fit(BartModel, X, Y; SMALL..., factor_orders = 3))
 end
 
@@ -414,7 +431,7 @@ end
     add("nodes", plot_tree_num_nodes(model))
     add("depths", plot_tree_depths(model))
     add("histogram", plot_sigsq_histogram(model))
-    add("histogram of sigma", plot_sigsq_histogram(model; sigma = true, coverage = 0.9))
+    add("histogram of sigma", plot_sigsq_histogram(model; sigma = true, conf_level = 0.9))
     # the record of the sampler: 40 + 60 / 2 iterations of 2 chains
     @test (num_iterations(model), num_chains(model), num_burn_in(model)) == (70, 2, 40)
     record, kept = sigsq_record(model), sigsqs(model)
@@ -429,14 +446,14 @@ end
     add("depths of a model from a file", plot_tree_depths(loaded))
 
     add("y", plot_y_vs_yhat(Y, fitted))
-    add("y with credible intervals", plot_y_vs_yhat(Y, fitted; intervals = credible_intervals(model, data; coverage = 0.9), coverage = 0.9))
+    add("y with credible intervals", plot_y_vs_yhat(Y, fitted; intervals = credible_intervals(model, data; conf_level = 0.9), conf_level = 0.9))
     add("y with prediction intervals", plot_y_vs_yhat(Y, fitted; intervals = prediction_intervals(model, data), kind = :prediction, in_sample = false))
 
-    inclusion = replicate_inclusion(data, Y; num_models = 3, options...)
+    inclusion = replicate_inclusion(data, Y; num_replicates = 3, options...)
     @test inclusion.features == ["x1", "x2"] && size(inclusion.shares) == (3, 2) && sum(inclusion.shares[2, :]) ≈ 1 && inclusion.mean[1] > inclusion.mean[2]
-    @test replicate_inclusion(data, Y; num_models = 3, count_trees = true, options...).shares != inclusion.shares
+    @test replicate_inclusion(data, Y; num_replicates = 3, count_trees = true, options...).shares != inclusion.shares
     add("importance", plot_var_importance(inclusion))
-    pairs = replicate_interactions(data, Y; num_models = 3, options...)
+    pairs = replicate_interactions(data, Y; num_replicates = 3, options...)
     @test pairs.mean[1, 2] >= 0 && isnan(pairs.mean[2, 1])
     add("interactions", plot_interactions(pairs))
 
@@ -444,14 +461,14 @@ end
     add("partial dependence", plot_partial_dependence(values, partial_dependence(model, data, "x1", values), "x1"))
 
     rmse = rmse_by_num_trees(data, Y; tree_counts = [2, 10], num_replicates = 3, options...)
-    held_out = rmse_by_num_trees(data, Y; tree_counts = [2, 10], num_replicates = 3, held_out = 0.25, options...)
+    held_out = rmse_by_num_trees(data, Y; tree_counts = [2, 10], num_replicates = 3, holdout_share = 0.25, options...)
     @test size(rmse.rmse) == (3, 2) && rmse.in_sample && !held_out.in_sample && all(rmse.rmse .> 0) && rmse.rmse != held_out.rmse
     add("rmse", plot_rmse_by_num_trees(rmse))
     add("rmse of rows held out", plot_rmse_by_num_trees(held_out))
     @test_throws ArgumentError rmse_by_num_trees(data, Y; tree_counts = Int[], options...)
 
     add("test", plot_permutation_test(permutation_test(data, Y; columns = ["x1"], num_permutations = 19, options...); num_rows = N))
-    selected = select_variables(data, Y; num_for_average = 2, num_permutations = 19, selection_num_trees = 10, options...)
+    selected = select_variables(data, Y; num_replicates = 2, num_permutations = 19, selection_num_trees = 10, options...)
     @test selected.features[selected.inclusion .> selected.local_cutoffs] == selected.local_names
     @test selected.features[selected.inclusion .> selected.global_max_cutoff] == selected.global_max
     @test selected.features[selected.inclusion .> selected.global_se_cutoffs] == selected.global_se

@@ -13,6 +13,7 @@ BartOptions options = BartOptions.builder().numChains(4).seed(1).build();
 try (BartModel model = BartModel.fit(x, Response.numeric(y), options)) {
     double[] mean = model.predict(newData);
     Intervals future = model.predictionIntervals(newData, 0.95);
+    System.out.print(model.summary());   // R's summary(): the settings, the fit, the convergence
     model.save(Path.of("model.bart"));
 }
 ```
@@ -40,7 +41,7 @@ holds its class labels.
   plots, saving models, the models built on the fits, threads. Its code is run and its outputs are real.
 - [The vignette](docs/vignette.md): the counterpart of the R package's vignette, every example of R's article with the same data, seeds and
   numbers, in Java (`python3 docs/run_vignette.py` runs it and compares its numbers with R's).
-- The API documentation is the Javadoc: `mvn verify` makes `target/bartmachine-0.1.0-javadoc.jar` (and its pages under `target/`).
+- The API documentation is the Javadoc: `mvn verify` makes `target/bartmachine-2.3.0-javadoc.jar` (and its pages under `target/`).
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
 
 ## Requirements
@@ -56,11 +57,11 @@ holds its class labels.
 <dependency>
   <groupId>io.github.kapelner</groupId>
   <artifactId>bartmachine</artifactId>
-  <version>0.1.0</version>
+  <version>2.3.0</version>
 </dependency>
 ```
 
-Version 0.1.0 is not on Maven Central yet. Until it is, build it here (below) and `mvn install`.
+Version 2.3.0 is not on Maven Central yet. Until it is, build it here (below) and `mvn install`.
 
 ## The native library
 

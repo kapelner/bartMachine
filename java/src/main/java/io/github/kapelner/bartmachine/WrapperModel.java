@@ -448,15 +448,15 @@ public final class WrapperModel implements SavedModel {
      *
      * @param covariates new rows
      * @param propensityScores their propensity scores if the model was given scores, else null
-     * @param coverage the probability of the intervals, such as 0.95
+     * @param confLevel the probability of the intervals, such as 0.95
      * @param numThreads the most threads the engine uses
      * @return the results
      */
-    public Results causalEffects(DataTable covariates, double[] propensityScores, double coverage, int numThreads) {
+    public Results causalEffects(DataTable covariates, double[] propensityScores, double confLevel, int numThreads) {
         int threads = threads(numThreads);
         return results(covariates, (model, table, out, arena) -> {
             MemorySegment scores = propensityScores == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_DOUBLE, propensityScores);
-            return (int) Native.WRAPPER_CAUSAL_EFFECTS.invokeExact(model, table, scores, coverage, threads, out);
+            return (int) Native.WRAPPER_CAUSAL_EFFECTS.invokeExact(model, table, scores, confLevel, threads, out);
         });
     }
 
@@ -467,13 +467,13 @@ public final class WrapperModel implements SavedModel {
      *
      * @param covariates new rows
      * @param horizon the end of the RMST, or NaN for the last time of the grid
-     * @param coverage the probability of the intervals, such as 0.95
+     * @param confLevel the probability of the intervals, such as 0.95
      * @param numThreads the most threads the engine uses
      * @return the results
      */
-    public Results eventCurves(DataTable covariates, double horizon, double coverage, int numThreads) {
+    public Results eventCurves(DataTable covariates, double horizon, double confLevel, int numThreads) {
         return results(covariates, (model, table, out, arena) ->
-                (int) Native.WRAPPER_EVENT_CURVES.invokeExact(model, table, horizon, coverage, threads(numThreads), out));
+                (int) Native.WRAPPER_EVENT_CURVES.invokeExact(model, table, horizon, confLevel, threads(numThreads), out));
     }
 
     /**
@@ -483,16 +483,16 @@ public final class WrapperModel implements SavedModel {
      * @param rows1 the rows of the numerator
      * @param rows0 the rows of the denominator
      * @param event the type of event, from 1
-     * @param coverage the probability of the intervals, such as 0.95
+     * @param confLevel the probability of the intervals, such as 0.95
      * @param numThreads the most threads the engine uses
      * @return the results
      */
-    public Results hazardRatio(DataTable rows1, DataTable rows0, int event, double coverage, int numThreads) {
+    public Results hazardRatio(DataTable rows1, DataTable rows0, int event, double confLevel, int numThreads) {
         return use(model -> {
             Results[] result = new Results[1];
             rows1.use((first, arena1) -> rows0.use((second, arena) -> {
                 MemorySegment out = arena.allocate(ADDRESS);
-                Native.call(() -> (int) Native.WRAPPER_HAZARD_RATIO.invokeExact(model, first, second, event, coverage, threads(numThreads), out));
+                Native.call(() -> (int) Native.WRAPPER_HAZARD_RATIO.invokeExact(model, first, second, event, confLevel, threads(numThreads), out));
                 result[0] = Results.take(out.get(ADDRESS, 0));
             }));
             return result[0];
@@ -507,16 +507,16 @@ public final class WrapperModel implements SavedModel {
      * @param covariates a row per subject
      * @param eventTimes the times of the events of every subject, as for fitting
      * @param endTime the end of the observation of every subject
-     * @param coverage the probability of the intervals, such as 0.95
+     * @param confLevel the probability of the intervals, such as 0.95
      * @param numThreads the most threads the engine uses
      * @return the results
      */
-    public Results recurrent(DataTable covariates, double[][] eventTimes, double[] endTime, double coverage, int numThreads) {
+    public Results recurrent(DataTable covariates, double[][] eventTimes, double[] endTime, double confLevel, int numThreads) {
         if (eventTimes.length != covariates.rows() || endTime.length != covariates.rows()) {
             throw new IllegalArgumentException("there must be a history and an end time per row of the covariates");
         }
         return results(covariates, (model, table, out, arena) -> (int) Native.WRAPPER_RECURRENT.invokeExact(model, table, offsets(eventTimes, arena),
-                flat(eventTimes, arena), arena.allocateFrom(JAVA_DOUBLE, endTime), coverage, threads(numThreads), out));
+                flat(eventTimes, arena), arena.allocateFrom(JAVA_DOUBLE, endTime), confLevel, threads(numThreads), out));
     }
 
     /**
@@ -525,18 +525,18 @@ public final class WrapperModel implements SavedModel {
      * draws).
      *
      * @param covariates new rows
-     * @param coverage the probability of the intervals, such as 0.95
+     * @param confLevel the probability of the intervals, such as 0.95
      * @param seed the seed of the predictive draws, or null for the model's (a fresh one if it has none)
      * @param keepDraws whether to return the draws
      * @param numThreads the most threads the engine uses
      * @return the results
      */
-    public Results hurdle(DataTable covariates, double coverage, Integer seed, boolean keepDraws, int numThreads) {
+    public Results hurdle(DataTable covariates, double confLevel, Integer seed, boolean keepDraws, int numThreads) {
         int threads = threads(numThreads);
         int keep = keepDraws ? 1 : 0;
         return results(covariates, (model, table, out, arena) -> {
             MemorySegment given = seed == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, seed);
-            return (int) Native.WRAPPER_HURDLE.invokeExact(model, table, coverage, given, keep, threads, out);
+            return (int) Native.WRAPPER_HURDLE.invokeExact(model, table, confLevel, given, keep, threads, out);
         });
     }
 

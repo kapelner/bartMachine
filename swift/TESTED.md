@@ -1,6 +1,6 @@
 # What was tested
 
-Last run: 2026-12-18, on one machine: Ubuntu 26.04 under WSL2, x86-64. **Nothing here was run on an Apple platform**: no macOS, iOS, Xcode.
+Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. **Nothing here was run on an Apple platform**: no macOS, iOS, Xcode.
 
 | | Version |
 |---|---|
@@ -9,6 +9,22 @@ Last run: 2026-12-18, on one machine: Ubuntu 26.04 under WSL2, x86-64. **Nothing
 | Tests | XCTest of that toolchain |
 
 ## Run, and passed
+
+**The API round (2026-12-19).** After the renames to R's 2.1.0 names (conf_level, num_draws_per_row, num_replicates, tree_counts, holdout_share,
+prob_rule) and with an engine built from the tree of that day (the C struct field `conf_level`): `swift test`: **47 tests, 0 failures**; `docc convert
+--warnings-as-errors` of the catalog with the module's symbol graph: no warnings (two stale links fixed); the reference tests among them; the guide's
+21 blocks ran and `--check` passed; the vignette's `--check` passed with `BARTMACHINE_THREADS=4` (46 blocks compared with R's, every number equal).
+
+**The version round (2026-12-19).** The package is now version 2.3.0, the engine's major.minor (`scripts/sync_version.py --check` agrees). With an
+engine built from the tree of that day, `swift test` passed again (**47 tests, 0 failures**); the guide's 21 blocks ran and `--check` passed; the vignette's
+`--check` passed with `BARTMACHINE_THREADS=4` (46 blocks compared with R's, every number equal, the 4 summaries R's text).
+
+**The summary round (2026-12-19).** With an engine built from the tree of that day (`bart_summary`, `bart_num_rows`; a fit keeps its in-sample fit),
+`swift test` passed: **47 tests, 0 failures**. `ReferenceTests.testTheSummaryIsRs` fits both reference models with 1 thread and compares the whole
+text of `summary()` with `bindings/reference/*/summary_fit.txt` (R's `print()` of the same fit), for classification with the labels "1" and "0" and
+also `summary_fit_prob_rule_0.7.txt` at probability 0.7; then `model.bart` loaded, against `summary_loaded.txt`; the build time (`built in [0-9.]+
+(secs|mins)`) masked on both sides. Both with the labels given and with the defaults; `numRows` checked (the rows, 0 when loaded); the one-line form
+unchanged. The guide's 21 blocks ran again and `--check` passed.
 
 - **With the machine's library** (`libbart.so` built with g++ 15.2.0, CMake and OpenMP from the working tree of 2026-12-18 after the model-file
   merge, the multiclass models and the change of the defaults, with the regenerated reference files; `swift test -Xlinker -L<its directory>`
@@ -45,7 +61,18 @@ Last run: 2026-12-18, on one machine: Ubuntu 26.04 under WSL2, x86-64. **Nothing
 
 ## The vignette
 
-**The final round for v2.3.0 (2026-12-18, the latest).** Against the final `bindings/vignette/r_outputs.txt` (97 blocks, from the finished
+**The summary round (2026-12-19, the latest).** R's summaries in the vignette (R's blocks 599, 1562, 2544 and 2609) are now printed by
+`summary(classLabels:probRule:)` instead of the vignette's own regression and classification helpers of `Report`, which were deleted. The four models
+whose summary is shown leave the number of chains at 0 (one per thread, four), as R's default, run with 4 threads (`BARTMACHINE_THREADS=4`; with
+others the summaries name other cores and chains), so that the line "built in ... on 4 cores, 50 trees, ..." is R's (with chains set, R and the engine
+add "4 chains,"); every result is bit-identical to that with four chains set. `run_vignette.py` now compares a block that prints a summary with R's
+text exactly, from its first line, besides the numbers, and masks the build time in every comparison and in `--check`. Regenerated, then `--check`
+passed: **46 blocks compared with R's, every number equal, the 4 summaries equal to R's text**. The vignette build now rebuilds the DocC archive
+(`.build/documentation/BartMachine.doccarchive`: the symbol graph of the module by `swift build -emit-symbol-graph`, then `docc convert` of the
+catalog) after writing the article, except on CI; run here (with `DOCC_HTML_DIR` set to a copy of docc's template, which docc cannot copy in this
+sandbox), it made the archive, whose vignette page has the new summaries.
+
+**The final round for v2.3.0 (2026-12-18).** Against the final `bindings/vignette/r_outputs.txt` (97 blocks, from the finished
 `.Rnw`, lines 505-3621), with the engine of the current tree. The markers of R's blocks were moved to the new line numbers; the saved-model
 example is compared now (R's 2319, the four predictions of the reloaded model, and 2396, the size of the model file and that the loaded model
 predicts the same); the prose quotes the new numbers (the classification section's 50 trees, 33.0% and 11.9%, the hurdle model's 0.741 and 0.183).

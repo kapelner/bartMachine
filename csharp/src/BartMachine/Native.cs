@@ -44,7 +44,7 @@ internal static unsafe partial class Native
     internal struct WrapperOptions
     {
         public nuint Size;
-        public double Coverage;
+        public double ConfLevel;
         public double* AddedWeights;
         public int NumAddedWeights;
         public int Binary;
@@ -147,16 +147,18 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial byte* bart_column_level(ModelHandle model, int column, int level);
     [LibraryImport(Library)] internal static partial int bart_predict(ModelHandle model, TableHandle data, int numThreads, double* result);
     [LibraryImport(Library)] internal static partial int bart_posterior(ModelHandle model, TableHandle data, int numThreads, double* result);
-    [LibraryImport(Library)] internal static partial int bart_credible_intervals(ModelHandle model, TableHandle data, double coverage, int numThreads, double* result);
-    [LibraryImport(Library)] internal static partial int bart_prediction_intervals(ModelHandle model, TableHandle data, double coverage, int drawsPerRow, int numThreads, double* result);
+    [LibraryImport(Library)] internal static partial int bart_credible_intervals(ModelHandle model, TableHandle data, double confLevel, int numThreads, double* result);
+    [LibraryImport(Library)] internal static partial int bart_prediction_intervals(ModelHandle model, TableHandle data, double confLevel, int numDrawsPerRow, int numThreads, double* result);
     [LibraryImport(Library)] internal static partial int bart_partial_dependence(ModelHandle model, TableHandle data, int feature, double* values, int numValues, int numThreads, double* result);
     [LibraryImport(Library)] internal static partial int bart_sigsqs(ModelHandle model, double* result);
     [LibraryImport(Library)] internal static partial int bart_split_counts(ModelHandle model, int* result);
     [LibraryImport(Library)] internal static partial int bart_interaction_counts(ModelHandle model, int* result);
     [LibraryImport(Library)] internal static partial int bart_convergence(ModelHandle model, double* result);
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)] internal static partial int bart_summary(ModelHandle model, string? label1, string? label0, double probRule, byte* buffer, nuint* size);
+    [LibraryImport(Library)] internal static partial int bart_num_rows(ModelHandle model);
     [LibraryImport(Library)] internal static partial int bart_cross_validate(TableHandle data, double* y, Options* options, NativeGrid* grid, int* fold, int numFolds, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* result);
     [LibraryImport(Library)] internal static partial int bart_permutation_test(TableHandle data, double* y, Options* options, int* columns, int numColumns, int numPermutations, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* fit, double* permutedFits, double* pValue);
-    [LibraryImport(Library)] internal static partial int bart_select_variables(TableHandle data, double* y, Options* options, int numForAverage, int numPermutations, int numTrees, double alpha, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* inclusion, int* chosen);
+    [LibraryImport(Library)] internal static partial int bart_select_variables(TableHandle data, double* y, Options* options, int numReplicates, int numPermutations, int numTrees, double alpha, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* inclusion, int* chosen);
 
     [LibraryImport(Library)] internal static partial int bart_tree_shapes(ModelHandle model, int* depths, int* numNodes);
     [LibraryImport(Library)] internal static partial int bart_num_iterations(ModelHandle model);
@@ -165,10 +167,10 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_sigsq_record(ModelHandle model, double* result);
     [LibraryImport(Library)] internal static partial int bart_acceptance_record(ModelHandle model, double* result);
     [LibraryImport(Library)] internal static partial int bart_feature_names_of(TableHandle data, Options* options, byte* names, nuint* size);
-    [LibraryImport(Library)] internal static partial int bart_replicate_inclusion(TableHandle data, double* y, Options* options, int numModels, int countTrees, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* result);
-    [LibraryImport(Library)] internal static partial int bart_replicate_interactions(TableHandle data, double* y, Options* options, int numModels, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* mean, double* sd);
-    [LibraryImport(Library)] internal static partial int bart_rmse_by_num_trees(TableHandle data, double* y, Options* options, int* numTrees, int numSizes, int numReplicates, int inSample, double heldOut, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* result);
-    [LibraryImport(Library)] internal static partial int bart_select_variables_with_cutoffs(TableHandle data, double* y, Options* options, int numForAverage, int numPermutations, int numTrees, double alpha, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* inclusion, int* chosen, double* localCutoffs, double* globalMaxCutoff, double* globalSeCutoffs);
+    [LibraryImport(Library)] internal static partial int bart_replicate_inclusion(TableHandle data, double* y, Options* options, int numReplicates, int countTrees, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* result);
+    [LibraryImport(Library)] internal static partial int bart_replicate_interactions(TableHandle data, double* y, Options* options, int numReplicates, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* mean, double* sd);
+    [LibraryImport(Library)] internal static partial int bart_rmse_by_num_trees(TableHandle data, double* y, Options* options, int* treeCounts, int numTreeCounts, int numReplicates, int inSample, double holdoutShare, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* result);
+    [LibraryImport(Library)] internal static partial int bart_select_variables_with_cutoffs(TableHandle data, double* y, Options* options, int numReplicates, int numPermutations, int numTrees, double alpha, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* inclusion, int* chosen, double* localCutoffs, double* globalMaxCutoff, double* globalSeCutoffs);
     [LibraryImport(Library)] internal static partial int bart_shapiro_wilk(double* x, int n, double* w, double* pValue);
     [LibraryImport(Library)] internal static partial void bart_figure_free(nint figure);
     [LibraryImport(Library)] internal static partial int bart_figure_render(FigureHandle figure, int width, int height, double scale, byte* result);
@@ -185,7 +187,7 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_plot_var_importance(byte** features, double* mean, double* sd, int numFeatures, int numReplicates, int numPlot, nint* figure);
     [LibraryImport(Library)] internal static partial int bart_plot_interactions(byte** features, double* mean, double* sd, int numFeatures, int numReplicates, int numPlot, nint* figure);
     [LibraryImport(Library)] internal static partial int bart_plot_partial_dependence(double* values, int numValues, double* averages, int numSamples, double confLevel, byte* feature, int classification, nint* figure);
-    [LibraryImport(Library)] internal static partial int bart_plot_rmse_by_num_trees(int* numTrees, int numSizes, double* rmses, int numReplicates, int inSample, nint* figure);
+    [LibraryImport(Library)] internal static partial int bart_plot_rmse_by_num_trees(int* treeCounts, int numTreeCounts, double* rmses, int numReplicates, int inSample, nint* figure);
     [LibraryImport(Library)] internal static partial int bart_plot_permutation_test(double fit, double* permutedFits, int numPermutations, double pValue, int classification, int numRows, byte* title, nint* figure);
     [LibraryImport(Library)] internal static partial int bart_plot_variable_selection(byte** features, int numFeatures, double* inclusion, int* chosen, double* localCutoffs, double globalMaxCutoff, double* globalSeCutoffs, int numPlot, nint* figure);
 
@@ -221,11 +223,11 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial byte* bart_wrapper_event_level(WrapperHandle model);
     [LibraryImport(Library)] internal static partial int bart_wrapper_summary(WrapperHandle model, nint* results);
     [LibraryImport(Library)] internal static partial int bart_wrapper_fit_results(WrapperHandle model, nint* results);
-    [LibraryImport(Library)] internal static partial int bart_wrapper_causal_effects(WrapperHandle model, TableHandle covariates, double* propensityScores, double coverage, int numThreads, nint* results);
-    [LibraryImport(Library)] internal static partial int bart_wrapper_event_curves(WrapperHandle model, TableHandle covariates, double horizon, double coverage, int numThreads, nint* results);
-    [LibraryImport(Library)] internal static partial int bart_wrapper_hazard_ratio(WrapperHandle model, TableHandle rows1, TableHandle rows0, int @event, double coverage, int numThreads, nint* results);
-    [LibraryImport(Library)] internal static partial int bart_wrapper_recurrent(WrapperHandle model, TableHandle covariates, int* offsets, double* eventTimes, double* endTime, double coverage, int numThreads, nint* results);
-    [LibraryImport(Library)] internal static partial int bart_wrapper_hurdle(WrapperHandle model, TableHandle covariates, double coverage, int* seed, int keepDraws, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_causal_effects(WrapperHandle model, TableHandle covariates, double* propensityScores, double confLevel, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_event_curves(WrapperHandle model, TableHandle covariates, double horizon, double confLevel, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_hazard_ratio(WrapperHandle model, TableHandle rows1, TableHandle rows0, int @event, double confLevel, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_recurrent(WrapperHandle model, TableHandle covariates, int* offsets, double* eventTimes, double* endTime, double confLevel, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_hurdle(WrapperHandle model, TableHandle covariates, double confLevel, int* seed, int keepDraws, int numThreads, nint* results);
 
     [LibraryImport(Library)] internal static partial void bart_multiclass_options_default(MulticlassOptions* options, nuint size);
     [LibraryImport(Library)] internal static partial int bart_fit_multiclass(TableHandle data, int* y, byte** classLabels, int numClasses, Options* options, MulticlassOptions* multiclassOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
@@ -247,7 +249,7 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_multiclass_num_features(MulticlassHandle model);
     [LibraryImport(Library)] internal static partial byte* bart_multiclass_feature_name(MulticlassHandle model, int feature);
     [LibraryImport(Library)] internal static partial int bart_multiclass_probabilities(MulticlassHandle model, TableHandle data, int numThreads, double* mean, double* draws);
-    [LibraryImport(Library)] internal static partial int bart_multiclass_credible_intervals(MulticlassHandle model, TableHandle data, double coverage, int numThreads, double* intervals);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_credible_intervals(MulticlassHandle model, TableHandle data, double confLevel, int numThreads, double* intervals);
     [LibraryImport(Library)] internal static partial int bart_multiclass_fit_results(MulticlassHandle model, nint* results);
     [LibraryImport(Library)] internal static partial int bart_multiclass_errors(int* y, double* prob, int numRows, int numClasses, nint* results);
     [LibraryImport(Library)] internal static partial int bart_multiclass_covariances(MulticlassHandle model, double* result);

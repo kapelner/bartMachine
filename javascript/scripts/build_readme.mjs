@@ -1,6 +1,6 @@
 // Makes README.md from README.src.md: runs every JavaScript block in order, in one module, and puts what it printed below it.
 //   node scripts/build_readme.mjs        (the addon must be built)
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -58,5 +58,8 @@ const readme = source
     return printed === "" ? block : `${block}\n\`\`\`\n${printed}\n\`\`\`\n`;
   })
   .replace("It is made from `README.src.md` by", "It is made from `README.src.md` (edit that file, not this one) by");
-writeFileSync(join(root, "README.md"), readme);
+// R's summary says how long the fit took: a page that differs only there is kept as it was
+const timeMasked = (text) => text.replace(/built in [0-9.]+ (secs|mins)/g, "built in TIME");
+const readmeFile = join(root, "README.md");
+if (!existsSync(readmeFile) || timeMasked(readFileSync(readmeFile, "utf8")) !== timeMasked(readme)) writeFileSync(readmeFile, readme);
 console.log(`wrote README.md with the output of ${blocks.length} blocks`);

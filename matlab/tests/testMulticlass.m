@@ -89,7 +89,7 @@ want = readLines(fullfile(r.folder, [method '_predictions.txt']));
 for threads = [1 4]
     assert(isequal(reshape(model.predict(first(r.X), 'NumThreads', threads), [], 1), byLabel(want, 'probabilities.mean')));
     assert(isequal(reshape(model.posterior(first(r.X), 'NumThreads', threads), [], 1), byLabel(want, 'probabilities.draws')));
-    assert(isequal(reshape(model.credibleIntervals(first(r.X), 'Coverage', 0.95, 'NumThreads', threads), [], 1), byLabel(want, 'credible_intervals')));
+    assert(isequal(reshape(model.credibleIntervals(first(r.X), 'ConfLevel', 0.95, 'NumThreads', threads), [], 1), byLabel(want, 'credible_intervals')));
 end
 end
 

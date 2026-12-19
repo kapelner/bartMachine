@@ -44,7 +44,7 @@ engine has new source files; one build job), against the reference files regener
     `options.txt` with 1 and with 4 threads gives the bytes of `<kind>.bart` (by `to_bytes` and by `save`); each file loaded with
     `BartMachine.load` gives every number of `<kind>_predictions.txt` with `assert_equal` on the Floats (no tolerance; `inf` read as
     `Float::INFINITY`), the names in the file's order, and the same with 4 threads; roles, numbers of trees and draws, columns, features,
-    coverage, `fit_results`, `estimates`, Marshal; `load` returns the class of each kind and a `Model` for a regression; refusals; wrapper options
+    `conf_level`, `fit_results`, `estimates`, Marshal; `load` returns the class of each kind and a `Model` for a regression; refusals; wrapper options
     that change the model; progress and stopping; version 1 and 2 of both plain references.
   - `test/test_multiclass.rb` (10 runs): each of the three multiclass methods fitted with 1 and 4 threads gives the bytes of `<method>.bart` and
     the numbers of its `fit.` lines; loaded, every number of `<method>_predictions.txt` (probabilities, draws, intervals) with 1 and 4 threads;
@@ -74,6 +74,25 @@ engine has new source files; one build job), against the reference files regener
   `guide/vignette.md` and compared **95 numbers in 56 blocks: every number equals R's**, with R's "Averaging Several Models" (line 2285), the saved
   model of "Model persistence" (lines 2319 and 2396) and "Interoperability with Other Languages" (line 3373) new. `guide/build.rb` made
   `guide/guide.md` again.
+
+## R's summary() through the engine's bart_summary (2026-12-19)
+
+- `Model#summary(labels: nil, prob_rule: 0.5)` and `to_s` (`puts model`; `inspect` stays one line): `rake test`: **68 runs, 1142 assertions,
+  0 failures, 0 errors, 0 skips**; the summary test compares the reference fit (1 thread; labels "1", "0"; `prob_rule: 0.7`) and `model.bart` loaded
+  with `bindings/reference/*/summary_*.txt`, the build time masked: equal.
+- The vignette prints R's summaries with `model.summary`: `python3 guide/check_vignette.py`: the whole text of blocks 599, 1562, 2544 and 2609 equals
+  R's, and **every number equals R's** (73 numbers and 4 summaries). The guide shows `puts model`.
+
+## Argument names of R's 2.1.0 scheme, and reduce made internal (2026-12-19)
+
+After the renames (`conf_level:`, `num_draws_per_row:`, `tree_counts`, `prob_rule:` in `predict_class`; the extension's arguments too) and with
+`reduce` moved into the private module `Data` (the test checks that `BartMachine.reduce` is gone), the engine re-vendored (the C struct field is
+now `conf_level`) and `ruby/tmp` deleted for a clean build:
+
+- `bundle exec rake test`: **68 runs, 1141 assertions, 0 failures, 0 errors, 1 skip** (`test_matrix`: the gem `matrix` is not installed in this
+  Ruby), the reference tests included.
+- `python3 guide/check_vignette.py` (`BARTMACHINE_THREADS=4`): **every number equals R's**. `ruby -Ilib guide/build.rb`: the guide ran from start
+  to end.
 
 ## Not run
 

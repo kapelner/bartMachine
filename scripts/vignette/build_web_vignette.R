@@ -7,7 +7,8 @@
 # It also puts the PDF in bartMachine/pkgdown/assets, so that the site has both; the Rmd and that PDF are git-ignored,
 # left out of the package build, and must not be edited. And it writes the package's two prebuilt vignettes,
 # bartMachine/vignettes/bartMachine.pdf and bartMachine-html.html, and scripts/vignette/prebuilt.sha256: commit these
-# three after changing the vignette, its figures or this script (the vignette-freshness workflow checks it). Needs
+# three after changing the vignette, its figures or this script (the vignette-freshness workflow checks it). Locally it
+# also rebuilds the vignette article of the pkgdown site in bartMachine/docs (see the end of this file). Needs
 # pandoc and LaTeX, which supplies the numbers of the sections, equations, figures and tables so that the web page
 # matches the PDF, and jsonlite.
 
@@ -121,3 +122,29 @@ manifest <- system2(file.path(root, ".github", "scripts", "vignette-manifest.sh"
 if (!is.null(attr(manifest, "status"))) stop("vignette-manifest.sh failed")
 writeLines(manifest, file.path(root, "scripts", "vignette", "prebuilt.sha256"))
 message("wrote ", file.path(root, "scripts", "vignette", "prebuilt.sha256"))
+
+# The local pkgdown site (bartMachine/docs, git-ignored): rebuild its vignette article, copy the PDF and make the pages of the
+# other languages' vignettes (scripts/vignette/build_language_pages.py), so that
+# docs/articles/bartMachine.html never lags behind the vignette. Skipped on CI (CI=true), where the pkgdown workflow
+# builds the whole site right after this script; set BARTMACHINE_SKIP_PKGDOWN=1 to skip it locally. Uses the installed
+# bartMachine (R_LIBS) and compiles nothing.
+if (Sys.getenv("CI") != "true" && Sys.getenv("BARTMACHINE_SKIP_PKGDOWN") != "1") {
+  if (!requireNamespace("pkgdown", quietly = TRUE)) {
+    message("pkgdown is not installed: bartMachine/docs/articles/bartMachine.html was NOT rebuilt")
+  } else {
+    pkg <- file.path(root, "bartMachine")
+    docs <- file.path(pkg, "docs")
+    if (!dir.exists(docs)) pkgdown::init_site(pkg)
+    pkgdown::build_article("bartMachine", pkg = pkg, new_process = FALSE, quiet = TRUE)
+    # the "Source" link of the article: point it to the file that is in the repository (as the pkgdown workflow does)
+    page <- file.path(docs, "articles", "bartMachine.html")
+    html <- sub("HEAD/(bartMachine/)?vignettes/bartMachine\\.Rmd", "HEAD/bartMachine/vignettes/bartMachine.Rnw", readLines(page))
+    writeLines(sub("<code>vignettes/bartMachine.Rmd", "<code>vignettes/bartMachine.Rnw", html, fixed = TRUE), page)
+    file.copy(file.path(assets, "bartMachine.pdf"), file.path(docs, "bartMachine.pdf"), overwrite = TRUE)
+    message("wrote ", page, " and ", file.path(docs, "bartMachine.pdf"))
+    # and the vignettes of the other languages, which the site's "Other languages" menu links
+    if (system2("python3", c(shQuote(file.path(root, "scripts", "vignette", "build_language_pages.py")), shQuote(docs))) != 0){
+      stop("scripts/vignette/build_language_pages.py failed")
+    }
+  }
+}

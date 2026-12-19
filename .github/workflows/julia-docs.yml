@@ -6,8 +6,8 @@
 # the repository with write access, its private half as the secret DOCUMENTER_KEY (julia-tagbot.yml uses the same key).
 #
 # GitHub Pages of this repository is built by a workflow (pkgdown.yaml uploads bartMachine/docs with actions/deploy-pages), not served from the
-# gh-pages branch. Until pkgdown.yaml copies the folder julia/ of gh-pages into what it uploads, the manual is deployed to gh-pages but not
-# served: see changes/v2.3.0-lang-publish.md. After a deployment this workflow starts pkgdown.yaml, so that the site then picks it up.
+# gh-pages branch. pkgdown.yaml's step "Add the Julia manual" copies the folder julia/ of gh-pages into what it uploads, so the manual is
+# served at <site>/julia/. After a deployment this workflow starts pkgdown.yaml (gh workflow run), so that the site picks the new manual up.
 #
 # Until bartmachine_jll is registered (julia/yggdrasil), the library comes from the stand-in julia/dev/bartmachine_jll, built here by
 # julia/dev/build.jl (bindings/vendor.py, which needs the R packages RcppEigen, BH and dqrng, and CMake).

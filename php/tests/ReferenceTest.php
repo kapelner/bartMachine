@@ -75,6 +75,35 @@ final class ReferenceTest extends TestCase
         return [['regression'], ['classification']];
     }
 
+    private static function masked(string $text): string
+    {
+        return (string) preg_replace('/built in [0-9.]+ (secs|mins)/', 'built in TIME', $text);
+    }
+
+    private static function checkSummary(Reference $r, string $file, string $actual): void
+    {
+        self::assertSame(self::masked((string) file_get_contents("{$r->directory}/$file")), self::masked($actual), $file);
+    }
+
+    #[DataProvider('names')]
+    public function testTheSummaryIsRs(string $name): void
+    {
+        $r = new Reference($name);
+        $labels = ['0', '1'];
+        $model = $r->fit(1);
+        self::assertSame($r->data->rows, $model->numRows());
+        self::checkSummary($r, 'summary_fit.txt', $model->summary($labels));
+        self::checkSummary($r, 'summary_fit.txt', $model->summary());
+        if ($model->isClassification) {
+            self::checkSummary($r, 'summary_fit_prob_rule_0.7.txt', $model->summary($labels, 0.7));
+        }
+        self::assertStringStartsWith('BartModel[', (string) $model);
+        $model = Model::load("{$r->directory}/model.bart");
+        self::assertSame(0, $model->numRows());
+        self::checkSummary($r, 'summary_loaded.txt', $model->summary($labels));
+        self::checkSummary($r, 'summary_loaded.txt', $model->summary());
+    }
+
     #[DataProvider('names')]
     public function testTheFileOfTheReferenceGivesTheSame(string $name): void
     {

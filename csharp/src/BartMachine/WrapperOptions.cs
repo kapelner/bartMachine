@@ -43,7 +43,7 @@ public sealed unsafe record WrapperOptions
     }
 
     /// <summary>The probability of the intervals computed when the model is built (R's conf_level); predictions take their own.</summary>
-    public double ConfLevel { get => o.Coverage; init => o.Coverage = value; }
+    public double ConfLevel { get => o.ConfLevel; init => o.ConfLevel = value; }
 
     /// <summary>
     /// Prior weights of the columns that the model adds to the covariates, with <see cref="BartOptions.CovPriorVec"/> for those of the data: causal "treatment"

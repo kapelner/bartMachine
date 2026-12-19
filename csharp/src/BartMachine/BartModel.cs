@@ -206,20 +206,20 @@ public sealed unsafe class BartModel : ISavedModel
     public double[] Predict(BartData data, int numThreads = 0, CancellationToken cancellationToken = default) =>
         Results(data, 1, cancellationToken, (table, to) => Native.bart_predict(model, table, Bart.Threads(numThreads), to));
 
-    /// <summary>The class of every row: the positive one if its probability is above the threshold.</summary>
+    /// <summary>The class of every row: the positive one if its probability is above <paramref name="probRule"/>.</summary>
     /// <param name="data">New data.</param>
-    /// <param name="threshold">Between 0 and 1.</param>
+    /// <param name="probRule">Between 0 and 1 (R's <c>prob_rule_class</c>).</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>The name of a class per row.</returns>
-    public string[] Classify(BartData data, double threshold = 0.5, int numThreads = 0, CancellationToken cancellationToken = default)
+    public string[] Classify(BartData data, double probRule = 0.5, int numThreads = 0, CancellationToken cancellationToken = default)
     {
         if (!IsClassification)
         {
             throw new InvalidOperationException("a regression model has no classes");
         }
         ClassLabels labels = Labels ?? throw new InvalidOperationException("the file of a model does not hold the names of its classes: give them to Load()");
-        return Array.ConvertAll(Predict(data, numThreads, cancellationToken), p => p > threshold ? labels.Positive : labels.Negative);
+        return Array.ConvertAll(Predict(data, numThreads, cancellationToken), p => p > probRule ? labels.Positive : labels.Negative);
     }
 
     /// <summary>Every posterior draw at every row.</summary>
@@ -235,25 +235,25 @@ public sealed unsafe class BartModel : ISavedModel
 
     /// <summary>Central intervals for the expected response (or the probability), which say how well the model knows it.</summary>
     /// <param name="data">New data.</param>
-    /// <param name="coverage">The probability of each interval.</param>
+    /// <param name="confLevel">The probability of each interval.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>An interval per row.</returns>
-    public Intervals CredibleIntervals(BartData data, double coverage = 0.95, int numThreads = 0, CancellationToken cancellationToken = default) =>
-        Ends(Results(data, 2, cancellationToken, (table, to) => Native.bart_credible_intervals(model, table, coverage, Bart.Threads(numThreads), to)));
+    public Intervals CredibleIntervals(BartData data, double confLevel = 0.95, int numThreads = 0, CancellationToken cancellationToken = default) =>
+        Ends(Results(data, 2, cancellationToken, (table, to) => Native.bart_credible_intervals(model, table, confLevel, Bart.Threads(numThreads), to)));
 
     /// <summary>Central intervals for a new response, with its noise. Regression only.</summary>
     /// <param name="data">New data.</param>
-    /// <param name="coverage">The probability of each interval.</param>
-    /// <param name="drawsPerRow">0 for the exact quantiles of the posterior predictive distribution, else the number of simulated responses per row whose
+    /// <param name="confLevel">The probability of each interval.</param>
+    /// <param name="numDrawsPerRow">0 for the exact quantiles of the posterior predictive distribution, else the number of simulated responses per row whose
     /// quantiles are taken.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>An interval per row.</returns>
-    public Intervals PredictionIntervals(BartData data, double coverage = 0.95, int drawsPerRow = 0, int numThreads = 0,
+    public Intervals PredictionIntervals(BartData data, double confLevel = 0.95, int numDrawsPerRow = 0, int numThreads = 0,
         CancellationToken cancellationToken = default) =>
         Ends(Results(data, 2, cancellationToken,
-            (table, to) => Native.bart_prediction_intervals(model, table, coverage, drawsPerRow, Bart.Threads(numThreads), to)));
+            (table, to) => Native.bart_prediction_intervals(model, table, confLevel, numDrawsPerRow, Bart.Threads(numThreads), to)));
 
     private static Intervals Ends(double[] ends) => new(ends[..(ends.Length / 2)], ends[(ends.Length / 2)..]);
 
@@ -351,6 +351,30 @@ public sealed unsafe class BartModel : ISavedModel
     }
 
     internal Native.ModelHandle Handle => model;
+
+    /// <summary>
+    /// The text R's <c>summary()</c> and <c>print()</c> show for the model, line for line: the settings, the size of the training data, how long the build
+    /// took, sigma^2 or the convergence of the chains and, for a model of <c>Fit</c>, how well it fits its training data (for classification the confusion
+    /// matrix). A model that was loaded does not keep its training data, so its text says so, as in R. <see cref="ToString"/> stays one line.
+    /// </summary>
+    /// <param name="labels">The names of the classes; null: those of <see cref="Labels"/>, else "1" and "0". Ignored for regression.</param>
+    /// <param name="probRule">The probability above which the confusion matrix predicts the positive class (R's <c>prob_rule_class</c>).</param>
+    /// <returns>The text, ending in a newline.</returns>
+    public string Summary(ClassLabels? labels = null, double probRule = 0.5)
+    {
+        ClassLabels? names = IsClassification ? labels ?? Labels : null;
+        nuint size = 0;
+        Native.Check(Native.bart_summary(model, names?.Positive, names?.Negative, probRule, null, &size));
+        byte[] text = new byte[size];
+        fixed (byte* to = &MemoryMarshal.GetArrayDataReference(text))
+        {
+            Native.Check(Native.bart_summary(model, names?.Positive, names?.Negative, probRule, to, &size));
+        }
+        return System.Text.Encoding.UTF8.GetString(text, 0, text.Length - 1);
+    }
+
+    /// <summary>The number of rows of the training data of a model of <c>Fit</c>; 0 for a model that was loaded.</summary>
+    public int NumRows => Native.bart_num_rows(model);
 
     /// <summary>The depth of the deepest leaf of every tree.</summary>
     /// <returns>A depth per draw (first index) and tree (second index).</returns>

@@ -15,7 +15,16 @@ permissions:
   id-token: write
 
 jobs:
+  vignettes:
+    # every language's vignette run again from scratch, so its page on the site is never older than the code
+    uses: ./.github/workflows/language-vignettes.yml
+    permissions:
+      contents: read
+
   pkgdown:
+    needs: vignettes
+    # the R site still builds when a language's vignette job fails; that language just gets no page
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -65,6 +74,28 @@ jobs:
       - name: Write llms.txt
         run: Rscript scripts/dev/build_llms_txt.R bartMachine bartMachine/docs
 
+      # One page per language (docs/<lang>/index.html and theory.html) from each language's vignette, linked from the
+      # "Other languages" menu of _pkgdown.yml. Uses the pandoc of setup-pandoc above; Pillow shrinks large figures.
+      - name: Download the vignettes just run (language-vignettes.yml)
+        # no artifact at all (every language failed) must not stop R's site
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: vignette-*
+          path: fresh
+          merge-multiple: true
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      # One page per language from the vignettes just run, never the committed ones: a language whose job failed gets no page,
+      # with a warning on the run's page (build_language_pages.py --sources)
+      - name: Add the other languages' vignettes
+        run: |
+          python3 -m pip install pillow
+          python3 scripts/vignette/build_language_pages.py --sources fresh bartMachine/docs
+
       # Pages is built by this workflow, so the gh-pages branch is not served: the Julia manual that julia-docs.yml's
       # deploydocs pushes into gh-pages/julia/ goes online only by being copied into the site here.
       - name: Add the Julia manual (folder julia/ of the gh-pages branch, written by julia-docs.yml)
@@ -79,7 +110,8 @@ jobs:
           path: bartMachine/docs
 
   deploy:
-    if: github.event_name != 'pull_request'
+    # !cancelled() and the result of pkgdown: without them a failed language vignette job, two jobs up, would skip the deploy
+    if: ${{ !cancelled() && needs.pkgdown.result == 'success' && github.event_name != 'pull_request' }}
     needs: pkgdown
     runs-on: ubuntu-latest
     concurrency:

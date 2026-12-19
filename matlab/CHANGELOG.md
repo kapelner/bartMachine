@@ -1,7 +1,15 @@
 # Changelog
 
-## Unreleased
+## 2.3.0 (unreleased)
 
+The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
+engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
+
+- Option names follow R's 2.1.0 scheme: `'ConfLevel'` (was `'Coverage'`) in the intervals, plots and wrapper models (and the property
+  `WrapperModel.ConfLevel`, was `Coverage`), `'NumDrawsPerRow'` (was `'DrawsPerRow'`), `treeCounts` in `rmseByNumTrees` (the argument, and
+  the result's field `TreeCounts`, was `NumTrees`), and `'ProbRule'` in `predictClass` (was `'Threshold'`).
+- `summary(model, 'Labels', ..., 'ProbRule', ...)` and `disp(model)` (and typing its name): R's `summary()` / `print()` of a model, line for
+  line, from the engine. The vignette shows it for R's summaries.
 - `bartmachine.fitArray(X, y, numModels, ...)`: R's `bartMachineArr(bartMachine(X, y, ...), R = numModels)`, the fit and the engine's
   replicates, bit for bit; with `averagePrediction` R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
 - `bartmachine.averagePrediction(models, X)`: the average of the predictions of several models, by the engine (R's `predict()` of a
@@ -23,8 +31,6 @@
 - `bartmachine.load` and `fromBytes` return the class of a file's kind.
 - `toBytes(model, version)` and `save(model, path, 'Version', v)`: 2, the default, writes compact trees; 1 the layout of bartMachine 2.2.
 - `'SampleK'` takes -1 (the engine's new default: for classification only), 0 or 1; `'Sparse'` is on by default (engine 2.3.0).
-
-## 0.1.0 (not yet released)
 
 The first version, on the engine of bartMachine 2.2.0, for MATLAB and GNU Octave.
 

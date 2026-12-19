@@ -1,4 +1,4 @@
-# Releases the Java package (java/) to Maven Central, on a tag java-vX.Y.Z only (foreign_language_release.md, "Releasing the Java package").
+# Releases the Java package (java/) to Maven Central, on a tag java-vX.Y.Z only (foreign_language_releases/java.md).
 #
 # The jar carries the five native libraries of native-libraries.yml; the profile `release` of java/pom.xml refuses to build without all five.
 # `mvn -Prelease deploy` builds, tests (on Linux x86-64, with the library just built), signs and uploads the bundle; autoPublish is false in

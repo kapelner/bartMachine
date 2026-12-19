@@ -292,7 +292,8 @@ class Model : public Napi::ObjectWrap<Model> {
                         InstanceMethod("predict", &Model::predict), InstanceMethod("posterior", &Model::posterior),
                         InstanceMethod("credible_intervals", &Model::credible_intervals), InstanceMethod("prediction_intervals", &Model::prediction_intervals),
                         InstanceMethod("partial_dependence", &Model::partial_dependence), InstanceMethod("tree_shapes", &Model::tree_shapes),
-                        InstanceMethod("record", &Model::record)});
+                        InstanceMethod("record", &Model::record), InstanceMethod("summary", &Model::summary),
+                        InstanceMethod("num_rows", &Model::num_rows)});
   }
   static Napi::Value make(Napi::Env env, bart::BartModel model) {
     const Napi::Object o = env.GetInstanceData<Classes>()->model.New({});
@@ -360,6 +361,15 @@ class Model : public Napi::ObjectWrap<Model> {
     m.interaction_counts(out.data());
     return array_of(info.Env(), out);
   }
+  // (labels, probRule): R's summary() text for this engine's version; labels: [] or the names of the levels coded 1 and 0
+  Napi::Value summary(const Napi::CallbackInfo& info) {
+    try {
+      return Napi::String::New(info.Env(), model().summary(BART_VERSION, texts_of(info[0]), info[1].As<Napi::Number>().DoubleValue()));
+    } catch (const std::invalid_argument& e) {
+      throw error_of(info.Env(), e.what(), "INVALID");
+    }
+  }
+  Napi::Value num_rows(const Napi::CallbackInfo& info) { return Napi::Number::New(info.Env(), model().num_rows()); }
   Napi::Value convergence(const Napi::CallbackInfo& info) {
     const bart::Convergence c = model().convergence();
     return array_of(info.Env(), std::vector<double>{c.rhat, c.ess_bulk, c.ess_tail});
@@ -419,17 +429,17 @@ class Model : public Napi::ObjectWrap<Model> {
     return fill(info, model().num_samples(),
                 [threads = integer(info[2])](const bart::BartModel& m, const bart::Table& t, double* to) { m.posterior(t, threads, to); });
   }
-  // (table, rows, threads, coverage)
+  // (table, rows, threads, conf_level)
   Napi::Value credible_intervals(const Napi::CallbackInfo& info) {
-    return fill(info, 2, [threads = integer(info[2]), coverage = number(info[3])](const bart::BartModel& m, const bart::Table& t, double* to) {
-      m.credible_intervals(t, coverage, threads, to);
+    return fill(info, 2, [threads = integer(info[2]), conf_level = number(info[3])](const bart::BartModel& m, const bart::Table& t, double* to) {
+      m.credible_intervals(t, conf_level, threads, to);
     });
   }
-  // (table, rows, threads, coverage, draws per row)
+  // (table, rows, threads, conf_level, number of draws per row)
   Napi::Value prediction_intervals(const Napi::CallbackInfo& info) {
     return fill(info, 2,
-                [threads = integer(info[2]), coverage = number(info[3]), draws = integer(info[4])](const bart::BartModel& m, const bart::Table& t, double* to) {
-                  m.prediction_intervals(t, coverage, draws, threads, to);
+                [threads = integer(info[2]), conf_level = number(info[3]), draws = integer(info[4])](const bart::BartModel& m, const bart::Table& t, double* to) {
+                  m.prediction_intervals(t, conf_level, draws, threads, to);
                 });
   }
   // (table, rows, threads, feature, values)
@@ -481,7 +491,7 @@ O wrapper_options_of(const Napi::Value& v, const Napi::Value& w) {
     }
   };
   take("added_weights", o.added_weights);
-  take("coverage", o.coverage);
+  take("conf_level", o.conf_level);
   if constexpr (std::is_same_v<O, bart::CausalFitOptions>) {
     take("binary", o.binary);
     int propensity = static_cast<int>(o.propensity);
@@ -507,7 +517,7 @@ Napi::Value default_wrapper_options(const Napi::CallbackInfo& info) {
   const bart::EventFitOptions e;
   const bart::HurdleFitOptions h;
   const auto out = Napi::Object::New(info.Env());
-  out.Set("coverage", c.coverage);
+  out.Set("conf_level", c.conf_level);
   out.Set("added_weights", info.Env().Null());
   out.Set("binary", c.binary);
   out.Set("propensity", static_cast<int>(c.propensity));
@@ -612,7 +622,7 @@ class Wrapper : public Napi::ObjectWrap<Wrapper> {
         info.Env(), info.Env().Null(), [=, m = model()](const bart::ShareDone&) { *out = f(m); }, [=](Napi::Env env) { return results_of(env, *out); });
   }
 
-  // (table, rows, threads, scores or null, coverage)
+  // (table, rows, threads, scores or null, conf_level)
   Napi::Value causal_effects(const Napi::CallbackInfo& info) {
     const auto data = std::make_shared<Data>(info[0], integer(info[1]));
     const int threads = integer(info[2]);
@@ -620,53 +630,53 @@ class Wrapper : public Napi::ObjectWrap<Wrapper> {
     if (!info[3].IsNull() && !info[3].IsUndefined()) {
       *scores = numbers_of<double>(info[3]);
     }
-    const double coverage = number(info[4]);
+    const double conf_level = number(info[4]);
     return job(info, [=](const bart::WrapperModel& m) {
       if (*scores && (*scores)->size() != static_cast<std::size_t>(data->table.num_rows)) {
         throw std::invalid_argument("there must be one propensity score per row");
       }
-      return m.causal_effects(data->table, *scores ? (*scores)->data() : nullptr, coverage, threads);
+      return m.causal_effects(data->table, *scores ? (*scores)->data() : nullptr, conf_level, threads);
     });
   }
-  // (table, rows, threads, horizon, coverage)
+  // (table, rows, threads, horizon, conf_level)
   Napi::Value event_curves(const Napi::CallbackInfo& info) {
     const auto data = std::make_shared<Data>(info[0], integer(info[1]));
     const int threads = integer(info[2]);
-    const double horizon = number(info[3]), coverage = number(info[4]);
-    return job(info, [=](const bart::WrapperModel& m) { return m.event_curves(data->table, horizon, coverage, threads); });
+    const double horizon = number(info[3]), conf_level = number(info[4]);
+    return job(info, [=](const bart::WrapperModel& m) { return m.event_curves(data->table, horizon, conf_level, threads); });
   }
-  // (table 1, rows 1, table 0, rows 0, threads, event, coverage)
+  // (table 1, rows 1, table 0, rows 0, threads, event, conf_level)
   Napi::Value hazard_ratio(const Napi::CallbackInfo& info) {
     const auto one = std::make_shared<Data>(info[0], integer(info[1]));
     const auto zero = std::make_shared<Data>(info[2], integer(info[3]));
     const int threads = integer(info[4]), event = integer(info[5]);
-    const double coverage = number(info[6]);
-    return job(info, [=](const bart::WrapperModel& m) { return m.hazard_ratio(one->table, zero->table, event, coverage, threads); });
+    const double conf_level = number(info[6]);
+    return job(info, [=](const bart::WrapperModel& m) { return m.hazard_ratio(one->table, zero->table, event, conf_level, threads); });
   }
-  // (table, rows, threads, offsets, times, end times, coverage)
+  // (table, rows, threads, offsets, times, end times, conf_level)
   Napi::Value recurrent(const Napi::CallbackInfo& info) {
     const int rows = integer(info[1]);
     const auto data = std::make_shared<Data>(info[0], rows);
     const int threads = integer(info[2]);
     try {
       const auto h = std::make_shared<Histories>(info[3], info[4], info[5], rows);
-      const double coverage = number(info[6]);
-      return job(info, [=](const bart::WrapperModel& m) { return m.recurrent(data->table, h->view, coverage, threads); });
+      const double conf_level = number(info[6]);
+      return job(info, [=](const bart::WrapperModel& m) { return m.recurrent(data->table, h->view, conf_level, threads); });
     } catch (const std::invalid_argument& e) {
       throw error_of(info.Env(), e.what(), "INVALID");
     }
   }
-  // (table, rows, threads, coverage, seed or null, keep draws)
+  // (table, rows, threads, conf_level, seed or null, keep draws)
   Napi::Value hurdle(const Napi::CallbackInfo& info) {
     const auto data = std::make_shared<Data>(info[0], integer(info[1]));
     const int threads = integer(info[2]);
-    const double coverage = number(info[3]);
+    const double conf_level = number(info[3]);
     std::optional<std::int32_t> seed;
     if (!info[4].IsNull() && !info[4].IsUndefined()) {
       seed = integer(info[4]);
     }
     const bool keep = info[5].ToBoolean();
-    return job(info, [=](const bart::WrapperModel& m) { return m.hurdle(data->table, coverage, seed ? &*seed : nullptr, keep, threads); });
+    return job(info, [=](const bart::WrapperModel& m) { return m.hurdle(data->table, conf_level, seed ? &*seed : nullptr, keep, threads); });
   }
 };
 
@@ -773,18 +783,18 @@ class MulticlassModel : public Napi::ObjectWrap<MulticlassModel> {
           return out;
         });
   }
-  // (table, rows, threads, coverage): n x 2 x K
+  // (table, rows, threads, conf_level): n x 2 x K
   Napi::Value credible_intervals(const Napi::CallbackInfo& info) {
     const int rows = integer(info[1]);
     const auto data = std::make_shared<Data>(info[0], rows);
     const int threads = integer(info[2]);
-    const double coverage = number(info[3]);
+    const double conf_level = number(info[3]);
     const auto out = std::make_shared<std::vector<double>>();
     return Job::start(
         info.Env(), info.Env().Null(),
         [=, m = model()](const bart::ShareDone&) {
           out->resize(static_cast<std::size_t>(rows) * 2 * m.num_classes());
-          m.credible_intervals(data->table, coverage, threads, out->data());
+          m.credible_intervals(data->table, conf_level, threads, out->data());
         },
         [=](Napi::Env env) { return array_of(env, *out); });
   }
@@ -957,16 +967,16 @@ Napi::Value replicate_interactions(const Napi::CallbackInfo& info) {
   });
 }
 
-// (..., numbers of trees, replicates, in sample, share held out)
+// (..., tree counts, replicates, in sample, holdout share)
 Napi::Value rmse_by_num_trees(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
     const auto p = std::make_shared<Problem>(info);
     const auto out = std::make_shared<std::vector<double>>();
     return Job::start(
         info.Env(), info[5],
-        [=, sizes = numbers_of<std::int32_t>(info[6]), replicates = integer(info[7]), in_sample = info[8].ToBoolean().Value(),
-         held_out = number(info[9])](const bart::ShareDone& report) {
-          *out = bart::rmse_by_num_trees(p->data.table, p->y.data(), p->options, sizes, replicates, in_sample, held_out, p->num_threads, report);
+        [=, tree_counts = numbers_of<std::int32_t>(info[6]), replicates = integer(info[7]), in_sample = info[8].ToBoolean().Value(),
+         holdout_share = number(info[9])](const bart::ShareDone& report) {
+          *out = bart::rmse_by_num_trees(p->data.table, p->y.data(), p->options, tree_counts, replicates, in_sample, holdout_share, p->num_threads, report);
         },
         [=](Napi::Env env) { return array_of(env, *out); });
   });
@@ -1009,7 +1019,7 @@ Napi::Value figure(const Napi::CallbackInfo& info) {
     } else if (kind == "partial_dependence") {
       f = plot::partial_dependence(numbers("values"), numbers("averages"), whole("num_samples"), real("conf_level"), text("feature"), flag("classification"));
     } else if (kind == "rmse_by_num_trees") {
-      f = plot::rmse_by_num_trees(integers("num_trees"), numbers("rmses"), whole("num_replicates"), flag("in_sample"));
+      f = plot::rmse_by_num_trees(integers("tree_counts"), numbers("rmses"), whole("num_replicates"), flag("in_sample"));
     } else if (kind == "permutation_test") {
       bart::PermutationTest test;
       test.fit = real("fit");

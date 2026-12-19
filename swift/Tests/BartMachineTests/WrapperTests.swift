@@ -92,14 +92,14 @@ final class WrapperTests: XCTestCase {
     func predict(_ model: WrapperModel, threads: Int) throws -> [(String, Results)] {
         let first = try r.table(0..<10)
         switch model.kind {
-        case .causal: return [("effects", try model.causalEffects(first, coverage: 0.95, threads: threads))]
+        case .causal: return [("effects", try model.causalEffects(first, confLevel: 0.95, threads: threads))]
         case .survival, .competingRisks:
-            return [("curves", try model.eventCurves(first, coverage: 0.95, threads: threads)),
-                    ("hazard_ratio", try model.hazardRatio(first, try r.table(10..<20), event: 1, coverage: 0.95, threads: threads))]
+            return [("curves", try model.eventCurves(first, confLevel: 0.95, threads: threads)),
+                    ("hazard_ratio", try model.hazardRatio(first, try r.table(10..<20), event: 1, confLevel: 0.95, threads: threads))]
         case .recurrent:
             return [("recurrent", try model.recurrent(first, eventTimes: Array(histories.prefix(10)), endTime: r.numbers("end_time", 0..<10),
-                                                      coverage: 0.95, threads: threads))]
-        default: return [("hurdle", try model.hurdle(first, coverage: 0.95, threads: threads))]
+                                                      confLevel: 0.95, threads: threads))]
+        default: return [("hurdle", try model.hurdle(first, confLevel: 0.95, threads: threads))]
         }
     }
 
@@ -239,10 +239,10 @@ final class WrapperTests: XCTestCase {
         w = WrapperOptions(); w.logTransform = false
         let model = try fit("hurdle", r.options, w, one)
         XCTAssertNotEqual(try fit("hurdle", r.options, WrapperOptions(), one).serialized(), try model.serialized())
-        let draws = try model.hurdle(try r.table(0..<10), coverage: 0.9, seed: 3, keepDraws: true, threads: 1)
+        let draws = try model.hurdle(try r.table(0..<10), confLevel: 0.9, seed: 3, keepDraws: true, threads: 1)
         XCTAssertEqual(draws["predictive_draws"]?.dims, [10, 100])
         XCTAssertEqual(try draws.vector("predictive_draws"),
-                       try model.hurdle(try r.table(0..<10), coverage: 0.9, seed: 3, keepDraws: true, threads: 4).vector("predictive_draws"))
+                       try model.hurdle(try r.table(0..<10), confLevel: 0.9, seed: 3, keepDraws: true, threads: 4).vector("predictive_draws"))
         w = WrapperOptions(); w.numTimePoints = 5
         XCTAssertEqual(try fit("survival", r.options, w, one).summary().vector("times").count, 5)
     }
@@ -313,7 +313,7 @@ final class MulticlassTests: XCTestCase {
                 XCTAssertEqual(try model.probabilities(first, threads: threads).values, expected["probabilities.mean"])
                 let draws = try model.probabilityDraws(first, threads: threads)
                 XCTAssertEqual(model.classLabels.flatMap { draws[$0]!.values }, expected["probabilities.draws"])
-                let intervals = try model.credibleIntervals(first, coverage: 0.95, threads: threads)
+                let intervals = try model.credibleIntervals(first, confLevel: 0.95, threads: threads)
                 XCTAssertEqual(model.classLabels.flatMap { intervals[$0]!.lower + intervals[$0]!.upper }, expected["credible_intervals"])
             }
             XCTAssertTrue(try model.fitResults().isEmpty)

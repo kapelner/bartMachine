@@ -35,7 +35,7 @@ New and changed tests:
 
 Not run this time: `cargo test` without features, the vignette's long test, `cargo publish --dry-run`.
 
-## Earlier: version 0.1.0
+## Earlier: the first draft (then numbered 0.1.0), with the engine of 2.2.0
 
 On 2026-12-18, on one machine: Ubuntu 26.04 (WSL 2) on x86-64, rustc and Cargo 1.93.1, g++ 15.2.0 with OpenMP, the engine of bartMachine 2.2.0
 (`python3 bindings/vendor.py rust/bartmachine-sys/engine`). Dependencies as Cargo resolved them: cc 1.x, and for the features ndarray 0.17 and
@@ -68,6 +68,26 @@ The tests:
   `compile_fail` test: a model cannot be used after it is dropped.
 
 Using a model after it is closed: not possible in Rust; the `compile_fail` test stands for it.
+
+## Argument names of R's 2.1.0 scheme, 2026-12-19
+
+`cargo test --all-features --no-fail-fast`: 39 tests passed (layout 2: `bartmachine-sys` now also declares the shared layer's new
+`bart_convergence_*`, `bart_leaves`, `bart_model_matrix`, `bart_multiclass_summary`, `bart_node_table`, `bart_ols_residuals`, `bart_permutation_*`,
+`bart_projection_weights`, `bart_same_leaf`, `bart_wrapper_summary_text`), 1 ignored, 28 documentation tests. The vignette with 4 threads: passed, 0 mismatches.
+
+## Version 2.3.0, 2026-12-19
+
+The version is the engine's major.minor (bartMachine/DESCRIPTION, written by `scripts/sync_version.py`). `cargo test --all-features --no-fail-fast`: 39 tests passed, 1 ignored (the long vignette), 28 documentation tests passed. `cargo test --release --test vignette -- --ignored` with 4 threads: passed (140 s), 0 mismatches with R.
+
+## R's summary through `bart_summary`, 2026-12-19
+
+`cargo test --all-features --no-fail-fast`: 39 tests passed (reference 8, with `regression_summary` and `classification_summary`), 1 ignored
+(the long vignette test), and 28 documentation tests (with `Model::summary`'s). The summary tests fit the reference models (1 thread) and compare
+`summary()` (classification also `summary_with(Some(["0", "1"]), 0.7)`) and the summary of `model.bart` loaded with R's `summary_*.txt`, whole,
+build time masked: equal. `cargo test --release --test vignette -- --ignored` with 4 threads: passed (121 s); 44 blocks with R's numbers (48 of R),
+0 mismatches. The vignette prints R's summaries with the package's call (R's blocks 599, 1562, 2544 and 2609; the hand-built summary text and the hand-built
+confusion matrix of those blocks are gone); those four models leave the chains unset and run on four threads, which is the same model as four chains
+and makes the summary say "on 4 cores, 50 trees" as R's. The vignette's check masks `built in [0-9.]+ (secs|mins)` on both sides.
 
 ## The vignette against R's final outputs of v2.3.0, 2026-12-18
 

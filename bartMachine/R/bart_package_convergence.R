@@ -185,8 +185,8 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 
 	num_chains = bart_machine_get_num_chains(bart_machine)
 	#the diagnostics of some quantities, given as iterations x chains matrices, whose chains are the chain_ids of the model
-	diagnose = function(draws, chain_ids){
-		d = bart_convergence_cpp(lapply(draws, function(x) x + 0), geweke_frac1, geweke_frac2)
+	diagnose = function(draws, chain_ids, probit = FALSE){
+		d = bart_convergence_cpp(lapply(draws, function(x) x + 0), geweke_frac1, geweke_frac2, probit)
 		z = matrix(NA_real_, length(draws), num_chains)
 		z[, chain_ids] = t(d[-(1 : 3), , drop = FALSE])
 		list(stats = t(d[1 : 3, , drop = FALSE]), geweke_z = z)
@@ -235,10 +235,9 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 	if (length(rows) > 0 && !rows_done){
 		need_training_data(bart_machine, "The check of f(x) at training rows (use num_rows = 0 to leave it out)")
 		f_draws = bart_machine_get_posterior(bart_machine, bart_machine$X[rows, , drop = FALSE], verbose = FALSE)$y_hat_posterior_samples
-		if (bart_machine$pred_type == "classification"){
-			f_draws = qnorm(pmin(pmax(f_draws, 1e-15), 1 - 1e-15))
-		}
-		of_f = diagnose(lapply(seq_along(rows), function(k) kept_draws_to_chains(f_draws[k, ], f_layout)), f_layout$chains)
+		#for classification on the probit scale, taken by the engine (bart_diagnostics.h: probit_scale), as in every language
+		of_f = diagnose(lapply(seq_along(rows), function(k) kept_draws_to_chains(f_draws[k, ], f_layout)), f_layout$chains,
+			probit = bart_machine$pred_type == "classification")
 		found = list(stats = rbind(found$stats, of_f$stats), geweke_z = rbind(found$geweke_z, of_f$geweke_z))
 		labels = c(labels, paste0("f(x_", rows, ")"))
 		row_ids = c(row_ids, rows)

@@ -157,19 +157,28 @@ export class BartMachine {
   /** How many trees split on one feature below a split on the other: features x features, upper triangle */
   interactionCounts(): Matrix<Int32Array>;
   convergence(): Convergence;
+  /**
+   * R's `summary()` (and `print()`) of the model, line for line: the settings, the size of the training data, the time it took, sigma^2 before and
+   * after, the split R-hat, and the in-sample errors with the tests of the residuals or, for classification, the confusion matrix. A loaded model
+   * has no in-sample information, as in R. `labels`: for classification, the names of the class whose probability is predicted and of the other
+   * (R's levels coded 1 and 0; by default `classes[1]`, `classes[0]`, or "1" and "0"); `probRule`: R's `prob_rule_class` (0.5).
+   */
+  summary(options?: { labels?: ArrayLike<Label> | null; probRule?: number }): string;
+  /** The number of rows of the training data; 0 for a loaded model */
+  readonly numRows: number;
   /** The posterior mean at each row: of the response or, for classification, of the probability of `classes[1]` */
   predict(x: Data, options?: CallOptions): Promise<Float64Array>;
-  /** The label of each row: `classes[1]` where its probability is above the threshold (0.5) */
-  predictClass(x: Data, options?: CallOptions & { threshold?: number }): Promise<Label[]>;
+  /** The label of each row: `classes[1]` where its probability is above `probRule` (R's prob_rule_class; 0.5) */
+  predictClass(x: Data, options?: CallOptions & { probRule?: number }): Promise<Label[]>;
   /** Every posterior draw of f, or of the probability: rows x draws */
   posterior(x: Data, options?: CallOptions): Promise<Matrix>;
-  /** The ends of central intervals (coverage 0.95) for f, or for the probability: rows x 2 */
-  credibleIntervals(x: Data, options?: CallOptions & { coverage?: number }): Promise<Matrix>;
+  /** The ends of central intervals (confLevel 0.95) for f, or for the probability: rows x 2 */
+  credibleIntervals(x: Data, options?: CallOptions & { confLevel?: number }): Promise<Matrix>;
   /**
    * The ends of central intervals for a new response at each row: rows x 2 (regression). They are the exact quantiles of the posterior predictive distribution
-   * or, with `drawsPerRow`, those of so many simulated responses.
+   * or, with `numDrawsPerRow`, those of so many simulated responses.
    */
-  predictionIntervals(x: Data, options?: CallOptions & { coverage?: number; drawsPerRow?: number }): Promise<Matrix>;
+  predictionIntervals(x: Data, options?: CallOptions & { confLevel?: number; numDrawsPerRow?: number }): Promise<Matrix>;
   /**
    * The average prediction over the rows of x if a feature (a name or number of `features`) had each of the values in all of them: values x draws. For
    * classification on the probit scale.
@@ -221,7 +230,6 @@ export function classificationErrors(
   prob: ArrayLike<number>,
   options?: { probRule?: number },
 ): { counts: [[number, number], [number, number]]; misclassification_error: number; brier_score: number; log_loss: number };
-export function reduce(x: Matrix | ArrayLike<number | null>, options?: { ofRows?: boolean; mean?: boolean; skipNan?: boolean }): Float64Array;
 /** The options of a model with their defaults, as the engine has them. null: not set. */
 export function defaultOptions(): Required<ModelOptions>;
 /**
@@ -299,7 +307,7 @@ export class MulticlassModel {
   /** Every draw of the probabilities: rows x numSamples x classes */
   posterior(x: Data, options?: CallOptions): Promise<Array3>;
   /** The ends of central intervals for each class probability: rows x 2 x classes */
-  credibleIntervals(x: Data, options?: CallOptions & { coverage?: number }): Promise<Array3>;
+  credibleIntervals(x: Data, options?: CallOptions & { confLevel?: number }): Promise<Array3>;
   /** The errors of probabilities (rows x classes) for the classes y: counts (actual by predicted), misclassified, brier, log_loss */
   errors(y: ArrayLike<Label>, probabilities: Matrix | ArrayLike<number>): Results;
   /** The model as a file of the engine's format (version 3), which R and every language's package read */
@@ -325,7 +333,7 @@ export interface WrapperFitOptions extends ModelOptions, CallOptions {
   /** Called as for {@link fit}; returning false stops the fit. */
   onProgress?: (share: number) => boolean | void;
   /** Of the intervals at fitting time (R's conf_level); 0.95 by default. */
-  coverage?: number;
+  confLevel?: number;
   /** With `covPriorVec`, the weights of the columns the model adds: causal treatment (and propensity_score); survival time; recurrent time, num_previous, time_since. */
   addedWeights?: ArrayLike<number>;
 }
@@ -364,7 +372,7 @@ export interface HurdleFitOptions extends WrapperFitOptions {
 /** Of the predictions of these models */
 export interface WrapperCallOptions extends CallOptions {
   /** Of the intervals; by default that of the model. */
-  coverage?: number;
+  confLevel?: number;
 }
 
 /** What the models built on the existing fits have in common. */
@@ -388,7 +396,7 @@ export class WrapperModel {
   /** The trees of each forest, by role */
   readonly numTrees: Record<string, number>;
   /** Of the intervals at fitting time (R's conf_level): the default of the predictions */
-  readonly coverage: number;
+  readonly confLevel: number;
   /** What the file holds besides the forests: what R's print() and $estimates show (estimates, the grid of times, counts, settings) */
   summary(): Results;
   /**
@@ -546,17 +554,17 @@ export const plots: {
     model: BartMachine,
     x: Data,
     y: ArrayLike<number>,
-    options?: CallOptions & { intervals?: "none" | "credible" | "prediction"; coverage?: number; inSample?: boolean },
+    options?: CallOptions & { intervals?: "none" | "credible" | "prediction"; confLevel?: number; inSample?: boolean },
   ): Promise<Figure>;
   /** The posterior draws of sigma^2, or of sigma, with their mean and a credible interval (R: get_sigsqs(plot_hist = TRUE)) */
-  sigsqsHistogram(model: BartMachine, options?: { coverage?: number; sigma?: boolean }): Figure;
+  sigsqsHistogram(model: BartMachine, options?: { confLevel?: number; sigma?: boolean }): Figure;
   /** The partial dependence of the prediction on a feature at the values, with a credible interval (R: pd_plot) */
   partialDependence(
     model: BartMachine,
     x: Data,
     feature: string | number,
     values: ArrayLike<number>,
-    options?: CallOptions & { coverage?: number },
+    options?: CallOptions & { confLevel?: number },
   ): Promise<Figure>;
 };
 
@@ -593,7 +601,8 @@ export interface Interactions {
 export function interactions(x: Data, y: ArrayLike<Label>, options?: FitOptions & { numReplicates?: number }): Promise<Interactions>;
 
 export interface RmseByNumTrees {
-  numTrees: number[];
+  /** The numbers of trees */
+  treeCounts: number[];
   /** replicates x numbers of trees */
   rmses: Matrix;
   inSample: boolean;
@@ -601,13 +610,13 @@ export interface RmseByNumTrees {
   figure(): Figure;
 }
 /**
- * The error of regressions with each of several numbers of trees, on a share (holdoutShare: 0.3) of the rows that is held out at random or, with
+ * The error of regressions with each of several numbers of trees (treeCounts), on a share (holdoutShare: 0.3) of the rows that is held out at random or, with
  * inSample, on the training data. numReplicates: 4.
  */
 export function rmseByNumTrees(
   x: Data,
   y: ArrayLike<number>,
-  numTrees?: number[],
+  treeCounts?: number[],
   options?: Omit<FitOptions, "numTrees"> & { numReplicates?: number; inSample?: boolean; holdoutShare?: number },
 ): Promise<RmseByNumTrees>;
 
@@ -691,7 +700,6 @@ declare const api: {
   fitHurdle: typeof fitHurdle;
   MulticlassModel: typeof MulticlassModel;
   fitMulticlass: typeof fitMulticlass;
-  reduce: typeof reduce;
   regressionErrors: typeof regressionErrors;
   averagePrediction: typeof averagePrediction;
   fitArray: typeof fitArray;

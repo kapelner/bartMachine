@@ -1,0 +1,556 @@
+# Reruns the vignette of every language's package from scratch (all but R's, which pkgdown builds, and Julia's, which julia-docs.yml builds),
+# so that the pages of the website made from them can never be stale. Called by pkgdown.yaml before it builds the site; it downloads the
+# artifacts vignette-<language> and renders the pages from them with scripts/vignette/build_language_pages.py --sources <dir>.
+#
+#   engine      the headers that bindings/vendor.py needs (Eigen, Boost.Random, xoshiro.h), from the R packages RcppEigen, BH and dqrng, as in
+#               languages.yml; every other job copies the engine of this commit into its package with them (BART_INCLUDE_DIRS), without R
+#   <language>  builds the package against that engine, runs its vignette (every code block, from the first to the last), which writes the
+#               generated vignette and its figures and checks every number against R's (bindings/vignette/r_outputs.txt), then uploads one
+#               artifact, vignette-<language>, with the page sources of that language in build_language_pages.py's table LANGUAGES and the
+#               figures they show, at their paths in the repository (the root of the artifact is the root of the repository). If the run or its
+#               check of the numbers fails, the job fails before the upload: the site then has no page for that language rather than a stale one.
+#
+# The jobs are independent: one language that fails does not stop the others. CI=true (set by GitHub) keeps the tools from rebuilding their local
+# documentation sites. MATLAB needs no licence on a public repository (matlab-actions/setup-matlab).
+name: language-vignettes
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # R's vignette runs on 4 cores, and the vignettes that print R's summaries use as many threads (results never depend on the number)
+  BARTMACHINE_THREADS: '4'
+  OMP_NUM_THREADS: '4'
+  # Copies the page sources given after OUT into OUT, at their paths in the repository, with every figure they show: the relative targets of
+  # Markdown images and of <img src> (outside fenced code blocks), resolved as build_language_pages.py resolves them (beside the source, else in
+  # its Resources/, as in a DocC catalog). A missing source or figure is an error.   python3 -c "$COLLECT" OUT SOURCE...
+  COLLECT: |
+    import re, shutil, sys
+    from pathlib import Path
+    from urllib.parse import unquote, urlsplit
+    root = Path.cwd().resolve()
+    out = Path(sys.argv[1])
+    files = []
+    for source in sys.argv[2:]:
+        path = root / source
+        if not path.is_file():
+            sys.exit(f"{source} was not written")
+        files.append(path)
+        if path.suffix == ".ipynb":  # the notebook holds its figures
+            continue
+        text = path.read_text(encoding="utf-8")
+        if path.suffix == ".md":
+            text = re.sub(r"^(```|~~~).*?^\1[^\n]*$", "", text, flags=re.S | re.M)
+            urls = re.findall(r"!\[[^\]]*\]\(\s*<?([^)\s>]+)", text)
+        else:
+            urls = []
+        urls += re.findall(r"<img\s[^>]*?src=\"([^\"]*)\"", text, flags=re.I)
+        for url in urls:
+            parts = urlsplit(url)
+            if parts.scheme or parts.netloc or url.startswith(("#", "/", "data:", "mailto:")):
+                continue
+            relative = unquote(parts.path)
+            figure = (path.parent / relative).resolve()
+            if not figure.is_file() and (path.parent / "Resources" / relative).is_file():
+                figure = (path.parent / "Resources" / relative).resolve()
+            if not figure.is_file():
+                sys.exit(f"{source}: the figure {url} was not written")
+            files.append(figure)
+    for f in dict.fromkeys(files):
+        target = out / f.resolve().relative_to(root)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(f, target)
+        print(target.relative_to(out))
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install RcppEigen, BH and dqrng
+        run: Rscript -e 'install.packages(c("RcppEigen", "BH", "dqrng"))'
+      - name: Copy the engine with R's headers
+        run: python3 bindings/vendor.py "$RUNNER_TEMP/engine"
+      - name: Split the headers the engine uses into the three directories of BART_INCLUDE_DIRS
+        run: |
+          h=$RUNNER_TEMP/headers
+          mkdir -p "$h/eigen" "$h/boost" "$h/dqrng"
+          cp -r "$RUNNER_TEMP/engine/include/Eigen" "$h/eigen/"
+          cp -r "$RUNNER_TEMP/engine/include/boost" "$h/boost/"
+          cp "$RUNNER_TEMP/engine/include/xoshiro.h" "$RUNNER_TEMP/engine/include/mystdint.h" "$h/dqrng/"
+      # not named vignette-*: pkgdown.yaml downloads the artifacts of the vignettes by that pattern
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engine-headers-for-vignettes
+          path: ${{ runner.temp }}/headers
+          retention-days: 1
+
+  python:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60   # the notebook runs in about 10 minutes
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers-for-vignettes
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: echo "BART_INCLUDE_DIRS=$RUNNER_TEMP/headers/eigen;$RUNNER_TEMP/headers/boost;$RUNNER_TEMP/headers/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py python/engine
+      - name: Build and install, with what the vignette uses and Jupyter to run it
+        run: python -m pip install ./python pandas matplotlib scipy nbconvert ipykernel
+      - name: Make the notebook, run it in place, compare its numbers with R's
+        run: python python/docs/check_vignette.py
+      - name: Collect the page source
+        run: python3 -c "$COLLECT" "$RUNNER_TEMP/vignette-artifact" python/docs/vignette.ipynb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vignette-python
+          path: ${{ runner.temp }}/vignette-artifact
+          if-no-files-found: error
+
+  javascript:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers-for-vignettes
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: echo "BART_INCLUDE_DIRS=$RUNNER_TEMP/headers/eigen;$RUNNER_TEMP/headers/boost;$RUNNER_TEMP/headers/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py javascript/engine
+      - name: Build the Node addon (npm install compiles it with node-gyp)
+        working-directory: javascript
+        run: npm install --no-audit --no-fund
+      - name: Run the vignette (scripts/build_vignette.mjs), compare its numbers with R's
+        working-directory: javascript
+        run: python3 scripts/check_vignette.py
+      - name: Collect the page sources and figures
+        run: python3 -c "$COLLECT" "$RUNNER_TEMP/vignette-artifact" javascript/docs/vignette.md javascript/docs/vignette_theory.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vignette-javascript
+          path: ${{ runner.temp }}/vignette-artifact
+          if-no-files-found: error
+
+  matlab:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers-for-vignettes
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: echo "BART_INCLUDE_DIRS=$RUNNER_TEMP/headers/eigen;$RUNNER_TEMP/headers/boost;$RUNNER_TEMP/headers/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py matlab/engine
+      - name: Put the theory into doc/Vignette.m (doc/make_vignette.py)
+        run: python matlab/doc/make_vignette.py
+      - uses: matlab-actions/setup-matlab@v3
+        with:
+          release: latest
+      - name: Build the MEX file
+        uses: matlab-actions/run-command@v3
+        with:
+          command: cd('matlab'); make
+      # publish runs the whole script once: it writes html/Vignette.html with its figures, and the numbers that check_vignette.py compares
+      - name: Run and publish the vignette (html/Vignette.html)
+        uses: matlab-actions/run-command@v3
+        env:
+          BARTMACHINE_VIGNETTE_NUMBERS: ${{ runner.temp }}/matlab_vignette_numbers.json
+        with:
+          command: >-
+            cd(fullfile('matlab', 'doc')); set(0, 'DefaultFigureVisible', 'off'); addpath(fileparts(pwd));
+            publish('Vignette.m', 'outputDir', fullfile(fileparts(pwd), 'html'), 'format', 'html');
+      - name: Compare its numbers with R's
+        run: python matlab/doc/check_vignette.py --numbers "$RUNNER_TEMP/matlab_vignette_numbers.json"
+      - name: Collect the page and its figures
+        run: python3 -c "$COLLECT" "$RUNNER_TEMP/vignette-artifact" matlab/html/Vignette.html
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vignette-matlab
+          path: ${{ runner.temp }}/vignette-artifact
+          if-no-files-found: error
+
+  java:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # Maven's own Guava calls sun.misc.Unsafe, which JDK 24 and later warn about
+      MAVEN_OPTS: --sun-misc-unsafe-memory-access=allow
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'   # the pom needs JDK 22 or later (the foreign function API)
+          cache: maven
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers-for-vignettes
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: echo "BART_INCLUDE_DIRS=$RUNNER_TEMP/headers/eigen;$RUNNER_TEMP/headers/boost;$RUNNER_TEMP/headers/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py java/engine
+      - name: Build the native library
+        run: bash java/build_native.sh
+      - name: Compile (target/classes, with the native library)
+        working-directory: java
+        run: mvn -B -ntp -DskipTests compile
+      - name: Run the vignette (docs/run_vignette.py), compare its numbers with R's
+        run: python java/docs/run_vignette.py
+      - name: Collect the page source and figures
+        run: python3 -c "$COLLECT" "$RUNNER_TEMP/vignette-artifact" java/docs/vignette.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vignette-java
+          path: ${{ runner.temp }}/vignette-artifact
+          if-no-files-found: error
+
+  ruby:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MAKEFLAGS: -j4   # the extension compiles for about 10 minutes on one thread
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers-for-vignettes
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: echo "BART_INCLUDE_DIRS=$RUNNER_TEMP/headers/eigen;$RUNNER_TEMP/headers/boost;$RUNNER_TEMP/headers/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py ruby/ext/bartmachine/engine
+      - name: Install the dependencies (rice, minitest, rake-compiler)
+        working-directory: ruby
+        run: bundle install
+      - name: Compile the extension
+        working-directory: ruby
+        run: bundle exec rake compile
+      - name: Run the vignette (guide/build_vignette.rb), compare its numbers with R's
+        working-directory: ruby
+        run: python3 guide/check_vignette.py
+      - name: Collect the page sources and figures
+        run: python3 -c "$COLLECT" "$RUNNER_TEMP/vignette-artifact" ruby/guide/vignette.md ruby/guide/vignette_theory.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vignette-ruby
+          path: ${{ runner.temp }}/vignette-artifact
+          if-no-files-found: error
+
+  csharp:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DOTNET_NOLOGO: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers-for-vignettes
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: echo "BART_INCLUDE_DIRS=$RUNNER_TEMP/headers/eigen;$RUNNER_TEMP/headers/boost;$RUNNER_TEMP/headers/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py csharp/engine
+      - name: Build the native library (runtimes/)
+        run: bash csharp/build_native.sh
+      - name: Run the vignette (docs/run_vignette.py, through docs/VignetteRunner), compare its numbers with R's
+        run: python csharp/docs/run_vignette.py
+      - name: Collect the page source and figures
+        run: python3 -c "$COLLECT" "$RUNNER_TEMP/vignette-artifact" csharp/docs/vignette.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vignette-csharp
+          path: ${{ runner.temp }}/vignette-artifact
+          if-no-files-found: error
+
+  rust:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers-for-vignettes
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: echo "BART_INCLUDE_DIRS=$RUNNER_TEMP/headers/eigen;$RUNNER_TEMP/headers/boost;$RUNNER_TEMP/headers/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py rust/bartmachine-sys/engine
+      - name: The theory into the vignette, the vignette's blocks into its test (docs/vignette_tool.py)
+        working-directory: rust
+        run: |
+          python3 docs/vignette_tool.py theory
+          python3 docs/vignette_tool.py test
+      # The test fails when the outputs shown in the vignette are not those its code prints (as after a change of the engine) or a number differs
+      # from R's. A first run writes the outputs; if it failed, they go into the vignette and a second run must pass, which then fails only for R's
+      # numbers or an error.
+      - name: Run the vignette (the test bartmachine/tests/vignette.rs), put its outputs into the page, compare its numbers with R's
+        working-directory: rust
+        run: |
+          if ! VIGNETTE_OUTPUTS="$RUNNER_TEMP/vignette_outputs.txt" cargo test --release --test vignette -- --ignored; then
+            python3 docs/vignette_tool.py outputs "$RUNNER_TEMP/vignette_outputs.txt"
+            cargo test --release --test vignette -- --ignored
+          fi
+      - name: Copy the figures beside the vignette, compressed (docs/vignette_tool.py figures)
+        working-directory: rust
+        run: python3 docs/vignette_tool.py figures target/tmp/vignette
+      - name: Collect the page source and figures
+        run: python3 -c "$COLLECT" "$RUNNER_TEMP/vignette-artifact" rust/docs/vignette.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vignette-rust
+          path: ${{ runner.temp }}/vignette-artifact
+          if-no-files-found: error
+
+  go:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers-for-vignettes
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: echo "BART_INCLUDE_DIRS=$RUNNER_TEMP/headers/eigen;$RUNNER_TEMP/headers/boost;$RUNNER_TEMP/headers/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit where cgo compiles it (go/vendor_engine.py runs bindings/vendor.py)
+        run: python go/vendor_engine.py
+      - name: The theory into the vignette, the vignette's blocks into its test (docs/vignette_tool.py)
+        working-directory: go
+        run: |
+          python3 docs/vignette_tool.py theory
+          python3 docs/vignette_tool.py test
+      # as for Rust: a first run writes the outputs; if it failed, they go into the vignette and a second run must pass
+      - name: Run the vignette (the test vignette_test.go, which draws the figures into docs/vignette), compare its numbers with R's
+        working-directory: go
+        run: |
+          if ! VIGNETTE_OUTPUTS="$RUNNER_TEMP/vignette_outputs.txt" go test -tags vignette -run '^TestVignette$' -count=1 -timeout 0 .; then
+            python3 docs/vignette_tool.py outputs "$RUNNER_TEMP/vignette_outputs.txt"
+            go test -tags vignette -run '^TestVignette$' -count=1 -timeout 0 .
+          fi
+      - name: Collect the page source and figures
+        run: python3 -c "$COLLECT" "$RUNNER_TEMP/vignette-artifact" go/docs/vignette.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vignette-go
+          path: ${{ runner.temp }}/vignette-artifact
+          if-no-files-found: error
+
+  php:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: ffi, gd
+          tools: composer
+          coverage: none
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers-for-vignettes
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: echo "BART_INCLUDE_DIRS=$RUNNER_TEMP/headers/eigen;$RUNNER_TEMP/headers/boost;$RUNNER_TEMP/headers/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py php/engine
+      - name: Install the dependencies
+        working-directory: php
+        run: composer install --no-interaction --no-progress
+      - name: Build the native library into lib/
+        working-directory: php
+        run: bash bin/bartmachine-build
+      - name: Run the vignette (docs/run_vignette.py), compare its numbers with R's
+        run: python php/docs/run_vignette.py
+      - name: Collect the page source and figures
+        run: python3 -c "$COLLECT" "$RUNNER_TEMP/vignette-artifact" php/docs/vignette.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vignette-php
+          path: ${{ runner.temp }}/vignette-artifact
+          if-no-files-found: error
+
+  # Stata cannot run on CI (it needs a licence): stata/tests/vignette_run.py plays the part of Stata for bartmachine_vignette.do, through the
+  # package's Python layer (bartmachine_stata.py) and the Python package built from this commit, writes the help file bartmachine_vignette.sthlp
+  # (the vignette, in SMCL) and bartmachine_vignette_theory.md (the page of the site, which links the help file), and compares with R's numbers.
+  stata:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers-for-vignettes
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: echo "BART_INCLUDE_DIRS=$RUNNER_TEMP/headers/eigen;$RUNNER_TEMP/headers/boost;$RUNNER_TEMP/headers/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the Python package
+        run: python bindings/vendor.py python/engine
+      - name: Build and install the Python package that Stata uses, and SciPy (swilk, ttest)
+        run: python -m pip install ./python scipy
+      - name: Run the do-file, write the help file and the theory, compare their numbers with R's
+        run: python stata/tests/vignette_run.py
+      - name: Collect the page source (and the help file it links)
+        run: python3 -c "$COLLECT" "$RUNNER_TEMP/vignette-artifact" stata/bartmachine_vignette_theory.md stata/bartmachine_vignette.sthlp
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vignette-stata
+          path: ${{ runner.temp }}/vignette-artifact
+          if-no-files-found: error
+
+  erlang:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: '28'
+          rebar3-version: '3.25'
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers-for-vignettes
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: echo "BART_INCLUDE_DIRS=$RUNNER_TEMP/headers/eigen;$RUNNER_TEMP/headers/boost;$RUNNER_TEMP/headers/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit into the package
+        run: python bindings/vendor.py erlang/c_src/engine
+      - name: Compile (the hook builds the NIF)
+        working-directory: erlang
+        run: rebar3 compile
+      - name: The theory into the vignette (guides/vignette_tool.py)
+        run: python3 erlang/guides/vignette_tool.py theory
+      # as for Rust: a first run writes the outputs; if it failed, they go into the vignette and a second run must pass
+      - name: Run the vignette (test/bartmachine_vignette_tests.erl, which draws the figures into guides/vignette), compare its numbers with R's
+        working-directory: erlang
+        env:
+          BARTMACHINE_VIGNETTE: '1'
+        run: |
+          if ! VIGNETTE_OUTPUTS="$RUNNER_TEMP/vignette_outputs.txt" rebar3 eunit --module=bartmachine_vignette_tests; then
+            python3 guides/vignette_tool.py outputs "$RUNNER_TEMP/vignette_outputs.txt"
+            rebar3 eunit --module=bartmachine_vignette_tests
+          fi
+      - name: Collect the page source and figures
+        run: python3 -c "$COLLECT" "$RUNNER_TEMP/vignette-artifact" erlang/guides/vignette.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vignette-erlang
+          path: ${{ runner.temp }}/vignette-artifact
+          if-no-files-found: error
+
+  swift:
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 90   # SwiftPM compiles the engine itself, and runs it on one thread (no OpenMP)
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: The Swift toolchain of the runner
+        run: |
+          if ! command -v swift; then echo "::error title=Swift::this runner has no Swift toolchain"; exit 1; fi
+          swift --version
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers-for-vignettes
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: echo "BART_INCLUDE_DIRS=$RUNNER_TEMP/headers/eigen;$RUNNER_TEMP/headers/boost;$RUNNER_TEMP/headers/dqrng" >> "$GITHUB_ENV"
+      - name: Copy the engine of this commit where SwiftPM compiles it
+        run: python bindings/vendor.py swift/Sources/CBartEngine
+      - name: Run the vignette (Scripts/run_vignette.py, which saves the figures into the catalog's Resources), compare its numbers with R's
+        working-directory: swift
+        run: python3 Scripts/run_vignette.py
+      - name: Collect the page sources and figures
+        run: python3 -c "$COLLECT" "$RUNNER_TEMP/vignette-artifact" swift/Sources/BartMachine/BartMachine.docc/Vignette.md bindings/vignette/theory.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vignette-swift
+          path: ${{ runner.temp }}/vignette-artifact
+          if-no-files-found: error

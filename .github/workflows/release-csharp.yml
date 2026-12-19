@@ -1,4 +1,4 @@
-# Releases the C# package (csharp/) to nuget.org, on a tag csharp-vX.Y.Z only (foreign_language_release.md, "Releasing the C# package").
+# Releases the C# package (csharp/) to nuget.org, on a tag csharp-vX.Y.Z only (foreign_language_releases/csharp.md).
 #
 # The package carries the five native libraries of native-libraries.yml under runtimes/<rid>/native/; `dotnet pack -p:AllPlatforms=true`
 # refuses to pack without all five. The push uses nuget.org's trusted publishing: no API key is stored, the workflow trades its GitHub identity

@@ -1,5 +1,5 @@
-*! version 0.1.0-beta  18dec2026  bartMachine for Stata: the errors of predictions, as R computes them
-*! NOT YET RUN IN STATA (the maintainer has no licence): this file was written with care but never executed.
+*! version 2.3.0-beta  18dec2026  bartMachine for Stata: the errors of predictions, as R computes them
+*! BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 16 to 18, on Windows or on macOS. Reports are welcome.
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bartmachine_errors, rclass
     version 16

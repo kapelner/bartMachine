@@ -10,7 +10,7 @@ import (
 	"slices"
 	"time"
 
-	bartmachine "github.com/kapelner/bartMachine/go"
+	bartmachine "github.com/kapelner/bartMachine/go/v2"
 )
 
 // The data of the examples: 200 rows without a random number generator. They are multiples of irrational numbers, of which only the part after the
@@ -205,7 +205,7 @@ func ExampleOptions_missingValues() {
 }
 
 // Which variables matter: how often the trees split on each, which pairs they use together, and a permutation test of a column.
-func ExampleTestColumns() {
+func ExamplePermuteColumns() {
 	ctx := context.Background()
 	d := exampleData()
 	x, y := d.table(), bartmachine.Values(d.y)
@@ -226,7 +226,7 @@ func ExampleTestColumns() {
 	opts := exampleOptions()
 	opts.NumTrees, opts.NumSamples = 20, 200
 	for _, column := range []string{"x3", "x4"} {
-		test, err := bartmachine.TestColumns(ctx, x, y, opts, []string{column}, 19)
+		test, err := bartmachine.PermuteColumns(ctx, x, y, opts, []string{column}, 19)
 		if err != nil {
 			fmt.Println(err)
 			return
@@ -248,12 +248,12 @@ func ExampleTestColumns() {
 
 // Variable selection compares how often the trees use each feature with how often they do when the response is permuted. With as few as 39
 // permutations and the sparse prior (on by default since bartMachine 2.3.0) no rule chooses a feature here: use more permutations and a larger
-// NumForAverage for a real selection.
+// NumReplicates for a real selection.
 func ExampleSelectVariables() {
 	d := exampleData()
 	opts := exampleOptions()
 	opts.NumSamples = 200
-	selection := bartmachine.Selection{NumForAverage: 5, NumPermutations: 39, NumTrees: 20, Alpha: 0.05}
+	selection := bartmachine.Selection{NumReplicates: 5, NumPermutations: 39, NumTrees: 20, Alpha: 0.05}
 	chosen, err := bartmachine.SelectVariables(context.Background(), d.table(), bartmachine.Values(d.y), opts, selection)
 	if err != nil {
 		fmt.Println(err)

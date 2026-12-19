@@ -1,6 +1,19 @@
 # Changes
 
-## Unreleased
+## 2.3.0 (unreleased)
+
+The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: a 2.3.x package
+holds the engine of 2.3 and gives the same results for a seed; the patch number is the package's own.
+
+It has models for regression and classification with every option of the engine, predictions, posterior draws, credible and prediction
+intervals, partial dependence, what is in a model (sigma^2, split and interaction counts, tree shapes, the record of the sampler, convergence),
+saving and loading in the engine's format, cross-validation, permutation tests, variable selection, replicate models, the plots of the R package as
+images, contexts and progress functions.
+
+Also: the vignette `docs/vignette.md`, the counterpart of R's, whose code is the test `vignette_test.go` (build tag `vignette`); the
+engine is compiled a file per source (`vendor_engine.py`), as two of its sources now have functions of the same name.
+
+Added since the first draft:
 
 - The vignette has R's section 6, "Models built on the fits" (causal effects, survival on `lung`, competing risks, recurrent events, hurdle, and
   prior weights, constraints and missing values), follows R's vignette of the 2.3.0 defaults, and is checked against its outputs.
@@ -23,13 +36,8 @@
   engine's `bart_average_prediction`); the vignette's "averaging several models" uses it.
 - `Replicates` and `FitArray`: R's `bartMachineArr`, bit for bit (the engine's `bart_replicates`); the vignette's "averaging several models" now gives
   R's models.
-
-## 0.1.0
-
-The first version: models for regression and classification with every option of the engine, predictions, posterior draws, credible and prediction
-intervals, partial dependence, what is in a model (sigma^2, split and interaction counts, tree shapes, the record of the sampler, convergence),
-saving and loading in the engine's format, cross-validation, permutation tests, variable selection, replicate models, the plots of the R package as
-images, contexts and progress functions. Made for the engine of bartMachine 2.2.0.
-
-Also: the vignette `docs/vignette.md`, the counterpart of R's, whose code is the test `vignette_test.go` (build tag `vignette`); the
-engine is compiled a file per source (`vendor_engine.py`), as two of its sources now have functions of the same name.
+- `Model.Summary` and `Model.SummaryWith`: R's `summary()` / `print()` of a model, line for line (the engine's `bart_summary`), with the classes
+  of the model in the confusion matrix by default; `Model.NumRows`; `Model.String`, a line. The vignette prints the summaries with them.
+- Argument names follow R's 2.1.0 scheme: `confLevel` (was `coverage`; `WrapperOptions.ConfLevel`), `numDrawsPerRow`, `probRule`
+  (`PredictClasses`), `Selection.NumReplicates` and `ReplicateInteractions.NumReplicates`, `RMSEByNumTrees.TreeCounts` with `treeCounts` and
+  `holdoutShare`; `TestColumns` is now `PermuteColumns`.

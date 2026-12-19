@@ -150,6 +150,9 @@ const CALL_OPTIONS = ["classification", "positiveClass", "numThreads", "signal",
 
 const CORE = Symbol("core");
 
+// The key of what the package uses internally (not part of the API)
+export const INTERNAL = Symbol.for("bartmachine.internal");
+
 export function createApi(core, io) {
   const defaults = core.default_options();
 
@@ -240,27 +243,27 @@ export function createApi(core, io) {
       regression(model, "the plot of y against its fit");
       const intervals = options.intervals ?? "none";
       if (!(intervals in INTERVALS)) throw invalid('intervals must be "credible" or "prediction"');
-      const coverage = options.coverage ?? 0.95;
+      const confLevel = options.confLevel ?? 0.95;
       const empty = new Float64Array(0);
       let lower = empty, upper = empty;
       if (intervals !== "none") {
-        const ends = await (intervals === "credible" ? model.credibleIntervals(x, options) : model.predictionIntervals(x, { ...options, drawsPerRow: 0 }));
+        const ends = await (intervals === "credible" ? model.credibleIntervals(x, options) : model.predictionIntervals(x, { ...options, numDrawsPerRow: 0 }));
         lower = ends.column(0);
         upper = ends.column(1);
       }
       const yHat = await model.predict(x, options);
-      const a = { y: Float64Array.from(y), y_hat: yHat, lower, upper, intervals: INTERVALS[intervals], conf_level: coverage, in_sample: options.inSample ?? true };
+      const a = { y: Float64Array.from(y), y_hat: yHat, lower, upper, intervals: INTERVALS[intervals], conf_level: confLevel, in_sample: options.inSample ?? true };
       return new Figure([coreFigure("y_vs_yhat", a)]);
     },
     sigsqsHistogram(model, options = {}) {
       regression(model, "the histogram of sigma^2");
-      return new Figure([coreFigure("sigsq_histogram", { model: model[CORE](), conf_level: options.coverage ?? 0.95, sigma: options.sigma ?? false })]);
+      return new Figure([coreFigure("sigsq_histogram", { model: model[CORE](), conf_level: options.confLevel ?? 0.95, sigma: options.sigma ?? false })]);
     },
     async partialDependence(model, x, feature, values, options = {}) {
       const at = Float64Array.from(values, Number);
       const draws = await model.partialDependence(x, feature, at, options);
       const a = {
-        values: at, averages: draws.data, num_samples: model.numSamples, conf_level: options.coverage ?? 0.95,
+        values: at, averages: draws.data, num_samples: model.numSamples, conf_level: options.confLevel ?? 0.95,
         feature: typeof feature === "number" ? model.features[feature] : feature, classification: model.classification,
       };
       return new Figure([coreFigure("partial_dependence", a)]);
@@ -407,19 +410,19 @@ export function createApi(core, io) {
     async predictClass(x, options = {}) {
       if (!this.classification) throw invalid("the model is a regression");
       if (this.classes === null) throw invalid("the model was loaded without the labels of its classes: give them to load() or fromBytes()");
-      const threshold = options.threshold ?? 0.5;
-      return Array.from(await this.predict(x, options), (p) => this.classes[p > threshold ? 1 : 0]);
+      const probRule = options.probRule ?? 0.5;
+      return Array.from(await this.predict(x, options), (p) => this.classes[p > probRule ? 1 : 0]);
     }
     async posterior(x, options = {}) {
       const [draws, rows] = this.#predictions("posterior", x, options);
       return new Matrix(await draws, rows, this.numSamples);
     }
     async credibleIntervals(x, options = {}) {
-      const [ends, rows] = this.#predictions("credible_intervals", x, options, options.coverage ?? 0.95);
+      const [ends, rows] = this.#predictions("credible_intervals", x, options, options.confLevel ?? 0.95);
       return new Matrix(await ends, rows, 2);
     }
     async predictionIntervals(x, options = {}) {
-      const [ends, rows] = this.#predictions("prediction_intervals", x, options, options.coverage ?? 0.95, options.drawsPerRow ?? 0);
+      const [ends, rows] = this.#predictions("prediction_intervals", x, options, options.confLevel ?? 0.95, options.numDrawsPerRow ?? 0);
       return new Matrix(await ends, rows, 2);
     }
     async partialDependence(x, feature, values, options = {}) {
@@ -465,6 +468,23 @@ export function createApi(core, io) {
       const kind = this.classification ? "classification" : "regression";
       return `bartmachine.BartMachine: ${kind}, ${this.numTrees} trees, ${this.numSamples} draws, ${this.features.length} features`;
     }
+    // R's summary() (and print()) of the model, line for line. labels: for classification, the names of the class whose probability is predicted
+    // and of the other (R's levels coded 1 and 0); by default `classes` (second, then first), or "1" and "0" for a model loaded without them.
+    // probRule: the class is predicted where its probability is above it, for the confusion matrix (R's prob_rule_class).
+    summary({ labels = null, probRule = 0.5 } = {}) {
+      let names = [];
+      if (labels !== null && labels !== undefined) {
+        names = Array.from(labels, String);
+        if (names.length !== 2) throw invalid("labels must be the names of the two classes: that whose probability is predicted, then the other");
+      } else if (this.classification && this.classes !== null) {
+        names = [String(this.classes[1]), String(this.classes[0])];
+      }
+      return guardedCore(() => this.#alive().summary(names, Number(probRule)));
+    }
+    // the number of rows of the training data; 0 for a loaded model
+    get numRows() {
+      return this.#alive().num_rows();
+    }
   }
 
   // ---- The models built on the existing fits: causal effects, survival and competing risks, recurrent events, hurdle models
@@ -473,7 +493,7 @@ export function createApi(core, io) {
   const wrapperDefaults = core.default_wrapper_options();
   // The options that the fits of these models take besides those of fit(), by their names in JavaScript and in C
   const WRAPPER_OPTIONS = {
-    binary: "binary", overlapCut: "overlap_cut", excludeFlagged: "exclude_flagged", eventLevel: "event_level", coverage: "coverage",
+    binary: "binary", overlapCut: "overlap_cut", excludeFlagged: "exclude_flagged", eventLevel: "event_level", confLevel: "conf_level",
     addedWeights: "added_weights", numTimePoints: "num_time_points", logTransform: "log_transform",
   };
 
@@ -567,7 +587,7 @@ export function createApi(core, io) {
     get numTrees() {
       return Object.fromEntries(this.roles.map((role, i) => [role, this.#info.num_trees[i]]));
     }
-    get coverage() {
+    get confLevel() {
       return this.summary().conf_level[0];
     }
     summary() {
@@ -599,8 +619,8 @@ export function createApi(core, io) {
     _table(x) {
       return newTable(x, this.columns);
     }
-    _coverage(options) {
-      return options.coverage ?? this.coverage;
+    _confLevel(options) {
+      return options.confLevel ?? this.confLevel;
     }
   }
 
@@ -615,7 +635,7 @@ export function createApi(core, io) {
     async predict(x, options = {}) {
       const [table, rows] = this._table(x);
       const scores = options.propensity === undefined || options.propensity === null ? null : vector("propensity", options.propensity, rows);
-      return this._results("causal_effects", options, [[table, rows]], scores, this._coverage(options));
+      return this._results("causal_effects", options, [[table, rows]], scores, this._confLevel(options));
     }
   }
 
@@ -629,13 +649,13 @@ export function createApi(core, io) {
     }
     async predict(x, options = {}) {
       const [table, rows] = this._table(x);
-      return this._results("event_curves", options, [[table, rows]], options.horizon ?? NaN, this._coverage(options));
+      return this._results("event_curves", options, [[table, rows]], options.horizon ?? NaN, this._confLevel(options));
     }
     async hazardRatio(x1, x0, options = {}) {
       const one = this._table(x1), zero = this._table(x0);
       const event = options.event ?? 1;
       if (!Number.isInteger(event)) throw invalid("event must be an integer");
-      return this._results("hazard_ratio", options, [one, zero], event, this._coverage(options));
+      return this._results("hazard_ratio", options, [one, zero], event, this._confLevel(options));
     }
   }
 
@@ -646,7 +666,7 @@ export function createApi(core, io) {
     }
     async predict(x, eventTimes, endTime, options = {}) {
       const [table, rows] = this._table(x);
-      return this._results("recurrent", options, [[table, rows]], ...histories(eventTimes, endTime, rows), this._coverage(options));
+      return this._results("recurrent", options, [[table, rows]], ...histories(eventTimes, endTime, rows), this._confLevel(options));
     }
   }
 
@@ -656,14 +676,14 @@ export function createApi(core, io) {
       const [table, rows] = this._table(x);
       const seed = options.seed ?? null;
       if (seed !== null && !Number.isInteger(seed)) throw invalid("seed must be an integer");
-      return this._results("hurdle", options, [[table, rows]], this._coverage(options), seed, options.keepDraws ?? false);
+      return this._results("hurdle", options, [[table, rows]], this._confLevel(options), seed, options.keepDraws ?? false);
     }
   }
 
   const WRAPPER_CLASSES = { causal: CausalModel, survival: SurvivalModel, competing_risks: SurvivalModel, recurrent: RecurrentModel, hurdle: HurdleModel };
 
   async function fitCausal(x, treatment, y, options = {}) {
-    const p = wrapperProblem(x, options, ["binary", "propensity", "overlapRule", "overlapCut", "excludeFlagged", "eventLevel", "coverage", "addedWeights"],
+    const p = wrapperProblem(x, options, ["binary", "propensity", "overlapRule", "overlapCut", "excludeFlagged", "eventLevel", "confLevel", "addedWeights"],
       options.propensity === false ? ["treatment"] : ["treatment", "propensity_score"]);
     const { propensity, overlapRule } = options;
     if (overlapRule !== undefined && overlapRule !== null) {
@@ -680,7 +700,7 @@ export function createApi(core, io) {
   }
 
   async function fitEvents(x, time, event, options, competing) {
-    const p = wrapperProblem(x, options, ["numTimePoints", "coverage", "addedWeights"], ["time"]);
+    const p = wrapperProblem(x, options, ["numTimePoints", "confLevel", "addedWeights"], ["time"]);
     const codes = Array.from(event ?? []);
     if (codes.length !== p.rows) throw invalid(`event must have a value per row of the data (${p.rows})`);
     if (!codes.every(Number.isInteger)) throw new TypeError("event must be whole numbers: 0 for censored, else the type of event");
@@ -694,13 +714,13 @@ export function createApi(core, io) {
   const fitCompetingRisks = (x, time, event, options = {}) => fitEvents(x, time, event, options, true);
 
   async function fitRecurrent(x, eventTimes, endTime, options = {}) {
-    const p = wrapperProblem(x, options, ["numTimePoints", "coverage", "addedWeights"], ["time", "num_previous", "time_since"]);
+    const p = wrapperProblem(x, options, ["numTimePoints", "confLevel", "addedWeights"], ["time", "num_previous", "time_since"]);
     const h = histories(eventTimes, endTime, p.rows);
     return new RecurrentModel(await run(options, (report) => core.fit_recurrent(p.table, p.rows, ...h, p.engine, p.wrapper, p.threads, report)));
   }
 
   async function fitHurdle(x, y, options = {}) {
-    const p = wrapperProblem(x, options, ["logTransform", "coverage"]);
+    const p = wrapperProblem(x, options, ["logTransform", "confLevel"]);
     const response = vector("y", y, p.rows);
     return new HurdleModel(await run(options, (report) => core.fit_hurdle(p.table, p.rows, response, p.engine, p.wrapper, p.threads, report)));
   }
@@ -795,7 +815,7 @@ export function createApi(core, io) {
     async credibleIntervals(x, options = {}) {
       const coreModel = this.#alive();
       const [table, rows] = newTable(x, this.columns);
-      const data = await run(options, () => coreModel.credible_intervals(table, rows, threads(options), options.coverage ?? 0.95));
+      const data = await run(options, () => coreModel.credible_intervals(table, rows, threads(options), options.confLevel ?? 0.95));
       return { data, dims: [rows, 2, this.numClasses] };
     }
     errors(y, probabilities) {
@@ -1037,16 +1057,16 @@ export function createApi(core, io) {
     };
   }
 
-  async function rmseByNumTrees(x, y, numTrees = [5, 10, 20, 30, 40, 50, 100, 150, 200], options = {}) {
+  async function rmseByNumTrees(x, y, treeCounts = [5, 10, 20, 30, 40, 50, 100, 150, 200], options = {}) {
     const { numReplicates = 4, inSample = false, holdoutShare = 0.3, ...rest } = options;
     const p = problem(x, y, { ...rest, classification: false });
-    const sizes = Int32Array.from(numTrees);
-    const rmses = await run(options, (report) => core.rmse_by_num_trees(...p.args, report, sizes, numReplicates, inSample, holdoutShare));
+    const counts = Int32Array.from(treeCounts);
+    const rmses = await run(options, (report) => core.rmse_by_num_trees(...p.args, report, counts, numReplicates, inSample, holdoutShare));
     return {
-      numTrees: Array.from(sizes),
-      rmses: new Matrix(rmses, numReplicates, sizes.length),
+      treeCounts: Array.from(counts),
+      rmses: new Matrix(rmses, numReplicates, counts.length),
       inSample,
-      figure: () => new Figure([coreFigure("rmse_by_num_trees", { num_trees: sizes, rmses, num_replicates: numReplicates, in_sample: inSample })]),
+      figure: () => new Figure([coreFigure("rmse_by_num_trees", { tree_counts: counts, rmses, num_replicates: numReplicates, in_sample: inSample })]),
     };
   }
 
@@ -1078,7 +1098,9 @@ export function createApi(core, io) {
   return {
     BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion: () => core.engine_version, fit, load, fromBytes, crossValidate,
     permutationTest, selectVariables, varImportance, interactions, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel,
-    fitCausal, fitSurvival, fitCompetingRisks, fitRecurrent, fitHurdle, MulticlassModel, fitMulticlass, reduce,
+    fitCausal, fitSurvival, fitCompetingRisks, fitRecurrent, fitHurdle, MulticlassModel, fitMulticlass,
     regressionErrors, classificationErrors, averagePrediction, fitArray,
+    // internal, not part of the API: the engine's sums and means, for the tests and the vignette (as Python's bartmachine._core.reduce)
+    [INTERNAL]: { reduce },
   };
 }

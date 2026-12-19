@@ -12,6 +12,7 @@ $x = DataTable::fromColumns(['age' => $age, 'income' => $income, 'region' => $re
 $model = Model::fit($x, $y, new Options(numChains: 4, seed: 1), numThreads: 4);
 $mean = $model->predict($newData);
 $future = $model->predictionIntervals($newData, 0.95);
+echo $model->summary();   // R's summary(): the settings, the fit, the convergence
 $model->save('model.bart');
 ```
 
@@ -52,7 +53,7 @@ composer require kapelner/bartmachine
 vendor/bin/bartmachine-build     # compiles the engine into the package, if it has no library for your platform (CMake, a C++17 compiler)
 ```
 
-Version 0.1.0 is not on Packagist yet.
+Version 2.3.0 is not on Packagist yet.
 
 ## The native library
 

@@ -15,7 +15,7 @@ This application is a NIF over the C++ engine of the R package [bartMachine](htt
 
 ## Installing
 
-`{deps, [bartmachine]}.` in `rebar.config`, or `{:bartmachine, "~> 0.1"}` in `mix.exs`. The build compiles the engine with `make` and a C++17
+`{deps, [bartmachine]}.` in `rebar.config`, or `{:bartmachine, "~> 2.3"}` in `mix.exs`. The build compiles the engine with `make` and a C++17
 compiler, which takes a few minutes. Erlang/OTP 27 or later.
 
 ## Data
@@ -62,7 +62,7 @@ New = [{x1, [0.5, 0.9]}, {x2, [0.5, 0.9]}, {x3, [0.5, 0.1]}, {x4, [0.5, 0.5]}, {
 ```
 
 The model is for regression because `Y` is numbers. New data are matched to the training data by the names of the columns, in any order. The
-option `coverage` changes the 95%.
+option `conf_level` changes the 95%.
 
 ### Has the sampler converged?
 
@@ -131,9 +131,9 @@ bartmachine:permutation_test(X, Y, Small#{columns => [x3]}).   % fit (pseudo R^2
 bartmachine:permutation_test(X, Y, Small#{columns => [x4]}).   % p_value 0.70
 
 %% which features are used more often than in models of a permuted response?
-{ok, Selected} = bartmachine:select_variables(X, Y, Options#{num_samples => 200, num_for_average => 5, num_permutations => 39}).
+{ok, Selected} = bartmachine:select_variables(X, Y, Options#{num_samples => 200, num_replicates => 5, num_permutations => 39}).
 %% #{local => [], global_max => [], ...}: with as few as 39 permutations and the sparse prior (on by default since 2.3.0) no rule takes a
-%% feature here; use more permutations and a larger num_for_average for a real selection
+%% feature here; use more permutations and a larger num_replicates for a real selection
 ```
 
 `replicate_inclusion/3` and `replicate_interactions/3` repeat the counts over several models, to see how stable they are.
@@ -205,7 +205,7 @@ Treatment = [case V > 0.5 of true -> 1; false -> 0 end || V <- X4],
 Shifted = [V + 2 * T || {V, T} <- lists:zip(Y, Treatment)],
 Opts = #{num_chains => 2, seed => 1, num_threads => 1},
 {ok, Causal} = bartmachine:fit_causal(X, Treatment, Shifted, Opts),
-{ok, #{estimates := [[Ate, _Sd, Lower, Upper] | _]}} = bartmachine:summary(Causal),   % rows ATE, ATT, ATC
+{ok, #{estimates := [[Ate, _Sd, Lower, Upper] | _]}} = bartmachine:wrapper_summary(Causal),   % rows ATE, ATT, ATC
 true = abs(Ate - 2) < 0.5 andalso Lower < Ate andalso Ate < Upper,
 {ok, #{cate_mean := [_, _]}} = bartmachine:causal_effects(Causal, New, #{}),
 
@@ -272,7 +272,7 @@ multiclass_probit_independent = bartmachine:kind(Multi),
 x = %{"x1" => x1, "x2" => x2, "region" => region}        # or a keyword list: [x1: x1, x2: x2, region: region]
 {:ok, model} = :bartmachine.fit(x, y, %{seed: 1, num_chains: 4})
 {:ok, mean} = :bartmachine.predict(model, %{"x1" => [0.5], "x2" => [0.5], "region" => ["south"]})
-{:ok, [{lower, upper}]} = :bartmachine.prediction_intervals(model, %{"x1" => [0.5], "x2" => [0.5], "region" => ["south"]}, %{coverage: 0.9})
+{:ok, [{lower, upper}]} = :bartmachine.prediction_intervals(model, %{"x1" => [0.5], "x2" => [0.5], "region" => ["south"]}, %{conf_level: 0.9})
 
 case :bartmachine.fit(x, y, %{num_trees: 0}) do
   {:error, {:invalid, message}} -> IO.puts(message)

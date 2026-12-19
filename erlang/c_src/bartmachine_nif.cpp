@@ -535,6 +535,30 @@ ERL_NIF_TERM nif_fit(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   });
 }
 
+// summary(Model, Label1, Label0, ProbRule) -> {ok, Binary}: R's summary() of the model; the labels are binaries, or undefined for "1" and "0"
+ERL_NIF_TERM nif_summary(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    const bart_model* m = model_of(env, argv[0]);
+    std::string label_1, label_0;
+    const bool named = !is_atom(env, argv[1], "undefined");
+    double prob_rule = 0;
+    if (m == nullptr || (named && (!get_text(env, argv[1], &label_1) || !get_text(env, argv[2], &label_0))) || !get_number(env, argv[3], &prob_rule)) {
+      return enif_make_badarg(env);
+    }
+    const char* l1 = named ? label_1.c_str() : nullptr;
+    const char* l0 = named ? label_0.c_str() : nullptr;
+    std::size_t size = 0;
+    if (bart_summary(m, l1, l0, prob_rule, nullptr, &size) != BART_OK) {
+      return error_of(env, BART_INVALID, bart_last_error());
+    }
+    std::vector<char> text(size + 1);
+    if (bart_summary(m, l1, l0, prob_rule, text.data(), &size) != BART_OK) {
+      return error_of(env, BART_INVALID, bart_last_error());
+    }
+    return ok(env, binary_of(env, std::string(text.data())));
+  });
+}
+
 // replicates(Columns, NumRows, Y, Options, NumModels, Progress, CallerFlag, UserFlag) -> {ok, [Ref]}: the models of R's bartMachineArr after
 // the first
 ERL_NIF_TERM nif_replicates(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
@@ -630,6 +654,7 @@ ERL_NIF_TERM nif_info(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     put("num_iterations", enif_make_int(env, bart_num_iterations(m)));
     put("num_chains", enif_make_int(env, bart_num_chains(m)));
     put("num_burn_in", enif_make_int(env, bart_num_burn_in(m)));
+    put("num_rows", enif_make_int(env, bart_num_rows(m)));
     std::vector<ERL_NIF_TERM> features, columns;
     for (int32_t j = 0; j < bart_num_features(m); j++) {
       features.push_back(text(bart_feature_name(m, j)));
@@ -682,7 +707,7 @@ ERL_NIF_TERM nif_data(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
 }
 
 // predict(Model, What, Columns, NumRows, NumThreads, CallerFlag, UserFlag) -> {ok, Binary}
-// What: mean | posterior | {credible, Coverage} | {prediction, Coverage, DrawsPerRow} | {partial_dependence, Feature, Values}
+// What: mean | posterior | {credible, ConfLevel} | {prediction, ConfLevel, NumDrawsPerRow} | {partial_dependence, Feature, Values}
 ERL_NIF_TERM nif_predict(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
     const bart_model* m = model_of(env, argv[0]);
@@ -700,7 +725,7 @@ ERL_NIF_TERM nif_predict(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     int arity = 0;
     const ERL_NIF_TERM what = argv[1];
     enif_get_tuple(env, what, &arity, &parts);
-    double coverage = 0;
+    double conf_level = 0;
     int32_t extra = 0;
     Array<double> values;
     std::vector<double> out;
@@ -712,12 +737,12 @@ ERL_NIF_TERM nif_predict(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     } else if (is_atom(env, what, "posterior")) {
       out.resize(n * draws);
       status = on_thread(env, flags, &message, [&] { return bart_posterior(m, table.table, threads, out.data()); });
-    } else if (arity == 2 && is_atom(env, parts[0], "credible") && get_number(env, parts[1], &coverage)) {
+    } else if (arity == 2 && is_atom(env, parts[0], "credible") && get_number(env, parts[1], &conf_level)) {
       out.resize(2 * n);
-      status = on_thread(env, flags, &message, [&] { return bart_credible_intervals(m, table.table, coverage, threads, out.data()); });
-    } else if (arity == 3 && is_atom(env, parts[0], "prediction") && get_number(env, parts[1], &coverage) && get_int(env, parts[2], &extra)) {
+      status = on_thread(env, flags, &message, [&] { return bart_credible_intervals(m, table.table, conf_level, threads, out.data()); });
+    } else if (arity == 3 && is_atom(env, parts[0], "prediction") && get_number(env, parts[1], &conf_level) && get_int(env, parts[2], &extra)) {
       out.resize(2 * n);
-      status = on_thread(env, flags, &message, [&] { return bart_prediction_intervals(m, table.table, coverage, extra, threads, out.data()); });
+      status = on_thread(env, flags, &message, [&] { return bart_prediction_intervals(m, table.table, conf_level, extra, threads, out.data()); });
     } else if (arity == 3 && is_atom(env, parts[0], "partial_dependence") && get_int(env, parts[1], &extra) && values.read(env, parts[2])) {
       if (values.size == 0 || values.size > 100000000) {
         return invalid(env, "there are no values");
@@ -893,8 +918,8 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     } else if (is("rmse_by_num_trees", 5)) {
       Array<int32_t> sizes;
       int32_t replicates, in_sample;
-      double held_out;
-      if (!sizes.read(env, parts[1]) || !get_int(env, parts[2], &replicates) || !get_flag(env, parts[3], &in_sample) || !get_number(env, parts[4], &held_out)) {
+      double holdout_share;
+      if (!sizes.read(env, parts[1]) || !get_int(env, parts[2], &replicates) || !get_flag(env, parts[3], &in_sample) || !get_number(env, parts[4], &holdout_share)) {
         return enif_make_badarg(env);
       }
       if (sizes.size == 0 || replicates < 1 || replicates > 1000000) {
@@ -902,7 +927,7 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       }
       std::vector<double> out(sizes.size * replicates);
       status = on_thread(env, flags, &message, [&] {
-        return bart_rmse_by_num_trees(t, y.data, o, sizes.data, static_cast<int32_t>(sizes.size), replicates, in_sample, held_out, threads,
+        return bart_rmse_by_num_trees(t, y.data, o, sizes.data, static_cast<int32_t>(sizes.size), replicates, in_sample, holdout_share, threads,
                                       progress.function(), &progress, out.data());
       });
       result = binary_of(env, out);
@@ -1108,7 +1133,7 @@ ERL_NIF_TERM nif_default_wrapper_options(ErlNifEnv* env, int, const ERL_NIF_TERM
   ERL_NIF_TERM map = enif_make_new_map(env);
   const auto put = [&](const char* name, ERL_NIF_TERM value) { enif_make_map_put(env, map, atom(env, name), value, &map); };
   const auto flag = [&](int32_t v) { return atom(env, v != 0 ? "true" : "false"); };
-  put("coverage", enif_make_double(env, w.coverage));
+  put("conf_level", enif_make_double(env, w.conf_level));
   put("added_weights", atom(env, "undefined"));
   put("binary", flag(w.binary));
   put("propensity", atom(env, w.propensity == BART_PROPENSITY_NONE ? "none" : w.propensity == BART_PROPENSITY_GIVEN ? "given" : "estimated"));
@@ -1131,7 +1156,7 @@ struct WrapperOptions {
     bart_wrapper_options_default(&w, sizeof w);
     ERL_NIF_TERM value;
     const auto get = [&](const char* name) { return enif_get_map_value(env, map, atom(env, name), &value) != 0; };
-    if (!(get("coverage") && get_number(env, value, &w.coverage)) || !(get("binary") && get_flag(env, value, &w.binary)) ||
+    if (!(get("conf_level") && get_number(env, value, &w.conf_level)) || !(get("binary") && get_flag(env, value, &w.binary)) ||
         !(get("exclude_flagged") && get_flag(env, value, &w.exclude_flagged)) || !(get("num_time_points") && get_int(env, value, &w.num_time_points)) ||
         !(get("log_transform") && get_flag(env, value, &w.log_transform))) {
       return false;
@@ -1369,9 +1394,9 @@ ERL_NIF_TERM results_term(ErlNifEnv* env, bart_results* r) {
   return ok(env, enif_make_list_from_array(env, items.data(), static_cast<unsigned>(items.size())));
 }
 
-// wrapper_call(Model, What, Threads, CallerFlag, UserFlag). What: summary, fit_results, {causal_effects, Columns, NumRows, Scores, Coverage},
-// {event_curves, Columns, NumRows, Horizon, Coverage}, {hazard_ratio, Columns1, NumRows1, Columns0, NumRows0, Event, Coverage},
-// {recurrent, Columns, NumRows, Offsets, EventTimes, EndTime, Coverage}, {hurdle, Columns, NumRows, Coverage, Seed, KeepDraws}
+// wrapper_call(Model, What, Threads, CallerFlag, UserFlag). What: summary, fit_results, {causal_effects, Columns, NumRows, Scores, ConfLevel},
+// {event_curves, Columns, NumRows, Horizon, ConfLevel}, {hazard_ratio, Columns1, NumRows1, Columns0, NumRows0, Event, ConfLevel},
+// {recurrent, Columns, NumRows, Offsets, EventTimes, EndTime, ConfLevel}, {hurdle, Columns, NumRows, ConfLevel, Seed, KeepDraws}
 ERL_NIF_TERM nif_wrapper_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
     const bart_wrapper* m = wrapper_of(env, argv[0]);
@@ -1401,29 +1426,29 @@ ERL_NIF_TERM nif_wrapper_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       return invalid(env, table.problem);
     }
     const std::size_t n = table.num_rows;
-    double coverage, horizon;
+    double conf_level, horizon;
     int32_t event, seed, keep;
     Array<double> a, b;
     Array<int32_t> offsets;
-    if (arity == 5 && is_atom(env, parts[0], "causal_effects") && get_number(env, parts[4], &coverage)) {
+    if (arity == 5 && is_atom(env, parts[0], "causal_effects") && get_number(env, parts[4], &conf_level)) {
       const bool none = is_atom(env, parts[3], "undefined");
       if (!none && !(a.read(env, parts[3]) && a.size == n)) {
         return invalid(env, "there must be one propensity score per row");
       }
       status = on_thread(env, flags, &message, [&] {
-        return bart_wrapper_causal_effects(m, table.table, none ? nullptr : a.data, coverage, threads, &out);
+        return bart_wrapper_causal_effects(m, table.table, none ? nullptr : a.data, conf_level, threads, &out);
       });
     } else if (arity == 5 && is_atom(env, parts[0], "event_curves") &&
-               (is_atom(env, parts[3], "nan") ? (horizon = std::numeric_limits<double>::quiet_NaN(), true) : get_number(env, parts[3], &horizon)) && get_number(env, parts[4], &coverage)) {
-      status = on_thread(env, flags, &message, [&] { return bart_wrapper_event_curves(m, table.table, horizon, coverage, threads, &out); });
+               (is_atom(env, parts[3], "nan") ? (horizon = std::numeric_limits<double>::quiet_NaN(), true) : get_number(env, parts[3], &horizon)) && get_number(env, parts[4], &conf_level)) {
+      status = on_thread(env, flags, &message, [&] { return bart_wrapper_event_curves(m, table.table, horizon, conf_level, threads, &out); });
     } else if (arity == 7 && is_atom(env, parts[0], "hazard_ratio") && other.read(env, parts[3], parts[4]) && get_int(env, parts[5], &event) &&
-               get_number(env, parts[6], &coverage)) {
+               get_number(env, parts[6], &conf_level)) {
       if (!other.problem.empty()) {
         return invalid(env, other.problem);
       }
-      status = on_thread(env, flags, &message, [&] { return bart_wrapper_hazard_ratio(m, table.table, other.table, event, coverage, threads, &out); });
+      status = on_thread(env, flags, &message, [&] { return bart_wrapper_hazard_ratio(m, table.table, other.table, event, conf_level, threads, &out); });
     } else if (arity == 7 && is_atom(env, parts[0], "recurrent") && offsets.read(env, parts[3]) && a.read(env, parts[4]) && b.read(env, parts[5]) &&
-               get_number(env, parts[6], &coverage) && offsets.size == n + 1 && b.size == n && offsets.data[0] == 0 &&
+               get_number(env, parts[6], &conf_level) && offsets.size == n + 1 && b.size == n && offsets.data[0] == 0 &&
                offsets.data[n] == static_cast<int32_t>(a.size)) {
       for (std::size_t i = 0; i < n; i++) {
         if (offsets.data[i + 1] < offsets.data[i]) {
@@ -1431,12 +1456,12 @@ ERL_NIF_TERM nif_wrapper_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
         }
       }
       status = on_thread(env, flags, &message, [&] {
-        return bart_wrapper_recurrent(m, table.table, offsets.data, a.or_null(), b.data, coverage, threads, &out);
+        return bart_wrapper_recurrent(m, table.table, offsets.data, a.or_null(), b.data, conf_level, threads, &out);
       });
-    } else if (arity == 6 && is_atom(env, parts[0], "hurdle") && get_number(env, parts[3], &coverage) &&
+    } else if (arity == 6 && is_atom(env, parts[0], "hurdle") && get_number(env, parts[3], &conf_level) &&
                (is_atom(env, parts[4], "undefined") || get_int(env, parts[4], &seed)) && get_flag(env, parts[5], &keep)) {
       const bool fresh = is_atom(env, parts[4], "undefined");
-      status = on_thread(env, flags, &message, [&] { return bart_wrapper_hurdle(m, table.table, coverage, fresh ? nullptr : &seed, keep, threads, &out); });
+      status = on_thread(env, flags, &message, [&] { return bart_wrapper_hurdle(m, table.table, conf_level, fresh ? nullptr : &seed, keep, threads, &out); });
     } else {
       return enif_make_badarg(env);
     }
@@ -1637,7 +1662,7 @@ ERL_NIF_TERM nif_multiclass_info(ErlNifEnv* env, int, const ERL_NIF_TERM argv[])
 }
 
 // multiclass_call(Model, What, Threads, CallerFlag, UserFlag). What: fit_results, covariances, {probabilities, Columns, NumRows} (-> {Mean, Draws}),
-// {credible_intervals, Columns, NumRows, Coverage}
+// {credible_intervals, Columns, NumRows, ConfLevel}
 ERL_NIF_TERM nif_multiclass_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
     const bart_multiclass* m = multiclass_of(env, argv[0]);
@@ -1669,15 +1694,15 @@ ERL_NIF_TERM nif_multiclass_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[])
     }
     const std::size_t n = table.num_rows;
     std::string message;
-    double coverage;
+    double conf_level;
     if (arity == 3 && is_atom(env, parts[0], "probabilities")) {
       std::vector<double> mean(n * k), all(n * draws * k);
       const bart_status status = on_thread(env, flags, &message, [&] { return bart_multiclass_probabilities(m, table.table, threads, mean.data(), all.data()); });
       return status == BART_OK ? ok(env, enif_make_tuple2(env, binary_of(env, mean), binary_of(env, all))) : error_of(env, status, message);
     }
-    if (arity == 4 && is_atom(env, parts[0], "credible_intervals") && get_number(env, parts[3], &coverage)) {
+    if (arity == 4 && is_atom(env, parts[0], "credible_intervals") && get_number(env, parts[3], &conf_level)) {
       std::vector<double> out(n * 2 * k);
-      const bart_status status = on_thread(env, flags, &message, [&] { return bart_multiclass_credible_intervals(m, table.table, coverage, threads, out.data()); });
+      const bart_status status = on_thread(env, flags, &message, [&] { return bart_multiclass_credible_intervals(m, table.table, conf_level, threads, out.data()); });
       return status == BART_OK ? ok(env, binary_of(env, out)) : error_of(env, status, message);
     }
     return enif_make_badarg(env);
@@ -1778,6 +1803,7 @@ ErlNifFunc functions[] = {
     {"predict", 7, nif_predict, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"average_prediction", 6, nif_average_prediction, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"replicates", 8, nif_replicates, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"summary", 4, nif_summary, 0},
     {"study", 8, nif_study, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"plot", 1, nif_plot, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"figure", 5, nif_figure, ERL_NIF_DIRTY_JOB_CPU_BOUND},

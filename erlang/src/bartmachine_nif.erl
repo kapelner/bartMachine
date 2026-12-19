@@ -6,12 +6,12 @@
 -export([version/0, default_options/0, stop_new/0, stop_set/2, fit/7, serialize/1, deserialize/1, info/1, data/2, predict/7, study/8, plot/1,
          figure/5, shapiro_wilk/1, serialize_version/2, default_wrapper_options/0, fit_wrapper/9, wrapper_serialize/1,
          wrapper_deserialize/1, kind_of/1, wrapper_info/1, wrapper_call/5, default_multiclass_options/0, fit_multiclass/9,
-         multiclass_serialize/1, multiclass_deserialize/1, multiclass_info/1, multiclass_call/5, multiclass_errors/3, reduce/6, errors/3, average_prediction/6, replicates/8]).
+         multiclass_serialize/1, multiclass_deserialize/1, multiclass_info/1, multiclass_call/5, multiclass_errors/3, reduce/6, errors/3, average_prediction/6, replicates/8, summary/4]).
 -on_load(init/0).
 -nifs([version/0, default_options/0, stop_new/0, stop_set/2, fit/7, serialize/1, deserialize/1, info/1, data/2, predict/7, study/8, plot/1,
        figure/5, shapiro_wilk/1, serialize_version/2, default_wrapper_options/0, fit_wrapper/9, wrapper_serialize/1, wrapper_deserialize/1,
        kind_of/1, wrapper_info/1, wrapper_call/5, default_multiclass_options/0, fit_multiclass/9, multiclass_serialize/1,
-       multiclass_deserialize/1, multiclass_info/1, multiclass_call/5, multiclass_errors/3, reduce/6, errors/3, average_prediction/6, replicates/8]).
+       multiclass_deserialize/1, multiclass_info/1, multiclass_call/5, multiclass_errors/3, reduce/6, errors/3, average_prediction/6, replicates/8, summary/4]).
 
 init() ->
     Dir = case code:priv_dir(bartmachine) of
@@ -52,4 +52,5 @@ multiclass_errors(_, _, _) -> erlang:nif_error(not_loaded).
 reduce(_, _, _, _, _, _) -> erlang:nif_error(not_loaded).
 average_prediction(_, _, _, _, _, _) -> erlang:nif_error(not_loaded).
 replicates(_, _, _, _, _, _, _, _) -> erlang:nif_error(not_loaded).
+summary(_, _, _, _) -> erlang:nif_error(not_loaded).
 errors(_, _, _) -> erlang:nif_error(not_loaded).

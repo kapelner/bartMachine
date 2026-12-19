@@ -61,6 +61,23 @@ struct NodeDescription {
 // a leaf value.
 std::vector<NodeDescription> describe_tree(const ForestView& forest, int k, const std::vector<int>& leaf, const double* leaf_y_avg,
                                            double sigsq, double sigsq_mu);
+// The trees of kept sample g (0-based), one description per tree (describe_tree). x: the n training rows (column-major, the model's p
+// columns), or null if they are not known (no numbers of records then); leaf_y_avg: of all the leaves of the forest in their order
+// (ForestArrays::leaf_y_avg), or null.
+std::vector<std::vector<NodeDescription>> describe_sample(const ForestView& forest, int g, const double* x, int n, const double* leaf_y_avg,
+                                                          double sigsq, double sigsq_mu);
+// The prior variance of a leaf value, on the scale of the trees: (3 for classification, else 1/2) / (k sqrt(num_trees)), squared, as the
+// sampler sets it. NaN if k is.
+double leaf_prior_variance(bool classification, double k, int num_trees);
+// sigma^2 of the Gibbs iteration before that of kept sample g (0-based), on the scale of the trees, for describe_tree: 1 for
+// classification; NaN without the record (null) or for the starting trees. record: (num_iterations + 1) x num_chains, row t after
+// iteration t (ModelResult::sigsqs, on the scale of y); y_range: y_max - y_min.
+double sigsq_before_kept_sample(bool classification, const double* record, int num_samples, int num_chains, int num_burn_in, int thin, int g,
+                                double y_range);
+// For every row s of x_star, kept sample g, tree m and training row i: whether the two reach the same leaf, at
+// s + n_star * (g + num_samples * (m + num_trees * i)) of out (n_star x num_samples x num_trees x n, 1 or 0).
+void same_leaf_indicators(const ForestView& forest, const double* x, int n, const double* x_star, int n_star, int* out);
+void same_leaf_indicators(const ForestView& forest, const double* x, int n, const double* x_star, int n_star, unsigned char* out);
 
 // n_star x n: the average over the samples of the sum over the trees of 1 / (num_trees * the training records in the leaf) for the training
 // records in the leaf of a row of x_star.

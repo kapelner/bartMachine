@@ -90,9 +90,9 @@ classdef MulticlassModel < handle
         end
 
         function ends = credibleIntervals(obj, X, varargin)
-            %CREDIBLEINTERVALS The ends of central intervals for each class probability: rows x 2 x classes. 'Coverage' (0.95), 'NumThreads'.
-            call = bartmachine.internal.ownOptions(varargin, struct('Coverage', 0.95, 'NumThreads', []));
-            ends = bartmachine.internal.bartmex('mintervals', obj.Id, bartmachine.internal.toColumns(X, obj.Info), call.NumThreads, call.Coverage);
+            %CREDIBLEINTERVALS The ends of central intervals for each class probability: rows x 2 x classes. 'ConfLevel' (0.95), 'NumThreads'.
+            call = bartmachine.internal.ownOptions(varargin, struct('ConfLevel', 0.95, 'NumThreads', []));
+            ends = bartmachine.internal.bartmex('mintervals', obj.Id, bartmachine.internal.toColumns(X, obj.Info), call.NumThreads, call.ConfLevel);
         end
 
         function e = errors(obj, y, probabilities)

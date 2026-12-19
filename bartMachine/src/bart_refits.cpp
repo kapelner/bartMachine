@@ -296,6 +296,16 @@ std::vector<double> permuted_inclusion_proportions(const ModelSpec& spec, const 
   return average_first_rows(props, num_for_average, p);
 }
 
+int permutation_stop_after(double stop_alpha, int num_permuted) {
+  if (std::isnan(stop_alpha)) {
+    return 0;
+  }
+  if (!(stop_alpha >= 0 && stop_alpha <= 1) || num_permuted < 1) {
+    throw std::invalid_argument("stop_alpha must be between 0 and 1, and there must be a permutation");
+  }
+  return std::max(1, static_cast<int>(std::floor(stop_alpha * (num_permuted + 1.0) + 1e-8)));
+}
+
 std::vector<double> permuted_fit(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& columns, int num_permuted,
                                  double prob_rule, int num_threads, const Progress& between_slices, int stop_after, double limit) {
   const int n = data.x->n();

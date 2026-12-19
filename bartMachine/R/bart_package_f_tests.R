@@ -134,9 +134,8 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutations
 	#They are compared with the fit of the model itself, so they have its settings, also its number of chains (the fit of an average over
 	#more chains, or over more draws, is another one even without any effect)
 	settings = bart_machine$engine_settings
-	#with this many permuted models at least as good as the model, the p-value is above stop_alpha whatever the others do. (If the level cannot be reached
-	#at all, one is enough.) The small number is for a whole number that rounding leaves just below it.
-	stop_after = if (is.null(stop_alpha)) 0L else max(1L, as.integer(floor(stop_alpha * (num_permutations + 1) + 1e-8)))
+	#with stop_alpha the engine stops once so many permuted models are at least as good as the model that the p-value is above stop_alpha whatever
+	#the others do (bart_permutation_stop_after() of the C interface)
 	limit = observed_error_estimate
 	if (bart_machine$pred_type == "classification"){ #compared after rounding, see below: the largest error that rounds to at most that of the model
 		errors = (0 : bart_machine$n) / bart_machine$n
@@ -145,7 +144,8 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutations
 	permutation_samples_of_error = bart_permuted_fit_cpp(training_predictors(bart_machine), engine_response(bart_machine),
 			settings, prior_variance_settings(bart_machine),
 			as.integer(unlist(lapply(covariates, columns_of_covariate, bart_machine = bart_machine))) - 1L,
-			as.integer(num_permutations), bart_machine$prob_rule_class, as.integer(bart_machine_num_cores()), verbose, stop_after, limit)
+			as.integer(num_permutations), bart_machine$prob_rule_class, as.integer(bart_machine_num_cores()), verbose,
+			if (is.null(stop_alpha)) NA_real_ else as.numeric(stop_alpha), limit)
 	if (bart_machine$pred_type == "classification"){
 		permutation_samples_of_error = round(permutation_samples_of_error, 3) #as the error of the model is
 	}

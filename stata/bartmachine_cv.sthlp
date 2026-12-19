@@ -1,7 +1,8 @@
 {smcl}
-{* *! version 0.1.0-beta  18dec2026}{...}
+{* *! version 2.3.0-beta  18dec2026}{...}
 {pstd}
-{err:BETA 0.1.0: this package has not yet been run in Stata.} See {help bartmachine}; please report what fails at
+{err:BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 16 to 18, on Windows or on macOS.} See {help bartmachine}; please
+report what fails, and what works, at
 {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
 {title:Title}

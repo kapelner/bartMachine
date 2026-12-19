@@ -89,8 +89,8 @@ const (
 // WrapperOptions are the settings of the models built on the fits, besides the Options of their forests. Start from DefaultWrapperOptions,
 // which asks the engine. Where a function takes a *WrapperOptions, nil means the defaults.
 type WrapperOptions struct {
-	// Coverage of the intervals computed at fitting time (R's conf_level)
-	Coverage float64
+	// ConfLevel of the intervals computed at fitting time (R's conf_level)
+	ConfLevel float64
 	// AddedWeights: nil, or a prior weight per column the model adds (needs Options.CovPriorVec): causal "treatment" and, with a propensity
 	// score, "propensity_score"; survival and competing risks "time"; recurrent "time", "num_previous", "time_since"; hurdle none.
 	// Options.InteractionConstraints may name these columns too.
@@ -118,7 +118,7 @@ func DefaultWrapperOptions() *WrapperOptions {
 	var c C.bart_wrapper_options
 	C.bart_wrapper_options_default(&c, C.sizeof_bart_wrapper_options)
 	w := &WrapperOptions{
-		Coverage: float64(c.coverage), Binary: c.binary != 0, Propensity: Propensity(c.propensity), OverlapCut: float64(c.overlap_cut),
+		ConfLevel: float64(c.conf_level), Binary: c.binary != 0, Propensity: Propensity(c.propensity), OverlapCut: float64(c.overlap_cut),
 		ExcludeFlagged: c.exclude_flagged != 0, NumTimePoints: int(c.num_time_points), LogTransform: c.log_transform != 0,
 	}
 	if c.overlap_chisq != 0 {
@@ -130,7 +130,7 @@ func DefaultWrapperOptions() *WrapperOptions {
 func (s *session) wrapperOptions(w *WrapperOptions) (*C.bart_wrapper_options, error) {
 	c := new(C.bart_wrapper_options)
 	C.bart_wrapper_options_default(c, C.sizeof_bart_wrapper_options)
-	c.coverage = C.double(w.Coverage)
+	c.conf_level = C.double(w.ConfLevel)
 	if w.AddedWeights != nil {
 		c.added_weights = s.numbers(w.AddedWeights)
 		c.num_added_weights = C.int32_t(len(w.AddedWeights))
@@ -641,7 +641,7 @@ func (m *WrapperModel) FitResults() (Results, error) {
 
 // CausalEffects returns the effects at the rows of x: cate_draws, cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1.
 // propensityScores: the rows' if the model was given scores, else nil.
-func (m *WrapperModel) CausalEffects(ctx context.Context, x *Table, propensityScores []float64, coverage float64) (Results, error) {
+func (m *WrapperModel) CausalEffects(ctx context.Context, x *Table, propensityScores []float64, confLevel float64) (Results, error) {
 	if propensityScores != nil {
 		if err := sameRows("the propensity scores", len(propensityScores), x); err != nil {
 			return nil, err
@@ -652,26 +652,26 @@ func (m *WrapperModel) CausalEffects(ctx context.Context, x *Table, propensitySc
 		if err != nil {
 			return 0, err
 		}
-		return C.bart_wrapper_causal_effects(m.model, table, s.numbers(propensityScores), C.double(coverage), threads, out), nil
+		return C.bart_wrapper_causal_effects(m.model, table, s.numbers(propensityScores), C.double(confLevel), threads, out), nil
 	})
 }
 
 // EventCurves returns, for survival and competing risks, the curves at the rows of x on the grid of times, the restricted mean survival time up
 // to horizon (NaN: the last time of the grid), median survival times (+Inf where the curve never reaches 1/2) and their summaries as R's
 // predict().
-func (m *WrapperModel) EventCurves(ctx context.Context, x *Table, horizon, coverage float64) (Results, error) {
+func (m *WrapperModel) EventCurves(ctx context.Context, x *Table, horizon, confLevel float64) (Results, error) {
 	return m.results(ctx, func(s *session, threads C.int32_t, out **C.bart_results) (C.bart_status, error) {
 		table, err := s.table(x)
 		if err != nil {
 			return 0, err
 		}
-		return C.bart_wrapper_event_curves(m.model, table, C.double(horizon), C.double(coverage), threads, out), nil
+		return C.bart_wrapper_event_curves(m.model, table, C.double(horizon), C.double(confLevel), threads, out), nil
 	})
 }
 
 // HazardRatio returns, for survival and competing risks, the ratio of the average hazards of event (from 1) over rows1 and over rows0 at each
 // time of the grid and of their sums (last): mean, median, lower, upper.
-func (m *WrapperModel) HazardRatio(ctx context.Context, rows1, rows0 *Table, event int, coverage float64) (Results, error) {
+func (m *WrapperModel) HazardRatio(ctx context.Context, rows1, rows0 *Table, event int, confLevel float64) (Results, error) {
 	e, err := int32Of("event", event)
 	if err != nil {
 		return nil, err
@@ -685,13 +685,13 @@ func (m *WrapperModel) HazardRatio(ctx context.Context, rows1, rows0 *Table, eve
 		if err != nil {
 			return 0, err
 		}
-		return C.bart_wrapper_hazard_ratio(m.model, t1, t0, e, C.double(coverage), threads, out), nil
+		return C.bart_wrapper_hazard_ratio(m.model, t1, t0, e, C.double(confLevel), threads, out), nil
 	})
 }
 
 // Recurrent returns, for recurrent events, the person-time records of new subjects with their histories (as for FitRecurrent), the intensity
 // and its cumulative sum per record, and the expected number of events per subject.
-func (m *WrapperModel) Recurrent(ctx context.Context, x *Table, eventTimes [][]float64, endTime []float64, coverage float64) (Results, error) {
+func (m *WrapperModel) Recurrent(ctx context.Context, x *Table, eventTimes [][]float64, endTime []float64, confLevel float64) (Results, error) {
 	if x == nil {
 		return nil, errNil
 	}
@@ -704,13 +704,13 @@ func (m *WrapperModel) Recurrent(ctx context.Context, x *Table, eventTimes [][]f
 		if err != nil {
 			return 0, err
 		}
-		return C.bart_wrapper_recurrent(m.model, table, s.integers(offsets), s.numbers(times), s.numbers(endTime), C.double(coverage), threads, out), nil
+		return C.bart_wrapper_recurrent(m.model, table, s.integers(offsets), s.numbers(times), s.numbers(endTime), C.double(confLevel), threads, out), nil
 	})
 }
 
 // Hurdle returns the hurdle model's mean, sd, lower, upper of E(y | x), the predictive interval pi_lower, pi_upper, prob_zero, positive_mean and,
 // with keepDraws, mean_draws and predictive_draws. seed of the predictive draws: nil for the model's (a fresh one if it has none).
-func (m *WrapperModel) Hurdle(ctx context.Context, x *Table, coverage float64, seed *int32, keepDraws bool) (Results, error) {
+func (m *WrapperModel) Hurdle(ctx context.Context, x *Table, confLevel float64, seed *int32, keepDraws bool) (Results, error) {
 	return m.results(ctx, func(s *session, threads C.int32_t, out **C.bart_results) (C.bart_status, error) {
 		table, err := s.table(x)
 		if err != nil {
@@ -720,7 +720,7 @@ func (m *WrapperModel) Hurdle(ctx context.Context, x *Table, coverage float64, s
 		if seed != nil {
 			cSeed = s.integers([]int32{*seed})
 		}
-		return C.bart_wrapper_hurdle(m.model, table, C.double(coverage), cSeed, flag(keepDraws), threads, out), nil
+		return C.bart_wrapper_hurdle(m.model, table, C.double(confLevel), cSeed, flag(keepDraws), threads, out), nil
 	})
 }
 

@@ -14,7 +14,7 @@ use FFI\CData;
  *
  * Results are Results objects: named arrays, with R's names. summary() is what R's print() and $estimates show, fitResults() what only fitting
  * gives (none after loading). The model is saved as version 3 of the model file, which R's bart_machine_load() reads; Bart::load() reads any file.
- * Its memory is freed when the object is destroyed, or by close(). A coverage of null is that of the model ($confLevel).
+ * Its memory is freed when the object is destroyed, or by close(). A $confLevel of null is that of the model ($this->confLevel).
  */
 final class WrapperModel
 {
@@ -311,13 +311,13 @@ final class WrapperModel
      *
      * @param ?array<int|float> $propensityScores the rows' propensity scores if the model was given scores, else null
      */
-    public function causalEffects(DataTable $covariates, ?array $propensityScores = null, ?float $coverage = null, int $numThreads = 1,
+    public function causalEffects(DataTable $covariates, ?array $propensityScores = null, ?float $confLevel = null, int $numThreads = 1,
         ?float $timeLimit = null): Results
     {
         $scores = $propensityScores === null ? null : Native::doubles(array_values($propensityScores));
-        $coverage ??= $this->confLevel;
+        $confLevel ??= $this->confLevel;
         return $this->takeAt($covariates, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
-            $this->ffi->bart_wrapper_causal_effects($model, $table, $scores, $coverage, Native::threads($numThreads), $out));
+            $this->ffi->bart_wrapper_causal_effects($model, $table, $scores, $confLevel, Native::threads($numThreads), $out));
     }
 
     /**
@@ -327,12 +327,12 @@ final class WrapperModel
      *
      * @param ?float $horizon the end of the RMST; null for the last time of the grid
      */
-    public function eventCurves(DataTable $covariates, ?float $horizon = null, ?float $coverage = null, int $numThreads = 1,
+    public function eventCurves(DataTable $covariates, ?float $horizon = null, ?float $confLevel = null, int $numThreads = 1,
         ?float $timeLimit = null): Results
     {
-        $coverage ??= $this->confLevel;
+        $confLevel ??= $this->confLevel;
         return $this->takeAt($covariates, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
-            $this->ffi->bart_wrapper_event_curves($model, $table, $horizon ?? NAN, $coverage, Native::threads($numThreads), $out));
+            $this->ffi->bart_wrapper_event_curves($model, $table, $horizon ?? NAN, $confLevel, Native::threads($numThreads), $out));
     }
 
     /**
@@ -341,14 +341,14 @@ final class WrapperModel
      *
      * @param int $event the type of event, from 1
      */
-    public function hazardRatio(DataTable $rows1, DataTable $rows0, int $event = 1, ?float $coverage = null, int $numThreads = 1,
+    public function hazardRatio(DataTable $rows1, DataTable $rows0, int $event = 1, ?float $confLevel = null, int $numThreads = 1,
         ?float $timeLimit = null): Results
     {
-        $coverage ??= $this->confLevel;
-        return $this->takeAt($rows1, $timeLimit, function (CData $model, CData $first, CData $out) use ($rows0, $event, $coverage, $numThreads): int {
+        $confLevel ??= $this->confLevel;
+        return $this->takeAt($rows1, $timeLimit, function (CData $model, CData $first, CData $out) use ($rows0, $event, $confLevel, $numThreads): int {
             $status = 0;
-            $rows0->use(function (CData $second) use ($model, $first, $out, $event, $coverage, $numThreads, &$status): void {
-                $status = $this->ffi->bart_wrapper_hazard_ratio($model, $first, $second, $event, $coverage, Native::threads($numThreads), $out);
+            $rows0->use(function (CData $second) use ($model, $first, $out, $event, $confLevel, $numThreads, &$status): void {
+                $status = $this->ffi->bart_wrapper_hazard_ratio($model, $first, $second, $event, $confLevel, Native::threads($numThreads), $out);
             });
             return $status;
         });
@@ -361,7 +361,7 @@ final class WrapperModel
      * @param array<array<int|float>> $eventTimes the times of the events of every subject, as for fitting
      * @param array<int|float> $endTime the end of the observation of every subject
      */
-    public function recurrent(DataTable $covariates, array $eventTimes, array $endTime, ?float $coverage = null, int $numThreads = 1,
+    public function recurrent(DataTable $covariates, array $eventTimes, array $endTime, ?float $confLevel = null, int $numThreads = 1,
         ?float $timeLimit = null): Results
     {
         if (count($eventTimes) !== $covariates->rows || count($endTime) !== $covariates->rows) {
@@ -369,9 +369,9 @@ final class WrapperModel
         }
         [$offsets, $times] = self::histories($eventTimes);
         $end = Native::doubles(array_values($endTime));
-        $coverage ??= $this->confLevel;
+        $confLevel ??= $this->confLevel;
         return $this->takeAt($covariates, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
-            $this->ffi->bart_wrapper_recurrent($model, $table, $offsets, $times, $end, $coverage, Native::threads($numThreads), $out));
+            $this->ffi->bart_wrapper_recurrent($model, $table, $offsets, $times, $end, $confLevel, Native::threads($numThreads), $out));
     }
 
     /**
@@ -380,13 +380,13 @@ final class WrapperModel
      *
      * @param ?int $seed the seed of the predictive draws; null for the model's (a fresh one if it has none)
      */
-    public function hurdle(DataTable $covariates, ?float $coverage = null, ?int $seed = null, bool $keepDraws = false, int $numThreads = 1,
+    public function hurdle(DataTable $covariates, ?float $confLevel = null, ?int $seed = null, bool $keepDraws = false, int $numThreads = 1,
         ?float $timeLimit = null): Results
     {
         $given = $seed === null ? null : Native::ints([$seed]);
-        $coverage ??= $this->confLevel;
+        $confLevel ??= $this->confLevel;
         return $this->takeAt($covariates, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
-            $this->ffi->bart_wrapper_hurdle($model, $table, $coverage, $given, (int) $keepDraws, Native::threads($numThreads), $out));
+            $this->ffi->bart_wrapper_hurdle($model, $table, $confLevel, $given, (int) $keepDraws, Native::threads($numThreads), $out));
     }
 
     /** Frees the model's memory now. Afterwards its methods throw a ClosedModelException. */

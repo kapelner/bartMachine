@@ -35,7 +35,7 @@ puts BartMachine::VERSION, BartMachine.engine_version
 ```
 
 ```
-0.1.0
+2.3.0
 2.3.0
 ```
 
@@ -69,11 +69,29 @@ puts "#{x.size} columns, #{y[train].size} rows to fit and #{y[test].size} to tes
 
 ```ruby
 model = BartMachine.fit(x_train, y[train], seed: 1, num_chains: 4, num_threads: 2)
-p model
+p model    # one line
+puts model # R's print(model): its summary, from the engine (also model.summary)
 ```
 
 ```
 #<BartMachine::Model regression, 50 trees, 1000 draws, 10 features>
+bartMachine v2.3.0 for regression
+
+training data size: n = 200 and p = 10 
+built in 0.1 secs on 2 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+
+sigsq est for y beforehand: 6.124 
+avg sigsq estimate after burn-in: 0.99771 
+split R-hat for sigsq: 1.646 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+
+in-sample statistics:
+ L1 = 91.47 
+ L2 = 67.74 
+ rmse = 0.58 
+ Pseudo-Rsq = 0.9878
+p-val for shapiro-wilk test of normality of residuals: 0.12688 
+p-val for zero-mean noise: 0.99455 
+
 ```
 
 `seed` and `num_chains` together make the model reproducible: the same on every machine and for any number of threads. Without `num_chains` there
@@ -137,8 +155,8 @@ A credible interval is for the regression function f(x), a prediction interval f
 intervals are the exact quantiles of the posterior predictive distribution.
 
 ```ruby
-credible = model.credible_intervals(x_test, coverage: 0.95)
-prediction = model.prediction_intervals(x_test, coverage: 0.95)
+credible = model.credible_intervals(x_test, conf_level: 0.95)
+prediction = model.prediction_intervals(x_test, conf_level: 0.95)
 3.times do |i|
   puts format("f = %5.2f in [%5.2f, %5.2f]   y = %5.2f in [%5.2f, %5.2f]", f[200 + i], *credible[i], y[200 + i], *prediction[i])
 end
@@ -404,7 +422,7 @@ cv.points.zip(errors).sort_by(&:last).first(4).each { |point, error| puts format
 
 ```ruby
 by_trees = BartMachine.rmse_by_num_trees(x_train, y[train], [5, 10, 20, 50, 100], num_replicates: 3, **small)
-puts by_trees.num_trees.zip(by_trees.rmses.transpose).map { |m, errors_of| format("%d trees: %.2f", m, errors_of.sum / errors_of.size) }.join("  ")
+puts by_trees.tree_counts.zip(by_trees.rmses.transpose).map { |m, errors_of| format("%d trees: %.2f", m, errors_of.sum / errors_of.size) }.join("  ")
 by_trees.figure.save(File.join(IMAGES, "rmse.png"), width: 900, height: 500)
 ```
 
@@ -598,7 +616,7 @@ end
 ```
 
 ```
-0.08 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
+0.05 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
 stopped: BartMachine::Interrupted
 ```
 

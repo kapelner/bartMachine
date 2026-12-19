@@ -60,7 +60,8 @@ puts "#{x.size} columns, #{y[train].size} rows to fit and #{y[test].size} to tes
 
 ```ruby
 model = BartMachine.fit(x_train, y[train], seed: 1, num_chains: 4, num_threads: 2)
-p model
+p model    # one line
+puts model # R's print(model): its summary, from the engine (also model.summary)
 ```
 
 `seed` and `num_chains` together make the model reproducible: the same on every machine and for any number of threads. Without `num_chains` there
@@ -110,8 +111,8 @@ A credible interval is for the regression function f(x), a prediction interval f
 intervals are the exact quantiles of the posterior predictive distribution.
 
 ```ruby
-credible = model.credible_intervals(x_test, coverage: 0.95)
-prediction = model.prediction_intervals(x_test, coverage: 0.95)
+credible = model.credible_intervals(x_test, conf_level: 0.95)
+prediction = model.prediction_intervals(x_test, conf_level: 0.95)
 3.times do |i|
   puts format("f = %5.2f in [%5.2f, %5.2f]   y = %5.2f in [%5.2f, %5.2f]", f[200 + i], *credible[i], y[200 + i], *prediction[i])
 end
@@ -302,7 +303,7 @@ cv.points.zip(errors).sort_by(&:last).first(4).each { |point, error| puts format
 
 ```ruby
 by_trees = BartMachine.rmse_by_num_trees(x_train, y[train], [5, 10, 20, 50, 100], num_replicates: 3, **small)
-puts by_trees.num_trees.zip(by_trees.rmses.transpose).map { |m, errors_of| format("%d trees: %.2f", m, errors_of.sum / errors_of.size) }.join("  ")
+puts by_trees.tree_counts.zip(by_trees.rmses.transpose).map { |m, errors_of| format("%d trees: %.2f", m, errors_of.sum / errors_of.size) }.join("  ")
 by_trees.figure.save(File.join(IMAGES, "rmse.png"), width: 900, height: 500)
 ```
 

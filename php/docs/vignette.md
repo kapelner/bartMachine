@@ -254,7 +254,7 @@ final class Frame
     }
 }
 
-/** Prints what R's print() shows of a model, and R's numbers. */
+/** R's numbers, printed as R prints them. */
 final class Report
 {
     public static function round(float $x, int $digits): string
@@ -281,20 +281,6 @@ final class Report
         return [$e->l1, $e->l2, $e->rmse, $e->pseudoRsq];
     }
 
-    public static function regression(Model $model, DataTable $x, array $y): void
-    {
-        $e = self::errors($y, $model->predict($x));
-        $sigsqs = $model->sigsqs();
-        echo "bartMachine for regression\n\n";
-        printf("training data size: n = %d and p = %d\n", count($y), count($model->featureNames));
-        printf("%d chains, %d trees, %d burn-in and %d post. samples\n\n", $model->numChains(), $model->numTrees, $model->numBurnIn(), $model->numDraws);
-        echo 'avg sigsq estimate after burn-in: ', self::round(Bart::mean($sigsqs), 5), "\n";
-        printf("split R-hat for sigsq: %.3f (%d chains)\n\n", $model->convergence()->rhat, $model->numChains());
-        printf("in-sample statistics:\n L1 = %s\n L2 = %s\n rmse = %s\n Pseudo-Rsq = %s\n", self::round($e[0], 2), self::round($e[1], 2),
-            self::round($e[2], 2), self::round($e[3], 4));
-        echo 'p-val for shapiro-wilk test of normality of residuals: ', self::round(Bart::shapiroWilk(self::residuals($model, $x, $y))->pValue, 5), "\n";
-    }
-
     /**
      * R's confusion matrix: rows the actual classes, columns the predicted ones, with the shares of errors. The counts come from the engine, as R's:
      * $levels[0] is the class whose probability is given, predicted where it is above $probRule.
@@ -309,16 +295,6 @@ final class Report
         }
         printf("%-10s %12.3f %13.3f %12.3f\n", 'use errors', $n[1][0] / ($n[0][0] + $n[1][0]), $n[0][1] / ($n[0][1] + $n[1][1]),
             $errors->misclassified);
-    }
-
-    public static function classification(Model $model, DataTable $x, array $y, float $probRuleClass): void
-    {
-        echo "bartMachine for classification\n\n";
-        printf("training data size: n = %d and p = %d\n", count($y), count($model->featureNames));
-        printf("%d chains, %d trees, %d burn-in and %d post. samples\n\n", $model->numChains(), $model->numTrees, $model->numBurnIn(), $model->numDraws);
-        printf("split R-hat for num leaves: %.3f (%d chains)\n\nconfusion matrix:\n\n", $model->convergence()->rhat, $model->numChains());
-        [$negative, $positive] = $model->classLabels;
-        self::confusion($y, $model->predict($x), $probRuleClass, [$positive, $negative]);
     }
 
     /** R's quantile(), type 7, without repeated values */
@@ -359,8 +335,9 @@ The class labels of a model and the order of the levels in `Report::confusion` a
 
 ### Computing parameters and the data
 
-R's vignette starts with `set_bart_machine_num_cores(4)`. Here the threads are given to each call (`$threads` above), and the four chains that
-R's four cores imply are set in every model.
+R's vignette starts with `set_bart_machine_num_cores(4)`. Here the threads are given to each call (`$threads` above), and the four chains that R's
+four cores imply are set in every model, except in those whose summary is shown: they leave the number of chains at 0, one chain per thread (four
+here), which is what R does by default, so that their summary names only the cores, as R's does.
 
 The first sections use automobile data from the UCI Machine Learning Repository (Bache and Lichman 2013), which is included in the R package.
 The $n = 201$ observations are automobiles, and the goal is to predict the logarithm of each automobile's price from 25 features (15 continuous
@@ -388,46 +365,48 @@ and 1,000 posterior samples, and the predictors are equally important a priori. 
 Here is a default model, with a seed and R's four chains:
 
 ```php
-$bartMachine = Model::fit($x, $y, new Options(numChains: 4, seed: 1), $threads);
-printf("%s model, %d trees, %d draws, %d features\n", $bartMachine->isClassification ? 'classification' : 'regression', $bartMachine->numTrees,
-    $bartMachine->numDraws, count($bartMachine->featureNames));
+$bartMachine = Model::fit($x, $y, new Options(seed: 1), $threads);
+echo $bartMachine, "\n";
 ```
 
 ```text
-regression model, 50 trees, 1000 draws, 41 features
+BartModel[regression, 50 trees, 1000 draws, 41 features]
 ```
 
-R prints a summary of the model. `Report::regression` prints the same lines (R's numbers, which the script checks):
+R prints a summary of the model. `summary()` gives R's text, line for line, made by the engine (`echo $bartMachine` is the one line above; the script
+checks the text against R's):
 
 <!-- R: 599 -->
 ```php
-Report::regression($bartMachine, $x, $y);
+echo $bartMachine->summary();
 ```
 
 ```text
-bartMachine for regression
+bartMachine v2.3.0 for regression
 
-training data size: n = 160 and p = 41
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+training data size: n = 160 and p = 41 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
-avg sigsq estimate after burn-in: 0.00756
-split R-hat for sigsq: 1.259 (4 chains)
+sigsq est for y beforehand: 0.014 
+avg sigsq estimate after burn-in: 0.00756 
+split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
- L1 = 7.99
- L2 = 0.64
- rmse = 0.06
+ L1 = 7.99 
+ L2 = 0.64 
+ rmse = 0.06 
  Pseudo-Rsq = 0.9792
-p-val for shapiro-wilk test of normality of residuals: 0.03686
+p-val for shapiro-wilk test of normality of residuals: 0.03686 
+p-val for zero-mean noise: 0.98717 
+
 ```
 
-Line 3 gives the size of the data: $p = 41$ predictors, as each factor becomes an indicator per level. Line 4 gives the chains, trees and
-samples. Line 6 is the estimate of $\sigma^2$ (the average of the draws that go with the kept trees), and line 7 the split $\hat{R}$ of the
-$\sigma^2$ draws across the four chains; values above 1.01 suggest that the chains have not converged to the same distribution (see the section on
-convergence). The in-sample statistics follow, and the $p$ value of the Shapiro-Wilk test of the normality of the residuals: here normality is
-rejected at the 5% level. Two lines of R's summary are missing: the estimate of $\sigma^2$ by least squares, which sets the prior of $\sigma^2$
-(the engine computes it, but this package does not return it), and the $p$ value of the $t$-test that the residuals have mean zero (R's 0.98717),
-for which PHP has no $t$ distribution.
+Line 3 gives the size of the data: $p = 41$ predictors, as each factor becomes an indicator per level. Line 4 gives how long the build took,
+on how many cores, and the trees and samples. Line 6 is the estimate of $\sigma^2$ by least squares, which sets the prior of $\sigma^2$, line 7
+the estimate after burn-in (the average of the draws that go with the kept trees), and line 8 the split $\hat{R}$ of the $\sigma^2$ draws across
+the four chains; values above 1.01 suggest that the chains have not converged to the same distribution (see the section on convergence). The
+in-sample statistics follow, then the $p$ value of the Shapiro-Wilk test of the normality of the residuals (here normality is rejected at the 5%
+level) and that of the $t$-test that the residuals have mean zero.
 
 Out-of-sample statistics, to see how much the model overfits, come from $k$-fold cross-validation. `Bart::crossValidate` predicts every row by a
 model built without its fold; with a seed, the folds are R's. R builds the models of the folds of a regression with one chain each, so we do too:
@@ -883,29 +862,33 @@ $automobileAll = Frame::read("$data/automobile.csv");
 $yAll = $automobileAll->numbers('log_price');
 $xAllFrame = $automobileAll->without('log_price');
 $xAll = $xAllFrame->table();
-$bartMachineMissing = Model::fit($xAll, $yAll, new Options(numChains: 4, seed: 1, useMissingData: true, missingIndicators: true), $threads);
+$bartMachineMissing = Model::fit($xAll, $yAll, new Options(seed: 1, useMissingData: true, missingIndicators: true), $threads);
 ```
 
 <!-- R: 1562 -->
 ```php
-Report::regression($bartMachineMissing, $xAll, $yAll);
+echo $bartMachineMissing->summary();
 ```
 
 ```text
-bartMachine for regression
+bartMachine v2.3.0 for regression
 
-training data size: n = 201 and p = 50
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+Missing data feature ON
+training data size: n = 201 and p = 50 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
-avg sigsq estimate after burn-in: 0.00879
-split R-hat for sigsq: 1.409 (4 chains)
+sigsq est for y beforehand: 0.016 
+avg sigsq estimate after burn-in: 0.00879 
+split R-hat for sigsq: 1.409 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
- L1 = 10.9
- L2 = 0.95
- rmse = 0.07
+ L1 = 10.9 
+ L2 = 0.95 
+ rmse = 0.07 
  Pseudo-Rsq = 0.9811
-p-val for shapiro-wilk test of normality of residuals: 0.22953
+p-val for shapiro-wilk test of normality of residuals: 0.22953 
+p-val for zero-mean noise: 0.94426 
+
 ```
 
 The output reflects all the data: 41 more observations, and $p$ increased from 41 to 50. The nine new predictors are:
@@ -1292,7 +1275,7 @@ foreach ($pimaCv->points as $g => $point) {
     $brier[$g] = Bart::classificationErrors($isNo, $probabilities)->brier;
 }
 $pimaOptions = $pimaCv->points[array_search(min($brier), $brier, true)];
-$bartMachinePima = Model::fit($xPima, $diabetesResponse, $pimaOptions, $threads);
+$bartMachinePima = Model::fit($xPima, $diabetesResponse, $pimaOptions->with(numChains: 0), $threads);
 printf("  bartMachine CV win: k: %s m: %d\n", Report::round($pimaOptions->k, 2), $pimaOptions->numTrees);
 ```
 
@@ -1305,16 +1288,17 @@ log loss are computed from the out-of-fold probabilities.)
 
 <!-- R: 2544 -->
 ```php
-Report::classification($bartMachinePima, $xPima, $diabetes, 0.5);
+echo $bartMachinePima->summary();
 ```
 
 ```text
-bartMachine for classification
+bartMachine v2.3.0 for classification
 
-training data size: n = 332 and p = 7
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+training data size: n = 332 and p = 7 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)
+split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
@@ -1322,6 +1306,7 @@ confusion matrix:
 actual No       212.000        11.000        0.049
 actual Yes       36.000        73.000        0.330
 use errors        0.145         0.131        0.142
+
 ```
 
 For classification, $\hat{R}$ is that of the number of leaves, since there is no $\sigma^2$. The out-of-fold Brier score of every grid point,
@@ -1344,24 +1329,25 @@ foreach ($brier as $g => $score) {
 
 On these data 50 trees are better than 200.
 
-R's classification models have a threshold, `prob_rule_class`, above which the probability of the target class ("No") classifies a row as "No".
-The model has an error rate of 33.0% for "Yes". *Raising* the threshold for "No" predicts "Yes" more often. In this package the threshold is an
-argument of `classify`, not a setting of the model. R's example builds a model with the default settings (50 trees) and `prob_rule_class = 0.7`; here that model is
-given the threshold when it classifies:
+R's classification models have a threshold, `prob_rule_class`, above which the probability of the target class ("No") classifies a row as "No". The
+model has an error rate of 33.0% for "Yes". *Raising* the threshold for "No" predicts "Yes" more often. In this package the threshold is the argument
+`probRule` of `classify` (and of the summary), not a setting of the model. R's example builds a model with the default settings (50 trees) and
+`prob_rule_class = 0.7`; here that model is given the threshold when it classifies:
 
 <!-- R: 2609 -->
 ```php
-$bartMachinePimaDefault = Model::fit($xPima, $diabetesResponse, new Options(numChains: 4, seed: 1), $threads);
-Report::classification($bartMachinePimaDefault, $xPima, $diabetes, 0.7);
+$bartMachinePimaDefault = Model::fit($xPima, $diabetesResponse, new Options(seed: 1), $threads);
+echo $bartMachinePimaDefault->summary(probRule: 0.7);
 ```
 
 ```text
-bartMachine for classification
+bartMachine v2.3.0 for classification
 
-training data size: n = 332 and p = 7
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+training data size: n = 332 and p = 7 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)
+split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
@@ -1369,6 +1355,7 @@ confusion matrix:
 actual No       177.000        46.000        0.206
 actual Yes       13.000        96.000        0.119
 use errors        0.068         0.324        0.178
+
 ```
 
 This lowers the error for "Yes" to 11.9%, at the expense of the error for "No". The threshold should be chosen for the problem at hand.

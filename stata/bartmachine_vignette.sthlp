@@ -1,14 +1,15 @@
 {smcl}
-{* *! version 0.1.0-beta  18dec2026}{...}
+{* *! version 2.3.0-beta  18dec2026}{...}
 {* Made by stata/tests/vignette_run.py from stata/tests/vignette_help.smcl and the outputs of bartmachine_vignette.do: do not edit.}{...}
 {vieweralsosee "bartmachine" "help bartmachine"}{...}
 {viewerjumpto "Features for regression" "bartmachine_vignette##regression"}{...}
 {viewerjumpto "Features for classification" "bartmachine_vignette##classification"}{...}
 {pstd}
-{err:BETA 0.1.0: this package has not yet been run in Stata, and neither has this vignette.} The outputs below are those of the commands of
+{err:BETA: this package and this vignette run in StataNow 19.5 MP on Linux, where the vignette's numbers equal R's;}
+{err:not yet tried in Stata 16 to 18, on Windows or on macOS.} The outputs below are those of the commands of
 {cmd:bartmachine_vignette.do} through the Python layer that the ado files call ({cmd:bartmachine_stata.py}), run with a stand-in for Stata's module
 {cmd:sfi} by {cmd:stata/tests/vignette_run.py}. The outputs of Stata's own commands (import, generate, summarize, regress, swilk, ttest, tabulate, list)
-were computed by that script in Python and are shown in a plain form, not in Stata's layout. Please report what fails at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
+were computed by that script in Python and are shown in a plain form, not in Stata's layout. Please report what fails, and what works, at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
 {title:Title}
 
@@ -80,6 +81,7 @@ as R's after {cmd:na.omit()}.{p_end}
 
 {p 8 12 2}{cmd:. version 16}{p_end}
 {p 8 12 2}{cmd:. clear all}{p_end}
+{p 8 12 2}{cmd:. set type double}{p_end}
 {p 8 12 2}{cmd:. local data "../bindings/vignette/data"}{p_end}
 {p 8 12 2}{cmd:. local threads 4}{p_end}
 {p 8 12 2}{cmd:. import delimited using "`data'/automobile.csv", clear}{p_end}
@@ -92,7 +94,7 @@ as R's after {cmd:na.omit()}.{p_end}
 {pstd}
 {bf:Model building.} The defaults: 50 trees, alpha = 0.95, beta = 2, k = 2, q = 0.9, nu = 3, 250 burn-in iterations and 1,000 posterior samples.{p_end}
 
-{p 8 12 2}{cmd:. bartmachine log_price `predictors', seed(1) chains(4) threads(`threads') nolog}{p_end}
+{p 8 12 2}{cmd:. bartmachine log_price `predictors', seed(1) threads(4) nolog}{p_end}
 {p 8 12 2}{cmd:. local features_complete `e(features)'}{p_end}
 {p 8 12 2}{cmd:. estimates store default}{p_end}
 
@@ -103,38 +105,60 @@ as R's after {cmd:na.omit()}.{p_end}
     Convergence (sigma^2):  R-hat =  1.259   ESS bulk =     12   ESS tail =     77
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model bartmachine is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for regression
+    
+    training data size: n = 160 and p = 41 
+    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 0.014 
+    avg sigsq estimate after burn-in: 0.00756 
+    split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 7.99 
+     L2 = 0.64 
+     rmse = 0.06 
+     Pseudo-Rsq = 0.9792
+    p-val for shapiro-wilk test of normality of residuals: 0.03686 
+    p-val for zero-mean noise: 0.98717 
 
 
 {pstd}
-R's {cmd:print} of a model shows more than the header of {cmd:bartmachine}: the estimate of sigma^2 by least squares that sets its prior (the
-variance of the residuals, with divisor n - 1), the average of the sigma^2 draws, their split R-hat, the errors in the training data, and two tests of
-the residuals. In Stata they take a few commands. The model has 41 features: the numeric variables and one indicator per level of each factor.{p_end}
+The output of {cmd:bartmachine} ends with R's {cmd:print} of the model, line for line, from the engine: the estimate of sigma^2 by least squares that
+sets its prior, the average of the sigma^2 draws, their split R-hat, the errors in the training data, and two tests of the residuals. {cmd:bartmachine}
+without a varlist shows it again. The model has 41 features: the numeric variables and one indicator per level of each factor.{p_end}
 
 {p 8 12 2}{cmd:. foreach v of varlist fuel_type aspiration body_style wheel_drive engine_location engine_type fuel_system {c -(}}{p_end}
 {p 8 12 2}{cmd:    encode `v', generate(`v'_n)}{p_end}
 {p 8 12 2}{cmd:. {c )-}}{p_end}
-{p 8 12 2}{cmd:. quietly regress log_price symboling normalized_losses num_doors wheel_base length width height curb_weight num_cylinders engine_size bore stroke compression_ratio horsepower peak_rpm city_mpg highway_mpg i.fuel_type_n i.aspiration_n i.body_style_n i.wheel_drive_n i.engine_location_n i.engine_type_n i.fuel_system_n}{p_end}
-{p 8 12 2}{cmd:. display "sigsq est for y beforehand: " %5.3f e(rss) / (e(N) - 1)}{p_end}
 {p 8 12 2}{cmd:. estimates restore default}{p_end}
-{p 8 12 2}{cmd:. display "avg sigsq estimate after burn-in: " %7.5f e(sigsq_mean)}{p_end}
-{p 8 12 2}{cmd:. display "split R-hat for sigsq: " %5.3f e(rhat)}{p_end}
-{p 8 12 2}{cmd:. predict yhat}{p_end}
-{p 8 12 2}{cmd:. generate e = log_price - yhat}{p_end}
-{p 8 12 2}{cmd:. bartmachine_errors log_price yhat}{p_end}
-{p 8 12 2}{cmd:. display "L1 = " %5.2f r(L1_err) "   L2 = " %5.2f r(L2_err) "   rmse = " %5.2f r(rmse) "   Pseudo-Rsq = " %6.4f r(PseudoRsq)}{p_end}
-{p 8 12 2}{cmd:. swilk e}{p_end}
-{p 8 12 2}{cmd:. ttest e == 0}{p_end}
+{p 8 12 2}{cmd:. bartmachine}{p_end}
 
-    sigsq est for y beforehand: 0.014
-    avg sigsq estimate after burn-in: 0.00756
-    split R-hat for sigsq: 1.259
-    Errors of yhat for log_price (160 observations), as R's:
-      L1_err = 7.993648   L2_err = 0.6446313   rmse = 0.06347397   PseudoRsq = 0.9791745
-    L1 = 7.99   L2 = 0.64   rmse = 0.06   Pseudo-Rsq = 0.9792
-    Shapiro-Wilk test of e: N = 160, W = 0.98215, Prob = 0.03686
-      (computed by the runner with SciPy, which follows R's shapiro.test; Stata's swilk was not run)
-    One-sample t test of e = 0: N = 160, mean = 8.107e-05, t = 0.0161, Pr(|T| > |t|) = 0.98717
-      (computed by the runner with SciPy; Stata's ttest was not run)
+    Bayesian additive regression trees: regression            Number of obs =      160
+    Response: log_price
+    Predictors: symboling normalized_losses fuel_type aspiration num_doors body_style wheel_drive engine_location wheel_base length width height curb_weight engine_type num_cylinders engine_size fuel_system bore stroke compression_ratio horsepower peak_rpm city_mpg highway_mpg
+    Trees = 50   draws = 1000   chains = 4   burn-in = 250
+    Convergence (sigma^2):  R-hat =  1.259   ESS bulk =     12   ESS tail =     77
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    Model bartmachine is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for regression
+    
+    training data size: n = 160 and p = 41 
+    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 0.014 
+    avg sigsq estimate after burn-in: 0.00756 
+    split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 7.99 
+     L2 = 0.64 
+     rmse = 0.06 
+     Pseudo-Rsq = 0.9792
+    p-val for shapiro-wilk test of normality of residuals: 0.03686 
+    p-val for zero-mean noise: 0.98717 
 
 
 {pstd}
@@ -219,6 +243,23 @@ them share one model per fold, as in R. The winner is then fitted with {cmd:r(be
     Convergence (sigma^2):  R-hat =  1.057   ESS bulk =     80   ESS tail =    107
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model cv is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for regression
+    
+    training data size: n = 160 and p = 41 
+    built in 0.7 secs on 1 core, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 0.014 
+    avg sigsq estimate after burn-in: 0.00696 
+    split R-hat for sigsq: 1.057 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 7.3 
+     L2 = 0.56 
+     rmse = 0.06 
+     Pseudo-Rsq = 0.9818
+    p-val for shapiro-wilk test of normality of residuals: 0.04885 
+    p-val for zero-mean noise: 0.98406 
 
 {p 8 12 2}{cmd:. bartmachine_cv, folds(10) chains(1) generate(oofcv) nolog}{p_end}
 {p 8 12 2}{cmd:. bartmachine_errors log_price oofcv1}{p_end}
@@ -319,6 +360,23 @@ predicted, the relationship is not linear. None of 100 models of permuted residu
     Trees = 50   draws = 1000   chains = 4   burn-in = 250
     Convergence (sigma^2):  R-hat =  1.035   ESS bulk =     88   ESS tail =    512
     Model linearity is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for regression
+    
+    training data size: n = 160 and p = 41 
+    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 0.014 
+    avg sigsq estimate after burn-in: 0.01047 
+    split R-hat for sigsq: 1.035 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 11.78 
+     L2 = 1.38 
+     rmse = 0.09 
+     Pseudo-Rsq = 0.3735
+    p-val for shapiro-wilk test of normality of residuals: 0.82699 
+    p-val for zero-mean noise: 0.9999 
     Permutation test of all predictors
       pseudo R-squared of the model: 0.3735
       permutations: 100    p-value: 0.0099
@@ -348,6 +406,24 @@ effective sample sizes of sigma^2 (for a classification: of the number of leaves
     Convergence (sigma^2):  R-hat =  1.177   ESS bulk =     16   ESS tail =     42
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model fr is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for regression
+    
+    Dispersed starting trees ON
+    training data size: n = 500 and p = 10 
+    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 5.488 
+    avg sigsq estimate after burn-in: 1.11491 
+    split R-hat for sigsq: 1.177 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 325.92 
+     L2 = 324.67 
+     rmse = 0.81 
+     Pseudo-Rsq = 0.9729
+    p-val for shapiro-wilk test of normality of residuals: 0.9415 
+    p-val for zero-mean noise: 0.99572 
 
 
 {pstd}
@@ -364,6 +440,25 @@ effective sample sizes of sigma^2 (for a classification: of the number of leaves
     Convergence (sigma^2):  R-hat =  1.174   ESS bulk =     16   ESS tail =     69
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model thin is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for regression
+    
+    Dispersed starting trees ON
+    Thinning ON: 1 of every 20 sweeps after burn-in kept
+    training data size: n = 500 and p = 10 
+    built in 2.3 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 5.488 
+    avg sigsq estimate after burn-in: 0.99215 
+    split R-hat for sigsq: 1.174 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 302.2 
+     L2 = 279.73 
+     rmse = 0.75 
+     Pseudo-Rsq = 0.9767
+    p-val for shapiro-wilk test of normality of residuals: 0.75164 
+    p-val for zero-mean noise: 0.99997 
     R-hat 1.17   ESS bulk 16.20   ESS tail 68.51
 
 
@@ -437,6 +532,23 @@ simulations, against 97% with {cmd:chains(4)}.{p_end}
     Convergence (sigma^2):  R-hat =  1.057   ESS bulk =     80   ESS tail =    107
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model cv is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for regression
+    
+    training data size: n = 160 and p = 41 
+    built in 0.6 secs on 1 core, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 0.014 
+    avg sigsq estimate after burn-in: 0.00696 
+    split R-hat for sigsq: 1.057 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 7.3 
+     L2 = 0.56 
+     rmse = 0.06 
+     Pseudo-Rsq = 0.9818
+    p-val for shapiro-wilk test of normality of residuals: 0.04885 
+    p-val for zero-mean noise: 0.98406 
     Inclusion proportions: mean and standard deviation over the models
                                    mean          sd
                  symboling       0.0160      0.0070
@@ -650,16 +762,7 @@ with a credible band. Over that range of {cmd:horsepower}, the price rises from 
 missingness for each column with missing values. All 201 cars:{p_end}
 
 {p 8 12 2}{cmd:. import delimited using "`data'/automobile.csv", clear}{p_end}
-{p 8 12 2}{cmd:. bartmachine log_price `predictors', usemissing missingindicators seed(1) chains(4) threads(`threads') name(missing) nolog}{p_end}
-{p 8 12 2}{cmd:. display "n = " e(N) ", p = " e(num_features)}{p_end}
-{p 8 12 2}{cmd:. display "avg sigsq estimate after burn-in: " %7.5f e(sigsq_mean)}{p_end}
-{p 8 12 2}{cmd:. display "split R-hat for sigsq: " %5.3f e(rhat)}{p_end}
-{p 8 12 2}{cmd:. predict yhat}{p_end}
-{p 8 12 2}{cmd:. generate e = log_price - yhat}{p_end}
-{p 8 12 2}{cmd:. bartmachine_errors log_price yhat}{p_end}
-{p 8 12 2}{cmd:. display "L1 = " %5.2f r(L1_err) "   L2 = " %5.2f r(L2_err) "   rmse = " %5.2f r(rmse) "   Pseudo-Rsq = " %6.4f r(PseudoRsq)}{p_end}
-{p 8 12 2}{cmd:. swilk e}{p_end}
-{p 8 12 2}{cmd:. ttest e == 0}{p_end}
+{p 8 12 2}{cmd:. bartmachine log_price `predictors', usemissing missingindicators seed(1) threads(4) name(missing) nolog}{p_end}
 
     Bayesian additive regression trees: regression            Number of obs =      201
     Response: log_price
@@ -668,16 +771,24 @@ missingness for each column with missing values. All 201 cars:{p_end}
     Convergence (sigma^2):  R-hat =  1.409   ESS bulk =      9   ESS tail =     42
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model missing is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
-    n = 201, p = 50
-    avg sigsq estimate after burn-in: 0.00879
-    split R-hat for sigsq: 1.409
-    Errors of yhat for log_price (201 observations), as R's:
-      L1_err = 10.89792   L2_err = 0.9541553   rmse = 0.06889878   PseudoRsq = 0.9810876
-    L1 = 10.90   L2 = 0.95   rmse = 0.07   Pseudo-Rsq = 0.9811
-    Shapiro-Wilk test of e: N = 201, W = 0.99079, Prob = 0.22953
-      (computed by the runner with SciPy, which follows R's shapiro.test; Stata's swilk was not run)
-    One-sample t test of e = 0: N = 201, mean = -0.000341044, t = -0.0700, Pr(|T| > |t|) = 0.94426
-      (computed by the runner with SciPy; Stata's ttest was not run)
+    
+    bartMachine v2.3.0 for regression
+    
+    Missing data feature ON
+    training data size: n = 201 and p = 50 
+    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 0.016 
+    avg sigsq estimate after burn-in: 0.00879 
+    split R-hat for sigsq: 1.409 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 10.9 
+     L2 = 0.95 
+     rmse = 0.07 
+     Pseudo-Rsq = 0.9811
+    p-val for shapiro-wilk test of normality of residuals: 0.22953 
+    p-val for zero-mean noise: 0.94426 
 
 
 {pstd}
@@ -705,6 +816,24 @@ Missingness widens the credible intervals. Without the indicators, for the 20th 
     Convergence (sigma^2):  R-hat =  1.060   ESS bulk =     50   ESS tail =    149
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model missing2 is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for regression
+    
+    Missing data feature ON
+    training data size: n = 201 and p = 45 
+    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 0.017 
+    avg sigsq estimate after burn-in: 0.00923 
+    split R-hat for sigsq: 1.060 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 11.2 
+     L2 = 1.01 
+     rmse = 0.07 
+     Pseudo-Rsq = 0.98
+    p-val for shapiro-wilk test of normality of residuals: 0.58793 
+    p-val for zero-mean noise: 0.96847 
                      lo            hi
       20.      8.618263       8.89807
 
@@ -760,6 +889,23 @@ the weight ({cmd:covpriorvec()}); {cmd:sparse} learns the weights instead (Liner
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model uninformed is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
+    bartMachine v2.3.0 for regression
+    
+    training data size: n = 500 and p = 100 
+    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 5.267 
+    avg sigsq estimate after burn-in: 2.12834 
+    split R-hat for sigsq: 1.695 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 417.26 
+     L2 = 563.86 
+     rmse = 1.06 
+     Pseudo-Rsq = 0.9532
+    p-val for shapiro-wilk test of normality of residuals: 0.0124 
+    p-val for zero-mean noise: 0.98461 
+    
     Bayesian additive regression trees: regression            Number of obs =      500
     Response: y
     Predictors: x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30 x31 x32 x33 x34 x35 x36 x37 x38 x39 x40 x41 x42 x43 x44 x45 x46 x47 x48 x49 x50 x51 x52 x53 x54 x55 x56 x57 x58 x59 x60 x61 x62 x63 x64 x65 x66 x67 x68 x69 x70 x71 x72 x73 x74 x75 x76 x77 x78 x79 x80 x81 x82 x83 x84 x85 x86 x87 x88 x89 x90 x91 x92 x93 x94 x95 x96 x97 x98 x99 x100
@@ -768,6 +914,23 @@ the weight ({cmd:covpriorvec()}); {cmd:sparse} learns the weights instead (Liner
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model informed is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
+    bartMachine v2.3.0 for regression
+    
+    training data size: n = 500 and p = 100 
+    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 5.267 
+    avg sigsq estimate after burn-in: 1.05519 
+    split R-hat for sigsq: 1.320 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 286.99 
+     L2 = 261 
+     rmse = 0.72 
+     Pseudo-Rsq = 0.9783
+    p-val for shapiro-wilk test of normality of residuals: 0.55206 
+    p-val for zero-mean noise: 0.9939 
+    
     Bayesian additive regression trees: regression            Number of obs =      500
     Response: y
     Predictors: x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30 x31 x32 x33 x34 x35 x36 x37 x38 x39 x40 x41 x42 x43 x44 x45 x46 x47 x48 x49 x50 x51 x52 x53 x54 x55 x56 x57 x58 x59 x60 x61 x62 x63 x64 x65 x66 x67 x68 x69 x70 x71 x72 x73 x74 x75 x76 x77 x78 x79 x80 x81 x82 x83 x84 x85 x86 x87 x88 x89 x90 x91 x92 x93 x94 x95 x96 x97 x98 x99 x100
@@ -775,6 +938,23 @@ the weight ({cmd:covpriorvec()}); {cmd:sparse} learns the weights instead (Liner
     Convergence (sigma^2):  R-hat =  1.173   ESS bulk =     16   ESS tail =    173
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model sparse is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for regression
+    
+    training data size: n = 500 and p = 100 
+    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 5.267 
+    avg sigsq estimate after burn-in: 1.04388 
+    split R-hat for sigsq: 1.173 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 295.59 
+     L2 = 272.99 
+     rmse = 0.74 
+     Pseudo-Rsq = 0.9774
+    p-val for shapiro-wilk test of normality of residuals: 0.61453 
+    p-val for zero-mean noise: 0.9675 
     Errors of yhat_u for y (500 observations), as R's:
       L1_err = 621.8223   L2_err = 1233.375   rmse = 1.570589   PseudoRsq = 0.8946511
     RMSE, uninformed: 1.5705892
@@ -819,6 +999,23 @@ interact far more than any other pair, the one true interaction of the Friedman 
     Convergence (sigma^2):  R-hat =  1.253   ESS bulk =     12   ESS tail =     50
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model fr10 is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for regression
+    
+    training data size: n = 500 and p = 10 
+    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 5.488 
+    avg sigsq estimate after burn-in: 1.09211 
+    split R-hat for sigsq: 1.253 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 326.83 
+     L2 = 322.38 
+     rmse = 0.8 
+     Pseudo-Rsq = 0.9731
+    p-val for shapiro-wilk test of normality of residuals: 0.73737 
+    p-val for zero-mean noise: 0.9665 
     Interaction counts: mean over the models (r(sd): their standard deviation)
     (the matrix of 10 x 10 means is not shown here; the graph shows the largest)
 
@@ -841,6 +1038,24 @@ interact far more than any other pair, the one true interaction of the Friedman 
     Convergence (sigma^2):  R-hat =  1.115   ESS bulk =     26   ESS tail =    360
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model constrained is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for regression
+    
+    number of specified covariate interactivity constraints = 4.
+    training data size: n = 500 and p = 10
+    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 5.488 
+    avg sigsq estimate after burn-in: 1.0696 
+    split R-hat for sigsq: 1.115 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 327.11 
+     L2 = 330.63 
+     rmse = 0.81 
+     Pseudo-Rsq = 0.9724
+    p-val for shapiro-wilk test of normality of residuals: 0.50813 
+    p-val for zero-mean noise: 0.94309 
     Errors of yhat_d for y (1000 observations), as R's:
       L1_err = 960.7154   L2_err = 1484.468   rmse = 1.218388   PseudoRsq = 0.9399702
     RMSE, default: 1.2183876
@@ -877,6 +1092,23 @@ interact far more than any other pair, the one true interaction of the Friedman 
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model heavy is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
+    bartMachine v2.3.0 for regression
+    
+    training data size: n = 300 and p = 3 
+    built in 0.1 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 0.944 
+    avg sigsq estimate after burn-in: 1.21417 
+    split R-hat for sigsq: 1.452 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 184.45 
+     L2 = 186.77 
+     rmse = 0.79 
+     Pseudo-Rsq = 0.9995
+    p-val for shapiro-wilk test of normality of residuals: 0.21174 
+    p-val for zero-mean noise: 0.99367 
+    
     Bayesian additive regression trees: regression            Number of obs =      300
     Response: y
     Predictors: x1 x2 x3
@@ -884,6 +1116,24 @@ interact far more than any other pair, the one true interaction of the Friedman 
     Convergence (sigma^2):  R-hat =  1.061   ESS bulk =     62   ESS tail =    337
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model grid is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for regression
+    
+    Split point grid ON: 100 evenly spaced cuts per predictor
+    training data size: n = 300 and p = 3 
+    built in 0.1 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 0.944 
+    avg sigsq estimate after burn-in: 1.54963 
+    split R-hat for sigsq: 1.061 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 261.07 
+     L2 = 350.19 
+     rmse = 1.08 
+     Pseudo-Rsq = 0.999
+    p-val for shapiro-wilk test of normality of residuals: 0.48637 
+    p-val for zero-mean noise: 0.97965 
     Errors of yhat_h for y (1000 observations), as R's:
       L1_err = 6155.54   L2_err = 1786010   rmse = 42.26121   PseudoRsq = 0.5398572
     RMSE, default: 42.26121
@@ -927,6 +1177,23 @@ constraints:{p_end}
     Convergence (sigma^2):  R-hat =  1.253   ESS bulk =     12   ESS tail =     50
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model arr is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for regression
+    
+    training data size: n = 500 and p = 10 
+    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 5.488 
+    avg sigsq estimate after burn-in: 1.09211 
+    split R-hat for sigsq: 1.253 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 326.83 
+     L2 = 322.38 
+     rmse = 0.8 
+     Pseudo-Rsq = 0.9731
+    p-val for shapiro-wilk test of normality of residuals: 0.73737 
+    p-val for zero-mean noise: 0.9665 
     Errors of yhat_arr for y (1000 observations), as R's:
       L1_err = 940.7044   L2_err = 1410.857   rmse = 1.187795   PseudoRsq = 0.942947
     RMSE of the average of the 10 models: 1.187795
@@ -955,6 +1222,23 @@ R's, byte for byte, so it has R's size, and the model loaded from it predicts R'
     Convergence (sigma^2):  R-hat =  1.253   ESS bulk =     12   ESS tail =     50
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model demo is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for regression
+    
+    training data size: n = 500 and p = 10 
+    built in 0.1 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 5.488 
+    avg sigsq estimate after burn-in: 1.09211 
+    split R-hat for sigsq: 1.253 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 326.83 
+     L2 = 322.38 
+     rmse = 0.8 
+     Pseudo-Rsq = 0.9731
+    p-val for shapiro-wilk test of normality of residuals: 0.73737 
+    p-val for zero-mean noise: 0.9665 
     model saved in bart_demo.bart, with the classes and the roles of the variables in bart_demo.bart.json
     dropped: demo
     
@@ -965,6 +1249,15 @@ R's, byte for byte, so it has R's size, and the model loaded from it predicts R'
     Convergence (sigma^2):  R-hat =  1.253   ESS bulk =     12   ESS tail =     50
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model demo is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for regression
+    
+    training data size: n = unknown (loaded from a model file) and p = 10 
+    built on 4 chains, 50 trees, 1000 post. samples 
+    avg sigsq estimate after burn-in: 1.09211 
+    split R-hat for sigsq: 1.253 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    no in-sample information available (a model file does not keep it)
               yhat_demo
        1.      11.79345
        2.          22.8
@@ -996,6 +1289,23 @@ R's, byte for byte, so it has R's size, and the model loaded from it predicts R'
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model four is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
+    bartMachine v2.3.0 for regression
+    
+    training data size: n = 500 and p = 10 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 5.488 
+    avg sigsq estimate after burn-in: 1.09211 
+    split R-hat for sigsq: 1.253 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 326.83 
+     L2 = 322.38 
+     rmse = 0.8 
+     Pseudo-Rsq = 0.9731
+    p-val for shapiro-wilk test of normality of residuals: 0.73737 
+    p-val for zero-mean noise: 0.9665 
+    
     Bayesian additive regression trees: regression            Number of obs =      500
     Response: y
     Predictors: x1 x2 x3 x4 x5 x6 x7 x8 x9 x10
@@ -1003,6 +1313,23 @@ R's, byte for byte, so it has R's size, and the model loaded from it predicts R'
     Convergence (sigma^2):  R-hat =  1.253   ESS bulk =     12   ESS tail =     50
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model one is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for regression
+    
+    training data size: n = 500 and p = 10 
+    built in 0.1 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    sigsq est for y beforehand: 5.488 
+    avg sigsq estimate after burn-in: 1.09211 
+    split R-hat for sigsq: 1.253 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    
+    in-sample statistics:
+     L1 = 326.83 
+     L2 = 322.38 
+     rmse = 0.8 
+     Pseudo-Rsq = 0.9731
+    p-val for shapiro-wilk test of normality of residuals: 0.73737 
+    p-val for zero-mean noise: 0.9665 
       0
 
 
@@ -1037,7 +1364,7 @@ the start, with models of 4 chains.{p_end}
 {p 8 12 2}{cmd:. bartmachine_cv, kgrid(2) treesgrid(50 200) loss(brier) nolog}{p_end}
 {p 8 12 2}{cmd:. local best `r(best_options)'}{p_end}
 {p 8 12 2}{cmd:. display "the winner: `best'"}{p_end}
-{p 8 12 2}{cmd:. bartmachine diabetes npreg glu bp skin bmi ped age, classification positive(1) `best' seed(1) chains(4) threads(`threads') name(pima) nolog}{p_end}
+{p 8 12 2}{cmd:. bartmachine diabetes npreg glu bp skin bmi ped age, classification positive(1) `best' seed(1) threads(4) name(pima) nolog}{p_end}
 {p 8 12 2}{cmd:. estimates store pima}{p_end}
 
     Bayesian additive regression trees: classification        Number of obs =      332
@@ -1047,6 +1374,21 @@ the start, with models of 4 chains.{p_end}
     Convergence (number of leaves):  R-hat =  1.090   ESS bulk =     36   ESS tail =     60
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model bartmachine is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for classification
+    
+    k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+    training data size: n = 332 and p = 7 
+    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+    
+    confusion matrix:
+    
+               predicted No predicted Yes model errors
+    actual No       212.000        11.000        0.049
+    actual Yes       36.000        73.000        0.330
+    use errors        0.145         0.131        0.142
     Cross-validation: 2 points of the grid, loss: brier
         1  k(2) trees(50)                           0.1558922  <- smallest
         2  k(2) trees(200)                          0.1569166
@@ -1059,32 +1401,60 @@ the start, with models of 4 chains.{p_end}
     Convergence (number of leaves):  R-hat =  1.090   ESS bulk =     36   ESS tail =     60
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model pima is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for classification
+    
+    k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+    training data size: n = 332 and p = 7 
+    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+    
+    confusion matrix:
+    
+               predicted No predicted Yes model errors
+    actual No       212.000        11.000        0.049
+    actual Yes       36.000        73.000        0.330
+    use errors        0.145         0.131        0.142
 
 
 {pstd}
-The confusion matrix in the training data (R-hat is computed on the number of leaves):{p_end}
+The summary of the model, with the confusion matrix in the training data (R-hat is computed on the number of leaves):{p_end}
 
-{p 8 12 2}{cmd:. predict p_in}{p_end}
-{p 8 12 2}{cmd:. bartmachine_errors diabetes p_in, classification positive(1)}{p_end}
-{p 8 12 2}{cmd:. matrix list r(counts)}{p_end}
+{p 8 12 2}{cmd:. estimates restore pima}{p_end}
+{p 8 12 2}{cmd:. bartmachine}{p_end}
 
-    Errors of the probabilities p_in of diabetes == 1 (332 observations), as R's:
-      actual by predicted (that class first): 212 11 / 36 73
-      misclassification_error = 0.1415663   brier_score = 0.1112388   log_loss = 0.3575768
-                 positive       other
-    positive     212.0000     11.0000
-       other      36.0000     73.0000
+    Bayesian additive regression trees: classification        Number of obs =      332
+    Probability modelled: diabetes = 1
+    Predictors: npreg glu bp skin bmi ped age
+    Trees = 50   draws = 1000   chains = 4   burn-in = 250
+    Convergence (number of leaves):  R-hat =  1.090   ESS bulk =     36   ESS tail =     60
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    Model pima is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for classification
+    
+    k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+    training data size: n = 332 and p = 7 
+    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+    
+    confusion matrix:
+    
+               predicted No predicted Yes model errors
+    actual No       212.000        11.000        0.049
+    actual Yes       36.000        73.000        0.330
+    use errors        0.145         0.131        0.142
 
 
 {pstd}
 Predicting No only where its probability is above 0.7 (R: {cmd:prob_rule_class = 0.7}, with a new model of the default settings) lowers the
 errors for Yes, at the expense of No:{p_end}
 
-{p 8 12 2}{cmd:. bartmachine diabetes npreg glu bp skin bmi ped age, classification positive(1) seed(1) chains(4) threads(`threads') name(pima07) nolog}{p_end}
+{p 8 12 2}{cmd:. bartmachine diabetes npreg glu bp skin bmi ped age, classification positive(1) seed(1) threads(4) name(pima07) nolog}{p_end}
 {p 8 12 2}{cmd:. estimates store pima07}{p_end}
-{p 8 12 2}{cmd:. predict p_in7}{p_end}
-{p 8 12 2}{cmd:. bartmachine_errors diabetes p_in7, classification positive(1) probrule(0.7)}{p_end}
-{p 8 12 2}{cmd:. matrix list r(counts)}{p_end}
+{p 8 12 2}{cmd:. bartmachine, probrule(0.7)}{p_end}
 
     Bayesian additive regression trees: classification        Number of obs =      332
     Probability modelled: diabetes = 1
@@ -1093,19 +1463,51 @@ errors for Yes, at the expense of No:{p_end}
     Convergence (number of leaves):  R-hat =  1.090   ESS bulk =     36   ESS tail =     60
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model pima07 is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
-    Errors of the probabilities p_in7 of diabetes == 1 (332 observations), as R's:
-      actual by predicted (that class first): 177 46 / 13 96
-      misclassification_error = 0.1777108   brier_score = 0.1112388   log_loss = 0.3575768
-                 positive       other
-    positive     177.0000     46.0000
-       other      13.0000     96.0000
+    
+    bartMachine v2.3.0 for classification
+    
+    k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+    training data size: n = 332 and p = 7 
+    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+    
+    confusion matrix:
+    
+               predicted No predicted Yes model errors
+    actual No       212.000        11.000        0.049
+    actual Yes       36.000        73.000        0.330
+    use errors        0.145         0.131        0.142
+    
+    Bayesian additive regression trees: classification        Number of obs =      332
+    Probability modelled: diabetes = 1
+    Predictors: npreg glu bp skin bmi ped age
+    Trees = 50   draws = 1000   chains = 4   burn-in = 250
+    Convergence (number of leaves):  R-hat =  1.090   ESS bulk =     36   ESS tail =     60
+    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    Model pima07 is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
+    
+    bartMachine v2.3.0 for classification
+    
+    k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+    training data size: n = 332 and p = 7 
+    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    
+    split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+    
+    confusion matrix:
+    
+               predicted No predicted Yes model errors
+    actual No       177.000        46.000        0.206
+    actual Yes       13.000        96.000        0.119
+    use errors        0.068         0.324        0.178
 
 
 {pstd}
 Out of sample, by 10-fold cross-validation:{p_end}
 
 {p 8 12 2}{cmd:. estimates restore pima07}{p_end}
-{p 8 12 2}{cmd:. bartmachine_cv, folds(10) loss(brier) generate(oofp) nolog}{p_end}
+{p 8 12 2}{cmd:. bartmachine_cv, folds(10) loss(brier) chains(4) generate(oofp) nolog}{p_end}
 {p 8 12 2}{cmd:. bartmachine_errors diabetes oofp1, classification positive(1)}{p_end}
 {p 8 12 2}{cmd:. matrix list r(counts)}{p_end}
 
@@ -1251,18 +1653,18 @@ not offered by {cmd:predict}; the Python package {cmd:bartmachine} has them.{p_e
 {p 8 12 2}{cmd:    raise RuntimeError(f"{c -(}url{c )-} has changed: SHA-256 {c -(}digest{c )-}, expected {c -(}expected{c )-}")}{p_end}
 {p 8 12 2}{cmd:. end}{p_end}
 {p 8 12 2}{cmd:. import delimited using "`data'/downloaded/lung.csv", clear}{p_end}
-{p 8 12 2}{cmd:. drop rownames inst ph_karno pat_karno meal_cal wt_loss}{p_end}
+{p 8 12 2}{cmd:. drop rownames inst phkarno patkarno mealcal wtloss}{p_end}
 {p 8 12 2}{cmd:. egen nmiss = rowmiss(_all)}{p_end}
 {p 8 12 2}{cmd:. drop if nmiss > 0}{p_end}
 {p 8 12 2}{cmd:. drop nmiss}{p_end}
 {p 8 12 2}{cmd:. generate died = status == 2}{p_end}
-{p 8 12 2}{cmd:. bartmachine_survival time died age sex ph_ecog, timepoints(20) seed(1) chains(4) threads(`threads') name(surv) nolog}{p_end}
+{p 8 12 2}{cmd:. bartmachine_survival time died age sex phecog, timepoints(20) seed(1) chains(4) threads(`threads') name(surv) nolog}{p_end}
 {p 8 12 2}{cmd:. matrix list e(times)}{p_end}
 {p 8 12 2}{cmd:. preserve}{p_end}
 {p 8 12 2}{cmd:. drop if _n > 2}{p_end}
 {p 8 12 2}{cmd:. replace age = 62}{p_end}
 {p 8 12 2}{cmd:. replace sex = _n}{p_end}
-{p 8 12 2}{cmd:. replace ph_ecog = 1}{p_end}
+{p 8 12 2}{cmd:. replace phecog = 1}{p_end}
 {p 8 12 2}{cmd:. predict s1, survival(1)}{p_end}
 {p 8 12 2}{cmd:. predict s2, survival(2)}{p_end}
 {p 8 12 2}{cmd:. predict s3, survival(3)}{p_end}

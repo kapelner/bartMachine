@@ -163,11 +163,11 @@ func TestPlots(t *testing.T) {
 		t.Error("no numbers of trees is no error")
 	}
 
-	test := must(TestColumns(background, x, y, opts, []string{"x1"}, 19))(t)
+	test := must(PermuteColumns(background, x, y, opts, []string{"x1"}, 19))(t)
 	figure, err = test.Plot(false, n, "bartMachine test for importance of covariate(s): x1")
 	check("test", figure, err)
 
-	chosen := must(SelectVariables(background, x, y, opts, Selection{NumForAverage: 2, NumPermutations: 19, NumTrees: 10, Alpha: 0.05}))(t)
+	chosen := must(SelectVariables(background, x, y, opts, Selection{NumReplicates: 2, NumPermutations: 19, NumTrees: 10, Alpha: 0.05}))(t)
 	for j, feature := range chosen.Features {
 		local := chosen.Inclusion[j] > chosen.LocalCutoffs[j]
 		if isLocal := len(chosen.Local) > 0 && (chosen.Local[0] == feature || chosen.Local[len(chosen.Local)-1] == feature); isLocal != local {

@@ -52,8 +52,8 @@ On 2026-12-18, Node 22.22.1, node-gyp 12.1.0, g++ 15, Emscripten 3.1.69, the eng
 - Also, in both: loading each file of `wrappers/` gives every number of `<kind>_predictions.txt` exactly (1 and 4 threads in Node); loading
   each multiclass file gives every number of its predictions file (probabilities, their draws, intervals); loading `model.bart` and
   `model_v1.bart` (version 1) of both references predicts exactly, saves as version 2, and `toBytes({ version: 1 })` gives `model_v1.bart`;
-  roles, trees, draws, columns, features, coverage, `fitResults`, `estimates`, `free`; `load`/`fromBytes` return the class of each kind; refusals
-  (a wrong kind's class, missing values without `useMissingData`, unknown and misplaced options, `factorOrders`, coverage, `overlapRule`, event
+  roles, trees, draws, columns, features, `confLevel`, `fitResults`, `estimates`, `free`; `load`/`fromBytes` return the class of each kind; refusals
+  (a wrong kind's class, missing values without `useMissingData`, unknown and misplaced options, `factorOrders`, `confLevel`, `overlapRule`, event
   codes, `addedWeights`, lengths, propensity scores, missing columns; for multiclass two classes, unknown classes, `classOrder` with another
   method, `method`, a multiclass option with two classes); options that change the model; progress, stopping by `onProgress` and by a signal.
 - `tsc -p test/tsconfig.json`: the new declarations accept the uses of `test/types.test-d.ts` (wrappers, multiclass) and refuse its wrong ones.
@@ -79,6 +79,25 @@ On 2026-12-18, Node 22.22.1, node-gyp 12.1.0, g++ 15, Emscripten 3.1.69, the eng
   `docs/vignette.md` and compared **95 numbers in 56 blocks: every number equals R's**, with R's "Averaging Several Models" (line 2285), the saved
   model of "Model persistence" (lines 2319 and 2396) and "Interoperability with Other Languages" (line 3373) new. `scripts/build_readme.mjs` wrote
   `README.md` again (25 blocks).
+
+## R's summary() through the engine's bart_summary (2026-12-19)
+
+- `model.summary({ labels, probRule })` and `numRows`: `node --test test/node.test.js`: **68 tests, 68 passed**; `test/wasm.test.js`: **67 tests,
+  67 passed**; `tsc`: no errors. The summary test (Node and WebAssembly) compares the reference fit (1 thread; labels "1", "0"; `probRule: 0.7`)
+  and `model.bart` loaded with `bindings/reference/*/summary_*.txt`, the build time masked: equal.
+- The vignette prints R's summaries with `model.summary()`: `python3 scripts/check_vignette.py`: the whole text of blocks 599, 1562, 2544 and 2609
+  equals R's, and **every number equals R's** (73 numbers and 4 summaries). `README.md` (made again) shows `model.summary()`.
+
+## Option names of R's 2.1.0 scheme, and reduce made internal (2026-12-19)
+
+After the renames (`confLevel`, `numDrawsPerRow`, `treeCounts`, `probRule` in `predictClass`, the getter `WrapperModel.confLevel`; the C++ of the
+addon and of WebAssembly too) and with `reduce` no longer exported (kept under `Symbol.for("bartmachine.internal")` for the tests and the
+vignette), the engine re-vendored (the C struct field is now `conf_level`), the addon rebuilt (`node-gyp rebuild`) and WebAssembly rebuilt
+(`scripts/build_wasm.sh`, Emscripten):
+
+- `npm test`: **135 tests, 135 passed** (the addon and WebAssembly, the reference tests included); `tsc -p test/tsconfig.json`: no errors.
+- `python3 scripts/check_vignette.py` (`BARTMACHINE_THREADS=4`): **every number equals R's**. `node scripts/build_readme.mjs`: the README ran
+  from start to end.
 
 ## Not run
 

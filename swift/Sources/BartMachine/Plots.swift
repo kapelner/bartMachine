@@ -78,7 +78,7 @@ public final class Figure: @unchecked Sendable {
 /// The plots of the sampler's record (``sigsqs(_:)``, ``acceptance(_:)``) need a model that was built in this program: a file of a model does not
 /// hold the record.
 public enum Plots {
-    /// The intervals of ``yVsYhat(_:data:y:intervals:coverage:)``.
+    /// The intervals of ``yVsYhat(_:data:y:intervals:confLevel:)``.
     public enum IntervalKind: Int32, Sendable {
         /// No intervals.
         case none = 0
@@ -150,9 +150,9 @@ public enum Plots {
     ///   - yHat: its prediction, per row
     ///   - ends: the intervals of the predictions; `nil` with `.none`
     ///   - intervals: what they are
-    ///   - coverage: their probability, for the title
+    ///   - confLevel: their probability, for the title
     ///   - inSample: whether the rows are the training data, for the title
-    public static func yVsYhat(y: [Double], yHat: [Double], ends: Intervals?, intervals: IntervalKind, coverage: Double = 0.95,
+    public static func yVsYhat(y: [Double], yHat: [Double], ends: Intervals?, intervals: IntervalKind, confLevel: Double = 0.95,
                                inSample: Bool = true) throws -> Figure {
         let ends = intervals == .none ? nil : ends
         if intervals != .none && ends == nil {
@@ -161,10 +161,10 @@ public enum Plots {
         try sameLength(y.count, yHat, ends?.lower, ends?.upper)
         return try build { out in
             if let ends {
-                return bart_plot_y_vs_yhat(y + [0], yHat + [0], ends.lower + [0], ends.upper + [0], Int32(y.count), intervals.rawValue, coverage,
+                return bart_plot_y_vs_yhat(y + [0], yHat + [0], ends.lower + [0], ends.upper + [0], Int32(y.count), intervals.rawValue, confLevel,
                                            inSample ? 1 : 0, out)
             }
-            return bart_plot_y_vs_yhat(y + [0], yHat + [0], nil, nil, Int32(y.count), intervals.rawValue, coverage, inSample ? 1 : 0, out)
+            return bart_plot_y_vs_yhat(y + [0], yHat + [0], nil, nil, Int32(y.count), intervals.rawValue, confLevel, inSample ? 1 : 0, out)
         }
     }
 
@@ -174,29 +174,29 @@ public enum Plots {
     ///   - data: the data, taken to be the training data in the title
     ///   - y: the response, per row
     ///   - intervals: which intervals to draw
-    ///   - coverage: their probability
-    public static func yVsYhat(_ model: BartModel, data: DataTable, y: [Double], intervals: IntervalKind = .credible, coverage: Double = 0.95) throws -> Figure {
+    ///   - confLevel: their probability
+    public static func yVsYhat(_ model: BartModel, data: DataTable, y: [Double], intervals: IntervalKind = .credible, confLevel: Double = 0.95) throws -> Figure {
         let ends: Intervals?
         switch intervals {
         case .none: ends = nil
-        case .credible: ends = try model.credibleIntervals(data, coverage: coverage)
-        case .prediction: ends = try model.predictionIntervals(data, coverage: coverage)
+        case .credible: ends = try model.credibleIntervals(data, confLevel: confLevel)
+        case .prediction: ends = try model.predictionIntervals(data, confLevel: confLevel)
         }
-        return try yVsYhat(y: y, yHat: try model.predict(data), ends: ends, intervals: intervals, coverage: coverage)
+        return try yVsYhat(y: y, yHat: try model.predict(data), ends: ends, intervals: intervals, confLevel: confLevel)
     }
 
     /// The histogram of the draws of sigma^2, with a credible interval (R's `get_sigsqs(plot_hist = TRUE)`). Regression only.
     /// - Parameters:
     ///   - model: a regression model
-    ///   - coverage: the probability of the interval
+    ///   - confLevel: the probability of the interval
     ///   - sigma: whether to show sigma instead of sigma^2
-    public static func sigsqHistogram(_ model: BartModel, coverage: Double = 0.95, sigma: Bool = false) throws -> Figure {
-        try build { bart_plot_sigsq_histogram(model.model, coverage, sigma ? 1 : 0, $0) }
+    public static func sigsqHistogram(_ model: BartModel, confLevel: Double = 0.95, sigma: Bool = false) throws -> Figure {
+        try build { bart_plot_sigsq_histogram(model.model, confLevel, sigma ? 1 : 0, $0) }
     }
 
     /// The inclusion proportions of the features, with error bars over the models (R's `investigate_var_importance()`).
     /// - Parameters:
-    ///   - importance: the result of ``Bart/variableImportance(_:_:options:numModels:countTrees:run:)``
+    ///   - importance: the result of ``Bart/variableImportance(_:_:options:numReplicates:countTrees:run:)``
     ///   - numPlot: the most features to show, the most important ones; 0 for all
     public static func variableImportance(_ importance: VariableImportance, numPlot: Int = 0) throws -> Figure {
         let p = importance.featureNames.count
@@ -210,13 +210,13 @@ public enum Plots {
 
     /// The pairs of features that interact most, with error bars over the models (R's `interaction_investigator()`).
     /// - Parameters:
-    ///   - interactions: the result of ``Bart/interactions(_:_:options:numModels:run:)``
+    ///   - interactions: the result of ``Bart/interactions(_:_:options:numReplicates:run:)``
     ///   - numPlot: the most pairs to show; 0 for all
     public static func interactions(_ interactions: Interactions, numPlot: Int = 0) throws -> Figure {
         let p = interactions.featureNames.count
         return try withCStrings(interactions.featureNames) { names in
             try build {
-                bart_plot_interactions(names, interactions.mean.values + [0], interactions.sd.values + [0], Int32(p), Int32(interactions.numModels),
+                bart_plot_interactions(names, interactions.mean.values + [0], interactions.sd.values + [0], Int32(p), Int32(interactions.numReplicates),
                                        Int32(clamping: numPlot <= 0 ? p * (p + 1) / 2 : numPlot), $0)
             }
         }
@@ -228,11 +228,11 @@ public enum Plots {
     ///   - averages: the result of ``BartModel/partialDependence(_:feature:values:threads:stop:)``: a row per value and a column per draw
     ///   - feature: the name of the feature, for the label
     ///   - classification: whether the model is one for classification, whose averages are on the probit scale
-    ///   - coverage: the probability of the band
-    public static func partialDependence(values: [Double], averages: Matrix, feature: String, classification: Bool, coverage: Double = 0.95) throws -> Figure {
+    ///   - confLevel: the probability of the band
+    public static func partialDependence(values: [Double], averages: Matrix, feature: String, classification: Bool, confLevel: Double = 0.95) throws -> Figure {
         guard averages.rowCount == values.count else { throw BartError.invalidArgument("there must be a row of averages per value") }
         return try build {
-            bart_plot_partial_dependence(values + [0], Int32(values.count), averages.values + [0], Int32(averages.columnCount), coverage, feature,
+            bart_plot_partial_dependence(values + [0], Int32(values.count), averages.values + [0], Int32(averages.columnCount), confLevel, feature,
                                          classification ? 1 : 0, $0)
         }
     }
@@ -243,21 +243,21 @@ public enum Plots {
     ///   - data: the data to average over, such as the training data
     ///   - feature: one of the model's `featureNames`
     ///   - values: the values of the feature
-    ///   - coverage: the probability of the band
-    public static func partialDependence(_ model: BartModel, data: DataTable, feature: String, values: [Double], coverage: Double = 0.95) throws -> Figure {
+    ///   - confLevel: the probability of the band
+    public static func partialDependence(_ model: BartModel, data: DataTable, feature: String, values: [Double], confLevel: Double = 0.95) throws -> Figure {
         try partialDependence(values: values, averages: try model.partialDependence(data, feature: feature, values: values), feature: feature,
-                              classification: model.isClassification, coverage: coverage)
+                              classification: model.isClassification, confLevel: confLevel)
     }
 
     /// The error by the number of trees (R's `rmse_by_num_trees()`).
     /// - Parameters:
-    ///   - numTrees: the numbers of trees
-    ///   - rmses: the result of ``Bart/rmseByNumTrees(_:_:options:numTrees:numReplicates:inSample:heldOut:run:)``
+    ///   - treeCounts: the numbers of trees
+    ///   - rmses: the result of ``Bart/rmseByNumTrees(_:_:options:treeCounts:numReplicates:inSample:holdoutShare:run:)``
     ///   - inSample: whether the errors are those on the training data, for the title
-    public static func rmseByNumTrees(numTrees: [Int], rmses: Matrix, inSample: Bool = false) throws -> Figure {
-        guard rmses.columnCount == numTrees.count else { throw BartError.invalidArgument("there must be a column of errors per number of trees") }
+    public static func rmseByNumTrees(treeCounts: [Int], rmses: Matrix, inSample: Bool = false) throws -> Figure {
+        guard rmses.columnCount == treeCounts.count else { throw BartError.invalidArgument("there must be a column of errors per number of trees") }
         return try build {
-            bart_plot_rmse_by_num_trees(numTrees.map { Int32(clamping: $0) } + [0], Int32(numTrees.count), rmses.values + [0], Int32(rmses.rowCount),
+            bart_plot_rmse_by_num_trees(treeCounts.map { Int32(clamping: $0) } + [0], Int32(treeCounts.count), rmses.values + [0], Int32(rmses.rowCount),
                                         inSample ? 1 : 0, $0)
         }
     }
@@ -278,7 +278,7 @@ public enum Plots {
 
     /// The inclusion of every feature with the cutoffs of the local and the global rules, in two panels (R's `var_selection_by_permute()`).
     /// - Parameters:
-    ///   - selection: the result of ``Bart/selectVariables(_:_:options:numForAverage:numPermutations:numTrees:alpha:run:)``
+    ///   - selection: the result of ``Bart/selectVariables(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)``
     ///   - numPlot: the most features to show; 0 for all
     public static func variableSelection(_ selection: VariableSelection, numPlot: Int = 0) throws -> Figure {
         let features = selection.featureNames

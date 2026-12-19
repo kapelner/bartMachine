@@ -534,20 +534,7 @@ Rcpp::LogicalVector bart_same_leaf_cpp(Rcpp::List forest, Rcpp::NumericMatrix x,
   const bart::ForestView view = f.view();
   const R_xlen_t n = x.nrow(), n_star = x_star.nrow(), G = view.num_samples, M = view.num_trees;
   Rcpp::LogicalVector same(Rcpp::no_init(n_star * G * M * n));
-  std::vector<int> leaf(n), leaf_star(n_star);
-  for (R_xlen_t g = 0; g < G; g++) {
-    for (R_xlen_t m = 0; m < M; m++) {
-      bart::check_for_interrupt();
-      const int k = static_cast<int>(g * M + m);
-      bart::find_leaves(view, k, x.begin(), static_cast<int>(n), leaf.data());
-      bart::find_leaves(view, k, x_star.begin(), static_cast<int>(n_star), leaf_star.data());
-      for (R_xlen_t i = 0; i < n; i++) {
-        for (R_xlen_t s = 0; s < n_star; s++) {
-          same[s + n_star * (g + G * (m + M * i))] = leaf[i] == leaf_star[s];
-        }
-      }
-    }
-  }
+  bart::same_leaf_indicators(view, x.begin(), x.nrow(), x_star.begin(), x_star.nrow(), same.begin());
   same.attr("dim") = Rcpp::IntegerVector::create(n_star, G, M, n);
   return same;
 }
@@ -634,39 +621,44 @@ Rcpp::List bart_model_matrix_cpp(Rcpp::List columns, int n, bool missing_indicat
                             Rcpp::Named("data_column") = m.data_column, Rcpp::Named("num_levels") = m.num_levels);
 }
 
-// The nodes of the trees of kept sample g (0-based) as nested lists, one per tree. leaves: the result of bart_find_leaves_cpp for
-// the training data, or NULL. sigsq: that of the iteration before, on the scale of the trees (NA if unknown).
+// The nodes of the trees of kept sample g (0-based) as nested lists, one per tree. x: the training data, or NULL. sigsqs: the record of
+// sigma^2 (the fit's sigsqs), or NULL; with the other numbers for the iteration before kept sample g. k: NA if unknown.
 // [[Rcpp::export]]
-Rcpp::List bart_nodes_cpp(Rcpp::List forest, int g, Rcpp::RObject leaves, double sigsq, double sigsq_mu) {
+Rcpp::List bart_nodes_cpp(Rcpp::List forest, int g, Rcpp::Nullable<Rcpp::NumericMatrix> x, bool classification, Rcpp::Nullable<Rcpp::NumericMatrix> sigsqs,
+                          int num_samples, int num_chains, int num_burn_in, int thin, double k) {
   const RForest f(forest);
   // the leaves' average responses: kept by models of 2.0 to 2.2 only (since 2.3.0 a fit does not collect them, to make models smaller)
   const Rcpp::NumericVector leaf_y_avg = forest.containsElementNamed("leaf_y_avg") ? Rcpp::NumericVector(forest["leaf_y_avg"]) : Rcpp::NumericVector(0);
-  Rcpp::IntegerMatrix leaf_of_record(0, 0);
-  if (!leaves.isNULL()) {
-    leaf_of_record = Rcpp::as<Rcpp::IntegerMatrix>(leaves);
+  Rcpp::NumericMatrix training(0, 0);
+  if (x.isNotNull()) {
+    training = Rcpp::NumericMatrix(x);
+    check_columns(f, training);
   }
-  const int first_tree = g * f.num_trees;
+  Rcpp::NumericMatrix record(0, 0);
+  if (sigsqs.isNotNull()) {
+    record = Rcpp::NumericMatrix(sigsqs);
+    if (num_chains < 1 || num_samples < 1 || record.ncol() != num_chains ||
+        record.nrow() != num_burn_in + thin * ((num_samples - 1) / num_chains + 1) + 1) {
+      Rcpp::stop("the record of sigma^2 does not fit the model");
+    }
+  }
   if (g < 0 || g >= f.view().num_samples) {
     Rcpp::stop("there is no such sample");
   }
-  R_xlen_t leaf = 0;  // the number of leaves before the tree, for leaf_y_avg
-  for (int at = 0; at < f.tree_start[first_tree]; at++) {
-    leaf += f.split_attribute[at] < 0;
-  }
+  const double y_range = Rcpp::as<double>(forest["y_max"]) - Rcpp::as<double>(forest["y_min"]);
+  const double sigsq = bart::sigsq_before_kept_sample(classification, sigsqs.isNotNull() ? record.begin() : nullptr, num_samples, num_chains,
+                                                      num_burn_in, thin, g, y_range);
+  const std::vector<std::vector<bart::NodeDescription>> described =
+      bart::describe_sample(f.view(), g, x.isNotNull() ? training.begin() : nullptr, x.isNotNull() ? training.nrow() : 0,
+                            leaf_y_avg.size() > 0 ? leaf_y_avg.begin() : nullptr, sigsq, bart::leaf_prior_variance(classification, k, f.num_trees));
   const Rcpp::LogicalVector na(1, NA_LOGICAL);
   const auto number = [&](double v) { return std::isnan(v) ? Rcpp::RObject(na) : Rcpp::RObject(Rcpp::wrap(v)); };
   Rcpp::List trees(f.num_trees);
   for (int m = 0; m < f.num_trees; m++) {
-    std::vector<int> leaf_of(leaf_of_record.nrow());
-    for (std::size_t i = 0; i < leaf_of.size(); i++) {
-      leaf_of[i] = leaf_of_record(i, m);
-    }
-    const std::vector<bart::NodeDescription> nodes = bart::describe_tree(
-        f.view(), first_tree + m, leaf_of, leaf_y_avg.size() > 0 ? leaf_y_avg.begin() + leaf : nullptr, sigsq, sigsq_mu);
+    const std::vector<bart::NodeDescription>& nodes = described[m];
     std::vector<Rcpp::List> lists(nodes.size());
     for (int i = static_cast<int>(nodes.size()) - 1; i >= 0; i--) {
       const bart::NodeDescription& node = nodes[i];
-      leaf += node.is_leaf;
       lists[i] = Rcpp::List::create(
           Rcpp::Named("depth") = node.depth, Rcpp::Named("isLeaf") = node.is_leaf, Rcpp::Named("sendMissingDataRight") = node.missing_right,
           Rcpp::Named("n_eta") = node.num_records < 0 ? NA_INTEGER : node.num_records,
@@ -741,14 +733,14 @@ Rcpp::NumericMatrix bart_permuted_inclusion_cpp(Rcpp::NumericMatrix x, Rcpp::Num
 // [[Rcpp::export]]
 Rcpp::NumericVector bart_permuted_fit_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
                                           std::vector<int> columns, int num_permuted, double prob_rule, int num_cores,
-                                          bool verbose, int stop_after, double limit) {
+                                          bool verbose, double stop_alpha, double limit) {
   for (int j : columns) {
     if (j < 0 || j >= x.ncol()) {
       Rcpp::stop("there is no such predictor to permute");
     }
   }
   return Rcpp::wrap(bart::permuted_fit(model_spec(settings), training_data(x, y, prior, num_cores), columns, num_permuted, prob_rule, num_cores,
-                                       dots(verbose), stop_after, limit));
+                                       dots(verbose), bart::permutation_stop_after(stop_alpha, num_permuted), limit));
 }
 
 // grid: a matrix with the columns k, nu, the quantile of the prior of sigma^2, alpha and the number of trees
@@ -871,12 +863,19 @@ Rcpp::NumericVector bart_sigsq_prior_quantiles_cpp(std::vector<double> nu, std::
 }
 
 // The convergence of the draws of several quantities, each a matrix of draws x chains: R-hat, the bulk and tail effective sample sizes and
-// Geweke's z-score of every chain, in the rows of a matrix with a column per quantity
+// Geweke's z-score of every chain, in the rows of a matrix with a column per quantity. probit: the draws are probabilities, taken on the probit
+// scale (bart::probit_scale)
 // [[Rcpp::export]]
-Rcpp::NumericMatrix bart_convergence_cpp(Rcpp::List draws, double geweke_first, double geweke_last) {
+Rcpp::NumericMatrix bart_convergence_cpp(Rcpp::List draws, double geweke_first, double geweke_last, bool probit = false) {
   Rcpp::NumericMatrix out;
   for (R_xlen_t q = 0; q < draws.size(); q++) {
-    const Rcpp::NumericMatrix d = draws[q];
+    const Rcpp::NumericMatrix given = draws[q];
+    Rcpp::NumericMatrix d = probit ? Rcpp::clone(given) : given;
+    if (probit) {
+      for (double& v : d) {
+        v = bart::probit_scale(v);
+      }
+    }
     if (q == 0) {
       out = Rcpp::NumericMatrix(3 + d.ncol(), draws.size());
     }

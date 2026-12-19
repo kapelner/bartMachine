@@ -21,7 +21,7 @@ class Options(c.Structure):
 
 
 class WrapperOptions(c.Structure):
-    _fields_ = [("size", c.c_size_t), ("coverage", D), ("added_weights", c.POINTER(D)), ("num_added_weights", I), ("binary", I),
+    _fields_ = [("size", c.c_size_t), ("conf_level", D), ("added_weights", c.POINTER(D)), ("num_added_weights", I), ("binary", I),
                 ("propensity", I), ("propensity_scores", c.POINTER(D)), ("overlap_chisq", I), ("overlap_cut", D), ("exclude_flagged", I),
                 ("event_level", c.c_char_p), ("num_time_points", I), ("log_transform", I)]
 

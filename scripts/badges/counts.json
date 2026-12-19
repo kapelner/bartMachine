@@ -1,0 +1,7 @@
+{
+  "_comment": "Inputs of scripts/badges/download_badges.py. Julia and Stata are counted automatically once their ids are set; Java and MATLAB have no public count, so their totals are written here by hand (with the date they were read).",
+  "julia": {"uuid": "05a4ff2c-a511-4810-841e-f8c40fa58250"},
+  "stata": {"repec_handle": null},
+  "java": {"total": null, "as_of": null},
+  "matlab": {"total": null, "as_of": null}
+}

@@ -1,6 +1,19 @@
 # Changes
 
-## Unreleased
+## 2.3.0 (unreleased)
+
+The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: a 2.3.x package
+holds the engine of 2.3 and gives the same results for a seed; the patch number is the package's own.
+
+It has models for regression and classification with every option of the engine, predictions, posterior draws, credible and prediction
+intervals, partial dependence, what is in a model (sigma^2, split and interaction counts, tree shapes, the record of the sampler, convergence),
+saving and loading in the engine's format, cross-validation, permutation tests, variable selection, replicate models, the plots of the R package, progress
+functions and a flag to stop long calls.
+
+Also: `Grid::from_points`, a grid of its points, for settings that go together, such as R's pairs of `nu` and `q`; and the vignette
+`docs/vignette.md` of the repository, the counterpart of R's, whose code is the test `tests/vignette.rs`.
+
+Added since the first draft:
 
 - The vignette has R's section 6, "Models built on the fits" (causal effects, survival on `lung`, competing risks, recurrent events, hurdle, and
   prior weights, constraints and missing values), follows R's vignette of the 2.3.0 defaults, and is checked against its outputs.
@@ -25,13 +38,8 @@
   bit (the engine's `bart_average_prediction`); the vignette's "averaging several models" uses it.
 - `Options::replicates` and `Options::fit_array` (also on `Run`, with a progress function): R's `bartMachineArr`, bit for bit (the engine's
   `bart_replicates`); the vignette's "averaging several models" now gives R's models.
-
-## 0.1.0
-
-The first version: models for regression and classification with every option of the engine, predictions, posterior draws, credible and prediction
-intervals, partial dependence, what is in a model (sigma^2, split and interaction counts, tree shapes, the record of the sampler, convergence),
-saving and loading in the engine's format, cross-validation, permutation tests, variable selection, replicate models, the plots of the R package, progress
-functions and a flag to stop long calls. Made for the engine of bartMachine 2.2.0.
-
-Also: `Grid::from_points`, a grid of its points, for settings that go together, such as R's pairs of `nu` and `q`; and the vignette
-`docs/vignette.md` of the repository, the counterpart of R's, whose code is the test `tests/vignette.rs`.
+- `Model::summary` and `Model::summary_with`: R's `summary()` / `print()` of a model, line for line (the engine's `bart_summary`), with the
+  classes of the model in the confusion matrix by default; `Model::num_rows`. `Debug` stays short. The vignette prints the summaries with them.
+- Argument names follow R's 2.1.0 scheme: `conf_level` (was `coverage`, also `WrapperOptions::conf_level`), `num_draws_per_row`,
+  `prob_rule` (`predict_classes`), `num_replicates` (`Selection`, `replicate_inclusion`, `replicate_interactions` and `ReplicateInteractions`),
+  `tree_counts` and `holdout_share` (`rmse_by_num_trees`, `RmseByNumTrees::tree_counts`).

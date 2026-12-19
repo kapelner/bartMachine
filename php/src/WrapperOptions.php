@@ -62,7 +62,7 @@ final class WrapperOptions
         ?bool $logTransform = null,
     ) {
         $d = self::defaults();
-        $this->confLevel = $confLevel ?? $d->coverage;
+        $this->confLevel = $confLevel ?? $d->conf_level;
         $this->addedWeights = $addedWeights === null ? null : array_values($addedWeights);
         $this->binary = $binary ?? $d->binary !== 0;
         $this->propensity = $propensity ?? ($propensityScores !== null ? self::PROPENSITY_GIVEN : $d->propensity);
@@ -114,7 +114,7 @@ final class WrapperOptions
         $ffi = Library::ffi();
         $w = self::defaults();
         $keep = [];
-        $w->coverage = $this->confLevel;
+        $w->conf_level = $this->confLevel;
         if ($this->addedWeights !== null) {
             $keep[] = $weights = Native::doubles($this->addedWeights);
             $w->added_weights = $ffi->cast('const double*', FFI::addr($weights));

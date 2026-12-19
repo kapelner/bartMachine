@@ -29,7 +29,7 @@ work).
 
 | Version | Item | Keeps the core assumption? | Effort | Risk |
 |---|---|---|---|---|
-| 2.1.0 | Release: CI on the pushed branch, notes to the maintainers, CRAN, then archive bartMachineJARs | Yes | Days, plus two weeks of notice | Low |
+| 2.3.0 | CRAN release (1.4.5 is followed directly by 2.3.0 or later): CI on the pushed branch, notes to the maintainers, CRAN; bartMachineJARs is archived before 2.4.0 starts | Yes | Days, plus two weeks of notice | Low |
 | 2.4.0 | Log-linear multinomial and count regression (Murray 2021), if both multiclass methods of 2.3.0 disappoint | Leaf family changes (log-linear) | 1-2 months | Medium |
 | 2.4.0 | Soft splits (as in bartisan), research project behind an option | No, every row reaches every leaf | 2-4 months | High |
 | 2.5.0 | GPU backend in CUDA, translated from the removed TornadoVM kernels (prediction first; training only if a feasibility test shows a gain at large n), with AdaptiveCpp tried for AMD and Intel GPUs | Yes for prediction; training may need a depth limit and binned predictors | 1-2 months for prediction; training not estimated | High |
@@ -44,60 +44,36 @@ bartMachine already has several literature extensions: missing data handled insi
 Bleich 2015), permutation-based variable selection (Bleich et al. 2014), interaction constraints and user-given
 split priors (`cov_prior_vec`).
 
-## 2.1.0 release
+## CRAN release of 2.3.0 or later
 
-2.1.0 goes to CRAN instead of 2.0.0, in which `linearity_test()` and the omnibus `cov_importance_test()` for regression reject always. The code is
-done (FINISHED.md). Open are the steps that go outside the repository. Still to decide: whether CRAN gets 2.1.0 or a later version
-(this checkout is at 2.3.0). CRAN has 1.4.4, so the 1.4.5 precondition below still holds.
+2.0.0, 2.1.0 and 2.2.0 do not go to CRAN: CRAN gets 2.3.0 or a later version, straight after 1.4.5. Open are the steps that go
+outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still holds.
 
-- [ ] Finish the remote checks. Done on the branch on December 17 (started by hand): macOS, Windows, R-devel, the previous R and CRAN's incoming checks
-      pass. Open: the job without suggested packages (it lacked R.rsp, fixed in the workflow), `cpp-checks` (sanitizers, valgrind, fuzzing), which has not run on
-      GitHub yet, and win-builder and mac-builder (`scripts/release_tarball.sh --submit`). Then merge the branch into `master`.
+- [ ] Finish the remote checks on the release branch. On 2.1.0 (December 17) macOS, Windows, R-devel, the previous R and CRAN's
+      incoming checks passed; on 2.2.0 (December 17) R-CMD-check failed on Windows (release and devel). Open: all of them again on the
+      release version, the job without suggested packages (it lacked R.rsp, fixed in the workflow), `cpp-checks` (sanitizers, valgrind,
+      fuzzing), which has not run on GitHub yet (it can only be started by hand once its workflow file is on `master`), and win-builder
+      and mac-builder (`scripts/release_tarball.sh --submit`). Then merge the branch into `master`.
 - [ ] Rerun the selection part of `calibration/inference/null_rates.R` with the new cutoffs of `var_selection_by_permute()`, and renew its two rows
       in `calibration/inference/README.md`.
-- [ ] Send the notes to the maintainers of the seven packages that use bartMachine
-      (written, in `metadata/maintainer_notes/`, not in the repository), at least two weeks before the submission. bartMan needs a new version: its
+- [ ] Update the notes to the maintainers of the seven packages that use bartMachine to the release version, and send them
+      (written for 2.1.0, in `metadata/maintainer_notes/`, not in the repository), at least two weeks before the submission. bartMan needs a new version: its
       `extractTreeData()` calls the Java object of 1.x. bartXViz's `barps()` reads the old names of the interval columns.
-- [ ] Fill in the TODOs of `bartMachine/cran-comments.md` and submit to CRAN, only once 1.4.5 is there: users need its `bart_machine_export()` to convert
-      their saved models, and the vignette sends them to the CRAN archive for it.
-- [ ] Once 2.1.0 is on CRAN and users have had time to convert their models, ask CRAN to archive bartMachineJARs. Keep its repository read-only for anyone pinned to 1.x.
+- [ ] Fill in the TODOs of `bartMachine/cran-comments.md` (now for 2.3.0; its reverse-dependency table is still of 2.1.0) and submit to CRAN, only
+      once 1.4.5 is there: users need its `bart_machine_export()` to convert their saved models, and the vignette sends them to the
+      CRAN archive for it.
 
-## 2.2.0: upgrades of the current machinery
-
-No new models: the same responses and questions as today, with better tuning, priors, sampling, burn-in, handling of missing values and of factors. What
-changes the prior, the sampler or the split rules is an option that is off by default.
-
-Nothing open: the calibration rerun with the final engine is done (FINISHED.md, 2.2.0).
 
 ## 2.3.0: new models that keep the core assumption
 
 Three groups, in the order to build them: wrappers on the existing fits, additions to the sampler, and second forests. Every tree still
 splits the data into separate leaves that each hold one constant.
 
-### Defaults
-
-`sparse = TRUE` and, for binary classification, `sample_k = TRUE` are the defaults, with the leaf-variance prior centred on `k` (FINISHED.md, 2.3.0).
-
-### Wrappers on the existing fits, and multinomial probit
-
-New response types and questions answered by wrapping the existing regression and classification fits, with no engine change. The one exception is
-multinomial probit, which adds to the sampler; it is here so that both multiclass methods come out, and are compared, together. Following
-2.1.0, the R side of each wrapper stays thin: data expansion and summaries that loop over many rows or draws go into
-C++, and R keeps the interface and the plots.
-
-#### Left from multiclass classification (done: FINISHED.md, 2.3.0)
-
-Sequential binary, multinomial probit with Sigma = I and with a full Sigma are done, exactly checked, saved and documented.
-
-- [ ] Rerun the 11 multiclass shards on CI (sim-multiclass-<setting>, bench-multiclass-<dataset>), to add the BART::mbart / mbart2
-      comparison at full size; the default is decided (FINISHED.md). Open until those shards pass within the 6-hour limit.
-
-
 ### Releasing the other languages: the work done once
 
 Each workflow below is written and passes actionlint; what each needs from the maintainer (accounts, secrets, environments, the split
 repositories) and what its first run must show are in `changes/v2.3.0-lang-ci.md`, `v2.3.0-lang-release.md` and `v2.3.0-lang-publish.md`.
-`foreign_language_release.md` says how to release each language's package. What it needs done once in the repository, before any first
+`foreign_language_releases/` says how to release each language's package (one file per language). What it needs done once in the repository, before any first
 release, is here; accounts, tokens and the first uploads stay the maintainer's (2.5.0). Every workflow runs on pushes that touch its folder,
 `bindings/` or the engine, and the release workflows on their tags only (`<folder>-vX.Y.Z`).
 
@@ -142,6 +118,50 @@ release, is here; accounts, tokens and the first uploads stay the maintainer's (
       machines and nothing else tests the packaged sources.
       Workflow written, not yet run (the job `packaging` of `languages.yml`); open until its first run on GitHub passes.
 
+### The other languages: what R does that they don't yet
+
+Found by a survey of R's exports against `bindings/c/bart.h` and the packages (December 2026). R's `summary()` / `print()` of a model is done
+(`bart_summary()`, `changes/bindings-2.3.0-kinds.md`). Most of the rest is already in the engine and only needs the C interface and a wrapper
+per language.
+
+- [ ] **Printed summaries of the other model kinds** in the 13 languages: causal effects (`print.bartMachineCausal`), survival, competing
+      risks, recurrent events and hurdle (`print.bartMachineSurvival`, `print.bartMachineHurdle`) and multiclass (`summary_multiclass`).
+      The C functions exist: `bart_wrapper_summary_text()` and `bart_multiclass_summary()`, tested against R's text in
+      `bindings/reference/{wrappers,multiclass}/summary_*.txt`; what is left is a `summary()` / `print` method per language that calls
+      them and a test that compares with those files, as for `bart_summary()`.
+- [ ] **Full convergence diagnostics in every language**: wrap `bart_convergence_diagnostics()` (R-hat, bulk / tail ESS and Geweke z of
+      sigma^2, k, the number of leaves and f(x) at chosen rows, with the flags) and `bart_convergence_text()` (R's
+      `print.bartMachine_convergence`, line for line) in the 13 packages, each tested against `bindings/reference/*/convergence_*`. Still
+      R only: the multiclass model's diagnostics (the leaves of every forest and the class probabilities at the rows).
+- [ ] **R's messages during a fit and its warnings**, which the other languages don't print. Examples: "Now building bartMachine for
+      classification where "No" is considered the target level…" and "Missing data feature ON"; too few permutations for the chosen alpha;
+      extra columns ignored, and rows dropped for missing values. Make them shared text from the options, shown behind a verbose flag.
+- [ ] **Cross-validation that behaves the same everywhere**: C#, Swift and Stata pick the best grid point, but Python, Ruby, Julia and Rust
+      only return the out-of-fold predictions. Every language should return R's `k_fold_cv` error metrics (rmse, L1, L2, pseudo R^2, or the
+      confusion matrix), and `bartMachineCV`'s best point and refit.
+- [ ] **`linearity_test` and the early stop of permutation tests (`stop_alpha`) in every language**: the C interface has them (2.3.0):
+      `bart_ols_residuals()` (the residuals the test models), `bart_permutation_stop_after()` (R's `stop_alpha` to a count) and
+      `bart_permutation_test_ex()` (`stop_after`, and the number of permuted fits made). Each language wraps them: `linearity_test(X, y,
+      stop_alpha)` is `bart_ols_residuals()`, a model of those, then `bart_permutation_test_ex()` with no columns; reference
+      `bindings/reference/nodes/linearity.txt`.
+- [ ] **The node functions and `dummify_data` in every language**: the C interface has them (2.3.0): `bart_model_matrix()` (`dummify_data`),
+      `bart_leaves()` and `bart_same_leaf()` (`node_prediction_training_data_indices`), `bart_projection_weights()` and `bart_node_table()`
+      (`extract_raw_node_data`, a `bart_results` table). The language's model must hold on to its training table (or ask for it) to pass it.
+      `regression_kludge` of `get_projection_weights` (a slope from R's `lm()`) is not in the C interface. Reference
+      `bindings/reference/nodes/{regression,classification}.txt`.
+- [ ] **Cross-validated hyperparameter search** (random, halving, Bayesian optimization) and **`var_selection_by_permute_cv`**: both
+      already in the engine.
+- [ ] **Smaller gaps found while writing the vignettes** (each vignette says where it leaves one out): inclusion counted by trees for a
+      fitted model (`count_splits(..., true)`) and the split probabilities of the sparse prior.
+- [ ] **Rewrite the Stata package as a native one**: a Stata C plugin calling the C library (`bindings/c/bart.h`) directly, so that it no
+      longer needs Python, the `bartmachine` Python package or `python set exec`, the setup that most Stata users' questions would be about.
+      One `net install` with a plugin per platform (`.pkg` platform lines; the five `libbart` builds of `native-libraries.yml` are the
+      start), plotting with Stata's own graphs from the C interface's plot data, and the same commands and results as today (the
+      real-Stata tests of `stata/tests/run_in_stata.py` and the reference models). Also works before Stata 16.
+- [ ] **The largest pieces: Bayesian causal forests, then the sampler additions** (the engine saves them, model file code 30: a linear part
+      and random intercepts, censored and ordinal responses, heteroskedastic BART). The vignettes leave their subsections out with a
+      sentence each. Stata does not offer recurrent events or the competing risks' cumulative incidence.
+
 ### Last: the R package moves to `R/`
 
 Every other language has its package in a lowercase folder at the root of the repository (`python/`, `julia/`, ...); the R package moves from
@@ -158,6 +178,11 @@ Done after all the 2.3.0 work in worktrees is merged, since it touches every pat
 - [ ] Tell users in NEWS.md and the README that installing from GitHub now needs `subdir = "R"` (e.g. `remotes::install_github("kapelner/bartMachine",
       subdir = "R")`); tell the maintainers of the packages that depend on bartMachine if any of them install it that way.
 
+### Before starting 2.4.0: archive bartMachineJARs
+
+- [ ] Once 2.x is on CRAN and users have had time to convert their models, ask CRAN to archive bartMachineJARs. Keep its repository
+      read-only for anyone pinned to 1.x.
+
 ## 2.4.0: new models that change the core assumption
 
 Each changes what a leaf holds or how a split routes rows, so each touches the leaf updates, the likelihood ratios,
@@ -165,9 +190,11 @@ the caches and prediction. They wait until the earlier releases are done and a s
 
 ### Log-linear multinomial and count regression (Murray 2021)
 
-Only if both multiclass methods of 2.3.0 (sequential binary and multinomial probit) disappoint. At full size (FINISHED.md, 2.3.0) they match or beat BART::mbart (26 letters: log loss 1.07 against 1.24, at 1/40 of its
-time) and trail a ranger probability forest on 4 of 7 real datasets; the BART::mbart2 (multinomial logit) comparison comes with the CI
-rerun of the multiclass shards. Still to decide whether that counts as disappointing.
+Only if both multiclass methods of 2.3.0 (sequential binary and multinomial probit) disappoint. At full size (FINISHED.md, 2.3.0, CI run 50508582737) they match or beat BART::mbart everywhere (26 letters: log loss 1.07
+against 1.24, at 1/40 of its time). BART::mbart2, a multinomial logit with Poisson trees (the approach of this item), is about 0.1 worse in log
+loss on the simulations (classes from probit models) but the best on 4 of 6 real datasets, often by much (digit_rec 0.106 against 0.192,
+glass 0.649 against 0.780, iris 0.098 against 0.168, vehicle 0.511 against 0.580; worse on waveform and wine_red), at about 200 times the
+time, on 2 folds each. That favours this item on real data; still to decide, perhaps after a run of mbart2 on all 10 folds.
 
 - [ ] Murray's (2021) log-linear multinomial logistic BART. It
       needs a log-gamma leaf prior with conjugate updates under data augmentation, which changes
@@ -218,9 +245,18 @@ loss on a step function and well-calibrated intervals. It was also 3-6x slower.
 
 Neither adds a model or changes what an R user gets by default. The two are independent and can be done in either order.
 
-**Versions.** A binding for another language is no reason to release the R package: each language's package has its own version number and
-release dates, and records the version of the engine it contains. The R package gets a new version only when something in it changes: the engine's
-sources, or an R function (the GPU option, or reading the models that other languages save).
+**Versions.** Every language's package carries the engine's major.minor version: the packages of 2.3.x hold the engine of 2.3, give the same
+bits for the same seed and share its model file. A change to the engine or to the model file raises the minor version, and every package,
+R's included, is released with it. The patch number is each package's own, so a fix to one language's layer alone is released in that
+language only, without empty releases of the others (and of R on CRAN). The version is written once, in `bartMachine/DESCRIPTION`. To do
+before the first release on a registry:
+- [x] `scripts/sync_version.py` copies the version into every package's manifest (`pyproject.toml`, `package.json`, `pom.xml`, `Cargo.toml`,
+  the `.csproj`, `Project.toml`, the gemspec, `composer.json`, `rebar.config`/`.app.src`, `Package.swift`, the Stata `.pkg`/`.ado`), and
+  `--check` fails if the major.minor of one differs.
+- [x] Every package goes from 0.1.0 to 2.3.0, and its `CHANGELOG.md` starts there.
+- [x] Go's module path becomes `github.com/kapelner/bartMachine/go/v2` (Go requires the major version in the path from 2 on), before anyone
+  installs it.
+- [x] Review each binding's public API before it is released as 2.3.0: from then on it is kept until 3.0.
 
 ### GPU backend (CUDA, portable to AMD and Intel)
 
@@ -304,7 +340,7 @@ interface (fit, predict, posterior draws, intervals, variable inclusion, save an
 settings and seed, every language must give the same trees.
 
 The packages of thirteen languages are written and tested (FINISHED.md, 2.5.0), each in a folder at the root of the repository; how to release
-them is in `foreign_language_release.md`. Each uses the route of this table:
+them is in `foreign_language_releases/`. Each uses the route of this table:
 
 | Language | Route |
 |---|---|
@@ -322,23 +358,20 @@ them is in `foreign_language_release.md`. Each uses the route of this table:
 | Erlang | C, in a NIF on dirty schedulers; serves Elixir too |
 | Stata | the Python package, through Stata's Python integration (16 or later); a beta from GitHub until it has run in Stata |
 
-- [ ] The first releases, as `foreign_language_release.md` says: Python first, then by demand. PHP and Swift need split repositories, Julia a
+- [ ] The first releases, as `foreign_language_releases/` says: Python first, then by demand. PHP and Swift need split repositories, Julia a
       Yggdrasil pull request and a manual merge in the General registry (a package in a subfolder), Stata a beta from GitHub.
+- [ ] **Every language's vignette run on every site build** (`language-vignettes.yml`, called by `pkgdown.yaml`): written, run locally only
+      for Go and Rust; open until its first run on GitHub passes for all 12 languages (MATLAB's headless publish, Swift on the runner's own
+      toolchain and Stata's 4-thread run are the least certain).
+- [ ] As each package is published, link its registry page in the vignette: its row of Table `tab:languages` in the introduction of
+      `bartMachine.Rnw` (now registry names only, "None is published yet"), as the introduction links CRAN for R; and the same in the
+      README.
 - [ ] What could not be run here (each package's `TESTED.md` lists it): every platform but Linux x86-64, older versions of the languages, the
       browser page of the JavaScript package, Ctrl+C in MATLAB and Octave, the Stata commands in Stata, drawing with Plots.jl in Julia, DocFX,
       phpDocumentor and ex_doc, PHP under a web server other than PHP's own.
-- [ ] Wrap the additions to the sampler of 2.3.0 (the engine saves them, model file code 30: a linear part and random intercepts, censored and ordinal
-      responses, heteroskedastic BART, Bayesian causal forests); the vignettes leave their subsections out with a sentence each. Stata does not
-      offer recurrent events or the competing risks' cumulative incidence.
 - [ ] Class labels in the model file of a binary classification model (multiclass files hold them since 2.3.0); until then every package lets
       the user set them after loading.
 - [ ] An MLJ interface for Julia: its model types must live in the package itself, not in an extension.
-- [ ] What the bindings lack that R has, found while writing the vignettes (each vignette says where it leaves one out): the convergence
-      diagnostics beyond those of sigma^2 (number of leaves, f(x) at rows, Geweke); the least-squares estimate of sigma^2 that sets the prior
-      (`sig_sq_est` of the model summary); inclusion counted by trees for a fitted model (`count_splits(..., true)`); the split probabilities of
-      the sparse prior; `var_selection_by_permute_cv`; `linearity_test` (it needs the residuals of a linear model); replicate fits with their
-      seeds (`bartMachineArr`); and, in Ruby, JavaScript and MATLAB, `bart_shapiro_wilk()`, which only the plot title shows (3 decimals).
-      Each is a few lines in `bindings/` over what the engine has, then a wrapper per language.
 
 
 ## Not planned

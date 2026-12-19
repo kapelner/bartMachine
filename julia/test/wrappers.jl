@@ -133,7 +133,7 @@ end
         x1 = copy(X.x1)
         x1[4] = NaN
         @test_throws ArgumentError fit_hurdle((; X..., x1), yh; options...)
-        @test_throws ArgumentError fit_hurdle(X, yh; coverage = 1.5, options...)
+        @test_throws ArgumentError fit_hurdle(X, yh; conf_level = 1.5, options...)
         @test_throws ArgumentError fit_hurdle(X, yh; options..., num_trees = 0)
         @test_throws ArgumentError fit_hurdle(X, yh; no_such_option = 1, options...)
         @test_throws ArgumentError fit_survival(X, time, parse.(Int, d["cause"]); options...)
@@ -161,8 +161,8 @@ end
         calls = Ref(0)
         fit_hurdle(X, yh; progress = _ -> (calls[] += 1; true), options...)
         @test calls[] > 0
-        @test size(hurdle_predictions(usual, covariates(d, 1:5); coverage = 0.9, seed = 3, keep_draws = true).predictive_draws) == (5, 100)
-        @test keys(default_wrapper_options()) == (:coverage, :added_weights, :binary, :propensity, :propensity_scores, :overlap_rule, :overlap_cut,
+        @test size(hurdle_predictions(usual, covariates(d, 1:5); conf_level = 0.9, seed = 3, keep_draws = true).predictive_draws) == (5, 100)
+        @test keys(default_wrapper_options()) == (:conf_level, :added_weights, :binary, :propensity, :propensity_scores, :overlap_rule, :overlap_cut,
             :exclude_flagged, :event_level, :num_time_points, :log_transform)
         # a library that is asked for more bytes than it has tells its own size
         buffer = zeros(UInt8, 1024)

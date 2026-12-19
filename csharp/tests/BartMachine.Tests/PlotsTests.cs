@@ -80,13 +80,13 @@ public class PlotsTests(Models models) : IClassFixture<Models>
         Check(Plots.Interactions(interactions, 6), "x1 x x2");
         Check(Plots.Interactions(interactions), "x1 x x2");
 
-        int[] sizes = [2, 10, 20];
-        double[,] errors = Bart.RmseByNumTrees(regression.Data, regression.Response, Small, sizes, 2, false, 0.2, 1);
+        int[] treeCounts = [2, 10, 20];
+        double[,] errors = Bart.RmseByNumTrees(regression.Data, regression.Response, Small, treeCounts, 2, false, 0.2, 1);
         Assert.Equal((2, 3), (errors.GetLength(0), errors.GetLength(1)));
         Assert.All(errors.Cast<double>(), e => Assert.InRange(e, 1e-9, 10));
-        Check(Plots.RmseByNumTrees(sizes, errors), "\"layers\"");
-        Check(Plots.RmseByNumTrees(sizes, Bart.RmseByNumTrees(regression.Data, regression.Response, Small, sizes, 2, true, 0.2, 1), true), "\"layers\"");
-        Assert.Throws<ArgumentException>(() => Bart.RmseByNumTrees(classification.Data, classification.Response, classification.Options, sizes, 2, true));
+        Check(Plots.RmseByNumTrees(treeCounts, errors), "\"layers\"");
+        Check(Plots.RmseByNumTrees(treeCounts, Bart.RmseByNumTrees(regression.Data, regression.Response, Small, treeCounts, 2, true, 0.2, 1), true), "\"layers\"");
+        Assert.Throws<ArgumentException>(() => Bart.RmseByNumTrees(classification.Data, classification.Response, classification.Options, treeCounts, 2, true));
 
         PermutationTestResult test = Bart.PermutationTest(regression.Data, regression.Response, Small, ["x1"], 9, 1);
         Check(Plots.PermutationTest(test, false, 60, "a test of x1"), "a test of x1");

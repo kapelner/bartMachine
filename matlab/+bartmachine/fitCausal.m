@@ -10,14 +10,14 @@ function model = fitCausal(X, treatment, y, varargin)
 %     'OverlapCut'      the cut of that rule; by default 1 for sd and 0.05 for chisq
 %     'ExcludeFlagged'  leave the units without overlap out of the averages
 %     'EventLevel'      for display: the level of a binary response coded 1
-%     'Coverage'        of the intervals at fitting time (R's conf_level; 0.95)
+%     'ConfLevel'        of the intervals at fitting time (R's conf_level; 0.95)
 %     'AddedWeights'    with CovPriorVec, the weights of the columns the model adds: treatment (and propensity_score)
 %   The groups of 'InteractionConstraints' may name the columns the model adds ('treatment', 'propensity_score'), or number them after the
 %   covariates; an added column that no group names interacts with every column.
 %   Empty values keep the engine's defaults.
 %
 %   See also bartmachine.WrapperModel, bartmachine.fit.
-own = struct('Binary', [], 'Propensity', [], 'OverlapRule', [], 'OverlapCut', [], 'ExcludeFlagged', [], 'EventLevel', [], 'Coverage', [], 'AddedWeights', []);
+own = struct('Binary', [], 'Propensity', [], 'OverlapRule', [], 'OverlapCut', [], 'ExcludeFlagged', [], 'EventLevel', [], 'ConfLevel', [], 'AddedWeights', []);
 % the columns the model adds, which InteractionConstraints may name: no propensity_score with 'Propensity', false
 added = {'treatment', 'propensity_score'};
 for i = 1:2:numel(varargin) - 1
@@ -25,7 +25,7 @@ for i = 1:2:numel(varargin) - 1
 end
 [columns, engine, call] = bartmachine.internal.wrapperProblem(X, varargin, own, added);
 w = bartmachine.internal.wrapperOptions(call, struct('Binary', 'binary', 'OverlapCut', 'overlap_cut', 'ExcludeFlagged', 'exclude_flagged', ...
-                                                    'EventLevel', 'event_level', 'Coverage', 'coverage', 'AddedWeights', 'added_weights'));
+                                                    'EventLevel', 'event_level', 'ConfLevel', 'conf_level', 'AddedWeights', 'added_weights'));
 if ~isempty(call.OverlapRule)
     rule = char(call.OverlapRule);
     if ~any(strcmp(rule, {'sd', 'chisq'})), bartmachine.internal.fail('OverlapRule must be ''sd'' or ''chisq'''); end

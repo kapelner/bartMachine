@@ -71,9 +71,14 @@ pre_process_new_data = function(new_data, bart_machine){
 			new_data[missing, column] = bart_machine$x_j_bar[[column]]
 		}
 	}
-	#a predictor that was a factor in the training data is one here, whatever its type
+	#a predictor that was a factor in the training data is one here, whatever its type, with every level of the training data
+	#(then those not seen in training, whose dummies are ignored with a warning below): a missing value is then missing in the
+	#dummy of every level, as in training. Until 2.3.0 the levels were only those of the new rows, so a missing value was
+	#missing in some dummies and 0 in the others, and a row's prediction depended on which other rows came with it.
 	for (predictor in intersect(names(which(vapply(bart_machine$X, is.factor, NA))), names(new_data))){
-		new_data[[predictor]] = factor(new_data[[predictor]])
+		training_levels = levels(bart_machine$X[[predictor]])
+		values = as.character(new_data[[predictor]])
+		new_data[[predictor]] = factor(values, levels = c(training_levels, setdiff(unique(values[!is.na(values)]), training_levels)))
 	}
 	features = if (bart_machine$use_missing_data) bart_machine$training_data_features_with_missing_features else bart_machine$training_data_features
 	m = data_to_model_matrix(new_data, bart_machine$use_missing_data_dummies_as_covars, features)

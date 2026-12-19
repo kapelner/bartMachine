@@ -25,9 +25,9 @@ class TestPlots < Minitest::Test
       "one convergence plot" => [plots.convergence_diagnostics(MODEL, [:tree_depths]), 1],
       "y against its fit" => [plots.y_vs_yhat(MODEL, X, Y), 1],
       "credible intervals" => [plots.y_vs_yhat(MODEL, X, Y, intervals: :credible), 1],
-      "prediction intervals" => [plots.y_vs_yhat(MODEL, X, Y, intervals: :prediction, coverage: 0.9, in_sample: false), 1],
+      "prediction intervals" => [plots.y_vs_yhat(MODEL, X, Y, intervals: :prediction, conf_level: 0.9, in_sample: false), 1],
       "sigma^2" => [plots.sigsqs_histogram(MODEL), 1],
-      "sigma" => [plots.sigsqs_histogram(MODEL, sigma: true, coverage: 0.5), 1],
+      "sigma" => [plots.sigsqs_histogram(MODEL, sigma: true, conf_level: 0.5), 1],
       "partial dependence" => [plots.partial_dependence(MODEL, X, "x1", quantiles), 1],
       "partial dependence of a classification" => [plots.partial_dependence(CLASSIFIER, X, 0, [0.2, 0.5, 0.8]), 1],
       "importance" => [IMPORTANCE.figure, 1],
@@ -39,19 +39,22 @@ class TestPlots < Minitest::Test
   end
 
   # the engine's sums and means, with which the gem averages what R averages, so that the bits are R's
+  ENGINE_REDUCE = ->(x, **how) { BartMachine.const_get(:Data).reduce(x, **how) } # internal: not a public method
+
   def test_engine_reduce
+    assert_raises(NoMethodError) { BartMachine.reduce([1.0], of_rows: false, mean: true) } # not public
     nan = Float::NAN
     x = [[1.0, nan], [nan, nan], [2.0, nan]] # 3 x 2, the second column all NaN
-    means = BartMachine.reduce(x, of_rows: false, mean: true, skip_nan: true)
+    means = ENGINE_REDUCE.(x, of_rows: false, mean: true, skip_nan: true)
     assert_equal 2, means.size
     assert_equal 1.5, means[0]
     assert_predicate means[1], :nan?
-    assert_predicate BartMachine.reduce(x, of_rows: false, mean: true)[0], :nan?
-    assert_equal [1.0, 0.0, 2.0], BartMachine.reduce(x, of_rows: true, mean: false, skip_nan: true)
-    assert_equal [0.1 + 0.2 + 0.3, 6.0], BartMachine.reduce([[0.1, 0.2, 0.3], [1, 2, 3]], of_rows: true, mean: false)
-    assert_equal [1.0], BartMachine.reduce([1e16, 1, -1e16, 1], of_rows: false, mean: false) # plain doubles in index order, not Ruby's compensated sum
-    assert_equal [2.0], BartMachine.reduce([1, nil, 3], of_rows: false, mean: true, skip_nan: true)
-    assert_equal BartMachine.reduce(IMPORTANCE.proportions, of_rows: false, mean: true), IMPORTANCE.mean.values
+    assert_predicate ENGINE_REDUCE.(x, of_rows: false, mean: true)[0], :nan?
+    assert_equal [1.0, 0.0, 2.0], ENGINE_REDUCE.(x, of_rows: true, mean: false, skip_nan: true)
+    assert_equal [0.1 + 0.2 + 0.3, 6.0], ENGINE_REDUCE.([[0.1, 0.2, 0.3], [1, 2, 3]], of_rows: true, mean: false)
+    assert_equal [1.0], ENGINE_REDUCE.([1e16, 1, -1e16, 1], of_rows: false, mean: false) # plain doubles in index order, not Ruby's compensated sum
+    assert_equal [2.0], ENGINE_REDUCE.([1, nil, 3], of_rows: false, mean: true, skip_nan: true)
+    assert_equal ENGINE_REDUCE.(IMPORTANCE.proportions, of_rows: false, mean: true), IMPORTANCE.mean.values
   end
 
   def test_results_behind_the_plots

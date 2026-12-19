@@ -2,7 +2,7 @@ function tests = testReference()
 %TESTREFERENCE The reference models, compared exactly
 tests = {@regressionWith1Thread, @regressionWith4Threads, @classificationWith1Thread, @classificationWith4Threads, @regressionFileLoads, ...
          @classificationFileLoads, @tablesGiveTheSameModels, @regressionVersion1Loads, @classificationVersion1Loads, @regressionArray, ...
-         @classificationArray};
+         @classificationArray, @regressionSummary, @classificationSummary};
 end
 
 function regressionWith1Thread(), fitted('regression', 1); end
@@ -11,6 +11,31 @@ function classificationWith1Thread(), fitted('classification', 1); end
 function classificationWith4Threads(), fitted('classification', 4); end
 function regressionFileLoads(), loaded('regression'); end
 function classificationFileLoads(), loaded('classification'); end
+
+function regressionSummary(), summaryIsRs('regression'); end
+function classificationSummary(), summaryIsRs('classification'); end
+
+function summaryIsRs(kind)
+% summary of the reference fit (1 thread) and of model.bart loaded: R's print(model), line for line, the build time masked
+ref = reference(kind);
+mask = @(text) regexprep(text, 'built in [0-9.]+ (secs|mins)', 'built in TIME');
+folder = fileparts(ref.path);
+file = @(name) mask(fileread(fullfile(folder, name)));
+labels = {};
+if ref.classification, labels = {'1', '0'}; end
+model = bartmachine.fit(ref.X, ref.y, ref.options{:}, 'NumThreads', 1);
+assert(bartmachine.internal.bartmex('num_rows', model.Id) == numel(ref.y));
+assert(strcmp(mask(model.summary('Labels', labels)), file('summary_fit.txt')), 'the summary of the fit is not R''s');
+shown = evalc('disp(model)');
+assert(strcmp(shown, model.summary()), 'disp does not show the summary');
+if ref.classification
+    assert(strcmp(model.summary(), model.summary('Labels', {'1', '0'})));
+    assert(strcmp(mask(model.summary('Labels', labels, 'ProbRule', 0.7)), file('summary_fit_prob_rule_0.7.txt')));
+end
+loaded = bartmachine.load(ref.path);
+assert(bartmachine.internal.bartmex('num_rows', loaded.Id) == 0);
+assert(strcmp(mask(loaded.summary('Labels', labels)), file('summary_loaded.txt')), 'the summary of the loaded model is not R''s');
+end
 
 function regressionArray(), arrayOfModels('regression'); end
 function classificationArray(), arrayOfModels('classification'); end

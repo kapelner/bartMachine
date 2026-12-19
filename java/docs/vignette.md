@@ -29,7 +29,7 @@ predictors, and missing values handled inside the trees (Kapelner and Bleich 201
 <dependency>
   <groupId>io.github.kapelner</groupId>
   <artifactId>bartmachine</artifactId>
-  <version>0.1.0</version>
+  <version>2.3.0</version>
 </dependency>
 ```
 
@@ -239,7 +239,7 @@ record Frame(List<String> names, List<String[]> values) {
     }
 }
 
-/** Prints what R's print() shows of a model, and R's numbers. */
+/** R's numbers, printed as R prints them. */
 class Report {
     static String round(double x, int digits) {
         return new java.math.BigDecimal(x).setScale(digits, java.math.RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString();
@@ -255,20 +255,6 @@ class Report {
     static double[] errors(double[] y, double[] yHat) {
         RegressionErrors e = Bart.regressionErrors(y, yHat);
         return new double[] {e.l1(), e.l2(), e.rmse(), e.pseudoRsq()};
-    }
-    static void regression(BartModel model, DataTable x, double[] y) {
-        double[] e = errors(y, model.predict(x));
-        Convergence c = model.convergence();
-        System.out.println("bartMachine for regression\n");
-        System.out.printf("training data size: n = %d and p = %d%n", y.length, model.featureNames().size());
-        System.out.printf("%d chains, %d trees, %d burn-in and %d post. samples%n%n", model.numChains(), model.numTrees(), model.numBurnIn(),
-                model.numDraws());
-        System.out.println("avg sigsq estimate after burn-in: " + round(Bart.mean(model.sigsqs()), 5));
-        System.out.printf("split R-hat for sigsq: %.3f (%d chains)%n%n", c.rhat(), model.numChains());
-        System.out.printf("in-sample statistics:%n L1 = %s%n L2 = %s%n rmse = %s%n Pseudo-Rsq = %s%n", round(e[0], 2), round(e[1], 2),
-                round(e[2], 2), round(e[3], 4));
-        System.out.println("p-val for shapiro-wilk test of normality of residuals: "
-                + round(Bart.shapiroWilk(residuals(model, x, y)).pValue(), 5));
     }
     /**
      * R's confusion matrix: rows the actual classes, columns the predicted ones, with the shares of errors. The counts come from the engine, as R's:
@@ -287,15 +273,6 @@ class Report {
         System.out.printf("%-10s %12.3f %13.3f %12.3f%n", "use errors", (double) n[1][0] / (n[0][0] + n[1][0]),
                 (double) n[0][1] / (n[0][1] + n[1][1]), errors.misclassified());
     }
-    static void classification(BartModel model, DataTable x, String[] y, double probRuleClass) {
-        System.out.println("bartMachine for classification\n");
-        System.out.printf("training data size: n = %d and p = %d%n", y.length, model.featureNames().size());
-        System.out.printf("%d chains, %d trees, %d burn-in and %d post. samples%n%n", model.numChains(), model.numTrees(), model.numBurnIn(),
-                model.numDraws());
-        System.out.printf("split R-hat for num leaves: %.3f (%d chains)%n%nconfusion matrix:%n%n", model.convergence().rhat(), model.numChains());
-        ClassLabels labels = model.classLabels();
-        confusion(y, model.predict(x), probRuleClass, List.of(labels.positive(), labels.negative()));
-    }
 }
 
 System.out.println("bartMachine engine " + Bart.engineVersion());
@@ -311,8 +288,9 @@ The class `ClassLabels` and the order of the levels in `Report.confusion` are ex
 
 ### Computing parameters and the data
 
-R's vignette starts with `set_bart_machine_num_cores(4)`. Here the threads are given to each call (`run` above), and the four chains that
-R's four cores imply are set in every model.
+R's vignette starts with `set_bart_machine_num_cores(4)`. Here the threads are given to each call (`run` above), and the four chains that R's four
+cores imply are set in every model, except in those whose summary is shown: they leave the number of chains at 0, one chain per thread (four here),
+which is what R does by default, so that their summary names only the cores, as R's does.
 
 The first sections use automobile data from the UCI Machine Learning Repository (Bache and Lichman 2013), which is included in the R package.
 The $n = 201$ observations are automobiles, and the goal is to predict the logarithm of each automobile's price from 25 features (15 continuous
@@ -340,7 +318,7 @@ and 1,000 posterior samples, and the predictors are equally important a priori. 
 Here is a default model, with a seed and R's four chains:
 
 ```java
-BartModel bartMachine = BartModel.fit(x, Response.numeric(y), BartOptions.builder().numChains(4).seed(1).build(), run);
+BartModel bartMachine = BartModel.fit(x, Response.numeric(y), BartOptions.builder().seed(1).build(), run);
 System.out.println(bartMachine);
 ```
 
@@ -348,37 +326,40 @@ System.out.println(bartMachine);
 BartModel[regression, 50 trees, 1000 draws, 41 features]
 ```
 
-R prints a summary of the model. `Report.regression` prints the same lines (R's numbers, which the script checks):
+R prints a summary of the model. `summary()` gives R's text, line for line, made by the engine (`toString()` is the one line above; the script checks
+the text against R's):
 
 <!-- R: 599 -->
 ```java
-Report.regression(bartMachine, x, y);
+System.out.print(bartMachine.summary());
 ```
 
 ```text
-bartMachine for regression
+bartMachine v2.3.0 for regression
 
-training data size: n = 160 and p = 41
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+training data size: n = 160 and p = 41 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
-avg sigsq estimate after burn-in: 0.00756
-split R-hat for sigsq: 1.259 (4 chains)
+sigsq est for y beforehand: 0.014 
+avg sigsq estimate after burn-in: 0.00756 
+split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
- L1 = 7.99
- L2 = 0.64
- rmse = 0.06
+ L1 = 7.99 
+ L2 = 0.64 
+ rmse = 0.06 
  Pseudo-Rsq = 0.9792
-p-val for shapiro-wilk test of normality of residuals: 0.03686
+p-val for shapiro-wilk test of normality of residuals: 0.03686 
+p-val for zero-mean noise: 0.98717 
+
 ```
 
-Line 3 gives the size of the data: $p = 41$ predictors, as each factor becomes an indicator per level. Line 4 gives the chains, trees and
-samples. Line 6 is the estimate of $\sigma^2$ (the average of the draws that go with the kept trees), and line 7 the split $\hat{R}$ of the
-$\sigma^2$ draws across the four chains; values above 1.01 suggest that the chains have not converged to the same distribution (see the section on
-convergence). The in-sample statistics follow, and the $p$ value of the Shapiro-Wilk test of the normality of the residuals: here normality is
-rejected at the 5% level. Two lines of R's summary are missing: the estimate of $\sigma^2$ by least squares, which sets the prior of $\sigma^2$
-(the engine computes it, but this package does not return it), and the $p$ value of the $t$-test that the residuals have mean zero (R's 0.98717),
-for which Java has no $t$ distribution.
+Line 3 gives the size of the data: $p = 41$ predictors, as each factor becomes an indicator per level. Line 4 gives how long the build took,
+on how many cores, and the trees and samples. Line 6 is the estimate of $\sigma^2$ by least squares, which sets the prior of $\sigma^2$, line 7
+the estimate after burn-in (the average of the draws that go with the kept trees), and line 8 the split $\hat{R}$ of the $\sigma^2$ draws across
+the four chains; values above 1.01 suggest that the chains have not converged to the same distribution (see the section on convergence). The
+in-sample statistics follow, then the $p$ value of the Shapiro-Wilk test of the normality of the residuals (here normality is rejected at the 5%
+level) and that of the $t$-test that the residuals have mean zero.
 
 Out-of-sample statistics, to see how much the model overfits, come from $k$-fold cross-validation. `Bart.crossValidate` predicts every row by a
 model built without its fold; with a seed, the folds are R's. R builds the models of the folds of a regression with one chain each, so we do too:
@@ -851,29 +832,33 @@ double[] yAll = automobileAll.numbers("log_price");
 Frame xAllFrame = automobileAll.without("log_price");
 DataTable xAll = xAllFrame.table();
 BartModel bartMachineMissing = BartModel.fit(xAll, Response.numeric(yAll),
-        BartOptions.builder().numChains(4).seed(1).useMissingData(true).missingIndicators(true).build(), run);
+        BartOptions.builder().seed(1).useMissingData(true).missingIndicators(true).build(), run);
 ```
 
 <!-- R: 1562 -->
 ```java
-Report.regression(bartMachineMissing, xAll, yAll);
+System.out.print(bartMachineMissing.summary());
 ```
 
 ```text
-bartMachine for regression
+bartMachine v2.3.0 for regression
 
-training data size: n = 201 and p = 50
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+Missing data feature ON
+training data size: n = 201 and p = 50 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
-avg sigsq estimate after burn-in: 0.00879
-split R-hat for sigsq: 1.409 (4 chains)
+sigsq est for y beforehand: 0.016 
+avg sigsq estimate after burn-in: 0.00879 
+split R-hat for sigsq: 1.409 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
- L1 = 10.9
- L2 = 0.95
- rmse = 0.07
+ L1 = 10.9 
+ L2 = 0.95 
+ rmse = 0.07 
  Pseudo-Rsq = 0.9811
-p-val for shapiro-wilk test of normality of residuals: 0.22953
+p-val for shapiro-wilk test of normality of residuals: 0.22953 
+p-val for zero-mean noise: 0.94426 
+
 ```
 
 The output reflects all the data: 41 more observations, and $p$ increased from 41 to 50. The nine new predictors are:
@@ -1265,7 +1250,7 @@ for (int g = 0; g < brier.length; g++) {
     brier[g] = Bart.classificationErrors(isNo, probabilities, 0.5).brier();
 }
 int best = IntStream.range(0, brier.length).reduce((a, b) -> brier[b] < brier[a] ? b : a).orElseThrow();
-BartOptions pimaOptions = classificationGrid.at(best, BartOptions.builder().numChains(4).seed(1).build());
+BartOptions pimaOptions = classificationGrid.at(best, BartOptions.builder().seed(1).build());
 BartModel bartMachinePima = BartModel.fit(xPima, diabetesResponse, pimaOptions, run);
 System.out.printf("  bartMachine CV win: k: %s m: %d%n", Report.round(pimaOptions.k(), 2), pimaOptions.numTrees());
 ```
@@ -1279,16 +1264,17 @@ log loss are computed from the out-of-fold probabilities.)
 
 <!-- R: 2544 -->
 ```java
-Report.classification(bartMachinePima, xPima, diabetes, 0.5);
+System.out.print(bartMachinePima.summary());
 ```
 
 ```text
-bartMachine for classification
+bartMachine v2.3.0 for classification
 
-training data size: n = 332 and p = 7
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+training data size: n = 332 and p = 7 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)
+split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
@@ -1296,6 +1282,7 @@ confusion matrix:
 actual No       212.000        11.000        0.049
 actual Yes       36.000        73.000        0.330
 use errors        0.145         0.131        0.142
+
 ```
 
 For classification, $\hat{R}$ is that of the number of leaves, since there is no $\sigma^2$. The out-of-fold Brier score of every grid point,
@@ -1317,24 +1304,25 @@ IntStream.range(0, brier.length).boxed().sorted(Comparator.comparingDouble(g -> 
 
 On these data 50 trees are better than 200.
 
-R's classification models have a threshold, `prob_rule_class`, above which the probability of the target class ("No") classifies a row as "No".
-The model has an error rate of 33.0% for "Yes". *Raising* the threshold for "No" predicts "Yes" more often. In this package the threshold is an
-argument of `classify`, not a setting of the model. R's example builds a model with the default settings (50 trees) and `prob_rule_class = 0.7`; here that model is
-given the threshold when it classifies:
+R's classification models have a threshold, `prob_rule_class`, above which the probability of the target class ("No") classifies a row as "No". The
+model has an error rate of 33.0% for "Yes". *Raising* the threshold for "No" predicts "Yes" more often. In this package the threshold is the argument
+`probRule` of `classify` (and of the summary), not a setting of the model. R's example builds a model with the default settings (50 trees) and
+`prob_rule_class = 0.7`; here that model is given the threshold when it classifies:
 
 <!-- R: 2609 -->
 ```java
-BartModel bartMachinePimaDefault = BartModel.fit(xPima, diabetesResponse, BartOptions.builder().numChains(4).seed(1).build(), run);
-Report.classification(bartMachinePimaDefault, xPima, diabetes, 0.7);
+BartModel bartMachinePimaDefault = BartModel.fit(xPima, diabetesResponse, BartOptions.builder().seed(1).build(), run);
+System.out.print(bartMachinePimaDefault.summary(null, 0.7));
 ```
 
 ```text
-bartMachine for classification
+bartMachine v2.3.0 for classification
 
-training data size: n = 332 and p = 7
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+training data size: n = 332 and p = 7 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)
+split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
@@ -1342,6 +1330,7 @@ confusion matrix:
 actual No       177.000        46.000        0.206
 actual Yes       13.000        96.000        0.119
 use errors        0.068         0.324        0.178
+
 ```
 
 This lowers the error for "Yes" to 11.9%, at the expense of the error for "No". The threshold should be chosen for the problem at hand.

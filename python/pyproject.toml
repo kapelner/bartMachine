@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "bartmachine"
-version = "0.1.0"
+version = "2.3.0"
 description = "Bayesian additive regression trees (BART): regression and classification with credible and prediction intervals"
 readme = "README.md"
 requires-python = ">=3.11"

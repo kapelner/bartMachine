@@ -2,10 +2,16 @@
 """Keeps the vignette (guides/vignette.md) up to date; its test (test/bartmachine_vignette_tests.erl) runs its blocks:
 
     python3 guides/vignette_tool.py theory          copies the parts of bindings/vignette/theory.md between the markers of the vignette
-    python3 guides/vignette_tool.py outputs FILE    puts the outputs that the test wrote (VIGNETTE_OUTPUTS=FILE) under the blocks
+    python3 guides/vignette_tool.py outputs FILE    puts the outputs that the test wrote (VIGNETTE_OUTPUTS=FILE) under the blocks, then
+                                                  rebuilds the documentation (`rebar3 ex_doc`, into doc/), whose page Vignette is made from
+                                                  the vignette, so that it is never older than the vignette; not on CI (the variable CI set),
+                                                  where the documentation is built by its own step
+    python3 guides/vignette_tool.py site            only that rebuild
 
 The test checks that the outputs are those shown, so a change of the code fails it until this is run."""
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -35,5 +41,15 @@ def outputs(file):
     PAGE.write_text("".join(pieces) + page[last:])
 
 
+def site():
+    """Rebuilds doc/ with ex_doc (rebar3 ex_doc), as the vignette is one of its pages; on CI the documentation is built elsewhere"""
+    if os.environ.get("CI"):
+        print("CI: the documentation is built by its own step, not here")
+        return
+    result = subprocess.run(["rebar3", "ex_doc"], cwd=HERE.parent)
+    if result.returncode != 0:
+        sys.exit("rebar3 ex_doc failed: doc/ still has the vignette as it was before (the plugin rebar3_ex_doc needs Hex, or its cache)")
+
+
 if __name__ == "__main__":
-    {"theory": theory, "outputs": lambda: outputs(sys.argv[2])}[sys.argv[1]]()
+    {"theory": theory, "outputs": lambda: (outputs(sys.argv[2]), site()), "site": site}[sys.argv[1]]()

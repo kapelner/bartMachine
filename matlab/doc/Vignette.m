@@ -223,17 +223,15 @@ fprintf('toolbox %s, engine %s; %d cars, %d columns\n', bartmachine.version(), b
 % GROW / PRUNE / CHANGE steps with probabilities 28% / 28% / 44%, 250 burn-in iterations and 1,000 posterior samples.
 % |bartmachine.defaultOptions()| lists them all.
 
-bart_machine = bartmachine.fit(X, y, 'Seed', 1, 'NumChains', 4);
-disp(bart_machine)
+bart_machine = bartmachine.fit(X, y, 'Seed', 1, 'NumThreads', 4);
 
 %%
-% R's |print| of a model summarizes it; |summarizeRegression| puts the toolbox's parts together as R does: the estimate of $\sigma^2$ by ordinary
-% least squares that sets the prior of $\sigma^2$ (computed with |pinv|, as the engine computes it: the variance of the residuals with divisor
-% $n - 1$), the average of the $\sigma^2$ draws, their split $\hat{R}$ over the chains (|convergence|), the errors in sample, and two tests of the
-% residuals. The toolbox has no Shapiro-Wilk test, but the QQ plot of |plotErrorAssumptions| has its $p$ value in its title, to three decimals
-% (R prints five); the $t$-test of zero mean is computed with |betainc|.
+% R's |print| of a model summarizes it: the size of the data and of the model, the estimate of $\sigma^2$ by least squares that sets its prior,
+% the average of the $\sigma^2$ draws and their split $\hat{R}$ over the chains, and the in-sample errors with the Shapiro-Wilk test of
+% normality and the $t$-test of zero mean of the residuals. |disp(model)| (or typing its name) shows that text, line for line, from the engine,
+% and |summary(model)| gives it; the model was fitted with 4 threads, as R's on 4 cores.
 
-summarizeRegression(bart_machine, X, y, 599);
+showSummary(bart_machine, 599);
 
 %%
 % The model has 41 features, as in R: the numeric columns and one indicator per level of each factor. The split $\hat{R}$ above 1.01 says that
@@ -384,8 +382,8 @@ check(1086, 'sigsq', [c.Rhat, c.EssBulk, c.EssTail]);
 % intervals for a new response: the posterior predictive distribution is an equal mixture of normal distributions, one per posterior sample,
 % and the interval has its quantiles as ends. For the 100th observation of the training data:
 
-ci = credibleIntervals(bart_machine_cv, rowsOf(X, 100), 'Coverage', 0.95);
-pi_ = predictionIntervals(bart_machine_cv, rowsOf(X, 100), 'Coverage', 0.95);
+ci = credibleIntervals(bart_machine_cv, rowsOf(X, 100), 'ConfLevel', 0.95);
+pi_ = predictionIntervals(bart_machine_cv, rowsOf(X, 100), 'ConfLevel', 0.95);
 fprintf('credible interval   %.2f %.2f\nprediction interval %.2f %.2f\n', ci, pi_);
 check(1136, 'ci', ci); check(1144, 'pi', pi_);
 
@@ -510,9 +508,8 @@ check(1505, 'prices', prices);
 
 automobileAll = readCsv(fullfile(DATA, 'automobile.csv'));
 [X, y] = withoutField(automobileAll, 'log_price');
-bart_machine = bartmachine.fit(X, y, 'UseMissingData', true, 'MissingIndicators', true, 'Seed', 1, 'NumChains', 4);
-fprintf('Missing data feature ON: n = %d, p = %d\n', numel(y), numel(bart_machine.Features));
-summarizeRegression(bart_machine, X, y, 1562);
+bart_machine = bartmachine.fit(X, y, 'UseMissingData', true, 'MissingIndicators', true, 'Seed', 1, 'NumThreads', 4);
+showSummary(bart_machine, 1562);
 
 %%
 % (For the least-squares estimate of $\sigma^2$ in the summary, a missing value is replaced by the mean of its column, as the engine does.)
@@ -743,10 +740,9 @@ fprintf('the winner: k = %g, m = %d\n', best.K, best.NumTrees);
 check(2533, 'k', best.K); check(2533, 'num_trees', best.NumTrees);
 
 %%
-% |summarizeClassification| shows what R's |print| shows: the split $\hat{R}$, for classification of the number of leaves, and the confusion
-% matrix in sample.
+% R's |print| of the model: for classification the split $\hat{R}$ of the number of leaves and the confusion matrix in sample.
 
-summarizeClassification(bart_machine_cv, X, y, 2544);
+showSummary(bart_machine_cv, 2544);
 
 %%
 % The out-of-fold Brier score of each point of the grid ($k$, $m$, Brier score), best first:
@@ -758,12 +754,12 @@ check(2571, 'table', reshape(cvStats', 1, []));
 % A numeric response is a regression unless |'Classification', true| is given; cellstr, string,
 % categorical and logical responses are classes.
 %
-% The threshold of the probability of the target above which it is predicted (R's |prob_rule_class|) is the option |'Threshold'| of
+% The threshold of the probability of the target above which it is predicted (R's |prob_rule_class|) is the option |'ProbRule'| of
 % |predictClass|. The model above makes many errors for the true "Yes". Raising the threshold for predicting "No" predicts "Yes" more often; R
 % builds a new model with its default settings for it (|bartMachine(X, y, prob_rule_class = 0.7, seed = 1)|), and so do we:
 
-bart_machine_07 = bartmachine.fit(X, y, 'PositiveClass', 'No', 'Seed', 1, 'NumChains', 4);
-summarizeClassification(bart_machine_07, X, y, 2609, 0.7);
+bart_machine_07 = bartmachine.fit(X, y, 'PositiveClass', 'No', 'Seed', 1, 'NumThreads', 4);
+showSummary(bart_machine_07, 2609, 0.7);
 
 %%
 % This lowers the error for the "Yes" class, at the expense of the "No" class; the threshold can be cross-validated for the objective at

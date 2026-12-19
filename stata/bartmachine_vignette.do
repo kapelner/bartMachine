@@ -2,11 +2,11 @@
 * https://doi.org/10.18637/jss.v070.i04, brought up to date for version 2.3.0), with the same data, settings and seeds, in Stata.
 * The text that goes with it is the help file: help bartmachine_vignette.
 *
-* BETA 0.1.0: this do-file has not yet been run in Stata. It was written by a maintainer without a Stata licence. The outputs in
-* help bartmachine_vignette are those of these commands through the Python layer that the ado files call (bartmachine_stata.py), run
-* with a stand-in for Stata's module sfi by stata/tests/vignette_run.py; the outputs of Stata's own commands there (import, generate,
-* summarize, regress, swilk, ttest, tabulate, ...) were computed by that script in Python, not by Stata. If a line fails, please report
-* it, with the message, at https://github.com/kapelner/bartMachine/issues
+* BETA: this do-file runs in StataNow 19.5 MP on Linux, where its numbers equal R's (stata/tests/run_in_stata.py); not yet tried in
+* Stata 16 to 18, on Windows or on macOS. The outputs in help bartmachine_vignette are those of these commands through the Python layer
+* that the ado files call (bartmachine_stata.py), run with a stand-in for Stata's module sfi by stata/tests/vignette_run.py; the outputs of
+* Stata's own commands there (import, generate, summarize, regress, swilk, ttest, tabulate, ...) were computed by that script in Python.
+* If a line fails, please report it, with the message, at https://github.com/kapelner/bartMachine/issues
 *
 * Needs Stata 16 or later and the Python package: pip install bartmachine (into the Python of -python query-). Run it from the folder
 * stata/ of a checkout of the repository, which has the data of R's vignette in ../bindings/vignette/data. The classification part
@@ -15,6 +15,8 @@
 
 version 16
 clear all
+* numbers as doubles, as in R: import delimited and generate store floats otherwise, which would change the data and so the models
+set type double
 local data "../bindings/vignette/data"
 * threads(): any number gives the same results; chains() is what R's vignette sets (R: one chain per core, on 4 cores)
 local threads 4
@@ -27,28 +29,18 @@ drop nmiss
 ds log_price, not
 local predictors `r(varlist)'
 
-* ==> 580 A model with the default settings
-bartmachine log_price `predictors', seed(1) chains(4) threads(`threads') nolog
+* ==> 580 A model with the default settings (4 threads, as R's 4 cores: the summary says so; the model does not depend on them)
+bartmachine log_price `predictors', seed(1) threads(4) nolog
 local features_complete `e(features)'
 estimates store default
 
-* ==> 599 What R's summary of a model prints: the estimate of sigma^2 by least squares that sets its prior, the average of the
-* sigma^2 draws, their split R-hat, the errors in the training data and two tests of the residuals
+* ==> 599 R's print(bart_machine): the summary of the model, line for line, from the engine; bartmachine without a varlist shows it again
+* (the factors as numbers, for the least squares of the linearity test below)
 foreach v of varlist fuel_type aspiration body_style wheel_drive engine_location engine_type fuel_system {
     encode `v', generate(`v'_n)
 }
-quietly regress log_price symboling normalized_losses num_doors wheel_base length width height curb_weight num_cylinders engine_size bore stroke compression_ratio horsepower peak_rpm city_mpg highway_mpg i.fuel_type_n i.aspiration_n i.body_style_n i.wheel_drive_n i.engine_location_n i.engine_type_n i.fuel_system_n
-display "sigsq est for y beforehand: " %5.3f e(rss) / (e(N) - 1)
 estimates restore default
-display "avg sigsq estimate after burn-in: " %7.5f e(sigsq_mean)
-display "split R-hat for sigsq: " %5.3f e(rhat)
-predict yhat
-generate e = log_price - yhat
-* the errors in the training data, by the engine, as R's summary computes them
-bartmachine_errors log_price yhat
-display "L1 = " %5.2f r(L1_err) "   L2 = " %5.2f r(L2_err) "   rmse = " %5.2f r(rmse) "   Pseudo-Rsq = " %6.4f r(PseudoRsq)
-swilk e
-ttest e == 0
+bartmachine
 
 * ==> 651 Out-of-sample errors by 10-fold cross-validation. As R's k_fold_cv, the folds come from the seed and, for a regression, the
 * models of the folds have one chain.
@@ -175,17 +167,8 @@ bartmachine_graph pd
 
 * ==> 1562 All 201 cars: missing values in the trees, and an indicator of missingness for each column that has missing values
 import delimited using "`data'/automobile.csv", clear
-bartmachine log_price `predictors', usemissing missingindicators seed(1) chains(4) threads(`threads') name(missing) nolog
-display "n = " e(N) ", p = " e(num_features)
-display "avg sigsq estimate after burn-in: " %7.5f e(sigsq_mean)
-display "split R-hat for sigsq: " %5.3f e(rhat)
-predict yhat
-generate e = log_price - yhat
-* the errors in the training data, by the engine, as R's summary computes them
-bartmachine_errors log_price yhat
-display "L1 = " %5.2f r(L1_err) "   L2 = " %5.2f r(L2_err) "   rmse = " %5.2f r(rmse) "   Pseudo-Rsq = " %6.4f r(PseudoRsq)
-swilk e
-ttest e == 0
+* the output of the fit ends with R's print() of the model
+bartmachine log_price `predictors', usemissing missingindicators seed(1) threads(4) name(missing) nolog
 
 * ==> 1592 The nine new features
 local new_features `e(features)'
@@ -335,26 +318,23 @@ bartmachine diabetes npreg glu bp skin bmi ped age, classification positive(1) s
 bartmachine_cv, kgrid(2) treesgrid(50 200) loss(brier) nolog
 local best `r(best_options)'
 display "the winner: `best'"
-bartmachine diabetes npreg glu bp skin bmi ped age, classification positive(1) `best' seed(1) chains(4) threads(`threads') name(pima) nolog
+bartmachine diabetes npreg glu bp skin bmi ped age, classification positive(1) `best' seed(1) threads(4) name(pima) nolog
 estimates store pima
 
-* ==> 2544 The confusion matrix in the training data
-* R's confusion matrix: the counts of the engine, No (whose probability is modelled) first
-predict p_in
-bartmachine_errors diabetes p_in, classification positive(1)
-matrix list r(counts)
+* ==> 2544 R's print(bart_machine_cv): its summary, with the confusion matrix in the training data (the classes named by their value labels)
+estimates restore pima
+bartmachine
 
 * ==> 2609 Predicting No only where its probability is above 0.7, with a model of the default settings, as R builds it
-bartmachine diabetes npreg glu bp skin bmi ped age, classification positive(1) seed(1) chains(4) threads(`threads') name(pima07) nolog
+bartmachine diabetes npreg glu bp skin bmi ped age, classification positive(1) seed(1) threads(4) name(pima07) nolog
 estimates store pima07
-predict p_in7
-bartmachine_errors diabetes p_in7, classification positive(1) probrule(0.7)
-matrix list r(counts)
+* R's print() of the model built with prob_rule_class = 0.7: the confusion matrix with that threshold
+bartmachine, probrule(0.7)
 
 * ==> 2639 Out of sample, by 10-fold cross-validation: the confusion matrix, the Brier score and the log loss. R's k_fold_cv builds models of
 * the default settings, as the model of the threshold above
 estimates restore pima07
-bartmachine_cv, folds(10) loss(brier) generate(oofp) nolog
+bartmachine_cv, folds(10) loss(brier) chains(4) generate(oofp) nolog
 * the counts, the Brier score and the log loss of the out-of-fold probabilities of No, by the engine, as R's k_fold_cv
 bartmachine_errors diabetes oofp1, classification positive(1)
 matrix list r(counts)
@@ -405,19 +385,19 @@ if digest != expected:
     raise RuntimeError(f"{url} has changed: SHA-256 {digest}, expected {expected}")
 end
 import delimited using "`data'/downloaded/lung.csv", clear
-drop rownames inst ph_karno pat_karno meal_cal wt_loss
+drop rownames inst phkarno patkarno mealcal wtloss
 egen nmiss = rowmiss(_all)
 drop if nmiss > 0
 drop nmiss
 generate died = status == 2
-bartmachine_survival time died age sex ph_ecog, timepoints(20) seed(1) chains(4) threads(`threads') name(surv) nolog
+bartmachine_survival time died age sex phecog, timepoints(20) seed(1) chains(4) threads(`threads') name(surv) nolog
 matrix list e(times)
-* a man and a woman of 62 with ph.ecog 1: the first two observations, changed (preserve keeps the data)
+* a man and a woman of 62 with ph.ecog (phecog: import delimited drops the dot) 1: the first two observations, changed (preserve keeps the data)
 preserve
 drop if _n > 2
 replace age = 62
 replace sex = _n
-replace ph_ecog = 1
+replace phecog = 1
 predict s1, survival(1)
 predict s2, survival(2)
 predict s3, survival(3)

@@ -81,9 +81,9 @@ module BartMachine
     end
 
     # @return [Array<Array<Array<Float>>>] the ends of central intervals for each class probability: [row][end][class]
-    def credible_intervals(x, coverage: 0.95, num_threads: nil)
+    def credible_intervals(x, conf_level: 0.95, num_threads: nil)
       data, rows = table(x)
-      MulticlassModel.cube(@core.credible_intervals(data, rows, Float(coverage), BartMachine.threads(num_threads)).unpack("d*"), rows, 2, num_classes)
+      MulticlassModel.cube(@core.credible_intervals(data, rows, Float(conf_level), BartMachine.threads(num_threads)).unpack("d*"), rows, 2, num_classes)
     end
 
     # The errors of probabilities (a row per row, a column per class) for the classes y.

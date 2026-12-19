@@ -70,10 +70,29 @@ Every call that can take long returns a promise. In Node the work runs on a thre
 ```js
 const model = await bart.fit(xTrain, yTrain, { seed: 1, numChains: 4, numThreads: 2 });
 console.log(model.numTrees, "trees,", model.numSamples, "draws, features", model.features.join(" "));
+console.log(model.summary()); // R's print(model): its summary, from the engine
 ```
 
 ```
 50 trees, 1000 draws, features x1 x2 x3 x4 x5 x6 x7 x8 x9 x10
+bartMachine v2.3.0 for regression
+
+training data size: n = 200 and p = 10 
+built in 0.1 secs on 2 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+
+sigsq est for y beforehand: 6.659 
+avg sigsq estimate after burn-in: 0.90149 
+split R-hat for sigsq: 1.261 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+
+in-sample statistics:
+ L1 = 87.85 
+ L2 = 63.51 
+ rmse = 0.56 
+ Pseudo-Rsq = 0.9873
+p-val for shapiro-wilk test of normality of residuals: 0.62819 
+p-val for zero-mean noise: 0.99282 
+
+
 ```
 
 `seed` and `numChains` together make the model reproducible: the same on every machine and for any number of threads. Without `numChains` there
@@ -132,8 +151,8 @@ A credible interval is for the regression function f(x), a prediction interval f
 intervals are the exact quantiles of the posterior predictive distribution.
 
 ```js
-const credible = await model.credibleIntervals(xTest, { coverage: 0.95 });
-const prediction = await model.predictionIntervals(xTest, { coverage: 0.95 });
+const credible = await model.credibleIntervals(xTest, { confLevel: 0.95 });
+const prediction = await model.predictionIntervals(xTest, { confLevel: 0.95 });
 const fixed = (values) => values.map((v) => v.toFixed(2)).join(", ");
 for (let i = 0; i < 3; i++) console.log(`f = ${fTest[i].toFixed(2)} in [${fixed(credible.row(i))}]   y = ${yTest[i].toFixed(2)} in [${fixed(prediction.row(i))}]`);
 const covered = (ends, values) => values.filter((v, i) => ends.get(i, 0) <= v && v <= ends.get(i, 1)).length / values.length;
@@ -393,7 +412,7 @@ for (const [point, error] of errors.slice(0, 4)) console.log(JSON.stringify(poin
 
 ```js
 const byTrees = await bart.rmseByNumTrees(xTrain, yTrain, [5, 10, 20, 50, 100], { ...small, numReplicates: 3 });
-console.log(byTrees.numTrees.map((m, j) => `${m} trees: ${(byTrees.rmses.column(j).reduce((a, b) => a + b) / 3).toFixed(2)}`).join("  "));
+console.log(byTrees.treeCounts.map((m, j) => `${m} trees: ${(byTrees.rmses.column(j).reduce((a, b) => a + b) / 3).toFixed(2)}`).join("  "));
 savePng(byTrees.figure(), "rmse.png", { width: 900, height: 500 });
 ```
 
@@ -557,7 +576,7 @@ try {
 ```
 
 ```
-0.08 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
+0.07 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
 stopped: TimeoutError
 stopped: BartError INTERRUPTED
 ```

@@ -422,7 +422,7 @@ O wrapper_options_of(const bart::FitOptions& base, const mxArray* given) {
     }
   };
   take("added_weights", o.added_weights);
-  take("coverage", o.coverage);
+  take("conf_level", o.conf_level);
   if constexpr (std::is_same_v<O, bart::CausalFitOptions>) {
     take("binary", o.binary);
     int propensity = static_cast<int>(o.propensity);
@@ -544,7 +544,7 @@ bart::plot::Figure figure_of(const std::string& kind, const mxArray* given) {
     return plot::partial_dependence(a.numbers("values"), a.numbers("averages"), a.whole("num_samples"), a.real("conf_level"), a.text("feature"),
                                     a.flag("classification"));
   } else if (kind == "rmse_by_num_trees") {
-    return plot::rmse_by_num_trees(a.integers("num_trees"), a.numbers("rmses"), a.whole("num_replicates"), a.flag("in_sample"));
+    return plot::rmse_by_num_trees(a.integers("tree_counts"), a.numbers("rmses"), a.whole("num_replicates"), a.flag("in_sample"));
   } else if (kind == "permutation_test") {
     bart::PermutationTest test;
     test.fit = a.real("fit");
@@ -674,12 +674,18 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       m.interaction_counts(counts.data());
     }
     out[0] = matrix(counts, rows, p);
+  } else if (command == "summary") {  // (model, labels, prob rule): R's summary() text; labels: {} or the names of the levels coded 1 and 0
+    arguments(3);
+    out[0] = text(model_of(in[1]).summary(BART_VERSION, texts_of(in[2]), scalar_of(in[3])));
+  } else if (command == "num_rows") {  // (model): the rows of the training data; 0 for a loaded model
+    arguments(1);
+    out[0] = mxCreateDoubleScalar(model_of(in[1]).num_rows());
   } else if (command == "convergence") {
     arguments(1);
     const bart::Convergence c = model_of(in[1]).convergence();
     out[0] = matrix(std::vector<double>{c.rhat, c.ess_bulk, c.ess_tail}, 1, 3);
   } else if (command == "predict" || command == "posterior" || command == "credible" || command == "prediction" || command == "partial") {
-    // (model, data, threads, ...): coverage; coverage and draws per row; the number of the feature and the values
+    // (model, data, threads, ...): conf_level; conf_level and number of draws per row; the number of the feature and the values
     require(nrhs >= 4, "the number of arguments is wrong");
     const bart::BartModel m = model_of(in[1]);  // a copy, which shares the trees
     const Data data(in[2]);
@@ -700,7 +706,7 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       } else if (command == "prediction") {
         arguments(5);
         out[0] = mxCreateDoubleMatrix(n, 2, mxREAL);
-        m.prediction_intervals(data.table, scalar_of(in[4]), integer_of(in[5], "DrawsPerRow"), threads, mxGetPr(out[0]));
+        m.prediction_intervals(data.table, scalar_of(in[4]), integer_of(in[5], "NumDrawsPerRow"), threads, mxGetPr(out[0]));
       } else {
         arguments(5);
         const std::vector<double> values = numbers_of(in[5]);
@@ -842,17 +848,17 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       mxSetField(out[0], 0, "mean", matrix(counts.mean, size, size));
       mxSetField(out[0], 0, "sd", matrix(counts.sd, size, size));
     });
-  } else if (command == "rmse") {  // (data, y, options, numbers of trees, replicates, in sample, share held out)
+  } else if (command == "rmse") {  // (data, y, options, tree counts, replicates, in sample, holdout share)
     arguments(7);
     const Problem p(in[1], in[2], in[3]);
-    const std::vector<int> sizes = integers_of(in[4], "the numbers of trees");
+    const std::vector<int> tree_counts = integers_of(in[4], "the numbers of trees");
     const int replicates = integer_of(in[5], "NumReplicates");
     const bool in_sample = scalar_of(in[6]) != 0;
-    const double held_out = scalar_of(in[7]);
+    const double holdout_share = scalar_of(in[7]);
     watched(p.call.progress, [&](const bart::ShareDone& report) {
       const std::vector<double> rmses =
-          bart::rmse_by_num_trees(p.data.table, p.y.data(), p.call.options, sizes, replicates, in_sample, held_out, p.call.num_threads, report);
-      out[0] = matrix(rmses, replicates, sizes.size());
+          bart::rmse_by_num_trees(p.data.table, p.y.data(), p.call.options, tree_counts, replicates, in_sample, holdout_share, p.call.num_threads, report);
+      out[0] = matrix(rmses, replicates, tree_counts.size());
     });
   } else if (command == "kind_of") {  // (bytes): the kind of a model file
     arguments(1);
@@ -950,8 +956,8 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     arguments(1);
     out[0] = results_of(found_in(wrappers(), in[1]).fit_results());
   } else if (command == "wcausal" || command == "wcurves" || command == "whazard" || command == "wrecurrent" || command == "whurdle") {
-    // (model, data, threads, ...): causal scores ([]: none), coverage; curves horizon, coverage; hazard data 0, event, coverage;
-    // recurrent offsets, times, end times, coverage; hurdle coverage, seed ([]: the model's), keep draws
+    // (model, data, threads, ...): causal scores ([]: none), conf_level; curves horizon, conf_level; hazard data 0, event, conf_level;
+    // recurrent offsets, times, end times, conf_level; hurdle conf_level, seed ([]: the model's), keep draws
     require(nrhs >= 4, "the number of arguments is wrong");
     const bart::WrapperModel m = found_in(wrappers(), in[1]);
     const Data data(in[2]);
@@ -1045,7 +1051,7 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     const mwSize dims[3] = {D, D, S};
     out[0] = mxCreateNumericArray(3, dims, mxDOUBLE_CLASS, mxREAL);
     std::copy(c.begin(), c.end(), mxGetPr(out[0]));
-  } else if (command == "mprobabilities" || command == "mintervals") {  // (model, data, threads[, coverage]): n x K, and draws n x S x K; or n x 2 x K
+  } else if (command == "mprobabilities" || command == "mintervals") {  // (model, data, threads[, conf_level]): n x K, and draws n x S x K; or n x 2 x K
     require(nrhs >= 4, "the number of arguments is wrong");
     const bart::Multiclass m = found_in(multiclasses(), in[1]);
     const Data data(in[2]);

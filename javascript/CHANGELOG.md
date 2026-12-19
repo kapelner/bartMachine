@@ -1,14 +1,22 @@
 # Changelog
 
-## Unreleased
+## 2.3.0 (unreleased)
 
+The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
+engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
+
+- Option names follow R's 2.1.0 scheme: `confLevel` (was `coverage`) in the intervals, plots and wrapper models (and the getter
+  `WrapperModel.confLevel`, was `coverage`), `numDrawsPerRow` (was `drawsPerRow`), `treeCounts` in `rmseByNumTrees` (the argument and the
+  result's field, was `numTrees`), and `probRule` in `predictClass` (was `threshold`). `reduce` is no longer exported.
+- `model.summary({ labels, probRule })`: R's `summary()` / `print()` of a model, line for line, from the engine; `numRows`. The vignette shows
+  it for R's summaries.
 - `fitArray(x, y, numModels = 10, options)`: R's `bartMachineArr(bartMachine(x, y, ...), R = numModels)`, the fit and the engine's replicates,
   bit for bit; with `averagePrediction` R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
 - `averagePrediction(models, x)`: the average of the predictions of several models, by the engine (R's `predict()` of a `bartMachineArr`).
 - `regressionErrors` and `classificationErrors`: the errors of predictions as R computes them (L1, L2, RMSE, pseudo R^2; the counts,
   misclassification, Brier score and log loss, with `probRule`), by the engine, so they have R's bits. The vignette and README use them.
-- The averages that R also shows are the engine's (`bart_reduce`), so they have R's bits: the mean shares of `varImportance` (`reduce`, the
-  engine's sums and means). The vignette's average of the sigma^2 draws and its partial-dependence prices use it too.
+- The averages that R also shows are the engine's (`bart_reduce`), so they have R's bits: the mean shares of `varImportance` (an internal
+  helper over the engine's sums and means, not exported). The vignette's partial-dependence prices use it too.
 - The groups of the interaction constraints of the models built on the fits may name the columns that a model adds (`treatment`,
   `propensity_score`, `time`, `num_previous`, `time_since`), as R's do, or number them after the covariates.
 
@@ -24,8 +32,6 @@
 - `toBytes({ version })` and `save(path, { version })`: 2, the default, writes compact trees; 1 the layout of bartMachine 2.2. Files of both
   versions load.
 - `sampleK` takes -1 (the engine's new default: for classification only), 0 or 1 as well as booleans; `sparse` is on by default (engine 2.3.0).
-
-## 0.1.0 (not yet released)
 
 The first version, on the engine of bartMachine 2.2.0.
 

@@ -273,7 +273,7 @@ def test_graphs_of_a_regression(regression):
     check(result.data, result.commands, 1)
     assert "Relative Importance" in result.commands[0] and '"a x b"' in result.commands[0]
 
-    stata.ok("rmse", model="bartmachine", options=f"sizes(5 10) replicates(2) {REFIT}")
+    stata.ok("rmse", model="bartmachine", options=f"treecounts(5 10) replicates(2) {REFIT}")
     result = stata.draw("rmse")
     check(result.data, result.commands, 1)
     assert "RMSE by Number of Trees" in result.commands[0]

@@ -31,6 +31,9 @@ number_tokens(Text) ->
         nomatch -> []
     end.
 
+%% the text with the time of a summary's "built in X secs" (or mins) replaced, as it differs from run to run
+mask_build_time(Text) -> re:replace(Text, "built in [0-9.]+ (secs|mins)", "built in TIME", [global, {return, list}]).
+
 %% a line may have a header without code too (the file lists the blocks again): the block is the header followed by code and outputs
 r_tokens(ROutputs, Line) ->
     Header = "##### line " ++ integer_to_list(Line) ++ " (",
@@ -39,7 +42,7 @@ r_tokens(ROutputs, Line) ->
         Block ->
             [This | _] = string:split(tl(Block), "\n##### line "),
             case string:split(This, "\n----- now\n") of
-                [_, Now] -> number_tokens(Now);
+                [_, Now] -> number_tokens(mask_build_time(Now));
                 [_] -> r_tokens(tl(Block), Line)
             end
     end.
@@ -133,10 +136,10 @@ run() ->
         File -> ok = file:write_file(File, [io_lib:format("----- block ~b~n~s", [I, T]) || {I, T} <- lists:zip(lists:seq(1, length(Printed)), Printed)])
     end,
     Problems = lists:append(
-                 [[{block, I, shown, Shown, printed, Text} || Text =/= Shown] ++
+                 [[{block, I, shown, Shown, printed, Text} || mask_build_time(Text) =/= mask_build_time(Shown)] ++
                   case Lines of
                       [] -> [];
-                      _ -> case compare_numbers(Text, lists:append([r_tokens(ROutputs, L) || L <- Lines])) of
+                      _ -> case compare_numbers(mask_build_time(Text), lists:append([r_tokens(ROutputs, L) || L <- Lines])) of
                                {error, Why} -> [{block, I, r_lines, Lines, Why}];
                                _ -> []
                            end

@@ -324,4 +324,6 @@ ClassificationErrors classification_errors(const double* y, const double* prob, 
   return e;
 }
 
+double probit_scale(double p) { return normal_quantile_exact(std::min(std::max(p, 1e-15), 1 - 1e-15)); }
+
 }  // namespace bart

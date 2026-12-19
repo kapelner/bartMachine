@@ -30,4 +30,12 @@ final class ModelArrayTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         Bart::replicates($r->data, $r->response, $r->options, 0);
     }
+
+    public function testTheSettingsOfReplicatesAreOptional(): void
+    {
+        $r = new Reference('regression');
+        $models = Bart::replicates($r->data, $r->response, numModels: 1);
+        self::assertCount(1, $models);
+        self::assertSame((new \Kapelner\BartMachine\Options())->numTrees, $models[0]->numTrees);
+    }
 }

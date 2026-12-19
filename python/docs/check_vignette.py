@@ -25,17 +25,7 @@ NUMBERS = HERE / "_build" / "vignette_numbers.json"
 #   ("words", pattern) the words in quotes that the pattern's group matches (R prints character vectors so)
 #   ("text", values)   numbers in the text of R's vignette, for numbers that R's code does not print ("text_tens": rounded to tens)
 SPEC = {
-    "599": {
-        "sig_sq_est": ("re", r"sigsq est for y beforehand: ([-\d.e]+)"),
-        "sigsq": ("re", r"avg sigsq estimate after burn-in: ([-\d.e]+)"),
-        "rhat": ("re", r"split R-hat for sigsq: ([\d.]+)"),
-        "L1": ("re", r"L1 = ([\d.]+)"),
-        "L2": ("re", r"L2 = ([\d.]+)"),
-        "rmse": ("re", r"rmse = ([\d.]+)"),
-        "rsq": ("re", r"Pseudo-Rsq = ([\d.]+)"),
-        "shapiro": ("re", r"normality of residuals: ([-\d.e]+)"),
-        "ttest": ("re", r"zero-mean noise: ([-\d.e]+)"),
-    },
+    "599": {"summary": ("summary", None)},
     "651": {
         "y_hat": ("re_block", r"\$y_hat\n(.*?)\n\n"),
         "L1_err": ("re", r"\$L1_err\n\[1\] ([\d.]+)"),
@@ -65,17 +55,7 @@ SPEC = {
     "1312": {"props": ("all", [0, None]), "names": ("names_row", None)},
     "1415": {"pvals": ("re", r"p_val =\s+([\d.e-]+)")},
     "1505": {"prices": ("text_tens", ["9390", "11580"])},
-    "1562": {
-        "sig_sq_est": ("re", r"sigsq est for y beforehand: ([-\d.e]+)"),
-        "sigsq": ("re", r"avg sigsq estimate after burn-in: ([-\d.e]+)"),
-        "rhat": ("re", r"split R-hat for sigsq: ([\d.]+)"),
-        "L1": ("re", r"L1 = ([\d.]+)"),
-        "L2": ("re", r"L2 = ([\d.]+)"),
-        "rmse": ("re", r"rmse = ([\d.]+)"),
-        "rsq": ("re", r"Pseudo-Rsq = ([\d.]+)"),
-        "shapiro": ("re", r"normality of residuals: ([-\d.e]+)"),
-        "ttest": ("re", r"zero-mean noise: ([-\d.e]+)"),
-    },
+    "1562": {"summary": ("summary", None)},
     "1592": {"names": ("text_words", ["engine_location_rear", "engine_type_rotor", "fuel_system_4bbl", "fuel_system_spfi", "M_normalized_losses",
                                       "M_bore", "M_stroke", "M_horsepower", "M_peak_rpm"])},
     "1627": {"ci": ("all", [0, None])},
@@ -95,9 +75,9 @@ SPEC = {
     "2396": {"size": ("all", [0, 1]), "same": ("logical", None)},
     "2480": {"same": ("logical", None)},
     "2533": {"k": ("re", r"CV win: k: ([\d.]+)"), "num_trees": ("re", r"CV win: .* m: (\d+)")},
-    "2544": {"rhat": ("re", r"split R-hat for num leaves: ([\d.]+)"), "table": ("table", None)},
+    "2544": {"summary": ("summary", None)},
     "2571": {"table": ("table", None)},
-    "2609": {"rhat": ("re", r"split R-hat for num leaves: ([\d.]+)"), "table": ("table", None)},
+    "2609": {"summary": ("summary", None)},
     "2639": {"table": ("table", None)},
     "2649": {"brier_score": ("re", r"\$brier_score\n\[1\] ([\d.]+)"), "log_loss": ("re", r"\$log_loss\n\[1\] ([\d.]+)")},
     "2670": {"prob": ("all", [0, None])},
@@ -159,6 +139,13 @@ def r_values(spec, text):
     if how == "names_row":
         lines = [line for line in text.strip().split("\n") if re.search("[A-Za-z]", line)]
         return lines[-1].split() if lines else []
+    if how == "summary":  # the text of R's print(model), from its first line, without the blank lines at its end
+        lines = text.split("\n")
+        first = next((i for i, l in enumerate(lines) if l.startswith("bartMachine v")), len(lines))
+        lines = lines[first:]
+        while lines and not lines[-1].strip():
+            lines.pop()
+        return lines
     if how == "logical":
         return ["1" if "TRUE" in text else "0"]
     if how == "labels":
@@ -200,6 +187,20 @@ def compare(numbers):
                 continue
             else:
                 printed, source = r_values(spec, blocks[line]), "r_outputs"
+            if how == "summary":  # the whole text, line by line, with the time of the build masked
+                masked = lambda lines: [re.sub(r"built in [0-9.]+ (secs|mins)", "built in TIME", l) for l in lines]  # noqa: E731
+                ours = list(ours)
+                while ours and not ours[-1].strip():
+                    ours.pop()
+                ok = masked(ours) == masked(printed)
+                if not ok:
+                    for a, b in zip(masked(ours) + [""] * len(printed), masked(printed) + [""] * len(ours)):
+                        if a != b:
+                            print(f"         ours: {a!r}\n         R:    {b!r}")
+                            break
+                print(f"{'same' if ok else 'DIFFERS':8s} line {line} {name} ({source}): {len(printed)} lines of R's print(model)")
+                failures += not ok
+                continue
             if how in ("words", "names_row", "labels", "text_words"):
                 ok = [str(v) for v in ours] == printed
             elif how == "text_tens":  # R's text rounds these to tens of dollars
@@ -213,13 +214,29 @@ def compare(numbers):
     return failures
 
 
+def rebuild_docs():
+    """The local docs site holds the vignette too: build it again (docs/_build/html), so that its copy is never older than the notebook. Not on
+    CI, where the docs workflow builds it."""
+    if os.environ.get("CI"):
+        return
+    result = subprocess.run([sys.executable, "-m", "sphinx", "-q", "-b", "html", str(HERE), str(HERE / "_build" / "html")], cwd=HERE)
+    print("rebuilt the docs site, docs/_build/html" if result.returncode == 0 else "could not rebuild the docs site (sphinx-build failed)")
+
+
 def main():
     if "--no-run" not in sys.argv:
+        notebook = HERE / "vignette.ipynb"
+        before = notebook.read_text() if notebook.exists() else None
         subprocess.run([sys.executable, str(HERE / "make_vignette.py")], check=True)
         NUMBERS.parent.mkdir(exist_ok=True)
         env = dict(os.environ, BARTMACHINE_VIGNETTE_NUMBERS=str(NUMBERS))
         subprocess.run([sys.executable, "-m", "jupyter", "nbconvert", "--to", "notebook", "--execute", "--inplace",
                         "--ExecutePreprocessor.timeout=-1", str(HERE / "vignette.ipynb")], check=True, env=env, cwd=HERE)
+        # R's summary says how long the fit took: a notebook that differs only there is kept as it was
+        masked = lambda text: re.sub(r"built in [0-9.]+ (secs|mins)", "built in TIME", text)  # noqa: E731
+        if before is not None and masked(before) == masked(notebook.read_text()):
+            notebook.write_text(before)
+        rebuild_docs()
     failures = compare(json.loads(NUMBERS.read_text()))
     print(f"{failures} number(s) differ or are missing" if failures else "every number equals R's")
     sys.exit(1 if failures else 0)

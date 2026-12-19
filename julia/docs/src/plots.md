@@ -48,6 +48,6 @@ shapiro_wilk(residuals)
 ```
 
 ```@example plots
-inclusion = replicate_inclusion(X, y; num_models = 3, options..., num_samples = 200)
+inclusion = replicate_inclusion(X, y; num_replicates = 3, options..., num_samples = 200)
 plot_var_importance(inclusion)
 ```

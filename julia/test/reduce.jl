@@ -9,7 +9,7 @@
     @test_throws ArgumentError engine_sum(x; dims = 3)
     v = collect(0:59) ./ 60
     X = (x = v, z = [((i * 7) % 11) / 11 for i in 0:59])
-    inclusion = replicate_inclusion(X, 3 .* X.x .+ X.z; num_models = 3, num_trees = 10, num_burn_in = 20, num_samples = 50, num_chains = 1, seed = 1,
+    inclusion = replicate_inclusion(X, 3 .* X.x .+ X.z; num_replicates = 3, num_trees = 10, num_burn_in = 20, num_samples = 50, num_chains = 1, seed = 1,
         num_threads = 1)
     @test inclusion.mean == engine_mean(inclusion.shares; dims = 1)
 end

@@ -1,0 +1,17 @@
+bartMachine v2.3.0 for multiclass classification (3 classes, method "probit")
+
+reference class: lo 
+posterior mean of the covariance of the utilities:
+       hi   mid
+hi  1.000 0.314
+mid 0.314 0.805
+training data size: n = 90 
+built in 0.06 secs with 10 trees per forest, 50 burn-in and 100 post. samples
+
+confusion matrix:
+
+           predicted hi predicted lo predicted mid model errors
+actual hi          20.0        3.000         2.000        0.200
+actual lo           2.0       25.000         5.000        0.219
+actual mid          3.0        4.000        26.000        0.212
+use errors          0.2        0.219         0.212        0.211

@@ -113,16 +113,16 @@ class PlotsTest {
         check(Plots.interactions(interactions, 6), "x1 x x2");
         check(Plots.interactions(interactions, 0), "x1 x x2");
 
-        int[] sizes = {2, 10, 20};
-        Matrix errors = Bart.rmseByNumTrees(regression.data, regression.response, small, sizes, 2, false, 0.2, RUN);
+        int[] treeCounts = {2, 10, 20};
+        Matrix errors = Bart.rmseByNumTrees(regression.data, regression.response, small, treeCounts, 2, false, 0.2, RUN);
         assertEquals(2, errors.rows());
         assertEquals(3, errors.columns());
         assertTrue(Arrays.stream(errors.toArray()).allMatch(e -> e > 0 && e < 10));
-        check(Plots.rmseByNumTrees(sizes, errors, false), "\"layers\"");
-        check(Plots.rmseByNumTrees(sizes, Bart.rmseByNumTrees(regression.data, regression.response, small, sizes, 2, true, 0.2, RUN), true),
+        check(Plots.rmseByNumTrees(treeCounts, errors, false), "\"layers\"");
+        check(Plots.rmseByNumTrees(treeCounts, Bart.rmseByNumTrees(regression.data, regression.response, small, treeCounts, 2, true, 0.2, RUN), true),
                 "\"layers\"");
         assertThrows(IllegalArgumentException.class,
-                () -> Bart.rmseByNumTrees(classification.data, classification.response, classification.options, sizes, 2, true, 0.2, RUN));
+                () -> Bart.rmseByNumTrees(classification.data, classification.response, classification.options, treeCounts, 2, true, 0.2, RUN));
 
         PermutationTest test = Bart.permutationTest(regression.data, regression.response, small, List.of("x1"), 9, RUN);
         check(Plots.permutationTest(test, false, 60, "a test of x1"), "a test of x1");

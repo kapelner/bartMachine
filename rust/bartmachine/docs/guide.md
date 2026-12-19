@@ -16,7 +16,7 @@ everything is computed by the same code as in R, and a model with a seed is the 
 
 ```toml
 [dependencies]
-bartmachine = "0.1"
+bartmachine = "2.3"
 ```
 
 The build compiles the engine, which takes a minute or two and needs a C++17 compiler (GCC, Clang or MSVC) and nothing else. With OpenMP, which GCC has,
@@ -201,7 +201,7 @@ let x4 = small.permutation_test(&table, &d.y, &["x4"], 19)?;
 assert_eq!(format!("{:.3} {:.2} {:.2}", x3.fit, x3.p_value, x4.p_value), "0.991 0.05 0.70");
 
 // variable selection: which features are used more often than in models of a permuted response?
-let selection = Selection { num_for_average: 5, num_permutations: 39, num_trees: 20, alpha: 0.05 };
+let selection = Selection { num_replicates: 5, num_permutations: 39, num_trees: 20, alpha: 0.05 };
 let selected = options.clone().num_samples(200).select_variables(&table, &d.y, selection)?;
 assert!(selected.names(&selected.local).is_empty());
 assert!(selected.names(&selected.global_max).is_empty());
@@ -211,7 +211,7 @@ assert!(selected.names(&selected.global_max).is_empty());
 The three rules differ in how strict they are: `local` compares each feature with its own permuted shares, `global_max` with the largest
 permuted share of any feature, `global_se` lies between. Here, with so few permutations and models and the sparse prior (on by default since
 bartMachine 2.3.0, which already concentrates the splits on the variables that matter), neither `local` nor `global_max` takes any feature: use
-more permutations and a larger `num_for_average` for a real selection. [`Options::replicate_inclusion`](crate::Options::replicate_inclusion) and
+more permutations and a larger `num_replicates` for a real selection. [`Options::replicate_inclusion`](crate::Options::replicate_inclusion) and
 [`Options::replicate_interactions`](crate::Options::replicate_interactions) repeat the counts over several models, to see how stable they are.
 
 # Cross-validation

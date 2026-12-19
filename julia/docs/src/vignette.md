@@ -143,7 +143,9 @@ options decide this:
   and `num_chains`, a model is the same for every number of threads and on every machine.
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`num_chains = 4` where R leaves it to the number of cores, and the seeds that R gives. The number of threads is whatever the machine allows:
+`num_chains = 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
+thread on four threads (`num_threads = 4`), which is the same model, as R's summary mentions the chains only when they were set. The number of
+threads is otherwise whatever the machine allows:
 
 ```@example vignette
 num_threads = parse(Int, get(ENV, "OMP_NUM_THREADS", string(Sys.CPU_THREADS)))
@@ -165,14 +167,16 @@ function r_tokens(line)
     # a line may have a header without code too (the file lists the blocks again): the block is the header followed by code and outputs
     m = match(Regex("^##### line $line \\([^\\n]*\\n(?:(?!^##### line ).)*?\\n----- now\\n(.*?)(?=^##### line |\\z)", "ms"), R_OUTPUTS)
     m === nothing && error("r_outputs.txt has no block at line $line")
-    number_tokens(m.captures[1])
+    number_tokens(mask_build_time(m.captures[1]))
 end
+# the time of a summary's "built in X secs", which differs from run to run
+mask_build_time(text) = replace(text, r"built in [0-9.]+ (secs|mins)" => "built in TIME")
 # numbers, without the indices of R's vectors and matrices ([1], [1,]) and without the digits in names (X1, M_bore, 3-element)
 number_tokens(text) = [m.match for m in eachmatch(r"(?<![\w.\-])-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w.\-\]])", replace(text, r"\[\d*,?\d*\]" => " "))]
 function r_check(lines, text)
     r = reduce(vcat, [r_tokens(l) for l in lines]; init = String[])
     position = 0
-    for t in number_tokens(text)
+    for t in number_tokens(mask_build_time(text))
         next = findnext(==(t), r, position + 1)
         next === nothing && error("$t is not among R's numbers $(r[position+1:end]) (R's vignette, line $(lines))")
         position = next
@@ -227,81 +231,25 @@ and GROW / PRUNE / CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn
 important *a priori*. A default model:
 
 ```@example vignette
-bart_machine = fit(BartModel, X, y; seed = 1, num_chains = 4, num_threads)
+bart_machine = fit(BartModel, X, y; seed = 1, num_threads = 4)
+nothing # hide
 ```
 
-The model is for regression because `y` is numbers. R prints a summary of a model; the same in Julia, from what the package returns:
+The model is for regression because `y` is numbers. The REPL shows R's summary of a model (what R prints for `bart_machine`), line for line;
+[`summary_text`](@ref) gives it as a string:
 
 ```@example vignette
-function summary_text(model, X, y; beforehand = "")
-    fitted = predict(model, X)
-    e = y .- fitted
-    errors = regression_errors(y, fitted)   # L1, L2, rmse and pseudo-R^2, as R's summary computes them
-    c = convergence(model)
-    """
-    BartModel for regression
-    training data size: n = $(length(y)) and p = $(num_features(model))
-    $(num_chains(model)) chains, $(num_trees(model)) trees, $(num_burn_in(model)) burn-in and $(num_samples(model)) post. samples
-
-    $(beforehand)avg sigsq estimate after burn-in: $(round(engine_mean(sigsqs(model)); digits = 5))
-    split R-hat for sigsq: $(@sprintf("%.3f", c.rhat)) ($(num_chains(model)) chains)
-
-    in-sample statistics:
-     L1 = $(round(errors.L1; digits = 2))
-     L2 = $(round(errors.L2; digits = 2))
-     rmse = $(round(errors.rmse; digits = 2))
-     Pseudo-Rsq = $(round(errors.pseudo_rsq; digits = 4))
-    p-val for shapiro-wilk test of normality of residuals: $(round(shapiro_wilk(e).p_value; digits = 5))
-    """
-end
-text = summary_text(bart_machine, X, y)
+text = summary_text(bart_machine)
 print(text)
 r_check(599, text) # hide
 ```
 
-Line 2 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 5 is the model's estimate of
-$\sigma^2$, the average of its draws, and line 6 the split $\hat{R}$ of those draws across the four chains: values above 1.01 suggest that the chains
-have not converged to the same distribution (see *Multiple chains and convergence diagnostics* below). Then come in-sample statistics and a test of the
-normality of the residuals, which is rejected at the 5% level here. Non-normal residuals call for caution with what relies on the normality of the
-noise, such as prediction intervals.
-
-R's summary has two more lines. The estimate of $\sigma^2$ "beforehand", the mean squared error of a linear regression, which the prior of
-$\sigma^2$ is based on, is not returned by the package, but Julia's `LinearAlgebra` computes it from the model matrix, as the engine does (with an
-intercept, an indicator per level of each factor, and the mean of a column for a missing value):
-
-```@example vignette
-using LinearAlgebra
-function model_matrix(X; missing_indicators = false)
-    columns = Vector{Float64}[]
-    for c in X
-        if eltype(c) <: Union{Missing, AbstractString}
-            for level in sort(unique(skipmissing(c)); by = codeunits)
-                push!(columns, [v === missing ? NaN : Float64(v == level) for v in c])
-            end
-        else
-            push!(columns, Float64.(c))
-        end
-    end
-    if missing_indicators
-        for c in X
-            gone = [v === missing || (v isa Float64 && isnan(v)) for v in c]
-            any(gone) && push!(columns, Float64.(gone))
-        end
-    end
-    impute(c) = (m = sum(filter(!isnan, c)) / count(!isnan, c); [isnan(v) ? m : v for v in c])
-    return hcat(ones(length(columns[1])), impute.(columns)...)
-end
-function sigsq_ols(X, y; options...)
-    A = model_matrix(X; options...)
-    return sum(abs2, y - A * (qr(A, ColumnNorm()) \ y)) / (length(y) - 1)
-end
-text = "sigsq est for y beforehand: $(round(sigsq_ols(X, y); digits = 3))"
-println(text)
-r_check(599, text) # hide
-```
-
-The other line of R's summary is a $t$-test of the mean of the residuals against zero (a $p$ value of 0.915 here); Julia's standard library has no
-$t$ distribution, so it is left out.
+Line 3 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 4 records the time it took to
+build the model, the threads ("cores") and the settings. Line 6 is the mean squared error of a linear regression, on which the prior of $\sigma^2$ is
+based, line 7 the model's estimate of $\sigma^2$, the average of its draws, and line 8 the split $\hat{R}$ of those draws across the four chains:
+values above 1.01 suggest that the chains have not converged to the same distribution (see *Multiple chains and convergence diagnostics* below). Then
+come in-sample statistics and tests of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal
+residuals call for caution with what relies on the normality of the noise, such as prediction intervals.
 
 Out-of-sample statistics show how much a model overfits. The package's `cross_validate` gives the out-of-fold predictions of $k$-fold
 cross-validation; R's `k_fold_cv` adds the errors, which are a few lines here. The folds are drawn from the seed, as in R. For regression, the
@@ -326,7 +274,7 @@ How does the number of trees $m$ change the out-of-sample error? R's vignette an
 
 ```julia
 rmses = rmse_by_num_trees(X, y; tree_counts = [5, 10, 20, 30, 40, 50, 100, 200, 500, 1000, 2000, 5000], num_replicates = 200,
-    held_out = 0.3, seed = 1, num_chains = 4, num_threads)
+    holdout_share = 0.3, seed = 1, num_chains = 4, num_threads)
 plot_rmse_by_num_trees(rmses)
 ```
 
@@ -420,6 +368,27 @@ fits a linear model, builds a model of its residuals and runs the test of all co
 predicted from the predictors, the relationship is not linear. In Julia, with the model matrix from above:
 
 ```@example vignette
+using LinearAlgebra
+function model_matrix(X; missing_indicators = false)
+    columns = Vector{Float64}[]
+    for c in X
+        if eltype(c) <: Union{Missing, AbstractString}
+            for level in sort(unique(skipmissing(c)); by = codeunits)
+                push!(columns, [v === missing ? NaN : Float64(v == level) for v in c])
+            end
+        else
+            push!(columns, Float64.(c))
+        end
+    end
+    if missing_indicators
+        for c in X
+            gone = [v === missing || (v isa Float64 && isnan(v)) for v in c]
+            any(gone) && push!(columns, Float64.(gone))
+        end
+    end
+    impute(c) = (m = sum(filter(!isnan, c)) / count(!isnan, c); [isnan(v) ? m : v for v in c])
+    return hcat(ones(length(columns[1])), impute.(columns)...)
+end
 function linearity_test(X, y; options...)
     A = model_matrix(X)
     residuals = y - A * (qr(A, ColumnNorm()) \ y)
@@ -526,13 +495,13 @@ function by_rows(m, digits)
     columns = [r_column(m[:, j], digits) for j in axes(m, 2)]
     return join((join((c[i] for c in columns), " ") for i in axes(m, 1)), "\n")
 end
-text = by_rows(credible_intervals(bart_machine_cv.model, row_100; coverage = 0.95), 2)
+text = by_rows(credible_intervals(bart_machine_cv.model, row_100; conf_level = 0.95), 2)
 println(text)
 r_check(1136, text) # hide
 ```
 
 ```@example vignette
-text = by_rows(prediction_intervals(bart_machine_cv.model, row_100; coverage = 0.95), 2)
+text = by_rows(prediction_intervals(bart_machine_cv.model, row_100; conf_level = 0.95), 2)
 println(text)
 r_check(1144, text) # hide
 ```
@@ -587,7 +556,7 @@ draws the averages with 95% confidence intervals:
 
 ```@example vignette
 cv_settings = (k = best.k, nu = best.nu, q = best.q, seed = 1, num_chains = 4, num_threads)
-inclusion = replicate_inclusion(X, y; num_models = 20, num_trees = 20, cv_settings...)
+inclusion = replicate_inclusion(X, y; num_replicates = 20, num_trees = 20, cv_settings...)
 plot_var_importance(inclusion)
 ```
 
@@ -596,7 +565,7 @@ the function counts instead, for each predictor, the trees that use it in at lea
 many times (to fit a nonlinear effect, say) counts once:
 
 ```@example vignette
-by_trees = replicate_inclusion(X, y; num_models = 5, num_trees = 20, count_trees = true, cv_settings...)
+by_trees = replicate_inclusion(X, y; num_replicates = 5, num_trees = 20, count_trees = true, cv_settings...)
 top = sortperm(by_trees.mean; rev = true)[1:5]
 text = join(by_trees.features[top], " ") * "\n" * join(round.(by_trees.mean[top]; digits = 3), " ")
 println(text)
@@ -684,9 +653,8 @@ indicators of the missing values are added to the predictors. A model of all 201
 ```@example vignette
 X_all = Base.structdiff(automobile, NamedTuple{(:log_price,)})
 y_all = automobile.log_price
-bart_machine_missing = fit(BartModel, X_all, y_all; use_missing_data = true, missing_indicators = true, seed = 1, num_chains = 4, num_threads)
-beforehand = "sigsq est for y beforehand: $(round(sigsq_ols(X_all, y_all; missing_indicators = true); digits = 3))\n"
-text = "Missing data feature ON\n" * summary_text(bart_machine_missing, X_all, y_all; beforehand)
+bart_machine_missing = fit(BartModel, X_all, y_all; use_missing_data = true, missing_indicators = true, seed = 1, num_threads = 4)
+text = summary_text(bart_machine_missing)
 print(text)
 r_check(1562, text) # hide
 ```
@@ -728,7 +696,7 @@ all predictors. The local rule is the least strict and the global max rule the s
 250 burn-in iterations and at least 100 draws, as in R:
 
 ```@example vignette
-vs = select_variables(X_all, y_all; num_for_average = 10, num_permutations = 100, selection_num_trees = 20, selection_alpha = 0.05,
+vs = select_variables(X_all, y_all; num_replicates = 10, num_permutations = 100, selection_num_trees = 20, selection_alpha = 0.05,
     use_missing_data = true, seed = 1, num_chains = 1, num_threads)
 by_inclusion(names) = sort(names; by = n -> -vs.inclusion[findfirst(==(n), vs.features)])
 (local_names = by_inclusion(vs.local_names), global_max = by_inclusion(vs.global_max), global_se = by_inclusion(vs.global_se))
@@ -792,7 +760,7 @@ interactions the model uses. On the Friedman function with 10 covariates (500 ob
 train = read_csv(joinpath(data_dir, "friedman_interactions_train.csv"))
 X, y = Base.structdiff(train, NamedTuple{(:y,)}), train.y
 bart_machine = fit(BartModel, X, y; seed = 1, num_chains = 4, num_threads)
-interactions = replicate_interactions(X, y; num_models = 25, num_trees = 20, seed = 1, num_chains = 4, num_threads)
+interactions = replicate_interactions(X, y; num_replicates = 25, num_trees = 20, seed = 1, num_chains = 4, num_threads)
 plot_interactions(interactions; num_plot = 10)
 ```
 
@@ -955,7 +923,7 @@ function fit_cv_classification(X, y; seed, num_trees_cvs = [50, 200], k_cvs = [2
     cv = cross_validate(X, y; grid, folds = k_folds, target = "No", seed, num_chains = 4, num_threads)
     oos_error = [brier(cv.predictions[:, g], y) for g in eachindex(grid)]
     best = grid[argmin(oos_error)]
-    model = fit(BartModel, X, y; target = "No", best..., seed, num_chains = 4, num_threads)
+    model = fit(BartModel, X, y; target = "No", best..., seed, num_threads = 4)
     return (; model, best, grid, oos_error)
 end
 pima_cv = fit_cv_classification(X, y; seed = 1)
@@ -965,11 +933,12 @@ r_check(2533, text) # hide
 ```
 
 R's summary of a classification model gives the split $\hat{R}$ of the number of leaves (there is no $\sigma^2$) and the confusion matrix of the
-training data, with the error rates of the rows and of the columns:
+training data, with the error rates of the rows and of the columns. `confusion_matrix` makes the same table of other predictions (the out-of-fold
+ones below):
 
 ```@example vignette
 function confusion_matrix(p, y; rule = 0.5)
-    m = classification_errors(Float64.(y .== "No"), p; prob_rule = rule).counts   # the counts of the engine, as R's summary
+    m = classification_errors(Float64.(y .== "No"), p; prob_rule = rule).counts   # the counts of the engine, as R's k_fold_cv
     f(x) = @sprintf("%13.3f", x)
     return """
                    predicted No predicted Yes model errors
@@ -979,8 +948,7 @@ function confusion_matrix(p, y; rule = 0.5)
         """
 end
 model = pima_cv.model
-text = "split R-hat for num leaves: $(@sprintf("%.3f", convergence(model).rhat)) ($(num_chains(model)) chains)\n\n" *
-       confusion_matrix(predict(model, X), y)
+text = summary_text(model)
 print(text)
 r_check(2544, text) # hide
 ```
@@ -1001,8 +969,8 @@ predicts more "Yes". As R's vignette, we do so with a model of the default setti
 threshold does not change the model, only its labels:
 
 ```@example vignette
-default_model = fit(BartModel, X, y; target = "No", seed = 1, num_chains = 4, num_threads)
-text = confusion_matrix(predict(default_model, X), y; rule = 0.7)
+default_model = fit(BartModel, X, y; target = "No", seed = 1, num_threads = 4)
+text = summary_text(default_model; prob_rule = 0.7)
 print(text)
 r_check(2609, text) # hide
 ```

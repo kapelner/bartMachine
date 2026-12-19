@@ -12,7 +12,7 @@ data = { "age" => [31, 45, 27, 52, 38, 61], "group" => %w[a b a c b c] }
 model = BartMachine.fit(data, [4.1, 6.3, 3.2, 8.8, 5.0, 9.9], seed: 1, num_chains: 4)
 
 model.predict({ "age" => [40], "group" => ["a"] })                          # the posterior mean
-model.prediction_intervals({ "age" => [40], "group" => ["a"] }, coverage: 0.9)
+model.prediction_intervals({ "age" => [40], "group" => ["a"] }, conf_level: 0.9)
 model.save("model.bart")                                                    # for any language
 ```
 
@@ -40,6 +40,8 @@ parallel (`brew install libomp` on macOS; without it everything runs on one thre
 | `BartMachine.fit`, `.load`, `.from_bytes` | models, of class `BartMachine::Model` (`load` returns the class of a file's kind) |
 | `Model#predict`, `#predict_class`, `#posterior`, `#credible_intervals`, `#prediction_intervals`, `#partial_dependence` | predictions |
 | `Model#sigsqs`, `#split_counts`, `#inclusion_proportions`, `#interaction_counts`, `#convergence`, `#tree_depths`, `#sigsq_record` | what is in a model |
+| `Model#summary`, `#to_s` (`puts model`) | R's `summary()` / `print()` of a model, line for line (`inspect` stays one line) |
+| `BartMachine.regression_errors`, `.classification_errors`, `.average_prediction`, `.fit_array` | R's errors, the average of several models, R's `bartMachineArr` |
 | `BartMachine.cross_validate`, `.permutation_test`, `.select_variables`, `.var_importance`, `.interactions`, `.rmse_by_num_trees` | many models |
 | `BartMachine::Plots`, and `figure` of the results | the plots of the R package, as PNG files or pixels |
 | `BartMachine.fit_multiclass`, `MulticlassModel` | three or more classes (`fit` makes one when y has more than two) |

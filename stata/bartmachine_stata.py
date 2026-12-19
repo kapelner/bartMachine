@@ -1,7 +1,7 @@
 """bartMachine for Stata: everything that the ado files do, in Python, on the Python package `bartmachine`.
 
-NOT YET RUN IN STATA. This module was tested with pytest against a stand-in for Stata's module `sfi` (tests/fake_sfi/sfi.py), on a machine
-without Stata. Every call of `sfi` below follows Stata's documentation as remembered; TESTED.md lists what is therefore unverified.
+Run in StataNow 19.5 MP on Linux (tests/run_in_stata.py), and tested with pytest against a stand-in for Stata's module `sfi`
+(tests/fake_sfi/sfi.py); not yet tried in Stata 16 to 18, on Windows or on macOS. TESTED.md lists what is still unverified.
 
 How the ado files use it. Each ado file parses only what Stata must parse (the variables, `if`, `in`, `using`), puts its arguments into local
 macros whose names start with `bm_`, and calls `run("<command>")`. The function of the command reads those macros, reads the data one variable
@@ -26,7 +26,7 @@ import sys
 
 import sfi
 
-VERSION = "0.1.0-beta"
+VERSION = "2.3.0-beta"
 ISSUES = "https://github.com/kapelner/bartMachine/issues"
 STATA_MISSING = 8.98846567431158e307  # Stata's `.`; the extended missing values .a to .z are larger
 MATRIX_ROWS = 800  # the largest matrix of Stata/BE; longer results are not returned as matrices
@@ -288,7 +288,7 @@ def _log(mine):
 
 
 def _level(mine):
-    """level(#), else Stata's c(level), which the ado file passes in bm_clevel: in percent. The coverage is a hundredth of it."""
+    """level(#), else Stata's c(level), which the ado file passes in bm_clevel: in percent. The confidence level (conf_level) is a hundredth of it."""
     if "level" in mine:
         level = mine["level"]
     else:
@@ -404,6 +404,7 @@ class Fitted:
         self.options = dict(options)  # the engine's options as given at the fit, by the engine's names
         self.num_rows = num_rows
         self.results = {}  # the last result of the commands, which bartmachine_graph draws
+        self.labels = None  # the value labels of the two classes of a classification (class1, class0), if the response has them
 
     @property
     def use_missing(self):
@@ -660,10 +661,13 @@ def fit():
     finally:
         finish()
     model = models[0]
+    texts = _value_texts(depvar, y) if classification else None
+    labels = None if texts is None or model.classes is None else [texts[float(model.classes[1])], texts[float(model.classes[0])]]
     names = [name] + [f"{name}_{j}" for j in range(2, len(models) + 1)]
     for other, more in zip(names[1:], models[1:]):
         _MODELS[other] = Fitted(more, depvar, indepvars, factorvars, more.classes, options, len(y))
     fitted = Fitted(model, depvar, indepvars, factorvars, model.classes, options, len(y))
+    fitted.labels = labels
     _MODELS[name] = fitted
     _model_results(name, fitted)
     if len(models) > 1:
@@ -694,15 +698,19 @@ def _training_data(fitted, touse, options):
 
 
 def _refit_options(fitted, given):
-    """The options of the fit, changed by those given to this command."""
-    return {**fitted.options, **given}
+    """The options of the fit, changed by those given to this command. A fit whose chains followed its threads (no chains()) is refitted with as
+    many chains as it has, so that the results do not depend on the threads of the later command (R takes its cores at that time)."""
+    options = dict(fitted.options)
+    if options.get("num_chains") is None and getattr(fitted.model, "num_chains", None):
+        options["num_chains"] = fitted.model.num_chains
+    return {**options, **given}
 
 
 # ---- predict
 
 
 def predict():
-    """predict newvar(s) [if] [in] [, mean | pr | class | credible | prediction | draws  level(#) threshold(#) average(names) threads(#)]"""
+    """predict newvar(s) [if] [in] [, mean | pr | class | credible | prediction | draws  level(#) probrule(#) average(names) threads(#)]"""
     import numpy as np
 
     fitted = _model(any_kind=True)
@@ -715,7 +723,7 @@ def predict():
         raise StataError(103, "too many variables specified")
     kinds = ("mean", "pr", "class", "credible", "prediction", "draws")
     own = {kind: "flag" for kind in kinds}
-    own.update({"level": "real", "threshold": "real", "average": "words", "threads": "int"})
+    own.update({"level": "real", "probrule": "real", "average": "words", "threads": "int"})
     mine, _ = read_options(_get("bm_options"), own, engine=False)
     chosen = [kind for kind in kinds if kind in mine]
     if len(chosen) > 1:
@@ -731,8 +739,8 @@ def predict():
         raise StataError(198, "the model was loaded without its classes: give bartmachine_use the option classes()")
     if kind == "prediction" and model.classification:
         raise StataError(198, "prediction intervals are for regressions; the model is a classification")
-    if "threshold" in mine and kind != "class":
-        raise StataError(198, "option threshold() needs option class")
+    if "probrule" in mine and kind != "class":
+        raise StataError(198, "option probrule() needs option class")
     # average(names): the average of the posterior means of these models, by the engine (R's predict() of a bartMachineArr)
     averaged = []
     if "average" in mine:
@@ -751,7 +759,7 @@ def predict():
         what = "two new variables, for the lower and the upper end" if wanted == 2 else "one new variable"
         raise StataError(103 if len(newvars) > wanted else 102, f"option {kind} needs {what}")
     percent = _level(mine)
-    coverage = percent / 100.0
+    conf_level = percent / 100.0
     threads = _threads(mine)
 
     X, incomplete, _ = _predictors(fitted.indepvars, fitted.factorvars, touse)
@@ -782,11 +790,11 @@ def predict():
         elif kind == "mean":
             columns = [model.predict(at, num_threads=threads)]
         elif kind == "class":
-            columns = [model.predict_class(at, threshold=mine.get("threshold", 0.5), num_threads=threads)]
+            columns = [model.predict_class(at, prob_rule=mine.get("probrule", 0.5), num_threads=threads)]
         elif kind == "credible":
-            columns = list(model.credible_intervals(at, coverage=coverage, num_threads=threads).T)
+            columns = list(model.credible_intervals(at, conf_level=conf_level, num_threads=threads).T)
         elif kind == "prediction":
-            columns = list(model.prediction_intervals(at, coverage=coverage, num_threads=threads).T)
+            columns = list(model.prediction_intervals(at, conf_level=conf_level, num_threads=threads).T)
         else:
             columns = list(model.posterior(at, num_threads=threads).T)
     if kind == "mean":
@@ -903,14 +911,14 @@ def _predict_other(fitted):
                 columns = [[_class_value(fitted, c) for c in model.predict_class(at, num_threads=threads)]]
                 labels = ["Predicted class"]
         else:
-            coverage = _level(mine) / 100.0
+            conf_level = _level(mine) / 100.0
             if kind == "causal":
-                r = model.predict(at, coverage=coverage, num_threads=threads)
+                r = model.predict(at, conf_level=conf_level, num_threads=threads)
                 columns = {"cate": [r["cate_mean"]], "credible": [r["cate_lower"], r["cate_upper"]], "mu0": [r["mu_0"]], "mu1": [r["mu_1"]]}[what]
                 labels = {"cate": ["Conditional average treatment effect"], "credible": ["CATE, lower end", "CATE, upper end"],
                           "mu0": ["E(y | x, untreated)"], "mu1": ["E(y | x, treated)"]}[what]
             elif kind in ("survival", "competing_risks"):
-                r = model.predict(at, horizon=mine.get("horizon"), coverage=coverage, num_threads=threads)
+                r = model.predict(at, horizon=mine.get("horizon"), conf_level=conf_level, num_threads=threads)
                 if what == "survival":
                     position = mine["survival"]
                     times = r["times"]
@@ -923,7 +931,7 @@ def _predict_other(fitted):
                     labels = {"rmst": ["Restricted mean survival time"], "credible": ["RMST, lower end", "RMST, upper end"],
                               "median": ["Median survival time"]}[what]
             else:
-                r = model.predict(at, coverage=coverage, num_threads=threads)
+                r = model.predict(at, conf_level=conf_level, num_threads=threads)
                 columns = {"mean": [r["mean"]], "credible": [r["lower"], r["upper"]], "prediction": [r["pi_lower"], r["pi_upper"]],
                            "probzero": [r["prob_zero"]], "positive": [r["positive_mean"]]}[what]
                 labels = {"mean": ["E(y | x)"], "credible": ["E(y | x), lower end", "E(y | x), upper end"],
@@ -1000,7 +1008,7 @@ def _wrapper_fit(kind):
     y = np.array(_response(depvar, touse), dtype=np.float64)
     if not len(y):
         raise StataError(2000, "no observations")
-    common = {"coverage": _level(mine) / 100.0 if "level" in mine else None, "num_threads": _threads(mine)}
+    common = {"conf_level": _level(mine) / 100.0 if "level" in mine else None, "num_threads": _threads(mine)}
     report, finish = _progress(_log(mine))
     try:
         if kind == "causal":
@@ -1274,14 +1282,14 @@ def cv():
 
 
 def rmse():
-    """bartmachine_rmse [if] [in] [, sizes(numlist) replicates(#) insample holdout(#) options]"""
+    """bartmachine_rmse [if] [in] [, treecounts(numlist) replicates(#) insample holdout(#) options]"""
     fitted = _model()
-    own = {"sizes": "ints", "replicates": "int", "insample": "flag", "holdout": "real", **COMMON_OPTIONS}
+    own = {"treecounts": "ints", "replicates": "int", "insample": "flag", "holdout": "real", **COMMON_OPTIONS}
     mine, given = read_options(_get("bm_options"), own)
     if fitted.model.classification:
         raise StataError(198, "the RMSE by number of trees is for regressions; the model is a classification")
     if "num_trees" in given:
-        raise StataError(198, "the numbers of trees are given in sizes(), not in trees()")
+        raise StataError(198, "the numbers of trees are given in treecounts(), not in trees()")
     options = _refit_options(fitted, given)
     options.pop("num_trees", None)
     X, y, _ = _training_data(fitted, _get("bm_touse"), options)
@@ -1289,7 +1297,7 @@ def rmse():
     for stata, python in (("replicates", "num_replicates"), ("holdout", "holdout_share")):
         if stata in mine:
             arguments[python] = mine[stata]
-    positional = (mine["sizes"],) if "sizes" in mine else ()
+    positional = (mine["treecounts"],) if "treecounts" in mine else ()
     report, finish = _progress(_log(mine))
     try:
         result = _bm().rmse_by_num_trees(
@@ -1299,8 +1307,8 @@ def rmse():
         finish()
     fitted.results["rmse"] = result
     rmses = result.rmses.tolist()
-    _matrix(_get("bm_m_rmse"), rmses, [f"replicate{j + 1}" for j in range(len(rmses))], [f"trees{m}" for m in result.num_trees])
-    _set("bm_sizes", " ".join(str(m) for m in result.num_trees))
+    _matrix(_get("bm_m_rmse"), rmses, [f"replicate{j + 1}" for j in range(len(rmses))], [f"trees{m}" for m in result.tree_counts])
+    _set("bm_treecounts", " ".join(str(m) for m in result.tree_counts))
     _set("bm_insample", result.in_sample)
 
 
@@ -1320,7 +1328,7 @@ def pd():
     if feature not in features:
         raise StataError(198, f"{feature} is not a feature of the model: they are {' '.join(features)}")
     percent = _level(mine)
-    coverage = percent / 100.0
+    conf_level = percent / 100.0
     X, incomplete, _ = _predictors(fitted.indepvars, fitted.factorvars, touse)
     rows = len(next(iter(X.values())))
     if incomplete and not fitted.use_missing:
@@ -1340,7 +1348,7 @@ def pd():
     else:
         values = [0.0, 1.0]  # an indicator of a level of a factor, or of a missing value
     threads = _threads(mine)
-    figure = bm.plots.partial_dependence(model, X, feature, values, coverage=coverage, num_threads=threads)
+    figure = bm.plots.partial_dependence(model, X, feature, values, conf_level=conf_level, num_threads=threads)
     fitted.results["pd"] = figure
     numbers = pd_numbers(figure.description)
     _matrix(_get("bm_m_pd"), [list(row) for row in zip(*numbers.values())], [f"v{j + 1}" for j in range(len(values))], list(numbers))
@@ -1807,12 +1815,12 @@ def _figure(kind, fitted, mine, touse):
             raise StataError(198, "option intervals() takes none, credible or prediction")
         X, y = data()
         return bm.plots.y_vs_yhat(
-            model, X, y, intervals=None if intervals == "none" else intervals, coverage=_level(mine) / 100.0, in_sample="outofsample" not in mine,
+            model, X, y, intervals=None if intervals == "none" else intervals, conf_level=_level(mine) / 100.0, in_sample="outofsample" not in mine,
             num_threads=threads,
         )
     if kind == "sigsq":
         allowed("level", "sigma")
-        return bm.plots.sigsqs_histogram(model, coverage=_level(mine) / 100.0, sigma="sigma" in mine)
+        return bm.plots.sigsqs_histogram(model, conf_level=_level(mine) / 100.0, sigma="sigma" in mine)
     if kind == "pd":
         allowed()
         return last("pd", "bartmachine_pd")
@@ -1925,10 +1933,80 @@ def errors():
          f"log_loss = {result['log_loss']:.7g}")
 
 
+def summary():
+    """After a fit and on replay (bartmachine [, probrule(#)]): R's summary() (print()) of the model, line for line, from the engine"""
+    fitted = _model()
+    model = fitted.model
+    rule = float(_get("bm_probrule") or 0.5)
+    if not 0 <= rule <= 1:
+        raise StataError(198, "probrule() must be between 0 and 1")
+    labels = []
+    if model.classification:
+        if fitted.labels is not None:
+            labels = list(fitted.labels)
+        elif fitted.classes is not None:
+            labels = [number_text(fitted.classes[1]), number_text(fitted.classes[0])]
+    _say("")
+    for line in model.summary(labels or None, prob_rule=rule).rstrip("\n").split("\n"):
+        _say(line)
+
+
+def _install_advice(python, want):
+    """The exact commands that install the Python package bartmachine into this Python, or into a virtual environment of it"""
+    venv = os.path.join(os.path.expanduser("~"), "bartmachine-venv")
+    venv_python = os.path.join(venv, "Scripts", "python.exe") if os.name == "nt" else os.path.join(venv, "bin", "python")
+    for line in [
+        "         To fix it, install the package into this Python (in a terminal, not in Stata):",
+        f'             "{python}" -m pip install "bartmachine=={want}.*"',
+        '         If pip refuses because this Python is "externally managed" (the system Python of Debian, Ubuntu, Fedora or Homebrew),',
+        "         make a virtual environment, install the package there and give it to Stata:",
+        f'             "{python}" -m venv "{venv}"',
+        f'             "{venv_python}" -m pip install "bartmachine=={want}.*"',
+        "         and in Stata:",
+        f'             python set exec "{venv_python}", permanently',
+        "         then restart Stata and run bartmachine, setup again. -python search- lists the Pythons that Stata can find.",
+    ]:
+        _say(line)
+
+
+def setup():
+    """bartmachine, setup: the checks that need Python (bartmachine.ado checked Stata, the Python that Stata uses, and that it starts): the package
+    bartmachine imports, its major.minor is this package's, and a tiny fit works. It installs nothing."""
+    python = _get("bm_python")
+    want = ".".join(VERSION.split("-")[0].split(".")[:2])
+    _set("bm_setup_ok", 0)
+    _set("bm_setup_version", "")
+    try:
+        import bartmachine
+    except Exception as error:  # noqa: BLE001  (not installed, or its compiled engine does not load in this Python)
+        _say(f"  [fail] the Python package bartmachine does not import in this Python: {type(error).__name__}: {error}")
+        _install_advice(python, want)
+        return
+    version = str(getattr(bartmachine, "__version__", ""))
+    _set("bm_setup_version", version)
+    _say(f"  [ok]   the Python package bartmachine {version} imports")
+    if ".".join(version.split(".")[:2]) != want:
+        _say(f"  [fail] bartmachine {version} is not of the version this package needs ({want}.x, the engine of bartMachine {want})")
+        _install_advice(python, want)
+        return
+    _say(f"  [ok]   its version goes with this package ({VERSION}: {want}.x)")
+    try:
+        x = [i / 19 for i in range(20)]
+        model = bartmachine.fit({"x": x}, [2 * v for v in x], num_trees=5, num_burn_in=10, num_samples=10, num_chains=1, seed=1, num_threads=1)
+        model.predict({"x": [0.5]}, num_threads=1)
+    except Exception as error:  # noqa: BLE001
+        _say(f"  [fail] a tiny fit does not work: {type(error).__name__}: {error}")
+        _say("         Please report it, with the output of -python query-, at https://github.com/kapelner/bartMachine/issues")
+        return
+    _say("  [ok]   a tiny fit works")
+    _say("Everything is in place: bartmachine is ready.")
+    _set("bm_setup_ok", 1)
+
+
 COMMANDS = {
     "fit": fit, "predict": predict, "importance": importance, "interactions": interactions, "select": select, "permtest": permtest, "cv": cv,
     "rmse": rmse, "pd": pd, "save": save, "use": use, "draws": draws, "drop": drop, "graph": graph, "graph_data": graph_data,
-    "causal": causal, "survival": survival, "competing_risks": competing_risks, "hurdle": hurdle, "errors": errors,
+    "causal": causal, "survival": survival, "competing_risks": competing_risks, "hurdle": hurdle, "errors": errors, "summary": summary, "setup": setup,
 }
 
 

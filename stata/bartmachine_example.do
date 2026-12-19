@@ -1,8 +1,8 @@
 * bartmachine_example.do: every command of bartMachine for Stata, on the automobile data that come with Stata.
 *
-* BETA 0.1.0: this do-file has not yet been run in Stata. It was written with the help files, by a maintainer
-* without a Stata licence; no output is shown because none exists. If a line fails, please report it, with
-* the message, at https://github.com/kapelner/bartMachine/issues
+* BETA: this do-file runs in StataNow 19.5 MP on Linux (stata/tests/run_in_stata.py); not yet tried in Stata 16 to 18,
+* on Windows or on macOS. If a line fails, please report it, with the message, at
+* https://github.com/kapelner/bartMachine/issues
 *
 * Needs Stata 16 or later and the Python package: pip install bartmachine (into the Python of -python query-).
 * The whole file fits a few hundred small models; it should take a few minutes.
@@ -70,7 +70,7 @@ bartmachine_graph select
 bartmachine_cv, kgrid(2 3 5) treesgrid(20 50) folds(5)
 matrix list r(cv)
 display "`r(best_options)'"
-bartmachine_rmse, sizes(10 50 100) replicates(3)
+bartmachine_rmse, treecounts(10 50 100) replicates(3)
 bartmachine_graph rmse
 
 * ---- Saving the model, and using it again (also from R, Python and the other languages of bartMachine)

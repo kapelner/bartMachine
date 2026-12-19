@@ -1,7 +1,8 @@
 {smcl}
-{* *! version 0.1.0-beta  18dec2026}{...}
+{* *! version 2.3.0-beta  18dec2026}{...}
 {pstd}
-{err:BETA 0.1.0: this package has not yet been run in Stata.} See {help bartmachine}; please report what fails at
+{err:BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 16 to 18, on Windows or on macOS.} See {help bartmachine}; please
+report what fails, and what works, at
 {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
 {title:Title}
@@ -14,12 +15,12 @@
 {title:Syntax}
 
 {p 8 20 2}
-{cmd:bartmachine_rmse} {ifin} [{cmd:,} {opth sizes(numlist)} {opt replicates(#)} {opt insample} {opt holdout(#)} {it:options}]
+{cmd:bartmachine_rmse} {ifin} [{cmd:,} {opth treecounts(numlist)} {opt replicates(#)} {opt insample} {opt holdout(#)} {it:options}]
 
 {synoptset 30}{...}
 {synopthdr}
 {synoptline}
-{synopt:{opth sizes(numlist)}}the numbers of trees; default of the Python package: 5 10 20 30 40 50 100 150 200{p_end}
+{synopt:{opth treecounts(numlist)}}the numbers of trees; default of the Python package: 5 10 20 30 40 50 100 150 200{p_end}
 {synopt:{opt replicates(#)}}fits per number of trees; default 4{p_end}
 {synopt:{opt insample}}the error on the training data{p_end}
 {synopt:{opt holdout(#)}}share of the observations that is held out; default 0.3{p_end}
@@ -45,7 +46,7 @@ Fits regressions with each of several numbers of trees, several times, and gives
 {pstd}
 Not run in Stata (see the note at the top).{p_end}
 
-{phang2}{cmd:. bartmachine_rmse, sizes(10 50 100 200) replicates(3)}{p_end}
+{phang2}{cmd:. bartmachine_rmse, treecounts(10 50 100 200) replicates(3)}{p_end}
 {phang2}{cmd:. bartmachine_graph rmse}{p_end}
 
 
@@ -58,7 +59,7 @@ Not run in Stata (see the note at the top).{p_end}
 {p2col 5 24 28 2: Scalars}{p_end}
 {synopt:{cmd:r(insample)}}1 with {opt insample}{p_end}
 {p2col 5 24 28 2: Macros}{p_end}
-{synopt:{cmd:r(sizes)}}the numbers of trees{p_end}
+{synopt:{cmd:r(treecounts)}}the numbers of trees{p_end}
 {p2col 5 24 28 2: Matrices}{p_end}
 {synopt:{cmd:r(rmse)}}replicates by numbers of trees{p_end}
 

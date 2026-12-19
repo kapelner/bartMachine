@@ -88,6 +88,16 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
   `pd_plot()`, `rmse_by_num_trees()`, the sigma^2 estimate of `summary()`, the tree-depth and node plots, the sigma^2 histogram, the choice
   of `var_selection_by_permute_cv()` and the normalisation of `mh_prob_steps`. Results can differ from 2.2.0 in the last bits only (at most
   1e-12 relative); seeded fits are unchanged.
+* Correction: with `use_missing_data = TRUE`, a missing value of a factor in the new data is missing in the dummy of every level, as in
+  the training data. Before, the factor kept only the levels of the rows being predicted, so the value was missing in the dummies of those
+  levels and 0 in the others, and a row's prediction depended on which other rows were predicted with it (alone, its value counted as
+  "none of the levels"). Predictions of such rows change; all other predictions are unchanged.
+* `bart_machine_convergence_diagnostics()` takes the draws of f(x) of a classification model to the probit scale with the engine's normal
+  quantile, as every other language does, instead of R's `qnorm()`: the numbers can differ in the last bits, and the tail R-hat of rows
+  whose draws tie by a little more.
+* With more than 5000 residuals, `summary()` and `check_bart_error_assumptions()` give `shapiro.test()` 5000 evenly spaced residuals instead
+  of 5000 drawn at random. Printing a model no longer moves the random number stream (`.Random.seed`), the p-value is the same every time,
+  and the bindings of the other languages print the same one. Only this printed p-value changes; fits and predictions do not.
 
 # bartMachine 2.2.0
 

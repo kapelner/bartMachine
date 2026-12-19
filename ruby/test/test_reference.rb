@@ -24,6 +24,25 @@ class TestReference < Minitest::Test
       assert_equal ref.array_predictions, BartMachine.average_prediction(models, ref.x, num_threads: THREADS)
     end
 
+    # summary of the reference fit (1 thread) and of model.bart loaded: R's print(model), line for line, the build time masked
+    define_method("test_the_summary_of_#{kind}_is_rs") do
+      folder = File.dirname(ref.path)
+      mask = ->(text) { text.gsub(/built in [0-9.]+ (secs|mins)/, "built in TIME") }
+      labels = ref.classification ? %w[1 0] : nil
+      model = BartMachine.fit(ref.x, ref.y, classification: ref.classification, num_threads: 1, **ref.options)
+      assert_equal ref.y.size, model.core.num_rows
+      assert_equal mask.call(File.read(File.join(folder, "summary_fit.txt"))), mask.call(model.summary(labels: labels))
+      assert_equal model.summary, model.to_s
+      if ref.classification
+        assert_equal model.summary(labels: %w[1 0]), model.summary # the classes 0.0 and 1.0 print as R's levels
+        assert_equal mask.call(File.read(File.join(folder, "summary_fit_prob_rule_0.7.txt"))), mask.call(model.summary(labels: labels, prob_rule: 0.7))
+      end
+      loaded = BartMachine.load(ref.path)
+      assert_equal 0, loaded.core.num_rows
+      assert_equal mask.call(File.read(File.join(folder, "summary_loaded.txt"))), mask.call(loaded.summary(labels: labels))
+      assert_match(/\A#<BartMachine::Model /, loaded.inspect)
+    end
+
     define_method("test_the_file_of_#{kind}_loads") do
       model = BartMachine.load(ref.path)
       check(model, ref, 1)

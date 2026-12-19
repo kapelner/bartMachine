@@ -50,11 +50,47 @@ struct Interrupted : std::runtime_error {
 // Ctrl+C of an interactive language, or a flag, stops any call, also predictions: the call then throws Interrupted. nullptr: none.
 void set_interrupt_check(std::function<bool()> go_on);
 
+// A result: numbers, column-major, with their dimensions (one for a vector, two for a matrix: rows, then columns)
+struct NamedArray {
+  std::string name;
+  std::vector<double> values;
+  std::vector<int> dim;
+};
+using Results = std::vector<NamedArray>;
+// The array of that name; throws if there is none
+const NamedArray& find(const Results& results, const std::string& name);
+
+// What bart_machine_convergence_diagnostics() takes besides the model (R's argument names): the rows of f(x) to check are rows (1-based rows of
+// the training data) or, if rows is empty, num_rows evenly spaced ones, R's unique(round(seq(1, n, length.out = min(num_rows, n))))
+struct ConvergenceOptions {
+  int num_rows = 50;
+  std::vector<int> rows;
+  double rhat_threshold = 1.01, geweke_frac1 = 0.1, geweke_frac2 = 0.5, geweke_z_threshold = 1.96;
+};
+
 // A column of the data that a model was built with
 struct TrainingColumn {
   std::string name;
   bool is_factor = false;
   std::vector<std::string> levels;  // of a factor
+};
+
+// The nodes of the trees of one posterior sample, a row per node: the trees in their order, the nodes of a tree root first and the two daughters
+// of a node next to each other after it. All numbers (NaN: none), so that the table is a bart_results of the C interface.
+struct NodeTable {
+  std::vector<double> tree;           // 0, ..., num_trees - 1
+  std::vector<double> node;           // the position in the tree: 0 for the root
+  std::vector<double> depth;          // 0 for the root
+  std::vector<double> is_leaf;        // 1 or 0
+  std::vector<double> left;           // the position of the left daughter (the right one is the next); NaN for a leaf
+  std::vector<double> split_feature;  // the feature (0-based, bart_feature_name()) split on; NaN for a leaf
+  std::vector<double> split_value;    // records with a value at most this go left; NaN for a leaf
+  std::vector<double> missing_right;  // 1 if records missing the feature go right
+  std::vector<double> leaf_value;     // the leaf value, on the scale of the trees (the response scaled to -1/2, ..., 1/2, or the probit); NaN for a split
+  std::vector<double> num_records;    // training records in the node; NaN without the training data
+  std::vector<double> y_avg;          // of a leaf: the average of what its tree was fitted to, if the model keeps it (keep_leaf_y_avg)
+  std::vector<double> posterior_mean, posterior_variance;  // of a leaf value: need the training data and, for the mean, y_avg; NaN for a
+                                                           // loaded model (it has no record of sigma^2 and no k)
 };
 
 class BartModel {
@@ -86,9 +122,9 @@ class BartModel {
   // the models were fitted to the same data, so they have the same columns. num_rows numbers into mean.
   static void average_prediction(const std::vector<const BartModel*>& models, const Table& data, int num_threads, double* mean);
   void posterior(const Table& data, int num_threads, double* draws) const;                             // num_rows x num_samples
-  void credible_intervals(const Table& data, double coverage, int num_threads, double* ends) const;    // num_rows x 2
-  // the same shape; draws_per_row: 0 for the exact quantiles, else so many simulated responses per row
-  void prediction_intervals(const Table& data, double coverage, int draws_per_row, int num_threads, double* ends) const;
+  void credible_intervals(const Table& data, double conf_level, int num_threads, double* ends) const;    // num_rows x 2
+  // the same shape; num_draws_per_row: 0 for the exact quantiles, else so many simulated responses per row
+  void prediction_intervals(const Table& data, double conf_level, int num_draws_per_row, int num_threads, double* ends) const;
   // values.size() x num_samples: the average over the rows when a feature has each value (for classification on the probit scale)
   void partial_dependence(const Table& data, int feature, const std::vector<double>& values, int num_threads, double* averages) const;
 
@@ -109,6 +145,30 @@ class BartModel {
   void interaction_counts(int* counts) const;  // num_features x num_features, upper triangle
   // of sigma^2 or, for classification, of the number of leaves
   Convergence convergence() const;
+  // R's summary(): the text summary.bartMachine prints, for the engine version given. labels: none, or the names of a classification
+  // model's levels coded 1 and 0 (R's y_levels; none: "1" and "0"); prob_rule: R's prob_rule_class, for the confusion matrix. A model
+  // fitted in this program keeps what R prints about its training data and build; a loaded one, as in R, does not.
+  std::string summary(const std::string& version, const std::vector<std::string>& labels = {}, double prob_rule = 0.5) const;
+  int num_rows() const;  // of the training data; 0 for a loaded model
+  // R's bart_machine_convergence_diagnostics(): R-hat, bulk and tail ESS and the Geweke z-scores of sigma^2 (regression), k (if sampled), the
+  // number of leaves and f(x) at rows of the training data, with the flags, as named arrays (bart.h, bart_convergence_diagnostics(), lists
+  // them). training: the training data (only their rows to check are used), needed when rows are to be checked; nullptr if none are.
+  Results convergence_diagnostics(const Table* training, const ConvergenceOptions& options, int num_threads) const;
+  // R's print.bartMachine_convergence(): the text it prints of the diagnostics, line for line
+  static std::string convergence_text(const Results& diagnostics, int max_rows_shown = 10);
+
+  // The nodes (added in 2.3.0). A model does not keep its training data: training must be the table it was fitted to (for a model fitted in
+  // this program, of as many rows), which the results describe. new_data: other rows, or null for the training data.
+  // num_rows x num_samples x num_trees, element (i, g, m) at i + num_rows * (g + num_samples * m): the leaf of every row in every tree, by its
+  // position in the tree (NodeTable::node)
+  void leaves(const Table& data, int* leaf) const;
+  // R's node_prediction_training_data_indices(): new_data num_rows x num_samples x num_trees x training num_rows, element (s, g, m, i) at
+  // s + n_star * (g + num_samples * (m + num_trees * i)): 1 where row s of new_data and training row i reach the same leaf of tree m of sample g
+  void same_leaf(const Table& training, const Table* new_data, unsigned char* same) const;
+  // R's get_projection_weights() (without regression_kludge): new_data num_rows x training num_rows
+  void projection_weights(const Table& training, const Table* new_data, int num_threads, double* weights) const;
+  // R's extract_raw_node_data(g = sample + 1) as a table (NodeTable); training may be null (no numbers of records, no posterior moments)
+  NodeTable node_table(const Table* training, int sample) const;
 
  private:
   friend struct ModelAssembly;  // in bart.cpp: makes a model of what the engine built
@@ -133,23 +193,34 @@ struct PermutationTest {
   std::vector<double> permuted_fits;  // of models of permuted data
   double p_value = NaN;               // (b + 1) / (number of them + 1), where b of them fit at least as well
 };
+// stop_after > 0 (added in 2.3.0): the test ends with the permutation, in their order, that is the stop_after-th to fit at least as well as the
+// model, and permuted_fits is shorter then (the sequential p-value of Besag and Clifford 1991; the result does not depend on the number of threads)
 PermutationTest permutation_test(const Table& data, const double* y, const FitOptions& options, const std::vector<int>& columns,
-                                 int num_permutations, int num_threads, const ShareDone& progress = nullptr);
+                                 int num_permutations, int num_threads, const ShareDone& progress = nullptr, int stop_after = 0);
+// stop_after for R's stop_alpha (between 0 and 1; NaN: 0, no early stop): max(1, floor(stop_alpha (num_permutations + 1) + 1e-8)) (the engine's,
+// declared in bart_refits.h)
+int permutation_stop_after(double stop_alpha, int num_permutations);
+// What the least-squares regression of y on the model matrix of data (model_matrix_of() with the default options) leaves: R's linearity_test()
+// builds its model of these. NaN for rows with missing values, which the regression leaves out.
+std::vector<double> ols_residuals_of(const Table& data, const double* y);
+// num_rows x features_of(data, options).size(): the model matrix the trees of a model of data with these options would split on (R's
+// dummify_data() with the default options), NaN where a value is missing
+std::vector<double> model_matrix_of(const Table& data, const FitOptions& options);
 
 // num_models x num_features: the share of every feature among the splits (or, count_trees, among the trees that use it) of models of the data with the
 // options, as R's investigate_var_importance()
-std::vector<double> replicate_inclusion(const Table& data, const double* y, const FitOptions& options, int num_models, bool count_trees,
+std::vector<double> replicate_inclusion(const Table& data, const double* y, const FitOptions& options, int num_replicates, bool count_trees,
                                         int num_threads, const ShareDone& progress = nullptr);
 // num_features x num_features, upper triangle (the rest NaN): the mean and standard deviation over num_models models of how often two features
 // interact, as R's interaction_investigator()
 struct Interactions {
   std::vector<double> mean, sd;
 };
-Interactions replicate_interactions(const Table& data, const double* y, const FitOptions& options, int num_models, int num_threads,
+Interactions replicate_interactions(const Table& data, const double* y, const FitOptions& options, int num_replicates, int num_threads,
                                     const ShareDone& progress = nullptr);
-// num_replicates x num_trees.size(): the RMSE of models with that many trees, on a share held_out of the rows held out at random, or in sample (regression)
-std::vector<double> rmse_by_num_trees(const Table& data, const double* y, const FitOptions& options, const std::vector<int>& num_trees,
-                                      int num_replicates, bool in_sample, double held_out, int num_threads, const ShareDone& progress = nullptr);
+// num_replicates x tree_counts.size(): the RMSE of models with that many trees, on a share holdout_share of the rows held out at random, or in sample (regression)
+std::vector<double> rmse_by_num_trees(const Table& data, const double* y, const FitOptions& options, const std::vector<int>& tree_counts,
+                                      int num_replicates, bool in_sample, double holdout_share, int num_threads, const ShareDone& progress = nullptr);
 
 // Sums or means of the rows (of_rows) or columns of an n x m column-major matrix: plain double sums in index order, a mean divided once by its
 // count; with skip_nan, NaN entries left out (none left: NaN). R's averages bit for bit (the engine's, declared in bart_summaries.h).
@@ -175,7 +246,7 @@ struct SelectedVariables {
   std::vector<double> local_cutoff, global_se_cutoff;
   double global_max_cutoff = NaN;
 };
-SelectedVariables select_variables(const Table& data, const double* y, const FitOptions& options, int num_for_average, int num_permutations,
+SelectedVariables select_variables(const Table& data, const double* y, const FitOptions& options, int num_replicates, int num_permutations,
                                    int num_trees, double alpha, int num_threads, const ShareDone& progress = nullptr);
 
 }  // namespace bart

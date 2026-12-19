@@ -12,7 +12,7 @@ classdef WrapperModel < handle
     %     Roles       - the forests by role (outcome, propensity; event_1, ...; intensity; zero, positive)
     %     NumTrees    - the trees of each forest, in the order of Roles
     %     NumSamples  - the posterior draws of each forest
-    %     Coverage    - of the intervals at fitting time (R's conf_level), the default of the predictions
+    %     ConfLevel   - of the intervals at fitting time (R's conf_level), the default of the predictions
     %
     %   WrapperModel methods:
     %     predict      - the results of the kind at new rows (see its help)
@@ -32,7 +32,7 @@ classdef WrapperModel < handle
         NumTrees
         NumSamples
         UseMissingData
-        Coverage
+        ConfLevel
     end
     properties (Hidden, SetAccess = private)
         Id = 0
@@ -55,7 +55,7 @@ classdef WrapperModel < handle
             levels = cellfun(@bartmachine.internal.utf8text, info.column_levels, 'UniformOutput', false);
             obj.Columns = struct('Name', info.column_names, 'Levels', levels);
             s = bartmachine.internal.bartmex('wsummary', id);
-            obj.Coverage = s.conf_level;
+            obj.ConfLevel = s.conf_level;
         end
 
         function delete(obj)
@@ -87,7 +87,7 @@ classdef WrapperModel < handle
         end
 
         function r = predict(obj, X, varargin)
-            %PREDICT The results of the model's kind at the rows of X. 'Coverage': of the intervals (by default the model's); 'NumThreads'.
+            %PREDICT The results of the model's kind at the rows of X. 'ConfLevel': of the intervals (by default the model's); 'NumThreads'.
             %   causal:   r = predict(model, X, 'Propensity', scores) with the scores of the rows if the model was given scores: cate_draws (rows x
             %             draws), cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1
             %   survival, competing_risks: r = predict(model, X, 'Horizon', tau): times; survival_mean, survival_lower, survival_upper (times x rows);
@@ -103,21 +103,21 @@ classdef WrapperModel < handle
             data = bartmachine.internal.toColumns(X, obj.Info);
             switch obj.Kind
                 case 'causal'
-                    call = bartmachine.internal.ownOptions(varargin, struct('Propensity', [], 'Coverage', [], 'NumThreads', []));
-                    r = bartmachine.internal.bartmex('wcausal', obj.Id, data, call.NumThreads, double(call.Propensity(:)), obj.coverage(call));
+                    call = bartmachine.internal.ownOptions(varargin, struct('Propensity', [], 'ConfLevel', [], 'NumThreads', []));
+                    r = bartmachine.internal.bartmex('wcausal', obj.Id, data, call.NumThreads, double(call.Propensity(:)), obj.confLevel(call));
                 case {'survival', 'competing_risks'}
-                    call = bartmachine.internal.ownOptions(varargin, struct('Horizon', [], 'Coverage', [], 'NumThreads', []));
+                    call = bartmachine.internal.ownOptions(varargin, struct('Horizon', [], 'ConfLevel', [], 'NumThreads', []));
                     horizon = NaN;
                     if ~isempty(call.Horizon), horizon = double(call.Horizon); end
-                    r = bartmachine.internal.bartmex('wcurves', obj.Id, data, call.NumThreads, horizon, obj.coverage(call));
+                    r = bartmachine.internal.bartmex('wcurves', obj.Id, data, call.NumThreads, horizon, obj.confLevel(call));
                 case 'recurrent'
                     if numel(varargin) < 2, bartmachine.internal.fail('a recurrent model predicts with the event times and the ends of follow-up of the rows'); end
-                    call = bartmachine.internal.ownOptions(varargin(3:end), struct('Coverage', [], 'NumThreads', []));
+                    call = bartmachine.internal.ownOptions(varargin(3:end), struct('ConfLevel', [], 'NumThreads', []));
                     [offsets, times, ends] = bartmachine.internal.histories(varargin{1}, varargin{2}, numel(data{1}{2}));
-                    r = bartmachine.internal.bartmex('wrecurrent', obj.Id, data, call.NumThreads, offsets, times, ends, obj.coverage(call));
+                    r = bartmachine.internal.bartmex('wrecurrent', obj.Id, data, call.NumThreads, offsets, times, ends, obj.confLevel(call));
                 otherwise
-                    call = bartmachine.internal.ownOptions(varargin, struct('Seed', [], 'KeepDraws', false, 'Coverage', [], 'NumThreads', []));
-                    r = bartmachine.internal.bartmex('whurdle', obj.Id, data, call.NumThreads, obj.coverage(call), double(call.Seed), double(call.KeepDraws));
+                    call = bartmachine.internal.ownOptions(varargin, struct('Seed', [], 'KeepDraws', false, 'ConfLevel', [], 'NumThreads', []));
+                    r = bartmachine.internal.bartmex('whurdle', obj.Id, data, call.NumThreads, obj.confLevel(call), double(call.Seed), double(call.KeepDraws));
             end
         end
 
@@ -125,9 +125,9 @@ classdef WrapperModel < handle
             %HAZARDRATIO Survival and competing risks: the ratio of the average hazard of the type of event 'Event' (1 by default) over the rows of
             %   X1 to that over X0, at each time of the grid and, last, over the grid (R: bart_machine_hazard_ratio): mean, median, lower, upper.
             obj.need({'survival', 'competing_risks'}, 'hazardRatio');
-            call = bartmachine.internal.ownOptions(varargin, struct('Event', 1, 'Coverage', [], 'NumThreads', []));
+            call = bartmachine.internal.ownOptions(varargin, struct('Event', 1, 'ConfLevel', [], 'NumThreads', []));
             r = bartmachine.internal.bartmex('whazard', obj.Id, bartmachine.internal.toColumns(X1, obj.Info), call.NumThreads, ...
-                                             bartmachine.internal.toColumns(X0, obj.Info), double(call.Event), obj.coverage(call));
+                                             bartmachine.internal.toColumns(X0, obj.Info), double(call.Event), obj.confLevel(call));
         end
 
         function bytes = toBytes(obj)
@@ -159,9 +159,9 @@ classdef WrapperModel < handle
     end
 
     methods (Access = private)
-        function c = coverage(obj, call)
-            c = call.Coverage;
-            if isempty(c), c = obj.Coverage; end
+        function c = confLevel(obj, call)
+            c = call.ConfLevel;
+            if isempty(c), c = obj.ConfLevel; end
         end
 
         function need(obj, kinds, what)

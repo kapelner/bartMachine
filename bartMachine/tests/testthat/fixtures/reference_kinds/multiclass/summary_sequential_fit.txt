@@ -1,0 +1,13 @@
+bartMachine v2.3.0 for multiclass classification (3 classes, method "sequential")
+
+class order: lo, mid, hi 
+training data size: n = 90 
+built in 0.41 secs with 10 trees per forest, 50 burn-in and 100 post. samples
+
+confusion matrix:
+
+           predicted hi predicted lo predicted mid model errors
+actual hi        22.000        2.000         1.000        0.120
+actual lo         4.000       25.000         3.000        0.219
+actual mid        3.000        7.000        23.000        0.303
+use errors        0.241        0.265         0.148        0.222

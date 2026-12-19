@@ -263,17 +263,22 @@ BEGIN_RCPP
 END_RCPP
 }
 // bart_nodes_cpp
-Rcpp::List bart_nodes_cpp(Rcpp::List forest, int g, Rcpp::RObject leaves, double sigsq, double sigsq_mu);
-RcppExport SEXP _bartMachine_bart_nodes_cpp(SEXP forestSEXP, SEXP gSEXP, SEXP leavesSEXP, SEXP sigsqSEXP, SEXP sigsq_muSEXP) {
+Rcpp::List bart_nodes_cpp(Rcpp::List forest, int g, Rcpp::Nullable<Rcpp::NumericMatrix> x, bool classification, Rcpp::Nullable<Rcpp::NumericMatrix> sigsqs, int num_samples, int num_chains, int num_burn_in, int thin, double k);
+RcppExport SEXP _bartMachine_bart_nodes_cpp(SEXP forestSEXP, SEXP gSEXP, SEXP xSEXP, SEXP classificationSEXP, SEXP sigsqsSEXP, SEXP num_samplesSEXP, SEXP num_chainsSEXP, SEXP num_burn_inSEXP, SEXP thinSEXP, SEXP kSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< Rcpp::List >::type forest(forestSEXP);
     Rcpp::traits::input_parameter< int >::type g(gSEXP);
-    Rcpp::traits::input_parameter< Rcpp::RObject >::type leaves(leavesSEXP);
-    Rcpp::traits::input_parameter< double >::type sigsq(sigsqSEXP);
-    Rcpp::traits::input_parameter< double >::type sigsq_mu(sigsq_muSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_nodes_cpp(forest, g, leaves, sigsq, sigsq_mu));
+    Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::NumericMatrix> >::type x(xSEXP);
+    Rcpp::traits::input_parameter< bool >::type classification(classificationSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::NumericMatrix> >::type sigsqs(sigsqsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_samples(num_samplesSEXP);
+    Rcpp::traits::input_parameter< int >::type num_chains(num_chainsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_burn_in(num_burn_inSEXP);
+    Rcpp::traits::input_parameter< int >::type thin(thinSEXP);
+    Rcpp::traits::input_parameter< double >::type k(kSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_nodes_cpp(forest, g, x, classification, sigsqs, num_samples, num_chains, num_burn_in, thin, k));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -381,8 +386,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // bart_permuted_fit_cpp
-Rcpp::NumericVector bart_permuted_fit_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, std::vector<int> columns, int num_permuted, double prob_rule, int num_cores, bool verbose, int stop_after, double limit);
-RcppExport SEXP _bartMachine_bart_permuted_fit_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP columnsSEXP, SEXP num_permutedSEXP, SEXP prob_ruleSEXP, SEXP num_coresSEXP, SEXP verboseSEXP, SEXP stop_afterSEXP, SEXP limitSEXP) {
+Rcpp::NumericVector bart_permuted_fit_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, std::vector<int> columns, int num_permuted, double prob_rule, int num_cores, bool verbose, double stop_alpha, double limit);
+RcppExport SEXP _bartMachine_bart_permuted_fit_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP columnsSEXP, SEXP num_permutedSEXP, SEXP prob_ruleSEXP, SEXP num_coresSEXP, SEXP verboseSEXP, SEXP stop_alphaSEXP, SEXP limitSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -395,9 +400,9 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< double >::type prob_rule(prob_ruleSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
     Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
-    Rcpp::traits::input_parameter< int >::type stop_after(stop_afterSEXP);
+    Rcpp::traits::input_parameter< double >::type stop_alpha(stop_alphaSEXP);
     Rcpp::traits::input_parameter< double >::type limit(limitSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_permuted_fit_cpp(x, y, settings, prior, columns, num_permuted, prob_rule, num_cores, verbose, stop_after, limit));
+    rcpp_result_gen = Rcpp::wrap(bart_permuted_fit_cpp(x, y, settings, prior, columns, num_permuted, prob_rule, num_cores, verbose, stop_alpha, limit));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -535,15 +540,16 @@ BEGIN_RCPP
 END_RCPP
 }
 // bart_convergence_cpp
-Rcpp::NumericMatrix bart_convergence_cpp(Rcpp::List draws, double geweke_first, double geweke_last);
-RcppExport SEXP _bartMachine_bart_convergence_cpp(SEXP drawsSEXP, SEXP geweke_firstSEXP, SEXP geweke_lastSEXP) {
+Rcpp::NumericMatrix bart_convergence_cpp(Rcpp::List draws, double geweke_first, double geweke_last, bool probit);
+RcppExport SEXP _bartMachine_bart_convergence_cpp(SEXP drawsSEXP, SEXP geweke_firstSEXP, SEXP geweke_lastSEXP, SEXP probitSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< Rcpp::List >::type draws(drawsSEXP);
     Rcpp::traits::input_parameter< double >::type geweke_first(geweke_firstSEXP);
     Rcpp::traits::input_parameter< double >::type geweke_last(geweke_lastSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_convergence_cpp(draws, geweke_first, geweke_last));
+    Rcpp::traits::input_parameter< bool >::type probit(probitSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_convergence_cpp(draws, geweke_first, geweke_last, probit));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1096,7 +1102,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_acceptances_cpp", (DL_FUNC) &_bartMachine_bart_acceptances_cpp, 2},
     {"_bartMachine_bart_interaction_summary_cpp", (DL_FUNC) &_bartMachine_bart_interaction_summary_cpp, 1},
     {"_bartMachine_bart_model_matrix_cpp", (DL_FUNC) &_bartMachine_bart_model_matrix_cpp, 5},
-    {"_bartMachine_bart_nodes_cpp", (DL_FUNC) &_bartMachine_bart_nodes_cpp, 5},
+    {"_bartMachine_bart_nodes_cpp", (DL_FUNC) &_bartMachine_bart_nodes_cpp, 10},
     {"_bartMachine_bart_random_folds_cpp", (DL_FUNC) &_bartMachine_bart_random_folds_cpp, 3},
     {"_bartMachine_bart_replicates_cpp", (DL_FUNC) &_bartMachine_bart_replicates_cpp, 7},
     {"_bartMachine_bart_replicate_inclusion_cpp", (DL_FUNC) &_bartMachine_bart_replicate_inclusion_cpp, 8},
@@ -1112,7 +1118,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_ols_residuals_cpp", (DL_FUNC) &_bartMachine_bart_ols_residuals_cpp, 2},
     {"_bartMachine_bart_settings_cpp", (DL_FUNC) &_bartMachine_bart_settings_cpp, 5},
     {"_bartMachine_bart_sigsq_prior_quantiles_cpp", (DL_FUNC) &_bartMachine_bart_sigsq_prior_quantiles_cpp, 2},
-    {"_bartMachine_bart_convergence_cpp", (DL_FUNC) &_bartMachine_bart_convergence_cpp, 3},
+    {"_bartMachine_bart_convergence_cpp", (DL_FUNC) &_bartMachine_bart_convergence_cpp, 4},
     {"_bartMachine_bart_errors_cpp", (DL_FUNC) &_bartMachine_bart_errors_cpp, 4},
     {"_bartMachine_bart_forest_arrays_cpp", (DL_FUNC) &_bartMachine_bart_forest_arrays_cpp, 1},
     {"_bartMachine_bart_compact_forest_cpp", (DL_FUNC) &_bartMachine_bart_compact_forest_cpp, 1},

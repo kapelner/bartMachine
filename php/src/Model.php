@@ -201,11 +201,11 @@ final class Model
     }
 
     /**
-     * The class of every row: the positive one if its probability is above the threshold.
+     * The class of every row: the positive one if its probability is above $probRule (R's prob_rule_class).
      *
      * @return list<string>
      */
-    public function classify(DataTable $data, float $threshold = 0.5, int $numThreads = 1, ?float $timeLimit = null): array
+    public function classify(DataTable $data, float $probRule = 0.5, int $numThreads = 1, ?float $timeLimit = null): array
     {
         if (!$this->isClassification) {
             throw new \LogicException('a regression model has no classes');
@@ -214,7 +214,7 @@ final class Model
             throw new \LogicException('the file of a model does not hold the names of its classes: give them to load()');
         }
         [$negative, $positive] = $this->classLabels;
-        return array_map(static fn (float $p): string => $p > $threshold ? $positive : $negative, $this->predict($data, $numThreads, $timeLimit));
+        return array_map(static fn (float $p): string => $p > $probRule ? $positive : $negative, $this->predict($data, $numThreads, $timeLimit));
     }
 
     /** Every posterior draw at every row: a row per row of the data and a column per draw. */
@@ -226,27 +226,27 @@ final class Model
     }
 
     /** Central intervals for the expected response (or the probability), which say how well the model knows it. */
-    public function credibleIntervals(DataTable $data, float $coverage = 0.95, int $numThreads = 1, ?float $timeLimit = null): Intervals
+    public function credibleIntervals(DataTable $data, float $confLevel = 0.95, int $numThreads = 1, ?float $timeLimit = null): Intervals
     {
         return $this->intervals($data, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
-            $this->ffi->bart_credible_intervals($model, $table, $coverage, Native::threads($numThreads), $out));
+            $this->ffi->bart_credible_intervals($model, $table, $confLevel, Native::threads($numThreads), $out));
     }
 
     /**
      * Central intervals for a new response, with its noise. Regression only.
      *
-     * @param int $drawsPerRow 0 for the exact quantiles of the posterior predictive distribution, else the number of simulated responses per row
+     * @param int $numDrawsPerRow 0 for the exact quantiles of the posterior predictive distribution, else the number of simulated responses per row
      *     whose quantiles are taken
      */
     public function predictionIntervals(
         DataTable $data,
-        float $coverage = 0.95,
-        int $drawsPerRow = 0,
+        float $confLevel = 0.95,
+        int $numDrawsPerRow = 0,
         int $numThreads = 1,
         ?float $timeLimit = null,
     ): Intervals {
         return $this->intervals($data, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
-            $this->ffi->bart_prediction_intervals($model, $table, $coverage, $drawsPerRow, Native::threads($numThreads), $out));
+            $this->ffi->bart_prediction_intervals($model, $table, $confLevel, $numDrawsPerRow, Native::threads($numThreads), $out));
     }
 
     /**
@@ -331,6 +331,42 @@ final class Model
         $out = $this->ffi->new('double[3]');
         Native::check($this->ffi->bart_convergence($this->handle(), $out));
         return new Convergence($out[0], $out[1], $out[2]);
+    }
+
+    /**
+     * The text R's summary() and print() show for the model, line for line: the settings, the size of the training data, how long the build took,
+     * sigma^2 or the convergence of the chains and, for a model of fit(), how well it fits its training data (for classification the confusion
+     * matrix). A model that was loaded does not keep its training data, so its text says so, as in R. (string) $model stays one line.
+     *
+     * @param ?array{string, string} $classLabels the names of the classes, the other one first, as for load(); null: those the model knows, else
+     *     "0" and "1". Ignored for regression.
+     * @param float $probRule the probability above which the confusion matrix predicts the positive class (R's prob_rule_class)
+     * @return string the text, ending in a newline
+     */
+    public function summary(?array $classLabels = null, float $probRule = 0.5): string
+    {
+        $names = $this->isClassification ? ($classLabels ?? $this->classLabels) : null;
+        $one = $names === null ? null : (string) $names[1];
+        $zero = $names === null ? null : (string) $names[0];
+        $model = $this->handle();
+        $size = $this->ffi->new('size_t');
+        Native::check($this->ffi->bart_summary($model, $one, $zero, $probRule, null, FFI::addr($size)));
+        $buffer = $this->ffi->new('char[' . max(1, $size->cdata) . ']');
+        Native::check($this->ffi->bart_summary($model, $one, $zero, $probRule, $buffer, FFI::addr($size)));
+        return FFI::string($buffer, $size->cdata - 1);
+    }
+
+    /** The number of rows of the training data of a model of fit(); 0 for a model that was loaded. */
+    public function numRows(): int
+    {
+        return $this->ffi->bart_num_rows($this->handle());
+    }
+
+    /** The kind and size of the model, on one line; summary() gives R's text. */
+    public function __toString(): string
+    {
+        return sprintf('BartModel[%s, %d trees, %d draws, %d features]', $this->isClassification ? 'classification' : 'regression', $this->numTrees,
+            $this->numDraws, count($this->featureNames));
     }
 
     /**

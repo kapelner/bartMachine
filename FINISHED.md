@@ -2062,6 +2062,43 @@ Built from two pieces of work: the engine's model file with the new kinds (this 
 
       The existing `model_mb` is unchanged. `analyze_study.R` reports them per simulation setting and per real
       dataset, plus a table of bartMachine's sizes on every real-data collection.
+- [x] The calibration study runs in two stages, so the results that matter most come first. `calibration-study.yml` calls the new
+      reusable `calibration-stage.yml` twice:
+      - `core`: regression and binary classification (simulations, SBC, repository datasets, OpenML-CTR23, PMLB, bartMachineCV), 36
+        shards. Its report opens or updates a pull request with `calibration/REPORT.md` (branch `calibration-report-<ref>`, as before, so an open report pull request is updated).
+      - `extended`: after core, whether core passed or not. It holds multiclass and the 2.3.0 models built on the fits or adding to the
+        sampler, 36 shards. Its report opens a second pull request with `calibration/REPORT-extended.md` (branch `calibration-report-extended-<ref>`).
+      A dispatch input `stage` (both, core, extended) runs one stage alone. The slow multiclass shards are split into parts
+      (`-<k>of<n>`, every n-th replicate or fold, `in_part()` in `study_multiclass.R`). Checked locally: the parts give rows
+      `identical()` to one shard (sim-multiclass-mnp-indep-3, bench-multiclass-r_iris). actionlint passes on both files.
+- [x] **The calibration study at full size on 2.3.0** (CI run 50508582737, commit e3f2f04, 2026-12-19; report in PR #69, "gate passed"):
+      all 62 jobs pass, among them the 18 that failed in run 50313856252 (every simulation, from the duplicate `suffixed()` of
+      `study_sampler.R`, and sim-recurrent, from test times past the time grid; both fixed). The gate passes in all 12 cells (mean
+      prediction-interval coverage 0.945-0.979). The multiclass shards (one per setting or dataset, the other BART packages on the first 10
+      replicates or 2 folds) all end within the 6-hour limit: the longest is sim-multiclass-rare-6 at 244 minutes, then
+      bench-multiclass-r_digit_rec at 207.
+- [x] "Run the multiclass shards on CI ... to add the BART::mbart / mbart2 comparison at full size" (same run). Log loss on the replicates
+      and folds where mbart2 ran (10 replicates of each simulation, 2 folds of each real dataset):
+
+      | setting | probit_independent | sequential | probit | BART::mbart | BART::mbart2 | ranger |
+      |---|---|---|---|---|---|---|
+      | mnp-corr-3 | 0.755 | 0.750 | 0.754 | 0.762 | 0.864 | 0.782 |
+      | mnp-indep-3 | 0.933 | 0.930 | 0.929 | 0.938 | 1.034 | 0.945 |
+      | ordinal-4 | 1.169 | 1.169 | 1.168 | 1.174 | 1.257 | 1.172 |
+      | rare-6 | 1.495 | 1.495 | 1.490 | 1.498 | 1.612 | 1.497 |
+      | digit_rec (10 classes) | 0.192 | 0.203 | | 0.218 | 0.106 | 0.323 |
+      | glass | 0.780 | 0.775 | 0.668 | 0.819 | 0.649 | 0.659 |
+      | iris | 0.168 | 0.153 | 0.138 | 0.161 | 0.098 | 0.098 |
+      | waveform | 0.334 | 0.340 | 0.347 | 0.342 | 0.416 | 0.395 |
+      | wine_red | 0.937 | 0.926 | 0.935 | 0.936 | 1.015 | 0.822 |
+      | vehicle | 0.580 | 0.569 | 0.512 | 0.591 | 0.511 | 0.561 |
+
+      On the simulations, whose classes come from probit models, BART::mbart2 (multinomial logit with Poisson trees, the approach of Murray
+      2021) is about 0.1 worse than all three of bartMachine's methods; on the real data it is the best on 4 of 6 (digit_rec, glass, iris,
+      vehicle), often by much, and worse on waveform and wine_red, at a median 798 s a fit against 4 s for `"probit_independent"` (2 folds
+      each: noisy). With 26 classes (letters) mbart2 is not run; there `"probit_independent"` leads bartMachine's methods and BART::mbart
+      (log loss 1.07 against 1.20 and 1.24). The default `"probit_independent"` stays (decided above); the 2.4.0 item on log-linear trees
+      has these numbers.
 
 ### Additions to the sampler
 
@@ -2275,6 +2312,72 @@ All in the R-free engine (`bartMachine/src/bart_augment.{h,cpp}`, small additive
   before a bug fix and was then starved of compute slots for 80 minutes, so **no local BCF numbers are reported**; it runs in the
   CI matrix.
 
+### The other languages: what R does that they don't yet (the engine and C-interface part)
+
+Done by three agents in worktrees (v230e-summaries, v230e-convergence, v230e-linnodes), merged into v2.3.0; the wrappers in the 13 languages
+stay open in ROADMAP.
+
+- [x] **Printed summaries of the other model kinds in the C interface** (engine side of the item of "The other languages: what R does that
+      they don't yet"). `bart_wrapper_summary_text(model, buffer, size)` gives R's `print()` of a model built on the fits, line for line,
+      for every kind of the opaque `bart_wrapper`: `print.bartMachineCausal` (also R's `summary()`), `print.bartMachineSurvival` (survival,
+      competing risks, recurrent events) and `print.bartMachineHurdle`; `bart_multiclass_summary(model, buffer, size)` gives R's `summary()` /
+      `print()` of a multiclass model (`summary_multiclass`): the class order or the reference class with the posterior mean covariance of
+      the utilities, n, the build and the in-sample confusion matrix. Buffers as `bart_summary()`; C++ `WrapperModel::summary_text()` and
+      `Multiclass::summary(version)` in `bindings/cpp/bart_wrapper_models.cpp`, with R's number formatting (`formatReal`: common decimals,
+      fixed or scientific, as `print()` / `format()` / `cat()` / `paste()` write numbers, and `signif()`). A fitted multiclass model now keeps
+      its training rows, burn-in and build time, which a loaded one, as in R, does not ("NA"). R's output did not change.
+      Evidence: R's text of each reference model, fitted and loaded, in `bindings/reference/wrappers/summary_<kind>_{fit,loaded}.txt` and
+      `bindings/reference/multiclass/summary_<method>_{fit,loaded}.txt` (`make_kind_summary_reference.R`); `cpp_tests/test_c_wrappers.c`
+      (ctest `c_wrappers`) fits all five wrapper kinds and the three multiclass methods through the C interface and loads every file, and
+      the C text equals R's byte for byte (the build time of a fitted multiclass model left out), and a changed digit in a reference fails it.
+      `scripts/dev/run test-cpp`, `checks`, `sanitize address` and `check_unity_build_safety.sh` pass.
+- [x] **Full convergence diagnostics in the C interface** (`bart_machine_convergence_diagnostics` and `print.bartMachine_convergence`):
+      `bart_convergence_diagnostics()` gives R's numbers as named arrays (`bart_results`): R-hat, bulk and tail ESS, the Geweke z-score of
+      every chain and its largest |z|, and the two flags, for sigma^2, k (if sampled), the number of leaves and f(x) at rows of the training
+      data (R's 50 evenly spaced rows, or rows given), with max_rhat, converged, the chains and draws used and the settings;
+      `bart_convergence_text()` gives R's printed text of them, line for line (the flag table, the f(x) summary with the flagged rows, the
+      Geweke line and the verdict with its advice). C++: `BartModel::convergence_diagnostics()` and `BartModel::convergence_text()`
+      (`bindings/cpp/bart.cpp`), which arrange the draws as R does (the kept iterations of each chain from the sampler's record, or for a
+      loaded model the kept draws cut as for f(x)); a fitted model now keeps the record of the number of leaves. `NamedArray` / `Results`
+      moved from `bart_wrapper_models.hpp` to `bart.hpp` (no change for code that includes either).
+      The probit scale of classification's f(x) is now the engine's (`probit_scale()` in `bart_diagnostics.h`, which R's
+      `bart_convergence_cpp(..., probit = TRUE)` also uses): R's `qnorm()` differs from it in the last bits, which changed the tail R-hat
+      of rows whose folded draws tie by up to 0.3% (and R's `qnorm()` itself differs between R versions).
+      Evidence: `bindings/reference/make_convergence_reference.R` writes R's numbers and text for the reference fits
+      (`{regression,classification}/convergence_fit*.txt`), `model.bart` loaded (`convergence_loaded*.txt`) and rows given with other
+      thresholds and `max_rows_shown = 1` (`regression/convergence_rows*.txt`); `cpp_tests/test_c_convergence.c` (ctest `c_convergence`)
+      fits the reference models through the C interface and gets every number bit for bit (`==`) and every text byte for byte, plus refusals.
+- [x] **`linearity_test` and the early stop of permutation tests (`stop_alpha`): the engine/C-interface part.** New C functions (`bindings/c/bart.h`,
+  `bindings/c/bart_c.cpp`, C++ in `bindings/cpp/bart.{hpp,cpp}`): `bart_ols_residuals()` (what the least-squares regression of y on the model
+  matrix leaves, as `linearity_test(X =, y =)` builds its model of; the engine's `ols_residuals()`), `bart_permutation_stop_after()` (R's
+  `stop_alpha` as a number of permuted models: the formula moved from `cov_importance_test()` into the engine, `permutation_stop_after()` in
+  `bart_refits.h`, which R now calls through `bart_permuted_fit_cpp(..., stop_alpha, ...)`), and `bart_permutation_test_ex()` (as
+  `bart_permutation_test()`, whose ABI is unchanged, with `stop_after` and the number of permuted fits made; the p-value is
+  (b + 1) / (num_done + 1) as in R; C++ `permutation_test(..., stop_after)`). Evidence: `bindings/reference/nodes/linearity.txt` (R's
+  `linearity_test()` of `end_time` of `wrappers/data.csv`, which stops after 5 of 19 permutations, written by `make_nodes_reference.R`) and
+  `permutation.*` of `nodes/regression.txt` (`cov_importance_test(covariates = "x2", stop_alpha = 0.2)`, no stop), reproduced bit for bit by
+  `cpp_tests/test_c_nodes.c` with 1, 3 and 4 threads, the stopped fits a prefix of the unstopped ones, and `bart_permutation_test()` unchanged.
+- [x] **The node functions and `dummify_data`: the engine/C-interface part.** New C functions: `bart_model_matrix()` (`dummify_data()` with the
+  default options, or the model matrix of any options; names from `bart_feature_names_of()`), `bart_leaves()` (the leaf of every row in every
+  tree, num_rows x samples x trees), `bart_same_leaf()` (`node_prediction_training_data_indices()`, R's 4-d array), `bart_projection_weights()`
+  (`get_projection_weights()` without `regression_kludge`) and `bart_node_table()` (`extract_raw_node_data()` as a `bart_results` table of 13
+  columns, a row per node: tree, node, depth, is_leaf, left, split_feature, split_value, missing_right, leaf_value, num_records, y_avg,
+  posterior_mean, posterior_variance). A model does not keep its training data, so these take the training table. What R computed in R moved into
+  the engine (`bart_summaries.h`) and R calls it: `describe_sample()` (the trees of a sample, with the training rows placed in the leaves),
+  `leaf_prior_variance()`, `sigsq_before_kept_sample()` (was R's `sigsq_before_kept_sample()`), `same_leaf_indicators()` (was the loop of
+  `bart_same_leaf_cpp`); `bart_nodes_cpp` now takes the training data and the record of sigma^2. Evidence: `bindings/reference/nodes/regression.txt`
+  and `classification.txt` (R's results for the reference models with `keep_leaf_y_avg`: the model matrix, projection weights at 9 rows,
+  same-leaf counts and the array of two samples, the node tables of samples 1 and 40, the OLS residuals), reproduced bit for bit by
+  `cpp_tests/test_c_nodes.c` (also: a loaded model, `bart_leaves()` against `bart_same_leaf()`, refusals); Catch2 "the trees of a sample, ..."
+  in `cpp_tests/test_summaries.cpp`. Checks: `test-cpp`, `checks`, `sanitize address`, `check_unity_build_safety.sh`, the R tests of these
+  functions (2008 passed), `bit-identity HEAD tree`.
+- [x] **A missing factor value in new data is missing in the dummy of every level** (found by the node-functions work above):
+      `pre_process_new_data()` rebuilt each factor of the new data from its own values, so a missing value was missing only in the dummies
+      of the levels the predicted rows happened to have and 0 in the others, and a row's prediction depended on the rows predicted with it
+      (alone 1.58, with an "a" row 1.51, with "a" and "b" rows 2.52, in a check with 300 rows and 20 trees). It now takes the training levels
+      (then any unseen level, whose dummy is ignored with a warning, as before), as training and the C interface do. Test: "a missing factor
+      value is predicted the same whichever rows come with it" in `test-missing-data-comprehensive.R`. NEWS bullet under Changes in results.
+
 ### The vignette for 2.3.0
 
 - [x] **The vignette regenerated for v2.3.0** (`changes/v2.3.0-vignette.md`): every example rerun on a v2.3.0 install (the four printed
@@ -2286,6 +2389,29 @@ All in the R-free engine (`bartMachine/src/bart_augment.{h,cpp}`, small additive
       (1,831 KB to 876 KB), which removes R CMD check's size warning. Checks: the prebuilt vignettes match their sources, no "??" in the 71-page
       PDF; `R CMD check --as-cran`: 1 WARNING (`-march=native` from this machine's `~/.R/Makevars`) and 2 NOTEs (the sandbox's proxy for CRAN's
       URLs; example lines over 100 characters in three Rd files).
+- [x] Brought up to date with ROADMAP (2026-12-19): a paragraph in the introduction on the packages of the thirteen other languages and
+      Table `tab:languages` (package name and registry of each; none is published yet, so no links: ROADMAP has the item to add them as
+      each is published), an item in "Changes since the original publication", the abstract; the overview of classification no longer
+      says multiclass is planned; Section `sec:languages` says R saves the sampler additions but the other languages can't use them yet;
+      the Roadmap section lists what 2.3.0 did, puts quantile BART and nonparametric errors under 2.4.0 and describes what 2.5.0 leaves
+      for the other languages. Rebuilt: 72 pages, no unresolved references, the prebuilt check passes.
+- [x] Every language's vignette on the pkgdown site (2026-12-19, at the user's request): `scripts/vignette/build_language_pages.py` makes
+      `bartMachine/docs/<language>/index.html` (and `theory.html` where the formulas are a page of their own) for the 12 languages other than
+      Julia, with pandoc and MathJax like R's web vignette, figures copied (large ones as 256-colour PNGs: 27 MB to 0.8 MB for Java) and links to
+      other files pointed to GitHub; Julia's page is its Documenter manual. The site has an "Other languages" menu (`_pkgdown.yml`), the
+      vignette's Table `tab:languages` links each language's page (13 links in the PDF and the HTML), and `build_web_vignette.R` runs the
+      script locally after the pkgdown article (and `pkgdown::build_article` itself), so `bartMachine/docs` never lags behind the vignettes.
+      On GitHub, `pkgdown.yaml` runs it after "Build site" (with `actions/setup-python` and Pillow; also on pull requests, which only
+      skip the upload); actionlint passes.
+- [x] Every language's vignette is run again on GitHub on every site build (2026-12-19, the user's decision: the only way a page can never be
+      stale). `.github/workflows/language-vignettes.yml` (reusable): an engine job as in `languages.yml`, then one job per language (12,
+      MATLAB published with MATLAB through `matlab-actions/setup-matlab`, free for public repositories) that builds the package, runs its
+      vignette from scratch (every code block, every number compared with R's `bindings/vignette/r_outputs.txt`) and uploads the generated
+      page sources and their figures as `vignette-<lang>`; nothing is uploaded when a step fails. `pkgdown.yaml` calls it, and
+      `build_language_pages.py --sources` reads the pages from those artifacts only: a language whose job failed gets no page (an annotation
+      on the run says so), never the committed one, and R's site still deploys. Checked locally: actionlint; the Go and Rust vignette commands
+      run from a scratch copy with CI=true give the repository's page and figures byte for byte; `--sources` with only Java and Swift present
+      builds those two.
 
 ### Releasing the other languages: the work done once
 
@@ -2367,8 +2493,11 @@ All in the R-free engine (`bartMachine/src/bart_augment.{h,cpp}`, small additive
 
       Left out, with a sentence in each vignette: R's hour-long RMSE by number of trees (shown with smaller settings) and the functions the
       bindings lack (ROADMAP.md, 2.5.0). The cross-validation grids of the packages now also take a list of points, as R pairs nu with q.
-- [x] **`foreign_language_release.md`**: how to release each of the thirteen packages to its community, with the rules they share (own versions,
+- [x] **`foreign_language_release.md`** (since split into `foreign_language_releases/`, one file per language): how to release each of the thirteen packages to its community, with the rules they share (own versions,
       tags `<folder>-vX.Y.Z`, the checks before every release), from each registry's documentation of 2026-12-18; unchecked steps are marked.
       The names were free on every registry that day.
 - [x] **Results must be the same bits in every language**: the reference models are compared without tolerance, and saved models by their
       SHA-256 (`bindings/reference/SHA256SUMS`).
+- [x] R's Shapiro-Wilk subsample of more than 5000 residuals is the bindings' one (private `normality_sample()` in
+  `bart_package_plots.R`: `es[floor((0 : 4999) * n / 5000) + 1]`, as `bart_summary()` and `plot_check_assumptions()`), so `summary()` is
+  the same text in every language for any n; `sample()` had also advanced the user's random numbers on every print.

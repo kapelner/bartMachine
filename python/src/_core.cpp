@@ -181,7 +181,7 @@ O wrapper_options(const py::dict& given, const py::dict& wrapper) {
     }
   };
   set("added_weights", o.added_weights);
-  set("coverage", o.coverage);
+  set("conf_level", o.conf_level);
   if constexpr (std::is_same_v<O, bart::CausalFitOptions>) {
     set("binary", o.binary);
     int propensity = static_cast<int>(o.propensity);
@@ -207,7 +207,7 @@ py::dict default_wrapper_options() {
   const bart::EventFitOptions e;
   const bart::HurdleFitOptions h;
   py::dict out;
-  out["coverage"] = c.coverage;
+  out["conf_level"] = c.conf_level;
   out["added_weights"] = py::none();
   out["binary"] = c.binary;
   out["propensity"] = static_cast<int>(c.propensity);
@@ -335,6 +335,12 @@ PYBIND11_MODULE(_core, m) {
                     const std::string_view bytes = given;
                     return bart::BartModel::deserialize(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size());
                   })
+      // R's summary() text (summary.bartMachine), for this engine's version; labels: none or the names of the levels coded 1 and 0
+      .def("summary",
+           [](const bart::BartModel& model, const std::vector<std::string>& labels, double prob_rule) {
+             return model.summary(BART_VERSION, labels, prob_rule);
+           })
+      .def_property_readonly("num_rows", &bart::BartModel::num_rows)
       .def_property_readonly("classification", &bart::BartModel::classification)
       .def_property_readonly("num_samples", &bart::BartModel::num_samples)
       .def_property_readonly("num_trees", &bart::BartModel::num_trees)
@@ -365,19 +371,19 @@ PYBIND11_MODULE(_core, m) {
              return out;
            })
       .def("credible_intervals",
-           [](const bart::BartModel& model, const py::list& columns, int num_rows, double coverage, int num_threads) {
+           [](const bart::BartModel& model, const py::list& columns, int num_rows, double conf_level, int num_threads) {
              const Data data(columns, num_rows);
              Matrix out = matrix(num_rows, 2);
              double* to = out.mutable_data();
-             run([&] { model.credible_intervals(data.table, coverage, num_threads, to); });
+             run([&] { model.credible_intervals(data.table, conf_level, num_threads, to); });
              return out;
            })
       .def("prediction_intervals",
-           [](const bart::BartModel& model, const py::list& columns, int num_rows, double coverage, int draws_per_row, int num_threads) {
+           [](const bart::BartModel& model, const py::list& columns, int num_rows, double conf_level, int num_draws_per_row, int num_threads) {
              const Data data(columns, num_rows);
              Matrix out = matrix(num_rows, 2);
              double* to = out.mutable_data();
-             run([&] { model.prediction_intervals(data.table, coverage, draws_per_row, num_threads, to); });
+             run([&] { model.prediction_intervals(data.table, conf_level, num_draws_per_row, num_threads, to); });
              return out;
            })
       .def("partial_dependence",
@@ -469,7 +475,7 @@ PYBIND11_MODULE(_core, m) {
     return py::make_tuple(t.fit, py::array_t<double>(t.permuted_fits.size(), t.permuted_fits.data()), t.p_value);
   });
 
-  m.def("select_variables", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, int num_for_average,
+  m.def("select_variables", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, int num_replicates,
                                int num_permutations, int num_trees, double alpha, int num_threads, const py::object& progress) {
     check_length(y, static_cast<int>(y.size()));
     const Data data(columns, static_cast<int>(y.size()));
@@ -477,7 +483,7 @@ PYBIND11_MODULE(_core, m) {
     const double* response = y.data();
     const bart::ShareDone report = with_lock(progress);
     const bart::SelectedVariables s =
-        run([&] { return bart::select_variables(data.table, response, o, num_for_average, num_permutations, num_trees, alpha, num_threads, report); });
+        run([&] { return bart::select_variables(data.table, response, o, num_replicates, num_permutations, num_trees, alpha, num_threads, report); });
     return py::make_tuple(s.features, py::array_t<double>(s.inclusion.size(), s.inclusion.data()), s.chosen[0], s.chosen[1], s.chosen[2],
                           py::array_t<double>(s.local_cutoff.size(), s.local_cutoff.data()), s.global_max_cutoff,
                           py::array_t<double>(s.global_se_cutoff.size(), s.global_se_cutoff.data()));
@@ -485,27 +491,27 @@ PYBIND11_MODULE(_core, m) {
 
   // ---- What R's functions with plots compute from models of the data
 
-  m.def("replicate_inclusion", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, int num_models, bool count_trees,
+  m.def("replicate_inclusion", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, int num_replicates, bool count_trees,
                                   int num_threads, const py::object& progress) {
     check_length(y, static_cast<int>(y.size()));
     const Data data(columns, static_cast<int>(y.size()));
     const bart::FitOptions o = options(given, classification);
     const double* response = y.data();
     const bart::ShareDone report = with_lock(progress);
-    const std::vector<double> shares = run([&] { return bart::replicate_inclusion(data.table, response, o, num_models, count_trees, num_threads, report); });
-    Matrix out = matrix(num_models, shares.size() / num_models);
+    const std::vector<double> shares = run([&] { return bart::replicate_inclusion(data.table, response, o, num_replicates, count_trees, num_threads, report); });
+    Matrix out = matrix(num_replicates, shares.size() / num_replicates);
     std::copy(shares.begin(), shares.end(), out.mutable_data());
     return py::make_tuple(bart::features_of(data.table, o), out);
   });
 
-  m.def("replicate_interactions", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, int num_models, int num_threads,
+  m.def("replicate_interactions", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, int num_replicates, int num_threads,
                                      const py::object& progress) {
     check_length(y, static_cast<int>(y.size()));
     const Data data(columns, static_cast<int>(y.size()));
     const bart::FitOptions o = options(given, classification);
     const double* response = y.data();
     const bart::ShareDone report = with_lock(progress);
-    const bart::Interactions counts = run([&] { return bart::replicate_interactions(data.table, response, o, num_models, num_threads, report); });
+    const bart::Interactions counts = run([&] { return bart::replicate_interactions(data.table, response, o, num_replicates, num_threads, report); });
     const std::vector<std::string> features = bart::features_of(data.table, o);
     Matrix mean = matrix(features.size(), features.size()), sd = matrix(features.size(), features.size());
     std::copy(counts.mean.begin(), counts.mean.end(), mean.mutable_data());
@@ -513,16 +519,16 @@ PYBIND11_MODULE(_core, m) {
     return py::make_tuple(features, mean, sd);
   });
 
-  m.def("rmse_by_num_trees", [](const py::list& columns, const Numbers& y, const py::dict& given, const std::vector<int>& num_trees, int num_replicates,
-                                bool in_sample, double held_out, int num_threads, const py::object& progress) {
+  m.def("rmse_by_num_trees", [](const py::list& columns, const Numbers& y, const py::dict& given, const std::vector<int>& tree_counts, int num_replicates,
+                                bool in_sample, double holdout_share, int num_threads, const py::object& progress) {
     check_length(y, static_cast<int>(y.size()));
     const Data data(columns, static_cast<int>(y.size()));
     const bart::FitOptions o = options(given, false);
     const double* response = y.data();
     const bart::ShareDone report = with_lock(progress);
     const std::vector<double> rmses =
-        run([&] { return bart::rmse_by_num_trees(data.table, response, o, num_trees, num_replicates, in_sample, held_out, num_threads, report); });
-    Matrix out = matrix(num_replicates, num_trees.size());
+        run([&] { return bart::rmse_by_num_trees(data.table, response, o, tree_counts, num_replicates, in_sample, holdout_share, num_threads, report); });
+    Matrix out = matrix(num_replicates, tree_counts.size());
     std::copy(rmses.begin(), rmses.end(), out.mutable_data());
     return out;
   });
@@ -604,7 +610,7 @@ PYBIND11_MODULE(_core, m) {
       .def("summary", [](const bart::WrapperModel& model) { return results(model.summary()); })
       .def("fit_results", [](const bart::WrapperModel& model) { return results(model.fit_results()); })
       .def("causal_effects",
-           [](const bart::WrapperModel& model, const py::list& columns, int num_rows, const py::object& scores, double coverage, int num_threads) {
+           [](const bart::WrapperModel& model, const py::list& columns, int num_rows, const py::object& scores, double conf_level, int num_threads) {
              const Data data(columns, num_rows);
              std::optional<Numbers> given;
              if (!scores.is_none()) {
@@ -612,31 +618,31 @@ PYBIND11_MODULE(_core, m) {
                check_length(*given, num_rows);
              }
              const double* p = given ? given->data() : nullptr;
-             return results(run([&] { return model.causal_effects(data.table, p, coverage, num_threads); }));
+             return results(run([&] { return model.causal_effects(data.table, p, conf_level, num_threads); }));
            })
       .def("event_curves",
-           [](const bart::WrapperModel& model, const py::list& columns, int num_rows, double horizon, double coverage, int num_threads) {
+           [](const bart::WrapperModel& model, const py::list& columns, int num_rows, double horizon, double conf_level, int num_threads) {
              const Data data(columns, num_rows);
-             return results(run([&] { return model.event_curves(data.table, horizon, coverage, num_threads); }));
+             return results(run([&] { return model.event_curves(data.table, horizon, conf_level, num_threads); }));
            })
       .def("hazard_ratio",
-           [](const bart::WrapperModel& model, const py::list& columns_1, int rows_1, const py::list& columns_0, int rows_0, int event, double coverage,
+           [](const bart::WrapperModel& model, const py::list& columns_1, int rows_1, const py::list& columns_0, int rows_0, int event, double conf_level,
               int num_threads) {
              const Data one(columns_1, rows_1), zero(columns_0, rows_0);
-             return results(run([&] { return model.hazard_ratio(one.table, zero.table, event, coverage, num_threads); }));
+             return results(run([&] { return model.hazard_ratio(one.table, zero.table, event, conf_level, num_threads); }));
            })
       .def("recurrent",
            [](const bart::WrapperModel& model, const py::list& columns, int num_rows, const py::object& offsets, const py::object& times,
-              const py::object& end_time, double coverage, int num_threads) {
+              const py::object& end_time, double conf_level, int num_threads) {
              const Data data(columns, num_rows);
              const Histories h(offsets, times, end_time, num_rows);
-             return results(run([&] { return model.recurrent(data.table, h.view, coverage, num_threads); }));
+             return results(run([&] { return model.recurrent(data.table, h.view, conf_level, num_threads); }));
            })
-      .def("hurdle", [](const bart::WrapperModel& model, const py::list& columns, int num_rows, double coverage, const std::optional<std::int32_t>& seed,
+      .def("hurdle", [](const bart::WrapperModel& model, const py::list& columns, int num_rows, double conf_level, const std::optional<std::int32_t>& seed,
                         bool keep_draws, int num_threads) {
         const Data data(columns, num_rows);
         const std::int32_t* s = seed ? &*seed : nullptr;
-        return results(run([&] { return model.hurdle(data.table, coverage, s, keep_draws, num_threads); }));
+        return results(run([&] { return model.hurdle(data.table, conf_level, s, keep_draws, num_threads); }));
       });
 
   // ---- Multiclass classification (bart::Multiclass)
@@ -693,11 +699,11 @@ PYBIND11_MODULE(_core, m) {
              return py::make_tuple(mean, draws);
            })
       .def("credible_intervals",
-           [](const bart::Multiclass& model, const py::list& columns, int num_rows, double coverage, int num_threads) {
+           [](const bart::Multiclass& model, const py::list& columns, int num_rows, double conf_level, int num_threads) {
              const Data data(columns, num_rows);
              auto out = f_array({num_rows, 2, model.num_classes()});
              double* to = out.mutable_data();
-             run([&] { model.credible_intervals(data.table, coverage, num_threads, to); });
+             run([&] { model.credible_intervals(data.table, conf_level, num_threads, to); });
              return out;
            })
       .def("fit_results", [](const bart::Multiclass& model) { return results(model.fit_results()); })

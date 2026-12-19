@@ -5,7 +5,7 @@
 #   tag python-vX.Y.Z    build, check the tag against python/pyproject.toml, publish to TestPyPI, then to PyPI
 #   workflow_dispatch    build only; with "testpypi" ticked, also publish to TestPyPI (a version can be uploaded only once there too)
 #
-# Maintainer setup, once (foreign_language_release.md, Python, sections 1 and 4): the environments `testpypi` and `pypi` in the repository
+# Maintainer setup, once (foreign_language_releases/python.md, sections 1 and 4): the environments `testpypi` and `pypi` in the repository
 # settings (`pypi` with a required reviewer), and a pending trusted publisher on pypi.org and on test.pypi.org with owner kapelner, repository
 # bartMachine, workflow release-python.yml, environment pypi resp. testpypi.
 #

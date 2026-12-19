@@ -110,7 +110,7 @@ struct Frame {
     }
 }
 
-/// Prints what R's print() shows of a model, and R's numbers.
+/// R's numbers, printed as R prints them.
 enum Report {
     static func round(_ x: Double, _ digits: Int) -> String {
         var text = String(format: "%.\(digits)f", x)
@@ -129,17 +129,6 @@ enum Report {
         let e = try! Bart.regressionErrors(y, yHat)
         return [e.l1, e.l2, e.rmse, e.pseudoRsq]
     }
-    static func regression(_ model: BartModel, _ x: DataTable, _ y: [Double]) throws {
-        let e = errors(y, try model.predict(x))
-        let sigsqs = try model.sigsqs()
-        print("bartMachine for regression\n")
-        print("training data size: n = \(y.count) and p = \(model.featureNames.count)")
-        print("\(model.numChains) chains, \(model.numTrees) trees, \(model.numBurnIn) burn-in and \(model.numDraws) post. samples\n")
-        print("avg sigsq estimate after burn-in: \(round(Bart.mean(sigsqs), 5))")
-        print("split R-hat for sigsq: \(String(format: "%.3f", try model.convergence().rhat)) (\(model.numChains) chains)\n")
-        print("in-sample statistics:\n L1 = \(round(e[0], 2))\n L2 = \(round(e[1], 2))\n rmse = \(round(e[2], 2))\n Pseudo-Rsq = \(round(e[3], 4))")
-        print("p-val for shapiro-wilk test of normality of residuals: \(round(try Bart.shapiroWilk(try residuals(model, x, y)).pValue, 5))")
-    }
     /// R's confusion matrix: rows the actual classes, columns the predicted ones, with the shares of errors. The counts come from the engine, as
     /// R's: levels[0] is the class whose probability is given, predicted where it is above probRule.
     static func confusion(_ actual: [String?], _ probability: [Double], _ probRule: Double, _ levels: [String]) throws {
@@ -155,14 +144,6 @@ enum Report {
         }
         row("use errors", Double(n[1][0]) / Double(n[0][0] + n[1][0]), Double(n[0][1]) / Double(n[0][1] + n[1][1]),
             errors.misclassified)
-    }
-    static func classification(_ model: BartModel, _ x: DataTable, _ y: [String?], _ probRuleClass: Double) throws {
-        print("bartMachine for classification\n")
-        print("training data size: n = \(y.count) and p = \(model.featureNames.count)")
-        print("\(model.numChains) chains, \(model.numTrees) trees, \(model.numBurnIn) burn-in and \(model.numDraws) post. samples\n")
-        print("split R-hat for num leaves: \(String(format: "%.3f", try model.convergence().rhat)) (\(model.numChains) chains)\n\nconfusion matrix:\n")
-        let labels = model.classLabels!
-        try confusion(y, try model.predict(x), probRuleClass, [labels.positive, labels.negative])
     }
     /// R's quantile(), type 7, without repeated values
     static func quantiles(_ v: [Double], _ probabilities: [Double]) -> [Double] {
@@ -194,8 +175,9 @@ The class `ClassLabels` and the order of the levels in `Report.confusion` are ex
 
 ### Computing parameters and the data
 
-R's vignette starts with `set_bart_machine_num_cores(4)`. Here the threads are given to each call (`run` above), and the four chains that
-R's four cores imply are set in every model.
+R's vignette starts with `set_bart_machine_num_cores(4)`. Here the threads are given to each call (`run` above), and the four chains that R's four
+cores imply are set in every model, except in those whose summary is shown: they leave the number of chains at 0, one chain per thread (four here),
+which is what R does by default, so that their summary names only the cores, as R's does.
 
 The first sections use automobile data from the UCI Machine Learning Repository (Bache and Lichman 2013), which is included in the R package.
 The n = 201 observations are automobiles, and the goal is to predict the logarithm of each automobile's price from 25 features (15 continuous
@@ -226,7 +208,9 @@ Here is a default model, with a seed and R's four chains:
 var options = BartOptions()
 options.numChains = 4
 options.seed = 1
-let bartMachine = try BartModel.fit(x, .numeric(y), options: options, run: run)
+var perThread = options
+perThread.numChains = 0
+let bartMachine = try BartModel.fit(x, .numeric(y), options: perThread, run: run)
 print(bartMachine)
 ```
 
@@ -234,37 +218,40 @@ print(bartMachine)
 BartModel(regression, 50 trees, 1000 draws, 41 features)
 ```
 
-R prints a summary of the model. `Report.regression` prints the same lines (R's numbers, which the script checks):
+R prints a summary of the model. `summary()` gives R's text, line for line, made by the engine (`description` is the one line above; the script checks
+the text against R's):
 
 <!-- R: 599 -->
 ```swift
-try Report.regression(bartMachine, x, y)
+print(try bartMachine.summary(), terminator: "")
 ```
 
 ```text
-bartMachine for regression
+bartMachine v2.3.0 for regression
 
-training data size: n = 160 and p = 41
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+training data size: n = 160 and p = 41 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
-avg sigsq estimate after burn-in: 0.00756
-split R-hat for sigsq: 1.259 (4 chains)
+sigsq est for y beforehand: 0.014 
+avg sigsq estimate after burn-in: 0.00756 
+split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
- L1 = 7.99
- L2 = 0.64
- rmse = 0.06
+ L1 = 7.99 
+ L2 = 0.64 
+ rmse = 0.06 
  Pseudo-Rsq = 0.9792
-p-val for shapiro-wilk test of normality of residuals: 0.03686
+p-val for shapiro-wilk test of normality of residuals: 0.03686 
+p-val for zero-mean noise: 0.98717 
+
 ```
 
-Line 3 gives the size of the data: p = 41 predictors, as each factor becomes an indicator per level. Line 4 gives the chains, trees and
-samples. Line 6 is the estimate of σ² (the average of the draws that go with the kept trees), and line 7 the split R̂ of the
-σ² draws across the four chains; values above 1.01 suggest that the chains have not converged to the same distribution (see the section on
-convergence). The in-sample statistics follow, and the p value of the Shapiro-Wilk test of the normality of the residuals: here normality is
-rejected at the 5% level. Two lines of R's summary are missing: the estimate of σ² by least squares, which sets the prior of σ²
-(the engine computes it, but this package does not return it), and the p value of the t-test that the residuals have mean zero (R's 0.98717),
-for which Foundation has no t distribution.
+Line 3 gives the size of the data: p = 41 predictors, as each factor becomes an indicator per level. Line 4 gives how long the build took, on how many
+cores, and the trees and samples. Line 6 is the estimate of σ² by least squares, which sets the prior of σ², line 7 the estimate after burn-in (the
+average of the draws that go with the kept trees), and line 8 the split R̂ of the σ² draws across the four chains; values above 1.01 suggest that the
+chains have not converged to the same distribution (see the section on convergence). The in-sample statistics follow, then the p value of the
+Shapiro-Wilk test of the normality of the residuals (here normality is rejected at the 5% level) and that of the t-test that the residuals have mean
+zero.
 
 Out-of-sample statistics, to see how much the model overfits, come from k-fold cross-validation. `Bart.crossValidate` predicts every row by a
 model built without its fold; with a seed, the folds are R's. R builds the models of the folds of a regression with one chain each, so we do too:
@@ -295,8 +282,8 @@ of R's `rmse_by_num_trees()` instead (up to 200 trees, 4 replicates, 30% held ou
 
 ```swift
 let numTrees = [5, 10, 20, 30, 40, 50, 100, 150, 200]
-let rmses = try Bart.rmseByNumTrees(x, .numeric(y), options: options, numTrees: numTrees, numReplicates: 4, heldOut: 0.3, run: run)
-try Report.save(try Plots.rmseByNumTrees(numTrees: numTrees, rmses: rmses), "rmse_by_num_trees.png", 700, 500)
+let rmses = try Bart.rmseByNumTrees(x, .numeric(y), options: options, treeCounts: numTrees, numReplicates: 4, holdoutShare: 0.3, run: run)
+try Report.save(try Plots.rmseByNumTrees(treeCounts: numTrees, rmses: rmses), "rmse_by_num_trees.png", 700, 500)
 ```
 
 ![Out-of-sample RMSE by the number of trees](rmse_by_num_trees.png)
@@ -524,7 +511,7 @@ of as many normal distributions as there are samples, and the interval has its q
 <!-- R: 1136 -->
 ```swift
 let row100 = try xFrame.rows([99]).table()
-let credible = try bartMachineCv.credibleIntervals(row100, coverage: 0.95)
+let credible = try bartMachineCv.credibleIntervals(row100, confLevel: 0.95)
 print("ci_lower ci_upper\n\(Report.round(credible.lower[0], 2)) \(Report.round(credible.upper[0], 2))")
 ```
 
@@ -535,7 +522,7 @@ ci_lower ci_upper
 
 <!-- R: 1144 -->
 ```swift
-let prediction = try bartMachineCv.predictionIntervals(row100, coverage: 0.95)
+let prediction = try bartMachineCv.predictionIntervals(row100, confLevel: 0.95)
 print("pi_lower pi_upper\n\(Report.round(prediction.lower[0], 2)) \(Report.round(prediction.upper[0], 2))")
 ```
 
@@ -556,7 +543,7 @@ We use the model of the Friedman function above and 10,000 new observations (dra
 let test = try Frame.read(data.appendingPathComponent("friedman_intervals_test.csv"))
 let xTest = try test.without("y", "f").table()
 let fTest = test.numbers("f"), yTest = test.numbers("y")
-let ci = try bartMachineFr.credibleIntervals(xTest, coverage: 0.95)
+let ci = try bartMachineFr.credibleIntervals(xTest, confLevel: 0.95)
 print(Double(fTest.indices.filter { ci.lower[$0] <= fTest[$0] && fTest[$0] <= ci.upper[$0] }.count) / Double(fTest.count))
 ```
 
@@ -566,7 +553,7 @@ print(Double(fTest.indices.filter { ci.lower[$0] <= fTest[$0] && fTest[$0] <= ci
 
 <!-- R: 1189 -->
 ```swift
-let pred = try bartMachineFr.predictionIntervals(xTest, coverage: 0.95)
+let pred = try bartMachineFr.predictionIntervals(xTest, confLevel: 0.95)
 print(Double(yTest.indices.filter { pred.lower[$0] <= yTest[$0] && yTest[$0] <= pred.upper[$0] }.count) / Double(yTest.count))
 ```
 
@@ -580,10 +567,10 @@ response for 97.05%. The plots show the first 500 of them; a blue dot is a value
 ```swift
 let xShown = try test.without("y", "f").rows(Array(0..<500)).table()
 let yHatShown = try bartMachineFr.predict(xShown)
-try Report.save(try Plots.yVsYhat(y: Array(fTest[..<500]), yHat: yHatShown, ends: try bartMachineFr.credibleIntervals(xShown, coverage: 0.95),
-                                  intervals: .credible, coverage: 0.95, inSample: false), "y_vs_yhat_credible.png", 600, 500)
-try Report.save(try Plots.yVsYhat(y: Array(yTest[..<500]), yHat: yHatShown, ends: try bartMachineFr.predictionIntervals(xShown, coverage: 0.95),
-                                  intervals: .prediction, coverage: 0.95, inSample: false), "y_vs_yhat_prediction.png", 600, 500)
+try Report.save(try Plots.yVsYhat(y: Array(fTest[..<500]), yHat: yHatShown, ends: try bartMachineFr.credibleIntervals(xShown, confLevel: 0.95),
+                                  intervals: .credible, confLevel: 0.95, inSample: false), "y_vs_yhat_credible.png", 600, 500)
+try Report.save(try Plots.yVsYhat(y: Array(yTest[..<500]), yHat: yHatShown, ends: try bartMachineFr.predictionIntervals(xShown, confLevel: 0.95),
+                                  intervals: .prediction, confLevel: 0.95, inSample: false), "y_vs_yhat_prediction.png", 600, 500)
 ```
 
 ![Credible intervals against the true f(x)](y_vs_yhat_credible.png)
@@ -602,7 +589,7 @@ data differ, so R's `investigate_var_importance` averages over 20 models: the mo
 `Bart.variableImportance` builds:
 
 ```swift
-let replicates = try Bart.variableImportance(x, .numeric(y), options: cvOptions, numModels: 19, run: run)
+let replicates = try Bart.variableImportance(x, .numeric(y), options: cvOptions, numReplicates: 19, run: run)
 let shares = [try bartMachineCv.inclusionProportions()] + (0..<19).map { replicates.inclusion.row($0) }
 let importance = VariableImportance(featureNames: replicates.featureNames, inclusion: Matrix(rows: shares))
 try Report.save(try Plots.variableImportance(importance), "variable_importance.png", 1000, 500)
@@ -620,7 +607,7 @@ are by splits), so the average below is over five new models and differs from R'
 0.067, length 0.061):
 
 ```swift
-let byTrees = try Bart.variableImportance(x, .numeric(y), options: cvOptions, numModels: 5, countTrees: true, run: run)
+let byTrees = try Bart.variableImportance(x, .numeric(y), options: cvOptions, numReplicates: 5, countTrees: true, run: run)
 let meanByTrees = byTrees.mean
 print(meanByTrees.indices.sorted { meanByTrees[$0] > meanByTrees[$1] }.prefix(5)
     .map { "\(byTrees.featureNames[$0]) \(Report.round(meanByTrees[$0], 3))" }.joined(separator: "  "))
@@ -726,29 +713,34 @@ let xAll = try xAllFrame.table()
 var missingOptions = options
 missingOptions.useMissingData = true
 missingOptions.missingIndicators = true
+missingOptions.numChains = 0
 let bartMachineMissing = try BartModel.fit(xAll, .numeric(yAll), options: missingOptions, run: run)
 ```
 
 <!-- R: 1562 -->
 ```swift
-try Report.regression(bartMachineMissing, xAll, yAll)
+print(try bartMachineMissing.summary(), terminator: "")
 ```
 
 ```text
-bartMachine for regression
+bartMachine v2.3.0 for regression
 
-training data size: n = 201 and p = 50
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+Missing data feature ON
+training data size: n = 201 and p = 50 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
-avg sigsq estimate after burn-in: 0.00879
-split R-hat for sigsq: 1.409 (4 chains)
+sigsq est for y beforehand: 0.016 
+avg sigsq estimate after burn-in: 0.00879 
+split R-hat for sigsq: 1.409 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
- L1 = 10.9
- L2 = 0.95
- rmse = 0.07
+ L1 = 10.9 
+ L2 = 0.95 
+ rmse = 0.07 
  Pseudo-Rsq = 0.9811
-p-val for shapiro-wilk test of normality of residuals: 0.22953
+p-val for shapiro-wilk test of normality of residuals: 0.22953 
+p-val for zero-mean noise: 0.94426 
+
 ```
 
 The output reflects all the data: 41 more observations, and p increased from 41 to 50. The nine new predictors are:
@@ -773,7 +765,7 @@ for the 20th automobile:
 missingOptions.missingIndicators = false
 let bartMachineMissing2 = try BartModel.fit(xAll, .numeric(yAll), options: missingOptions, run: run)
 let xStar = xAllFrame.rows([19])
-let before = try bartMachineMissing2.credibleIntervals(try xStar.table(), coverage: 0.95)
+let before = try bartMachineMissing2.credibleIntervals(try xStar.table(), confLevel: 0.95)
 print("ci_lower ci_upper\n\(Report.round(before.lower[0], 2)) \(Report.round(before.upper[0], 2))")
 ```
 
@@ -784,7 +776,7 @@ ci_lower ci_upper
 
 <!-- R: 1635 -->
 ```swift
-let after = try bartMachineMissing2.credibleIntervals(try xStar.withMissing("curb_weight", "symboling").table(), coverage: 0.95)
+let after = try bartMachineMissing2.credibleIntervals(try xStar.withMissing("curb_weight", "symboling").table(), confLevel: 0.95)
 print("ci_lower ci_upper\n\(Report.round(after.lower[0], 2)) \(Report.round(after.upper[0], 2))")
 ```
 
@@ -805,7 +797,7 @@ each, as R's `var_selection_by_permute`; R builds the permuted models of a regre
 ```swift
 var selectionOptions = missingOptions
 selectionOptions.numChains = 1
-let vs = try Bart.selectVariables(xAll, .numeric(yAll), options: selectionOptions, numForAverage: 10, numPermutations: 100, numTrees: 20, run: run)
+let vs = try Bart.selectVariables(xAll, .numeric(yAll), options: selectionOptions, numReplicates: 10, numPermutations: 100, numTrees: 20, run: run)
 try Report.save(try Plots.variableSelection(vs), "variable_selection.png", 1000, 800)
 func byInclusion(_ features: [String]) -> [String] {
     features.sorted { vs.inclusion[vs.featureNames.firstIndex(of: $0)!] > vs.inclusion[vs.featureNames.firstIndex(of: $1)!] }
@@ -903,7 +895,7 @@ let interTrain = try Frame.read(data.appendingPathComponent("friedman_interactio
 let xIt = try interTrain.without("y").table()
 let yIt = interTrain.numbers("y")
 let bartMachineIt = try BartModel.fit(xIt, .numeric(yIt), options: options, run: run)
-let others = try Bart.interactions(xIt, .numeric(yIt), options: options, numModels: 24, run: run)
+let others = try Bart.interactions(xIt, .numeric(yIt), options: options, numReplicates: 24, run: run)
 let own = try bartMachineIt.interactionCounts()
 var mean: [[Double]] = [], sd: [[Double]] = []
 for i in own.indices {
@@ -916,7 +908,7 @@ for i in own.indices {
         sd[i].append(((squares - sum * sum / 25) / 24).squareRoot())
     }
 }
-let interactions = Interactions(featureNames: others.featureNames, mean: Matrix(rows: mean), sd: Matrix(rows: sd), numModels: 25)
+let interactions = Interactions(featureNames: others.featureNames, mean: Matrix(rows: mean), sd: Matrix(rows: sd), numReplicates: 25)
 try Report.save(try Plots.interactions(interactions, numPlot: 10), "interactions.png", 1000, 500)
 ```
 
@@ -1143,7 +1135,9 @@ let pimaCv = try Bart.crossValidate(xPima, diabetesResponse, options: options, g
 let isNo = diabetes.map { $0 == "No" ? 1.0 : 0.0 }
 let brier = try pimaCv.points.indices.map { try Bart.classificationErrors(isNo, pimaCv.predictions.column($0)).brier }
 let pimaOptions = pimaCv.points[brier.firstIndex(of: brier.min()!)!]
-let bartMachinePima = try BartModel.fit(xPima, diabetesResponse, options: pimaOptions, run: run)
+var pimaPerThread = pimaOptions
+pimaPerThread.numChains = 0
+let bartMachinePima = try BartModel.fit(xPima, diabetesResponse, options: pimaPerThread, run: run)
 print("  bartMachine CV win: k: \(Report.round(pimaOptions.k, 2)) m: \(pimaOptions.numTrees)")
 ```
 
@@ -1156,16 +1150,17 @@ log loss are computed from the out-of-fold probabilities.)
 
 <!-- R: 2544 -->
 ```swift
-try Report.classification(bartMachinePima, xPima, diabetes, 0.5)
+print(try bartMachinePima.summary(), terminator: "")
 ```
 
 ```text
-bartMachine for classification
+bartMachine v2.3.0 for classification
 
-training data size: n = 332 and p = 7
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+training data size: n = 332 and p = 7 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)
+split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
@@ -1173,6 +1168,7 @@ confusion matrix:
 actual No       212.000        11.000        0.049
 actual Yes       36.000        73.000        0.330
 use errors        0.145         0.131        0.142
+
 ```
 
 For classification, R̂ is that of the number of leaves, since there is no σ². The out-of-fold Brier score of every grid point,
@@ -1194,24 +1190,25 @@ for g in brier.indices.sorted(by: { brier[$0] < brier[$1] }) {
 
 On these data 50 trees are better than 200.
 
-R's classification models have a threshold, `prob_rule_class`, above which the probability of the target class ("No") classifies a row as "No".
-The model has an error rate of 33.0% for "Yes". *Raising* the threshold for "No" predicts "Yes" more often. In this package the threshold is an
-argument of `classify`, not a setting of the model. R's example builds a model with the default settings (50 trees) and `prob_rule_class = 0.7`; here that model is
-given the threshold when it classifies:
+R's classification models have a threshold, `prob_rule_class`, above which the probability of the target class ("No") classifies a row as "No". The
+model has an error rate of 33.0% for "Yes". *Raising* the threshold for "No" predicts "Yes" more often. In this package the threshold is the argument
+`probRule` of `classify` (and of the summary), not a setting of the model. R's example builds a model with the default settings (50 trees) and
+`prob_rule_class = 0.7`; here that model is given the threshold when it classifies:
 
 <!-- R: 2609 -->
 ```swift
-let bartMachinePimaDefault = try BartModel.fit(xPima, diabetesResponse, options: options, run: run)
-try Report.classification(bartMachinePimaDefault, xPima, diabetes, 0.7)
+let bartMachinePimaDefault = try BartModel.fit(xPima, diabetesResponse, options: perThread, run: run)
+print(try bartMachinePimaDefault.summary(probRule: 0.7), terminator: "")
 ```
 
 ```text
-bartMachine for classification
+bartMachine v2.3.0 for classification
 
-training data size: n = 332 and p = 7
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+training data size: n = 332 and p = 7 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)
+split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
@@ -1219,6 +1216,7 @@ confusion matrix:
 actual No       177.000        46.000        0.206
 actual Yes       13.000        96.000        0.119
 use errors        0.068         0.324        0.178
+
 ```
 
 This lowers the error for "Yes" to 11.9%, at the expense of the error for "No". The threshold should be chosen for the problem at hand.
@@ -1263,7 +1261,7 @@ print(try bartMachinePima.predict(firstTwo).map { Report.round($0, 3) }.joined(s
 ```
 
 ```swift
-print(try bartMachinePima.classify(firstTwo, threshold: 0.5).joined(separator: " "))
+print(try bartMachinePima.classify(firstTwo, probRule: 0.5).joined(separator: " "))
 ```
 
 ```text
@@ -1303,7 +1301,7 @@ intervals do not exist for classification, as the probit model has no noise term
 
 <!-- R: 2746 -->
 ```swift
-let pimaIntervals = try bartMachinePima.credibleIntervals(firstTwo, coverage: 0.95)
+let pimaIntervals = try bartMachinePima.credibleIntervals(firstTwo, confLevel: 0.95)
 print("ci_lower ci_upper")
 for i in 0..<2 {
     print("\(Report.round(pimaIntervals.lower[i], 3)) \(Report.round(pimaIntervals.upper[i], 3))")
@@ -1445,7 +1443,7 @@ var newPatients = DataTable()
 try newPatients.append("age", numbers: [62, 62])
 try newPatients.append("sex", numbers: [1, 2])
 try newPatients.append("ph.ecog", numbers: [1, 1])
-let curves = try surv.eventCurves(newPatients, horizon: 365, coverage: 0.95, threads: run.threads)
+let curves = try surv.eventCurves(newPatients, horizon: 365, confLevel: 0.95, threads: run.threads)
 let survivalGrid = try curves.vector("times")
 let survivalCurves = try curves.matrix("survival_mean") // times x rows
 print("     " + (0..<6).map { pad(Report.round(survivalGrid[$0], 0), 6) }.joined())
@@ -1499,7 +1497,7 @@ covariates at every grid time, and of the hazards summed over the grid (the last
 var women = lung, men = lung
 women.values[women.names.firstIndex(of: "sex")!] = [String?](repeating: "2", count: lung.rowCount)
 men.values[men.names.firstIndex(of: "sex")!] = [String?](repeating: "1", count: lung.rowCount)
-let hr = try surv.hazardRatio(try women.without("time", "status").table(), try men.without("time", "status").table(), event: 1, coverage: 0.95,
+let hr = try surv.hazardRatio(try women.without("time", "status").table(), try men.without("time", "status").table(), event: 1, confLevel: 0.95,
                               threads: run.threads)
 print("   time estimate   median     lower     upper")
 print("average", Report.signif(try hr.vector("mean").last!, 7), Report.signif(try hr.vector("median").last!, 7),
@@ -1529,7 +1527,7 @@ let risks = try WrapperModel.fitCompetingRisks(try risksData.without("time", "ca
 var riskRows = DataTable()
 try riskRows.append("x1", numbers: [0.9, 0.1])
 try riskRows.append("x2", numbers: [0.1, 0.9])
-let riskCurves = try risks.eventCurves(riskRows, coverage: 0.95, threads: run.threads)
+let riskCurves = try risks.eventCurves(riskRows, confLevel: 0.95, threads: run.threads)
 let riskTimes = try riskCurves.vector("times")
 let incidence = try riskCurves.matrix("incidence_mean") // times x (rows, then events)
 let riskAt = [4, 9, 14]
@@ -1574,7 +1572,7 @@ for (subject, time) in zip(recurrentEvents.numbers("subject"), recurrentEvents.n
 }
 let subjectX = try subjects.without("end_time").table()
 let recurrent = try WrapperModel.fitRecurrent(subjectX, eventTimes: eventHistory, endTime: endTime, options: wrapperFits, run: run)
-let expectedEvents = try recurrent.recurrent(subjectX, eventTimes: eventHistory, endTime: endTime, coverage: 0.95, threads: run.threads)
+let expectedEvents = try recurrent.recurrent(subjectX, eventTimes: eventHistory, endTime: endTime, confLevel: 0.95, threads: run.threads)
 let subjectXs = subjects.numbers("x")
 print("      x end_time observed estimate    sd lower upper")
 for i in 0..<3 {
@@ -1606,7 +1604,7 @@ let hurdle = try WrapperModel.fitHurdle(try hurdleData.without("y").table(), y: 
 var hurdleRows = DataTable()
 try hurdleRows.append("x1", numbers: [0.1, 0.9])
 try hurdleRows.append("x2", numbers: [0.5, 0.5])
-let hurdlePrediction = try hurdle.hurdle(hurdleRows, coverage: 0.95, threads: run.threads)
+let hurdlePrediction = try hurdle.hurdle(hurdleRows, confLevel: 0.95, threads: run.threads)
 print("  y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean")
 for i in 0..<2 {
     print(String(i + 1) + " " + (try ["mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"].map {

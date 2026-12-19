@@ -59,7 +59,7 @@ defaults of engine 2.3.0 (`sparse` on, `sample_k` -1):
     gives every number of `<kind>_predictions.txt` with `==` (no tolerance; `inf` parsed), the names in the file's order; predictions with 1 and 4
     threads are equal; roles, numbers of trees and draws, columns, features, `summary()`, `fit_results()`, `estimates`, pickle; `load` returns
     the class of each kind and a `BartMachine` for a regression; refusals (a file of another kind given to a class, the engine refusing a call on
-    the wrong kind, a missing value without `use_missing_data` in a fit and in a prediction, an unknown option, `factor_orders`, a coverage beyond
+    the wrong kind, a missing value without `use_missing_data` in a fit and in a prediction, an unknown option, `factor_orders`, a `conf_level` beyond
     1, a bad `overlap_rule`, event codes for the other one of survival and competing risks, `added_weights` without `cov_prior_vec`, a response of
     the wrong length, propensity scores to a model that estimated its own, a missing column); wrapper options that change the model and the
     default given equal to it left out; progress reported and a fit stopped by it; `model_v1.bart` and `model.bart` of both plain references read
@@ -101,6 +101,25 @@ defaults of engine 2.3.0 (`sparse` on, `sample_k` -1):
   with 15 significant digits, as R's `write.csv`, line 3373); the prices of the partial dependence on horsepower now equal R's text ($9,390 and
   $11,580). `docs/guide.ipynb` was made again and ran in place. `sphinx-build` built the documentation; with `-W` it stops only because the sandbox
   cannot reach the intersphinx inventories.
+
+## R's summary() through the engine's bart_summary (2026-12-19)
+
+- `BartMachine.summary(labels=None, prob_rule=0.5)`, `print(model)` (`__str__`; `repr` stays one line): `pytest python/tests` (with
+  `-W error::UserWarning`): **299 passed, 4 skipped**; `mypy --strict`: no issues. `test_reference.py::test_the_summary_is_rs`: the summary of the
+  reference fit (1 thread; classification with labels "1" and "0", and with `prob_rule=0.7`) and of `model.bart` loaded equal
+  `bindings/reference/*/summary_*.txt` (R's `print`), the build time masked.
+- The vignette prints R's summaries with `model.summary()` (no hand-built text any more): `python docs/check_vignette.py` compared the whole text of
+  the 4 blocks (599, 1562, 2544, 2609; the fits with 4 threads, chains following them, as R's) with R's, the build time masked, and **every number
+  and text equals R's** (73 numbers and 4 summaries in 56 blocks). `docs/guide.ipynb` shows `print(model)`.
+
+## Argument names of R's 2.1.0 scheme (2026-12-19)
+
+After the renames (`conf_level`, `num_draws_per_row`, `num_replicates` in `select_variables`, `tree_counts`, `prob_rule` in `predict_class`), the
+engine re-vendored (the C struct field is now `conf_level`) and the package installed into a fresh venv:
+
+- `pytest python/tests` (with `-W error::UserWarning`): **299 passed, 4 skipped** (the same 4 as above), the reference tests included.
+- `python docs/check_vignette.py` (`BARTMACHINE_THREADS=4`): **every number equals R's**; `docs/guide.ipynb` made again and run in place without
+  error. (The checker also ran Sphinx, whose intersphinx inventories could not be fetched in the sandbox.)
 
 ## Not run
 

@@ -1,9 +1,9 @@
 # bartmachine for Stata (beta)
 
-**This package has not yet been run in Stata.** The maintainer has no Stata licence: the Python module that does the work is tested without
-Stata, and the ado files, help files and the example do-file were written with care but never executed ([TESTED.md](TESTED.md) says exactly what
-was and was not run). It is released as a beta from GitHub only. Please report what fails, and what works, at
-https://github.com/kapelner/bartMachine/issues.
+**A beta.** It has been run in one Stata so far, StataNow 19.5 MP on Linux, where its test suite passes (the commands, the reference models
+exactly, the help files, the example and the vignette do-file: `stata/tests/run_in_stata.py`); not yet in Stata 16 to 18, on Windows or macOS
+([TESTED.md](TESTED.md) says exactly what was and was not run). It is released as a beta from GitHub only. Please report what fails, and what
+works, at https://github.com/kapelner/bartMachine/issues.
 
 Bayesian additive regression trees (BART) for regression and classification, with credible and prediction intervals, missing values, variable
 selection, cross-validation, partial dependence and the diagnostic graphs. The computations are those of the R package
@@ -21,42 +21,64 @@ bartmachine_select
 bartmachine_save using mymodel
 ```
 
-(Not run in Stata, as everything here.)
+(Runs in StataNow 19.5 MP on Linux; see [TESTED.md](TESTED.md).)
 
 ## Installing
 
-Stata 16 or later, with its Python integration, and the Python package `bartmachine`.
+1. **Stata 16 or later**, with its Python integration (`help python`).
 
-1. The Stata package, from the tag of a release:
+2. **Python 3.11 or later** that Stata can use. `python query` in Stata shows the Python it uses; `python search` lists the Pythons it can
+   find; `python set exec "/full/path/to/python", permanently` chooses one (restart Stata after it: a session keeps the Python it started). If
+   there is none, install Python from python.org or with the system's package manager.
+
+3. **The Python package `bartmachine`, into that Python**, in a terminal (not in Stata), with the path that `python query` showed:
+
+   ```
+   "/full/path/to/python" -m pip install "bartmachine==2.3.*"
+   ```
+
+   The package's major.minor must be this package's (2.3: the engine of bartMachine 2.3). On Linux and macOS the system Python is often
+   "externally managed" (Debian, Ubuntu, Fedora, Homebrew), and pip refuses to install into it. Then make a virtual environment and give its
+   Python to Stata:
+
+   ```
+   python3 -m venv ~/bartmachine-venv
+   ~/bartmachine-venv/bin/python -m pip install "bartmachine==2.3.*"
+   ```
 
    ```stata
-   net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-v0.1.0-beta/stata/") replace
-   net get bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-v0.1.0-beta/stata/")
+   python set exec "/home/you/bartmachine-venv/bin/python", permanently
    ```
 
-   `net get` copies the example do-file, `bartmachine_example.do`, into the working directory. It is optional.
+   On Windows (not tried): `py -m venv %USERPROFILE%\bartmachine-venv`, then `%USERPROFILE%\bartmachine-venv\Scripts\python.exe -m pip install
+   "bartmachine==2.3.*"`, and that `python.exe` in `python set exec`. (Until the package is on PyPI, install it from a checkout of the
+   repository, as [python/README.md](../python/README.md) explains.)
 
-2. The Python package, into the Python that Stata uses. In Stata, `python query` shows which Python that is; `python set exec <path>, permanently`
-   chooses another. Then, in a terminal, with that Python:
-
-   ```
-   pip install bartmachine
-   ```
-
-   (once the package is on PyPI; until then, from a checkout of the repository, as [python/README.md](../python/README.md) explains). Check from
-   Stata:
+4. **The Stata package**, from the tag of a release:
 
    ```stata
-   python: import bartmachine; print(bartmachine.__version__, bartmachine.engine_version())
+   net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-v2.3.0-beta/stata/") replace
+   net get bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-v2.3.0-beta/stata/")
    ```
 
-3. `help bartmachine`.
+   `net get` copies the example do-files into the working directory. It is optional.
+
+5. **Check it** in Stata:
+
+   ```stata
+   bartmachine, setup
+   ```
+
+   It checks, one line each, that Stata is 16 or later, which Python Stata uses, that it starts, that `bartmachine` imports in it with a version
+   that goes with this package, and that a tiny fit works; for a failure it prints the exact command that fixes it on this machine (it installs
+   nothing). It returns `r(ok)` (1 or 0), `r(python)` and `r(bartmachine_version)`. Then `help bartmachine`.
 
 ## The commands
 
 | Command | What it does |
 |---|---|
-| `bartmachine depvar predictors [if] [in] [, options]` | fits a model; `i.var` and string variables are factors; `classification` for a response with two values |
+| `bartmachine depvar predictors [if] [in] [, options]` | fits a model; `i.var` and string variables are factors; `classification` for a response with two values; its output ends with R's `summary()` of the model |
+| `bartmachine [, probrule(#)]` | the output of the last model again (replay), with R's `summary()`; `probrule()` for its confusion matrix |
 | `predict` | posterior means or probabilities, classes, credible and prediction intervals, posterior draws |
 | `bartmachine_importance`, `bartmachine_interactions` | inclusion proportions and interaction counts, of the model or over several models |
 | `bartmachine_pd` | partial dependence on a feature |
@@ -113,13 +135,23 @@ parsed in Python, so that the parsing is tested; this is why options cannot be a
 python -m pytest stata/tests
 ```
 
-with a Python that has `bartmachine`, `numpy` and `pytest`. The tests replace Stata's module `sfi` by a stand-in
+with a Python that has `bartmachine`, `numpy` and `pytest`. Most tests replace Stata's module `sfi` by a stand-in
 ([tests/fake_sfi/sfi.py](tests/fake_sfi/sfi.py)) and include the two reference models of `bindings/reference`, which must be reproduced exactly.
-They do not run Stata: see [TESTED.md](TESTED.md).
+Where Stata is installed, `tests/test_in_stata.py` also runs the test do-files in real Stata, through
+
+```
+python stata/tests/run_in_stata.py [--python PYTHON] [--stata STATA] [TEST ...]
+```
+
+which finds Stata (`STATA`, else `stata-mp`, `stata-se` or `stata` on the PATH, else `~/stata/`), installs the package with `net install` into a
+scratch folder (its own `PLUS` and `PERSONAL`), sets `python set exec` to a Python with `bartmachine` for that session only, and runs
+`tests/stata_*.do` in batch mode: the commands, the reference models (bytes, predictions and R's summary, exactly), the models built on the
+fits, every help file through `translate`, `bartmachine_example.do`, and `bartmachine_vignette.do` with its numbers compared with R's. See
+[TESTED.md](TESTED.md).
 
 ## Releasing
 
-A release is a tag `stata-v<version>` (this one: `stata-v0.1.0-beta`), which the address of `net install` above names. Before the tag: the version
+A release is a tag `stata-v<version>` (this one: `stata-v2.3.0-beta`), which the address of `net install` above names. Before the tag: the version
 in `bartmachine.pkg`, `stata.toc`, the first line of every ado and help file and `VERSION` in `bartmachine_stata.py` (a test compares them), the
 date in `bartmachine.pkg`, and `CHANGELOG.md`.
 

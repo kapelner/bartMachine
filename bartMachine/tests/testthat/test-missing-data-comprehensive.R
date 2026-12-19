@@ -84,3 +84,25 @@ test_that("bartMachine handles missing data in classification", {
   expect_length(preds, 3)
   expect_false(any(is.na(preds)))
 })
+
+test_that("a missing factor value is predicted the same whichever rows come with it", {
+  set.seed(BART_TESTS$seed)
+  n <- 150
+  X <- data.frame(x1 = runif(n), f = factor(sample(c("a", "b", "c"), n, TRUE)))
+  y <- 3 * X$x1 + c(a = 0, b = 2, c = -2)[as.character(X$f)] + rnorm(n, sd = 0.3)
+  X$f[sample(n, 20)] <- NA
+  model <- bartMachine(X, y, use_missing_data = TRUE, num_trees = 10, num_burn_in = 50, num_samples = 50, seed = 1, verbose = FALSE)
+  row_na <- data.frame(x1 = 0.5, f = factor(NA, levels = c("a", "b", "c")))
+  alone <- predict(model, row_na)
+  with_a <- predict(model, data.frame(x1 = c(0.5, 0.5), f = factor(c(NA, "a"), levels = c("a", "b", "c"))))[1]
+  with_ab <- predict(model, data.frame(x1 = c(0.5, 0.5, 0.5), f = factor(c(NA, "a", "b"), levels = c("a", "b", "c"))))[1]
+  expect_identical(with_a, alone)
+  expect_identical(with_ab, alone)
+  # coded as in training: missing in the dummy of every level
+  m <- bartMachine:::pre_process_new_data(row_na, model)
+  expect_true(all(is.na(m[1, c("f_a", "f_b", "f_c")])))
+  # a character column and a factor with fewer levels give the same rows as the training factor
+  expect_identical(predict(model, data.frame(x1 = 0.5, f = NA_character_)), alone)
+  expect_identical(predict(model, data.frame(x1 = c(0.5, 0.5), f = c("b", "a")))[2],
+    predict(model, data.frame(x1 = 0.5, f = factor("a")))[1])
+})

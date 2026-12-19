@@ -9,6 +9,8 @@ number of threads. Each of `regression/` and `classification/` (which has missin
 | `options.txt` | the settings that differ from the defaults, `name=value`, named as in `bindings/c/bart.h` |
 | `predictions.csv` | at the rows of `data.csv`: posterior mean, 95% credible interval and, for regression, the exact 95% prediction interval |
 | `array_predictions.csv` | R's `bartMachineArr(model, R = 3)`: the model and `bart_replicates()` of 2 more, their predictions at the rows of `data.csv` averaged by `bart_average_prediction()`; checked against R (`predict_bartMachineArr`), identical |
+| `summary_fit.txt`, `summary_loaded.txt` (classification also `summary_fit_prob_rule_0.7.txt`) | R's `print(model)` (`summary.bartMachine`) of the model R fits with `options.txt`, and of `model.bart` loaded, written by `make_summary_reference.R`; `bart_summary()` gives the same text (the classification levels named "1" and "0"), except the build time in "built in 0 secs", which tests leave out |
+| `convergence_fit.txt`, `convergence_fit_values.txt`, `convergence_loaded.txt`, `convergence_loaded_values.txt` (regression also `convergence_rows*.txt`, `convergence_uneven*.txt`) | R's `bart_machine_convergence_diagnostics()` and its `print()`, written by `make_convergence_reference.R`: of the model R fits with `options.txt` with R's defaults (50 evenly spaced rows), of `model.bart` loaded with `num_rows = 0`, and (regression) of the rows 5, 1, 60, 22, 37 with other thresholds and `max_rows_shown = 1`, and of the fit with 3 chains (the last one's draws cut short), `thin = 2` and `dispersed_starts = TRUE` at 7 rows. A values file has a line per result of `bart_convergence_diagnostics()`, its name and then its numbers (`nan`: NA); `bart_convergence_text()` gives the text, line for line. The numbers are R's bit for bit (classification's f(x) on the probit scale of the engine's `probit_scale()`, which R uses too) |
 | `posterior_row1.csv` | every posterior draw of f (a probability for classification) at the first row |
 | `sigsqs.csv` | the draws of sigma^2 (regression) |
 | `split_counts.csv` | the number of splits on each feature (columns, named) in each draw |
@@ -70,3 +72,30 @@ x 3, row fastest) at the first 10 rows, `credible_intervals` (10 x 2 x 3, covera
 compares every number. `make_multiclass_reference.py <library>` writes the files and `check_multiclass_in_r.R` checks them against R,
 labels included (the file stores them).
 
+
+## Printed summaries of the other kinds (`wrappers/summary_*.txt`, `multiclass/summary_*.txt`)
+
+R's `print()` of each model of `wrappers/` (`summary_<kind>_fit.txt`: of the model R fits with `data.csv` and `options.txt`, bit for bit
+`<kind>.bart`; `summary_<kind>_loaded.txt`: of `<kind>.bart` loaded) and of each multiclass model (`summary_<method>_fit.txt`,
+`summary_<method>_loaded.txt`), written by `make_kind_summary_reference.R`. `bart_wrapper_summary_text()` and `bart_multiclass_summary()`
+give the same text byte for byte, except the build time of a fitted multiclass model ("built in 0.06 secs"), which tests leave out
+(`cpp_tests/test_c_wrappers.c`). A loaded multiclass model, as in R, prints "NA" for n, the build time and the burn-in.
+
+## The linearity test, the early stop of permutation tests, the nodes and the model matrix (`nodes/`)
+
+What R gives through the functions of `bart.h` added in 2.3.0 (`bart_ols_residuals()`, `bart_permutation_stop_after()`,
+`bart_permutation_test_ex()`, `bart_model_matrix()`, `bart_leaves()`, `bart_same_leaf()`, `bart_projection_weights()`, `bart_node_table()`),
+written by `make_nodes_reference.R` in the format of `wrappers/` (one line per result, its name and its numbers, column-major; `nan` for
+R's `NA`). `nodes/regression.txt` and `nodes/classification.txt` are of the reference models of `regression/` and `classification/` fitted
+with `options.txt` and `keep_leaf_y_avg = 1` (which changes no draw, so the trees are those of `model.bart`): `ols_residuals` (the response
+on the model matrix, NaN for rows with missing values), `model_matrix` (`dummify_data()`, the default options), `projection_weights` at the
+first 9 rows, `same_leaf_counts` (the sum over the training rows of `node_prediction_training_data_indices()` at the first 9 rows: 9 x 100
+x 10) and `same_leaf_samples_1_2` (that array for samples 1 and 2; the first 9 rows have every level of `group`, since R codes a missing
+level of new data as missing in the indicators of only those levels that the new data have, where the C interface takes all levels of the
+training data), `nodes_1.<column>` and `nodes_40.<column>` (`extract_raw_node_data()`
+of samples 1 and 40, a row per node in the order and with the names of `bart_node_table()`) and, for regression, `permutation.<what>` of
+`cov_importance_test(covariates = "x2", num_permutations = 19, stop_alpha = 0.2)` (x2 matters, so no stop). `nodes/linearity.txt` is
+`linearity_test()` of `end_time` of `wrappers/data.csv` on `x1`, `x2`, `g` (seed 11, 10 trees, 50 burn-in, 100 samples, 2 chains, 19
+permutations, `stop_alpha = 0.2`): `end_time` does not depend on them, so the test stops after 5 permutations. A test of a binding fits
+these models, compares every number with `==` (`cpp_tests/test_c_nodes.c` does it in C), and gives the training table to the node
+functions, since a model does not keep it. The SHA-256 of the three files are in `SHA256SUMS`.

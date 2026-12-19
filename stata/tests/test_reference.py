@@ -43,6 +43,26 @@ def check_predictions(stata, ref, threads=THREADS):
     assert f"d{len(ref.posterior_row1) + 1}" not in stata.state.variables
 
 
+def test_the_summary_is_rs(stata, ref, tmp_path):
+    """The output after a fit and on replay: R's print(model) of the reference fit (1 thread) and of model.bart loaded, the build time masked"""
+    import re
+
+    mask = lambda text: re.sub(r"built in [0-9.]+ (secs|mins)", "built in TIME", text)  # noqa: E731
+    folder = ref.path.parent
+    load(stata, ref)
+    fit(stata, ref, threads=1)
+    shown = stata.ok("summary", model="bartmachine", probrule="0.5").shown
+    assert mask(shown.lstrip("\n")) == mask((folder / "summary_fit.txt").read_text()).rstrip("\n") + "\n"
+    if ref.classification:
+        shown = stata.ok("summary", model="bartmachine", probrule="0.7").shown
+        assert mask(shown.lstrip("\n")) == mask((folder / "summary_fit_prob_rule_0.7.txt").read_text()).rstrip("\n") + "\n"
+    assert stata.call("summary", model="bartmachine", probrule="2").rc == 198
+    shutil.copy(ref.path, tmp_path / "model.bart")
+    stata.ok("use", file=str(tmp_path / "model.bart"), options="name(loaded)" + (" classes(0 1)" if ref.classification else ""))
+    shown = stata.ok("summary", model="loaded", probrule="0.5").shown
+    assert mask(shown.lstrip("\n")) == mask((folder / "summary_loaded.txt").read_text()).rstrip("\n") + "\n"
+
+
 def test_an_array_reproduces_r(stata, ref):
     """array(3): the fit and 2 more models (R's bartMachineArr(fit, R = 3)); predict, average(): R's predict_bartMachineArr, bit for bit"""
     load(stata, ref)

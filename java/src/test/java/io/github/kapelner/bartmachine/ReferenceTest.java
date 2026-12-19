@@ -13,6 +13,7 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -20,6 +21,16 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /** The same numbers, to the last bit, as every other language has. */
 class ReferenceTest {
+    private static final Pattern BUILD_TIME = Pattern.compile("built in [0-9.]+ (secs|mins)");
+
+    private static String masked(String text) {
+        return BUILD_TIME.matcher(text).replaceAll("built in TIME");
+    }
+
+    private static void checkSummary(Reference r, String file, String actual) throws IOException {
+        assertEquals(masked(Files.readString(r.directory.resolve(file))), masked(actual), file);
+    }
+
     private static void check(Reference r, BartModel model, int numThreads) throws IOException {
         assertArrayEquals(r.column("predictions.csv", "mean"), model.predict(r.data, numThreads));
         Intervals credible = model.credibleIntervals(r.data, 0.95, numThreads);
@@ -64,6 +75,27 @@ class ReferenceTest {
             model.save(file, 1);
             assertArrayEquals(version1, Files.readAllBytes(file));
             assertThrows(IllegalArgumentException.class, () -> model.toBytes(3));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"regression", "classification"})
+    void theSummaryIsRs(String name) throws IOException {
+        Reference r = new Reference(name);
+        ClassLabels labels = new ClassLabels("0", "1");
+        try (BartModel model = r.fit(1)) {
+            assertEquals(r.data.rows(), model.numRows());
+            checkSummary(r, "summary_fit.txt", model.summary(labels, 0.5));
+            checkSummary(r, "summary_fit.txt", model.summary());
+            if (model.isClassification()) {
+                checkSummary(r, "summary_fit_prob_rule_0.7.txt", model.summary(labels, 0.7));
+            }
+            assertTrue(model.toString().startsWith("BartModel["));
+        }
+        try (BartModel model = BartModel.load(r.directory.resolve("model.bart"))) {
+            assertEquals(0, model.numRows());
+            checkSummary(r, "summary_loaded.txt", model.summary(labels, 0.5));
+            checkSummary(r, "summary_loaded.txt", model.summary());
         }
     }
 

@@ -102,6 +102,8 @@ end
 def rows(data, indices) = data.transform_values { |column| column.values_at(*indices) }
 def without(data, *names) = data.reject { |name, _| names.include?(name) }
 def mean(v) = v.sum / v.size
+# the engine's sums and means, R's bit for bit (internal to the gem, as Python's bartmachine._core.reduce)
+def engine_reduce(x, **how) = BartMachine.const_get(:Data).reduce(x, **how)
 
 automobile = complete(read("automobile.csv"))
 y = automobile["log_price"]
@@ -115,16 +117,14 @@ The default hyperparameters follow Chipman et al. (2010): m = 50 trees, alpha = 
 steps with probabilities 28% / 28% / 44%, 250 burn-in iterations and 1,000 posterior samples. `BartMachine.default_options` lists them all.
 
 ```ruby
-bart_machine = BartMachine.fit(x, y, seed: 1, num_chains: 4, num_threads: THREADS)
-p bart_machine
+bart_machine = BartMachine.fit(x, y, seed: 1, num_threads: 4)
 ```
 
-R's `print` of a model summarizes it. The Ruby model has the parts; the function below puts them together as R does: the estimate of sigma^2 by
-ordinary least squares that sets the prior of sigma^2 (computed here in plain Ruby, as the engine computes it: with a missing value replaced by the
-mean of its column, and the variance of the residuals with divisor n - 1), the average of the sigma^2 draws (by `BartMachine.reduce`, the engine's
-sums and means, which add in R's order, so that the bits match), their split R-hat over the chains, and
-the in-sample errors with the t-test of zero mean of the residuals. The gem has no Shapiro-Wilk test of its own; the engine computes it for the QQ plot
-of the residuals (`BartMachine::Plots.error_assumptions`), whose title gives its p value to 3 decimals, and we read it from there.
+R's `print` of a model summarizes it: the size of the data and of the model, the estimate of sigma^2 by least squares that sets its prior, the
+average of the sigma^2 draws and their split R-hat over the chains, and the in-sample errors with the Shapiro-Wilk test of normality and the t-test
+of zero mean of the residuals. `puts model` (or `model.summary`) gives that text, line for line, from the engine; the model was fitted with 4
+threads, as R's on 4 cores. The functions after it give the residuals of least squares, which the linearity test below needs, and the p value of the
+Shapiro-Wilk test that the figure of the errors shows.
 
 ```ruby
 # The model's features as numbers: numeric columns, a 0/1 column per level of a factor, and M_<column>, whether a value is missing
@@ -164,63 +164,19 @@ def ols_residuals(model, x, y)
   r
 end
 
-def variance(v) = v.sum { |e| (e - mean(v))**2 } / (v.size - 1)
-
-# The regularized incomplete beta function I_x(a, b), by its continued fraction (Numerical Recipes)
-def incomplete_beta(x, a, b)
-  return 0.0 if x <= 0
-  return 1.0 if x >= 1
-
-  front = Math.exp(Math.lgamma(a + b)[0] - Math.lgamma(a)[0] - Math.lgamma(b)[0] + a * Math.log(x) + b * Math.log(1 - x))
-  return 1 - incomplete_beta(1 - x, b, a) if x > (a + 1) / (a + b + 2)
-
-  c, d = 1.0, 1 - (a + b) * x / (a + 1)
-  d = 1 / d
-  f = d
-  (1..300).each do |m|
-    2.times do |odd|
-      num = odd.zero? ? m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m)) : -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1))
-      d = 1 / (1 + num * d)
-      c = 1 + num / c
-      f *= c * d
-    end
-    break if (c * d - 1).abs < 1e-15
-  end
-  front * f / a
-end
-
-# The p value of the t-test that the mean of v is 0 (R's t.test)
-def t_test(v)
-  t = mean(v) / Math.sqrt(variance(v) / v.size)
-  df = v.size - 1.0
-  incomplete_beta(df / (df + t * t), df / 2, 0.5)
-end
-
 def shapiro_from_figure(model, x, y)
   title = BartMachine::Plots.error_assumptions(model, x, y, num_threads: THREADS).description.first["panels"].first["title"]
   Float(title[/normality of residuals: ([\d.e-]+)/, 1])
 end
 
-def summary(model, x, y, line)
-  y_hat = model.predict(x, num_threads: THREADS)
-  e = y.zip(y_hat).map { |a, b| a - b }
-  errors = BartMachine.regression_errors(y, y_hat) # by the engine, as R's
-  r = model.convergence
-  numbers = { sig_sq_est: variance(ols_residuals(model, x, y)), sigsq: BartMachine.reduce(model.sigsqs, of_rows: false, mean: true)[0], rhat: r.rhat,
-              L1: errors["L1_err"], L2: errors["L2_err"], rmse: errors["rmse"], rsq: errors["PseudoRsq"],
-              shapiro3: shapiro_from_figure(model, x, y), ttest: t_test(e) }
-  check(line, **numbers)
-  puts "bartmachine for regression: n = #{y.size}, p = #{model.features.size}, #{model.num_trees} trees, #{model.num_chains} chains, " \
-       "#{model.num_burn_in} burn-in and #{model.num_samples} posterior samples"
-  puts format("sigsq est for y beforehand: %.3f", numbers[:sig_sq_est])
-  puts format("avg sigsq estimate after burn-in: %.5f", numbers[:sigsq])
-  puts format("split R-hat for sigsq: %.3f (%d chains)", r.rhat, model.num_chains)
-  puts format("in-sample statistics: L1 = %.2f, L2 = %.2f, rmse = %.2f, Pseudo-Rsq = %.4f", *numbers.values_at(:L1, :L2, :rmse, :rsq))
-  puts format("p-val for shapiro-wilk test of normality of residuals: %.3f (to 3 decimals, from the QQ plot)", numbers[:shapiro3])
-  puts format("p-val for zero-mean noise: %.5f", numbers[:ttest])
+# R's print(model), by the engine
+def summary(model, line, prob_rule: 0.5)
+  text = model.summary(prob_rule: prob_rule)
+  check(line, summary: text.chomp.split("\n", -1))
+  puts text
 end
 
-summary(bart_machine, x, y, 599)
+summary(bart_machine, 599)
 ```
 
 The model has 41 features, as in R: the numeric columns and one indicator per level of each factor. The split R-hat above 1.01 says that the chains
@@ -416,8 +372,8 @@ new response: the posterior predictive distribution is an equal mixture of norma
 quantiles as ends. For the 100th observation of the training data:
 
 ```ruby
-ci = bart_machine_cv.credible_intervals(rows(x, [99]), coverage: 0.95, num_threads: THREADS)
-pi = bart_machine_cv.prediction_intervals(rows(x, [99]), coverage: 0.95, num_threads: THREADS)
+ci = bart_machine_cv.credible_intervals(rows(x, [99]), conf_level: 0.95, num_threads: THREADS)
+pi = bart_machine_cv.prediction_intervals(rows(x, [99]), conf_level: 0.95, num_threads: THREADS)
 check(1136, ci: ci)
 check(1144, pi: pi)
 p ci.map { |row| row.map { |v| v.round(2) } }
@@ -541,7 +497,7 @@ end
 end
 horsepower = [0.05, 0.95].map { |p| quantile(x["horsepower"], p) }
 # the means over the draws, as R's (by the engine)
-prices = BartMachine.reduce(bart_machine_cv.partial_dependence(x, "horsepower", horsepower, num_threads: THREADS), of_rows: true, mean: true)
+prices = engine_reduce(bart_machine_cv.partial_dependence(x, "horsepower", horsepower, num_threads: THREADS), of_rows: true, mean: true)
                     .map { |v| Math.exp(v) }
 check(1505, prices: prices)
 p prices.map { |v| v.round(-1) }
@@ -564,9 +520,9 @@ Bleich 2015), and `missing_indicators: true` adds an indicator of missingness fo
 automobile_all = read("automobile.csv")
 y = automobile_all["log_price"]
 x = without(automobile_all, "log_price")
-bart_machine = BartMachine.fit(x, y, use_missing_data: true, missing_indicators: true, seed: 1, num_chains: 4, num_threads: THREADS)
+bart_machine = BartMachine.fit(x, y, use_missing_data: true, missing_indicators: true, seed: 1, num_threads: 4)
 puts "Missing data feature ON: n = #{y.size}, p = #{bart_machine.features.size}"
-summary(bart_machine, x, y, 1562)
+summary(bart_machine, 1562)
 ```
 
 (For the least-squares estimate of sigma^2 in the summary, a missing value is replaced by the mean of its column, as the engine does. R gives p =
@@ -836,7 +792,7 @@ def cv_model_classification(x, y, k_cvs: [2], num_trees_cvs: [50, 200], seed: 1,
   brier = points.each_index.map { |j| BartMachine.classification_errors(target, cv.predictions.map { |row| row[j] })["brier_score"] }
   best = brier.each_index.min_by { |j| [brier[j], j] }
   cv_stats = points.each_with_index.map { |point, j| point.merge(oos_error: brier[j]) }.sort_by.with_index { |s, j| [s[:oos_error], j] }
-  [BartMachine.fit(x, y, seed: seed, num_chains: 4, num_threads: THREADS, **points[best], **options), points[best], cv_stats]
+  [BartMachine.fit(x, y, seed: seed, num_threads: 4, **points[best], **options), points[best], cv_stats]
 end
 
 bart_machine_cv, best, cv_stats = cv_model_classification(x, y, positive_class: "No")
@@ -860,15 +816,8 @@ def show_table(table)
   ["actual No", "actual Yes", "use errors"].zip(table).each { |name, row| puts format("%-12s %13.3f %13.3f %13.3f", name, *row) }
 end
 
-def summary_classification(model, x, y, line, threshold: 0.5)
-  puts "bartmachine for classification: n = #{y.size}, p = #{model.features.size}, #{model.num_trees} trees, #{model.num_chains} chains"
-  puts format("split R-hat for num leaves: %.3f", model.convergence.rhat)
-  table = confusion_matrix(BartMachine.classification_errors(y.map { |v| v == "No" }, model.predict(x, num_threads: THREADS), prob_rule: threshold)["counts"])
-  check(line, rhat: model.convergence.rhat, table: table.map { |row| row.map { |v| v.round(3) } })
-  show_table(table)
-end
 
-summary_classification(bart_machine_cv, x, y, 2544)
+summary(bart_machine_cv, 2544) # R's print(bart_machine_cv): its confusion matrix in the training data
 ```
 
 For classification, R-hat is computed on the number of leaves. The out-of-fold Brier score of each point of the grid:
@@ -881,13 +830,13 @@ cv_stats.each { |s| puts format("k %3.1f  num_trees %3d  oos_error %.4f", s[:k],
 A response of the numbers 0 and 1 is a regression unless `classification: true` is given; Strings, Symbols and
 booleans with two values are classes.
 
-The threshold of the probability of the target above which it is predicted (R's `prob_rule_class`) is the argument `threshold:` of `predict_class`.
+The threshold of the probability of the target above which it is predicted (R's `prob_rule_class`) is the argument `prob_rule:` of `predict_class`.
 The model above makes many errors for the true "Yes". Raising the threshold for predicting "No" predicts "Yes" more often; R builds a new model
 with its default settings for it (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`), and so do we:
 
 ```ruby
-bart_machine_07 = BartMachine.fit(x, y, positive_class: "No", seed: 1, num_chains: 4, num_threads: THREADS)
-summary_classification(bart_machine_07, x, y, 2609, threshold: 0.7)
+bart_machine_07 = BartMachine.fit(x, y, positive_class: "No", seed: 1, num_threads: 4)
+summary(bart_machine_07, 2609, prob_rule: 0.7)
 ```
 
 This lowers the error for the "Yes" class, at the expense of the "No" class; the threshold can be cross-validated for the objective at hand.

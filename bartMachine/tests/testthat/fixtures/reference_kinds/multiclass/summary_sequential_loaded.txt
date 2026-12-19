@@ -1,0 +1,6 @@
+bartMachine v2.3.0 for multiclass classification (3 classes, method "sequential")
+
+class order: lo, mid, hi 
+training data size: n = NA 
+built in NA secs with 10 trees per forest, NA burn-in and 100 post. samples
+

@@ -24,15 +24,7 @@ int model_kind_of(const unsigned char* bytes, std::size_t size);
 // The name of a kind: "regression", "classification", "causal", "survival", "competing_risks", "recurrent", "hurdle"
 std::string kind_name(int kind);
 
-// A result: numbers, column-major, with their dimensions (one for a vector, two for a matrix: rows, then columns)
-struct NamedArray {
-  std::string name;
-  std::vector<double> values;
-  std::vector<int> dim;
-};
-using Results = std::vector<NamedArray>;
-// The array of that name; throws if there is none
-const NamedArray& find(const Results& results, const std::string& name);
+// The results are named arrays (NamedArray, Results and find() in bart.hpp)
 
 // What the models besides those of bart.hpp take. The options of FitOptions apply to every model of the wrapper (classification is set by
 // the wrapper and must be false; factor_orders must be 0); column_weights and interaction_constraints are on the columns of the table, and
@@ -42,7 +34,7 @@ const NamedArray& find(const Results& results, const std::string& name);
 // names may interact with every column.
 struct WrapperFitOptions : FitOptions {
   std::vector<double> added_weights;
-  double coverage = 0.95;  // of the intervals of the results at fitting time (conf_level)
+  double conf_level = 0.95;  // of the intervals of the results at fitting time (conf_level)
 };
 
 enum class Propensity { none = 0, estimated = 1, given = 2 };
@@ -111,27 +103,30 @@ class WrapperModel {
   // the person-time records, record_subject (0-based), record_time (1-based position in the grid), record_y, and for recurrent
   // record_num_previous, record_time_since.
   const Results& fit_results() const;
+  // R's print() of the model, line for line: print.bartMachineCausal, print.bartMachineSurvival (survival, competing risks, recurrent
+  // events) or print.bartMachineHurdle
+  std::string summary_text() const;
 
   // Causal: the individual effects at new rows. propensity_scores: with Propensity::given, the scores of the rows; else null.
   // cate_draws (n x G), cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1
-  Results causal_effects(const Table& covariates, const double* propensity_scores, double coverage, int num_threads) const;
+  Results causal_effects(const Table& covariates, const double* propensity_scores, double conf_level, int num_threads) const;
   // Survival and competing risks: the curves at new rows on the grid of K times. horizon: of the restricted mean survival time, NaN for
   // the last grid time. times (K); survival_mean, survival_lower, survival_upper (K x n); incidence_mean, incidence_lower,
   // incidence_upper (K x nC, cause after cause; C > 1 only); rmst, median (n x G); median_estimate, median_lower, median_upper (n);
   // average_survival (K x G); average_incidence, average_hazard (K x GC); as R's predict() summarizes them: rmst_mean, rmst_sd, rmst_lower,
   // rmst_upper (n); average_rmst_mean, _sd, _lower, _upper (1); rmst_horizon; average_survival_mean, _lower, _upper (K);
   // average_incidence_mean, _lower, _upper (K x C, competing risks only)
-  Results event_curves(const Table& covariates, double horizon, double coverage, int num_threads) const;
+  Results event_curves(const Table& covariates, double horizon, double conf_level, int num_threads) const;
   // The ratio of the average hazard of event (1-based) over rows_1 to that over rows_0 at each grid time and of their sums (row K + 1):
   // mean, median, lower, upper
-  Results hazard_ratio(const Table& rows_1, const Table& rows_0, int event, double coverage, int num_threads) const;
+  Results hazard_ratio(const Table& rows_1, const Table& rows_0, int event, double conf_level, int num_threads) const;
   // Recurrent events at new subjects with their histories: record_subject, record_time, record_y, record_num_previous,
   // record_time_since; intensity_mean, intensity_sd, intensity_lower, intensity_upper (per record); cumulative_mean, cumulative_lower,
   // cumulative_upper (per record); expected_mean, expected_sd, expected_lower, expected_upper (per subject)
-  Results recurrent(const Table& covariates, const EventHistories& histories, double coverage, int num_threads) const;
+  Results recurrent(const Table& covariates, const EventHistories& histories, double conf_level, int num_threads) const;
   // Hurdle: mean, sd, lower, upper of E(y | x); pi_lower, pi_upper (the predictive interval); prob_zero; positive_mean; with keep_draws
   // also mean_draws, predictive_draws (n x G). seed: of the predictive draws; null for the model's seed, or a fresh one if it has none.
-  Results hurdle(const Table& covariates, double coverage, const std::int32_t* seed, bool keep_draws, int num_threads) const;
+  Results hurdle(const Table& covariates, double conf_level, const std::int32_t* seed, bool keep_draws, int num_threads) const;
 
   struct Data;
 
@@ -182,7 +177,7 @@ class Multiclass {
   // The class probabilities at the rows of data: mean n x K and, if not null, draws n x num_samples x K (row fastest)
   void probabilities(const Table& data, int num_threads, double* mean, double* draws = nullptr) const;
   // n x 2 x K: the central intervals of every class probability
-  void credible_intervals(const Table& data, double coverage, int num_threads, double* intervals) const;
+  void credible_intervals(const Table& data, double conf_level, int num_threads, double* intervals) const;
   // What fitting gives (empty after loading): p_hat_train (n x K), the in-sample errors (counts K x K, [actual + K * predicted];
   // misclassified, brier, log_loss), num_leaves_<f> ((iterations + 1) x chains per forest) and, for the probit, sigma22
   const Results& fit_results() const;
@@ -190,6 +185,9 @@ class Multiclass {
   static Results errors(const std::int32_t* y, const double* prob, int n, int num_classes);
   // probit: the covariance of the utilities of every kept sample (D x D x num_samples, D = K - 1, in the order of class_order()); else empty
   std::vector<double> covariances() const;
+  // R's summary() (and print()) of the model, line for line (summary_multiclass), for the engine version given. A model of fit() keeps
+  // its training rows, burn-in, build time and in-sample confusion matrix; a loaded one, as in R, does not.
+  std::string summary(const std::string& version) const;
 
   struct Data;
 

@@ -9,7 +9,7 @@ import bartmachine
 
 model = bartmachine.fit(X, y, seed=1, num_chains=4)
 model.predict(X_new)
-model.prediction_intervals(X_new, coverage=0.9)
+model.prediction_intervals(X_new, conf_level=0.9)
 ```
 
 ```{toctree}

@@ -57,7 +57,7 @@ export function wrapperSuite(name, bart, { threaded }) {
     }
   }
   async function predictions(model, kind, numThreads = 1) {
-    const first = rows(0, 10), o = { coverage: 0.95, numThreads };
+    const first = rows(0, 10), o = { confLevel: 0.95, numThreads };
     switch (kind) {
       case "causal": return { effects: await model.predict(first, o) };
       case "survival":
@@ -98,7 +98,7 @@ export function wrapperSuite(name, bart, { threaded }) {
         assert.equal(model.numSamples, 100);
         assert.deepEqual(model.columns.map((c) => [c.name, c.levels]), [["x1", null], ["x2", null], ["g", ["a", "b", "c"]]]);
         assert.deepEqual([...model.features], ["x1", "x2", "g_a", "g_b", "g_c"]);
-        assert.equal(model.coverage, 0.95);
+        assert.equal(model.confLevel, 0.95);
         assert.equal(model.useMissingData, false);
         const results = model.fitResults();
         if (kind === "causal") {
@@ -134,7 +134,7 @@ export function wrapperSuite(name, bart, { threaded }) {
       await assert.rejects(hurdle.predict({ x1: [null], x2: [0.5], g: ["a"] }), /missing/);
       await assert.rejects(bart.fitHurdle(X, numbers("y_hurdle"), { numTree: 10 }), /no option/);
       await assert.rejects(bart.fitHurdle(X, numbers("y_hurdle"), { factorOrders: 2, ...COMMON, numThreads: 1 }), /factor_orders/);
-      await assert.rejects(bart.fitHurdle(X, numbers("y_hurdle"), { coverage: 1.5, ...COMMON, numThreads: 1 }), /coverage/);
+      await assert.rejects(bart.fitHurdle(X, numbers("y_hurdle"), { confLevel: 1.5, ...COMMON, numThreads: 1 }), /conf_level/);
       await assert.rejects(bart.fitHurdle(X, numbers("y_hurdle"), { numTimePoints: 4 }), /not an option of this model/);
       await assert.rejects(bart.fitCausal(X, numbers("treatment"), numbers("y"), { overlapRule: "max" }), /overlapRule/);
       await assert.rejects(bart.fitSurvival(X, numbers("time"), numbers("cause")), /fitCompetingRisks/);
@@ -151,7 +151,7 @@ export function wrapperSuite(name, bart, { threaded }) {
       assert.ok(same((await fit("hurdle", { logTransform: true })).toBytes(), base));
       assert.deepEqual([...(await fit("causal", { propensity: false })).roles], ["outcome"]);
       const given = await fit("causal", { propensity: new Array(N).fill(0.5), overlapRule: "chisq", excludeFlagged: true });
-      const effects = await given.predict(rows(0, 4), { propensity: [0.5, 0.5, 0.5, 0.5], coverage: 0.5 });
+      const effects = await given.predict(rows(0, 4), { propensity: [0.5, 0.5, 0.5, 0.5], confLevel: 0.5 });
       assert.equal(effects.cate_draws.rows, 4);
       const weighted = await fit("survival", { covPriorVec: [1, 1, 1], addedWeights: [2] });
       assert.ok(!same(weighted.toBytes(), readFileSync(join(FOLDER, "survival.bart"))));

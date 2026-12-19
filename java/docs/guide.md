@@ -20,7 +20,7 @@ Java 22 or later. With Maven:
 <dependency>
   <groupId>io.github.kapelner</groupId>
   <artifactId>bartmachine</artifactId>
-  <version>0.1.0</version>
+  <version>2.3.0</version>
 </dependency>
 ```
 
@@ -84,6 +84,10 @@ System.out.printf("RMSE on the held-out rows: %.3f%n", Bart.regressionErrors(yNe
 BartModel[regression, 50 trees, 1000 draws, 10 features]
 RMSE on the held-out rows: 1.401
 ```
+
+`summary()` gives the text of R's `summary(model)` and `print(model)`, line for line: the settings, how long the build took, the estimates of sigma^2,
+R-hat, and how well the model fits its training data (`toString()` is the one line above). Optional arguments name the classes of a classification
+model and set the probability of its confusion matrix.
 
 `predict` gives the posterior mean. Two kinds of intervals come with it. A credible interval is for the expected response at a row, and says
 how well the model knows it. A prediction interval is for a new response, with its noise, so it is wider.

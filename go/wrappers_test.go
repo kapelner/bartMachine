@@ -335,7 +335,7 @@ func TestWrapperRefusals(t *testing.T) {
 	_, err = FitHurdle(background, missing, yh, opts, nil)
 	isInvalid("a missing value", err)
 	w := DefaultWrapperOptions()
-	w.Coverage = 1.5
+	w.ConfLevel = 1.5
 	_, err = FitHurdle(background, x, yh, opts, w)
 	isInvalid("coverage 1.5", err)
 	bad := *opts

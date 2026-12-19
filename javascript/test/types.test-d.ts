@@ -7,10 +7,10 @@ async function uses(): Promise<void> {
   const classifier = await fit({ age: [1, 2, 3], group: ["a", "b", null] }, ["yes", "no", "yes"], { positiveClass: "yes", sSqY: "var" });
   await fit([{ age: 1, group: "a" }, { age: 2, group: null }], new Float64Array(2));
   const mean: Float64Array = await model.predict(new Matrix(new Float64Array(4), 2, 2), { numThreads: 2 });
-  const labels: (string | number | boolean)[] = await classifier.predictClass({ age: [1], group: ["a"] }, { threshold: 0.3 });
+  const labels: (string | number | boolean)[] = await classifier.predictClass({ age: [1], group: ["a"] }, { probRule: 0.3 });
   const draws: Matrix = await model.posterior([[1, 2]]);
-  const ends: number = (await model.credibleIntervals([[1, 2]], { coverage: 0.9 })).get(0, 1);
-  await model.predictionIntervals([[1, 2]], { drawsPerRow: 100 });
+  const ends: number = (await model.credibleIntervals([[1, 2]], { confLevel: 0.9 })).get(0, 1);
+  await model.predictionIntervals([[1, 2]], { numDrawsPerRow: 100 });
   await model.partialDependence([[1, 2]], "x1", [0, 1]);
   const counts: Int32Array = model.splitCounts().column(0);
   const { rhat, essBulk, essTail } = model.convergence();
@@ -41,7 +41,7 @@ async function uses(): Promise<void> {
 async function wrappers(): Promise<void> {
   const x = { age: [1, 2, 3], group: ["a", "b", null] };
   const causal = await bart.fitCausal(x, [0, 1, 1], [1, 2, 3], { propensity: [0.4, 0.5, 0.6], overlapRule: "chisq", numTrees: 10, seed: 1 });
-  const cate: Float64Array | Matrix = (await causal.predict(x, { propensity: [0.5, 0.5, 0.5], coverage: 0.9 })).cate_mean;
+  const cate: Float64Array | Matrix = (await causal.predict(x, { propensity: [0.5, 0.5, 0.5], confLevel: 0.9 })).cate_mean;
   const ate: number = causal.estimates().estimate[0];
   const survival = await bart.fitSurvival(x, [1, 2, 3], [1, 0, 1], { numTimePoints: 2, onProgress: (share) => share < 1 });
   await survival.hazardRatio(x, x, { event: 1 });

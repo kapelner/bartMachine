@@ -20,7 +20,8 @@ def model(data):
 
 
 def test_versions_and_defaults():
-    assert bartmachine.__version__ == "0.1.0"
+    # the package's major.minor is the engine's (2.3.x holds the engine of 2.3); the patch number is the package's own
+    assert bartmachine.__version__.split(".")[:2] == bartmachine.engine_version().split(".")[:2]
     assert bartmachine.engine_version().count(".") == 2
     defaults = bartmachine.default_options()
     assert set(defaults) == set(bartmachine.Options.__annotations__)
@@ -38,10 +39,10 @@ def test_results_have_the_documented_shapes(data, model):
     draws = model.posterior(X)
     assert draws.shape == (80, 40)
     np.testing.assert_allclose(draws.mean(axis=1), model.predict(X), rtol=1e-12)
-    credible, future = model.credible_intervals(X, coverage=0.5), model.prediction_intervals(X, coverage=0.5)
+    credible, future = model.credible_intervals(X, conf_level=0.5), model.prediction_intervals(X, conf_level=0.5)
     assert credible.shape == future.shape == (80, 2)
     assert np.diff(future).mean() > np.diff(credible).mean() and (np.diff(credible) >= 0).all()
-    simulated = model.prediction_intervals(X, coverage=0.5, draws_per_row=50)
+    simulated = model.prediction_intervals(X, conf_level=0.5, num_draws_per_row=50)
     assert simulated.shape == (80, 2) and not np.array_equal(simulated, future)
     assert model.sigsqs.shape == (40,)
     assert model.split_counts().shape == (40, 3)
@@ -261,8 +262,8 @@ def test_errors(data, model):
         model.predict({"x1": [1], "x2": ["a"], "x3": [1]})
     with pytest.raises(ValueError, match="data are empty"):
         model.predict(np.empty((0, 3)))
-    with pytest.raises(ValueError, match="coverage"):
-        model.credible_intervals(X, coverage=95)
+    with pytest.raises(ValueError, match="conf_level"):
+        model.credible_intervals(X, conf_level=95)
     with pytest.raises(ValueError, match="not a file"):
         bartmachine.from_bytes(b"something else")
     with pytest.raises(ValueError, match="damaged"):

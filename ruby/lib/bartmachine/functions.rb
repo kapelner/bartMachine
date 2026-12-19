@@ -35,7 +35,7 @@ module BartMachine
   # `features`; `proportions`: a row per model with the share of each feature among its splits
   VarImportance = Struct.new(:features, :proportions) do
     # @return [Hash{String => Float}] the average share of each feature
-    def mean = features.zip(BartMachine.reduce(proportions, of_rows: false, mean: true)).to_h
+    def mean = features.zip(Data.reduce(proportions, of_rows: false, mean: true)).to_h
 
     # @return [Hash{String => Float}] the standard deviation of the shares between the models
     def sd
@@ -59,12 +59,12 @@ module BartMachine
     end
   end
 
-  # `num_trees`; `rmses`: a row per replicate with the error for each number of trees; `in_sample`
-  RmseByNumTrees = Struct.new(:num_trees, :rmses, :in_sample) do
+  # `tree_counts`: the numbers of trees; `rmses`: a row per replicate with the error for each number of trees; `in_sample`
+  RmseByNumTrees = Struct.new(:tree_counts, :rmses, :in_sample) do
     # The average RMSE with its spread for every number of trees (R: rmse_by_num_trees).
     # @return [Figure]
     def figure
-      Figure.new([Core.figure_rmse_by_num_trees(num_trees.pack("l*"), rmses.transpose.flatten.pack("d*"), rmses.size, in_sample)])
+      Figure.new([Core.figure_rmse_by_num_trees(tree_counts.pack("l*"), rmses.transpose.flatten.pack("d*"), rmses.size, in_sample)])
     end
   end
 
@@ -109,18 +109,6 @@ module BartMachine
       counts, values = Core.classification_errors(actual.pack("d*"), numbers(prob, "prob").pack("d*"), Float(prob_rule))
       misclassified, brier, log_loss = values.unpack("d*")
       { "counts" => counts.unpack("l*").each_slice(2).to_a, "misclassification_error" => misclassified, "brier_score" => brier, "log_loss" => log_loss }
-    end
-
-    # Sums or means of the rows (of_rows) or the columns of a matrix (an Array of rows; a vector, an Array of numbers, is one column), by the engine in
-    # plain double arithmetic and index order: R's averages bit for bit. skip_nan: leave NaN and nil out of the sums and counts (none left: a mean is NaN, a sum 0).
-    # @private
-    # @return [Array<Float>]
-    def reduce(x, of_rows:, mean:, skip_nan: false)
-      rows = x.to_a.map { |row| row.is_a?(Array) ? row : [row] }
-      raise ArgumentError, "the rows of the matrix have different lengths" if rows.map(&:size).uniq.size > 1
-
-      values = rows.transpose.flatten.map { |v| v.nil? ? Float::NAN : Float(v) }
-      Core.reduce(values.pack("d*"), rows.size, rows.empty? ? 0 : rows.first.size, of_rows, mean, skip_nan).unpack("d*")
     end
 
     # @return [Hash{Symbol => Object}] the options of a model with their defaults, as the engine has them. nil: not set. The guide explains them.
@@ -274,15 +262,15 @@ module BartMachine
       Interactions.new(features, Data.matrix(mean, features.size), Data.matrix(sd, features.size), num_replicates)
     end
 
-    # The error of regressions with several numbers of trees, on rows that are held out at random or, with in_sample, on the training data.
+    # The error of regressions with several numbers of trees (tree_counts), on rows that are held out at random or, with in_sample, on the training data.
     #
     # @return [RmseByNumTrees]
-    def rmse_by_num_trees(x, y, num_trees = [5, 10, 20, 30, 40, 50, 100, 150, 200], num_replicates: 4, in_sample: false, holdout_share: 0.3, num_threads: nil,
+    def rmse_by_num_trees(x, y, tree_counts = [5, 10, 20, 30, 40, 50, 100, 150, 200], num_replicates: 4, in_sample: false, holdout_share: 0.3, num_threads: nil,
                           progress: nil, **options)
       arguments, = problem(x, y, false, nil, options)
-      rmses = Core.rmse_by_num_trees(arguments[0], arguments[1], arguments[3], num_trees.pack("l*"), num_replicates, in_sample, holdout_share,
+      rmses = Core.rmse_by_num_trees(arguments[0], arguments[1], arguments[3], tree_counts.pack("l*"), num_replicates, in_sample, holdout_share,
                                      threads(num_threads), progress)
-      RmseByNumTrees.new(num_trees, Data.matrix(rmses, num_replicates), in_sample)
+      RmseByNumTrees.new(tree_counts, Data.matrix(rmses, num_replicates), in_sample)
     end
 
     # @private

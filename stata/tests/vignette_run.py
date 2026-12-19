@@ -203,7 +203,7 @@ class Interpreter:
     def post_model(self, macros, esample, cmd_line):
         self.e = {"N": float(macros["n"]) if macros["n"] not in ("", ".") else None, "cmd": "bartmachine", "has_esample": "1" if esample is not None else "0"}
         for name in ("classification", "class0", "class1", "num_trees", "num_samples", "num_chains", "num_burn_in", "thin", "num_features", "rhat",
-                     "sigsq_mean", "ess_bulk", "ess_tail", "usemissing"):
+                     "sigsq_mean", "ess_bulk", "ess_tail", "usemissing", "num_classes"):
             v = macros[name]
             self.e[name] = None if v in ("", ".") else float(v)
         self.e.update(engine_version=macros["engine"], features=macros["features"], factorvars=macros["factorvars_out"],
@@ -213,7 +213,7 @@ class Interpreter:
         self.esample = esample
         self.display_model()
 
-    def display_model(self):
+    def display_model(self, probrule="0.5"):
         e = self.e
         self.say("")
         if e["classification"] == 1:
@@ -230,6 +230,11 @@ class Interpreter:
         if e["rhat"] is not None and 1.05 < e["rhat"]:
             self.say("note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().")
         self.say(f"Model {e['model_name']} is in memory (engine {e['engine_version']}); see help bartmachine for what can be done with it.")
+        # as Display in bartmachine.ado: R's summary() of a regression or a classification of two classes
+        if not (e.get("num_classes") is not None and 3 <= e["num_classes"]):
+            before = len(self.out)
+            self.call("summary", model=e["model_name"], probrule=probrule)
+            self.last_summary = "\n".join(self.out[before:]).split("\n")
 
     def varlist(self, words):
         """unab: names, and ranges a-b in the order of the dataset"""
@@ -295,6 +300,8 @@ class Interpreter:
         rest = line[len(command):].strip()
         words = [command] + rest.split()
         s = state()
+        if command == "set" and rest.split()[:1] == ["type"]:  # set type double: the stand-in keeps every number as a double anyway
+            return
         if command in ("version",):
             return
         if command == "clear":
@@ -444,6 +451,10 @@ class Interpreter:
             self.predict(rest)
             return
         if command == "bartmachine":
+            if not rest.strip() or rest.strip().startswith(","):  # replay
+                m = re.search(r"prob(?:rule)?\(([^)]*)\)", rest)
+                self.display_model(m.group(1) if m else "0.5")
+                return
             self.bartmachine(rest, line)
             return
         handler = getattr(self, "cmd_" + command, None)
@@ -461,7 +472,8 @@ class Interpreter:
         for j, name in enumerate(rows[0]):
             values = [row[j] for row in rows[1:]]
             try:
-                s.variables[name.lower().replace(".", "_")] = [MISSING if v in ("", "NA") else float(v) for v in values]
+                # as Stata's import delimited: the name without the characters a name cannot have (ph.ecog: phecog)
+                s.variables[re.sub(r"[^a-z0-9_]", "", name.lower())] = [MISSING if v in ("", "NA") else float(v) for v in values]
             except ValueError:
                 s.variables[name.lower()] = values
         self.esample = None
@@ -590,7 +602,7 @@ class Interpreter:
 
     def cmd_bartmachine_rmse(self, words):
         def returned(macros):
-            self.r = {"insample": float(macros["insample"]), "sizes": macros["sizes"], "rmse": self.matrix_of(macros, "m_rmse")}
+            self.r = {"insample": float(macros["insample"]), "treecounts": macros["treecounts"], "rmse": self.matrix_of(macros, "m_rmse")}
             self.list_matrix(self.r["rmse"], "%9.4f", "RMSE of each replicate (rows) by number of trees (columns)")
         self.model_command("rmse", words, lambda head: {}, returned)
 
@@ -802,7 +814,7 @@ def run_block(interp, lines):
 # ---------------------------------------------------------------------------------------------------------------------------------------------
 # What is recorded for the comparison with R, by block: the numbers as the do-file shows them (in e(), r(), the data or its output)
 
-def record_all(interp, block, numbers):
+def record_all(interp, block, numbers, data=None):
     def check(line, **values):
         for name, v in values.items():
             if isinstance(v, list) and v and isinstance(v[0], str):
@@ -810,17 +822,16 @@ def record_all(interp, block, numbers):
             else:
                 numbers.setdefault(str(line), {})[name] = np.asarray(v, dtype=float).ravel().tolist()
 
-    data = {name: column(name) for name in visible()} if state().obs else {}
+    if data is None:
+        data = {name: column(name) for name in visible()} if state().obs else {}
     out = "\n".join(interp.block_out)
 
-    if block in ("599", "1562"):
-        errors = interp.errors
-        values = dict(sigsq=interp.sigsq_mean, rhat=interp.e["rhat"], L1=errors["L1_err"], L2=errors["L2_err"], rmse=errors["rmse"], rsq=errors["PseudoRsq"],
-                      shapiro=re.findall(r"Prob = ([\d.]+)", out)[0], ttest=re.findall(r"Pr\(\|T\| > \|t\|\) = ([\d.e-]+)", out)[0])
-        values["shapiro"], values["ttest"] = float(values["shapiro"]), float(values["ttest"])
-        if block == "599":
-            values["sig_sq_est"] = interp.sig_sq_est
-        check(block, **values)
+    if block in ("599", "1562", "2544", "2609"):
+        # R's print(model): the summary that the output of the fit, or of its replay, ends with
+        lines = list(interp.last_summary)
+        while lines and not lines[0].strip():
+            lines.pop(0)
+        check(block, summary=lines)
     elif block == "651" or block == "761":
         values = {name: interp.errors[name] for name in ("L1_err", "L2_err", "rmse", "PseudoRsq")}
         if block == "651":
@@ -882,7 +893,7 @@ def record_all(interp, block, numbers):
         check(block, size=interp.filelen / 1e6, same=float(interp.r["N"] == 0))
     elif block == "2480":
         check(block, same=float(interp.r["N"] == 0))
-    elif block in ("2544", "2609", "2639"):
+    elif block == "2639":
         # R's table from the counts of the engine (r(counts) of bartmachine_errors), its errors computed as R does
         counts = np.array(interp.errors["counts"]["values"], dtype=float)
         table = np.zeros((3, 3))
@@ -891,10 +902,7 @@ def record_all(interp, block, numbers):
         table[2, :2] = [counts[1, 0] / counts[:, 0].sum(), counts[0, 1] / counts[:, 1].sum()]
         table[2, 2] = (counts[0, 1] + counts[1, 0]) / counts.sum()
         table = table.round(3)
-        if block == "2639":
-            check(block, table=table)
-        else:
-            check(block, rhat=interp.e["rhat"], table=table)
+        check(block, table=table)
     elif block == "2649":
         check(block, brier_score=interp.brier, log_loss=interp.logloss)
     elif block == "2670":
@@ -1023,7 +1031,10 @@ def write_help(outputs):
         return "\n".join(shown)
 
     help_text = re.sub(r"\{\* block (\S+)\}", block, HELP_SOURCE.read_text())
-    HELP.write_text(help_text)
+    # R's summary says how long the fit took: a help file that differs only there is kept as it was
+    masked = lambda text: re.sub(r"built in [0-9.]+ (secs|mins)", "built in TIME", text)  # noqa: E731
+    if not HELP.exists() or masked(HELP.read_text()) != masked(help_text):
+        HELP.write_text(help_text)
 
 
 def write_theory():
@@ -1037,17 +1048,7 @@ def write_theory():
 # The comparison with R's numbers: the SPEC of python/docs/check_vignette.py (copied: each package is self-contained)
 
 SPEC = {
-    "599": {
-        "sig_sq_est": ("re", r"sigsq est for y beforehand: ([-\d.e]+)"),
-        "sigsq": ("re", r"avg sigsq estimate after burn-in: ([-\d.e]+)"),
-        "rhat": ("re", r"split R-hat for sigsq: ([\d.]+)"),
-        "L1": ("re", r"L1 = ([\d.]+)"),
-        "L2": ("re", r"L2 = ([\d.]+)"),
-        "rmse": ("re", r"rmse = ([\d.]+)"),
-        "rsq": ("re", r"Pseudo-Rsq = ([\d.]+)"),
-        "shapiro": ("re", r"normality of residuals: ([-\d.e]+)"),
-        "ttest": ("re", r"zero-mean noise: ([-\d.e]+)"),
-    },
+    "599": {"summary": ("summary", None)},
     "651": {
         "y_hat": ("re_block", r"\$y_hat\n(.*?)\n\n"),
         "L1_err": ("re", r"\$L1_err\n\[1\] ([\d.]+)"),
@@ -1077,17 +1078,7 @@ SPEC = {
     "1312": {"props": ("all", [0, None]), "names": ("names_row", None)},
     "1415": {"pvals": ("re", r"p_val =\s+([\d.e-]+)")},
     "1505": {"prices": ("text_tens", ["9390", "11580"])},
-    "1562": {
-        "sig_sq_est": ("re", r"sigsq est for y beforehand: ([-\d.e]+)"),
-        "sigsq": ("re", r"avg sigsq estimate after burn-in: ([-\d.e]+)"),
-        "rhat": ("re", r"split R-hat for sigsq: ([\d.]+)"),
-        "L1": ("re", r"L1 = ([\d.]+)"),
-        "L2": ("re", r"L2 = ([\d.]+)"),
-        "rmse": ("re", r"rmse = ([\d.]+)"),
-        "rsq": ("re", r"Pseudo-Rsq = ([\d.]+)"),
-        "shapiro": ("re", r"normality of residuals: ([-\d.e]+)"),
-        "ttest": ("re", r"zero-mean noise: ([-\d.e]+)"),
-    },
+    "1562": {"summary": ("summary", None)},
     "1592": {"names": ("text_words", ["engine_location_rear", "engine_type_rotor", "fuel_system_4bbl", "fuel_system_spfi", "M_normalized_losses",
                                       "M_bore", "M_stroke", "M_horsepower", "M_peak_rpm"])},
     "1627": {"ci": ("all", [0, None])},
@@ -1108,9 +1099,9 @@ SPEC = {
     # repository does not hold: not compared
     "2480": {"same": ("logical", None)},
     "2533": {"k": ("re", r"CV win: k: ([\d.]+)"), "num_trees": ("re", r"CV win: .* m: (\d+)")},
-    "2544": {"rhat": ("re", r"split R-hat for num leaves: ([\d.]+)"), "table": ("table", None)},
+    "2544": {"summary": ("summary", None)},
     "2571": {"table": ("table", None)},
-    "2609": {"rhat": ("re", r"split R-hat for num leaves: ([\d.]+)"), "table": ("table", None)},
+    "2609": {"summary": ("summary", None)},
     "2639": {"table": ("table", None)},
     "2649": {"brier_score": ("re", r"\$brier_score\n\[1\] ([\d.]+)"), "log_loss": ("re", r"\$log_loss\n\[1\] ([\d.]+)")},
     "2670": {"prob": ("all", [0, None])},
@@ -1170,6 +1161,13 @@ def r_values(spec, text):
     if how == "names_row":
         lines = [line for line in text.strip().split("\n") if re.search("[A-Za-z]", line)]
         return lines[-1].split() if lines else []
+    if how == "summary":  # the text of R's print(model), from its first line, without the blank lines at its end
+        lines = text.split("\n")
+        first = next((i for i, l in enumerate(lines) if l.startswith("bartMachine v")), len(lines))
+        lines = lines[first:]
+        while lines and not lines[-1].strip():
+            lines.pop()
+        return lines
     if how == "logical":
         return ["1" if "TRUE" in text else "0"]
     if how == "labels":
@@ -1211,6 +1209,20 @@ def compare(numbers):
                 continue
             else:
                 printed, source = r_values(spec, blocks[line]), "r_outputs"
+            if how == "summary":  # the whole text, line by line, with the time of the build masked
+                masked = lambda lines: [re.sub(r"built in [0-9.]+ (secs|mins)", "built in TIME", l) for l in lines]  # noqa: E731
+                ours = list(ours)
+                while ours and not ours[-1].strip():
+                    ours.pop()
+                ok = masked(ours) == masked(printed)
+                if not ok:
+                    for a, b in zip(masked(ours) + [""] * len(printed), masked(printed) + [""] * len(ours)):
+                        if a != b:
+                            print(f"         ours: {a!r}\n         R:    {b!r}")
+                            break
+                print(f"{'same' if ok else 'DIFFERS':8s} line {line} {name} ({source}): {len(printed)} lines of R's print(model)")
+                failures += not ok
+                continue
             if how in ("words", "names_row", "labels", "text_words"):
                 ok = [str(v) for v in ours] == printed
             elif how == "text_tens":  # R's text rounds these to tens of dollars
@@ -1225,10 +1237,31 @@ def compare(numbers):
 
 
 # Numbers of R's that the Stata vignette leaves out, with the reason; they are listed, and not counted as differences
-LEFT_OUT = {
-    ("1562", "sig_sq_est"): "R's least-squares estimate of sigma^2 with missing values replaces each by the mean of its column in the "
-                            "design of indicators; regress leaves such observations out",
-}
+LEFT_OUT = {}  # none since the output of bartmachine shows R's summary from the engine
+
+
+class Recorded:
+    """What vignette_hook.py kept of a block in real Stata, with the attributes of the Interpreter that record_all reads"""
+
+    def __init__(self, block):
+        self.e = block["e"]
+        self.r = block["r"]
+        self.locals = block["locals"]
+        self.matrices = block["matrices"]
+        self.block_out = []
+        for name, value in block["state"].items():
+            setattr(self, name, value)
+
+
+def numbers_of_dump(path):
+    """The vignette's numbers from the dump of a run in real Stata (stata/tests/run_in_stata.py vignette), recorded as for this script's own run"""
+    dump = json.loads(Path(path).read_text())
+    numbers = {}
+    for name, block in dump["blocks"].items():
+        data = {var: np.array(values, dtype=object) if any(isinstance(v, str) for v in values) else
+                np.array([np.nan if v is None else v for v in values], dtype=np.float64) for var, values in block["data"].items()}
+        record_all(Recorded(block), name, numbers, data)
+    return numbers
 
 
 def compare_stata(numbers):
@@ -1239,6 +1272,10 @@ def compare_stata(numbers):
 
 
 def main():
+    if "--compare-dump" in sys.argv:  # the numbers of a run in real Stata, against R's
+        failures = compare_stata(numbers_of_dump(sys.argv[sys.argv.index("--compare-dump") + 1]))
+        print("every number that the vignette shows equals R's" if failures == 0 else f"{failures} number(s) differ or are missing")
+        sys.exit(1 if failures else 0)
     write_theory()
     if "--no-run" not in sys.argv:
         outputs = run_do_file()

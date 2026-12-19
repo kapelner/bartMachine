@@ -53,7 +53,7 @@ final class Native {
 
     /** bart_wrapper_options */
     static final MemoryLayout WRAPPER_OPTIONS = MemoryLayout.structLayout(
-            JAVA_LONG.withName("size"), JAVA_DOUBLE.withName("coverage"), ADDRESS.withName("added_weights"),
+            JAVA_LONG.withName("size"), JAVA_DOUBLE.withName("conf_level"), ADDRESS.withName("added_weights"),
             JAVA_INT.withName("num_added_weights"), JAVA_INT.withName("binary"), JAVA_INT.withName("propensity"), MemoryLayout.paddingLayout(4),
             ADDRESS.withName("propensity_scores"), JAVA_INT.withName("overlap_chisq"), MemoryLayout.paddingLayout(4),
             JAVA_DOUBLE.withName("overlap_cut"), JAVA_INT.withName("exclude_flagged"), MemoryLayout.paddingLayout(4),
@@ -107,6 +107,8 @@ final class Native {
     static final MethodHandle SPLIT_COUNTS = returnsInt("bart_split_counts", ADDRESS, ADDRESS);
     static final MethodHandle INTERACTION_COUNTS = returnsInt("bart_interaction_counts", ADDRESS, ADDRESS);
     static final MethodHandle CONVERGENCE = returnsInt("bart_convergence", ADDRESS, ADDRESS);
+    static final MethodHandle SUMMARY = returnsInt("bart_summary", ADDRESS, ADDRESS, ADDRESS, JAVA_DOUBLE, ADDRESS, ADDRESS);
+    static final MethodHandle NUM_ROWS = returnsInt("bart_num_rows", ADDRESS);
     static final MethodHandle CROSS_VALIDATE =
             returnsInt("bart_cross_validate", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle PERMUTATION_TEST = returnsInt("bart_permutation_test", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT,

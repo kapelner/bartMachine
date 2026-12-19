@@ -79,13 +79,13 @@ final class ReferenceTests: XCTestCase {
     /// The same numbers, to the last bit, as every other language has: XCTAssertEqual on arrays of Double is ==.
     private func check(_ r: Reference, _ model: BartModel, threads: Int) throws {
         XCTAssertEqual(try r.column("predictions.csv", "mean"), try model.predict(r.data, threads: threads))
-        let credible = try model.credibleIntervals(r.data, coverage: 0.95, threads: threads)
+        let credible = try model.credibleIntervals(r.data, confLevel: 0.95, threads: threads)
         XCTAssertEqual(try r.column("predictions.csv", "credible_lower"), credible.lower)
         XCTAssertEqual(try r.column("predictions.csv", "credible_upper"), credible.upper)
         XCTAssertEqual(try r.column("posterior_row1.csv", "draw"), try model.posterior(r.data, threads: threads).row(0))
         XCTAssertEqual(r.response.classLabels != nil, model.isClassification)
         if !model.isClassification {
-            let future = try model.predictionIntervals(r.data, coverage: 0.95, threads: threads)
+            let future = try model.predictionIntervals(r.data, confLevel: 0.95, threads: threads)
             XCTAssertEqual(try r.column("predictions.csv", "prediction_lower"), future.lower)
             XCTAssertEqual(try r.column("predictions.csv", "prediction_upper"), future.upper)
             XCTAssertEqual(try r.column("sigsqs.csv", "sigsq"), try model.sigsqs())
@@ -112,6 +112,34 @@ final class ReferenceTests: XCTestCase {
                 try model.write(to: file)
                 XCTAssertEqual(expected, try Data(contentsOf: file))
             }
+        }
+    }
+
+    private func masked(_ text: String) -> String {
+        text.replacingOccurrences(of: "built in [0-9.]+ (secs|mins)", with: "built in TIME", options: .regularExpression)
+    }
+
+    private func checkSummary(_ r: Reference, _ file: String, _ actual: String) throws {
+        let expected = try String(contentsOf: r.directory.appendingPathComponent(file), encoding: .utf8)
+        XCTAssertEqual(masked(expected), masked(actual), file)
+    }
+
+    func testTheSummaryIsRs() throws {
+        let labels = ClassLabels(negative: "0", positive: "1")
+        for name in ["regression", "classification"] {
+            let r = try Reference(name)
+            let model = try r.fit(threads: 1)
+            XCTAssertEqual(model.numRows, r.data.rowCount)
+            try checkSummary(r, "summary_fit.txt", model.summary(classLabels: labels))
+            try checkSummary(r, "summary_fit.txt", model.summary())
+            if model.isClassification {
+                try checkSummary(r, "summary_fit_prob_rule_0.7.txt", model.summary(classLabels: labels, probRule: 0.7))
+            }
+            XCTAssertTrue(model.description.hasPrefix("BartModel("))
+            let loaded = try BartModel(contentsOf: r.directory.appendingPathComponent("model.bart"))
+            XCTAssertEqual(loaded.numRows, 0)
+            try checkSummary(r, "summary_loaded.txt", loaded.summary(classLabels: labels))
+            try checkSummary(r, "summary_loaded.txt", loaded.summary())
         }
     }
 
@@ -263,7 +291,7 @@ final class BartModelTests: XCTestCase {
         XCTAssertEqual(draws[3, 7], draws.column(7)[3])
         let narrow = try model.credibleIntervals(regression.data)
         let wide = try model.predictionIntervals(regression.data)
-        let simulated = try model.predictionIntervals(regression.data, drawsPerRow: 2000, threads: 1)
+        let simulated = try model.predictionIntervals(regression.data, numDrawsPerRow: 2000, threads: 1)
         for i in 0..<60 {
             XCTAssertEqual(mean[i], draws.rowMeans[i], accuracy: 1e-12)
             XCTAssertTrue(narrow.lower[i] < mean[i] && mean[i] < narrow.upper[i])
@@ -273,7 +301,7 @@ final class BartModelTests: XCTestCase {
             XCTAssertEqual(wide.lower[i], simulated.lower[i], accuracy: 0.5)
             XCTAssertEqual(wide.upper[i], simulated.upper[i], accuracy: 0.5)
         }
-        assertInvalid("coverage") { _ = try model.credibleIntervals(regression.data, coverage: 2) }
+        assertInvalid("conf_level") { _ = try model.credibleIntervals(regression.data, confLevel: 2) }
         assertInvalid("classification") { _ = try classifier.predictionIntervals(classification.data) }
     }
 
@@ -423,7 +451,7 @@ final class BartModelTests: XCTestCase {
         // concentration, so the test of the C interface turns it off too
         var plain = Self.small
         plain.sparse = false
-        let s = try Bart.selectVariables(data, .numeric(y), options: plain, numForAverage: 2, numPermutations: 19, numTrees: 10, run: Self.one)
+        let s = try Bart.selectVariables(data, .numeric(y), options: plain, numReplicates: 2, numPermutations: 19, numTrees: 10, run: Self.one)
         XCTAssertEqual(s.featureNames, ["noise", "signal"])
         XCTAssertEqual(s.inclusion.reduce(0, +), 1, accuracy: 1e-12)
         XCTAssertGreaterThan(s.inclusion[1], s.inclusion[0])
@@ -434,10 +462,10 @@ final class BartModelTests: XCTestCase {
             XCTAssertEqual(s.globalSe.contains(feature), s.inclusion[j] > s.globalSeCutoffs[j])
             XCTAssertEqual(s.globalMax.contains(feature), s.inclusion[j] > s.globalMaxCutoff)
         }
-        let again = try Bart.selectVariables(data, .numeric(y), options: plain, numForAverage: 2, numPermutations: 19, numTrees: 10, run: Self.one)
+        let again = try Bart.selectVariables(data, .numeric(y), options: plain, numReplicates: 2, numPermutations: 19, numTrees: 10, run: Self.one)
         XCTAssertEqual(s.inclusion, again.inclusion)
         assertInvalid("alpha") {
-            _ = try Bart.selectVariables(data, .numeric(y), options: Self.small, numForAverage: 2, numPermutations: 19, numTrees: 10, alpha: 2)
+            _ = try Bart.selectVariables(data, .numeric(y), options: Self.small, numReplicates: 2, numPermutations: 19, numTrees: 10, alpha: 2)
         }
     }
 

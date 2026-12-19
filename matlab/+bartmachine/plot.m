@@ -24,7 +24,7 @@ switch a.Kind
         a.features = result.Features; a.mean = result.Mean(:); a.sd = result.Sd(:);
         a.num_plot = 50;
     case 'rmse_by_num_trees'
-        a.num_trees = result.NumTrees; a.rmses = result.Rmses(:); a.in_sample = result.InSample;
+        a.tree_counts = result.TreeCounts; a.rmses = result.Rmses(:); a.in_sample = result.InSample;
     case 'permutation_test'
         a.fit = result.Fit; a.permuted_fits = result.PermutedFits; a.p_value = result.PValue;
         if ~isempty(call.Title), a.title = call.Title; end

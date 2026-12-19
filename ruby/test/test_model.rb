@@ -12,7 +12,8 @@ class TestModel < Minitest::Test
   def error_message(error, &block) = assert_raises(error, &block).message
 
   def test_versions_and_defaults
-    assert_equal "0.1.0", BartMachine::VERSION
+    # the gem's major.minor is the engine's (2.3.x holds the engine of 2.3); the patch number is the gem's own
+    assert_equal BartMachine.engine_version.split(".").first(2), BartMachine::VERSION.split(".").first(2)
     assert_match(/\A\d+\.\d+\.\d+\z/, BartMachine.engine_version)
     defaults = BartMachine.default_options
     assert_equal [50, [2.5, 2.5, 4.0], nil, true], defaults.values_at(:num_trees, :mh_prob_steps, :seed, :sparse)
@@ -24,10 +25,10 @@ class TestModel < Minitest::Test
     draws = MODEL.posterior(X)
     assert_equal [80, 40], [draws.size, draws.first.size]
     draws.zip(MODEL.predict(X)) { |row, mean| assert_in_delta mean, row.sum / 40, 1e-9 }
-    credible, future = MODEL.credible_intervals(X, coverage: 0.5), MODEL.prediction_intervals(X, coverage: 0.5)
+    credible, future = MODEL.credible_intervals(X, conf_level: 0.5), MODEL.prediction_intervals(X, conf_level: 0.5)
     assert(credible.all? { |low, high| low <= high })
     assert_operator future.sum { |low, high| high - low }, :>, credible.sum { |low, high| high - low }
-    simulated = MODEL.prediction_intervals(X, coverage: 0.5, draws_per_row: 50)
+    simulated = MODEL.prediction_intervals(X, conf_level: 0.5, num_draws_per_row: 50)
     assert_equal 80, simulated.size
     refute_equal future, simulated
     assert_equal 40, MODEL.sigsqs.size
@@ -166,7 +167,7 @@ class TestModel < Minitest::Test
       /no column "x2"/ => -> { MODEL.predict({ x1: [1], x3: [1] }) },
       /must not be a factor/ => -> { MODEL.predict({ x1: [1], x2: ["a"], x3: [1] }) },
       /data are empty/ => -> { MODEL.predict([]) },
-      /coverage/ => -> { MODEL.credible_intervals(X, coverage: 95) },
+      /conf_level/ => -> { MODEL.credible_intervals(X, conf_level: 95) },
       /not a file/ => -> { BartMachine.from_bytes("something else") },
       /damaged/ => -> { BartMachine.from_bytes(MODEL.to_bytes[..-9]) }
     }.each { |expected, call| assert_match expected, error_message(ArgumentError, &call) }

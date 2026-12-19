@@ -5,11 +5,11 @@ predictions with credible and prediction intervals, the importance of variables,
 the C++ engine of the R package [bartMachine](https://github.com/kapelner/bartMachine).
 
 ```sh
-go get github.com/kapelner/bartMachine/go
+go get github.com/kapelner/bartMachine/go/v2
 ```
 
 ```go
-import bartmachine "github.com/kapelner/bartMachine/go"
+import bartmachine "github.com/kapelner/bartMachine/go/v2"
 
 x := bartmachine.NewTable().Numbers("area", area).Factor("city", city)
 opts := bartmachine.DefaultOptions()
@@ -17,6 +17,7 @@ opts.NumChains, opts.Seed = 4, bartmachine.Seed(1)
 model, err := bartmachine.Fit(ctx, x, bartmachine.Values(price), opts)
 if err != nil { ... }
 defer model.Close()
+summary, err := model.Summary()       // R's print() of the model
 
 mean, err := model.Predict(ctx, newHomes)
 intervals, err := model.PredictionIntervals(ctx, newHomes, 0.95)
@@ -43,13 +44,13 @@ model, err := bartmachine.LoadAny("survival.bart")                           // 
 Also `FitCompetingRisks`, `FitRecurrent` and `FitHurdle`. Three or more classes: `FitClasses(ctx, x, labels, opts)` gives a `*MulticlassModel`
 as R's `bartMachine()` does, and `FitMulticlass` takes `MulticlassOptions` (method `ProbitIndependent` by default, `Probit` or `Sequential`). `Model.SaveVersion(path, 1)` writes a plain model for readers of bartMachine 2.2.
 
-The documentation, with a guide and examples that are tests, is at <https://pkg.go.dev/github.com/kapelner/bartMachine/go>. The
+The documentation, with a guide and examples that are tests, is at <https://pkg.go.dev/github.com/kapelner/bartMachine/go/v2>. The
 [vignette](docs/vignette.md) is the counterpart of R's, with the same numbers; its code is the test `vignette_test.go` (build tag `vignette`).
 
 ## How the engine gets to you
 
 `go get` downloads files and runs nothing, and cgo compiles only the C and C++ files in the directory of the package. So the module, as its release
-tags (`go/v0.1.0`, ...) have it, contains the engine's C++ sources (`internal/engine`, with the parts of Eigen and Boost it needs) and compiles them
+tags (`go/v2.3.0`, ...) have it, contains the engine's C++ sources (`internal/engine`, with the parts of Eigen and Boost it needs) and compiles them
 with the package: you need a C++17 compiler and `CGO_ENABLED=1`, nothing else, and the first build takes a few minutes. `go mod vendor` works: every
 directory of the engine is a Go package for that reason.
 

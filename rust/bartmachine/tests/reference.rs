@@ -74,6 +74,31 @@ impl Reference {
     fn fit(&self, num_threads: usize) -> Model {
         self.options(num_threads).fit(&self.table(), self.response()).unwrap()
     }
+    /// R's print() of the fit (1 thread) and of the file, with the build time masked
+    fn test_summary(&self) {
+        let mask = |t: &str| {
+            let at = t.find("built in ").map(|i| {
+                let rest = &t[i + 9..];
+                let end = rest.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap();
+                assert!(rest[end..].starts_with(" secs") || rest[end..].starts_with(" mins"));
+                i + 9 + end
+            });
+            match at {
+                Some(end) => format!("{}built in TIME{}", &t[..t.find("built in ").unwrap()], &t[end..]),
+                None => t.to_string(),
+            }
+        };
+        let expected = |file: &str| mask(&fs::read_to_string(folder(self.name).join(file)).unwrap());
+        let fitted = self.fit(1);
+        assert_eq!(mask(&fitted.summary().unwrap()), expected("summary_fit.txt"));
+        assert_eq!(fitted.num_rows(), 60);
+        if self.name == "classification" {
+            assert_eq!(mask(&fitted.summary_with(Some(["0", "1"]), 0.7).unwrap()), expected("summary_fit_prob_rule_0.7.txt"));
+        }
+        let loaded = Model::load(folder(self.name).join("model.bart")).unwrap();
+        assert_eq!(loaded.num_rows(), 0);
+        assert_eq!(mask(&loaded.summary().unwrap()), expected("summary_loaded.txt"));
+    }
     /// R's bartMachineArr(fit, R = 3), averaged as R's predict() of it does
     fn test_array(&self) {
         let table = self.table();
@@ -183,4 +208,14 @@ fn regression_array() {
 #[test]
 fn classification_array() {
     Reference::new("classification").test_array();
+}
+
+#[test]
+fn regression_summary() {
+    Reference::new("regression").test_summary();
+}
+
+#[test]
+fn classification_summary() {
+    Reference::new("classification").test_summary();
 }

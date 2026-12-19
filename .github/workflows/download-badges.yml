@@ -1,0 +1,45 @@
+# Weekly download counts for the registries that publish no badge of their own (Julia, Stata; Java and MATLAB from the totals entered
+# by hand in scripts/badges/counts.json). scripts/badges/download_badges.py writes shields.io endpoint files, and this job commits them
+# to the branch `badges`, which holds nothing else; README badges read them as
+#   https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/kapelner/bartMachine/badges/<language>.json
+# A language whose id or count is not set yet gets no file. A source that fails keeps last week's file, and the job fails so it is seen.
+name: download-badges
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  badges:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out the badges branch (created on the first run)
+        run: |
+          if git ls-remote --exit-code --heads origin badges >/dev/null; then
+            git fetch --depth 1 origin badges && git worktree add "$RUNNER_TEMP/badges" FETCH_HEAD
+          else
+            git worktree add --orphan -b badges "$RUNNER_TEMP/badges"
+          fi
+      - name: Count
+        id: count
+        continue-on-error: true
+        run: python3 scripts/badges/download_badges.py "$RUNNER_TEMP/badges"
+      - name: Commit the changed files
+        working-directory: ${{ runner.temp }}/badges
+        run: |
+          git add -A
+          if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Download counts of $(date -u +%F)"
+          git push origin HEAD:badges
+      - name: Fail if a source could not be read
+        if: steps.count.outcome == 'failure'
+        run: exit 1

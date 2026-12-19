@@ -55,7 +55,7 @@ test = (201:300)';
 % |'NumChains'| there is one chain per thread, so the model would depend on the machine.
 
 model = bartmachine.fit(X(train, :), y(train), 'Seed', 1, 'NumChains', 4, 'NumThreads', 2);
-disp(model)
+disp(model)   % R's print(model): its summary, from the engine (also summary(model))
 
 %%
 % The options and their defaults, which are the engine's; |help bartmachine.fit| explains each. Names are taken without regard to case.
@@ -73,8 +73,8 @@ fprintf('RMSE on the held-out rows: %.2f (the noise has standard deviation 1)\n'
 % A credible interval is for the regression function f(x), a prediction interval for a new response at x, which also has the noise. The
 % prediction intervals are the exact quantiles of the posterior predictive distribution.
 
-credible = credibleIntervals(model, X(test, :), 'Coverage', 0.95);
-prediction = predictionIntervals(model, X(test, :), 'Coverage', 0.95);
+credible = credibleIntervals(model, X(test, :), 'ConfLevel', 0.95);
+prediction = predictionIntervals(model, X(test, :), 'ConfLevel', 0.95);
 disp('first rows: f, its credible interval, y, its prediction interval');
 disp(round(100 * [f(test(1:4)), credible(1:4, :), y(test(1:4)), prediction(1:4, :)]) / 100);
 fprintf('credible intervals that hold f: %.0f%%, prediction intervals that hold y: %.0f%%\n', ...
@@ -224,7 +224,7 @@ end
 % |bartmachine.rmseByNumTrees| compares numbers of trees on rows that are held out at random (R: |rmse_by_num_trees|):
 
 byTrees = bartmachine.rmseByNumTrees(X(train, :), y(train), [5 10 20 50 100], small{:}, 'NumReplicates', 3);
-disp([byTrees.NumTrees; round(100 * mean(byTrees.Rmses, 1)) / 100])
+disp([byTrees.TreeCounts; round(100 * mean(byTrees.Rmses, 1)) / 100])
 bartmachine.plot(byTrees);
 
 %% Saving models, and sharing them with other languages

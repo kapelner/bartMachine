@@ -9,6 +9,8 @@ fit
 default_options
 predict
 predict_classes
+summary_text
+num_rows
 replicates
 fit_array
 average_prediction

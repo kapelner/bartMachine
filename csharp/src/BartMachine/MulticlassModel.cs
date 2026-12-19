@@ -296,17 +296,17 @@ public sealed unsafe class MulticlassModel : ISavedModel
 
     /// <summary>Central intervals of the probability of every class.</summary>
     /// <param name="data">New data.</param>
-    /// <param name="coverage">The probability of each interval.</param>
+    /// <param name="confLevel">The probability of each interval.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     /// <returns>By class, an interval per row.</returns>
-    public IReadOnlyDictionary<string, Intervals> CredibleIntervals(BartData data, double coverage = 0.95, int numThreads = 0,
+    public IReadOnlyDictionary<string, Intervals> CredibleIntervals(BartData data, double confLevel = 0.95, int numThreads = 0,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(data);
         int n = data.Rows;
         double[] ends = Results(data, 2L * n * labels.Length, cancellationToken,
-            (table, to) => Native.bart_multiclass_credible_intervals(model, table, coverage, Bart.Threads(numThreads), to));
+            (table, to) => Native.bart_multiclass_credible_intervals(model, table, confLevel, Bart.Threads(numThreads), to));
         return labels.Select((label, k) => (label, new Intervals(ends[(2 * n * k)..(2 * n * k + n)], ends[(2 * n * k + n)..(2 * n * (k + 1))])))
             .ToDictionary(p => p.label, p => p.Item2);
     }

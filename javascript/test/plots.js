@@ -47,16 +47,18 @@ export function plotSuite(name, bart, { files }) {
     });
 
     test("the engine's sums and means, which are R's bit for bit", () => {
+      assert.equal(bart.reduce, undefined);  // internal, not exported
+      const { reduce } = bart.default[Symbol.for("bartmachine.internal")];
       const x = new bart.Matrix(Float64Array.from([1, NaN, 2, NaN, NaN, NaN]), 3, 2);  // 3 x 2, column-major: the second column all NaN
-      const means = bart.reduce(x, { mean: true, skipNan: true });
+      const means = reduce(x, { mean: true, skipNan: true });
       assert.ok(means instanceof Float64Array && means.length === 2 && means[0] === 1.5 && Number.isNaN(means[1]));
-      assert.ok(Number.isNaN(bart.reduce(x, { mean: true })[0]));
-      assert.deepEqual(Array.from(bart.reduce(x, { ofRows: true, skipNan: true })), [1, 0, 2]);
-      const sums = bart.reduce(new bart.Matrix(Float64Array.from([0.1, 1, 0.2, 2, 0.3, 3]), 2, 3), { ofRows: true });
+      assert.ok(Number.isNaN(reduce(x, { mean: true })[0]));
+      assert.deepEqual(Array.from(reduce(x, { ofRows: true, skipNan: true })), [1, 0, 2]);
+      const sums = reduce(new bart.Matrix(Float64Array.from([0.1, 1, 0.2, 2, 0.3, 3]), 2, 3), { ofRows: true });
       assert.deepEqual(Array.from(sums), [0.1 + 0.2 + 0.3, 6]);
-      assert.deepEqual(Array.from(bart.reduce([1e16, 1, -1e16, 1])), [1]);  // plain doubles in index order, not compensated
-      assert.deepEqual(Array.from(bart.reduce([1, null, 3], { mean: true, skipNan: true })), [2]);
-      const columnMeans = bart.reduce(importance.proportions, { mean: true });
+      assert.deepEqual(Array.from(reduce([1e16, 1, -1e16, 1])), [1]);  // plain doubles in index order, not compensated
+      assert.deepEqual(Array.from(reduce([1, null, 3], { mean: true, skipNan: true })), [2]);
+      const columnMeans = reduce(importance.proportions, { mean: true });
       importance.features.forEach((f, j) => assert.equal(importance.mean[f], columnMeans[j]));
     });
 
@@ -107,9 +109,9 @@ export function plotSuite(name, bart, { files }) {
         "one convergence plot": [plots.convergenceDiagnostics(model, ["treeDepths"]), 1],
         "y against its fit": [await plots.yVsYhat(model, X, Y), 1],
         "credible intervals": [await plots.yVsYhat(model, X, Y, { intervals: "credible" }), 1],
-        "prediction intervals": [await plots.yVsYhat(model, X, Y, { intervals: "prediction", coverage: 0.9, inSample: false }), 1],
+        "prediction intervals": [await plots.yVsYhat(model, X, Y, { intervals: "prediction", confLevel: 0.9, inSample: false }), 1],
         "sigma^2": [plots.sigsqsHistogram(model), 1],
-        sigma: [plots.sigsqsHistogram(model, { sigma: true, coverage: 0.5 }), 1],
+        sigma: [plots.sigsqsHistogram(model, { sigma: true, confLevel: 0.5 }), 1],
         "partial dependence": [await plots.partialDependence(model, X, "x1", [0.1, 0.3, 0.5, 0.7, 0.9]), 1],
         "partial dependence of a classification": [await plots.partialDependence(classifier, X, 0, [0.2, 0.5, 0.8]), 1],
         importance: [importance.figure(), 1],

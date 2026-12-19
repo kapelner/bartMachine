@@ -65,7 +65,7 @@ fn structs_and_functions_are_those_of_the_header() {
         cov_prior_vec num_interaction_groups interaction_group_starts interaction_columns keep_leaf_y_avg);
     fields!(of_rust, bart_grid: num_points k q nu alpha num_trees);
     of_rust.push(format!("bart_wrapper_options {}", size_of::<bart_wrapper_options>()));
-    fields!(of_rust, bart_wrapper_options: size coverage added_weights num_added_weights binary propensity propensity_scores overlap_chisq overlap_cut
+    fields!(of_rust, bart_wrapper_options: size conf_level added_weights num_added_weights binary propensity propensity_scores overlap_chisq overlap_cut
         exclude_flagged event_level num_time_points log_transform);
     of_rust.push(format!("bart_multiclass_options {}", size_of::<bart_multiclass_options>()));
     fields!(of_rust, bart_multiclass_options: size method class_order num_class_order reference_class gamma_variance phi_df phi_scale num_mc);

@@ -1,7 +1,15 @@
 # Changes of bartmachine for Stata
 
-## Unreleased
+## 2.3.0-beta (unreleased)
 
+The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
+engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
+
+- Option names follow R's 2.1.0 scheme where Stata has its own: `predict ..., class probrule(#)` (was `threshold(#)`, now as in `bartmachine`
+  and `bartmachine_errors`), and `bartmachine_rmse, treecounts(numlist)` with `r(treecounts)` (was `sizes()`, `r(sizes)`). The confidence
+  level stays Stata's `level(#)`, in percent.
+- The output of `bartmachine` (a fit, or its replay `bartmachine [, probrule(#)]`, and `bartmachine_use`) ends with R's `summary()` of the
+  model, line for line, from the engine (the classes named by their value labels). The vignette shows it for R's summaries.
 - `bartmachine ..., array(#)`: R's `bartMachineArr(fit, R = #)`, the fit and the engine's replicates, bit for bit, kept as name, name_2, ...
   (`e(arr)`); `predict newvar, average(`e(arr)')` is R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
 - `predict newvar, average(names)`: the average of the posterior means of several models in memory, by the engine (R's `predict()` of a
@@ -23,10 +31,8 @@
 - `sparse` is on by default (engine 2.3.0; `nosparse` turns it off); `samplek` and `nosamplek` set sample_k to 1 and 0 (by default the engine
   draws it for classification only).
 
-## 0.1.0-beta
-
-The first release, as a beta from GitHub only: **the package has not yet been run in Stata** (see `TESTED.md`). Reports of what fails and what
-works are welcome at https://github.com/kapelner/bartMachine/issues.
+A beta from GitHub only: **run in StataNow 19.5 MP on Linux**, where its test suite passes; not yet tried in Stata 16 to 18, on Windows or on
+macOS (see `TESTED.md`). Reports of what fails and what works are welcome at https://github.com/kapelner/bartMachine/issues.
 
 - `bartmachine`: regression and classification with every option of the engine, factors from `i.` terms and string variables, missing values
   with `usemissing`.

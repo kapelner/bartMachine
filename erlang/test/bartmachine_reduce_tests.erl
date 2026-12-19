@@ -23,7 +23,7 @@ averages_test_() ->
         X = [{x, [I / 60 || I <- Is]}, {z, [((I * 7) rem 11) / 11 || I <- Is]}],
         Y = [3 * I / 60 + ((I * 7) rem 11) / 11 || I <- Is],
         {ok, #{shares := Shares, mean := Mean}} =
-            bartmachine:replicate_inclusion(X, Y, #{num_models => 3, num_trees => 10, num_burn_in => 20, num_samples => 50, num_chains => 1,
+            bartmachine:replicate_inclusion(X, Y, #{num_replicates => 3, num_trees => 10, num_burn_in => 20, num_samples => 50, num_chains => 1,
                                                     seed => 1, num_threads => 1}),
         ?assert({ok, Mean} =:= bartmachine:reduce(Shares, #{})),
         %% keep_leaf_y_avg changes no draw, and the file never holds the averages

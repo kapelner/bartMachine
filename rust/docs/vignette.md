@@ -27,7 +27,7 @@ and everything computed from them, by the same code as in R: a model with a seed
 
 ```toml
 [dependencies]
-bartmachine = "0.1"
+bartmachine = "2.3"
 ```
 
 The build compiles the engine, which needs a C++17 compiler and nothing else.
@@ -149,7 +149,9 @@ options decide this:
   and `num_chains`, a model is the same for every number of threads and on every machine.
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`num_chains(4)` where R leaves it to the number of cores, and the seeds that R gives. The number of threads is whatever the machine allows:
+`num_chains(4)` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
+thread on four threads (`num_threads(4)`), which is the same model, as R's summary mentions the chains only when they were set. The number of
+threads is otherwise whatever the machine allows:
 
 ```rust
 use bartmachine::{plot, Folds, Grid, GridPoint, Interval, Model, Options, Response, Selection, Table};
@@ -277,11 +279,11 @@ and GROW / PRUNE / CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn
 important *a priori*. A default model:
 
 ```rust
-let bart_machine = options.clone().seed(1).num_chains(4).fit(&x, &y)?;
+let bart_machine = options.clone().seed(1).num_threads(4).fit(&x, &y)?;
 ```
 
-The model is for regression because `y` is numbers. R prints a summary of a model; the same in Rust, from what the crate returns. `round` rounds as
-R's `round` does, and R prints at most 7 significant digits:
+The model is for regression because `y` is numbers. [`Model::summary`] gives R's summary of a model (what R prints for `bart_machine`), line for
+line. `round` rounds as R's `round` does, and R prints at most 7 significant digits; the next blocks use them:
 
 ```rust
 fn round(x: f64, digits: usize) -> f64 {
@@ -290,64 +292,36 @@ fn round(x: f64, digits: usize) -> f64 {
 fn r7(x: f64) -> f64 {
     format!("{x:.6e}").parse().unwrap()
 }
-fn summary_text(model: &Model, x: &Table, y: &[f64]) -> bartmachine::Result<String> {
-    let fitted = model.predict(x)?;
-    let e: Vec<f64> = y.iter().zip(&fitted).map(|(y, f)| y - f).collect();
-    let errors = bartmachine::regression_errors(y, &fitted)?; // L1, L2, rmse and pseudo-R^2, as R's summary computes them
-    let c = model.convergence()?;
-    let sigsqs = model.sigsqs()?;
-    Ok(format!(
-        "Model for regression\n\
-         training data size: n = {} and p = {}\n\
-         {} chains, {} trees, {} burn-in and {} post. samples\n\n\
-         avg sigsq estimate after burn-in: {}\n\
-         split R-hat for sigsq: {:.3} ({} chains)\n\n\
-         in-sample statistics:\n L1 = {}\n L2 = {}\n rmse = {}\n Pseudo-Rsq = {}\n\
-         p-val for shapiro-wilk test of normality of residuals: {}",
-        y.len(),
-        model.num_features(),
-        model.num_chains(),
-        model.num_trees(),
-        model.num_burn_in(),
-        model.num_samples(),
-        round(bartmachine::mean(&sigsqs), 5),
-        c.rhat,
-        model.num_chains(),
-        round(errors.l1, 2),
-        round(errors.l2, 2),
-        round(errors.rmse, 2),
-        round(errors.pseudo_rsq, 4),
-        round(plot::shapiro_wilk(&e)?.1, 5),
-    ))
-}
-println!("{}", summary_text(&bart_machine, &x, &y)?);
+println!("{}", bart_machine.summary()?);
 ```
 ```text
-Model for regression
-training data size: n = 160 and p = 41
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+bartMachine v2.3.0 for regression
 
-avg sigsq estimate after burn-in: 0.00756
-split R-hat for sigsq: 1.259 (4 chains)
+training data size: n = 160 and p = 41 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+sigsq est for y beforehand: 0.014 
+avg sigsq estimate after burn-in: 0.00756 
+split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
- L1 = 7.99
- L2 = 0.64
- rmse = 0.06
+ L1 = 7.99 
+ L2 = 0.64 
+ rmse = 0.06 
  Pseudo-Rsq = 0.9792
-p-val for shapiro-wilk test of normality of residuals: 0.03686
+p-val for shapiro-wilk test of normality of residuals: 0.03686 
+p-val for zero-mean noise: 0.98717 
+
+
 ```
 <!-- R: 599 -->
 
-Line 2 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 5 is the model's estimate of
-$\sigma^2$, the average of its draws, and line 6 the split $\hat{R}$ of those draws across the four chains: values above 1.01 suggest that the chains
-have not converged to the same distribution (see *Multiple chains and convergence diagnostics* below). Then come in-sample statistics and a test of the
-normality of the residuals, which is rejected at the 5% level here. Non-normal residuals call for caution with what relies on the normality of the
-noise, such as prediction intervals.
-
-R's summary has two more lines: the estimate of $\sigma^2$ "beforehand", the mean squared error of a linear regression on which the prior of $\sigma^2$
-is based (0.014 here), and a $t$-test of the mean of the residuals against zero. The crate returns neither, and both need more than a few lines of
-Rust (a least-squares fit and the $t$ distribution), so they are left out.
+Line 3 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 4 records the time it took to
+build the model, the threads ("cores") and the settings. Line 6 is the mean squared error of a linear regression, on which the prior of $\sigma^2$ is
+based, line 7 the model's estimate of $\sigma^2$, the average of its draws, and line 8 the split $\hat{R}$ of those draws across the four chains:
+values above 1.01 suggest that the chains have not converged to the same distribution (see *Multiple chains and convergence diagnostics* below). Then
+come in-sample statistics and tests of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal
+residuals call for caution with what relies on the normality of the noise, such as prediction intervals.
 
 Out-of-sample statistics show how much a model overfits. [`Options::cross_validate`] gives the out-of-fold predictions of $k$-fold
 cross-validation; R's `k_fold_cv` adds the errors, which [`regression_errors`] computes as R does. The folds are drawn from the seed, as in R. For regression, the
@@ -798,24 +772,29 @@ indicators of the missing values are added to the predictors. A model of all 201
 ```rust
 let x_all = automobile.without(&["log_price"]).table()?;
 let y_all = automobile.numbers("log_price");
-let bart_machine_missing = options.clone().use_missing_data(true).missing_indicators(true).seed(1).num_chains(4).fit(&x_all, &y_all)?;
-println!("Missing data feature ON\n{}", summary_text(&bart_machine_missing, &x_all, &y_all)?);
+let bart_machine_missing = options.clone().use_missing_data(true).missing_indicators(true).seed(1).num_threads(4).fit(&x_all, &y_all)?;
+println!("{}", bart_machine_missing.summary()?);
 ```
 ```text
-Missing data feature ON
-Model for regression
-training data size: n = 201 and p = 50
-4 chains, 50 trees, 250 burn-in and 1000 post. samples
+bartMachine v2.3.0 for regression
 
-avg sigsq estimate after burn-in: 0.00879
-split R-hat for sigsq: 1.409 (4 chains)
+Missing data feature ON
+training data size: n = 201 and p = 50 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+sigsq est for y beforehand: 0.016 
+avg sigsq estimate after burn-in: 0.00879 
+split R-hat for sigsq: 1.409 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
 
 in-sample statistics:
- L1 = 10.9
- L2 = 0.95
- rmse = 0.07
+ L1 = 10.9 
+ L2 = 0.95 
+ rmse = 0.07 
  Pseudo-Rsq = 0.9811
-p-val for shapiro-wilk test of normality of residuals: 0.22953
+p-val for shapiro-wilk test of normality of residuals: 0.22953 
+p-val for zero-mean noise: 0.94426 
+
+
 ```
 <!-- R: 1562 -->
 
@@ -868,7 +847,7 @@ null proportions, and the *global SE* one by a threshold from the mean and stand
 all predictors. The local rule is the least strict and the global max rule the strictest. The models on permuted responses have one chain, as in R:
 
 ```rust
-let selection = Selection { num_for_average: 10, num_permutations: 100, num_trees: 20, alpha: 0.05 };
+let selection = Selection { num_replicates: 10, num_permutations: 100, num_trees: 20, alpha: 0.05 };
 let vs = options.clone().use_missing_data(true).seed(1).num_chains(1).select_variables(&x_all, &y_all, selection)?;
 let by_inclusion = |rule: &[bool]| {
     let mut chosen: Vec<usize> = (0..rule.len()).filter(|&j| rule[j]).collect();
@@ -1157,7 +1136,7 @@ let cv = options.clone().seed(1).num_chains(4).cross_validate(&x, y.clone(), &Gr
 let oos_error: Vec<f64> = (0..grid.len()).map(|g| brier(cv.column(g))).collect();
 let best = grid[(0..grid.len()).fold(0, |b, g| if oos_error[g] < oos_error[b] { g } else { b })];
 let (k, m) = (best.k.unwrap(), best.num_trees.unwrap());
-let model = options.clone().k(k).num_trees(m).seed(1).num_chains(4).fit(&x, y.clone())?;
+let model = options.clone().k(k).num_trees(m).seed(1).num_threads(4).fit(&x, y.clone())?;
 println!("bartMachine CV win: k: {k} m: {m}");
 ```
 ```text
@@ -1169,32 +1148,25 @@ R's summary of a classification model gives the split $\hat{R}$ of the number of
 training data, with the error rates of the rows and of the columns:
 
 ```rust
-// the counts of the engine (as R's summary), "No" being the first class, whose probability the model predicts
-fn confusion_matrix(p: &[f64], labels: &[String], rule: f64) -> String {
-    let is_no: Vec<f64> = labels.iter().map(|l| f64::from(l == "No")).collect();
-    let c = bartmachine::classification_errors(&is_no, p, rule).unwrap().counts;
-    let m = c.map(|row| row.map(f64::from));
-    format!(
-        "           predicted No predicted Yes model errors\n\
-         actual No  {:13.3}  {:13.3}  {:13.3}\n\
-         actual Yes {:13.3}  {:13.3}  {:13.3}\n\
-         use errors {:13.3}  {:13.3}  {:13.3}",
-        m[0][0], m[0][1], m[0][1] / (m[0][0] + m[0][1]),
-        m[1][0], m[1][1], m[1][0] / (m[1][0] + m[1][1]),
-        m[1][0] / (m[0][0] + m[1][0]), m[0][1] / (m[0][1] + m[1][1]), (m[0][1] + m[1][0]) / (m[0][0] + m[0][1] + m[1][0] + m[1][1]),
-    )
-}
-let probabilities = model.predict(&x)?;
-println!("split R-hat for num leaves: {:.3} ({} chains)\n", model.convergence()?.rhat, model.num_chains());
-println!("{}", confusion_matrix(&probabilities, &labels, 0.5));
+println!("{}", model.summary()?);
 ```
 ```text
-split R-hat for num leaves: 1.090 (4 chains)
+bartMachine v2.3.0 for classification
+
+k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+training data size: n = 332 and p = 7 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+
+confusion matrix:
 
            predicted No predicted Yes model errors
-actual No        212.000         11.000          0.049
-actual Yes        36.000         73.000          0.330
-use errors         0.145          0.131          0.142
+actual No       212.000        11.000        0.049
+actual Yes       36.000        73.000        0.330
+use errors        0.145         0.131        0.142
+
+
 ```
 <!-- R: 2544 -->
 
@@ -1220,14 +1192,26 @@ predicts more "Yes". As R's vignette, we do so with a model of the default setti
 threshold does not change the model, only its labels:
 
 ```rust
-let default_model = options.clone().seed(1).num_chains(4).fit(&x, y.clone())?;
-println!("{}", confusion_matrix(&default_model.predict(&x)?, &labels, 0.7));
+let default_model = options.clone().seed(1).num_threads(4).fit(&x, y.clone())?;
+println!("{}", default_model.summary_with(default_model.classes(), 0.7)?);
 ```
 ```text
+bartMachine v2.3.0 for classification
+
+k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+training data size: n = 332 and p = 7 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+
+confusion matrix:
+
            predicted No predicted Yes model errors
-actual No        177.000         46.000          0.206
-actual Yes        13.000         96.000          0.119
-use errors         0.068          0.324          0.178
+actual No       177.000        46.000        0.206
+actual Yes       13.000        96.000        0.119
+use errors        0.068         0.324        0.178
+
+
 ```
 <!-- R: 2609 -->
 
@@ -1235,6 +1219,21 @@ This lowers the error for "Yes" to 12%, at the expense of more errors for "No". 
 problem. Out-of-sample statistics, from 10-fold cross-validation:
 
 ```rust
+// the counts of the engine (as R's k_fold_cv), "No" being the first class, whose probability the model predicts
+fn confusion_matrix(p: &[f64], labels: &[String], rule: f64) -> String {
+    let is_no: Vec<f64> = labels.iter().map(|l| f64::from(l == "No")).collect();
+    let c = bartmachine::classification_errors(&is_no, p, rule).unwrap().counts;
+    let m = c.map(|row| row.map(f64::from));
+    format!(
+        "           predicted No predicted Yes model errors\n\
+         actual No  {:13.3}  {:13.3}  {:13.3}\n\
+         actual Yes {:13.3}  {:13.3}  {:13.3}\n\
+         use errors {:13.3}  {:13.3}  {:13.3}",
+        m[0][0], m[0][1], m[0][1] / (m[0][0] + m[0][1]),
+        m[1][0], m[1][1], m[1][0] / (m[1][0] + m[1][1]),
+        m[1][0] / (m[0][0] + m[1][0]), m[0][1] / (m[0][1] + m[1][1]), (m[0][1] + m[1][0]) / (m[0][0] + m[0][1] + m[1][0] + m[1][1]),
+    )
+}
 let oos = options.clone().seed(1).num_chains(4).cross_validate(&x, y.clone(), &Grid::new(), &Folds::Random(10))?;
 let oos = oos.column(0);
 let errors = bartmachine::classification_errors(&is_no, oos, 0.5)?; // as R's k_fold_cv computes them

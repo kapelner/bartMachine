@@ -1,8 +1,28 @@
 # What was tested, and what was not
 
-**No ado file, no help file and no do-file of this package was ever run in Stata.** There was no Stata on the machine on which the package was
-written, and the maintainer has no licence. The package is therefore a beta. What follows says what was run instead, and lists what a first
-session in a real Stata has to confirm.
+**Run in real Stata since 2026-12-19:** StataNow 19.5 MP (single-user 4-core licence) on Linux (WSL2, kernel 6.6), in batch mode, with Python
+3.14.4 (a virtual environment with the package `bartmachine` of this tree, given to Stata with `python set exec` for the session) and the engine of
+the 2.3.0 tree. `python stata/tests/run_in_stata.py` installs the package with `net install bartmachine, from(stata/)` into a scratch folder
+(its own `PLUS` and `PERSONAL`), with `set varabbrev off` (as SSC requires), and runs the do-files `tests/stata_*.do`, each in its own session:
+
+| test | what it does | result |
+|---|---|---|
+| `commands` | every command's main path on `auto`: fit, replay with R's summary, `e()`, every kind of `predict`, `bartmachine_errors` (equal to the engine's), importance, interactions, pd, permtest, select, cv (best loss equal to the engine's RMSE), rmse, draws, every graph exported with `graph export` to a PNG, save/drop/use, an array of models with `predict, average()`, classification (value labels in the summary, `probrule()`), three classes, missing values | passed |
+| `reference` | `bindings/reference/{regression,classification}`: the fit (`threads(1)`) saves the bytes of `model.bart` and prints `summary_fit.txt` (and `summary_fit_prob_rule_0.7.txt`); `bartmachine_use` of `model.bart` and of `model_v1.bart` predicts `predictions.csv` exactly (mean, credible and prediction intervals), prints `summary_loaded.txt`, and saves the same bytes again | passed |
+| `wrappers` | causal, survival, competing risks and hurdle models of `bindings/reference/wrappers`: the bytes of each `.bart`, and `predict` at the first 10 rows equal to its `_predictions.txt`; saved and used again | passed |
+| `help` | every `.sthlp` translated to text with `translate`, with no SMCL left that Stata did not understand | passed (20 files) |
+| `example` | `bartmachine_example.do` from start to end | passed |
+| `setup` | `bartmachine, setup` with the Python of the package: six checks pass, `r(ok)` is 1, with `r(python)` and `r(bartmachine_version)` | passed |
+| `setup_missing` | `bartmachine, setup` with the system Python (`/usr/bin/python3`, no `bartmachine`): `r(ok)` is 0, and the message names `"<that python>" -m pip install "bartmachine==2.3.*"`, a virtual environment and `python set exec` | passed |
+| `vignette` | `bartmachine_vignette.do` from start to end, its numbers kept by `tests/vignette_hook.py` and compared with R's by `vignette_run.py --compare-dump` (the rules of `vignette_run.py`) | passed: 68 numbers and 4 summaries in 53 blocks equal R's |
+
+`pytest stata/tests` runs them too (`tests/test_in_stata.py`, skipped where there is no Stata). The bugs that the first run showed, all fixed:
+`bartmachine_vignette.do` imported its data as floats (Stata's default storage type; it now sets `set type double`, so the data and the models
+are R's), and dropped `ph_karno` and used `ph_ecog` of `lung.csv`, which `import delimited` names `phkarno` and `phecog` (it drops the dot; the
+stand-in of `vignette_run.py` now does the same). Every ado file, help file and the Python module worked in Stata as written: the `sfi` calls,
+the local macros between ado programs and Python, `findfile` and the import of `bartmachine_stata.py` where `net install` put it, `ereturn` and
+`return`, the graph commands (every option was accepted and the PNG files look like the plots of R), `predict` through `e(predict)`, and value
+labels.
 
 ## What was run
 
@@ -40,7 +60,7 @@ The round before:
 | Python | 3.14.4 |
 | numpy | 2.5.5 |
 | pytest | 9.2.0 |
-| Python package `bartmachine` | 0.1.0 |
+| Python package `bartmachine` | of the tree at the time |
 | Engine (`bartmachine.engine_version()`) | 2.2.0 |
 | Stata | none |
 
@@ -71,7 +91,7 @@ What the tests cover:
 
 ## The vignette (`bartmachine_vignette.do`, `help bartmachine_vignette`)
 
-**The vignette was not run in Stata either.** `python stata/tests/vignette_run.py` (2026-12-18, the Python, NumPy and engine above, SciPy 1.18.1, one
+**The vignette through the stand-in** (it ran in real Stata later: see the top). `python stata/tests/vignette_run.py` (2026-12-18, the Python, NumPy and engine above, SciPy 1.18.1, one
 thread except the two fits of the reproducibility block, which use 4 and 1) reads the do-file and plays Stata's part:
 
 - every command of the package in it runs through the function of `bartmachine_stata.py` that its ado file calls, with the local macros that the
@@ -107,77 +127,42 @@ commands print, is as unverified as everything below.
   compared: the hazard ratio of competing risks (3050) and recurrent events (3109), which the package lacks, and "Interoperability with Other
   Languages" (3373), whose rows R writes with `write.csv` (15 significant digits), which `export delimited` does not reproduce.
 
+## R's summary() through the engine's bart_summary (2026-12-19)
+
+- The output of `bartmachine` (a fit, its replay `bartmachine [, probrule(#)]` and `bartmachine_use`) ends with R's `summary()` from the engine:
+  `python -m pytest stata/tests`: **167 tests passed**; `test_reference.py::test_the_summary_is_rs`: the reference fit (`threads(1)`; probrule 0.5
+  and 0.7) and `model.bart` loaded print `bindings/reference/*/summary_*.txt`, the build time masked.
+- The vignette shows R's summaries by `bartmachine` (replay) and the output of the fits: `python stata/tests/vignette_run.py`: the whole text of
+  blocks 599, 1562, 2544 and 2609 equals R's, and **every number equals R's** (68 numbers and 4 summaries in 53 blocks). A fit whose chains followed
+  its threads is refitted (cross-validation, importance, ...) with as many chains as it has.
+
+## Option names of R's 2.1.0 scheme (2026-12-19)
+
+`predict ..., class probrule(#)` (was `threshold(#)`) and `bartmachine_rmse, treecounts(numlist)` with `r(treecounts)` (was `sizes()`,
+`r(sizes)`); `level(#)` stays. The Python layer now calls the Python package with its new names (`conf_level`, `prob_rule`, `tree_counts`). With
+`BARTMACHINE_PYTHON` set to a fresh venv holding the current `bartmachine` (built from `python/`, engine re-vendored):
+
+- `python -m pytest stata/tests` (real StataNow 19.5 MP included): **178 passed**.
+- `python stata/tests/vignette_run.py` (`BARTMACHINE_THREADS=4`): **every number that the vignette shows equals R's**; the help file rewritten.
+
 ## What was not run, and is therefore unverified
 
-Everything below was written from Stata's documentation as remembered. Each item is a place where the first run in Stata may fail.
+The run in Stata above covers the `sfi` calls, Python inside Stata, the syntax of every ado file, the graph commands and the help files as
+`translate` renders them. Still unverified:
 
-**The `sfi` calls**
-
-- Whether `Data.get(var=<one variable>, selectvar=..., missingval=...)` returns a flat list or a list with one list per observation. The module
-  accepts both, and a test runs both.
-- Whether `missingval=float("nan")` is honored. If it is not, Stata's missing values arrive as doubles of at least 8.988e307, which the module
-  also treats as missing (tested with the stand-in).
-- That `selectvar` takes the name of the temporary variable of `marksample`, in `Data.get` and in `Data.store`; that `Data.store(var, None,
-  values, selectvar)` fills exactly the selected observations in order; that a string variable comes back as `str` with `""` for missing.
-- `Data.addVarDouble`, `Data.getVarCount`, `Data.getVarName`, `Data.getObsTotal`, and `Data.setObsTotal` on an empty dataset (for the graphs).
-- `Missing.getValue()` as the value to store for a missing number (the module never stores NaN).
-- `ValueLabel.getVarValueLabel(var)` returning `""` without a label, and `ValueLabel.getValueLabels(name)` returning a dict from value to text.
-- `Matrix.create`, `Matrix.store`, `Matrix.setRowNames`, `Matrix.setColNames`; that a matrix made in Python under a name from `tempname` can be
-  given to `ereturn matrix` and `return matrix`; which names Stata accepts for rows and columns (the module replaces everything but letters,
-  digits and `_`).
-- That `Macro.getLocal` and `Macro.setLocal`, called from a function of an imported module, read and set the local macros of the ado program
-  that ran `python:`. The whole design rests on this.
-- `SFIToolkit.displayln`, `display`, `errprintln`, `pollnow`; whether the dots of the progress appear while the fit runs.
-
-**Python inside Stata**
-
-- That `findfile bartmachine_stata.py` finds the module where `net install` put it, that the `F` line of `bartmachine.pkg` installs a `.py`
-  file there, and that putting its folder on `sys.path` and `import bartmachine_stata` then work, from one-line `python:` statements in an
-  ado file.
-- That an exception or a failing import in a `python:` line stops the ado file. If it does not, the ado file still exits with code 198, because
-  `bm_rc` is set to 198 before each call.
-- **The Break key during a fit.** If Stata delivers it to Python as `KeyboardInterrupt`, the commands exit with code 1 (tested by raising it).
-  Whether Stata does so was not checked; a long fit may not be interruptible.
-- That relative file names of `bartmachine_save`, `bartmachine_use` and `bartmachine_draws` are relative to Stata's working directory (Python's
-  working directory is assumed to be the same).
-- The Python package needs Python 3.11 or later; whether the Python of a given Stata installation loads its compiled engine (OpenMP) was not
-  tried on any platform.
-
-**The ado files**
-
-- Their syntax as a whole. In particular: `syntax anything(name= id=) [if] [in] [, *]`; `marksample touse, novarlist` after it; `replay()`;
-  `ereturn post, esample() obs()` without a coefficient vector; `ereturn clear` followed by `ereturn scalar` in `bartmachine_use`; that `predict`
-  passes two new variables and its options to the program of `e(predict)` unchanged; `matrix list <tempname>, noheader format()`.
-- The parsing of the predictors in `bartmachine.ado` (`gettoken`, `unab`, `confirm string variable`).
-- In `bartmachine_graph`: `preserve`, `drop _all`, Python filling the dataset, running each command from a local macro (`` `bm_cmd1' ``, ...),
-  `restore`.
-
-**The graph commands**
-
-- The spelling and placement of every option: `msymbol(O)`, `msymbol(Oh)`, `msymbol(X)`, `msymbol(+)`; colors as `"R G B"` and opacity as
-  `"R G B%50"`; `msize()` and `lwidth()` keywords; `lpattern(dash)`; `cmissing(n)` to break a line at a missing value; `function y = ...,
-  range()` as a plot of `twoway`; the order of the variables of `pcspike`, `rcap` and `rarea`; `barwidth()`; suboptions of `yline()` and
-  `xline()`; `title(..., position(11) size())`; several quoted strings for a title of several lines; `legend(order() title() position()
-  cols())`; plots of missing values only as keys of the legend; `xlabel(1 "a" 2 "b", angle(90))`; `xscale(range())` with one number;
-  `plotregion(fcolor())`; `nodraw` with `graph combine`.
-- Macro and command length: a `twoway` command is a few hundred to a few thousand characters (interaction plots with many labels are the
-  longest). Whether every edition of Stata takes them from a local macro was not checked.
-- How the graphs look. The translation keeps content, titles and colors; sizes are mapped to Stata's keywords, and the panel has no grid.
-
-**Stata's limits**
-
-- `predict stub, draws` makes one variable per posterior draw (1000 by default), which exceeds the 2,048 variables of Stata/BE together with
-  larger datasets.
-- Matrices of more than 800 rows are not returned (`r(permuted)` of `bartmachine_permtest`); the limit of the edition in use was not looked up.
-
-**The help files and the do-file**
-
-- The help files were checked only for balanced braces and known directives; how the Viewer renders them was not seen.
-- `bartmachine_example.do` was never run. It has no output because none exists.
-- `net install` from `raw.githubusercontent.com` was not tried.
+- **Other Stata versions and platforms:** Stata 16 to 18 (the oldest claimed is 16), Stata/BE and SE, Windows and macOS. The Python of those
+  installations loading the compiled engine (OpenMP) was not tried.
+- **The Break key during a fit.** If Stata delivers it to Python as `KeyboardInterrupt`, the commands exit with code 1 (tested by raising it in
+  the stand-in); batch mode cannot press it.
+- **The Viewer:** the help files were rendered by `translate`, not shown in the Viewer of a desktop Stata; the dots of the progress were seen only
+  in a batch log.
+- **Stata's limits:** `predict stub, draws` makes one variable per posterior draw (1000 by default), which exceeds the 2,048 variables of Stata/BE
+  together with larger datasets; matrices of more than 800 rows (`r(permuted)` of `bartmachine_permtest`) are not returned.
+- `net install` from `raw.githubusercontent.com`, and SSC's name checks (`which bartmachine.class`, `ssc type bartmachine.ado`), which need the
+  network.
 
 ## When someone runs it
 
 Please open an issue at https://github.com/kapelner/bartMachine/issues with the Stata version and edition, the operating system, the output of
-`python query`, and what `bartmachine_example.do` did. A report that it works is as useful as one that it fails: this file is then updated, and
+`python query`, and what `bartmachine_example.do` (or `python stata/tests/run_in_stata.py`, from a checkout) did. A report that it works is as useful as one that it fails: this file is then updated, and
 the package can leave beta.

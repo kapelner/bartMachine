@@ -150,7 +150,7 @@ loaded_predictions_test_() ->
              ?assertEqual(maps:get(Kind, Roles), [Name || {Name, 10} <- R]),
              ?assertEqual([<<"x1">>, <<"x2">>, <<"g_a">>, <<"g_b">>, <<"g_c">>], F),
              ?assertEqual([{<<"x1">>, []}, {<<"x2">>, []}, {<<"g">>, [<<"a">>, <<"b">>, <<"c">>]}], C),
-             {ok, S} = bartmachine:summary(W),
+             {ok, S} = bartmachine:wrapper_summary(W),
              ?assert(maps:is_key(conf_level, S)),
              Kind =:= causal andalso ?assertEqual([4, 4, 4], [length(Row) || Row <- maps:get(estimates, S)])
          end || Kind <- kinds()]
@@ -199,7 +199,7 @@ refusals_test_() ->
         Invalid(bartmachine:causal_effects(Survival, First, #{})),
         X1 = nums(maps:get(<<"x1">>, D)),
         Invalid(bartmachine:fit_hurdle(lists:keyreplace(x1, 1, X, {x1, [nan | tl(X1)]}), YH, O)),
-        Invalid(bartmachine:fit_hurdle(X, YH, O#{coverage => 1.5})),
+        Invalid(bartmachine:fit_hurdle(X, YH, O#{conf_level => 1.5})),
         Invalid(bartmachine:fit_hurdle(X, YH, O#{num_trees => 0})),
         Invalid(bartmachine:fit_hurdle(X, YH, O#{no_such_option => 1})),
         Invalid(bartmachine:fit_survival(X, Time, ints(maps:get(<<"cause">>, D)), O)),
@@ -228,14 +228,14 @@ options_test_() ->
         {ok, S} = bartmachine:fit_survival(X, nums(maps:get(<<"time">>, D)), ints(maps:get(<<"event">>, D)),
                                            O#{cov_prior_vec => [1, 1, 2], added_weights => [3.0], interaction_constraints => [[x1, time], [x2, g]],
                                               num_time_points => 5}),
-        {ok, #{times := Times}} = bartmachine:summary(S),
+        {ok, #{times := Times}} = bartmachine:wrapper_summary(S),
         ?assertEqual(5, length(Times)),
         {ok, C} = bartmachine:fit_causal(X, nums(maps:get(<<"treatment">>, D)), nums(maps:get(<<"y">>, D)),
                                          O#{propensity => none, overlap_rule => chisq, exclude_flagged => true}),
         ?assertMatch({ok, #{roles := [_]}}, bartmachine:wrapper_info(C)),
         {ok, _} = bartmachine:fit_hurdle(X, YH, O#{progress => self()}),
         ?assert(receive {bartmachine_progress, _, _} -> true after 0 -> false end),
-        {ok, #{predictive_draws := Draws}} = bartmachine:hurdle_predictions(Usual, rows(D, 1, 5), #{coverage => 0.9, seed => 3, keep_draws => true}),
+        {ok, #{predictive_draws := Draws}} = bartmachine:hurdle_predictions(Usual, rows(D, 1, 5), #{conf_level => 0.9, seed => 3, keep_draws => true}),
         ?assertEqual([100, 100, 100, 100, 100], [length(R) || R <- Draws])
     end}.
 

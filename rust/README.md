@@ -7,7 +7,7 @@ every language that the engine has a package for.
 
 ```toml
 [dependencies]
-bartmachine = "0.1"
+bartmachine = "2.3"
 ```
 
 The build compiles the engine: it needs a C++17 compiler and nothing else.
@@ -17,6 +17,7 @@ use bartmachine::{Options, Table};
 
 let table = Table::new().numbers("area", &area)?.factor("city", &city)?;
 let model = Options::new().num_chains(4).seed(1).fit(&table, &price)?;
+println!("{}", model.summary()?);   // R's print() of the model
 
 let mean = model.predict(&new_homes)?;
 let intervals = model.prediction_intervals(&new_homes, 0.95)?;

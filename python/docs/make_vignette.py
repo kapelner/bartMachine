@@ -135,20 +135,23 @@ PRUNE / CHANGE steps with probabilities 28% / 28% / 44%, 250 burn-in iterations 
 """)
 
 code(r"""
-bart_machine = bm.fit(X, y, seed=1, num_chains=4)
-bart_machine
+bart_machine = bm.fit(X, y, seed=1, num_threads=4)
 """)
 
 md(r"""
-R's `print` of a model summarizes it. The Python model has the parts; the function below puts them together as R does: the estimate of $\sigma^2$ by
-ordinary least squares that sets the prior of $\sigma^2$ (computed here with NumPy, as the engine computes it: the variance of the residuals with
-divisor $n - 1$), the average of the $\sigma^2$ draws (by the engine's reduction, which adds in the same order as R's, so that the bits match), their split $\hat{R}$ over the chains, and the in-sample errors with the Shapiro-Wilk test of
-normality and the $t$-test of zero mean of the residuals (SciPy).
+R's `print` of a model summarizes it: the size of the data and of the model, the estimate of $\sigma^2$ by least squares that sets its prior, the
+average of the $\sigma^2$ draws and their split $\hat{R}$ over the chains, and the in-sample errors with the Shapiro-Wilk test of normality and the
+$t$-test of zero mean of the residuals. `print(model)` (or `model.summary()`) gives that text, line for line, from the engine; the model was fitted
+with 4 threads, as R's on 4 cores.
 """)
 
 code(r"""
-from scipy import stats
 from bartmachine._core import reduce   # the engine's sums and means (x, of_rows, mean, skip_nan): R's bit for bit
+
+def summary(model, line, prob_rule=0.5):
+    text = model.summary(prob_rule=prob_rule)   # R's print(model), by the engine
+    check(line, summary=text.rstrip("\n").split("\n"))
+    print(text)
 
 def design(model, X):
     # the model's features as numbers: numeric columns, a 0/1 column per level of a factor and, for missing_indicators, per column with missing values
@@ -168,24 +171,7 @@ def ols_residuals(model, X, y):
     F = np.where(np.isnan(F), np.nanmean(F, axis=0), F)
     return y - F @ np.linalg.lstsq(F, y, rcond=None)[0]
 
-def summary(model, X, y, line):
-    e = y - model.predict(X)
-    errors = bm.regression_errors(y, model.predict(X))   # by the engine, as R's
-    r = model.convergence()
-    check(line, sig_sq_est=np.var(ols_residuals(model, X, y), ddof=1), sigsq=reduce(model.sigsqs, False, True, False)[0], rhat=r.rhat,
-          L1=errors["L1_err"], L2=errors["L2_err"], rmse=errors["rmse"], rsq=errors["PseudoRsq"], shapiro=stats.shapiro(e).pvalue,
-          ttest=stats.ttest_1samp(e, 0).pvalue)
-    print(f"bartmachine for regression: n = {len(y)}, p = {len(model.features)}, {model.num_trees} trees, {model.num_chains} chains, "
-          f"{model.num_burn_in} burn-in and {model.num_samples} posterior samples")
-    print(f"sigsq est for y beforehand: {np.var(ols_residuals(model, X, y), ddof=1):.3f}")
-    print(f"avg sigsq estimate after burn-in: {reduce(model.sigsqs, False, True, False)[0]:.5f}")
-    print(f"split R-hat for sigsq: {r.rhat:.3f} ({model.num_chains} chains)")
-    print(f"in-sample statistics: L1 = {errors['L1_err']:.2f}, L2 = {errors['L2_err']:.2f}, rmse = {errors['rmse']:.2f}, "
-          f"Pseudo-Rsq = {errors['PseudoRsq']:.4f}")
-    print(f"p-val for shapiro-wilk test of normality of residuals: {stats.shapiro(e).pvalue:.5f}")
-    print(f"p-val for zero-mean noise: {stats.ttest_1samp(e, 0).pvalue:.5f}")
-
-summary(bart_machine, X, y, 599)
+summary(bart_machine, 599)
 """, r_line=599)
 
 md(r"""
@@ -386,10 +372,10 @@ its quantiles as ends. For the 100th observation of the training data:
 """)
 
 code(r"""
-check(1136, ci=bart_machine_cv.credible_intervals(X.iloc[[99]], coverage=0.95))
-check(1144, pi=bart_machine_cv.prediction_intervals(X.iloc[[99]], coverage=0.95))
-print(bart_machine_cv.credible_intervals(X.iloc[[99]], coverage=0.95).round(2))
-print(bart_machine_cv.prediction_intervals(X.iloc[[99]], coverage=0.95).round(2))
+check(1136, ci=bart_machine_cv.credible_intervals(X.iloc[[99]], conf_level=0.95))
+check(1144, pi=bart_machine_cv.prediction_intervals(X.iloc[[99]], conf_level=0.95))
+print(bart_machine_cv.credible_intervals(X.iloc[[99]], conf_level=0.95).round(2))
+print(bart_machine_cv.prediction_intervals(X.iloc[[99]], conf_level=0.95).round(2))
 """, r_line=1136)
 
 md(r"""
@@ -525,9 +511,9 @@ code(r"""
 automobile_all = read("automobile.csv")
 y = automobile_all["log_price"].to_numpy()
 X = automobile_all.drop(columns="log_price")
-bart_machine = bm.fit(X, y, use_missing_data=True, missing_indicators=True, seed=1, num_chains=4)
+bart_machine = bm.fit(X, y, use_missing_data=True, missing_indicators=True, seed=1, num_threads=4)
 print(f"Missing data feature ON: n = {len(y)}, p = {len(bart_machine.features)}")
-summary(bart_machine, X, y, 1562)
+summary(bart_machine, 1562)
 """, r_line=1562)
 
 md(r"""
@@ -818,7 +804,7 @@ def cv_model_classification(X, y, k_cvs=(2,), num_trees_cvs=(50, 200), seed=1, *
     brier = np.array([bm.classification_errors(target, column)["brier_score"] for column in cv.predictions.T])
     best = int(np.argmin(brier))
     cv_stats = pd.DataFrame(points).assign(oos_error=brier).sort_values("oos_error", kind="stable")
-    return bm.fit(X, y, seed=seed, num_chains=4, **points[best], **options), points[best], cv_stats
+    return bm.fit(X, y, seed=seed, num_threads=4, **points[best], **options), points[best], cv_stats
 
 bart_machine_cv, best, cv_stats = cv_model_classification(X, y, positive_class="No")
 check(2533, k=best["k"], num_trees=best["num_trees"])
@@ -837,14 +823,7 @@ def confusion_matrix(counts, classes=("No", "Yes")):
     return pd.DataFrame(table, index=[f"actual {c}" for c in classes] + ["use errors"],
                         columns=[f"predicted {c}" for c in classes] + ["model errors"]).round(3)
 
-def summary_classification(model, X, y, line, threshold=0.5):
-    print(f"bartmachine for classification: n = {len(y)}, p = {len(model.features)}, {model.num_trees} trees, {model.num_chains} chains")
-    print(f"split R-hat for num leaves: {model.convergence().rhat:.3f}")
-    table = confusion_matrix(bm.classification_errors(y == "No", model.predict(X), threshold)["counts"])
-    check(line, rhat=model.convergence().rhat, table=table.to_numpy())
-    return table
-
-summary_classification(bart_machine_cv, X, y, 2544)
+summary(bart_machine_cv, 2544)   # R's print(bart_machine_cv): its confusion matrix in the training data
 """, r_line=2544)
 
 md(r"""
@@ -860,14 +839,14 @@ md(r"""
 A response of the numbers 0 and 1 is a regression unless `classification=True` is given; texts, booleans and
 categoricals with two values are classes.
 
-The threshold of the probability of the target above which it is predicted (R's `prob_rule_class`) is the argument `threshold` of `predict_class`. The
+The threshold of the probability of the target above which it is predicted (R's `prob_rule_class`) is the argument `prob_rule` of `predict_class`. The
 model above makes many errors for the true "Yes". Raising the threshold for predicting "No" predicts "Yes" more often; R builds a new model with its
 default settings for it (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`), and so do we:
 """)
 
 code(r"""
-bart_machine_07 = bm.fit(X, y, positive_class="No", seed=1, num_chains=4)
-summary_classification(bart_machine_07, X, y, 2609, threshold=0.7)
+bart_machine_07 = bm.fit(X, y, positive_class="No", seed=1, num_threads=4)
+summary(bart_machine_07, 2609, prob_rule=0.7)
 """, r_line=2609)
 
 md(r"""

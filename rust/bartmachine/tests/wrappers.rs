@@ -239,7 +239,7 @@ fn refusals() {
     let with_missing = Table::new().numbers("x1", x1).and_then(|t| t.numbers("x2", numbers(d.column("x2")))).and_then(|t| t.factor("g", d.column("g"))).unwrap();
     assert!(matches!(o.fit_hurdle(&with_missing, &numbers(d.column("y_hurdle")), &w), Err(Error::Invalid(_))));
     // bad options and data
-    assert!(matches!(o.fit_hurdle(&x, &numbers(d.column("y_hurdle")), &w.clone().coverage(1.5)), Err(Error::Invalid(_))));
+    assert!(matches!(o.fit_hurdle(&x, &numbers(d.column("y_hurdle")), &w.clone().conf_level(1.5)), Err(Error::Invalid(_))));
     assert!(matches!(o.clone().num_trees(0).fit_hurdle(&x, &numbers(d.column("y_hurdle")), &w), Err(Error::Invalid(_))));
     assert!(matches!(o.fit_survival(&x, &time, &codes(d.column("cause")), &w), Err(Error::Invalid(_))));
     assert!(matches!(o.fit_competing_risks(&x, &time, &codes(d.column("event")), &w), Err(Error::Invalid(_))));

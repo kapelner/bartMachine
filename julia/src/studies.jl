@@ -75,18 +75,18 @@ function permutation_test(X, y; columns = String[], num_permutations::Integer = 
 end
 
 """
-    select_variables(X, y; num_for_average = 10, num_permutations = 100, selection_num_trees = 20, selection_alpha = 0.05,
+    select_variables(X, y; num_replicates = 10, num_permutations = 100, selection_num_trees = 20, selection_alpha = 0.05,
                      target, progress, stop, options...)
 
 Finds the features that the trees use more often than in models of permuted responses (Bleich et al. 2014). The shares of the splits are averaged over
-`num_for_average` models of the data and compared with those of `num_permutations` models of permuted responses, all with `selection_num_trees` trees:
+`num_replicates` models of the data and compared with those of `num_permutations` models of permuted responses, all with `selection_num_trees` trees:
 few trees make the features compete. Nothing can be chosen if `1 / (num_permutations + 1) > selection_alpha`.
 
 Returns `(; features, inclusion, local_names, global_max, global_se, chosen, local_cutoffs, global_max_cutoff, global_se_cutoffs)`: the names of the
 features, their average shares, and the names of those chosen by the local rule (the least strict), the global max rule (the strictest) and the
 global SE rule; then, for plots, the choices as a matrix with a column per rule, and what a share must exceed to be chosen by each rule.
 """
-function select_variables(X, y; num_for_average::Integer = 10, num_permutations::Integer = 100, selection_num_trees::Integer = 20,
+function select_variables(X, y; num_replicates::Integer = 10, num_permutations::Integer = 100, selection_num_trees::Integer = 20,
         selection_alpha::Real = 0.05, target = nothing, progress = nothing, stop = nothing, options...)
     o = merged(options)
     data, response = problem(X, y, target)
@@ -105,7 +105,7 @@ function select_variables(X, y; num_for_average::Integer = 10, num_permutations:
             ccall(sym(:bart_select_variables_with_cutoffs), Int32,
                 (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Int32, Int32, Int32, Float64, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}, Ptr{Int32},
                     Ptr{Float64}, Ref{Float64}, Ptr{Float64}),
-                table, y, c, int32(:num_for_average, num_for_average), int32(:num_permutations, num_permutations),
+                table, y, c, int32(:num_replicates, num_replicates), int32(:num_permutations, num_permutations),
                 int32(:selection_num_trees, selection_num_trees), selection_alpha, threads, progress, user, inclusion, chosen,
                 local_cutoffs, global_max_cutoff, global_se_cutoffs)
         end
@@ -130,58 +130,58 @@ function names_of_features(table, c::Ref{COptions})
 end
 
 """
-    replicate_inclusion(X, y; num_models = 5, count_trees = false, target, progress, stop, options...)
+    replicate_inclusion(X, y; num_replicates = 5, count_trees = false, target, progress, stop, options...)
 
-The share of every feature among the splits (`count_trees`: among the trees that use it) in `num_models` models of the data, as R's
+The share of every feature among the splits (`count_trees`: among the trees that use it) in `num_replicates` models of the data, as R's
 `investigate_var_importance()`. Returns `(; features, shares, mean, sd)`; `shares` has a row per model and a column per feature.
 """
-function replicate_inclusion(X, y; num_models::Integer = 5, count_trees::Bool = false, target = nothing, progress = nothing, stop = nothing, options...)
+function replicate_inclusion(X, y; num_replicates::Integer = 5, count_trees::Bool = false, target = nothing, progress = nothing, stop = nothing, options...)
     o = merged(options)
     data, response = problem(X, y, target)
-    num_models >= 1 || throw(ArgumentError("there must be at least one model"))
+    num_replicates >= 1 || throw(ArgumentError("there must be at least one replicate"))
     features, shares = String[], zeros(0, 0)
     with_problem(data, response, o) do table, y, c, threads
         features = names_of_features(table, c)
-        shares = Matrix{Float64}(undef, num_models, length(features))
+        shares = Matrix{Float64}(undef, num_replicates, length(features))
         engine(; progress, stop) do progress, user
             ccall(sym(:bart_replicate_inclusion), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Int32, Int32, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}),
-                table, y, c, int32(:num_models, num_models), count_trees, threads, progress, user, shares)
+                table, y, c, int32(:num_replicates, num_replicates), count_trees, threads, progress, user, shares)
         end
     end
     mean = engine_mean(shares; dims = 1)   # as R's investigate_var_importance(): the engine's column means
-    sd = [sqrt(sum(abs2, shares[:, j] .- mean[j]) / (num_models - 1)) for j in eachindex(mean)]
+    sd = [sqrt(sum(abs2, shares[:, j] .- mean[j]) / (num_replicates - 1)) for j in eachindex(mean)]
     return (; features, shares, mean, sd)
 end
 
 """
-    replicate_interactions(X, y; num_models = 5, target, progress, stop, options...)
+    replicate_interactions(X, y; num_replicates = 5, target, progress, stop, options...)
 
-How often pairs of features interact, over `num_models` models of the data, as R's `interaction_investigator()`. Returns
-`(; features, num_models, mean, sd)`: matrices of which only elements (i, j) with i <= j are counted; the others are NaN.
+How often pairs of features interact, over `num_replicates` models of the data, as R's `interaction_investigator()`. Returns
+`(; features, num_replicates, mean, sd)`: matrices of which only elements (i, j) with i <= j are counted; the others are NaN.
 """
-function replicate_interactions(X, y; num_models::Integer = 5, target = nothing, progress = nothing, stop = nothing, options...)
+function replicate_interactions(X, y; num_replicates::Integer = 5, target = nothing, progress = nothing, stop = nothing, options...)
     o = merged(options)
     data, response = problem(X, y, target)
-    num_models >= 1 || throw(ArgumentError("there must be at least one model"))
+    num_replicates >= 1 || throw(ArgumentError("there must be at least one replicate"))
     features, mean, sd = String[], zeros(0, 0), zeros(0, 0)
     with_problem(data, response, o) do table, y, c, threads
         features = names_of_features(table, c)
         mean, sd = (Matrix{Float64}(undef, length(features), length(features)) for _ in 1:2)
         engine(; progress, stop) do progress, user
             ccall(sym(:bart_replicate_interactions), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Int32, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}, Ptr{Float64}),
-                table, y, c, int32(:num_models, num_models), threads, progress, user, mean, sd)
+                table, y, c, int32(:num_replicates, num_replicates), threads, progress, user, mean, sd)
         end
     end
-    return (; features, num_models = Int(num_models), mean, sd)
+    return (; features, num_replicates = Int(num_replicates), mean, sd)
 end
 
 """
-    rmse_by_num_trees(X, y; tree_counts = [5, 10, 20, 50, 100], num_replicates = 5, held_out = nothing, progress, stop, options...)
+    rmse_by_num_trees(X, y; tree_counts = [5, 10, 20, 50, 100], num_replicates = 5, holdout_share = nothing, progress, stop, options...)
 
-The RMSE of models with each of `tree_counts` trees (regression; the option `num_trees` is not used), as R's `rmse_by_num_trees()`: on the training data, or with `held_out` (such as 0.2) on
+The RMSE of models with each of `tree_counts` trees (regression; the option `num_trees` is not used), as R's `rmse_by_num_trees()`: on the training data, or with `holdout_share` (such as 0.2) on
 that share of the rows, held out at random. Returns `(; num_trees, in_sample, rmse)`; `rmse` has a row per replicate and a column per number of trees.
 """
-function rmse_by_num_trees(X, y; tree_counts = [5, 10, 20, 50, 100], num_replicates::Integer = 5, held_out::Union{Nothing, Real} = nothing,
+function rmse_by_num_trees(X, y; tree_counts = [5, 10, 20, 50, 100], num_replicates::Integer = 5, holdout_share::Union{Nothing, Real} = nothing,
         progress = nothing, stop = nothing, options...)
     o = merged(options)
     data, response = problem(X, y, nothing)
@@ -192,8 +192,8 @@ function rmse_by_num_trees(X, y; tree_counts = [5, 10, 20, 50, 100], num_replica
         engine(; progress, stop) do progress, user
             ccall(sym(:bart_rmse_by_num_trees), Int32,
                 (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ptr{Int32}, Int32, Int32, Int32, Float64, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}),
-                table, y, c, sizes, length(sizes), int32(:num_replicates, num_replicates), held_out === nothing, something(held_out, 0.2), threads, progress, user, rmse)
+                table, y, c, sizes, length(sizes), int32(:num_replicates, num_replicates), holdout_share === nothing, something(holdout_share, 0.2), threads, progress, user, rmse)
         end
     end
-    return (; num_trees = Int.(sizes), in_sample = held_out === nothing, rmse)
+    return (; tree_counts = Int.(sizes), in_sample = holdout_share === nothing, rmse)
 end

@@ -8,6 +8,6 @@ import java.util.List;
  * @param featureNames the features, in the order of the model
  * @param mean the average count over the models, for features i &lt;= j at (i, j); NaN below the diagonal
  * @param sd its standard deviation over the models, in the same places
- * @param numModels the number of models
+ * @param numReplicates the number of models
  */
-public record Interactions(List<String> featureNames, Matrix mean, Matrix sd, int numModels) {}
+public record Interactions(List<String> featureNames, Matrix mean, Matrix sd, int numReplicates) {}

@@ -126,7 +126,7 @@ func TestModel(t *testing.T) {
 	_, err := m.SimulatedPredictionIntervals(background, x, 0.9, 0)
 	wantError(t, err, "positive")
 	_, err = m.CredibleIntervals(background, x, 1.5)
-	wantError(t, err, "coverage")
+	wantError(t, err, "conf_level")
 
 	shares := must(m.InclusionProportions())(t)
 	if math.Abs(sum(shares)-1) > 1e-12 || shares[0] < shares[1] {
@@ -382,20 +382,20 @@ func TestManyModels(t *testing.T) {
 	_, err = CrossValidate(background, x, y, small(), nil, Folds{Of: []int32{1, 2}})
 	wantError(t, err, "fold")
 
-	test := must(TestColumns(background, x, y, small(), []string{"x1"}, 19))(t)
+	test := must(PermuteColumns(background, x, y, small(), []string{"x1"}, 19))(t)
 	if math.Abs(test.PValue-0.05) > 1e-12 || test.Fit < 0.9 || len(test.PermutedFits) != 19 {
 		t.Error(test)
 	}
-	test = must(TestColumns(background, x, Classes(d.labels), small(), nil, 19))(t)
+	test = must(PermuteColumns(background, x, Classes(d.labels), small(), nil, 19))(t)
 	if math.Abs(test.PValue-0.05) > 1e-12 || test.Fit > 0.2 {
 		t.Error(test)
 	}
-	_, err = TestColumns(background, x, y, small(), []string{"x9"}, 19)
+	_, err = PermuteColumns(background, x, y, small(), []string{"x9"}, 19)
 	wantError(t, err, "x9")
-	_, err = TestColumns(background, x, y, small(), nil, -1)
+	_, err = PermuteColumns(background, x, y, small(), nil, -1)
 	wantError(t, err, "permutation")
 
-	selection := Selection{NumForAverage: 2, NumPermutations: 19, NumTrees: 10, Alpha: 0.05}
+	selection := Selection{NumReplicates: 2, NumPermutations: 19, NumTrees: 10, Alpha: 0.05}
 	chosen := must(SelectVariables(background, x, y, small(), selection))(t)
 	if !slices.Equal(chosen.Features, []string{"x1", "x2", "group_a", "group_b", "group_c"}) || math.Abs(sum(chosen.Inclusion)-1) > 1e-9 ||
 		!slices.Contains(chosen.Local, "x1") || slices.Contains(chosen.GlobalMax, "x2") {
@@ -464,7 +464,7 @@ func TestProgress(t *testing.T) {
 	stop := small(func(o *Options) { o.Progress = func(float64) error { return enough } })
 	_, err := Fit(background, x, y, stop)
 	_, err2 := CrossValidate(background, x, y, stop, nil, Folds{Num: 3})
-	_, err3 := TestColumns(background, x, y, stop, nil, 5)
+	_, err3 := PermuteColumns(background, x, y, stop, nil, 5)
 	_, err4 := SelectVariables(background, x, y, stop, DefaultSelection())
 	for i, err := range []error{err, err2, err3, err4} {
 		if !errors.Is(err, enough) {

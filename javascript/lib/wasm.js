@@ -63,6 +63,12 @@ class CoreModel {
   record() {
     return this.#model.record();
   }
+  summary(labels, probRule) {
+    return unwrap(this.#model.summary(labels, probRule));
+  }
+  num_rows() {
+    return this.#model.num_rows();
+  }
   raw() {
     return this.#model;
   }

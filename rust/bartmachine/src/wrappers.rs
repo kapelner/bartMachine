@@ -106,13 +106,13 @@ pub enum OverlapRule {
 /// ```
 /// use bartmachine::WrapperOptions;
 /// let w = WrapperOptions::new().num_time_points(8);
-/// assert_eq!((w.coverage, w.num_time_points, w.log_transform), (0.95, 8, true));
+/// assert_eq!((w.conf_level, w.num_time_points, w.log_transform), (0.95, 8, true));
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct WrapperOptions {
-    /// The coverage of the intervals computed at fitting time (R's `conf_level`)
-    pub coverage: f64,
+    /// The level of the intervals computed at fitting time (R's `conf_level`)
+    pub conf_level: f64,
     /// A prior weight per column the model adds (needs [`Options::cov_prior_vec`]): causal "treatment" and, with a propensity score,
     /// "propensity_score"; survival and competing risks "time"; recurrent "time", "num_previous", "time_since"; hurdle none
     pub added_weights: Option<Vec<f64>>,
@@ -138,7 +138,7 @@ impl Default for WrapperOptions {
     fn default() -> Self {
         let w = raw_default();
         WrapperOptions {
-            coverage: w.coverage,
+            conf_level: w.conf_level,
             added_weights: None,
             binary: w.binary != 0,
             propensity: match w.propensity {
@@ -178,7 +178,7 @@ impl WrapperOptions {
     pub fn new() -> Self {
         WrapperOptions::default()
     }
-    setters!(coverage: f64, binary: bool, propensity: Propensity, overlap_rule: OverlapRule, exclude_flagged: bool, num_time_points: usize,
+    setters!(conf_level: f64, binary: bool, propensity: Propensity, overlap_rule: OverlapRule, exclude_flagged: bool, num_time_points: usize,
         log_transform: bool);
     /// Sets [`added_weights`](WrapperOptions#structfield.added_weights).
     #[must_use]
@@ -210,7 +210,7 @@ struct RawWrapperOptions<'w> {
 impl<'w> RawWrapperOptions<'w> {
     fn new(w: &'w WrapperOptions) -> Result<Self> {
         let mut c = raw_default();
-        c.coverage = w.coverage;
+        c.conf_level = w.conf_level;
         if let Some(weights) = &w.added_weights {
             c.added_weights = weights.as_ptr();
             c.num_added_weights = int("the number of added weights", weights.len())?;
@@ -594,51 +594,51 @@ impl WrapperModel {
 
     /// Causal: the effects at new rows (`cate_draws`, `cate_mean`, `cate_sd`, `cate_lower`, `cate_upper`, `mu_0`, `mu_1`, `sd_0`, `sd_1`).
     /// `propensity_scores`: the rows' if the model was given scores, else `None`.
-    pub fn causal_effects(&self, covariates: &Table<'_>, propensity_scores: Option<&[f64]>, coverage: f64) -> Result<Results> {
+    pub fn causal_effects(&self, covariates: &Table<'_>, propensity_scores: Option<&[f64]>, conf_level: f64) -> Result<Results> {
         if let Some(scores) = propensity_scores {
             rows("the propensity scores", scores.len(), covariates)?;
         }
         let t = RawTable::new(covariates)?;
         let scores = propensity_scores.map_or(std::ptr::null(), <[f64]>::as_ptr);
         let threads = self.threads()?;
-        results(|out| unsafe { ffi::bart_wrapper_causal_effects(self.raw(), t.as_ptr(), scores, coverage, threads, out) })
+        results(|out| unsafe { ffi::bart_wrapper_causal_effects(self.raw(), t.as_ptr(), scores, conf_level, threads, out) })
     }
 
     /// Survival and competing risks: the curves at new rows on the grid of times, the restricted mean survival time up to `horizon` (`None`:
     /// the last time of the grid), median survival times (infinite where the curve never reaches 1/2) and their summaries as R's `predict()`
-    pub fn event_curves(&self, covariates: &Table<'_>, horizon: Option<f64>, coverage: f64) -> Result<Results> {
+    pub fn event_curves(&self, covariates: &Table<'_>, horizon: Option<f64>, conf_level: f64) -> Result<Results> {
         let t = RawTable::new(covariates)?;
         let threads = self.threads()?;
-        results(|out| unsafe { ffi::bart_wrapper_event_curves(self.raw(), t.as_ptr(), horizon.unwrap_or(f64::NAN), coverage, threads, out) })
+        results(|out| unsafe { ffi::bart_wrapper_event_curves(self.raw(), t.as_ptr(), horizon.unwrap_or(f64::NAN), conf_level, threads, out) })
     }
 
     /// Survival and competing risks: the ratio of the average hazards of `event` (from 1) over `rows_1` and over `rows_0` at each time of the
     /// grid and of their sums (last): `mean`, `median`, `lower`, `upper`
-    pub fn hazard_ratio(&self, rows_1: &Table<'_>, rows_0: &Table<'_>, event: usize, coverage: f64) -> Result<Results> {
+    pub fn hazard_ratio(&self, rows_1: &Table<'_>, rows_0: &Table<'_>, event: usize, conf_level: f64) -> Result<Results> {
         let (t1, t0) = (RawTable::new(rows_1)?, RawTable::new(rows_0)?);
         let (event, threads) = (int("event", event)?, self.threads()?);
-        results(|out| unsafe { ffi::bart_wrapper_hazard_ratio(self.raw(), t1.as_ptr(), t0.as_ptr(), event, coverage, threads, out) })
+        results(|out| unsafe { ffi::bart_wrapper_hazard_ratio(self.raw(), t1.as_ptr(), t0.as_ptr(), event, conf_level, threads, out) })
     }
 
     /// Recurrent events at new subjects with their histories (as for fitting): the person-time records, the intensity and its cumulative sum
     /// per record, and the expected number of events per subject
-    pub fn recurrent<H: AsRef<[f64]>>(&self, covariates: &Table<'_>, event_times: &[H], end_time: &[f64], coverage: f64) -> Result<Results> {
+    pub fn recurrent<H: AsRef<[f64]>>(&self, covariates: &Table<'_>, event_times: &[H], end_time: &[f64], conf_level: f64) -> Result<Results> {
         let h = Histories::new(event_times, end_time, covariates.num_rows())?;
         let t = RawTable::new(covariates)?;
         let threads = self.threads()?;
         results(|out| unsafe {
-            ffi::bart_wrapper_recurrent(self.raw(), t.as_ptr(), h.offsets.as_ptr(), h.times.as_ptr(), end_time.as_ptr(), coverage, threads, out)
+            ffi::bart_wrapper_recurrent(self.raw(), t.as_ptr(), h.offsets.as_ptr(), h.times.as_ptr(), end_time.as_ptr(), conf_level, threads, out)
         })
     }
 
     /// Hurdle: `mean`, `sd`, `lower`, `upper` of E(y | x), the predictive interval `pi_lower`, `pi_upper`, `prob_zero`, `positive_mean` and,
     /// with `keep_draws`, `mean_draws` and `predictive_draws`. `seed` of the predictive draws: `None` for the model's (a fresh one if it has
     /// none).
-    pub fn hurdle(&self, covariates: &Table<'_>, coverage: f64, seed: Option<i32>, keep_draws: bool) -> Result<Results> {
+    pub fn hurdle(&self, covariates: &Table<'_>, conf_level: f64, seed: Option<i32>, keep_draws: bool) -> Result<Results> {
         let t = RawTable::new(covariates)?;
         let threads = self.threads()?;
         let seed_pointer = seed.as_ref().map_or(std::ptr::null(), |s| s as *const i32);
-        results(|out| unsafe { ffi::bart_wrapper_hurdle(self.raw(), t.as_ptr(), coverage, seed_pointer, keep_draws.into(), threads, out) })
+        results(|out| unsafe { ffi::bart_wrapper_hurdle(self.raw(), t.as_ptr(), conf_level, seed_pointer, keep_draws.into(), threads, out) })
     }
 }
 

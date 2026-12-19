@@ -19,5 +19,5 @@ best = points(b);
 [~, order] = sort(brier);
 stats = [[points.K]', [points.NumTrees]', brier(:)];
 stats = stats(order, :);
-model = bartmachine.fit(X, y, 'K', best.K, 'NumTrees', best.NumTrees, 'Seed', 1, 'NumChains', 4, 'PositiveClass', target);
+model = bartmachine.fit(X, y, 'K', best.K, 'NumTrees', best.NumTrees, 'Seed', 1, 'PositiveClass', target, 'NumThreads', 4);
 end

@@ -222,11 +222,11 @@ public final class MulticlassModel: @unchecked Sendable {
     }
 
     /// Central intervals of the probability of every class: by class, an interval per row.
-    public func credibleIntervals(_ data: DataTable, coverage: Double = 0.95, threads: Int? = nil, stop: StopFlag? = nil) throws -> [String: Intervals] {
+    public func credibleIntervals(_ data: DataTable, confLevel: Double = 0.95, threads: Int? = nil, stop: StopFlag? = nil) throws -> [String: Intervals] {
         let n = try RunOptions(threads: threads).threadCount()
         let rows = data.rowCount
         let ends = try results(data, count: 2 * rows * classLabels.count, stop: stop) {
-            bart_multiclass_credible_intervals(self.model, $0, coverage, n, $1)
+            bart_multiclass_credible_intervals(self.model, $0, confLevel, n, $1)
         }
         return Dictionary(uniqueKeysWithValues: classLabels.enumerated().map { k, label in
             (label, Intervals(lower: Array(ends[(2 * rows * k)..<(2 * rows * k + rows)]), upper: Array(ends[(2 * rows * k + rows)..<(2 * rows * (k + 1))])))

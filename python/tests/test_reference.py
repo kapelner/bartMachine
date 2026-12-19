@@ -1,4 +1,6 @@
 """The reference models of bindings/reference, which every language reproduces bit by bit"""
+import re
+
 import numpy as np
 import pytest
 
@@ -46,6 +48,27 @@ def test_an_array_of_models_reproduces_r(ref):
     models = bartmachine.fit_array(ref.X, ref.y, 3, classification=ref.classification, num_threads=THREADS, **ref.options)
     assert len(models) == 3 and models[0].to_bytes() == ref.bytes and models[1].to_bytes() != models[2].to_bytes()
     assert bartmachine.average_prediction(models, ref.X, num_threads=THREADS).tolist() == ref.array_predictions
+
+
+def masked(text):
+    return re.sub(r"built in [0-9.]+ (secs|mins)", "built in TIME", text)
+
+
+def test_the_summary_is_rs(ref):
+    """summary() of the reference fit (1 thread) and of model.bart loaded: R's print(model), line for line (the build time masked)"""
+    folder = ref.path.parent
+    labels = ["1", "0"] if ref.classification else None
+    model = bartmachine.fit(ref.X, ref.y, classification=ref.classification, num_threads=1, **ref.options)
+    assert model._core.num_rows == len(ref.y)
+    assert masked(model.summary(labels)) == masked((folder / "summary_fit.txt").read_text())
+    assert str(model) == model.summary()
+    if ref.classification:
+        assert model.summary() == model.summary(["1", "0"])  # the classes 0.0 and 1.0 print as R's levels
+        assert masked(model.summary(labels, prob_rule=0.7)) == masked((folder / "summary_fit_prob_rule_0.7.txt").read_text())
+    loaded = bartmachine.load(ref.path)
+    assert loaded._core.num_rows == 0
+    assert masked(loaded.summary(labels)) == masked((folder / "summary_loaded.txt").read_text())
+    assert repr(loaded).startswith("<bartmachine.BartMachine:")
 
 
 def test_the_file_of_the_reference_loads(ref):

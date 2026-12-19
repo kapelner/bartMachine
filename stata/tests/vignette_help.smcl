@@ -1,14 +1,15 @@
 {smcl}
-{* *! version 0.1.0-beta  18dec2026}{...}
+{* *! version 2.3.0-beta  18dec2026}{...}
 {* Made by stata/tests/vignette_run.py from stata/tests/vignette_help.smcl and the outputs of bartmachine_vignette.do: do not edit.}{...}
 {vieweralsosee "bartmachine" "help bartmachine"}{...}
 {viewerjumpto "Features for regression" "bartmachine_vignette##regression"}{...}
 {viewerjumpto "Features for classification" "bartmachine_vignette##classification"}{...}
 {pstd}
-{err:BETA 0.1.0: this package has not yet been run in Stata, and neither has this vignette.} The outputs below are those of the commands of
+{err:BETA: this package and this vignette run in StataNow 19.5 MP on Linux, where the vignette's numbers equal R's;}
+{err:not yet tried in Stata 16 to 18, on Windows or on macOS.} The outputs below are those of the commands of
 {cmd:bartmachine_vignette.do} through the Python layer that the ado files call ({cmd:bartmachine_stata.py}), run with a stand-in for Stata's module
 {cmd:sfi} by {cmd:stata/tests/vignette_run.py}. The outputs of Stata's own commands (import, generate, summarize, regress, swilk, ttest, tabulate, list)
-were computed by that script in Python and are shown in a plain form, not in Stata's layout. Please report what fails at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
+were computed by that script in Python and are shown in a plain form, not in Stata's layout. Please report what fails, and what works, at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
 {title:Title}
 
@@ -87,9 +88,9 @@ as R's after {cmd:na.omit()}.{p_end}
 {* block 580}
 
 {pstd}
-R's {cmd:print} of a model shows more than the header of {cmd:bartmachine}: the estimate of sigma^2 by least squares that sets its prior (the
-variance of the residuals, with divisor n - 1), the average of the sigma^2 draws, their split R-hat, the errors in the training data, and two tests of
-the residuals. In Stata they take a few commands. The model has 41 features: the numeric variables and one indicator per level of each factor.{p_end}
+The output of {cmd:bartmachine} ends with R's {cmd:print} of the model, line for line, from the engine: the estimate of sigma^2 by least squares that
+sets its prior, the average of the sigma^2 draws, their split R-hat, the errors in the training data, and two tests of the residuals. {cmd:bartmachine}
+without a varlist shows it again. The model has 41 features: the numeric variables and one indicator per level of each factor.{p_end}
 
 {* block 599}
 
@@ -301,7 +302,7 @@ the start, with models of 4 chains.{p_end}
 {* block 2533}
 
 {pstd}
-The confusion matrix in the training data (R-hat is computed on the number of leaves):{p_end}
+The summary of the model, with the confusion matrix in the training data (R-hat is computed on the number of leaves):{p_end}
 
 {* block 2544}
 

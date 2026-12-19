@@ -9,15 +9,18 @@
   temporary directory, run from swift/; it saves the figures into the catalog's Resources.
 - A block preceded by the line <!-- R: N --> prints numbers of R's vignette: those of the code block that starts at line N of
   bartMachine/vignettes/bartMachine.Rnw, as bindings/vignette/r_outputs.txt has them. Every number that the block prints must be one of them, printed
-  with the same digits, in the same order (R may print more).
+  with the same digits, in the same order (R may print more). A block that prints the summary of a model (from its line "bartMachine v")
+  must print R's text exactly. How long a build took ("built in 0.1 secs") is left out of every comparison.
 
-Without --check or --compare the program runs and its outputs are written into the article. --check runs it and fails if the article's outputs
+Without --check or --compare the program runs and its outputs are written into the article. Then, except on CI, the DocC archive is rebuilt (.build/documentation,
+see rebuild_docs_site). --check runs it and fails if the article's outputs
 are not the program's. --compare does not run it and only compares the outputs in the article with R's. All three fail if a number differs from
 R's; blocks whose code R has not run yet (not in r_outputs.txt) are listed as not compared. Other arguments go to `swift build` and `swift run`,
 such as -Xlinker -L<directory of libbart>. Needs, the first time, the internet (Pima.te is downloaded, see bindings/vignette/README.md). The
 threads are BARTMACHINE_THREADS, else 4."""
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -69,10 +72,42 @@ def write_theory():
         target.write_text(head + text)
 
 
+def rebuild_docs_site():
+    """The DocC catalog's archive (.build/documentation/BartMachine.doccarchive) shows the vignette: it is rebuilt with it, except on CI (CI set),
+    from the catalog and the symbol graph of the module, by the toolchain's docc. Where docc cannot copy its HTML template (as in a sandbox), set
+    DOCC_HTML_DIR to a copy of it (share/docc/render of the toolchain)."""
+    if os.environ.get("CI"):
+        return
+    docc = shutil.which("docc") or shutil.which("docc", path=str(Path(os.path.realpath(shutil.which("swift") or "swift")).parent))
+    if docc is None:
+        print(".build/documentation NOT rebuilt: the toolchain has no docc, so the archive may show an older vignette", file=sys.stderr)
+        return
+    extra = [a for a in sys.argv[1:] if a not in ("--check", "--compare")]
+    with tempfile.TemporaryDirectory() as graphs:
+        build = subprocess.run(["swift", "build", "--package-path", str(HERE), *extra, "--target", "BartMachine", "-Xswiftc", "-emit-symbol-graph",
+                                "-Xswiftc", "-emit-symbol-graph-dir", "-Xswiftc", graphs], capture_output=True, text=True)
+        if build.returncode != 0:
+            sys.exit("the symbol graph for docc failed:\n" + build.stdout[-3000:] + build.stderr[-3000:])
+        out = HERE / ".build" / "documentation" / "BartMachine.doccarchive"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        run = subprocess.run([docc, "convert", str(VIGNETTE.parent), "--additional-symbol-graph-dir", graphs, "--output-path", str(out),
+                              "--fallback-display-name", "BartMachine", "--fallback-bundle-identifier", "io.github.kapelner.BartMachine"],
+                             capture_output=True, text=True)
+    if run.returncode != 0:
+        sys.exit("docc failed:\n" + run.stdout[-3000:] + run.stderr[-3000:])
+    print(f"{out.relative_to(HERE)} rebuilt by docc")
+
+
 # ---- from here on the same in every package --------------------------------------------------------------------------------------------
 
 BLOCK = re.compile(r"```" + FENCE + r"\n(.*?)```\n(?:\n```text\n(.*?)```\n)?", re.S)
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
+# R's summary says how long the build took, which is never the same twice: it is left out of every comparison
+BUILD_TIME = re.compile(r"built in [0-9.]+ (secs|mins)")
+
+
+def masked(text):
+    return BUILD_TIME.sub("built in TIME", text)
 
 
 def theory_parts():
@@ -114,7 +149,12 @@ def compare_with_r(text):
         if line not in outputs:
             missing.append(line)
             continue
-        ours, theirs = NUMBER.findall(printed), NUMBER.findall(outputs[line])
+        if "bartMachine v" in printed:
+            # a summary of a model: the whole text must be R's, from its first line on
+            ours, theirs = (masked(t[t.find("bartMachine v"):]).rstrip() for t in (printed, outputs[line]))
+            if ours != theirs:
+                failures.append(f"line {line}: the summary is not R's:\n{ours}\n----- R:\n{theirs}")
+        ours, theirs = NUMBER.findall(masked(printed)), NUMBER.findall(masked(outputs[line]))
         at = 0
         for number in ours:
             while at < len(theirs) and not same_number(number, theirs[at]):
@@ -142,6 +182,8 @@ def main():
             out.append(f"```{FENCE}\n{b.group(1)}```\n" + (f"\n```text\n{printed}```\n" if printed else ""))
             at = b.end()
         new = "".join(out) + text[at:]
+        if masked(new) == masked(VIGNETTE.read_text()):
+            new = VIGNETTE.read_text()
         if "--check" in sys.argv:
             if new != VIGNETTE.read_text():
                 sys.exit(f"the outputs in {VIGNETTE.name} are not those of its code (or the theory changed): run {sys.argv[0]}")
@@ -149,6 +191,7 @@ def main():
         else:
             VIGNETTE.write_text(new)
             print(f"{VIGNETTE.name}: {len(blocks)} blocks ran, outputs written")
+            rebuild_docs_site()
         text = new
     compared, missing, failures = compare_with_r(text)
     print(f"compared with R: {compared} blocks" + (f"; not yet in r_outputs.txt: lines {', '.join(map(str, missing))}" if missing else ""))

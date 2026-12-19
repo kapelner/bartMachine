@@ -29,11 +29,11 @@ Models are freed by the garbage collector.
 -export([default_options/0, engine_version/0, new_stop/0, stop/1, reset/1]).
 -export([fit/2, fit/3, replicates/4, fit_array/3, fit_array/4, predict/2, predict/3, average_prediction/2, average_prediction/3, predict_classes/2, predict_classes/3, posterior/2, posterior/3, credible_intervals/2,
          credible_intervals/3, prediction_intervals/2, prediction_intervals/3, partial_dependence/4, partial_dependence/5]).
--export([info/1, feature_names/1, training_columns/1, classes/1, set_classes/3, set_num_threads/2, sigsqs/1, split_counts/1,
+-export([info/1, summary/1, summary/2, print/1, num_rows/1, feature_names/1, training_columns/1, classes/1, set_classes/3, set_num_threads/2, sigsqs/1, split_counts/1,
          inclusion_proportions/1, interaction_counts/1, convergence/1, tree_shapes/1, sigsq_record/1, acceptance_record/1]).
 -export([to_binary/1, from_binary/1, save/2, load/1, to_binary/2, save/3, kind/1, kind_of/1, load_any/1, from_binary_any/1]).
 -export([default_wrapper_options/0, fit_causal/4, fit_survival/4, fit_competing_risks/4, fit_recurrent/4, fit_hurdle/3, wrapper_info/1,
-         summary/1, fit_results/1, causal_effects/3, event_curves/3, hazard_ratio/4, recurrent_events/5, hurdle_predictions/3]).
+         wrapper_summary/1, fit_results/1, causal_effects/3, event_curves/3, hazard_ratio/4, recurrent_events/5, hurdle_predictions/3]).
 -export([default_multiclass_options/0, fit_multiclass/3, multiclass_info/1, class_probabilities/3, class_credible_intervals/3, predict_multiclass/2,
          multiclass_fit_results/1, multiclass_errors/3, multiclass_covariances/1]).
 -export([cross_validate/3, permutation_test/3, select_variables/3, replicate_inclusion/3, replicate_interactions/3, rmse_by_num_trees/3]).
@@ -284,15 +284,15 @@ average_prediction(Models, X, Opts) ->
 -spec predict_classes(model(), table()) -> result([term()]).
 predict_classes(Model, X) -> predict_classes(Model, X, #{}).
 
--doc "The class at every row of `X`: the target class where its probability is more than the option `threshold` (0.5).".
+-doc "The class at every row of `X`: the target class where its probability is more than the option `prob_rule` (0.5; R's `prob_rule_class`).".
 -spec predict_classes(model(), table(), options()) -> result([term()]).
 predict_classes({bartmachine_model, _, Classes, _} = Model, X, Opts) ->
     guarded(fun() ->
-        {ok, {Bin, _}} = at_rows(Model, mean, X, Opts, [threshold]),
-        Threshold = number(threshold, maps:get(threshold, Opts, 0.5)),
+        {ok, {Bin, _}} = at_rows(Model, mean, X, Opts, [prob_rule]),
+        ProbRule = number(prob_rule, maps:get(prob_rule, Opts, 0.5)),
         case Classes of
             undefined -> invalid("the model has no names of classes; give those of a classification model from a file to set_classes/3");
-            {Other, Target} -> {ok, [case P > Threshold of true -> Target; false -> Other end || P <- floats(Bin)]}
+            {Other, Target} -> {ok, [case P > ProbRule of true -> Target; false -> Other end || P <- floats(Bin)]}
         end
     end).
 
@@ -309,11 +309,11 @@ posterior(Model, X, Opts) ->
 -spec credible_intervals(model(), table()) -> result([{float(), float()}]).
 credible_intervals(Model, X) -> credible_intervals(Model, X, #{}).
 
--doc "For every row of `X`, an interval `{Lower, Upper}` that holds the mean response, or the probability, with the posterior probability `coverage` (0.95).".
+-doc "For every row of `X`, an interval `{Lower, Upper}` that holds the mean response, or the probability, with the posterior probability `conf_level` (0.95).".
 -spec credible_intervals(model(), table(), options()) -> result([{float(), float()}]).
 credible_intervals(Model, X, Opts) ->
     guarded(fun() ->
-        {ok, {Bin, N}} = at_rows(Model, {credible, number(coverage, maps:get(coverage, Opts, 0.95))}, X, Opts, [coverage]),
+        {ok, {Bin, N}} = at_rows(Model, {credible, number(conf_level, maps:get(conf_level, Opts, 0.95))}, X, Opts, [conf_level]),
         {ok, intervals(Bin, N)}
     end).
 
@@ -322,14 +322,14 @@ credible_intervals(Model, X, Opts) ->
 prediction_intervals(Model, X) -> prediction_intervals(Model, X, #{}).
 
 -doc """
-For every row of `X`, an interval that holds a new response with probability `coverage` (0.95), for regression: the exact quantiles of the posterior
-predictive distribution or, with the option `draws_per_row`, those of so many simulated responses per row.
+For every row of `X`, an interval that holds a new response with probability `conf_level` (0.95), for regression: the exact quantiles of the posterior
+predictive distribution or, with the option `num_draws_per_row`, those of so many simulated responses per row.
 """.
 -spec prediction_intervals(model(), table(), options()) -> result([{float(), float()}]).
 prediction_intervals(Model, X, Opts) ->
     guarded(fun() ->
-        What = {prediction, number(coverage, maps:get(coverage, Opts, 0.95)), int(draws_per_row, maps:get(draws_per_row, Opts, 0))},
-        {ok, {Bin, N}} = at_rows(Model, What, X, Opts, [coverage, draws_per_row]),
+        What = {prediction, number(conf_level, maps:get(conf_level, Opts, 0.95)), int(num_draws_per_row, maps:get(num_draws_per_row, Opts, 0))},
+        {ok, {Bin, N}} = at_rows(Model, What, X, Opts, [conf_level, num_draws_per_row]),
         {ok, intervals(Bin, N)}
     end).
 
@@ -363,6 +363,48 @@ on), `columns` (those of the training data, each with the levels of a factor, wh
 -spec info(model()) -> result(map()).
 info({bartmachine_model, Ref, _, _}) -> guarded(fun() -> {ok, bartmachine_nif:info(Ref)} end);
 info(_) -> {error, {invalid, <<"this is not a model">>}}.
+
+-doc #{equiv => summary(Model, #{})}.
+-spec summary(model()) -> result(binary()).
+summary(Model) -> summary(Model, #{}).
+
+-doc """
+R's `summary()` (and `print()`) of the model: the text of R's `summary.bartMachine`, line for line. A classification model names its classes in the
+confusion matrix. Options: `classes`, `{Other, Target}` as `classes/1` gives them (the target is R's level coded 1; by default the model's, else
+`"1"` and `"0"`), and `prob_rule`, the cut-off of the confusion matrix (R's `prob_rule_class`, 0.5). A loaded model, as in R, has no in-sample
+statistics.
+""".
+-spec summary(model(), options()) -> result(binary()).
+summary({bartmachine_model, Ref, Classes, _}, Opts) when is_map(Opts) ->
+    guarded(fun() ->
+        check_keys(Opts, [classes, prob_rule]),
+        Text = fun(V) when is_binary(V) -> V;
+                  (V) when is_atom(V) -> atom_to_binary(V);
+                  (V) when is_integer(V) -> integer_to_binary(V);
+                  (V) when is_list(V) -> unicode:characters_to_binary(V);
+                  (_) -> invalid("a class is a binary, an atom, an integer or a string")
+               end,
+        {Label1, Label0} = case maps:get(classes, Opts, Classes) of
+                               undefined -> {undefined, undefined};
+                               {Other, Target} -> {Text(Target), Text(Other)};
+                               _ -> invalid("classes must be {Other, Target} or undefined")
+                           end,
+        ProbRule = number(prob_rule, maps:get(prob_rule, Opts, 0.5)),
+        bartmachine_nif:summary(Ref, Label1, Label0, float(ProbRule))
+    end);
+summary(_, _) -> {error, {invalid, <<"this is not a model">>}}.
+
+-doc "Prints R's `summary()` of the model (`summary/1`), as R's `print()` does.".
+-spec print(model()) -> ok | {error, term()}.
+print(Model) ->
+    case summary(Model, #{}) of
+        {ok, Text} -> io:format("~ts", [Text]);
+        Error -> Error
+    end.
+
+-doc "The number of rows of the training data; 0 for a loaded model, whose file does not keep it.".
+-spec num_rows(model()) -> result(non_neg_integer()).
+num_rows(Model) -> maybe_info(Model, num_rows).
 
 -doc "The names of the features, which the trees split on: the columns of numbers, an indicator per level of each factor, and those of missing values.".
 -spec feature_names(model()) -> result([binary()]).
@@ -577,7 +619,7 @@ permutation_test(X, Y, Opts) ->
 
 -doc """
 Finds the features that the trees use more often than in models of permuted responses (Bleich et al. 2014). The shares of the splits are averaged over
-`num_for_average` (10) models of the data and compared with those of `num_permutations` (100) models of permuted responses, all with
+`num_replicates` (10) models of the data and compared with those of `num_permutations` (100) models of permuted responses, all with
 `selection_num_trees` (20) trees. Nothing can be chosen if 1 / (num_permutations + 1) > `selection_alpha` (0.05).
 
 Returns a map with `features`, their `inclusion`, the names chosen by the rules `local` (the least strict), `global_max` (the strictest) and
@@ -586,9 +628,9 @@ Returns a map with `features`, their `inclusion`, the names chosen by the rules 
 -spec select_variables(table(), response(), options()) -> result(map()).
 select_variables(X, Y, Opts) ->
     guarded(fun() ->
-        Problem = problem(X, Y, Opts, [target, num_for_average, num_permutations, selection_num_trees, selection_alpha]),
+        Problem = problem(X, Y, Opts, [target, num_replicates, num_permutations, selection_num_trees, selection_alpha]),
         Features = features_of(Problem, Opts),
-        What = {select_variables, int(num_for_average, maps:get(num_for_average, Opts, 10)), int(num_permutations, maps:get(num_permutations, Opts, 100)),
+        What = {select_variables, int(num_replicates, maps:get(num_replicates, Opts, 10)), int(num_permutations, maps:get(num_permutations, Opts, 100)),
                 int(selection_num_trees, maps:get(selection_num_trees, Opts, 20)), number(selection_alpha, maps:get(selection_alpha, Opts, 0.05))},
         case study(What, Problem, Opts) of
             {ok, {Inclusion, Chosen, Local, Max, SE}} ->
@@ -602,15 +644,15 @@ select_variables(X, Y, Opts) ->
     end).
 
 -doc """
-The share of every feature among the splits (`count_trees => true`: among the trees that use it) in `num_models` (5) models of the data, as R's
+The share of every feature among the splits (`count_trees => true`: among the trees that use it) in `num_replicates` (5) models of the data, as R's
 `investigate_var_importance()`. Returns `#{features, shares, mean, sd}`; `shares` has a list per model.
 """.
 -spec replicate_inclusion(table(), response(), options()) -> result(map()).
 replicate_inclusion(X, Y, Opts) ->
     guarded(fun() ->
-        Problem = problem(X, Y, Opts, [target, num_models, count_trees]),
+        Problem = problem(X, Y, Opts, [target, num_replicates, count_trees]),
         Features = features_of(Problem, Opts),
-        Models = int(num_models, maps:get(num_models, Opts, 5)),
+        Models = int(num_replicates, maps:get(num_replicates, Opts, 5)),
         case study({replicate_inclusion, Models, maps:get(count_trees, Opts, false) =:= true}, Problem, Opts) of
             {ok, Bin} ->
                 ByFeature = chunks(floats(Bin), Models),
@@ -625,39 +667,39 @@ replicate_inclusion(X, Y, Opts) ->
     end).
 
 -doc """
-How often pairs of features interact, over `num_models` (5) models of the data, as R's `interaction_investigator()`. Returns
-`#{features, num_models, mean, sd}`: lists of rows, of which only elements (i, j) with i <= j are counted; the others are `nan`.
+How often pairs of features interact, over `num_replicates` (5) models of the data, as R's `interaction_investigator()`. Returns
+`#{features, num_replicates, mean, sd}`: lists of rows, of which only elements (i, j) with i <= j are counted; the others are `nan`.
 """.
 -spec replicate_interactions(table(), response(), options()) -> result(map()).
 replicate_interactions(X, Y, Opts) ->
     guarded(fun() ->
-        Problem = problem(X, Y, Opts, [target, num_models]),
+        Problem = problem(X, Y, Opts, [target, num_replicates]),
         Features = features_of(Problem, Opts),
-        Models = int(num_models, maps:get(num_models, Opts, 5)),
+        Models = int(num_replicates, maps:get(num_replicates, Opts, 5)),
         case study({replicate_interactions, Models}, Problem, Opts) of
             {ok, {Mean, SD}} ->
                 P = length(Features),
-                {ok, #{features => Features, num_models => Models, mean => transpose(chunks(floats(Mean), P)), sd => transpose(chunks(floats(SD), P))}};
+                {ok, #{features => Features, num_replicates => Models, mean => transpose(chunks(floats(Mean), P)), sd => transpose(chunks(floats(SD), P))}};
             Error -> Error
         end
     end).
 
 -doc """
 The RMSE of models with each of `tree_counts` (`[5, 10, 20, 50, 100]`) trees, for regression, as R's `rmse_by_num_trees()`: on the training data, or
-with `held_out` (such as 0.2) on that share of the rows, held out at random; `num_replicates` (5) models each. Returns
+with `holdout_share` (such as 0.2) on that share of the rows, held out at random; `num_replicates` (5) models each. Returns
 `#{tree_counts, in_sample, rmse}`; `rmse` has a list per number of trees.
 """.
 -spec rmse_by_num_trees(table(), [number()], options()) -> result(map()).
 rmse_by_num_trees(X, Y, Opts) ->
     guarded(fun() ->
-        Problem = problem(X, Y, Opts, [tree_counts, num_replicates, held_out]),
+        Problem = problem(X, Y, Opts, [tree_counts, num_replicates, holdout_share]),
         Counts = maps:get(tree_counts, Opts, [5, 10, 20, 50, 100]),
         Replicates = int(num_replicates, maps:get(num_replicates, Opts, 5)),
-        HeldOut = maps:get(held_out, Opts, undefined),
-        What = {rmse_by_num_trees, int32s(tree_counts, Counts), Replicates, HeldOut =:= undefined,
-                case HeldOut of undefined -> 0.2; _ -> number(held_out, HeldOut) end},
+        HoldoutShare = maps:get(holdout_share, Opts, undefined),
+        What = {rmse_by_num_trees, int32s(tree_counts, Counts), Replicates, HoldoutShare =:= undefined,
+                case HoldoutShare of undefined -> 0.2; _ -> number(holdout_share, HoldoutShare) end},
         case study(What, Problem, Opts) of
-            {ok, Bin} -> {ok, #{tree_counts => Counts, in_sample => HeldOut =:= undefined, rmse => chunks(floats(Bin), Replicates)}};
+            {ok, Bin} -> {ok, #{tree_counts => Counts, in_sample => HoldoutShare =:= undefined, rmse => chunks(floats(Bin), Replicates)}};
             Error -> Error
         end
     end).
@@ -675,12 +717,12 @@ plot_residuals(X, Residuals, Against) when Against =:= fitted; Against =:= respo
 
 -doc """
 Fitted against actual values. Options: `intervals` (what `credible_intervals/3` or `prediction_intervals/3` returned), `kind` (`credible` or
-`prediction`), `coverage` (0.95) and `in_sample` (`true`: the rows are those of the training data, which the title says).
+`prediction`), `conf_level` (0.95) and `in_sample` (`true`: the rows are those of the training data, which the title says).
 """.
 -spec plot_y_vs_yhat([number()], [number()], options()) -> result(figure()).
 plot_y_vs_yhat(Y, YHat, Opts) ->
     figure(fun() ->
-        check_keys(Opts, [intervals, kind, coverage, in_sample]),
+        check_keys(Opts, [intervals, kind, conf_level, in_sample]),
         Intervals = maps:get(intervals, Opts, []),
         Kind = case {Intervals, maps:get(kind, Opts, credible)} of
                    {[], _} -> 0;
@@ -689,7 +731,7 @@ plot_y_vs_yhat(Y, YHat, Opts) ->
                    _ -> invalid("kind must be credible or prediction")
                end,
         {y_vs_yhat, doubles(y, Y), doubles(y_hat, YHat), doubles(intervals, [L || {L, _} <- Intervals]), doubles(intervals, [U || {_, U} <- Intervals]),
-         Kind, number(coverage, maps:get(coverage, Opts, 0.95)), maps:get(in_sample, Opts, true) =:= true}
+         Kind, number(conf_level, maps:get(conf_level, Opts, 0.95)), maps:get(in_sample, Opts, true) =:= true}
     end).
 
 -doc "sigma^2 by iteration, with the burn-in (regression). Like `plot_acceptance/1`, not for a model from a file, which has no record of the sampler.".
@@ -708,12 +750,12 @@ plot_tree_num_nodes(Model) -> figure(fun() -> {tree_num_nodes, ref(Model)} end).
 -spec plot_tree_depths(model()) -> result(figure()).
 plot_tree_depths(Model) -> figure(fun() -> {tree_depths, ref(Model)} end).
 
--doc "The histogram of the draws of sigma^2, or with `sigma => true` of sigma, with a credible interval of `coverage` (0.95), for regression.".
+-doc "The histogram of the draws of sigma^2, or with `sigma => true` of sigma, with a credible interval of `conf_level` (0.95), for regression.".
 -spec plot_sigsq_histogram(model(), options()) -> result(figure()).
 plot_sigsq_histogram(Model, Opts) ->
     figure(fun() ->
-        check_keys(Opts, [coverage, sigma]),
-        {sigsq_histogram, ref(Model), number(coverage, maps:get(coverage, Opts, 0.95)), maps:get(sigma, Opts, false) =:= true}
+        check_keys(Opts, [conf_level, sigma]),
+        {sigsq_histogram, ref(Model), number(conf_level, maps:get(conf_level, Opts, 0.95)), maps:get(sigma, Opts, false) =:= true}
     end).
 
 -doc "The mean shares of the splits of the `num_plot` most used features, with error bars if there are several models: of `replicate_inclusion/3`.".
@@ -726,19 +768,19 @@ plot_var_importance(#{features := Features, shares := Shares, mean := Mean, sd :
 
 -doc "The `num_plot` (20) pairs of features that interact most: of `replicate_interactions/3`.".
 -spec plot_interactions(map(), options()) -> result(figure()).
-plot_interactions(#{features := Features, num_models := Models, mean := Mean, sd := SD}, Opts) ->
+plot_interactions(#{features := Features, num_replicates := Models, mean := Mean, sd := SD}, Opts) ->
     figure(fun() ->
         check_keys(Opts, [num_plot]),
         {interactions, Features, by_columns(mean, Mean), by_columns(sd, SD), Models, int(num_plot, maps:get(num_plot, Opts, 20))}
     end).
 
--doc "Partial dependence: `Averages` is what `partial_dependence/5` returned for `Feature` at `Values`. Options: `coverage` (0.95), `classification`.".
+-doc "Partial dependence: `Averages` is what `partial_dependence/5` returned for `Feature` at `Values`. Options: `conf_level` (0.95), `classification`.".
 -spec plot_partial_dependence([number()], [[number()]], name(), options()) -> result(figure()).
 plot_partial_dependence(Values, Averages, Feature, Opts) ->
     figure(fun() ->
-        check_keys(Opts, [coverage, classification]),
+        check_keys(Opts, [conf_level, classification]),
         length(Values) =:= length(Averages) orelse invalid("there must be a list of averages per value"),
-        {partial_dependence, doubles(values, Values), by_columns(averages, Averages), number(coverage, maps:get(coverage, Opts, 0.95)), text(Feature),
+        {partial_dependence, doubles(values, Values), by_columns(averages, Averages), number(conf_level, maps:get(conf_level, Opts, 0.95)), text(Feature),
          maps:get(classification, Opts, false) =:= true}
     end).
 
@@ -1053,7 +1095,7 @@ intervals(Bin, N) ->
 The options of the models built on the fits, besides those of `default_options/0`, with the engine's defaults. The functions that build these
 models take both in their map of options.
 
-`coverage` (of the intervals computed at fitting time, R's `conf_level`), `added_weights` (`undefined`, or a prior weight per column the model
+`conf_level` (the level of the intervals computed at fitting time, as R's), `added_weights` (`undefined`, or a prior weight per column the model
 adds, which needs `cov_prior_vec`: causal `treatment` and, with a propensity score, `propensity_score`; survival and competing risks `time`;
 recurrent `time`, `num_previous`, `time_since`; hurdle none; `interaction_constraints` may name these columns too), `binary` (causal: a 0/1
 response), `propensity` (causal: `estimated`, `none` or `given` with `propensity_scores`, one per row), `overlap_rule` (`sd` or `chisq`) and
@@ -1125,7 +1167,7 @@ wrapper_settings(Opts) ->
 fit_wrapper(X, Opts, W, Added, Responses) ->
     {Columns, N, Names} = table(X),
     Options = engine_options(Opts, Names, false, Added),
-    WOptions = W#{coverage => number(coverage, maps:get(coverage, W)),
+    WOptions = W#{conf_level => number(conf_level, maps:get(conf_level, W)),
                   added_weights => optional_doubles(added_weights, maps:get(added_weights, W)),
                   propensity_scores => optional_doubles(propensity_scores, maps:get(propensity_scores, W)),
                   event_level => case maps:get(event_level, W) of undefined -> undefined; L -> text(L) end},
@@ -1202,13 +1244,14 @@ load_any(Path) ->
         Error -> Error
     end.
 
+
 -doc """
-What R's `print()` and `$estimates` show, which the file holds besides the forests: for causal effects `estimates` (3 rows ATE, ATT, ATC by mean,
-sd, lower, upper), `ate_draws`, ...; for the others the grid `times` and counts. Results are maps from R's names to lists of numbers, and
-matrices to lists of rows.
+What R's `print()` and `$estimates` show of a model built on the fits, which the file holds besides the forests: for causal effects `estimates` (3
+rows ATE, ATT, ATC by mean, sd, lower, upper), `ate_draws`, ...; for the others the grid `times` and counts. Results are maps from R's names to
+lists of numbers, and matrices to lists of rows.
 """.
--spec summary(wrapper()) -> result(results()).
-summary(W) -> wrapper_call(W, summary, #{}, []).
+-spec wrapper_summary(wrapper()) -> result(results()).
+wrapper_summary(W) -> wrapper_call(W, summary, #{}, []).
 
 -doc "What only fitting gives, at the training rows; empty for a model from a file.".
 -spec fit_results(wrapper()) -> result(results()).
@@ -1216,56 +1259,56 @@ fit_results(W) -> wrapper_call(W, fit_results, #{}, []).
 
 -doc """
 Causal: the effects at the rows of `X`: `cate_draws` (a row per row, of the draws), `cate_mean`, `cate_sd`, `cate_lower`, `cate_upper`, `mu_0`,
-`mu_1`, `sd_0`, `sd_1`. Options: `coverage` (0.95), `propensity_scores` (the rows', if the model was given scores), `stop`.
+`mu_1`, `sd_0`, `sd_1`. Options: `conf_level` (0.95), `propensity_scores` (the rows', if the model was given scores), `stop`.
 """.
 -spec causal_effects(wrapper(), table(), options()) -> result(results()).
 causal_effects(W, X, Opts) ->
     wrapper_call(W, fun(Training) ->
         {Columns, N, _} = table_for_columns(Training, X),
         Scores = case maps:get(propensity_scores, Opts, undefined) of undefined -> undefined; S -> rows_of(propensity_scores, S, N) end,
-        {causal_effects, Columns, N, Scores, number(coverage, maps:get(coverage, Opts, 0.95))}
-    end, Opts, [coverage, propensity_scores]).
+        {causal_effects, Columns, N, Scores, number(conf_level, maps:get(conf_level, Opts, 0.95))}
+    end, Opts, [conf_level, propensity_scores]).
 
 -doc """
 Survival and competing risks: the curves at the rows of `X` on the grid of times (`survival_mean` has a row per time and a column per row of `X`),
 the restricted mean survival time up to `horizon` (`undefined`: the last time of the grid), median survival times (`infinity` where the curve
-never reaches 1/2) and their summaries as R's `predict()`. Options: `horizon`, `coverage` (0.95), `stop`.
+never reaches 1/2) and their summaries as R's `predict()`. Options: `horizon`, `conf_level` (0.95), `stop`.
 """.
 -spec event_curves(wrapper(), table(), options()) -> result(results()).
 event_curves(W, X, Opts) ->
     wrapper_call(W, fun(Training) ->
         {Columns, N, _} = table_for_columns(Training, X),
         Horizon = case maps:get(horizon, Opts, undefined) of undefined -> nan; H -> number(horizon, H) end,
-        {event_curves, Columns, N, Horizon, number(coverage, maps:get(coverage, Opts, 0.95))}
-    end, Opts, [horizon, coverage]).
+        {event_curves, Columns, N, Horizon, number(conf_level, maps:get(conf_level, Opts, 0.95))}
+    end, Opts, [horizon, conf_level]).
 
 -doc """
 Survival and competing risks: the ratio of the average hazards of the option `event` (1) over the rows of `X1` and over those of `X0` at each time
-of the grid and of their sums (last): `mean`, `median`, `lower`, `upper`. Options: `event`, `coverage` (0.95), `stop`.
+of the grid and of their sums (last): `mean`, `median`, `lower`, `upper`. Options: `event`, `conf_level` (0.95), `stop`.
 """.
 -spec hazard_ratio(wrapper(), table(), table(), options()) -> result(results()).
 hazard_ratio(W, X1, X0, Opts) ->
     wrapper_call(W, fun(Training) ->
         {Columns1, N1, _} = table_for_columns(Training, X1),
         {Columns0, N0, _} = table_for_columns(Training, X0),
-        {hazard_ratio, Columns1, N1, Columns0, N0, int(event, maps:get(event, Opts, 1)), number(coverage, maps:get(coverage, Opts, 0.95))}
-    end, Opts, [event, coverage]).
+        {hazard_ratio, Columns1, N1, Columns0, N0, int(event, maps:get(event, Opts, 1)), number(conf_level, maps:get(conf_level, Opts, 0.95))}
+    end, Opts, [event, conf_level]).
 
 -doc """
 Recurrent events at new subjects with their histories (as for `fit_recurrent/4`): the person-time records (`record_subject`, ...), the intensity
-and its cumulative sum per record, and the expected number of events per subject. Options: `coverage` (0.95), `stop`.
+and its cumulative sum per record, and the expected number of events per subject. Options: `conf_level` (0.95), `stop`.
 """.
 -spec recurrent_events(wrapper(), table(), [[number()]], [number()], options()) -> result(results()).
 recurrent_events(W, X, EventTimes, EndTime, Opts) ->
     wrapper_call(W, fun(Training) ->
         {Columns, N, _} = table_for_columns(Training, X),
         {Offsets, Times, Ends} = histories(EventTimes, EndTime, N),
-        {recurrent, Columns, N, Offsets, Times, Ends, number(coverage, maps:get(coverage, Opts, 0.95))}
-    end, Opts, [coverage]).
+        {recurrent, Columns, N, Offsets, Times, Ends, number(conf_level, maps:get(conf_level, Opts, 0.95))}
+    end, Opts, [conf_level]).
 
 -doc """
 Hurdle: `mean`, `sd`, `lower`, `upper` of E(y | x), the predictive interval `pi_lower`, `pi_upper`, `prob_zero`, `positive_mean` and, with the
-option `keep_draws`, `mean_draws` and `predictive_draws`. Options: `coverage` (0.95), `seed` of the predictive draws (`undefined`: the model's, or
+option `keep_draws`, `mean_draws` and `predictive_draws`. Options: `conf_level` (0.95), `seed` of the predictive draws (`undefined`: the model's, or
 a fresh one if it has none), `keep_draws` (false), `stop`.
 """.
 -spec hurdle_predictions(wrapper(), table(), options()) -> result(results()).
@@ -1274,8 +1317,8 @@ hurdle_predictions(W, X, Opts) ->
         {Columns, N, _} = table_for_columns(Training, X),
         Seed = case maps:get(seed, Opts, undefined) of undefined -> undefined; S -> int(seed, S) end,
         Keep = case maps:get(keep_draws, Opts, false) of B when is_boolean(B) -> B; _ -> invalid("keep_draws must be true or false") end,
-        {hurdle, Columns, N, number(coverage, maps:get(coverage, Opts, 0.95)), Seed, Keep}
-    end, Opts, [coverage, seed, keep_draws]).
+        {hurdle, Columns, N, number(conf_level, maps:get(conf_level, Opts, 0.95)), Seed, Keep}
+    end, Opts, [conf_level, seed, keep_draws]).
 
 wrapper_call({bartmachine_wrapper, Ref, Threads} = W, What, Opts, More) ->
     guarded(fun() ->
@@ -1370,10 +1413,10 @@ class_probabilities(M, X, Opts) ->
                           draws => [transpose(chunks(Row, S)) || Row <- transpose(chunks(floats(Draws), N))]}
                     end).
 
--doc "The central intervals of every class probability: a list per row of `{Lower, Upper}` per class. Options: `coverage` (0.95), `stop`.".
+-doc "The central intervals of every class probability: a list per row of `{Lower, Upper}` per class. Options: `conf_level` (0.95), `stop`.".
 -spec class_credible_intervals(multiclass(), table(), options()) -> result([[{float(), float()}]]).
 class_credible_intervals(M, X, Opts) ->
-    multiclass_call(M, X, Opts, [coverage], fun(Columns, N) -> {credible_intervals, Columns, N, number(coverage, maps:get(coverage, Opts, 0.95))} end,
+    multiclass_call(M, X, Opts, [conf_level], fun(Columns, N) -> {credible_intervals, Columns, N, number(conf_level, maps:get(conf_level, Opts, 0.95))} end,
                     fun(Bin, N, _, _) ->
                         %% rows x 2 x classes, the row fastest
                         Classes = chunks(floats(Bin), 2 * N),

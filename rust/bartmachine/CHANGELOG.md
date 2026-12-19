@@ -1,6 +1,16 @@
 # Changes
 
-## Unreleased
+## 2.3.0 (unreleased)
+
+The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: a 2.3.x package
+holds the engine of 2.3 and gives the same results for a seed; the patch number is the package's own.
+
+It has models for regression and classification with every option of the engine, predictions, posterior draws, credible and prediction
+intervals, partial dependence, what is in a model (sigma^2, split and interaction counts, tree shapes, the record of the sampler, convergence),
+saving and loading in the engine's format, cross-validation, permutation tests, variable selection, replicate models, the plots of the R package, progress
+functions and a flag to stop long calls.
+
+Added since the first draft:
 
 - The models built on the existing fits, of the engine of bartMachine 2.3.0: `Options::fit_causal`, `fit_survival`, `fit_competing_risks`,
   `fit_recurrent` and `fit_hurdle` (also with a progress function, through `Options::progress`), with every option of `bart_wrapper_options` in
@@ -19,10 +29,6 @@
   `sample_k(bool)` sets it. The other defaults are the engine's too (`sparse` is now on by default).
 - `bartmachine-sys` declares the new functions of `bart.h` (`bart_save_version`, `bart_serialize_version`, `bart_fit_causal`, ...,
   `bart_wrapper_*`, `bart_kind_*`, `bart_results_*`).
-
-## 0.1.0
-
-The first version: models for regression and classification with every option of the engine, predictions, posterior draws, credible and prediction
-intervals, partial dependence, what is in a model (sigma^2, split and interaction counts, tree shapes, the record of the sampler, convergence),
-saving and loading in the engine's format, cross-validation, permutation tests, variable selection, replicate models, the plots of the R package, progress
-functions and a flag to stop long calls. Made for the engine of bartMachine 2.2.0.
+- Argument names follow R's 2.1.0 scheme: `conf_level` (was `coverage`, also `WrapperOptions::conf_level`), `num_draws_per_row`,
+  `prob_rule` (`predict_classes`), `num_replicates` (`Selection`, `replicate_inclusion`, `replicate_interactions` and `ReplicateInteractions`),
+  `tree_counts` and `holdout_share` (`rmse_by_num_trees`, `RmseByNumTrees::tree_counts`).

@@ -1,7 +1,8 @@
 {smcl}
-{* *! version 0.1.0-beta  18dec2026}{...}
+{* *! version 2.3.0-beta  18dec2026}{...}
 {pstd}
-{err:BETA 0.1.0: this package has not yet been run in Stata.} See {help bartmachine}; please report what fails at
+{err:BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 16 to 18, on Windows or on macOS.} See {help bartmachine}; please
+report what fails, and what works, at
 {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
 {title:Title}
@@ -24,12 +25,12 @@
 {synoptline}
 {synopt:{opt mean}}posterior mean of the regression function or, for a classification, of the probability; the default{p_end}
 {synopt:{opt pr}}the same, for classifications only{p_end}
-{synopt:{opt class}}the predicted class: {cmd:e(class1)} where its probability is above the threshold, else {cmd:e(class0)}{p_end}
+{synopt:{opt class}}the predicted class: {cmd:e(class1)} where its probability is above {opt probrule()}, else {cmd:e(class0)}{p_end}
 {synopt:{opt credible}}ends of the credible interval of the regression function, or of the probability: two new variables{p_end}
 {synopt:{opt prediction}}ends of the prediction interval of a new response (regression): two new variables{p_end}
 {synopt:{opt draws}}every posterior draw, in {it:newvar}{cmd:1}, {it:newvar}{cmd:2}, ...{p_end}
 {synopt:{opt level(#)}}coverage of the intervals in percent; default {cmd:c(level)}{p_end}
-{synopt:{opt threshold(#)}}with {opt class}: the probability above which the class is {cmd:e(class1)}; default 0.5{p_end}
+{synopt:{opt probrule(#)}}with {opt class}: the probability above which the class is {cmd:e(class1)}; default 0.5{p_end}
 {synopt:{opt average(names)}}with {opt mean} or {opt pr}: the average of the posterior means (or probabilities) of these models, which have the predictors of the current one (name it to include it), by the engine, as R's {cmd:predict()} of a {cmd:bartMachineArr}{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synoptline}

@@ -1,11 +1,21 @@
 # Changelog
 
-The versions of this package are its own; `Bart.EngineVersion` gives that of the engine it runs.
+The versions of this package follow the engine's major.minor: 2.3.x runs the engine of bartMachine 2.3, gives the same results for a seed as every
+other package of 2.3, and reads and writes its model file. The patch number is this package's own. `Bart.EngineVersion` gives the engine's full
+version.
 
-## Unreleased
+## 2.3.0 (unreleased)
 
-With the engine of bartMachine 2.3.0.
+The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
 
+- Argument names follow R's 2.1.0 scheme: `confLevel` (was `coverage`) in the intervals, plots and the models built on the fits;
+  `numDrawsPerRow` (was `drawsPerRow`); `numReplicates` in `VariableImportance`, `Interactions` (and `Interactions.NumReplicates`) and
+  `SelectVariables` (was `numModels`, `numForAverage`); `treeCounts` and `holdoutShare` in `RmseByNumTrees` (were `numTrees`, `heldOut`);
+  `probRule` in `Classify` (was `threshold`), as in `Summary` and `ClassificationErrors`. `Bart.Replicates` no longer needs the settings:
+  `options` defaults to null and `numModels` to 9 (with the model itself, R's 10).
+- `BartModel.Summary(labels, probRule)`: the text of R's `summary()` and `print()`, line for line, made by the engine (the settings, the
+  build time and cores, sigma^2, R-hat, the in-sample fit or the confusion matrix; a loaded model says it has no training data). `ToString()`
+  stays one line. `NumRows`: the rows of the training data, 0 for a loaded model.
 - The engine's new defaults (sparse prior on, `SampleK` drawn for classification only) come from the engine: `BartOptions.SampleK` is now a
   `bool?`, null for that default.
 - `WrapperModel`: the models built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
@@ -21,11 +31,6 @@ With the engine of bartMachine 2.3.0.
   `Bart.KindName` and `ModelKind` tell the kind.
 - `BartModel.Save` and `ToBytes` write version 2 of the model file (compact trees); `Save(path, version)` and `ToBytes(version)` also write
   version 1, the layout of 2.2. Files of version 1 still load.
-
-## 0.1.0 (not released)
-
-The first version, with the engine of bartMachine 2.2.0.
-
 - `BartModel`: regression and classification with every option of the engine, `Fit` and `FitAsync` with `IProgress<double>` and
   `CancellationToken`, predictions, posterior draws, credible and prediction intervals, partial dependence, draws of sigma^2, split and
   interaction counts, inclusion proportions, convergence diagnostics, the shapes of the trees and the record of the sampler.

@@ -30,17 +30,7 @@ NUMBERS = HERE / "vignette_numbers.json"
 #   ("words", pattern) the words in quotes that the pattern's group matches (R prints character vectors so)
 #   ("text", values)   numbers in the text of R's vignette, for numbers that R's code does not print
 SPEC = {
-    "599": {
-        "sig_sq_est": ("re", r"sigsq est for y beforehand: ([-\d.e]+)"),
-        "sigsq": ("re", r"avg sigsq estimate after burn-in: ([-\d.e]+)"),
-        "rhat": ("re", r"split R-hat for sigsq: ([\d.]+)"),
-        "L1": ("re", r"L1 = ([\d.]+)"),
-        "L2": ("re", r"L2 = ([\d.]+)"),
-        "rmse": ("re", r"rmse = ([\d.]+)"),
-        "rsq": ("re", r"Pseudo-Rsq = ([\d.]+)"),
-        "shapiro3": ("re3", r"normality of residuals: ([-\d.e]+)"),
-        "ttest": ("re", r"zero-mean noise: ([-\d.e]+)"),
-    },
+    "599": {"summary": ("summary", None)},
     "651": {
         "y_hat": ("re_block", r"\$y_hat\n(.*?)\n\n"),
         "L1_err": ("re", r"\$L1_err\n\[1\] ([\d.]+)"),
@@ -69,17 +59,7 @@ SPEC = {
     "1312": {"props": ("all", [0, None]), "names": ("names_row", None)},
     "1415": {"pvals": ("re", r"p_val =\s+([\d.e-]+)")},
     "1505": {"prices": ("text", ["9.39e3", "1.158e4"])},  # "$9,390 to $11,580": to tens of dollars
-    "1562": {
-        "sig_sq_est": ("re", r"sigsq est for y beforehand: ([-\d.e]+)"),
-        "sigsq": ("re", r"avg sigsq estimate after burn-in: ([-\d.e]+)"),
-        "rhat": ("re", r"split R-hat for sigsq: ([\d.]+)"),
-        "L1": ("re", r"L1 = ([\d.]+)"),
-        "L2": ("re", r"L2 = ([\d.]+)"),
-        "rmse": ("re", r"rmse = ([\d.]+)"),
-        "rsq": ("re", r"Pseudo-Rsq = ([\d.]+)"),
-        "shapiro3": ("re3", r"normality of residuals: ([-\d.e]+)"),
-        "ttest": ("re", r"zero-mean noise: ([-\d.e]+)"),
-    },
+    "1562": {"summary": ("summary", None)},
     "1592": {"names": ("text_words", ["engine_location_rear", "engine_type_rotor", "fuel_system_4bbl", "fuel_system_spfi", "M_normalized_losses",
                                       "M_bore", "M_stroke", "M_horsepower", "M_peak_rpm"])},
     "1627": {"ci": ("all", [0, None])},
@@ -99,9 +79,9 @@ SPEC = {
     "2396": {"size": ("all", [0, 1]), "same": ("logical", None)},
     "2480": {"same": ("logical", None)},
     "2533": {"k": ("re", r"CV win: k: ([\d.]+)"), "num_trees": ("re", r"CV win: .* m: (\d+)")},
-    "2544": {"rhat": ("re", r"split R-hat for num leaves: ([\d.]+)"), "table": ("table", None)},
+    "2544": {"summary": ("summary", None)},
     "2571": {"table": ("table", None)},
-    "2609": {"rhat": ("re", r"split R-hat for num leaves: ([\d.]+)"), "table": ("table", None)},
+    "2609": {"summary": ("summary", None)},
     "2639": {"table": ("table", None)},
     "2649": {"brier_score": ("re", r"\$brier_score\n\[1\] ([\d.]+)"), "log_loss": ("re", r"\$log_loss\n\[1\] ([\d.]+)")},
     "2670": {"prob": ("all", [0, None])},
@@ -165,6 +145,13 @@ def r_values(spec, text):
     if how == "names_row":
         lines = [line for line in text.strip().split("\n") if re.search("[A-Za-z]", line)]
         return lines[-1].split() if lines else []
+    if how == "summary":  # the text of R's print(model), from its first line, without the blank lines at its end
+        lines = text.split("\n")
+        first = next((i for i, l in enumerate(lines) if l.startswith("bartMachine v")), len(lines))
+        lines = lines[first:]
+        while lines and not lines[-1].strip():
+            lines.pop()
+        return lines
     if how == "logical":
         return ["1" if "TRUE" in text else "0"]
     if how == "labels":
@@ -206,6 +193,20 @@ def compare(numbers):
                 continue
             else:
                 printed, source = r_values(spec, blocks[line]), "r_outputs"
+            if how == "summary":  # the whole text, line by line, with the time of the build masked
+                masked = lambda lines: [re.sub(r"built in [0-9.]+ (secs|mins)", "built in TIME", l) for l in lines]  # noqa: E731
+                ours = list(ours)
+                while ours and not ours[-1].strip():
+                    ours.pop()
+                ok = masked(ours) == masked(printed)
+                if not ok:
+                    for a, b in zip(masked(ours) + [""] * len(printed), masked(printed) + [""] * len(ours)):
+                        if a != b:
+                            print(f"         ours: {a!r}\n         R:    {b!r}")
+                            break
+                print(f"{'same' if ok else 'DIFFERS':8s} line {line} {name} ({source}): {len(printed)} lines of R's print(model)")
+                failures += not ok
+                continue
             if how in ("words", "names_row", "labels", "text_words"):
                 ok = [str(v) for v in ours] == printed
             else:
@@ -217,15 +218,43 @@ def compare(numbers):
     return failures
 
 
+def rebuild_page():
+    """The published page of the vignette (html/Vignette.html, as publish('Vignette.m') makes it) is built again, so that it is never older than
+    the vignette: with MATLAB if there is one (`matlab` on the PATH, or /usr/local/bin/matlab), whose page has the figures, else with Octave,
+    whose page has none. Not on CI, where the docs workflow builds it."""
+    import shutil
+
+    if os.environ.get("CI"):
+        return
+    publish = ("set(0, 'DefaultFigureVisible', 'off'); addpath(fileparts(pwd)); "
+               "publish('Vignette.m', 'outputDir', fullfile(fileparts(pwd), 'html'), 'format', 'html');")
+    env = dict(os.environ, BARTMACHINE_VIGNETTE_NUMBERS="", MKL_THREADING_LAYER=os.environ.get("MKL_THREADING_LAYER", "GNU"))
+    matlab = shutil.which("matlab") or ("/usr/local/bin/matlab" if os.path.exists("/usr/local/bin/matlab") else None)
+    if matlab:
+        # figures stay visible: publish captures only those (in -batch nothing opens on a screen)
+        result = subprocess.run([matlab, "-batch", publish.replace("set(0, 'DefaultFigureVisible', 'off'); ", "")], cwd=HERE, env=env,
+                                stdin=subprocess.DEVNULL)
+        if result.returncode == 0:
+            print("rebuilt the published page with MATLAB, html/Vignette.html")
+            return
+        print("MATLAB could not publish the vignette: trying Octave")
+    result = subprocess.run(["octave", "--no-gui", "--quiet", "--eval", publish], cwd=HERE, env=env)
+    print("rebuilt the published page with Octave (no figures), html/Vignette.html" if result.returncode == 0
+          else "could not rebuild the published page (publish failed)")
+
+
 def main():
     numbers_file = NUMBERS
     if "--numbers" in sys.argv:
         numbers_file = Path(sys.argv[sys.argv.index("--numbers") + 1])
     elif "--no-run" not in sys.argv:
         subprocess.run([sys.executable, str(HERE / "make_vignette.py")], check=True)
-        env = dict(os.environ, BARTMACHINE_VIGNETTE_NUMBERS=str(NUMBERS))
+        # MKL_THREADING_LAYER=GNU: Octave on a system whose BLAS is Intel's MKL (Intel threading layer) crashed in pinv; with GNU's threads it
+        # does not (the setting does nothing without MKL)
+        env = dict(os.environ, BARTMACHINE_VIGNETTE_NUMBERS=str(NUMBERS), MKL_THREADING_LAYER=os.environ.get("MKL_THREADING_LAYER", "GNU"))
         script = "set(0, 'DefaultFigureVisible', 'off'); addpath(fileparts(pwd)); run('Vignette.m');"
         subprocess.run(["octave", "--no-gui", "--quiet", "--eval", script], check=True, env=env, cwd=HERE)
+        rebuild_page()
     numbers = json.loads(numbers_file.read_text())
     # MATLAB's jsonencode: keys L590, scalars not in lists
     numbers = {line.lstrip("L"): {name: v if isinstance(v, list) else [v] for name, v in values.items()} for line, values in numbers.items()}

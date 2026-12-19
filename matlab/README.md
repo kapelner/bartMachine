@@ -9,8 +9,9 @@ Python, JavaScript, Ruby and the other languages, and a model saved in one is re
 X = rand(200, 3);  y = 10 * sin(pi * X(:, 1) .* X(:, 2)) + randn(200, 1);
 model = bartmachine.fit(X, y, 'Seed', 1, 'NumChains', 4);
 
+model                                                       % R's print(model): its summary (also summary(model))
 yhat = predict(model, X);                                   % the posterior mean
-ends = predictionIntervals(model, X, 'Coverage', 0.9);      % for new responses
+ends = predictionIntervals(model, X, 'ConfLevel', 0.9);      % for new responses
 plotConvergenceDiagnostics(model);
 save(model, 'model.bart');                                  % for any language
 ```

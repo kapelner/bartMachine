@@ -60,6 +60,24 @@ The test sets (`test/runtests.jl`):
   shapes, replicate models, RMSE by number of trees, cutoffs, Shapiro-Wilk; the JSON reader;
 - Ctrl+C: a second Julia process sends itself SIGINT during a long fit; the fit ends with an `InterruptException` and the engine works afterwards.
 
+## Argument names of R's 2.1.0 scheme, 2026-12-19
+
+`Pkg.test()`: 856 checks in 26 test sets passed. The manual with 4 threads: built, every `r_check` passed.
+
+## Version 2.3.0, 2026-12-19
+
+The version is the engine's major.minor (bartMachine/DESCRIPTION, written by `scripts/sync_version.py`). `Pkg.test()`: 856 checks in 26 test sets passed. `julia --project=docs docs/make.jl` with 4 threads: built, every `r_check` passed.
+
+## R's summary through `bart_summary`, 2026-12-19
+
+`Pkg.test()`: 856 checks in 26 test sets passed, "reference summary" (regression, classification) among them: `summary_text` of the fitted
+reference models (1 thread; classification also `classes = ("0", "1"), prob_rule = 0.7`) and of `model.bart` read, and the REPL's display
+(`show` with `MIME"text/plain"`), equal to R's `summary_*.txt`, build time masked; `num_rows` 60 and 0; `show(io, model)` a line. The doctest of
+`fit` prints the line with `print`. `julia --project=docs docs/make.jl` with 4 threads: built (`warnonly = false`); the 47 `r_check` blocks (49 of
+R) passed. The vignette prints R's summaries with the package's call (R's blocks 599, 1562, 2544 and 2609; the hand-built summary text and the hand-built
+confusion matrix of those blocks are gone); those four models leave the chains unset and run on four threads, which is the same model as four chains
+and makes the summary say "on 4 cores, 50 trees" as R's. The vignette's check masks `built in [0-9.]+ (secs|mins)` on both sides.
+
 ## The vignette against R's final outputs of v2.3.0, 2026-12-18
 
 `julia --project=docs docs/make.jl`: built with `warnonly = false` (one warning: the page's HTML is above Documenter's 100 KiB notice): its 76

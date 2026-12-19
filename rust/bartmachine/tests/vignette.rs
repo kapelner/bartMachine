@@ -85,6 +85,23 @@ fn number_tokens(text: &str) -> Vec<String> {
     tokens
 }
 
+/// The text with the time of a summary's "built in X secs" (or mins) replaced, as it differs from run to run
+fn mask_build_time(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(i) = rest.find("built in ") {
+        out.push_str(&rest[..i + 9]);
+        rest = &rest[i + 9..];
+        let end = rest.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(rest.len());
+        if end > 0 && (rest[end..].starts_with(" secs") || rest[end..].starts_with(" mins")) {
+            out.push_str("TIME");
+            rest = &rest[end..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The numbers that R's vignette printed in the block of code at this line of bartMachine.Rnw
 fn r_tokens(r_outputs: &str, line: usize) -> Vec<String> {
     // a line may have a header without code too (the file lists the blocks again): the block is the header followed by code and outputs
@@ -93,7 +110,7 @@ fn r_tokens(r_outputs: &str, line: usize) -> Vec<String> {
         let block = &r_outputs[start..];
         let next = block[1..].find("\n##### line ").map_or(block.len(), |e| e + 1);
         if let Some(now) = block[..next].find("\n----- now\n") {
-            return number_tokens(&block[now + "\n----- now\n".len()..next]);
+            return number_tokens(&mask_build_time(&block[now + "\n----- now\n".len()..next]));
         }
     }
     panic!("r_outputs.txt has no block at line {line}")
@@ -155,7 +172,7 @@ fn compare(vignette: &[(String, Option<String>)]) {
     }
     let mut problems = Vec::new();
     for (i, ((printed, lines), (_, shown))) in outputs.iter().zip(vignette).enumerate() {
-        if printed != shown.as_deref().unwrap_or("") {
+        if mask_build_time(printed) != mask_build_time(shown.as_deref().unwrap_or("")) {
             problems.push(format!("block {}: the vignette shows\n{}\nand the code printed\n{printed}", i + 1, shown.as_deref().unwrap_or("(nothing)")));
         }
         if lines.is_empty() {
@@ -163,7 +180,7 @@ fn compare(vignette: &[(String, Option<String>)]) {
         }
         let r: Vec<String> = lines.iter().flat_map(|&l| r_tokens(&r_outputs, l)).collect();
         let mut position = 0;
-        for t in number_tokens(printed) {
+        for t in number_tokens(&mask_build_time(printed)) {
             match r[position..].iter().position(|x| *x == t) {
                 Some(k) => position += k + 1,
                 None => {
@@ -289,7 +306,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     println!("{} rows, {} columns", x.num_rows(), x.num_columns());
     end_block(&[]);
 
-    let bart_machine = options.clone().seed(1).num_chains(4).fit(&x, &y)?;
+    let bart_machine = options.clone().seed(1).num_threads(4).fit(&x, &y)?;
     end_block(&[]);
 
     fn round(x: f64, digits: usize) -> f64 {
@@ -298,37 +315,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     fn r7(x: f64) -> f64 {
         format!("{x:.6e}").parse().unwrap()
     }
-    fn summary_text(model: &Model, x: &Table, y: &[f64]) -> bartmachine::Result<String> {
-        let fitted = model.predict(x)?;
-        let e: Vec<f64> = y.iter().zip(&fitted).map(|(y, f)| y - f).collect();
-        let errors = bartmachine::regression_errors(y, &fitted)?; // L1, L2, rmse and pseudo-R^2, as R's summary computes them
-        let c = model.convergence()?;
-        let sigsqs = model.sigsqs()?;
-        Ok(format!(
-            "Model for regression\n\
-             training data size: n = {} and p = {}\n\
-             {} chains, {} trees, {} burn-in and {} post. samples\n\n\
-             avg sigsq estimate after burn-in: {}\n\
-             split R-hat for sigsq: {:.3} ({} chains)\n\n\
-             in-sample statistics:\n L1 = {}\n L2 = {}\n rmse = {}\n Pseudo-Rsq = {}\n\
-             p-val for shapiro-wilk test of normality of residuals: {}",
-            y.len(),
-            model.num_features(),
-            model.num_chains(),
-            model.num_trees(),
-            model.num_burn_in(),
-            model.num_samples(),
-            round(bartmachine::mean(&sigsqs), 5),
-            c.rhat,
-            model.num_chains(),
-            round(errors.l1, 2),
-            round(errors.l2, 2),
-            round(errors.rmse, 2),
-            round(errors.pseudo_rsq, 4),
-            round(plot::shapiro_wilk(&e)?.1, 5),
-        ))
-    }
-    println!("{}", summary_text(&bart_machine, &x, &y)?);
+    println!("{}", bart_machine.summary()?);
     end_block(&[599]);
 
     fn k_fold_cv(options: &Options, x: &Table, y: &[f64], k_folds: usize) -> bartmachine::Result<String> {
@@ -521,8 +508,8 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
 
     let x_all = automobile.without(&["log_price"]).table()?;
     let y_all = automobile.numbers("log_price");
-    let bart_machine_missing = options.clone().use_missing_data(true).missing_indicators(true).seed(1).num_chains(4).fit(&x_all, &y_all)?;
-    println!("Missing data feature ON\n{}", summary_text(&bart_machine_missing, &x_all, &y_all)?);
+    let bart_machine_missing = options.clone().use_missing_data(true).missing_indicators(true).seed(1).num_threads(4).fit(&x_all, &y_all)?;
+    println!("{}", bart_machine_missing.summary()?);
     end_block(&[1562]);
 
     let before = bart_machine.feature_names();
@@ -543,7 +530,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", ends(&bart_machine.credible_intervals(&x_star.table()?, 0.95)?, 2));
     end_block(&[1635]);
 
-    let selection = Selection { num_for_average: 10, num_permutations: 100, num_trees: 20, alpha: 0.05 };
+    let selection = Selection { num_replicates: 10, num_permutations: 100, num_trees: 20, alpha: 0.05 };
     let vs = options.clone().use_missing_data(true).seed(1).num_chains(1).select_variables(&x_all, &y_all, selection)?;
     let by_inclusion = |rule: &[bool]| {
         let mut chosen: Vec<usize> = (0..rule.len()).filter(|&j| rule[j]).collect();
@@ -668,11 +655,25 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let oos_error: Vec<f64> = (0..grid.len()).map(|g| brier(cv.column(g))).collect();
     let best = grid[(0..grid.len()).fold(0, |b, g| if oos_error[g] < oos_error[b] { g } else { b })];
     let (k, m) = (best.k.unwrap(), best.num_trees.unwrap());
-    let model = options.clone().k(k).num_trees(m).seed(1).num_chains(4).fit(&x, y.clone())?;
+    let model = options.clone().k(k).num_trees(m).seed(1).num_threads(4).fit(&x, y.clone())?;
     println!("bartMachine CV win: k: {k} m: {m}");
     end_block(&[2533]);
 
-    // the counts of the engine (as R's summary), "No" being the first class, whose probability the model predicts
+    println!("{}", model.summary()?);
+    end_block(&[2544]);
+
+    let mut order: Vec<usize> = (0..grid.len()).collect();
+    order.sort_by(|&a, &b| oos_error[a].total_cmp(&oos_error[b]));
+    for g in order {
+        println!("{} {} {:.4}", grid[g].k.unwrap(), grid[g].num_trees.unwrap(), oos_error[g]);
+    }
+    end_block(&[2571]);
+
+    let default_model = options.clone().seed(1).num_threads(4).fit(&x, y.clone())?;
+    println!("{}", default_model.summary_with(default_model.classes(), 0.7)?);
+    end_block(&[2609]);
+
+    // the counts of the engine (as R's k_fold_cv), "No" being the first class, whose probability the model predicts
     fn confusion_matrix(p: &[f64], labels: &[String], rule: f64) -> String {
         let is_no: Vec<f64> = labels.iter().map(|l| f64::from(l == "No")).collect();
         let c = bartmachine::classification_errors(&is_no, p, rule).unwrap().counts;
@@ -687,22 +688,6 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
             m[1][0] / (m[0][0] + m[1][0]), m[0][1] / (m[0][1] + m[1][1]), (m[0][1] + m[1][0]) / (m[0][0] + m[0][1] + m[1][0] + m[1][1]),
         )
     }
-    let probabilities = model.predict(&x)?;
-    println!("split R-hat for num leaves: {:.3} ({} chains)\n", model.convergence()?.rhat, model.num_chains());
-    println!("{}", confusion_matrix(&probabilities, &labels, 0.5));
-    end_block(&[2544]);
-
-    let mut order: Vec<usize> = (0..grid.len()).collect();
-    order.sort_by(|&a, &b| oos_error[a].total_cmp(&oos_error[b]));
-    for g in order {
-        println!("{} {} {:.4}", grid[g].k.unwrap(), grid[g].num_trees.unwrap(), oos_error[g]);
-    }
-    end_block(&[2571]);
-
-    let default_model = options.clone().seed(1).num_chains(4).fit(&x, y.clone())?;
-    println!("{}", confusion_matrix(&default_model.predict(&x)?, &labels, 0.7));
-    end_block(&[2609]);
-
     let oos = options.clone().seed(1).num_chains(4).cross_validate(&x, y.clone(), &Grid::new(), &Folds::Random(10))?;
     let oos = oos.column(0);
     let errors = bartmachine::classification_errors(&is_no, oos, 0.5)?; // as R's k_fold_cv computes them

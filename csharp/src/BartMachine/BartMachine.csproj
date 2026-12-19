@@ -12,7 +12,7 @@
     <IsAotCompatible>true</IsAotCompatible>
 
     <PackageId>BartMachine</PackageId>
-    <Version>0.1.0</Version>
+    <Version>2.3.0</Version>
     <Authors>Adam Kapelner</Authors>
     <Description>Bayesian Additive Regression Trees (BART) for regression and classification, with intervals, variable importance and missing values, by the C++ engine of bartMachine.</Description>
     <PackageTags>bart;bayesian;machine-learning;regression;classification;trees;mcmc</PackageTags>

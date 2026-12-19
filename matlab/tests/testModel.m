@@ -14,7 +14,10 @@ model = kept;
 end
 
 function versionsAndDefaults()
-assert(strcmp(bartmachine.version(), '0.1.0'));
+% the toolbox's major.minor is the engine's (2.3.x holds the engine of 2.3); the patch number is the toolbox's own
+toolbox = regexp(bartmachine.version(), '^\d+\.\d+', 'match', 'once');
+engine = regexp(bartmachine.engineVersion(), '^\d+\.\d+', 'match', 'once');
+assert(strcmp(toolbox, engine));
 assert(~isempty(regexp(bartmachine.engineVersion(), '^\d+\.\d+\.\d+$', 'once')));
 defaults = bartmachine.defaultOptions();
 assert(defaults.NumTrees == 50 && isequal(defaults.MhProbSteps, [2.5 2.5 4]) && isempty(defaults.Seed) && islogical(defaults.Sparse) && defaults.Sparse && defaults.SampleK == -1);
@@ -36,10 +39,10 @@ assert(isequal(model.Features, {'x1', 'x2', 'x3'}));
 draws = model.posterior(X);
 assert(isequal(size(draws), [80 40]));
 assert(max(abs(mean(draws, 2) - model.predict(X))) < 1e-9);
-credible = model.credibleIntervals(X, 'Coverage', 0.5);
-future = model.predictionIntervals(X, 'Coverage', 0.5);
+credible = model.credibleIntervals(X, 'ConfLevel', 0.5);
+future = model.predictionIntervals(X, 'ConfLevel', 0.5);
 assert(isequal(size(credible), [80 2]) && all(diff(credible, 1, 2) >= 0) && mean(diff(future, 1, 2)) > mean(diff(credible, 1, 2)));
-simulated = model.predictionIntervals(X, 'Coverage', 0.5, 'DrawsPerRow', 50);
+simulated = model.predictionIntervals(X, 'ConfLevel', 0.5, 'NumDrawsPerRow', 50);
 assert(isequal(size(simulated), [80 2]) && ~isequal(simulated, future));
 assert(isequal(size(model.sigsqs()), [40 1]) && isequal(size(model.splitCounts()), [40 3]));
 shares = model.inclusionProportions();
@@ -49,7 +52,7 @@ assert(isequal(size(counts), [3 3]) && counts(3, 1) == 0);
 c = model.convergence();
 assert(c.Rhat > 0.9 && c.EssBulk > 0 && c.EssTail > 0);
 shown = evalc('disp(model)');
-assert(~isempty(regexp(shown, 'regression, 10 trees, 40 draws, 3 features', 'once')));
+assert(~isempty(regexp(shown, 'bartMachine v[0-9.]+ for regression', 'once')) && ~isempty(regexp(shown, '10 trees, 20 burn-in and 40 post. samples', 'once')));
 end
 
 function partialDependence()
@@ -204,7 +207,7 @@ expectError(@() model.predict(X(:, 1:2)), '2 columns and the model was built wit
 expectError(@() model.predict(struct('x1', 1, 'x3', 1)), 'no column "x2"', invalid);
 expectError(@() model.predict(struct('x1', 1, 'x2', {{'a'}}, 'x3', 1)), 'must not be a factor', invalid);
 expectError(@() model.predict(zeros(0, 3)), 'data are empty', invalid);
-expectError(@() model.credibleIntervals(X, 'Coverage', 95), 'coverage', invalid);
+expectError(@() model.credibleIntervals(X, 'ConfLevel', 95), 'conf_level', invalid);
 expectError(@() model.predict(X, 'NumTrees', 5), 'cannot be given here');
 expectError(@() bartmachine.fromBytes(uint8('something else')), 'not a file', invalid);
 bytes = model.toBytes();

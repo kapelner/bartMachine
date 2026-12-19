@@ -96,6 +96,28 @@ reference_test_() ->
         Name =:= "classification" andalso ?assertEqual({<<"0">>, <<"1">>}, bartmachine:classes(fit_reference(Name, 1)))
     end)} || Name <- ["regression", "classification"]].
 
+%% R's print() of the reference fit (1 thread) and of the file, with the build time masked
+reference_summary_test_() ->
+    [{Name, ?T(begin
+        Mask = fun(Text) -> re:replace(Text, "built in [0-9.]+ (secs|mins)", "built in TIME", [{return, binary}]) end,
+        Expected = fun(File) -> {ok, Bin} = file:read_file(filename:join([?REFERENCE, Name, File])), Mask(Bin) end,
+        Model = fit_reference(Name, 1),
+        {ok, Fitted} = bartmachine:summary(Model),
+        ?assertEqual(Expected("summary_fit.txt"), Mask(Fitted)),
+        ?assertEqual({ok, 60}, bartmachine:num_rows(Model)),
+        case Name of
+            "classification" ->
+                {ok, Rule} = bartmachine:summary(Model, #{classes => {<<"0">>, <<"1">>}, prob_rule => 0.7}),
+                ?assertEqual(Expected("summary_fit_prob_rule_0.7.txt"), Mask(Rule));
+            _ -> ok
+        end,
+        {ok, Loaded} = bartmachine:load(filename:join([?REFERENCE, Name, "model.bart"])),
+        ?assertEqual({ok, 0}, bartmachine:num_rows(Loaded)),
+        {ok, FromFile} = bartmachine:summary(Loaded),
+        ?assertEqual(Expected("summary_loaded.txt"), Mask(FromFile)),
+        ?assertMatch({error, {invalid, _}}, bartmachine:summary(Model, #{prob_rule => high}))
+    end)} || Name <- ["regression", "classification"]].
+
 %% R's bartMachineArr(fit, R = 3), averaged as R's predict() of it does
 reference_array_test_() ->
     [{Name, ?T(begin
@@ -148,13 +170,13 @@ model_test_() ->
         {ok, Draws} = bartmachine:posterior(Model, X),
         ?assertEqual({?N, 60}, {length(Draws), length(hd(Draws))}),
         ?assert(abs(lists:sum(lists:nth(7, Draws)) / 60 - lists:nth(7, Mean)) < 1.0e-9),
-        {ok, Credible} = bartmachine:credible_intervals(Model, X, #{coverage => 0.9}),
+        {ok, Credible} = bartmachine:credible_intervals(Model, X, #{conf_level => 0.9}),
         ?assert(lists:all(fun({{L, U}, M}) -> L =< M andalso M =< U end, lists:zip(Credible, Mean))),
-        {ok, Exact} = bartmachine:prediction_intervals(Model, X, #{coverage => 0.9}),
-        {ok, Simulated} = bartmachine:prediction_intervals(Model, X, #{coverage => 0.9, draws_per_row => 5000}),
+        {ok, Exact} = bartmachine:prediction_intervals(Model, X, #{conf_level => 0.9}),
+        {ok, Simulated} = bartmachine:prediction_intervals(Model, X, #{conf_level => 0.9, num_draws_per_row => 5000}),
         ?assert(Exact =/= Simulated),
         ?assert(lists:all(fun({{A, B}, {C, D}}) -> abs(A - C) < 0.3 andalso abs(B - D) < 0.3 end, lists:zip(Exact, Simulated))),
-        has(bartmachine:credible_intervals(Model, X, #{coverage => 1.5}), <<"coverage">>),
+        has(bartmachine:credible_intervals(Model, X, #{conf_level => 1.5}), <<"conf_level">>),
         {ok, Shares} = bartmachine:inclusion_proportions(Model),
         ?assert(abs(lists:sum([S || {_, S} <- Shares]) - 1) < 1.0e-12),
         ?assertMatch([{<<"x1">>, _} | _], Shares),
@@ -275,7 +297,7 @@ new_data_test_() ->
         has(bartmachine:predict(Model, [{x1, [1]}, {x1, [2]}]), <<"same name">>),
         has(bartmachine:predict(Model, [{x1, [1]}, {x2, [2, 3]}]), <<"different lengths">>),
         has(bartmachine:predict(Model, [{"x1", [1]}]), <<"binaries or atoms">>),
-        has(bartmachine:predict(Model, X, #{coverage => 0.9}), <<"no option">>),
+        has(bartmachine:predict(Model, X, #{conf_level => 0.9}), <<"no option">>),
         has(bartmachine:predict(not_a_model, X), <<"not a model">>)
     end).
 
@@ -336,7 +358,7 @@ many_models_test_() ->
         has(bartmachine:permutation_test(X, Y, With(#{columns => [x9]})), <<"x9">>),
         has(bartmachine:permutation_test(X, Y, With(#{num_permutations => 0})), <<"permutation">>),
 
-        Selection = #{num_for_average => 2, num_permutations => 19, selection_num_trees => 10},
+        Selection = #{num_replicates => 2, num_permutations => 19, selection_num_trees => 10},
         {ok, Selected} = bartmachine:select_variables(X, Y, With(Selection)),
         #{features := Features, inclusion := Inclusion, local := Local, global_max := Max, local_cutoffs := Cutoffs} = Selected,
         ?assertEqual([<<"x1">>, <<"x2">>, <<"group_a">>, <<"group_b">>, <<"group_c">>], Features),
@@ -344,16 +366,16 @@ many_models_test_() ->
         ?assert(lists:member(<<"x1">>, Local) andalso not lists:member(<<"x2">>, Max)),
         ?assertEqual(Local, [F || {F, I, C} <- lists:zip3(Features, Inclusion, Cutoffs), I > C]),
 
-        {ok, #{features := Features, shares := Shares, mean := Mean, sd := SD}} = bartmachine:replicate_inclusion(X, Y, With(#{num_models => 3})),
+        {ok, #{features := Features, shares := Shares, mean := Mean, sd := SD}} = bartmachine:replicate_inclusion(X, Y, With(#{num_replicates => 3})),
         ?assertEqual({3, 5, 5, 5}, {length(Shares), length(hd(Shares)), length(Mean), length(SD)}),
         ?assert(abs(lists:sum(hd(Shares)) - 1) < 1.0e-9),
-        {ok, #{mean := [[_, M12 | _], [M21 | _] | _]}} = bartmachine:replicate_interactions(X, Y, With(#{num_models => 3})),
+        {ok, #{mean := [[_, M12 | _], [M21 | _] | _]}} = bartmachine:replicate_interactions(X, Y, With(#{num_replicates => 3})),
         ?assert(M12 >= 0),
         ?assertEqual(nan, M21),
         Numbers = [{x1, element(2, hd(X))}, {x2, element(2, lists:nth(2, X))}],
         {ok, #{rmse := [R2, R10], in_sample := true}} = bartmachine:rmse_by_num_trees(Numbers, Y, With(#{tree_counts => [2, 10], num_replicates => 3})),
         ?assert(length(R2) =:= 3 andalso lists:all(fun(V) -> V > 0 end, R2 ++ R10)),
-        {ok, #{rmse := [H2, _], in_sample := false}} = bartmachine:rmse_by_num_trees(Numbers, Y, With(#{tree_counts => [2, 10], num_replicates => 3, held_out => 0.25})),
+        {ok, #{rmse := [H2, _], in_sample := false}} = bartmachine:rmse_by_num_trees(Numbers, Y, With(#{tree_counts => [2, 10], num_replicates => 3, holdout_share => 0.25})),
         ?assert(H2 =/= R2),
         has(bartmachine:rmse_by_num_trees(Numbers, Y, With(#{tree_counts => []})), <<"number of trees">>)
     end).
@@ -460,20 +482,20 @@ plots_test_() ->
         {ok, {W, P}} = bartmachine:shapiro_wilk(Residuals),
         ?assert(W > 0.5 andalso W =< 1 andalso P >= 0 andalso P =< 1),
         ?assertMatch({error, {invalid, _}}, bartmachine:shapiro_wilk([1.0, 2.0])),
-        {ok, Credible} = bartmachine:credible_intervals(Model, X, #{coverage => 0.9}),
+        {ok, Credible} = bartmachine:credible_intervals(Model, X, #{conf_level => 0.9}),
         {ok, Future} = bartmachine:prediction_intervals(Model, X),
-        {ok, Inclusion} = bartmachine:replicate_inclusion(X, Y, Opts#{num_models => 3}),
-        {ok, Pairs} = bartmachine:replicate_interactions(X, Y, Opts#{num_models => 3}),
+        {ok, Inclusion} = bartmachine:replicate_inclusion(X, Y, Opts#{num_replicates => 3}),
+        {ok, Pairs} = bartmachine:replicate_interactions(X, Y, Opts#{num_replicates => 3}),
         Values = [0.1, 0.5, 0.9],
         {ok, Dependence} = bartmachine:partial_dependence(Model, X, x1, Values),
         {ok, RMSE} = bartmachine:rmse_by_num_trees(X, Y, Opts#{tree_counts => [2, 10], num_replicates => 3}),
         {ok, Test} = bartmachine:permutation_test(X, Y, Opts#{columns => [x1], num_permutations => 19}),
-        {ok, Selected} = bartmachine:select_variables(X, Y, Opts#{num_for_average => 2, num_permutations => 19, selection_num_trees => 10}),
+        {ok, Selected} = bartmachine:select_variables(X, Y, Opts#{num_replicates => 2, num_permutations => 19, selection_num_trees => 10}),
         Figures = [bartmachine:plot_residuals_qq(Residuals), bartmachine:plot_residuals(Fitted, Residuals, fitted),
                    bartmachine:plot_residuals(Y, Residuals, response), bartmachine:plot_sigsqs(Model), bartmachine:plot_acceptance(Model),
                    bartmachine:plot_tree_num_nodes(Model), bartmachine:plot_tree_depths(Model), bartmachine:plot_sigsq_histogram(Model, #{}),
-                   bartmachine:plot_sigsq_histogram(Model, #{sigma => true, coverage => 0.9}), bartmachine:plot_y_vs_yhat(Y, Fitted, #{}),
-                   bartmachine:plot_y_vs_yhat(Y, Fitted, #{intervals => Credible, coverage => 0.9}),
+                   bartmachine:plot_sigsq_histogram(Model, #{sigma => true, conf_level => 0.9}), bartmachine:plot_y_vs_yhat(Y, Fitted, #{}),
+                   bartmachine:plot_y_vs_yhat(Y, Fitted, #{intervals => Credible, conf_level => 0.9}),
                    bartmachine:plot_y_vs_yhat(Y, Fitted, #{intervals => Future, kind => prediction, in_sample => false}),
                    bartmachine:plot_var_importance(Inclusion, #{}), bartmachine:plot_interactions(Pairs, #{num_plot => 3}),
                    bartmachine:plot_partial_dependence(Values, Dependence, x1, #{}), bartmachine:plot_rmse_by_num_trees(RMSE),

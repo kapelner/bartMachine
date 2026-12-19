@@ -336,6 +336,91 @@ std::vector<NodeDescription> describe_tree(const ForestView& f, int k, const std
   return nodes;
 }
 
+std::vector<std::vector<NodeDescription>> describe_sample(const ForestView& f, int g, const double* x, int n, const double* leaf_y_avg,
+                                                          double sigsq, double sigsq_mu) {
+  if (g < 0 || g >= f.num_samples) {
+    throw std::invalid_argument("there is no such sample");
+  }
+  const int first_tree = g * f.num_trees;
+  std::size_t leaves_before = 0;  // in the trees before, for leaf_y_avg
+  if (leaf_y_avg != nullptr) {
+    for (int at = 0; at < f.tree_start[first_tree]; at++) {
+      leaves_before += f.split_attribute[at] < 0;
+    }
+  }
+  std::vector<std::vector<NodeDescription>> trees(f.num_trees);
+  std::vector<int> leaf(x == nullptr ? 0 : n);
+  for (int m = 0; m < f.num_trees; m++) {
+    check_for_interrupt();
+    const int k = first_tree + m;
+    if (x != nullptr) {
+      find_leaves(f, k, x, n, leaf.data());
+    }
+    trees[m] = describe_tree(f, k, leaf, leaf_y_avg == nullptr ? nullptr : leaf_y_avg + leaves_before, sigsq, sigsq_mu);
+    for (const NodeDescription& node : trees[m]) {
+      leaves_before += node.is_leaf;
+    }
+  }
+  return trees;
+}
+
+double leaf_prior_variance(bool classification, double k, int num_trees) {
+  // the response is scaled to -1/2, ..., 1/2 for regression (the sampler's RESPONSE_HALF_RANGE)
+  const double leaf_sd = (classification ? 3 : 0.5) / (k * std::sqrt(static_cast<double>(num_trees)));
+  return leaf_sd * leaf_sd;
+}
+
+double sigsq_before_kept_sample(bool classification, const double* record, int num_samples, int num_chains, int num_burn_in, int thin, int g,
+                                double y_range) {
+  if (classification) {
+    return 1;
+  }
+  if (record == nullptr || num_chains < 1 || g < 0 || g >= num_samples) {
+    return NaN;
+  }
+  const int per_chain = (num_samples - 1) / num_chains + 1;
+  // the iteration of the kept sample, counting the start as 0, and the row of the record (row t after iteration t) of the one before
+  const int iteration = num_burn_in + (g % per_chain + 1) * thin - 1;
+  if (iteration == 0) {
+    return NaN;  // the starting trees, whose leaf values were not drawn from a posterior
+  }
+  const std::size_t rows = static_cast<std::size_t>(num_burn_in) + static_cast<std::size_t>(thin) * per_chain + 1;
+  return record[static_cast<std::size_t>(iteration - 1) + rows * static_cast<std::size_t>(g / per_chain)] / (y_range * y_range);
+}
+
+namespace {
+
+template <class T>
+void same_leaf_of(const ForestView& f, const double* x, int n, const double* x_star, int n_star, T* out) {
+  const std::size_t N = static_cast<std::size_t>(n), N_star = static_cast<std::size_t>(n_star), G = static_cast<std::size_t>(f.num_samples),
+                    M = static_cast<std::size_t>(f.num_trees);
+  std::vector<int> leaf(N), leaf_star(N_star);
+  for (std::size_t g = 0; g < G; g++) {
+    for (std::size_t m = 0; m < M; m++) {
+      check_for_interrupt();
+      const int k = static_cast<int>(g * M + m);
+      find_leaves(f, k, x, n, leaf.data());
+      find_leaves(f, k, x_star, n_star, leaf_star.data());
+      for (std::size_t i = 0; i < N; i++) {
+        T* at = out + N_star * (g + G * (m + M * i));
+        for (std::size_t s = 0; s < N_star; s++) {
+          at[s] = leaf[i] == leaf_star[s];
+        }
+      }
+    }
+  }
+}
+
+}  // namespace
+
+void same_leaf_indicators(const ForestView& f, const double* x, int n, const double* x_star, int n_star, int* out) {
+  same_leaf_of(f, x, n, x_star, n_star, out);
+}
+
+void same_leaf_indicators(const ForestView& f, const double* x, int n, const double* x_star, int n_star, unsigned char* out) {
+  same_leaf_of(f, x, n, x_star, n_star, out);
+}
+
 std::vector<double> projection_weights(const ForestView& f, const double* x, int n, const double* x_star, int n_star, int num_threads) {
   // A tree that did not change from one sample to the next has the same weights, so it is done once for all these samples. Trees without a split
   // give all pairs the same weight, which is added at the end.

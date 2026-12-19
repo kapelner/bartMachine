@@ -91,7 +91,7 @@ public struct WrapperOptions: Sendable {
     public init() {
         var w = bart_wrapper_options()
         bart_wrapper_options_default(&w, MemoryLayout<bart_wrapper_options>.size)
-        confLevel = w.coverage
+        confLevel = w.conf_level
         addedWeights = nil
         binary = w.binary != 0
         propensity = Propensity(rawValue: w.propensity) ?? .estimated
@@ -108,7 +108,7 @@ public struct WrapperOptions: Sendable {
     func withCOptions<R>(propensityCode: Int32? = nil, _ body: (UnsafePointer<bart_wrapper_options>) throws -> R) throws -> R {
         var w = bart_wrapper_options()
         bart_wrapper_options_default(&w, MemoryLayout<bart_wrapper_options>.size)
-        w.coverage = confLevel
+        w.conf_level = confLevel
         w.binary = binary ? 1 : 0
         w.propensity = propensityCode ?? propensity.rawValue
         w.overlap_chisq = overlapRule.rawValue
@@ -225,7 +225,7 @@ public enum SavedModel {
 ///
 /// Results are ``Results``: named arrays, with R's names. ``summary()`` is what R's `print()` and `$estimates` show, ``fitResults()`` what only
 /// fitting gives (none after loading). The model is saved as version 3 of the model file, which R's `bart_machine_load()` reads;
-/// ``Bart/load(contentsOf:)`` reads any file. Its memory is the engine's and is freed with the object. A coverage of `nil` is that of the model
+/// ``Bart/load(contentsOf:)`` reads any file. Its memory is the engine's and is freed with the object. A `confLevel` of `nil` is that of the model
 /// (``confLevel``).
 public final class WrapperModel: @unchecked Sendable {
     let model: OpaquePointer
@@ -488,12 +488,12 @@ public final class WrapperModel: @unchecked Sendable {
     /// - Parameters:
     ///   - covariates: new rows
     ///   - propensityScores: their propensity scores if the model was given scores, else `nil`
-    ///   - coverage: the probability of the intervals; `nil` for ``confLevel``
+    ///   - confLevel: the probability of the intervals; `nil` for the model's ``confLevel``
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
-    public func causalEffects(_ covariates: DataTable, propensityScores: [Double]? = nil, coverage: Double? = nil, threads: Int? = nil,
+    public func causalEffects(_ covariates: DataTable, propensityScores: [Double]? = nil, confLevel: Double? = nil, threads: Int? = nil,
                               stop: StopFlag? = nil) throws -> Results {
-        let n = try Self.threadCount(threads), level = coverage ?? confLevel
+        let n = try Self.threadCount(threads), level = confLevel ?? self.confLevel
         let scores = (propensityScores ?? []) + [0], given = propensityScores != nil
         return try scores.withUnsafeBufferPointer { s in
             try take(covariates, stop: stop) { bart_wrapper_causal_effects(model, $0, given ? s.baseAddress : nil, level, n, &$1) }
@@ -506,12 +506,12 @@ public final class WrapperModel: @unchecked Sendable {
     /// - Parameters:
     ///   - covariates: new rows
     ///   - horizon: the end of the RMST; `nil` for the last time of the grid
-    ///   - coverage: the probability of the intervals; `nil` for ``confLevel``
+    ///   - confLevel: the probability of the intervals; `nil` for the model's ``confLevel``
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
-    public func eventCurves(_ covariates: DataTable, horizon: Double? = nil, coverage: Double? = nil, threads: Int? = nil,
+    public func eventCurves(_ covariates: DataTable, horizon: Double? = nil, confLevel: Double? = nil, threads: Int? = nil,
                             stop: StopFlag? = nil) throws -> Results {
-        let n = try Self.threadCount(threads), level = coverage ?? confLevel
+        let n = try Self.threadCount(threads), level = confLevel ?? self.confLevel
         return try take(covariates, stop: stop) { bart_wrapper_event_curves(model, $0, horizon ?? .nan, level, n, &$1) }
     }
 
@@ -521,12 +521,12 @@ public final class WrapperModel: @unchecked Sendable {
     ///   - rows1: the rows of the numerator
     ///   - rows0: the rows of the denominator
     ///   - event: the type of event, from 1
-    ///   - coverage: the probability of the intervals; `nil` for ``confLevel``
+    ///   - confLevel: the probability of the intervals; `nil` for the model's ``confLevel``
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
-    public func hazardRatio(_ rows1: DataTable, _ rows0: DataTable, event: Int = 1, coverage: Double? = nil, threads: Int? = nil,
+    public func hazardRatio(_ rows1: DataTable, _ rows0: DataTable, event: Int = 1, confLevel: Double? = nil, threads: Int? = nil,
                             stop: StopFlag? = nil) throws -> Results {
-        let n = try Self.threadCount(threads), level = coverage ?? confLevel, code = Int32(clamping: event)
+        let n = try Self.threadCount(threads), level = confLevel ?? self.confLevel, code = Int32(clamping: event)
         return try rows0.withTable { second in
             try take(rows1, stop: stop) { bart_wrapper_hazard_ratio(model, $0, second, code, level, n, &$1) }
         }
@@ -538,15 +538,15 @@ public final class WrapperModel: @unchecked Sendable {
     ///   - covariates: a row per subject
     ///   - eventTimes: the times of the events of every subject, as for fitting
     ///   - endTime: the end of the observation of every subject
-    ///   - coverage: the probability of the intervals; `nil` for ``confLevel``
+    ///   - confLevel: the probability of the intervals; `nil` for the model's ``confLevel``
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
-    public func recurrent(_ covariates: DataTable, eventTimes: [[Double]], endTime: [Double], coverage: Double? = nil, threads: Int? = nil,
+    public func recurrent(_ covariates: DataTable, eventTimes: [[Double]], endTime: [Double], confLevel: Double? = nil, threads: Int? = nil,
                           stop: StopFlag? = nil) throws -> Results {
         guard eventTimes.count == covariates.rowCount, endTime.count == covariates.rowCount else {
             throw BartError.invalidArgument("there must be a history and an end time per row of the covariates")
         }
-        let n = try Self.threadCount(threads), level = coverage ?? confLevel
+        let n = try Self.threadCount(threads), level = confLevel ?? self.confLevel
         let (offsets, flat) = try Self.histories(eventTimes)
         return try take(covariates, stop: stop) { bart_wrapper_recurrent(model, $0, offsets, flat, endTime, level, n, &$1) }
     }
@@ -555,14 +555,14 @@ public final class WrapperModel: @unchecked Sendable {
     /// `positive_mean`, and with `keepDraws` `mean_draws` and `predictive_draws` (rows x draws).
     /// - Parameters:
     ///   - covariates: new rows
-    ///   - coverage: the probability of the intervals; `nil` for ``confLevel``
+    ///   - confLevel: the probability of the intervals; `nil` for the model's ``confLevel``
     ///   - seed: the seed of the predictive draws; `nil` for the model's (a fresh one if it has none)
     ///   - keepDraws: whether to return the draws
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
-    public func hurdle(_ covariates: DataTable, coverage: Double? = nil, seed: Int32? = nil, keepDraws: Bool = false, threads: Int? = nil,
+    public func hurdle(_ covariates: DataTable, confLevel: Double? = nil, seed: Int32? = nil, keepDraws: Bool = false, threads: Int? = nil,
                        stop: StopFlag? = nil) throws -> Results {
-        let n = try Self.threadCount(threads), level = coverage ?? confLevel
+        let n = try Self.threadCount(threads), level = confLevel ?? self.confLevel
         var given = seed ?? 0
         let hasSeed = seed != nil
         return try withUnsafePointer(to: &given) { s in

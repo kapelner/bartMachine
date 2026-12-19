@@ -97,7 +97,7 @@ fn every_figure() {
     let test = options.permutation_test(&table, &y, &["x1"], 19).unwrap();
     check("test", plot::permutation_test(&test, false, N, "bartMachine test for importance of covariate(s): x1").unwrap());
 
-    let selection = Selection { num_for_average: 2, num_permutations: 19, num_trees: 10, alpha: 0.05 };
+    let selection = Selection { num_replicates: 2, num_permutations: 19, num_trees: 10, alpha: 0.05 };
     let selected = options.select_variables(&table, &y, selection).unwrap();
     assert_eq!(selected.local_cutoffs.len(), 2);
     for j in 0..2 {

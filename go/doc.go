@@ -13,9 +13,9 @@
 //
 // # Installing
 //
-//	go get github.com/kapelner/bartMachine/go
+//	go get github.com/kapelner/bartMachine/go/v2
 //
-//	import bartmachine "github.com/kapelner/bartMachine/go"
+//	import bartmachine "github.com/kapelner/bartMachine/go/v2"
 //
 // The package uses cgo and compiles the engine with it, once, which takes a few minutes: you need a C++17 compiler (g++ or clang++) and
 // CGO_ENABLED=1, and nothing else. See README.md for linking a library of your own instead (the build tag bart_system).
@@ -28,7 +28,7 @@
 //   - A regression with intervals, and whether the sampler has converged: the package example.
 //   - Classification: [ClassesOf].
 //   - Missing values: Options (MissingValues).
-//   - Which variables matter, and tests of them: [TestColumns], [SelectVariables].
+//   - Which variables matter, and tests of them: [PermuteColumns], [SelectVariables].
 //   - Cross-validation over a grid: [CrossValidate].
 //   - Partial dependence: [Model.PartialDependence].
 //   - Saving, and sharing models with other languages: [Model.Save].

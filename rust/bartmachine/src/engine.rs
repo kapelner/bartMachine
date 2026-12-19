@@ -31,7 +31,7 @@ pub(crate) fn text(s: *const std::ffi::c_char) -> String {
     unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned()
 }
 
-fn c_text(s: &str) -> Result<CString> {
+pub(crate) fn c_text(s: &str) -> Result<CString> {
     CString::new(s).map_err(|_| Error::Invalid(format!("the name {s:?} has a zero byte")))
 }
 

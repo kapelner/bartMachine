@@ -84,7 +84,7 @@ def test_loading_gives_every_number_of_the_reference(method):
     for threads in (1, 4):
         assert model.predict(first(), num_threads=threads).ravel(order="F").tolist() == want["probabilities.mean"]
         assert model.posterior(first(), num_threads=threads).ravel(order="F").tolist() == want["probabilities.draws"]
-        assert model.credible_intervals(first(), coverage=0.95, num_threads=threads).ravel(order="F").tolist() == want["credible_intervals"]
+        assert model.credible_intervals(first(), conf_level=0.95, num_threads=threads).ravel(order="F").tolist() == want["credible_intervals"]
 
 
 def test_what_a_model_holds(method):

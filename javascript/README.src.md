@@ -62,6 +62,7 @@ Every call that can take long returns a promise. In Node the work runs on a thre
 ```js
 const model = await bart.fit(xTrain, yTrain, { seed: 1, numChains: 4, numThreads: 2 });
 console.log(model.numTrees, "trees,", model.numSamples, "draws, features", model.features.join(" "));
+console.log(model.summary()); // R's print(model): its summary, from the engine
 ```
 
 `seed` and `numChains` together make the model reproducible: the same on every machine and for any number of threads. Without `numChains` there
@@ -86,8 +87,8 @@ A credible interval is for the regression function f(x), a prediction interval f
 intervals are the exact quantiles of the posterior predictive distribution.
 
 ```js
-const credible = await model.credibleIntervals(xTest, { coverage: 0.95 });
-const prediction = await model.predictionIntervals(xTest, { coverage: 0.95 });
+const credible = await model.credibleIntervals(xTest, { confLevel: 0.95 });
+const prediction = await model.predictionIntervals(xTest, { confLevel: 0.95 });
 const fixed = (values) => values.map((v) => v.toFixed(2)).join(", ");
 for (let i = 0; i < 3; i++) console.log(`f = ${fTest[i].toFixed(2)} in [${fixed(credible.row(i))}]   y = ${yTest[i].toFixed(2)} in [${fixed(prediction.row(i))}]`);
 const covered = (ends, values) => values.filter((v, i) => ends.get(i, 0) <= v && v <= ends.get(i, 1)).length / values.length;
@@ -271,7 +272,7 @@ for (const [point, error] of errors.slice(0, 4)) console.log(JSON.stringify(poin
 
 ```js
 const byTrees = await bart.rmseByNumTrees(xTrain, yTrain, [5, 10, 20, 50, 100], { ...small, numReplicates: 3 });
-console.log(byTrees.numTrees.map((m, j) => `${m} trees: ${(byTrees.rmses.column(j).reduce((a, b) => a + b) / 3).toFixed(2)}`).join("  "));
+console.log(byTrees.treeCounts.map((m, j) => `${m} trees: ${(byTrees.rmses.column(j).reduce((a, b) => a + b) / 3).toFixed(2)}`).join("  "));
 savePng(byTrees.figure(), "rmse.png", { width: 900, height: 500 });
 ```
 

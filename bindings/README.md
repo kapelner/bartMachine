@@ -26,7 +26,14 @@ Models are saved in a format of their own (`BartModel::serialize()`, `bart_save(
 **Stopping without a function.** Where C cannot call back safely, `bart_set_stop()` takes a flag that any thread can raise.
 
 The packages for other languages are in folders of their own at the root of the repository (`python/`, `julia/`, ...); how each is released is in
-`foreign_language_release.md` at the root (Go, for example, from a release branch that holds the engine's sources). `CONTRACT.md` says what every one of them does, `reference/` has the models that all must reproduce, and `vendor.py` copies the engine into a package.
+`foreign_language_releases/` at the root (one file per language) (Go, for example, from a release branch that holds the engine's sources). `CONTRACT.md` says what every one of them does, `reference/` has the models that all must reproduce, and `vendor.py` copies the engine into a package.
 
 The tests are in `cpp_tests/`: `test_c_interface.c` (C99), `test_from_python.py` (the C interface from Python's ctypes), `test_pybind.cpp` (the C++
-interface through pybind11), and a fuzzer for damaged model files. Packages for the languages are planned under 2.5.0 in `ROADMAP.md`, each with its own version number.
+interface through pybind11), and a fuzzer for damaged model files.
+
+**Versions.** Every language's package has the version of the engine it holds in its first two numbers: the packages of 2.3.x hold the
+engine of 2.3, give the same bits for the same seed and read and write the same model files as R's bartMachine 2.3. A change to the engine
+or to the model file raises the minor version, and every package is released with it. The third number is each package's own: a fix to one
+language's layer alone (Python 2.3.1, say) is released in that language only, and the others stay where they are. The version is written once,
+in `bartMachine/DESCRIPTION`; `scripts/sync_version.py` copies it into every package's manifest and `--check` (pre-push, CI) fails if the
+major.minor of one differs. From version 2 on, Go requires the major version in the module path: `github.com/kapelner/bartMachine/go/v2`.

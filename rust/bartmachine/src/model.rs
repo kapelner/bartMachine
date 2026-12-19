@@ -1,4 +1,4 @@
-use crate::engine::{all_threads, check, int, text, RawTable};
+use crate::engine::{all_threads, c_text, check, int, text, RawTable};
 use crate::error::{invalid, Error, Result};
 use crate::{Matrix, Table};
 use bartmachine_sys as ffi;
@@ -120,6 +120,43 @@ impl Model {
         self.classes = Some(classes.map(String::from));
         Ok(self)
     }
+    /// R's `summary()` (and `print()`) of the model: the text of R's `summary.bartMachine`, line for line. A model of a classification names its
+    /// classes in the confusion matrix (those of [`Model::classes`], else "1" and "0") and uses the cut-off `prob_rule` 0.5; see [`Model::summary_with`]. A
+    /// loaded model, as in R, has no in-sample statistics.
+    ///
+    /// ```
+    /// use bartmachine::{Options, Table};
+    /// let x: Vec<f64> = (0..50).map(|i| f64::from(i) / 50.0).collect();
+    /// let model = Options::new().num_trees(10).num_samples(100).num_chains(1).num_threads(1).seed(1).fit(&Table::new().numbers("x", &x)?, &x)?;
+    /// let summary = model.summary()?;
+    /// assert!(summary.starts_with("bartMachine v") && summary.contains("training data size: n = 50 and p = 1"));
+    /// # Ok::<(), bartmachine::Error>(())
+    /// ```
+    pub fn summary(&self) -> Result<String> {
+        self.summary_with(self.classes(), 0.5)
+    }
+    /// [`Model::summary`] with the names of the two classes, in the order of [`Model::classes`] (the second is the one whose probability is
+    /// predicted, R's level coded 1), and the cut-off `prob_rule` of the confusion matrix (R's `prob_rule_class`).
+    pub fn summary_with(&self, classes: Option<[&str; 2]>, prob_rule: f64) -> Result<String> {
+        let names = match classes {
+            Some([other, target]) => Some((c_text(target)?, c_text(other)?)),
+            None => None,
+        };
+        let (label_1, label_0) = names.as_ref().map_or((std::ptr::null(), std::ptr::null()), |(a, b)| (a.as_ptr(), b.as_ptr()));
+        let mut size = 0;
+        check(unsafe { ffi::bart_summary(self.raw(), label_1, label_0, prob_rule, std::ptr::null_mut(), &mut size) })?;
+        let mut bytes = vec![0u8; size];
+        check(unsafe { ffi::bart_summary(self.raw(), label_1, label_0, prob_rule, bytes.as_mut_ptr().cast(), &mut size) })?;
+        bytes.truncate(size);
+        while bytes.last() == Some(&0) {
+            bytes.pop();
+        }
+        String::from_utf8(bytes).map_err(|_| Error::Failed("the summary is not UTF-8".into()))
+    }
+    /// The number of rows of the training data, or 0 for a loaded model, whose file does not keep it.
+    pub fn num_rows(&self) -> usize {
+        usize::try_from(unsafe { ffi::bart_num_rows(self.raw()) }).unwrap_or(0)
+    }
     /// The threads that predictions use: first those of the options, or all for a loaded model. The results do not depend on it.
     pub fn num_threads(&self) -> usize {
         self.num_threads
@@ -173,15 +210,15 @@ impl Model {
         self.at_rows(data, 1, |t, threads, out| unsafe { ffi::bart_predict(self.raw(), t, threads, out) })
     }
 
-    /// The class at every row: the second one where its probability is more than `threshold`
-    pub fn predict_classes(&self, data: &Table<'_>, threshold: f64) -> Result<Vec<&str>> {
+    /// The class at every row: the second one where its probability is more than `prob_rule` (R's `prob_rule_class`)
+    pub fn predict_classes(&self, data: &Table<'_>, prob_rule: f64) -> Result<Vec<&str>> {
         if !self.is_classification() {
             return invalid("a regression model has no classes");
         }
         let Some([other, target]) = self.classes() else {
             return invalid("the classes of a loaded model have no names: give them with with_classes()");
         };
-        Ok(self.predict(data)?.into_iter().map(|p| if p > threshold { target } else { other }).collect())
+        Ok(self.predict(data)?.into_iter().map(|p| if p > prob_rule { target } else { other }).collect())
     }
 
     /// All posterior draws of the mean response or the probability: a row per row of the data and a column per draw
@@ -191,25 +228,25 @@ impl Model {
         Ok(Matrix::from_columns(data.num_rows(), draws, out))
     }
 
-    /// Intervals that hold the mean response, or the probability, with the posterior probability `coverage`
-    pub fn credible_intervals(&self, data: &Table<'_>, coverage: f64) -> Result<Vec<Interval>> {
-        self.at_rows(data, 2, |t, threads, out| unsafe { ffi::bart_credible_intervals(self.raw(), t, coverage, threads, out) }).map(intervals)
+    /// Intervals that hold the mean response, or the probability, with the posterior probability `conf_level`
+    pub fn credible_intervals(&self, data: &Table<'_>, conf_level: f64) -> Result<Vec<Interval>> {
+        self.at_rows(data, 2, |t, threads, out| unsafe { ffi::bart_credible_intervals(self.raw(), t, conf_level, threads, out) }).map(intervals)
     }
 
-    /// Intervals that hold a new response with probability `coverage` (regression): the exact quantiles of the posterior predictive distribution
-    pub fn prediction_intervals(&self, data: &Table<'_>, coverage: f64) -> Result<Vec<Interval>> {
-        self.intervals_for_new(data, coverage, 0)
+    /// Intervals that hold a new response with probability `conf_level` (regression): the exact quantiles of the posterior predictive distribution
+    pub fn prediction_intervals(&self, data: &Table<'_>, conf_level: f64) -> Result<Vec<Interval>> {
+        self.intervals_for_new(data, conf_level, 0)
     }
-    /// The same from `draws_per_row` simulated responses per row
-    pub fn simulated_prediction_intervals(&self, data: &Table<'_>, coverage: f64, draws_per_row: usize) -> Result<Vec<Interval>> {
-        if draws_per_row == 0 {
-            return invalid("draws_per_row must be positive");
+    /// The same from `num_draws_per_row` simulated responses per row
+    pub fn simulated_prediction_intervals(&self, data: &Table<'_>, conf_level: f64, num_draws_per_row: usize) -> Result<Vec<Interval>> {
+        if num_draws_per_row == 0 {
+            return invalid("num_draws_per_row must be positive");
         }
-        self.intervals_for_new(data, coverage, draws_per_row)
+        self.intervals_for_new(data, conf_level, num_draws_per_row)
     }
-    fn intervals_for_new(&self, data: &Table<'_>, coverage: f64, draws: usize) -> Result<Vec<Interval>> {
-        let draws = int("draws_per_row", draws)?;
-        self.at_rows(data, 2, |t, threads, out| unsafe { ffi::bart_prediction_intervals(self.raw(), t, coverage, draws, threads, out) }).map(intervals)
+    fn intervals_for_new(&self, data: &Table<'_>, conf_level: f64, draws: usize) -> Result<Vec<Interval>> {
+        let draws = int("num_draws_per_row", draws)?;
+        self.at_rows(data, 2, |t, threads, out| unsafe { ffi::bart_prediction_intervals(self.raw(), t, conf_level, draws, threads, out) }).map(intervals)
     }
 
     /// Partial dependence: the average over the rows of `data` of the prediction when `feature` (one of [`feature_names`](Model::feature_names)) has

@@ -88,7 +88,7 @@ guide_test_() ->
         {ok, #{p_value := P4}} = bartmachine:permutation_test(X, Y, Small#{columns => [x4]}),
         ?assertEqual(["0.991", "0.05", "0.70"], [f(3, Fit), f(2, P3), f(2, P4)]),
         {ok, #{local := Local, global_max := Max}} =
-            bartmachine:select_variables(X, Y, (options())#{num_samples => 200, num_for_average => 5, num_permutations => 39}),
+            bartmachine:select_variables(X, Y, (options())#{num_samples => 200, num_replicates => 5, num_permutations => 39}),
         ?assertEqual({[], []}, {Local, Max}),
 
         %% cross-validation
@@ -128,7 +128,7 @@ models_test_() ->
         Shifted = [V + 2 * T || {V, T} <- lists:zip(Y, Treatment)],
         Opts = #{num_chains => 2, seed => 1, num_threads => 1},
         {ok, Causal} = bartmachine:fit_causal(X, Treatment, Shifted, Opts),
-        {ok, #{estimates := [[Ate, _Sd, Lower, Upper] | _]}} = bartmachine:summary(Causal),
+        {ok, #{estimates := [[Ate, _Sd, Lower, Upper] | _]}} = bartmachine:wrapper_summary(Causal),
         true = abs(Ate - 2) < 0.5 andalso Lower < Ate andalso Ate < Upper,
         {ok, #{cate_mean := [_, _]}} = bartmachine:causal_effects(Causal, New, #{}),
 

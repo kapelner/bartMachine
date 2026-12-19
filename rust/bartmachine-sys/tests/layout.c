@@ -62,6 +62,22 @@ static void (*figure_free)(bart_figure*) = bart_figure_free;
 static int32_t (*render)(const bart_figure*, int32_t, int32_t, double, uint8_t*) = bart_figure_render;
 static int32_t (*png)(const bart_figure*, int32_t, int32_t, double, uint8_t*, size_t*) = bart_figure_png;
 static int32_t (*json)(const bart_figure*, char*, size_t*) = bart_figure_json;
+static int32_t (*convergence_diagnostics)(const bart_model*, const bart_table*, int32_t, const int32_t*, double, double, double, double, int32_t,
+                                         bart_results**) = bart_convergence_diagnostics;
+static int32_t (*convergence_text)(const bart_results*, int32_t, char*, size_t*) = bart_convergence_text;
+static int32_t (*leaves)(const bart_model*, const bart_table*, int32_t*) = bart_leaves;
+static int32_t (*model_matrix)(const bart_table*, const bart_options*, double*) = bart_model_matrix;
+static int32_t (*multiclass_summary)(const bart_multiclass*, char*, size_t*) = bart_multiclass_summary;
+static int32_t (*node_table)(const bart_model*, const bart_table*, int32_t, bart_results**) = bart_node_table;
+static int32_t (*ols_residuals)(const bart_table*, const double*, double*) = bart_ols_residuals;
+static int32_t (*stop_after)(double, int32_t, int32_t*) = bart_permutation_stop_after;
+static int32_t (*permutation_test_ex)(const bart_table*, const double*, const bart_options*, const int32_t*, int32_t, int32_t, int32_t, int32_t,
+                                      int (*)(double, void*), void*, double*, double*, int32_t*, double*) = bart_permutation_test_ex;
+static int32_t (*projection_weights)(const bart_model*, const bart_table*, const bart_table*, int32_t, double*) = bart_projection_weights;
+static int32_t (*same_leaf)(const bart_model*, const bart_table*, const bart_table*, uint8_t*) = bart_same_leaf;
+static int32_t (*wrapper_summary_text)(const bart_wrapper*, char*, size_t*) = bart_wrapper_summary_text;
+static int32_t (*summary)(const bart_model*, const char*, const char*, double, char*, size_t*) = bart_summary;
+static int32_t (*num_rows)(const bart_model*) = bart_num_rows;
 static int32_t (*png_of)(const uint8_t*, int32_t, int32_t, uint8_t*, size_t*) = bart_png_of;
 static int32_t (*plot_qq)(const double*, int32_t, bart_figure**) = bart_plot_residuals_qq;
 static int32_t (*plot_vs)(const double*, const double*, int32_t, int32_t, bart_figure**) = bart_plot_residuals_vs;
@@ -186,7 +202,7 @@ int main(void) {
   GRID(num_trees);
   printf("bart_wrapper_options %zu\n", sizeof(bart_wrapper_options));
   WOPTION(size);
-  WOPTION(coverage);
+  WOPTION(conf_level);
   WOPTION(added_weights);
   WOPTION(num_added_weights);
   WOPTION(binary);

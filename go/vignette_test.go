@@ -34,7 +34,7 @@ import (
 	"strings"
 	"testing"
 
-	bartmachine "github.com/kapelner/bartMachine/go"
+	bartmachine "github.com/kapelner/bartMachine/go/v2"
 )
 
 // numberTokens: the numbers of a text, without the indices of R's vectors and matrices ([1], [1,]) and the digits in names (X1, M_bore)
@@ -54,6 +54,11 @@ func numberTokens(text string) []string {
 	return tokens
 }
 
+var buildTime = regexp.MustCompile(`built in [0-9.]+ (secs|mins)`)
+
+// maskBuildTime replaces the time of a summary's "built in X secs", which differs from run to run.
+func maskBuildTime(text string) string { return buildTime.ReplaceAllString(text, "built in TIME") }
+
 func rTokens(rOutputs string, line int) []string {
 	// a line may have a header without code too (the file lists the blocks again): the block is the header followed by code and outputs
 	header := fmt.Sprintf("##### line %d (", line)
@@ -68,7 +73,7 @@ func rTokens(rOutputs string, line int) []string {
 			next = e + 1
 		}
 		if now := strings.Index(block[:next], "\n----- now\n"); now >= 0 {
-			return numberTokens(block[now+len("\n----- now\n") : next])
+			return numberTokens(maskBuildTime(block[now+len("\n----- now\n") : next]))
 		}
 		from += start + 1
 	}
@@ -178,7 +183,7 @@ func TestVignette(t *testing.T) {
 		}
 	}
 	for i, p := range printed {
-		if p.text != bodyBlocks[i].output {
+		if maskBuildTime(p.text) != maskBuildTime(bodyBlocks[i].output) {
 			t.Errorf("block %d: the vignette shows\n%s\nand the code printed\n%s", i+1, bodyBlocks[i].output, p.text)
 		}
 		if len(p.rLines) == 0 {
@@ -189,7 +194,7 @@ func TestVignette(t *testing.T) {
 			r = append(r, rTokens(rOutputs, line)...)
 		}
 		position := 0
-		for _, token := range numberTokens(p.text) {
+		for _, token := range numberTokens(maskBuildTime(p.text)) {
 			k := slices.Index(r[position:], token)
 			if k < 0 {
 				t.Errorf("block %d (R's lines %v): %s is not among R's numbers %v", i+1, p.rLines, token, r[position:])
@@ -321,32 +326,6 @@ func Must[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
-}
-
-func Summary(ctx context.Context, model *bartmachine.Model, x *bartmachine.Table, y []float64) string {
-	fitted := Must(model.Predict(ctx, x))
-	e := make([]float64, len(y))
-	for i := range y {
-		e[i] = y[i] - fitted[i]
-	}
-	errors := Must(bartmachine.ErrorsOfRegression(y, fitted)) // L1, L2, rmse and pseudo-R^2, as R's summary computes them
-	sigsq := bartmachine.Mean(Must(model.SigSqs()))           // the mean as R computes it
-	c := Must(model.Convergence())
-	_, p := Must2(bartmachine.ShapiroWilk(e))
-	return fmt.Sprintf("Model for regression\ntraining data size: n = %d and p = %d\n%d chains, %d trees, %d burn-in and %d post. samples\n\n"+
-		"avg sigsq estimate after burn-in: %v\nsplit R-hat for sigsq: %.3f (%d chains)\n\n"+
-		"in-sample statistics:\n L1 = %v\n L2 = %v\n rmse = %v\n Pseudo-Rsq = %v\n"+
-		"p-val for shapiro-wilk test of normality of residuals: %v",
-		len(y), model.NumFeatures(), model.NumChains(), model.NumTrees(), model.NumBurnIn(), model.NumSamples(),
-		Round(sigsq, 5), c.RHat, model.NumChains(),
-		Round(errors.L1, 2), Round(errors.L2, 2), Round(errors.RMSE, 2), Round(errors.PseudoRsq, 4), Round(p, 5))
-}
-
-func Must2[T, U any](t T, u U, err error) (T, U) {
-	if err != nil {
-		panic(err)
-	}
-	return t, u
 }
 
 func KFoldCV(ctx context.Context, x *bartmachine.Table, y []float64, o *bartmachine.Options, kFolds int) string {
@@ -507,7 +486,7 @@ func PimaTe(data string) Frame {
 	return ReadCSV(file).Without("rownames")
 }
 
-// ConfusionMatrix writes the counts of the engine (as R's summary), "No" being the first class, whose probability the model predicts.
+// ConfusionMatrix writes the counts of the engine (as R's k_fold_cv), "No" being the first class, whose probability the model predicts.
 func ConfusionMatrix(p []float64, labels []string, rule float64) string {
 	isNo := make([]float64, len(labels))
 	for i, label := range labels {
@@ -604,6 +583,8 @@ func vignette() {
 		}
 		return o
 	}
+	// R's models have a chain per core on four cores: with NumChains 0 and four threads, a model is the same and its summary says so
+	onFourThreads := func(o *bartmachine.Options) { o.NumThreads = 4 }
 	endBlock()
 
 	data := filepath.Join("..", "bindings", "vignette", "data")
@@ -619,13 +600,13 @@ func vignette() {
 	fmt.Println(x.NumRows(), "rows,", x.NumColumns(), "columns")
 	endBlock()
 
-	bartMachine, err := bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 4))
+	bartMachine, err := bartmachine.Fit(ctx, x, bartmachine.Values(y), options(1, 0, onFourThreads))
 	if err != nil {
 		panic(err)
 	}
 	endBlock()
 
-	fmt.Println(Summary(ctx, bartMachine, x, y))
+	fmt.Println(Must(bartMachine.Summary()))
 	endBlock(599)
 
 	fmt.Println(KFoldCV(ctx, x, y, options(1, 1), 10))
@@ -745,7 +726,7 @@ func vignette() {
 	endBlock(1312)
 
 	covTest := func(columns ...string) *bartmachine.PermutationTest {
-		return Must(bartmachine.TestColumns(ctx, x, bartmachine.Values(y), options(1, 4, cvSettings), columns, 100))
+		return Must(bartmachine.PermuteColumns(ctx, x, bartmachine.Values(y), options(1, 4, cvSettings), columns, 100))
 	}
 	width := covTest("width")
 	bodyStyle := covTest("body_style")
@@ -775,8 +756,8 @@ func vignette() {
 
 	xAll, yAll := automobile.Without("log_price").Table(), automobile.Column("log_price").Numbers
 	withIndicators := func(o *bartmachine.Options) { o.UseMissingData, o.MissingIndicators = true, true }
-	bartMachineMissing := Must(bartmachine.Fit(ctx, xAll, bartmachine.Values(yAll), options(1, 4, withIndicators)))
-	fmt.Println("Missing data feature ON\n" + Summary(ctx, bartMachineMissing, xAll, yAll))
+	bartMachineMissing := Must(bartmachine.Fit(ctx, xAll, bartmachine.Values(yAll), options(1, 0, onFourThreads, withIndicators)))
+	fmt.Println(Must(bartMachineMissing.Summary()))
 	endBlock(1562)
 
 	var newFeatures []string
@@ -802,7 +783,7 @@ func vignette() {
 	fmt.Println(Ends(Must(bartMachine.CredibleIntervals(ctx, xStar.Table(), 0.95)), 2))
 	endBlock(1635)
 
-	selection := bartmachine.Selection{NumForAverage: 10, NumPermutations: 100, NumTrees: 20, Alpha: 0.05}
+	selection := bartmachine.Selection{NumReplicates: 10, NumPermutations: 100, NumTrees: 20, Alpha: 0.05}
 	vs := Must(bartmachine.SelectVariables(ctx, xAll, bartmachine.Values(yAll), options(1, 1, missingData), selection))
 	byInclusion := func(names []string) string {
 		share := func(name string) float64 { return vs.Inclusion[slices.Index(vs.Features, name)] }
@@ -951,13 +932,11 @@ func vignette() {
 	}
 	k, m := grid[bestPoint].K, grid[bestPoint].NumTrees
 	chosen := func(o *bartmachine.Options) { o.K, o.NumTrees = k, m }
-	model = Must(bartmachine.Fit(ctx, x, classes, options(1, 4, chosen)))
+	model = Must(bartmachine.Fit(ctx, x, classes, options(1, 0, onFourThreads, chosen)))
 	fmt.Printf("bartMachine CV win: k: %v m: %v\n", k, m)
 	endBlock(2533)
 
-	probabilities := Must(model.Predict(ctx, x))
-	fmt.Printf("split R-hat for num leaves: %.3f (%d chains)\n\n", Must(model.Convergence()).RHat, model.NumChains())
-	fmt.Println(ConfusionMatrix(probabilities, labels, 0.5))
+	fmt.Println(Must(model.Summary()))
 	endBlock(2544)
 
 	order := Seq(0, len(grid))
@@ -967,8 +946,9 @@ func vignette() {
 	}
 	endBlock(2571)
 
-	defaultModel := Must(bartmachine.Fit(ctx, x, classes, options(1, 4)))
-	fmt.Println(ConfusionMatrix(Must(defaultModel.Predict(ctx, x)), labels, 0.7))
+	defaultModel := Must(bartmachine.Fit(ctx, x, classes, options(1, 0, onFourThreads)))
+	other, target, _ := defaultModel.Classes()
+	fmt.Println(Must(defaultModel.SummaryWith([]string{other, target}, 0.7)))
 	endBlock(2609)
 
 	oos := Must(bartmachine.CrossValidate(ctx, x, classes, options(1, 4), nil, bartmachine.Folds{Num: 10})).Col(0)
@@ -988,7 +968,7 @@ func vignette() {
 	fmt.Println(Must(model.PredictClasses(ctx, firstTwo, 0.5)))
 	endBlock()
 
-	age := Must(bartmachine.TestColumns(ctx, x, classes, options(1, 4, chosen), []string{"age"}, 100))
+	age := Must(bartmachine.PermuteColumns(ctx, x, classes, options(1, 4, chosen), []string{"age"}, 100))
 	fmt.Println("p_val = ", R7(age.PValue))
 	figure, err = age.Plot(true, len(labels), "bartMachine test for importance of covariate(s): age")
 	SavePNG("cov_test_age.png", figure, err, 800, 600)

@@ -172,9 +172,9 @@ class MulticlassModel:
         assert draws is not None
         return draws
 
-    def credible_intervals(self, X: Any, *, coverage: float = 0.95, num_threads: int | None = None) -> Floats:
+    def credible_intervals(self, X: Any, *, conf_level: float = 0.95, num_threads: int | None = None) -> Floats:
         """The ends of central intervals for each class probability: rows x 2 x classes."""
-        return self._core.credible_intervals(*self._table(X), float(coverage), _threads(num_threads))
+        return self._core.credible_intervals(*self._table(X), float(conf_level), _threads(num_threads))
 
     def errors(self, y: Any, probabilities: Floats) -> Results:
         """The errors of probabilities (rows x classes) for the classes y (labels of :attr:`classes`): ``counts`` (actual by predicted),

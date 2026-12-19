@@ -16,7 +16,8 @@ options.numChains = 4
 options.seed = 1
 let model = try await BartModel.fitAsync(x, .numeric(y), options: options)
 let mean = try model.predict(newData)
-let future = try model.predictionIntervals(newData, coverage: 0.95)
+let future = try model.predictionIntervals(newData, confLevel: 0.95)
+print(try model.summary(), terminator: "")   // R's summary(): the settings, the fit, the convergence
 try model.write(to: URL(fileURLWithPath: "model.bart"))
 ```
 
@@ -48,7 +49,7 @@ if case .wrapper(let loaded) = try Bart.load(contentsOf: URL(fileURLWithPath: "c
 ## Adding it to a package
 
 ```swift
-dependencies: [.package(url: "https://github.com/kapelner/bartMachine-swift.git", from: "0.1.0")],
+dependencies: [.package(url: "https://github.com/kapelner/bartMachine-swift.git", from: "2.3.0")],
 targets: [.target(name: "MyTarget", dependencies: [.product(name: "BartMachine", package: "bartMachine-swift")])]
 ```
 

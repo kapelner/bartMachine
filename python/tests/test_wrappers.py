@@ -76,13 +76,13 @@ def expected(kind):
 def predictions(model, kind):
     first = rows(0, 10)
     if kind == "causal":
-        return {"effects": model.predict(first, coverage=0.95, num_threads=1)}
+        return {"effects": model.predict(first, conf_level=0.95, num_threads=1)}
     if kind in ("survival", "competing_risks"):
-        return {"curves": model.predict(first, coverage=0.95, num_threads=1),
-                "hazard_ratio": model.hazard_ratio(first, rows(10, 20), event=1, coverage=0.95, num_threads=1)}
+        return {"curves": model.predict(first, conf_level=0.95, num_threads=1),
+                "hazard_ratio": model.hazard_ratio(first, rows(10, 20), event=1, conf_level=0.95, num_threads=1)}
     if kind == "recurrent":
-        return {"recurrent": model.predict(first, HISTORIES[:10], numbers("end_time")[:10], coverage=0.95, num_threads=1)}
-    return {"hurdle": model.predict(first, coverage=0.95, num_threads=1)}
+        return {"recurrent": model.predict(first, HISTORIES[:10], numbers("end_time")[:10], conf_level=0.95, num_threads=1)}
+    return {"hurdle": model.predict(first, conf_level=0.95, num_threads=1)}
 
 
 def flat(results):
@@ -142,7 +142,7 @@ def test_what_a_model_holds(kind, fitted):
     assert fitted.num_samples == 100
     assert fitted.columns == {"x1": None, "x2": None, "g": ["a", "b", "c"]}
     assert fitted.features == ["x1", "x2", "g_a", "g_b", "g_c"]
-    assert fitted.coverage == 0.95
+    assert fitted.conf_level == 0.95
     assert not fitted.use_missing_data
     assert "conf_level" in fitted.summary()
     results = fitted.fit_results()
@@ -194,8 +194,8 @@ def test_refusals():
         bartmachine.fit_hurdle(X, numbers("y_hurdle"), num_tree=10)
     with pytest.raises(ValueError, match="factor_orders"):
         bartmachine.fit_hurdle(X, numbers("y_hurdle"), factor_orders=2, **COMMON, num_threads=1)
-    with pytest.raises(ValueError, match="coverage"):
-        bartmachine.fit_hurdle(X, numbers("y_hurdle"), coverage=1.5, **COMMON, num_threads=1)
+    with pytest.raises(ValueError, match="conf_level"):
+        bartmachine.fit_hurdle(X, numbers("y_hurdle"), conf_level=1.5, **COMMON, num_threads=1)
     with pytest.raises(ValueError, match="overlap_rule"):
         bartmachine.fit_causal(X, numbers("treatment"), numbers("y"), overlap_rule="max")
     with pytest.raises(ValueError, match="fit_competing_risks"):
@@ -220,7 +220,7 @@ def test_wrapper_options_change_the_model():
     assert causal.roles == ["outcome"] and "propensity" not in causal.fit_results()
     given = fit("causal", num_threads=1, propensity=np.full(N, 0.5), overlap_rule="chisq", exclude_flagged=True)
     assert given.roles == ["outcome"]
-    effects = given.predict(rows(0, 4), propensity=[0.5] * 4, coverage=0.5)
+    effects = given.predict(rows(0, 4), propensity=[0.5] * 4, conf_level=0.5)
     assert effects["cate_draws"].shape == (4, 100)
     assert np.all(effects["cate_lower"] <= effects["cate_upper"])
     weights = fit("survival", num_threads=1, cov_prior_vec=[1, 1, 1], added_weights=[2.0])

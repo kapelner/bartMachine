@@ -45,6 +45,10 @@ std::vector<double> permuted_inclusion_proportions(const ModelSpec& spec, const 
 std::vector<double> permuted_fit(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& columns,
                                  int num_permuted, double prob_rule, int num_threads, const Progress& between_slices, int stop_after = 0,
                                  double limit = NaN);
+// stop_after for a test at the level stop_alpha (between 0 and 1) with num_permuted permutations: with that many permuted models at least as good as
+// the model, the p-value is above stop_alpha whatever the others do. floor(stop_alpha (num_permuted + 1)), at least 1 (if the level cannot be reached at
+// all, one is enough); 1e-8 is added before rounding down, for a whole number that rounding leaves just below it. 0 (no early stop) for NaN.
+int permutation_stop_after(double stop_alpha, int num_permuted);
 
 // One point of a grid of hyperparameters
 struct GridPoint {

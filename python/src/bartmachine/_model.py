@@ -132,6 +132,25 @@ class BartMachine:
         kind = "classification" if self.classification else "regression"
         return f"<bartmachine.BartMachine: {kind}, {self.num_trees} trees, {self.num_samples} draws, {len(self.features)} features>"
 
+    def __str__(self) -> str:
+        return self.summary()
+
+    def summary(self, labels: Sequence[Any] | None = None, prob_rule: float = 0.5) -> str:
+        """R's ``summary()`` (and ``print()``) of the model, line for line: the settings, the size of the training data, the time it took, sigma^2
+        before and after, the split R-hat, and the in-sample errors with the tests of the residuals or, for classification, the confusion matrix.
+        ``print(model)`` shows it. A loaded model has no in-sample information, as in R.
+
+        :param labels: for classification, the names of the class whose probability is predicted and of the other (R's levels coded 1 and 0); by
+            default :attr:`classes` (second, then first), or "1" and "0" if the model was loaded without them.
+        :param prob_rule: the class is predicted where its probability is above this, for the confusion matrix (R's ``prob_rule_class``)."""
+        if labels is None:
+            names = [] if self._classes is None or not self.classification else [_label(self._classes[1]), _label(self._classes[0])]
+        else:
+            names = [_label(v) for v in labels]
+            if len(names) != 2:
+                raise ValueError("labels must be the names of the two classes: that whose probability is predicted, then the other")
+        return self._core.summary(names, float(prob_rule))
+
     def __reduce__(self) -> tuple[Any, ...]:
         return from_bytes, (self.to_bytes(), self._classes)
 
@@ -235,21 +254,21 @@ class BartMachine:
         return _plots.convergence_diagnostics(self, plots).draw()
 
     def plot_y_vs_yhat(
-        self, X: Any, y: Any, *, intervals: str | None = None, coverage: float = 0.95, in_sample: bool = True, ax: Any = None,
+        self, X: Any, y: Any, *, intervals: str | None = None, conf_level: float = 0.95, in_sample: bool = True, ax: Any = None,
         num_threads: int | None = None,
     ) -> Any:
         """Draws :func:`bartmachine.plots.y_vs_yhat` and returns the matplotlib figure."""
-        return _plots.y_vs_yhat(self, X, y, intervals=intervals, coverage=coverage, in_sample=in_sample, num_threads=num_threads).draw(ax)
+        return _plots.y_vs_yhat(self, X, y, intervals=intervals, conf_level=conf_level, in_sample=in_sample, num_threads=num_threads).draw(ax)
 
-    def plot_sigsqs_histogram(self, *, coverage: float = 0.95, sigma: bool = False, ax: Any = None) -> Any:
+    def plot_sigsqs_histogram(self, *, conf_level: float = 0.95, sigma: bool = False, ax: Any = None) -> Any:
         """Draws :func:`bartmachine.plots.sigsqs_histogram` and returns the matplotlib figure."""
-        return _plots.sigsqs_histogram(self, coverage=coverage, sigma=sigma).draw(ax)
+        return _plots.sigsqs_histogram(self, conf_level=conf_level, sigma=sigma).draw(ax)
 
     def plot_partial_dependence(
-        self, X: Any, feature: int | str, values: Sequence[float] | Floats, *, coverage: float = 0.95, ax: Any = None, num_threads: int | None = None
+        self, X: Any, feature: int | str, values: Sequence[float] | Floats, *, conf_level: float = 0.95, ax: Any = None, num_threads: int | None = None
     ) -> Any:
         """Draws :func:`bartmachine.plots.partial_dependence` and returns the matplotlib figure."""
-        return _plots.partial_dependence(self, X, feature, values, coverage=coverage, num_threads=num_threads).draw(ax)
+        return _plots.partial_dependence(self, X, feature, values, conf_level=conf_level, num_threads=num_threads).draw(ax)
 
     # ---- Predictions
 
@@ -260,27 +279,27 @@ class BartMachine:
         """The posterior mean at each row: of the response or, for classification, of the probability of ``classes[1]``."""
         return self._core.predict(*self._table(X), _threads(num_threads))
 
-    def predict_class(self, X: Any, *, threshold: float = 0.5, num_threads: int | None = None) -> NDArray[Any]:
-        """The label of each row: ``classes[1]`` where its probability is above the threshold."""
+    def predict_class(self, X: Any, *, prob_rule: float = 0.5, num_threads: int | None = None) -> NDArray[Any]:
+        """The label of each row: ``classes[1]`` where its probability is above ``prob_rule`` (R's ``prob_rule_class``)."""
         if not self.classification:
             raise ValueError("the model is a regression")
         if self._classes is None:
             raise ValueError("the model was loaded without the labels of its classes: give them to load() or from_bytes()")
-        labels: NDArray[Any] = np.array(self._classes)[(self.predict(X, num_threads=num_threads) > threshold).astype(int)]
+        labels: NDArray[Any] = np.array(self._classes)[(self.predict(X, num_threads=num_threads) > prob_rule).astype(int)]
         return labels
 
     def posterior(self, X: Any, *, num_threads: int | None = None) -> Floats:
         """Every posterior draw of f, or of the probability: rows x ``num_samples``."""
         return self._core.posterior(*self._table(X), _threads(num_threads))
 
-    def credible_intervals(self, X: Any, *, coverage: float = 0.95, num_threads: int | None = None) -> Floats:
+    def credible_intervals(self, X: Any, *, conf_level: float = 0.95, num_threads: int | None = None) -> Floats:
         """The ends of central intervals for f, or for the probability: rows x 2."""
-        return self._core.credible_intervals(*self._table(X), coverage, _threads(num_threads))
+        return self._core.credible_intervals(*self._table(X), conf_level, _threads(num_threads))
 
-    def prediction_intervals(self, X: Any, *, coverage: float = 0.95, draws_per_row: int = 0, num_threads: int | None = None) -> Floats:
+    def prediction_intervals(self, X: Any, *, conf_level: float = 0.95, num_draws_per_row: int = 0, num_threads: int | None = None) -> Floats:
         """The ends of central intervals for a new response at each row: rows x 2 (regression). They are the exact quantiles of the posterior
-        predictive distribution or, with ``draws_per_row``, those of so many simulated responses."""
-        return self._core.prediction_intervals(*self._table(X), coverage, draws_per_row, _threads(num_threads))
+        predictive distribution or, with ``num_draws_per_row``, those of so many simulated responses."""
+        return self._core.prediction_intervals(*self._table(X), conf_level, num_draws_per_row, _threads(num_threads))
 
     def partial_dependence(self, X: Any, feature: int | str, values: Sequence[float] | Floats, *, num_threads: int | None = None) -> Floats:
         """The average prediction over the rows of X if the feature (a name or number of :attr:`features`) had each of the values in all of them:
@@ -302,6 +321,13 @@ class BartMachine:
         """Writes :meth:`to_bytes` (of that version) to a file. Note the labels of the classes, which the file does not hold, and give them to
         :func:`load`; pickle keeps them."""
         Path(path).write_bytes(self.to_bytes(version))
+
+
+def _label(value: Any) -> str:
+    """A class as R prints its level: 1 and not 1.0"""
+    if isinstance(value, (float, np.floating)) and float(value).is_integer():
+        return str(int(value))
+    return str(value)
 
 
 def from_bytes(data: bytes, classes: Sequence[Any] | None = None) -> Any:
@@ -665,13 +691,13 @@ def interactions(
 
 @dataclass(frozen=True)
 class RmseByNumTrees:
-    num_trees: list[int]
+    tree_counts: list[int]  #: the numbers of trees
     rmses: Floats  #: replicates x numbers of trees
     in_sample: bool
 
     def figure(self) -> _plots.Figure:
         """The average RMSE with its spread for every number of trees (R: ``rmse_by_num_trees``)."""
-        return _plots.Figure([_core.figure_rmse_by_num_trees(self.num_trees, self.rmses.ravel(order="F").tolist(), len(self.rmses), self.in_sample)])
+        return _plots.Figure([_core.figure_rmse_by_num_trees(self.tree_counts, self.rmses.ravel(order="F").tolist(), len(self.rmses), self.in_sample)])
 
     def plot(self, ax: Any = None) -> Any:
         """Draws :meth:`figure` with matplotlib and returns its figure."""
@@ -681,7 +707,7 @@ class RmseByNumTrees:
 def rmse_by_num_trees(
     X: Any,
     y: Any,
-    sizes: Sequence[int] = (5, 10, 20, 30, 40, 50, 100, 150, 200),
+    tree_counts: Sequence[int] = (5, 10, 20, 30, 40, 50, 100, 150, 200),
     *,
     num_replicates: int = 4,
     in_sample: bool = False,
@@ -690,11 +716,11 @@ def rmse_by_num_trees(
     progress: Progress | None = None,
     **options: Unpack[Options],
 ) -> RmseByNumTrees:
-    """The error of regressions with each of several numbers of trees (``sizes``), on rows that are held out at random or, with ``in_sample``, on
+    """The error of regressions with each of several numbers of trees (``tree_counts``), on rows that are held out at random or, with ``in_sample``, on
     the training data (R: ``rmse_by_num_trees``)."""
     if options.get("num_trees") is not None:
-        raise ValueError("the numbers of trees are given as sizes, not as the option num_trees")
+        raise ValueError("the numbers of trees are given as tree_counts, not as the option num_trees")
     problem = _Problem(X, y, False, None, options)
-    counts = [int(m) for m in sizes]
+    counts = [int(m) for m in tree_counts]
     rmses = _core.rmse_by_num_trees(problem.table, problem.y, problem.options, counts, num_replicates, in_sample, holdout_share, _threads(num_threads), progress)
     return RmseByNumTrees(counts, rmses, in_sample)

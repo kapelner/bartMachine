@@ -203,7 +203,7 @@ public class WrapperTests
         Assert.Equal(10, model.NumTrees(model.Roles[0]));
         Assert.Null(model.EventLevel);
         Assert.Contains(kind, model.ToString());
-        // the defaults of a prediction: the model's coverage, the last time of the grid
+        // the defaults of a prediction: the model's conf_level, the last time of the grid
         if (kind is "survival" or "competing_risks")
         {
             Assert.Equal(model.EventCurves(Table(0, 10), null, 0.95, 1)["rmst_mean"].Values, model.EventCurves(Table(0, 10))["rmst_mean"].Values);

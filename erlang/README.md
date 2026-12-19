@@ -13,13 +13,14 @@ the engine has a package for.
 ```erlang
 X = [{<<"area">>, Areas}, {<<"city">>, Cities}],
 {ok, Model} = bartmachine:fit(X, Prices, #{seed => 1, num_chains => 4}),
+ok = bartmachine:print(Model),                    % R's print() of the model; summary/1 gives it as a binary
 {ok, Means} = bartmachine:predict(Model, NewHomes),
 {ok, Intervals} = bartmachine:prediction_intervals(Model, NewHomes),
 ok = bartmachine:save(Model, "homes.bart").      % read by R, Python, Julia, ... too
 ```
 
 ```elixir
-# mix.exs: {:bartmachine, "~> 0.1"}
+# mix.exs: {:bartmachine, "~> 2.3"}
 x = %{"area" => areas, "city" => cities}
 {:ok, model} = :bartmachine.fit(x, prices, %{seed: 1, num_chains: 4})
 {:ok, means} = :bartmachine.predict(model, new_homes)

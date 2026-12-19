@@ -10,7 +10,7 @@ import bartmachine
 
 model = bartmachine.fit(X, y, seed=1, num_chains=4)       # X: an array, a DataFrame or a dict of columns
 model.predict(X_new)                                      # the posterior mean
-model.prediction_intervals(X_new, coverage=0.9)           # for new responses
+model.prediction_intervals(X_new, conf_level=0.9)           # for new responses
 model.credible_intervals(X_new)                           # for the regression function
 model.plot_convergence_diagnostics()                      # with matplotlib
 model.save("model.bart")                                  # for any language
@@ -54,6 +54,8 @@ pip install ./python
 | `fit`, `load`, `from_bytes` | models, of class `BartMachine` (`load` returns the class of a file's kind) |
 | `predict`, `predict_class`, `posterior`, `credible_intervals`, `prediction_intervals`, `partial_dependence` | predictions |
 | `sigsqs`, `split_counts`, `inclusion_proportions`, `interaction_counts`, `convergence`, `tree_depths`, `sigsq_record` | what is in a model |
+| `summary()`, `print(model)` | R's `summary()` / `print()` of a model, line for line (`repr` stays one line) |
+| `regression_errors`, `classification_errors`, `average_prediction`, `fit_array` | R's errors, the average of several models, R's `bartMachineArr` |
 | `cross_validate`, `permutation_test`, `select_variables`, `var_importance`, `interactions`, `rmse_by_num_trees` | many models |
 | `plot_...` methods, `bartmachine.plots`, `Figure` | the plots of the R package, with matplotlib or as PNG files without it |
 | `bartmachine.sklearn.BartRegressor`, `BartClassifier` | estimators for scikit-learn |

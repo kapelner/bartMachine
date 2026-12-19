@@ -87,6 +87,8 @@ const range = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
 const complete = (d) => rows(d, range(0, numRows(d)).filter((i) => Object.values(d).every((v) => v[i] !== null)));
 const round = (v, digits) => (Array.isArray(v) || ArrayBuffer.isView(v) ? Array.from(v, (x) => round(x, digits)) : Math.round(v * 10 ** digits) / 10 ** digits);
 const mean = (v) => v.reduce((a, b) => a + b, 0) / v.length;
+// the engine's sums and means, R's bit for bit (internal to the package, as Python's bartmachine._core.reduce)
+const engineReduce = bm.default[Symbol.for("bartmachine.internal")].reduce;
 const rmse = (yHat, y) => bm.regressionErrors(y, yHat).rmse; // by the engine, as R's
 // R's quantile(), type 7
 function quantile(values, p) {
@@ -119,7 +121,7 @@ The default hyperparameters follow Chipman et al. (2010): m = 50 trees, alpha = 
 steps with probabilities 28% / 28% / 44%, 250 burn-in iterations and 1,000 posterior samples. `bm.defaultOptions()` lists them all.
 
 ```js
-let bartMachine = await bm.fit(X, y, { seed: 1, numChains: 4 });
+let bartMachine = await bm.fit(X, y, { seed: 1, numThreads: 4 });
 console.log(bartMachine.numTrees, "trees,", bartMachine.numSamples, "draws,", bartMachine.features.length, "features");
 ```
 
@@ -127,13 +129,10 @@ console.log(bartMachine.numTrees, "trees,", bartMachine.numSamples, "draws,", ba
 50 trees, 1000 draws, 41 features
 ```
 
-R's `print` of a model summarizes it. The JavaScript model has the parts; the function `summary` below puts them together as R does: the estimate of
-sigma^2 by ordinary least squares that sets the prior of sigma^2 (computed here as the engine computes it: least squares on the model's features with an
-intercept, a missing value replaced by the mean of its column, and the variance of the residuals with divisor n - 1), the average of the sigma^2 draws
-(by `bm.reduce`, the engine's sums and means, which add in R's order, so that the bits match),
-their split R-hat over the chains, the in-sample errors, the t-test of zero mean of the residuals, and the Shapiro-Wilk test of their normality. The
-package has no Shapiro-Wilk test of its own, but the figure of the errors (R's `check_bart_error_assumptions`) shows its p value, rounded to three
-decimals, in its title; `summary` reads it from there.
+R's `print` of a model summarizes it: the size of the data and of the model, the estimate of sigma^2 by least squares that sets its prior, the
+average of the sigma^2 draws and their split R-hat over the chains, and the in-sample errors with the Shapiro-Wilk test of normality and the t-test
+of zero mean of the residuals. `model.summary()` gives that text, line for line, from the engine; the model was fitted with 4 threads, as R's on 4
+cores. (`olsResiduals` below gives the residuals of least squares, which the linearity test needs.)
 
 ```js
 // The model's features as columns of numbers: numeric columns, a 0/1 column per level of a factor, and for missingIndicators one per column with
@@ -171,67 +170,35 @@ function olsResiduals(model, X, y) {
   }
   return residual;
 }
-const variance = (v) => { const m = mean(v); return v.reduce((s, x) => s + (x - m) ** 2, 0) / (v.length - 1); };
-// log Gamma (Lanczos) and the regularized incomplete beta function (continued fraction), for Student's t distribution
-function logGamma(x) {
-  const c = [676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012,
-    9.9843695780195716e-6, 1.5056327351493116e-7];
-  x -= 1;
-  let a = 0.99999999999980993;
-  c.forEach((ci, i) => (a += ci / (x + i + 1)));
-  const t = x + c.length - 0.5;
-  return 0.5 * Math.log(2 * Math.PI) + (x + 0.5) * Math.log(t) - t + Math.log(a);
-}
-function betaIncomplete(x, a, b) {
-  if (x > (a + 1) / (a + b + 2)) return 1 - betaIncomplete(1 - x, b, a);
-  const front = Math.exp(Math.log(x) * a + Math.log(1 - x) * b - logGamma(a) - logGamma(b) + logGamma(a + b)) / a;
-  let f = 1, c = 1, d = 0;
-  for (let i = 0; i <= 300; i++) {
-    const m = Math.floor(i / 2);
-    const numerator = i === 0 ? 1 : i % 2 === 0 ? (m * (b - m) * x) / ((a + 2 * m - 1) * (a + 2 * m)) : -((a + m) * (a + b + m) * x) / ((a + 2 * m) * (a + 2 * m + 1));
-    d = 1 + numerator * d; d = 1 / (Math.abs(d) < 1e-300 ? 1e-300 : d);
-    c = 1 + numerator / c; c = Math.abs(c) < 1e-300 ? 1e-300 : c;
-    f *= c * d;
-    if (Math.abs(1 - c * d) < 1e-15) break;
-  }
-  return front * (f - 1);
-}
-// p value of the t-test that the mean is 0 (R's t.test)
-function tTest(v) {
-  const n = v.length, t = mean(v) / Math.sqrt(variance(v) / n);
-  return betaIncomplete((n - 1) / (n - 1 + t * t), (n - 1) / 2, 0.5);
+// R's print(model), by the engine
+function summary(model, line, probRule = 0.5) {
+  const text = model.summary({ probRule });
+  check(line, { summary: text.replace(/\n+$/, "").split("\n") });
+  console.log(text);
 }
 
-async function summary(model, X, y, line) {
-  const yHat = await model.predict(X);
-  const e = Array.from(y, (v, i) => v - yHat[i]);
-  const { L1_err: L1, L2_err: L2, rmse: inSampleRmse, PseudoRsq } = bm.regressionErrors(y, yHat); // by the engine, as R's
-  const r = model.convergence();
-  const figure = await bm.plots.errorAssumptions(model, X, y);
-  const shapiro3 = Number(figure.description[0].panels[0].title.match(/normality of residuals: ([\d.e-]+)/)[1]);
-  const numbers = { sig_sq_est: variance(olsResiduals(model, X, y)), sigsq: bm.reduce(model.sigsqs(), { mean: true })[0], rhat: r.rhat, L1, L2, rmse: inSampleRmse,
-    rsq: PseudoRsq, shapiro3, ttest: tTest(e) };
-  check(line, numbers);
-  console.log(`bartmachine for regression: n = ${y.length}, p = ${model.features.length}, ${model.numTrees} trees, ${model.samplerRecord().numChains} chains`);
-  console.log(`sigsq est for y beforehand: ${numbers.sig_sq_est.toFixed(3)}`);
-  console.log(`avg sigsq estimate after burn-in: ${numbers.sigsq.toFixed(5)}`);
-  console.log(`split R-hat for sigsq: ${r.rhat.toFixed(3)}`);
-  console.log(`in-sample statistics: L1 = ${L1.toFixed(2)}, L2 = ${L2.toFixed(2)}, rmse = ${numbers.rmse.toFixed(2)}, Pseudo-Rsq = ${numbers.rsq.toFixed(4)}`);
-  console.log(`p-val for shapiro-wilk test of normality of residuals: ${shapiro3} (from the figure, three decimals)`);
-  console.log(`p-val for zero-mean noise: ${numbers.ttest.toFixed(5)}`);
-}
-
-await summary(bartMachine, X, y, 599);
+summary(bartMachine, 599);
 ```
 
 ```
-bartmachine for regression: n = 160, p = 41, 50 trees, 4 chains
-sigsq est for y beforehand: 0.014
-avg sigsq estimate after burn-in: 0.00756
-split R-hat for sigsq: 1.259
-in-sample statistics: L1 = 7.99, L2 = 0.64, rmse = 0.06, Pseudo-Rsq = 0.9792
-p-val for shapiro-wilk test of normality of residuals: 0.037 (from the figure, three decimals)
-p-val for zero-mean noise: 0.98717
+bartMachine v2.3.0 for regression
+
+training data size: n = 160 and p = 41 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+sigsq est for y beforehand: 0.014 
+avg sigsq estimate after burn-in: 0.00756 
+split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+
+in-sample statistics:
+ L1 = 7.99 
+ L2 = 0.64 
+ rmse = 0.06 
+ Pseudo-Rsq = 0.9792
+p-val for shapiro-wilk test of normality of residuals: 0.03686 
+p-val for zero-mean noise: 0.98717 
+
+
 ```
 
 The model has 41 features, as in R: the numeric columns and one indicator per level of each factor. The split R-hat above 1.01 says that the
@@ -474,8 +441,8 @@ quantiles as ends. For the 100th observation of the training data:
 
 ```js
 const row100 = rows(X, [99]);
-const ci100 = await bartMachineCv.credibleIntervals(row100, { coverage: 0.95 });
-const pi100 = await bartMachineCv.predictionIntervals(row100, { coverage: 0.95 });
+const ci100 = await bartMachineCv.credibleIntervals(row100, { confLevel: 0.95 });
+const pi100 = await bartMachineCv.predictionIntervals(row100, { confLevel: 0.95 });
 check(1136, { ci: ci100.row(0) });
 check(1144, { pi: pi100.row(0) });
 console.log(round(ci100.row(0), 2), round(pi100.row(0), 2));
@@ -611,7 +578,7 @@ for (const feature of ["horsepower", "stroke"]) {
 }
 const horsepower = [0.05, 0.95].map((p) => quantile(X.horsepower, p));
 const pd = await bartMachineCv.partialDependence(X, "horsepower", horsepower);
-const prices = Array.from(bm.reduce(pd, { ofRows: true, mean: true }), Math.exp); // the means over the draws, as R's (by the engine)
+const prices = Array.from(engineReduce(pd, { ofRows: true, mean: true }), Math.exp); // the means over the draws, as R's (by the engine)
 check(1505, { prices });
 console.log(round(prices, -1));
 ```
@@ -635,20 +602,30 @@ Bleich 2015), and `missingIndicators: true` adds an indicator of missingness for
 const automobileAll = readCsv(`${DATA}/automobile.csv`);
 y = automobileAll.log_price;
 X = without(automobileAll, "log_price");
-bartMachine = await bm.fit(X, y, { useMissingData: true, missingIndicators: true, seed: 1, numChains: 4 });
-console.log(`Missing data feature ON: n = ${y.length}, p = ${bartMachine.features.length}`);
-await summary(bartMachine, X, y, 1562);
+bartMachine = await bm.fit(X, y, { useMissingData: true, missingIndicators: true, seed: 1, numThreads: 4 });
+summary(bartMachine, 1562);
 ```
 
 ```
-Missing data feature ON: n = 201, p = 50
-bartmachine for regression: n = 201, p = 50, 50 trees, 4 chains
-sigsq est for y beforehand: 0.016
-avg sigsq estimate after burn-in: 0.00879
-split R-hat for sigsq: 1.409
-in-sample statistics: L1 = 10.90, L2 = 0.95, rmse = 0.07, Pseudo-Rsq = 0.9811
-p-val for shapiro-wilk test of normality of residuals: 0.23 (from the figure, three decimals)
-p-val for zero-mean noise: 0.94426
+bartMachine v2.3.0 for regression
+
+Missing data feature ON
+training data size: n = 201 and p = 50 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+sigsq est for y beforehand: 0.016 
+avg sigsq estimate after burn-in: 0.00879 
+split R-hat for sigsq: 1.409 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+
+in-sample statistics:
+ L1 = 10.9 
+ L2 = 0.95 
+ rmse = 0.07 
+ Pseudo-Rsq = 0.9811
+p-val for shapiro-wilk test of normality of residuals: 0.22953 
+p-val for zero-mean noise: 0.94426 
+
+
 ```
 
 (For the least-squares estimate of sigma^2 in the summary, a missing value is replaced by the mean of its column, as the engine does.) There are 41 more
@@ -987,7 +964,7 @@ async function cvModelClassification(X, y, { kCvs = [2], numTreesCvs = [50, 200]
   const brier = points.map((_, j) => bm.classificationErrors(target, cv.predictions.column(j)).brier_score);
   const best = brier.indexOf(Math.min(...brier));
   const cvStats = points.map((point, j) => ({ ...point, oosError: brier[j] })).sort((a, b) => a.oosError - b.oosError);
-  return { model: await bm.fit(X, y, { seed, numChains: 4, ...points[best], ...options }), best: points[best], cvStats };
+  return { model: await bm.fit(X, y, { seed, numThreads: 4, ...points[best], ...options }), best: points[best], cvStats };
 }
 
 const classification = await cvModelClassification(X, y, { positiveClass: "No" });
@@ -1015,25 +992,26 @@ function confusionMatrix(n, classes = ["No", "Yes"]) {
   return { table, text: [head, ...table.map((r, i) => names[i].padEnd(12) + r.map((v, j) => v.toFixed(3).padStart(j < 2 ? 15 : 14)).join(""))].join("\n") };
 }
 
-async function summaryClassification(model, X, y, line, threshold = 0.5) {
-  const { counts } = bm.classificationErrors(y.map((v) => v === "No"), await model.predict(X), { probRule: threshold });
-  const { table, text } = confusionMatrix(counts);
-  check(line, { rhat: model.convergence().rhat, table: table.flat() });
-  console.log(`bartmachine for classification: n = ${y.length}, p = ${model.features.length}, ${model.numTrees} trees, ${model.samplerRecord().numChains} chains`);
-  console.log(`split R-hat for num leaves: ${model.convergence().rhat.toFixed(3)}`);
-  console.log(text);
-}
-
-await summaryClassification(bartMachineCv, X, y, 2544);
+summary(bartMachineCv, 2544); // R's print(bart_machine_cv): its confusion matrix in the training data
 ```
 
 ```
-bartmachine for classification: n = 332, p = 7, 50 trees, 4 chains
-split R-hat for num leaves: 1.090
-               predicted No  predicted Yes  model errors
-actual No           212.000         11.000         0.049
-actual Yes           36.000         73.000         0.330
-use errors            0.145          0.131         0.142
+bartMachine v2.3.0 for classification
+
+k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+training data size: n = 332 and p = 7 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+
+confusion matrix:
+
+           predicted No predicted Yes model errors
+actual No       212.000        11.000        0.049
+actual Yes       36.000        73.000        0.330
+use errors        0.145         0.131        0.142
+
+
 ```
 
 For classification, R-hat is computed on the number of leaves. The out-of-fold Brier score of each point of the grid:
@@ -1053,22 +1031,32 @@ console.log(classification.cvStats.map((s) => ({ k: s.k, numTrees: s.numTrees, o
 A response of the numbers 0 and 1 is a regression unless `classification: true` is given; strings and booleans are
 classes.
 
-The threshold of the probability of the target above which it is predicted (R's `prob_rule_class`) is the option `threshold` of `predictClass`. The
+The threshold of the probability of the target above which it is predicted (R's `prob_rule_class`) is the option `probRule` of `predictClass`. The
 model above makes many errors for the true "Yes". Raising the threshold for predicting "No" predicts "Yes" more often; R builds a new model with its
 default settings for it (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`), and so do we:
 
 ```js
-const bartMachine07 = await bm.fit(X, y, { positiveClass: "No", seed: 1, numChains: 4 });
-await summaryClassification(bartMachine07, X, y, 2609, 0.7);
+const bartMachine07 = await bm.fit(X, y, { positiveClass: "No", seed: 1, numThreads: 4 });
+summary(bartMachine07, 2609, 0.7);
 ```
 
 ```
-bartmachine for classification: n = 332, p = 7, 50 trees, 4 chains
-split R-hat for num leaves: 1.090
-               predicted No  predicted Yes  model errors
-actual No           177.000         46.000         0.206
-actual Yes           13.000         96.000         0.119
-use errors            0.068          0.324         0.178
+bartMachine v2.3.0 for classification
+
+k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+training data size: n = 332 and p = 7 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+
+confusion matrix:
+
+           predicted No predicted Yes model errors
+actual No       177.000        46.000        0.206
+actual Yes       13.000        96.000        0.119
+use errors        0.068         0.324        0.178
+
+
 ```
 
 This lowers the error for the "Yes" class, at the expense of the "No" class; the threshold can be cross-validated for the objective at hand.

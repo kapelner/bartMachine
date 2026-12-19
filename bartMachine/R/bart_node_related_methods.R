@@ -167,30 +167,17 @@ extract_raw_node_data = function(bart_machine, g = 1){
 	if (g < 1 | g > bart_machine$num_iterations_after_burn_in){
 		stop("g is the gibbs sample number i.e. it must be a natural number between 1 and the number of iterations after burn in")
 	}
-	forest = bart_machine$fit$forest
-	#the number of training records in every node (an imported model has no training data)
-	leaves = if (isTRUE(bart_machine$imported)) NULL else bart_find_leaves_cpp(forest, training_predictors(bart_machine), as.integer(g - 1))
-	#the prior variance of a leaf value, and sigma^2 when those of sample g were drawn (both on the scale of the trees), for the
-	#moments of their posterior
+	#the training data, for the number of training records in every node (an imported model has none). The engine computes the moments of
+	#the posterior of a leaf value from the prior variance of a leaf value and sigma^2 when those of sample g were drawn (from the record of
+	#sigma^2): a model loaded from the engine's model file has no k, and an imported one no record, which makes them NA
 	s = bart_machine$engine_settings
-	#a model loaded from the engine's model file has no k: the moments are then NA
-	sigsq_mu = if (is.null(s$k) || is.null(s$num_trees)) NA_real_ else ((if (bart_machine$pred_type == "classification") 3 else 0.5) / (s$k * sqrt(s$num_trees)))^2
-	bart_nodes_cpp(forest, as.integer(g - 1), leaves, sigsq_before_kept_sample(bart_machine, g), sigsq_mu)
-}
-
-##private: sigma^2 of the Gibbs iteration before that of kept sample g, on the scale the trees are fitted on (NA if unknown)
-sigsq_before_kept_sample = function(bart_machine, g){
-	if (bart_machine$pred_type == "classification"){
-		return(1)
-	}
-	if (is.null(bart_machine$fit$sigsqs)){
-		return(NA_real_)
-	}
-	per_chain = ceiling(bart_machine$num_iterations_after_burn_in / bart_machine_get_num_chains(bart_machine))
-	iteration = bart_machine$num_burn_in + ((g - 1) %% per_chain + 1) * bart_machine_get_thin(bart_machine) - 1
-	if (iteration == 0){
-		return(NA_real_) #the starting trees, whose leaf values were not drawn from a posterior
-	}
-	bart_machine$fit$sigsqs[iteration, (g - 1) %/% per_chain + 1] / (bart_machine$fit$forest$y_max - bart_machine$fit$forest$y_min)^2
+	record = bart_machine$fit$sigsqs
+	bart_nodes_cpp(bart_machine$fit$forest, as.integer(g - 1),
+		if (isTRUE(bart_machine$imported)) NULL else training_predictors(bart_machine),
+		bart_machine$pred_type == "classification", record,
+		as.integer(bart_machine$num_iterations_after_burn_in),
+		if (is.null(record)) 1L else as.integer(bart_machine_get_num_chains(bart_machine)),
+		if (is.null(record)) 0L else as.integer(bart_machine$num_burn_in), bart_machine_get_thin(bart_machine),
+		if (is.null(s$k) || is.null(s$num_trees)) NA_real_ else as.numeric(s$k))
 }
 

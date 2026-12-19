@@ -92,12 +92,12 @@ module BartMachine
     # @return [Array<Float>] the posterior mean at each row: of the response or, for classification, of the probability of the last of {#classes}
     def predict(x, num_threads: nil) = @core.predict(*table(x), BartMachine.threads(num_threads)).unpack("d*")
 
-    # @return [Array] the label of each row: the last of {#classes} where its probability is above the threshold
-    def predict_class(x, threshold: 0.5, num_threads: nil)
+    # @return [Array] the label of each row: the last of {#classes} where its probability is above prob_rule (R's prob_rule_class)
+    def predict_class(x, prob_rule: 0.5, num_threads: nil)
       raise ArgumentError, "the model is a regression" unless classification?
       raise ArgumentError, "the model was loaded without the labels of its classes: give them to load or from_bytes" if classes.nil?
 
-      predict(x, num_threads: num_threads).map { |p| classes[p > threshold ? 1 : 0] }
+      predict(x, num_threads: num_threads).map { |p| classes[p > prob_rule ? 1 : 0] }
     end
 
     # @return [Array<Array<Float>>] every posterior draw of f, or of the probability: a row of `num_samples` draws per row of x
@@ -107,16 +107,16 @@ module BartMachine
     end
 
     # @return [Array<Array(Float, Float)>] the ends of a central interval for f, or for the probability, per row
-    def credible_intervals(x, coverage: 0.95, num_threads: nil)
+    def credible_intervals(x, conf_level: 0.95, num_threads: nil)
       data, rows = table(x)
-      Data.matrix(@core.credible_intervals(data, rows, coverage, BartMachine.threads(num_threads)), rows)
+      Data.matrix(@core.credible_intervals(data, rows, conf_level, BartMachine.threads(num_threads)), rows)
     end
 
-    # @param draws_per_row [Integer] 0 for the exact quantiles of the posterior predictive distribution, else those of so many simulated responses
+    # @param num_draws_per_row [Integer] 0 for the exact quantiles of the posterior predictive distribution, else those of so many simulated responses
     # @return [Array<Array(Float, Float)>] the ends of a central interval for a new response per row (regression)
-    def prediction_intervals(x, coverage: 0.95, draws_per_row: 0, num_threads: nil)
+    def prediction_intervals(x, conf_level: 0.95, num_draws_per_row: 0, num_threads: nil)
       data, rows = table(x)
-      Data.matrix(@core.prediction_intervals(data, rows, coverage, draws_per_row, BartMachine.threads(num_threads)), rows)
+      Data.matrix(@core.prediction_intervals(data, rows, conf_level, num_draws_per_row, BartMachine.threads(num_threads)), rows)
     end
 
     # The average prediction over the rows of x if a feature had each of the values in all of them. For classification on the probit scale.
@@ -154,7 +154,34 @@ module BartMachine
     def inspect
       "#<BartMachine::Model #{classification? ? "classification" : "regression"}, #{num_trees} trees, #{num_samples} draws, #{features.size} features>"
     end
-    alias to_s inspect
+
+    # R's summary() (and print()) of the model, line for line: the settings, the size of the training data, the time it took, sigma^2 before and
+    # after, the split R-hat, and the in-sample errors with the tests of the residuals or, for classification, the confusion matrix. A loaded model
+    # has no in-sample information, as in R.
+    # @param labels [Array, nil] for classification, the names of the class whose probability is predicted and of the other (R's levels coded 1 and
+    #   0); by default {#classes} (last, then first), or "1" and "0" if the model was loaded without them
+    # @param prob_rule [Float] the class is predicted where its probability is above this, for the confusion matrix (R's prob_rule_class)
+    # @return [String]
+    def summary(labels: nil, prob_rule: 0.5)
+      names = if labels
+                raise ArgumentError, "labels must be the names of the two classes" unless labels.to_a.size == 2
+
+                labels.to_a.map { |v| Model.label(v) }
+              elsif classification? && classes
+                [Model.label(classes[1]), Model.label(classes[0])]
+              else
+                []
+              end
+      @core.summary(names, Float(prob_rule))
+    end
+
+    # The summary, so that puts model prints it as R's print(model)
+    # @return [String]
+    def to_s = summary
+
+    # @private
+    # a class as R prints its level: 1 and not 1.0
+    def self.label(value) = value.is_a?(Float) && value == value.floor && value.finite? ? value.to_i.to_s : value.to_s
 
     private
 

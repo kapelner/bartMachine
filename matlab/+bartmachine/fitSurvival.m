@@ -5,7 +5,7 @@ function model = fitSurvival(X, time, event, varargin)
 %
 %   Options: those of bartmachine.fit, 'NumThreads', 'Progress', and
 %     'NumTimePoints'  the grid has so many quantiles of the times; by default every distinct time
-%     'Coverage'       of the intervals at fitting time (0.95)
+%     'ConfLevel'       of the intervals at fitting time (0.95)
 %     'AddedWeights'   with CovPriorVec, the weight of the column time
 %
 %   See also bartmachine.fitCompetingRisks, bartmachine.WrapperModel.
@@ -13,9 +13,9 @@ model = fitEvents(X, time, event, varargin, false);
 end
 
 function model = fitEvents(X, time, event, arguments, competing)
-own = struct('NumTimePoints', [], 'Coverage', [], 'AddedWeights', []);
+own = struct('NumTimePoints', [], 'ConfLevel', [], 'AddedWeights', []);
 [columns, engine, call] = bartmachine.internal.wrapperProblem(X, arguments, own, {'time'});
-w = bartmachine.internal.wrapperOptions(call, struct('NumTimePoints', 'num_time_points', 'Coverage', 'coverage', 'AddedWeights', 'added_weights'));
+w = bartmachine.internal.wrapperOptions(call, struct('NumTimePoints', 'num_time_points', 'ConfLevel', 'conf_level', 'AddedWeights', 'added_weights'));
 event = double(event(:));
 if ~competing && ~all(event == 0 | event == 1)
     bartmachine.internal.fail('event must be 0 (censored) or 1: for more types of event, use bartmachine.fitCompetingRisks');

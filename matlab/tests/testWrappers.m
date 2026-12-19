@@ -82,12 +82,12 @@ function out = predictions(model, kind, threads)
 r = ref();
 first = rows(r.X, 1, 10);
 switch kind
-    case 'causal', out = {'effects', model.predict(first, 'Coverage', 0.95, 'NumThreads', threads)};
+    case 'causal', out = {'effects', model.predict(first, 'ConfLevel', 0.95, 'NumThreads', threads)};
     case {'survival', 'competing_risks'}
-        out = {'curves', model.predict(first, 'Coverage', 0.95, 'NumThreads', threads), ...
-               'hazard_ratio', model.hazardRatio(first, rows(r.X, 11, 20), 'Event', 1, 'Coverage', 0.95, 'NumThreads', threads)};
-    case 'recurrent', out = {'recurrent', model.predict(first, r.histories(1:10), r.num.end_time(1:10), 'Coverage', 0.95, 'NumThreads', threads)};
-    otherwise, out = {'hurdle', model.predict(first, 'Coverage', 0.95, 'NumThreads', threads)};
+        out = {'curves', model.predict(first, 'ConfLevel', 0.95, 'NumThreads', threads), ...
+               'hazard_ratio', model.hazardRatio(first, rows(r.X, 11, 20), 'Event', 1, 'ConfLevel', 0.95, 'NumThreads', threads)};
+    case 'recurrent', out = {'recurrent', model.predict(first, r.histories(1:10), r.num.end_time(1:10), 'ConfLevel', 0.95, 'NumThreads', threads)};
+    otherwise, out = {'hurdle', model.predict(first, 'ConfLevel', 0.95, 'NumThreads', threads)};
 end
 end
 
@@ -116,7 +116,7 @@ function whatAModelHolds()
 model = fitKind('causal', 1);
 assert(isequal(model.Roles, {'outcome', 'propensity'}) && isequal(model.NumTrees, [10 10]) && model.NumSamples == 100);
 assert(isequal({model.Columns.Name}, {'x1', 'x2', 'g'}) && isequal(model.Columns(3).Levels, {'a', 'b', 'c'}));
-assert(isequal(model.Features, {'x1', 'x2', 'g_a', 'g_b', 'g_c'}) && model.Coverage == 0.95 && ~model.UseMissingData);
+assert(isequal(model.Features, {'x1', 'x2', 'g_a', 'g_b', 'g_c'}) && model.ConfLevel == 0.95 && ~model.UseMissingData);
 r = model.fitResults();
 assert(isequal(size(r.cate_draws), [80 100]) && isfield(r, 'propensity'));
 e = model.estimates();
@@ -150,7 +150,7 @@ expectError(@() bartmachine.fitHurdle(holes, r.num.y_hurdle, r.common{:}, 'NumTh
 expectError(@() hurdle.predict(struct('x1', NaN, 'x2', 0.5, 'g', {{'a'}})), 'missing');
 expectError(@() bartmachine.fitHurdle(r.X, r.num.y_hurdle, 'NumTree', 10), 'no option');
 expectError(@() bartmachine.fitHurdle(r.X, r.num.y_hurdle, 'FactorOrders', 2, r.common{:}, 'NumThreads', 1), 'factor_orders');
-expectError(@() bartmachine.fitHurdle(r.X, r.num.y_hurdle, 'Coverage', 1.5, r.common{:}, 'NumThreads', 1), 'coverage');
+expectError(@() bartmachine.fitHurdle(r.X, r.num.y_hurdle, 'ConfLevel', 1.5, r.common{:}, 'NumThreads', 1), 'conf_level');
 expectError(@() bartmachine.fitHurdle(r.X, r.num.y_hurdle, 'NumTimePoints', 3), 'no option');
 expectError(@() bartmachine.fitCausal(r.X, r.num.treatment, r.num.y, 'OverlapRule', 'max'), 'OverlapRule');
 expectError(@() bartmachine.fitSurvival(r.X, r.num.time, r.num.cause), 'fitCompetingRisks');
@@ -173,7 +173,7 @@ assert(isequal(m.toBytes(), base));
 m = fitKind('causal', 1, 'Propensity', false);
 assert(isequal(m.Roles, {'outcome'}));
 given = fitKind('causal', 1, 'Propensity', 0.5 * ones(80, 1), 'OverlapRule', 'chisq', 'ExcludeFlagged', true);
-e = given.predict(rows(r.X, 1, 4), 'Propensity', 0.5 * ones(4, 1), 'Coverage', 0.5);
+e = given.predict(rows(r.X, 1, 4), 'Propensity', 0.5 * ones(4, 1), 'ConfLevel', 0.5);
 assert(isequal(size(e.cate_draws), [4 100]));
 weighted = fitKind('survival', 1, 'CovPriorVec', [1 1 1], 'AddedWeights', 2);
 assert(~isequal(weighted.toBytes(), fileBytes(fullfile(r.folder, 'survival.bart'))));
