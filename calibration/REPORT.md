@@ -1,6 +1,6 @@
 # bartMachine calibration study
 
-Commit `e3f2f04e95966b2de9025dbef927abf8209c8268`, 2026-12-19 20:50 UTC. Cells show mean ± standard error over replicates (simulations) or folds (real data). `rel_rmse_*` is bartMachine's RMSE divided by `lm`'s / `randomForest`'s / `ranger`'s: below 1 means bartMachine is more accurate. Every bartMachine fit uses 200 trees, 250 burn-in, 1000 draws and the default `dispersed_starts = FALSE` (each chain starts from stumps).
+Commit `fd875dac80fcf9fc1acaeac685d89a2d637c3837`, 2026-12-20 00:12 UTC. Cells show mean ± standard error over replicates (simulations) or folds (real data). `rel_rmse_*` is bartMachine's RMSE divided by `lm`'s / `randomForest`'s / `ranger`'s: below 1 means bartMachine is more accurate. Every bartMachine fit uses 200 trees, 250 burn-in, 1000 draws and the default `dispersed_starts = FALSE` (each chain starts from stumps).
 
 ## Simulations: point accuracy (true f known)
 
@@ -30,11 +30,11 @@ Constant-variance Gaussian noise, as BART assumes. Nominal coverage 0.95 for bot
 | component | setting | n | cov_pi_y | cov_ci_f | width_pi | width_ci | cov_ci_f_ranger | width_ci_ranger | reps |
 |---|---|---|---|---|---|---|---|---|---|
 | sim-correlated | regression | 250 | 0.945 ± 0.001 | 0.981 ± 0.001 | 5.327 ± 0.020 | 4.658 ± 0.017 | 0.442 ± 0.009 | 2.017 ± 0.043 | 100 |
-| sim-correlated | regression | 1000 | 0.950 ± 0.001 | 0.987 ± 0.001 | 4.459 ± 0.010 | 2.718 ± 0.008 | 0.443 ± 0.006 | 1.518 ± 0.022 | 100 |
+| sim-correlated | regression | 1000 | 0.950 ± 0.001 | 0.987 ± 0.001 | 4.459 ± 0.010 | 2.718 ± 0.008 | 0.443 ± 0.006 | 1.519 ± 0.022 | 100 |
 | sim-friedman | regression | 250 | 0.951 ± 0.002 | 0.985 ± 0.001 | 5.416 ± 0.020 | 4.703 ± 0.019 | 0.448 ± 0.004 | 2.856 ± 0.019 | 100 |
 | sim-friedman | regression | 1000 | 0.951 ± 0.001 | 0.986 ± 0.001 | 4.459 ± 0.012 | 2.727 ± 0.008 | 0.476 ± 0.005 | 2.334 ± 0.022 | 100 |
 | sim-highdim | regression | 250 | 0.979 ± 0.001 | 0.989 ± 0.001 | 7.254 ± 0.043 | 6.388 ± 0.044 | 0.167 ± 0.003 | 1.900 ± 0.031 | 100 |
-| sim-highdim | regression | 1000 | 0.957 ± 0.001 | 0.992 ± 0.001 | 4.568 ± 0.010 | 2.913 ± 0.008 | 0.217 ± 0.004 | 2.219 ± 0.040 | 100 |
+| sim-highdim | regression | 1000 | 0.957 ± 0.001 | 0.992 ± 0.001 | 4.568 ± 0.010 | 2.913 ± 0.008 | 0.217 ± 0.004 | 2.217 ± 0.040 | 100 |
 | sim-linear | regression | 250 | 0.945 ± 0.002 | 0.998 ± 0.000 | 2.130 ± 0.010 | 1.431 ± 0.008 | 0.552 ± 0.006 | 0.597 ± 0.006 | 100 |
 | sim-linear | regression | 1000 | 0.945 ± 0.001 | 0.996 ± 0.000 | 2.049 ± 0.005 | 0.982 ± 0.005 | 0.636 ± 0.006 | 0.480 ± 0.005 | 100 |
 | sim-sparse | regression | 250 | 0.958 ± 0.001 | 0.993 ± 0.001 | 2.413 ± 0.012 | 1.806 ± 0.011 | 0.268 ± 0.003 | 0.803 ± 0.003 | 100 |
@@ -51,7 +51,7 @@ Constant-variance Gaussian noise, as BART assumes. Nominal coverage 0.95 for bot
 | sim-heavytail | regression-misspecified | 250 | 0.953 ± 0.001 | 0.983 ± 0.001 | 5.387 ± 0.067 | 4.725 ± 0.063 | 0.447 ± 0.005 | 2.879 ± 0.029 |  |  |  | 100 |
 | sim-heavytail | regression-misspecified | 1000 | 0.953 ± 0.001 | 0.986 ± 0.001 | 4.273 ± 0.025 | 2.705 ± 0.019 | 0.475 ± 0.005 | 2.319 ± 0.023 |  |  |  | 100 |
 | sim-hetero | regression-misspecified | 250 | 0.934 ± 0.002 | 0.982 ± 0.001 | 6.322 ± 0.040 | 5.194 ± 0.036 | 0.457 ± 0.005 | 2.939 ± 0.024 | 0.996 ± 0.001 | 0.957 ± 0.002 | 0.850 ± 0.004 | 100 |
-| sim-hetero | regression-misspecified | 1000 | 0.931 ± 0.001 | 0.985 ± 0.001 | 5.550 ± 0.017 | 3.318 ± 0.011 | 0.501 ± 0.004 | 2.450 ± 0.020 | 0.999 ± 0.000 | 0.951 ± 0.002 | 0.844 ± 0.003 | 100 |
+| sim-hetero | regression-misspecified | 1000 | 0.931 ± 0.001 | 0.985 ± 0.001 | 5.550 ± 0.017 | 3.318 ± 0.011 | 0.500 ± 0.004 | 2.449 ± 0.020 | 0.999 ± 0.000 | 0.951 ± 0.002 | 0.844 ± 0.003 | 100 |
 
 ## Simulations: classification calibration (true P(y = 1 | x) known)
 
@@ -266,112 +266,6 @@ Brier score ratio bartMachine / ranger over 57 datasets: median 0.928, bartMachi
 | pmlb_tokyo1 | 959 | 0.052 ± 0.003 | 0.232 ± 0.006 | 0.049 ± 0.004 | 0.173 ± 0.009 | 0.656 ± 0.012 | 0.163 ± 0.012 | 0.062 ± 0.002 | 10 |
 | pmlb_xd6 | 973 | 0.002 ± 0.000 | 0.222 ± 0.006 | 0.035 ± 0.001 | 0.031 ± 0.001 | 0.636 ± 0.012 | 0.183 ± 0.003 | 0.029 ± 0.001 | 10 |
 
-## Models built on the fits (2.3.0; reported only, never gated)
-
-bartMachine's wrappers against the truth of each simulation and against the packages that fit the same kind of model (suffix `_bartcause`, `_grf`, `_bart` for BART's surv.bart / crisk.bart / pbart; `_plain`: bartMachine on y itself, `_log1p`: on log(1 + y)). `cov_*` is the coverage of 95% intervals, `time_*` the seconds of the fit and predictions. The competitors run on the first replicates only (see `study_wrappers.R`).
-
-### sim-causal
-
-bartMachine:
-
-| component | setting | n | bias_ate | cov_ate | width_ate | cov_att | cov_atc | rmse_cate | cov_cate | width_cate | time_bartmachine | reps |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| sim-causal | binary | 500 | -0.018 ± 0.004 | 0.960 ± 0.020 | 0.173 ± 0.001 | 0.990 ± 0.010 | 0.940 ± 0.024 | 0.092 ± 0.002 | 0.947 ± 0.005 | 0.347 ± 0.003 | 0.675 ± 0.002 | 100 |
-| sim-causal | hill | 500 | -0.033 ± 0.010 | 0.970 ± 0.017 | 0.451 ± 0.002 | 0.990 ± 0.010 | 0.950 ± 0.022 | 0.345 ± 0.006 | 0.979 ± 0.002 | 1.664 ± 0.010 | 0.640 ± 0.002 | 100 |
-| sim-causal | targeted | 500 | 0.039 ± 0.014 | 0.950 ± 0.022 | 0.558 ± 0.005 | 0.930 ± 0.026 | 0.980 ± 0.014 | 0.365 ± 0.007 | 0.986 ± 0.002 | 1.921 ± 0.015 | 0.639 ± 0.002 | 100 |
-
-bartcause:
-
-| component | setting | n | bias_ate_bartcause | cov_ate_bartcause | width_ate_bartcause | cov_att_bartcause | cov_atc_bartcause | rmse_cate_bartcause | cov_cate_bartcause | width_cate_bartcause | time_bartcause | reps |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| sim-causal | binary | 500 | -0.048 ± 0.010 | 1.000 ± 0.000 | 0.172 ± 0.002 | 1.000 ± 0.000 | 0.800 ± 0.133 | 0.099 ± 0.004 | 0.929 ± 0.015 | 0.333 ± 0.005 | 2.948 ± 0.034 | 10 |
-| sim-causal | hill | 500 | -0.032 ± 0.036 | 0.900 ± 0.100 | 0.442 ± 0.010 | 0.900 ± 0.100 | 0.900 ± 0.100 | 0.342 ± 0.017 | 0.961 ± 0.015 | 1.426 ± 0.036 | 2.854 ± 0.054 | 10 |
-| sim-causal | targeted | 500 | -0.023 ± 0.044 | 1.000 ± 0.000 | 0.545 ± 0.009 | 1.000 ± 0.000 | 1.000 ± 0.000 | 0.395 ± 0.028 | 0.948 ± 0.016 | 1.561 ± 0.030 | 2.765 ± 0.021 | 10 |
-
-grf:
-
-| component | setting | n | bias_ate_grf | cov_ate_grf | width_ate_grf | cov_att_grf | cov_atc_grf | rmse_cate_grf | cov_cate_grf | width_cate_grf | time_grf | reps |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| sim-causal | binary | 500 | -0.040 ± 0.009 | 0.900 ± 0.100 | 0.160 ± 0.002 | 1.000 ± 0.000 | 0.700 ± 0.153 | 0.106 ± 0.004 | 0.762 ± 0.022 | 0.263 ± 0.007 | 0.276 ± 0.005 | 10 |
-| sim-causal | hill | 500 | -0.011 ± 0.041 | 0.900 ± 0.100 | 0.452 ± 0.006 | 0.900 ± 0.100 | 0.900 ± 0.100 | 0.420 ± 0.015 | 0.708 ± 0.020 | 0.851 ± 0.011 | 0.268 ± 0.002 | 10 |
-| sim-causal | targeted | 500 | 0.418 ± 0.049 | 0.100 ± 0.100 | 0.505 ± 0.011 | 0.500 ± 0.167 | 0.400 ± 0.163 | 0.555 ± 0.034 | 0.609 ± 0.050 | 1.010 ± 0.022 | 0.275 ± 0.003 | 10 |
-
-### sim-survival
-
-bartMachine:
-
-| component | setting | n | rmse_surv | cov_surv | width_surv | rmse_rmst | cov_rmst | width_rmst | time_bartmachine | reps |
-|---|---|---|---|---|---|---|---|---|---|---|
-| sim-survival | survival | 300 | 0.096 ± 0.001 | 0.983 ± 0.001 | 0.451 ± 0.002 | 0.522 ± 0.007 | 0.993 ± 0.001 | 2.770 ± 0.011 | 1.487 ± 0.002 | 100 |
-
-bart:
-
-| component | setting | n | rmse_surv_bart | cov_surv_bart | width_surv_bart | rmse_rmst_bart | cov_rmst_bart | width_rmst_bart | time_bart | reps |
-|---|---|---|---|---|---|---|---|---|---|---|
-| sim-survival | survival | 300 | 0.095 ± 0.003 | 0.988 ± 0.002 | 0.456 ± 0.004 | 0.514 ± 0.020 | 0.999 ± 0.001 | 2.814 ± 0.031 | 19.614 ± 0.094 | 10 |
-
-### sim-competing-risks
-
-bartMachine:
-
-| component | setting | n | rmse_cif1 | cov_cif1 | rmse_cif2 | cov_cif2 | rmse_surv | cov_surv | time_bartmachine | reps |
-|---|---|---|---|---|---|---|---|---|---|---|
-| sim-competing-risks | competing-risks | 300 | 0.101 ± 0.001 | 0.991 ± 0.001 | 0.092 ± 0.001 | 0.984 ± 0.002 | 0.096 ± 0.001 | 0.995 ± 0.001 | 2.340 ± 0.005 | 100 |
-
-bart:
-
-| component | setting | n | rmse_cif1_bart | cov_cif1_bart | rmse_cif2_bart | cov_cif2_bart | rmse_surv_bart | cov_surv_bart | time_bart | reps |
-|---|---|---|---|---|---|---|---|---|---|---|
-| sim-competing-risks | competing-risks | 300 | 0.101 ± 0.003 | 0.993 ± 0.002 | 0.083 ± 0.002 | 0.985 ± 0.006 | 0.093 ± 0.004 | 0.995 ± 0.002 | 29.866 ± 0.090 | 10 |
-
-### sim-recurrent
-
-bartMachine:
-
-| component | setting | n | rmse_intensity | cov_intensity | rmse_events | cov_events | time_bartmachine | reps |
-|---|---|---|---|---|---|---|---|---|
-| sim-recurrent | recurrent | 150 | 0.029 ± 0.000 | 0.995 ± 0.001 | 0.985 ± 0.021 | 0.993 ± 0.001 | 1.756 ± 0.004 | 100 |
-
-bart:
-
-| component | setting | n | rmse_intensity_bart | cov_intensity_bart | rmse_events_bart | cov_events_bart | time_bart | reps |
-|---|---|---|---|---|---|---|---|---|
-| sim-recurrent | recurrent | 150 | 0.037 ± 0.001 | 0.988 ± 0.002 | 1.240 ± 0.059 | 0.986 ± 0.007 | 18.703 ± 0.097 | 10 |
-
-### sim-hurdle
-
-bartMachine:
-
-| component | setting | n | rmse_mean | cov_mean | width_mean | cov_pi_y | width_pi_y | mae_pzero | time_bartmachine | reps |
-|---|---|---|---|---|---|---|---|---|---|---|
-| sim-hurdle | hurdle | 500 | 0.888 ± 0.014 | 0.996 ± 0.001 | 4.653 ± 0.031 | 0.973 ± 0.001 | 13.440 ± 0.081 | 0.061 ± 0.001 | 0.421 ± 0.003 | 100 |
-
-plain:
-
-| component | setting | n | rmse_mean_plain | cov_mean_plain | width_mean_plain | cov_pi_y_plain | width_pi_y_plain | reps |
-|---|---|---|---|---|---|---|---|---|
-| sim-hurdle | hurdle | 500 | 1.466 ± 0.029 | 0.983 ± 0.001 | 7.624 ± 0.125 | 0.946 ± 0.001 | 17.360 ± 0.128 | 100 |
-
-### bench-hurdle
-
-bartMachine:
-
-| component | setting | n | rmse | mae | cov_pi_y | width_pi_y | time_bartmachine | reps |
-|---|---|---|---|---|---|---|---|---|
-| bench-hurdle | ctr23_forest_fires | 517 | 46.486 ± 14.608 | 19.078 ± 2.750 | 0.965 ± 0.009 | 96.558 ± 2.420 | 0.592 ± 0.014 | 10 |
-
-plain:
-
-| component | setting | n | rmse_plain | mae_plain | cov_pi_y_plain | width_pi_y_plain | reps |
-|---|---|---|---|---|---|---|---|
-| bench-hurdle | ctr23_forest_fires | 517 | 60.324 ± 13.223 | 24.945 ± 3.199 | 0.938 ± 0.015 | 128.266 ± 5.232 | 10 |
-
-log1p:
-
-| component | setting | n | rmse_log1p | mae_log1p | cov_pi_y_log1p | width_pi_y_log1p | reps |
-|---|---|---|---|---|---|---|---|
-| bench-hurdle | ctr23_forest_fires | 517 | 45.847 ± 15.104 | 13.019 ± 2.920 | 0.946 ± 0.013 | 51.052 ± 0.921 | 10 |
-
 ## Convergence across chains (reported only, never gated)
 
 From `bart_machine_convergence_diagnostics()` on every bartMachine fit: 4 chains, each with 250 burn-in iterations and 250 kept draws, started from stumps (the default `dispersed_starts = FALSE`). Rank-normalised split R-hat and bulk effective sample size (ESS) of Vehtari et al. (2021) for sigma^2 (regression), the number of leaves of the sum of trees per sweep, and f(x) at 20 training rows (on the probit scale for classification). `rhat_max` is the largest R-hat of the fit and `share_f_rhat_over_1.01` the share of the 20 rows whose R-hat is above the usual 1.01 threshold. BART chains mix slowly, so R-hat values above 1.01 are common at these chain lengths; the ESS is out of 1000 draws (bulk ESS of at least 400 for 4 chains is the usual target). `geweke_*` is the Geweke (1992) within-chain test: the z-score of the mean of the first 10% of a chain's draws against the mean of its last 50%, as `coda::geweke.diag()`; each value is the largest |z| over the 4 chains, and `share_f_geweke_over_1.96` the share of rows where it is above 1.96. Even for 4 chains that have converged that share is about 19% (the largest of 4 |z| values exceeds 1.96 by chance), and on short, strongly autocorrelated chains the test flags more often still.
@@ -380,7 +274,7 @@ Simulations:
 
 | component | setting | n | rhat_max | rhat_sigsq | rhat_leaves | rhat_f_median | share_f_rhat_over_1.01 | ess_bulk_sigsq | ess_bulk_leaves | ess_bulk_f_median | geweke_sigsq | geweke_leaves | geweke_f_median | share_f_geweke_over_1.96 | reps |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | classification | 250 | 1.482 ± 0.020 |  | 1.044 ± 0.002 | 1.023 ± 0.001 | 0.806 ± 0.012 |  | 89.061 ± 2.771 | 277.744 ± 8.179 |  | 2.578 ± 0.116 | 2.374 ± 0.043 | 0.641 ± 0.013 | 100 |
+| sim-correlated | classification | 250 | 1.482 ± 0.020 |  | 1.044 ± 0.002 | 1.023 ± 0.001 | 0.807 ± 0.012 |  | 89.061 ± 2.771 | 277.744 ± 8.179 |  | 2.578 ± 0.116 | 2.374 ± 0.043 | 0.641 ± 0.013 | 100 |
 | sim-correlated | classification | 1000 | 1.453 ± 0.022 |  | 1.052 ± 0.003 | 1.024 ± 0.001 | 0.853 ± 0.010 |  | 77.040 ± 2.685 | 205.721 ± 3.841 |  | 2.621 ± 0.137 | 2.344 ± 0.034 | 0.630 ± 0.010 | 100 |
 | sim-correlated | classification-imbalanced | 250 | 1.761 ± 0.033 |  | 1.046 ± 0.002 | 1.081 ± 0.005 | 0.966 ± 0.005 |  | 82.968 ± 2.540 | 69.099 ± 4.691 |  | 2.689 ± 0.129 | 2.675 ± 0.056 | 0.690 ± 0.013 | 100 |
 | sim-correlated | classification-imbalanced | 1000 | 1.663 ± 0.026 |  | 1.060 ± 0.003 | 1.072 ± 0.003 | 0.986 ± 0.003 |  | 67.008 ± 2.286 | 58.774 ± 2.112 |  | 2.958 ± 0.145 | 2.642 ± 0.047 | 0.707 ± 0.011 | 100 |
@@ -392,13 +286,13 @@ Simulations:
 | sim-friedman | classification-imbalanced | 1000 | 1.717 ± 0.033 |  | 1.068 ± 0.003 | 1.066 ± 0.002 | 0.991 ± 0.002 |  | 60.820 ± 2.307 | 65.000 ± 2.161 |  | 2.806 ± 0.150 | 2.666 ± 0.037 | 0.725 ± 0.010 | 100 |
 | sim-friedman | regression | 250 | 1.300 ± 0.013 | 1.286 ± 0.014 | 1.117 ± 0.006 | 1.051 ± 0.001 | 0.981 ± 0.003 | 15.399 ± 1.008 | 37.312 ± 1.980 | 75.540 ± 1.590 | 5.438 ± 0.278 | 3.421 ± 0.152 | 3.112 ± 0.035 | 0.818 ± 0.009 | 100 |
 | sim-friedman | regression | 1000 | 1.479 ± 0.012 | 1.204 ± 0.011 | 1.170 ± 0.010 | 1.179 ± 0.003 | 0.999 ± 0.001 | 22.688 ± 2.328 | 27.279 ± 1.844 | 17.432 ± 0.282 | 5.797 ± 0.257 | 3.756 ± 0.163 | 4.171 ± 0.054 | 0.904 ± 0.006 | 100 |
-| sim-heavytail | classification | 250 | 1.537 ± 0.024 |  | 1.050 ± 0.002 | 1.024 ± 0.001 | 0.825 ± 0.013 |  | 78.360 ± 2.563 | 274.220 ± 7.912 |  | 2.776 ± 0.138 | 2.304 ± 0.037 | 0.631 ± 0.013 | 100 |
+| sim-heavytail | classification | 250 | 1.537 ± 0.024 |  | 1.050 ± 0.002 | 1.024 ± 0.001 | 0.824 ± 0.013 |  | 78.360 ± 2.563 | 274.220 ± 7.912 |  | 2.776 ± 0.138 | 2.304 ± 0.037 | 0.631 ± 0.013 | 100 |
 | sim-heavytail | classification | 1000 | 1.434 ± 0.022 |  | 1.057 ± 0.003 | 1.029 ± 0.001 | 0.916 ± 0.008 |  | 71.221 ± 2.492 | 164.212 ± 3.369 |  | 2.802 ± 0.130 | 2.405 ± 0.031 | 0.664 ± 0.010 | 100 |
 | sim-heavytail | classification-imbalanced | 250 | 1.808 ± 0.033 |  | 1.051 ± 0.003 | 1.071 ± 0.003 | 0.974 ± 0.004 |  | 78.160 ± 2.493 | 72.469 ± 4.153 |  | 2.576 ± 0.107 | 2.505 ± 0.039 | 0.678 ± 0.013 | 100 |
 | sim-heavytail | classification-imbalanced | 1000 | 1.709 ± 0.028 |  | 1.064 ± 0.004 | 1.064 ± 0.002 | 0.993 ± 0.002 |  | 62.870 ± 2.336 | 65.781 ± 1.822 |  | 2.861 ± 0.133 | 2.602 ± 0.037 | 0.702 ± 0.010 | 100 |
 | sim-heavytail | regression-misspecified | 250 | 1.323 ± 0.014 | 1.313 ± 0.015 | 1.135 ± 0.008 | 1.052 ± 0.001 | 0.982 ± 0.003 | 13.310 ± 0.707 | 32.354 ± 1.845 | 74.770 ± 1.583 | 5.423 ± 0.339 | 3.896 ± 0.182 | 3.136 ± 0.040 | 0.812 ± 0.008 | 100 |
 | sim-heavytail | regression-misspecified | 1000 | 1.530 ± 0.012 | 1.297 ± 0.016 | 1.183 ± 0.009 | 1.198 ± 0.004 | 0.998 ± 0.001 | 13.167 ± 0.579 | 23.141 ± 1.421 | 16.011 ± 0.289 | 7.141 ± 0.340 | 4.015 ± 0.197 | 4.437 ± 0.065 | 0.924 ± 0.006 | 100 |
-| sim-hetero | classification | 250 | 1.517 ± 0.024 |  | 1.048 ± 0.003 | 1.025 ± 0.001 | 0.836 ± 0.014 |  | 79.398 ± 2.320 | 257.970 ± 8.889 |  | 2.966 ± 0.165 | 2.319 ± 0.042 | 0.618 ± 0.012 | 100 |
+| sim-hetero | classification | 250 | 1.517 ± 0.024 |  | 1.048 ± 0.003 | 1.025 ± 0.001 | 0.837 ± 0.014 |  | 79.398 ± 2.320 | 257.970 ± 8.889 |  | 2.966 ± 0.165 | 2.319 ± 0.042 | 0.618 ± 0.012 | 100 |
 | sim-hetero | classification | 1000 | 1.470 ± 0.024 |  | 1.064 ± 0.003 | 1.029 ± 0.001 | 0.911 ± 0.007 |  | 64.441 ± 2.347 | 160.065 ± 3.677 |  | 2.984 ± 0.141 | 2.455 ± 0.033 | 0.661 ± 0.011 | 100 |
 | sim-hetero | classification-imbalanced | 250 | 1.772 ± 0.033 |  | 1.047 ± 0.002 | 1.066 ± 0.004 | 0.974 ± 0.004 |  | 81.846 ± 2.763 | 85.566 ± 4.997 |  | 2.590 ± 0.110 | 2.496 ± 0.045 | 0.674 ± 0.014 | 100 |
 | sim-hetero | classification-imbalanced | 1000 | 1.682 ± 0.025 |  | 1.070 ± 0.004 | 1.061 ± 0.002 | 0.988 ± 0.003 |  | 58.000 ± 2.220 | 69.132 ± 2.079 |  | 2.924 ± 0.142 | 2.587 ± 0.041 | 0.697 ± 0.011 | 100 |
@@ -411,7 +305,7 @@ Simulations:
 | sim-highdim | regression | 250 | 1.225 ± 0.009 | 1.210 ± 0.010 | 1.115 ± 0.006 | 1.041 ± 0.001 | 0.963 ± 0.004 | 18.430 ± 1.000 | 39.166 ± 2.424 | 99.858 ± 2.197 | 6.039 ± 0.278 | 3.551 ± 0.182 | 3.046 ± 0.038 | 0.804 ± 0.009 | 100 |
 | sim-highdim | regression | 1000 | 1.506 ± 0.011 | 1.276 ± 0.014 | 1.162 ± 0.008 | 1.187 ± 0.003 | 1.000 ± 0.000 | 15.567 ± 1.484 | 26.243 ± 1.578 | 16.713 ± 0.269 | 7.917 ± 0.322 | 4.262 ± 0.222 | 4.442 ± 0.052 | 0.934 ± 0.005 | 100 |
 | sim-linear | classification | 250 | 1.523 ± 0.024 |  | 1.055 ± 0.003 | 1.026 ± 0.001 | 0.872 ± 0.010 |  | 75.302 ± 2.787 | 244.402 ± 7.486 |  | 3.085 ± 0.170 | 2.382 ± 0.034 | 0.654 ± 0.012 | 100 |
-| sim-linear | classification | 1000 | 1.425 ± 0.022 |  | 1.054 ± 0.003 | 1.027 ± 0.001 | 0.888 ± 0.008 |  | 75.690 ± 2.836 | 193.146 ± 3.641 |  | 2.833 ± 0.161 | 2.370 ± 0.033 | 0.647 ± 0.011 | 100 |
+| sim-linear | classification | 1000 | 1.425 ± 0.022 |  | 1.054 ± 0.003 | 1.027 ± 0.001 | 0.889 ± 0.008 |  | 75.690 ± 2.836 | 193.146 ± 3.641 |  | 2.833 ± 0.161 | 2.370 ± 0.033 | 0.647 ± 0.011 | 100 |
 | sim-linear | classification-imbalanced | 250 | 1.804 ± 0.033 |  | 1.049 ± 0.003 | 1.075 ± 0.004 | 0.980 ± 0.004 |  | 79.333 ± 2.590 | 68.526 ± 3.880 |  | 2.627 ± 0.161 | 2.634 ± 0.046 | 0.715 ± 0.014 | 100 |
 | sim-linear | classification-imbalanced | 1000 | 1.655 ± 0.027 |  | 1.066 ± 0.004 | 1.065 ± 0.002 | 0.993 ± 0.002 |  | 63.977 ± 2.699 | 65.919 ± 2.187 |  | 2.981 ± 0.129 | 2.642 ± 0.041 | 0.716 ± 0.011 | 100 |
 | sim-linear | regression | 250 | 1.137 ± 0.008 | 1.129 ± 0.008 | 1.062 ± 0.003 | 1.026 ± 0.001 | 0.861 ± 0.008 | 39.147 ± 3.455 | 65.492 ± 1.976 | 189.091 ± 4.141 | 4.232 ± 0.192 | 2.961 ± 0.148 | 2.708 ± 0.038 | 0.740 ± 0.010 | 100 |
@@ -596,20 +490,20 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 ### Simulations (regression): RMSE ratio bartMachine / package (true f)
 
-| component | n | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | ranger | reps |
-|---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 0.920 | 0.919 | 0.922 | 0.954 | 0.938 | 1.233 | 0.543 | 10 |
-| sim-correlated | 1000 | 0.901 | 0.882 | 0.894 | 1.001 | 0.931 | 1.209 | 0.394 | 10 |
-| sim-friedman | 250 | 0.848 | 0.845 | 0.840 | 0.847 | 0.857 | 1.103 | 0.382 | 10 |
-| sim-friedman | 1000 | 0.905 | 0.888 | 0.896 | 0.956 | 0.913 | 1.152 | 0.304 | 10 |
-| sim-highdim | 250 | 0.536 | 0.556 | 0.548 | 0.465 | 0.516 | 1.195 | 0.275 | 10 |
-| sim-highdim | 1000 | 0.363 | 0.376 | 0.368 | 0.362 | 0.383 | 1.127 | 0.134 | 10 |
-| sim-linear | 250 | 0.894 | 0.889 | 0.884 | 1.030 | 0.924 | 1.332 | 0.549 | 10 |
-| sim-linear | 1000 | 0.862 | 0.855 | 0.854 | 1.131 | 0.894 | 1.541 | 0.590 | 10 |
-| sim-sparse | 250 | 0.807 | 0.809 | 0.809 | 0.750 | 0.828 | 1.101 | 0.283 | 10 |
-| sim-sparse | 1000 | 0.841 | 0.824 | 0.828 | 0.917 | 0.897 | 1.331 | 0.289 | 10 |
-| sim-step | 250 | 0.943 | 0.936 | 0.946 | 0.914 | 0.950 | 0.998 | 0.757 | 10 |
-| sim-step | 1000 | 0.850 | 0.848 | 0.846 | 0.927 | 0.953 | 1.077 | 0.893 | 10 |
+| component | n | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
+|---|---|---|---|---|---|---|---|---|
+| sim-correlated | 250 | 0.920 | 0.919 | 0.922 | 0.954 | 0.938 | 1.233 | 10 |
+| sim-correlated | 1000 | 0.901 | 0.882 | 0.894 | 1.001 | 0.931 | 1.209 | 10 |
+| sim-friedman | 250 | 0.848 | 0.845 | 0.840 | 0.847 | 0.857 | 1.103 | 10 |
+| sim-friedman | 1000 | 0.905 | 0.888 | 0.896 | 0.956 | 0.913 | 1.152 | 10 |
+| sim-highdim | 250 | 0.536 | 0.556 | 0.548 | 0.465 | 0.516 | 1.195 | 10 |
+| sim-highdim | 1000 | 0.363 | 0.376 | 0.368 | 0.362 | 0.383 | 1.127 | 10 |
+| sim-linear | 250 | 0.894 | 0.889 | 0.884 | 1.030 | 0.924 | 1.332 | 10 |
+| sim-linear | 1000 | 0.862 | 0.855 | 0.854 | 1.131 | 0.894 | 1.541 | 10 |
+| sim-sparse | 250 | 0.807 | 0.809 | 0.809 | 0.750 | 0.828 | 1.101 | 10 |
+| sim-sparse | 1000 | 0.841 | 0.824 | 0.828 | 0.917 | 0.897 | 1.331 | 10 |
+| sim-step | 250 | 0.943 | 0.936 | 0.946 | 0.914 | 0.950 | 0.998 | 10 |
+| sim-step | 1000 | 0.850 | 0.848 | 0.846 | 0.927 | 0.953 | 1.077 | 10 |
 
 ### Simulations (regression): 95% prediction-interval coverage of new y
 
@@ -630,37 +524,37 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 ### Simulations (regression): 95% credible-interval coverage of f
 
-| component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | ranger | reps |
-|---|---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 0.984 | 0.969 | 0.980 | 0.981 | 0.967 | 0.977 | 0.972 | 0.449 | 10 |
-| sim-correlated | 1000 | 0.989 | 0.980 | 0.982 | 0.982 | 0.981 | 0.985 | 0.982 | 0.431 | 10 |
-| sim-friedman | 250 | 0.984 | 0.968 | 0.978 | 0.977 | 0.959 | 0.974 | 0.979 | 0.437 | 10 |
-| sim-friedman | 1000 | 0.981 | 0.974 | 0.978 | 0.979 | 0.973 | 0.977 | 0.974 | 0.462 | 10 |
-| sim-highdim | 250 | 0.991 | 0.969 | 0.980 | 0.977 | 0.934 | 0.960 | 0.976 | 0.152 | 10 |
-| sim-highdim | 1000 | 0.992 | 0.952 | 0.960 | 0.951 | 0.944 | 0.957 | 0.986 | 0.208 | 10 |
-| sim-linear | 250 | 0.998 | 0.995 | 0.996 | 0.997 | 0.996 | 0.997 | 0.987 | 0.553 | 10 |
-| sim-linear | 1000 | 0.998 | 0.993 | 0.996 | 0.997 | 0.996 | 0.996 | 0.997 | 0.641 | 10 |
-| sim-sparse | 250 | 0.991 | 0.987 | 0.992 | 0.993 | 0.980 | 0.991 | 0.977 | 0.262 | 10 |
-| sim-sparse | 1000 | 0.989 | 0.986 | 0.984 | 0.986 | 0.986 | 0.986 | 0.987 | 0.423 | 10 |
-| sim-step | 250 | 0.973 | 0.969 | 0.973 | 0.973 | 0.970 | 0.971 | 0.967 | 0.315 | 10 |
-| sim-step | 1000 | 0.985 | 0.975 | 0.979 | 0.979 | 0.978 | 0.984 | 0.961 | 0.675 | 10 |
+| component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
+|---|---|---|---|---|---|---|---|---|---|
+| sim-correlated | 250 | 0.984 | 0.969 | 0.980 | 0.981 | 0.967 | 0.977 | 0.972 | 10 |
+| sim-correlated | 1000 | 0.989 | 0.980 | 0.982 | 0.982 | 0.981 | 0.985 | 0.982 | 10 |
+| sim-friedman | 250 | 0.984 | 0.968 | 0.978 | 0.977 | 0.959 | 0.974 | 0.979 | 10 |
+| sim-friedman | 1000 | 0.981 | 0.974 | 0.978 | 0.979 | 0.973 | 0.977 | 0.974 | 10 |
+| sim-highdim | 250 | 0.991 | 0.969 | 0.980 | 0.977 | 0.934 | 0.960 | 0.976 | 10 |
+| sim-highdim | 1000 | 0.992 | 0.952 | 0.960 | 0.951 | 0.944 | 0.957 | 0.986 | 10 |
+| sim-linear | 250 | 0.998 | 0.995 | 0.996 | 0.997 | 0.996 | 0.997 | 0.987 | 10 |
+| sim-linear | 1000 | 0.998 | 0.993 | 0.996 | 0.997 | 0.996 | 0.996 | 0.997 | 10 |
+| sim-sparse | 250 | 0.991 | 0.987 | 0.992 | 0.993 | 0.980 | 0.991 | 0.977 | 10 |
+| sim-sparse | 1000 | 0.989 | 0.986 | 0.984 | 0.986 | 0.986 | 0.986 | 0.987 | 10 |
+| sim-step | 250 | 0.973 | 0.969 | 0.973 | 0.973 | 0.970 | 0.971 | 0.967 | 10 |
+| sim-step | 1000 | 0.985 | 0.975 | 0.979 | 0.979 | 0.978 | 0.984 | 0.961 | 10 |
 
 ### Simulations (regression): mean credible-interval width
 
-| component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | ranger | reps |
-|---|---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 4.679 | 4.620 | 4.931 | 4.945 | 4.298 | 4.720 | 3.506 | 2.054 | 10 |
-| sim-correlated | 1000 | 2.701 | 2.724 | 2.831 | 2.840 | 2.539 | 2.788 | 2.031 | 1.487 | 10 |
-| sim-friedman | 250 | 4.643 | 4.820 | 5.207 | 5.146 | 4.646 | 4.952 | 3.927 | 2.860 | 10 |
-| sim-friedman | 1000 | 2.698 | 2.885 | 2.979 | 2.993 | 2.696 | 2.925 | 2.119 | 2.258 | 10 |
-| sim-highdim | 250 | 6.576 | 9.857 | 10.101 | 10.044 | 9.856 | 9.791 | 4.574 | 1.726 | 10 |
-| sim-highdim | 1000 | 2.899 | 5.622 | 5.531 | 5.568 | 5.579 | 5.484 | 2.339 | 2.145 | 10 |
-| sim-linear | 250 | 1.422 | 1.433 | 1.528 | 1.529 | 1.238 | 1.451 | 0.805 | 0.603 | 10 |
-| sim-linear | 1000 | 0.978 | 1.005 | 1.061 | 1.062 | 0.781 | 0.999 | 0.601 | 0.483 | 10 |
-| sim-sparse | 250 | 1.754 | 2.084 | 2.242 | 2.241 | 2.038 | 2.134 | 1.351 | 0.791 | 10 |
-| sim-sparse | 1000 | 1.121 | 1.285 | 1.334 | 1.332 | 1.189 | 1.283 | 0.803 | 0.823 | 10 |
-| sim-step | 250 | 3.049 | 3.088 | 3.283 | 3.274 | 3.228 | 3.136 | 3.023 | 0.784 | 10 |
-| sim-step | 1000 | 2.035 | 2.093 | 2.212 | 2.202 | 2.006 | 2.092 | 1.452 | 0.810 | 10 |
+| component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
+|---|---|---|---|---|---|---|---|---|---|
+| sim-correlated | 250 | 4.679 | 4.620 | 4.931 | 4.945 | 4.298 | 4.720 | 3.506 | 10 |
+| sim-correlated | 1000 | 2.701 | 2.724 | 2.831 | 2.840 | 2.539 | 2.788 | 2.031 | 10 |
+| sim-friedman | 250 | 4.643 | 4.820 | 5.207 | 5.146 | 4.646 | 4.952 | 3.927 | 10 |
+| sim-friedman | 1000 | 2.698 | 2.885 | 2.979 | 2.993 | 2.696 | 2.925 | 2.119 | 10 |
+| sim-highdim | 250 | 6.576 | 9.857 | 10.101 | 10.044 | 9.856 | 9.791 | 4.574 | 10 |
+| sim-highdim | 1000 | 2.899 | 5.622 | 5.531 | 5.568 | 5.579 | 5.484 | 2.339 | 10 |
+| sim-linear | 250 | 1.422 | 1.433 | 1.528 | 1.529 | 1.238 | 1.451 | 0.805 | 10 |
+| sim-linear | 1000 | 0.978 | 1.005 | 1.061 | 1.062 | 0.781 | 0.999 | 0.601 | 10 |
+| sim-sparse | 250 | 1.754 | 2.084 | 2.242 | 2.241 | 2.038 | 2.134 | 1.351 | 10 |
+| sim-sparse | 1000 | 1.121 | 1.285 | 1.334 | 1.332 | 1.189 | 1.283 | 0.803 | 10 |
+| sim-step | 250 | 3.049 | 3.088 | 3.283 | 3.274 | 3.228 | 3.136 | 3.023 | 10 |
+| sim-step | 1000 | 2.035 | 2.093 | 2.212 | 2.202 | 2.006 | 2.092 | 1.452 | 10 |
 
 ### Simulations (regression): mean prediction-interval width
 
@@ -683,18 +577,18 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 0.3 | 5.0 | 0.7 | 13.3 | 4.8 | 2.9 | 5.1 | 10 |
-| sim-correlated | 1000 | 0.5 | 15.4 | 1.1 | 55.2 | 19.3 | 5.4 | 7.8 | 10 |
-| sim-friedman | 250 | 0.3 | 5.3 | 0.7 | 14.8 | 3.9 | 2.7 | 3.6 | 10 |
-| sim-friedman | 1000 | 0.5 | 15.7 | 1.1 | 48.7 | 15.6 | 4.6 | 5.8 | 10 |
-| sim-highdim | 250 | 0.4 | 6.5 | 0.9 | 13.0 | 5.0 | 5.9 | 8.6 | 10 |
-| sim-highdim | 1000 | 0.6 | 16.6 | 1.4 | 48.9 | 20.9 | 8.6 | 7.4 | 10 |
-| sim-linear | 250 | 0.3 | 4.0 | 0.5 | 12.2 | 3.2 | 2.1 | 2.5 | 10 |
-| sim-linear | 1000 | 0.4 | 12.3 | 0.9 | 42.0 | 12.6 | 3.7 | 5.3 | 10 |
-| sim-sparse | 250 | 0.4 | 5.1 | 0.7 | 13.7 | 4.9 | 3.0 | 6.5 | 10 |
-| sim-sparse | 1000 | 0.5 | 15.6 | 1.1 | 47.4 | 19.6 | 5.5 | 11.1 | 10 |
-| sim-step | 250 | 0.3 | 4.1 | 0.6 | 10.1 | 3.8 | 2.5 | 3.6 | 10 |
-| sim-step | 1000 | 0.4 | 12.4 | 0.9 | 40.3 | 15.2 | 4.5 | 6.7 | 10 |
+| sim-correlated | 250 | 0.2 | 3.5 | 0.5 | 8.6 | 2.8 | 2.0 | 6.3 | 10 |
+| sim-correlated | 1000 | 0.3 | 10.4 | 0.7 | 39.1 | 12.1 | 3.4 | 9.4 | 10 |
+| sim-friedman | 250 | 0.3 | 4.1 | 0.6 | 10.6 | 3.8 | 2.5 | 4.2 | 10 |
+| sim-friedman | 1000 | 0.4 | 12.2 | 0.9 | 52.5 | 15.1 | 4.4 | 7.4 | 10 |
+| sim-highdim | 250 | 0.3 | 5.5 | 0.7 | 12.4 | 4.2 | 5.3 | 5.9 | 10 |
+| sim-highdim | 1000 | 0.5 | 14.3 | 1.1 | 52.2 | 16.2 | 7.8 | 5.0 | 10 |
+| sim-linear | 250 | 0.4 | 4.8 | 0.7 | 12.5 | 4.6 | 2.9 | 2.4 | 10 |
+| sim-linear | 1000 | 0.6 | 14.6 | 1.1 | 53.7 | 20.3 | 5.1 | 5.0 | 10 |
+| sim-sparse | 250 | 0.3 | 4.0 | 0.5 | 12.3 | 3.2 | 2.2 | 4.8 | 10 |
+| sim-sparse | 1000 | 0.4 | 12.3 | 0.9 | 47.0 | 12.7 | 3.8 | 8.5 | 10 |
+| sim-step | 250 | 0.3 | 4.1 | 0.6 | 10.1 | 3.8 | 2.5 | 4.0 | 10 |
+| sim-step | 1000 | 0.4 | 12.3 | 0.9 | 45.8 | 15.1 | 4.5 | 7.3 | 10 |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -702,35 +596,35 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 1.0 | 5.0 | 2.4 | 13.3 | 4.8 | 2.9 | 18.8 | 10 |
-| sim-correlated | 1000 | 1.7 | 15.4 | 4.1 | 55.2 | 73.0 | 5.4 | 28.4 | 10 |
-| sim-friedman | 250 | 1.0 | 6.7 | 2.6 | 16.2 | 3.9 | 2.7 | 12.9 | 10 |
-| sim-friedman | 1000 | 1.6 | 17.1 | 4.1 | 50.1 | 59.5 | 4.6 | 21.0 | 10 |
-| sim-highdim | 250 | 1.2 | 6.5 | 3.3 | 13.0 | 5.0 | 5.9 | 31.9 | 10 |
-| sim-highdim | 1000 | 1.9 | 18.0 | 5.0 | 50.2 | 78.2 | 8.6 | 25.4 | 10 |
-| sim-linear | 250 | 0.8 | 5.2 | 1.9 | 13.4 | 3.2 | 2.1 | 9.0 | 10 |
-| sim-linear | 1000 | 1.4 | 13.5 | 3.2 | 43.2 | 48.1 | 3.7 | 18.6 | 10 |
-| sim-sparse | 250 | 1.1 | 5.1 | 2.4 | 13.7 | 4.9 | 3.0 | 24.1 | 10 |
-| sim-sparse | 1000 | 1.8 | 15.6 | 4.1 | 47.4 | 73.9 | 5.5 | 39.6 | 10 |
-| sim-step | 250 | 0.9 | 5.3 | 2.1 | 11.3 | 3.8 | 2.5 | 12.7 | 10 |
-| sim-step | 1000 | 1.5 | 13.6 | 3.4 | 41.6 | 57.6 | 4.5 | 23.3 | 10 |
+| sim-correlated | 250 | 0.6 | 4.7 | 1.7 | 9.8 | 2.8 | 2.0 | 23.2 | 10 |
+| sim-correlated | 1000 | 1.0 | 11.7 | 2.5 | 40.3 | 46.2 | 3.4 | 32.8 | 10 |
+| sim-friedman | 250 | 0.8 | 5.3 | 2.1 | 11.9 | 3.8 | 2.5 | 15.4 | 10 |
+| sim-friedman | 1000 | 1.4 | 13.4 | 3.4 | 53.8 | 57.3 | 4.4 | 27.0 | 10 |
+| sim-highdim | 250 | 1.0 | 5.5 | 2.6 | 12.4 | 4.2 | 5.3 | 22.1 | 10 |
+| sim-highdim | 1000 | 1.6 | 15.5 | 4.1 | 53.4 | 60.9 | 7.8 | 17.9 | 10 |
+| sim-linear | 250 | 1.1 | 4.8 | 2.4 | 12.5 | 4.6 | 2.9 | 8.4 | 10 |
+| sim-linear | 1000 | 1.8 | 14.6 | 4.0 | 53.7 | 76.6 | 5.1 | 17.9 | 10 |
+| sim-sparse | 250 | 0.8 | 5.2 | 1.9 | 13.5 | 3.2 | 2.2 | 17.9 | 10 |
+| sim-sparse | 1000 | 1.3 | 13.4 | 3.2 | 48.2 | 48.3 | 3.8 | 31.3 | 10 |
+| sim-step | 250 | 0.9 | 5.3 | 2.1 | 11.4 | 3.8 | 2.5 | 14.2 | 10 |
+| sim-step | 1000 | 1.5 | 13.6 | 3.4 | 47.1 | 57.1 | 4.5 | 25.3 | 10 |
 
 ### Simulations (regression): peak memory per fit (MB)
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 40 | 55 | 72 | 65 | 258 | 91 | 74 | 10 |
-| sim-correlated | 1000 | 45 | 58 | 102 | 79 | 276 | 104 | 82 | 10 |
-| sim-friedman | 250 | 46 | 55 | 75 | 65 | 261 | 91 | 75 | 10 |
-| sim-friedman | 1000 | 41 | 59 | 104 | 81 | 279 | 105 | 71 | 10 |
-| sim-highdim | 250 | 46 | 80 | 83 | 75 | 265 | 102 | 89 | 10 |
-| sim-highdim | 1000 | 53 | 95 | 105 | 80 | 293 | 100 | 125 | 10 |
-| sim-linear | 250 | 46 | 56 | 75 | 65 | 264 | 90 | 77 | 10 |
-| sim-linear | 1000 | 46 | 59 | 104 | 81 | 284 | 104 | 83 | 10 |
-| sim-sparse | 250 | 45 | 55 | 74 | 65 | 257 | 90 | 75 | 10 |
-| sim-sparse | 1000 | 46 | 59 | 102 | 80 | 278 | 103 | 76 | 10 |
-| sim-step | 250 | 46 | 55 | 75 | 65 | 264 | 91 | 70 | 10 |
-| sim-step | 1000 | 48 | 59 | 103 | 75 | 280 | 104 | 70 | 10 |
+| sim-correlated | 250 | 37 | 55 | 73 | 65 | 258 | 91 | 78 | 10 |
+| sim-correlated | 1000 | 48 | 58 | 103 | 79 | 276 | 104 | 76 | 10 |
+| sim-friedman | 250 | 40 | 55 | 75 | 65 | 261 | 91 | 76 | 10 |
+| sim-friedman | 1000 | 43 | 59 | 104 | 81 | 279 | 105 | 86 | 10 |
+| sim-highdim | 250 | 46 | 80 | 83 | 75 | 265 | 102 | 87 | 10 |
+| sim-highdim | 1000 | 53 | 95 | 105 | 80 | 293 | 100 | 131 | 10 |
+| sim-linear | 250 | 47 | 56 | 75 | 65 | 264 | 90 | 75 | 10 |
+| sim-linear | 1000 | 47 | 59 | 103 | 81 | 284 | 104 | 85 | 10 |
+| sim-sparse | 250 | 42 | 55 | 74 | 65 | 257 | 90 | 78 | 10 |
+| sim-sparse | 1000 | 42 | 59 | 103 | 80 | 278 | 103 | 88 | 10 |
+| sim-step | 250 | 47 | 55 | 75 | 65 | 264 | 91 | 80 | 10 |
+| sim-step | 1000 | 43 | 59 | 103 | 75 | 280 | 104 | 83 | 10 |
 
 ### Simulations (regression): of which R's heap (MB)
 
@@ -821,18 +715,18 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 41.994 | 2.764 | 25.917 | 1.144 | 2.780 | 4.972 | 10 |
-| sim-correlated | 1000 | 22.207 | 0.702 | 11.353 | 0.208 | 0.608 | 1.918 | 10 |
-| sim-friedman | 250 | 43.001 | 2.475 | 20.410 | 0.998 | 2.918 | 5.550 | 10 |
-| sim-friedman | 1000 | 23.883 | 0.734 | 10.300 | 0.252 | 0.812 | 2.272 | 10 |
-| sim-highdim | 250 | 41.597 | 2.078 | 24.148 | 1.632 | 1.392 | 1.998 | 10 |
-| sim-highdim | 1000 | 20.126 | 0.579 | 8.772 | 0.235 | 0.457 | 1.223 | 10 |
-| sim-linear | 250 | 327.900 | 22.980 | 243.135 | 10.757 | 39.087 | 45.692 | 10 |
-| sim-linear | 1000 | 80.453 | 2.886 | 54.852 | 1.096 | 5.051 | 8.810 | 10 |
-| sim-sparse | 250 | 86.860 | 4.829 | 41.529 | 2.144 | 2.690 | 7.577 | 10 |
-| sim-sparse | 1000 | 26.119 | 0.907 | 13.092 | 0.321 | 0.801 | 2.384 | 10 |
-| sim-step | 250 | 283.441 | 19.248 | 202.368 | 12.106 | 13.177 | 32.647 | 10 |
-| sim-step | 1000 | 69.016 | 2.866 | 58.075 | 1.197 | 1.901 | 7.732 | 10 |
+| sim-correlated | 250 | 67.082 | 3.974 | 35.721 | 1.776 | 4.762 | 7.227 | 10 |
+| sim-correlated | 1000 | 37.899 | 1.036 | 17.923 | 0.303 | 0.967 | 3.023 | 10 |
+| sim-friedman | 250 | 52.272 | 3.218 | 25.340 | 1.390 | 3.033 | 6.072 | 10 |
+| sim-friedman | 1000 | 28.776 | 0.946 | 12.297 | 0.238 | 0.839 | 2.341 | 10 |
+| sim-highdim | 250 | 51.889 | 2.479 | 30.638 | 1.724 | 1.648 | 2.232 | 10 |
+| sim-highdim | 1000 | 24.733 | 0.674 | 10.653 | 0.221 | 0.588 | 1.343 | 10 |
+| sim-linear | 250 | 250.745 | 19.174 | 195.677 | 10.636 | 27.414 | 33.539 | 10 |
+| sim-linear | 1000 | 61.251 | 2.434 | 42.513 | 0.900 | 3.149 | 6.483 | 10 |
+| sim-sparse | 250 | 115.330 | 6.112 | 52.672 | 2.390 | 4.134 | 10.551 | 10 |
+| sim-sparse | 1000 | 34.103 | 1.154 | 16.902 | 0.326 | 1.236 | 3.489 | 10 |
+| sim-step | 250 | 282.836 | 19.343 | 201.230 | 12.032 | 13.211 | 32.745 | 10 |
+| sim-step | 1000 | 68.663 | 2.874 | 58.354 | 1.056 | 1.922 | 7.744 | 10 |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -840,27 +734,27 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 13.720 | 2.765 | 7.154 | 1.144 | 2.782 | 4.973 | 10 |
-| sim-correlated | 1000 | 6.552 | 0.703 | 3.121 | 0.208 | 0.161 | 1.918 | 10 |
-| sim-friedman | 250 | 14.717 | 1.963 | 5.594 | 0.913 | 2.919 | 5.550 | 10 |
-| sim-friedman | 1000 | 7.273 | 0.674 | 2.791 | 0.245 | 0.214 | 2.272 | 10 |
-| sim-highdim | 250 | 14.018 | 2.078 | 6.732 | 1.632 | 1.393 | 1.999 | 10 |
-| sim-highdim | 1000 | 6.016 | 0.536 | 2.417 | 0.229 | 0.122 | 1.223 | 10 |
-| sim-linear | 250 | 115.417 | 17.746 | 67.514 | 9.810 | 39.096 | 45.698 | 10 |
-| sim-linear | 1000 | 24.578 | 2.633 | 14.904 | 1.065 | 1.325 | 8.812 | 10 |
-| sim-sparse | 250 | 28.985 | 4.830 | 11.416 | 2.144 | 2.691 | 7.579 | 10 |
-| sim-sparse | 1000 | 7.789 | 0.907 | 3.582 | 0.321 | 0.212 | 2.385 | 10 |
-| sim-step | 250 | 95.513 | 14.808 | 56.173 | 10.789 | 13.181 | 32.671 | 10 |
-| sim-step | 1000 | 20.702 | 2.610 | 16.028 | 1.161 | 0.503 | 7.733 | 10 |
+| sim-correlated | 250 | 22.327 | 2.935 | 10.149 | 1.557 | 4.765 | 7.231 | 10 |
+| sim-correlated | 1000 | 11.262 | 0.928 | 4.997 | 0.294 | 0.254 | 3.024 | 10 |
+| sim-friedman | 250 | 17.386 | 2.472 | 7.002 | 1.246 | 3.034 | 6.073 | 10 |
+| sim-friedman | 1000 | 8.690 | 0.860 | 3.422 | 0.232 | 0.222 | 2.342 | 10 |
+| sim-highdim | 250 | 17.382 | 2.479 | 8.450 | 1.725 | 1.649 | 2.233 | 10 |
+| sim-highdim | 1000 | 7.353 | 0.620 | 2.953 | 0.216 | 0.156 | 1.343 | 10 |
+| sim-linear | 250 | 84.994 | 19.175 | 53.912 | 10.637 | 27.435 | 33.542 | 10 |
+| sim-linear | 1000 | 19.047 | 2.434 | 11.909 | 0.900 | 0.834 | 6.484 | 10 |
+| sim-sparse | 250 | 39.772 | 4.713 | 14.625 | 2.180 | 4.135 | 10.551 | 10 |
+| sim-sparse | 1000 | 10.438 | 1.052 | 4.628 | 0.318 | 0.325 | 3.489 | 10 |
+| sim-step | 250 | 95.577 | 14.843 | 56.953 | 10.726 | 13.215 | 32.748 | 10 |
+| sim-step | 1000 | 20.604 | 2.614 | 16.081 | 1.028 | 0.508 | 7.745 | 10 |
 
 ### Simulations (regression-misspecified): RMSE ratio bartMachine / package (true f)
 
-| component | n | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | ranger | reps |
-|---|---|---|---|---|---|---|---|---|---|
-| sim-heavytail | 250 | 0.842 | 0.840 | 0.875 | 0.884 | 0.880 | 1.136 | 0.433 | 10 |
-| sim-heavytail | 1000 | 0.934 | 0.918 | 0.898 | 0.996 | 0.946 | 1.208 | 0.301 | 10 |
-| sim-hetero | 250 | 0.843 | 0.842 | 0.843 | 0.851 | 0.854 | 1.121 | 0.445 | 10 |
-| sim-hetero | 1000 | 0.927 | 0.934 | 0.915 | 0.991 | 0.973 | 1.244 | 0.377 | 10 |
+| component | n | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
+|---|---|---|---|---|---|---|---|---|
+| sim-heavytail | 250 | 0.842 | 0.840 | 0.875 | 0.884 | 0.880 | 1.136 | 10 |
+| sim-heavytail | 1000 | 0.934 | 0.918 | 0.898 | 0.996 | 0.946 | 1.208 | 10 |
+| sim-hetero | 250 | 0.843 | 0.842 | 0.843 | 0.851 | 0.854 | 1.121 | 10 |
+| sim-hetero | 1000 | 0.927 | 0.934 | 0.915 | 0.991 | 0.973 | 1.244 | 10 |
 
 ### Simulations (regression-misspecified): 95% prediction-interval coverage of new y
 
@@ -873,21 +767,21 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 ### Simulations (regression-misspecified): 95% credible-interval coverage of f
 
-| component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | ranger | reps |
-|---|---|---|---|---|---|---|---|---|---|---|
-| sim-heavytail | 250 | 0.982 | 0.963 | 0.973 | 0.979 | 0.957 | 0.974 | 0.978 | 0.458 | 10 |
-| sim-heavytail | 1000 | 0.987 | 0.979 | 0.983 | 0.982 | 0.981 | 0.982 | 0.984 | 0.473 | 10 |
-| sim-hetero | 250 | 0.985 | 0.973 | 0.977 | 0.977 | 0.967 | 0.975 | 0.987 | 0.443 | 10 |
-| sim-hetero | 1000 | 0.984 | 0.981 | 0.987 | 0.984 | 0.981 | 0.985 | 0.977 | 0.519 | 10 |
+| component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
+|---|---|---|---|---|---|---|---|---|---|
+| sim-heavytail | 250 | 0.982 | 0.963 | 0.973 | 0.979 | 0.957 | 0.974 | 0.978 | 10 |
+| sim-heavytail | 1000 | 0.987 | 0.979 | 0.983 | 0.982 | 0.981 | 0.982 | 0.984 | 10 |
+| sim-hetero | 250 | 0.985 | 0.973 | 0.977 | 0.977 | 0.967 | 0.975 | 0.987 | 10 |
+| sim-hetero | 1000 | 0.984 | 0.981 | 0.987 | 0.984 | 0.981 | 0.985 | 0.977 | 10 |
 
 ### Simulations (regression-misspecified): mean credible-interval width
 
-| component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | ranger | reps |
-|---|---|---|---|---|---|---|---|---|---|---|
-| sim-heavytail | 250 | 4.937 | 5.214 | 5.506 | 5.495 | 4.733 | 5.310 | 4.051 | 2.916 | 10 |
-| sim-heavytail | 1000 | 2.671 | 2.819 | 2.903 | 2.922 | 2.635 | 2.836 | 2.139 | 2.292 | 10 |
-| sim-hetero | 250 | 5.334 | 5.595 | 5.900 | 5.919 | 5.459 | 5.677 | 4.916 | 2.905 | 10 |
-| sim-hetero | 1000 | 3.275 | 3.512 | 3.629 | 3.625 | 3.245 | 3.519 | 2.482 | 2.513 | 10 |
+| component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
+|---|---|---|---|---|---|---|---|---|---|
+| sim-heavytail | 250 | 4.937 | 5.214 | 5.506 | 5.495 | 4.733 | 5.310 | 4.051 | 10 |
+| sim-heavytail | 1000 | 2.671 | 2.819 | 2.903 | 2.922 | 2.635 | 2.836 | 2.139 | 10 |
+| sim-hetero | 250 | 5.334 | 5.595 | 5.900 | 5.919 | 5.459 | 5.677 | 4.916 | 10 |
+| sim-hetero | 1000 | 3.275 | 3.512 | 3.629 | 3.625 | 3.245 | 3.519 | 2.482 | 10 |
 
 ### Simulations (regression-misspecified): mean prediction-interval width
 
@@ -902,10 +796,10 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-heavytail | 250 | 0.3 | 4.0 | 0.5 | 12.4 | 3.2 | 2.2 | 3.5 | 10 |
-| sim-heavytail | 1000 | 0.4 | 12.2 | 0.9 | 45.0 | 12.3 | 3.8 | 6.2 | 10 |
-| sim-hetero | 250 | 0.4 | 4.8 | 0.7 | 12.4 | 4.6 | 2.8 | 4.8 | 10 |
-| sim-hetero | 1000 | 0.5 | 14.5 | 1.1 | 54.2 | 20.1 | 5.0 | 6.9 | 10 |
+| sim-heavytail | 250 | 0.3 | 4.0 | 0.5 | 12.6 | 3.2 | 2.2 | 3.5 | 10 |
+| sim-heavytail | 1000 | 0.4 | 12.2 | 0.9 | 43.7 | 12.5 | 3.8 | 6.3 | 10 |
+| sim-hetero | 250 | 0.3 | 3.9 | 0.5 | 12.8 | 3.1 | 2.2 | 3.5 | 10 |
+| sim-hetero | 1000 | 0.4 | 11.7 | 0.9 | 43.7 | 12.1 | 3.7 | 5.4 | 10 |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -913,19 +807,19 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-heavytail | 250 | 0.7 | 5.2 | 1.9 | 13.6 | 3.2 | 2.2 | 12.8 | 10 |
-| sim-heavytail | 1000 | 1.3 | 13.4 | 3.2 | 46.2 | 46.9 | 3.8 | 22.5 | 10 |
-| sim-hetero | 250 | 1.1 | 4.8 | 2.4 | 12.4 | 4.6 | 2.8 | 17.2 | 10 |
-| sim-hetero | 1000 | 1.7 | 14.5 | 4.0 | 54.2 | 75.7 | 5.0 | 23.8 | 10 |
+| sim-heavytail | 250 | 0.8 | 5.2 | 1.9 | 13.8 | 3.2 | 2.2 | 12.8 | 10 |
+| sim-heavytail | 1000 | 1.3 | 13.4 | 3.2 | 44.9 | 47.6 | 3.8 | 22.9 | 10 |
+| sim-hetero | 250 | 0.8 | 5.1 | 1.9 | 14.0 | 3.1 | 2.2 | 12.8 | 10 |
+| sim-hetero | 1000 | 1.3 | 12.9 | 3.1 | 45.0 | 46.1 | 3.7 | 18.9 | 10 |
 
 ### Simulations (regression-misspecified): peak memory per fit (MB)
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-heavytail | 250 | 39 | 55 | 74 | 65 | 260 | 90 | 70 | 10 |
-| sim-heavytail | 1000 | 49 | 59 | 103 | 80 | 278 | 104 | 76 | 10 |
-| sim-hetero | 250 | 42 | 56 | 75 | 65 | 264 | 91 | 77 | 10 |
-| sim-hetero | 1000 | 41 | 59 | 105 | 76 | 281 | 105 | 83 | 10 |
+| sim-heavytail | 250 | 39 | 55 | 74 | 65 | 260 | 90 | 71 | 10 |
+| sim-heavytail | 1000 | 43 | 59 | 103 | 80 | 278 | 104 | 83 | 10 |
+| sim-hetero | 250 | 42 | 56 | 75 | 65 | 264 | 91 | 84 | 10 |
+| sim-hetero | 1000 | 41 | 59 | 105 | 77 | 281 | 105 | 78 | 10 |
 
 ### Simulations (regression-misspecified): of which R's heap (MB)
 
@@ -976,10 +870,10 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-heavytail | 250 | 47.443 | 3.321 | 28.851 | 1.203 | 9.358 | 6.150 | 10 |
-| sim-heavytail | 1000 | 25.722 | 0.775 | 12.171 | 0.242 | 0.856 | 2.612 | 10 |
-| sim-hetero | 250 | 61.199 | 4.838 | 44.704 | 2.404 | 4.255 | 8.148 | 10 |
-| sim-hetero | 1000 | 25.468 | 0.845 | 12.913 | 0.250 | 0.670 | 2.542 | 10 |
+| sim-heavytail | 250 | 46.866 | 3.324 | 28.463 | 1.182 | 9.426 | 6.201 | 10 |
+| sim-heavytail | 1000 | 25.107 | 0.776 | 11.998 | 0.247 | 0.843 | 2.606 | 10 |
+| sim-hetero | 250 | 81.184 | 6.073 | 56.271 | 2.338 | 6.244 | 10.471 | 10 |
+| sim-hetero | 1000 | 33.085 | 1.050 | 16.681 | 0.309 | 1.110 | 3.465 | 10 |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -987,31 +881,31 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-heavytail | 250 | 16.250 | 2.563 | 7.885 | 1.097 | 9.360 | 6.151 | 10 |
-| sim-heavytail | 1000 | 7.860 | 0.707 | 3.328 | 0.236 | 0.225 | 2.612 | 10 |
-| sim-hetero | 250 | 20.741 | 4.839 | 12.349 | 2.404 | 4.256 | 8.157 | 10 |
-| sim-hetero | 1000 | 7.622 | 0.845 | 3.543 | 0.250 | 0.178 | 2.542 | 10 |
+| sim-heavytail | 250 | 15.970 | 2.564 | 7.874 | 1.080 | 9.427 | 6.200 | 10 |
+| sim-heavytail | 1000 | 7.669 | 0.708 | 3.283 | 0.241 | 0.222 | 2.606 | 10 |
+| sim-hetero | 250 | 28.435 | 4.602 | 15.671 | 2.133 | 6.246 | 10.472 | 10 |
+| sim-hetero | 1000 | 10.178 | 0.951 | 4.569 | 0.301 | 0.292 | 3.465 | 10 |
 
 ### Simulations (classification): Brier score
 
-| component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | ranger | reps |
-|---|---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 0.1537 | 0.1550 | 0.1551 | 0.1552 | 0.1545 | 0.1545 | 0.1537 | 0.1588 | 10 |
-| sim-correlated | 1000 | 0.1474 | 0.1489 | 0.1486 | 0.1485 | 0.1480 | 0.1481 | 0.1474 | 0.1520 | 10 |
-| sim-friedman | 250 | 0.1742 | 0.1749 | 0.1747 | 0.1746 | 0.1754 | 0.1784 | 0.1742 | 0.1846 | 10 |
-| sim-friedman | 1000 | 0.1613 | 0.1642 | 0.1643 | 0.1640 | 0.1641 | 0.1648 | 0.1613 | 0.1711 | 10 |
-| sim-heavytail | 250 | 0.1694 | 0.1713 | 0.1710 | 0.1710 | 0.1719 | 0.1760 | 0.1694 | 0.1806 | 10 |
-| sim-heavytail | 1000 | 0.1595 | 0.1616 | 0.1612 | 0.1613 | 0.1618 | 0.1619 | 0.1595 | 0.1697 | 10 |
-| sim-hetero | 250 | 0.1696 | 0.1706 | 0.1708 | 0.1708 | 0.1719 | 0.1754 | 0.1696 | 0.1781 | 10 |
-| sim-hetero | 1000 | 0.1608 | 0.1623 | 0.1624 | 0.1621 | 0.1629 | 0.1628 | 0.1608 | 0.1731 | 10 |
-| sim-highdim | 250 | 0.2017 | 0.2144 | 0.2150 | 0.2142 | 0.2238 | 0.2265 | 0.2017 | 0.2323 | 10 |
-| sim-highdim | 1000 | 0.1614 | 0.1732 | 0.1720 | 0.1718 | 0.1738 | 0.1754 | 0.1614 | 0.2157 | 10 |
-| sim-linear | 250 | 0.1625 | 0.1648 | 0.1648 | 0.1650 | 0.1657 | 0.1659 | 0.1625 | 0.1732 | 10 |
-| sim-linear | 1000 | 0.1498 | 0.1512 | 0.1514 | 0.1516 | 0.1513 | 0.1507 | 0.1498 | 0.1572 | 10 |
-| sim-sparse | 250 | 0.1526 | 0.1614 | 0.1619 | 0.1617 | 0.1598 | 0.1736 | 0.1526 | 0.1719 | 10 |
-| sim-sparse | 1000 | 0.1454 | 0.1487 | 0.1484 | 0.1487 | 0.1489 | 0.1484 | 0.1454 | 0.1580 | 10 |
-| sim-step | 250 | 0.1722 | 0.1740 | 0.1739 | 0.1738 | 0.1746 | 0.1776 | 0.1722 | 0.1742 | 10 |
-| sim-step | 1000 | 0.1574 | 0.1588 | 0.1590 | 0.1591 | 0.1591 | 0.1598 | 0.1574 | 0.1616 | 10 |
+| component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
+|---|---|---|---|---|---|---|---|---|---|
+| sim-correlated | 250 | 0.1537 | 0.1550 | 0.1551 | 0.1552 | 0.1545 | 0.1545 | 0.1537 | 10 |
+| sim-correlated | 1000 | 0.1474 | 0.1489 | 0.1486 | 0.1485 | 0.1480 | 0.1481 | 0.1474 | 10 |
+| sim-friedman | 250 | 0.1742 | 0.1749 | 0.1747 | 0.1746 | 0.1754 | 0.1784 | 0.1742 | 10 |
+| sim-friedman | 1000 | 0.1613 | 0.1642 | 0.1643 | 0.1640 | 0.1641 | 0.1648 | 0.1613 | 10 |
+| sim-heavytail | 250 | 0.1694 | 0.1713 | 0.1710 | 0.1710 | 0.1719 | 0.1760 | 0.1694 | 10 |
+| sim-heavytail | 1000 | 0.1595 | 0.1616 | 0.1612 | 0.1613 | 0.1618 | 0.1619 | 0.1595 | 10 |
+| sim-hetero | 250 | 0.1696 | 0.1706 | 0.1708 | 0.1708 | 0.1719 | 0.1754 | 0.1696 | 10 |
+| sim-hetero | 1000 | 0.1608 | 0.1623 | 0.1624 | 0.1621 | 0.1629 | 0.1628 | 0.1608 | 10 |
+| sim-highdim | 250 | 0.2017 | 0.2144 | 0.2150 | 0.2142 | 0.2238 | 0.2265 | 0.2017 | 10 |
+| sim-highdim | 1000 | 0.1614 | 0.1732 | 0.1720 | 0.1718 | 0.1738 | 0.1754 | 0.1614 | 10 |
+| sim-linear | 250 | 0.1625 | 0.1648 | 0.1648 | 0.1650 | 0.1657 | 0.1659 | 0.1625 | 10 |
+| sim-linear | 1000 | 0.1498 | 0.1512 | 0.1514 | 0.1516 | 0.1513 | 0.1507 | 0.1498 | 10 |
+| sim-sparse | 250 | 0.1526 | 0.1614 | 0.1619 | 0.1617 | 0.1598 | 0.1736 | 0.1526 | 10 |
+| sim-sparse | 1000 | 0.1454 | 0.1487 | 0.1484 | 0.1487 | 0.1489 | 0.1484 | 0.1454 | 10 |
+| sim-step | 250 | 0.1722 | 0.1740 | 0.1739 | 0.1738 | 0.1746 | 0.1776 | 0.1722 | 10 |
+| sim-step | 1000 | 0.1574 | 0.1588 | 0.1590 | 0.1591 | 0.1591 | 0.1598 | 0.1574 | 10 |
 
 ### Simulations (classification): 95% credible-interval coverage of P(y = 1 | x)
 
@@ -1059,22 +953,22 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 0.3 | 4.9 | 0.7 | 12.3 | 6.0 | 3.0 | 1.0 | 10 |
-| sim-correlated | 1000 | 0.6 | 15.5 | 1.2 | 56.3 | 25.8 | 5.6 | 2.3 | 10 |
-| sim-friedman | 250 | 0.3 | 5.2 | 0.7 | 13.7 | 5.0 | 2.8 | 0.8 | 10 |
-| sim-friedman | 1000 | 0.6 | 16.0 | 1.1 | 47.8 | 20.7 | 4.8 | 1.6 | 10 |
-| sim-heavytail | 250 | 0.2 | 4.0 | 0.5 | 11.7 | 4.2 | 2.2 | 0.7 | 10 |
-| sim-heavytail | 1000 | 0.4 | 12.6 | 0.9 | 44.4 | 16.4 | 3.9 | 1.5 | 10 |
-| sim-hetero | 250 | 0.3 | 4.8 | 0.7 | 11.6 | 5.8 | 2.9 | 1.2 | 10 |
-| sim-hetero | 1000 | 0.6 | 14.8 | 1.1 | 54.2 | 26.7 | 5.2 | 2.6 | 10 |
-| sim-highdim | 250 | 0.2 | 4.2 | 0.5 | 8.0 | 3.5 | 3.9 | 1.5 | 10 |
-| sim-highdim | 1000 | 0.3 | 11.3 | 0.8 | 27.7 | 15.5 | 5.5 | 2.9 | 10 |
-| sim-linear | 250 | 0.2 | 4.0 | 0.5 | 11.9 | 4.2 | 2.1 | 1.0 | 10 |
-| sim-linear | 1000 | 0.4 | 12.5 | 0.9 | 42.2 | 16.5 | 3.9 | 2.1 | 10 |
-| sim-sparse | 250 | 0.3 | 5.1 | 0.7 | 13.2 | 6.1 | 3.1 | 1.2 | 10 |
-| sim-sparse | 1000 | 0.6 | 15.8 | 1.2 | 47.3 | 26.0 | 5.7 | 2.6 | 10 |
-| sim-step | 250 | 0.3 | 4.0 | 0.5 | 9.6 | 4.7 | 2.5 | 1.2 | 10 |
-| sim-step | 1000 | 0.5 | 12.3 | 0.9 | 40.6 | 20.4 | 4.6 | 2.7 | 10 |
+| sim-correlated | 250 | 0.2 | 3.3 | 0.4 | 7.8 | 3.5 | 2.1 | 1.2 | 10 |
+| sim-correlated | 1000 | 0.3 | 10.6 | 0.7 | 35.9 | 15.9 | 3.6 | 2.7 | 10 |
+| sim-friedman | 250 | 0.3 | 3.9 | 0.5 | 9.7 | 4.8 | 2.5 | 0.9 | 10 |
+| sim-friedman | 1000 | 0.5 | 12.3 | 0.9 | 53.6 | 20.5 | 4.6 | 2.0 | 10 |
+| sim-heavytail | 250 | 0.3 | 4.0 | 0.5 | 11.8 | 4.2 | 2.2 | 0.7 | 10 |
+| sim-heavytail | 1000 | 0.4 | 12.5 | 0.9 | 45.8 | 16.4 | 3.9 | 1.6 | 10 |
+| sim-hetero | 250 | 0.2 | 3.9 | 0.5 | 12.0 | 4.0 | 2.2 | 0.9 | 10 |
+| sim-hetero | 1000 | 0.4 | 12.0 | 0.8 | 44.0 | 15.8 | 3.8 | 2.1 | 10 |
+| sim-highdim | 250 | 0.4 | 6.7 | 1.0 | 16.3 | 5.7 | 5.7 | 1.0 | 10 |
+| sim-highdim | 1000 | 0.6 | 19.0 | 1.4 | 53.1 | 22.9 | 8.2 | 2.1 | 10 |
+| sim-linear | 250 | 0.3 | 4.8 | 0.7 | 12.0 | 5.8 | 2.9 | 0.9 | 10 |
+| sim-linear | 1000 | 0.6 | 14.8 | 1.1 | 57.2 | 27.0 | 5.2 | 2.0 | 10 |
+| sim-sparse | 250 | 0.2 | 4.0 | 0.5 | 11.8 | 4.1 | 2.2 | 0.9 | 10 |
+| sim-sparse | 1000 | 0.4 | 12.6 | 0.9 | 44.7 | 16.4 | 3.9 | 2.0 | 10 |
+| sim-step | 250 | 0.3 | 3.9 | 0.5 | 9.7 | 4.7 | 2.5 | 1.3 | 10 |
+| sim-step | 1000 | 0.5 | 12.3 | 0.9 | 47.0 | 20.2 | 4.6 | 2.9 | 10 |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -1082,43 +976,43 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 1.1 | 4.9 | 2.4 | 12.3 | 6.0 | 3.0 | 3.6 | 10 |
-| sim-correlated | 1000 | 2.1 | 15.5 | 4.3 | 56.2 | 98.3 | 5.6 | 8.1 | 10 |
-| sim-friedman | 250 | 1.0 | 5.2 | 2.5 | 13.7 | 5.0 | 2.8 | 2.7 | 10 |
-| sim-friedman | 1000 | 1.9 | 16.0 | 4.2 | 47.8 | 79.6 | 4.8 | 5.8 | 10 |
-| sim-heavytail | 250 | 0.8 | 4.0 | 1.8 | 11.7 | 4.2 | 2.2 | 2.7 | 10 |
-| sim-heavytail | 1000 | 1.5 | 12.6 | 3.2 | 44.4 | 62.7 | 3.9 | 5.6 | 10 |
-| sim-hetero | 250 | 1.0 | 4.8 | 2.4 | 11.6 | 5.8 | 2.9 | 4.4 | 10 |
-| sim-hetero | 1000 | 2.0 | 14.8 | 4.2 | 54.2 | 101.7 | 5.2 | 9.4 | 10 |
-| sim-highdim | 250 | 0.7 | 4.2 | 1.9 | 8.0 | 3.5 | 3.9 | 5.3 | 10 |
-| sim-highdim | 1000 | 1.2 | 11.3 | 2.8 | 27.7 | 59.5 | 5.5 | 10.5 | 10 |
-| sim-linear | 250 | 0.8 | 4.0 | 1.8 | 11.9 | 4.2 | 2.1 | 3.4 | 10 |
-| sim-linear | 1000 | 1.5 | 12.5 | 3.2 | 42.2 | 63.4 | 3.9 | 7.6 | 10 |
-| sim-sparse | 250 | 1.1 | 5.1 | 2.5 | 13.2 | 6.1 | 3.1 | 4.3 | 10 |
-| sim-sparse | 1000 | 2.0 | 15.8 | 4.3 | 47.3 | 98.9 | 5.7 | 9.3 | 10 |
-| sim-step | 250 | 0.8 | 4.0 | 1.9 | 9.6 | 4.7 | 2.5 | 4.3 | 10 |
-| sim-step | 1000 | 1.6 | 12.3 | 3.4 | 40.6 | 77.7 | 4.6 | 9.5 | 10 |
+| sim-correlated | 250 | 0.6 | 3.3 | 1.6 | 7.8 | 3.5 | 2.1 | 4.4 | 10 |
+| sim-correlated | 1000 | 1.2 | 10.6 | 2.5 | 35.9 | 61.1 | 3.6 | 9.6 | 10 |
+| sim-friedman | 250 | 0.8 | 3.9 | 2.0 | 9.7 | 4.8 | 2.5 | 3.3 | 10 |
+| sim-friedman | 1000 | 1.6 | 12.3 | 3.4 | 53.6 | 78.6 | 4.6 | 7.3 | 10 |
+| sim-heavytail | 250 | 0.8 | 4.0 | 1.8 | 11.8 | 4.2 | 2.2 | 2.7 | 10 |
+| sim-heavytail | 1000 | 1.5 | 12.5 | 3.3 | 45.7 | 62.8 | 3.9 | 5.7 | 10 |
+| sim-hetero | 250 | 0.8 | 3.9 | 1.8 | 12.0 | 4.0 | 2.2 | 3.3 | 10 |
+| sim-hetero | 1000 | 1.5 | 12.0 | 3.1 | 44.0 | 60.7 | 3.8 | 7.4 | 10 |
+| sim-highdim | 250 | 1.2 | 6.7 | 3.5 | 16.3 | 5.7 | 5.7 | 3.7 | 10 |
+| sim-highdim | 1000 | 2.2 | 19.0 | 5.3 | 53.1 | 87.7 | 8.2 | 7.5 | 10 |
+| sim-linear | 250 | 1.0 | 4.8 | 2.5 | 12.0 | 5.8 | 2.9 | 3.2 | 10 |
+| sim-linear | 1000 | 2.0 | 14.8 | 4.2 | 57.2 | 102.5 | 5.2 | 7.3 | 10 |
+| sim-sparse | 250 | 0.8 | 4.0 | 1.8 | 11.8 | 4.1 | 2.2 | 3.3 | 10 |
+| sim-sparse | 1000 | 1.5 | 12.6 | 3.2 | 44.6 | 62.7 | 3.9 | 7.2 | 10 |
+| sim-step | 250 | 0.8 | 3.9 | 1.9 | 9.7 | 4.7 | 2.5 | 4.8 | 10 |
+| sim-step | 1000 | 1.6 | 12.3 | 3.4 | 47.0 | 77.1 | 4.6 | 10.4 | 10 |
 
 ### Simulations (classification): peak memory per fit (MB)
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 36 | 63 | 70 | 67 | 265 | 74 | 55 | 10 |
-| sim-correlated | 1000 | 45 | 70 | 100 | 74 | 306 | 83 | 62 | 10 |
-| sim-friedman | 250 | 38 | 63 | 71 | 67 | 268 | 74 | 53 | 10 |
-| sim-friedman | 1000 | 46 | 70 | 101 | 72 | 309 | 84 | 63 | 10 |
-| sim-heavytail | 250 | 38 | 63 | 71 | 67 | 268 | 74 | 57 | 10 |
-| sim-heavytail | 1000 | 48 | 70 | 101 | 73 | 309 | 83 | 70 | 10 |
-| sim-hetero | 250 | 39 | 63 | 71 | 67 | 269 | 74 | 65 | 10 |
-| sim-hetero | 1000 | 46 | 71 | 101 | 73 | 309 | 83 | 62 | 10 |
-| sim-highdim | 250 | 45 | 90 | 81 | 73 | 274 | 101 | 73 | 10 |
-| sim-highdim | 1000 | 63 | 90 | 102 | 78 | 307 | 100 | 98 | 10 |
-| sim-linear | 250 | 37 | 63 | 71 | 67 | 269 | 74 | 55 | 10 |
-| sim-linear | 1000 | 40 | 70 | 101 | 74 | 310 | 83 | 71 | 10 |
-| sim-sparse | 250 | 38 | 63 | 71 | 67 | 268 | 74 | 65 | 10 |
-| sim-sparse | 1000 | 44 | 70 | 101 | 73 | 309 | 83 | 61 | 10 |
-| sim-step | 250 | 38 | 63 | 71 | 67 | 269 | 74 | 71 | 10 |
-| sim-step | 1000 | 40 | 70 | 100 | 74 | 309 | 83 | 65 | 10 |
+| sim-correlated | 250 | 40 | 63 | 70 | 67 | 265 | 74 | 58 | 10 |
+| sim-correlated | 1000 | 45 | 70 | 100 | 74 | 306 | 83 | 63 | 10 |
+| sim-friedman | 250 | 37 | 63 | 71 | 67 | 268 | 74 | 65 | 10 |
+| sim-friedman | 1000 | 40 | 70 | 101 | 72 | 309 | 84 | 73 | 10 |
+| sim-heavytail | 250 | 39 | 63 | 71 | 67 | 268 | 74 | 64 | 10 |
+| sim-heavytail | 1000 | 41 | 70 | 101 | 73 | 309 | 83 | 65 | 10 |
+| sim-hetero | 250 | 40 | 63 | 71 | 67 | 269 | 74 | 57 | 10 |
+| sim-hetero | 1000 | 42 | 71 | 101 | 73 | 309 | 83 | 64 | 10 |
+| sim-highdim | 250 | 49 | 90 | 81 | 73 | 274 | 101 | 72 | 10 |
+| sim-highdim | 1000 | 60 | 90 | 102 | 78 | 307 | 100 | 102 | 10 |
+| sim-linear | 250 | 43 | 63 | 71 | 67 | 270 | 74 | 61 | 10 |
+| sim-linear | 1000 | 40 | 70 | 101 | 74 | 310 | 83 | 68 | 10 |
+| sim-sparse | 250 | 44 | 63 | 71 | 67 | 268 | 74 | 56 | 10 |
+| sim-sparse | 1000 | 44 | 70 | 101 | 73 | 309 | 83 | 60 | 10 |
+| sim-step | 250 | 38 | 63 | 71 | 67 | 269 | 74 | 62 | 10 |
+| sim-step | 1000 | 45 | 70 | 101 | 74 | 309 | 83 | 59 | 10 |
 
 ### Simulations (classification): of which R's heap (MB)
 
@@ -1229,22 +1123,22 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 791.850 | 64.907 | 579.374 | 32.177 | 45.301 | 139.845 | 10 |
-| sim-correlated | 1000 | 319.834 | 10.405 | 178.274 | 3.846 | 5.964 | 38.558 | 10 |
-| sim-friedman | 250 | 752.706 | 68.134 | 655.287 | 32.157 | 40.743 | 160.952 | 10 |
-| sim-friedman | 1000 | 290.999 | 9.525 | 169.545 | 4.051 | 5.898 | 43.769 | 10 |
-| sim-heavytail | 250 | 1019.410 | 86.273 | 902.462 | 37.586 | 57.891 | 208.078 | 10 |
-| sim-heavytail | 1000 | 336.901 | 11.709 | 226.723 | 4.296 | 6.900 | 47.674 | 10 |
-| sim-hetero | 250 | 803.481 | 70.242 | 646.363 | 37.134 | 40.305 | 163.317 | 10 |
-| sim-hetero | 1000 | 269.974 | 10.367 | 176.725 | 3.728 | 4.288 | 40.306 | 10 |
-| sim-highdim | 250 | 581.774 | 31.554 | 569.862 | 37.304 | 25.220 | 51.010 | 10 |
-| sim-highdim | 1000 | 119.850 | 3.234 | 106.324 | 3.368 | 1.327 | 8.066 | 10 |
-| sim-linear | 250 | 830.743 | 82.776 | 841.537 | 35.407 | 49.224 | 191.325 | 10 |
-| sim-linear | 1000 | 389.189 | 12.435 | 233.858 | 4.600 | 8.619 | 56.504 | 10 |
-| sim-sparse | 250 | 380.007 | 65.582 | 619.513 | 32.527 | 21.678 | 132.785 | 10 |
-| sim-sparse | 1000 | 271.017 | 9.299 | 156.178 | 4.182 | 3.517 | 35.258 | 10 |
-| sim-step | 250 | 1128.440 | 91.546 | 811.696 | 46.415 | 50.922 | 189.509 | 10 |
-| sim-step | 1000 | 364.328 | 13.151 | 228.808 | 5.191 | 6.790 | 53.402 | 10 |
+| sim-correlated | 250 | 1272.732 | 96.195 | 925.237 | 50.867 | 76.711 | 204.287 | 10 |
+| sim-correlated | 1000 | 552.897 | 15.309 | 302.176 | 6.166 | 9.644 | 60.807 | 10 |
+| sim-friedman | 250 | 926.954 | 89.708 | 826.673 | 45.738 | 43.138 | 175.969 | 10 |
+| sim-friedman | 1000 | 352.294 | 12.398 | 203.268 | 3.681 | 5.954 | 45.832 | 10 |
+| sim-heavytail | 250 | 1005.235 | 86.574 | 909.158 | 37.241 | 57.943 | 207.801 | 10 |
+| sim-heavytail | 1000 | 330.874 | 11.734 | 223.535 | 4.151 | 6.875 | 47.234 | 10 |
+| sim-hetero | 250 | 1063.485 | 87.407 | 905.759 | 35.630 | 58.590 | 212.056 | 10 |
+| sim-hetero | 1000 | 355.217 | 12.806 | 238.424 | 4.586 | 7.254 | 54.669 | 10 |
+| sim-highdim | 250 | 319.845 | 19.591 | 317.409 | 18.248 | 15.728 | 34.514 | 10 |
+| sim-highdim | 1000 | 64.425 | 1.929 | 58.107 | 1.751 | 0.902 | 5.379 | 10 |
+| sim-linear | 250 | 623.091 | 68.421 | 617.828 | 35.227 | 35.301 | 142.786 | 10 |
+| sim-linear | 1000 | 291.599 | 10.536 | 176.130 | 3.430 | 5.262 | 41.866 | 10 |
+| sim-sparse | 250 | 507.251 | 82.837 | 866.705 | 36.299 | 32.172 | 186.565 | 10 |
+| sim-sparse | 1000 | 352.448 | 11.670 | 213.357 | 4.454 | 5.593 | 51.530 | 10 |
+| sim-step | 250 | 1134.994 | 91.766 | 815.800 | 45.865 | 50.873 | 190.548 | 10 |
+| sim-step | 1000 | 362.063 | 13.170 | 228.663 | 4.507 | 6.847 | 53.592 | 10 |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -1252,43 +1146,43 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 242.979 | 64.917 | 161.247 | 32.180 | 45.302 | 139.858 | 10 |
-| sim-correlated | 1000 | 90.372 | 10.406 | 48.537 | 3.846 | 1.564 | 38.563 | 10 |
-| sim-friedman | 250 | 239.854 | 68.137 | 177.437 | 32.158 | 40.744 | 160.969 | 10 |
-| sim-friedman | 1000 | 83.750 | 9.525 | 45.285 | 4.051 | 1.535 | 43.766 | 10 |
-| sim-heavytail | 250 | 323.384 | 86.282 | 247.335 | 37.589 | 57.898 | 208.088 | 10 |
-| sim-heavytail | 1000 | 96.402 | 11.710 | 60.927 | 4.297 | 1.799 | 47.680 | 10 |
-| sim-hetero | 250 | 250.224 | 70.247 | 179.362 | 37.140 | 40.308 | 163.329 | 10 |
-| sim-hetero | 1000 | 76.862 | 10.368 | 48.168 | 3.728 | 1.128 | 40.310 | 10 |
-| sim-highdim | 250 | 177.212 | 31.555 | 157.654 | 37.308 | 25.228 | 51.019 | 10 |
-| sim-highdim | 1000 | 33.590 | 3.234 | 29.040 | 3.368 | 0.346 | 8.067 | 10 |
-| sim-linear | 250 | 266.620 | 82.785 | 230.036 | 35.408 | 49.225 | 191.328 | 10 |
-| sim-linear | 1000 | 112.502 | 12.436 | 62.664 | 4.601 | 2.245 | 56.511 | 10 |
-| sim-sparse | 250 | 117.665 | 65.594 | 172.826 | 32.533 | 21.681 | 132.800 | 10 |
-| sim-sparse | 1000 | 76.743 | 9.300 | 42.287 | 4.182 | 0.923 | 35.264 | 10 |
-| sim-step | 250 | 346.281 | 91.551 | 225.517 | 46.420 | 50.924 | 189.531 | 10 |
-| sim-step | 1000 | 102.260 | 13.152 | 62.169 | 5.192 | 1.780 | 53.408 | 10 |
+| sim-correlated | 250 | 402.920 | 96.198 | 254.481 | 50.873 | 76.723 | 204.309 | 10 |
+| sim-correlated | 1000 | 156.843 | 15.311 | 81.775 | 6.167 | 2.515 | 60.812 | 10 |
+| sim-friedman | 250 | 287.199 | 89.717 | 226.967 | 45.741 | 43.141 | 175.986 | 10 |
+| sim-friedman | 1000 | 99.886 | 12.399 | 55.338 | 3.681 | 1.558 | 45.839 | 10 |
+| sim-heavytail | 250 | 321.979 | 86.581 | 246.135 | 37.245 | 57.949 | 207.836 | 10 |
+| sim-heavytail | 1000 | 95.952 | 11.735 | 59.846 | 4.152 | 1.794 | 47.241 | 10 |
+| sim-hetero | 250 | 338.487 | 87.413 | 246.311 | 35.633 | 58.595 | 212.079 | 10 |
+| sim-hetero | 1000 | 102.641 | 12.807 | 64.221 | 4.586 | 1.893 | 54.671 | 10 |
+| sim-highdim | 250 | 100.866 | 19.592 | 86.228 | 18.249 | 15.731 | 34.516 | 10 |
+| sim-highdim | 1000 | 18.451 | 1.929 | 15.647 | 1.751 | 0.235 | 5.380 | 10 |
+| sim-linear | 250 | 196.616 | 68.434 | 170.331 | 35.231 | 35.303 | 142.800 | 10 |
+| sim-linear | 1000 | 86.638 | 10.537 | 47.857 | 3.430 | 1.387 | 41.870 | 10 |
+| sim-sparse | 250 | 160.775 | 82.843 | 236.973 | 36.302 | 32.176 | 186.573 | 10 |
+| sim-sparse | 1000 | 102.168 | 11.671 | 57.066 | 4.454 | 1.458 | 51.538 | 10 |
+| sim-step | 250 | 347.159 | 91.781 | 226.624 | 45.868 | 50.878 | 190.548 | 10 |
+| sim-step | 1000 | 101.450 | 13.172 | 61.763 | 4.507 | 1.794 | 53.594 | 10 |
 
 ### Simulations (classification-imbalanced): Brier score
 
-| component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | ranger | reps |
-|---|---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 0.0565 | 0.0560 | 0.0562 | 0.0562 | 0.0565 | 0.0565 | 0.0565 | 0.0601 | 10 |
-| sim-correlated | 1000 | 0.0575 | 0.0574 | 0.0575 | 0.0575 | 0.0578 | 0.0577 | 0.0575 | 0.0593 | 10 |
-| sim-friedman | 250 | 0.0594 | 0.0595 | 0.0595 | 0.0595 | 0.0602 | 0.0600 | 0.0594 | 0.0629 | 10 |
-| sim-friedman | 1000 | 0.0510 | 0.0507 | 0.0508 | 0.0508 | 0.0509 | 0.0512 | 0.0510 | 0.0540 | 10 |
-| sim-heavytail | 250 | 0.0571 | 0.0571 | 0.0572 | 0.0571 | 0.0580 | 0.0581 | 0.0571 | 0.0612 | 10 |
-| sim-heavytail | 1000 | 0.0564 | 0.0565 | 0.0566 | 0.0563 | 0.0567 | 0.0572 | 0.0564 | 0.0594 | 10 |
-| sim-hetero | 250 | 0.0598 | 0.0596 | 0.0598 | 0.0599 | 0.0610 | 0.0612 | 0.0598 | 0.0645 | 10 |
-| sim-hetero | 1000 | 0.0566 | 0.0568 | 0.0568 | 0.0568 | 0.0569 | 0.0574 | 0.0566 | 0.0596 | 10 |
-| sim-highdim | 250 | 0.0601 | 0.0605 | 0.0607 | 0.0607 | 0.0609 | 0.0608 | 0.0601 | 0.0630 | 10 |
-| sim-highdim | 1000 | 0.0659 | 0.0675 | 0.0673 | 0.0672 | 0.0687 | 0.0684 | 0.0659 | 0.0728 | 10 |
-| sim-linear | 250 | 0.0553 | 0.0558 | 0.0559 | 0.0559 | 0.0569 | 0.0577 | 0.0553 | 0.0592 | 10 |
-| sim-linear | 1000 | 0.0549 | 0.0547 | 0.0548 | 0.0547 | 0.0547 | 0.0547 | 0.0549 | 0.0571 | 10 |
-| sim-sparse | 250 | 0.0601 | 0.0620 | 0.0616 | 0.0616 | 0.0638 | 0.0636 | 0.0601 | 0.0651 | 10 |
-| sim-sparse | 1000 | 0.0493 | 0.0495 | 0.0494 | 0.0494 | 0.0496 | 0.0496 | 0.0493 | 0.0514 | 10 |
-| sim-step | 250 | 0.0576 | 0.0574 | 0.0577 | 0.0577 | 0.0578 | 0.0577 | 0.0576 | 0.0608 | 10 |
-| sim-step | 1000 | 0.0611 | 0.0612 | 0.0614 | 0.0614 | 0.0617 | 0.0618 | 0.0611 | 0.0621 | 10 |
+| component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
+|---|---|---|---|---|---|---|---|---|---|
+| sim-correlated | 250 | 0.0565 | 0.0560 | 0.0562 | 0.0562 | 0.0565 | 0.0565 | 0.0565 | 10 |
+| sim-correlated | 1000 | 0.0575 | 0.0574 | 0.0575 | 0.0575 | 0.0578 | 0.0577 | 0.0575 | 10 |
+| sim-friedman | 250 | 0.0594 | 0.0595 | 0.0595 | 0.0595 | 0.0602 | 0.0600 | 0.0594 | 10 |
+| sim-friedman | 1000 | 0.0510 | 0.0507 | 0.0508 | 0.0508 | 0.0509 | 0.0512 | 0.0510 | 10 |
+| sim-heavytail | 250 | 0.0571 | 0.0571 | 0.0572 | 0.0571 | 0.0580 | 0.0581 | 0.0571 | 10 |
+| sim-heavytail | 1000 | 0.0564 | 0.0565 | 0.0566 | 0.0563 | 0.0567 | 0.0572 | 0.0564 | 10 |
+| sim-hetero | 250 | 0.0598 | 0.0596 | 0.0598 | 0.0599 | 0.0610 | 0.0612 | 0.0598 | 10 |
+| sim-hetero | 1000 | 0.0566 | 0.0568 | 0.0568 | 0.0568 | 0.0569 | 0.0574 | 0.0566 | 10 |
+| sim-highdim | 250 | 0.0601 | 0.0605 | 0.0607 | 0.0607 | 0.0609 | 0.0608 | 0.0601 | 10 |
+| sim-highdim | 1000 | 0.0659 | 0.0675 | 0.0673 | 0.0672 | 0.0687 | 0.0684 | 0.0659 | 10 |
+| sim-linear | 250 | 0.0553 | 0.0558 | 0.0559 | 0.0559 | 0.0569 | 0.0577 | 0.0553 | 10 |
+| sim-linear | 1000 | 0.0549 | 0.0547 | 0.0548 | 0.0547 | 0.0547 | 0.0547 | 0.0549 | 10 |
+| sim-sparse | 250 | 0.0601 | 0.0620 | 0.0616 | 0.0616 | 0.0638 | 0.0636 | 0.0601 | 10 |
+| sim-sparse | 1000 | 0.0493 | 0.0495 | 0.0494 | 0.0494 | 0.0496 | 0.0496 | 0.0493 | 10 |
+| sim-step | 250 | 0.0576 | 0.0574 | 0.0577 | 0.0577 | 0.0578 | 0.0577 | 0.0576 | 10 |
+| sim-step | 1000 | 0.0611 | 0.0612 | 0.0614 | 0.0614 | 0.0617 | 0.0618 | 0.0611 | 10 |
 
 ### Simulations (classification-imbalanced): 95% credible-interval coverage of P(y = 1 | x)
 
@@ -1336,22 +1230,22 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 0.3 | 4.9 | 0.7 | 12.4 | 6.0 | 3.0 | 1.0 | 10 |
-| sim-correlated | 1000 | 0.6 | 15.5 | 1.2 | 57.3 | 26.1 | 5.6 | 2.2 | 10 |
-| sim-friedman | 250 | 0.3 | 5.2 | 0.7 | 13.7 | 5.1 | 2.8 | 0.7 | 10 |
-| sim-friedman | 1000 | 0.5 | 16.0 | 1.1 | 47.9 | 20.8 | 4.8 | 1.5 | 10 |
-| sim-heavytail | 250 | 0.2 | 4.0 | 0.5 | 11.7 | 4.1 | 2.2 | 0.7 | 10 |
-| sim-heavytail | 1000 | 0.4 | 12.5 | 0.9 | 44.3 | 16.4 | 3.9 | 1.5 | 10 |
-| sim-hetero | 250 | 0.3 | 4.8 | 0.7 | 11.6 | 5.8 | 2.9 | 1.2 | 10 |
-| sim-hetero | 1000 | 0.5 | 14.8 | 1.1 | 53.6 | 26.7 | 5.2 | 2.5 | 10 |
-| sim-highdim | 250 | 0.2 | 4.2 | 0.5 | 8.0 | 3.6 | 3.9 | 1.5 | 10 |
-| sim-highdim | 1000 | 0.3 | 11.4 | 0.8 | 27.9 | 15.6 | 5.4 | 2.9 | 10 |
-| sim-linear | 250 | 0.2 | 4.0 | 0.5 | 11.9 | 4.2 | 2.1 | 0.9 | 10 |
-| sim-linear | 1000 | 0.4 | 12.5 | 0.9 | 42.3 | 16.5 | 3.8 | 2.0 | 10 |
-| sim-sparse | 250 | 0.3 | 5.1 | 0.7 | 13.1 | 6.1 | 3.1 | 1.2 | 10 |
-| sim-sparse | 1000 | 0.6 | 15.7 | 1.2 | 47.4 | 26.1 | 5.7 | 2.6 | 10 |
-| sim-step | 250 | 0.3 | 3.9 | 0.5 | 9.5 | 4.7 | 2.5 | 1.2 | 10 |
-| sim-step | 1000 | 0.4 | 12.3 | 0.9 | 40.7 | 20.4 | 4.6 | 2.6 | 10 |
+| sim-correlated | 250 | 0.2 | 3.3 | 0.4 | 7.6 | 3.5 | 2.0 | 1.3 | 10 |
+| sim-correlated | 1000 | 0.3 | 10.5 | 0.7 | 39.0 | 16.0 | 3.6 | 2.5 | 10 |
+| sim-friedman | 250 | 0.2 | 3.9 | 0.5 | 9.8 | 4.8 | 2.5 | 0.9 | 10 |
+| sim-friedman | 1000 | 0.4 | 12.3 | 0.9 | 53.2 | 20.4 | 4.6 | 1.9 | 10 |
+| sim-heavytail | 250 | 0.2 | 4.0 | 0.5 | 11.8 | 4.1 | 2.2 | 0.7 | 10 |
+| sim-heavytail | 1000 | 0.4 | 12.5 | 0.9 | 45.3 | 16.5 | 3.9 | 1.5 | 10 |
+| sim-hetero | 250 | 0.2 | 3.8 | 0.5 | 12.0 | 4.0 | 2.2 | 0.9 | 10 |
+| sim-hetero | 1000 | 0.4 | 11.9 | 0.8 | 43.3 | 15.8 | 3.8 | 2.0 | 10 |
+| sim-highdim | 250 | 0.4 | 6.7 | 1.0 | 16.4 | 5.7 | 5.7 | 1.0 | 10 |
+| sim-highdim | 1000 | 0.6 | 19.1 | 1.4 | 53.7 | 23.0 | 8.2 | 2.0 | 10 |
+| sim-linear | 250 | 0.3 | 4.8 | 0.7 | 11.9 | 5.8 | 2.9 | 0.9 | 10 |
+| sim-linear | 1000 | 0.6 | 14.7 | 1.1 | 54.5 | 27.2 | 5.2 | 1.9 | 10 |
+| sim-sparse | 250 | 0.2 | 4.0 | 0.5 | 11.8 | 4.1 | 2.2 | 0.9 | 10 |
+| sim-sparse | 1000 | 0.4 | 12.5 | 0.9 | 47.1 | 16.5 | 3.9 | 2.0 | 10 |
+| sim-step | 250 | 0.2 | 3.9 | 0.5 | 9.6 | 4.7 | 2.5 | 1.3 | 10 |
+| sim-step | 1000 | 0.4 | 12.3 | 0.9 | 47.9 | 20.3 | 4.6 | 2.8 | 10 |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -1359,43 +1253,43 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 1.0 | 4.9 | 2.4 | 12.4 | 6.0 | 3.0 | 3.6 | 10 |
-| sim-correlated | 1000 | 2.0 | 15.5 | 4.3 | 57.2 | 99.4 | 5.6 | 7.7 | 10 |
-| sim-friedman | 250 | 1.0 | 5.2 | 2.5 | 13.7 | 5.1 | 2.8 | 2.7 | 10 |
-| sim-friedman | 1000 | 1.9 | 16.0 | 4.1 | 47.9 | 79.8 | 4.8 | 5.4 | 10 |
-| sim-heavytail | 250 | 0.8 | 4.0 | 1.8 | 11.7 | 4.1 | 2.2 | 2.6 | 10 |
-| sim-heavytail | 1000 | 1.5 | 12.5 | 3.2 | 44.3 | 62.9 | 3.9 | 5.3 | 10 |
-| sim-hetero | 250 | 1.0 | 4.8 | 2.4 | 11.6 | 5.8 | 2.9 | 4.3 | 10 |
-| sim-hetero | 1000 | 1.9 | 14.8 | 4.1 | 53.6 | 101.9 | 5.2 | 9.0 | 10 |
-| sim-highdim | 250 | 0.7 | 4.2 | 1.9 | 8.0 | 3.6 | 3.9 | 5.2 | 10 |
-| sim-highdim | 1000 | 1.2 | 11.4 | 2.8 | 27.9 | 59.6 | 5.4 | 10.4 | 10 |
-| sim-linear | 250 | 0.8 | 4.0 | 1.8 | 11.9 | 4.2 | 2.1 | 3.4 | 10 |
-| sim-linear | 1000 | 1.5 | 12.5 | 3.2 | 42.3 | 63.5 | 3.8 | 7.3 | 10 |
-| sim-sparse | 250 | 1.0 | 5.0 | 2.5 | 13.1 | 6.1 | 3.1 | 4.3 | 10 |
-| sim-sparse | 1000 | 2.0 | 15.7 | 4.3 | 47.4 | 99.4 | 5.7 | 9.0 | 10 |
-| sim-step | 250 | 0.8 | 3.9 | 1.9 | 9.5 | 4.7 | 2.5 | 4.2 | 10 |
-| sim-step | 1000 | 1.5 | 12.3 | 3.3 | 40.7 | 77.6 | 4.6 | 9.1 | 10 |
+| sim-correlated | 250 | 0.6 | 3.3 | 1.5 | 7.6 | 3.5 | 2.0 | 4.4 | 10 |
+| sim-correlated | 1000 | 1.1 | 10.5 | 2.5 | 39.0 | 61.5 | 3.6 | 9.1 | 10 |
+| sim-friedman | 250 | 0.8 | 3.9 | 1.9 | 9.8 | 4.8 | 2.5 | 3.2 | 10 |
+| sim-friedman | 1000 | 1.6 | 12.3 | 3.4 | 53.2 | 78.1 | 4.6 | 6.9 | 10 |
+| sim-heavytail | 250 | 0.8 | 4.0 | 1.8 | 11.8 | 4.1 | 2.2 | 2.6 | 10 |
+| sim-heavytail | 1000 | 1.5 | 12.5 | 3.2 | 45.3 | 63.2 | 3.9 | 5.4 | 10 |
+| sim-hetero | 250 | 0.8 | 3.8 | 1.7 | 12.0 | 4.0 | 2.2 | 3.2 | 10 |
+| sim-hetero | 1000 | 1.5 | 11.9 | 3.0 | 43.3 | 60.6 | 3.8 | 7.1 | 10 |
+| sim-highdim | 250 | 1.2 | 6.7 | 3.5 | 16.3 | 5.7 | 5.7 | 3.6 | 10 |
+| sim-highdim | 1000 | 2.2 | 19.1 | 5.3 | 53.7 | 88.5 | 8.2 | 7.4 | 10 |
+| sim-linear | 250 | 1.0 | 4.8 | 2.4 | 11.9 | 5.8 | 2.9 | 3.2 | 10 |
+| sim-linear | 1000 | 1.9 | 14.7 | 4.2 | 54.5 | 102.9 | 5.2 | 7.0 | 10 |
+| sim-sparse | 250 | 0.8 | 4.0 | 1.8 | 11.8 | 4.1 | 2.2 | 3.2 | 10 |
+| sim-sparse | 1000 | 1.5 | 12.5 | 3.2 | 47.1 | 63.2 | 3.9 | 7.0 | 10 |
+| sim-step | 250 | 0.8 | 3.9 | 1.9 | 9.6 | 4.7 | 2.5 | 4.7 | 10 |
+| sim-step | 1000 | 1.5 | 12.3 | 3.4 | 47.9 | 77.2 | 4.6 | 10.0 | 10 |
 
 ### Simulations (classification-imbalanced): peak memory per fit (MB)
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 42 | 63 | 70 | 67 | 266 | 74 | 56 | 10 |
-| sim-correlated | 1000 | 44 | 70 | 100 | 75 | 307 | 83 | 60 | 10 |
-| sim-friedman | 250 | 37 | 63 | 71 | 67 | 268 | 74 | 54 | 10 |
-| sim-friedman | 1000 | 48 | 70 | 100 | 74 | 310 | 83 | 61 | 10 |
-| sim-heavytail | 250 | 41 | 63 | 71 | 67 | 269 | 74 | 54 | 10 |
-| sim-heavytail | 1000 | 43 | 70 | 100 | 74 | 309 | 83 | 64 | 10 |
-| sim-hetero | 250 | 39 | 63 | 71 | 67 | 269 | 74 | 62 | 10 |
-| sim-hetero | 1000 | 48 | 70 | 100 | 73 | 308 | 83 | 68 | 10 |
-| sim-highdim | 250 | 45 | 79 | 81 | 73 | 274 | 101 | 74 | 10 |
-| sim-highdim | 1000 | 52 | 90 | 103 | 77 | 308 | 100 | 105 | 10 |
-| sim-linear | 250 | 38 | 63 | 71 | 67 | 268 | 74 | 57 | 10 |
-| sim-linear | 1000 | 45 | 70 | 100 | 73 | 311 | 83 | 65 | 10 |
-| sim-sparse | 250 | 42 | 63 | 71 | 67 | 268 | 74 | 55 | 10 |
-| sim-sparse | 1000 | 45 | 70 | 100 | 74 | 309 | 83 | 64 | 10 |
-| sim-step | 250 | 42 | 63 | 71 | 67 | 267 | 74 | 58 | 10 |
-| sim-step | 1000 | 40 | 70 | 100 | 75 | 308 | 83 | 67 | 10 |
+| sim-correlated | 250 | 38 | 63 | 70 | 67 | 266 | 74 | 56 | 10 |
+| sim-correlated | 1000 | 40 | 70 | 100 | 75 | 307 | 83 | 69 | 10 |
+| sim-friedman | 250 | 39 | 63 | 71 | 67 | 268 | 74 | 67 | 10 |
+| sim-friedman | 1000 | 40 | 70 | 100 | 74 | 310 | 83 | 62 | 10 |
+| sim-heavytail | 250 | 42 | 63 | 71 | 67 | 269 | 74 | 54 | 10 |
+| sim-heavytail | 1000 | 40 | 70 | 100 | 74 | 309 | 83 | 73 | 10 |
+| sim-hetero | 250 | 43 | 63 | 71 | 67 | 269 | 74 | 56 | 10 |
+| sim-hetero | 1000 | 41 | 70 | 100 | 73 | 308 | 83 | 68 | 10 |
+| sim-highdim | 250 | 45 | 79 | 81 | 73 | 274 | 101 | 72 | 10 |
+| sim-highdim | 1000 | 58 | 90 | 103 | 77 | 307 | 100 | 90 | 10 |
+| sim-linear | 250 | 38 | 63 | 71 | 67 | 268 | 74 | 60 | 10 |
+| sim-linear | 1000 | 43 | 70 | 100 | 73 | 311 | 83 | 69 | 10 |
+| sim-sparse | 250 | 46 | 63 | 71 | 67 | 268 | 74 | 60 | 10 |
+| sim-sparse | 1000 | 40 | 70 | 100 | 74 | 309 | 83 | 68 | 10 |
+| sim-step | 250 | 41 | 63 | 71 | 67 | 267 | 74 | 56 | 10 |
+| sim-step | 1000 | 44 | 70 | 100 | 75 | 309 | 83 | 68 | 10 |
 
 ### Simulations (classification-imbalanced): of which R's heap (MB)
 
@@ -1506,22 +1400,22 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 174.422 | 33.854 | 278.480 | 16.477 | 25.711 | 72.678 | 10 |
-| sim-correlated | 1000 | 107.550 | 6.248 | 93.562 | 2.041 | 2.995 | 22.298 | 10 |
-| sim-friedman | 250 | 254.349 | 41.041 | 370.087 | 18.354 | 19.869 | 105.388 | 10 |
-| sim-friedman | 1000 | 113.697 | 7.126 | 119.148 | 2.757 | 4.992 | 32.108 | 10 |
-| sim-heavytail | 250 | 341.367 | 54.252 | 477.388 | 20.643 | 28.068 | 132.042 | 10 |
-| sim-heavytail | 1000 | 162.618 | 9.187 | 161.959 | 3.094 | 6.294 | 40.891 | 10 |
-| sim-hetero | 250 | 274.077 | 43.270 | 373.659 | 21.838 | 21.787 | 100.195 | 10 |
-| sim-hetero | 1000 | 114.791 | 7.370 | 109.934 | 2.370 | 3.439 | 30.303 | 10 |
-| sim-highdim | 250 | 504.941 | 50.322 | 599.470 | 40.282 | 84.702 | 85.217 | 10 |
-| sim-highdim | 1000 | 103.426 | 4.900 | 131.823 | 3.566 | 2.786 | 14.869 | 10 |
-| sim-linear | 250 | 334.032 | 52.327 | 487.630 | 20.407 | 32.817 | 128.571 | 10 |
-| sim-linear | 1000 | 166.024 | 8.997 | 151.308 | 3.013 | 6.372 | 41.076 | 10 |
-| sim-sparse | 250 | 259.619 | 44.667 | 380.955 | 19.972 | 25.882 | 99.074 | 10 |
-| sim-sparse | 1000 | 120.039 | 7.584 | 123.240 | 2.847 | 3.636 | 31.458 | 10 |
-| sim-step | 250 | 329.561 | 53.742 | 436.969 | 25.251 | 36.394 | 106.669 | 10 |
-| sim-step | 1000 | 122.867 | 9.496 | 143.422 | 3.240 | 4.581 | 36.750 | 10 |
+| sim-correlated | 250 | 297.859 | 50.338 | 446.224 | 26.645 | 43.651 | 107.196 | 10 |
+| sim-correlated | 1000 | 190.887 | 9.262 | 160.340 | 3.076 | 4.884 | 34.811 | 10 |
+| sim-friedman | 250 | 314.317 | 53.847 | 461.433 | 25.776 | 21.146 | 115.300 | 10 |
+| sim-friedman | 1000 | 140.749 | 9.293 | 144.781 | 2.517 | 5.062 | 33.325 | 10 |
+| sim-heavytail | 250 | 338.426 | 54.348 | 469.035 | 20.389 | 28.024 | 132.473 | 10 |
+| sim-heavytail | 1000 | 159.297 | 9.195 | 158.903 | 3.030 | 6.249 | 40.975 | 10 |
+| sim-hetero | 250 | 358.011 | 54.640 | 518.649 | 21.204 | 31.688 | 128.202 | 10 |
+| sim-hetero | 1000 | 151.017 | 9.148 | 150.414 | 2.928 | 5.806 | 41.264 | 10 |
+| sim-highdim | 250 | 282.675 | 31.325 | 330.711 | 19.688 | 53.097 | 57.576 | 10 |
+| sim-highdim | 1000 | 55.938 | 2.914 | 71.757 | 1.848 | 1.891 | 9.866 | 10 |
+| sim-linear | 250 | 252.244 | 43.323 | 346.431 | 20.512 | 23.555 | 94.260 | 10 |
+| sim-linear | 1000 | 121.818 | 7.629 | 113.338 | 2.367 | 3.891 | 30.341 | 10 |
+| sim-sparse | 250 | 348.462 | 56.575 | 523.760 | 22.161 | 38.536 | 138.024 | 10 |
+| sim-sparse | 1000 | 158.050 | 9.523 | 167.572 | 2.875 | 5.765 | 46.069 | 10 |
+| sim-step | 250 | 341.088 | 53.935 | 437.417 | 25.029 | 36.402 | 107.038 | 10 |
+| sim-step | 1000 | 123.402 | 9.501 | 145.743 | 2.805 | 4.617 | 37.030 | 10 |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -1529,22 +1423,22 @@ The other general-purpose BART implementations on CRAN, fit by `calibration/comp
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 53.102 | 33.861 | 77.540 | 16.478 | 25.715 | 72.686 | 10 |
-| sim-correlated | 1000 | 30.115 | 6.249 | 25.384 | 2.042 | 0.785 | 22.301 | 10 |
-| sim-friedman | 250 | 80.204 | 41.044 | 99.845 | 18.355 | 19.869 | 105.383 | 10 |
-| sim-friedman | 1000 | 32.763 | 7.127 | 32.145 | 2.757 | 1.298 | 32.110 | 10 |
-| sim-heavytail | 250 | 108.584 | 54.255 | 129.705 | 20.645 | 28.070 | 132.054 | 10 |
-| sim-heavytail | 1000 | 47.117 | 9.188 | 43.491 | 3.094 | 1.641 | 40.896 | 10 |
-| sim-hetero | 250 | 86.026 | 43.271 | 101.572 | 21.839 | 21.786 | 100.204 | 10 |
-| sim-hetero | 1000 | 32.939 | 7.370 | 29.982 | 2.370 | 0.902 | 30.307 | 10 |
-| sim-highdim | 250 | 156.852 | 50.330 | 165.790 | 40.283 | 84.707 | 85.226 | 10 |
-| sim-highdim | 1000 | 29.384 | 4.901 | 35.909 | 3.566 | 0.727 | 14.871 | 10 |
-| sim-linear | 250 | 106.621 | 52.332 | 133.110 | 20.408 | 32.815 | 128.594 | 10 |
-| sim-linear | 1000 | 47.652 | 8.998 | 40.327 | 3.014 | 1.660 | 41.079 | 10 |
-| sim-sparse | 250 | 79.875 | 44.676 | 104.984 | 19.975 | 25.884 | 99.089 | 10 |
-| sim-sparse | 1000 | 33.944 | 7.585 | 33.465 | 2.847 | 0.954 | 31.461 | 10 |
-| sim-step | 250 | 101.705 | 53.752 | 120.883 | 25.254 | 36.396 | 106.671 | 10 |
-| sim-step | 1000 | 34.891 | 9.496 | 39.378 | 3.240 | 1.202 | 36.752 | 10 |
+| sim-correlated | 250 | 89.532 | 50.343 | 122.826 | 26.649 | 43.655 | 107.204 | 10 |
+| sim-correlated | 1000 | 53.180 | 9.262 | 43.552 | 3.076 | 1.273 | 34.815 | 10 |
+| sim-friedman | 250 | 95.293 | 53.855 | 127.210 | 25.779 | 21.147 | 115.329 | 10 |
+| sim-friedman | 1000 | 39.342 | 9.295 | 39.228 | 2.517 | 1.325 | 33.330 | 10 |
+| sim-heavytail | 250 | 107.161 | 54.351 | 129.044 | 20.391 | 28.025 | 132.479 | 10 |
+| sim-heavytail | 1000 | 45.930 | 9.195 | 42.737 | 3.030 | 1.631 | 40.978 | 10 |
+| sim-hetero | 250 | 114.167 | 54.646 | 142.207 | 21.206 | 31.688 | 128.217 | 10 |
+| sim-hetero | 1000 | 43.123 | 9.149 | 41.017 | 2.929 | 1.516 | 41.274 | 10 |
+| sim-highdim | 250 | 89.104 | 31.326 | 90.371 | 19.690 | 53.100 | 57.579 | 10 |
+| sim-highdim | 1000 | 16.129 | 2.914 | 19.215 | 1.848 | 0.492 | 9.867 | 10 |
+| sim-linear | 250 | 79.327 | 43.331 | 99.311 | 20.513 | 23.557 | 94.275 | 10 |
+| sim-linear | 1000 | 36.677 | 7.630 | 30.814 | 2.368 | 1.026 | 30.345 | 10 |
+| sim-sparse | 250 | 110.165 | 56.582 | 144.272 | 22.163 | 38.540 | 138.030 | 10 |
+| sim-sparse | 1000 | 45.264 | 9.524 | 45.109 | 2.875 | 1.502 | 46.072 | 10 |
+| sim-step | 250 | 102.900 | 53.939 | 121.727 | 25.032 | 36.406 | 107.076 | 10 |
+| sim-step | 1000 | 34.900 | 9.502 | 39.127 | 2.805 | 1.210 | 37.036 | 10 |
 
 ### Real data: Repository datasets
 
@@ -1554,61 +1448,59 @@ Regression:
 |---|---|---|---|---|---|
 | BART | 21 | 0.974 | 18 of 21 | 0.950 | 3.3 (0.3) |
 | dbarts | 21 | 0.979 | 19 of 21 | 0.942 | 0.4 (0.3) |
-| BayesTree | 21 | 0.977 | 19 of 21 | 0.945 | 16.1 (0.3) |
-| stochtree | 21 | 0.980 | 20 of 21 | 0.945 | 5.4 (0.3) |
-| flexBART | 21 | 0.978 | 19 of 21 | 0.945 | 2.4 (0.3) |
-| bartMachineCV | 21 | 1.001 | 8 of 21 | 0.941 | 5.0 (0.3) |
-| ranger | 21 | 0.986 | 13 of 21 |  | NA (0.3) |
+| BayesTree | 21 | 0.977 | 19 of 21 | 0.945 | 10.7 (0.3) |
+| stochtree | 21 | 0.980 | 20 of 21 | 0.945 | 5.3 (0.3) |
+| flexBART | 21 | 0.978 | 19 of 21 | 0.945 | 2.6 (0.3) |
+| bartMachineCV | 21 | 1.001 | 8 of 21 | 0.941 | 4.4 (0.3) |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
-| setting | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | ranger | reps |
-|---|---|---|---|---|---|---|---|---|
-| r_airquality | 0.983 | 0.986 | 0.995 | 0.982 | 0.995 | 0.993 | 1.003 | 10 |
-| r_ankara | 0.977 | 0.989 | 0.979 | 0.980 | 0.996 | 1.005 | 0.887 | 5 |
-| r_baseballsalary | 0.988 | 0.992 | 0.990 | 0.994 | 0.992 | 0.979 | 0.893 | 5 |
-| r_boston | 1.022 | 0.978 | 0.938 | 0.956 | 0.958 | 0.971 | 0.975 | 5 |
-| r_boston_MAR | 0.921 | 0.916 | 0.924 | 0.975 | 0.936 | 1.010 | 0.992 | 10 |
-| r_boston_MCAR | 0.932 | 0.940 | 0.931 | 0.989 | 0.952 | 1.000 | 0.998 | 10 |
-| r_boston_MNAR_self | 0.971 | 0.964 | 0.964 | 0.974 | 0.955 | 0.995 | 1.001 | 10 |
-| r_boston_MNAR_y | 0.969 | 0.963 | 0.957 | 0.980 | 0.962 | 1.005 | 1.027 | 10 |
-| r_compactiv | 0.957 | 0.949 | 0.954 | 0.983 | 0.978 | 1.008 | 0.884 | 3 |
-| r_concretedata | 0.970 | 0.957 | 0.945 | 0.949 | 0.968 | 1.022 | 0.785 | 5 |
-| r_concretedata_MNAR_self | 0.974 | 0.980 | 0.977 | 0.996 | 0.977 | 0.998 | 0.929 | 10 |
-| r_cpu | 1.142 | 2.877 | 2.368 | 0.731 | 2.548 | 1.207 | 1.180 | 5 |
-| r_friedman_hd | 0.635 | 0.629 | 0.625 | 0.639 | 0.644 | 0.955 | 0.505 | 10 |
-| r_imports85 | 0.977 | 0.998 | 0.993 | 0.986 | 0.994 | 0.996 | 0.895 | 10 |
-| r_ozone | 1.003 | 1.000 | 1.000 | 1.016 | 1.002 | 1.020 | 1.002 | 5 |
-| r_ozone_MNAR_self | 0.982 | 0.988 | 0.988 | 0.988 | 0.994 | 1.003 | 1.001 | 10 |
-| r_pbc | 0.992 | 1.001 | 0.998 | 1.000 | 0.997 | 1.000 | 0.986 | 10 |
-| r_pole | 0.797 | 0.816 | 0.799 | 0.800 | 0.785 | 1.001 | 0.898 | 3 |
-| r_treemodel_high_p | 0.411 | 0.493 | 0.485 | 0.419 | 0.418 | 1.422 | 0.255 | 10 |
-| r_triazine | 0.974 | 0.979 | 0.977 | 0.975 | 0.979 | 1.001 | 1.007 | 5 |
-| r_wine_red | 0.986 | 0.981 | 0.984 | 0.979 | 0.978 | 0.991 | 1.087 | 5 |
+| setting | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
+|---|---|---|---|---|---|---|---|
+| r_airquality | 0.983 | 0.986 | 0.995 | 0.982 | 0.995 | 0.993 | 10 |
+| r_ankara | 0.977 | 0.989 | 0.979 | 0.980 | 0.996 | 1.005 | 5 |
+| r_baseballsalary | 0.988 | 0.992 | 0.990 | 0.994 | 0.992 | 0.979 | 5 |
+| r_boston | 1.022 | 0.978 | 0.938 | 0.956 | 0.958 | 0.971 | 5 |
+| r_boston_MAR | 0.921 | 0.916 | 0.924 | 0.975 | 0.936 | 1.010 | 10 |
+| r_boston_MCAR | 0.932 | 0.940 | 0.931 | 0.989 | 0.952 | 1.000 | 10 |
+| r_boston_MNAR_self | 0.971 | 0.964 | 0.964 | 0.974 | 0.955 | 0.995 | 10 |
+| r_boston_MNAR_y | 0.969 | 0.963 | 0.957 | 0.980 | 0.962 | 1.005 | 10 |
+| r_compactiv | 0.957 | 0.949 | 0.954 | 0.983 | 0.978 | 1.008 | 3 |
+| r_concretedata | 0.970 | 0.957 | 0.945 | 0.949 | 0.968 | 1.022 | 5 |
+| r_concretedata_MNAR_self | 0.974 | 0.980 | 0.977 | 0.996 | 0.977 | 0.998 | 10 |
+| r_cpu | 1.142 | 2.877 | 2.368 | 0.731 | 2.548 | 1.207 | 5 |
+| r_friedman_hd | 0.635 | 0.629 | 0.625 | 0.639 | 0.644 | 0.955 | 10 |
+| r_imports85 | 0.977 | 0.998 | 0.993 | 0.986 | 0.994 | 0.996 | 10 |
+| r_ozone | 1.003 | 1.000 | 1.000 | 1.016 | 1.002 | 1.020 | 5 |
+| r_ozone_MNAR_self | 0.982 | 0.988 | 0.988 | 0.988 | 0.994 | 1.003 | 10 |
+| r_pbc | 0.992 | 1.001 | 0.998 | 1.000 | 0.997 | 1.000 | 10 |
+| r_pole | 0.797 | 0.816 | 0.799 | 0.800 | 0.785 | 1.001 | 3 |
+| r_treemodel_high_p | 0.411 | 0.493 | 0.485 | 0.419 | 0.418 | 1.422 | 10 |
+| r_triazine | 0.974 | 0.979 | 0.977 | 0.975 | 0.979 | 1.001 | 5 |
+| r_wine_red | 0.986 | 0.981 | 0.984 | 0.979 | 0.978 | 0.991 | 5 |
 
 Classification:
 
 | package | datasets | median Brier ratio bartMachine / package | bartMachine better (ratio < 1) | median seconds per fit (bartMachine) |
 |---|---|---|---|---|
-| BART | 7 | 0.830 | 6 of 7 | 16.9 (0.7) |
-| dbarts | 7 | 0.829 | 5 of 7 | 1.2 (0.7) |
-| BayesTree | 7 | 0.825 | 5 of 7 | 72.2 (0.7) |
-| stochtree | 7 | 0.926 | 5 of 7 | 35.3 (0.7) |
-| flexBART | 7 | 0.759 | 6 of 7 | 6.7 (0.7) |
-| bartMachineCV | 7 | 1.000 | 0 of 7 | 3.3 (0.7) |
-| ranger | 7 | 1.017 | 3 of 7 | NA (0.7) |
+| BART | 7 | 0.830 | 6 of 7 | 16.0 (0.6) |
+| dbarts | 7 | 0.829 | 5 of 7 | 1.2 (0.6) |
+| BayesTree | 7 | 0.825 | 5 of 7 | 79.9 (0.6) |
+| stochtree | 7 | 0.926 | 5 of 7 | 33.0 (0.6) |
+| flexBART | 7 | 0.759 | 6 of 7 | 6.3 (0.6) |
+| bartMachineCV | 7 | 1.000 | 0 of 7 | 3.3 (0.6) |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
-| setting | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | ranger | reps |
-|---|---|---|---|---|---|---|---|---|---|
-| c_breastcancer | 0.0275 | 0.0250 | 0.0252 | 0.0251 | 0.0261 | 0.0253 | 0.0275 | 0.0294 | 5 |
-| c_ionosphere | 0.0607 | 0.0615 | 0.0601 | 0.0599 | 0.0549 | 0.0738 | 0.0607 | 0.0577 | 5 |
-| c_letter_A_vs_rest | 0.0078 | 0.0098 | 0.0100 | 0.0099 | 0.0085 | 0.0122 | 0.0078 | 0.0074 | 5 |
-| c_letter_E_vs_rest | 0.0205 | 0.0247 | 0.0247 | 0.0248 | 0.0224 | 0.0270 | 0.0205 | 0.0202 | 5 |
-| c_letter_M_vs_rest | 0.0056 | 0.0080 | 0.0077 | 0.0078 | 0.0065 | 0.0096 | 0.0056 | 0.0052 | 5 |
-| c_letter_Z_vs_rest | 0.0084 | 0.0110 | 0.0112 | 0.0108 | 0.0095 | 0.0138 | 0.0084 | 0.0089 | 5 |
-| c_pima_tr2 | 0.1644 | 0.1665 | 0.1651 | 0.1648 | 0.1652 | 0.1659 | 0.1644 | 0.1704 | 10 |
+| setting | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
+|---|---|---|---|---|---|---|---|---|
+| c_breastcancer | 0.0275 | 0.0250 | 0.0252 | 0.0251 | 0.0261 | 0.0253 | 0.0275 | 5 |
+| c_ionosphere | 0.0607 | 0.0615 | 0.0601 | 0.0599 | 0.0549 | 0.0738 | 0.0607 | 5 |
+| c_letter_A_vs_rest | 0.0078 | 0.0098 | 0.0100 | 0.0099 | 0.0085 | 0.0122 | 0.0078 | 5 |
+| c_letter_E_vs_rest | 0.0205 | 0.0247 | 0.0247 | 0.0248 | 0.0224 | 0.0270 | 0.0205 | 5 |
+| c_letter_M_vs_rest | 0.0056 | 0.0080 | 0.0077 | 0.0078 | 0.0065 | 0.0096 | 0.0056 | 5 |
+| c_letter_Z_vs_rest | 0.0084 | 0.0110 | 0.0112 | 0.0108 | 0.0095 | 0.0138 | 0.0084 | 5 |
+| c_pima_tr2 | 0.1644 | 0.1665 | 0.1651 | 0.1648 | 0.1652 | 0.1659 | 0.1644 | 10 |
 
 Saved model file (MB, each package's documented way with its default compression; stochtree's JSON file):
 
@@ -1704,7 +1596,6 @@ bartMachineCV's error divided by the other fit's on the same replicate or fold, 
 | BayesTree | 32 | 0.992 | 1.006 (sim-correlated classification-imbalanced 250) | 26 of 32 |
 | stochtree | 32 | 0.988 | 1.005 (sim-linear classification-imbalanced 1000) | 29 of 32 |
 | flexBART | 32 | 0.985 | 1.006 (sim-linear classification-imbalanced 1000) | 30 of 32 |
-| ranger | 32 | 0.944 | 0.988 (sim-step classification 250) | 32 of 32 |
 | bartMachine | 32 | 1.000 | 1.000 (sim-correlated classification 1000) | 0 of 32 |
 
 #### Real data, regression: RMSE
@@ -1727,10 +1618,9 @@ bartMachineCV's error divided by the other fit's on the same replicate or fold, 
 | BayesTree | 7 | 0.793 | 1.087 (bench-small c_breastcancer 683) | 5 of 7 |
 | stochtree | 7 | 0.928 | 1.123 (bench-small c_ionosphere 351) | 5 of 7 |
 | flexBART | 7 | 0.714 | 1.065 (bench-small c_breastcancer 683) | 6 of 7 |
-| ranger | 7 | 1.062 | 1.108 (bench-letters c_letter_A_vs_rest 2000) | 2 of 7 |
 | bartMachine | 7 | 1.000 | 1.000 (bench-letters c_letter_A_vs_rest 2000) | 0 of 7 |
 
-Competitor fits: 6332 attempted, 6332 succeeded, **0 timed out** (limit 1200 s per fit), 0 failed otherwise.
+Competitor fits: 4056 attempted, 4056 succeeded, **0 timed out** (limit 1200 s per fit), 0 failed otherwise.
 
 | package | attempted | succeeded | timed out | other failures |
 |---|---|---|---|---|
@@ -1739,757 +1629,7 @@ Competitor fits: 6332 attempted, 6332 succeeded, **0 timed out** (limit 1200 s p
 | BayesTree | 676 | 676 | 0 | 0 |
 | dbarts | 676 | 676 | 0 | 0 |
 | flexBART | 676 | 676 | 0 | 0 |
-| mbart | 64 | 64 | 0 | 0 |
-| mbart2 | 52 | 52 | 0 | 0 |
-| mnp | 450 | 450 | 0 | 0 |
-| mnpi | 570 | 570 | 0 | 0 |
-| ranger | 570 | 570 | 0 | 0 |
-| seq | 570 | 570 | 0 | 0 |
 | stochtree | 676 | 676 | 0 | 0 |
-
-## Additions to the sampler and second forests (2.3.0)
-
-Metrics carry the fit as a suffix (bartmachine: with the addition; bartmachine_plain: without; others: the R package of that name). Coverage is of 95% intervals against the simulation's truth.
-
-### sim-linear-part
-
-| setting | n | metric | mean | se | reps |
-|---|---|---|---|---|---|
-| linear-plus-nonlinear | 500 | beta_bias_bartmachine | -0.004 | 0.005 | 100 |
-| linear-plus-nonlinear | 500 | beta_coverage_bartmachine | 0.950 | 0.015 | 100 |
-| linear-plus-nonlinear | 500 | ci_coverage_bartmachine | 0.994 | 0.000 | 100 |
-| linear-plus-nonlinear | 500 | ci_coverage_bartmachine_plain | 0.993 | 0.000 | 100 |
-| linear-plus-nonlinear | 500 | ci_coverage_stan4bart | 0.971 | 0.004 | 10 |
-| linear-plus-nonlinear | 500 | ci_width_bartmachine | 1.171 | 0.007 | 100 |
-| linear-plus-nonlinear | 500 | ci_width_bartmachine_plain | 1.302 | 0.007 | 100 |
-| linear-plus-nonlinear | 500 | ci_width_stan4bart | 1.073 | 0.015 | 10 |
-| linear-plus-nonlinear | 500 | pi_coverage_bartmachine | 0.948 | 0.001 | 100 |
-| linear-plus-nonlinear | 500 | pi_coverage_bartmachine_plain | 0.947 | 0.001 | 100 |
-| linear-plus-nonlinear | 500 | pi_coverage_stan4bart | 0.948 | 0.004 | 10 |
-| linear-plus-nonlinear | 500 | pi_width_bartmachine | 2.111 | 0.007 | 100 |
-| linear-plus-nonlinear | 500 | pi_width_bartmachine_plain | 2.140 | 0.007 | 100 |
-| linear-plus-nonlinear | 500 | pi_width_stan4bart | 2.180 | 0.016 | 10 |
-| linear-plus-nonlinear | 500 | rmse_f_bartmachine | 0.204 | 0.002 | 100 |
-| linear-plus-nonlinear | 500 | rmse_f_bartmachine_plain | 0.235 | 0.002 | 100 |
-| linear-plus-nonlinear | 500 | rmse_f_stan4bart | 0.242 | 0.008 | 10 |
-| linear-plus-nonlinear | 500 | seconds_bartmachine | 0.307 | 0.002 | 100 |
-| linear-plus-nonlinear | 500 | seconds_bartmachine_plain | 0.258 | 0.001 | 100 |
-| linear-plus-nonlinear | 500 | seconds_stan4bart | 4.638 | 0.024 | 10 |
-| linear-plus-nonlinear | 2000 | beta_bias_bartmachine | -0.008 | 0.003 | 100 |
-| linear-plus-nonlinear | 2000 | beta_coverage_bartmachine | 0.930 | 0.017 | 100 |
-| linear-plus-nonlinear | 2000 | ci_coverage_bartmachine | 0.994 | 0.000 | 100 |
-| linear-plus-nonlinear | 2000 | ci_coverage_bartmachine_plain | 0.993 | 0.000 | 100 |
-| linear-plus-nonlinear | 2000 | ci_coverage_stan4bart | 0.989 | 0.001 | 10 |
-| linear-plus-nonlinear | 2000 | ci_width_bartmachine | 0.730 | 0.003 | 100 |
-| linear-plus-nonlinear | 2000 | ci_width_bartmachine_plain | 0.818 | 0.002 | 100 |
-| linear-plus-nonlinear | 2000 | ci_width_stan4bart | 0.760 | 0.004 | 10 |
-| linear-plus-nonlinear | 2000 | pi_coverage_bartmachine | 0.949 | 0.001 | 100 |
-| linear-plus-nonlinear | 2000 | pi_coverage_bartmachine_plain | 0.949 | 0.001 | 100 |
-| linear-plus-nonlinear | 2000 | pi_coverage_stan4bart | 0.946 | 0.002 | 10 |
-| linear-plus-nonlinear | 2000 | pi_width_bartmachine | 2.021 | 0.003 | 100 |
-| linear-plus-nonlinear | 2000 | pi_width_bartmachine_plain | 2.040 | 0.003 | 100 |
-| linear-plus-nonlinear | 2000 | pi_width_stan4bart | 2.029 | 0.010 | 10 |
-| linear-plus-nonlinear | 2000 | rmse_f_bartmachine | 0.127 | 0.001 | 100 |
-| linear-plus-nonlinear | 2000 | rmse_f_bartmachine_plain | 0.147 | 0.001 | 100 |
-| linear-plus-nonlinear | 2000 | rmse_f_stan4bart | 0.145 | 0.003 | 10 |
-| linear-plus-nonlinear | 2000 | seconds_bartmachine | 0.771 | 0.003 | 100 |
-| linear-plus-nonlinear | 2000 | seconds_bartmachine_plain | 0.621 | 0.003 | 100 |
-| linear-plus-nonlinear | 2000 | seconds_stan4bart | 8.067 | 0.059 | 10 |
-| sim-linear | 500 | beta_bias_bartmachine | 0.001 | 0.004 | 100 |
-| sim-linear | 500 | beta_coverage_bartmachine | 0.958 | 0.009 | 100 |
-| sim-linear | 500 | ci_coverage_bartmachine | 0.998 | 0.000 | 100 |
-| sim-linear | 500 | ci_coverage_bartmachine_plain | 0.998 | 0.000 | 100 |
-| sim-linear | 500 | ci_coverage_stan4bart | 0.996 | 0.002 | 10 |
-| sim-linear | 500 | ci_width_bartmachine | 1.098 | 0.005 | 100 |
-| sim-linear | 500 | ci_width_bartmachine_plain | 1.202 | 0.005 | 100 |
-| sim-linear | 500 | ci_width_stan4bart | 0.785 | 0.007 | 10 |
-| sim-linear | 500 | pi_coverage_bartmachine | 0.950 | 0.001 | 100 |
-| sim-linear | 500 | pi_coverage_bartmachine_plain | 0.946 | 0.001 | 100 |
-| sim-linear | 500 | pi_coverage_stan4bart | 0.946 | 0.002 | 10 |
-| sim-linear | 500 | pi_width_bartmachine | 2.078 | 0.007 | 100 |
-| sim-linear | 500 | pi_width_bartmachine_plain | 2.075 | 0.006 | 100 |
-| sim-linear | 500 | pi_width_stan4bart | 2.014 | 0.015 | 10 |
-| sim-linear | 500 | rmse_f_bartmachine | 0.172 | 0.002 | 100 |
-| sim-linear | 500 | rmse_f_bartmachine_plain | 0.193 | 0.002 | 100 |
-| sim-linear | 500 | rmse_f_stan4bart | 0.134 | 0.004 | 10 |
-| sim-linear | 500 | seconds_bartmachine | 0.312 | 0.002 | 100 |
-| sim-linear | 500 | seconds_bartmachine_plain | 0.262 | 0.002 | 100 |
-| sim-linear | 500 | seconds_stan4bart | 4.553 | 0.014 | 10 |
-| sim-linear | 2000 | beta_bias_bartmachine | -0.002 | 0.002 | 100 |
-| sim-linear | 2000 | beta_coverage_bartmachine | 0.968 | 0.008 | 100 |
-| sim-linear | 2000 | ci_coverage_bartmachine | 0.997 | 0.000 | 100 |
-| sim-linear | 2000 | ci_coverage_bartmachine_plain | 0.995 | 0.000 | 100 |
-| sim-linear | 2000 | ci_coverage_stan4bart | 0.998 | 0.000 | 10 |
-| sim-linear | 2000 | ci_width_bartmachine | 0.714 | 0.003 | 100 |
-| sim-linear | 2000 | ci_width_bartmachine_plain | 0.761 | 0.003 | 100 |
-| sim-linear | 2000 | ci_width_stan4bart | 0.574 | 0.004 | 10 |
-| sim-linear | 2000 | pi_coverage_bartmachine | 0.949 | 0.001 | 100 |
-| sim-linear | 2000 | pi_coverage_bartmachine_plain | 0.947 | 0.001 | 100 |
-| sim-linear | 2000 | pi_coverage_stan4bart | 0.944 | 0.002 | 10 |
-| sim-linear | 2000 | pi_width_bartmachine | 2.015 | 0.003 | 100 |
-| sim-linear | 2000 | pi_width_bartmachine_plain | 2.018 | 0.003 | 100 |
-| sim-linear | 2000 | pi_width_stan4bart | 1.996 | 0.006 | 10 |
-| sim-linear | 2000 | rmse_f_bartmachine | 0.113 | 0.001 | 100 |
-| sim-linear | 2000 | rmse_f_bartmachine_plain | 0.127 | 0.001 | 100 |
-| sim-linear | 2000 | rmse_f_stan4bart | 0.093 | 0.002 | 10 |
-| sim-linear | 2000 | seconds_bartmachine | 0.792 | 0.004 | 100 |
-| sim-linear | 2000 | seconds_bartmachine_plain | 0.631 | 0.003 | 100 |
-| sim-linear | 2000 | seconds_stan4bart | 8.249 | 0.028 | 10 |
-
-### sim-grouped
-
-| setting | n | metric | mean | se | reps |
-|---|---|---|---|---|---|
-| random-intercepts-20-groups | 500 | b_cor_bartmachine | 0.973 | 0.001 | 100 |
-| random-intercepts-20-groups | 500 | ci_coverage_bartmachine | 0.983 | 0.001 | 100 |
-| random-intercepts-20-groups | 500 | ci_coverage_bartmachine_plain | 0.980 | 0.001 | 100 |
-| random-intercepts-20-groups | 500 | ci_coverage_rbart_vi | 0.813 | 0.012 | 10 |
-| random-intercepts-20-groups | 500 | ci_coverage_stan4bart | 0.978 | 0.004 | 10 |
-| random-intercepts-20-groups | 500 | ci_width_bartmachine | 2.763 | 0.011 | 100 |
-| random-intercepts-20-groups | 500 | ci_width_bartmachine_plain | 2.828 | 0.010 | 100 |
-| random-intercepts-20-groups | 500 | ci_width_rbart_vi | 3.018 | 0.040 | 10 |
-| random-intercepts-20-groups | 500 | ci_width_stan4bart | 3.064 | 0.036 | 10 |
-| random-intercepts-20-groups | 500 | pi_coverage_bartmachine | 0.944 | 0.001 | 100 |
-| random-intercepts-20-groups | 500 | pi_coverage_bartmachine_plain | 0.945 | 0.001 | 100 |
-| random-intercepts-20-groups | 500 | pi_coverage_rbart_vi | 0.857 | 0.007 | 10 |
-| random-intercepts-20-groups | 500 | pi_coverage_stan4bart | 0.940 | 0.005 | 10 |
-| random-intercepts-20-groups | 500 | pi_width_bartmachine | 4.398 | 0.015 | 100 |
-| random-intercepts-20-groups | 500 | pi_width_bartmachine_plain | 4.477 | 0.016 | 100 |
-| random-intercepts-20-groups | 500 | pi_width_rbart_vi | 4.526 | 0.076 | 10 |
-| random-intercepts-20-groups | 500 | pi_width_stan4bart | 4.610 | 0.076 | 10 |
-| random-intercepts-20-groups | 500 | rmse_f_bartmachine | 0.565 | 0.004 | 100 |
-| random-intercepts-20-groups | 500 | rmse_f_bartmachine_plain | 0.598 | 0.004 | 100 |
-| random-intercepts-20-groups | 500 | rmse_f_rbart_vi | 1.137 | 0.037 | 10 |
-| random-intercepts-20-groups | 500 | rmse_f_stan4bart | 0.649 | 0.020 | 10 |
-| random-intercepts-20-groups | 500 | seconds_bartmachine | 0.240 | 0.002 | 100 |
-| random-intercepts-20-groups | 500 | seconds_bartmachine_plain | 0.205 | 0.002 | 100 |
-| random-intercepts-20-groups | 500 | seconds_rbart_vi | 1.959 | 0.020 | 10 |
-| random-intercepts-20-groups | 500 | seconds_stan4bart | 5.956 | 0.039 | 10 |
-| random-intercepts-20-groups | 500 | tau_sq_covered_bartmachine | 0.820 | 0.039 | 100 |
-| random-intercepts-20-groups | 500 | tau_sq_mean_bartmachine | 1.587 | 0.037 | 100 |
-| random-intercepts-20-groups | 2000 | b_cor_bartmachine | 0.994 | 0.000 | 100 |
-| random-intercepts-20-groups | 2000 | ci_coverage_bartmachine | 0.985 | 0.001 | 100 |
-| random-intercepts-20-groups | 2000 | ci_coverage_bartmachine_plain | 0.985 | 0.001 | 100 |
-| random-intercepts-20-groups | 2000 | ci_coverage_rbart_vi | 0.659 | 0.025 | 10 |
-| random-intercepts-20-groups | 2000 | ci_coverage_stan4bart | 0.980 | 0.002 | 10 |
-| random-intercepts-20-groups | 2000 | ci_width_bartmachine | 1.754 | 0.004 | 100 |
-| random-intercepts-20-groups | 2000 | ci_width_bartmachine_plain | 1.784 | 0.004 | 100 |
-| random-intercepts-20-groups | 2000 | ci_width_rbart_vi | 2.091 | 0.081 | 10 |
-| random-intercepts-20-groups | 2000 | ci_width_stan4bart | 1.846 | 0.009 | 10 |
-| random-intercepts-20-groups | 2000 | pi_coverage_bartmachine | 0.950 | 0.001 | 100 |
-| random-intercepts-20-groups | 2000 | pi_coverage_bartmachine_plain | 0.952 | 0.001 | 100 |
-| random-intercepts-20-groups | 2000 | pi_coverage_rbart_vi | 0.850 | 0.008 | 10 |
-| random-intercepts-20-groups | 2000 | pi_coverage_stan4bart | 0.951 | 0.002 | 10 |
-| random-intercepts-20-groups | 2000 | pi_width_bartmachine | 4.153 | 0.006 | 100 |
-| random-intercepts-20-groups | 2000 | pi_width_bartmachine_plain | 4.181 | 0.006 | 100 |
-| random-intercepts-20-groups | 2000 | pi_width_rbart_vi | 4.295 | 0.048 | 10 |
-| random-intercepts-20-groups | 2000 | pi_width_stan4bart | 4.214 | 0.018 | 10 |
-| random-intercepts-20-groups | 2000 | rmse_f_bartmachine | 0.345 | 0.002 | 100 |
-| random-intercepts-20-groups | 2000 | rmse_f_bartmachine_plain | 0.349 | 0.002 | 100 |
-| random-intercepts-20-groups | 2000 | rmse_f_rbart_vi | 1.098 | 0.043 | 10 |
-| random-intercepts-20-groups | 2000 | rmse_f_stan4bart | 0.380 | 0.005 | 10 |
-| random-intercepts-20-groups | 2000 | seconds_bartmachine | 0.603 | 0.003 | 100 |
-| random-intercepts-20-groups | 2000 | seconds_bartmachine_plain | 0.499 | 0.003 | 100 |
-| random-intercepts-20-groups | 2000 | seconds_rbart_vi | 4.032 | 0.038 | 10 |
-| random-intercepts-20-groups | 2000 | seconds_stan4bart | 17.770 | 0.277 | 10 |
-| random-intercepts-20-groups | 2000 | tau_sq_covered_bartmachine | 0.770 | 0.042 | 100 |
-| random-intercepts-20-groups | 2000 | tau_sq_mean_bartmachine | 1.598 | 0.036 | 100 |
-
-### sim-aft
-
-| setting | n | metric | mean | se | reps |
-|---|---|---|---|---|---|
-| aft-light-censoring | 500 | ci_coverage_abart | 0.996 | 0.001 | 10 |
-| aft-light-censoring | 500 | ci_coverage_bartmachine | 0.994 | 0.001 | 100 |
-| aft-light-censoring | 500 | ci_coverage_bartmachine_ignoring_censoring | 0.979 | 0.001 | 100 |
-| aft-light-censoring | 500 | ci_width_abart | 1.152 | 0.039 | 10 |
-| aft-light-censoring | 500 | ci_width_bartmachine | 1.111 | 0.013 | 100 |
-| aft-light-censoring | 500 | ci_width_bartmachine_ignoring_censoring | 1.243 | 0.020 | 100 |
-| aft-light-censoring | 500 | pi_coverage_abart | 0.994 | 0.001 | 10 |
-| aft-light-censoring | 500 | pi_coverage_bartmachine | 0.949 | 0.001 | 100 |
-| aft-light-censoring | 500 | pi_coverage_bartmachine_ignoring_censoring | 0.983 | 0.001 | 100 |
-| aft-light-censoring | 500 | pi_width_abart | 2.979 | 0.063 | 10 |
-| aft-light-censoring | 500 | pi_width_bartmachine | 2.100 | 0.007 | 100 |
-| aft-light-censoring | 500 | pi_width_bartmachine_ignoring_censoring | 2.737 | 0.024 | 100 |
-| aft-light-censoring | 500 | rmse_f_abart | 0.173 | 0.005 | 10 |
-| aft-light-censoring | 500 | rmse_f_bartmachine | 0.194 | 0.003 | 100 |
-| aft-light-censoring | 500 | rmse_f_bartmachine_ignoring_censoring | 0.267 | 0.004 | 100 |
-| aft-light-censoring | 500 | seconds_abart | 14.181 | 0.057 | 10 |
-| aft-light-censoring | 500 | seconds_bartmachine | 0.251 | 0.003 | 100 |
-| aft-light-censoring | 500 | seconds_bartmachine_ignoring_censoring | 0.215 | 0.003 | 100 |
-| aft-light-censoring | 500 | share_censored | 0.138 | 0.001 | 100 |
-| aft-light-censoring | 2000 | ci_coverage_abart | 0.998 | 0.001 | 10 |
-| aft-light-censoring | 2000 | ci_coverage_bartmachine | 0.994 | 0.000 | 100 |
-| aft-light-censoring | 2000 | ci_coverage_bartmachine_ignoring_censoring | 0.954 | 0.002 | 100 |
-| aft-light-censoring | 2000 | ci_width_abart | 0.839 | 0.011 | 10 |
-| aft-light-censoring | 2000 | ci_width_bartmachine | 0.768 | 0.004 | 100 |
-| aft-light-censoring | 2000 | ci_width_bartmachine_ignoring_censoring | 0.922 | 0.007 | 100 |
-| aft-light-censoring | 2000 | pi_coverage_abart | 0.993 | 0.001 | 10 |
-| aft-light-censoring | 2000 | pi_coverage_bartmachine | 0.950 | 0.001 | 100 |
-| aft-light-censoring | 2000 | pi_coverage_bartmachine_ignoring_censoring | 0.987 | 0.000 | 100 |
-| aft-light-censoring | 2000 | pi_width_abart | 2.872 | 0.037 | 10 |
-| aft-light-censoring | 2000 | pi_width_bartmachine | 2.025 | 0.003 | 100 |
-| aft-light-censoring | 2000 | pi_width_bartmachine_ignoring_censoring | 2.739 | 0.011 | 100 |
-| aft-light-censoring | 2000 | rmse_f_abart | 0.123 | 0.004 | 10 |
-| aft-light-censoring | 2000 | rmse_f_bartmachine | 0.136 | 0.001 | 100 |
-| aft-light-censoring | 2000 | rmse_f_bartmachine_ignoring_censoring | 0.233 | 0.002 | 100 |
-| aft-light-censoring | 2000 | seconds_abart | 34.038 | 0.249 | 10 |
-| aft-light-censoring | 2000 | seconds_bartmachine | 0.647 | 0.003 | 100 |
-| aft-light-censoring | 2000 | seconds_bartmachine_ignoring_censoring | 0.550 | 0.003 | 100 |
-| aft-light-censoring | 2000 | share_censored | 0.141 | 0.001 | 100 |
-| aft-right-censored | 500 | ci_coverage_abart | 0.544 | 0.052 | 10 |
-| aft-right-censored | 500 | ci_coverage_bartmachine | 0.993 | 0.001 | 100 |
-| aft-right-censored | 500 | ci_coverage_bartmachine_ignoring_censoring | 0.517 | 0.008 | 100 |
-| aft-right-censored | 500 | ci_width_abart | 2.845 | 0.133 | 10 |
-| aft-right-censored | 500 | ci_width_bartmachine | 1.481 | 0.014 | 100 |
-| aft-right-censored | 500 | ci_width_bartmachine_ignoring_censoring | 1.712 | 0.020 | 100 |
-| aft-right-censored | 500 | pi_coverage_abart | 1.000 | 0.000 | 10 |
-| aft-right-censored | 500 | pi_coverage_bartmachine | 0.949 | 0.001 | 100 |
-| aft-right-censored | 500 | pi_coverage_bartmachine_ignoring_censoring | 0.979 | 0.001 | 100 |
-| aft-right-censored | 500 | pi_width_abart | 10.873 | 0.483 | 10 |
-| aft-right-censored | 500 | pi_width_bartmachine | 2.230 | 0.012 | 100 |
-| aft-right-censored | 500 | pi_width_bartmachine_ignoring_censoring | 4.324 | 0.027 | 100 |
-| aft-right-censored | 500 | rmse_f_abart | 1.431 | 0.110 | 10 |
-| aft-right-censored | 500 | rmse_f_bartmachine | 0.269 | 0.004 | 100 |
-| aft-right-censored | 500 | rmse_f_bartmachine_ignoring_censoring | 0.929 | 0.006 | 100 |
-| aft-right-censored | 500 | seconds_abart | 14.393 | 0.126 | 10 |
-| aft-right-censored | 500 | seconds_bartmachine | 0.242 | 0.002 | 100 |
-| aft-right-censored | 500 | seconds_bartmachine_ignoring_censoring | 0.216 | 0.001 | 100 |
-| aft-right-censored | 500 | share_censored | 0.610 | 0.002 | 100 |
-| aft-right-censored | 2000 | ci_coverage_abart | 0.372 | 0.028 | 10 |
-| aft-right-censored | 2000 | ci_coverage_bartmachine | 0.992 | 0.000 | 100 |
-| aft-right-censored | 2000 | ci_coverage_bartmachine_ignoring_censoring | 0.285 | 0.005 | 100 |
-| aft-right-censored | 2000 | ci_width_abart | 2.083 | 0.043 | 10 |
-| aft-right-censored | 2000 | ci_width_bartmachine | 0.993 | 0.004 | 100 |
-| aft-right-censored | 2000 | ci_width_bartmachine_ignoring_censoring | 1.248 | 0.008 | 100 |
-| aft-right-censored | 2000 | pi_coverage_abart | 1.000 | 0.000 | 10 |
-| aft-right-censored | 2000 | pi_coverage_bartmachine | 0.951 | 0.001 | 100 |
-| aft-right-censored | 2000 | pi_coverage_bartmachine_ignoring_censoring | 0.982 | 0.001 | 100 |
-| aft-right-censored | 2000 | pi_width_abart | 9.606 | 0.196 | 10 |
-| aft-right-censored | 2000 | pi_width_bartmachine | 2.095 | 0.005 | 100 |
-| aft-right-censored | 2000 | pi_width_bartmachine_ignoring_censoring | 4.252 | 0.012 | 100 |
-| aft-right-censored | 2000 | rmse_f_abart | 1.223 | 0.043 | 10 |
-| aft-right-censored | 2000 | rmse_f_bartmachine | 0.179 | 0.001 | 100 |
-| aft-right-censored | 2000 | rmse_f_bartmachine_ignoring_censoring | 0.907 | 0.003 | 100 |
-| aft-right-censored | 2000 | seconds_abart | 33.501 | 0.058 | 10 |
-| aft-right-censored | 2000 | seconds_bartmachine | 0.630 | 0.003 | 100 |
-| aft-right-censored | 2000 | seconds_bartmachine_ignoring_censoring | 0.556 | 0.002 | 100 |
-| aft-right-censored | 2000 | share_censored | 0.611 | 0.001 | 100 |
-
-### sim-ordinal
-
-| setting | n | metric | mean | se | reps |
-|---|---|---|---|---|---|
-| cumulative-cloglog-4-levels | 500 | accuracy_bartmachine | 0.438 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | accuracy_bartmachine_cloglog | 0.441 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | accuracy_stochtree_cloglog | 0.413 | 0.004 | 10 |
-| cumulative-cloglog-4-levels | 500 | brier_bartmachine | 0.653 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 500 | brier_bartmachine_cloglog | 0.649 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 500 | brier_stochtree_cloglog | 0.694 | 0.002 | 10 |
-| cumulative-cloglog-4-levels | 500 | log_loss_bartmachine | 1.180 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | log_loss_bartmachine_cloglog | 1.167 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | log_loss_stochtree_cloglog | 1.267 | 0.006 | 10 |
-| cumulative-cloglog-4-levels | 500 | prob_bias_level_1_bartmachine | 0.001 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_bias_level_1_bartmachine_cloglog | -0.000 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_bias_level_2_bartmachine | -0.010 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_bias_level_2_bartmachine_cloglog | -0.006 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_bias_level_3_bartmachine | 0.005 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_bias_level_3_bartmachine_cloglog | 0.002 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_bias_level_4_bartmachine | 0.003 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_bias_level_4_bartmachine_cloglog | 0.004 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_coverage_bartmachine | 0.912 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_coverage_bartmachine_cloglog | 0.979 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_coverage_level_1_bartmachine | 0.978 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_coverage_level_1_bartmachine_cloglog | 0.981 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_coverage_level_2_bartmachine | 0.925 | 0.009 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_coverage_level_2_bartmachine_cloglog | 0.980 | 0.004 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_coverage_level_3_bartmachine | 0.950 | 0.003 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_coverage_level_3_bartmachine_cloglog | 0.975 | 0.005 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_coverage_level_4_bartmachine | 0.797 | 0.003 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_coverage_level_4_bartmachine_cloglog | 0.982 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_width_level_1_bartmachine | 0.421 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_width_level_1_bartmachine_cloglog | 0.361 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_width_level_2_bartmachine | 0.214 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_width_level_2_bartmachine_cloglog | 0.213 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_width_level_3_bartmachine | 0.236 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_width_level_3_bartmachine_cloglog | 0.238 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_width_level_4_bartmachine | 0.286 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | prob_ci_width_level_4_bartmachine_cloglog | 0.290 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 500 | rmse_prob_bartmachine | 0.075 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 500 | rmse_prob_bartmachine_cloglog | 0.067 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 500 | rmse_prob_stochtree_cloglog | 0.129 | 0.003 | 10 |
-| cumulative-cloglog-4-levels | 500 | seconds_bartmachine | 0.491 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 500 | seconds_bartmachine_cloglog | 1.685 | 0.003 | 100 |
-| cumulative-cloglog-4-levels | 500 | seconds_stochtree_cloglog | 11.127 | 0.044 | 10 |
-| cumulative-cloglog-4-levels | 2000 | accuracy_bartmachine | 0.444 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | accuracy_bartmachine_cloglog | 0.450 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | accuracy_stochtree_cloglog | 0.439 | 0.005 | 10 |
-| cumulative-cloglog-4-levels | 2000 | brier_bartmachine | 0.643 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | brier_bartmachine_cloglog | 0.638 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | brier_stochtree_cloglog | 0.658 | 0.004 | 10 |
-| cumulative-cloglog-4-levels | 2000 | log_loss_bartmachine | 1.159 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 2000 | log_loss_bartmachine_cloglog | 1.144 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 2000 | log_loss_stochtree_cloglog | 1.190 | 0.007 | 10 |
-| cumulative-cloglog-4-levels | 2000 | prob_bias_level_1_bartmachine | -0.001 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_bias_level_1_bartmachine_cloglog | -0.002 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_bias_level_2_bartmachine | -0.007 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_bias_level_2_bartmachine_cloglog | -0.002 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_bias_level_3_bartmachine | 0.007 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_bias_level_3_bartmachine_cloglog | 0.001 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_bias_level_4_bartmachine | 0.001 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_bias_level_4_bartmachine_cloglog | 0.002 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_coverage_bartmachine | 0.861 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_coverage_bartmachine_cloglog | 0.992 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_coverage_level_1_bartmachine | 0.956 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_coverage_level_1_bartmachine_cloglog | 0.991 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_coverage_level_2_bartmachine | 0.853 | 0.009 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_coverage_level_2_bartmachine_cloglog | 0.990 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_coverage_level_3_bartmachine | 0.898 | 0.004 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_coverage_level_3_bartmachine_cloglog | 0.993 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_coverage_level_4_bartmachine | 0.736 | 0.002 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_coverage_level_4_bartmachine_cloglog | 0.992 | 0.000 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_width_level_1_bartmachine | 0.300 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_width_level_1_bartmachine_cloglog | 0.255 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_width_level_2_bartmachine | 0.149 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_width_level_2_bartmachine_cloglog | 0.149 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_width_level_3_bartmachine | 0.164 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_width_level_3_bartmachine_cloglog | 0.166 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_width_level_4_bartmachine | 0.200 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | prob_ci_width_level_4_bartmachine_cloglog | 0.202 | 0.001 | 100 |
-| cumulative-cloglog-4-levels | 2000 | rmse_prob_bartmachine | 0.054 | 0.000 | 100 |
-| cumulative-cloglog-4-levels | 2000 | rmse_prob_bartmachine_cloglog | 0.041 | 0.000 | 100 |
-| cumulative-cloglog-4-levels | 2000 | rmse_prob_stochtree_cloglog | 0.083 | 0.002 | 10 |
-| cumulative-cloglog-4-levels | 2000 | seconds_bartmachine | 1.416 | 0.003 | 100 |
-| cumulative-cloglog-4-levels | 2000 | seconds_bartmachine_cloglog | 6.105 | 0.004 | 100 |
-| cumulative-cloglog-4-levels | 2000 | seconds_stochtree_cloglog | 38.893 | 0.068 | 10 |
-| cumulative-probit-4-levels | 500 | accuracy_bartmachine | 0.443 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | accuracy_bartmachine_cloglog | 0.434 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | accuracy_stochtree_cloglog | 0.398 | 0.005 | 10 |
-| cumulative-probit-4-levels | 500 | brier_bartmachine | 0.651 | 0.001 | 100 |
-| cumulative-probit-4-levels | 500 | brier_bartmachine_cloglog | 0.656 | 0.001 | 100 |
-| cumulative-probit-4-levels | 500 | brier_stochtree_cloglog | 0.699 | 0.003 | 10 |
-| cumulative-probit-4-levels | 500 | log_loss_bartmachine | 1.172 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | log_loss_bartmachine_cloglog | 1.184 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | log_loss_stochtree_cloglog | 1.269 | 0.005 | 10 |
-| cumulative-probit-4-levels | 500 | prob_bias_level_1_bartmachine | -0.004 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | prob_bias_level_1_bartmachine_cloglog | -0.001 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | prob_bias_level_2_bartmachine | -0.002 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | prob_bias_level_2_bartmachine_cloglog | 0.002 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | prob_bias_level_3_bartmachine | 0.003 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | prob_bias_level_3_bartmachine_cloglog | -0.004 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | prob_bias_level_4_bartmachine | 0.003 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | prob_bias_level_4_bartmachine_cloglog | 0.003 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_coverage_bartmachine | 0.984 | 0.001 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_coverage_bartmachine_cloglog | 0.900 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_coverage_level_1_bartmachine | 0.983 | 0.001 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_coverage_level_1_bartmachine_cloglog | 0.750 | 0.003 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_coverage_level_2_bartmachine | 0.988 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_coverage_level_2_bartmachine_cloglog | 0.947 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_coverage_level_3_bartmachine | 0.984 | 0.003 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_coverage_level_3_bartmachine_cloglog | 0.951 | 0.007 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_coverage_level_4_bartmachine | 0.983 | 0.001 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_coverage_level_4_bartmachine_cloglog | 0.953 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_width_level_1_bartmachine | 0.322 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_width_level_1_bartmachine_cloglog | 0.274 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_width_level_2_bartmachine | 0.246 | 0.001 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_width_level_2_bartmachine_cloglog | 0.237 | 0.001 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_width_level_3_bartmachine | 0.241 | 0.001 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_width_level_3_bartmachine_cloglog | 0.243 | 0.001 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_width_level_4_bartmachine | 0.350 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | prob_ci_width_level_4_bartmachine_cloglog | 0.356 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | rmse_prob_bartmachine | 0.068 | 0.001 | 100 |
-| cumulative-probit-4-levels | 500 | rmse_prob_bartmachine_cloglog | 0.077 | 0.001 | 100 |
-| cumulative-probit-4-levels | 500 | rmse_prob_stochtree_cloglog | 0.127 | 0.002 | 10 |
-| cumulative-probit-4-levels | 500 | seconds_bartmachine | 0.492 | 0.001 | 100 |
-| cumulative-probit-4-levels | 500 | seconds_bartmachine_cloglog | 1.674 | 0.002 | 100 |
-| cumulative-probit-4-levels | 500 | seconds_stochtree_cloglog | 10.858 | 0.030 | 10 |
-| cumulative-probit-4-levels | 2000 | accuracy_bartmachine | 0.456 | 0.002 | 100 |
-| cumulative-probit-4-levels | 2000 | accuracy_bartmachine_cloglog | 0.448 | 0.002 | 100 |
-| cumulative-probit-4-levels | 2000 | accuracy_stochtree_cloglog | 0.426 | 0.004 | 10 |
-| cumulative-probit-4-levels | 2000 | brier_bartmachine | 0.639 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | brier_bartmachine_cloglog | 0.644 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | brier_stochtree_cloglog | 0.664 | 0.002 | 10 |
-| cumulative-probit-4-levels | 2000 | log_loss_bartmachine | 1.147 | 0.002 | 100 |
-| cumulative-probit-4-levels | 2000 | log_loss_bartmachine_cloglog | 1.164 | 0.002 | 100 |
-| cumulative-probit-4-levels | 2000 | log_loss_stochtree_cloglog | 1.204 | 0.005 | 10 |
-| cumulative-probit-4-levels | 2000 | prob_bias_level_1_bartmachine | 0.001 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_bias_level_1_bartmachine_cloglog | 0.004 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_bias_level_2_bartmachine | -0.002 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_bias_level_2_bartmachine_cloglog | 0.003 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_bias_level_3_bartmachine | 0.000 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_bias_level_3_bartmachine_cloglog | -0.008 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_bias_level_4_bartmachine | 0.001 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_bias_level_4_bartmachine_cloglog | 0.001 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_coverage_bartmachine | 0.992 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_coverage_bartmachine_cloglog | 0.856 | 0.002 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_coverage_level_1_bartmachine | 0.991 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_coverage_level_1_bartmachine_cloglog | 0.686 | 0.003 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_coverage_level_2_bartmachine | 0.994 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_coverage_level_2_bartmachine_cloglog | 0.912 | 0.002 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_coverage_level_3_bartmachine | 0.993 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_coverage_level_3_bartmachine_cloglog | 0.907 | 0.007 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_coverage_level_4_bartmachine | 0.992 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_coverage_level_4_bartmachine_cloglog | 0.920 | 0.003 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_width_level_1_bartmachine | 0.230 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_width_level_1_bartmachine_cloglog | 0.199 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_width_level_2_bartmachine | 0.168 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_width_level_2_bartmachine_cloglog | 0.163 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_width_level_3_bartmachine | 0.167 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_width_level_3_bartmachine_cloglog | 0.170 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_width_level_4_bartmachine | 0.243 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | prob_ci_width_level_4_bartmachine_cloglog | 0.254 | 0.001 | 100 |
-| cumulative-probit-4-levels | 2000 | rmse_prob_bartmachine | 0.043 | 0.000 | 100 |
-| cumulative-probit-4-levels | 2000 | rmse_prob_bartmachine_cloglog | 0.055 | 0.000 | 100 |
-| cumulative-probit-4-levels | 2000 | rmse_prob_stochtree_cloglog | 0.090 | 0.001 | 10 |
-| cumulative-probit-4-levels | 2000 | seconds_bartmachine | 1.418 | 0.003 | 100 |
-| cumulative-probit-4-levels | 2000 | seconds_bartmachine_cloglog | 6.049 | 0.003 | 100 |
-| cumulative-probit-4-levels | 2000 | seconds_stochtree_cloglog | 38.339 | 0.244 | 10 |
-
-### sim-heteroskedastic-forest
-
-| setting | n | metric | mean | se | reps |
-|---|---|---|---|---|---|
-| friedman-300-homoskedastic | 500 | ci_coverage_bartmachine | 0.985 | 0.001 | 100 |
-| friedman-300-homoskedastic | 500 | ci_coverage_bartmachine_plain | 0.991 | 0.000 | 100 |
-| friedman-300-homoskedastic | 500 | ci_coverage_stochtree | 0.875 | 0.010 | 10 |
-| friedman-300-homoskedastic | 500 | ci_width_bartmachine | 5.322 | 0.030 | 100 |
-| friedman-300-homoskedastic | 500 | ci_width_bartmachine_plain | 4.798 | 0.036 | 100 |
-| friedman-300-homoskedastic | 500 | ci_width_stochtree | 6.261 | 0.082 | 10 |
-| friedman-300-homoskedastic | 500 | pi_coverage_bartmachine | 0.969 | 0.001 | 100 |
-| friedman-300-homoskedastic | 500 | pi_coverage_bartmachine_plain | 0.965 | 0.001 | 100 |
-| friedman-300-homoskedastic | 500 | pi_coverage_noisiest_third_bartmachine | 0.969 | 0.001 | 100 |
-| friedman-300-homoskedastic | 500 | pi_coverage_noisiest_third_bartmachine_plain | 0.965 | 0.001 | 100 |
-| friedman-300-homoskedastic | 500 | pi_coverage_noisiest_third_stochtree | 0.915 | 0.008 | 10 |
-| friedman-300-homoskedastic | 500 | pi_coverage_stochtree | 0.915 | 0.008 | 10 |
-| friedman-300-homoskedastic | 500 | pi_width_bartmachine | 6.369 | 0.030 | 100 |
-| friedman-300-homoskedastic | 500 | pi_width_bartmachine_plain | 5.655 | 0.033 | 100 |
-| friedman-300-homoskedastic | 500 | pi_width_stochtree | 7.772 | 0.127 | 10 |
-| friedman-300-homoskedastic | 500 | rmse_f_bartmachine | 0.993 | 0.011 | 100 |
-| friedman-300-homoskedastic | 500 | rmse_f_bartmachine_plain | 0.815 | 0.010 | 100 |
-| friedman-300-homoskedastic | 500 | rmse_f_stochtree | 2.015 | 0.044 | 10 |
-| friedman-300-homoskedastic | 500 | rmse_s_bartmachine | 0.235 | 0.003 | 100 |
-| friedman-300-homoskedastic | 500 | rmse_s_stochtree | 0.211 | 0.019 | 10 |
-| friedman-300-homoskedastic | 500 | s_ci_coverage_bartmachine | 1.000 | 0.000 | 100 |
-| friedman-300-homoskedastic | 500 | seconds_bartmachine | 0.719 | 0.003 | 100 |
-| friedman-300-homoskedastic | 500 | seconds_bartmachine_plain | 0.234 | 0.002 | 100 |
-| friedman-300-homoskedastic | 500 | seconds_stochtree | 7.880 | 0.029 | 10 |
-| friedman-300-homoskedastic | 2000 | ci_coverage_bartmachine | 0.988 | 0.000 | 100 |
-| friedman-300-homoskedastic | 2000 | ci_coverage_bartmachine_plain | 0.989 | 0.000 | 100 |
-| friedman-300-homoskedastic | 2000 | ci_coverage_stochtree | 0.854 | 0.011 | 10 |
-| friedman-300-homoskedastic | 2000 | ci_width_bartmachine | 2.159 | 0.004 | 100 |
-| friedman-300-homoskedastic | 2000 | ci_width_bartmachine_plain | 2.123 | 0.004 | 100 |
-| friedman-300-homoskedastic | 2000 | ci_width_stochtree | 3.125 | 0.043 | 10 |
-| friedman-300-homoskedastic | 2000 | pi_coverage_bartmachine | 0.960 | 0.001 | 100 |
-| friedman-300-homoskedastic | 2000 | pi_coverage_bartmachine_plain | 0.956 | 0.001 | 100 |
-| friedman-300-homoskedastic | 2000 | pi_coverage_noisiest_third_bartmachine | 0.960 | 0.001 | 100 |
-| friedman-300-homoskedastic | 2000 | pi_coverage_noisiest_third_bartmachine_plain | 0.956 | 0.001 | 100 |
-| friedman-300-homoskedastic | 2000 | pi_coverage_noisiest_third_stochtree | 0.957 | 0.003 | 10 |
-| friedman-300-homoskedastic | 2000 | pi_coverage_stochtree | 0.957 | 0.003 | 10 |
-| friedman-300-homoskedastic | 2000 | pi_width_bartmachine | 4.484 | 0.006 | 100 |
-| friedman-300-homoskedastic | 2000 | pi_width_bartmachine_plain | 4.343 | 0.006 | 100 |
-| friedman-300-homoskedastic | 2000 | pi_width_stochtree | 6.132 | 0.077 | 10 |
-| friedman-300-homoskedastic | 2000 | rmse_f_bartmachine | 0.399 | 0.002 | 100 |
-| friedman-300-homoskedastic | 2000 | rmse_f_bartmachine_plain | 0.393 | 0.002 | 100 |
-| friedman-300-homoskedastic | 2000 | rmse_f_stochtree | 1.196 | 0.046 | 10 |
-| friedman-300-homoskedastic | 2000 | rmse_s_bartmachine | 0.095 | 0.001 | 100 |
-| friedman-300-homoskedastic | 2000 | rmse_s_stochtree | 0.490 | 0.034 | 10 |
-| friedman-300-homoskedastic | 2000 | s_ci_coverage_bartmachine | 1.000 | 0.000 | 100 |
-| friedman-300-homoskedastic | 2000 | seconds_bartmachine | 2.345 | 0.003 | 100 |
-| friedman-300-homoskedastic | 2000 | seconds_bartmachine_plain | 0.564 | 0.002 | 100 |
-| friedman-300-homoskedastic | 2000 | seconds_stochtree | 22.753 | 0.027 | 10 |
-| heteroskedastic | 500 | ci_coverage_bartmachine | 0.985 | 0.001 | 100 |
-| heteroskedastic | 500 | ci_coverage_bartmachine_plain | 0.982 | 0.001 | 100 |
-| heteroskedastic | 500 | ci_coverage_stochtree | 0.949 | 0.005 | 10 |
-| heteroskedastic | 500 | ci_width_bartmachine | 2.244 | 0.011 | 100 |
-| heteroskedastic | 500 | ci_width_bartmachine_plain | 2.764 | 0.014 | 100 |
-| heteroskedastic | 500 | ci_width_stochtree | 2.104 | 0.018 | 10 |
-| heteroskedastic | 500 | pi_coverage_bartmachine | 0.955 | 0.001 | 100 |
-| heteroskedastic | 500 | pi_coverage_bartmachine_plain | 0.926 | 0.001 | 100 |
-| heteroskedastic | 500 | pi_coverage_noisiest_third_bartmachine | 0.945 | 0.002 | 100 |
-| heteroskedastic | 500 | pi_coverage_noisiest_third_bartmachine_plain | 0.806 | 0.003 | 100 |
-| heteroskedastic | 500 | pi_coverage_noisiest_third_stochtree | 0.942 | 0.006 | 10 |
-| heteroskedastic | 500 | pi_coverage_stochtree | 0.938 | 0.005 | 10 |
-| heteroskedastic | 500 | pi_width_bartmachine | 4.267 | 0.017 | 100 |
-| heteroskedastic | 500 | pi_width_bartmachine_plain | 4.468 | 0.024 | 100 |
-| heteroskedastic | 500 | pi_width_stochtree | 4.215 | 0.037 | 10 |
-| heteroskedastic | 500 | rmse_f_bartmachine | 0.436 | 0.004 | 100 |
-| heteroskedastic | 500 | rmse_f_bartmachine_plain | 0.569 | 0.005 | 100 |
-| heteroskedastic | 500 | rmse_f_stochtree | 0.535 | 0.012 | 10 |
-| heteroskedastic | 500 | rmse_s_bartmachine | 0.193 | 0.003 | 100 |
-| heteroskedastic | 500 | rmse_s_stochtree | 0.201 | 0.011 | 10 |
-| heteroskedastic | 500 | s_ci_coverage_bartmachine | 0.975 | 0.003 | 100 |
-| heteroskedastic | 500 | seconds_bartmachine | 0.658 | 0.001 | 100 |
-| heteroskedastic | 500 | seconds_bartmachine_plain | 0.199 | 0.002 | 100 |
-| heteroskedastic | 500 | seconds_stochtree | 7.195 | 0.037 | 10 |
-| heteroskedastic | 2000 | ci_coverage_bartmachine | 0.984 | 0.001 | 100 |
-| heteroskedastic | 2000 | ci_coverage_bartmachine_plain | 0.980 | 0.001 | 100 |
-| heteroskedastic | 2000 | ci_coverage_stochtree | 0.928 | 0.004 | 10 |
-| heteroskedastic | 2000 | ci_width_bartmachine | 1.227 | 0.005 | 100 |
-| heteroskedastic | 2000 | ci_width_bartmachine_plain | 1.942 | 0.006 | 100 |
-| heteroskedastic | 2000 | ci_width_stochtree | 1.105 | 0.013 | 10 |
-| heteroskedastic | 2000 | pi_coverage_bartmachine | 0.960 | 0.001 | 100 |
-| heteroskedastic | 2000 | pi_coverage_bartmachine_plain | 0.929 | 0.001 | 100 |
-| heteroskedastic | 2000 | pi_coverage_noisiest_third_bartmachine | 0.954 | 0.001 | 100 |
-| heteroskedastic | 2000 | pi_coverage_noisiest_third_bartmachine_plain | 0.805 | 0.002 | 100 |
-| heteroskedastic | 2000 | pi_coverage_noisiest_third_stochtree | 0.948 | 0.004 | 10 |
-| heteroskedastic | 2000 | pi_coverage_stochtree | 0.938 | 0.003 | 10 |
-| heteroskedastic | 2000 | pi_width_bartmachine | 3.934 | 0.010 | 100 |
-| heteroskedastic | 2000 | pi_width_bartmachine_plain | 4.337 | 0.011 | 100 |
-| heteroskedastic | 2000 | pi_width_stochtree | 3.801 | 0.029 | 10 |
-| heteroskedastic | 2000 | rmse_f_bartmachine | 0.232 | 0.001 | 100 |
-| heteroskedastic | 2000 | rmse_f_bartmachine_plain | 0.418 | 0.004 | 100 |
-| heteroskedastic | 2000 | rmse_f_stochtree | 0.297 | 0.004 | 10 |
-| heteroskedastic | 2000 | rmse_s_bartmachine | 0.106 | 0.001 | 100 |
-| heteroskedastic | 2000 | rmse_s_stochtree | 0.110 | 0.004 | 10 |
-| heteroskedastic | 2000 | s_ci_coverage_bartmachine | 0.996 | 0.000 | 100 |
-| heteroskedastic | 2000 | seconds_bartmachine | 2.201 | 0.003 | 100 |
-| heteroskedastic | 2000 | seconds_bartmachine_plain | 0.485 | 0.002 | 100 |
-| heteroskedastic | 2000 | seconds_stochtree | 21.500 | 0.050 | 10 |
-
-### sim-bcf
-
-| setting | n | metric | mean | se | reps |
-|---|---|---|---|---|---|
-| heterogeneous | 500 | ate_bias_bartmachine_bcf | 0.031 | 0.015 | 100 |
-| heterogeneous | 500 | ate_bias_bartmachine_slearner | 0.056 | 0.015 | 100 |
-| heterogeneous | 500 | ate_bias_bcf | -0.014 | 0.084 | 10 |
-| heterogeneous | 500 | ate_bias_stochtree_bcf | 0.005 | 0.072 | 10 |
-| heterogeneous | 500 | ate_ci_width_bartmachine_bcf | 0.604 | 0.007 | 100 |
-| heterogeneous | 500 | ate_ci_width_bartmachine_slearner | 0.600 | 0.006 | 100 |
-| heterogeneous | 500 | ate_ci_width_stochtree_bcf | 0.578 | 0.013 | 10 |
-| heterogeneous | 500 | ate_covered_bartmachine_bcf | 0.960 | 0.020 | 100 |
-| heterogeneous | 500 | ate_covered_bartmachine_slearner | 0.940 | 0.024 | 100 |
-| heterogeneous | 500 | ate_covered_bcf | 0.800 | 0.133 | 10 |
-| heterogeneous | 500 | ate_covered_stochtree_bcf | 0.900 | 0.100 | 10 |
-| heterogeneous | 500 | cate_coverage_bartmachine_bcf | 0.952 | 0.003 | 100 |
-| heterogeneous | 500 | cate_coverage_bartmachine_slearner | 0.968 | 0.002 | 100 |
-| heterogeneous | 500 | cate_coverage_stochtree_bcf | 0.890 | 0.016 | 10 |
-| heterogeneous | 500 | cate_rmse_bartmachine_bcf | 0.616 | 0.011 | 100 |
-| heterogeneous | 500 | cate_rmse_bartmachine_slearner | 0.652 | 0.010 | 100 |
-| heterogeneous | 500 | cate_rmse_stochtree_bcf | 0.717 | 0.028 | 10 |
-| heterogeneous | 500 | seconds_bartmachine_bcf | 0.187 | 0.001 | 100 |
-| heterogeneous | 500 | seconds_bartmachine_slearner | 0.138 | 0.002 | 100 |
-| heterogeneous | 500 | seconds_bcf | 8.427 | 0.045 | 10 |
-| heterogeneous | 500 | seconds_stochtree_bcf | 6.131 | 0.036 | 10 |
-| heterogeneous | 2000 | ate_bias_bartmachine_bcf | 0.002 | 0.006 | 100 |
-| heterogeneous | 2000 | ate_bias_bartmachine_slearner | 0.009 | 0.006 | 100 |
-| heterogeneous | 2000 | ate_bias_bcf | 0.042 | 0.017 | 10 |
-| heterogeneous | 2000 | ate_bias_stochtree_bcf | 0.043 | 0.016 | 10 |
-| heterogeneous | 2000 | ate_ci_width_bartmachine_bcf | 0.264 | 0.002 | 100 |
-| heterogeneous | 2000 | ate_ci_width_bartmachine_slearner | 0.267 | 0.002 | 100 |
-| heterogeneous | 2000 | ate_ci_width_stochtree_bcf | 0.258 | 0.005 | 10 |
-| heterogeneous | 2000 | ate_covered_bartmachine_bcf | 0.980 | 0.014 | 100 |
-| heterogeneous | 2000 | ate_covered_bartmachine_slearner | 0.970 | 0.017 | 100 |
-| heterogeneous | 2000 | ate_covered_bcf | 1.000 | 0.000 | 10 |
-| heterogeneous | 2000 | ate_covered_stochtree_bcf | 0.900 | 0.100 | 10 |
-| heterogeneous | 2000 | cate_coverage_bartmachine_bcf | 0.961 | 0.003 | 100 |
-| heterogeneous | 2000 | cate_coverage_bartmachine_slearner | 0.974 | 0.001 | 100 |
-| heterogeneous | 2000 | cate_coverage_stochtree_bcf | 0.886 | 0.011 | 10 |
-| heterogeneous | 2000 | cate_rmse_bartmachine_bcf | 0.308 | 0.004 | 100 |
-| heterogeneous | 2000 | cate_rmse_bartmachine_slearner | 0.347 | 0.004 | 100 |
-| heterogeneous | 2000 | cate_rmse_stochtree_bcf | 0.383 | 0.013 | 10 |
-| heterogeneous | 2000 | seconds_bartmachine_bcf | 0.503 | 0.003 | 100 |
-| heterogeneous | 2000 | seconds_bartmachine_slearner | 0.320 | 0.001 | 100 |
-| heterogeneous | 2000 | seconds_bcf | 24.239 | 0.105 | 10 |
-| heterogeneous | 2000 | seconds_stochtree_bcf | 18.949 | 0.165 | 10 |
-| homogeneous | 500 | ate_bias_bartmachine_bcf | 0.003 | 0.015 | 100 |
-| homogeneous | 500 | ate_bias_bartmachine_slearner | 0.022 | 0.014 | 100 |
-| homogeneous | 500 | ate_bias_bcf | -0.097 | 0.043 | 10 |
-| homogeneous | 500 | ate_bias_stochtree_bcf | -0.037 | 0.044 | 10 |
-| homogeneous | 500 | ate_ci_width_bartmachine_bcf | 0.562 | 0.006 | 100 |
-| homogeneous | 500 | ate_ci_width_bartmachine_slearner | 0.572 | 0.006 | 100 |
-| homogeneous | 500 | ate_ci_width_stochtree_bcf | 0.514 | 0.011 | 10 |
-| homogeneous | 500 | ate_covered_bartmachine_bcf | 0.930 | 0.026 | 100 |
-| homogeneous | 500 | ate_covered_bartmachine_slearner | 0.990 | 0.010 | 100 |
-| homogeneous | 500 | ate_covered_bcf | 1.000 | 0.000 | 10 |
-| homogeneous | 500 | ate_covered_stochtree_bcf | 1.000 | 0.000 | 10 |
-| homogeneous | 500 | cate_coverage_bartmachine_bcf | 0.992 | 0.002 | 100 |
-| homogeneous | 500 | cate_coverage_bartmachine_slearner | 0.993 | 0.001 | 100 |
-| homogeneous | 500 | cate_coverage_stochtree_bcf | 0.984 | 0.006 | 10 |
-| homogeneous | 500 | cate_rmse_bartmachine_bcf | 0.279 | 0.009 | 100 |
-| homogeneous | 500 | cate_rmse_bartmachine_slearner | 0.412 | 0.009 | 100 |
-| homogeneous | 500 | cate_rmse_stochtree_bcf | 0.368 | 0.018 | 10 |
-| homogeneous | 500 | seconds_bartmachine_bcf | 0.200 | 0.002 | 100 |
-| homogeneous | 500 | seconds_bartmachine_slearner | 0.144 | 0.002 | 100 |
-| homogeneous | 500 | seconds_bcf | 8.208 | 0.084 | 10 |
-| homogeneous | 500 | seconds_stochtree_bcf | 6.209 | 0.071 | 10 |
-| homogeneous | 2000 | ate_bias_bartmachine_bcf | 0.005 | 0.006 | 100 |
-| homogeneous | 2000 | ate_bias_bartmachine_slearner | 0.010 | 0.006 | 100 |
-| homogeneous | 2000 | ate_bias_bcf | 0.003 | 0.016 | 10 |
-| homogeneous | 2000 | ate_bias_stochtree_bcf | 0.013 | 0.016 | 10 |
-| homogeneous | 2000 | ate_ci_width_bartmachine_bcf | 0.256 | 0.001 | 100 |
-| homogeneous | 2000 | ate_ci_width_bartmachine_slearner | 0.265 | 0.002 | 100 |
-| homogeneous | 2000 | ate_ci_width_stochtree_bcf | 0.251 | 0.005 | 10 |
-| homogeneous | 2000 | ate_covered_bartmachine_bcf | 0.970 | 0.017 | 100 |
-| homogeneous | 2000 | ate_covered_bartmachine_slearner | 0.980 | 0.014 | 100 |
-| homogeneous | 2000 | ate_covered_bcf | 1.000 | 0.000 | 10 |
-| homogeneous | 2000 | ate_covered_stochtree_bcf | 1.000 | 0.000 | 10 |
-| homogeneous | 2000 | cate_coverage_bartmachine_bcf | 0.995 | 0.002 | 100 |
-| homogeneous | 2000 | cate_coverage_bartmachine_slearner | 0.992 | 0.002 | 100 |
-| homogeneous | 2000 | cate_coverage_stochtree_bcf | 0.982 | 0.013 | 10 |
-| homogeneous | 2000 | cate_rmse_bartmachine_bcf | 0.110 | 0.004 | 100 |
-| homogeneous | 2000 | cate_rmse_bartmachine_slearner | 0.199 | 0.005 | 100 |
-| homogeneous | 2000 | cate_rmse_stochtree_bcf | 0.187 | 0.027 | 10 |
-| homogeneous | 2000 | seconds_bartmachine_bcf | 0.504 | 0.002 | 100 |
-| homogeneous | 2000 | seconds_bartmachine_slearner | 0.317 | 0.001 | 100 |
-| homogeneous | 2000 | seconds_bcf | 24.214 | 0.119 | 10 |
-| homogeneous | 2000 | seconds_stochtree_bcf | 19.231 | 0.243 | 10 |
-
-### bench-forestfires-hetero
-
-| setting | n | metric | mean | se | reps |
-|---|---|---|---|---|---|
-| r_forestfires | 465 | pi_coverage_bartmachine | 0.920 | 0.024 | 7 |
-| r_forestfires | 465 | pi_coverage_bartmachine_plain | 0.945 | 0.012 | 7 |
-| r_forestfires | 465 | pi_coverage_stochtree | 0.915 | 0.021 | 7 |
-| r_forestfires | 465 | pi_width_bartmachine | 70.816 | 5.552 | 7 |
-| r_forestfires | 465 | pi_width_bartmachine_plain | 134.661 | 9.097 | 7 |
-| r_forestfires | 465 | pi_width_stochtree | 65.062 | 4.137 | 7 |
-| r_forestfires | 465 | rmse_bartmachine | 51.918 | 21.032 | 7 |
-| r_forestfires | 465 | rmse_bartmachine_plain | 73.002 | 16.171 | 7 |
-| r_forestfires | 465 | rmse_stochtree | 51.392 | 21.087 | 7 |
-| r_forestfires | 465 | seconds_bartmachine | 0.867 | 0.020 | 7 |
-| r_forestfires | 465 | seconds_bartmachine_plain | 0.304 | 0.005 | 7 |
-| r_forestfires | 465 | seconds_stochtree | 6.257 | 0.031 | 7 |
-| r_forestfires | 466 | pi_coverage_bartmachine | 0.895 | 0.028 | 3 |
-| r_forestfires | 466 | pi_coverage_bartmachine_plain | 0.961 | 0.011 | 3 |
-| r_forestfires | 466 | pi_coverage_stochtree | 0.915 | 0.036 | 3 |
-| r_forestfires | 466 | pi_width_bartmachine | 88.944 | 10.479 | 3 |
-| r_forestfires | 466 | pi_width_bartmachine_plain | 151.288 | 6.110 | 3 |
-| r_forestfires | 466 | pi_width_stochtree | 84.675 | 7.747 | 3 |
-| r_forestfires | 466 | rmse_bartmachine | 36.443 | 2.180 | 3 |
-| r_forestfires | 466 | rmse_bartmachine_plain | 48.736 | 10.919 | 3 |
-| r_forestfires | 466 | rmse_stochtree | 35.686 | 2.018 | 3 |
-| r_forestfires | 466 | seconds_bartmachine | 0.851 | 0.002 | 3 |
-| r_forestfires | 466 | seconds_bartmachine_plain | 0.307 | 0.005 | 3 |
-| r_forestfires | 466 | seconds_stochtree | 6.326 | 0.128 | 3 |
-
-## Multiclass classification (reported only, never gated)
-
-Methods: bartMachine `sequential` (seq), `probit_independent` (mnpi) and `probit` (mnp), BART's `mbart` and `mbart2`, ranger, and mpbart if installed. Simulations have known class probabilities (`mae_p_*`, `cov_ci_p_*` of the 95% credible intervals); real data are cross-validated. `order_mad_seq` / `ref_mad_mnp`: mean absolute change of the probabilities when the class order is reversed / the reference class is the first instead of the last.
-
-### brier
-
-| component | setting | brier_seq | brier_mnpi | brier_mnp | brier_mbart | brier_mbart2 | brier_ranger | reps |
-|---|---|---|---|---|---|---|---|---|
-| bench-multiclass | r_digit_rec | 0.088 ± 0.006 | 0.085 ± 0.005 |  | 0.077 ± 0.006 | 0.046 ± 0.009 | 0.121 ± 0.005 | 10 |
-| bench-multiclass | r_glass | 0.436 ± 0.013 | 0.423 ± 0.014 | 0.388 ± 0.015 | 0.432 ± 0.008 | 0.340 ± 0.015 | 0.347 ± 0.013 | 10 |
-| bench-multiclass | r_iris | 0.065 ± 0.019 | 0.071 ± 0.020 | 0.069 ± 0.025 | 0.071 ± 0.029 | 0.060 ± 0.045 | 0.060 ± 0.024 | 10 |
-| bench-multiclass | r_waveform | 0.211 ± 0.007 | 0.205 ± 0.007 | 0.210 ± 0.006 | 0.214 ± 0.007 | 0.222 ± 0.017 | 0.237 ± 0.006 | 10 |
-| bench-multiclass | r_wine_red | 0.504 ± 0.008 | 0.507 ± 0.008 | 0.506 ± 0.009 | 0.511 ± 0.010 | 0.532 ± 0.014 | 0.434 ± 0.009 | 10 |
-| bench-multiclass | vehicle | 0.308 ± 0.007 | 0.310 ± 0.008 | 0.278 ± 0.005 | 0.336 ± 0.007 | 0.306 ± 0.026 | 0.294 ± 0.010 | 10 |
-| bench-multiclass-letters | c_letterrecognition | 0.477 ± 0.006 | 0.424 ± 0.007 |  | 0.492 ± 0.005 |  | 0.330 ± 0.006 | 10 |
-| sim-multiclass | mnp-corr-3 | 0.437 ± 0.002 | 0.442 ± 0.002 | 0.440 ± 0.002 | 0.452 ± 0.004 | 0.484 ± 0.006 | 0.453 ± 0.002 | 100 |
-| sim-multiclass | mnp-indep-3 | 0.557 ± 0.002 | 0.559 ± 0.002 | 0.557 ± 0.002 | 0.562 ± 0.005 | 0.599 ± 0.008 | 0.564 ± 0.001 | 100 |
-| sim-multiclass | ordinal-4 | 0.634 ± 0.002 | 0.635 ± 0.002 | 0.635 ± 0.001 | 0.635 ± 0.005 | 0.666 ± 0.008 | 0.638 ± 0.001 | 100 |
-| sim-multiclass | rare-6 | 0.746 ± 0.001 | 0.747 ± 0.001 | 0.743 ± 0.001 | 0.748 ± 0.004 | 0.790 ± 0.005 | 0.748 ± 0.001 | 100 |
-| sim-multiclass | sparse-26 | 0.939 ± 0.000 | 0.937 ± 0.000 |  | 0.943 ± 0.001 |  | 0.947 ± 0.000 | 100 |
-
-### log_loss
-
-| component | setting | log_loss_seq | log_loss_mnpi | log_loss_mnp | log_loss_mbart | log_loss_mbart2 | log_loss_ranger | reps |
-|---|---|---|---|---|---|---|---|---|
-| bench-multiclass | r_digit_rec | 0.225 ± 0.010 | 0.214 ± 0.009 |  | 0.218 ± 0.008 | 0.106 ± 0.007 | 0.325 ± 0.009 | 10 |
-| bench-multiclass | r_glass | 0.834 ± 0.022 | 0.814 ± 0.024 | 0.746 ± 0.029 | 0.819 ± 0.005 | 0.649 ± 0.034 | 0.668 ± 0.032 | 10 |
-| bench-multiclass | r_iris | 0.146 ± 0.023 | 0.160 ± 0.025 | 0.142 ± 0.031 | 0.161 ± 0.044 | 0.098 ± 0.064 | 0.103 ± 0.036 | 10 |
-| bench-multiclass | r_waveform | 0.339 ± 0.010 | 0.329 ± 0.009 | 0.335 ± 0.009 | 0.342 ± 0.006 | 0.416 ± 0.046 | 0.398 ± 0.007 | 10 |
-| bench-multiclass | r_wine_red | 0.903 ± 0.016 | 0.911 ± 0.016 | 0.911 ± 0.018 | 0.936 ± 0.032 | 1.015 ± 0.047 | 0.808 ± 0.015 | 10 |
-| bench-multiclass | vehicle | 0.546 ± 0.011 | 0.552 ± 0.012 | 0.487 ± 0.007 | 0.591 ± 0.005 | 0.511 ± 0.034 | 0.504 ± 0.014 | 10 |
-| bench-multiclass-letters | c_letterrecognition | 1.201 ± 0.020 | 1.072 ± 0.021 |  | 1.239 ± 0.036 |  | 0.836 ± 0.014 | 10 |
-| sim-multiclass | mnp-corr-3 | 0.738 ± 0.003 | 0.743 ± 0.003 | 0.740 ± 0.003 | 0.762 ± 0.006 | 0.864 ± 0.013 | 0.769 ± 0.002 | 100 |
-| sim-multiclass | mnp-indep-3 | 0.930 ± 0.003 | 0.932 ± 0.003 | 0.929 ± 0.003 | 0.938 ± 0.006 | 1.034 ± 0.015 | 0.942 ± 0.002 | 100 |
-| sim-multiclass | ordinal-4 | 1.172 ± 0.003 | 1.174 ± 0.003 | 1.171 ± 0.003 | 1.174 ± 0.010 | 1.257 ± 0.018 | 1.178 ± 0.002 | 100 |
-| sim-multiclass | rare-6 | 1.494 ± 0.003 | 1.497 ± 0.003 | 1.490 ± 0.003 | 1.498 ± 0.010 | 1.612 ± 0.013 | 1.503 ± 0.003 | 100 |
-| sim-multiclass | sparse-26 | 2.916 ± 0.004 | 2.895 ± 0.004 |  | 2.977 ± 0.011 |  | 3.057 ± 0.003 | 100 |
-
-### accuracy
-
-| component | setting | accuracy_seq | accuracy_mnpi | accuracy_mnp | accuracy_mbart | accuracy_mbart2 | accuracy_ranger | reps |
-|---|---|---|---|---|---|---|---|---|
-| bench-multiclass | r_digit_rec | 0.962 ± 0.005 | 0.960 ± 0.004 |  | 0.978 ± 0.003 | 0.978 ± 0.008 | 0.978 ± 0.003 | 10 |
-| bench-multiclass | r_glass | 0.696 ± 0.025 | 0.752 ± 0.024 | 0.762 ± 0.014 | 0.773 ± 0.000 | 0.795 ± 0.023 | 0.790 ± 0.014 | 10 |
-| bench-multiclass | r_iris | 0.960 ± 0.018 | 0.953 ± 0.022 | 0.953 ± 0.022 | 0.967 ± 0.033 | 0.967 ± 0.033 | 0.960 ± 0.018 | 10 |
-| bench-multiclass | r_waveform | 0.855 ± 0.008 | 0.859 ± 0.007 | 0.861 ± 0.006 | 0.855 ± 0.015 | 0.860 ± 0.010 | 0.857 ± 0.008 | 10 |
-| bench-multiclass | r_wine_red | 0.614 ± 0.010 | 0.614 ± 0.011 | 0.620 ± 0.008 | 0.609 ± 0.022 | 0.603 ± 0.003 | 0.698 ± 0.011 | 10 |
-| bench-multiclass | vehicle | 0.748 ± 0.009 | 0.767 ± 0.010 | 0.794 ± 0.009 | 0.706 ± 0.012 | 0.776 ± 0.035 | 0.758 ± 0.014 | 10 |
-| bench-multiclass-letters | c_letterrecognition | 0.732 ± 0.009 | 0.762 ± 0.009 |  | 0.718 ± 0.028 |  | 0.844 ± 0.006 | 10 |
-| sim-multiclass | mnp-corr-3 | 0.673 ± 0.002 | 0.670 ± 0.002 | 0.671 ± 0.002 | 0.661 ± 0.005 | 0.656 ± 0.005 | 0.667 ± 0.002 | 100 |
-| sim-multiclass | mnp-indep-3 | 0.558 ± 0.003 | 0.557 ± 0.002 | 0.558 ± 0.002 | 0.556 ± 0.007 | 0.560 ± 0.007 | 0.551 ± 0.002 | 100 |
-| sim-multiclass | ordinal-4 | 0.476 ± 0.002 | 0.475 ± 0.002 | 0.479 ± 0.002 | 0.476 ± 0.008 | 0.472 ± 0.008 | 0.470 ± 0.002 | 100 |
-| sim-multiclass | rare-6 | 0.356 ± 0.002 | 0.356 ± 0.002 | 0.359 ± 0.002 | 0.352 ± 0.004 | 0.352 ± 0.004 | 0.350 ± 0.002 | 100 |
-| sim-multiclass | sparse-26 | 0.107 ± 0.001 | 0.108 ± 0.001 |  | 0.102 ± 0.004 |  | 0.099 ± 0.001 | 100 |
-
-### mae_p
-
-| component | setting | mae_p_seq | mae_p_mnpi | mae_p_mnp | mae_p_mbart | mae_p_mbart2 | mae_p_ranger | reps |
-|---|---|---|---|---|---|---|---|---|
-| sim-multiclass | mnp-corr-3 | 0.074 ± 0.001 | 0.079 ± 0.001 | 0.075 ± 0.001 | 0.084 ± 0.002 | 0.108 ± 0.002 | 0.097 ± 0.001 | 100 |
-| sim-multiclass | mnp-indep-3 | 0.079 ± 0.001 | 0.081 ± 0.001 | 0.079 ± 0.001 | 0.085 ± 0.002 | 0.125 ± 0.003 | 0.089 ± 0.001 | 100 |
-| sim-multiclass | ordinal-4 | 0.072 ± 0.001 | 0.073 ± 0.001 | 0.073 ± 0.001 | 0.074 ± 0.001 | 0.098 ± 0.001 | 0.077 ± 0.000 | 100 |
-| sim-multiclass | rare-6 | 0.046 ± 0.000 | 0.047 ± 0.000 | 0.044 ± 0.000 | 0.050 ± 0.001 | 0.075 ± 0.001 | 0.049 ± 0.000 | 100 |
-| sim-multiclass | sparse-26 | 0.025 ± 0.000 | 0.024 ± 0.000 |  | 0.028 ± 0.000 |  | 0.030 ± 0.000 | 100 |
-
-### cov_ci_p
-
-| component | setting | cov_ci_p_seq | cov_ci_p_mnpi | cov_ci_p_mnp | cov_ci_p_mbart | cov_ci_p_mbart2 | reps |
-|---|---|---|---|---|---|---|---|
-| sim-multiclass | mnp-corr-3 | 0.958 ± 0.001 | 0.973 ± 0.001 | 0.988 ± 0.001 | 0.939 ± 0.003 | 0.850 ± 0.008 | 100 |
-| sim-multiclass | mnp-indep-3 | 0.991 ± 0.001 | 0.992 ± 0.000 | 0.991 ± 0.001 | 0.984 ± 0.003 | 0.905 ± 0.009 | 100 |
-| sim-multiclass | ordinal-4 | 0.988 ± 0.001 | 0.988 ± 0.001 | 0.967 ± 0.001 | 0.984 ± 0.002 | 0.933 ± 0.005 | 100 |
-| sim-multiclass | rare-6 | 0.994 ± 0.001 | 0.993 ± 0.001 | 0.988 ± 0.001 | 0.988 ± 0.002 | 0.926 ± 0.006 | 100 |
-| sim-multiclass | sparse-26 | 0.972 ± 0.001 | 0.981 ± 0.000 |  | 0.958 ± 0.001 |  | 100 |
-
-### width_ci_p
-
-| component | setting | width_ci_p_seq | width_ci_p_mnpi | width_ci_p_mnp | width_ci_p_mbart | width_ci_p_mbart2 | reps |
-|---|---|---|---|---|---|---|---|
-| sim-multiclass | mnp-corr-3 | 0.431 ± 0.002 | 0.451 ± 0.001 | 0.468 ± 0.002 | 0.451 ± 0.002 | 0.446 ± 0.004 | 100 |
-| sim-multiclass | mnp-indep-3 | 0.506 ± 0.001 | 0.520 ± 0.001 | 0.508 ± 0.002 | 0.501 ± 0.002 | 0.570 ± 0.006 | 100 |
-| sim-multiclass | ordinal-4 | 0.454 ± 0.001 | 0.463 ± 0.001 | 0.403 ± 0.002 | 0.448 ± 0.002 | 0.531 ± 0.005 | 100 |
-| sim-multiclass | rare-6 | 0.352 ± 0.000 | 0.364 ± 0.001 | 0.328 ± 0.001 | 0.342 ± 0.002 | 0.422 ± 0.002 | 100 |
-| sim-multiclass | sparse-26 | 0.156 ± 0.000 | 0.163 ± 0.000 |  | 0.156 ± 0.000 |  | 100 |
-
-### ess_p
-
-| component | setting | ess_p_seq | ess_p_mnpi | ess_p_mnp | ess_p_mbart | ess_p_mbart2 | reps |
-|---|---|---|---|---|---|---|---|
-| sim-multiclass | mnp-corr-3 | 233.709 ± 3.774 | 239.928 ± 2.335 | 153.998 ± 4.152 | 811.831 ± 11.356 | 737.597 ± 10.365 | 100 |
-| sim-multiclass | mnp-indep-3 | 280.379 ± 3.904 | 284.862 ± 2.461 | 241.019 ± 4.268 | 836.695 ± 10.980 | 791.850 ± 19.372 | 100 |
-| sim-multiclass | ordinal-4 | 216.107 ± 3.528 | 206.814 ± 2.466 | 84.002 ± 2.654 | 833.504 ± 12.924 | 774.961 ± 10.353 | 100 |
-| sim-multiclass | rare-6 | 263.803 ± 4.364 | 254.878 ± 2.278 | 71.299 ± 2.410 | 879.021 ± 12.404 | 815.461 ± 8.276 | 100 |
-| sim-multiclass | sparse-26 | 105.939 ± 2.924 | 100.657 ± 2.880 |  | 789.337 ± 22.176 |  | 100 |
-
-### secs
-
-| component | setting | secs_seq | secs_mnpi | secs_mnp | secs_mbart | secs_mbart2 | secs_ranger | reps |
-|---|---|---|---|---|---|---|---|---|
-| bench-multiclass | r_digit_rec | 4.102 ± 0.015 | 9.154 ± 0.070 |  | 568.017 ± 1.366 | 5506.325 ± 0.557 | 0.176 ± 0.002 | 10 |
-| bench-multiclass | r_glass | 1.224 ± 0.010 | 2.246 ± 0.018 | 1.529 ± 0.016 | 31.301 ± 0.261 | 451.717 ± 14.090 | 0.031 ± 0.002 | 10 |
-| bench-multiclass | r_iris | 0.386 ± 0.004 | 0.743 ± 0.011 | 0.427 ± 0.002 | 11.047 ± 0.016 | 135.605 ± 0.000 | 0.010 ± 0.000 | 10 |
-| bench-multiclass | r_waveform | 1.869 ± 0.014 | 4.308 ± 0.061 | 2.262 ± 0.015 | 182.238 ± 0.942 | 2089.349 ± 13.722 | 0.352 ± 0.002 | 10 |
-| bench-multiclass | r_wine_red | 2.372 ± 0.012 | 4.575 ± 0.023 | 3.031 ± 0.010 | 221.785 ± 0.482 | 2494.067 ± 1.653 | 0.166 ± 0.001 | 10 |
-| bench-multiclass | vehicle | 1.007 ± 0.010 | 2.115 ± 0.027 | 1.211 ± 0.020 | 91.268 ± 0.343 | 901.268 ± 1.771 | 0.079 ± 0.001 | 10 |
-| bench-multiclass-letters | c_letterrecognition | 10.526 ± 0.039 | 25.374 ± 0.076 |  | 1144.367 ± 0.813 |  | 0.219 ± 0.003 | 10 |
-| sim-multiclass | mnp-corr-3 | 0.699 ± 0.002 | 3.025 ± 0.005 | 1.085 ± 0.005 | 63.018 ± 0.396 | 608.772 ± 0.573 | 0.125 ± 0.000 | 100 |
-| sim-multiclass | mnp-indep-3 | 0.616 ± 0.003 | 2.948 ± 0.010 | 0.909 ± 0.003 | 54.681 ± 0.666 | 578.214 ± 2.773 | 0.120 ± 0.001 | 100 |
-| sim-multiclass | ordinal-4 | 1.100 ± 0.005 | 4.341 ± 0.011 | 1.473 ± 0.005 | 94.926 ± 0.349 | 798.547 ± 0.326 | 0.148 ± 0.001 | 100 |
-| sim-multiclass | rare-6 | 1.569 ± 0.006 | 6.486 ± 0.017 | 2.375 ± 0.009 | 106.367 ± 0.694 | 1194.352 ± 0.389 | 0.160 ± 0.001 | 100 |
-| sim-multiclass | sparse-26 | 6.124 ± 0.018 | 22.303 ± 0.111 |  | 451.397 ± 3.609 |  | 0.253 ± 0.001 | 100 |
-
-| component | setting | order_mad_seq | ref_mad_mnp | reps |
-|---|---|---|---|---|
-| bench-multiclass | r_digit_rec | 0.026 ± 0.002 |  | 2 |
-| bench-multiclass | r_glass | 0.035 ± 0.002 | 0.040 ± 0.006 | 2 |
-| bench-multiclass | r_iris | 0.011 ± 0.005 | 0.019 ± 0.001 | 2 |
-| bench-multiclass | r_waveform | 0.028 ± 0.001 | 0.025 ± 0.001 | 2 |
-| bench-multiclass | r_wine_red | 0.011 ± 0.000 | 0.014 ± 0.001 | 2 |
-| bench-multiclass | vehicle | 0.040 ± 0.002 | 0.046 ± 0.002 | 2 |
-| bench-multiclass-letters | c_letterrecognition | 0.020 ± 0.001 |  | 2 |
-| sim-multiclass | mnp-corr-3 | 0.047 ± 0.002 | 0.033 ± 0.001 | 5 |
-| sim-multiclass | mnp-indep-3 | 0.034 ± 0.001 | 0.030 ± 0.001 | 5 |
-| sim-multiclass | ordinal-4 | 0.028 ± 0.001 | 0.026 ± 0.002 | 5 |
-| sim-multiclass | rare-6 | 0.024 ± 0.001 | 0.017 ± 0.000 | 5 |
-| sim-multiclass | sparse-26 | 0.013 ± 0.000 |  | 5 |
 
 ## Gate: prediction-interval coverage in the well-specified simulations
 
