@@ -1098,7 +1098,8 @@ see how much a result varies, use another seed. Without a seed, models differ fr
 
 The data are 332 Pima women, of whom 109 were diagnosed with diabetes, the response; there are seven continuous predictors, body metrics such as blood
 pressure and glucose concentration, and no missing values. They are `Pima.te` of the R package MASS, which is under the GPL, so they are not in the
-repository: they are downloaded from the Rdatasets collection the first time, and checked to be the data of R's vignette:
+repository: they are downloaded from the Rdatasets collection the first time (with curl, which macOS and Linux have: Foundation's
+`Data(contentsOf:)` cannot read a https URL on Linux), and checked to be the data of R's vignette:
 
 ```swift
 let pimaFile = data.appendingPathComponent("downloaded/Pima.te.csv")
@@ -1106,7 +1107,11 @@ let url = URL(string: "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/P
 let expected = "b00bf6540cce6b6bc44ea65a149da3142b2039b37980dbcdf18d3750fc9db032"
 if !FileManager.default.fileExists(atPath: pimaFile.path) {
     try FileManager.default.createDirectory(at: pimaFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try Data(contentsOf: url).write(to: pimaFile)
+    let download = Process()
+    download.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    download.arguments = ["curl", "--fail", "--silent", "--show-error", "--location", "--output", pimaFile.path, url.absoluteString]
+    try download.run()
+    download.waitUntilExit()
 }
 // SHA-256: CryptoKit is Apple's, so the hash comes from sha256sum (Linux) or shasum (macOS)
 let hasher = Process()
@@ -1427,7 +1432,11 @@ let lungUrl = URL(string: "https://vincentarelbundock.github.io/Rdatasets/csv/su
 let lungExpected = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6"
 if !FileManager.default.fileExists(atPath: lungFile.path) {
     try FileManager.default.createDirectory(at: lungFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try Data(contentsOf: lungUrl).write(to: lungFile)
+    let lungDownload = Process()
+    lungDownload.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    lungDownload.arguments = ["curl", "--fail", "--silent", "--show-error", "--location", "--output", lungFile.path, lungUrl.absoluteString]
+    try lungDownload.run()
+    lungDownload.waitUntilExit()
 }
 let lungHasher = Process()
 lungHasher.executableURL = URL(fileURLWithPath: "/usr/bin/env")

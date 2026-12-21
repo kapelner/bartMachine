@@ -283,7 +283,9 @@ jobs:
         run: |
           sudo apt-get update
           dev=octave-dev; apt-cache show octave-dev > /dev/null 2>&1 || dev=liboctave-dev
-          sudo apt-get install -y --no-install-recommends octave "$dev"
+          # gnuplot: with --no-window-system the only graphics toolkit Octave has is gnuplot, which the plot tests need (without it
+          # they failed with "no graphics toolkits are available!")
+          sudo apt-get install -y --no-install-recommends octave "$dev" gnuplot-nox
       - name: Build the MEX file
         run: octave --no-gui --no-window-system --eval "cd('matlab'); make"
       - name: Compare with the reference models
@@ -765,6 +767,65 @@ jobs:
       # test_c_interface fits and loads the reference models; test_c_wrappers compares with bindings/reference/wrappers
       - name: Compare with the reference models, and tests
         run: ctest --test-dir build -R '${{ matrix.tests }}' --output-on-failure
+
+  # Windows: the bindings whose engine MSVC builds (java, csharp, php, python, rust, ...) do not reproduce the reference models, those whose engine
+  # MinGW's GCC builds (c, go) do. cpp_tests/msvc_diagnostic prints what the engine computes from fixed inputs, layer by layer (random numbers, exp and
+  # log, the normal and chi-square functions, ranks, a short chain iteration by iteration), every double as its bits; built by both compilers on the
+  # same runner, the first line where the two outputs differ names the first computation MSVC changes. Both outputs are kept as an artifact.
+  msvc-diagnostic:
+    name: msvc diagnostic (MSVC against MinGW on Windows)
+    needs: [changes, engine]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        shell: bash
+        run: |
+          h=$(cygpath -m "$RUNNER_TEMP")/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: Build and run with MSVC
+        shell: bash
+        run: |
+          cmake -S cpp_tests/msvc_diagnostic -B build-msvc -DBART_INCLUDE_DIRS="$BART_INCLUDE_DIRS"
+          cmake --build build-msvc --config Release --target diagnostic
+          build-msvc/Release/diagnostic.exe > diagnostic-msvc.txt
+      - name: Build and run with MinGW's GCC
+        shell: bash
+        run: |
+          cmake -S cpp_tests/msvc_diagnostic -B build-mingw -G Ninja -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DBART_INCLUDE_DIRS="$BART_INCLUDE_DIRS"
+          cmake --build build-mingw --target diagnostic
+          build-mingw/diagnostic.exe > diagnostic-mingw.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: msvc-diagnostic
+          path: diagnostic-*.txt
+      - name: The first computations that differ
+        shell: bash
+        run: |
+          python - <<'PY'
+          a = open("diagnostic-msvc.txt").read().splitlines()
+          b = open("diagnostic-mingw.txt").read().splitlines()
+          print(f"{len(a)} lines from MSVC, {len(b)} from MinGW")
+          diff = [(i, x, y) for i, (x, y) in enumerate(zip(a, b)) if x != y]
+          if not diff and len(a) == len(b):
+              print("identical: MSVC and MinGW compute the same bits in every layer")
+              raise SystemExit(0)
+          seen = set()
+          for i, x, y in diff:  # the first difference of every layer and quantity
+              key = " ".join(x.split()[:2])
+              if key not in seen:
+                  seen.add(key)
+                  print(f"line {i + 1}\n  msvc:  {x}\n  mingw: {y}")
+          print(f"{len(diff)} lines differ; the first is line {diff[0][0] + 1 if diff else min(len(a), len(b)) + 1}")
+          print(f"::error title=MSVC diagnostic::MSVC and MinGW differ first at: {diff[0][1] if diff else 'the length of the output'}")
+          raise SystemExit(1)
+          PY
 
   packaging:
     name: packaging (${{ matrix.name }})
