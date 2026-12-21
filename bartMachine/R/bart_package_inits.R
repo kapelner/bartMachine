@@ -14,7 +14,7 @@ for (i in 1 : 500){
 #'   Set \code{num_chains} in \code{\link{bartMachine}} to get the same results whatever the number of cores.
 #'   In the processes of \code{parallel::mclapply} every function uses one core whatever is set here. In workers that start R anew (\code{parallel::makeCluster}, the multisession plan of the package
 #'   future) one core is the default; if you set more there, the workers together use as many as their number times this one.
-#' @param verbose If TRUE, prints the updated core count.
+#' @param verbose If TRUE, prints the updated core count. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).
 #'
 #' @return
 #' None.
@@ -31,7 +31,7 @@ for (i in 1 : 500){
 #' set_bart_machine_num_cores(4)
 #' }
 #' @export
-set_bart_machine_num_cores = function(num_cores, verbose = TRUE){
+set_bart_machine_num_cores = function(num_cores, verbose = getOption("bartMachine.verbose", TRUE)){
   assert_int(num_cores, lower = 1)
   assert_flag(verbose)
 

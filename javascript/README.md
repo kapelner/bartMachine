@@ -614,6 +614,14 @@ Please cite the article that describes the method and its implementation:
 and, for the method, Chipman, H. A., George, E. I. and McCulloch, R. E. (2010). BART: Bayesian Additive Regression Trees. *The Annals of Applied
 Statistics*, 4(1), 266-298.
 
+## For AI coding agents
+
+- This package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model
+  files are read by every other language of bartMachine. R's documentation and its [`llms.txt`](https://kapelner.github.io/bartMachine/llms.txt)
+  carry over, with this package's names: see [the name map](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md#names).
+- What R has that this package doesn't yet: [the list](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md#what-only-r-has-as-of-230). Check it before promising a user a feature.
+- Assistants that don't write code can use bartMachine's [MCP server](https://github.com/kapelner/bartMachine/tree/master/mcp) instead.
+
 ## Developing
 
 ```

@@ -17,6 +17,27 @@ name: language-vignettes
 on:
   workflow_call:
   workflow_dispatch:
+  # pushes to a development branch (v2.3.0, ...) that change what a vignette is made from; on master, pkgdown.yaml calls this workflow.
+  # Also what lets it run before it is on master, where GitHub first lists a workflow that can be started by hand.
+  push:
+    branches: ['v[0-9]*']
+    paths:
+      - .github/workflows/language-vignettes.yml
+      - scripts/vignette/**
+      - bindings/**
+      - bartMachine/src/**
+      - python/**
+      - javascript/**
+      - matlab/**
+      - java/**
+      - ruby/**
+      - csharp/**
+      - rust/**
+      - go/**
+      - php/**
+      - stata/**
+      - erlang/**
+      - swift/**
 
 permissions:
   contents: read
@@ -71,6 +92,16 @@ env:
         print(target.relative_to(out))
 
 jobs:
+  # the vignettes made from the one source bindings/vignette/vignette.src.md (scripts/vignette/vignette_source.py) must equal what it
+  # assembles: a vignette.md edited by hand fails here (seconds, no dependencies)
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: The generated vignettes equal their one source
+        run: python3 scripts/vignette/vignette_source.py check
+
   engine:
     runs-on: ubuntu-latest
     timeout-minutes: 30

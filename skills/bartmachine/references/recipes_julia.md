@@ -1,0 +1,127 @@
+# bartMachine recipes in Julia (the `BartMachine` package, 2.3.0)
+
+The Julia package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model
+files are those of R's `bart_machine_save()`. Names follow `bindings/LANGUAGES.md`: R's statistical names as keyword arguments,
+`prob_rule` for `prob_rule_class`, `num_threads` instead of `set_bart_machine_num_cores()`. Data are any Tables.jl table (a named tuple
+of columns, a DataFrame). Every block below is run, in order, by `scripts/dev/run test-lang julia`.
+
+## 0. Setup and example data
+
+```julia
+using BartMachine, Random, Statistics
+
+rng = MersenneTwister(1)
+n = 200
+X = (x1 = rand(rng, n), x2 = rand(rng, n), x3 = rand(rng, n), g = rand(rng, ["a", "b", "c"], n))   # strings become factors, as in R
+y = 10 .* sin.(pi .* X.x1 .* X.x2) .+ 20 .* (X.x3 .- 0.5) .^ 2 .+ randn(rng, n)
+rows(t, i) = map(c -> c[i], t)                       # the rows i of a named tuple of columns
+train, test = 1:150, 151:n
+Xtr, Xte = rows(X, train), rows(X, test)
+```
+
+## 1. Regression: fit, predict, intervals
+
+```julia
+model = fit(BartModel, Xtr, y[train]; seed = 1, num_threads = 2)    # defaults: 50 trees, 250 burn-in, 1000 samples
+println(summary_text(model))                                         # R's print(), line for line
+yhat = predict(model, Xte)
+ci = credible_intervals(model, Xte; conf_level = 0.95)              # rows x 2: the interval of f(x)
+pi_ = prediction_intervals(model, Xte; conf_level = 0.95)           # rows x 2: the interval of a new y
+@assert size(ci) == (length(test), 2) && all(pi_[:, 1] .<= ci[:, 1]) && all(ci[:, 2] .<= pi_[:, 2])
+println("test RMSE ", regression_errors(y[test], yhat).rmse)
+```
+
+## 2. Classification
+
+```julia
+labels = [v > 0.5 ? "high" : "low" for v in X.x1 .+ 0.2 .* randn(rng, n)]
+classifier = fit(BartModel, Xtr, labels[train]; target = "high", seed = 1)   # predict() gives the probability of the target
+p_high = predict(classifier, Xte)
+@assert all(0 .<= p_high .<= 1) && Set(predict_classes(classifier, Xte)) ⊆ Set(["high", "low"])
+level = [v < 1 / 3 ? "low" : v < 2 / 3 ? "mid" : "high" for v in X.x1]       # three classes: a multiclass model
+multi = fit(BartModel, Xtr, level[train]; seed = 1, num_trees = 20)
+@assert all(isapprox.(sum(class_probabilities(multi, Xte); dims = 2), 1))
+```
+
+## 3. Tuning by cross-validation
+
+```julia
+cv = cross_validate(Xtr, y[train]; grid = (num_trees = [20, 50], k = [2, 3]), folds = 5, seed = 1)
+errors = [regression_errors(y[train], cv.predictions[:, j]).rmse for j in eachindex(cv.points)]   # out-of-fold predictions only
+best = cv.points[argmin(errors)]
+println("best ", best)
+```
+
+## 4. Which predictors matter
+
+```julia
+imp = replicate_inclusion(Xtr, y[train]; num_replicates = 5, seed = 1)       # R's investigate_var_importance
+println(imp)
+selected = select_variables(Xtr, y[train]; num_replicates = 5, num_permutations = 20, seed = 1)
+println("selected (local rule): ", selected.local_names)
+test_x3 = permutation_test(Xtr, y[train]; columns = ["x3"], num_permutations = 20, seed = 1)   # R's cov_importance_test
+println("p-value for x3: ", test_x3.p_value)
+```
+
+## 5. Convergence
+
+```julia
+chains = fit(BartModel, Xtr, y[train]; seed = 1, num_chains = 4)
+c = convergence(chains)                # R-hat and effective sample sizes
+println(c)
+c.rhat > 1.05 && println("not converged: raise num_burn_in and num_samples")
+```
+
+## 6. Partial dependence
+
+```julia
+values = quantile(X.x1, [0.1, 0.3, 0.5, 0.7, 0.9])
+dependence = partial_dependence(model, Xtr, "x1", values)      # a row per value, a column per draw
+band = [quantile(dependence[i, :], [0.025, 0.975]) for i in eachindex(values)]
+@assert size(dependence, 1) == length(values)
+```
+
+## 7. Saving and loading (the file R and every other language reads)
+
+```julia
+path = joinpath(mktempdir(), "model.bart")
+write(path, model)                       # in R: bart_machine_load(path)
+loaded = load_model(path)
+@assert predict(loaded, Xte) == yhat
+```
+
+## 8. Causal effects of a binary treatment
+
+```julia
+z = rand(rng, n) .< 1 ./ (1 .+ exp.(-3 .* (X.x1 .- 0.5)))     # treatment, more likely when x1 is large
+y_obs = y .+ z .* (1 .+ 2 .* X.x2)                            # effect 1 + 2 x2, average 2
+causal = fit_causal(X, z, y_obs; seed = 1, num_trees = 50)
+println(model_summary(causal).estimates)                      # ATE, ATT, ATC: estimate, sd, lower, upper, n
+effects = causal_effects(causal, Xte)
+@assert length(effects.cate_mean) == length(test)
+```
+
+## 9. Survival, competing risks and recurrent events
+
+```julia
+time = ceil.(-log.(rand(rng, n)) ./ exp.(-2 .+ X.x1) .* 10)
+censor = rand(rng, 5:60, n)
+obs_time, event = min.(time, censor), Int.(time .<= censor)
+survival = fit_survival(X, obs_time, event; num_time_points = 15, seed = 1, num_trees = 50)
+curves = event_curves(survival, rows(X, test[1:3]))    # survival_mean, rmst_mean, median_estimate, ...
+println(keys(curves))
+cause = [e == 0 ? 0 : (x > 0.5 ? 1 : 2) for (e, x) in zip(event, X.x2)]
+risks = fit_competing_risks(X, obs_time, cause; num_time_points = 15, seed = 1, num_trees = 50)
+end_time = rand(rng, 10:30, n)
+event_times = [[t for t in 1:e if rand(rng) < 0.05 + 0.2 * X.x1[i]] for (i, e) in enumerate(end_time)]
+recurrent = fit_recurrent(X, event_times, end_time; seed = 1, num_trees = 50)
+```
+
+## 10. Zeros and positive values: hurdle models
+
+```julia
+amount = [rand(rng) < 1 / (1 + exp(-2 * (2x - 1))) ? exp(1 + x2 + 0.5 * randn(rng)) : 0.0 for (x, x2) in zip(X.x1, X.x2)]
+hurdle = fit_hurdle(Xtr, amount[train]; seed = 1, num_trees = 50)
+hp = hurdle_predictions(hurdle, Xte)                 # E(y | x) with intervals, prob_zero, the positive mean
+@assert all(0 .<= hp.prob_zero .<= 1)
+```

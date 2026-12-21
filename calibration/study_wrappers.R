@@ -53,6 +53,25 @@ draws_interval <- function(draws, margin = 1) {  # rows of draws (margin 1) or c
   list(estimate = apply(draws, margin, mean), lower = q[1, ], upper = q[2, ])
 }
 quiet <- function(expr) { out <- NULL; utils::capture.output(out <- suppressWarnings(suppressMessages(expr))); out }
+# bartMachine with the model of the other packages (competitors.R's MATCHED_OPTIONS: sparse = FALSE, sample_k = FALSE), the
+# fit every competitor here is compared with; bartMachine at its defaults (bm_args) is reported but compared with no package
+bm_matched_args <- function(seed) c(bm_args(seed), MATCHED_OPTIONS)
+# value, wall seconds and CPU seconds (all threads) of expr
+metered <- function(expr) {
+  t0 <- elapsed(); c0 <- cpu_now(); v <- expr
+  list(value = v, secs = elapsed() - t0, cpu = cpu_now() - c0)
+}
+# time_, cpu_ and, on the first replicate, mem_ (a fresh R process running adapter fit_predict_<adapter>(inputs), competitors.R's
+# mem_probe()) of one method, suffixed
+resources <- function(m, suffix, adapter, inputs, seed, r, ns) {
+  out <- setNames(list(m$secs, m$cpu), paste0(c("time_", "cpu_"), suffix))
+  if (r == 1) out[[paste0("mem_", suffix)]] <- mem_probe(adapter, inputs, NULL, NULL, seed, "", cores, ns = ns,
+    sources = "study_wrappers.R")$mem
+  out
+}
+# grid times for BART's survival functions: each time moved up to bartMachine's grid point at or above it, so that
+# surv.bart / crisk.bart use bartMachine's grid (they build theirs from the distinct times)
+onto_grid <- function(time, grid) grid[pmin(findInterval(time, grid, left.open = TRUE) + 1L, length(grid))]
 
 # ---- causal effects ------------------------------------------------------------------------------------------------
 simulate_causal <- function(setting, n) {
@@ -94,13 +113,14 @@ run_causal <- function() {
     t0 <- elapsed()
     fit <- do.call(bart_machine_causal, c(list(X = d$X, treatment = d$z, y = d$y), bm_args(seed)))
     m <- c(causal_metrics(fit$cate_draws, d, ""), list(num_flagged = fit$num_flagged, time_bartmachine = elapsed() - t0))
+    inputs <- list(d = d)
     if (wrapper_competitor("bartCause", r)) m <- c(m, tryCatch({
-      t0 <- elapsed()
-      y <- if (is.factor(d$y)) as.integer(d$y == "1") else d$y
-      bc <- quiet(bartCause::bartc(y, d$z, d$X, seed = seed, verbose = FALSE, n.threads = cores))
-      c(causal_metrics(t(bartCause::extract(bc, type = "icate")), d, "_bartcause"), list(time_bartcause = elapsed() - t0))
-    }, error = function(e) list(fail_bartcause = 1)))
-    if (wrapper_competitor("grf", r)) m <- c(m, tryCatch({
+      mm <- metered(fit_predict_wr_causal_matched(inputs, NULL, NULL, seed, "", cores))
+      bc <- metered(fit_predict_wr_causal_bartcause(inputs, NULL, NULL, seed, "", cores))
+      c(causal_metrics(mm$value, d, "_matched"), resources(mm, "matched", "wr_causal_matched", inputs, seed, r, "bartMachine"),
+        causal_metrics(bc$value, d, "_bartcause"), resources(bc, "bartcause", "wr_causal_bartcause", inputs, seed, r, "bartCause"))
+    }, error = function(e) { message("bartCause: ", conditionMessage(e)); list(fail_bartcause = 1) }))
+    if (wrapper_competitor("grf", r)) m <- c(m, tryCatch({  # a reference that is not BART
       t0 <- elapsed()
       y <- if (is.factor(d$y)) as.integer(d$y == "1") else d$y
       cf <- grf::causal_forest(as.matrix(d$X), y, d$z, seed = seed, num.threads = cores)
@@ -119,6 +139,18 @@ run_causal <- function() {
     }, error = function(e) list(fail_grf = 1)))
     record(setting, n, r, m)
   }
+}
+# the compared causal fits (n x draws of the individual effects): bartMachine's S-learner with the propensity score and the
+# other packages' model, and bartCause::bartc (the same S-learner with a BART propensity score, through dbarts)
+fit_predict_wr_causal_matched <- function(X, y, X_test, seed, type, cores) {
+  d <- X$d
+  do.call(bartMachine::bart_machine_causal, c(list(X = d$X, treatment = d$z, y = d$y), bm_matched_args(seed)))$cate_draws
+}
+fit_predict_wr_causal_bartcause <- function(X, y, X_test, seed, type, cores) {
+  d <- X$d
+  yy <- if (is.factor(d$y)) as.integer(d$y == "1") else d$y
+  bc <- quiet(bartCause::bartc(yy, d$z, d$X, seed = seed, verbose = FALSE, n.threads = cores))
+  t(bartCause::extract(bc, type = "icate"))
 }
 
 # ---- discrete-time survival and competing risks ----------------------------------------------------------------------
@@ -144,35 +176,45 @@ run_survival <- function() {
     t_event <- 5 * (rexp(n) / exp(surv_risk(X)))^(1 / 1.5)
     t_censor <- runif(n, 0, 15)
     time <- pmin(t_event, t_censor); status <- as.integer(t_event <= t_censor)
+    inputs <- list(X = X, X_test = X_test, time = time, status = status)
     t0 <- elapsed()
-    fit <- do.call(bart_machine_survival, c(list(X = X, time = time, event = status, num_time_points = SURV_K), bm_args(seed)))
-    pred <- predict(fit, X_test, rmst_horizon = RMST_HORIZON, keep_draws = TRUE)
+    fit <- fit_predict_wr_surv_bm(inputs, NULL, NULL, seed, "", cores, args = bm_args(seed))
     secs <- elapsed() - t0
     truth <- surv_true(X_test, fit$times)
     rmst_truth <- step_rmst(truth, fit$times, RMST_HORIZON)
-    m <- c(interval_metrics("surv", c(pred$survival), c(pred$survival_lower), c(pred$survival_upper), c(truth)),
-      interval_metrics("rmst", pred$rmst$estimate, pred$rmst$lower, pred$rmst$upper, rmst_truth),
-      list(share_censored = 1 - mean(status), time_bartmachine = secs))
+    surv_metrics <- function(pred, suffix) c(
+      interval_metrics("surv", c(pred$survival), c(pred$survival_lower), c(pred$survival_upper), c(truth), suffix),
+      interval_metrics("rmst", pred$rmst$estimate, pred$rmst$lower, pred$rmst$upper, rmst_truth, suffix))
+    m <- c(surv_metrics(fit$pred, ""), list(share_censored = 1 - mean(status), time_bartmachine = secs))
     if (wrapper_competitor("BART", r)) m <- c(m, tryCatch({
-      t0 <- elapsed()
-      b <- quiet(BART::surv.bart(x.train = as.matrix(X), times = time, delta = status, x.test = as.matrix(X_test), K = SURV_K,
-        ntree = NUM_TREES, nskip = BURN_IN, ndpost = ITER, keepevery = THIN, seed = seed))
-      secs <- elapsed() - t0
+      mm <- metered(fit_predict_wr_surv_bm(inputs, NULL, NULL, seed, "", cores))
+      inputs$grid <- mm$value$times
+      bb <- metered(fit_predict_wr_surv_bart(inputs, NULL, NULL, seed, "", cores))
+      b <- bb$value
       K <- length(b$times)
       S <- b$surv.test  # ndpost x (n_test * K), subject-major
       ci <- draws_interval(S, 2)
-      truth <- surv_true(X_test, b$times)
-      rmst_draws <- vapply(seq_len(n_test), function(i) {
-        Si <- S[, (i - 1) * K + seq_len(K), drop = FALSE]
-        step_rmst(Si, b$times, RMST_HORIZON)
-      }, numeric(nrow(S)))  # ndpost x n_test
+      truth_b <- surv_true(X_test, b$times)
+      rmst_draws <- vapply(seq_len(n_test), function(i) step_rmst(S[, (i - 1) * K + seq_len(K), drop = FALSE], b$times, RMST_HORIZON),
+        numeric(nrow(S)))  # ndpost x n_test
       rci <- draws_interval(rmst_draws, 2)
-      c(interval_metrics("surv", ci$estimate, ci$lower, ci$upper, c(t(truth)), "_bart"),
-        interval_metrics("rmst", rci$estimate, rci$lower, rci$upper, step_rmst(truth, b$times, RMST_HORIZON), "_bart"),
-        list(time_bart = secs))
+      c(surv_metrics(mm$value$pred, "_matched"), resources(mm, "matched", "wr_surv_bm", inputs, seed, r, "bartMachine"),
+        interval_metrics("surv", ci$estimate, ci$lower, ci$upper, c(t(truth_b)), "_bart"),
+        interval_metrics("rmst", rci$estimate, rci$lower, rci$upper, step_rmst(truth_b, b$times, RMST_HORIZON), "_bart"),
+        resources(bb, "bart", "wr_surv_bart", inputs, seed, r, "BART"))
     }, error = function(e) { message("surv.bart: ", conditionMessage(e)); list(fail_bart = 1) }))
     record("survival", n, r, m)
   }
+}
+# bartMachine's survival model and its predictions (args: bartMachine's arguments; the other packages' model by default)
+fit_predict_wr_surv_bm <- function(X, y, X_test, seed, type, cores, args = bm_matched_args(seed)) {
+  fit <- do.call(bartMachine::bart_machine_survival, c(list(X = X$X, time = X$time, event = X$status, num_time_points = SURV_K), args))
+  list(times = fit$times, pred = predict(fit, X$X_test, rmst_horizon = RMST_HORIZON, keep_draws = TRUE))
+}
+# BART::surv.bart on bartMachine's grid (X$grid), with bartMachine's probit (no offset)
+fit_predict_wr_surv_bart <- function(X, y, X_test, seed, type, cores) {
+  quiet(BART::surv.bart(x.train = as.matrix(X$X), times = onto_grid(X$time, X$grid), delta = X$status, x.test = as.matrix(X$X_test),
+    offset = 0, ntree = NUM_TREES, nskip = BURN_IN, ndpost = ITER, keepevery = THIN, seed = seed))
 }
 
 run_competing_risks <- function() {
@@ -190,20 +232,25 @@ run_competing_risks <- function() {
     t1 <- rexp(n, l[, 1]); t2 <- rexp(n, l[, 2]); t_censor <- runif(n, 0, 15)
     time <- pmin(t1, t2, t_censor)
     cause <- ifelse(time == t_censor, 0L, ifelse(t1 < t2, 1L, 2L))
+    inputs <- list(X = X, X_test = X_test, time = time, cause = cause)
     t0 <- elapsed()
-    fit <- do.call(bart_machine_competing_risks, c(list(X = X, time = time, event = cause, num_time_points = SURV_K), bm_args(seed)))
-    pred <- predict(fit, X_test)
+    fit <- fit_predict_wr_crisk_bm(inputs, NULL, NULL, seed, "", cores, args = bm_args(seed))
     secs <- elapsed() - t0
-    m <- list(share_censored = mean(cause == 0), time_bartmachine = secs)
-    for (k in 1:2) m <- c(m, interval_metrics(paste0("cif", k), c(pred$incidence[, , k]), c(pred$incidence_lower[, , k]),
-      c(pred$incidence_upper[, , k]), c(cif_true(X_test, fit$times, k))))
-    S_true <- 1 - cif_true(X_test, fit$times, 1) - cif_true(X_test, fit$times, 2)
-    m <- c(m, interval_metrics("surv", c(pred$survival), c(pred$survival_lower), c(pred$survival_upper), c(S_true)))
+    crisk_metrics <- function(f, suffix) {
+      pred <- f$pred; out <- list()
+      for (k in 1:2) out <- c(out, interval_metrics(paste0("cif", k), c(pred$incidence[, , k]), c(pred$incidence_lower[, , k]),
+        c(pred$incidence_upper[, , k]), c(cif_true(X_test, f$times, k)), suffix))
+      S_true <- 1 - cif_true(X_test, f$times, 1) - cif_true(X_test, f$times, 2)
+      c(out, interval_metrics("surv", c(pred$survival), c(pred$survival_lower), c(pred$survival_upper), c(S_true), suffix))
+    }
+    m <- c(list(share_censored = mean(cause == 0), time_bartmachine = secs), crisk_metrics(fit, ""))
     if (wrapper_competitor("BART", r)) m <- c(m, tryCatch({
-      t0 <- elapsed()
-      b <- quiet(BART::crisk.bart(x.train = as.matrix(X), times = time, delta = cause, x.test = as.matrix(X_test), K = SURV_K,
-        ntree = NUM_TREES, nskip = BURN_IN, ndpost = ITER, keepevery = THIN, seed = seed))
-      out <- list(time_bart = elapsed() - t0)
+      mm <- metered(fit_predict_wr_crisk_bm(inputs, NULL, NULL, seed, "", cores))
+      inputs$grid <- mm$value$times
+      bb <- metered(fit_predict_wr_crisk_bart(inputs, NULL, NULL, seed, "", cores))
+      b <- bb$value
+      out <- c(crisk_metrics(mm$value, "_matched"), resources(mm, "matched", "wr_crisk_bm", inputs, seed, r, "bartMachine"),
+        resources(bb, "bart", "wr_crisk_bart", inputs, seed, r, "BART"))
       for (k in 1:2) {
         ci <- draws_interval(if (k == 1) b$cif.test else b$cif.test2, 2)
         out <- c(out, interval_metrics(paste0("cif", k), ci$estimate, ci$lower, ci$upper, c(t(cif_true(X_test, b$times, k))), "_bart"))
@@ -214,6 +261,16 @@ run_competing_risks <- function() {
     }, error = function(e) { message("crisk.bart: ", conditionMessage(e)); list(fail_bart = 1) }))
     record("competing-risks", n, r, m)
   }
+}
+fit_predict_wr_crisk_bm <- function(X, y, X_test, seed, type, cores, args = bm_matched_args(seed)) {
+  fit <- do.call(bartMachine::bart_machine_competing_risks, c(list(X = X$X, time = X$time, event = X$cause, num_time_points = SURV_K), args))
+  list(times = fit$times, pred = predict(fit, X$X_test))
+}
+# BART::crisk.bart (its factorisation: cause 1, then cause 2 among the records without cause 1, as bartMachine's) on
+# bartMachine's grid, with no probit offsets
+fit_predict_wr_crisk_bart <- function(X, y, X_test, seed, type, cores) {
+  quiet(BART::crisk.bart(x.train = as.matrix(X$X), times = onto_grid(X$time, X$grid), delta = X$cause, x.test = as.matrix(X$X_test),
+    offset = 0, offset2 = 0, ntree = NUM_TREES, nskip = BURN_IN, ndpost = ITER, keepevery = THIN, seed = seed))
 }
 
 # ---- recurrent events ------------------------------------------------------------------------------------------------
@@ -246,22 +303,42 @@ run_recurrent <- function() {
       interval_metrics("events", pred$expected_events$estimate, pred$expected_events$lower, pred$expected_events$upper, events_true),
       list(time_bartmachine = secs))
     if (wrapper_competitor("BART", r)) m <- c(m, tryCatch({
-      # the same person-time records as bartMachine's (recur.pre.bart builds the same covariates t, v and N)
-      pt <- fit$person_time
-      X_train <- cbind(as.matrix(d$X[pt$subject, ]), time = fit$times[pt$time_position], num_previous = pt$num_previous, time_since = pt$time_since)
-      y_train <- pt$y
-      X_new <- cbind(as.matrix(d_test$X[records$subject, ]), time = records$time, num_previous = records$num_previous, time_since = records$time_since)
-      t0 <- elapsed()
-      b <- quiet(BART::pbart(X_train, y_train, X_new, ntree = NUM_TREES, nskip = BURN_IN, ndpost = ITER, keepevery = THIN))
-      secs <- elapsed() - t0
+      inputs <- list(d = d, d_test = d_test)
+      mm <- metered(fit_predict_wr_recur_bm(inputs, NULL, NULL, seed, "", cores))
+      pm <- mm$value$pred
+      # BART::pbart on bartMachine's person-time records (recur.bart's model: recur.pre.bart builds the same t, v and N),
+      # with bartMachine's probit (binaryOffset = 0)
+      inputs$fit <- mm$value$fit
+      inputs$records <- pm$records
+      bb <- metered(fit_predict_wr_recur_bart(inputs, NULL, NULL, seed, "", cores))
+      b <- bb$value
+      p_true_m <- d_test$p[pm$records$subject]
       ci <- draws_interval(b$prob.test, 2)
-      totals <- t(rowsum(t(b$prob.test), records$subject))  # draws x subjects
+      totals <- t(rowsum(t(b$prob.test), pm$records$subject))  # draws x subjects
       eci <- draws_interval(totals, 2)
-      c(interval_metrics("intensity", ci$estimate, ci$lower, ci$upper, p_true, "_bart"),
-        interval_metrics("events", eci$estimate, eci$lower, eci$upper, events_true, "_bart"), list(time_bart = secs))
+      c(interval_metrics("intensity", pm$records$intensity, pm$records$intensity_lower, pm$records$intensity_upper, p_true_m, "_matched"),
+        interval_metrics("events", pm$expected_events$estimate, pm$expected_events$lower, pm$expected_events$upper, events_true, "_matched"),
+        resources(mm, "matched", "wr_recur_bm", list(d = d, d_test = d_test), seed, r, "bartMachine"),
+        interval_metrics("intensity", ci$estimate, ci$lower, ci$upper, p_true_m, "_bart"),
+        interval_metrics("events", eci$estimate, eci$lower, eci$upper, events_true, "_bart"),
+        resources(bb, "bart", "wr_recur_bart", inputs, seed, r, "BART"))
     }, error = function(e) { message("pbart: ", conditionMessage(e)); list(fail_bart = 1) }))
     record("recurrent", n, r, m)
   }
+}
+fit_predict_wr_recur_bm <- function(X, y, X_test, seed, type, cores) {
+  d <- X$d; d_test <- X$d_test
+  fit <- do.call(bartMachine::bart_machine_recurrent, c(list(X = d$X, event_times = d$event_times, end_time = d$end_time), bm_matched_args(seed)))
+  last_day <- max(fit$times)
+  d_test$end_time <- pmin(d_test$end_time, last_day)
+  d_test$event_times <- lapply(d_test$event_times, function(e) e[e <= last_day])
+  list(fit = fit, pred = predict(fit, d_test$X, d_test$event_times, d_test$end_time))
+}
+fit_predict_wr_recur_bart <- function(X, y, X_test, seed, type, cores) {
+  pt <- X$fit$person_time; records <- X$records; d <- X$d; d_test <- X$d_test
+  X_train <- cbind(as.matrix(d$X[pt$subject, ]), time = X$fit$times[pt$time_position], num_previous = pt$num_previous, time_since = pt$time_since)
+  X_new <- cbind(as.matrix(d_test$X[records$subject, ]), time = records$time, num_previous = records$num_previous, time_since = records$time_since)
+  quiet(BART::pbart(X_train, pt$y, X_new, ntree = NUM_TREES, nskip = BURN_IN, ndpost = ITER, keepevery = THIN, binaryOffset = 0))
 }
 
 # ---- two-part (hurdle) model -----------------------------------------------------------------------------------------
@@ -352,19 +429,27 @@ report_wrappers <- function(d) {
   if (!nrow(d)) return(invisible())
   emit("## Models built on the fits (2.3.0; reported only, never gated)")
   emit("")
-  emit("bartMachine's wrappers against the truth of each simulation and against the packages that fit the same kind of",
-    " model (suffix `_bartcause`, `_grf`, `_bart` for BART's surv.bart / crisk.bart / pbart; `_plain`: bartMachine on y",
-    " itself, `_log1p`: on log(1 + y)). `cov_*` is the coverage of 95% intervals, `time_*` the seconds of the fit and",
-    " predictions. The competitors run on the first replicates only (see `study_wrappers.R`).")
+  emit("bartMachine's wrappers against the truth of each simulation. The first table of each model is bartMachine at its",
+    " defaults (`sparse = TRUE`, and a sampled k for the probit models), compared with no other package. The packages that fit",
+    " the same kind of model are compared only with `matched`, bartMachine with their model (`sparse = FALSE, sample_k =",
+    " FALSE`) on the same replicates: `_bart` for BART's surv.bart and crisk.bart (on bartMachine's time grid) and pbart on",
+    " bartMachine's person-time records (recur.bart's model), all with bartMachine's probit (no offset); `_bartcause` for",
+    " bartCause::bartc (the S-learner with a BART propensity score, through dbarts). Near matches: BART never splits a node",
+    " into a child with fewer than 5 records; bartCause estimates the propensity score with its own fit. `_grf` is a causal",
+    " forest, a reference that is not BART; `_plain`: bartMachine on y itself, `_log1p`: on log(1 + y). `cov_*` is the",
+    " coverage of 95% intervals; `time_*` the wall seconds and `cpu_*` the CPU seconds (all threads) of the fit and",
+    " predictions; `mem_*` the peak MB of the fit in a fresh R process, first replicate only. The competitors run on the",
+    " first replicates only.")
   emit("")
   with_suffixes <- function(base, keys) c(base, as.vector(outer(base, keys, paste, sep = "_")))
   tables <- list(
-    "sim-causal" = with_suffixes(c("bias_ate", "cov_ate", "width_ate", "cov_att", "cov_atc", "rmse_cate", "cov_cate", "width_cate"), c("bartcause", "grf")),
-    "sim-survival" = with_suffixes(c("rmse_surv", "cov_surv", "width_surv", "rmse_rmst", "cov_rmst", "width_rmst"), "bart"),
-    "sim-competing-risks" = with_suffixes(c("rmse_cif1", "cov_cif1", "rmse_cif2", "cov_cif2", "rmse_surv", "cov_surv"), "bart"),
-    "sim-recurrent" = with_suffixes(c("rmse_intensity", "cov_intensity", "rmse_events", "cov_events"), "bart"),
+    "sim-causal" = with_suffixes(c("bias_ate", "cov_ate", "width_ate", "cov_att", "cov_atc", "rmse_cate", "cov_cate", "width_cate"), c("matched", "bartcause", "grf")),
+    "sim-survival" = with_suffixes(c("rmse_surv", "cov_surv", "width_surv", "rmse_rmst", "cov_rmst", "width_rmst"), c("matched", "bart")),
+    "sim-competing-risks" = with_suffixes(c("rmse_cif1", "cov_cif1", "rmse_cif2", "cov_cif2", "rmse_surv", "cov_surv"), c("matched", "bart")),
+    "sim-recurrent" = with_suffixes(c("rmse_intensity", "cov_intensity", "rmse_events", "cov_events"), c("matched", "bart")),
     "sim-hurdle" = c(with_suffixes(c("rmse_mean", "cov_mean", "width_mean", "cov_pi_y", "width_pi_y"), "plain"), "mae_pzero"),
     "bench-hurdle" = with_suffixes(c("rmse", "mae", "cov_pi_y", "width_pi_y"), c("plain", "log1p")))
+  method_re <- "_(matched|bartcause|grf|bart|plain|log1p)$"
   for (comp in names(tables)) {
     sub <- d[d$component == comp, ]
     if (!nrow(sub)) next
@@ -372,12 +457,14 @@ report_wrappers <- function(d) {
     emit("")
     metrics <- tables[[comp]]
     # one table per method, so that the tables stay narrow
-    methods <- unique(c("", sub("^.*?_(bartcause|grf|bart|plain|log1p)$", "\\1", grep("_(bartcause|grf|bart|plain|log1p)$", metrics, value = TRUE))))
+    methods <- unique(c("", sub(paste0("^.*?", method_re), "\\1", grep(method_re, metrics, value = TRUE))))
     for (method in methods) {
-      ms <- if (method == "") metrics[!grepl("_(bartcause|grf|bart|plain|log1p)$", metrics)] else grep(paste0("_", method, "$"), metrics, value = TRUE)
-      ms <- c(ms, paste0("time_", if (method == "") "bartmachine" else method))
+      ms <- if (method == "") metrics[!grepl(method_re, metrics)] else grep(paste0("_", method, "$"), metrics, value = TRUE)
+      tag <- if (method == "") "bartmachine" else method
+      ms <- c(ms, paste0(c("time_", "cpu_", "mem_"), tag))
       if (any(ms %in% sub$metric)) {
-        emit(if (method == "") "bartMachine:" else paste0(method, ":"))
+        emit(if (method == "") "bartMachine at its defaults:" else if (method == "matched")
+          "bartMachine with the other packages' model (matched):" else paste0(method, ":"))
         emit("")
         table_of(sub, ms)
       }

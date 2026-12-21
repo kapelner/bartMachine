@@ -14,7 +14,7 @@
 \item{...}{Parameters that are ignored.}
 }
 \value{
-None.
+The model, invisibly. \code{summary} returns the printed numbers as a list.
 }
 \description{
 This is an alias for the \code{\link{summary.bartMachine}} function. See description in that section.

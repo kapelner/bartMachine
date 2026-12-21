@@ -1,7 +1,7 @@
 # The bartMachine MCP server as a container image, for the MCP registry (server.json) and for clients that start servers with
 # docker. Build from the repository root, so that the package is installed from the same commit:
-#   docker build -f mcp/Dockerfile -t ghcr.io/kapelner/bartmachine-mcp:0.1.0 .
-# Run (stdio): docker run -i --rm -v "$PWD:/data" ghcr.io/kapelner/bartmachine-mcp:0.1.0
+#   docker build -f mcp/Dockerfile -t ghcr.io/kapelner/bartmachine-mcp:0.2.0 .
+# Run (stdio): docker run -i --rm -v "$PWD:/data" ghcr.io/kapelner/bartmachine-mcp:0.2.0
 FROM rocker/r-ver:4.5.2
 LABEL io.modelcontextprotocol.server.name="io.github.kapelner/bartmachine"
 LABEL org.opencontainers.image.source="https://github.com/kapelner/bartMachine"

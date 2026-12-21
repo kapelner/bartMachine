@@ -10,8 +10,8 @@ foreign_language_releases/ready_releases.sh --check matlab octave
 
 For `matlab` it leaves `temp_install/matlab/out/bartmachine-X.Y.Z.mltbx` (made by `matlab/package_toolbox.m`, sources only, checked to hold no
 MEX file) and `temp_install/matlab/out/bartmachine-mex-linux-x86_64.zip` (the Linux MEX file); `--check` runs `tests/runTests` in MATLAB. For
-`octave` it builds nothing yet (the Octave package format is not set up: "Octave Packages" below); with `--check` it compiles with `make` and
-runs the tests in Octave. The files published are the ones `release-matlab.yml` makes from the tag, not these. Run the script on the release
+`octave` it leaves `temp_install/octave/out/bartmachine-X.Y.Z.tar.gz`, the Octave package ("Octave Packages" below); `--check` installs it with
+`pkg install` into a scratch prefix, loads it and runs `tests/runTests` against the installed package. The files published are the ones `release-matlab.yml` makes from the tag, not these. Run the script on the release
 commit (version set in `matlab/+bartmachine/version.m`, entry in `matlab/CHANGELOG.md`, committed, `git status --short` empty); every step below
 assumes it ran cleanly there.
 
@@ -224,7 +224,8 @@ File Exchange has no test instance (not checked). What can be tried without publ
 - `gh release create ... --draft` makes a draft release to look at. Whether File Exchange ignores drafts and prereleases: not checked.
 - Link a scratch repository to a scratch File Exchange submission first, and delete it afterwards (how to delete a submission is not on the
   "About" page: not checked).
-- Octave: build the package tarball and run `pkg install bartmachine-2.3.0.tar.gz` locally (once there is one: "Octave Packages" below).
+- Octave: `ready_releases.sh --check octave` builds the package tarball, installs it with `pkg install` into a scratch prefix and runs the
+  tests against it.
 
 ### Review and automated checks
 
@@ -250,16 +251,63 @@ its SPDX identifier, repository, documentation, issue tracker), `maintainers`, a
 tarball or zip, and `depends`. A dependency `"pkg"` declares that Octave's `pkg` tool can install it; packages that do not follow the Octave
 package format must link to their own installation instructions. The CONTRIBUTING page states no license condition.
 
-As it is, `matlab/` is not an Octave package: the format requires the files `DESCRIPTION` and `COPYING` at the top, with `.m` files under `inst/`
-and code to compile under `src/` with a Makefile ([Creating packages](https://docs.octave.org/latest/Creating-Packages.html)). Two ways:
+**The package.** `pkg install` works: the release attaches a real Octave package, `bartmachine-X.Y.Z.tar.gz`, built from the same `matlab/`
+sources ([Creating packages](https://docs.octave.org/latest/Creating-Packages.html)):
 
-- List it now, without `"pkg"` in `depends`, with a link to instructions ("unpack, run `make`, add the folder to the path"). Little work, and
-  `pkg install` does not work.
-- Make a real package tarball in a release step: `DESCRIPTION`, `COPYING` (the MIT text), `inst/+bartmachine/`, `src/` with the engine and a
-  Makefile that builds `bartmex.mex`. Then `pkg install` works and the automatic check tests it. The `url` must point to that tarball as a
-  release asset, not to GitHub's automatic source archive, because the engine is git-ignored. Whether `pkg` installs a `+package` folder with a
-  `+internal` subfolder correctly was not checked. This is worth doing only if there are Octave users; decide after 2.3.0. `ready_releases.sh
-  octave` would then build that tarball.
+| In the tarball | From |
+|---|---|
+| `DESCRIPTION` (name, version, `Categories`, which `pkg` requires without an `INDEX` file) | `matlab/octave/DESCRIPTION`; `scripts/sync_version.py` keeps its `Version` |
+| `COPYING` | `matlab/LICENSE` (MIT) |
+| `inst/+bartmachine/`, `inst/Contents.m` | `matlab/`, without MEX files |
+| `src/bartmex.cpp`, `src/engine/`, `src/Makefile` | `matlab/src/bartmex.cpp`, `bindings/vendor.py`, `matlab/octave/Makefile` |
+
+The Makefile compiles the MEX file with `mkoctfile --mex` and the flags of `make.m` straight into `inst/+bartmachine/+internal/bartmex.mex`,
+which `pkg install` then copies with `inst/`: so `bartmachine.internal.bartmex` is found as in a checkout. Checked on 2026-12-20 with Octave 11.1:
+`pkg install` into a scratch prefix put the MEX file at `<prefix>/bartmachine-2.3.0/+bartmachine/+internal/bartmex.mex`, `pkg load bartmachine`
+worked, and MATLAB's whole test suite passed against the installed package (59 tests, the reference fits included). `ready_releases.sh --check
+octave` repeats that; `release-matlab.yml` builds the same tarball, tests it the same way on Ubuntu and attaches it to the GitHub release.
+
+**The index entry**, first release only: a pull request to https://github.com/gnu-octave/packages adding `packages/bartmachine.yaml`, with
+`"pkg"` in `depends` (it says `pkg install` can install it, and the index's automatic check then installs it). Its `url` is the release
+asset, not GitHub's automatic source archive, which lacks the engine (git-ignored):
+
+```yaml
+---
+layout: "package"
+permalink: "bartmachine/"
+description: >-
+  Bayesian additive regression trees (BART) for regression and classification, with the C++ engine of the R package bartMachine.
+icon: "https://raw.githubusercontent.com/kapelner/bartMachine/master/bartMachine/man/figures/logo.png"
+links:
+- icon: "far fa-copyright"
+  label: "MIT"
+  url: "https://github.com/kapelner/bartMachine/blob/master/matlab/LICENSE"
+- icon: "fas fa-rss"
+  label: "repository"
+  url: "https://github.com/kapelner/bartMachine"
+- icon: "fas fa-book"
+  label: "package documentation"
+  url: "https://github.com/kapelner/bartMachine/tree/master/matlab"
+- icon: "fas fa-bug"
+  label: "report a problem"
+  url: "https://github.com/kapelner/bartMachine/issues"
+maintainers:
+- name: "Adam Kapelner"
+  contact: ""
+versions:
+- id: "2.3.0"
+  date: "YYYY-MM-DD"
+  sha256: "<sha256sum of bartmachine-2.3.0.tar.gz from the release>"
+  url: "https://github.com/kapelner/bartMachine/releases/download/matlab-v2.3.0/bartmachine-2.3.0.tar.gz"
+  depends:
+  - "octave (>= 6.0.0)"
+  - "pkg"
+---
+```
+
+The field names follow the index's template as described above (not re-checked against its newest template: compare with an existing entry
+before opening the pull request; the logo path and the contact are placeholders to confirm). Users then install with
+`pkg install "https://github.com/kapelner/bartMachine/releases/download/matlab-vX.Y.Z/bartmachine-X.Y.Z.tar.gz"` (a C++17 compiler is needed).
 
 ### Later releases and withdrawing a bad one
 

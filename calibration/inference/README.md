@@ -33,3 +33,32 @@ about 0.96) in 200 data sets of 100 records, the same for both ways:
 | Weak effect | 17.5% | 26.5% |
 
 Permuted together, the error rate stays at the level and the test finds more.
+
+## Size and power of `linearity_test()`
+
+`linearity_study.R` (run monthly and by hand by `.github/workflows/linearity-study.yml`, one job per scenario) runs `linearity_test()` at the package's defaults on
+linear responses, where it should reject at the level, and on non-linear ones of growing size, where it should reject as often as possible. Five U[0, 1]
+predictors, n 100 and 500, N(0, 1) noise; the non-linear part (quadratic, an interaction, a step, Friedman's terms) is scaled to sd 1 and multiplied by
+delta in {0.25, 0.5, 1}, the departure from linearity in noise sds. The null cells also include correlated predictors and noise whose sd changes along x1.
+The workflow fails when a null cell rejects significantly more often than 5% or 10%. The report is the run's summary and the artifact report-linearity.
+
+## Error rates and power of `var_selection_by_permute()`
+
+`var_selection_study.R` (run monthly and by hand by `.github/workflows/var-selection-study.yml`, one job per scenario) runs `bartMachine()` and
+`var_selection_by_permute()` at their defaults on data whose first 5 predictors matter (none in `null`): linear effects of decreasing size, Friedman's
+function, Friedman's function with correlated predictors and with 100 predictors, and binary classification. For each rule it reports the share of
+useless predictors selected, the share of data sets with any false selection, the share of useful predictors found and of exact recoveries. Every data
+set is also run through the same procedure with dbarts' fits (same model and rules), with runtime, CPU time and peak memory for both. The workflow fails when, with no useful predictor, the local rule
+selects a predictor or the global max rule selects anything significantly more often than 5%.
+
+## The other inference and interpretation functions
+
+`function_study.R` (run monthly and by hand by `.github/workflows/function-study.yml`, one job per component) covers the functions the main study
+does not reach: `cov_importance_test()` (size and power, regression and classification), `pd_plot()` (against the true partial dependence, and
+against dbarts' and BayesTree's `pdbart`), `bart_machine_hazard_ratio()` (against the true hazard ratio, and against the same ratio from
+`BART::surv.bart`), `bart_machine_aft_survival()` (against the true survival curves, and against `BART::abart`), `interaction_investigator()`
+(how highly it ranks the true interacting pairs), `investigate_var_importance()` (how highly it ranks the useful predictors, and against the same
+proportions from dbarts), `var_selection_by_permute_cv()` (false selections and power, and against the same procedure with dbarts) and
+`k_fold_cv()` (its RMSE against the RMSE on new data). Packages are compared only with bartMachine fitting their model, each set to
+bartMachine's priors where an argument allows, with runtime, CPU time and peak memory. The workflow fails when `cov_importance_test()` rejects
+covariates without effect significantly more often than 5%.

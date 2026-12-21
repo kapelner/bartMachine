@@ -13,7 +13,7 @@ var_selection_by_permute_cv(
   num_trees = 20,
   alpha = 0.05,
   num_trees_final = 50,
-  verbose = TRUE,
+  verbose = getOption("bartMachine.verbose", TRUE),
   ...
 )
 }
@@ -34,7 +34,7 @@ var_selection_by_permute_cv(
 
 \item{num_trees_final}{Number of trees to use for prediction on the hold-out portion of each fold. Once variables have been selected using the training portion of each fold, a new model is built using only those variables with \code{num_trees_final} trees in the sum-of-trees model. Forecasts for the holdout sample are made using this model. A larger number of trees is recommended to exploit the full forecasting power of BART.}
 
-\item{verbose}{If TRUE, prints progress messages.}
+\item{verbose}{If TRUE, prints progress messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
 
 \item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 }

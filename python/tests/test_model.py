@@ -279,13 +279,13 @@ def test_progress_stops_a_fit(data):
     bartmachine.fit(*data, progress=shares.append, **{**SMALL, "num_samples": 2000})
     assert shares and shares == sorted(shares) and 0 <= shares[0] <= shares[-1] <= 1
     with pytest.raises(bartmachine.Interrupted):
-        bartmachine.fit(*data, progress=lambda share: False, **{**SMALL, "num_samples": 10**7})
+        bartmachine.fit(*data, progress=lambda share: False, **{**SMALL, "num_samples": 10**6})
 
     def broken(share):
         raise KeyError("of the user")
 
     with pytest.raises(KeyError, match="of the user"):
-        bartmachine.fit(*data, progress=broken, **{**SMALL, "num_samples": 10**7})
+        bartmachine.fit(*data, progress=broken, **{**SMALL, "num_samples": 10**6})
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="there is no os.kill with SIGINT")
@@ -293,7 +293,7 @@ def test_progress_stops_a_fit(data):
 def test_ctrl_c(data, model, what):
     X, y = data
     many = np.random.default_rng(1).uniform(size=(5 * 10**6, 3))
-    calls = {"fit": lambda: bartmachine.fit(X, y, **{**SMALL, "num_samples": 10**8 // 2}), "predict": lambda: [model.predict(many, num_threads=1) for _ in range(100)]}
+    calls = {"fit": lambda: bartmachine.fit(X, y, **{**SMALL, "num_samples": 10**6}), "predict": lambda: [model.predict(many, num_threads=1) for _ in range(100)]}
     threading.Timer(0.7, os.kill, (os.getpid(), signal.SIGINT)).start()
     start = time.monotonic()
     with pytest.raises(KeyboardInterrupt):

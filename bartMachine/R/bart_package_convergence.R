@@ -383,7 +383,9 @@ fmt_num = function(v, digits){
 
 #private function: the one-line verdict in summary.bartMachine, from the cheap quantities only (sigma^2 for
 #regression, the number of leaves for classification), so summary stays fast. NULL if it cannot be computed.
-convergence_summary_line = function(bart_machine, rhat_threshold = 1.01){
+##private: the split R-hat that summary() reports, of sigma^2 (regression) or of the number of leaves (classification), with its
+##name and number of chains; NULL if it cannot be computed
+convergence_summary_stats = function(bart_machine){
 	tryCatch({
 		if (bart_machine$pred_type == "regression"){
 			name = "sigsq"
@@ -392,15 +394,22 @@ convergence_summary_line = function(bart_machine, rhat_threshold = 1.01){
 			name = "num leaves"
 			chains = get_num_leaves_by_chain(bart_machine)
 		}
-		rhat = convergence_stats(chains)[["rhat"]]
-		num_chains = ncol(chains)
-		if (is.na(rhat)){
-			return(paste0("split R-hat for ", name, ": NA (too few draws per chain)"))
-		}
-		paste0("split R-hat for ", name, ": ", formatC(rhat, format = "f", digits = 3),
-			" (", num_chains, ifelse(num_chains == 1, " chain, halves only", " chains"), ")",
-			ifelse(rhat > rhat_threshold, paste0("  > ", rhat_threshold, ": the chains disagree, see bart_machine_convergence_diagnostics()"), ""))
+		list(name = name, rhat = convergence_stats(chains)[["rhat"]], num_chains = ncol(chains))
 	}, error = function(e) NULL)
+}
+
+convergence_summary_line = function(bart_machine, rhat_threshold = 1.01, stats = convergence_summary_stats(bart_machine)){
+	if (is.null(stats)){
+		return(NULL)
+	}
+	rhat = stats$rhat
+	num_chains = stats$num_chains
+	if (is.na(rhat)){
+		return(paste0("split R-hat for ", stats$name, ": NA (too few draws per chain)"))
+	}
+	paste0("split R-hat for ", stats$name, ": ", formatC(rhat, format = "f", digits = 3),
+		" (", num_chains, ifelse(num_chains == 1, " chain, halves only", " chains"), ")",
+		ifelse(rhat > rhat_threshold, paste0("  > ", rhat_threshold, ": the chains disagree, see bart_machine_convergence_diagnostics()"), ""))
 }
 
 #private function: the draws of sigma^2 after burn-in as an iterations x chains matrix, aligned with the kept trees.

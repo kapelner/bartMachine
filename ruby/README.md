@@ -87,6 +87,14 @@ BartMachine.load("hurdle.bart").predict(x_new)["prob_zero"]
 `fit_competing_risks` takes event codes 1, 2, ... (0: censored); `fit_recurrent(x, event_times, end_time)` takes each subject's event times. No
 plots are offered for these models yet. The guide has a section on them.
 
+## For AI coding agents
+
+- This package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model
+  files are read by every other language of bartMachine. R's documentation and its [`llms.txt`](https://kapelner.github.io/bartMachine/llms.txt)
+  carry over, with this package's names: see [the name map](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md#names).
+- What R has that this package doesn't yet: [the list](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md#what-only-r-has-as-of-230). Check it before promising a user a feature.
+- Assistants that don't write code can use bartMachine's [MCP server](https://github.com/kapelner/bartMachine/tree/master/mcp) instead.
+
 ## Developing
 
     bundle install

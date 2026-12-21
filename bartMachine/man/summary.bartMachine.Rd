@@ -14,7 +14,15 @@
 \item{...}{Parameters that are ignored.}
 }
 \value{
-None.
+Invisibly, a list of what is printed (since 2.3.0; before, the model): \code{version} (of the package), \code{pred_type}, \code{n},
+\code{p}, \code{num_trees}, \code{num_burn_in}, \code{num_samples}, \code{num_chains}, \code{num_cores}, \code{thin},
+\code{time_to_build} (seconds; \code{NA} for a model loaded from a file), \code{use_missing_data}, \code{k} (the posterior mean and 95\%
+interval of \eqn{k}, if it was sampled), \code{rhat} and \code{rhat_of} (the split \eqn{\hat{R}}{R-hat} of the summary line and what it
+is of). For regression also \code{sig_sq_est} (the estimate of \eqn{\sigma^2} beforehand) and \code{sigsq_mean} (its posterior mean),
+and with in-sample statistics \code{L1_err}, \code{L2_err}, \code{rmse}, \code{PseudoRsq}, \code{normality_p_val} and
+\code{zero_mean_p_val}; for classification \code{confusion_matrix} and \code{misclassification_error}. A multiclass model returns
+\code{version}, \code{pred_type}, \code{classes}, \code{multiclass_method}, \code{n}, \code{num_trees}, \code{num_burn_in},
+\code{num_samples}, \code{time_to_build} and \code{confusion_matrix}. These names are part of the API. \code{print} returns the model.
 }
 \description{
 Provides a quick summary of the BART model.

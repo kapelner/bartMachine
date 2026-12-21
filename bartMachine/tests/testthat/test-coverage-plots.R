@@ -16,7 +16,7 @@ test_that("check_bart_error_assumptions can plot residuals against the observed 
 })
 
 test_that("check_bart_error_assumptions refuses classification and bad plot types", {
-  expect_error(check_bart_error_assumptions(cov_class_model(), verbose = FALSE), "no convergence diagnostics")
+  expect_error(check_bart_error_assumptions(cov_class_model(), verbose = FALSE), "no residuals to check")
   expect_error(check_bart_error_assumptions(cov_reg_model(), hetero_plot = "nope", verbose = FALSE))
 })
 
@@ -39,10 +39,10 @@ test_that("plot_y_vs_yhat validates its arguments", {
   m <- cov_reg_model()
   d <- cov_data()
   expect_error(plot_y_vs_yhat(m, credible_intervals = TRUE, prediction_intervals = TRUE, verbose = FALSE),
-               "Cannot plot both")
-  expect_error(plot_y_vs_yhat(cov_class_model(), verbose = FALSE), "classification")
-  expect_error(plot_y_vs_yhat(m, new_data = d$X, verbose = FALSE), "Must pass both X and y")
-  expect_error(plot_y_vs_yhat(m, new_y = d$y, verbose = FALSE), "Must pass both X and y")
+               "not both")
+  expect_error(plot_y_vs_yhat(cov_class_model(), verbose = FALSE), "for regression models")
+  expect_error(plot_y_vs_yhat(m, new_data = d$X, verbose = FALSE), "Give both new_data and new_y")
+  expect_error(plot_y_vs_yhat(m, new_y = d$y, verbose = FALSE), "Give both new_data and new_y")
 
   m_no_train <- cov_reg_model(run_in_sample = FALSE)
   expect_error(plot_y_vs_yhat(m_no_train, verbose = FALSE), "run_in_sample")
@@ -110,8 +110,8 @@ test_that("get_sigsqs covers burn-in, sigma and histogram options", {
 
 test_that("sigma^2 diagnostics are not defined for classification", {
   mc <- cov_class_model()
-  expect_error(get_sigsqs(mc, verbose = FALSE), "no sigsq's for classification")
-  expect_error(bartMachine:::plot_sigsqs_convergence_diagnostics(mc), "no convergence diagnostics")
+  expect_error(get_sigsqs(mc, verbose = FALSE), "get_sigsqs\\(\\) is for regression")
+  expect_error(bartMachine:::plot_sigsqs_convergence_diagnostics(mc), "no sigma\\^2 draws")
 })
 
 # ---- convergence diagnostics -------------------------------------------------------------------------------
@@ -279,7 +279,7 @@ test_that("pd_plot declines to plot degenerate covariates", {
 # ---- rmse by number of trees ---------------------------------------------------------------------------------
 
 test_that("rmse_by_num_trees refuses classification", {
-  expect_error(rmse_by_num_trees(cov_class_model(), num_trees = 5, verbose = FALSE), "does not work for classification")
+  expect_error(rmse_by_num_trees(cov_class_model(), num_trees = 5, verbose = FALSE), "rmse_by_num_trees\\(\\) is for regression")
 })
 
 test_that("rmse_by_num_trees evaluates a holdout set and draws error bars with replicates", {

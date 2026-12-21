@@ -40,7 +40,7 @@
 #' @param num_var_plot Number of variables (in order of decreasing variable inclusion proportion) to be plotted.
 #' @param bottom_margin A display parameter that adjusts the bottom margin of the graph if labels are clipped. The scale of this parameter is the same as set with \code{par(mar = c(....))} in R.
 #'   Higher values allow for more space if the crossed covariate names are long. Note that making this parameter too large will prevent plotting and the plot function in R will throw an error.
-#' @param verbose If TRUE, prints progress messages.
+#' @param verbose If TRUE, prints progress messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
@@ -95,7 +95,7 @@
 #' print(var_sel$important_vars_global_max_names)
 #' }
 #' @export
-var_selection_by_permute = function(bart_machine, num_replicates = 10, num_permutations = 100, num_trees = 20, alpha = 0.05, plot = TRUE, num_var_plot = Inf, bottom_margin = 10, verbose = TRUE, ...){
+var_selection_by_permute = function(bart_machine, num_replicates = 10, num_permutations = 100, num_trees = 20, alpha = 0.05, plot = TRUE, num_var_plot = Inf, bottom_margin = 10, verbose = getOption("bartMachine.verbose", TRUE), ...){
   accept_old_names(list(...))	
   assert_class(bart_machine, "bartMachine")
   assert_int(num_replicates, lower = 1)
@@ -252,7 +252,7 @@ var_selection_by_permute = function(bart_machine, num_replicates = 10, num_permu
 #' @param num_trees Number of trees to use in the variable selection procedure. As with \cr \code{\link{investigate_var_importance}}, a small number of trees should be used to force variables to compete for entry into the model. Note that this number is used to estimate both the ``true'' and ``null'' variable inclusion proportions.
 #' @param alpha Cut-off level for the thresholds.
 #' @param num_trees_final Number of trees to use for prediction on the hold-out portion of each fold. Once variables have been selected using the training portion of each fold, a new model is built using only those variables with \code{num_trees_final} trees in the sum-of-trees model. Forecasts for the holdout sample are made using this model. A larger number of trees is recommended to exploit the full forecasting power of BART.
-#' @param verbose If TRUE, prints progress messages.
+#' @param verbose If TRUE, prints progress messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
@@ -297,7 +297,7 @@ var_selection_by_permute = function(bart_machine, num_replicates = 10, num_permu
 #' print(var_sel_cv$important_vars_cv)
 #' }
 #' @export
-var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NULL, num_replicates = 5, num_permutations = 100, num_trees = 20, alpha = 0.05, num_trees_final = 50, verbose = TRUE, ...){
+var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NULL, num_replicates = 5, num_permutations = 100, num_trees = 20, alpha = 0.05, num_trees_final = 50, verbose = getOption("bartMachine.verbose", TRUE), ...){
   accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
   assert_number(k_folds, lower = 2) # Inf ok
@@ -319,7 +319,7 @@ var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NU
 		k_folds = n
 	}
 	if (!is.null(folds_vec) & !inherits(folds_vec, "integer")){
-		stop("folds_vec must be an a vector of integers specifying the indexes of each folds.")  
+		stop("folds_vec must give the fold of each row: a vector of integers, one per row of X.", call. = FALSE)  
 	}
 	folds_vec = check_or_draw_folds(folds_vec, k_folds, n, bart_machine$seed)
 	folds = sort(unique(folds_vec))

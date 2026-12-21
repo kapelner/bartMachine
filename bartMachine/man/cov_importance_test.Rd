@@ -9,7 +9,7 @@ cov_importance_test(
   covariates = NULL,
   num_permutations = 100,
   plot = TRUE,
-  verbose = TRUE,
+  verbose = getOption("bartMachine.verbose", TRUE),
   ...,
   stop_alpha = NULL
 )
@@ -28,7 +28,7 @@ the \code{num_permutations} BART models created with the \code{covariates} permu
 the observed Pseudo-Rsq's / total misclassification error rate from the original training data and indicates
 the test's p-value.}
 
-\item{verbose}{If TRUE, prints progress and summary messages.}
+\item{verbose}{If TRUE, prints progress and summary messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
 
 \item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 

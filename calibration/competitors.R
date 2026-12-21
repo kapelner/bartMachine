@@ -35,6 +35,22 @@
 #
 # Only packages that fit the same model as bartMachine are compared (Chipman, George and McCulloch's BART: hard axis-
 # aligned splits, constant leaves, the same tree and leaf priors), so differences are implementation differences.
+# bartMachine itself enters the comparison as bartMachineMatched: bartMachine with sparse = FALSE and sample_k = FALSE
+# (MATCHED_OPTIONS), since its defaults from 2.3.0 (a sparse Dirichlet prior on the split probabilities, and a sampled
+# k for binary classification) are a different model from the one the others fit. It is run, timed, metered, sized and
+# probed by the same code as every other package; bartMachine at its defaults is compared only with it.
+# Every prior difference an argument can close is closed (in each adapter): the centre of f (bartMachine: the midrange
+# of y), the probit offset (none), the leaf variance, the sigma^2 prior's scale (sigsq_hat(): bartMachine's OLS residual
+# variance with divisor n - 1), minimum leaf sizes and depth limits. What no argument can close, kept and named in the
+# report (NEAR_MATCH_NOTES): BART never accepts a birth that leaves a child with fewer than 5 records (its bd.cpp);
+# BayesTree's tree prior grows a node of fewer than 5 records with probability 0.001 alpha / (1 + d)^beta; stochtree
+# centres f at the mean of y (standardize = FALSE diverges in 0.4.5) and its probit at qnorm(mean(y)). Split values
+# also differ (a grid of 100 cuts in BART, dbarts and BayesTree; continuous in flexBART; the node's distinct values in
+# bartMachine): a difference of the proposal, tolerated as before.
+NEAR_MATCH_NOTES <- c(
+  bart = "BART never accepts a split that leaves a child with fewer than 5 records (fixed in its C++)",
+  bayestree = "BayesTree's tree prior grows a node of fewer than 5 records with probability 0.001 alpha / (1 + depth)^beta",
+  stochtree = "stochtree centres f at the mean of y (bartMachine: the midrange) and, for classification, its probit at qnorm(mean(y)) (bartMachine: 0)")
 # Packages that fit a different model class were tried and removed: bartisan (soft decision rules; on smooth f its
 # RMSE was about 40% lower in every one of 40 paired replicates, a modelling difference), ridgeBART (ridge-function
 # leaves), stan4bart (requires an added linear part) and AddiVortes (Voronoi tessellations instead of trees).
@@ -78,7 +94,16 @@ if (!exists("CV_ALPHAS")) CV_ALPHAS <- local({
 })
 if (anyNA(CV_ALPHAS)) stop("bad BART_STUDY_CV_ALPHAS: give a comma list of numbers in (0, 1), e.g. 0.95,0.3")
 
-COMPETITORS <- c("BART", "dbarts", "BayesTree", "stochtree", "flexBART")
+# bartMachineMatched: bartMachine fit with the model the other packages fit (MATCHED_OPTIONS), so every comparison with
+# them is of the same model; it runs first, and the ratios to the other packages (rel_rmse_<pkg>) use its RMSE.
+# bartMachine at its own defaults (sparse = TRUE, and sample_k = TRUE for binary classification, since 2.3.0) is fit
+# by run_study.R and compared only with other bartMachine settings.
+COMPETITORS <- c("bartMachineMatched", "BART", "dbarts", "BayesTree", "stochtree", "flexBART")
+# the bartMachine arguments that make its model the one the other packages fit: uniform split probabilities (none of
+# them uses a sparse Dirichlet prior here; flexBART is set to sparse = FALSE) and a fixed k (none of them samples the
+# leaf-variance scale). The rest of bartMachine's defaults already match theirs (200 trees given, k 2, nu 3, q 0.9,
+# alpha 0.95, beta 2, probit link)
+MATCHED_OPTIONS <- list(sparse = FALSE, sample_k = FALSE)
 
 # Runs expr with its printed output, messages and warnings swallowed (several packages print progress unconditionally)
 quietly <- function(expr) {
@@ -106,7 +131,18 @@ numeric_design <- function(X, X_test) {
 
 # dbarts and BayesTree calibrate the sigma prior from lm's residual sd, which is NaN when p >= n; there they get
 # sd(y), the fallback BART::wbart uses itself (NA = the package's own estimate)
-sigest_for <- function(X, y, type) if (type == "regression" && ncol(X) >= nrow(X)) sd(y) else NA
+sigest_for <- function(X, y, type) if (type == "regression") sqrt(sigsq_hat(X, y)) else NA
+# bartMachine's estimate of sigma^2 for the prior's scale: the OLS residual sum of squares divided by n - 1 (not lm's
+# n - p - 1), or var(y) when p >= n (bartMachine's src/bart_model.cpp and bart_math.cpp). Every package is given it, so all
+# calibrate the sigma^2 prior (nu 3, q 0.9) from the same value
+sigsq_hat <- function(X, y) {
+  X <- as.matrix(X); n <- length(y)
+  if (ncol(X) >= n) return(var(y))
+  sum(stats::lm.fit(cbind(1, X), y)$residuals^2) / (n - 1)
+}
+# the midrange of y: bartMachine scales y to [-0.5, 0.5], so its prior on f is centred there; packages that centre at the
+# mean (BART's wbart, stochtree, flexBART) are given this centre instead
+midrange <- function(y) mean(range(y))
 
 # Every package runs bartMachine's number of chains (run_study.R's NUM_CHAINS, so the same chain design whatever
 # --cores is, and whatever setting a defaults study gives it); one chain per core only when that is not defined
@@ -120,8 +156,10 @@ fit_predict_BART <- function(X, y, X_test, seed, type, cores) {
   ch <- chains_for(cores); per_chain <- ceiling(ITER / ch)
   fits <- lapply(seq_len(ch), function(k) {
     set.seed(seed + k - 1L)
-    if (type == "regression") quietly(BART::wbart(X, y, X_test, ntree = NUM_TREES, nskip = BURN_IN, ndpost = per_chain, keepevery = THIN))
-    else quietly(BART::pbart(X, y, X_test, ntree = NUM_TREES, nskip = BURN_IN, ndpost = per_chain, keepevery = THIN))
+    # bartMachine's centre (fmean: the midrange) and sigma-hat; probit without an offset (binaryOffset = 0), as bartMachine
+    if (type == "regression") quietly(BART::wbart(X, y, X_test, ntree = NUM_TREES, nskip = BURN_IN, ndpost = per_chain, keepevery = THIN,
+      fmean = midrange(y), sigest = sqrt(sigsq_hat(X, y))))
+    else quietly(BART::pbart(X, y, X_test, ntree = NUM_TREES, nskip = BURN_IN, ndpost = per_chain, keepevery = THIN, binaryOffset = 0))
   })
   if (type == "regression") {
     # yhat.test: ndpost x n_test (the last of every keepevery iterations after burn-in); sigma: every iteration,
@@ -178,10 +216,24 @@ fit_predict_BayesTree <- function(X, y, X_test, seed, type, cores) {
 fit_predict_stochtree <- function(X, y, X_test, seed, type, cores) {
   ch <- chains_for(cores)
   gp <- list(random_seed = seed, num_threads = as.integer(cores), num_chains = ch, keep_every = THIN, verbose = FALSE)
-  if (type == "classification") gp$outcome_model <- stochtree::OutcomeModel(outcome = "binary", link = "probit")
+  # bartMachine's priors: no minimum leaf size or depth limit, a fixed leaf variance (stochtree samples it by default) of
+  # bartMachine's size, and for regression bartMachine's sigma^2 prior (inverse gamma with shape nu / 2 and scale
+  # nu lambda / 2, lambda from sigma-hat and q = 0.9), all on stochtree's standardised scale (y - mean) / sd. Left unmatched:
+  # its centre, the mean of y (bartMachine: the midrange), since standardize = FALSE diverges in stochtree 0.4.5 whenever
+  # the response's mean is not 0; and for probit its offset qnorm(mean(y)), which no argument turns off
+  k <- 2
+  mfp <- list(num_trees = NUM_TREES, min_samples_leaf = 1, max_depth = -1, sample_sigma2_leaf = FALSE)
+  if (type == "classification") {
+    gp$outcome_model <- stochtree::OutcomeModel(outcome = "binary", link = "probit")
+    mfp$sigma2_leaf_init <- (3 / (k * sqrt(NUM_TREES)))^2
+  } else {
+    v <- var(y)
+    gp <- c(gp, list(sigma2_global_shape = 3 / 2, sigma2_global_scale = sigsq_hat(X, y) / v * stats::qchisq(0.1, 3) / 2))
+    mfp$sigma2_leaf_init <- (diff(range(y)) / (2 * k * sqrt(NUM_TREES)))^2 / v
+  }
   fit <- quietly(stochtree::bart(X_train = as.matrix(X), y_train = y, X_test = as.matrix(X_test),
     num_gfr = 0, num_burnin = BURN_IN, num_mcmc = ceiling(ITER / ch), general_params = gp,
-    mean_forest_params = list(num_trees = NUM_TREES)))
+    mean_forest_params = mfp))
   # the draws of the chains are stacked chain after chain (checked: lag-1 autocorrelation above lag 2 and different
   # block means; alternating chains would show the reverse)
   chain <- rep(seq_len(ch), each = ceiling(ITER / ch))
@@ -200,7 +252,17 @@ fit_predict_flexBART <- function(X, y, X_test, seed, type, cores) {
   ch <- chains_for(cores)
   args <- list(y ~ bart(.), train_data = train, test_data = test, M_vec = NUM_TREES, n.chains = ch,
     nd = ceiling(ITER / ch), burn = BURN_IN, thin = THIN, sparse = FALSE, verbose = FALSE, save_trees = TRUE)
-  if (type == "classification") args$family <- binomial(link = "probit")
+  # bartMachine's priors on flexBART's standardised scale: the midrange centre (mu0_vec is per leaf) and sigma-hat for
+  # regression; for probit no offset (its default is qnorm(mean(y))) and leaf sd 3 / (k sqrt(M)) (its default 1 / sqrt(M))
+  k <- 2
+  if (type == "classification") {
+    args$family <- binomial(link = "probit")
+    args$mu0_vec <- 0
+    args$tau_vec <- 3 / (k * sqrt(NUM_TREES))
+  } else {
+    args$mu0_vec <- (midrange(y) - mean(y)) / sd(y) / NUM_TREES
+    args$sigest <- sqrt(sigsq_hat(X, y)) / sd(y)
+  }
   fit <- quietly(do.call(flexBART::flexBART, args))
   # yhat.test / prob.test: (chains x nd) x n_test, stacked chain after chain (checked as for stochtree)
   chain <- rep(seq_len(ch), each = ceiling(ITER / ch))
@@ -214,8 +276,28 @@ fit_predict_flexBART <- function(X, y, X_test, seed, type, cores) {
   }
 }
 
-# bartMachine itself, as run_study.R fits and times it (fit_bart() and one set of test-set posterior draws), for
-# mem_probe() only: the study fits, times and meters bartMachine in run_study.R
+# bartMachine with the other packages' model (MATCHED_OPTIONS), timed like them: the fit and one set of test-set posterior
+# draws; the intervals come from those draws and the sigma draws, outside the timer, as for every package (intervals_from)
+fit_predict_bartMachineMatched <- function(X, y, X_test, seed, type, cores) {
+  yy <- if (type == "regression") y else factor(y, levels = 0:1)
+  m <- do.call(bartMachine::bartMachine, c(list(X, yy, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_samples = ITER,
+    dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, thin = THIN, seed = seed, verbose = FALSE), MATCHED_OPTIONS))
+  draws <- bartMachine::bart_machine_get_posterior(m, X_test)$y_hat_posterior_samples
+  # kept draws are stored chain after chain, ceiling(ITER / chains) each (bartMachine's kept_draws_chain_layout())
+  chain <- rep(seq_len(NUM_CHAINS), each = ceiling(ITER / NUM_CHAINS))[seq_len(ncol(draws))]
+  if (type == "regression") {
+    list(pred = rowMeans(draws), f_draws = draws, sigma = sqrt(bartMachine::get_sigsqs(m, verbose = FALSE)),
+      chain = chain, model = m)
+  } else {
+    # the draws are probabilities of the first level of y; to P(y = 1) and the probit scale, clamped as
+    # bart_machine_convergence_diagnostics() does
+    p1 <- if (m$y_levels[1] == "1") draws else 1 - draws
+    list(prob = rowMeans(p1), latent = qnorm(pmin(pmax(p1, 1e-15), 1 - 1e-15)), chain = chain, model = m)
+  }
+}
+
+# bartMachine at its defaults, as run_study.R fits and times it (fit_bart() and one set of test-set posterior draws),
+# for mem_probe() only: the study fits, times and meters bartMachine in run_study.R
 fit_predict_bartMachine <- function(X, y, X_test, seed, type, cores) {
   yy <- if (type == "regression" || is.factor(y)) y else factor(y, levels = 0:1)
   m <- bartMachine::bartMachine(X, yy, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_samples = ITER,
@@ -228,9 +310,9 @@ fit_predict_bartMachine <- function(X, y, X_test, seed, type, cores) {
 fit_predict_bartMachineCV <- function(X, y, X_test, seed, type, cores) {
   set.seed(seed)  # bartMachineCV draws its cross-validation folds from R's generator
   yy <- if (type == "regression") y else factor(y, levels = 0:1)
-  cv_args <- list(X, yy, num_tree_cvs = NUM_TREES, num_burn_in = BURN_IN,
+  cv_args <- c(list(X, yy, num_trees_cvs = NUM_TREES, num_burn_in = BURN_IN,
     num_samples = ITER, dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, thin = THIN,
-    seed = seed, verbose = FALSE)
+    seed = seed, verbose = FALSE), MATCHED_OPTIONS)  # the other packages' model, its hyperparameters tuned
   if (!is.null(CV_ALPHAS)) cv_args$alpha_cvs <- CV_ALPHAS  # the alpha_cvs study variant only
   fit <- quietly(do.call(bartMachine::bartMachineCV, cv_args))
   # the alpha_cvs variant also records the alpha chosen (extra, suffixed _bartmachinecv by the callers)
@@ -247,7 +329,7 @@ fit_predict_bartMachineCV <- function(X, y, X_test, seed, type, cores) {
 }
 
 # ---- running them --------------------------------------------------------------------------------------------
-competitor_available <- function(pkg) pkg == "bartMachineCV" || requireNamespace(pkg, quietly = TRUE)
+competitor_available <- function(pkg) startsWith(pkg, "bartMachine") || requireNamespace(pkg, quietly = TRUE)
 
 # Wall-clock limit for one competitor fit (fit + predict), so a hung package costs one fit and not the CI shard's whole
 # job (which would lose all of the shard's results). The slowest legitimate fits measured were 22 s (stochtree on
@@ -274,7 +356,7 @@ meter_stop <- function(m) list(cpu = cpu_now() - m$cpu)
 # The fit of pkg in a fresh R process (calibration/mem_probe.R, given these inputs and the study's settings):
 # list(mem, mem_r) in MB, or NAs (not Linux, the probe failed, or it ran out of time). CALIBRATION_DIR is set by
 # run_study.R.
-mem_probe <- function(pkg, X, y, X_test, seed, type, cores) {
+mem_probe <- function(pkg, X, y, X_test, seed, type, cores, ns = NULL, sources = NULL) {
   none <- list(mem = NA_real_, mem_r = NA_real_)
   if (!file.exists("/proc/self/status") || !exists("CALIBRATION_DIR")) return(none)
   inp <- tempfile(fileext = ".rds"); outp <- tempfile(fileext = ".rds")
@@ -282,7 +364,7 @@ mem_probe <- function(pkg, X, y, X_test, seed, type, cores) {
   settings <- mget(c("NUM_TREES", "BURN_IN", "ITER", "THIN", "NUM_CHAINS", "DISPERSED_STARTS", "CV_ALPHAS"),
     envir = globalenv(), ifnotfound = list(NULL))
   saveRDS(list(pkg = pkg, X = X, y = y, X_test = X_test, seed = seed, type = type, cores = cores, settings = settings,
-    lib = .libPaths(), dir = CALIBRATION_DIR), inp)
+    lib = .libPaths(), dir = CALIBRATION_DIR, ns = ns, sources = sources), inp)
   status <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"),
     c(shQuote(file.path(CALIBRATION_DIR, "mem_probe.R")), shQuote(inp), shQuote(outp)),
     stdout = FALSE, stderr = FALSE, timeout = COMPETITOR_TIMEOUT_SECS))
@@ -307,7 +389,7 @@ model_size_mb <- function(pkg, model) {
   if (is.null(model)) return(NA_real_)
   strip <- function(f) { f[intersect(names(f), c("yhat.train", "yhat.test", "prob.train", "prob.test"))] <- NULL; f }
   bytes <- tryCatch(switch(pkg,
-    bartMachine = , bartMachineCV = if (is.null(model$java_bart_machine)) length(serialize(model, NULL)) else NA_real_,
+    bartMachine = , bartMachineMatched = , bartMachineCV = if (is.null(model$java_bart_machine)) length(serialize(model, NULL)) else NA_real_,
     BART = sum(vapply(model, function(f) length(serialize(strip(f), NULL)), numeric(1))),  # one fit per chain
     dbarts = { invisible(model$fit$state); length(serialize(strip(model), NULL)) },
     flexBART = length(serialize(strip(model), NULL)),
@@ -331,9 +413,9 @@ model_sizes <- function(pkg, model) {
     on.exit(unlink(tmp))
     tryCatch({ write(tmp); file.size(tmp) / 2^20 }, error = function(e) NA_real_)
   }
-  is_bm <- pkg %in% c("bartMachine", "bartMachineCV") && is.null(model$java_bart_machine)
+  is_bm <- pkg %in% c("bartMachine", "bartMachineMatched", "bartMachineCV") && is.null(model$java_bart_machine)
   out["model_file_mb"] <- switch(pkg,
-    bartMachine = , bartMachineCV = if (is_bm) file_mb(function(f) saveRDS(model, f)) else NA_real_,
+    bartMachine = , bartMachineMatched = , bartMachineCV = if (is_bm) file_mb(function(f) saveRDS(model, f)) else NA_real_,
     BART = file_mb(function(f) saveRDS(lapply(model, strip), f)),
     dbarts = { invisible(model$fit$state); file_mb(function(f) saveRDS(strip(model), f)) },
     flexBART = file_mb(function(f) saveRDS(strip(model), f)),
@@ -457,12 +539,15 @@ suffixed <- function(metrics, key) if (length(metrics)) setNames(metrics, paste0
 
 # Regression metrics for every installed competitor (names suffixed _<pkg>, lower case).
 # truth: f(X_test) in simulations (rmse_f_*, cov_ci_f_*), NULL on real data (rmse_*, no credible-interval coverage).
-# rmse_bart_machine: bartMachine's RMSE on the same split, for rel_rmse_<pkg> = bartMachine / package.
+# rel_rmse_<pkg> = bartMachine / package uses bartMachineMatched's RMSE on the same split (it runs first), so the ratio
+# compares the same model; rmse_bart_machine (bartMachine at its defaults) is used only when bartMachineMatched is not run.
 competitor_regression <- function(X, y, X_test, y_test, seed, cores, rmse_bart_machine, truth = NULL,
                                   packages = COMPETITORS, probe = FALSE) {
   d <- numeric_design(X, X_test)
   y <- as.numeric(y)  # BayesTree refuses an integer response
   target <- if (is.null(truth)) y_test else truth
+  # with bartMachineMatched in packages, a failure of it leaves the other ratios out rather than mixing models
+  rmse_ref <- if ("bartMachineMatched" %in% packages) NA_real_ else rmse_bart_machine
   out <- list()
   for (pkg in packages) {
     if (!competitor_available(pkg)) next
@@ -472,7 +557,8 @@ competitor_regression <- function(X, y, X_test, y_test, seed, cores, rmse_bart_m
     res <- r$result
     rmse <- sqrt(mean((res$pred - target)^2))
     out[[paste0(if (is.null(truth)) "rmse_" else "rmse_f_", key)]] <- rmse
-    out[[paste0("rel_rmse_", key)]] <- rmse_bart_machine / rmse
+    if (pkg == "bartMachineMatched") rmse_ref <- rmse
+    else out[[paste0("rel_rmse_", key)]] <- rmse_ref / rmse
     iv <- intervals_from(res, seed)
     if (!is.null(truth) && !is.null(iv$ci)) out[[paste0("cov_ci_f_", key)]] <- mean(truth >= iv$ci[, 1] & truth <= iv$ci[, 2])
     if (!is.null(iv$ci)) out[[paste0("width_ci_", key)]] <- mean(iv$ci[, 2] - iv$ci[, 1])

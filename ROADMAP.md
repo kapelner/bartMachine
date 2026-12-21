@@ -162,6 +162,38 @@ per language.
       and random intercepts, censored and ordinal responses, heteroskedastic BART). The vignettes leave their subsections out with a
       sentence each. Stata does not offer recurrent events or the competing risks' cumulative incidence.
 
+### The MCP server without R or a clone of the repository
+
+The MCP server (`mcp/`, 0.2.0) is one R script: today it needs R, bartMachine and the script from a clone. MCP clients expect a one-line
+launch with nothing to set up (`uvx ...`, `npx ...`). From the smallest step to the largest:
+
+- [ ] **The server inside the R package**: `mcp/bartmachine_mcp.R` moves to `inst/mcp/`, started by an exported `mcp_serve()`, so that
+      `install.packages("bartMachine")` is the whole setup (`"command": "Rscript", "args": ["-e", "bartMachine::mcp_serve()"]`) and the
+      server always matches the installed version. jsonlite in Suggests; `mcp-test`, the plugin manifest, `server.json`, the Dockerfile
+      and `mcp/README.md` follow.
+- [ ] **Publish the container image** `ghcr.io/kapelner/bartmachine-mcp` (the `mcp-image` workflow and `server.json` are written): no R
+      and no clone, but Docker. Then publish to the MCP registry (`mcp-publisher publish` in `mcp/`).
+- [ ] **A Python MCP server on the `bartmachine` package** (`uvx bartmachine-mcp`): the usual way MCP servers are installed, also as a
+      one-click Claude Desktop extension (`.mcpb`) and in the MCP registry. The same tools and tool names as the R server, on the same
+      engine, so model files pass between the two; `mcp/test_server.py` run against both. Needs the wheels on PyPI first (the Python
+      item of "Releasing the other languages"). Missing or reduced until the Python package has them (see `bindings/LANGUAGES.md`):
+      Bayesian causal forests, ordinal and censored models, `linearity_test`, the full convergence diagnostics.
+- [ ] **A JavaScript MCP server on the `bartmachine` npm package** (`npx bartmachine-mcp`), on the WebAssembly build so that nothing
+      compiles on the user's machine; the same tools and tests as the Python server. Needs the npm release first.
+
+### Mixing of k with `sample_k = TRUE` (the default for binary classification)
+
+The calibration study of 2.3.0 (run 50508582737) found binary classification mixing worse than in 2.2.0. On sim-friedman classification
+(20 replicates, the study's settings) k itself has the largest R-hat in 159 of 160 fits with `sample_k = TRUE` (1.4-1.85; every other
+quantity stays under about 1.1), and the median bulk ESS of f(x) falls from 445 to 270 (balanced, n 250) and from 216 to 68 (about 7%
+positives), `sample_k` and `sparse` each costing part of it; accuracy and coverage of P(y = 1 | x) are unharmed. Script and results:
+`calibration/investigate_samplek_mixing/` (local).
+
+- [ ] Give k a better-mixing update (engine work): e.g. a joint move of k with the leaf values, or an update of k on a transformed scale,
+      checked with `calibration/stationarity/exact_check.R` and kept only if the ESS of k and of f(x) rise at no cost to accuracy.
+- [ ] For binary classification with `sample_k = TRUE`, a longer default burn-in or more draws, sized so that the ESS of f(x) is back near
+      2.2.0's on the imbalanced simulations; documented in `bartMachine()` and NEWS.md.
+
 ### Last: the R package moves to `R/`
 
 Every other language has its package in a lowercase folder at the root of the repository (`python/`, `julia/`, ...); the R package moves from

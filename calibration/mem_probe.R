@@ -15,9 +15,11 @@ inp <- readRDS(args[1])
 .libPaths(inp$lib)
 for (nm in names(inp$settings)) assign(nm, inp$settings[[nm]], envir = globalenv())
 source(file.path(inp$dir, "competitors.R"))
+for (f in inp$sources) source(file.path(inp$dir, f))  # e.g. study_multiclass.R, whose adapters fit_predict_mc_* are there
 
-ns <- if (inp$pkg %in% c("bartMachine", "bartMachineCV")) "bartMachine" else inp$pkg
+ns <- if (!is.null(inp$ns)) inp$ns else if (startsWith(inp$pkg, "bartMachine")) "bartMachine" else inp$pkg
 suppressMessages(loadNamespace(ns))
+if (ns == "bartMachine") suppressMessages(library(bartMachine))  # the multiclass adapters call bartMachine() unqualified
 if (ns == "bartMachine") bartMachine::set_bart_machine_num_cores(inp$cores, verbose = FALSE)
 fit_predict <- get(paste0("fit_predict_", inp$pkg))
 X <- inp$X; y <- inp$y; X_test <- inp$X_test; seed <- inp$seed; type <- inp$type; cores <- inp$cores

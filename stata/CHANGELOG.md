@@ -6,7 +6,7 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
 - Option names follow R's 2.1.0 scheme where Stata has its own: `predict ..., class probrule(#)` (was `threshold(#)`, now as in `bartmachine`
-  and `bartmachine_errors`), and `bartmachine_rmse, treecounts(numlist)` with `r(treecounts)` (was `sizes()`, `r(sizes)`). The confidence
+  and `bartmachine_errors`), and `bartmachine_rmse, treecounts(numlist)` with `r(treecounts)` (was `sizes()`, `r(sizes)`) and `holdoutshare(#)` (was `holdout(#)`), R's `holdout_share`. The confidence
   level stays Stata's `level(#)`, in percent.
 - The output of `bartmachine` (a fit, or its replay `bartmachine [, probrule(#)]`, and `bartmachine_use`) ends with R's `summary()` of the
   model, line for line, from the engine (the classes named by their value labels). The vignette shows it for R's summaries.

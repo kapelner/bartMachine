@@ -1,6 +1,6 @@
 ---
 name: bartmachine
-description: Fit Bayesian additive regression trees (BART) in R with the bartMachine package, for regression or binary and multiclass classification with uncertainty, and (2.3.0) causal effects, survival, competing risks, recurrent events and hurdle models, meaning credible and prediction intervals, plus variable importance and selection, partial dependence, convergence checks, cross-validated tuning, and missing predictor values without imputation. Use when someone wants a flexible nonparametric model with honest intervals, when tree ensembles such as random forests or boosting are on the table but uncertainty matters, or when code calls bartMachine(), bartMachineCV(), bart_machine_causal(), bart_machine_survival() or other functions of this package.
+description: Fit Bayesian additive regression trees (BART) with the bartMachine package, in R or in Python, Julia, JavaScript and 10 other languages that run the same engine, for regression or binary and multiclass classification with uncertainty, and (2.3.0) causal effects, survival, competing risks, recurrent events and hurdle models, meaning credible and prediction intervals, plus variable importance and selection, partial dependence, convergence checks, cross-validated tuning, and missing predictor values without imputation. Use when someone wants a flexible nonparametric model with honest intervals, when tree ensembles such as random forests or boosting are on the table but uncertainty matters, or when code calls bartMachine(), bartMachineCV(), bart_machine_causal(), bart_machine_survival() or other functions of this package, or imports bartmachine / BartMachine in another language.
 license: MIT
 ---
 
@@ -8,7 +8,7 @@ license: MIT
 
 bartMachine fits BART: a sum of many small regression trees with a prior that keeps each tree weak, sampled by MCMC. Every
 prediction comes with a posterior, so intervals, variable importance and tests come with it. From version 2.0.0 the engine is
-C++ (no Java). This skill targets 2.1.0 and later.
+C++ (no Java). This skill targets 2.1.0 and later (recipes 10-13 and the other languages: 2.3.0).
 
 ## When BART is a good choice
 
@@ -42,10 +42,13 @@ work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
    `bart_machine_convergence_diagnostics(fit)$converged`. If it is `FALSE`, raise `num_burn_in` and `num_samples`.
 8. **Tuning**: `bartMachineCV()` cross-validates the prior (`k`, `nu`/`q`) and the number of trees, and returns the refit best
    model. The defaults (`bartMachine()` with 50 trees) are good. Tune when accuracy matters most.
-9. **Saving**: `saveRDS()` and `readRDS()` keep a model fully usable. `bart_machine_export()` and `bart_machine_import()` give a
-   documented, versioned file that predicts without the training data. Use them to move a model from 1.x to 2.x.
-10. **Messages**: pass `verbose = FALSE` to keep logs short. Error messages usually say which argument to change: read them
-    before retrying.
+9. **Saving**: `saveRDS()` and `readRDS()` keep a model fully usable in R. `bart_machine_save()` and `bart_machine_load()` (2.3.0)
+   write the engine's model file, which predicts without the training data and which every other language reads (a binary
+   model's file needs its class labels on loading). `bart_machine_export()` / `bart_machine_import()` move a model from 1.x to 2.x.
+10. **Messages**: `options(bartMachine.verbose = FALSE)` (2.3.0) silences building and predicting for the session; or pass
+    `verbose = FALSE`. Error messages say which argument to change and how: read them before retrying.
+11. **Results as data** (2.3.0): `summary(fit, verbose = FALSE)` returns the printed numbers as a list; `generics::glance(fit)` gives
+    one row (size, fit, R-hat) and `generics::tidy(fit)` a row per predictor (share of the splits).
 
 ## Recipes
 
@@ -67,6 +70,24 @@ checks, so they match the current version:
 | Survival, competing risks, recurrent events | 12 | `bart_machine_survival`, `bart_machine_hazard_ratio`, `bart_machine_competing_risks`, `bart_machine_recurrent` |
 | Many zeros plus positive values | 13 | `bart_machine_hurdle` |
 
+## Other languages
+
+Python, Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift and Stata have packages that run the same engine: for
+the same data, options and seed they give R's numbers bit for bit, and they read and write the same model file.
+[bindings/LANGUAGES.md](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md) lists how to install each, what
+each can and cannot do yet compared with R (ordinal models, the sampler additions, Bayesian causal forests and `linearity_test` are
+R only), and each one's names for R's functions and arguments. Check it before promising a feature in another language.
+
+Tested recipes for the same tasks, run by the repository's checks (`scripts/dev/run test-lang LANG`):
+
+| Language | Recipes |
+|---|---|
+| Python (`bartmachine`) | [references/recipes_python.md](references/recipes_python.md) |
+| Julia (`BartMachine`) | [references/recipes_julia.md](references/recipes_julia.md) |
+| JavaScript (`bartmachine`, Node and browsers) | [references/recipes_javascript.md](references/recipes_javascript.md) |
+
+For the other languages, translate the R recipes with the name map of LANGUAGES.md, and read the package's own guide.
+
 ## Minimal example
 
 ```r
@@ -81,5 +102,6 @@ pi <- calc_prediction_intervals(fit, X_test, conf_level = 0.95)
 
 - Every help page as plain text: <https://kapelner.github.io/bartMachine/llms-full.txt> (index: `llms.txt` at the same place).
 - Vignette: <https://kapelner.github.io/bartMachine/articles/bartMachine.html>.
-- Agents that don't write R can use the MCP server in the package repository (`mcp/`).
+- Agents that don't write code can use the MCP server in the package repository (`mcp/`): fits, predictions with intervals,
+  causal, survival and hurdle models, tests and diagnostics as tools.
 - Cite: Kapelner and Bleich (2016), Journal of Statistical Software 70(4), doi:10.18637/jss.v070.i04.

@@ -18,6 +18,17 @@ save(model, 'model.bart');                                  % for any language
 
 ## Installing
 
+**Octave:** install the Octave package of a release with `pkg`, which compiles the MEX file (a C++17 compiler is needed), then load it:
+
+```octave
+pkg install "https://github.com/kapelner/bartMachine/releases/download/matlab-v2.3.0/bartmachine-2.3.0.tar.gz"
+pkg load bartmachine
+```
+
+(Until the first release, `foreign_language_releases/ready_releases.sh octave` builds that tarball from a checkout.)
+
+**MATLAB, or Octave from a checkout:**
+
 1. Put this folder (the one that holds `+bartmachine`) on the path: `addpath('/path/to/bartMachine/matlab')`.
 2. Compile the MEX file once: `make`. It needs a C++17 compiler: `mex -setup C++` in MATLAB (R2018a or later); Octave (7 or later) uses the
    compiler it was built with. In a checkout of the repository, copy the engine first: `python3 bindings/vendor.py matlab/engine`.
@@ -69,6 +80,14 @@ The same code runs in both. The MEX file uses the classic C interface of MEX (`m
 - Storing a model in a MAT-file with the built-in `save` works in MATLAB (`saveobj` and `loadobj`). In both, `save(model, path)` writes the engine's
   file.
 - Octave draws the plots with its own graphics; without a display it uses gnuplot.
+
+## For AI coding agents
+
+- This package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model
+  files are read by every other language of bartMachine. R's documentation and its [`llms.txt`](https://kapelner.github.io/bartMachine/llms.txt)
+  carry over, with this package's names: see [the name map](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md#names).
+- What R has that this package doesn't yet: [the list](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md#what-only-r-has-as-of-230). Check it before promising a user a feature.
+- Assistants that don't write code can use bartMachine's [MCP server](https://github.com/kapelner/bartMachine/tree/master/mcp) instead.
 
 ## Tests
 

@@ -11,10 +11,15 @@
 #                         (mlbench, 4), glass (6), wine_red quality (6, ordered), digit_rec (10)
 # bench-multiclass-letters c_letterrecognition as one 26-class task (2000 rows; "probit" is not fit)
 #
-# Methods: bartMachine's three multiclass methods ("sequential" in the level order, "probit_independent", "probit" with the
-# last class as reference), BART::mbart (sequential binary probit), BART::mbart2 (multinomial logit via Poisson trees) and a
-# ranger probability forest, whichever are installed (mbart2 only up to 10 classes: with 26 classes, 300 rows and 50 trees it took 173 s for 55 iterations locally, against 7 s for mbart); mpbart (Kindo et al.'s own package, archived from CRAN) if it is installed.
-# Metrics, by method suffix (seq, mnpi, mnp, mbart, mbart2, ranger, mpbart): brier_ (multiclass Brier score: the mean over rows of
+# Methods: bartMachine's three multiclass methods at their defaults ("sequential" in the level order, "probit_independent",
+# "probit" with the last class as reference) and a ranger probability forest (a reference that is not BART); and, compared
+# only with each other, BART::mbart (sequential binary probit) and seq_matched, bartMachine's "sequential" with the model
+# mbart fits (MATCHED_OPTIONS of competitors.R: sparse = FALSE, as mbart splits uniformly; sample_k = FALSE, as mbart's
+# k is fixed), the same chains (NUM_CHAINS chains of ITER / NUM_CHAINS kept draws after BURN_IN, mbart's run one after
+# another with seeds seed + chain) and the same number of trees. Packages that fit a different model are not run:
+# BART::mbart2 (a multinomial logit through Poisson trees, a model none of bartMachine's methods fits) and mpbart (Kindo
+# et al.'s multinomial probit with its own priors, which returns classes rather than probabilities).
+# Metrics, by method suffix (seq, mnpi, mnp, seq_matched, mbart, ranger): brier_ (multiclass Brier score: the mean over rows of
 # the summed squared differences between the probabilities and the class indicators), log_loss_, accuracy_, secs_; in the
 # simulations also mae_p_ (mean absolute error of the probabilities against the true ones), cov_ci_p_ and width_ci_p_ (95%
 # credible intervals of the true class probabilities, Bayesian methods), ess_p_ (median bulk effective sample size of the
@@ -64,18 +69,43 @@ multiclass_metrics <- function(tag, p, y, secs, draws = NULL, p_true = NULL, cha
   out
 }
 
-# BART::mbart / mbart2: probabilities of the test rows, means and draws (n x S x K)
+# BART::mbart: probabilities of the test rows, means and draws (n x S x K), from NUM_CHAINS chains of ITER / NUM_CHAINS
+# kept draws after BURN_IN each (bartMachine's chain design), run one after another with seeds seed + chain and stacked
+# chain after chain
 multiclass_bart_package <- function(fun, X, y, X_test, seed) {
-  set.seed(seed)
   K <- nlevels(y)
-  fit <- utils::capture.output(f <- fun(x.train = as.matrix(X), y.train = as.integer(y), x.test = as.matrix(X_test), ntree = NUM_TREES,
-    ndpost = ITER, nskip = BURN_IN, printevery = 1e9, mc.cores = 1))
   n <- nrow(X_test)
-  draws <- array(f$prob.test, c(ITER, K, n))  # columns: K per row, row after row
-  draws <- aperm(draws, c(3, 1, 2))
+  per_chain <- ceiling(ITER / NUM_CHAINS)
+  draws <- do.call(abind_draws, lapply(seq_len(NUM_CHAINS), function(ch) {
+    set.seed(seed + ch - 1L)
+    utils::capture.output(f <- fun(x.train = as.matrix(X), y.train = as.integer(y), x.test = as.matrix(X_test),
+      ntree = NUM_TREES, ndpost = per_chain, nskip = BURN_IN, printevery = 1e9, mc.cores = 1))
+    aperm(array(f$prob.test, c(per_chain, K, n)), c(3, 1, 2))  # prob.test columns: K per row, row after row
+  }))
   p <- apply(draws, c(1, 3), mean)
   colnames(p) <- levels(y)
   list(p = p, draws = draws)
+}
+
+# The two fits of the comparison with BART::mbart as adapters (competitors.R's signature), so that mem_probe() can run each
+# in a fresh process for its peak memory (mem_probe.R sources this file)
+fit_predict_mc_seq_matched <- function(X, y, X_test, seed, type, cores) {
+  m <- do.call(multiclass_fit_bart, c(list(X, y, "sequential", seed), MATCHED_OPTIONS))
+  invisible(bart_machine_get_posterior(m, X_test))
+  list()
+}
+fit_predict_mc_mbart <- function(X, y, X_test, seed, type, cores) {
+  invisible(multiclass_bart_package(BART::mbart, X, y, X_test, seed))
+  list()
+}
+
+# n x S x K arrays joined along the draws
+abind_draws <- function(...) {
+  a <- list(...)
+  out <- array(0, c(dim(a[[1]])[1], sum(vapply(a, function(x) dim(x)[2], 0)), dim(a[[1]])[3]))
+  at <- 0
+  for (x in a) { out[, at + seq_len(dim(x)[2]), ] <- x; at <- at + dim(x)[2] }
+  out
 }
 
 # every method on one split; records under (setting, n, rep)
@@ -85,18 +115,26 @@ run_multiclass_methods <- function(setting, X, y, X_test, y_test, rep, seed, p_t
   started <- proc.time()[["elapsed"]]
   y_levels <- levels(y)
   metrics <- list()
-  timed <- function(expr) { t <- proc.time()[["elapsed"]]; v <- expr; list(value = v, secs = proc.time()[["elapsed"]] - t) }
+  # wall and CPU seconds (all threads) of one fit
+  timed <- function(expr) {
+    t <- proc.time()[["elapsed"]]; c0 <- cpu_now(); v <- expr
+    list(value = v, secs = proc.time()[["elapsed"]] - t, cpu = cpu_now() - c0)
+  }
+  cpu_of <- function(tag, r) setNames(list(r$cpu), paste0("cpu_", tag))
   methods <- c(seq = "sequential", mnpi = "probit_independent", mnp = "probit")
   if (!full_probit) methods <- methods[1 : 2]
+  run_mbart <- other_packages && "BART" %in% competitors && requireNamespace("BART", quietly = TRUE)
+  if (run_mbart) methods <- c(methods, seq_matched = "sequential")
   fits <- list()
   for (tag in names(methods)) {
     r <- tryCatch(timed({
-      m <- multiclass_fit_bart(X, y, methods[[tag]], seed)
+      m <- do.call(multiclass_fit_bart, c(list(X, y, methods[[tag]], seed), if (tag == "seq_matched") MATCHED_OPTIONS))
       bart_machine_get_posterior(m, X_test)
     }), error = function(e) { message(tag, " failed: ", conditionMessage(e)); NULL })
     if (is.null(r)) { metrics[[paste0("error_", tag)]] <- 1; next }
     fits[[tag]] <- r$value$y_hat
-    metrics <- c(metrics, multiclass_metrics(tag, r$value$y_hat, y_test, r$secs, r$value$y_hat_posterior_samples, p_true, NUM_CHAINS))
+    metrics <- c(metrics, multiclass_metrics(tag, r$value$y_hat, y_test, r$secs, r$value$y_hat_posterior_samples, p_true, NUM_CHAINS),
+      cpu_of(tag, r))
   }
   if (sensitivity && !is.null(fits[["seq"]])) {
     reversed <- tryCatch(predict(multiclass_fit_bart(X, y, "sequential", seed, class_order = rev(y_levels)), X_test), error = function(e) NULL)
@@ -106,13 +144,19 @@ run_multiclass_methods <- function(setting, X, y, X_test, y_test, rep, seed, p_t
     other <- tryCatch(predict(multiclass_fit_bart(X, y, "probit", seed, reference_class = y_levels[1]), X_test), error = function(e) NULL)
     if (!is.null(other)) metrics$ref_mad_mnp <- mean(abs(other - fits[["mnp"]]))
   }
-  for (pkg in intersect(c("mbart", "mbart2"), if (requireNamespace("BART", quietly = TRUE)) c("mbart", "mbart2") else character())) {
-    if (!other_packages || !"BART" %in% competitors) next
-    if (pkg == "mbart2" && K > 10) next  # its multinomial-logit sampler is single-threaded and too slow for 26 classes
-    r <- tryCatch(timed(multiclass_bart_package(getExportedValue("BART", pkg), X, y, X_test, seed)),
-      error = function(e) { message(pkg, " failed: ", conditionMessage(e)); NULL })
-    if (is.null(r)) { metrics[[paste0("error_", pkg)]] <- 1; next }
-    metrics <- c(metrics, multiclass_metrics(pkg, r$value$p, y_test, r$secs, r$value$draws, p_true, 1L))
+  if (run_mbart) {
+    r <- tryCatch(timed(multiclass_bart_package(BART::mbart, X, y, X_test, seed)),
+      error = function(e) { message("mbart failed: ", conditionMessage(e)); NULL })
+    if (is.null(r)) metrics$error_mbart <- 1
+    else metrics <- c(metrics, multiclass_metrics("mbart", r$value$p, y_test, r$secs, r$value$draws, p_true, NUM_CHAINS),
+      cpu_of("mbart", r))
+    # peak memory of the two compared fits, each in a fresh R process (competitors.R's mem_probe()), on the first replicate
+    # or fold only
+    if (rep == 1) {
+      mm <- mem_probe("mc_seq_matched", X, y, X_test, seed, "classification", cores, ns = "bartMachine", sources = "study_multiclass.R")
+      mb <- mem_probe("mc_mbart", X, y, X_test, seed, "classification", cores, ns = "BART", sources = "study_multiclass.R")
+      metrics <- c(metrics, mem_seq_matched = mm$mem, mem_mbart = mb$mem)
+    }
   }
   if (requireNamespace("ranger", quietly = TRUE)) {
     r <- timed({
@@ -121,26 +165,9 @@ run_multiclass_methods <- function(setting, X, y, X_test, y_test, rep, seed, p_t
     })
     metrics <- c(metrics, multiclass_metrics("ranger", r$value, y_test, r$secs, NULL, p_true))
   }
-  if (other_packages && requireNamespace("mpbart", quietly = TRUE) && K <= 4) {
-    r <- tryCatch(timed(mpbart_probabilities(X, y, X_test, seed)), error = function(e) { message("mpbart failed: ", conditionMessage(e)); NULL })
-    if (is.null(r)) metrics$error_mpbart <- 1 else metrics <- c(metrics, multiclass_metrics("mpbart", r$value, y_test, r$secs, NULL, p_true))
-  }
   record(setting, nrow(X), rep, metrics)
   # one line per replicate or fold: a shard stopped by the job time limit then shows how far it got
   message(format(Sys.time(), "%H:%M:%S"), " ", setting, " rep ", rep, ": ", round(proc.time()[["elapsed"]] - started), " s")
-}
-
-# mpbart (Kindo et al.): its predictions are classes only, so its "probabilities" are the share of its posterior draws of the class
-mpbart_probabilities <- function(X, y, X_test, seed) {
-  set.seed(seed)
-  train <- data.frame(y = y, X)
-  test <- data.frame(y = factor(rep(levels(y)[1], nrow(X_test)), levels = levels(y)), X_test)
-  formula <- stats::as.formula(paste("y ~ 1 |", paste(names(X), collapse = " + ")))
-  f <- mpbart::mpbart(formula, train.data = train, test.data = test, base = levels(y)[nlevels(y)], varying = NULL, sep = NULL,
-    Prior = list(nu = nlevels(y) + 1, V = diag(nlevels(y) - 1), ntrees = NUM_TREES, kfac = 2, pbd = 1, pb = 0.5, beta = 2, alpha = 0.95,
-      nc = 100, priorindep = FALSE, minobsnode = 10),
-    Mcmc = list(sigma0 = diag(nlevels(y) - 1), keep = 1, burn = BURN_IN, ndraws = ITER, keep_sigma_draws = FALSE), seedvalue = seed)
-  t(apply(f$predicted_class_prob_test, 1, function(r) r / sum(r)))[, , drop = FALSE]
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -191,7 +218,7 @@ multiclass_dgps <- list(
 
 # settings / datasets: a subset, for a CI shard per setting (sim-multiclass-<setting>) or dataset (bench-multiclass-<dataset>);
 # their rows are recorded under the base component. One shard for all of them outlasts the 6-hour job limit: one replicate of
-# every setting took 64 min locally (6 threads), 59 of them BART::mbart2 (single-threaded, 544-1089 s a fit) and mbart.
+# every setting took 64 min locally (6 threads), 59 of them BART::mbart2 (single-threaded, 544-1089 s a fit) and mbart (mbart2 is no longer run).
 run_sim_multiclass <- function(settings = names(multiclass_dgps), part = 1L, parts = 1L) {
   stopifnot(all(settings %in% names(multiclass_dgps)))
   for (setting in settings) {
@@ -206,7 +233,7 @@ run_sim_multiclass <- function(settings = names(multiclass_dgps), part = 1L, par
       if (any(table(y[train]) == 0)) { record(setting, n, r, list(skipped_empty_class = 1)); next }
       guarded(setting, run_multiclass_methods(setting, X[train, ], y[train], X[-train, ], y[-train], r, seed,
         p_true = truth$probs[-train, ], full_probit = setting != "sparse-26", sensitivity = r <= 5,
-        other_packages = r <= competitor_reps))  # BART::mbart / mbart2 and mpbart: the first competitor_reps, as elsewhere
+        other_packages = r <= competitor_reps))  # BART::mbart and seq_matched: the first competitor_reps, as elsewhere
     }
   }
 }
@@ -252,7 +279,7 @@ bench_multiclass_task <- function(name, full_probit = TRUE, part = 1L, parts = 1
 }
 
 MULTICLASS_DATASETS <- c("r_iris", "r_waveform", "vehicle", "r_glass", "r_wine_red", "r_digit_rec")
-# the other BART packages on the first folds only: mbart2 at 6 classes took 1089 s a fit on 500 rows; these hold up to 2000
+# BART::mbart and seq_matched on the first folds only (mbart took up to about 19 min a fit, on letter recognition); these hold up to 2000
 MULTICLASS_OTHER_FOLDS <- 2L
 run_bench_multiclass <- function(datasets = MULTICLASS_DATASETS, part = 1L, parts = 1L) {
   stopifnot(all(datasets %in% MULTICLASS_DATASETS))

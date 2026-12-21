@@ -65,7 +65,7 @@
       field of `bart_wrapper_options`; the engine keeps `coverage`), `num_draws_per_row`, `num_replicates` (variable importance,
       interactions, variable selection; `bart_replicates` keeps `num_models`, which counts models), `holdout_share`; `tree_counts` for
       the tree counts of `rmse_by_num_trees` in every package; `prob_rule` for the classification cut-off everywhere (Stata `probrule()`,
-      `treecounts()`; it keeps its `level(#)` and `holdout(#)`). Also: Go's `TestColumns` is `PermuteColumns`, Erlang's wrapper results
+      `treecounts()`; it keeps its `level(#)` and names the held-out share `holdoutshare(#)`). Also: Go's `TestColumns` is `PermuteColumns`, Erlang's wrapper results
       are `wrapper_summary/1`, `reduce` is internal in Ruby and JavaScript as in Python, and `replicates()` needs no options in C# and PHP
       (9 more models by default, R's 10 with the model). Nothing was published, so the old names are gone without aliases. Every suite,
       reference test and vignette check passes (Erlang's `dying_caller_test` fails by time only in full runs); the reference files

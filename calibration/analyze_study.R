@@ -291,8 +291,8 @@ if (nrow(sz)) {
 # ---- other BART packages (competitors.R): reported only, never gated ----
 # Competitor metrics are <metric>_<pkg>; secs_<pkg> marks every package that ran, secs_bartmachine is bartMachine's own
 comp_keys <- setdiff(sub("^secs_", "", unique(d$metric[startsWith(d$metric, "secs_")])), "bartmachine")
-comp_keys <- comp_keys[order(match(comp_keys, c("bart", "dbarts", "bayestree", "stochtree", "flexbart", "bartmachinecv")))]
-comp_label <- c(bart = "BART", dbarts = "dbarts", bayestree = "BayesTree", stochtree = "stochtree", flexbart = "flexBART",
+comp_keys <- comp_keys[order(match(comp_keys, c("bartmachinematched", "bart", "dbarts", "bayestree", "stochtree", "flexbart", "bartmachinecv")))]
+comp_label <- c(bartmachinematched = "bartMachine", bart = "BART", dbarts = "dbarts", bayestree = "BayesTree", stochtree = "stochtree", flexbart = "flexBART",
   bartmachinecv = "bartMachineCV", bartmachine = "bartMachine")
 label_of <- function(k) ifelse(is.na(comp_label[k]), k, comp_label[k])
 # BART and BayesTree run their chains one after another on one core, the others in parallel on several: their wall
@@ -346,7 +346,7 @@ resource_tables <- function(s, st) {
     if (!any(s$metric %in% paste0(r$m, "_", c("bartmachine", comp_keys)))) next
     emit("### Simulations (", st, "): ", r$t)
     emit("")
-    comp_table(s, r$m, paste0(r$m, "_bartmachine"), digits = r$digits)
+    comp_table(s, r$m, digits = r$digits)
     if (r$m == "ess_per_sec") serial_note()
   }
 }
@@ -363,8 +363,8 @@ comp_collection <- function(sub, what) {
   emit("| package | datasets | median ", what$label, " | bartMachine better (ratio < 1) |",
     if (show_cov) " median PI coverage |", " median seconds per fit (bartMachine) |")
   emit("|---|---|---|---|", if (show_cov) "---|", "---|")
-  bm_secs <- get("secs_bartmachine")
-  for (k in comp_keys) {
+  bm_secs <- get("secs_bartmachinematched")  # bartMachine with the other packages' model (competitors.R)
+  for (k in setdiff(comp_keys, "bartmachinematched")) {
     ratio <- if (!is.null(what$ratio)) get(paste0(what$ratio, "_", k)) else {
       pk <- get(paste0(what$metric, "_", k)); bm <- get(what$bm)[names(pk)]; bm / pk }
     ratio <- ratio[is.finite(ratio)]
@@ -388,9 +388,9 @@ conv_comp_metrics <- c("rhat_sigsq", "rhat_f_test_median", "share_f_test_rhat_ov
 conv_comp_summary <- function(sub) {
   ran <- unique(paste(sub$component, sub$setting, sub$n, sub$rep)[sub$metric %in% paste0("secs_", comp_keys)])
   sub <- sub[paste(sub$component, sub$setting, sub$n, sub$rep) %in% ran & is.finite(sub$value), ]
-  pkgs <- c("bartMachine", comp_keys[vapply(comp_keys, function(k)
-    any(sub$metric %in% paste0(conv_comp_metrics, "_", k)), logical(1))])
-  if (length(pkgs) < 2 && !any(sub$metric %in% conv_comp_metrics)) return(invisible())
+  # bartMachine's row is bartmachinematched (the other packages' model); its defaults are compared only with it, below
+  pkgs <- comp_keys[vapply(comp_keys, function(k) any(sub$metric %in% paste0(conv_comp_metrics, "_", k)), logical(1))]
+  if (length(pkgs) < 2) return(invisible())
   emit("| package | fits | ", paste(conv_comp_metrics, collapse = " | "), " |")
   emit("|", strrep("---|", 2 + length(conv_comp_metrics)))
   for (k in pkgs) {
@@ -408,9 +408,14 @@ if (length(comp_keys)) {
   emit("")
   emit("The other general-purpose BART implementations on CRAN, fit by `calibration/competitors.R` on the same data",
     " (see that file for the settings matched to bartMachine's 200 trees, 250 burn-in and 1000 draws; bartMachine and bartMachineCV start every",
-    " chain from stumps, the default `dispersed_starts = FALSE`), plus bartMachineCV (bartMachine tuned by cross-validation on the training data, from the -cv shards). In the",
+    " chain from stumps, the default `dispersed_starts = FALSE`), plus bartMachineCV (bartMachine tuned by cross-validation on the training data, from the -cv shards).",
+    " Every comparison here is of the same model: bartMachine's column is a fit with `sparse = FALSE, sample_k = FALSE`",
+    " (uniform split probabilities and a fixed k, as every other package here fits), measured exactly as the other packages",
+    " are, and bartMachineCV tunes that same model. bartMachine at its own defaults (`sparse = TRUE`, and `sample_k = TRUE`",
+    " for binary classification) is not compared with other packages; the section after this one compares it with this",
+    " fit. In the",
     " simulations they run on the first replicates only (`--competitor-reps`), and on some real datasets on the first",
-    " folds only; bartMachine's column is averaged over those same replicates or folds. RMSE ratio is bartMachine's RMSE divided by the package's: below 1 means bartMachine",
+    " folds only. RMSE ratio is bartMachine's RMSE divided by the package's: below 1 means bartMachine",
     " is more accurate. Seconds are wall time for one fit plus prediction (and intervals), on the CI runner's cores.",
     " CPU seconds add up all the fit's threads, so CPU / wall seconds is the number of cores it kept busy.",
     " Peak memory (MB) is measured on the first replicate of each cell only: that fit is run once more in a fresh R",
@@ -423,6 +428,19 @@ if (length(comp_keys)) {
     " is fast but mixes slowly does not get credit for.",
     " An empty cell means the package does not provide that quantity or was not run there.")
   emit("")
+  # the differences of model that no argument closes (competitors.R's NEAR_MATCH_NOTES), for the packages in this report
+  near_notes <- c(  # as competitors.R's NEAR_MATCH_NOTES (this script does not source competitors.R)
+    bart = "BART never accepts a split that leaves a child with fewer than 5 records (fixed in its C++)",
+    bayestree = "BayesTree's tree prior grows a node of fewer than 5 records with probability 0.001 alpha / (1 + depth)^beta",
+    stochtree = "stochtree centres f at the mean of y (bartMachine: the midrange) and, for classification, its probit at qnorm(mean(y)) (bartMachine: 0)")
+  near <- near_notes[intersect(names(near_notes), comp_keys)]
+  if (length(near)) {
+    emit("Near matches: every prior setting that an argument can set is set to bartMachine's (the centre of f, the probit",
+      " offset, the leaf variance, the sigma^2 prior's scale, no minimum leaf size or depth limit). What no argument can",
+      " change remains: ", paste0(near, collapse = "; "), ". Split values are also proposed differently (a grid of 100 cuts",
+      " in BART, dbarts and BayesTree, continuous cuts in flexBART, the node's own values in bartMachine).")
+    emit("")
+  }
   for (st in c("regression", "regression-misspecified")) {
     s <- sims[sims$setting == st, ]
     if (!any(s$metric %in% paste0("secs_", comp_keys))) next
@@ -431,19 +449,19 @@ if (length(comp_keys)) {
     comp_table(s, "rel_rmse")
     emit("### Simulations (", st, "): 95% prediction-interval coverage of new y")
     emit("")
-    comp_table(s, "cov_pi_y", "cov_pi_y")
+    comp_table(s, "cov_pi_y")
     emit("### Simulations (", st, "): 95% credible-interval coverage of f")
     emit("")
-    comp_table(s, "cov_ci_f", "cov_ci_f")
+    comp_table(s, "cov_ci_f")
     emit("### Simulations (", st, "): mean credible-interval width")
     emit("")
-    comp_table(s, "width_ci", "width_ci")
+    comp_table(s, "width_ci")
     emit("### Simulations (", st, "): mean prediction-interval width")
     emit("")
-    comp_table(s, "width_pi", "width_pi")
+    comp_table(s, "width_pi")
     emit("### Simulations (", st, "): seconds per fit")
     emit("")
-    comp_table(s, "secs", "secs_bartmachine", digits = 1)
+    comp_table(s, "secs", digits = 1)
     serial_note()
     resource_tables(s, st)
   }
@@ -452,16 +470,16 @@ if (length(comp_keys)) {
     if (!any(s$metric %in% paste0("secs_", comp_keys))) next
     emit("### Simulations (", st, "): Brier score")
     emit("")
-    comp_table(s, "brier", "brier", digits = 4)
+    comp_table(s, "brier", digits = 4)
     emit("### Simulations (", st, "): 95% credible-interval coverage of P(y = 1 | x)")
     emit("")
-    comp_table(s, "cov_ci_p", "cov_ci_p")
+    comp_table(s, "cov_ci_p")
     emit("### Simulations (", st, "): mean credible-interval width of P(y = 1 | x)")
     emit("")
-    comp_table(s, "width_ci_p", "width_ci_p")
+    comp_table(s, "width_ci_p")
     emit("### Simulations (", st, "): seconds per fit")
     emit("")
-    comp_table(s, "secs", "secs_bartmachine", digits = 1)
+    comp_table(s, "secs", digits = 1)
     serial_note()
     resource_tables(s, st)
   }
@@ -481,13 +499,13 @@ if (length(comp_keys)) {
     if (any(cls$metric %in% paste0("brier_", comp_keys))) {
       emit("Classification:")
       emit("")
-      comp_collection(cls, list(label = "Brier ratio bartMachine / package", metric = "brier", bm = "brier"))
-      comp_table(cls, "brier", "brier", by = "setting", digits = 4)
+      comp_collection(cls, list(label = "Brier ratio bartMachine / package", metric = "brier", bm = "brier_bartmachinematched"))
+      comp_table(cls, "brier", by = "setting", digits = 4)
     }
-    if (any(sub$metric %in% paste0("model_file_mb_", c("bartmachine", comp_keys)))) {
+    if (any(sub$metric %in% paste0("model_file_mb_", comp_keys))) {
       emit("Saved model file (MB, each package's documented way with its default compression; stochtree's JSON file):")
       emit("")
-      comp_table(sub, "model_file_mb", "model_file_mb_bartmachine", by = "setting", digits = 1)
+      comp_table(sub, "model_file_mb", by = "setting", digits = 1)
     }
   }
   if (any(d$metric %in% c(conv_comp_metrics, outer(conv_comp_metrics, comp_keys, paste, sep = "_")))) {
@@ -526,8 +544,9 @@ if (length(comp_keys)) {
     emit("")
     emit("bartMachineCV's error divided by the other fit's on the same replicate or fold, averaged per cell (simulation",
       " setting and n, or dataset); below 1 means bartMachineCV is more accurate. \"bartMachine\" is the untuned fit",
-      " at the same 200 trees. A tuned model against untuned ones: this asks whether tuning bartMachine beats every",
-      " package at its defaults, not which implementation is better.")
+      " of the same model (`sparse = FALSE, sample_k = FALSE`) at the same 200 trees. A tuned model against untuned ones:",
+      " this asks whether tuning bartMachine's hyperparameters beats every package at its defaults, not which",
+      " implementation is better.")
     emit("")
     for (g in groups) {
       w <- d[g$rows, ]
@@ -536,8 +555,6 @@ if (length(comp_keys)) {
       cv <- by_key(paste0(g$m, "_bartmachinecv"))
       if (!length(cv)) next
       against <- lapply(setNames(others, others), function(k) { v <- by_key(paste0(g$m, "_", k)); ks <- intersect(names(cv), names(v)); cv[ks] / v[ks] })
-      against$bartmachine <- if (g$reg) 1 / by_key("rel_rmse_bartmachinecv") else {
-        v <- by_key("brier"); ks <- intersect(names(cv), names(v)); cv[ks] / v[ks] }
       emit("#### ", g$title)
       emit("")
       emit("| package | cells | median ratio bartMachineCV / package | worst cell | bartMachineCV better (cell ratio < 1) |")
@@ -548,6 +565,49 @@ if (length(comp_keys)) {
         cell <- tapply(r, sub(" [^ ]+$", "", names(r)), mean)
         emit("| ", label_of(k), " | ", length(cell), " | ", fmt(median(cell)), " | ", fmt(max(cell)), " (",
           names(cell)[which.max(cell)], ") | ", sum(cell < 1), " of ", length(cell), " |")
+      }
+      emit("")
+    }
+  }
+  # bartMachine at its defaults against bartMachine with the other packages' model (bartmachinematched), on the same
+  # replicates: the only place the defaults meet another fit
+  if ("bartmachinematched" %in% comp_keys) {
+    emit("## bartMachine's defaults against the other packages' model (reported only, never gated)")
+    emit("")
+    emit("The same data, seed and replicates, fit twice: at bartMachine's defaults (`sparse = TRUE`, and `sample_k = TRUE`",
+      " for binary classification, since 2.3.0) and with `sparse = FALSE, sample_k = FALSE`, the model the other packages",
+      " fit (the bartMachine column above). Each cell is default / matched, the mean over the replicates the other packages",
+      " ran on. Intervals of the default fit are bartMachine's own (`calc_prediction_intervals()`,",
+      " `calc_credible_intervals()`), those of the matched fit the quantiles of its draws as for every other package.",
+      " Memory is the first replicate's only.")
+    emit("")
+    pair_sets <- list(
+      regression = c(rmse_f = "rmse_f", cov_pi_y = "cov_pi_y", cov_ci_f = "cov_ci_f", width_pi = "width_pi"),
+      classification = c(brier = "brier", cov_ci_p = "cov_ci_p", width_ci_p = "width_ci_p"))
+    common <- c(secs = "secs_bartmachine", cpu = "cpu_bartmachine", mem = "mem_bartmachine",
+      ess_per_sec = "ess_per_sec_bartmachine")
+    for (st in c("regression", "regression-misspecified", "classification", "classification-imbalanced")) {
+      s <- sims[sims$setting == st, ]
+      if (!any(s$metric == "secs_bartmachinematched")) next
+      pairs <- c(pair_sets[[if (startsWith(st, "regression")) "regression" else "classification"]], common)
+      matched <- paste0(names(pairs), "_bartmachinematched")
+      keys <- unique(s[s$metric == "secs_bartmachinematched", c("component", "n")])
+      keys <- keys[order(keys$component, keys$n), , drop = FALSE]
+      emit("### Simulations (", st, ")")
+      emit("")
+      emit("| component | n | ", paste(names(pairs), collapse = " | "), " | reps |")
+      emit("|", strrep("---|", length(pairs) + 3))
+      for (i in seq_len(nrow(keys))) {
+        cell <- merge(s, keys[i, , drop = FALSE])
+        reps_m <- unique(cell$rep[cell$metric == "secs_bartmachinematched"])
+        avg <- function(m) { v <- cell$value[cell$metric == m & cell$rep %in% reps_m]; v <- v[is.finite(v)]
+          if (length(v)) mean(v) else NA }
+        dg <- function(m) if (m %in% c("secs", "cpu")) 2 else if (m %in% c("mem", "ess_per_sec")) 0 else 3
+        vals <- vapply(seq_along(pairs), function(j) {
+          a <- avg(pairs[[j]]); b <- avg(matched[j])
+          if (is.na(a) && is.na(b)) "" else paste(fmt(a, dg(names(pairs)[j])), "/", fmt(b, dg(names(pairs)[j])))
+        }, character(1))
+        emit("| ", keys$component[i], " | ", keys$n[i], " | ", paste(vals, collapse = " | "), " | ", length(reps_m), " |")
       }
       emit("")
     }
@@ -602,8 +662,14 @@ sampler_rows <- d[d$component %in% sampler_components & !startsWith(d$metric, "e
 if (nrow(sampler_rows)) {
   emit("## Additions to the sampler and second forests (2.3.0)")
   emit("")
-  emit("Metrics carry the fit as a suffix (bartmachine: with the addition; bartmachine_plain: without; others: the R package of that name). ",
-    "Coverage is of 95% intervals against the simulation's truth.")
+  emit("Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachine's defaults; bartmachine_plain: without; ",
+    "matched: bartMachine with the model of the package it is compared with, on the same replicates; others: the R package of that name). ",
+    "Other packages are compared only with `matched`; each is set to bartMachine's priors where an argument allows. Near matches: ",
+    "BART's abart never splits a node into a child with fewer than 5 records; stochtree centres at the mean of y (bartMachine: the ",
+    "midrange); dbarts' rbart_vi rescales its leaf prior to the range of y minus the intercepts during burn-in. Not run, as no argument ",
+    "gives them bartMachine's model: stan4bart (its sigma and group-variance priors), stochtree's ordinal model (its leaf and cutpoint ",
+    "priors) and bcf::bcf (its treatment coding). `seconds` and `cpu` (CPU seconds, all threads) are of each fit; `mem` is its peak MB in a fresh R process, first ",
+    "replicate only. Coverage is of 95% intervals against the simulation's truth.")
   for (comp in intersect(sampler_components, unique(sampler_rows$component))) {
     sub <- sampler_rows[sampler_rows$component == comp, ]
     emit("")
@@ -628,18 +694,38 @@ multiclass <- d[d$component %in% c("sim-multiclass", "bench-multiclass", "bench-
 if (nrow(multiclass)) {
   emit("## Multiclass classification (reported only, never gated)")
   emit("")
-  emit("Methods: bartMachine `sequential` (seq), `probit_independent` (mnpi) and `probit` (mnp), BART's `mbart` and `mbart2`, ranger,",
-    " and mpbart if installed. Simulations have known class probabilities (`mae_p_*`, `cov_ci_p_*` of the 95% credible intervals);",
-    " real data are cross-validated. `order_mad_seq` / `ref_mad_mnp`: mean absolute change of the probabilities when the class order",
-    " is reversed / the reference class is the first instead of the last.")
+  emit("bartMachine's methods at their defaults: `sequential` (seq), `probit_independent` (mnpi) and `probit` (mnp), with",
+    " ranger's probability forest as a reference that is not BART. Simulations have known class probabilities (`mae_p_*`,",
+    " `cov_ci_p_*` of the 95% credible intervals); real data are cross-validated. `order_mad_seq` / `ref_mad_mnp`: mean",
+    " absolute change of the probabilities when the class order is reversed / the reference class is the first instead of",
+    " the last.")
   emit("")
-  tags <- c("seq", "mnpi", "mnp", "mbart", "mbart2", "ranger", "mpbart")
-  for (what in c("brier", "log_loss", "accuracy", "mae_p", "cov_ci_p", "width_ci_p", "ess_p", "secs")) {
-    ms <- paste0(what, "_", tags)
+  metrics_mc <- c("brier", "log_loss", "accuracy", "mae_p", "cov_ci_p", "width_ci_p", "ess_p", "secs", "cpu", "mem")
+  for (what in metrics_mc) {
+    ms <- paste0(what, "_", c("seq", "mnpi", "mnp", "ranger"))
     if (!any(ms %in% multiclass$metric)) next
     emit("### ", what)
     emit("")
     table_of(multiclass, ms, by = c("component", "setting"))
+  }
+  if (any(multiclass$metric == "secs_mbart")) {
+    emit("### The same model: bartMachine and BART::mbart")
+    emit("")
+    emit("The only comparison with another package here, of the same model: BART::mbart fits sequential binary probit models,",
+      " as bartMachine's `sequential` does, and `seq_matched` is that method with mbart's prior (`sparse = FALSE`, uniform",
+      " split probabilities; k fixed), the same 4 chains of 250 kept draws after 250 burn-in (mbart's run one after another)",
+      " and the same trees, on the same replicates or folds (the first ones only). `cpu`: CPU seconds of the fit, all threads",
+      " (mbart runs its chains one after another on one core, so compare these rather than `secs`); `mem`: peak MB of the fit in a",
+      " fresh R process, first replicate or fold only. bartMachine's defaults (`sparse = TRUE`) are",
+      " not compared with mbart. BART::mbart2 (a multinomial logit) and mpbart fit other models and are not run.")
+    emit("")
+    for (what in metrics_mc) {
+      ms <- paste0(what, "_", c("seq_matched", "mbart"))
+      if (!any(ms %in% multiclass$metric)) next
+      emit("#### ", what)
+      emit("")
+      table_of(multiclass, ms, by = c("component", "setting"))
+    }
   }
   table_of(multiclass, c("order_mad_seq", "ref_mad_mnp"), by = c("component", "setting"))
 }

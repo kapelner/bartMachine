@@ -60,9 +60,10 @@ func TestErrorsAreTheEngines(t *testing.T) {
 	mean := (((y[0] + y[1]) + y[2]) + y[3]) / 4
 	var l1, l2, total float64
 	for i := range y {
+		// float64(...) rounds the product: without it Go may fuse x*x + s into one FMA (arm64 does), which the engine never does
 		l1 += math.Abs(y[i] - p[i])
-		l2 += (y[i] - p[i]) * (y[i] - p[i])
-		total += (y[i] - mean) * (y[i] - mean)
+		l2 += float64((y[i] - p[i]) * (y[i] - p[i]))
+		total += float64((y[i] - mean) * (y[i] - mean))
 	}
 	if e != (RegressionErrors{L1: l1, L2: l2, RMSE: math.Sqrt(l2 / 4), PseudoRsq: 1 - l2/total}) || e.L1 != 2 || e.L2 != 1.5 {
 		t.Errorf("regression errors %+v", e)
@@ -71,7 +72,7 @@ func TestErrorsAreTheEngines(t *testing.T) {
 	c := must(ErrorsOfClassification(y, prob, 0.5))(t)
 	var squares float64
 	for i := range y {
-		squares += (prob[i] - y[i]) * (prob[i] - y[i])
+		squares += float64((prob[i] - y[i]) * (prob[i] - y[i]))
 	}
 	if c.Counts != [2][2]int{{2, 1}, {1, 1}} || c.Misclassified != 2.0/5 || c.Brier != squares/5 || !(c.LogLoss > 0) {
 		t.Errorf("classification errors %+v", c)

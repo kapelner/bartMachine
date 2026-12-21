@@ -11,7 +11,7 @@ linearity_test(
   ...,
   num_permutations = 100,
   plot = TRUE,
-  verbose = TRUE,
+  verbose = getOption("bartMachine.verbose", TRUE),
   stop_alpha = NULL
 )
 }
@@ -29,7 +29,7 @@ Default is \code{NULL} which should be used if you pass in \code{lin_mode}.}
 
 \item{plot}{This function relies on \code{\link{cov_importance_test}} (see documentation there for details).}
 
-\item{verbose}{If TRUE, prints progress and summary messages.}
+\item{verbose}{If TRUE, prints progress and summary messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
 
 \item{stop_alpha}{This function relies on \code{\link{cov_importance_test}} (see documentation there for details).}
 }

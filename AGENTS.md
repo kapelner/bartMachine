@@ -24,7 +24,7 @@ a change, from setup to pull request, is in [`CONTRIBUTING.md`](CONTRIBUTING.md)
 | `bartMachine/src/` | the C++ engine. Everything but `rcpp_bart.cpp`, `build_info.cpp` and `RcppExports.cpp` is free of R |
 | `bartMachine/tests/testthat/` | the R tests |
 | `bartMachine/inst/export_format.md` | the specification of the model file (`bart_machine_export` / `bart_machine_import`) |
-| `bindings/` | the C interface (`bindings/c/bart.h`), the start of the bindings planned under 2.5.0 |
+| `bindings/` | the C and C++ interfaces (`c/bart.h`, `cpp/bart.hpp`), `CONTRACT.md` (what every binding does), the shared `reference/` models, `vignette/` (the data and R outputs every language's vignette uses), `plot/` and `vendor.py`; the 13 language packages are in their own root folders (`python/`, `julia/`, ... `swift/`), released per `foreign_language_releases/` |
 | `skills/bartmachine/` | the Agent Skill for agents that *use* bartMachine, with tested recipes (`scripts/dev/run skill-recipes`) |
 | `mcp/` | the MCP server (R, stdio) for agents that don't write R; tests: `scripts/dev/run mcp-test` |
 | `.claude-plugin/` | the Claude Code plugin and marketplace manifests (the skill plus the MCP server) |
@@ -51,6 +51,7 @@ Use these instead of calling `R CMD INSTALL`, `cmake` or `testthat` by hand. Eac
 | `scripts/dev/run sanitize [address\|thread]`, `fuzz [SECONDS]` | the engine under sanitizers, the fuzz harnesses (clang) |
 | `scripts/dev/run check` | `R CMD check --as-cran` on a copy, vignette included |
 | `scripts/dev/run bit-identity BEFORE AFTER` | same seeded fits in two versions (a commit, or `tree`), compared with `identical()` |
+| `scripts/dev/run test-lang LANG\|all` | a language's package tests (or all 13), as CI runs them, from a copy; missing toolchains are skipped |
 | `scripts/dev/run calibration-smoke`, `revdep-direct OUT.rds`, `bench`, `llms-txt DIR`, `skill-recipes`, `mcp-test` | as named |
 | `scripts/dev/compute_slot.sh [--threads N] CMD...` | run CMD holding a machine-wide compute slot |
 | `scripts/dev/run_copy.sh PARENT SCRIPT [ARGS]` | run a long job from a copy of its script, in a new run directory with its provenance |
@@ -103,18 +104,36 @@ Use these instead of calling `R CMD INSTALL`, `cmake` or `testthat` by hand. Eac
   fails a test. `NOT_CRAN=true` runs the full suite; `N_TEST`, `P_TEST`, `N_CLASS_TEST` and `P_CLASS_TEST` change the size of
   the test data.
 - C++: `scripts/dev/run test-cpp`. Run `sanitize` and `checks` before handing back an engine change.
+- The other languages: `scripts/dev/run test-lang LANG` (or `all`). Every engine change reaches all 13 packages: see
+  "Engine changes and the bindings" below.
 - Whether the sampler draws from the right posterior: `calibration/stationarity/exact_check.R`.
 
 ## Invariants
 
 - Every new option is off by default, and with it off, results for a fixed seed are bit-identical. Check with
   `scripts/dev/run bit-identity HEAD tree`, and add a fit to `scripts/dev/bit_identity_fits.R` when an option needs guarding.
-- Seeded results may change only for documented correctness fixes, listed in NEWS.md.
+- Seeded results may change only for documented correctness fixes, listed in NEWS.md. `test-fingerprints.R` compares seeded fits
+  with stored results bit for bit; regenerate its fixture (`fixtures/make_fingerprints.R`) only together with that NEWS entry.
 - A change to an exported function's arguments or results updates the skill's recipes and the MCP server too
   (`scripts/dev/run skill-recipes` and `mcp-test` catch what breaks).
 - Argument names follow the 2.1.0 scheme (`num_samples`, `conf_level`, `num_permutations`, ...; the table is at the top of
   NEWS.md). Old names work with a warning until 4.0.0: never use them in new code, tests or docs. Arguments after `...` must
   be given by full name.
+
+## Engine changes and the bindings
+
+The 13 language packages compile the engine of `bartMachine/src` (`bindings/README.md`, `bindings/CONTRACT.md`). After a change
+to the engine, the C or C++ interface or the model file:
+
+- Never edit a vendored copy (`<language>/engine`, `go/internal/engine`, ...): `test-lang` vendors the engine afresh in its copy.
+- A change to `bindings/c/bart.h` is copied to `php/resources/bart.h` and `swift/Sources/CBartSystem/bart.h` (a test in each fails
+  until then).
+- A change to seeded results or to the model file regenerates `bindings/reference/` with its `make_*.py` / `make_*.R` scripts (its
+  README says which writes what) and renews `SHA256SUMS`; after `wrappers/` or `multiclass/`, also run
+  `bartMachine/tests/testthat/fixtures/make_reference_kinds.R`, whose copies R's tests read.
+- A change to the engine's version (`bartMachine/DESCRIPTION`) is copied to every manifest by `scripts/sync_version.py`
+  (`checks` fails until then).
+- Run `scripts/dev/run test-lang all` before handing the change back, and say which languages were skipped.
 
 ## Shared documents
 

@@ -69,10 +69,10 @@ k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE){
 		stop("The training data X must be a data frame.")
 	}
 	if (!(class(y) %in% c("numeric", "integer", "factor"))){
-		stop("Your response must be either numeric, an integer or a factor with two levels.\n")
+		stop("y must be numeric or a factor; this one is ", class(y)[1], ". For classification, convert it with factor(y).", call. = FALSE)
 	}	
     if (!is.null(folds_vec) & !inherits(folds_vec, "integer")){
-	  stop("folds_vec must be an a vector of integers specifying the indexes of each folds.")  
+	  stop("folds_vec must give the fold of each row: a vector of integers, one per row of X.", call. = FALSE)  
     }
 	
 	n = nrow(X)
@@ -95,7 +95,7 @@ check_or_draw_folds = function(folds_vec, k_folds, n, seed){
 		return(folds_vec)
 	}
 	if (k_folds <= 1 || k_folds > n){
-		stop("The number of folds must be at least 2 and less than or equal to n, use \"Inf\" for leave one out")
+		stop("k_folds must be at least 2 and at most the number of rows (Inf for leave-one-out).", call. = FALSE)
 	}
 	bart_random_folds_cpp(n, as.integer(k_folds), seed_or_from_r(seed))
 }

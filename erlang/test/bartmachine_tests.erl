@@ -409,7 +409,7 @@ progress_and_stop_test_() ->
         Shares = (fun Collect(Acc) -> receive {bartmachine_progress, Self, Share} -> Collect([Share | Acc]) after 0 -> Acc end end)([]),
         ?assert(Shares =/= [] andalso lists:all(fun(S) -> S >= 0 andalso S =< 1 end, Shares)),
 
-        Long = maps:merge(?SMALL, #{num_samples => 100000000}),
+        Long = maps:merge(?SMALL, #{num_samples => 1000000}),
         Flag = bartmachine:new_stop(),
         {ok, _} = timer:apply_after(200, bartmachine, stop, [Flag]),
         {Micros, Result} = timer:tc(fun() -> bartmachine:fit(X, Y, Long#{stop => Flag}) end),
@@ -430,13 +430,14 @@ progress_and_stop_test_() ->
 dying_caller_test_() ->
     ?T(begin
         {X, Y} = data(),
-        Before = erlang:statistics(microstate_accounting),
-        _ = Before,
-        Fits = [spawn(fun() -> bartmachine:fit(X, Y, maps:merge(?SMALL, #{num_samples => 100000000})) end)
+        %% fits that would run for minutes (1e6 samples: about 100 s on one core). Not more samples: a chain allocates its per-iteration
+        %% records (about 22 bytes an iteration) before it first looks for an interrupt, so 1e8 samples made each fit write 1.5 GB that no
+        %% stop could cut short, 18 GB or more for the 12 fits, and that took seconds after the kill, more under load
+        Fits = [spawn(fun() -> bartmachine:fit(X, Y, maps:merge(?SMALL, #{num_samples => 1000000})) end)
                 || _ <- lists:seq(1, erlang:system_info(dirty_cpu_schedulers))],
         timer:sleep(300),
         [exit(Pid, kill) || Pid <- Fits],
-        %% every dirty CPU scheduler was busy; a call gets one only when the fits have stopped
+        %% every dirty CPU scheduler was busy; a call gets one only when the fits have stopped (idle: about 30 ms in all)
         {Micros, {ok, _}} = timer:tc(fun() -> bartmachine:fit(X, Y, ?SMALL) end),
         ?assert(Micros < 10000000),
         %% a flag whose maker dies is raised too

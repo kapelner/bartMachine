@@ -21,13 +21,10 @@
 # ("Calibration fit failed"); see analyze_study.R for the exact rules. The report is on the run's
 # summary page and kept as the calibration-report-<stage> artifact.
 #
-# Two stages, so that the results that matter most come first (the steps are in calibration-stage.yml):
-#   core      regression and binary classification: the simulations, SBC, the repository datasets, OpenML-CTR23, PMLB and
-#             the bartMachineCV shards. Its report opens a pull request with calibration/REPORT.md.
-#   extended  everything else, which starts once core is done (passed or not): multiclass classification, and the
-#             models of 2.3.0 built on the fits or adding to the sampler (survival, causal, hurdle, ordinal, BCF, ...).
-#             Its report opens a second pull request with calibration/REPORT-extended.md.
-# workflow_dispatch can run one stage alone (input stage).
+# This workflow is the core study: regression and binary classification (the simulations, SBC, the repository datasets,
+# OpenML-CTR23, PMLB and the bartMachineCV shards); its report opens a pull request with calibration/REPORT.md. Multiclass
+# classification and the models of 2.3.0 are a separate workflow, calibration-extended.yml, with its own gate, report and
+# pull request; the two never wait for each other. The steps of both are in calibration-stage.yml.
 on:
   schedule:
     # 1st of each month, 03:07 UTC
@@ -38,14 +35,6 @@ on:
         description: 'Replicates per simulated setting (and prior draws for SBC)'
         default: '100'
         type: string
-      stage:
-        description: 'Which stages to run'
-        default: 'both'
-        type: choice
-        options:
-          - both
-          - core
-          - extended
 
 name: calibration-study
 
@@ -54,7 +43,6 @@ permissions:
 
 jobs:
   core:
-    if: ${{ (inputs.stage || 'both') != 'extended' }}
     uses: ./.github/workflows/calibration-stage.yml
     # the stage's analyze job opens or updates the report pull request
     permissions:
@@ -109,64 +97,4 @@ jobs:
           "bench-highdim-cv",
           "bench-missing-cv",
           "bench-letters-cv"
-        ]
-
-  extended:
-    needs: core
-    # after core, whether it passed, failed or was skipped: the stages share the runners, and core's results matter most
-    if: ${{ !cancelled() && (inputs.stage || 'both') != 'core' }}
-    uses: ./.github/workflows/calibration-stage.yml
-    permissions:
-      contents: write
-      pull-requests: write
-    with:
-      stage: extended
-      branch_prefix: calibration-report-extended-
-      title: multiclass and the models of 2.3.0
-      report: calibration/REPORT-extended.md
-      reps: ${{ inputs.reps || '100' }}
-      # models built on the fits (2.3.0, calibration/study_wrappers.R)
-      # the additions to the sampler and second forests of 2.3.0 (calibration/study_sampler.R)
-      # multiclass classification (calibration/study_multiclass.R): a shard per setting or dataset, the slow ones in parts
-      # (-<k>of<n>: every n-th replicate or fold; the parts give the same rows as one shard). Unsplit, they outlasted the 6-hour
-      # job limit: BART::mbart2 (single-threaded) takes 9-18 min a fit and mbart 1-9 min, on the first 10 replicates and the
-      # first 2 folds. Sized for about 1-1.5 hours each from a local timing; rows go under sim-/bench-multiclass(-letters)
-      components: >-
-        [
-          "sim-causal",
-          "sim-survival",
-          "sim-competing-risks",
-          "sim-recurrent",
-          "sim-hurdle",
-          "bench-hurdle",
-          "sim-linear-part",
-          "sim-grouped",
-          "sim-aft",
-          "sim-ordinal",
-          "sim-heteroskedastic-forest",
-          "sim-bcf",
-          "bench-forestfires-hetero",
-          "sim-multiclass-mnp-indep-3-1of2",
-          "sim-multiclass-mnp-indep-3-2of2",
-          "sim-multiclass-mnp-corr-3-1of2",
-          "sim-multiclass-mnp-corr-3-2of2",
-          "sim-multiclass-ordinal-4-1of3",
-          "sim-multiclass-ordinal-4-2of3",
-          "sim-multiclass-ordinal-4-3of3",
-          "sim-multiclass-rare-6-1of4",
-          "sim-multiclass-rare-6-2of4",
-          "sim-multiclass-rare-6-3of4",
-          "sim-multiclass-rare-6-4of4",
-          "sim-multiclass-sparse-26-1of2",
-          "sim-multiclass-sparse-26-2of2",
-          "bench-multiclass-r_iris",
-          "bench-multiclass-r_waveform",
-          "bench-multiclass-vehicle",
-          "bench-multiclass-r_glass",
-          "bench-multiclass-r_wine_red-1of2",
-          "bench-multiclass-r_wine_red-2of2",
-          "bench-multiclass-r_digit_rec-1of2",
-          "bench-multiclass-r_digit_rec-2of2",
-          "bench-multiclass-letters-1of2",
-          "bench-multiclass-letters-2of2"
         ]

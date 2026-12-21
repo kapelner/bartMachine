@@ -354,7 +354,7 @@ func ExampleModel_Save() {
 func ExampleFit_context() {
 	d := exampleData()
 	opts := exampleOptions()
-	opts.NumSamples = 100_000_000
+	opts.NumSamples = 1_000_000 // minutes of work; more would first allocate GBs of per-iteration records, which no cancel cuts short
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	_, err := bartmachine.Fit(ctx, d.table(), bartmachine.Values(d.y), opts)

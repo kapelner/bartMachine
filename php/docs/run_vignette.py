@@ -63,8 +63,8 @@ def theory_parts():
     text = re.sub(r"^<!--.*?-->\n+", "", text, flags=re.S)
     at = text.index("\n# Sampling to Modify Tree Structure")
     parts = [text[:at], text[at:]]
-    # one level lower: the vignette's sections are ##
-    return [re.sub(r"^(#+) ", r"#\1 ", p.strip(), flags=re.M) + "\n" for p in parts]
+    # at the levels of theory.md: the vignette's sections are # too (bindings/vignette/vignette.src.md)
+    return [p.strip() + "\n" for p in parts]
 
 
 def with_theory(text):

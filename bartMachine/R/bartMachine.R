@@ -63,7 +63,7 @@
 #'   \code{seed} it determines the random folds.
 #' @param use_xoshiro Ignored (with a warning when \code{TRUE}): it chose between the random number generators of the Java engine of
 #'   1.x. The C++ engine always uses xoshiro256++.
-#' @param verbose Prints information about progress of the algorithm to the screen.
+#' @param verbose Prints information about progress of the algorithm to the screen. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).
 #' @param num_chains Optional: the number of independent MCMC (Gibbs) chains. Default is \code{NULL}, which runs one chain per core
 #'   (see \code{\link{set_bart_machine_num_cores}}), as in earlier versions. Otherwise \code{num_chains} chains are run on the
 #'   cores, at most one chain per core at a time. Each chain has its own burn-in of \code{num_burn_in} samples and draws
@@ -297,6 +297,15 @@
 #' In classification with many records and a rare class (1\% or fewer), the level of the predicted probabilities moves slowly: use more burn-in iterations and samples, and look
 #' at \code{\link{bart_machine_convergence_diagnostics}}.
 #'
+#' @section Quiet mode:
+#' \code{options(bartMachine.verbose = FALSE)} silences the package's messages for the session: the start-up message (when set
+#' before \code{library(bartMachine)}), the messages of building a model (\code{bartMachine}, \code{build_bart_machine},
+#' \code{bartMachineCV}, \code{bart_machine_bcf}), of predicting (\code{predict}, \code{bart_predict_for_test_data},
+#' \code{bart_machine_get_posterior}), of \code{set_bart_machine_num_cores}, \code{cov_importance_test}, \code{linearity_test},
+#' \code{var_selection_by_permute} and \code{var_selection_by_permute_cv}. It is the default of their \code{verbose} argument, which
+#' still wins when given. Output that is asked for is unchanged: \code{print}, \code{summary}, the convergence diagnostics and the
+#' plots. Results do not depend on it.
+#'
 #' @section Changes from bartMachine 1.x:
 #' In bartMachine >= 2.0 the engine is written in C++, and neither Java nor rJava is needed.
 #' \itemize{
@@ -388,7 +397,7 @@ bartMachine = function(
 	serialize = FALSE,
 	seed = NULL,
 	use_xoshiro = FALSE,
-    verbose = TRUE,
+    verbose = getOption("bartMachine.verbose", TRUE),
 	num_chains = NULL,
 	dispersed_starts = FALSE,
 	thin = 1L,
@@ -526,7 +535,7 @@ bartMachine = function(
 #' @param k_folds Number of folds for cross-validation
 #' @param folds_vec An integer vector of indices specifying which fold each observation belongs to.
 #' @param use_xoshiro Ignored, with a warning when \code{TRUE} (see \code{\link{bartMachine}}).
-#' @param verbose Prints information about progress of the algorithm to the screen.
+#' @param verbose Prints information about progress of the algorithm to the screen. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).
 #' @param loss_function Only for classification: the out-of-fold loss minimized to choose the hyperparameters. One of
 #'   \code{"Brier"} (the default; the Brier score, the mean squared error of the predicted probabilities),
 #'   \code{"Log"} (the log loss, the mean negative log-likelihood of the observed classes) or \code{"misclassification"}

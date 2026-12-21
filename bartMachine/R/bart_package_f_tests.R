@@ -37,7 +37,7 @@
 #'   the \code{num_permutations} BART models created with the \code{covariates} permuted. The plot also illustrates
 #'   the observed Pseudo-Rsq's / total misclassification error rate from the original training data and indicates
 #'   the test's p-value.
-#' @param verbose If TRUE, prints progress and summary messages.
+#' @param verbose If TRUE, prints progress and summary messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
@@ -88,7 +88,7 @@
 #' 
 #' }
 #' @export
-cov_importance_test = function(bart_machine, covariates = NULL, num_permutations = 100, plot = TRUE, verbose = TRUE, ..., stop_alpha = NULL){
+cov_importance_test = function(bart_machine, covariates = NULL, num_permutations = 100, plot = TRUE, verbose = getOption("bartMachine.verbose", TRUE), ..., stop_alpha = NULL){
   accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
   # covariates can be numeric (indices) or character (names) or NULL
@@ -235,7 +235,7 @@ columns_of_covariate = function(bart_machine, covariate){
 #'   Default is \code{NULL} which should be used if you pass in \code{lin_mode}.
 #' @param num_permutations This function relies on \code{\link{cov_importance_test}} (see documentation there for details).
 #' @param plot This function relies on \code{\link{cov_importance_test}} (see documentation there for details).
-#' @param verbose If TRUE, prints progress and summary messages.
+#' @param verbose If TRUE, prints progress and summary messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).
 #' @param ... Additional parameters to be passed to \code{bartMachine}, the model constructed on the residuals of the linear model.
 #' @param stop_alpha This function relies on \code{\link{cov_importance_test}} (see documentation there for details).
 #'
@@ -275,7 +275,7 @@ columns_of_covariate = function(bart_machine, covariate){
 #' 
 #' }
 #' @export
-linearity_test = function(lin_mod = NULL, X = NULL, y = NULL, ..., num_permutations = 100, plot = TRUE, verbose = TRUE, stop_alpha = NULL){
+linearity_test = function(lin_mod = NULL, X = NULL, y = NULL, ..., num_permutations = 100, plot = TRUE, verbose = getOption("bartMachine.verbose", TRUE), stop_alpha = NULL){
   args = accept_old_names(list(...), pass_on = TRUE)
   assert_class(lin_mod, "lm", null.ok = TRUE)
   assert_data_frame(X, null.ok = TRUE)
@@ -284,7 +284,7 @@ linearity_test = function(lin_mod = NULL, X = NULL, y = NULL, ..., num_permutati
   assert_flag(plot)
   assert_flag(verbose)
   if (is.null(lin_mod) && (is.null(X) || is.null(y))) {
-      stop("If lin_mod is not provided, both X and y must be provided.")
+      stop("Give lin_mod, or both X and y.", call. = FALSE)
   }
 
 	residuals = if (is.null(lin_mod)){

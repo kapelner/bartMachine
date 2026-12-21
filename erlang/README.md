@@ -32,13 +32,21 @@ multiclass model, as R's `bartMachine()` does (`fit_multiclass/3` for the other 
 
 ```erlang
 {ok, Causal} = bartmachine:fit_causal(X, Treatment, Y, #{seed => 1, num_chains => 2}),
-{ok, #{estimates := [Ate, Att, Atc]}} = bartmachine:summary(Causal),       % each [Mean, Sd, Lower, Upper]
+{ok, #{estimates := [Ate, Att, Atc]}} = bartmachine:wrapper_summary(Causal), % each [Mean, Sd, Lower, Upper]
 {ok, Survival} = bartmachine:fit_survival(X, Time, Event, #{num_time_points => 8}),
 {ok, #{survival_mean := Curves, rmst_mean := Rmst}} = bartmachine:event_curves(Survival, NewRows, #{}).
 ```
 
 The build compiles the engine with `make` (see `c_src/Makefile`): it needs make, a C++17 compiler and nothing else, and takes a few minutes.
 The [guide](guides/guide.md) goes through everything, and the [vignette](guides/vignette.md) is the counterpart of R's, with its numbers.
+
+## For AI coding agents
+
+- This package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model
+  files are read by every other language of bartMachine. R's documentation and its [`llms.txt`](https://kapelner.github.io/bartMachine/llms.txt)
+  carry over, with this package's names: see [the name map](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md#names).
+- What R has that this package doesn't yet: [the list](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md#what-only-r-has-as-of-230). Check it before promising a user a feature.
+- Assistants that don't write code can use bartMachine's [MCP server](https://github.com/kapelner/bartMachine/tree/master/mcp) instead.
 
 ## In a checkout of the repository
 

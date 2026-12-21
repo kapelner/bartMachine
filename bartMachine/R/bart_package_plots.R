@@ -45,7 +45,7 @@ check_bart_error_assumptions = function(bart_machine, hetero_plot = "yhats", ver
 		stop("You must specify the parameter \"hetero_plot\" as \"ys\" or \"yhats\"")
 	}
 	if (bart_machine$pred_type == "classification"){
-		stop("There are no convergence diagnostics for classification.")
+		stop("check_bart_error_assumptions() is for regression models: a classification model has no residuals to check.", call. = FALSE)
 	}	
 	es = bart_machine$residuals
 	y_hat = bart_machine$y_hat
@@ -420,17 +420,17 @@ plot_y_vs_yhat = function(bart_machine, new_data = NULL, new_y = NULL, credible_
 	}
 	
 	if( (!bart_machine$run_in_sample) & (is.null(new_data) | is.null(new_y)) ){
-		stop("To run on training data, you must set \"run_in_sample\" option to TRUE in \"build_bart_machine\"")
+		stop("Without new_data and new_y, plot_y_vs_yhat() plots the training data, which needs a model built with run_in_sample = TRUE; or give new_data and new_y.", call. = FALSE)
 	}
   
 	if (credible_intervals && prediction_intervals){
-		stop("Cannot plot both credibility intervals and prediction intervals simultaneously.")
+		stop("Set credible_intervals or prediction_intervals to TRUE, not both.", call. = FALSE)
 	}
 	if (bart_machine$pred_type == "classification"){
-		stop("Cannot plot y vs y_hat for classification.")
+		stop("plot_y_vs_yhat() is for regression models.", call. = FALSE)
 	}
   	if( (is.null(new_data) & !is.null(new_y)) | (!is.null(new_data) & is.null(new_y)) ){
-    	stop("Must pass both X and y to use on test data")
+    	stop("Give both new_data and new_y (or neither, for the training data).", call. = FALSE)
   	}
 	
 	if (is.null(new_data) & is.null(new_y)){
@@ -637,7 +637,7 @@ get_sigsqs = function(bart_machine, after_burn_in = TRUE, plot_hist = FALSE, con
 	check_model(bart_machine)
 	
 	if (bart_machine$pred_type == "classification"){
-		stop("There are no sigsq's for classification.")
+		stop("get_sigsqs() is for regression models: a classification model has no sigma^2.", call. = FALSE)
 	}
 	
 	#the draws that go with the kept trees: the first chain's kept draws, then every other chain's (see get_sigsqs_by_chain)
@@ -691,7 +691,7 @@ get_sigsqs = function(bart_machine, after_burn_in = TRUE, plot_hist = FALSE, con
 #private function for plotting convergence diagnostics for sigma^2
 plot_sigsqs_convergence_diagnostics = function(bart_machine){	
 	if (bart_machine$pred_type == "classification"){
-		stop("There are no convergence diagnostics for classification.")
+		stop("A classification model has no sigma^2 draws: leave \"sigsqs\" out of plots.", call. = FALSE)
 	}	
 	
 	sigsqs = get_sigsqs(bart_machine, after_burn_in = FALSE)
@@ -1419,7 +1419,7 @@ rmse_by_num_trees = function(bart_machine, ..., num_trees = c(5, seq(10, 50, 10)
 	need_training_data(bart_machine, "rmse_by_num_trees()")
 	
 	if (bart_machine$pred_type == "classification"){
-		stop("This function does not work for classification.")
+		stop("rmse_by_num_trees() is for regression models.", call. = FALSE)
 	}		
 	if (verbose){
 		cat("num_trees =", paste(num_trees, collapse = ", "), "\n")

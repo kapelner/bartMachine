@@ -141,7 +141,7 @@ competitor_folds <- competitor_folds_for(component)
 if (cv_shard) {
   if (!component %in% COMPETITOR_COMPONENTS)
     stop("no -cv shard for ", component, ": the other BART packages don't run there")
-  competitors_here <- "bartMachineCV"
+  competitors_here <- c("bartMachineMatched", "bartMachineCV")  # bartMachineMatched for the ratios only (record() keeps _bartmachinecv)
   reps <- min(reps, competitor_reps)
 }
 elapsed <- function() proc.time()[["elapsed"]]

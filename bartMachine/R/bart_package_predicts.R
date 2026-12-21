@@ -13,7 +13,7 @@
 #' @param prob_rule_class The rule to determine when the class estimate is \eqn{Y = 1} (the ``positive'' class) based on the probability estimate. This
 #'   defaults to what was originally specified in the \code{bart_machine} object.
 #' @param verbose Prints out prediction-related messages. Currently in use only for probability predictions to let the user know which class
-#'   is being predicted. Default is \code{TRUE}.
+#'   is being predicted. Default is \code{TRUE}. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).
 #' @param ... Parameters that are ignored. \code{prob_rule_class} and \code{verbose} come after \code{...}, so they must be
 #'   given by their full names (since 1.4.5; other packages' arguments such as \code{prob = TRUE} no longer partially match them).
 #'
@@ -70,7 +70,7 @@
 #' @export
 #prob_rule_class and verbose come after ... so that they are matched only by their full names: other packages pass
 #arguments of their own through predict(), e.g. vivid's prob = TRUE, which would partially match prob_rule_class
-predict.bartMachine = function(object, new_data, type = "prob", ..., prob_rule_class = NULL, verbose = TRUE){
+predict.bartMachine = function(object, new_data, type = "prob", ..., prob_rule_class = NULL, verbose = getOption("bartMachine.verbose", TRUE)){
   # Validate arguments
   assert_class(object, "bartMachine")
   assert_data_frame(new_data)
@@ -84,7 +84,7 @@ predict.bartMachine = function(object, new_data, type = "prob", ..., prob_rule_c
 	}
 	
 	if(!(type %in% c("prob", "class"))){
-		stop("For classification, type must be either \"prob\" or \"class\". ")
+		stop("type must be \"prob\" or \"class\"; it is \"", type, "\".", call. = FALSE)
 	}
   
 	if (object$pred_type == "ordinal"){ #a matrix of class probabilities, or the most probable classes
@@ -168,7 +168,7 @@ prepare_prediction_data = function(bart_machine, new_data){
 	}
 	
 	if (nrow(clean_data) == 0){
-		stop("No rows to predict.\n")
+		stop("new_data has no rows to predict.", call. = FALSE)
 	}
 	
 	cache = .bartMachine_pred_cache
@@ -217,7 +217,7 @@ prepare_prediction_data = function(bart_machine, new_data){
 	processed_data
 }
 
-bart_machine_get_posterior_mean = function(bart_machine, new_data, verbose = TRUE){
+bart_machine_get_posterior_mean = function(bart_machine, new_data, verbose = getOption("bartMachine.verbose", TRUE)){
   # Validate arguments
   assert_class(bart_machine, "bartMachine")
   assert_data_frame(new_data)
@@ -248,7 +248,7 @@ posterior_mean = function(bart_machine, new_data){
 #' @param new_data Data frame for test data containing rows at which predictions are to be made. Colnames should match that of the training data.
 #' @param new_y Actual outcomes for test data.
 #' @param prob_rule_class Threshold for classification.
-#' @param verbose If TRUE, prints prediction-related messages.
+#' @param verbose If TRUE, prints prediction-related messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
@@ -296,7 +296,7 @@ posterior_mean = function(bart_machine, new_data){
 #' print(oos_perf$rmse)
 #' }
 #' @export
-bart_predict_for_test_data = function(bart_machine, new_data, new_y, prob_rule_class = NULL, verbose = TRUE, ...){
+bart_predict_for_test_data = function(bart_machine, new_data, new_y, prob_rule_class = NULL, verbose = getOption("bartMachine.verbose", TRUE), ...){
   accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
   assert_data_frame(new_data)
@@ -318,7 +318,7 @@ bart_predict_for_test_data = function(bart_machine, new_data, new_y, prob_rule_c
 			stop("new_y must be a factor.")
 		}
 	    if (!all(levels(new_y) %in% bart_machine$y_levels)){
-			stop("New factor level not seen in training introduced. Please remove.")
+			stop("new_y has levels the model was not trained on: ", paste(setdiff(levels(new_y), bart_machine$y_levels), collapse = ", "), ". Drop those rows, then droplevels().", call. = FALSE)
 		}
 		
 	    ptest_hat = predict(bart_machine, new_data, type = "prob", verbose = verbose)
@@ -339,7 +339,7 @@ bart_predict_for_test_data = function(bart_machine, new_data, new_y, prob_rule_c
 #' Generates draws from posterior distribution of \eqn{\hat{f}(x)} for a specified set of observations.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param new_data A data frame containing observations at which draws from posterior distribution of \eqn{\hat{f}(x)} are to be obtained.
-#' @param verbose If TRUE, prints preprocessing-related messages.
+#' @param verbose If TRUE, prints preprocessing-related messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).
 #'
 #' @return
 #' Returns a list with the following components:
@@ -394,7 +394,7 @@ bart_predict_for_test_data = function(bart_machine, new_data, new_y, prob_rule_c
 #' print(posterior$y_hat)
 #' }
 #' @export
-bart_machine_get_posterior = function(bart_machine, new_data, verbose = TRUE){
+bart_machine_get_posterior = function(bart_machine, new_data, verbose = getOption("bartMachine.verbose", TRUE)){
   # Validate arguments
   assert_class(bart_machine, "bartMachine")
   assert_data_frame(new_data)
@@ -542,7 +542,7 @@ calc_prediction_intervals = function(bart_machine, new_data, conf_level = 0.95, 
 	check_model(bart_machine)
 	
 	if (bart_machine$pred_type != "regression"){
-		stop("Prediction intervals are not possible for classification.")
+		stop("Prediction intervals are for regression models; for a classification model, calc_credible_intervals() gives intervals of the probabilities.", call. = FALSE)
 	}
   
 	new_data = prepare_prediction_data(bart_machine, new_data)

@@ -9,7 +9,7 @@ bart_predict_for_test_data(
   new_data,
   new_y,
   prob_rule_class = NULL,
-  verbose = TRUE,
+  verbose = getOption("bartMachine.verbose", TRUE),
   ...
 )
 }
@@ -22,7 +22,7 @@ bart_predict_for_test_data(
 
 \item{prob_rule_class}{Threshold for classification.}
 
-\item{verbose}{If TRUE, prints prediction-related messages.}
+\item{verbose}{If TRUE, prints prediction-related messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
 
 \item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 }

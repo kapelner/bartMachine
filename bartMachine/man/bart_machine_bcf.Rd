@@ -24,7 +24,7 @@ bart_machine_bcf(
   nu = 3,
   num_chains = NULL,
   seed = NULL,
-  verbose = TRUE,
+  verbose = getOption("bartMachine.verbose", TRUE),
   keep_leaf_y_avg = FALSE
 )
 

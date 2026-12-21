@@ -10,7 +10,7 @@
   type = "prob",
   ...,
   prob_rule_class = NULL,
-  verbose = TRUE
+  verbose = getOption("bartMachine.verbose", TRUE)
 )
 }
 \arguments{
@@ -31,7 +31,7 @@ given by their full names (since 1.4.5; other packages' arguments such as \code{
 defaults to what was originally specified in the \code{bart_machine} object.}
 
 \item{verbose}{Prints out prediction-related messages. Currently in use only for probability predictions to let the user know which class
-is being predicted. Default is \code{TRUE}.}
+is being predicted. Default is \code{TRUE}. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
 }
 \value{
 If regression, a numeric vector of \code{y_hat}, the best guess as to the response. If classification and \code{type = ``prob''},

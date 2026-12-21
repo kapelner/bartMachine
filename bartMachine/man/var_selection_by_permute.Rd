@@ -13,7 +13,7 @@ var_selection_by_permute(
   plot = TRUE,
   num_var_plot = Inf,
   bottom_margin = 10,
-  verbose = TRUE,
+  verbose = getOption("bartMachine.verbose", TRUE),
   ...
 )
 }
@@ -35,7 +35,7 @@ var_selection_by_permute(
 \item{bottom_margin}{A display parameter that adjusts the bottom margin of the graph if labels are clipped. The scale of this parameter is the same as set with \code{par(mar = c(....))} in R.
 Higher values allow for more space if the crossed covariate names are long. Note that making this parameter too large will prevent plotting and the plot function in R will throw an error.}
 
-\item{verbose}{If TRUE, prints progress messages.}
+\item{verbose}{If TRUE, prints progress messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
 
 \item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 }

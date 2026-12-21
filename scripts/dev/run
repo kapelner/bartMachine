@@ -32,6 +32,9 @@ usage: scripts/dev/run <task> [arguments]
   llms-txt OUTDIR             write llms.txt and llms-full.txt (scripts/dev/build_llms_txt.R)
   skill-recipes               run every recipe of skills/bartmachine/references/recipes.md
   mcp-test                    test the MCP server in mcp/ over stdio (python3 mcp/test_server.py)
+  test-lang LANG|all          one language's package tests (python julia javascript matlab java csharp ruby rust go php swift
+                              erlang stata), or all 13, as CI runs them, from a copy (scripts/dev/test_lang.sh); missing
+                              toolchains are skipped
 EOF
 }
 
@@ -172,6 +175,9 @@ case "$task" in
     ensure_lib || { result "mcp-test fail (installation)"; exit 1; }
     cd "$root" || exit 1
     "$slot" python3 mcp/test_server.py || { result "mcp-test fail"; exit 1; } ;;
+
+  test-lang)
+    "$dev/test_lang.sh" "$@" ;;
 
   ""|-h|--help|help) usage ;;
   *) echo "unknown task: $task" >&2; usage >&2; exit 2 ;;

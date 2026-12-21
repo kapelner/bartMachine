@@ -176,7 +176,7 @@ class TestModel < Minitest::Test
     assert_raises(Errno::ENOENT) { BartMachine.load("there is no such file") }
   end
 
-  LONG = { **SMALL, num_samples: 20_000_000 }.freeze
+  LONG = { **SMALL, num_samples: 1_000_000 }.freeze
 
   def test_progress_stops_a_fit
     shares = []

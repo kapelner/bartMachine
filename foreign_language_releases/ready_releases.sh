@@ -15,7 +15,8 @@
 #   python      the sdist and a linux_x86_64 wheel (not manylinux: CI's cibuildwheel makes the uploadable ones)
 #   javascript  the npm tarball, with the WebAssembly build and the linux-x64 Node prebuild
 #   matlab      the .mltbx (matlab/package_toolbox.m), sources only as File Exchange requires, and bartmex-glnxa64.zip (as CI's)
-#   octave      not yet: the Octave pkg tarball needs DESCRIPTION, COPYING and inst/ (matlab.md, section 8)
+#   octave      the Octave package bartmachine-X.Y.Z.tar.gz (pkg install compiles the MEX into +bartmachine/+internal);
+#               --check installs it into a scratch prefix and runs MATLAB's test suite against it
 #   java        the jar, -sources.jar and -javadoc.jar, with the linux-x86_64 libbart only (CI adds the other four)
 #   ruby        the source gem (the file gem push uploads); --check also runs bundle exec rake test
 #   csharp      the .nupkg with the linux-x64 runtime only (CI's AllPlatforms build adds the other four)
@@ -141,7 +142,10 @@ python_() {
 }
 javascript_() {
     fresh javascript
-    export npm_config_cache=$C/npm EM_CACHE=$C/emscripten
+    export npm_config_cache=$C/npm
+    # Emscripten's cache goes to temp_install/.cache too, unless the installation's is frozen (Debian's emscripten package: a prebuilt
+    # read-only cache that may not be replaced, since building into the cache is not allowed there)
+    [ "$(em-config FROZEN_CACHE 2>/dev/null)" = True ] || export EM_CACHE=$C/emscripten
     cd "$REPO/javascript"
     vendor engine
     npm install --no-audit --no-fund
@@ -161,11 +165,30 @@ matlab_() {
     [ "$CHECK" = 1 ] && "$SLOT" matlab -batch "cd('$REPO/matlab'); addpath('tests'); runTests"
     return 0
 }
-octave_() {
-    echo "not yet: the Octave pkg tarball needs DESCRIPTION, COPYING, inst/ and a Makefile in its package (matlab.md, section 8)"
+octave_() {  # the Octave package (pkg install) from the MATLAB sources: matlab/octave/DESCRIPTION and Makefile, the engine in src/
+    fresh octave
+    local version p
+    version=$(sed -n 's/^Version: *//p' "$REPO/matlab/octave/DESCRIPTION")
+    p=$T/octave/out/bartmachine
+    mkdir -p "$p/inst" "$p/src"
+    cp "$REPO/matlab/octave/DESCRIPTION" "$p/"
+    cp "$REPO/matlab/LICENSE" "$p/COPYING"
+    (cd "$REPO/matlab" && tar -cf - --exclude='*.mex' --exclude='*.mexa64' --exclude='*.mexw64' --exclude='*.mexmaci64' \
+        --exclude='*.mexmaca64' +bartmachine Contents.m) | tar -xf - -C "$p/inst"
+    cp "$REPO/matlab/src/bartmex.cpp" "$REPO/matlab/octave/Makefile" "$p/src/"
+    vendor "$p/src/engine"
+    (cd "$T/octave/out" && tar -czf "bartmachine-$version.tar.gz" bartmachine)
+    rm -rf "$p"
     if [ "$CHECK" = 1 ]; then
-        vendor "$REPO/matlab/engine"
-        "$SLOT" octave-cli --eval "cd('$REPO/matlab'); make; addpath('tests'); runTests"
+        # pkg install into a scratch prefix (not the user's), pkg load, then MATLAB's test suite against the installed package
+        local w=$T/octave/out/try
+        mkdir -p "$w/prefix" "$w/arch"
+        printf '%s\n' "pkg prefix $w/prefix $w/arch" "pkg local_list $w/octave_packages" \
+            "pkg install $T/octave/out/bartmachine-$version.tar.gz" "pkg load bartmachine" \
+            "addpath('$REPO/matlab/tests')" "exit(runTests() != 0)" > "$w/try.m"
+        (cd "$w" && BARTMACHINE_REFERENCE="$REPO/bindings/reference" MKL_THREADING_LAYER=${MKL_THREADING_LAYER:-GNU} \
+            "$SLOT" octave-cli --no-gui --quiet try.m)
+        rm -rf "$w"
     fi
 }
 java_() {
@@ -186,12 +209,15 @@ ruby_() {
     vendor "$REPO/ruby/ext/bartmachine/engine"
     (cd "$REPO/ruby" && gem build bartmachine.gemspec --strict --output "$T/ruby/out/bartmachine.gem")
     local version
-    version=$(ruby -e 'puts Gem::Package.new(ARGV[0]).spec.version' "$T/ruby/out/bartmachine.gem")
+    version=$(ruby -rrubygems/package -e 'puts Gem::Package.new(ARGV[0]).spec.version' "$T/ruby/out/bartmachine.gem")
     mv "$T/ruby/out/bartmachine.gem" "$T/ruby/out/bartmachine-$version.gem"
     if [ "$CHECK" = 1 ]; then
         (cd "$REPO/ruby" && BUNDLE_USER_HOME=$C/bundle "$SLOT" bundle exec rake test)   # compiles the extension, runs the package's tests
-        "$SLOT" gem install --local --no-document --install-dir "$T/ruby/out/gems" "$T/ruby/out/bartmachine-$version.gem"
-        GEM_PATH="$T/ruby/out/gems:$(gem env gempath)" ruby -e 'require "bartmachine"; puts "requires, version #{BartMachine::VERSION}"'
+        # installs the gem into a scratch GEM_HOME, its dependency (rice) found among the gems installed already (--install-dir would look
+        # for it only in the new folder); then loads it from there
+        local gems=$T/ruby/out/gems
+        GEM_HOME="$gems" GEM_PATH="$gems:$(gem env gempath)" "$SLOT" gem install --local --no-document "$T/ruby/out/bartmachine-$version.gem"
+        GEM_HOME="$gems" GEM_PATH="$gems:$(gem env gempath)" ruby -e 'require "bartmachine"; puts "requires, version #{BartMachine::VERSION}"'
         rm -rf "$T/ruby/out/gems"
     fi
 }
@@ -241,7 +267,8 @@ swift_() {
     local s=$C/swift
     (cd "$T/swift/out/split" && "$SLOT" swift build --scratch-path "$s/build" --cache-path "$s/cache" --config-path "$s/config" &&
         swift package --scratch-path "$s/build" --cache-path "$s/cache" --config-path "$s/config" dump-package > /dev/null)
-    [ "$CHECK" = 1 ] && (cd "$T/swift/out/split" && "$SLOT" swift test --scratch-path "$s/build" --cache-path "$s/cache" --config-path "$s/config")
+    # the split copy is outside the repository: its tests find bindings/reference through BARTMACHINE_REFERENCE
+    [ "$CHECK" = 1 ] && (cd "$T/swift/out/split" && BARTMACHINE_REFERENCE="$REPO/bindings/reference" "$SLOT" swift test --scratch-path "$s/build" --cache-path "$s/cache" --config-path "$s/config")
     echo "the split repository's content: $T/swift/out/split"
 }
 erlang_() {

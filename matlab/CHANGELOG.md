@@ -5,6 +5,8 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- An Octave package: each release has `bartmachine-X.Y.Z.tar.gz`, which `pkg install` compiles and installs (the MEX file into
+  `+bartmachine/+internal`), then `pkg load bartmachine`; built from the same sources (`matlab/octave/`).
 - Option names follow R's 2.1.0 scheme: `'ConfLevel'` (was `'Coverage'`) in the intervals, plots and wrapper models (and the property
   `WrapperModel.ConfLevel`, was `Coverage`), `'NumDrawsPerRow'` (was `'DrawsPerRow'`), `treeCounts` in `rmseByNumTrees` (the argument, and
   the result's field `TreeCounts`, was `NumTrees`), and `'ProbRule'` in `predictClass` (was `'Threshold'`).

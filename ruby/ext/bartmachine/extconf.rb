@@ -12,6 +12,9 @@ $VPATH.push("$(srcdir)/engine/src", "$(srcdir)/engine/cpp")
 $INCFLAGS << " -I$(srcdir)/engine/cpp -I$(srcdir)/engine/src -I$(srcdir)/engine/include"
 $defs << "-DBART_VERSION=\\\"#{File.read(File.join(engine, "VERSION")).strip}\\\""
 $CXXFLAGS << " -O3 -fvisibility=hidden" unless IS_MSWIN
+# as R's build (bartMachine/configure): no assertions, and without GCC's warnings about Eigen's SIMD types (-Wignored-attributes on
+# __m128 and the like), which say nothing about our code
+$CXXFLAGS << " -DNDEBUG -DEIGEN_NO_DEBUG -Wno-ignored-attributes" unless IS_MSWIN
 
 # Chains run in parallel with OpenMP. Without it everything works on one thread, with the same results.
 program = "#include <omp.h>\nint main() { return omp_get_max_threads() > 0 ? 0 : 1; }\n"

@@ -63,7 +63,7 @@ test_that("classification with a linear part works through the latent variables"
 	expect_true(all(p > 0 & p < 1))
 	expect_gt(cor(p, pnorm(d$f - 2)), 0.8)
 	expect_gt(mean(get_linear_part(bm)$beta), 0)
-	expect_error(calc_prediction_intervals(bm, d$X[1 : 3, 1 : 3]), "not possible")
+	expect_error(calc_prediction_intervals(bm, d$X[1 : 3, 1 : 3]), "Prediction intervals are for regression")
 })
 
 test_that("right-censored responses are imputed above their censoring times", {

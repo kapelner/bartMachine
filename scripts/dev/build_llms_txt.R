@@ -26,11 +26,31 @@ ref_url <- function(fun) { t <- topic_of(fun); if (is.na(t)) site else paste0(si
 # The functions most tasks need, in the order a task meets them; any that the version at hand does not export are skipped.
 core <- c("set_bart_machine_num_cores", "bartMachine", "bartMachineCV", "predict.bartMachine", "calc_credible_intervals",
           "calc_prediction_intervals", "bart_machine_convergence_diagnostics", "investigate_var_importance",
-          "var_selection_by_permute", "cov_importance_test", "pd_plot", "k_fold_cv", "bart_machine_export", "bart_machine_import")
+          "var_selection_by_permute", "cov_importance_test", "pd_plot", "k_fold_cv", "bart_machine_save", "bart_machine_load",
+          "bart_machine_causal", "bart_machine_survival", "bart_machine_competing_risks", "bart_machine_hurdle")
 core <- core[core %in% exports | core == "predict.bartMachine"]
 others <- setdiff(sort(exports), core)
 
 line <- function(f) sprintf("- [%s](%s): %s", f, ref_url(f), title_of(f))
+
+# The other 13 languages, from the install table of bindings/LANGUAGES.md (next to the package in the repository), and the tools for agents.
+languages_md <- file.path(pkg, "..", "bindings", "LANGUAGES.md")
+repo <- "https://github.com/kapelner/bartMachine/blob/master/"
+languages <- if (file.exists(languages_md)) {
+  md <- readLines(languages_md)
+  table_end <- which(md == "## What every package has")[1]
+  install <- md[seq_len(table_end - 1)]
+  install <- install[grepl("^\\| ", install)][-(1:2)]
+  cells <- lapply(strsplit(install, " \\| "), function(x) trimws(gsub("^\\| |\\|$", "", x)))
+  cells <- Filter(function(x) x[1] != "R", cells)
+  c("## Other languages", "",
+    "The same engine in 13 more languages: for the same data, options and seed they give R's numbers bit for bit, and all read and write the same model file (`bart_machine_save()` / `bart_machine_load()`).", "",
+    vapply(cells, function(x) sprintf("- %s: `%s`, %s", x[1], gsub("`", "", x[2]), x[3]), ""), "",
+    sprintf("- [What each language can do, and its names for R's functions and arguments](%sbindings/LANGUAGES.md)", repo), "",
+    "## For agents", "",
+    sprintf("- [Agent Skill with tested recipes](%sskills/bartmachine/SKILL.md)", repo),
+    sprintf("- [MCP server](%smcp/README.md): fits, predictions with intervals, causal, survival and hurdle models as tools, for assistants that don't write code", repo), "")
+} else character()
 llms <- c(
   sprintf("# bartMachine %s", desc[["Version"]]), "",
   sprintf("> %s", trimws(gsub("\\s+", " ", desc[["Description"]]))), "",
@@ -44,6 +64,7 @@ llms <- c(
   "- Arguments after `...` must be given by full name.", "",
   "## Functions most tasks need", "", vapply(core, line, ""), "",
   "## Other functions", "", vapply(others, line, ""), "",
+  languages,
   "## More", "",
   sprintf("- [Full text of every help page](%sllms-full.txt)", site),
   sprintf("- [Vignette](%sarticles/bartMachine.html)", site),
@@ -67,7 +88,7 @@ renamed <- {
   }
 }
 export_format <- file.path(pkg, "inst", "export_format.md")
-full <- c(llms, "", renamed, "", "# Help pages", "",
+full <- c(llms, "", renamed, "", if (file.exists(languages_md)) c(readLines(languages_md), ""), "# Help pages", "",
           unlist(lapply(topics, function(t) c(paste0("## ", t), "", "```", rd_text(t), "```", ""))),
           if (file.exists(export_format)) c("# The export format", "", readLines(export_format)))
 writeLines(full, file.path(out, "llms-full.txt"))

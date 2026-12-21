@@ -161,9 +161,60 @@ jobs:
           path: matlab/build/bartmachine-*.mltbx
           if-no-files-found: error
 
+  # The Octave package (pkg install), from the same sources: matlab/octave/DESCRIPTION and Makefile, +bartmachine under inst/, the engine and
+  # bartmex.cpp under src/ (pkg install compiles the MEX into +bartmachine/+internal). Built as foreign_language_releases/ready_releases.sh
+  # octave builds it, installed into a scratch prefix and tested with matlab/tests before it is attached to the release.
+  octave:
+    name: Octave package (pkg install)
+    needs: engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: matlab-engine
+          path: matlab/engine
+
+      - name: Install Octave
+        run: sudo apt-get update && (sudo apt-get install -y octave octave-dev || sudo apt-get install -y octave liboctave-dev)
+
+      - name: Build the package tarball
+        env:
+          VERSION: ${{ needs.engine.outputs.version }}
+        run: |
+          [ "$(sed -n 's/^Version: *//p' matlab/octave/DESCRIPTION)" = "$VERSION" ] || { echo "::error::matlab/octave/DESCRIPTION is not $VERSION"; exit 1; }
+          p=$RUNNER_TEMP/pkg/bartmachine
+          mkdir -p "$p/inst" "$p/src"
+          cp matlab/octave/DESCRIPTION "$p/"
+          cp matlab/LICENSE "$p/COPYING"
+          (cd matlab && tar -cf - --exclude='*.mex*' +bartmachine Contents.m) | tar -xf - -C "$p/inst"
+          cp matlab/src/bartmex.cpp matlab/octave/Makefile "$p/src/"
+          cp -r matlab/engine "$p/src/engine"
+          mkdir -p octave-dist
+          tar -czf "octave-dist/bartmachine-$VERSION.tar.gz" -C "$RUNNER_TEMP/pkg" bartmachine
+
+      - name: pkg install, pkg load and the tests
+        env:
+          VERSION: ${{ needs.engine.outputs.version }}
+          BARTMACHINE_REFERENCE: ${{ github.workspace }}/bindings/reference
+        run: |
+          w=$RUNNER_TEMP/try
+          mkdir -p "$w/prefix" "$w/arch"
+          printf '%s\n' "pkg prefix $w/prefix $w/arch" "pkg local_list $w/octave_packages" \
+            "pkg install $GITHUB_WORKSPACE/octave-dist/bartmachine-$VERSION.tar.gz" "pkg load bartmachine" \
+            "addpath('$GITHUB_WORKSPACE/matlab/tests')" "exit(runTests() != 0)" > "$w/try.m"
+          cd "$w" && octave-cli --no-gui --quiet try.m
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: octave-package
+          path: octave-dist/bartmachine-*.tar.gz
+          if-no-files-found: error
+
   release:
     name: GitHub release
-    needs: [engine, mex, toolbox]
+    needs: [engine, mex, toolbox, octave]
     if: startsWith(github.ref, 'refs/tags/matlab-v')
     runs-on: ubuntu-latest
     permissions:
@@ -181,6 +232,10 @@ jobs:
         with:
           name: matlab-toolbox
           path: assets
+      - uses: actions/download-artifact@v8
+        with:
+          name: octave-package
+          path: assets
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -193,6 +248,7 @@ jobs:
             echo
             echo "Install bartmachine-$VERSION.mltbx, then run \`make\` once (a C++17 compiler is needed; see \`mex -setup C++\`)."
             echo "Or skip the compile: unzip the bartmex zip of your platform into the toolbox's folder."
+            echo "Octave: pkg install bartmachine-$VERSION.tar.gz (it compiles the MEX file), then pkg load bartmachine."
           } >> "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" assets/*.mltbx assets/*.zip --verify-tag --latest=false \
-            --title "bartmachine $VERSION for MATLAB" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" assets/*.mltbx assets/*.zip assets/*.tar.gz --verify-tag --latest=false \
+            --title "bartmachine $VERSION for MATLAB and Octave" --notes-file "$RUNNER_TEMP/notes.md"

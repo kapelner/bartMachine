@@ -1,4 +1,4 @@
-# bartMachine recipes (2.1.0 and later; recipes 10-13 need 2.3.0)
+# bartMachine recipes (2.1.0 and later; recipes 10-13, quiet mode, summary()'s list and tidy()/glance() need 2.3.0)
 
 Each block runs as written, in order, in one R session. `scripts/dev/check_skill_recipes.R` runs them all, so they can't go
 out of date without someone noticing. The data are small so that each block takes seconds. Real analyses use the defaults
@@ -9,6 +9,7 @@ out of date without someone noticing. The data are small so that each block take
 ```r
 library(bartMachine)
 set_bart_machine_num_cores(2)   # once per session; the default is 1 thread, and results don't depend on the number
+options(bartMachine.verbose = FALSE)   # 2.3.0: quiet mode, no messages from building or predicting (verbose = TRUE still wins)
 set.seed(1)
 n <- 300
 X <- data.frame(x1 = runif(n), x2 = runif(n), x3 = runif(n), x4 = factor(sample(c("a", "b", "c"), n, replace = TRUE)))
@@ -27,6 +28,11 @@ ci <- calc_credible_intervals(fit, X[test, ], conf_level = 0.95)    # for f(x): 
 pi <- calc_prediction_intervals(fit, X[test, ], conf_level = 0.95)  # for a new y: columns pi_lower, pi_upper
 sqrt(mean((yhat - y[test])^2))               # test RMSE
 mean(y[test] >= pi[, "pi_lower"] & y[test] <= pi[, "pi_upper"])   # coverage of the prediction intervals
+s <- summary(fit, verbose = FALSE)            # 2.3.0: the printed numbers as a list (rmse, PseudoRsq, sigsq_mean, rhat, ...)
+if (packageVersion("bartMachine") >= "2.3.0" && requireNamespace("generics", quietly = TRUE)) {
+  print(generics::glance(fit))                # one row: size, fit, R-hat (broom style)
+  print(head(generics::tidy(fit)))            # a row per predictor: share of the splits
+}
 ```
 
 ## 2. Classification

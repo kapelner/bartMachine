@@ -279,7 +279,11 @@ jobs:
       - name: Copy the engine of this commit into the package
         run: python3 bindings/vendor.py matlab/engine
       - name: Install Octave
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends octave liboctave-dev
+        # the headers and mkoctfile are in octave-dev from Ubuntu 26.04 on (liboctave-dev before: the first run failed on that name)
+        run: |
+          sudo apt-get update
+          dev=octave-dev; apt-cache show octave-dev > /dev/null 2>&1 || dev=liboctave-dev
+          sudo apt-get install -y --no-install-recommends octave "$dev"
       - name: Build the MEX file
         run: octave --no-gui --no-window-system --eval "cd('matlab'); make"
       - name: Compare with the reference models
@@ -791,8 +795,9 @@ jobs:
         run: |
           python3 bindings/vendor.py rust/bartmachine-sys/engine
           cd rust
-          cargo publish --workspace --dry-run
-          n=$(cargo package --list -p bartmachine-sys | grep -c '^engine/') || true
+          # --allow-dirty: the engine was just copied into bartmachine-sys/engine (untracked), as the release does before publishing
+          cargo publish --workspace --dry-run --allow-dirty
+          n=$(cargo package --list --allow-dirty -p bartmachine-sys | grep -c '^engine/') || true
           echo "$n files of the engine in bartmachine-sys"
           [ "$n" -gt 0 ] || { echo "::error::the engine is not in the crate bartmachine-sys"; exit 1; }
       - uses: erlef/setup-beam@v1

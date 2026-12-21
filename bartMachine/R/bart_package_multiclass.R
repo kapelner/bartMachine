@@ -101,10 +101,10 @@ build_bart_machine_multiclass = function(X, y, method, class_order, reference_cl
 		stop("The training data X must be a data frame.", call. = FALSE)
 	}
 	if (anyNA(y)){
-		stop("You cannot have any missing data in your response vector.")
+		stop("y has missing values: drop those rows (e.g. with complete.cases()) before fitting.", call. = FALSE)
 	}
 	if (length(y) != nrow(X)){
-		stop("The number of responses must be equal to the number of observations in the training data.")
+		stop("y has ", length(y), " values but X has ", nrow(X), " rows: give one response per row.", call. = FALSE)
 	}
 	y_levels = levels(y)
 	K = length(y_levels)
@@ -239,7 +239,7 @@ predict_for_test_data_multiclass = function(bart_machine, new_data, new_y){
 		stop("new_y must be a factor.")
 	}
 	if (!all(levels(droplevels(new_y)) %in% bart_machine$y_levels)){
-		stop("New factor level not seen in training introduced. Please remove.")
+		stop("new_y has levels the model was not trained on: ", paste(setdiff(levels(droplevels(new_y)), bart_machine$y_levels), collapse = ", "), ". Drop those rows.", call. = FALSE)
 	}
 	p_hat = predict_multiclass(bart_machine, new_data, "prob")
 	errors = multiclass_errors(bart_machine, new_y, p_hat)
@@ -312,7 +312,11 @@ summary_multiclass = function(object, verbose){
 			print(object$confusion_matrix)
 		}
 	}
-	invisible(object)
+	invisible(list(version = as.character(packageVersion("bartMachine")), pred_type = "multiclass", classes = object$y_levels,
+		multiclass_method = object$multiclass_method, n = object$n, num_trees = object$num_trees, num_burn_in = object$num_burn_in,
+		num_samples = object$num_iterations_after_burn_in,
+		time_to_build = if (is.null(object$time_to_build)) NA_real_ else as.numeric(object$time_to_build, units = "secs"),
+		confusion_matrix = object$confusion_matrix))
 }
 
 ##private: stops a function that has no multiclass version

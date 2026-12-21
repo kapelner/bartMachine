@@ -29,7 +29,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		serialize = FALSE,
 		seed = NULL,
 		use_xoshiro = FALSE,
-		verbose = TRUE,
+		verbose = getOption("bartMachine.verbose", TRUE),
 		num_chains = NULL,
 		dispersed_starts = FALSE,
 		thin = 1L,
@@ -103,9 +103,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	t0 = Sys.time()
 	
 	if ((is.null(X) && is.null(Xy)) || is.null(y) && is.null(Xy)){
-		stop("You need to give bartMachine a training set either by specifying X and y or by specifying a matrix Xy which contains the response named \"y.\"\n")
+		stop("Give the training data as X (a data frame) and y, or as a data frame Xy whose response is the column named \"y\".", call. = FALSE)
 	} else if (!is.null(X) && !is.null(y) && !is.null(Xy)){
-		stop("You cannot specify both X,y and Xy simultaneously.")		
+		stop("Give X and y, or Xy, not both.", call. = FALSE)		
 	} else if (is.null(X) && is.null(y)){ #they specified Xy, so now just pull out X,y
 		#first ensure it's a dataframe
 		if (!inherits(Xy, "data.frame")){
@@ -171,19 +171,19 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		y_remaining = ifelse(y == y_levels[1], 1, 0)
 		pred_type = "classification"
 	} else { #otherwise throw an error
-		stop("Your response must be either numeric, an integer or a factor.\n")
+		stop("y must be numeric or a factor; this one is ", class(y)[1], ". For classification, convert it with factor(y).", call. = FALSE)
 	}
 	
 	num_gibbs = num_burn_in + num_samples
 	
 	if (ncol(X) == 0){
-		stop("Your data matrix must have at least one attribute.")
+		stop("X has no columns: give at least one predictor.", call. = FALSE)
 	}
 	if (nrow(X) == 0){
-		stop("Your data matrix must have at least one observation.")
+		stop("X has no rows.", call. = FALSE)
 	}
 	if (length(y) != nrow(X)){
-		stop("The number of responses must be equal to the number of observations in the training data.")
+		stop("y has ", length(y), " values but X has ", nrow(X), " rows: give one response per row.", call. = FALSE)
 	}
 	#if no column names, make up names
 	if (is.null(colnames(X))){
@@ -191,7 +191,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	}
 	
 	if (any(mh_prob_steps < 0)){
-		stop("The grow, prune, change ratio parameter vector must all be greater than 0.")
+		stop("mh_prob_steps (the weights of grow, prune and change) must all be greater than 0.", call. = FALSE)
 	}
 	
 	#now we should regenerate the factors for the factor columns
@@ -204,14 +204,14 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	}
 	
 	if (anyNA(y_remaining)){
-		stop("You cannot have any missing data in your response vector.")
+		stop("y has ", sum(is.na(y)), " missing values: drop those rows (e.g. with complete.cases()) before fitting.", call. = FALSE)
 	}
 	if (pred_type == "regression"){
 		if (any(is.infinite(y_remaining))){
-			stop("You cannot have any infinite values in your response vector.")
+			stop("y has infinite values: drop or correct those rows before fitting.", call. = FALSE)
 		}
 		if (max(y_remaining) == min(y_remaining)){
-			stop("Your response is constant, so there is nothing to model.")
+			stop("y is constant, so there is nothing to model.", call. = FALSE)
 		}
 	}
 	
@@ -564,12 +564,17 @@ refit_settings = function(bart_machine, one_chain = FALSE, num_trees = NULL, cha
 }
 
 ##those of the models on permuted data: at most 250 burn-in and at least 100 further iterations, and whatever the model's number of
-##chains, one for regression and one per core for classification
+##chains, one for regression and one per core for classification. Always with uniform split probabilities (sparse = FALSE):
+##selection by permutation compares inclusion proportions with their permutation distribution, and the sparse prior piles the
+##splits of every model, permuted ones included, onto a few predictors, which raises the null cutoffs until hardly anything is
+##selected (on Friedman's function with n 500, 1 of 5 useful predictors by the local rule and none by the global rules, against
+##all 5 with sparse = FALSE; calibration/inference/var_selection_study.R)
 permutation_settings = function(bart_machine, num_trees = NULL){
 	settings = refit_settings(bart_machine, num_trees = num_trees)
 	settings$num_chains = if (bart_machine$pred_type == "regression") 1L else as.integer(bart_machine_num_cores())
 	settings$num_burn_in = min(settings$num_burn_in, 250L)
 	settings$num_samples = max(settings$num_samples, 100L)
+	settings$sparse = FALSE
 	settings
 }
 
@@ -585,7 +590,7 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		k_folds = 5, 
 		folds_vec = NULL, 
 		use_xoshiro = FALSE,
-		verbose = TRUE,
+		verbose = getOption("bartMachine.verbose", TRUE),
 		loss_function = "Brier",
 		num_chains = NULL,
 		dispersed_starts = FALSE,
@@ -635,9 +640,9 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
   show_cuts = length(num_cuts_cvs) > 1 || !is.null(num_cuts_cvs[[1]])
 
 	if ((is.null(X) && is.null(Xy)) || is.null(y) && is.null(Xy)){
-		stop("You need to give bartMachine a training set either by specifying X and y or by specifying a matrix Xy which contains the response named \"y.\"\n")
+		stop("Give the training data as X (a data frame) and y, or as a data frame Xy whose response is the column named \"y\".", call. = FALSE)
 	} else if (!is.null(X) && !is.null(y) && !is.null(Xy)){
-		stop("You cannot specify both X,y and Xy simultaneously.")	
+		stop("Give X and y, or Xy, not both.", call. = FALSE)	
 	} else if (is.null(X) && is.null(y)){ #they specified Xy, so now just pull out X,y
 		if (!inherits(Xy, "data.frame")){
 			stop(paste("The training data Xy must be a data frame."), call. = FALSE)	
@@ -647,7 +652,7 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		X = Xy
 	}	
 	if (!is.null(folds_vec) & !inherits(folds_vec, "integer")){
-		stop("folds_vec must be an a vector of integers specifying the indexes of each folds.")  
+		stop("folds_vec must give the fold of each row: a vector of integers, one per row of X.", call. = FALSE)  
 	}
 	
 	#an unordered factor with more than two levels: a multiclass model, cross-validated in the engine (bart_package_multiclass.R)

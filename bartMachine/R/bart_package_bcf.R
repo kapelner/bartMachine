@@ -44,7 +44,7 @@
 #' @export
 bart_machine_bcf = function(X, treatment, y, propensity = NULL, num_trees = 200, num_effect_trees = 50, num_burn_in = 500,
 		num_samples = 1000, alpha = 0.95, beta = 2, k = 2, effect_alpha = 0.25, effect_beta = 3, effect_k = 2, q = 0.9, nu = 3,
-		num_chains = NULL, seed = NULL, verbose = TRUE, keep_leaf_y_avg = FALSE){
+		num_chains = NULL, seed = NULL, verbose = getOption("bartMachine.verbose", TRUE), keep_leaf_y_avg = FALSE){
 	assert_data_frame(X, min.cols = 1, min.rows = 2)
 	if (is.logical(treatment)) treatment = as.numeric(treatment)
 	assert_numeric(treatment, len = nrow(X), any.missing = FALSE)

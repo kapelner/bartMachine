@@ -337,7 +337,7 @@ tic;
 bartmachine.fit(X(train, :), y(train), 'Seed', 1, 'NumChains', 4, 'NumThreads', 2);
 fprintf('%.2f s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads\n', toc);
 try
-    bartmachine.fit(X(train, :), y(train), 'NumSamples', 1e7, 'Progress', @(share) share < 0.0001);
+    bartmachine.fit(X(train, :), y(train), 'NumSamples', 1e6, 'Progress', @(share) share < 0.0001);
 catch problem
     fprintf('stopped: %s\n', problem.identifier);
 end

@@ -332,8 +332,10 @@ histories = function(event_times){
 #' end_time = sample(20:60, n, replace = TRUE)
 #' event_times = lapply(seq_len(n), function(i) which(runif(end_time[i]) < pnorm(-2 + X$x[i])))
 #' recurrent = bart_machine_recurrent(X, event_times, end_time, seed = 1)
-#' #two new subjects followed up to time 40, the first with events at times 5 and 18, the second with none
-#' pred = predict(recurrent, data.frame(x = c(0.2, 0.8)), event_times = list(c(5, 18), numeric(0)), end_time = c(40, 40))
+#' #two new subjects followed up to time 40,
+#' #the first with events at times 5 and 18, the second with none
+#' pred = predict(recurrent, data.frame(x = c(0.2, 0.8)),
+#'   event_times = list(c(5, 18), numeric(0)), end_time = c(40, 40))
 #' pred$expected_events
 #' head(pred$records)
 #' }

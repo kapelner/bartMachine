@@ -4,14 +4,18 @@
 \alias{bart_machine_get_posterior}
 \title{Get Full Posterior Distribution}
 \usage{
-bart_machine_get_posterior(bart_machine, new_data, verbose = TRUE)
+bart_machine_get_posterior(
+  bart_machine,
+  new_data,
+  verbose = getOption("bartMachine.verbose", TRUE)
+)
 }
 \arguments{
 \item{bart_machine}{An object of class ``bartMachine''.}
 
 \item{new_data}{A data frame containing observations at which draws from posterior distribution of \eqn{\hat{f}(x)} are to be obtained.}
 
-\item{verbose}{If TRUE, prints preprocessing-related messages.}
+\item{verbose}{If TRUE, prints preprocessing-related messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
 }
 \value{
 Returns a list with the following components:

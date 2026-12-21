@@ -7,12 +7,12 @@ quick_sel <- list(num_replicates = 1, num_permutations = 5, num_trees = 5, alpha
 
 test_that("k_fold_cv validates the response, folds and fold count", {
   d <- cov_data()
-  expect_error(k_fold_cv(d$X, as.character(d$y), k_folds = 2), "must be either numeric")
+  expect_error(k_fold_cv(d$X, as.character(d$y), k_folds = 2), "y must be numeric or a factor")
   expect_error(
     k_fold_cv(d$X, d$y, folds_vec = rep(c(1, 2), length.out = nrow(d$X))),
-    "folds_vec must be"
+    "folds_vec must give the fold of each row"
   )
-  expect_error(k_fold_cv(d$X, d$y, k_folds = 500), "number of folds must be at least 2")
+  expect_error(k_fold_cv(d$X, d$y, k_folds = 500), "k_folds must be at least 2")
 })
 
 test_that("k_fold_cv supports leave-one-out and preset folds for regression", {
@@ -189,9 +189,9 @@ test_that("var_selection_by_permute and its cross-validation warn about too few 
 test_that("var_selection_by_permute_cv validates folds", {
   m <- cov_reg_model()
   expect_error(var_selection_by_permute_cv(m, k_folds = 2, folds_vec = rep(c(1, 2), length.out = m$n),
-                                           verbose = FALSE), "folds_vec must be")
+                                           verbose = FALSE), "folds_vec must give the fold of each row")
   expect_error(var_selection_by_permute_cv(m, k_folds = 500, verbose = FALSE),
-               "number of folds must be at least 2")
+               "k_folds must be at least 2")
 })
 
 test_that("var_selection_by_permute_cv narrates its progress when verbose", {
@@ -292,9 +292,9 @@ test_that("linearity_test accepts a user-supplied linear model and checks its in
   )
   expect_true(res$pval >= 0 && res$pval <= 1)
   expect_error(linearity_test(num_permutations = 3, plot = FALSE, verbose = FALSE),
-               "both X and y must be provided")
+               "Give lin_mod, or both X and y")
   expect_error(linearity_test(X = d$X, num_permutations = 3, plot = FALSE, verbose = FALSE),
-               "both X and y must be provided")
+               "Give lin_mod, or both X and y")
 })
 
 test_that("the global SE rule finds a useful predictor although others are almost never split on", {

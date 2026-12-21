@@ -15,7 +15,7 @@ report what fails, and what works, at
 {title:Syntax}
 
 {p 8 20 2}
-{cmd:bartmachine_rmse} {ifin} [{cmd:,} {opth treecounts(numlist)} {opt replicates(#)} {opt insample} {opt holdout(#)} {it:options}]
+{cmd:bartmachine_rmse} {ifin} [{cmd:,} {opth treecounts(numlist)} {opt replicates(#)} {opt insample} {opt holdoutshare(#)} {it:options}]
 
 {synoptset 30}{...}
 {synopthdr}
@@ -23,7 +23,7 @@ report what fails, and what works, at
 {synopt:{opth treecounts(numlist)}}the numbers of trees; default of the Python package: 5 10 20 30 40 50 100 150 200{p_end}
 {synopt:{opt replicates(#)}}fits per number of trees; default 4{p_end}
 {synopt:{opt insample}}the error on the training data{p_end}
-{synopt:{opt holdout(#)}}share of the observations that is held out; default 0.3{p_end}
+{synopt:{opt holdoutshare(#)}}share of the observations that is held out; default 0.3{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synopt:{opt nolog}}do not show the progress{p_end}
 {synopt:{it:options of the models}}any option of {helpb bartmachine} for the sampler, the prior and the splits, to change those of the fit{p_end}

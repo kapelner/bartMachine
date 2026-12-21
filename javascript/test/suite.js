@@ -296,7 +296,7 @@ export function suite(name, bart, { threaded }) {
       assert.equal(copy.numTrees, 10); // what was read before stays
     });
 
-    const LONG = { ...SMALL, numSamples: 20_000_000 };
+    const LONG = { ...SMALL, numSamples: 1_000_000 };
 
     test("the progress function reports and stops a fit", async () => {
       const shares = [];

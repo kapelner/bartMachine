@@ -1282,9 +1282,9 @@ def cv():
 
 
 def rmse():
-    """bartmachine_rmse [if] [in] [, treecounts(numlist) replicates(#) insample holdout(#) options]"""
+    """bartmachine_rmse [if] [in] [, treecounts(numlist) replicates(#) insample holdoutshare(#) options]"""
     fitted = _model()
-    own = {"treecounts": "ints", "replicates": "int", "insample": "flag", "holdout": "real", **COMMON_OPTIONS}
+    own = {"treecounts": "ints", "replicates": "int", "insample": "flag", "holdoutshare": "real", **COMMON_OPTIONS}
     mine, given = read_options(_get("bm_options"), own)
     if fitted.model.classification:
         raise StataError(198, "the RMSE by number of trees is for regressions; the model is a classification")
@@ -1294,7 +1294,7 @@ def rmse():
     options.pop("num_trees", None)
     X, y, _ = _training_data(fitted, _get("bm_touse"), options)
     arguments = {}
-    for stata, python in (("replicates", "num_replicates"), ("holdout", "holdout_share")):
+    for stata, python in (("replicates", "num_replicates"), ("holdoutshare", "holdout_share")):
         if stata in mine:
             arguments[python] = mine[stata]
     positional = (mine["treecounts"],) if "treecounts" in mine else ()

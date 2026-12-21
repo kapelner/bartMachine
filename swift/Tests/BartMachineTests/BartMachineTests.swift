@@ -4,8 +4,15 @@ import XCTest
 
 /// One of the reference models in bindings/reference of the repository.
 struct Reference {
-    static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().appendingPathComponent("bindings/reference")
+    /// bindings/reference: BARTMACHINE_REFERENCE if set (the tests of a copy of the package outside the repository, as the split repository
+    /// that foreign_language_releases/ready_releases.sh builds), else found from this file's place in the repository.
+    static let root: URL = {
+        if let given = ProcessInfo.processInfo.environment["BARTMACHINE_REFERENCE"], !given.isEmpty {
+            return URL(fileURLWithPath: given)
+        }
+        return URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("bindings/reference")
+    }()
 
     let directory: URL
     let data: DataTable

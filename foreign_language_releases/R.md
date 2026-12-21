@@ -20,6 +20,11 @@ assumes it ran cleanly there: 0 errors, 0 warnings, and every note explained in 
    `scripts/dev/run sanitize` and `scripts/dev/run sanitize thread`.
 2. **Remote checks.** GitHub Actions `R-CMD-check` (Ubuntu R-devel, release and oldrel-1, macOS, Windows R-devel and release, and the job with
    hard dependencies only), and by hand `cpp-checks` (sanitizers, valgrind, fuzzing). All must pass on the release commit.
+   **The vignette's links must be live**: its table of the other languages links each language's page on the site,
+   `https://kapelner.github.io/bartMachine/<language>/`, which exists only once `pkgdown.yaml` has deployed from `master` with that
+   language's vignette job passing (`language-vignettes.yml`; a failed language gets no page). Before submitting, after the merge to
+   `master` and the site's deploy, `Rscript -e 'urlchecker::url_check("bartMachine")'` (or R CMD check's URL note) must report none of
+   them; until then R CMD check lists them as broken, which is expected.
 3. **win-builder and mac-builder:**
 
    ```sh

@@ -491,7 +491,7 @@ def test_cross_validation_of_a_classification_by_brier_score_and_log_loss(classi
 
 
 def test_rmse_by_number_of_trees(regression):
-    result = regression.ok("rmse", model="bartmachine", options=f"treecounts(5 10) replicates(2) holdout(0.4) {REFIT}")
+    result = regression.ok("rmse", model="bartmachine", options=f"treecounts(5 10) replicates(2) holdoutshare(0.4) {REFIT}")
     values, rows, cols = regression.matrix("m_rmse")
     assert rows == ["replicate1", "replicate2"] and cols == ["trees5", "trees10"]
     assert all(0 < v < 5 for row in values for v in row)

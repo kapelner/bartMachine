@@ -24,7 +24,15 @@
 #' @param ... Parameters that are ignored.
 #'
 #' @return
-#' None.
+#' Invisibly, a list of what is printed (since 2.3.0; before, the model): \code{version} (of the package), \code{pred_type}, \code{n},
+#' \code{p}, \code{num_trees}, \code{num_burn_in}, \code{num_samples}, \code{num_chains}, \code{num_cores}, \code{thin},
+#' \code{time_to_build} (seconds; \code{NA} for a model loaded from a file), \code{use_missing_data}, \code{k} (the posterior mean and 95\%
+#' interval of \eqn{k}, if it was sampled), \code{rhat} and \code{rhat_of} (the split \eqn{\hat{R}}{R-hat} of the summary line and what it
+#' is of). For regression also \code{sig_sq_est} (the estimate of \eqn{\sigma^2} beforehand) and \code{sigsq_mean} (its posterior mean),
+#' and with in-sample statistics \code{L1_err}, \code{L2_err}, \code{rmse}, \code{PseudoRsq}, \code{normality_p_val} and
+#' \code{zero_mean_p_val}; for classification \code{confusion_matrix} and \code{misclassification_error}. A multiclass model returns
+#' \code{version}, \code{pred_type}, \code{classes}, \code{multiclass_method}, \code{n}, \code{num_trees}, \code{num_burn_in},
+#' \code{num_samples}, \code{time_to_build} and \code{confusion_matrix}. These names are part of the API. \code{print} returns the model.
 #'
 #' @author
 #' Adam Kapelner
@@ -58,6 +66,37 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 		return(summary_multiclass(object, verbose))
 	}
 
+	#the numbers summary() prints, computed once: printed if verbose, and returned
+	n_unknown = is.null(object$n) || is.na(object$n)
+	ttb = if (is.null(object$time_to_build)) NA_real_ else as.numeric(object$time_to_build, units = "secs")
+	k_draws = if (is.null(object$fit$ks)) NULL else after_burn_in_by_chain(object, object$fit$ks)
+	convergence = if (object$pred_type %in% c("regression", "classification")) convergence_summary_stats(object) else NULL
+	result = list(version = as.character(packageVersion("bartMachine")), pred_type = object$pred_type,
+		n = if (n_unknown) NA_integer_ else as.integer(object$n), p = object$p, num_trees = object$num_trees,
+		num_burn_in = if (is.null(object$num_burn_in)) NA_integer_ else object$num_burn_in, num_samples = object$num_iterations_after_burn_in,
+		num_chains = object$num_chains, num_cores = object$num_cores, thin = bart_machine_get_thin(object), time_to_build = ttb,
+		use_missing_data = isTRUE(object$use_missing_data),
+		k = if (is.null(k_draws)) NULL else c(mean = mean(k_draws), lower = unname(quantile(k_draws, 0.025)), upper = unname(quantile(k_draws, 0.975))),
+		rhat = if (is.null(convergence)) NULL else convergence$rhat, rhat_of = if (is.null(convergence)) NULL else convergence$name)
+	if (object$pred_type == "regression"){
+		result$sig_sq_est = if (is.numeric(object$sig_sq_est)) object$sig_sq_est else NULL
+		result$sigsq_mean = sigsq_est(object)
+		if (isTRUE(object$run_in_sample)){
+			es = object$residuals
+			result$L1_err = object$L1_err_train
+			result$L2_err = object$L2_err_train
+			result$rmse = object$rmse_train
+			result$PseudoRsq = object$PseudoRsq
+			result$normality_p_val = shapiro.test(normality_sample(es))$p.value
+			result$zero_mean_p_val = t.test(es)$p.value
+		}
+	} else if (object$pred_type == "classification" && isTRUE(object$run_in_sample)){
+		result$confusion_matrix = object$confusion_matrix
+		result$misclassification_error = object$misclassification_error
+	} else if (object$pred_type == "ordinal" && isTRUE(object$run_in_sample)){
+		result$misclassification_error = object$misclassification_error
+	}
+
 	if (verbose){
 		cat(paste("bartMachine v", packageVersion("bartMachine"), paste0(" for ", object$pred_type), "\n\n", sep = ""))
 		if (object$use_missing_data){
@@ -69,8 +108,7 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 		if (bart_machine_get_thin(object) > 1){
 			cat("Thinning ON: 1 of every", bart_machine_get_thin(object), "sweeps after burn-in kept\n")
 		}
-		if (!is.null(object$fit$ks)){
-			k_draws = after_burn_in_by_chain(object, object$fit$ks)
+		if (!is.null(k_draws)){
 			cat(sprintf("k sampled: posterior mean %.2f, 95%% interval %.2f to %.2f\n", mean(k_draws), quantile(k_draws, 0.025), quantile(k_draws, 0.975))) #same bits: printed to 2 digits only
 		}
 		if (!is.null(object$num_cuts)){
@@ -78,7 +116,6 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 		}
 		#first print out characteristics of the training data
 		#a model loaded from a model file does not know its training data size or build time
-		n_unknown = is.null(object$n) || is.na(object$n)
 		n_text = if (n_unknown) "unknown (loaded from a model file)" else object$n
 		if (!is.null(object$interaction_constraints)){
 			cat(paste0("number of specified covariate interactivity constraints = ", length(object$interaction_constraints), ".\ntraining data size: n = ", n_text, " and p = ", object$p, "\n"))
@@ -97,7 +134,6 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 		burn_in_text = if (is.null(object$num_burn_in) || is.na(object$num_burn_in)) "" else paste(object$num_burn_in, "burn-in and")
 		sample_text = c(cores_text, paste(object$num_trees, "trees,"), burn_in_text, paste(object$num_iterations_after_burn_in, "post. samples"))
 		sample_text = paste(sample_text[nzchar(sample_text)], collapse = " ")
-		ttb = if (is.null(object$time_to_build)) NA_real_ else as.numeric(object$time_to_build, units = "secs")
 		if (is.na(ttb)){
 			cat(paste("built on", sample_text, "\n"))
 		} else if (ttb > 60){
@@ -107,12 +143,12 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 		}
 		
 		if (object$pred_type == "regression"){
-			sigsq_est = sigsq_est(object) ##call private function
+			sigsq_est = result$sigsq_mean
 			if (is.numeric(object$sig_sq_est)){
 				cat(paste("\nsigsq est for y beforehand:", round(object$sig_sq_est, 3), "\n"))
 			}
 			cat(paste("avg sigsq estimate after burn-in:", round(sigsq_est, 5), "\n"))
-			convergence_line = convergence_summary_line(object)
+			convergence_line = convergence_summary_line(object, stats = convergence)
 			if (!is.null(convergence_line)){
 				cat(convergence_line, "\n")
 			}
@@ -124,17 +160,16 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 								"rmse =", round(object$rmse_train, 2), "\n"),
 						"Pseudo-Rsq =", round(object$PseudoRsq, 4))
 				
-				es = object$residuals
-				normal_p_val = shapiro.test(normality_sample(es))$p.value
+				normal_p_val = result$normality_p_val
 				cat("\np-val for shapiro-wilk test of normality of residuals:", round(normal_p_val, 5), "\n")
 				
-				centered_p_val = t.test(es)$p.value
+				centered_p_val = result$zero_mean_p_val
 				cat("p-val for zero-mean noise:", round(centered_p_val, 5), "\n")	
 			} else {
 				cat(no_in_sample_text)
 			}		
 		} else if (object$pred_type == "classification"){
-			convergence_line = convergence_summary_line(object)
+			convergence_line = convergence_summary_line(object, stats = convergence)
 			if (!is.null(convergence_line)){
 				cat("\n", convergence_line, "\n", sep = "")
 			}
@@ -149,7 +184,7 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 		}
 		cat("\n")
 	}
-	invisible(object)
+	invisible(result)
 }
 
 #alias for summary
@@ -162,7 +197,7 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 #' @param ... Parameters that are ignored.
 #'
 #' @return
-#' None.
+#' The model, invisibly. \code{summary} returns the printed numbers as a list.
 #'
 #' @author
 #' Adam Kapelner and Justin Bleich

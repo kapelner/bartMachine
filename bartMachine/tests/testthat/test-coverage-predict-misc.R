@@ -30,7 +30,7 @@ test_that("predict rejects rows that are entirely missing", {
   bad <- d$X[1:2, ]
   bad[] <- NA
   suppressWarnings(
-    expect_error(predict(m, bad, verbose = FALSE), "No rows to predict")
+    expect_error(predict(m, bad, verbose = FALSE), "new_data has no rows")
   )
 })
 
@@ -62,13 +62,13 @@ test_that("bart_predict_for_test_data checks the classification response", {
   expect_error(bart_predict_for_test_data(mc, d$X, as.character(d$y), verbose = FALSE), "new_y must be a factor")
   extra <- factor(as.character(d$y), levels = c(levels(d$y), "maybe"))
   extra[1] <- "maybe"
-  expect_error(bart_predict_for_test_data(mc, d$X, extra, verbose = FALSE), "New factor level")
+  expect_error(bart_predict_for_test_data(mc, d$X, extra, verbose = FALSE), "levels the model was not trained on")
 })
 
 test_that("prediction intervals are not available for classification", {
   mc <- cov_class_model()
   d <- cov_data(classification = TRUE)
-  expect_error(calc_prediction_intervals(mc, d$X[1:3, ]), "not possible for classification")
+  expect_error(calc_prediction_intervals(mc, d$X[1:3, ]), "Prediction intervals are for regression")
 })
 
 test_that("a model without fitted trees fails with a helpful message", {
@@ -139,7 +139,10 @@ test_that("summary of a classification model prints its confusion matrix", {
   out <- capture.output(res <- summary(mc))
   expect_true(any(grepl("for classification", out)))
   expect_true(any(grepl("confusion matrix", out)))
-  expect_identical(res, mc)
+  expect_type(res, "list")                                   #the printed numbers (2.3.0; before, the model)
+  expect_identical(res$confusion_matrix, mc$confusion_matrix)
+  expect_identical(res$misclassification_error, mc$misclassification_error)
+  expect_identical(res$pred_type, "classification")
   expect_silent(summary(mc, verbose = FALSE))
 })
 

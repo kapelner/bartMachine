@@ -3,5 +3,7 @@
 }
 
 .onAttach = function(libname, pkgname){
-	packageStartupMessage("Welcome to bartMachine v", packageVersion("bartMachine"), "!")
+	if (isTRUE(getOption("bartMachine.verbose", TRUE))){ #quiet mode (?bartMachine)
+		packageStartupMessage("Welcome to bartMachine v", packageVersion("bartMachine"), "!")
+	}
 }

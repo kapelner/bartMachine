@@ -1,25 +1,34 @@
-# bartmachine: the vignette in JavaScript
+# The vignette: bartMachine in JavaScript
+<!-- Generated from bindings/vignette/vignette.src.md by scripts/vignette/vignette_source.py: edit the source, not this file. -->
 
-This is the counterpart, for the JavaScript package `bartmachine`, of the vignette of the R package bartMachine (Kapelner and Bleich 2016, *Journal of
-Statistical Software* 70(4), <https://doi.org/10.18637/jss.v070.i04>, brought up to date for version 2.3.0). It has the same sections, data, settings
-and seeds, with JavaScript code for Node. The engine is the same C++ code in both languages, so every number below equals the number that R's
-vignette prints: `scripts/check_vignette.py` runs this document and compares them. Where the JavaScript package lacks a function of R's, the text
-says so.
+This is the counterpart in JavaScript of the vignette of the R package bartMachine, *bartMachine: Machine Learning with Bayesian Additive Regression
+Trees* (Kapelner and Bleich 2016, Journal of Statistical Software 70(4), [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04), brought
+up to date with version 2.3.0). Please cite that article. It has the same sections, data, settings and seeds, with the code, outputs and figures of
+the package `bartmachine`.
 
 It is made from `docs/vignette.src.md` by `node scripts/build_vignette.mjs`, which runs every JavaScript block in order, in one module, and puts what
-it printed below it, so the outputs are real. The figures are the package's own, rendered by the engine into PNG files.
+it printed below it, so the outputs are real. The figures are the package's own, rendered by the engine into PNG files. `scripts/check_vignette.py`
+compares every number with the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository): the engine is the same, so
+the numbers are the same.
+
+Where the package has no counterpart of an R function, this page says so; where a few lines of JavaScript make one, they are shown. Left out, as they
+concern R alone: the changes since the original publication, backwards compatibility with the Java versions of bartMachine, the interoperability with
+other R packages and the roadmap. The calibration study of R's vignette, which compares bartMachine with other R packages, is in the repository's
+`calibration-report.md`.
 
 The overview of BART (the model, its priors, the posterior and classification) and the appendix on the Metropolis-Hastings steps do not depend on the
 language: they are in [vignette_theory.md](vignette_theory.md), copied from R's vignette with its mathematics. Read its first part, "Overview of
 BART", before the features below; its second part, "Sampling to Modify Tree Structure", is the appendix.
 
-## Introduction
+# Introduction
 
-Ensemble-of-trees methods such as random forests and stochastic gradient boosting are popular choices for forecasting in regression and
-classification. Bayesian additive regression trees (BART; Chipman, George and McCulloch 2010) depart from them in that they rest on a Bayesian
-probability model rather than a pure algorithm. bartMachine implements BART in C++, with many features for data analysis: credible and prediction
-intervals, convergence diagnostics, variable importance and permutation tests, interaction detection, variable selection (Bleich et al. 2014),
-informed priors on covariates, missing data (Kapelner and Bleich 2015), and models that are saved in a file that every language of the package reads.
+Ensemble-of-trees methods have become popular choices for forecasting in both regression and classification problems. Bayesian additive regression
+trees (BART; Chipman, George and McCulloch 2010) depart from random forests (Breiman 2001) and stochastic gradient boosting (Friedman 2002) in that
+they rely on an underlying Bayesian probability model rather than a pure algorithm. bartMachine was written for R; its engine is in C++, and this
+package calls the same engine from JavaScript. Models are built, and everything computed from them, by the same code as in R: a model with a seed and
+a number of chains is the same, bit for bit, in every language. Beside the model itself bartMachine offers credible and prediction intervals, plots
+for checking convergence, variable importance with permutation tests and interaction detection, variable selection (Bleich et al. 2014), informed
+priors on the predictors, and missing values handled inside the trees (Kapelner and Bleich 2015).
 
 `bartmachine` puts that engine into Node as a compiled addon, and into browsers as WebAssembly, with one API. Data are objects of columns, arrays of
 records or rows of numbers; a column of strings is a factor, and `null`, `undefined` and `NaN` are missing values. Every call that computes returns a
@@ -29,33 +38,43 @@ promise and runs on a thread of Node's pool, so JavaScript goes on meanwhile.
 npm install bartmachine        # once the package is on npm
 ```
 
-To cite the package or this vignette, please cite the article above.
 
-## Speed, threads and chains
+# The package: speed and threads
 
-The engine is parallelized with OpenMP: a model's Gibbs chains run on separate threads, and so do the blocks of records of predictions and
-intervals, and the many models of cross-validation, the permutation tests and variable selection. Each chain draws `numSamples / numChains` (rounded
-up) posterior samples after its own burn-in of `numBurnIn` iterations; the samples of all chains are pooled.
+The engine is parallelized with OpenMP. A model is built by independent Gibbs chains, one per thread at a time; predictions, intervals and the
+functions that build many models (cross-validation, permutation tests, variable selection, replicates) divide their work among the threads too. Two
+options decide this:
 
-In R, the number of cores is set once for the session (`set_bart_machine_num_cores(4)`), and a model built without `num_chains` gets one chain per
-core. In JavaScript every call that computes takes `numThreads` (by default the number of processors in Node; one thread in a browser), and the number
-of chains is an option of the model, `numChains`, which is 1 unless given. **The number of threads never changes a result; the number of chains does.**
-R's vignette runs on 4 cores, so every model below that R builds with its default number of chains is built here with `numChains: 4`, and the models
-that R's functions build with one chain (the fold models of cross-validation for regression, and the models on permuted responses for variable
-selection) get `numChains: 1`. With a `seed` and `numChains`, a model is the same on every machine, for any number of threads, and in every language.
+- `numChains`, the number of chains. Each runs its own burn-in of `numBurnIn` iterations and then draws `numSamples / numChains` (rounded up)
+  posterior samples, which are pooled. With 0, the default, there is a chain per thread, as in R, where there is a chain per core unless `num_chains`
+  is set.
+- `numThreads`, the number of threads of the engine (by default the number of processors in Node, one thread in a browser), an option of every call
+  that computes. It does not change any result: with a `seed` and `numChains`, a model is the same for every number of threads and on every machine.
 
-An `AbortSignal` (`signal`) stops any long call, and `onProgress` can report on it or stop it. Models are freed by the garbage collector, or at once by
-`free()`. R's `mem_cache_for_speed` is not an option of the engine, which no longer needs it.
+R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
+`numChains: 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
+thread on four threads (`numThreads: 4`), which is the same model, as R's summary mentions the chains only when they were set.
+
+An `AbortSignal` (`signal`) stops any long call, and `onProgress` can report on it or stop it. Models are freed by the garbage collector, or at once
+by `free()`. R's `mem_cache_for_speed` is not an option of the engine, which no longer needs it. A machine that runs several programs with bartMachine
+at once should give each of them a thread or two.
 
 # Features for regression
 
-## Computing parameters
+We illustrate the package with real and simulated data, first for regression. The data of R's vignette are in the repository as CSV files
+(`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that every language reads the same numbers); those that R
+simulates were drawn there with R's random numbers, which no other language has. JavaScript has no reader of CSV files of its own, so the first block
+has a short one, `readCsv`, with the other helpers of this document. A column whose values are all numbers is numeric; the others are factors, columns
+of strings; an empty field is `null`, a missing value.
 
-We load the package. The data of R's vignette are in the repository as CSV files (`bindings/vignette/data`), written by R with 17 significant digits
-so that every language reads the same numbers. JavaScript has no reader of CSV files of its own, so the first block has a short one, with the other
-helpers of this document. The automobile data (from the UCI Machine Learning Repository, n = 201, first explored by Kibler et al. 1989) has 25
-features and the log price of each car; we drop the rows with missing values for now (41 rows, retained later). R drops the levels of a factor that
-no remaining row has; the package takes the levels of a column of strings from the values it has, so the remaining rows have only theirs.
+The following sections use a dataset of n = 201 automobiles from the UCI Machine Learning Repository (Bache and Lichman 2013), first explored by
+Kibler, Aha and Albert (1989), which is included in the R package: the goal is to predict each automobile's log price from 24 features (of the
+original 25, 15 continuous and 10 nominal, the car company was dropped as it has too many categories, two nominal features were made numbers, and the
+price was logged to reduce its right skew). We first leave out the 41 rows with missing values, as R's `na.omit()` does, and separate the predictors
+from the response.
+
+After leaving out rows, a factor may lose levels: R drops them as well, so that the model has 41 features, as in R. (The package takes the levels of a
+column of strings from the values it has.)
 
 ```js
 import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, statSync } from "node:fs";
@@ -113,18 +132,17 @@ console.log(bm.engineVersion(), Object.keys(X).length, "columns,", y.length, "ro
 
 ## Model building
 
-The default hyperparameters follow Chipman et al. (2010): m = 50 trees, alpha = 0.95, beta = 2, k = 2, q = 0.9, nu = 3, the GROW / PRUNE / CHANGE
-steps with probabilities 28% / 28% / 44%, 250 burn-in iterations and 1,000 posterior samples. `bm.defaultOptions()` lists them all.
+The default hyperparameters follow Chipman, George and McCulloch (2010): m = 50 trees, α = 0.95, β = 2, k = 2, q = 0.9, ν = 3, and GROW / PRUNE /
+CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn-in iterations and 1,000 posterior samples. The covariates are equally important *a
+priori*. A default model (`bm.defaultOptions()` lists the options with their defaults):
 
 ```js
 let bartMachine = await bm.fit(X, y, { seed: 1, numThreads: 4 });
 console.log(bartMachine.numTrees, "trees,", bartMachine.numSamples, "draws,", bartMachine.features.length, "features");
 ```
 
-R's `print` of a model summarizes it: the size of the data and of the model, the estimate of sigma^2 by least squares that sets its prior, the
-average of the sigma^2 draws and their split R-hat over the chains, and the in-sample errors with the Shapiro-Wilk test of normality and the t-test
-of zero mean of the residuals. `model.summary()` gives that text, line for line, from the engine; the model was fitted with 4 threads, as R's on 4
-cores. (`olsResiduals` below gives the residuals of least squares, which the linearity test needs.)
+The model is for regression because the response is numbers. `model.summary()` gives R's summary of a model (what R prints for `bart_machine`), line
+for line. (`olsResiduals` below gives the residuals of least squares, which the linearity test needs.)
 
 ```js
 // The model's features as columns of numbers: numeric columns, a 0/1 column per level of a factor, and for missingIndicators one per column with
@@ -172,13 +190,16 @@ function summary(model, line, probRule = 0.5) {
 summary(bartMachine, 599);
 ```
 
-The model has 41 features, as in R: the numeric columns and one indicator per level of each factor. The split R-hat above 1.01 says that the
-chains disagree (see "Multiple chains and convergence diagnostics" below). Normality of the residuals is rejected at the 5% level (R prints its p
-value with more digits, 0.00545); the next sections look at it more closely, for a better model.
+Line 3 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 4 records the time it took to build
+the model, the threads ("cores") and the settings. Line 6 is the mean squared error of a linear regression, on which the prior of σ² is based, line 7
+the model's estimate of σ², the average of its draws, and line 8 the split R̂ of those draws across the four chains: values above 1.01 suggest that
+the chains have not converged to the same distribution (see *Multiple chains and convergence diagnostics* below). Then come in-sample statistics and
+tests of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal residuals call for caution with
+what relies on the normality of the noise, such as prediction intervals.
 
-Out-of-sample statistics come from k-fold cross-validation. `bm.crossValidate` returns the out-of-fold predictions of every point of a grid of
-hyperparameters (here one point, the defaults), for a comparison by any loss. As R's `k_fold_cv`, it draws the folds from the seed; for a regression
-R builds the fold models with one chain, so we give `numChains: 1`.
+Out-of-sample statistics show how much a model overfits. `bm.crossValidate` gives the out-of-fold predictions of k-fold cross-validation; R's
+`k_fold_cv` adds the errors, which `bm.regressionErrors` computes as R does. The folds are drawn from the seed, as in R. For regression, the models of
+the folds have one chain each, as in R:
 
 ```js
 // L1, L2, RMSE and pseudo-R^2, by the engine as R's
@@ -191,12 +212,12 @@ console.log(round(cv.predictions.column(0).slice(0, 7), 6));
 console.log(Object.fromEntries(Object.entries(oos).map(([name, v]) => [name, round(v, 7)])));
 ```
 
-The pseudo-R^2 is lower out of sample than in sample, so the model overfits slightly (the training sets of cross-validation are also 10% smaller).
-Folds can also be given, as `folds` (the fold of every row).
+The pseudo-R² is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller). Folds can also
+be given, as `folds` (the fold of every row).
 
-How the number of trees m affects the out-of-sample error is shown by `bm.rmseByNumTrees`, which builds models with each number of trees on random
-splits of the data. R's figure was made with 200 replicates and up to 5,000 trees, which takes about an hour; below are the package's defaults (up
-to 200 trees, 4 replicates), with R's settings for these models.
+How does the number of trees m change the out-of-sample error? R's vignette answers with `rmse_by_num_trees` over 12 numbers of trees from 5 to 5,000
+and 200 random splits of the data, which takes about an hour on ten cores. The package has the same function, `bm.rmseByNumTrees`; this page runs it
+with its defaults (up to 200 trees, 4 replicates), with R's settings for these models:
 
 ```js
 mkdirSync("images", { recursive: true });
@@ -206,13 +227,13 @@ await rmses.figure().save("images/rmse_by_num_trees.png");
 
 ![RMSE by number of trees](images/rmse_by_num_trees.png)
 
-The error falls quickly up to about m = 50 and only slowly after that, which is why 50 is the default.
+In R's figure the error falls quickly up to about m = 50 and only slowly after that: with 5,000 trees the RMSE is about 3% lower than with 50, at
+roughly a hundred times the computing time. That is why 50 is the default.
 
-Other hyperparameters may help. R's `bartMachineCV` builds the model with the lowest out-of-fold RMSE (5 folds) over a grid that crosses
-m in {50, 200}, k in {2, 3, 5} and (nu, q) in {(3, 0.90), (3, 0.99), (10, 0.75)}. The JavaScript package has no such function, but `crossValidate`
-does the work: a grid can be a list of points, which pairs nu with q, and the winner is then fitted with `fit`. As in R, the folds come from the seed,
-the fold models of a regression have one chain, and settings that differ only in (nu, q) share one model per fold whose draws are reweighted. The list
-is in R's order (the number of trees varying fastest), so that ties go the same way.
+Other hyperparameters may help too. R's `bartMachineCV` builds the model with the lowest out-of-sample RMSE of a grid, by 5-fold cross-validation: by
+default m ∈ {50, 200}, k ∈ {2, 3, 5} and (ν, q) ∈ {(3, 0.90), (3, 0.99), (10, 0.75)}. `crossValidate` takes the points of the grid; the rest is a few
+lines. The grid has R's order, in which m changes fastest, as ties go to the first point; the models of the folds have one chain, the final model
+four. Points that differ only in (ν, q) share the models of their folds, whose draws are reweighted by the ratio of the priors of σ², as in R:
 
 ```js
 const NU_Q = [[3, 0.9], [3, 0.99], [10, 0.75]];
@@ -232,8 +253,8 @@ check(737, { k: best.k, nu: best.nu, q: best.q, num_trees: best.numTrees });
 console.log(best);
 ```
 
-The cross-validated model has more trees. Its in-sample errors are lower than those of the default model, and its out-of-sample errors are slightly
-lower (this slightly favors it, as its hyperparameters were chosen on the same data):
+The winning model has more trees. Its in-sample statistics are better than those of the default model, and so is its out-of-sample error, assessed
+with the same folds (which favors it slightly, as its hyperparameters were chosen on the same data):
 
 ```js
 cv = await bm.crossValidate(X, y, {}, { numFolds: 10, seed: 1, numChains: 1, k: 2, nu: 3, q: 0.99, numTrees: 200 });
@@ -241,8 +262,8 @@ check(761, errors(y, cv.predictions.column(0)));
 console.log(Object.fromEntries(Object.entries(errors(y, cv.predictions.column(0))).map(([name, v]) => [name, round(v, 7)])));
 ```
 
-The hyperparameter alpha of the tree prior can be cross-validated too. Here we add the value 0.5, which favors smaller trees; the lowest
-out-of-fold RMSE at each value of alpha:
+The hyperparameter α of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5, which
+favors smaller trees, doubles the grid to 36 points; the lowest out-of-sample RMSE at each value of α shows that the default wins:
 
 ```js
 const { cvStats: cvStatsAlpha } = await cvModel(X, y, { alphaCvs: [0.5, 0.95] });
@@ -251,11 +272,10 @@ check(776, { min_oos_error: lowest });
 console.log({ "0.5": round(lowest[0], 7), "0.95": round(lowest[1], 7) });
 ```
 
-The default wins on these data. Each additional value multiplies the number of models built (here 36 points instead of 18). R's `bartMachineCV` can
-also search ranges of hyperparameters at random, by successive halving or by Bayesian optimization (`search`); the JavaScript package has only the
-grid. The options `sampleK`, which draws k along with the trees (by default for classification only), and the others of R's version 2.3.0 are options of `fit`.
+R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
+`sample_k = TRUE` draws k along with the trees, so that one model averages over it. The package has the option `sampleK`, but not the searches.
 
-Predictions are made with `predict`. Below are those for the first seven observations.
+Predictions are made with `predict`. For the first seven automobiles:
 
 ```js
 const first7 = await bartMachineCv.predict(rows(X, range(0, 7)));
@@ -265,8 +285,10 @@ console.log(round(first7, 6));
 
 ## Assumption checking
 
-The mean-centeredness of the noise is the t-test of the summary above. Normality and heteroskedasticity are assessed by a QQ plot and a plot of the
-residuals against the fitted values (R's `check_bart_error_assumptions`); the title of the QQ plot has the p value of the Shapiro-Wilk test.
+Whether the noise has mean zero is the t-test of R's summary. Normality and heteroskedasticity can be seen in a QQ-plot of the residuals and in a plot
+of the residuals against the fitted values; the title of the first has the p value of the Shapiro-Wilk test. The figures of the package are drawn by
+the engine, as those of R; here they are saved as PNG files beside this page (in `docs/images`). `bm.plots.errorAssumptions` draws both, as R's
+`check_bart_error_assumptions`:
 
 ```js
 await (await bm.plots.errorAssumptions(bartMachineCv, X, y)).save("images/error_assumptions.png", { width: 800, height: 1100 });
@@ -274,14 +296,13 @@ await (await bm.plots.errorAssumptions(bartMachineCv, X, y)).save("images/error_
 
 ![Error assumptions](images/error_assumptions.png)
 
-The Shapiro-Wilk test just does not reject normality at the 5% level (p = 0.06); the QQ plot shows a mild departure, mostly in the lower tail, and the
+The Shapiro-Wilk test just rejects normality at the 5% level (p = 0.049); the QQ-plot shows a mild departure, mostly in the lower tail, and the
 residual plot shows little evidence of heteroskedasticity.
 
-R's `linearity_test` checks an assumption of the *linear* model: it fits a linear model, builds a BART model on its residuals and runs the omnibus
-test of "Variable effects" on that model; if the residuals can be predicted from the predictors, the relationship is not linear. In JavaScript it is
-two calls: the residuals of least squares on the model's features (the function above), and `bm.permutationTest` without columns, which permutes the
-response. (R computes the residuals in its engine; the least squares here can differ from them in the last digits, which changes no number that is
-shown.)
+The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test` fits a
+linear model, builds a model of its residuals and runs the test of all covariates (see *Variable effects*) on it. In JavaScript it is two calls: the
+residuals of least squares on the model's features (`olsResiduals` above), and `bm.permutationTest` without columns, which permutes the response. (R
+computes the residuals in its engine; the least squares here can differ from them in the last digits, which changes no number that is shown.)
 
 ```js
 const residuals = olsResiduals(bartMachine, X, y);
@@ -290,10 +311,13 @@ check(891, { pval: linearity.pValue });
 console.log(linearity.pValue);
 ```
 
-None of the 100 models built on permuted residuals predicted them as well as the model of the actual residuals, which gives the smallest p value
-possible with 100 permutations, 1/101. So a linear model misses part of the relationship between the features and the log price.
+None of the 100 models built on permuted residuals predicted them as well as the model of the actual residuals (p = 1/101): a linear model misses part
+of the relationship.
 
-BART also requires convergence of its Gibbs sampler, which can be inspected visually:
+BART also needs its Gibbs sampler to converge. R's `plot_convergence_diagnostics` draws four plots; `bm.plots.convergenceDiagnostics` draws them in
+one figure: the draws of σ² by iteration (the burn-in of the first chain, then the kept draws of each chain, with their average and a 95% band), the
+share of accepted Metropolis-Hastings proposals in each iteration (a color per chain), and the average number of nodes and the average depth of the
+trees in each kept draw:
 
 ```js
 await bm.plots.convergenceDiagnostics(bartMachineCv).save("images/convergence_diagnostics.png", { width: 1200, height: 840 });
@@ -301,18 +325,19 @@ await bm.plots.convergenceDiagnostics(bartMachineCv).save("images/convergence_di
 
 ![Convergence diagnostics](images/convergence_diagnostics.png)
 
-Top left: sigma^2 by iteration, the burn-in of the first chain and then the post-burn-in iterations of the four chains, with their average and a 95%
-band. Top right: the share of accepted Metropolis-Hastings proposals across the trees, by iteration. Bottom: the average number of nodes and the average
-depth of the trees, by iteration. Each plot seems to show a stationary process.
+Each plot seems to show a stationary process, so the model seems to be burned in. Numerical diagnostics that compare the chains are the subject of the
+next section.
 
 ## Multiple chains and convergence diagnostics
 
-The option `numChains` sets the number of chains. Each has its own burn-in of `numBurnIn` iterations and draws `numSamples / numChains` (rounded up)
-samples, which are pooled. With `dispersedStarts: true`, each chain starts from trees drawn from the prior instead of from stumps. When the training
-set is large, several chains with fewer draws each are preferable to one long chain (Tan, Brooks and Roy 2024).
+`numChains` sets the number of chains. Each has its own burn-in of `numBurnIn` iterations and draws `numSamples / numChains` (rounded up) samples,
+which are pooled. With `dispersedStarts`, each chain starts from trees drawn from the tree prior instead of from stumps, so that the chains start in
+different places. When the training set is large, several chains with fewer draws each are better than one long chain: Tan et al. (2024) show that the
+number of iterations the BART sampler needs to reach the region of high posterior probability grows with n, and that splitting a fixed budget of draws
+among several chains lowers the RMSE and improves the coverage of credible intervals.
 
-We illustrate with the Friedman function of "Informed prior information on covariates" below, with n = 500 and p = 10 predictors, five of which are
-noise. R draws the data with its own random numbers (`set.seed(12)`), which no other language has, so they are read from the file that R wrote.
+We illustrate with the Friedman function (equation (6) below) with n = 500 and p = 10 predictors, five of which are noise. `convergence()` gives the
+rank-normalized split R̂ and the bulk and tail effective sample sizes (Vehtari et al. 2021) of the draws of σ²:
 
 ```js
 const friedman = readCsv(`${DATA}/friedman_chains.csv`);
@@ -324,11 +349,16 @@ console.log(`${bartMachineFr.samplerRecord().numChains} chains of ${bartMachineF
 console.log(`sigsq  R-hat ${c.rhat.toFixed(3)}  ESS bulk ${c.essBulk.toFixed(0)}  ESS tail ${c.essTail.toFixed(0)}`);
 ```
 
-`convergence()` gives the rank-normalized split R-hat and the bulk and tail effective sample sizes (ESS) of Vehtari et al. (2021) for the draws of
-sigma^2 (for classification, of the number of leaves). R's `bart_machine_convergence_diagnostics` reports them also for the number of leaves and for
-f(x) at 50 training rows, with Geweke's z-scores; the JavaScript package does not have that function. Here the chains clearly disagree: the default 250
-burn-in iterations are not enough for chains that start far apart. A longer burn-in and longer chains are the remedy when R-hat is large. The plot
-shows the slow descent of sigma^2 in the first chain:
+R's `bart_machine_convergence_diagnostics` reports the same for the number of leaves and for the posterior draws of f(x) at 50 training rows, and
+Geweke's z-scores of every chain. The package computes these diagnostics for σ² only (for classification, for the number of leaves), so the rest is
+left out here.
+
+In R's vignette the R̂ of the number of leaves is 1.288, and that of f(x) up to 1.790. The draws they come from are available: `treeNumNodes()` gives
+the number of nodes of every tree in every draw, and `posterior` the draws of f(x).
+
+Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so R̂ is often above
+1.01 at the default chain lengths. A longer burn-in and longer chains are the remedy. The plot of the draws of σ² shows their slow descent in the
+first chain:
 
 ```js
 await bm.plots.convergenceDiagnostics(bartMachineFr).save("images/convergence_diagnostics_chains.png", { width: 1200, height: 840 });
@@ -336,8 +366,9 @@ await bm.plots.convergenceDiagnostics(bartMachineFr).save("images/convergence_di
 
 ![Convergence diagnostics of four dispersed chains](images/convergence_diagnostics_chains.png)
 
-With `thin: k`, a chain runs k Gibbs iterations after burn-in for every draw it keeps, so the same number of draws covers a longer stretch of the
-chain, at about k times the sampling time but the same memory and prediction time:
+Successive draws of a chain are strongly autocorrelated. With `thin: 20`, a chain runs 20 iterations after its burn-in for every draw it keeps, so
+that the same number of draws covers a longer stretch of the chain. The sampling after burn-in takes about 20 times as long, but the memory for the
+trees and the prediction time do not change:
 
 ```js
 const bartMachineThin = await bm.fit(XFr, yFr, { numChains: 4, dispersedStarts: true, thin: 20, seed: 1 });
@@ -346,15 +377,17 @@ check(1086, { sigsq: [c.rhat, c.essBulk, c.essTail] });
 console.log({ rhat: round(c.rhat, 2), essBulk: round(c.essBulk, 2), essTail: round(c.essTail, 2) });
 ```
 
-R-hat fell from 1.17 to 1.11 and the effective sample sizes rose, with the same 1,000 draws. The chains still do not agree fully, so thinning does not
-replace a longer burn-in. With `numWarmStart: 5`, the first 5 burn-in iterations draw every tree from the root down (He and Hahn 2023), a faster way to
-a good start.
+R̂ hardly changed (from 1.18 to 1.17), though the tail effective sample size rose from 42 to 69, with the same 1,000 draws (in R's vignette the R̂ of
+the number of leaves fell from 1.29 to 1.05): the chains still do not agree, and thinning does not replace a longer burn-in. With `numWarmStart: 5`,
+the first 5 burn-in iterations instead draw every tree from the root down, scoring the split values of all predictors (He and Hahn 2023), which can be
+a much faster way to a good start.
 
 ## Credible intervals and prediction intervals
 
-The posterior draws give credible intervals for f(x), the conditional expectation, and, combined with the normal noise, prediction intervals for a
-new response: the posterior predictive distribution is an equal mixture of normal distributions, one per posterior sample, and the interval has its
-quantiles as ends. For the 100th observation of the training data:
+If we believe the priors and the model, the posterior draws give the approximate posterior distribution of f(x), and their quantiles are *credible
+intervals* for the conditional expectation of y. *Prediction intervals* for a new response add the noise: given a posterior sample, a new response is
+normal around its prediction with that sample's σ², so the posterior predictive distribution is a mixture of as many normal distributions as there are
+samples, and the interval has its quantiles as ends. For the 100th automobile:
 
 ```js
 const row100 = rows(X, [99]);
@@ -365,11 +398,12 @@ check(1144, { pi: pi100.row(0) });
 console.log(round(ci100.row(0), 2), round(pi100.row(0), 2));
 ```
 
-Both return a `Matrix` with a row per observation and its lower and upper ends. The prediction interval is wider, since it includes the noise.
-`posterior` returns the draws of f(x) themselves (rows x 1,000), from which any posterior summary can be computed.
+Both return a `Matrix` with a row per observation and its lower and upper ends. The prediction interval is wider, as it has the noise too. `posterior`
+returns the draws themselves, a row per row of the data and a column per draw, from which any posterior summary can be computed.
 
-How often the intervals contain their target can be checked when f is known. We use the model of the Friedman function above and 10,000 new
-observations (drawn by R with `set.seed(13)`, read from its file), and plot the first 500:
+How often do the intervals contain their target? When f is known this can be checked: a credible interval should be compared with the true f(x), a
+prediction interval with responses that were not used to build the model. We use the model of the Friedman function from above and 10,000 new
+observations (drawn by R with `set.seed(13)`):
 
 ```js
 const test = readCsv(`${DATA}/friedman_intervals_test.csv`);
@@ -385,21 +419,23 @@ await (await bm.plots.yVsYhat(bartMachineFr, first500, fTest.slice(0, 500), { in
 await (await bm.plots.yVsYhat(bartMachineFr, first500, yTest.slice(0, 500), { intervals: "prediction", inSample: false })).save("images/y_vs_yhat_prediction.png");
 ```
 
-![Credible intervals against the true f(x)](images/y_vs_yhat_credible.png)
-![Prediction intervals against the response](images/y_vs_yhat_prediction.png)
+![Credible intervals against the true f(x)](images/y_vs_yhat_credible.png) ![Prediction intervals against the
+response](images/y_vs_yhat_prediction.png)
 
-The 95% credible intervals contain the true f(x) for 95.46% of the new observations (first figure, whose horizontal axis is the true f(x)), and the 95%
-prediction intervals contain the new response for 96.70% (second figure). Blue dots mark intervals that contain the value on the horizontal axis, red
-crosses those that do not.
+The 95% credible intervals contain the true f(x) for 97.33% of the new observations, and the 95% prediction intervals contain the new response for
+97.05%. The plots show the first 500 of them, against the true f(x) and against y; a blue dot is a value inside its interval, a red cross one outside.
 
-**Warning: use several chains for intervals.** With one chain and the default of 50 trees, credible intervals are too narrow: over 40 simulated data
-sets of the Friedman function, 95% intervals from one chain contained the true f(x) only 89% of the time for n = 250 and 85% for n = 1,000, against 97%
-with `numChains: 4` and the same total number of draws. Since `numChains` is 1 by default in JavaScript, give it whenever intervals matter.
+**Use several chains for intervals.** With a single chain and the default of 50 trees, credible intervals are too narrow: over 40 simulated data sets
+of the Friedman function, 95% credible intervals from one chain contained the true f(x) only 89% of the time for n = 250 and 85% for n = 1,000; with
+four chains and the same number of draws, 97% for both. In R a model has one chain per core unless `num_chains` is set; in this package one per
+thread. Set `numChains: 4` or more whenever intervals matter; the chains do not need several threads, although they run faster on them.
 
 ## Variable importance
 
-The inclusion proportion of a predictor is the share of all splitting rules of the posterior draws that split on it. `bm.varImportance` averages them
-over several models (R's `investigate_var_importance`), with 20 trees each so that the predictors compete for the splits, and the options of the model:
+Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
+draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here with 20
+trees each and the other settings of the cross-validated model). `bm.varImportance` builds those models, and its `figure()` draws the averages with
+95% confidence intervals:
 
 ```js
 const modelOptions = { k: 2, nu: 3, q: 0.99, numChains: 4, seed: 1 };   // those of bartMachineCv, besides its number of trees
@@ -409,9 +445,9 @@ await importance.figure().save("images/var_importance.png", { width: 1200, heigh
 
 ![Inclusion proportions](images/var_importance.png)
 
-The segments atop the bars are 95% confidence intervals. Predictors with inclusion proportions of zero have only one value. With `countTrees: true`
-(R's `type = "trees"`), the function instead counts, for each predictor, the trees that split on it at least once, so that predictors that trees split
-on repeatedly count for less:
+The predictors whose inclusion proportions are zero have a single value after the rows with missing values were dropped. Counting instead, for each
+predictor, the trees that use it in at least one splitting rule, a predictor that a tree splits on many times (to fit a nonlinear effect, say) counts
+once (`countTrees: true`, R's `type = "trees"`):
 
 ```js
 const vi = await bm.varImportance(X, y, { countTrees: true, numReplicates: 5, ...modelOptions });
@@ -420,16 +456,16 @@ check(1312, { props: top5.map(([, v]) => v), names: top5.map(([name]) => name) }
 console.log(Object.fromEntries(top5.map(([name, v]) => [name, round(v, 3)])));
 ```
 
-The counts per posterior draw are `splitCounts()` of a model.
+`splitCounts()` gives the number of splits on each feature in each posterior draw, and `inclusionProportions()` their shares.
 
 ## Variable effects
 
-Does x_j affect the response, controlling for the other variables? We record the pseudo-R^2 of the model, then permute the column x_j, which destroys
-any relationship between it and y, build a model of the permuted data, and record its "null" pseudo-R^2. Repeating this gives a null distribution; the
-p value is the share of the samples, the model's own counted with them, whose pseudo-R^2 is at least as large: if b of B are, p = (b + 1) / (B + 1)
-(Phipson and Smyth 2010). For a set of covariates, their rows are permuted together, which keeps their collinearity (a factor's indicators are permuted
-as a unit); permuting y instead tests all covariates at once (the omnibus test). The models of the null samples have the settings of the model that is
-tested, including its number of chains:
+Does xⱼ affect the response, controlling for the other variables? We record the pseudo-R² of the model, then permute the column of xⱼ, which destroys
+any relationship between xⱼ and y, build a model of the permuted data and record its "null" pseudo-R², and repeat. The p value is the share of the
+models, the null ones and the model itself, whose pseudo-R² is at least as large: if b of B null samples are, p = (b + 1) / (B + 1), which is never
+zero (Phipson and Smyth 2010). This test is conditional on the BART model and its priors being true. To test a set of covariates, the rows of their
+columns are permuted together, which keeps the relations between them; to test all covariates, the response is permuted instead. The models of the
+null samples have the settings of the model, including its number of chains.
 
 ```js
 const top10 = ["width", "curb_weight", "city_mpg", "length", "horsepower", "body_style", "engine_size", "highway_mpg", "peak_rpm", "wheel_base"];
@@ -445,21 +481,28 @@ console.log(Object.fromEntries(Object.entries(tests).map(([name, t]) => [name, r
 for (const [i, [name, t]] of Object.entries(tests).entries()) await t.figure({ title: name }).save(`images/permutation_test_${i + 1}.png`, { width: 600, height: 450 });
 ```
 
-![width](images/permutation_test_1.png) ![body_style](images/permutation_test_2.png)
-![the 10 most split-on](images/permutation_test_3.png) ![all covariates](images/permutation_test_4.png)
+![width](images/permutation_test_1.png) ![body_style](images/permutation_test_2.png) ![the 10 most split-on](images/permutation_test_3.png) ![all
+covariates](images/permutation_test_4.png)
 
-The bars are the pseudo-R^2 of the 100 null samples and the blue line that of the model. `width` has no significant effect (p = 0.98), even though it
-is among the most important variables by inclusion proportions: this is an easy prediction problem with many collinear predictors, and when `width` is
-permuted the model recovers its information from `length`, `curb_weight` and the other size-related predictors. `body_style` is not significant either
-(p = 0.41). The ten most important variables together have an effect (p = 0.03), but not a strong one, because the statistic is the *in-sample*
-pseudo-R^2, and a model of 200 trees fits its training data closely whatever its predictors are. A large p value is no proof that a variable is useless.
-The omnibus test is significant (p < 0.01). R's `stop_alpha`, which ends a test early, is not in the JavaScript package.
+`body_style` is a factor: its indicators are permuted together. Neither `width` (p = 0.98) nor `body_style` (p = 0.52) has a significant effect at the
+5% level, and the ten most split-on variables together have an effect (p = 0.03), but not a strong one, although they clearly matter. Permuting
+`width` leaves its information in the other predictors: this is an easy prediction problem with many collinear predictors, and the model recovers it
+from `length`, `curb_weight`, `wheel_base` and the other size-related predictors. The other reason is the test statistic, the *in-sample* pseudo-R²: a
+model with 200 trees fits its training data closely whatever its predictors are, and a permuted column, unrelated to the other predictors, can even
+give the trees more ways to fit the training data. A large p value is therefore no proof that a variable is useless. The test of all covariates is
+extremely significant (p < 0.01), as it should be. The plots show the null samples and, as a blue line, the model.
+
+R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test cannot reject any more; the package always builds all the null models.
 
 ## Partial dependence
 
-The partial dependence function of Friedman (2001), f_j(x_j) = E over x_-j of f(x_j, x_-j), is estimated by the average prediction over the training
-rows when x_j is set to a value in all of them; quantiles of the same average over the posterior draws give credible bands. As R's `pd_plot`, we
-evaluate it at the 5%, 10%, 20%, ..., 90% and 95% quantiles of the predictor (`bm.plots.PD_QUANTILES`):
+How does xⱼ affect the response on average, after controlling for the other predictors? Friedman's (2001) partial dependence function
+
+$$f_j(x_j) = \mathbb{E}_{\mathbf{x}_{-j}}\left[f(x_j, \mathbf{x}_{-j})\right]$$
+
+is estimated by f̂ⱼ(xⱼ) = 1/n ∑ᵢ₌₁ⁿ f̂(xⱼ, x_(-j,i)), the average prediction over the training data with xⱼ set to a value. As BART has a posterior
+distribution, each draw gives such an average, and their quantiles are credible bands. R's `pd_plot` evaluates it at the 5th, 10th, 20th, ..., 90th
+and 95th percentiles of the predictor (`bm.plots.PD_QUANTILES`), which `quantile` computes as R's `quantile` does:
 
 ```js
 for (const feature of ["horsepower", "stroke"]) {
@@ -475,14 +518,16 @@ console.log(round(prices, -1));
 
 ![horsepower](images/pd_horsepower.png) ![stroke](images/pd_stroke.png)
 
-Over most of the range of `horsepower`, the price is predicted to rise by about $2,180 (from $9,390 to $11,580, the exponentials of the partial
-dependence at the 5% and 95% quantiles), all else held constant. `stroke` has a very small, nonlinear effect. `partialDependence` returns the average for
-every posterior draw (values x draws), for custom plots; R's `prop_data`, a random share of the rows, is a subset of the rows here.
+Over most of the range of `horsepower`, the price is predicted to increase by about \$2,180 (from \$9,390 to \$11,580, the exponentials of the partial
+dependence at the 5th and 95th percentiles), holding all else constant. `stroke` seemed relatively unimportant, and its partial dependence is small,
+yet nonlinear. `partialDependence` returns the average for every posterior draw (values x draws), for custom plots; R's `prop_data`, a random share of
+the rows, is a subset of the rows here.
 
 ## Incorporating missing data
 
-With `useMissingData: true`, the trees send missing values left or right ("Missing Incorporated in Attributes", Twala et al. 2008; Kapelner and
-Bleich 2015), and `missingIndicators: true` adds an indicator of missingness for each column that has missing values. We now use all 201 cars:
+bartMachine handles missing values natively ("Missing Incorporated in Attributes", Twala et al. 2008; Kapelner and Bleich 2015): a splitting rule
+sends the rows with a missing value to the left or to the right, or splits on whether the value is missing. With `missingIndicators`, indicators of
+the missing values are added to the predictors. A model of all 201 automobiles:
 
 ```js
 const automobileAll = readCsv(`${DATA}/automobile.csv`);
@@ -492,9 +537,9 @@ bartMachine = await bm.fit(X, y, { useMissingData: true, missingIndicators: true
 summary(bartMachine, 1562);
 ```
 
-(For the least-squares estimate of sigma^2 in the summary, a missing value is replaced by the mean of its column, as the engine does.) There are 41 more
-observations, and p has increased from 41 to 50. The nine new features are two levels of `engine_location` and two of `fuel_system` that appear only
-in rows with missing values, and five indicators of missingness:
+The model has the 41 rows with missing values, and p rose from 41 to 50. (For the least-squares estimate of σ² in the summary, a missing value is
+replaced by the mean of its column.) The nine new predictors are a level of `engine_location`, a level of `engine_type` and two levels of
+`fuel_system`, which only the rows with missing values have, and the indicators of the five predictors with missing values:
 
 ```js
 const completeFeatures = (await bm.fit(without(complete(automobileAll), "log_price"), complete(automobileAll).log_price,
@@ -504,8 +549,8 @@ check(1592, { names: newFeatures });
 console.log(newFeatures);
 ```
 
-Missing data are also handled in prediction, and missingness widens the credible intervals. For the rest of this section we use a model without the
-indicators. Suppose that `curb_weight` and `symboling` were unavailable for the 20th car:
+Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
+indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
 
 ```js
 bartMachine = await bm.fit(X, y, { useMissingData: true, seed: 1, numChains: 4 });
@@ -520,14 +565,15 @@ check(1635, { ci: ciStar.row(0) });
 console.log(round(ciStar.row(0), 2));
 ```
 
-To impute missing values instead, do so before calling `fit`.
+To impute missing values instead, do so before fitting.
 
 ## Variable selection
 
-The procedures of Bleich et al. (2014) compare the inclusion proportions of the features (averaged over 10 models of 20 trees) with their null
-distribution over 100 models of permuted responses, by three rules: Local (each feature against its own null distribution), Global Max (against the
-maximum over all features) and Global SE (against a band of its own null mean and standard deviation with a multiplier shared by all). As R, the models
-of permuted responses get one chain, and the options of the model:
+Variable selection by permutation (Bleich et al. 2014) compares the inclusion proportions of the predictors, averaged over 10 models, with those of
+100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
+exceeds the 1 - α quantile of its own null distribution, the *global max* one if it exceeds that of the maximum over the predictors of the null
+proportions, and the *global SE* one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by all
+predictors. The local rule is the least strict and the global max rule the strictest. The models on permuted responses have one chain, as in R:
 
 ```js
 const vs = await bm.selectVariables(X, y, { model: { useMissingData: true, seed: 1, numChains: 1 } });
@@ -541,19 +587,26 @@ console.log(byShare(vs.globalSe));
 await vs.figure({ numPlot: 30 }).save("images/variable_selection.png", { width: 1200, height: 900 });
 ```
 
+The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:
+
 ![Variable selection](images/variable_selection.png)
 
-The top panel shows the Local rule: a feature is chosen (a solid dot) if its proportion exceeds its green threshold. The bottom panel shows the Global
-Max threshold (red line) and the Global SE thresholds (blue); features chosen by Global SE only are stars. R's `var_selection_by_permute_cv`, which
-chooses among the three rules by cross-validation, is not in the JavaScript package.
+In the top panel, a predictor is selected by the local rule (a solid dot) if its inclusion proportion exceeds the green line, a threshold from its own
+permutation distribution, and not (an open dot) otherwise. In the bottom panel, the red line is the cutoff of the global max rule and the blue lines
+those of the global SE rule: a solid dot passes the first, an asterisk only the second, and an open dot neither.
+
+Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
+cross-validation, and here it chooses the local rule; the package does not have it, and it is more than a few lines, so it is left out.
 
 ## Informed prior information on covariates
 
-Covariates believed to influence the response can a priori be proposed more often for splitting rules (Bleich et al. 2014). We use the Friedman (1991)
-function, y = 10 sin(pi x_1 x_2) + 20 (x_3 - 0.5)^2 + 10 x_4 + 5 x_5 + e with e normal with sigma = 1 (equation 1 of
-[vignette_theory.md](vignette_theory.md) has the general model), with the five predictors that matter and 95 that do not, 500 observations for
-training and 500 for testing (drawn by R with `set.seed(11)`). The weights are normalized internally into probabilities; the five true covariates get
-ten times the weight of the others:
+Prior information about the predictors can be given as weights, which the engine normalizes into probabilities: covariates believed to matter are then
+proposed more often for splitting rules. We demonstrate with the Friedman (1991) function,
+
+$$y = 10 \sin(\pi x_1 x_2) + 20 (x_3 - 0.5)^2 + 10 x_4 + 5 x_5 + \varepsilon, \qquad \varepsilon \sim \mathcal{N}_n(\mathbf{0}, \sigma^2 \mathbf{I}), \tag{6}$$
+
+with 5 predictors that matter and 95 that do not, and σ = 1: 500 observations for training and 500 for testing (drawn by R with `set.seed(11)`). We
+give the five true covariates ten times the weight of the others and compare the RMSE on the test data:
 
 ```js
 const p = 5, p0 = 95;
@@ -571,10 +624,10 @@ check(1820, { rmse: rmseInformed });
 console.log(rmseDefault, rmseInformed);
 ```
 
-A properly informed prior improves the out-of-sample predictions substantially. (Both fits fix the weights with `sparse: false`; see below for the
-default.) Which predictors matter is often unknown. It can be learned: with `sparse: true`, the default since version 2.3.0 of the engine, the
-weights are parameters with the sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from the second half of the burn-in on, and
-`covPriorVec` gives their prior means:
+Both models turn off the sparse prior, which is on by default since bartMachine 2.3.0, so that the weights are the only prior information. A correctly
+informed prior improves the predictions substantially. Which predictors matter is often unknown; with `sparse` the weights are parameters with the
+sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from the second half of the burn-in on; weights given as above are then their
+prior means:
 
 ```js
 const bartMachineSparse = await bm.fit(X, y, { sparse: true, seed: 1, numChains: 4 });
@@ -583,22 +636,24 @@ check(1838, { rmse: rmseSparse });
 console.log(rmseSparse);
 ```
 
-R also reports the posterior means of the weights (`bart_machine_sparse$fit$split_probs`), which single out the five predictors that matter; the
-JavaScript model does not expose them. Their inclusion proportions tell the same story:
+The inclusion proportions of the sparse model show which predictors it uses:
 
 ```js
 console.log(Object.fromEntries(Object.entries(bartMachineSparse.inclusionProportions()).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([name, v]) => [name, round(v, 3)])));
 ```
 
-By default, the indicators of the levels of a factor share the weight of one column. With `factorOrders: 30`, every factor with more than two levels is
-represented by 30 numeric predictors instead, each with the levels in a random order, so that a split separates two random sets of levels (as in
-flexBART, Deshpande 2025).
+In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
+and 0.089 for x₁, x₂, x₄, x₃ and x₅, and at most 0.007 for the others; the package does not return them. By default the weights of the indicators of a
+factor's levels are divided by the number of levels, so that a factor has the weight of a numeric column. With `factorOrders: 30`, every factor with
+more than two levels is represented by 30 numeric predictors instead, each with the levels in a random order, so that a split separates two random
+sets of levels, as in flexBART (Deshpande 2025).
 
 ## Interaction effect detection
 
-Two variables interact in a tree, in bartMachine's definition, if one is split on below the other along a path from the root to a leaf; the counts are
-summed over the trees and the posterior draws. `bm.interactions` averages them over several models (R's `interaction_investigator`). On the Friedman
-function with 10 covariates (500 observations, drawn by R with `set.seed(12)`), averaged over 25 models of 20 trees:
+Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on xⱼ we count the rules on xₖ
+below it, adding the counts of (j, k) and (k, j). Summed over the trees and the posterior draws, and averaged over 25 models, they show which
+interactions the model uses (`bm.interactions`, R's `interaction_investigator`). On the Friedman function with 10 covariates (500 observations, drawn
+by R with `set.seed(12)`):
 
 ```js
 train = readCsv(`${DATA}/friedman_interactions_train.csv`);
@@ -610,15 +665,15 @@ await interactions.figure({ numPlot: 10 }).save("images/interactions.png", { wid
 
 ![Interactions](images/interactions.png)
 
-The interaction of x_1 and x_2 is the most important one and far ahead of all others: the model captures the single true interaction, the term
-sin(pi x_1 x_2). The segments atop the bars are 95% confidence intervals; `interactions.mean` and `interactions.sd` have the numbers.
+The interaction between x₁ and x₂ is by far the most important one: the model finds the single true interaction, sin(π x₁ x₂). `interactions.mean` and
+`interactions.sd` have the numbers. Which of these interactions are *significant* is not addressed here.
 
 ## Interaction constraints
 
-The option `interactionConstraints` restricts which predictors may interact: a list of groups of columns (names, or numbers from 0 in JavaScript).
-Below splits on predictors of the groups, a node may only split on a predictor that shares one group with all of them; predictors in no group are
-unconstrained, and a group of one predictor makes its effect additive. Allowing only the interaction of x_1 and x_2, and comparing with the default
-model on 1,000 test observations:
+`interactionConstraints` restricts which predictors may interact: a list of groups of columns (names, or numbers from 0 in JavaScript). Below splits
+on predictors of the groups, a node may only split on a predictor that shares one group with all of them; predictors in no group are unconstrained. A
+group of one predictor makes its effect additive. In the Friedman function only x₁ and x₂ interact, so we allow that interaction alone, and compare
+with the default model on 1,000 test observations:
 
 ```js
 testData = readCsv(`${DATA}/friedman_interactions_test.csv`);
@@ -630,14 +685,13 @@ check(1971, { rmse: rmseConstrained });
 console.log(rmseFree, rmseConstrained);
 ```
 
-The noise predictors x_6, ..., x_10 belong to no group and remain unconstrained. Correct constraints improve the out-of-sample performance, as an
-informed prior does.
+The noise predictors x₆, …, x₁₀ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed prior does.
 
 ## Split values from a grid
 
-By default the split value of a rule is drawn from the distinct values of the predictor in the node. With `numCuts`, it is drawn from a grid of that
-many evenly spaced cuts over the range of the predictor, which can help when predictors are heavy-tailed. Three log-normal predictors, two with a linear
-effect (drawn by R with `set.seed(2)`):
+By default the value of a splitting rule is drawn from the distinct values of the predictor in the node. With `numCuts` it is drawn from a grid of
+that many evenly spaced cuts over the range of the predictor, which can help when predictors are heavy-tailed. Three log-normal predictors, two with a
+linear effect (drawn by R with `set.seed(2)`):
 
 ```js
 const heavy = readCsv(`${DATA}/heavy_tailed_train.csv`), heavyTest = readCsv(`${DATA}/heavy_tailed_test.csv`);
@@ -650,22 +704,21 @@ check(2013, { rmse: rmseGrid });
 console.log(rmseNoGrid, rmseGrid);
 ```
 
-The RMSE here is dominated by a few extreme observations; for predictors without heavy tails the grid is neutral or slightly worse, so it is not the
-default.
+Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
+3% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
 
 ## Additions to the sampler
 
-R's vignette next shows the additions to the sampler of version 2.3.0: a linear part and random intercepts, censored responses, ordinal responses,
-heteroskedastic BART and Bayesian causal forests. The bindings do not wrap them yet, so they are left out here: each is a subsection of R's
-vignette ("A Linear Part and Random Intercepts", "Censored Responses", "Ordinal Responses", "Heteroskedastic BART", "Bayesian Causal Forests").
+R's vignette goes on with the additions to the sampler of bartMachine 2.3.0: a linear part with random intercepts, censored responses, ordinal
+responses, heteroskedastic BART and Bayesian causal forests. The package does not wrap them yet, so they are left out here.
 
 ## Averaging several models
 
-The Gibbs sampler can spend a long time near one mode of the posterior of the sum of trees, so models built on the same data can differ somewhat.
-Averaging the predictions of several models is a simple way to average over such modes (several chains do this within one model). R's
-`bartMachineArr` builds `R` models (10 by default) with the settings of a given model; `bm.fitArray` builds the same models from the data and the
-options, the first being the model of `bm.fit`, and `bm.averagePrediction` averages their predictions as R's `predict_bartMachineArr`. On the Friedman
-data with 10 covariates and the 1,000 test observations of "Interaction constraints":
+The Gibbs sampler can spend a long time near one mode of the posterior, so models of the same data differ somewhat; averaging the predictions of
+several models averages over such modes. R's `bartMachineArr` builds 9 more models with the settings of a model, whose seeds it derives from the
+model's seed, and `predict_bartMachineArr` averages the predictions of the 10. `bm.fitArray` builds the 10 models from the data and the options, the
+first being the model of `bm.fit`, and `bm.averagePrediction` averages the predictions as R does. On the Friedman data with 10 covariates and the
+1,000 test observations of "Interaction constraints":
 
 ```js
 const arrTrain = readCsv(`${DATA}/friedman_interactions_train.csv`), arrTest = readCsv(`${DATA}/friedman_interactions_test.csv`);
@@ -676,15 +729,13 @@ check(2285, { rmse: rmseArr });
 console.log(rmseArr);
 ```
 
-The RMSE is lower than that of the single model (above), at ten times the cost.
+The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 
-## Saving models, and reading them in every language
+## Saving models, and sharing them with other languages
 
-A model is saved in the engine's own file format, which every language of bartMachine reads: R with `bart_machine_load` (and writes with
-`bart_machine_save`), and the packages for Python, Ruby, MATLAB, Julia and the others. For the same data, options and seed every language writes the
-same bytes, and a loaded model predicts bit for bit as the saved one did. This is the counterpart of R's "Model persistence" and "Backwards
-compatibility" sections (R's `saveRDS` and its own export format concern R alone). `toBytes()` and `fromBytes()` do the same without a file, e.g. in a
-browser.
+A model is written to a file (`save`), or turned into bytes (`toBytes()`, read by `fromBytes()`, e.g. in a browser), in the engine's own format, which
+the packages for every language read alike: R reads it with `bart_machine_load()`, and a model built here predicts the same in R, Python or Julia. The
+training data are not in the file, nor the names of the two classes of a classification model (give them to `load`).
 
 ```js
 bartMachine = await bm.fit(X, y, { seed: 1, numChains: 4 }); // R's bartMachine(X, y, seed = 1), on the Friedman data above
@@ -701,14 +752,13 @@ console.log(round(first4, 6), size, sameBits);
 ```
 
 The training data are the Friedman data above (n = 500, p = 10); the file is that of R, byte for byte, and its size is R's. The file has the trees,
-the sigma^2 draws and how new data are made into the model's features; it has neither the training data nor the labels of the classes of a classification (give them to `load`). A loaded model predicts
-and gives intervals, but functions that need the training data, and the plots of the sampler's record, need the model to be fitted again.
+the σ² draws and how new data are made into the model's features. A loaded model predicts and gives intervals, but functions that need the training
+data, and the plots of the sampler's record, need the model to be fitted again.
 
 ## Reproducibility
 
-The option `seed` makes a model reproducible. Each chain has its own stream of the xoshiro256++ generator (Blackman and Vigna 2021) started from the
-seed. With `numChains` given, a seeded model is identical for any number of threads: its draws, predictions, intervals and probabilities are the same.
-The seed also determines everything that the functions of many models draw: folds, permutations, replicates.
+The `seed` makes a model reproducible. Each chain has its own stream of the xoshiro256++ random number generator (Blackman and Vigna 2021), started
+from the seed, so that with `numChains` a seeded model is the same for any number of threads, and on every platform:
 
 ```js
 const bm4 = await bm.fit(X, y, { numChains: 4, seed: 1, numThreads: 4 });
@@ -719,13 +769,15 @@ check(2480, { same });
 console.log(same);
 ```
 
-Without a seed, models get a random seed and differ from run to run. A model with a given seed is the same on every platform and in every language.
+The seed also decides every random step of the functions that use it: the folds of `crossValidate`, the permutations of `permutationTest` and
+`selectVariables`, and the models of `varImportance` and `interactions`. Calling one of them twice gives the same result; to see how much a result
+varies, use another seed. Without a seed, models differ from run to run.
 
 # Features for classification
 
-The data are the 332 Pima women of `Pima.te` (R package MASS), of whom 109 were diagnosed with diabetes, with seven continuous predictors. MASS is
-under the GPL, so the data are not copied into this repository: the code downloads them from the Rdatasets collection the first time and checks that
-they are the very data that R's vignette uses.
+The data are 332 Pima women, of whom 109 were diagnosed with diabetes, the response; there are seven continuous predictors, body metrics such as blood
+pressure and glucose concentration, and no missing values. They are `Pima.te` of the R package MASS, which is under the GPL, so they are not in the
+repository: they are downloaded from the Rdatasets collection the first time, and checked to be the data of R's vignette:
 
 ```js
 const PIMA_URL = "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv";
@@ -745,11 +797,12 @@ y = pima.type;
 console.log({ No: y.filter((v) => v === "No").length, Yes: y.filter((v) => v === "Yes").length });
 ```
 
-Building a classification model has the same parameters except q and nu, since there is no sigma^2. In R, the probabilities are those of the first
-level of the response factor, "No", the *target*; in JavaScript, those of the second class in sorted order unless `positiveClass` says otherwise, so we
-give `positiveClass: "No"`. Since version 2.3.0 a classification draws k along with the trees by default (`sampleK`), so every model finds its own k, and R's `bartMachineCV`
-for classification keeps k = 2 as the start and chooses m in {50, 200} by the out-of-fold Brier score (the
-mean squared difference between the predicted probability and the 0/1 outcome); its fold models have one chain per core (4).
+A model for classification has the same settings except q and ν, as there is no σ². A response of two classes makes a classification model; it
+predicts the probability of the target class, which is "No" here, as in R, where it is the first level of the factor. (In JavaScript the target is the
+second class in sorted order unless `positiveClass` says otherwise, so we give `positiveClass: "No"`.) For classification, R's `bartMachineCV` chooses
+the hyperparameters by the out-of-fold Brier score (the mean squared difference between the predicted probability and the 0/1 outcome), over m ∈ {50,
+200}. Since bartMachine 2.3.0 a model for classification draws k (`sampleK`), so R tries only k = 2, the start of every chain; the models of the folds
+have four chains here:
 
 ```js
 async function cvModelClassification(X, y, { kCvs = [2], numTreesCvs = [50, 200], seed = 1, ...options } = {}) {
@@ -767,6 +820,9 @@ bartMachineCv = classification.model;
 check(2533, { k: classification.best.k, num_trees: classification.best.numTrees });
 console.log(classification.best);
 ```
+
+R's summary of a classification model gives the split R̂ of the number of leaves (there is no σ²) and the confusion matrix of the training data, with
+the error rates of the rows and of the columns. `confusionMatrix` makes the same table of other predictions (the out-of-fold ones below):
 
 ```js
 // R's confusion matrix, from the counts of the engine (actual x predicted, "No" first): the counts, the error of each actual class (model errors)
@@ -786,27 +842,28 @@ function confusionMatrix(n, classes = ["No", "Yes"]) {
 summary(bartMachineCv, 2544); // R's print(bart_machine_cv): its confusion matrix in the training data
 ```
 
-For classification, R-hat is computed on the number of leaves. The out-of-fold Brier score of each point of the grid:
+The out-of-fold Brier score of each grid point, from the lowest:
 
 ```js
 check(2571, { table: classification.cvStats.flatMap((s) => [s.k, s.numTrees, s.oosError]) });
 console.log(classification.cvStats.map((s) => ({ k: s.k, numTrees: s.numTrees, oosError: round(s.oosError, 4) })));
 ```
 
-A response of the numbers 0 and 1 is a regression unless `classification: true` is given; strings and booleans are
-classes.
+With k drawn in every model, the grid compares only the numbers of trees: 50 trees win on these data, by a little.
 
-The threshold of the probability of the target above which it is predicted (R's `prob_rule_class`) is the option `probRule` of `predictClass`. The
-model above makes many errors for the true "Yes". Raising the threshold for predicting "No" predicts "Yes" more often; R builds a new model with its
-default settings for it (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`), and so do we:
+A response of the numbers 0 and 1 is a regression unless `classification: true` is given; strings and booleans are classes.
+
+The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
+predicts more "Yes". As R's vignette, we do so with a model of the default settings (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`); the
+threshold does not change the model, only its labels. The threshold (R's `prob_rule_class`) is the option `probRule` of `predictClass`:
 
 ```js
 const bartMachine07 = await bm.fit(X, y, { positiveClass: "No", seed: 1, numThreads: 4 });
 summary(bartMachine07, 2609, 0.7);
 ```
 
-This lowers the error for the "Yes" class, at the expense of the "No" class; the threshold can be cross-validated for the objective at hand.
-Out-of-sample statistics by 10-fold cross-validation (R builds the fold models of a classification with one chain per core):
+This lowers the error for "Yes" to 12%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
+problem. Out-of-sample statistics, from 10-fold cross-validation:
 
 ```js
 cv = await bm.crossValidate(X, y, {}, { numFolds: 10, seed: 1, numChains: 4, positiveClass: "No" });
@@ -820,7 +877,7 @@ check(2649, { brier_score: brierScore, log_loss: logLoss });
 console.log({ brierScore: round(brierScore, 7), logLoss: round(logLoss, 7) });
 ```
 
-Both probabilities (of the target "No") and labels can be predicted:
+Probabilities of "No" and class labels:
 
 ```js
 const first2 = rows(X, [0, 1]);
@@ -830,8 +887,8 @@ check(2676, { labels });
 console.log(round(prob, 3), labels);
 ```
 
-In the covariate tests of "Variable effects", the statistic is now the share misclassified, and the p value is the share of the samples, the model
-counted with them, with a *lower or equal* error. For `age`:
+In the permutation tests of *Variable effects*, the share of misclassified rows takes the place of the pseudo-R², and the p value is the share of
+samples, again counting the model itself, with a *lower or equal* error. For `age`:
 
 ```js
 const ageTest = await bm.permutationTest(X, y, { columns: "age", positiveClass: "No", ...classification.best, seed: 1, numChains: 4 });
@@ -842,8 +899,9 @@ await ageTest.figure().save("images/permutation_test_age.png", { width: 600, hei
 
 ![age](images/permutation_test_age.png)
 
-The effect of `age` is not significant at the 5% level, although it comes close. (R compares the errors after rounding them to three decimals, the
-JavaScript package without rounding; they agree here.) Partial dependence is now on the probit scale of the probability of the target:
+Its p-value is about 0.01, so its effect is significant at the 5% level. (R compares the errors after rounding them to three decimals, the JavaScript
+package without rounding; they agree here.) Partial dependence is on the probit scale of the probability of "No", which falls with glucose roughly
+linearly:
 
 ```js
 const glucose = [...new Set(bm.plots.PD_QUANTILES.map((p) => quantile(X.glu, p)))];
@@ -852,8 +910,7 @@ await (await bm.plots.partialDependence(bartMachineCv, X, "glu", glucose)).save(
 
 ![glu](images/pd_glu.png)
 
-As glucose increases, the probit of "No" (not having diabetes) decreases roughly linearly. Credible intervals are on the probability scale of the
-target; prediction intervals do not exist for classification:
+Credible intervals are on the probability scale; prediction intervals do not exist for classification, as the probit model has no noise:
 
 ```js
 const ciPima = await bartMachineCv.credibleIntervals(first2);
@@ -863,33 +920,31 @@ console.log(ciPima.toArrays().map((r) => round(r, 3)));
 
 `posterior` returns the draws of the probabilities.
 
-## More than two classes
-
-A response with three or more classes makes a model of three or more classes (`bm.fit` with such a response, or `bm.fitMulticlass`), with R's methods
-`"sequential"`, `"probit_independent"` (the default) and `"probit"`. R's example draws a training sample of the iris data with R's random numbers
-(`sample(150, 100)` after `set.seed(1)`), which no other language can draw, and the repository does not hold that sample, so it is not repeated here;
-the package's README shows such a model.
+R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette; the package has multiclass
+classification (`bm.fit` with a response of three or more classes, or `bm.fitMulticlass`), but this example is left out. The package's README shows
+such a model.
 
 # Models built on the fits
 
-Version 2.3.0 adds five models that are built from the regression and classification models of the previous sections: causal effects of a treatment,
-survival times, competing risks, recurrent events, and responses with many zeros. Each derives data from the user's, fits one or more ordinary BART
-models to them and summarizes their posterior draws. All of this is done by the C++ engine, so the same models are in every language that the engine
-is bound to: in JavaScript `bm.fitCausal`, `bm.fitSurvival`, `bm.fitCompetingRisks`, `bm.fitRecurrent` and `bm.fitHurdle`. They take the options of
-`bm.fit` that set the prior and the chains (`numTrees`, `numSamples`, `seed`, ...), with the same defaults; as above, `numChains: 4` stands for R's 4
-cores. Their results are objects under R's names, with a `Float64Array` for a vector and a `Matrix` for a matrix. Prior weights of the covariates,
-interaction constraints and missing covariate values work as in `bm.fit` (the last subsection). R draws the data of its examples with its random
-numbers; the repository has them as CSV files.
+bartMachine 2.3.0 builds several models from the same forests: causal effects of a binary treatment, survival times, competing risks, recurrent events
+and responses with many zeros. In JavaScript they are `bm.fitCausal`, `bm.fitSurvival`, `bm.fitCompetingRisks`, `bm.fitRecurrent` and `bm.fitHurdle`.
+They take the options of `bm.fit` that set the prior and the chains (`numTrees`, `numSamples`, `seed`, ...), with the same defaults; as above,
+`numChains: 4` stands for R's 4 cores. Their results are objects under R's names, with a `Float64Array` for a vector and a `Matrix` for a matrix.
+Their files are version 3 of the model file, which R reads too.
 
-## Causal effects of a treatment
+## Causal effects
 
-`bm.fitCausal` estimates the effect of a binary treatment z on a response as Hill (2011) proposed. The response surface f(x, z) is a BART model with
-the treatment as one more covariate. Every unit is predicted under treatment and under control, and the differences f(x_i, 1) - f(x_i, 0) of the
-posterior draws are draws of the individual (conditional) effects. Their averages over all units, the treated and the controls are draws of the
-average effect (ATE), the average effect on the treated (ATT) and on the controls (ATC); they are averages over the units in the data. By default a
-probit BART model of the treatment is fit first, and its posterior mean, the estimated propensity score, becomes a covariate of the response model,
-which protects against the confounding that the regularization of the trees can cause (Hahn et al. 2020). A binary response is fit by classification,
-and the effects are then differences of probabilities. The data are R's (`set.seed(1)`, n = 500):
+The effects are estimated as Hill (2011) proposed: the response surface f(x, z) is a BART model with the treatment as one more covariate, every unit
+is predicted under treatment and under control, and the differences f(xᵢ, 1) - f(xᵢ, 0) of the posterior draws are draws of the individual effects.
+Their averages over all units, the treated and the controls are draws of the average effect (ATE), the average effect on the treated (ATT) and on the
+controls (ATC); they are averages over the units in the data, the conditional average effects of R's bartCause. The estimated propensity score as a
+covariate protects against the confounding that the regularization of the trees can cause (Hahn, Murray and Carvalho 2020). A binary response is fit
+by classification (`binary: true`), and the effects are then differences of probabilities.
+
+A binary treatment z whose effect grows with x₂, and a confounder x₁ that drives both the treatment and the response (500 rows drawn by R with
+`set.seed(1)`, in `data/causal.csv`). The model builds a forest for the outcome, with the treatment and an estimated propensity score as covariates,
+and one for the propensity score; the effects are differences of the outcome's posterior draws with the treatment set to 1 and to 0. Rows whose
+propensity score is far from those of the other group are flagged (the rule "sd"):
 
 ```js
 const causalData = readCsv(`${DATA}/causal.csv`);
@@ -905,11 +960,8 @@ console.table(Object.fromEntries(["ATE", "ATT", "ATC"].map((name, i) => [name,
     upper: round(causalEstimates[i][3], 3), n: causalEstimates[i][4] }])));
 ```
 
-`causal.fitResults()` holds the posterior mean, standard deviation and credible interval of every unit's effect (`cate_mean`, ...) and their draws
-(`cate_draws`); `causal.predict` gives them at new covariates. Where treated and control units do not overlap, a unit's counterfactual prediction is an
-extrapolation and its posterior is much wider than that of its factual prediction. Units are flagged by the rules of Hill and Su (2013)
-(`overlapRule: "sd"` or `"chisq"`), and are left out of the averages with `excludeFlagged: true`. R's `generics::tidy` gives the estimates as a data
-frame; in JavaScript `causal.estimates()` is an object of columns, here as a table with broom's names:
+The effect of the treatment is 1 + x₂, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; in JavaScript
+`causal.estimates()` is an object of columns, here as a table with broom's names:
 
 ```js
 check(2960, { tidy: causalEstimates.flat() });
@@ -917,14 +969,22 @@ console.table(["ATE", "ATT", "ATC"].map((term, i) => ({ term, estimate: causalEs
   "conf.low": causalEstimates[i][2], "conf.high": causalEstimates[i][3], n: causalEstimates[i][4] })));
 ```
 
+`causal.predict` gives the individual effects at new rows, and `causal.fitResults()` those at the training rows (`cate_mean`, `cate_lower`, ...).
+
+Where treated and control units do not overlap, a unit's counterfactual prediction is an extrapolation and its posterior is much wider than that of
+its factual prediction. Units are flagged by the rules of Hill and Su (2013), as in bartCause (`overlapRule: "sd"` or `"chisq"`), and are left out of
+the averages with `excludeFlagged: true`.
+
 ## Survival times
 
-`bm.fitSurvival` fits survival times in discrete time (Sparapani et al. 2016). The distinct times, or `numTimePoints` quantiles of them, form a grid
-t_1 < ... < t_K. Every subject becomes a record for each grid time up to its own, with the response 1 at its time if it had the event then and 0
-otherwise, and the grid time as one more covariate. Probit BART of these records models the discrete hazard h(t_j | x) = Phi(f(t_j, x)) without
-assuming proportional hazards, and every posterior draw of f gives one of the survival function S(t_j | x) = prod over l <= j of (1 - h(t_l | x)). We
-use the lung cancer data of the R package survival, which is under the LGPL: as `Pima.te`, they are downloaded from the Rdatasets collection the first
-time and checked to be the very data of R's vignette.
+Survival times are fit in discrete time (Sparapani et al. 2016). The distinct times, or a given number of quantiles of them, form a grid t₁ < … < t_K.
+Every subject becomes a record for each grid time up to its own, with the response 1 at its time if it had the event then and 0 otherwise, and the
+grid time as one more covariate. Probit BART of these records models the discrete hazard h(tⱼ | x) = Φ(f(tⱼ, x)) without assuming proportional
+hazards, and every posterior draw of f gives one of the survival function S(tⱼ | x) = ∏_(l ≤ j) (1 - h(tₗ | x)).
+
+The survival times of 227 patients with advanced lung cancer, `lung` of the R package survival, which is under the LGPL, so it is downloaded like
+`Pima.te`; as in R, the rows with a missing value in the five columns used are left out, and the event is `status == 2`. The model is a discrete-time
+probit model on a grid of 20 times, with the time as a covariate:
 
 ```js
 const LUNG_URL = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv";
@@ -950,11 +1010,16 @@ console.log(firstTimes.join(" "));
 for (const row of survivalRows) console.log(round(row, 3).join(" "));
 ```
 
+The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
+grid:
+
 ```js
 const medianRows = [0, 1].map((i) => [curves.median_estimate[i], curves.median_lower[i], curves.median_upper[i]]);
 check(3023, { median: medianRows.flat() });
 console.log(medianRows);
 ```
+
+The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
 ```js
 const rmstRows = [0, 1].map((i) => [curves.rmst_mean[i], curves.rmst_sd[i], curves.rmst_lower[i], curves.rmst_upper[i]]);
@@ -962,9 +1027,8 @@ check(3031, { rmst: rmstRows.flat() });
 console.log(rmstRows.map((r) => round(r, 1)));
 ```
 
-The rows are the posterior survival curves of a man and a woman of 62, their median survival times in days with 95% credible intervals, and their
-restricted mean survival times over the first year. `surv.hazardRatio` gives the posterior of the ratio of the average hazards of two sets of
-covariates at every grid time and, last, of the hazards summed over the grid (R's row `"average"`). With every patient's sex set to female and to male:
+The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid
+and over the whole grid (the last value, R's row `"average"`), by `surv.hazardRatio`:
 
 ```js
 const hr = await surv.hazardRatio({ ...lungX, sex: lungX.sex.map(() => 2) }, { ...lungX, sex: lungX.sex.map(() => 1) });
@@ -973,13 +1037,18 @@ check(3050, { average });
 console.log(average);
 ```
 
-## Competing risks and recurrent events
+Women die at about two thirds of the rate of men.
 
-`bm.fitCompetingRisks` takes an event code 0 for a censored time and 1, ..., C for the type of event (Sparapani et al. 2020). Model c fits the
-probability of event c at a grid time for subjects at risk that had none of the events 1, ..., c - 1 then. The likelihood is a product over the models,
-so their posteriors are independent and their draws can be paired. `predict` adds the cumulative incidence of each type of event, `incidence_mean`: a
-row per grid time, and a column per row of the new data and type of event, type after type. In R's simulation (`set.seed(2)`) the rate of event 1
-grows with x_1 and that of event 2 with x_2; we show the 5th, 10th and 15th grid times:
+## Competing risks
+
+The model of competing risks is that of Sparapani et al. (2020). Its likelihood is a product over the forests of the causes, so their posteriors are
+independent and their draws can be paired.
+
+With causes 1, ..., C of the event (and 0 for censoring), a forest per cause c gives the probability of an event of cause c at each time for the
+subjects at risk who had none of the events of causes 1, …, c - 1 there (as R's `bart_machine_competing_risks`); the cumulative incidence of each
+cause follows. 400 subjects with two causes whose hazards grow with x₁ and x₂ (drawn by R with `set.seed(2)`). `predict` gives the cumulative
+incidence of each cause, `incidence_mean`: a row per grid time, and a column per row of the new data and cause, cause after cause; we show the 5th,
+10th and 15th grid times:
 
 ```js
 const risksData = readCsv(`${DATA}/competing_risks.csv`);
@@ -991,10 +1060,15 @@ check(3072, { times: at.map((j) => risksPred.times[j]), event_1: incidence[0].fl
 incidence.forEach((table, c) => console.log(`event_${c + 1}`, at.map((j) => risksPred.times[j]), table.map((row) => round(row, 3))));
 ```
 
-`bm.fitRecurrent` fits recurrent events (Sparapani et al. 2020). Each subject has a list of event times and an end of follow-up; its records run to the
-end of follow-up and carry, besides the covariates and the grid time, the number of its earlier events and the time since the last one, so the
-intensity can depend on the history. `predict` gives the intensity at every record and its running sum, the expected number of events up to that time
-given the history. R's data (`set.seed(3)`) have a subject per row and the event times in a file of their own:
+## Recurrent events
+
+Recurrent events are modeled as by Sparapani et al. (2020). Each subject has a list of event times and an end of follow-up; its records run to the end
+of follow-up and carry, besides the covariates and the grid time, the number of its earlier events and the time since the last one, so the intensity
+can depend on the history. Its running sum over the records of a subject is the expected number of events up to that time given the history.
+
+200 subjects followed for 20 to 60 days, with events whose daily probability grows with x (drawn by R with `set.seed(3)`; the days of the events are
+in `data/recurrent_events.csv`). The model is a probit model of the intensity on the person-days, with the time, the number of earlier events and the
+time since the last as covariates; the expected numbers of events per subject follow:
 
 ```js
 const subjects = readCsv(`${DATA}/recurrent.csv`);
@@ -1012,10 +1086,12 @@ console.log(recurrentRows.map((r) => round(r, 3)));
 ## Responses with many zeros
 
 A response that is zero for many rows and positive otherwise, such as an amount spent or an area burnt, fits a single BART model badly: its noise is
-neither normal nor of constant variance. `bm.fitHurdle` fits two models, as in the two-part models of Linero et al. (2020): probit BART of whether
-y > 0, with probability p(x), and BART regression of log y on the rows with y > 0, with mean mu(x) and error variance sigma^2. Each pair of posterior
-draws gives a draw of the mean response p(x) exp(mu(x) + sigma^2 / 2) and one from the posterior predictive distribution, which is zero with
-probability 1 - p(x) and log-normal otherwise. The data are R's (`set.seed(4)`):
+neither normal nor of constant variance. A hurdle model fits two forests, as in the two-part models of Linero et al. (2020): probit BART of whether
+y > 0, with probability p(x), and BART regression of log y (the log scale is the default) on the rows with y > 0, with mean μ(x) and error variance σ².
+Each pair of posterior draws gives a draw of the mean response p(x) exp(μ(x) + σ² / 2) and one from the posterior predictive distribution, which is
+zero with probability 1 - p(x) and log-normal otherwise.
+
+500 rows whose response is 0 with a probability that falls with x₁ (drawn by R with `set.seed(4)`):
 
 ```js
 const hurdleData = readCsv(`${DATA}/hurdle.csv`);
@@ -1027,17 +1103,20 @@ console.table(hurdleRows.map((r) => Object.fromEntries(["y_hat", "ci_lower", "ci
 console.log(`y_hat is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for both rows, which have a zero with probability ${h.prob_zero[0].toFixed(3)} and ${h.prob_zero[1].toFixed(3)}.`);
 ```
 
+`y_hat` is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for both rows. The
+probability of a zero falls from 0.74 to 0.18 between the two rows.
+
 ## Prior weights, constraints and missing values
 
-The options `covPriorVec`, `interactionConstraints`, `useMissingData` and `missingIndicators` of `bm.fit` work in all five models and apply to every
-model each fits: the response and the propensity model of causal effects, the model of every type of event, both parts of the hurdle model. The models
-add columns after the covariates: `treatment` and `propensity_score`, `time`, or `time`, `num_previous` and `time_since`. A prior vector with a weight
-per column of the covariates gives the added columns weight 1; `addedWeights` sets theirs too. An added column that no group of
+The models add columns after the covariates: `treatment` and `propensity_score`, `time`, or `time`, `num_previous` and `time_since`. A prior vector
+with a weight per column of the covariates gives the added columns weight 1; `addedWeights` sets theirs too. An added column that no group of
 `interactionConstraints` names joins every group, so it interacts with every covariate: by default the treatment effect can vary with the covariates
-and the hazard with time. A group may also name an added column (by its name, or by its number after the covariates), which then belongs to the groups
-that name it only. With `useMissingData: true` the covariates may have missing values, which the trees handle as in `bm.fit` (Kapelner and Bleich
-2015) in the propensity model and the person-time records too. Here a quarter of `x2` is missing (empty fields of R's data, `set.seed(5)`), and the
-treatment, in a group of its own, cannot interact with the covariates, so the response is additive in it and every unit has the same effect:
+and the hazard with time. A group may also name an added column, which then belongs to the groups that name it only. Missing values in the covariates
+are handled by the trees as in plain models (Kapelner and Bleich 2015), in the propensity model and the person-time records too.
+
+The options of the forests apply to every forest of a model: missing values in the covariates, prior weights and interaction constraints, which may
+name the columns that the model adds (here `propensity_score` and `treatment`, numbered after the covariates). 500 rows with a constant effect of 1.5,
+of which a quarter miss x₂ (drawn by R with `set.seed(5)`); with the treatment in a group of its own, the effect cannot depend on the covariates:
 
 ```js
 const optionsData = readCsv(`${DATA}/wrapper_options.csv`);
@@ -1051,11 +1130,13 @@ check(3204, { range: [Math.min(...cateMean), Math.max(...cateMean)] });
 console.log(Math.min(...cateMean), Math.max(...cateMean));
 ```
 
+The individual effects are all the same.
+
 ## Interoperability with other languages
 
-Every language of bartMachine reads and writes the model file of `bart_machine_save`, and a loaded model predicts bit for bit as the saved one. R's
-example saves the model of "Model persistence" and writes its first four rows with `write.csv` (which keeps 15 significant digits) for another
-language to predict; here the file saved above is loaded and predicts those rows, read back from such a CSV file:
+R's vignette goes on to move this model between languages: R saves it and writes the first four rows of its data to `x_new.csv` with `write.csv`,
+which writes 15 significant digits, and every language predicts from that file the same four numbers, which differ a little from those above because
+the rows were rounded. Here the rows are written as `write.csv` writes them, and read back, and the file saved above predicts them:
 
 ```js
 const friedmanX = without(readCsv(`${DATA}/friedman_interactions_train.csv`), "y");
@@ -1071,14 +1152,11 @@ console.log(round(yNew, 6));
 
 # Discussion
 
-`bartmachine` gives JavaScript the engine of the R package: the same models, bit for bit, for the same data, options and seed, and model files that
-every language reads, in Node and in browsers. What R's package does in R itself (the summaries of a model, the searches of `bartMachineCV`,
-`k_fold_cv`'s error statistics, the linearity test) takes a few lines of JavaScript on the out-of-fold predictions and permutation tests that the engine
-computes, as shown above. Not in the JavaScript package: R's convergence diagnostics beyond sigma^2 (or the number of leaves), the cross-validated choice
-among the variable selection rules, the posterior split probabilities of the sparse prior, the hyperparameter
-searches other than a grid, a Shapiro-Wilk test with more than three decimals, and the additions to the sampler of version 2.3.0 (a linear part and
-random intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian causal forests), which join once the bindings wrap them. R's vignette also compares bartMachine with other BART packages in a calibration study (see R's
-vignette).
+The package brings the engine of the R package to JavaScript, with the same models, the same numbers and the same files, in Node and in browsers. What
+R adds on top of the engine is mostly a few lines of JavaScript, as this page shows; what the package does not have yet are the searches for
+hyperparameters, the cross-validated choice of a variable selection rule, the diagnostics of convergence beyond σ², the posterior weights of the
+sparse prior, early stopping of the permutation tests, a Shapiro-Wilk test with more than three decimals, and the additions to the sampler of R's
+version 2.3.0 (a linear part and random intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian causal forests).
 
 The numbers of this document, compared with those of R's by `scripts/check_vignette.py`:
 

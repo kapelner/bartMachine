@@ -40,7 +40,7 @@ build_bart_machine_cv(
   k_folds = 5,
   folds_vec = NULL,
   use_xoshiro = FALSE,
-  verbose = TRUE,
+  verbose = getOption("bartMachine.verbose", TRUE),
   loss_function = "Brier",
   num_chains = NULL,
   dispersed_starts = FALSE,
@@ -81,7 +81,7 @@ that is the default for classification, so there the grid of \code{k} is used on
 
 \item{use_xoshiro}{Ignored, with a warning when \code{TRUE} (see \code{\link{bartMachine}}).}
 
-\item{verbose}{Prints information about progress of the algorithm to the screen.}
+\item{verbose}{Prints information about progress of the algorithm to the screen. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
 
 \item{loss_function}{Only for classification: the out-of-fold loss minimized to choose the hyperparameters. One of
 \code{"Brier"} (the default; the Brier score, the mean squared error of the predicted probabilities),

@@ -2071,6 +2071,9 @@ Built from two pieces of work: the engine's model file with the new kinds (this 
       A dispatch input `stage` (both, core, extended) runs one stage alone. The slow multiclass shards are split into parts
       (`-<k>of<n>`, every n-th replicate or fold, `in_part()` in `study_multiclass.R`). Checked locally: the parts give rows
       `identical()` to one shard (sim-multiclass-mnp-indep-3, bench-multiclass-r_iris). actionlint passes on both files.
+      First run on GitHub (run 50546306948, commit fd875da, 2026-12-20): all 74 jobs pass. Core's report came first, as PR #70 ("gate
+      passed"), and extended's as PR #71; the longest multiclass part took 119 minutes (bench-multiclass-r_digit_rec-2of2), against 244
+      for the longest unsplit shard of the run before.
 - [x] **The calibration study at full size on 2.3.0** (CI run 50508582737, commit e3f2f04, 2026-12-19; report in PR #69, "gate passed"):
       all 62 jobs pass, among them the 18 that failed in run 50313856252 (every simulation, from the duplicate `suffixed()` of
       `study_sampler.R`, and sim-recurrent, from test times past the time grid; both fixed). The gate passes in all 12 cells (mean

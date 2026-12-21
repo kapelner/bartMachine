@@ -512,7 +512,7 @@ include("reduce.jl")
         x = collect(range(0, 1; length = 200))
         @async (sleep(0.5); ccall(:kill, Cint, (Cint, Cint), getpid(), 2))
         try
-            fit(BartModel, (; x), x; num_samples = 10_000_000, num_threads = 1, progress = _ -> yield())
+            fit(BartModel, (; x), x; num_samples = 1_000_000, num_threads = 1, progress = _ -> yield())
             println("not interrupted")
         catch e
             println(e isa InterruptException ? "interrupted" : e)

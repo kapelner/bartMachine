@@ -93,27 +93,27 @@ test_that("Xy input is split into predictors and response, naming blank columns"
 test_that("build_bart_machine rejects inconsistent data specifications", {
   d <- cov_data()
   Xy <- data.frame(d$X, y = d$y)
-  expect_error(build_bart_machine(verbose = FALSE), "need to give bartMachine a training set")
-  expect_error(build_bart_machine(X = d$X, verbose = FALSE), "need to give bartMachine a training set")
-  expect_error(build_bart_machine(X = d$X, y = d$y, Xy = Xy, verbose = FALSE), "cannot specify both")
+  expect_error(build_bart_machine(verbose = FALSE), "Give the training data as X")
+  expect_error(build_bart_machine(X = d$X, verbose = FALSE), "Give the training data as X")
+  expect_error(build_bart_machine(X = d$X, y = d$y, Xy = Xy, verbose = FALSE), "Give X and y, or Xy, not both")
 })
 
 test_that("build_bart_machine rejects unusable responses and empty or mismatched data", {
   d <- cov_data()
-  expect_error(build_bart_machine(d$X, as.character(d$y), verbose = FALSE), "must be either numeric")
+  expect_error(build_bart_machine(d$X, as.character(d$y), verbose = FALSE), "y must be numeric or a factor")
   #a factor with three levels is a multiclass model since 2.3.0 (test-multiclass.R)
   three <- build_bart_machine(d$X, factor(rep(c("a", "b", "c"), length.out = nrow(d$X))), num_trees = 5, num_burn_in = 5,
     num_samples = 10, verbose = FALSE)
   expect_equal(three$pred_type, "multiclass")
-  expect_error(build_bart_machine(d$X[, 0, drop = FALSE], d$y, verbose = FALSE), "at least one attribute")
+  expect_error(build_bart_machine(d$X[, 0, drop = FALSE], d$y, verbose = FALSE), "X has no columns")
   expect_error(
     build_bart_machine(d$X[0, , drop = FALSE], numeric(0), verbose = FALSE),
-    "at least one observation"
+    "X has no rows"
   )
-  expect_error(build_bart_machine(d$X, d$y[-1], verbose = FALSE), "number of responses must be equal")
+  expect_error(build_bart_machine(d$X, d$y[-1], verbose = FALSE), "values but X has")
   y_na <- d$y
   y_na[3] <- NA
-  expect_error(build_bart_machine(d$X, y_na, verbose = FALSE), "missing data in your response")
+  expect_error(build_bart_machine(d$X, y_na, verbose = FALSE), "missing values: drop those rows")
 })
 
 test_that("missing predictors need an explicit strategy", {
@@ -219,15 +219,15 @@ test_that("build_bart_machine_cv validates its inputs", {
   quick <- list(num_burn_in = 5, num_samples = 10, verbose = FALSE)
   call_cv <- function(...) do.call(build_bart_machine_cv, c(list(...), quick))
 
-  expect_error(call_cv(), "need to give bartMachine a training set")
-  expect_error(call_cv(X = d$X), "need to give bartMachine a training set")
+  expect_error(call_cv(), "Give the training data as X")
+  expect_error(call_cv(X = d$X), "Give the training data as X")
   expect_error(
     call_cv(X = d$X, y = d$y, Xy = data.frame(d$X, y = d$y)),
-    "cannot specify both"
+    "Give X and y, or Xy, not both"
   )
   expect_error(
     call_cv(X = d$X, y = d$y, num_trees_cvs = 5, k_cvs = 2, folds_vec = c(1, 2, rep(1:2, 19))),
-    "folds_vec must be"
+    "folds_vec must give the fold of each row"
   )
   expect_error(call_cv(X = d$X, y = as.character(d$y), num_trees_cvs = 5, k_cvs = 2), "needs a numeric response or a factor")
   expect_error(
@@ -236,7 +236,7 @@ test_that("build_bart_machine_cv validates its inputs", {
   )
   expect_error(
     call_cv(X = d$X, y = d$y, num_trees_cvs = 5, k_cvs = 2, k_folds = 500),
-    "number of folds must be at least 2"
+    "k_folds must be at least 2"
   )
 })
 
