@@ -35,6 +35,9 @@ usage: scripts/dev/run <task> [arguments]
   test-lang LANG|all          one language's package tests (python julia javascript matlab java csharp ruby rust go php swift
                               erlang stata), or all 13, as CI runs them, from a copy (scripts/dev/test_lang.sh); missing
                               toolchains are skipped
+  vignettes LANG...|all       each language's vignette end to end, as language-vignettes.yml runs them (python javascript
+                              matlab java ruby csharp rust go php stata erlang swift), from a copy, numbers compared with
+                              R's (scripts/dev/vignettes.sh); missing toolchains are skipped
 EOF
 }
 
@@ -178,6 +181,9 @@ case "$task" in
 
   test-lang)
     "$dev/test_lang.sh" "$@" ;;
+
+  vignettes)
+    "$dev/vignettes.sh" "$@" ;;
 
   ""|-h|--help|help) usage ;;
   *) echo "unknown task: $task" >&2; usage >&2; exit 2 ;;

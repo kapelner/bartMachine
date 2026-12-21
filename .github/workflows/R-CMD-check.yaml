@@ -128,6 +128,50 @@ jobs:
   # CRAN also checks that the package works with only Depends/Imports installed. The matrix above always
   # has every Suggests package, so it cannot see an unguarded use of one. testthat is installed anyway so
   # the tests still run, and R.rsp because R CMD build needs the vignette builder; every other Suggests package is absent.
+  # Windows: R's checks crash on the first fit since 2.2.0 (passed at 2.1.0), while the MinGW builds of the other languages pass. 2.2.0 added the
+  # AVX2 kernels (bart_kernels.cpp, chosen at run time on processors with AVX2), and MinGW's GCC does not keep the stack 32-byte aligned for the
+  # AVX registers it spills (GCC bug 54412). This job installs the package with R's toolchain (Rtools) and fits with each set of kernels in a
+  # process of its own (bartMachine:::bart_kernels_cpp chooses them): if only "avx2" crashes, that is the cause.
+  windows-kernels:
+    name: windows kernels (which inner loops crash with Rtools)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          extra-packages: local::.
+          dependencies: '"hard"'
+      - name: Fit with each set of kernels
+        shell: bash
+        run: |
+          cat > fits.R <<'RCODE'
+          use <- commandArgs(TRUE)[1]
+          suppressMessages(library(bartMachine))
+          cat("available:", bartMachine:::bart_kernels_cpp(""), "\n")
+          bartMachine:::bart_kernels_cpp(use)
+          cat("using:", bartMachine:::bart_kernels_cpp("")[1], "\n")
+          for (i in 1:20) {
+            set.seed(i); n <- 50 + 10 * i
+            X <- data.frame(x1 = runif(n), x2 = runif(n), x3 = runif(n))
+            y <- if (i %% 2 == 0) factor(ifelse(X$x1 > 0.5, "high", "low"), levels = c("high", "low")) else 10 * X$x1 + X$x2 + rnorm(n)
+            m <- bartMachine(X, y, num_trees = 10 + i, verbose = FALSE, seed = i)
+            invisible(predict(m, X))
+          }
+          cat("20 fits ok with", use, "\n")
+          RCODE
+          failed=""
+          for k in scalar vector avx2; do
+            Rscript fits.R "$k" || { echo "kernels $k: exit code $?"; failed="$failed $k"; }
+          done
+          echo "crashed or failed:${failed:- none}"
+          [ -z "$failed" ]
+
   R-CMD-check-no-suggests:
     runs-on: ubuntu-latest
     name: ubuntu-latest (release, no Suggests)
