@@ -524,6 +524,12 @@ include("reduce.jl")
         # the engine works afterwards
         println(length(predict(fit(BartModel, (; x), x; num_trees = 2, num_samples = 10, num_burn_in = 5, num_threads = 1), (; x))))
         """
-    lines = readlines(`$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $script`)
-    @test lines == ["interrupted", "200"]
+    # Not on Windows: a process cannot send itself SIGINT there (C's kill is POSIX; Ctrl+C is a console event, not a signal), so the fit runs to
+    # its end. Stopping a long call there is tested by the test set "stopping" (a StopFlag); Ruby's and PHP's tests also skip this on Windows.
+    if Sys.iswindows()
+        @test_skip false
+    else
+        lines = readlines(`$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $script`)
+        @test lines == ["interrupted", "200"]
+    end
 end

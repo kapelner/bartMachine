@@ -255,9 +255,9 @@ echo 'global max: ', implode(', ', $selection->globalMax), "\n";
 ```
 
 ```text
-local:      x2
-global SE:  
-global max: 
+local:      x1, x2, x3, x4
+global SE:  x1, x2, x4
+global max: x1, x2, x4
 ```
 
 `Bart::permutationTest()` tests whether a group of columns helps to predict the response at all, by comparing the fit of the model with the

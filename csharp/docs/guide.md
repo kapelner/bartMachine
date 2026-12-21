@@ -257,9 +257,9 @@ Console.WriteLine($"global max: {string.Join(", ", selection.GlobalMax)}");
 ```
 
 ```text
-local:      
-global SE:  
-global max: 
+local:      x1, x2, x3, x4
+global SE:  x1, x2, x3, x4
+global max: x1, x2, x3, x4
 ```
 
 `Bart.PermutationTest` tests whether a group of columns helps to predict the response at all, by comparing the fit of the model with the fits

@@ -365,6 +365,7 @@ Classification</a>
 <ul>
 <li><a href="#subsec-bartman" id="toc-subsec-bartman">9.1 Visualizing the Trees with <strong>bartMan</strong></a></li>
 <li><a href="#subsec-bartxviz" id="toc-subsec-bartxviz">9.2 Shapley Values with <strong>bartXViz</strong></a></li>
+<li><a href="#subsec-assistants" id="toc-subsec-assistants">9.3 AI Assistants</a></li>
 </ul></li>
 <li><a href="#sec-roadmap" id="toc-sec-roadmap">10 Roadmap</a></li>
 <li><a href="#sec-discussion" id="toc-sec-discussion">11 Discussion</a></li>
@@ -23378,6 +23379,24 @@ example model, with 95% intervals over the 300 posterior draws.</figcaption>
 model’s predicted class labels instead of its probabilities, and the
 ROC and precision-recall summaries of <strong>bartMan</strong> are computed from
 hard class labels.</p>
+</section>
+<section id="subsec-assistants" class="level3">
+<h3>9.3 AI Assistants</h3>
+<p>AI assistants and agents that do not write <span class="sans-serif">R</span> can use the package
+through the Model Context Protocol (MCP), an open standard by which an
+assistant calls the functions of a program. <code>mcp_serve()</code> starts
+such a server on standard input and output; the assistant starts it
+itself, as the program <code>Rscript</code> with the arguments <code>-e</code> and
+<code>bartMachine::mcp_serve()</code>, for example in Claude Code by</p>
+<div class="sourceCode" id="cb179" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb179-1"><a href="#cb179-1" aria-hidden="true" tabindex="-1"></a>claude mcp add bartmachine <span class="sc">--</span> Rscript <span class="sc">-</span>e <span class="st">&quot;bartMachine::mcp_serve()&quot;</span></span></code></pre></div>
+<p>Installing <strong>bartMachine</strong> and <strong>jsonlite</strong> is the whole setup. The
+server offers the models of Sections <a href="#sec-regression_features">4</a>
+to <a href="#sec-wrappers">6</a>, predictions with intervals, summaries, variable
+importance and selection, permutation tests, convergence diagnostics,
+partial dependence, cross-validation, and saving and loading the model file
+of Section <a href="#sec-languages">8</a>. For assistants that write <span class="sans-serif">R</span>, the
+repository has an Agent Skill (folder <code>skills/bartmachine</code>) with
+tested recipes for the common tasks.</p>
 </section>
 </section>
 <section id="sec-roadmap" class="level2">

@@ -108,5 +108,5 @@ C# capitalizes every method (`Predict`, `CredibleIntervals`, `WrapperModel.FitCa
 
 ## For agents without a language
 
-The MCP server (`mcp/`) gives assistants that don't write code fits, predictions with intervals, causal, survival and hurdle models, tests
+The MCP server, which comes with the R package (`Rscript -e "bartMachine::mcp_serve()"`, `mcp/README.md`), gives assistants that don't write code fits, predictions with intervals, causal, survival and hurdle models, tests
 and diagnostics as tools, on R.

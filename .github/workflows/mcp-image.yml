@@ -1,6 +1,7 @@
-# Builds the bartMachine MCP server image (mcp/Dockerfile) and pushes it to ghcr.io/kapelner/bartmachine-mcp, tagged with the
-# version in mcp/server.json and "latest". Manual, and on releases. After it, publish server.json to the MCP registry
-# (mcp/README.md, "Publishing").
+# Builds the bartMachine MCP server image (mcp/Dockerfile) and smoke-tests it, on releases and by hand. It pushes it to
+# ghcr.io/kapelner/bartmachine-mcp, tagged with the version in mcp/server.json and "latest", only when run by hand with push = true:
+# the image is published once 2.3.0 is released (ROADMAP.md, "CRAN release of 2.3.0 or later"), not before. After it, make the package
+# public on GitHub and publish server.json to the MCP registry (mcp/README.md, "Publishing").
 on:
   workflow_dispatch:
     inputs:
@@ -53,7 +54,7 @@ jobs:
           grep -q 'pi_lower' /tmp/out.jsonl
 
       - name: Log in to GHCR
-        if: github.event_name == 'release' || inputs.push
+        if: inputs.push
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -61,7 +62,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Push
-        if: github.event_name == 'release' || inputs.push
+        if: inputs.push
         uses: docker/build-push-action@v6
         with:
           context: .

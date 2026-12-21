@@ -61,7 +61,8 @@ outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still ho
       - Windows: the R process crashes silently at the first `bartMachine()` (since 2.2.0 in the tests, since 2.3.0 in the examples),
         while the C interface's tests with MinGW's GCC, threaded fits included, pass; Julia's Windows tests (MSVC) also crash in a
         threaded test. Cause unknown: `.github/workflows/windows-crash.yml` fits under gdb with 1 and 2 threads on the next push.
-      Open until R-CMD-check passes on every platform. Also open: the job without suggested packages (it lacked R.rsp, fixed in the
+      Rerun on e77097c (run 50866165826, 2026-12-21): the first two are fixed, macOS, every Ubuntu job and CRAN's extra check pass;
+      Windows (release and devel) still fails. Open until R-CMD-check passes on every platform. Also open: the job without suggested packages (it lacked R.rsp, fixed in the
       workflow), `cpp-checks` (sanitizers, valgrind, fuzzing), which has not run on GitHub yet (it can only be started by hand once its
       workflow file is on `master`), and win-builder and mac-builder (`scripts/release_tarball.sh --submit`). Then merge the branch into
       `master`.
@@ -73,6 +74,11 @@ outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still ho
 - [ ] Fill in the TODOs of `bartMachine/cran-comments.md` (now for 2.3.0; its reverse-dependency table is still of 2.1.0) and submit to CRAN, only
       once 1.4.5 is there: users need its `bart_machine_export()` to convert their saved models, and the vignette sends them to the
       CRAN archive for it.
+- [ ] After the GitHub release of 2.3.0, publish the MCP server's container image: run the `mcp-image` workflow by hand with
+      `push = true` on the release tag (`gh workflow run mcp-image.yml --ref <tag> -f push=true`; its file must be on `master` first),
+      make `ghcr.io/kapelner/bartmachine-mcp` public in the package's settings on GitHub (new packages start private), then run
+      `mcp-publisher login github` and `mcp-publisher publish` in `mcp/` (MCP registry). Until then the workflow only builds and
+      smoke-tests the image.
 
 
 ## 2.3.0: new models that keep the core assumption

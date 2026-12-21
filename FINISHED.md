@@ -2423,6 +2423,10 @@ stay open in ROADMAP.
       on the run says so), never the committed one, and R's site still deploys. Checked locally: actionlint; the Go and Rust vignette commands
       run from a scratch copy with CI=true give the repository's page and figures byte for byte; `--sources` with only Java and Swift present
       builds those two.
+- [x] Subsection "AI Assistants" (`subsec:assistants`, 2026-12-21): the MCP server inside the package, `mcp_serve()` (added by the
+      agent-friendliness session), how an assistant starts it (`claude mcp add bartmachine -- Rscript -e "bartMachine::mcp_serve()"`), what
+      it offers, and the Agent Skill in `skills/bartmachine`. Rebuilt with the website article and the language pages; fresh, no
+      unresolved references.
 
 ### Releasing the other languages: the work done once
 

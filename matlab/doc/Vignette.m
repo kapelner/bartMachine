@@ -88,10 +88,11 @@
 % the original formulation, each available predictor is equally likely to be chosen from a discrete uniform distribution with probability that
 % each variable is selected with probability $1/p$. This is relaxed in our implementation to allow for a generalized Bernoulli distribution
 % where the user specifies $p_1, p_2, \ldots, p_p$ (such that $\sum_{j=1}^p p_j = 1$), where each denotes the probability of the $j$th
-% variable being selected a priori. See Section _Informed Prior Information on Covariates_ on the covariate prior feature for further details.
-% Additionally, note that "structural zeroes," variables that do not have any valid split values, are assigned probability zero in the
-% implementation (see Appendix _Grow Proposal_ for details). Once the splitting variable is chosen, the splitting value is chosen from the
-% multiset (the non-unique set) of available values at the node via the discrete uniform distribution.
+% variable being selected a priori. See Section _Informed Prior Information on Covariates_ on the covariate prior feature for further details;
+% since version 2.3.0 these probabilities are by default themselves drawn from the sparse Dirichlet prior of Linero (2018), with these values
+% as its mean. Additionally, note that "structural zeroes," variables that do not have any valid split values, are assigned probability zero
+% in the implementation (see Appendix _Grow Proposal_ for details). Once the splitting variable is chosen, the splitting value is chosen from
+% the multiset (the non-unique set) of available values at the node via the discrete uniform distribution.
 %
 % We now describe the prior component $\mathrm{P}\left(\mathcal{M}_t~|~\mathcal{T}_{t}\right)$ which controls the leaf parameters. Given a
 % tree with a set of terminal nodes, each terminal node (or leaf) has a continuous parameter (the leaf parameter) representing the "best
@@ -168,8 +169,8 @@
 
 %% BART for Classification
 % BART can easily be modified to handle classification problems for categorical response variables. In Chipman, George, and McCulloch (2010),
-% only binary outcomes were explored but recent work has extended BART to the multiclass problem (Kindo, Wang, and Peña 2016). Our
-% implementation handles binary classification and we plan to implement multiclass outcomes in a future release.
+% only binary outcomes were explored but recent work has extended BART to the multiclass problem (Kindo, Wang, and Peña 2016). Since version
+% 2.3.0 our implementation handles more than two classes as well (Section _More than Two Classes_); this section describes the binary case.
 %
 % For the binary classification problem (coded with outcomes "0" and "1"), we assume a probit model,
 %
@@ -1338,6 +1339,9 @@ end
 %
 % Kindo, B P, H Wang, and E A Peña. 2016. "Multinomial Probit Bayesian Additive Regression Trees." _Stat_ 5 (1): 119--31.
 % <https://doi.org/10.1002/sta4.110>.
+%
+% Linero, A R. 2018. "Bayesian Regression Trees for High-Dimensional Prediction and Variable Selection." _Journal of the American Statistical
+% Association_ 113 (522): 626--36. <https://doi.org/10.1080/01621459.2016.1264957>.
 %
 % Pratola, M T, H A Chipman, D Higdon, R E McCulloch, and W Rust. 2013. "Parallel Bayesian Additive Regression Trees." University of Chicago.
 %

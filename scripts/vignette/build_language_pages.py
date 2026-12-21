@@ -157,6 +157,21 @@ def level_1_headings(path):
     return headings
 
 
+# after the comment line of a Markdown vignette, or in a notebook's code cell tagged "helper" (python/docs/make_vignette.py tags it): the block
+HELPER = re.compile(r'(<!-- helper -->|<div[^>]*class="cell code"[^>]*data-tags="[^"]*helper[^"]*"[^>]*>)\s*'
+                    r'(<div class="sourceCode".*?</pre>\s*</div>|<pre.*?</pre>)', re.S)
+
+
+def collapse_helpers(page_html):
+    """A code block after a line <!-- helper --> of the vignette (code a reader needs only to run the program: reading the data, printing as R
+    does) is shown collapsed, under "Show helpers"; the vignette's source and its test keep it."""
+    def wrap(m):
+        lines = m.group(2).count("\n") + 1
+        return ((m.group(1) if m.group(1).startswith("<div") else "") + '<details class="helpers"><summary>Show helpers (' + str(lines)
+                + " lines: reading the data, printing as R does)</summary>\n" + m.group(2) + "\n</details>")
+    return HELPER.sub(wrap, page_html)
+
+
 def render(source, out_page, folder, name, pages, site):
     out_dir = site / folder
     src_path = SOURCES / source
@@ -168,7 +183,10 @@ def render(source, out_page, folder, name, pages, site):
             before.write_text(banner(name, source, [p for s, p in pages if p != out_page]), encoding="utf-8")
             out = Path(work) / "page.html"
             command = ["pandoc", str(src_path), "--from", "ipynb" if src_path.suffix == ".ipynb" else "gfm+tex_math_dollars",
-                       "--to", "html5", "--standalone", "--mathjax", "--toc", "--toc-depth=2",
+                       "--to", "html5", "--standalone", "--toc", "--toc-depth=2",
+                       # MathJax from its CDN, as R's web vignette loads it: pandoc's default differs between builds (Debian's points to
+                       # /usr/share/javascript/mathjax, which a page opened elsewhere cannot load)
+                       "--mathjax=https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js",
                        "--include-before-body", str(before), "--output", str(out)]
             # one level-1 heading: it becomes the page's title and the sections move up a level; several (a notebook, the Stata theory):
             # the headings stay, and the first one (or the language's name) names the page in the browser
@@ -185,6 +203,7 @@ def render(source, out_page, folder, name, pages, site):
             if src_path.suffix == ".ipynb":  # pandoc wrote absolute paths of the extracted figures
                 page_html = page_html.replace(str(out_dir) + "/", "")
     page_html = rewrite(page_html, source, folder, pages, out_dir)
+    page_html = collapse_helpers(page_html)
     page_html = page_html.replace("<head>", "<head>\n<!-- Generated from " + source + " by scripts/vignette/build_language_pages.py. Do not edit. -->", 1)
     (out_dir / out_page).write_text(page_html, encoding="utf-8")
 

@@ -345,9 +345,9 @@ savePng(chosen.figure(), "selection.png", { width: 900, height: 700 });
 ```
 
 ```
-local:       
-global SE:   
-global max: 
+local:      x2 x1 x4 x3 
+global SE:  x2 x1 x4 
+global max: x2 x1 x4
 ```
 
 ![Variable selection](images/selection.png)
@@ -576,7 +576,7 @@ try {
 ```
 
 ```
-0.07 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
+0.10 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
 stopped: TimeoutError
 stopped: BartError INTERRUPTED
 ```

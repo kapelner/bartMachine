@@ -49,7 +49,7 @@ languages <- if (file.exists(languages_md)) {
     sprintf("- [What each language can do, and its names for R's functions and arguments](%sbindings/LANGUAGES.md)", repo), "",
     "## For agents", "",
     sprintf("- [Agent Skill with tested recipes](%sskills/bartmachine/SKILL.md)", repo),
-    sprintf("- [MCP server](%smcp/README.md): fits, predictions with intervals, causal, survival and hurdle models as tools, for assistants that don't write code", repo), "")
+    sprintf("- [MCP server](%smcp/README.md), started by `Rscript -e \"bartMachine::mcp_serve()\"`: fits, predictions with intervals, causal, survival and hurdle models as tools, for assistants that don't write code", repo), "")
 } else character()
 llms <- c(
   sprintf("# bartMachine %s", desc[["Version"]]), "",

@@ -102,6 +102,7 @@ pi <- calc_prediction_intervals(fit, X_test, conf_level = 0.95)
 
 - Every help page as plain text: <https://kapelner.github.io/bartMachine/llms-full.txt> (index: `llms.txt` at the same place).
 - Vignette: <https://kapelner.github.io/bartMachine/articles/bartMachine.html>.
-- Agents that don't write code can use the MCP server in the package repository (`mcp/`): fits, predictions with intervals,
+- Agents that don't write code can use the MCP server that comes with the package (2.3.0): `Rscript -e "bartMachine::mcp_serve()"`
+  (`?mcp_serve`, `mcp/README.md` in the repository): fits, predictions with intervals,
   causal, survival and hurdle models, tests and diagnostics as tools.
 - Cite: Kapelner and Bleich (2016), Journal of Statistical Software 70(4), doi:10.18637/jss.v070.i04.

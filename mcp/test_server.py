@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Tests of the bartMachine MCP server over stdio: python3 mcp/test_server.py (needs bartMachine >= 2.3.0 on R's library path,
+"""Tests of the bartMachine MCP server over stdio: python3 mcp/test_server.py (needs bartMachine >= 2.3.0 and jsonlite on R's library path,
 e.g. R_LIBS=<library>). Starts the server, calls every tool, and checks the answers; exits 1 on the first failure."""
 import json, os, random, subprocess, sys, tempfile
 
 here = os.path.dirname(os.path.abspath(__file__))
-proc = subprocess.Popen(["Rscript", os.path.join(here, "bartmachine_mcp.R")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                        stderr=subprocess.DEVNULL, text=True)
+# as an MCP client starts it: the server installed with the package (bartMachine >= 2.3.0); MCP_TEST_SCRIPT=<file> tests a script instead
+command = ["Rscript", os.environ["MCP_TEST_SCRIPT"]] if os.environ.get("MCP_TEST_SCRIPT") else ["Rscript", "-e", "bartMachine::mcp_serve()"]
+proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
 next_id = 0
 
 def call(method, params=None, notify=False):

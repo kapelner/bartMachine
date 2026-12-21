@@ -46,6 +46,19 @@ md = subprocess.run(["pandoc", "-f", "latex", "-t", "markdown-citations+tex_math
                     capture_output=True, text=True, check=True).stdout
 md = re.sub(r"\s*\$\$(.*?)\$\$\s*", lambda m: "\n\n$$" + m.group(1).strip("\n") + "$$\n\n", md, flags=re.S)  # display math on its own lines
 md = re.sub(r"^</?div[^>]*>\s*$", "", md, flags=re.M)
+
+
+def tag_after_aligned(m):
+    """MathJax refuses \\tag inside an aligned environment (LaTeX too), so an equation's number goes after \\end{aligned}"""
+    body = m.group(1)
+    tags = re.findall(r"\\tag\{[^}]*\}", body)
+    if not tags or "\\end{aligned}" not in body:
+        return m.group(0)
+    body = re.sub(r"[ \t]*\\tag\{[^}]*\}[ \t]*\n?", "", body)
+    return "$$" + body.replace("\\end{aligned}", "\\end{aligned}" + "".join(tags)) + "$$"
+
+
+md = re.sub(r"\$\$(.*?)\$\$", tag_after_aligned, md, flags=re.S)
 md = re.sub(r"<span[^>]*>(.*?)</span>", r"\1", md)
 md = re.sub(r"\n\nAlbert, J", "\n\n## References\n\nAlbert, J", md, count=1)
 md = re.sub(r"\n{3,}", "\n\n", md)

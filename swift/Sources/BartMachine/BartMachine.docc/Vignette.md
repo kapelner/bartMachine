@@ -73,6 +73,10 @@ let figures = URL(fileURLWithPath: "Sources/BartMachine/BartMachine.docc/Resourc
 try FileManager.default.createDirectory(at: figures, withIntermediateDirectories: true)
 
 /// Columns read from a CSV file: a column is numeric if all its values are numbers, else a factor; an empty field is a missing value.
+```
+
+<!-- helper -->
+```swift
 struct Frame {
     var names: [String]
     var values: [[String?]]
@@ -169,7 +173,9 @@ enum Report {
         try figure.png(width: width, height: height).write(to: figures.appendingPathComponent(name))
     }
 }
+```
 
+```swift
 print("bartMachine engine \(Bart.engineVersion)")
 ```
 

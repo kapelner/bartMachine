@@ -1,10 +1,6 @@
 # One source for the vignettes of the other languages
 
 ## ROADMAP (2.3.0, "Releasing the other languages: the work done once")
-- [ ] **The Stata runner prints only the header of a table after `preserve` / `drop if _n > 2`** (blocks 3008, 3023, 3031 and 3143 of
-      `bartmachine_vignette.sthlp`): the numbers are recorded, the rows are not shown. A change to `stata/tests/vignette_run.py` and a new run.
-- [ ] **MATLAB's converter (`matlab/doc/make_vignette.py`) reads `\$` as the start of math**: shared sentences with a dollar amount need a MATLAB
-      variant until it writes a literal dollar.
 
 ## FINISHED
 - [x] **One source for the vignettes of all twelve languages** (Go, Rust, Java, C#, PHP, Erlang, Ruby, JavaScript, Swift, Python, MATLAB,
@@ -36,3 +32,17 @@
       code); why `width` is not significant; the mean imputation behind the least-squares estimate of $\sigma^2$; the normalized covariate weights,
       R's split probabilities and flexBART (Deshpande 2025); and the methods of the models built on the fits (Hill 2011; Hahn, Murray and Carvalho
       2020; Hill and Su 2013; Sparapani et al. 2016 and 2020; Linero et al. 2020).
+- [x] **The numbered equations of the theory render on the web pages**: `bindings/vignette/make_theory.py` wrote `\tag{N}` inside `aligned`,
+      which MathJax (and LaTeX) refuse, so equations (3), (4), (5), (9) and three more showed as raw LaTeX; the tag now follows `\end{aligned}`,
+      and every language's copy of the theory was refreshed. `scripts/vignette/build_language_pages.py` loads MathJax from its CDN, as R's web
+      vignette does: pandoc's default differs between builds (Debian's points to a local file that a page opened elsewhere cannot load).
+- [x] **Stata's runner lists every observation** when `list` has no `in` or `if`, as Stata does: four tables of the help file had their header
+      only. **MATLAB's converter writes an escaped dollar amount** (`\$2,180`) as "2,180 dollars" (publishing reads `$...$` as LaTeX and has no
+      escape), so MATLAB shares those sentences. **Python's and Stata's vignettes were run again** with the engine's corrected variable selection
+      (uniform split probabilities): every number of Stata's equals R's new outputs.
+- [x] **Helper code collapsed on the web pages**: a code block after a line `<!-- helper -->` in the source (reading the data, frame
+      utilities, printing as R does, recording the numbers compared with R) is shown under "Show helpers" by
+      `scripts/vignette/build_language_pages.py`; the vignettes and their tests keep and run every block. In a notebook the line becomes the code
+      cell's tag `helper` (`python/docs/make_vignette.py`). Java's, PHP's and Swift's setup block was split in three (settings; the `Frame` and
+      `Report` helpers; the engine's version), the same program, so their helpers collapse as C#'s do. Not on MATLAB's page (`publish` drops the
+      line) or Stata's (its converter does not accept it).

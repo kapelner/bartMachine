@@ -40,6 +40,9 @@ def fill_theory(text):
     return re.sub(r"(?ms)^(<!-- theory (\w+) -->\n).*?^(<!-- end theory \2 -->)$", lambda m: m[1] + PARTS[m[2]].strip("\n") + "\n" + m[3], text)
 
 
+HELPER = "<!-- helper -->"
+
+
 def cells_of(text):
     lines = text.split("\n")
     # the header lines of the file (this script's, and that of scripts/vignette/vignette_source.py, which writes the file) are not prose
@@ -59,11 +62,16 @@ def cells_of(text):
     while i < len(lines):
         line = lines[i]
         if line == "```python":
+            # a line <!-- helper --> right before the block (code that reads data or records numbers, not a feature): the cell's tag
+            # "helper", which the web page shows collapsed (scripts/vignette/build_language_pages.py); the line itself stays out
+            helper = bool(prose) and prose[-1] == HELPER
+            if helper:
+                prose.pop()
             end_prose()
             j = lines.index("```", i + 1)
-            source, metadata, i = "\n".join(lines[i + 1:j]), {}, j + 1
+            source, metadata, i = "\n".join(lines[i + 1:j]), ({"tags": ["helper"]} if helper else {}), j + 1
             if i < len(lines) and R_LINE.match(lines[i]):
-                metadata, i = {"r_line": int(R_LINE.match(lines[i])[1])}, i + 1
+                metadata, i = {**metadata, "r_line": int(R_LINE.match(lines[i])[1])}, i + 1
             cells.append({"cell_type": "code", "id": f"cell{len(cells)}", "metadata": metadata, "execution_count": None, "outputs": [],
                           "source": source.strip("\n")})
             continue

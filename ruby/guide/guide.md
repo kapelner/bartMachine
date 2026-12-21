@@ -356,9 +356,9 @@ chosen.figure.save(File.join(IMAGES, "selection.png"), width: 900, height: 700)
 ```
 
 ```
-local:      
-global SE:  
-global max: 
+local:      x4 x1 x2 x3
+global SE:  x4 x1 x2 x3
+global max: x4 x1 x2 x3
 ```
 
 ![Variable selection](images/selection.png)
@@ -616,7 +616,7 @@ end
 ```
 
 ```
-0.05 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
+0.10 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
 stopped: BartMachine::Interrupted
 ```
 

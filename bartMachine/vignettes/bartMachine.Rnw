@@ -3703,6 +3703,30 @@ model's predicted class labels instead of its probabilities, and the
 ROC and precision-recall summaries of \pkg{bartMan} are computed from
 hard class labels.
 
+\subsection{AI Assistants}\label{subsec:assistants}
+
+AI assistants and agents that do not write \proglang{R} can use the package
+through the Model Context Protocol (MCP), an open standard by which an
+assistant calls the functions of a program. \code{mcp\_serve()} starts
+such a server on standard input and output; the assistant starts it
+itself, as the program \code{Rscript} with the arguments \code{-e} and
+\code{bartMachine::mcp\_serve()}, for example in Claude Code by
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+claude mcp add bartmachine -- Rscript -e "bartMachine::mcp_serve()"
+\end{CodeInput}
+\end{CodeChunk}
+%
+Installing \pkg{bartMachine} and \pkg{jsonlite} is the whole setup. The
+server offers the models of Sections~\ref{sec:regression_features}
+to~\ref{sec:wrappers}, predictions with intervals, summaries, variable
+importance and selection, permutation tests, convergence diagnostics,
+partial dependence, cross-validation, and saving and loading the model file
+of Section~\ref{sec:languages}. For assistants that write \proglang{R}, the
+repository has an Agent Skill (folder \code{skills/bartmachine}) with
+tested recipes for the common tasks.
+
 \section{Roadmap}\label{sec:roadmap}
 
 This section outlines what we plan to add to \pkg{bartMachine}. The

@@ -34,4 +34,4 @@ Versions 2.0.0 and later have a C++ engine and do not need Java. See the
 
 Coding assistants can read [llms.txt](llms.txt) and [llms-full.txt](llms-full.txt). The repository also has an
 [Agent Skill](https://github.com/kapelner/bartMachine/tree/master/skills/bartmachine) and an
-[MCP server](https://github.com/kapelner/bartMachine/tree/master/mcp) for agents that don't write R.
+[MCP server](https://github.com/kapelner/bartMachine/tree/master/mcp) for agents that don't write R, started by `bartMachine::mcp_serve()`.

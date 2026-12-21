@@ -26,7 +26,7 @@ a change, from setup to pull request, is in [`CONTRIBUTING.md`](CONTRIBUTING.md)
 | `bartMachine/inst/export_format.md` | the specification of the model file (`bart_machine_export` / `bart_machine_import`) |
 | `bindings/` | the C and C++ interfaces (`c/bart.h`, `cpp/bart.hpp`), `CONTRACT.md` (what every binding does), the shared `reference/` models, `vignette/` (the data and R outputs every language's vignette uses), `plot/` and `vendor.py`; the 13 language packages are in their own root folders (`python/`, `julia/`, ... `swift/`), released per `foreign_language_releases/` |
 | `skills/bartmachine/` | the Agent Skill for agents that *use* bartMachine, with tested recipes (`scripts/dev/run skill-recipes`) |
-| `mcp/` | the MCP server (R, stdio) for agents that don't write R; tests: `scripts/dev/run mcp-test` |
+| `mcp/` | the MCP server's README, tests (`scripts/dev/run mcp-test`), Dockerfile and registry entry; its code is `bartMachine/inst/mcp/`, started by `bartMachine::mcp_serve()` |
 | `.claude-plugin/` | the Claude Code plugin and marketplace manifests (the skill plus the MCP server) |
 | `cpp_tests/` | tests of the engine without R (Catch2, CMake), sanitizers, fuzzing, benchmarks: read `cpp_tests/README.md` |
 | `calibration/` | the calibration study (`run_study.R`, `analyze_study.R`) and investigations |

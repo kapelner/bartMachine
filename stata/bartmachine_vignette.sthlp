@@ -297,7 +297,7 @@ Points that differ only in (ν, q) share the models of their folds, whose draws 
     bartMachine v2.3.0 for regression
     
     training data size: n = 160 and p = 41 
-    built in 0.7 secs on 1 core, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
+    built in 0.2 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00696 
@@ -434,7 +434,7 @@ relationship.{p_end}
     bartMachine v2.3.0 for regression
     
     training data size: n = 160 and p = 41 
-    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.01047 
@@ -493,7 +493,7 @@ gives the rank-normalized split R̂ and the bulk and tail effective sample sizes
     
     Dispersed starting trees ON
     training data size: n = 500 and p = 10 
-    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.11491 
@@ -540,7 +540,7 @@ trees and the prediction time do not change:{p_end}
     Dispersed starting trees ON
     Thinning ON: 1 of every 20 sweeps after burn-in kept
     training data size: n = 500 and p = 10 
-    built in 2.3 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.7 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 0.99215 
@@ -653,7 +653,7 @@ model is fitted again on these data (the same seed gives the same model):{p_end}
     bartMachine v2.3.0 for regression
     
     training data size: n = 160 and p = 41 
-    built in 0.6 secs on 1 core, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
+    built in 0.2 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00696 
@@ -972,7 +972,7 @@ indicators, and suppose that {cmd:curb_weight} and {cmd:symboling} of the 20th a
     
     Missing data feature ON
     training data size: n = 201 and p = 45 
-    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.017 
     avg sigsq estimate after burn-in: 0.00923 
@@ -1007,16 +1007,18 @@ To impute missing values instead, do so before fitting.{p_end}
 100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the {it:local} one if its proportion
 exceeds the 1 - α quantile of its own null distribution, the {it:global max} one if it exceeds that of the maximum over the predictors of the null
 proportions, and the {it:global SE} one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by all
-predictors. The local rule is the least strict and the global max rule the strictest. {helpb bartmachine_select} applies them,
-and {cmd:bartmachine_graph select} draws the proportions and the cutoffs of the three rules. The models on permuted responses have one chain, as in R:{p_end}
+predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
+prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
+predictors, which raises the cutoffs until hardly anything is selected. {helpb bartmachine_select} applies them, and
+{cmd:bartmachine_graph select} draws the proportions and the cutoffs of the three rules. The models on permuted responses have one chain, as in R:{p_end}
 
 {p 8 12 2}{cmd:. bartmachine_select, chains(1) nolog}{p_end}
 {p 8 12 2}{cmd:. bartmachine_graph select}{p_end}
 
     Variables selected (features of the model: a factor has one per level)
-      local rule:      body_style_convertible engine_type_l
-      global SE rule:  (none)
-      global max rule: (none)
+      local rule:      horsepower curb_weight city_mpg wheel_base width body_style_convertible engine_type_ohc engine_type_l
+      global SE rule:  horsepower body_style_convertible
+      global max rule: horsepower curb_weight
 
 
 {pstd}
@@ -1058,7 +1060,7 @@ give the five true covariates ten times the weight of the others and compare the
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 100 
-    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.267 
     avg sigsq estimate after burn-in: 2.12834 
@@ -1083,7 +1085,7 @@ give the five true covariates ten times the weight of the others and compare the
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 100 
-    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.267 
     avg sigsq estimate after burn-in: 1.05519 
@@ -1108,7 +1110,7 @@ give the five true covariates ten times the weight of the others and compare the
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 100 
-    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.267 
     avg sigsq estimate after burn-in: 1.04388 
@@ -1181,7 +1183,7 @@ below it, adding the counts of (j, k) and (k, j). Summed over the trees and the 
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -1228,7 +1230,7 @@ default model on 1,000 test observations:{p_end}
     
     number of specified covariate interactivity constraints = 4.
     training data size: n = 500 and p = 10
-    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.0696 
@@ -1285,7 +1287,7 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
     bartMachine v2.3.0 for regression
     
     training data size: n = 300 and p = 3 
-    built in 0.1 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.944 
     avg sigsq estimate after burn-in: 1.21417 
@@ -1311,7 +1313,7 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
     
     Split point grid ON: 100 evenly spaced cuts per predictor
     training data size: n = 300 and p = 3 
-    built in 0.1 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.944 
     avg sigsq estimate after burn-in: 1.54963 
@@ -1374,7 +1376,7 @@ constraints:{p_end}
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -1423,7 +1425,7 @@ saves it; the file written here is R's, byte for byte, so it has R's size, and t
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -1496,7 +1498,7 @@ the seed, so that with {cmd:chains()} a seeded model is the same for any number 
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -1521,7 +1523,7 @@ the seed, so that with {cmd:chains()} a seeded model is the same for any number 
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -1593,7 +1595,7 @@ Brier score (the mean squared difference between the predicted probability and t
     
     k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
     training data size: n = 332 and p = 7 
-    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
     
@@ -1922,6 +1924,8 @@ bartmachine has them.{p_end}
                        t1          t2          t3          t4          t5          t6          t7          t8          t9         t10         t11         t12         t13         t14         t15         t16         t17         t18         t19         t20
         time      53.0000     81.0000    107.0000    145.0000    167.0000    181.0000    196.0000    210.0000    229.0000    259.0000    284.0000    301.0000    332.0000    363.0000    404.0000    457.0000    529.0000    624.0000    735.0000   1022.0000
                      s1            s2            s3            s4            s5            s6
+       1.     0.9389149     0.8808038     0.8283109     0.7746923     0.7242102     0.6791605
+       2.     0.9699422     0.9391431     0.9106732     0.8798003     0.8505447     0.8235254
 
 
 {pstd}
@@ -1931,6 +1935,8 @@ The first row is a man, the second a woman, both 62 years old with ECOG score 1.
 {p 8 12 2}{cmd:. list median}{p_end}
 
                  median
+       1.           284
+       2.           457
 
 
 {pstd}
@@ -1941,6 +1947,8 @@ The restricted mean survival time up to 365 days, the expected days alive in the
 {p 8 12 2}{cmd:. list rmst rmst_lo rmst_hi}{p_end}
 
                    rmst       rmst_lo       rmst_hi
+       1.      257.4969      226.9284      286.9803
+       2.      301.3889      271.4412      328.2712
 
 
 {pstd}
@@ -1995,6 +2003,8 @@ zero with probability 1 - p(x) and log-normal otherwise.{p_end}
     BART: hurdle                     Number of obs =      500
     Forests: zero positive   trees = 50   draws = 1000
                    yhat         ci_lo         ci_hi         pi_lo         pi_hi         pzero         pmean
+       1.      1.406714     0.6321518      2.599066             0      9.075559     0.7406484      5.416621
+       2.      3.351234       2.29276      4.765076             0      9.533337     0.1832262      4.101944
 
 
 {pstd}

@@ -794,6 +794,7 @@ The data are 332 Pima women, of whom 109 were diagnosed with diabetes, the respo
 pressure and glucose concentration, and no missing values. They are `Pima.te` of the R package MASS, which is under the GPL, so they are not in the
 repository: they are downloaded from the Rdatasets collection the first time, and checked to be the data of R's vignette:
 
+<!-- helper -->
 ```js
 const PIMA_URL = "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv";
 const PIMA_SHA256 = "b00bf6540cce6b6bc44ea65a149da3142b2039b37980dbcdf18d3750fc9db032";
@@ -1175,6 +1176,7 @@ version 2.3.0 (a linear part and random intercepts, censored and ordinal respons
 
 The numbers of this document, compared with those of R's by `scripts/check_vignette.py`:
 
+<!-- helper -->
 ```js
 if (process.env.BARTMACHINE_VIGNETTE_NUMBERS) writeFileSync(process.env.BARTMACHINE_VIGNETTE_NUMBERS, JSON.stringify(NUMBERS));
 ```

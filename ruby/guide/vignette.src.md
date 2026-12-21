@@ -827,6 +827,7 @@ The data are 332 Pima women, of whom 109 were diagnosed with diabetes, the respo
 pressure and glucose concentration, and no missing values. They are `Pima.te` of the R package MASS, which is under the GPL, so they are not in the
 repository: they are downloaded from the Rdatasets collection the first time, and checked to be the data of R's vignette:
 
+<!-- helper -->
 ```ruby
 PIMA_URL = "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv"
 PIMA_SHA256 = "b00bf6540cce6b6bc44ea65a149da3142b2039b37980dbcdf18d3750fc9db032"
@@ -1224,6 +1225,7 @@ random intercepts, censored and ordinal responses, heteroskedastic BART, Bayesia
 See [vignette_theory.md](vignette_theory.md), section "Sampling to Modify Tree Structure": the grow, prune and change proposals and their
 Metropolis-Hastings ratios.
 
+<!-- helper -->
 ```ruby
 File.write(ENV["BARTMACHINE_VIGNETTE_NUMBERS"], JSON.generate(NUMBERS)) if ENV["BARTMACHINE_VIGNETTE_NUMBERS"]
 ```

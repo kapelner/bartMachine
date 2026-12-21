@@ -11,7 +11,6 @@ RUN install2.r --error --skipinstalled Rcpp RcppEigen dqrng BH ggplot2 checkmate
 COPY bartMachine /tmp/bartMachine
 RUN rm -rf /tmp/bartMachine/vignettes && sed -i '/^VignetteBuilder/d' /tmp/bartMachine/DESCRIPTION \
     && R CMD INSTALL --no-docs /tmp/bartMachine && rm -rf /tmp/bartMachine
-COPY mcp/bartmachine_mcp.R /opt/bartmachine-mcp/bartmachine_mcp.R
 ENV BARTMACHINE_MCP_THREADS=2
 WORKDIR /data
-ENTRYPOINT ["Rscript", "/opt/bartmachine-mcp/bartmachine_mcp.R"]
+ENTRYPOINT ["Rscript", "-e", "bartMachine::mcp_serve()"]

@@ -507,6 +507,10 @@ $figures = 'vignette-figures';
 is_dir($figures) || mkdir($figures);
 
 /** Columns read from a CSV file: a column is numeric if all its values are numbers, else a factor; an empty field is a missing value. */
+```
+
+<!-- helper -->
+```php
 final class Frame
 {
     /** @param array<string, list<?string>> $columns */
@@ -656,7 +660,9 @@ final class Report
         return new Matrix(count($rows), count($rows[0]), pack('d*', ...$columns));
     }
 }
+```
 
+```php
 echo 'bartMachine engine ', Bart::engineVersion(), "\n";
 ```
 <!-- end only -->
@@ -715,6 +721,10 @@ let figures = URL(fileURLWithPath: "Sources/BartMachine/BartMachine.docc/Resourc
 try FileManager.default.createDirectory(at: figures, withIntermediateDirectories: true)
 
 /// Columns read from a CSV file: a column is numeric if all its values are numbers, else a factor; an empty field is a missing value.
+```
+
+<!-- helper -->
+```swift
 struct Frame {
     var names: [String]
     var values: [[String?]]
@@ -811,7 +821,9 @@ enum Report {
         try figure.png(width: width, height: height).write(to: figures.appendingPathComponent(name))
     }
 }
+```
 
+```swift
 print("bartMachine engine \(Bart.engineVersion)")
 ```
 <!-- end only -->
@@ -822,6 +834,10 @@ Path data = Path.of("../../bindings/vignette/data");   // in the repository
 Path figures = Files.createDirectories(Path.of("vignette-figures"));
 
 /** Columns read from a CSV file: a column is numeric if all its values are numbers, else a factor; an empty field is a missing value. */
+```
+
+<!-- helper -->
+```java
 record Frame(List<String> names, List<String[]> values) {
     static Frame read(Path file) throws IOException {
         List<String> lines = Files.readAllLines(file);
@@ -921,7 +937,9 @@ class Report {
                 (double) n[0][1] / (n[0][1] + n[1][1]), errors.misclassified());
     }
 }
+```
 
+```java
 System.out.println("bartMachine engine " + Bart.engineVersion());
 ```
 <!-- end only -->
@@ -1051,6 +1069,7 @@ local threads 4
 <!-- R: setup -->
 <!-- end only -->
 <!-- only erlang -->
+<!-- helper -->
 ```erlang
 Number = fun(T) ->
     try binary_to_float(T) catch error:badarg ->
@@ -1080,6 +1099,7 @@ C# wants the types of a program after its statements, so `Frame` and `Report` (R
 and quantiles that R computes) follow here, and the program that runs this vignette puts them at its end:
 <!-- end only -->
 <!-- only rust -->
+<!-- helper -->
 ```rust
 #[derive(Clone)]
 enum Column {
@@ -1163,6 +1183,7 @@ let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bindings/vignette/d
 ```
 <!-- end only -->
 <!-- only go -->
+<!-- helper -->
 ```go
 type Column struct {
 	Name     string
@@ -1274,6 +1295,7 @@ func Seq(from, to int) []int {
 
 <!-- end only -->
 <!-- only csharp -->
+<!-- helper -->
 ```csharp
 // declarations
 /// <summary>Columns read from a CSV file: a column is numeric if all its values are numbers, else a factor; an empty field is a missing value.</summary>
@@ -1947,6 +1969,7 @@ println!("{}", bart_machine.summary()?);
 ```
 <!-- end only -->
 <!-- only go -->
+<!-- helper -->
 ```go
 func Round(x float64, digits int) float64 {
 	v, _ := strconv.ParseFloat(strconv.FormatFloat(x, 'f', digits, 64), 64)
@@ -2152,6 +2175,7 @@ println!("{}", k_fold_cv(&options.clone().seed(1).num_chains(1), &x, &y, 10)?);
 ```
 <!-- end only -->
 <!-- only go -->
+<!-- helper -->
 ```go
 func KFoldCV(ctx context.Context, x *bartmachine.Table, y []float64, o *bartmachine.Options, kFolds int) string {
 	yHat := Must(bartmachine.CrossValidate(ctx, x, bartmachine.Values(y), o, nil, bartmachine.Folds{Num: kFolds}))
@@ -2516,6 +2540,7 @@ println!("bartMachine CV win: k: {k} nu, q: {nu}, {q} m: {m}");
 ```
 <!-- end only -->
 <!-- only go -->
+<!-- helper -->
 ```go
 type CV struct {
 	Model    *bartmachine.Model
@@ -3011,6 +3036,7 @@ println!("{}", r_vector(&bart_machine_cv.model.predict(&first_seven)?));
 ```
 <!-- end only -->
 <!-- only go -->
+<!-- helper -->
 ```go
 // RVector writes numbers as R prints a vector: with the same decimals for all, as many as one of them needs for 7 significant digits.
 func RVector(values []float64) string {
@@ -3199,6 +3225,7 @@ std::fs::write("residuals.png", plot::residuals_vs(&fitted_cv, &residuals, plot:
 ```
 <!-- end only -->
 <!-- only go -->
+<!-- helper -->
 ```go
 func SavePNG(name string, figure *bartmachine.Figure, err error, width, height int) {
 	if err != nil {
@@ -3955,6 +3982,7 @@ println!("{}", ends(&bart_machine_cv.model.credible_intervals(&row_100, 0.95)?, 
 ```
 <!-- end only -->
 <!-- only go -->
+<!-- helper -->
 ```go
 // RColumn formats a column as R's format() does: rounded to digits decimals or, if significant, to so many significant digits, and every value
 // with the decimals that the value needing most of them needs.
@@ -5319,6 +5347,7 @@ std::fs::write("pd_stroke.png", pd_plot(&bart_machine_cv.model, &x, &complete_x.
 ```
 <!-- end only -->
 <!-- only go -->
+<!-- helper -->
 ```go
 func Quantile(values []float64, p float64) float64 {
 	var v []float64
@@ -6369,6 +6398,7 @@ println!("{}", r7(rmse(&bart_machine_informed.predict(&x_test)?, &y_test)));
 ```
 <!-- end only -->
 <!-- only go -->
+<!-- helper -->
 ```go
 // RMSE is the RMSE of a prediction for a response, as R's bart_predict_for_test_data() computes it.
 func RMSE(prediction, y []float64) float64 {
@@ -8004,12 +8034,14 @@ python matlab: vignette:}} {{rust: vignette. {{lang}}'s standard library has nei
 {{stata: vignette (by their SHA-256).}}
 
 <!-- only matlab -->
+<!-- helper -->
 ```matlab
 [X, y] = withoutField(loadPima(DATA), 'type');
 fprintf('%d No, %d Yes\n', sum(strcmp(y, 'No')), sum(strcmp(y, 'Yes')));
 ```
 <!-- end only -->
 <!-- only python -->
+<!-- helper -->
 ```python
 PIMA_URL = "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv"
 PIMA_SHA256 = "b00bf6540cce6b6bc44ea65a149da3142b2039b37980dbcdf18d3750fc9db032"
@@ -8058,6 +8090,7 @@ print("\(xPima.rowCount) rows, columns \(xPima.names), \(diabetes.filter { $0 ==
 ```
 <!-- end only -->
 <!-- only javascript -->
+<!-- helper -->
 ```js
 const PIMA_URL = "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv";
 const PIMA_SHA256 = "b00bf6540cce6b6bc44ea65a149da3142b2039b37980dbcdf18d3750fc9db032";
@@ -8077,6 +8110,7 @@ console.log({ No: y.filter((v) => v === "No").length, Yes: y.filter((v) => v ===
 ```
 <!-- end only -->
 <!-- only ruby -->
+<!-- helper -->
 ```ruby
 PIMA_URL = "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv"
 PIMA_SHA256 = "b00bf6540cce6b6bc44ea65a149da3142b2039b37980dbcdf18d3750fc9db032"
@@ -8205,6 +8239,7 @@ println!("{} rows, {} with diabetes", labels.len(), labels.iter().filter(|l| *l 
 ```
 <!-- end only -->
 <!-- only go -->
+<!-- helper -->
 ```go
 func PimaTe(data string) Frame {
 	file := filepath.Join(data, "downloaded", "Pima.te.csv")
@@ -8628,6 +8663,7 @@ println!("{}", model.summary()?);
 ```
 <!-- end only -->
 <!-- only go -->
+<!-- helper -->
 ```go
 // ConfusionMatrix writes the counts of the engine (as R's k_fold_cv), "No" being the first class, whose probability the model predicts.
 func ConfusionMatrix(p []float64, labels []string, rule float64) string {
@@ -9778,6 +9814,7 @@ as R prints a data frame:
 <!-- end only -->
 
 <!-- only erlang -->
+<!-- helper -->
 ```erlang
 Pad = fun(S) -> string:pad(S, 9, leading) end,
 RTable = fun(RowNames, Columns) ->
@@ -9800,6 +9837,7 @@ The models are built by `fitCausal`, `fitSurvival`, `fitCompetingRisks`, `fitRec
 R's, whose vignette runs on four cores.
 <!-- end only -->
 <!-- only rust -->
+<!-- helper -->
 ```rust
 fn table_text(row_names: &[String], columns: &[(&str, Vec<String>)]) -> String {
     let mut text = format!("{:>9}", "");
@@ -9817,6 +9855,7 @@ fn table_text(row_names: &[String], columns: &[(&str, Vec<String>)]) -> String {
 ```
 <!-- end only -->
 <!-- only go -->
+<!-- helper -->
 ```go
 type NamedColumn struct {
 	Name   string
@@ -10463,6 +10502,7 @@ for i in 0..2 {
 ```
 <!-- end only -->
 <!-- only go -->
+<!-- helper -->
 ```go
 func Lung(data string) Frame {
 	file := filepath.Join(data, "downloaded", "lung.csv")
@@ -12264,6 +12304,7 @@ The numbers of this {{javascript: document,}} {{python: vignette,}} compared wit
 # Also see
 <!-- end only -->
 <!-- only matlab -->
+<!-- helper -->
 ```matlab
 target = getenv('BARTMACHINE_VIGNETTE_NUMBERS');
 if ~isempty(target)
@@ -12272,6 +12313,7 @@ end
 ```
 <!-- end only -->
 <!-- only python -->
+<!-- helper -->
 ```python
 import json, os
 if "BARTMACHINE_VIGNETTE_NUMBERS" in os.environ:
@@ -12282,6 +12324,7 @@ if "BARTMACHINE_VIGNETTE_NUMBERS" in os.environ:
 ## Sampling to Modify Tree Structure
 <!-- end only -->
 <!-- only javascript -->
+<!-- helper -->
 ```js
 if (process.env.BARTMACHINE_VIGNETTE_NUMBERS) writeFileSync(process.env.BARTMACHINE_VIGNETTE_NUMBERS, JSON.stringify(NUMBERS));
 ```
@@ -12310,6 +12353,7 @@ The appendix on the Metropolis-Hastings steps that modify the trees (grow, prune
 # Appendix
 <!-- end only -->
 <!-- only ruby -->
+<!-- helper -->
 ```ruby
 File.write(ENV["BARTMACHINE_VIGNETTE_NUMBERS"], JSON.generate(NUMBERS)) if ENV["BARTMACHINE_VIGNETTE_NUMBERS"]
 ```

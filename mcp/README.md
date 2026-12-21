@@ -1,7 +1,7 @@
 # bartMachine MCP server
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server that lets AI agents and assistants fit and use BART models
-without writing R. It is a single R script over stdio, needing R, bartMachine (>= 2.3.0) and jsonlite.
+without writing R. It comes with the R package: `bartMachine::mcp_serve()` serves it over stdio, needing R, bartMachine (>= 2.3.0) and jsonlite.
 
 ## Tools
 
@@ -30,18 +30,17 @@ type, a tool used on a kind of model it does not take).
 
 ## Setup
 
-Install R, then the package and jsonlite:
+Install R, then the package and jsonlite. That is the whole setup: the server comes with the package (bartMachine >= 2.3.0) and is
+started by `bartMachine::mcp_serve()`; there is nothing to clone or download.
 
 ```r
 install.packages(c("bartMachine", "jsonlite"))
 ```
 
-Get the script: download `bartmachine_mcp.R` from this folder, or clone the repository.
-
 **Claude Code**
 
 ```sh
-claude mcp add bartmachine -- Rscript /path/to/bartmachine_mcp.R
+claude mcp add bartmachine -- Rscript -e "bartMachine::mcp_serve()"
 ```
 
 or install the plugin, which brings this server and the bartMachine skill:
@@ -58,7 +57,7 @@ or install the plugin, which brings this server and the bartMachine skill:
   "mcpServers": {
     "bartmachine": {
       "command": "Rscript",
-      "args": ["/path/to/bartmachine_mcp.R"],
+      "args": ["-e", "bartMachine::mcp_serve()"],
       "env": { "BARTMACHINE_MCP_THREADS": "4" }
     }
   }
@@ -80,11 +79,16 @@ or install the plugin, which brings this server and the bartMachine skill:
   you trust. A causal model of `method: "bcf"` is saved as its Bayesian causal forest and loads as a model of kind `bcf`.
 - `BARTMACHINE_MCP_THREADS` sets the engine's threads (default 2). Results for a given `seed` are the same for any number.
 - For large data, pass `data_csv_path` instead of inline rows, and use `predict` with `output_csv_path`.
-- Tests: `scripts/dev/run mcp-test` (`python3 mcp/test_server.py`), with bartMachine >= 2.3.0 on R's library path.
+- The server's code is `bartMachine/inst/mcp/bartmachine_mcp.R` (installed with the package). `mcp/bartmachine_mcp.R` only calls
+  `bartMachine::mcp_serve()`, for configurations that name that file.
+- Tests: `scripts/dev/run mcp-test` (`python3 mcp/test_server.py`, which starts `bartMachine::mcp_serve()`), with bartMachine >= 2.3.0
+  and jsonlite on R's library path.
 
 ## Publishing (maintainer)
 
 - MCP registry: `server.json` describes the server and its container image (`ghcr.io/kapelner/bartmachine-mcp`). The
-  `mcp-image` workflow builds and pushes the image. Then run `mcp-publisher login github` and `mcp-publisher publish` in this
-  folder.
-- Raise `version` in `server.json`, the image tag and `SERVER_VERSION` in the script together.
+  `mcp-image` workflow builds and smoke-tests the image on releases and by hand, and pushes it only when run by hand with
+  `push = true` (`gh workflow run mcp-image.yml --ref <tag> -f push=true`). The first time, make the package public in its settings
+  on GitHub. Then run `mcp-publisher login github` and `mcp-publisher publish` in this folder. Not before 2.3.0 is released
+  (ROADMAP.md, "CRAN release of 2.3.0 or later"), so that the image holds a released version.
+- Raise `version` in `server.json`, the image tag and `SERVER_VERSION` in `bartMachine/inst/mcp/bartmachine_mcp.R` together.
