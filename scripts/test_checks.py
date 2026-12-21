@@ -16,7 +16,11 @@ VIOLATIONS = {
     "check_thread_determinism.py": [("bart_rng.cpp", "#include <random>"), ("bart_chain.cpp", "std::shuffle(a, b, c);"),
                                     ("bart_math.cpp", "int t = omp_get_thread_num();"), ("bart_jobs.cpp", "std::atomic<double> total;"),
                                     ("bart_parallel.h", "#pragma omp parallel for reduction(+ : total)"),
-                                    ("bart_chain.cpp", "double f(double x) { return std::exp(x); }"), ("bart_math.cpp", "double g(double x) { return std::pow(x, 2); }")],
+                                    ("bart_chain.cpp", "double f(double x) { return std::exp(x); }"), ("bart_math.cpp", "double g(double x) { return std::pow(x, 2); }"),
+                                    # two draws whose order C++ leaves to the compiler (the bug of Rng::ln_gamma under MSVC)
+                                    ("bart_math.cpp", "double h(bart::Rng& r) { return r.uniform() + r.gaussian(); }"),
+                                    ("bart_chain.cpp", "double k(bart::Rng& rng) { return f(g(rng), rng.uniform()); }"),
+                                    ("bart_rng.cpp", "double bart::Rng::twice() { return uniform() * std_gamma(2); }")],
 }
 failures = 0
 

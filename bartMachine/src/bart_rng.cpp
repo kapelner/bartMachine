@@ -58,7 +58,14 @@ double Rng::std_gamma(double shape) {
 }
 
 double Rng::ln_gamma(double shape) {
-  return shape < 1 ? portable_log(std_gamma(shape + 1)) + portable_log(uniform()) / shape : portable_log(std_gamma(shape));
+  if (shape >= 1) {
+    return portable_log(std_gamma(shape));
+  }
+  // the gamma draw first, then the uniform, in separate statements: C++ does not fix the order in which the operands of + are evaluated, and
+  // MSVC drew the uniform first (GCC and Clang the gamma), so its random numbers, and every fit after the first small shape, differed
+  const double g = std_gamma(shape + 1);
+  const double u = uniform();
+  return portable_log(g) + portable_log(u) / shape;
 }
 
 double Rng::lower_truncated_gaussian(double a) {
