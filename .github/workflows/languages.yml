@@ -880,7 +880,7 @@ jobs:
         run: |
           export BARTMACHINE_LIBRARY="$(cygpath -m "$(ls "$RUNNER_TEMP"/msvc/*bart*.dll | head -1)")"
           failed=""
-          for part in predict errors mixed predict_gc errors_gc both; do
+          for part in predict errors mixed predict_gc errors_gc both julia_errors_gc engine_status_gc; do
             julia -t2 --project=julia julia/dev/threads_check.jl "$part" || { echo "part $part: exit code $?"; failed="$failed $part"; }
           done
           echo "msvc: failed or crashed:${failed:- none}"
@@ -892,7 +892,7 @@ jobs:
         run: |
           export BARTMACHINE_LIBRARY="$(cygpath -m "$(ls "$RUNNER_TEMP"/mingw/*bart*.dll | head -1)")"
           failed=""
-          for part in predict errors mixed predict_gc errors_gc both; do
+          for part in predict errors mixed predict_gc errors_gc both julia_errors_gc engine_status_gc; do
             julia -t2 --project=julia julia/dev/threads_check.jl "$part" || { echo "part $part: exit code $?"; failed="$failed $part"; }
           done
           echo "mingw: failed or crashed:${failed:- none}"
