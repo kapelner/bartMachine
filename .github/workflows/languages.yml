@@ -876,11 +876,27 @@ jobs:
       - name: Threads with the engine of MSVC
         id: msvc
         continue-on-error: true
-        run: BARTMACHINE_LIBRARY="$(cygpath -m "$(ls "$RUNNER_TEMP"/msvc/*bart*.dll | head -1)")" julia -t2 --project=julia julia/dev/threads_check.jl
+        # each part in a process of its own, as a crash ends the process; the step fails if any part failed or crashed
+        run: |
+          export BARTMACHINE_LIBRARY="$(cygpath -m "$(ls "$RUNNER_TEMP"/msvc/*bart*.dll | head -1)")"
+          failed=""
+          for part in predict errors mixed predict_gc errors_gc both; do
+            julia -t2 --project=julia julia/dev/threads_check.jl "$part" || { echo "part $part: exit code $?"; failed="$failed $part"; }
+          done
+          echo "msvc: failed or crashed:${failed:- none}"
+          [ -z "$failed" ]
       - name: Threads with the engine of MinGW's GCC
         id: mingw
         continue-on-error: true
-        run: BARTMACHINE_LIBRARY="$(cygpath -m "$(ls "$RUNNER_TEMP"/mingw/*bart*.dll | head -1)")" julia -t2 --project=julia julia/dev/threads_check.jl
+        # each part in a process of its own, as a crash ends the process; the step fails if any part failed or crashed
+        run: |
+          export BARTMACHINE_LIBRARY="$(cygpath -m "$(ls "$RUNNER_TEMP"/mingw/*bart*.dll | head -1)")"
+          failed=""
+          for part in predict errors mixed predict_gc errors_gc both; do
+            julia -t2 --project=julia julia/dev/threads_check.jl "$part" || { echo "part $part: exit code $?"; failed="$failed $part"; }
+          done
+          echo "mingw: failed or crashed:${failed:- none}"
+          [ -z "$failed" ]
       - name: Which build crashed
         run: |
           echo "MSVC: ${{ steps.msvc.outcome }}; MinGW: ${{ steps.mingw.outcome }}"

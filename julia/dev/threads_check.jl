@@ -1,9 +1,13 @@
-# Reproduces the test set "tasks share a model" of test/runtests.jl, which crashed on Windows (exit code 0xC0000005) with the engine that MSVC
-# built, in three stages, so that the stage that crashes names the cause:
-#   1 predict   4 tasks predict with one model at once
-#   2 errors    4 tasks call fit with invalid options at once and read the error message of their own thread
-#   3 both      as the test set: predictions and errors in the same tasks, with garbage collections between them
-# Run with threads, the engine given by BARTMACHINE_LIBRARY: julia -t2 --project=julia julia/dev/threads_check.jl
+# Reproduces the test set "tasks share a model" of test/runtests.jl, which crashes on Windows (a segmentation fault, with the engines of MSVC and
+# of MinGW's GCC alike; Linux and macOS pass) in parts, so that the part that crashes names the cause. 4 tasks at once, 5 rounds:
+#   predict      predict with one model
+#   errors       call fit with invalid options and read the error message of their own thread
+#   mixed        both of these in the same tasks, without garbage collections
+#   predict_gc   predictions and a garbage collection after each
+#   errors_gc    errors and a garbage collection after each
+#   both         as the test set: predictions, errors and garbage collections
+# (the first run found predict and errors ok and both crashing). One part per process, as a crash ends it:
+#   julia -t2 --project=julia julia/dev/threads_check.jl <part>   (all parts in turn without an argument), the engine given by BARTMACHINE_LIBRARY
 # Used by the job julia-threads of .github/workflows/languages.yml, once with the engine of MSVC and once with that of MinGW's GCC.
 using BartMachine
 
@@ -35,18 +39,17 @@ function stage(name, work)
     return true
 end
 
-predicts(t) = all(_ -> predict(model, X) == expected, 1:20)
-errors(t) = all(_ -> occursin(t % 2 == 0 ? "num_trees" : "alpha",
-                               message(() -> fit(BartModel, X, Y; SMALL..., (t % 2 == 0 ? (; num_trees = 0) : (; alpha = 2))...))), 1:20)
-function both(t)
-    ok = true
-    for _ in 1:20
-        ok &= predict(model, X) == expected
-        ok &= occursin(t % 2 == 0 ? "num_trees" : "alpha", message(() -> fit(BartModel, X, Y; SMALL..., (t % 2 == 0 ? (; num_trees = 0) : (; alpha = 2))...)))
-        GC.gc(false)
-    end
-    return ok
-end
-
-results = [stage("1 predict", predicts), stage("2 errors", errors), stage("3 both", both)]
-exit(all(results) ? 0 : 1)
+predict_ok() = predict(model, X) == expected
+error_ok(t) = occursin(t % 2 == 0 ? "num_trees" : "alpha",
+                       message(() -> fit(BartModel, X, Y; SMALL..., (t % 2 == 0 ? (; num_trees = 0) : (; alpha = 2))...)))
+gc_ok() = (GC.gc(false); true)
+PARTS = Dict(
+    "predict" => t -> all(_ -> predict_ok(), 1:20),
+    "errors" => t -> all(_ -> error_ok(t), 1:20),
+    "mixed" => t -> all(_ -> predict_ok() & error_ok(t), 1:20),
+    "predict_gc" => t -> all(_ -> predict_ok() & gc_ok(), 1:20),
+    "errors_gc" => t -> all(_ -> error_ok(t) & gc_ok(), 1:20),
+    "both" => t -> all(_ -> predict_ok() & error_ok(t) & gc_ok(), 1:20))
+ORDER = ["predict", "errors", "mixed", "predict_gc", "errors_gc", "both"]
+parts = isempty(ARGS) ? ORDER : ARGS
+exit(all(stage(p, PARTS[p]) for p in parts) ? 0 : 1)
