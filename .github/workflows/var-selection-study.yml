@@ -4,9 +4,8 @@
 # when, with no useful predictor, the local or global max rule selects significantly more often than its 5% promise.
 # Never a required check: monthly and by hand. No pull request.
 on:
-  schedule:
-    # 7th of each month, 03:07 UTC, after the calibration studies and the linearity study
-    - cron: '7 3 7 * *'
+  # by hand only on master: the monthly schedule is in the v2.3.0 copy, and would run against master's 1.4.5 code, which does not
+  # have this study's scripts, until v2.3.0 is merged
   workflow_dispatch:
     inputs:
       reps_null:

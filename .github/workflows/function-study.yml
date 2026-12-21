@@ -6,9 +6,8 @@
 # report-functions artifact. It goes red when cov_importance_test() rejects covariates without effect significantly more often
 # than 5%. Never a required check: monthly and by hand. No pull request.
 on:
-  schedule:
-    # 9th of each month, 03:07 UTC, after the other studies
-    - cron: '7 3 9 * *'
+  # by hand only on master: the monthly schedule is in the v2.3.0 copy, and would run against master's 1.4.5 code, which does not
+  # have this study's scripts, until v2.3.0 is merged
   workflow_dispatch:
     inputs:
       reps:

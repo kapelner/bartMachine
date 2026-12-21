@@ -7,9 +7,8 @@
 # The report is on the run's summary page, kept as the calibration-report-extended artifact, and opens a pull request with
 # calibration/REPORT-extended.md.
 on:
-  schedule:
-    # 3rd of each month, 03:07 UTC: two days after calibration-study.yml, so the two do not compete for runners
-    - cron: '7 3 3 * *'
+  # by hand only on master: the monthly schedule is in the v2.3.0 copy, and would run against master's 1.4.5 code, which does not
+  # have this study's scripts, until v2.3.0 is merged
   workflow_dispatch:
     inputs:
       reps:
