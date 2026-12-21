@@ -6,10 +6,10 @@ This is the counterpart in PHP of the vignette of the R package bartMachine, *ba
 date with version 2.3.0). Please cite that article. It has the same sections, data, settings and seeds, with the code, outputs and figures of the
 package `kapelner/bartmachine`.
 
-Every block of code below is run by `docs/run_vignette.py`, which runs the blocks word for word, in the order of this page, as one script. The output
-under a block is what it printed (with the versions in [TESTED.md](../TESTED.md)), and the script compares every number in a block marked for it with
-the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository), to the digits that R prints: the engine is the same, so
-the numbers are the same.
+Every block of code below is run by `docs/run_vignette.py`, which runs the blocks word for word, in the order of this page, as one script, with the
+versions in [TESTED.md](../TESTED.md). The output under a block is what it printed, and the script compares every number of the blocks marked for it
+with the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository), to the digits that R prints: the engine is the
+same, so the numbers are the same.
 
 Where the package has no counterpart of an R function, this page says so; where a few lines of PHP make one, they are shown. Left out, as they concern
 R alone: the changes since the original publication, backwards compatibility with the Java versions of bartMachine, the interoperability with other R
@@ -154,6 +154,10 @@ settings decide this:
   is set.
 - `numThreads`, the number of threads of the engine, an argument of every call (1 by default). It does not change any result: with a `seed` and
   `numChains`, a model is the same for every number of threads and on every machine.
+
+R's `mem_cache_for_speed` is not an option of the engine, which no longer needs it. A machine that runs several programs with bartMachine at once
+should give each of them a thread or two. The in-sample statistics that R's `bartMachine()` computes while it builds the model are computed here by
+predicting the training data, which gives the same numbers.
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
 `numChains: 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
@@ -324,12 +328,9 @@ echo 'bartMachine engine ', Bart::engineVersion(), "\n";
 bartMachine engine 2.3.0
 ```
 
-The class labels of a model and the order of the levels in `Report::confusion` are explained in the section on classification.
-
 Every long call checks about ten times a second whether it should stop: a time limit (`timeLimit`) or a progress function ends it with an
 `InterruptedException` ([stopping.md](stopping.md)). The models live in native memory; `close()` frees it at once, and a model is also freed when PHP
-destroys it. The in-sample statistics that R's `bartMachine()` computes while it builds the model are computed here by predicting the training data,
-which gives the same numbers. A machine that runs several programs with bartMachine at once should give each of them a thread or two.
+destroys it. The class labels of a model and the order of the levels in `Report::confusion` are explained in the section on classification.
 
 # Features for regression
 
@@ -375,8 +376,8 @@ BartModel[regression, 50 trees, 1000 draws, 41 features]
 ```
 
 The model is for regression because
-`$y` is numbers. `summary()` gives R's summary of a model (what R prints for `bart_machine`), line for line, made by the engine (`echo $bartMachine`
-gives the one line above):
+`$y` is numbers. `summary()` gives R's summary of a model (what R prints for `bart_machine`), line for line, made by the engine; `echo $bartMachine`
+gives the one line above:
 
 <!-- R: 599 -->
 ```php
@@ -428,9 +429,8 @@ rmse 0.1288615
 PseudoRsq 0.9141678
 ```
 
-The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller).
-
-The out-of-fold predictions are in
+The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller). The
+out-of-fold predictions are in
 `$tenFold->predictions`. Folds can also be given, a fold number per row, to keep related rows together or to compare models on the same folds.
 
 How does the number of trees $m$ change the out-of-sample error? R's vignette answers with `rmse_by_num_trees` over 12 numbers of trees from 5 to
@@ -530,11 +530,10 @@ echo implode('      ', array_keys($lowest)), "\n", implode(' ', array_map(static
 R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
 `sample_k = TRUE` draws $k$ along with the trees, so that one model averages over it. The package has the option `sampleK`, but not the searches.
 
-Nor does it have R's shorter chains for the comparison (`cv_chain_share`). `sampleK: true` gives the variance of the leaf values an inverse gamma
-prior; on real classification data this lowered the Brier score about as much as cross-validating $k$, in a few percent of the time; for regression it
-made little difference.
+R's shorter chains for the comparison (`cv_chain_share`) are not in this package either. `sampleK: true` gives the variance of the leaf values an
+inverse gamma prior. On real classification data this lowered the Brier score about as much as cross-validating $k$, in a few percent of the time; for
+regression it made little difference. Predictions are made with `predict`. For the first seven automobiles:
 
-Predictions are made with `predict`. For the first seven automobiles:
 
 <!-- R: 828 -->
 ```php
@@ -816,16 +815,16 @@ top_10: p = 0.02970297
 omnibus: p = 0.00990099
 ```
 
-![width](vignette-figures/cov_test_width.png) ![body_style](vignette-figures/cov_test_body_style.png) ![The 10 most split-on
-variables](vignette-figures/cov_test_top_10.png) ![All covariates](vignette-figures/cov_test_omnibus.png)
-
 `body_style` is a factor: its indicators are permuted together. Neither `width` ($p = 0.98$) nor `body_style` ($p = 0.52$) has a significant effect at
 the 5% level, and the ten most split-on variables together have an effect ($p = 0.03$), but not a strong one, although they clearly matter. Permuting
 `width` leaves its information in the other predictors: this is an easy prediction problem with many collinear predictors, and the model recovers it
 from `length`, `curb_weight`, `wheel_base` and the other size-related predictors. The other reason is the test statistic, the *in-sample*
 pseudo-$R^2$: a model with 200 trees fits its training data closely whatever its predictors are, and a permuted column, unrelated to the other
 predictors, can even give the trees more ways to fit the training data. A large $p$ value is therefore no proof that a variable is useless. The test
-of all covariates is extremely significant ($p < 0.01$), as it should be. The plots show the null samples and, as a blue line, the model.
+of all covariates is extremely significant ($p < 0.01$), as it should be. The plots show the null samples and, as a blue line, the model:
+
+![width](vignette-figures/cov_test_width.png) ![body_style](vignette-figures/cov_test_body_style.png) ![The 10 most split-on
+variables](vignette-figures/cov_test_top_10.png) ![All covariates](vignette-figures/cov_test_omnibus.png)
 
 R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test cannot reject any more; the package always builds all the null models.
 
@@ -916,8 +915,8 @@ echo implode(', ', array_diff($bartMachineMissing->featureNames, $bartMachine->f
 engine_location_rear, engine_type_rotor, fuel_system_4bbl, fuel_system_spfi, M_normalized_losses, M_bore, M_stroke, M_horsepower, M_peak_rpm
 ```
 
-The first two are levels of `engine_location` and `engine_type` that only the rows with missing values have, the next two levels of `fuel_system`, and
-the last five the indicators of the five predictors with missing values.
+The first two are levels of `engine_location` and `engine_type` that occur only in the rows with missing values, the next two levels of `fuel_system`,
+and the last five indicate missing values of the five predictors that have them.
 
 Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
 indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
@@ -954,7 +953,9 @@ Variable selection by permutation (Bleich et al. 2014) compares the inclusion pr
 100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
 exceeds the $1 - \alpha$ quantile of its own null distribution, the *global max* one if it exceeds that of the maximum over the predictors of the null
 proportions, and the *global SE* one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by all
-predictors. The local rule is the least strict and the global max rule the strictest. The models on permuted responses have one chain, as in R:
+predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
+prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
+predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, as in R:
 
 ```php
 $vs = Bart::selectVariables($xAll, $yAll, new Options(numChains: 1, seed: 1, useMissingData: true), 10, 100, 20, 0.05, $threads);
@@ -968,9 +969,9 @@ echo 'local:      ', $byInclusion($vs->local), "\nglobal max: ", $byInclusion($v
 ```
 
 ```text
-local:      body_style_convertible, engine_type_l
-global max: 
-global SE:  
+local:      horsepower, curb_weight, city_mpg, wheel_base, width, body_style_convertible, engine_type_ohc, engine_type_l
+global max: horsepower, curb_weight
+global SE:  horsepower, body_style_convertible
 ```
 
 The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:
@@ -980,6 +981,14 @@ The names are sorted by inclusion proportion, as R lists them. The figure shows 
 In the top panel, a predictor is selected by the local rule (a solid dot) if its inclusion proportion exceeds the green line, a threshold from its own
 permutation distribution, and not (an open dot) otherwise. In the bottom panel, the red line is the cutoff of the global max rule and the blue lines
 those of the global SE rule: a solid dot passes the first, an asterisk only the second, and an open dot neither.
+
+How much the rules find depends on the data, and not always in the expected direction. In the calibration study of R's package
+(`calibration/inference/var_selection_study.R`, 50 data sets per setting), the local rule found all five useful predictors of Friedman's function with
+250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful predictor
+fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful predictors and in classification
+40-65%, where the local rule found 60-90%. The error rates kept to $\alpha$ in every setting. This is a property of the rules, not of their
+implementation (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection,
+which costs power for weak effects, so the local rule is the one to use when weak effects matter.
 
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
 cross-validation, and here it chooses the local rule; the package does not have it, and it is more than a few lines, so it is left out.
@@ -1347,8 +1356,8 @@ With $k$ drawn in every model, the grid compares only the numbers of trees: 50 t
 
 The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
 predicts more "Yes". As R's vignette, we do so with a model of the default settings (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`); the
-threshold does not change the model, only its labels (here it is the argument `probRule` of `classify` and of `summary()`):
-
+threshold does not change the model, only its labels. The threshold (R's `prob_rule_class`) is the argument `probRule` of `classify` and of
+`summary()`:
 <!-- R: 2609 -->
 ```php
 $bartMachinePimaDefault = Model::fit($xPima, $diabetesResponse, new Options(seed: 1), $threads);
@@ -1765,7 +1774,7 @@ for ($i = 0; $i < 2; $i++) {
 ```
 
 `y_hat` is the posterior mean of $E(y \mid \mathbf{x})$ with its credible interval; the prediction interval of a new response starts at zero for both
-rows. The probability of a zero falls from 0.74 to 0.18 between the two rows.
+rows. The probability of a zero falls from 0.741 to 0.183 between the two rows.
 
 ## Prior weights, constraints and missing values
 

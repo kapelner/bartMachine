@@ -1,12 +1,16 @@
 # The seeded fits whose results test-fingerprints.R compares with fixtures/fingerprints.rds, bit for bit: regression, classification,
-# missing data, interaction constraints, several chains, thinning and a sampled k, with the current defaults. Sourced by the test and by
+# missing data, interaction constraints, several chains, thinning and a sampled k, with the current defaults, on data that are the same
+# bits on every platform. Sourced by the test and by
 # make_fingerprints.R. Regenerate the fixture (Rscript bartMachine/tests/testthat/fixtures/make_fingerprints.R, with the package
 # installed) only together with a NEWS entry under "Changes in results": results for a fixed seed change only for documented reasons.
 fingerprint_results = function(){
 	set.seed(1)
 	n = 120
 	X = data.frame(x1 = runif(n), x2 = runif(n), x3 = runif(n), x4 = factor(sample(c("a", "b", "c"), n, TRUE)))
-	y = 10 * sin(pi * X$x1 * X$x2) + 5 * X$x3 + (X$x4 == "b") + rnorm(n)
+	#only + - * / of R's own uniform draws: sin(), exp(), log() and rnorm() (whose inversion calls log()) come from the platform's C library,
+	#whose last bits differ between glibc versions, macOS and Windows, and would change y and so every fitted value
+	noise = runif(n) + runif(n) + runif(n) - 1.5
+	y = 10 * X$x1 * X$x2 + 20 * (X$x3 - 0.5) * (X$x3 - 0.5) + (X$x4 == "b") + noise
 	y_class = factor(ifelse(y > median(y), "yes", "no"))
 	X_missing = X
 	X_missing$x1[sample(n, 20)] = NA

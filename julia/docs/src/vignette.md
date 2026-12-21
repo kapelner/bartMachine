@@ -692,8 +692,10 @@ Variable selection by permutation (Bleich et al. 2014) compares the inclusion pr
 100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
 exceeds the $1 - \alpha$ quantile of its own null distribution, the *global max* one if it exceeds that of the maximum over the predictors of the
 null proportions, and the *global SE* one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by
-all predictors. The local rule is the least strict and the global max rule the strictest. The models on permuted responses have one chain, at most
-250 burn-in iterations and at least 100 draws, as in R:
+all predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever
+the prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
+predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, at most 250 burn-in
+iterations and at least 100 draws, as in R:
 
 ```@example vignette
 vs = select_variables(X_all, y_all; num_replicates = 10, num_permutations = 100, selection_num_trees = 20, selection_alpha = 0.05,
@@ -707,6 +709,14 @@ The names are sorted by inclusion proportion, as R lists them. The figure shows 
 ```@example vignette
 plot_variable_selection(vs)
 ```
+
+How much the rules find depends on the data, and not always in the expected direction. In the calibration study of R's package
+(`calibration/inference/var_selection_study.R`, 50 data sets per setting), the local rule found all five useful predictors of Friedman's function with
+250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful predictor
+fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful predictors and in classification
+40-65%, where the local rule found 60-90%. The error rates kept to $\alpha$ in every setting. This is a property of the rules, not of their
+implementation (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection,
+which costs power for weak effects, so the local rule is the one to use when weak effects matter.
 
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
 cross-validation; the package does not have it, and it is more than a few lines, so it is left out.

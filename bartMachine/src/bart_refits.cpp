@@ -272,8 +272,20 @@ std::vector<double> rmse_by_num_trees(const ModelSpec& spec, const TrainingData&
   return rmse;
 }
 
-std::vector<double> permuted_inclusion_proportions(const ModelSpec& spec, const TrainingData& data, int num_for_average,
+// The settings of the models of selection by permutation: uniform split probabilities, whatever the prior of the model asked for. The sparse
+// prior piles the splits of every model, those of permuted responses included, onto a few predictors, which raises the cutoffs until hardly
+// anything is selected (on Friedman's function with 500 records the global rules found none of the five useful predictors and the local rule
+// one or two, against all five with uniform splits; calibration/inference/var_selection_study.R).
+namespace {
+ModelSpec with_uniform_splits(ModelSpec spec) {
+  spec.settings.sparse = false;
+  return spec;
+}
+}  // namespace
+
+std::vector<double> permuted_inclusion_proportions(const ModelSpec& asked, const TrainingData& data, int num_for_average,
                                                    int num_permuted, int num_threads, const Progress& between_slices) {
+  const ModelSpec spec = with_uniform_splits(asked);
   const int p = data.x->p();
   std::vector<std::vector<double>> props(num_for_average + num_permuted);
   const bool estimates = !spec.settings.classification && num_permuted > 0;
@@ -683,8 +695,9 @@ std::vector<double> cross_validate_selection(const SelectionCvSettings& s, const
   Folds folds(data, fold, num_folds, classification);
   // every fold's builds get seeds of their own
   std::vector<ModelSpec> of_fold;
+  const ModelSpec permuted = with_uniform_splits(s.permuted);  // as permuted_inclusion_proportions
   for (int f = 0; f < num_folds; f++) {
-    of_fold.push_back(s.permuted.has_seed ? seeded(s.permuted, BuildSeeds(s.permuted, -1 - f).model) : s.permuted);
+    of_fold.push_back(permuted.has_seed ? seeded(permuted, BuildSeeds(permuted, -1 - f).model) : permuted);
   }
 
   std::vector<std::vector<std::vector<double>>> props(num_folds, std::vector<std::vector<double>>(builds_per_fold));
@@ -702,7 +715,7 @@ std::vector<double> cross_validate_selection(const SelectionCvSettings& s, const
           build.spec.settings.sample_var_y =
               within < s.num_for_average ? data_of_fold->sample_var_y : data_of_fold->variance->estimate(build.y);
         }
-        build.use = [&, f, within, data_of_fold](const ModelResult& r) { props[f][within] = inclusion_of(r, s.permuted, p, false); };
+        build.use = [&, f, within, data_of_fold](const ModelResult& r) { props[f][within] = inclusion_of(r, permuted, p, false); };
         return build;
       },
       between_slices);

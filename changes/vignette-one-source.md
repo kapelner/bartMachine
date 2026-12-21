@@ -1,13 +1,19 @@
 # One source for the vignettes of the other languages
 
 ## ROADMAP (2.3.0, "Releasing the other languages: the work done once")
-- [ ] **The vignettes of Python, MATLAB and Stata from the one source**: `bindings/vignette/vignette.src.md` serves 9 languages; Python's is a
-      notebook, MATLAB's a published `.m` file and Stata's SMCL help, so each needs `vignette_source.py` to write its format.
-- [ ] **Less per-language prose**: Ruby, JavaScript and Swift take 75-80% of their paragraphs from the shared text, Java and C# 88-90%, the rest
-      91-94%; the remainder is mostly true differences (installation, threads, API), but some paragraphs could still be shared.
+- [ ] **The Stata runner prints only the header of a table after `preserve` / `drop if _n > 2`** (blocks 3008, 3023, 3031 and 3143 of
+      `bartmachine_vignette.sthlp`): the numbers are recorded, the rows are not shown. A change to `stata/tests/vignette_run.py` and a new run.
+- [ ] **MATLAB's converter (`matlab/doc/make_vignette.py`) reads `\$` as the start of math**: shared sentences with a dollar amount need a MATLAB
+      variant until it writes a literal dollar.
 
 ## FINISHED
-- [x] **One source for the vignettes of Go, Rust, Java, C#, PHP, Erlang, Ruby, JavaScript and Swift.** `scripts/vignette/vignette_source.py`
+- [x] **One source for the vignettes of all twelve languages** (Go, Rust, Java, C#, PHP, Erlang, Ruby, JavaScript, Swift, Python, MATLAB,
+      Stata). Python, MATLAB and Stata got a Markdown file each, from which their own builders make the notebook (`python/docs/make_vignette.py`),
+      `Vignette.m` (`matlab/doc/make_vignette.py`) and the help template (`stata/tests/vignette_markdown.py`); each reproduced the native file
+      byte for byte before its prose was aligned. `vignette_source.py add LANG` adds a language to the source as it stands. Share of each
+      language's prose words that come from text shared with other languages: Rust 96%, Go 95%, Java, C#, PHP, Erlang and Swift 94%, Ruby and
+      JavaScript 90%, Python 83%, MATLAB 80%, Stata 75%.
+- [x] **The first nine:** `scripts/vignette/vignette_source.py`
       writes each language's vignette from `bindings/vignette/vignette.src.md`: shared paragraphs once, `{{name}}` for API names (spelled per
       language in `vignette_names.json`), `{{go rust: ...}}` spans for other words that differ, `<!-- only java -->` regions for code and for
       paragraphs about one language; Ruby, JavaScript and Swift get inline math as Unicode text (YARD and DocC show no formulas). `check` fails on

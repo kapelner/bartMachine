@@ -592,7 +592,17 @@ def select_variables(
     """Chooses the features that are split on more often than if the response had nothing to do with them (Bleich et al. 2014).
 
     Here ``num_trees`` and ``alpha`` belong to the selection: few trees make the features compete, and ``alpha`` is its level, which needs at least
-    1 / alpha - 1 permutations. The options of the models are therefore given together, as a dict."""
+    1 / alpha - 1 permutations. The options of the models are therefore given together, as a dict. The models always have uniform split
+    probabilities, so ``sparse`` among them is ignored: the sparse prior piles the splits of every model, null ones included, onto a few
+    features, which raises the cutoffs until hardly anything is selected.
+
+    How much the rules find depends on the data, and not always in the expected direction. In the package's calibration study
+    (calibration/inference/var_selection_study.R, 50 data sets per setting) the local rule found all five useful features of Friedman's function
+    with 250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest
+    useful feature fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful features and in
+    classification 40-65%, where the local rule found 60-90%. The error rates kept to ``alpha`` in every setting. This is a property of the
+    procedures, not of their implementation (run with the models of the R package dbarts they found the same): the global rules guard against any
+    false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter."""
     problem = _Problem(X, y, classification, positive_class, options or {})
     features, inclusion, local, global_max, global_se, local_cutoff, global_max_cutoff, global_se_cutoff = _core.select_variables(
         *problem.args, num_replicates, num_permutations, num_trees, alpha, _threads(num_threads), progress

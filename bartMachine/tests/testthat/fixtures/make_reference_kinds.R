@@ -17,3 +17,5 @@ for (group in c("wrappers", "multiclass")){
     }
   }
 }
+# the .rds copies the tests read instead of the decimal text (make_exact_copies.R explains why)
+source(file.path("bartMachine", "tests", "testthat", "fixtures", "make_exact_copies.R"))

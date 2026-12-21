@@ -519,7 +519,11 @@ Our package also implements the variable selection procedures developed in \cite
 %
 With $B$ permutations, the first two rules select a proportion if at most $\alpha(B+1) - 1$ of the null values are at least as large, e.g., 4 of 100 for $\alpha = 0.05$. At least $1/\alpha - 1$ permutations are therefore needed to select anything, 19 for $\alpha = 0.05$. \citet{Bleich2014} and versions before 2.1.0 use the quantile of the null values alone, which can select a useless predictor slightly more often than $\alpha$ \citep{Phipson2010}.
 
-The Local procedure is the least stringent in terms of selection and the Global Max procedure the most. The Global SE procedure is a compromise, but behaves more similarly to the Global Max. \citet{Bleich2014} demonstrate that the best procedure depends on the underlying sparsity of the problem, which is often unknown. Therefore, the authors include an additional procedure that chooses the best of these thresholds via cross-validation and this method is also implemented in \pkg{bartMachine}.  As highlighted in \citet{Bleich2014}, this method performs favorably compared to variable selection using random forests' \qu{importance scores}, which rely on the reduction in out-of-bag forecasting accuracy that occurs from shuffling the values for a particular predictor and dropping the out-of-bag observations down each tree.  Examples of these procedures for variable selection are provided in Section~\ref{subsec:variable_selection_regression}.
+The models built for the selection, on the data and on the permuted responses, always have uniform split probabilities (\code{sparse = FALSE}), whatever the prior of the model: the sparse prior, the default since version 2.3.0 (Section~\ref{subsec:cov_prior}), piles the splits of every model, the null ones included, onto a few predictors, which raises the thresholds until hardly anything is selected.
+
+The Local procedure is the least stringent in terms of selection and the Global Max procedure the most. How much each finds depends on the data, and not always in the expected direction. In the package's calibration study (\code{calibration/inference/var\_selection\_study.R}, 50 data sets per setting), the Local procedure found all five useful predictors of the \citet{Friedman1991} function (Equation~\ref{eq:friedman}) with $n = 250$ and with $n = 500$, but the Global Max procedure found 95\% of them with $n = 250$ and 89\% with $n = 500$: with more observations the weakest useful predictor fell below the global threshold more often. With small linear effects the global procedures found 30--40\% of the useful predictors and in classification 40--65\%, where the Local procedure found 60--90\%. The error rates kept to $\alpha$ in every setting. This is a property of the procedures, not of their implementation (the same procedures run with the models of \pkg{dbarts} found the same): the global procedures guard against any false selection, which costs power for weak effects, so the Local procedure is the one to use when weak effects matter.
+
+The Global SE procedure is a compromise, but behaves more similarly to the Global Max. \citet{Bleich2014} demonstrate that the best procedure depends on the underlying sparsity of the problem, which is often unknown. Therefore, the authors include an additional procedure that chooses the best of these thresholds via cross-validation and this method is also implemented in \pkg{bartMachine}.  As highlighted in \citet{Bleich2014}, this method performs favorably compared to variable selection using random forests' \qu{importance scores}, which rely on the reduction in out-of-bag forecasting accuracy that occurs from shuffling the values for a particular predictor and dropping the out-of-bag observations down each tree.  Examples of these procedures for variable selection are provided in Section~\ref{subsec:variable_selection_regression}.
 
 \section[bartMachine Package Features for Regression]{\pkg{bartMachine} Package Features for Regression}\label{sec:regression_features}
 
@@ -1697,19 +1701,22 @@ R> vs <- var_selection_by_permute(bart_machine, bottom_margin = 10)
 R> vs$important_vars_local_names
 \end{CodeInput}
 \begin{CodeOutput}
-[1] "body_style_convertible" "engine_type_l"         
+[1] "horsepower"             "curb_weight"           
+[3] "city_mpg"               "wheel_base"            
+[5] "width"                  "body_style_convertible"
+[7] "engine_type_ohc"        "engine_type_l"         
 \end{CodeOutput}
 \begin{CodeInput}
 R> vs$important_vars_global_max_names
 \end{CodeInput}
 \begin{CodeOutput}
-character(0)
+[1] "horsepower"  "curb_weight"
 \end{CodeOutput}
 \begin{CodeInput}
 R> vs$important_vars_global_se_names
 \end{CodeInput}
 \begin{CodeOutput}
-character(0)
+[1] "horsepower"             "body_style_convertible"
 \end{CodeOutput}
 \end{CodeChunk}
 
@@ -1762,7 +1769,10 @@ $best_method
 [1] "important_vars_local_names"
 
 $important_vars_cv
-[1] "engine_type_ohc"  "fuel_system_mpfi"
+[1] "body_style_convertible" "curb_weight"           
+[3] "engine_type_ohc"        "fuel_system_mpfi"      
+[5] "horsepower"             "length"                
+[7] "peak_rpm"               "width"                 
 \end{CodeOutput}
 \end{CodeChunk}
 %

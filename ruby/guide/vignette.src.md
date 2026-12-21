@@ -7,18 +7,18 @@ date with version 2.3.0). Please cite that article. It has the same sections, da
 `bartmachine`.
 
 Every block of code below is run, in order and in one program, when this page is built. It is made from `guide/vignette.src.md` by
-`ruby -Ilib guide/build_vignette.rb`, and the output under a block is what it printed; `guide/check_vignette.py` builds the page and compares every
-number in it with the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository), to the digits that R prints: the
+`ruby -Ilib guide/build_vignette.rb`. The output under a block is what it printed, and `guide/check_vignette.py`, which builds the page, compares
+every number with the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository), to the digits that R prints: the
 engine is the same, so the numbers are the same.
+
+The overview of BART (the model, its priors, the posterior and classification) and the appendix on the Metropolis-Hastings steps do not depend on the
+language: they are in [vignette_theory.md](vignette_theory.md), copied from R's vignette with its mathematics, which YARD does not show and GitHub
+does. The build copies that file from the repository (`bindings/vignette/theory.md`); it is not written by hand.
 
 Where the gem has no counterpart of an R function, this page says so; where a few lines of Ruby make one, they are shown. Left out, as they concern R
 alone: the changes since the original publication, backwards compatibility with the Java versions of bartMachine, the interoperability with other R
 packages and the roadmap. The calibration study of R's vignette, which compares bartMachine with other R packages, is in the repository's
 `calibration-report.md`.
-
-The sections that do not depend on the language, the overview of BART (its model, priors, posterior and classification) and the appendix on the
-Metropolis-Hastings steps, are in [vignette_theory.md](vignette_theory.md), with their mathematics: YARD does not show formulas, GitHub does. The
-build copies that file from the repository (`bindings/vignette/theory.md`); it is not written by hand.
 
 # Introduction
 
@@ -57,12 +57,15 @@ options decide this:
 - `num_threads:`, the number of threads of the engine (by default as many as there are processors), an argument of every call that computes. It does
   not change any result: with a `seed:` and `num_chains:`, a model is the same for every number of threads and on every machine.
 
+R's `mem_cache_for_speed` is not an option of the engine, which no longer needs it. A machine that runs several programs with bartMachine at once
+should give each of them a thread or two.
+
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
 `num_chains: 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
 thread on four threads (`num_threads: 4`), which is the same model, as R's summary mentions the chains only when they were set.
 
 Every long call can be stopped with Ctrl+C, `Timeout` or `Thread#kill`, and a `progress:` function can report on it or stop it. Models are freed by
-the garbage collector. R's `mem_cache_for_speed` is not an option of the engine, which no longer needs it.
+the garbage collector.
 
 # Features for regression
 
@@ -221,9 +224,8 @@ p y_hat.first(7).map { |v| v.round(6) }
 p oos.transform_values { |v| v.round(7) }
 ```
 
-The pseudo-R² is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller).
-
-Folds can also be given, as `folds:` (the fold of every row).
+The pseudo-R² is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller). Folds can also
+be given, as `folds:`, a fold number per row, to keep related rows together or to compare models on the same folds.
 
 How does the number of trees m change the out-of-sample error? R's vignette answers with `rmse_by_num_trees` over 12 numbers of trees from 5 to 5,000
 and 200 random splits of the data, which takes about an hour on ten cores. The gem has the same function, `BartMachine.rmse_by_num_trees`; this page
@@ -246,7 +248,7 @@ roughly a hundred times the computing time. That is why 50 is the default.
 
 Other hyperparameters may help too. R's `bartMachineCV` builds the model with the lowest out-of-sample RMSE of a grid, by 5-fold cross-validation: by
 default m ∈ {50, 200}, k ∈ {2, 3, 5} and (ν, q) ∈ {(3, 0.90), (3, 0.99), (10, 0.75)}. `BartMachine.cross_validate` takes the points of the grid; the
-rest is a few lines. The grid has R's order, in which m changes fastest, as ties go to the first point; the models of the folds have one chain, the
+rest is a few lines. The grid has R's order, in which m changes fastest, as ties go to the first point. The models of the folds have one chain, the
 final model four. Points that differ only in (ν, q) share the models of their folds, whose draws are reweighted by the ratio of the priors of σ², as
 in R:
 
@@ -415,10 +417,8 @@ p ci.map { |row| row.map { |v| v.round(2) } }
 p pi.map { |row| row.map { |v| v.round(2) } }
 ```
 
-Both return an Array with a row per observation and its lower and upper ends.
-
-The prediction interval is wider, as it has the noise too. `posterior` returns the draws themselves, a row per row of the data and a column per draw,
-from which any posterior summary can be computed.
+Both return an Array with a row per observation and its lower and upper ends. The prediction interval is wider, as it has the noise too. `posterior`
+returns the draws themselves, a row per row of the data and a column per draw, from which any posterior summary can be computed.
 
 How often do the intervals contain their target? When f is known this can be checked: a credible interval should be compared with the true f(x), a
 prediction interval with responses that were not used to build the model. We use the model of the Friedman function from above and 10,000 new
@@ -470,7 +470,7 @@ picture(importance.figure, "var_importance", width: 1200, height: 600)
 
 The predictors whose inclusion proportions are zero have a single value after the rows with missing values were dropped. Counting instead, for each
 predictor, the trees that use it in at least one splitting rule, a predictor that a tree splits on many times (to fit a nonlinear effect, say) counts
-once:
+once (`count_trees: true`, R's `type = "trees"`):
 
 ```ruby
 vi = BartMachine.var_importance(x, y, count_trees: true, num_replicates: 5, **model_options)
@@ -478,8 +478,6 @@ top = vi.mean.sort_by.with_index { |(_, share), j| [-share, j] }.first(5).to_h
 check(1312, props: top.values, names: top.keys)
 p top.transform_values { |v| v.round(3) }
 ```
-
-`count_trees: true` is R's `type = "trees"`.
 
 `split_counts` gives the number of splits on each feature in each posterior draw, and `inclusion_proportions` their shares.
 
@@ -525,9 +523,9 @@ How does xⱼ affect the response on average, after controlling for the other pr
 
 $$f_j(x_j) = \mathbb{E}_{\mathbf{x}_{-j}}\left[f(x_j, \mathbf{x}_{-j})\right]$$
 
-is estimated by f̂ⱼ(xⱼ) = 1/n ∑ᵢ₌₁ⁿ f̂(xⱼ, x_(-j,i)), the average prediction over the training data with xⱼ set to a value. As BART has a posterior
-distribution, each draw gives such an average, and their quantiles are credible bands. R's `pd_plot` evaluates it at the 5th, 10th, 20th, ..., 90th
-and 95th percentiles of the predictor, which `quantile` computes as R's `quantile` does:
+is estimated by f̂ⱼ(xⱼ) = 1/n ∑ᵢ₌₁ⁿ f̂(xⱼ, x<sub>-j,i</sub>), the average prediction over the training data with xⱼ set to a value. As BART has a
+posterior distribution, each draw gives such an average, and their quantiles are credible bands. R's `pd_plot` evaluates it at the 5th, 10th, 20th,
+..., 90th and 95th percentiles of the predictor, which `quantile` computes as R's `quantile` does:
 
 ```ruby
 def quantile(values, p)
@@ -555,8 +553,8 @@ Over most of the range of `horsepower`, the price is predicted to increase by ab
 dependence at the 5th and 95th percentiles), holding all else constant. `stroke` seemed relatively unimportant, and its partial dependence is small,
 yet nonlinear.
 
-`partial_dependence` returns the average for every posterior draw (a row of draws per value), for custom plots; R's `prop_data`, a random share of the
-rows, is a subset of the rows here.
+`partial_dependence` returns the average for every posterior draw (a row per value and a column per draw), for plots of your own; R's `prop_data`, a
+random share of the rows, is a subset of the rows here.
 
 ## Incorporating missing data
 
@@ -608,7 +606,9 @@ Variable selection by permutation (Bleich et al. 2014) compares the inclusion pr
 100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
 exceeds the 1 - α quantile of its own null distribution, the *global max* one if it exceeds that of the maximum over the predictors of the null
 proportions, and the *global SE* one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by all
-predictors. The local rule is the least strict and the global max rule the strictest. The models on permuted responses have one chain, as in R:
+predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
+prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
+predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, as in R:
 
 ```ruby
 vs = BartMachine.select_variables(x, y, num_threads: THREADS, options: { use_missing_data: true, seed: 1, num_chains: 1 })
@@ -629,6 +629,14 @@ The names are sorted by inclusion proportion, as R lists them. The figure shows 
 In the top panel, a predictor is selected by the local rule (a solid dot) if its inclusion proportion exceeds the green line, a threshold from its own
 permutation distribution, and not (an open dot) otherwise. In the bottom panel, the red line is the cutoff of the global max rule and the blue lines
 those of the global SE rule: a solid dot passes the first, an asterisk only the second, and an open dot neither.
+
+How much the rules find depends on the data, and not always in the expected direction. In the calibration study of R's package
+(`calibration/inference/var_selection_study.R`, 50 data sets per setting), the local rule found all five useful predictors of Friedman's function with
+250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful predictor
+fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful predictors and in classification
+40-65%, where the local rule found 60-90%. The error rates kept to α in every setting. This is a property of the rules, not of their implementation
+(the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection, which costs power
+for weak effects, so the local rule is the one to use when weak effects matter.
 
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
 cross-validation, and here it chooses the local rule; the gem does not have it, and it is more than a few lines, so it is left out.
@@ -699,10 +707,9 @@ picture(interactions.figure(num_plot: 10), "interactions", width: 1200, height: 
 
 ![Interactions](images/vignette_interactions.png)
 
-The interaction between x₁ and x₂ is by far the most important one: the model finds the single true interaction, sin(π x₁ x₂). Which of these
+The interaction between x₁ and x₂ is by far the most important one: the model finds the single true interaction, sin(π x₁ x₂).
+`BartMachine.interactions` is R's `interaction_investigator`; `interactions.mean` and `interactions.sd` have the numbers of the figure. Which of these
 interactions are *significant* is not addressed here.
-
-`BartMachine.interactions` is R's `interaction_investigator`; `interactions.mean` and `interactions.sd` have the numbers of the figure.
 
 ## Interaction constraints
 
@@ -837,14 +844,13 @@ y = pima["type"]
 p y.tally
 ```
 
-In Ruby a classification model predicts the probability of the second class in sorted order unless `positive_class:` says otherwise, so we give
-`positive_class: "No"`.
 
 A model for classification has the same settings except q and ν, as there is no σ². A response of two classes makes a classification model; it
-predicts the probability of the target class, which is "No" here, as in R, where it is the first level of the factor. For classification, R's
-`bartMachineCV` chooses the hyperparameters by the out-of-fold Brier score (the mean squared difference between the predicted probability and the 0/1
-outcome), over m ∈ {50, 200}. Since bartMachine 2.3.0 a model for classification draws k (`sample_k`), so R tries only k = 2, the start of every
-chain; the models of the folds have four chains here:
+predicts the probability of the target class, which is "No" here, as in R, where it is the first level of the factor. (In Ruby the target is the
+second class in sorted order unless `positive_class:` says otherwise, so we give `positive_class: "No"`.) For classification, R's `bartMachineCV`
+chooses the hyperparameters by the out-of-fold Brier score (the mean squared difference between the predicted probability and the 0/1 outcome), over m
+∈ {50, 200}. Since bartMachine 2.3.0 a model for classification draws k (`sample_k`), so R tries only k = 2, the start of every chain; the models of
+the folds have four chains here:
 
 ```ruby
 def cv_model_classification(x, y, k_cvs: [2], num_trees_cvs: [50, 200], seed: 1, **options)
@@ -897,11 +903,9 @@ With k drawn in every model, the grid compares only the numbers of trees: 50 tre
 
 A response of the numbers 0 and 1 is a regression unless `classification: true` is given; Strings, Symbols and booleans with two values are classes.
 
-The threshold of the probability of the target above which it is predicted (R's `prob_rule_class`) is the argument `prob_rule:` of `predict_class`.
-
 The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
 predicts more "Yes". As R's vignette, we do so with a model of the default settings (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`); the
-threshold does not change the model, only its labels:
+threshold does not change the model, only its labels. The threshold (R's `prob_rule_class`) is the argument `prob_rule:` of `predict_class`:
 
 ```ruby
 bart_machine_07 = BartMachine.fit(x, y, positive_class: "No", seed: 1, num_threads: 4)
@@ -1024,10 +1028,10 @@ the averages with `exclude_flagged: true`.
 
 ## Survival times
 
-Survival times are fit in discrete time (Sparapani et al. 2016). The distinct times, or a given number of quantiles of them, form a grid t₁ < … < t_K.
-Every subject becomes a record for each grid time up to its own, with the response 1 at its time if it had the event then and 0 otherwise, and the
-grid time as one more covariate. Probit BART of these records models the discrete hazard h(tⱼ | x) = Φ(f(tⱼ, x)) without assuming proportional
-hazards, and every posterior draw of f gives one of the survival function S(tⱼ | x) = ∏_(l ≤ j) (1 - h(tₗ | x)).
+Survival times are fit in discrete time (Sparapani et al. 2016). The distinct times, or a given number of quantiles of them, form a grid t₁ < … <
+t<sub>K</sub>. Every subject becomes a record for each grid time up to its own, with the response 1 at its time if it had the event then and 0
+otherwise, and the grid time as one more covariate. Probit BART of these records models the discrete hazard h(tⱼ | x) = Φ(f(tⱼ, x)) without assuming
+proportional hazards, and every posterior draw of f gives one of the survival function S(tⱼ | x) = ∏<sub>l ≤ j</sub> (1 - h(tₗ | x)).
 
 The survival times of 227 patients with advanced lung cancer, `lung` of the R package survival, which is under the LGPL, so it is downloaded like
 `Pima.te`; as in R, the rows with a missing value in the five columns used are left out, and the event is `status == 2`. The model is a discrete-time
@@ -1091,9 +1095,9 @@ Women die at about two thirds of the rate of men.
 The model of competing risks is that of Sparapani et al. (2020). Its likelihood is a product over the forests of the causes, so their posteriors are
 independent and their draws can be paired.
 
-With causes 1, ..., C of the event (and 0 for censoring), the model of cause c fits the probability of event c at a grid time for subjects at risk
-that had none of the events 1, ..., c - 1 then; the cumulative incidence of each cause follows. 400 subjects with two causes whose hazards grow with
-x₁ and x₂ (drawn by R with `set.seed(2)`):
+With causes 1, ..., C of the event (and 0 for censoring), a forest per cause c gives the probability of an event of cause c at each time for the
+subjects at risk who had none of the events of causes 1, …, c - 1 there (as R's `bart_machine_competing_risks`); the cumulative incidence of each
+cause follows. 400 subjects with two causes whose hazards grow with x₁ and x₂ (drawn by R with `set.seed(2)`):
 
 ```ruby
 risks_data = read("competing_risks.csv")
@@ -1157,7 +1161,7 @@ puts "y_hat is the posterior mean of E(y | x) with its credible interval; the pr
 ```
 
 `y_hat` is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for both rows. The
-probability of a zero falls from 0.74 to 0.18 between the two rows.
+probability of a zero falls from 0.741 to 0.183 between the two rows.
 
 ## Prior weights, constraints and missing values
 

@@ -50,10 +50,21 @@ split priors (`cov_prior_vec`).
 outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still holds.
 
 - [ ] Finish the remote checks on the release branch. On 2.1.0 (December 17) macOS, Windows, R-devel, the previous R and CRAN's
-      incoming checks passed; on 2.2.0 (December 17) R-CMD-check failed on Windows (release and devel). Open: all of them again on the
-      release version, the job without suggested packages (it lacked R.rsp, fixed in the workflow), `cpp-checks` (sanitizers, valgrind,
-      fuzzing), which has not run on GitHub yet (it can only be started by hand once its workflow file is on `master`), and win-builder
-      and mac-builder (`scripts/release_tarball.sh --submit`). Then merge the branch into `master`.
+      incoming checks passed; on 2.2.0 (December 17) R-CMD-check failed on Windows (release and devel). First run on 2.3.0 (run
+      50742152197, commit 1416a9d, 2026-12-21): every platform failed, for three reasons.
+      - The fingerprint test's data used R's sin() and rnorm(), whose last bits depend on the platform's libm: every platform but this
+        machine (fixed by the agent-friendliness session: data from runif(), sample() and + - * / only; not yet pushed).
+      - macOS only: R parses decimal text with its R_strtod in long double, which on Apple's ARM processors is double, so 53 of the 799
+        decimal fields of the reference data parse one unit in the last place off, and the fits, model-file bytes and predictions of
+        test-reference-kinds.R and test-model-file.R differed (fixed: the tests read exact .rds copies, `fixtures/make_exact_copies.R`;
+        not yet pushed). The other languages parse with a correctly rounded strtod and passed on macOS.
+      - Windows: the R process crashes silently at the first `bartMachine()` (since 2.2.0 in the tests, since 2.3.0 in the examples),
+        while the C interface's tests with MinGW's GCC, threaded fits included, pass; Julia's Windows tests (MSVC) also crash in a
+        threaded test. Cause unknown: `.github/workflows/windows-crash.yml` fits under gdb with 1 and 2 threads on the next push.
+      Open until R-CMD-check passes on every platform. Also open: the job without suggested packages (it lacked R.rsp, fixed in the
+      workflow), `cpp-checks` (sanitizers, valgrind, fuzzing), which has not run on GitHub yet (it can only be started by hand once its
+      workflow file is on `master`), and win-builder and mac-builder (`scripts/release_tarball.sh --submit`). Then merge the branch into
+      `master`.
 - [ ] Rerun the selection part of `calibration/inference/null_rates.R` with the new cutoffs of `var_selection_by_permute()`, and renew its two rows
       in `calibration/inference/README.md`.
 - [ ] Update the notes to the maintainers of the seven packages that use bartMachine to the release version, and send them

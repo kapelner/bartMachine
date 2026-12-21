@@ -7,9 +7,9 @@ date with version 2.3.0). Please cite that article. It has the same sections, da
 package `BartMachine`.
 
 Every block of code below is run by the script `docs/run_vignette.py`, which has the blocks word for word (as one program with top-level statements,
-in the order of this page). The output under a block is what it printed (with the versions in [TESTED.md](../TESTED.md)), and the script compares
-every number in it with the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository), to the digits that R prints:
-the engine is the same, so the numbers are the same.
+in the order of this page), with the versions in [TESTED.md](../TESTED.md). The output under a block is what it printed, and the script compares every
+number with the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository), to the digits that R prints: the engine is
+the same, so the numbers are the same.
 
 Where the package has no counterpart of an R function, this page says so; where a few lines of C# make one, they are shown. Left out, as they concern
 R alone: the changes since the original publication, backwards compatibility with the Java versions of bartMachine, the interoperability with other R
@@ -154,17 +154,18 @@ settings decide this:
 - `numThreads`, the number of threads of the engine, an argument of every call (with 0, the default, the number of processors). It does not change any
   result: with a `Seed` and `NumChains`, a model is the same for every number of threads and on every machine.
 
+R's `mem_cache_for_speed` is not an option of the engine, which no longer needs it. A machine that runs several programs with bartMachine at once
+should give each of them a thread or two. The in-sample statistics that R's `bartMachine()` computes while it builds the model are computed here by
+predicting the training data, which gives the same numbers.
+
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
 `NumChains = 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
 thread on four threads (`threads` below), which is the same model, as R's summary mentions the chains only when they were set.
 
 Every long call checks about ten times a second whether it should stop: cancelling its `CancellationToken` ends it with an
 `OperationCanceledException`, and an `IProgress<double>` reports how far it is. The trees of a model are kept by the engine in native memory and freed
-by `Dispose()` (or `using`), or else by the finalizer. A machine that runs several programs with bartMachine at once should give each of them a thread
-or two.
+by `Dispose()` (or `using`), or else by the finalizer.
 
-The in-sample statistics that R's `bartMachine()` computes while it builds the model are computed here by predicting the training data, which gives
-the same numbers.
 
 The first block sets the number of threads (`threads`, from `BARTMACHINE_THREADS`, else 4) and the folders of the data and of the figures:
 
@@ -331,7 +332,7 @@ BartModel[regression, 50 trees, 1000 draws, 41 features]
 ```
 
 The model is for regression because the response `y` is a `double[]`. `Summary()` gives R's summary of a model (what R prints for `bart_machine`),
-line for line (`ToString()` is the one line above):
+line for line; `ToString()` gives the one line above:
 
 <!-- R: 599 -->
 ```csharp
@@ -383,14 +384,14 @@ rmse 0.1288615
 PseudoRsq 0.9141678
 ```
 
-The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller).
-
-The out-of-fold predictions are in `tenFold.Predictions`. Folds can also be given, a fold number per row, to keep related rows together or to compare
+The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller). The
+out-of-fold predictions are in `tenFold.Predictions`. Folds can also be given, a fold number per row, to keep related rows together or to compare
 models on the same folds.
 
 How does the number of trees $m$ change the out-of-sample error? R's vignette answers with `rmse_by_num_trees` over 12 numbers of trees from 5 to
 5,000 and 200 random splits of the data, which takes about an hour on ten cores. The package has the same function, `Bart.RmseByNumTrees`; this page
-runs it with the defaults of R's `rmse_by_num_trees()` (up to 200 trees, 4 replicates, 30% held out), so its figure is not that of R's vignette:
+runs it with the defaults of R's `rmse_by_num_trees()` instead (up to 200 trees, 4 replicates, 30% held out), so its figure is not that of R's
+vignette:
 
 ```csharp
 int[] numTrees = [5, 10, 20, 30, 40, 50, 100, 150, 200];
@@ -720,10 +721,8 @@ Plots.VariableImportance(importance).SavePng(Path.Combine(figures, "variable_imp
 ![Inclusion proportions](vignette-figures/variable_importance.png)
 
 The predictors whose inclusion proportions are zero have a single value after the rows with missing values were dropped. Counting instead, for each
-predictor, the trees that use it in at least one splitting rule, a predictor that a tree splits on many times (to fit a nonlinear effect, say) counts
-once.
-
-That is `countTrees` true. R's vignette averages five models, the first of them the model itself; this package counts trees only in new models (a
+predictor, the trees that use it in at least one splitting rule (`countTrees`), a predictor that a tree splits on many times (to fit a nonlinear
+effect, say) counts once. R's vignette averages five models, the first of them the model itself; this package counts trees only in new models (a
 model's own counts are by splits), so the average below is over five new models and differs from R's (horsepower 0.089, curb_weight 0.089, width
 0.074, city_mpg 0.067, length 0.061):
 
@@ -910,7 +909,9 @@ Variable selection by permutation (Bleich et al. 2014) compares the inclusion pr
 100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
 exceeds the $1 - \alpha$ quantile of its own null distribution, the *global max* one if it exceeds that of the maximum over the predictors of the null
 proportions, and the *global SE* one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by all
-predictors. The local rule is the least strict and the global max rule the strictest. The models on permuted responses have one chain, as in R:
+predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
+prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
+predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, as in R:
 
 ```csharp
 VariableSelection vs = Bart.SelectVariables(xAll, yAll, new BartOptions { NumChains = 1, Seed = 1, UseMissingData = true }, 10, 100, 20, 0.05, threads);
@@ -922,9 +923,9 @@ Console.WriteLine($"global SE:  {string.Join(", ", ByInclusion(vs.GlobalSe))}");
 ```
 
 ```text
-local:      body_style_convertible, engine_type_l
-global max: 
-global SE:  
+local:      horsepower, curb_weight, city_mpg, wheel_base, width, body_style_convertible, engine_type_ohc, engine_type_l
+global max: horsepower, curb_weight
+global SE:  horsepower, body_style_convertible
 ```
 
 The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:
@@ -934,6 +935,14 @@ The names are sorted by inclusion proportion, as R lists them. The figure shows 
 In the top panel, a predictor is selected by the local rule (a solid dot) if its inclusion proportion exceeds the green line, a threshold from its own
 permutation distribution, and not (an open dot) otherwise. In the bottom panel, the red line is the cutoff of the global max rule and the blue lines
 those of the global SE rule: a solid dot passes the first, an asterisk only the second, and an open dot neither.
+
+How much the rules find depends on the data, and not always in the expected direction. In the calibration study of R's package
+(`calibration/inference/var_selection_study.R`, 50 data sets per setting), the local rule found all five useful predictors of Friedman's function with
+250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful predictor
+fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful predictors and in classification
+40-65%, where the local rule found 60-90%. The error rates kept to $\alpha$ in every setting. This is a property of the rules, not of their
+implementation (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection,
+which costs power for weak effects, so the local rule is the one to use when weak effects matter.
 
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
 cross-validation, and here it chooses the local rule; the package does not have it, and it is more than a few lines, so it is left out.
@@ -1000,8 +1009,7 @@ Two variables interact in a tree if they appear together on a path from the root
 $x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 models, they show
 which interactions the model uses. On the Friedman function with 10 covariates (500 observations, drawn by R with `set.seed(12)`).
 
-As in R, the 25 models are the model itself and 24 new ones; the averages and standard deviations of the new ones are combined with the model's own
-counts:
+As in R, the 25 models are the model itself and 24 new ones, whose averages and standard deviations are combined with the model's own counts:
 
 ```csharp
 Frame interTrain = Frame.Read(Path.Combine(data, "friedman_interactions_train.csv"));
@@ -1300,9 +1308,8 @@ With $k$ drawn in every model, the grid compares only the numbers of trees: 50 t
 
 The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
 predicts more "Yes". As R's vignette, we do so with a model of the default settings (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`); the
-threshold does not change the model, only its labels.
-
-In this package the threshold is the argument `probRule` of `Classify` (and of `Summary`), not a setting of the model:
+threshold does not change the model, only its labels. The threshold (R's `prob_rule_class`) is the argument `probRule` of `Classify` (and of
+`Summary`), not a setting of the model:
 
 <!-- R: 2609 -->
 ```csharp
@@ -1732,7 +1739,7 @@ for (int i = 0; i < 2; i++)
 ```
 
 `y_hat` is the posterior mean of $E(y \mid \mathbf{x})$ with its credible interval; the prediction interval of a new response starts at zero for both
-rows. The probability of a zero falls from 0.74 to 0.18 between the two rows.
+rows. The probability of a zero falls from 0.741 to 0.183 between the two rows.
 
 ## Prior weights, constraints and missing values
 

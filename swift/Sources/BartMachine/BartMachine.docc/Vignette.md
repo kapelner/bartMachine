@@ -6,10 +6,10 @@ This is the counterpart in Swift of the vignette of the R package bartMachine, *
 date with version 2.3.0). Please cite that article. It has the same sections, data, settings and seeds, with the code, outputs and figures of the
 package `BartMachine`.
 
-Every block of code below is run by `Scripts/run_vignette.py`, as one program. The output under a block is what it printed (with the versions in
-[TESTED.md](https://github.com/kapelner/bartMachine/blob/master/swift/TESTED.md)), and the script compares every number in the blocks marked for it
-with the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository), to the digits that R prints: the engine is the
-same, so the numbers are the same.
+Every block of code below is run by `Scripts/run_vignette.py`, as one program, with the versions in
+[TESTED.md](https://github.com/kapelner/bartMachine/blob/master/swift/TESTED.md). The output under a block is what it printed, and the script compares
+every number of the blocks marked for it with the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository), to the
+digits that R prints: the engine is the same, so the numbers are the same.
 
 Where the package has no counterpart of an R function, this page says so; where a few lines of Swift make one, they are shown. Left out, as they
 concern R alone: the changes since the original publication, backwards compatibility with the Java versions of bartMachine, the interoperability with
@@ -52,14 +52,16 @@ settings decide this:
   `Sources/CBartEngine`, has no OpenMP and uses one.) They do not change any result: with a `seed` and `numChains`, a model is the same for every
   number of threads and on every machine.
 
+R's `mem_cache_for_speed` is not an option of the engine, which no longer needs it. A machine that runs several programs with bartMachine at once
+should give each of them a thread or two. The in-sample statistics that R's `bartMachine()` computes while it builds the model are computed here by
+predicting the training data, which gives the same numbers.
+
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
 `numChains = 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
 thread on four threads (`perThread`), which is the same model, as R's summary mentions the chains only when they were set.
 
 Every long call checks about ten times a second whether it should stop: a `StopFlag`, a progress function that returns `false` or the cancellation of
 the task of `fitAsync` ends it with `BartError.interrupted`. The models live in native memory, which is freed when the last reference to a model goes.
-The in-sample statistics that R's `bartMachine()` computes while it builds the model are computed here by predicting the training data, which gives
-the same numbers.
 
 The first block sets the number of threads and defines two small helpers used below: `Frame`, a data frame read from the CSV files of
 `bindings/vignette/data` (the data sets of R's vignette, written by R), and `Report`, which prints a model the way R's `print()` does.
@@ -175,7 +177,7 @@ print("bartMachine engine \(Bart.engineVersion)")
 bartMachine engine 2.3.0
 ```
 
-The class `ClassLabels` and the order of the levels in `Report.confusion` are explained in the section on classification.
+The class labels of a model (`ClassLabels`) and the order of the levels in `Report.confusion` are explained in the section on classification.
 
 ## Features for regression
 
@@ -220,7 +222,7 @@ BartModel(regression, 50 trees, 1000 draws, 41 features)
 ```
 
 The model is for regression because the response is `.numeric`. `summary()` gives R's summary of a model (what R prints for `bart_machine`), line for
-line; the one line above is its `description`:
+line; its `description` gives the one line above:
 
 <!-- R: 599 -->
 ```swift
@@ -274,14 +276,13 @@ rmse 0.1288615
 PseudoRsq 0.9141678
 ```
 
-The pseudo-R² is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller).
-
-The out-of-fold predictions are in `tenFold.predictions`. Folds can also be given, a fold number per row, to keep related rows together or to compare
-models on the same folds.
+The pseudo-R² is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller). The out-of-fold
+predictions are in `tenFold.predictions`. Folds can also be given, a fold number per row, to keep related rows together or to compare models on the
+same folds.
 
 How does the number of trees m change the out-of-sample error? R's vignette answers with `rmse_by_num_trees` over 12 numbers of trees from 5 to 5,000
 and 200 random splits of the data, which takes about an hour on ten cores. The package has the same function, `Bart.rmseByNumTrees`; this page runs it
-with the defaults of R's `rmse_by_num_trees()` instead (up to 200 trees, 4 replicates, 30% held out), so this figure is not that of R's vignette:
+with the defaults of R's `rmse_by_num_trees()` instead (up to 200 trees, 4 replicates, 30% held out), so its figure is not that of R's vignette:
 
 ```swift
 let numTrees = [5, 10, 20, 30, 40, 50, 100, 150, 200]
@@ -295,10 +296,10 @@ In R's figure the error falls quickly up to about m = 50 and only slowly after t
 roughly a hundred times the computing time. That is why 50 is the default.
 
 Other hyperparameters may help too. R's `bartMachineCV` builds the model with the lowest out-of-sample RMSE of a grid, by 5-fold cross-validation: by
-default m ∈ {50, 200}, k ∈ {2, 3, 5} and (ν, q) ∈ {(3, 0.90), (3, 0.99), (10, 0.75)}. `Bart.crossValidate` takes the points of the grid, a `Grid`,
-which holds every combination of the values it is given, so the pairs of (ν, q) are three grids made one by `Grid.concat`; the models of the folds
-have one chain, the final model four. Points that differ only in (ν, q) share the models of their folds, whose draws are reweighted by the ratio of
-the priors of σ², as in R:
+default m ∈ {50, 200}, k ∈ {2, 3, 5} and (ν, q) ∈ {(3, 0.90), (3, 0.99), (10, 0.75)}. `Bart.crossValidate` takes the points of a `Grid`, which holds
+every combination of the values it is given, so the pairs of (ν, q) are three grids made one by `Grid.concat`. The models of the folds have one chain,
+the final model four. Points that differ only in (ν, q) share the models of their folds, whose draws are reweighted by the ratio of the priors of σ²,
+as in R:
 
 <!-- R: 737 -->
 ```swift
@@ -381,9 +382,8 @@ R's `bartMachineCV` can also search the ranges of the values instead of trying e
 
 R's shorter chains for the comparison (`cv_chain_share`) are not in this package either. `sampleK = true` gives the variance of the leaf values an
 inverse gamma prior. On real classification data this lowered the Brier score about as much as cross-validating k, in a few percent of the time; for
-regression it made little difference.
+regression it made little difference. Predictions are made with `predict`. For the first seven automobiles:
 
-Predictions are made with `predict`. For the first seven automobiles:
 
 <!-- R: 828 -->
 ```swift
@@ -630,12 +630,12 @@ curb_weight 0.085  horsepower 0.063  width 0.062  city_mpg 0.053  highway_mpg 0.
 
 ### Variable effects
 
-Does x_j affect the response, controlling for the other variables? We record the pseudo-R² of the model, then permute the column of x_j, which
-destroys any relationship between x_j and y, build a model of the permuted data and record its "null" pseudo-R², and repeat. The p value is the share
-of the models, the null ones and the model itself, whose pseudo-R² is at least as large: if b of B null samples are, p = (b + 1) / (B + 1), which is
-never zero (Phipson and Smyth 2010). This test is conditional on the BART model and its priors being true. To test a set of covariates, the rows of
-their columns are permuted together, which keeps the relations between them; to test all covariates, the response is permuted instead. The models of
-the null samples have the settings of the model, including its number of chains.
+Does xⱼ affect the response, controlling for the other variables? We record the pseudo-R² of the model, then permute the column of xⱼ, which destroys
+any relationship between xⱼ and y, build a model of the permuted data and record its "null" pseudo-R², and repeat. The p value is the share of the
+models, the null ones and the model itself, whose pseudo-R² is at least as large: if b of B null samples are, p = (b + 1) / (B + 1), which is never
+zero (Phipson and Smyth 2010). This test is conditional on the BART model and its priors being true. To test a set of covariates, the rows of their
+columns are permuted together, which keeps the relations between them; to test all covariates, the response is permuted instead. The models of the
+null samples have the settings of the model, including its number of chains.
 
 `Bart.permutationTest` takes the names of the columns to permute, none for the test of all covariates, and builds the models in parallel:
 
@@ -673,7 +673,7 @@ R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test can
 
 ### Partial dependence
 
-How does x_j affect the response on average, after controlling for the other predictors? Friedman's (2001) partial dependence function
+How does xⱼ affect the response on average, after controlling for the other predictors? Friedman's (2001) partial dependence function
 
     f_j(x_j) = E over x_-j of f(x_j, x_-j) = ∫ f(x_j, x_-j) dP(x_-j)
 
@@ -766,7 +766,7 @@ print(bartMachineMissing.featureNames.filter { !bartMachine.featureNames.contain
 ```
 
 The first two are levels of `engine_location` and `engine_type` that occur only in the rows with missing values, the next two levels of `fuel_system`,
-and the last five indicate missing values of the predictors that have them.
+and the last five indicate missing values of the five predictors that have them.
 
 Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
 indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
@@ -804,7 +804,9 @@ Variable selection by permutation (Bleich et al. 2014) compares the inclusion pr
 100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
 exceeds the 1 - α quantile of its own null distribution, the *global max* one if it exceeds that of the maximum over the predictors of the null
 proportions, and the *global SE* one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by all
-predictors. The local rule is the least strict and the global max rule the strictest. The models on permuted responses have one chain, as in R:
+predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
+prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
+predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, as in R:
 
 ```swift
 var selectionOptions = missingOptions
@@ -820,9 +822,9 @@ print("global SE:  \(byInclusion(vs.globalSe))")
 ```
 
 ```text
-local:      ["body_style_convertible", "engine_type_l"]
-global max: []
-global SE:  []
+local:      ["horsepower", "curb_weight", "city_mpg", "wheel_base", "width", "body_style_convertible", "engine_type_ohc", "engine_type_l"]
+global max: ["horsepower", "curb_weight"]
+global SE:  ["horsepower", "body_style_convertible"]
 ```
 
 The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:
@@ -832,6 +834,14 @@ The names are sorted by inclusion proportion, as R lists them. The figure shows 
 In the top panel, a predictor is selected by the local rule (a solid dot) if its inclusion proportion exceeds the green line, a threshold from its own
 permutation distribution, and not (an open dot) otherwise. In the bottom panel, the red line is the cutoff of the global max rule and the blue lines
 those of the global SE rule: a solid dot passes the first, an asterisk only the second, and an open dot neither.
+
+How much the rules find depends on the data, and not always in the expected direction. In the calibration study of R's package
+(`calibration/inference/var_selection_study.R`, 50 data sets per setting), the local rule found all five useful predictors of Friedman's function with
+250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful predictor
+fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful predictors and in classification
+40-65%, where the local rule found 60-90%. The error rates kept to α in every setting. This is a property of the rules, not of their implementation
+(the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection, which costs power
+for weak effects, so the local rule is the one to use when weak effects matter.
 
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
 cross-validation, and here it chooses the local rule; the package does not have it, and it is more than a few lines, so it is left out.
@@ -901,11 +911,11 @@ sets of levels, as in flexBART (Deshpande 2025).
 
 ### Interaction effect detection
 
-Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on x_j we count the rules on x_k
+Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on xⱼ we count the rules on xₖ
 below it, adding the counts of (j, k) and (k, j). Summed over the trees and the posterior draws, and averaged over 25 models, they show which
 interactions the model uses. On the Friedman function with 10 covariates (500 observations, drawn by R with `set.seed(12)`):
 
-The 25 models are the model itself and 24 new ones, whose averages and standard deviations are combined here with the model's own counts:
+As in R, the 25 models are the model itself and 24 new ones, whose averages and standard deviations are combined with the model's own counts:
 
 ```swift
 let interTrain = try Frame.read(data.appendingPathComponent("friedman_interactions_train.csv"))
@@ -931,14 +941,14 @@ try Report.save(try Plots.interactions(interactions, numPlot: 10), "interactions
 
 ![The ten most important interactions](interactions.png)
 
-The interaction between x1 and x2 is by far the most important one: the model finds the single true interaction, sin(π x1 x2). Which of these
+The interaction between x₁ and x₂ is by far the most important one: the model finds the single true interaction, sin(π x₁ x₂). Which of these
 interactions are *significant* is not addressed here.
 
 ### Interaction constraints
 
 `interactionConstraints` restricts which predictors may interact: a list of groups of columns (by name; a factor stands for all its indicators). Below
 splits on predictors of the groups, a node may only split on a predictor that shares one group with all of them; predictors in no group are
-unconstrained. A group of one predictor makes its effect additive. In the Friedman function only x1 and x2 interact, so we allow that interaction
+unconstrained. A group of one predictor makes its effect additive. In the Friedman function only x₁ and x₂ interact, so we allow that interaction
 alone, and compare with the default model on 1,000 test observations:
 
 <!-- R: 1960 -->
@@ -965,7 +975,7 @@ print(Report.signif(Report.errors(yItTest, try bartMachineConstrained.predict(xI
 1.181743
 ```
 
-The noise predictors x6, …, x10 belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed prior does.
+The noise predictors x₆, …, x₁₀ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed prior does.
 
 ### Split values from a grid
 
@@ -1098,8 +1108,8 @@ see how much a result varies, use another seed. Without a seed, models differ fr
 
 The data are 332 Pima women, of whom 109 were diagnosed with diabetes, the response; there are seven continuous predictors, body metrics such as blood
 pressure and glucose concentration, and no missing values. They are `Pima.te` of the R package MASS, which is under the GPL, so they are not in the
-repository: they are downloaded from the Rdatasets collection the first time (with curl, which macOS and Linux have: Foundation's
-`Data(contentsOf:)` cannot read a https URL on Linux), and checked to be the data of R's vignette:
+repository: they are downloaded from the Rdatasets collection the first time (with curl, which macOS and Linux have: Foundation's `Data(contentsOf:)`
+cannot read a https URL on Linux), and checked to be the data of R's vignette:
 
 ```swift
 let pimaFile = data.appendingPathComponent("downloaded/Pima.te.csv")
@@ -1135,14 +1145,14 @@ print("\(xPima.rowCount) rows, columns \(xPima.names), \(diabetes.filter { $0 ==
 332 rows, columns ["npreg", "glu", "bp", "skin", "bmi", "ped", "age"], 109 with diabetes
 ```
 
+The response is a `Response.classes`: two labels, of which one is the class whose probability the model predicts. This package takes the second label
+in sorted order unless it is told otherwise, so we tell it "No".
+
 A model for classification has the same settings except q and ν, as there is no σ². A response of two classes makes a classification model; it
 predicts the probability of the target class, which is "No" here, as in R, where it is the first level of the factor. For classification, R's
 `bartMachineCV` chooses the hyperparameters by the out-of-fold Brier score (the mean squared difference between the predicted probability and the 0/1
 outcome), over m ∈ {50, 200}. Since bartMachine 2.3.0 a model for classification draws k (`sampleK`), so R tries only k = 2, the start of every chain;
 the models of the folds have four chains here:
-
-The response is a `Response.classes`: this package takes the second label in sorted order as the target class unless it is told otherwise, so it is
-told "No".
 
 <!-- R: 2533 -->
 ```swift
@@ -1163,6 +1173,9 @@ print("  bartMachine CV win: k: \(Report.round(pimaOptions.k, 2)) m: \(pimaOptio
 
 (`CrossValidation.errors` is the misclassification rate for classification, R's `loss_function = "misclassification"`; the Brier score and the log
 loss are computed from the out-of-fold probabilities.)
+
+R's summary of a classification model gives the split R̂ of the number of leaves (there is no σ²) and the confusion matrix of the training data, with
+the error rates of the rows and of the columns. `Report.confusion` makes the same table of other predictions (the out-of-fold ones below):
 
 <!-- R: 2544 -->
 ```swift
@@ -1187,9 +1200,6 @@ use errors        0.145         0.131        0.142
 
 ```
 
-R's summary of a classification model gives the split R̂ of the number of leaves (there is no σ²) and the confusion matrix of the training data, with
-the error rates of the rows and of the columns. `Report.confusion` makes the same table of other predictions (the out-of-fold ones below).
-
 The out-of-fold Brier score of each grid point, from the lowest:
 
 <!-- R: 2571 -->
@@ -1210,8 +1220,7 @@ With k drawn in every model, the grid compares only the numbers of trees: 50 tre
 
 The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
 predicts more "Yes". As R's vignette, we do so with a model of the default settings (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`); the
-threshold does not change the model, only its labels (it is the argument `probRule` of `classify` and of `summary`):
-
+threshold does not change the model, only its labels. The threshold (R's `prob_rule_class`) is the argument `probRule` of `classify` and of `summary`:
 <!-- R: 2609 -->
 ```swift
 let bartMachinePimaDefault = try BartModel.fit(xPima, diabetesResponse, options: perThread, run: run)
@@ -1351,7 +1360,7 @@ controls (ATC); they are averages over the units in the data, the conditional av
 covariate protects against the confounding that the regularization of the trees can cause (Hahn, Murray and Carvalho 2020). A binary response is fit
 by classification (``WrapperOptions/binary``), and the effects are then differences of probabilities.
 
-A binary treatment z whose effect grows with x_2, and a confounder x_1 that drives both the treatment and the response (500 rows drawn by R with
+A binary treatment z whose effect grows with x₂, and a confounder x₁ that drives both the treatment and the response (500 rows drawn by R with
 `set.seed(1)`, in `data/causal.csv`). The model builds a forest for the outcome, with the treatment and an estimated propensity score as covariates,
 and one for the propensity score; the effects are differences of the outcome's posterior draws with the treatment set to 1 and to 0. Rows whose
 propensity score is far from those of the other group are flagged (the rule "sd"):
@@ -1390,7 +1399,7 @@ overlap rule "sd" flags 7 units
       ATC     1.29 0.1082    1.081    1.509 237
 ```
 
-The effect of the treatment is 1 + x_2, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here the same
+The effect of the treatment is 1 + x₂, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here the same
 table:
 
 <!-- R: 2960 -->
@@ -1540,7 +1549,7 @@ independent and their draws can be paired.
 
 With causes 1, ..., C of the event (and 0 for censoring), a forest per cause c gives the probability of an event of cause c at each time for the
 subjects at risk who had none of the events of causes 1, …, c - 1 there (as R's `bart_machine_competing_risks`); the cumulative incidence of each
-cause follows. 400 subjects with two causes whose hazards grow with x_1 and x_2 (drawn by R with `set.seed(2)`):
+cause follows. 400 subjects with two causes whose hazards grow with x₁ and x₂ (drawn by R with `set.seed(2)`):
 
 <!-- R: 3072 -->
 ```swift
@@ -1628,7 +1637,7 @@ y > 0, with probability p(x), and BART regression of log y (the log scale is the
 Each pair of posterior draws gives a draw of the mean response p(x) exp(μ(x) + σ² / 2) and one from the posterior predictive distribution, which is
 zero with probability 1 - p(x) and log-normal otherwise.
 
-500 rows whose response is 0 with a probability that falls with x_1 (drawn by R with `set.seed(4)`):
+500 rows whose response is 0 with a probability that falls with x₁ (drawn by R with `set.seed(4)`):
 
 <!-- R: 3143 -->
 ```swift
@@ -1665,7 +1674,7 @@ covariates are handled by the trees as in plain models (Kapelner and Bleich 2015
 
 The options of the forests apply to every forest of a model: missing values in the covariates, prior weights and interaction constraints, which may
 name the columns that the model adds (here `propensity_score` and `treatment`, numbered after the covariates). 500 rows with a constant effect of 1.5,
-of which a quarter miss x_2 (drawn by R with `set.seed(5)`); with the treatment in a group of its own, the effect cannot depend on the covariates:
+of which a quarter miss x₂ (drawn by R with `set.seed(5)`); with the treatment in a group of its own, the effect cannot depend on the covariates:
 
 <!-- R: 3186 -->
 ```swift

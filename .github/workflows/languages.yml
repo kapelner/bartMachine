@@ -285,7 +285,8 @@ jobs:
           dev=octave-dev; apt-cache show octave-dev > /dev/null 2>&1 || dev=liboctave-dev
           # gnuplot: with --no-window-system the only graphics toolkit Octave has is gnuplot, which the plot tests need (without it
           # they failed with "no graphics toolkits are available!")
-          sudo apt-get install -y --no-install-recommends octave "$dev" gnuplot-nox
+          # a font for Octave's text renderer: without one, the plot tests fail ("ft_text_renderer: invalid bounding box")
+          sudo apt-get install -y --no-install-recommends octave "$dev" fontconfig fonts-dejavu-core gnuplot-nox
       - name: Build the MEX file
         run: octave --no-gui --no-window-system --eval "cd('matlab'); make"
       - name: Compare with the reference models
@@ -293,7 +294,9 @@ jobs:
           BARTMACHINE_REF: ${{ github.workspace }}/bindings/reference/regression
         run: octave --no-gui --no-window-system --path "$PWD/matlab" "$CHECKS/check_matlab.m"
       - name: Tests
-        run: octave --no-gui --no-window-system --eval "cd(fullfile('matlab', 'tests')); runTests"
+        # gnuplot draws the plot tests' figures: Octave's default toolkit renders text with FreeType and OpenGL, which on the runner without a
+        # window system failed with "ft_text_renderer: invalid bounding box, cannot render"
+        run: octave --no-gui --no-window-system --eval "graphics_toolkit('gnuplot'); cd(fullfile('matlab', 'tests')); runTests"
 
   julia:
     needs: [changes, engine]
@@ -826,6 +829,63 @@ jobs:
           print(f"::error title=MSVC diagnostic::MSVC and MinGW differ first at: {diff[0][1] if diff else 'the length of the output'}")
           raise SystemExit(1)
           PY
+
+  # Windows: Julia's test set "tasks share a model" crashed (exit code 0xC0000005) with the engine that MSVC built, after the reference models and
+  # every earlier test set passed. julia/dev/threads_check.jl repeats it in three stages (concurrent predictions; concurrent failing fits that read
+  # their thread's error message; both with garbage collections), once with the engine of MSVC and once with that of MinGW's GCC, so the build
+  # and the stage that crash name the cause. The summary step fails the job if either crashed.
+  julia-threads:
+    name: julia threads (MSVC against MinGW on Windows)
+    needs: [changes, engine]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: python3 (julia/dev/build.jl calls python3)
+        run: '[ -e "$pythonLocation/python3.exe" ] || cp "$pythonLocation/python.exe" "$pythonLocation/python3.exe"'
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1'
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-headers
+          path: ${{ runner.temp }}/headers
+      - name: BART_INCLUDE_DIRS
+        run: |
+          h=$(cygpath -m "$RUNNER_TEMP")/headers
+          echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
+      - name: The engine built by MSVC (julia/dev/build.jl, as the job julia)
+        run: |
+          julia julia/dev/build.jl
+          mkdir -p "$RUNNER_TEMP/msvc" && cp julia/dev/lib/*.dll "$RUNNER_TEMP/msvc/"
+          ls "$RUNNER_TEMP/msvc"
+      - name: The same engine built by MinGW's GCC
+        run: |
+          cmake -S julia/dev/engine -B build-mingw -G Ninja -DCMAKE_CXX_COMPILER=g++ -DCMAKE_BUILD_TYPE=Release -DBART_INCLUDE_DIRS="$BART_INCLUDE_DIRS"
+          cmake --build build-mingw
+          mkdir -p "$RUNNER_TEMP/mingw" && find build-mingw -name '*bart*.dll' -exec cp {} "$RUNNER_TEMP/mingw/" \;
+          ls "$RUNNER_TEMP/mingw"
+      - name: Install the dependencies
+        run: julia --project=julia -e 'using Pkg; Pkg.instantiate()'
+      - name: Threads with the engine of MSVC
+        id: msvc
+        continue-on-error: true
+        run: BARTMACHINE_LIBRARY="$(cygpath -m "$(ls "$RUNNER_TEMP"/msvc/*bart*.dll | head -1)")" julia -t2 --project=julia julia/dev/threads_check.jl
+      - name: Threads with the engine of MinGW's GCC
+        id: mingw
+        continue-on-error: true
+        run: BARTMACHINE_LIBRARY="$(cygpath -m "$(ls "$RUNNER_TEMP"/mingw/*bart*.dll | head -1)")" julia -t2 --project=julia julia/dev/threads_check.jl
+      - name: Which build crashed
+        run: |
+          echo "MSVC: ${{ steps.msvc.outcome }}; MinGW: ${{ steps.mingw.outcome }}"
+          [ "${{ steps.msvc.outcome }}" = success ] && [ "${{ steps.mingw.outcome }}" = success ] || {
+            echo "::error title=Julia threads::MSVC ${{ steps.msvc.outcome }}, MinGW ${{ steps.mingw.outcome }} (the step's log shows the stage that crashed)"; exit 1; }
 
   packaging:
     name: packaging (${{ matrix.name }})

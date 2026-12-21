@@ -222,6 +222,17 @@ module BartMachine
 
     # Chooses the features that are split on more often than if the response had nothing to do with them (Bleich et al. 2014).
     #
+    # The models always have uniform split probabilities, so sparse in options is ignored: the sparse prior piles the splits of every model, null ones
+    # included, onto a few features, which raises the cutoffs until hardly anything is selected.
+    #
+    # How much the rules find depends on the data, and not always in the expected direction. In the package's calibration study
+    # (calibration/inference/var_selection_study.R, 50 data sets per setting) the local rule found all five useful features of Friedman's function
+    # with 250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful
+    # feature fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful features and in
+    # classification 40-65%, where the local rule found 60-90%. The error rates kept to alpha in every setting. This is a property of the procedures,
+    # not of their implementation (run with the models of the R package dbarts they found the same): the global rules guard against any false
+    # selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
+    #
     # @param num_replicates [Integer] models whose shares of the splits are averaged
     # @param num_trees [Integer] few trees make the features compete
     # @param alpha [Float] the level, which needs at least 1 / alpha - 1 permutations

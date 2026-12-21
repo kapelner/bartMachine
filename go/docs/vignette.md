@@ -8,8 +8,8 @@ package `github.com/kapelner/bartMachine/go/v2`.
 
 Every block of code below is run by the test `vignette_test.go`, which has the blocks word for word (blocks that declare types and functions at the
 level of the file, the others in the order of this page in one test function). The output under a block is what it printed, and the test compares
-every number in it with the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository), to the digits that R prints:
-the engine is the same, so the numbers are the same. The test builds a few hundred models, so it has a build tag of its own:
+every number with the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository), to the digits that R prints: the
+engine is the same, so the numbers are the same. The test builds a few hundred models, so it has a build tag of its own:
 
 ```sh
 go test -tags vignette -run Vignette -timeout 0 .
@@ -153,6 +153,9 @@ options decide this:
 - `NumThreads`, the number of threads of the engine (at first `GOMAXPROCS`). It does not change any result: with a `Seed` and `NumChains`, a model is
   the same for every number of threads and on every machine.
 
+R's `mem_cache_for_speed` is not an option of the engine, which no longer needs it. A machine that runs several programs with bartMachine at once
+should give each of them a thread or two.
+
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
 `NumChains = 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
 thread on four threads (`onFourThreads`), which is the same model, as R's summary mentions the chains only when they were set. `options` makes the
@@ -177,8 +180,7 @@ onFourThreads := func(o *bartmachine.Options) { o.NumThreads = 4 }
 ```
 
 Every long call takes a `context.Context`: cancelling it, or a `Progress` function that returns an error, ends the call within about 0.1 seconds. A
-`Model` may be used by several goroutines at once; its trees are kept by the engine and freed by `Close` or the garbage collector. A machine that runs
-several programs with bartMachine at once should give each of them a thread or two.
+`Model` may be used by several goroutines at once; its trees are kept by the engine and freed by `Close` or the garbage collector.
 
 # Features for regression
 
@@ -413,7 +415,8 @@ PseudoRsq 0.9141678
 The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller).
 
 How does the number of trees $m$ change the out-of-sample error? R's vignette answers with `rmse_by_num_trees` over 12 numbers of trees from 5 to
-5,000 and 200 random splits of the data, which takes about an hour on ten cores. The package has the same function; this page does not run it:
+5,000 and 200 random splits of the data, which takes about an hour on ten cores. The package has the same function, `RMSEOfNumTrees`; this page does
+not run it:
 
 ```go,ignore
 rmses, err := bartmachine.RMSEOfNumTrees(ctx, x, bartmachine.Values(y), options(1, 4),
@@ -426,7 +429,7 @@ roughly a hundred times the computing time. That is why 50 is the default.
 
 Other hyperparameters may help too. R's `bartMachineCV` builds the model with the lowest out-of-sample RMSE of a grid, by 5-fold cross-validation: by
 default $m \in \{50, 200\}$, $k \in \{2, 3, 5\}$ and $(\nu, q) \in \{(3, 0.90), (3, 0.99), (10, 0.75)\}$. `CrossValidate` takes the points of the
-grid; the rest is a few lines. The grid has R's order, in which $m$ changes fastest, as ties go to the first point; the models of the folds have one
+grid; the rest is a few lines. The grid has R's order, in which $m$ changes fastest, as ties go to the first point. The models of the folds have one
 chain, the final model four. Points that differ only in $(\nu, q)$ share the models of their folds, whose draws are reweighted by the ratio of the
 priors of $\sigma^2$, as in R:
 
@@ -1016,7 +1019,9 @@ Variable selection by permutation (Bleich et al. 2014) compares the inclusion pr
 100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
 exceeds the $1 - \alpha$ quantile of its own null distribution, the *global max* one if it exceeds that of the maximum over the predictors of the null
 proportions, and the *global SE* one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by all
-predictors. The local rule is the least strict and the global max rule the strictest. The models on permuted responses have one chain, as in R:
+predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
+prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
+predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, as in R:
 
 ```go
 selection := bartmachine.Selection{NumReplicates: 10, NumPermutations: 100, NumTrees: 20, Alpha: 0.05}
@@ -1046,6 +1051,14 @@ The names are sorted by inclusion proportion, as R lists them. The figure shows 
 In the top panel, a predictor is selected by the local rule (a solid dot) if its inclusion proportion exceeds the green line, a threshold from its own
 permutation distribution, and not (an open dot) otherwise. In the bottom panel, the red line is the cutoff of the global max rule and the blue lines
 those of the global SE rule: a solid dot passes the first, an asterisk only the second, and an open dot neither.
+
+How much the rules find depends on the data, and not always in the expected direction. In the calibration study of R's package
+(`calibration/inference/var_selection_study.R`, 50 data sets per setting), the local rule found all five useful predictors of Friedman's function with
+250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful predictor
+fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful predictors and in classification
+40-65%, where the local rule found 60-90%. The error rates kept to $\alpha$ in every setting. This is a property of the rules, not of their
+implementation (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection,
+which costs power for weak effects, so the local rule is the one to use when weak effects matter.
 
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
 cross-validation, and here it chooses the local rule; the package does not have it, and it is more than a few lines, so it is left out.
@@ -1893,7 +1906,7 @@ fmt.Println(TableText([]string{"1", "2"}, hurdleColumns...))
 <!-- R: 3143 -->
 
 `y_hat` is the posterior mean of $E(y \mid \mathbf{x})$ with its credible interval; the prediction interval of a new response starts at zero for both
-rows. The probability of a zero falls from 0.74 to 0.18 between the two rows.
+rows. The probability of a zero falls from 0.741 to 0.183 between the two rows.
 
 ## Prior weights, constraints and missing values
 

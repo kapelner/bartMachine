@@ -8,8 +8,8 @@ the application `bartmachine`.
 
 The blocks of code below are expressions as in the shell, each block using the variables of those before it. The test
 `test/bartmachine_vignette_tests.erl` reads them from this page and evaluates them in order. The output under a block is what it printed, and the test
-compares every number in it with the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository), to the digits that R
-prints: the engine is the same, so the numbers are the same. The test builds a few hundred models, so it runs only when asked for, from `erlang/` in a
+compares every number with the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository), to the digits that R prints:
+the engine is the same, so the numbers are the same. The test builds a few hundred models, so it runs only when asked for, from `erlang/` in a
 checkout of the repository:
 
 ```sh
@@ -155,6 +155,9 @@ options decide this:
 - `num_threads`, the number of threads of the engine (by default the number of logical processors). It does not change any result: with a `seed` and
   `num_chains`, a model is the same for every number of threads and on every machine.
 
+R's `mem_cache_for_speed` is not an option of the engine, which no longer needs it. A machine that runs several programs with bartMachine at once
+should give each of them a thread or two.
+
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
 `num_chains => 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
 thread on four threads (`num_threads => 4`), which is the same model, as R's summary mentions the chains only when they were set. `Options` makes the
@@ -166,8 +169,7 @@ Options = fun(Seed, NumChains, More) -> maps:merge(#{seed => Seed, num_chains =>
 ```
 
 A long call runs on a dirty scheduler and can be stopped by a flag (`bartmachine:new_stop/0`, `bartmachine:stop/1`) or by the death of the process
-that made it. A model may be shared by the processes of its node; its trees are freed by the garbage collector. A machine that runs several programs
-with bartMachine at once should give each of them a thread or two.
+that made it. A model may be shared by the processes of its node; its trees are freed by the garbage collector.
 
 # Features for regression
 
@@ -231,9 +233,9 @@ important *a priori*. A default model:
 {ok, BartMachine} = bartmachine:fit(X, Y, Options(1, 0, #{num_threads => 4})).
 ```
 
-The model is for regression because `Y` is numbers. `bartmachine:print/1` prints R's summary of a model (what R prints for `bart_machine`), line for
-line, and `bartmachine:summary/1` gives it as a binary. `Round` rounds as R's `round` does, `R7` gives the 7 significant digits that R prints, `Show`
-writes a number as R does (without a trailing `.0`) and `Fixed` with so many decimals; the next blocks use them:
+The model is for regression because `Y` is numbers. `bartmachine:summary/1` gives R's summary of a model (what R prints for `bart_machine`), line for
+line, and `bartmachine:print/1` prints it. `Round` rounds as R's `round` does, `R7` gives the 7 significant digits that R prints, `Show` writes a
+number as R does (without a trailing `.0`) and `Fixed` with so many decimals; the next blocks use them:
 
 ```erlang
 Round = fun(V, Digits) -> binary_to_float(float_to_binary(float(V), [{decimals, Digits}])) end,
@@ -301,7 +303,8 @@ PseudoRsq 0.9141678
 The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller).
 
 How does the number of trees $m$ change the out-of-sample error? R's vignette answers with `rmse_by_num_trees` over 12 numbers of trees from 5 to
-5,000 and 200 random splits of the data, which takes about an hour on ten cores. The application has the same function; this page does not run it:
+5,000 and 200 random splits of the data, which takes about an hour on ten cores. The application has the same function,
+`bartmachine:rmse_by_num_trees/3`; this page does not run it:
 
 ```erlang-not-run
 {ok, RMSEs} = bartmachine:rmse_by_num_trees(X, Y, Options(1, 4, #{tree_counts => [5, 10, 20, 30, 40, 50, 100, 200, 500, 1000, 2000, 5000],
@@ -313,10 +316,10 @@ In R's figure the error falls quickly up to about $m = 50$ and only slowly after
 roughly a hundred times the computing time. That is why 50 is the default.
 
 Other hyperparameters may help too. R's `bartMachineCV` builds the model with the lowest out-of-sample RMSE of a grid, by 5-fold cross-validation: by
-default $m \in \{50, 200\}$, $k \in \{2, 3, 5\}$ and $(\nu, q) \in \{(3, 0.90), (3, 0.99), (10, 0.75)\}$. `cross_validate` takes the points of the
-grid; the rest is a few lines. The grid has R's order, in which $m$ changes fastest, as ties go to the first point (`lists:min` of `{Error, Position}`
-pairs takes the first of equal errors); the models of the folds have one chain, the final model four. Points that differ only in $(\nu, q)$ share the
-models of their folds, whose draws are reweighted by the ratio of the priors of $\sigma^2$, as in R:
+default $m \in \{50, 200\}$, $k \in \{2, 3, 5\}$ and $(\nu, q) \in \{(3, 0.90), (3, 0.99), (10, 0.75)\}$. `bartmachine:cross_validate/3` takes the
+points of the grid; the rest is a few lines. The grid has R's order, in which $m$ changes fastest, as ties go to the first point: `lists:min` of
+`{Error, Position}` pairs takes the first of equal errors. The models of the folds have one chain, the final model four. Points that differ only in
+$(\nu, q)$ share the models of their folds, whose draws are reweighted by the ratio of the priors of $\sigma^2$, as in R:
 
 ```erlang
 ArgMin = fun(L) -> element(2, lists:min(lists:zip(L, lists:seq(1, length(L))))) end,
@@ -413,10 +416,10 @@ Save("residuals.png", bartmachine:plot_residuals(FittedCV, Residuals, fitted), 8
 The Shapiro-Wilk test just rejects normality at the 5% level ($p = 0.049$); the QQ-plot shows a mild departure, mostly in the lower tail, and the
 residual plot shows little evidence of heteroskedasticity.
 
-The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test` fits a
-linear model, builds a model of its residuals and runs the test of all covariates (see *Variable effects*) on it. The application has the test but not
-the linear model, which is more than a few lines of Erlang, so it is left out. In R, none of the 100 models built on permuted residuals predicted them
-as well as the model of the actual residuals ($p = 1/101$): a linear model misses part of the relationship.
+The application can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`
+fits a linear model, builds a model of its residuals and runs the test of all covariates (see *Variable effects*) on it. The application has the test
+but not the linear model, which is more than a few lines of Erlang, so it is left out. In R, none of the 100 models built on permuted residuals
+predicted them as well as the model of the actual residuals ($p = 1/101$): a linear model misses part of the relationship.
 
 BART also needs its Gibbs sampler to converge. R's `plot_convergence_diagnostics` draws four plots; the application has each of them: the draws of
 $\sigma^2$ by iteration (the burn-in of the first chain, then the kept draws of each chain, with their average and a 95% band), the share of accepted
@@ -786,7 +789,9 @@ Variable selection by permutation (Bleich et al. 2014) compares the inclusion pr
 100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
 exceeds the $1 - \alpha$ quantile of its own null distribution, the *global max* one if it exceeds that of the maximum over the predictors of the null
 proportions, and the *global SE* one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by all
-predictors. The local rule is the least strict and the global max rule the strictest. The models on permuted responses have one chain, as in R:
+predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
+prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
+predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, as in R:
 
 ```erlang
 {ok, VS} = bartmachine:select_variables(XAll, YAll, Options(1, 1, #{use_missing_data => true, num_replicates => 10, num_permutations => 100,
@@ -812,6 +817,14 @@ The names are sorted by inclusion proportion, as R lists them. The figure shows 
 In the top panel, a predictor is selected by the local rule (a solid dot) if its inclusion proportion exceeds the green line, a threshold from its own
 permutation distribution, and not (an open dot) otherwise. In the bottom panel, the red line is the cutoff of the global max rule and the blue lines
 those of the global SE rule: a solid dot passes the first, an asterisk only the second, and an open dot neither.
+
+How much the rules find depends on the data, and not always in the expected direction. In the calibration study of R's package
+(`calibration/inference/var_selection_study.R`, 50 data sets per setting), the local rule found all five useful predictors of Friedman's function with
+250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful predictor
+fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful predictors and in classification
+40-65%, where the local rule found 60-90%. The error rates kept to $\alpha$ in every setting. This is a property of the rules, not of their
+implementation (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection,
+which costs power for weak effects, so the local rule is the one to use when weak effects matter.
 
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
 cross-validation, and here it chooses the local rule; the application does not have it, and it is more than a few lines, so it is left out.
@@ -1505,7 +1518,7 @@ io:format("~s~n", [RTable(["1", "2"], [{Header, RColumn(maps:get(Key, HurdlePred
 <!-- R: 3143 -->
 
 `y_hat` is the posterior mean of $E(y \mid \mathbf{x})$ with its credible interval; the prediction interval of a new response starts at zero for both
-rows. The probability of a zero falls from 0.74 to 0.18 between the two rows.
+rows. The probability of a zero falls from 0.741 to 0.183 between the two rows.
 
 ## Prior weights, constraints and missing values
 

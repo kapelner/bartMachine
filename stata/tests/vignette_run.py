@@ -2,6 +2,10 @@
 
     python stata/tests/vignette_run.py            # runs the do-file, writes the help file and the theory, compares with R's numbers
     python stata/tests/vignette_run.py --no-run   # only compares the numbers of the last run (stata/tests/_vignette/numbers.json)
+    python stata/tests/vignette_run.py --no-run --help-only   # and writes the help file from the outputs of the last run, without running
+
+The text of the help file is stata/tests/vignette.src.md (Markdown); vignette_markdown.py makes the template vignette_help.smcl from it, which
+this script does first (in every mode but --compare-dump).
 
 There is no Stata here, so this script reads the do-file and plays the part of Stata for it:
 
@@ -38,6 +42,8 @@ sys.path.insert(0, str(STATA))
 import sfi  # noqa: E402  (the stand-in)
 
 import bartmachine_stata  # noqa: E402
+
+import vignette_markdown  # noqa: E402  (beside this script)
 
 DO_FILE = STATA / "bartmachine_vignette.do"
 HELP_SOURCE = HERE / "vignette_help.smcl"
@@ -1276,6 +1282,7 @@ def main():
         failures = compare_stata(numbers_of_dump(sys.argv[sys.argv.index("--compare-dump") + 1]))
         print("every number that the vignette shows equals R's" if failures == 0 else f"{failures} number(s) differ or are missing")
         sys.exit(1 if failures else 0)
+    vignette_markdown.write_template()  # vignette_help.smcl from vignette.src.md
     write_theory()
     if "--no-run" not in sys.argv:
         outputs = run_do_file()

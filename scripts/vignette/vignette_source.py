@@ -3,7 +3,9 @@
 
     python3 scripts/vignette/vignette_source.py assemble [LANG...]   write each language's vignette.md from the source (default: every language)
     python3 scripts/vignette/vignette_source.py check [LANG...]      fail if a vignette.md is not what the source gives (edited by hand)
-    python3 scripts/vignette/vignette_source.py split LANG...        write the source from the current vignette.md of these languages (migration)
+    python3 scripts/vignette/vignette_source.py add LANG...          add languages (in LANGUAGES, with a vignette of their own) to the source
+    python3 scripts/vignette/vignette_source.py split LANG...        write the source anew from the vignettes of these languages: this loses the
+                                                                     edits made in the source that the vignettes don't show (names chosen by hand)
 
 Edit the source, run `assemble`, then each language's own vignette runner, which runs the code, writes the outputs under the blocks and checks
 every number against R's. Never edit a generated vignette.md. The theory stays in R's vignette (bindings/vignette/make_theory.py).
@@ -32,9 +34,9 @@ NAMES_FILE = ROOT / "bindings" / "vignette" / "vignette_names.json"  # {{name}} 
 NAMES = {}
 WIDTH = 150
 
-# language: (its vignette, the fence of its code blocks, the values of {{name}}, options). Ruby's and JavaScript's files are the input of their
-# own builders (which add the outputs); math "plain": inline $...$ becomes Unicode text, for documentation tools that show no formulas (YARD,
-# DocC); display math is kept.
+# language: (its vignette, the fence of its code blocks, the values of {{name}}, options). The files of Ruby, JavaScript, Python, MATLAB and Stata
+# are the input of their own builders (which add the outputs, or make the notebook, Vignette.m or the help file); math "plain": inline $...$ becomes Unicode text, for documentation tools that show no formulas (YARD,
+# DocC); display math is kept. A sub- or superscript that Unicode cannot write becomes <sub>/<sup> where "html" is set, else _(...) / ^(...).
 LANGUAGES = {
     "go": ("go/docs/vignette.md", "go", {"lang": "Go"}, {}),
     "rust": ("rust/docs/vignette.md", "rust", {"lang": "Rust"}, {}),
@@ -42,9 +44,12 @@ LANGUAGES = {
     "csharp": ("csharp/docs/vignette.md", "csharp", {"lang": "C#"}, {}),
     "php": ("php/docs/vignette.md", "php", {"lang": "PHP"}, {}),
     "erlang": ("erlang/guides/vignette.md", "erlang", {"lang": "Erlang"}, {}),
-    "ruby": ("ruby/guide/vignette.src.md", "ruby", {"lang": "Ruby"}, {"math": "plain"}),
-    "javascript": ("javascript/docs/vignette.src.md", "js", {"lang": "JavaScript"}, {"math": "plain"}),
+    "ruby": ("ruby/guide/vignette.src.md", "ruby", {"lang": "Ruby"}, {"math": "plain", "html": True}),
+    "javascript": ("javascript/docs/vignette.src.md", "js", {"lang": "JavaScript"}, {"math": "plain", "html": True}),
     "swift": ("swift/Sources/BartMachine/BartMachine.docc/Vignette.md", "swift", {"lang": "Swift"}, {"math": "plain"}),
+    "python": ("python/docs/vignette.src.md", "python", {"lang": "Python"}, {}),
+    "matlab": ("matlab/doc/vignette.src.md", "matlab", {"lang": "MATLAB"}, {}),
+    "stata": ("stata/tests/vignette.src.md", "stata", {"lang": "Stata"}, {"math": "plain"}),
 }
 ONLY = re.compile(r"^<!-- only ([a-z ]+) -->$")
 END_ONLY = "<!-- end only -->"
@@ -239,7 +244,7 @@ def _group(t, i):
     return t[i:i + 1], i + 1
 
 
-def tex_to_text(t):
+def tex_to_text(t, html=False):
     out, i = [], 0
     while i < len(t):
         c = t[i]
@@ -252,24 +257,24 @@ def tex_to_text(t):
                 out.append(SYMBOLS[name])
             elif name in STYLES:
                 arg, i = _group(t, i)
-                out.append(tex_to_text(arg))
+                out.append(tex_to_text(arg, html))
             elif name in ("hat", "widehat"):
                 arg, i = _group(t, i)
-                out.append(tex_to_text(arg) + "\u0302")
+                out.append(tex_to_text(arg, html) + "\u0302")
             elif name in ("bar", "overline"):
                 arg, i = _group(t, i)
-                out.append(tex_to_text(arg) + "\u0304")
+                out.append(tex_to_text(arg, html) + "\u0304")
             elif name == "tilde":
                 arg, i = _group(t, i)
-                out.append(tex_to_text(arg) + "\u0303")
+                out.append(tex_to_text(arg, html) + "\u0303")
             elif name == "sqrt":
                 arg, i = _group(t, i)
-                a = tex_to_text(arg)
+                a = tex_to_text(arg, html)
                 out.append("√" + (a if len(a) == 1 else "(" + a + ")"))
             elif name in ("frac", "dfrac", "tfrac"):
                 a, i = _group(t, i)
                 b, i = _group(t, i)
-                a, b = tex_to_text(a), tex_to_text(b)
+                a, b = tex_to_text(a, html), tex_to_text(b, html)
                 wrap = lambda x: x if re.fullmatch(r"[\w.]+", x) else "(" + x + ")"
                 out.append(wrap(a) + "/" + wrap(b))
             else:
@@ -277,10 +282,12 @@ def tex_to_text(t):
                 out.append(name)
         elif c in "^_":
             arg, i = _group(t, i + 1)
-            a = tex_to_text(arg)
+            a = tex_to_text(arg, html)
             table = SUP if c == "^" else SUB
             if a and all(ch in table for ch in a):
                 out.append("".join(table[ch] for ch in a))
+            elif html:
+                out.append(("<sup>" if c == "^" else "<sub>") + a + ("</sup>" if c == "^" else "</sub>"))
             else:
                 out.append(c + (a if len(a) == 1 else "(" + a + ")"))
         elif c in "{}":
@@ -291,11 +298,11 @@ def tex_to_text(t):
     return re.sub(r" {2,}", " ", "".join(out))
 
 
-def plain_math(text):
+def plain_math(text, html=False):
     """Inline math ($...$, not $$) of a paragraph as text; code spans are left alone."""
     pieces = re.split(r"(`[^`]*`)", text)
     for k in range(0, len(pieces), 2):
-        pieces[k] = re.sub(r"(?<![\\$])\$(?!\$)([^$]+?)(?<!\\)\$(?!\$)", lambda m: tex_to_text(m[1].strip()), pieces[k])
+        pieces[k] = re.sub(r"(?<![\\$])\$(?!\$)([^$]+?)(?<!\\)\$(?!\$)", lambda m: tex_to_text(m[1].strip(), html), pieces[k])
     return "".join(pieces)
 
 
@@ -317,7 +324,8 @@ def for_language(lang, text, values):
 
 def read_source(lang, source_lines):
     values, options = values_of(lang), LANGUAGES[lang][3]
-    plain = plain_math if options.get("math") == "plain" else (lambda t: t)
+    html = bool(options.get("html"))
+    plain = (lambda t: plain_math(t, html)) if options.get("math") == "plain" else (lambda t: t)
     kept, region = [], None
     for n, line in enumerate(source_lines, 1):
         m = ONLY.match(line)
@@ -530,17 +538,74 @@ def merge_words(per_lang, langs):
     return merged
 
 
+def units_of_language(lang):
+    """The units of a language's current vignette, outputs and generated parts taken out, its name as {{lang}}."""
+    _, fence, values, _ = LANGUAGES[lang]
+    lines = [l for l in page_of(lang).read_text().split("\n") if l != HEADER]
+    units, _, _ = take_generated(units_of(lines), fence)
+    if any(text_of(u) and "{{" in text_of(u) for u in units):
+        sys.exit(f"{lang}: a paragraph already has '{{{{'")
+    return [to_placeholders(u, values) for u in units]
+
+
 def split(langs):
     slots = None
     for lang in langs:
-        _, fence, values, _ = LANGUAGES[lang]
-        lines = page_of(lang).read_text().split("\n")
-        lines = [l for l in lines if l != HEADER]
-        units, _, _ = take_generated(units_of(lines), fence)
-        if any(text_of(u) and "{{" in text_of(u) for u in units):
-            sys.exit(f"{lang}: a paragraph already has '{{{{'")
-        units = [to_placeholders(u, values) for u in units]
+        units = units_of_language(lang)
         slots = [{lang: u} for u in units] if slots is None else align(slots, units, lang)
+    emit(slots, langs)
+
+
+def slots_from_source(source_lines, langs):
+    """The source as slots (language -> unit), each language's text expanded but for {{lang}}, in the order of the source."""
+    slots, region, chunk = [], None, []
+
+    def expand(u, lang):
+        if u[0] not in ("prose", "item"):
+            return u
+        values = {**values_of(lang), "lang": "\x00"}  # {{lang}} stays, as \x00 while the spans are read
+        t = VAR.sub(lambda m: values.get(m[1], m[0]), text_of(u))
+        t = norm(SPAN.sub(lambda m: m[2] if lang in m[1].split() else "", t)).replace("\x00", "{{lang}}")
+        return ("prose", t) if u[0] == "prose" else ("item", u[1], u[2], t)
+
+    def close(ls):
+        for u in units_of(chunk):
+            slot = {l: expand(u, l) for l in ls}
+            slot = {l: v for l, v in slot.items() if v[0] not in ("prose", "item") or text_of(v)}
+            if slot:
+                slots.append(slot)
+        chunk.clear()
+
+    for line in source_lines:
+        m = ONLY.match(line)
+        if m:
+            close(langs)
+            region = [l for l in langs if l in m[1].split()]
+            continue
+        if line == END_ONLY:
+            close(region)
+            region = None
+            continue
+        chunk.append(line)
+    close(langs)
+    return slots
+
+
+def add(new):
+    """Adds languages to the source: each is aligned to the source as it stands, whose languages keep their alignment."""
+    old = [l for l in LANGUAGES if l not in new]
+    slots = slots_from_source(SOURCE.read_text().split("\n"), old)
+    before = {l: assemble_one(l, SOURCE.read_text().split("\n")) for l in old}
+    for lang in new:
+        slots = align(slots, units_of_language(lang), lang)
+    emit(slots, old + new)
+    after = SOURCE.read_text().split("\n")
+    changed = [l for l in old if assemble_one(l, after) != before[l]]
+    if changed:
+        sys.exit("adding changed the vignettes of " + ", ".join(changed) + ": not expected; the source was written, compare it with git diff")
+
+
+def emit(slots, langs):
     everyone = set(langs)
     out, pending, stats = [], [], {"shared": 0, "merged": 0, "only": 0}
 
@@ -571,16 +636,32 @@ def split(langs):
         first = units[0]
         if len(present) > 1 and first[0] in ("prose", "item") and all(u[0] == first[0] and (u[0] == "prose" or u[1:3] == first[1:3]) for u in units) \
                 and len(set(units)) > 1:
-            merged = merge_words({l: text_of(slot[l]) for l in present}, present)
+            texts = {l: text_of(slot[l]) for l in present}
+            make = (lambda t: ("prose", t)) if first[0] == "prose" else (lambda t: ("item", first[1], first[2], t))
+            merged = merge_words(texts, present)
             if merged is not None:
-                u = ("prose", merged) if first[0] == "prose" else ("item", first[1], first[2], merged)
                 if set(slot) == everyone:
                     flush()
-                    out.extend(lines_of([u]))
+                    out.extend(lines_of([make(merged)]))
                 else:
-                    pending.append((frozenset(present), u))
+                    pending.append((frozenset(present), make(merged)))
                 stats["merged"] += 1
                 continue
+            # not one text for all: the largest groups of languages that merge, each in its region
+            clusters = []
+            for l in present:
+                for c in clusters:
+                    m = merge_words({k: texts[k] for k in c[0] + [l]}, c[0] + [l])
+                    if m is not None:
+                        c[0].append(l)
+                        c[1] = m
+                        break
+                else:
+                    clusters.append([[l], texts[l]])
+            for ls, t in clusters:
+                pending.append((frozenset(ls), make(t)))
+                stats["merged" if len(ls) > 1 else "only"] += 1
+            continue
         by_text = {}  # different in some language: each text for the languages that have it
         for l in langs:
             if l in slot:
@@ -590,25 +671,33 @@ def split(langs):
             stats["only"] += counts(u)
     flush()
     SOURCE.write_text("\n".join(out))
-    NAMES_FILE.write_text(json.dumps({l: dict(sorted(NAMES[l].items())) for l in langs if l in NAMES}, indent=1, ensure_ascii=False) + "\n")
+    used = set(VAR.findall("\n".join(out)))  # names no longer in the source are dropped
+    NAMES_FILE.write_text(json.dumps({l: dict(sorted((k, v) for k, v in NAMES[l].items() if k in used)) for l in langs if l in NAMES},
+                                     indent=1, ensure_ascii=False) + "\n")
     total = sum(stats.values())
     print(f"wrote {SOURCE}: {total} units; {stats['shared']} the same in {', '.join(langs)}, {stats['merged']} shared with {{{{...: ...}}}} "
           f"spans, {stats['only']} for some languages only ({100 * (stats['shared'] + stats['merged']) / max(total, 1):.0f}% shared)")
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("assemble", "check", "split"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("assemble", "check", "split", "add"):
         sys.exit(__doc__)
     command, langs = sys.argv[1], sys.argv[2:] or list(LANGUAGES)
     unknown = [l for l in langs if l not in LANGUAGES]
     if unknown:
         sys.exit(f"unknown language(s): {', '.join(unknown)}; known: {', '.join(LANGUAGES)}")
-    if command == "split":
-        split(langs)
-        return
-    source_lines = SOURCE.read_text().split("\n")
     if NAMES_FILE.exists():
         NAMES.update(json.loads(NAMES_FILE.read_text()))
+    if command == "split":
+        NAMES.clear()
+        split(langs)
+        return
+    if command == "add":
+        if not sys.argv[2:]:
+            sys.exit("add LANG...: the languages to add")
+        add(langs)
+        return
+    source_lines = SOURCE.read_text().split("\n")
     stale = []
     for lang in langs:
         text = assemble_one(lang, source_lines)

@@ -6,6 +6,17 @@ function result = selectVariables(X, y, varargin)
 %   result.LocalCutoffs, result.GlobalMaxCutoff and result.GlobalSeCutoffs are what the share of a feature must exceed to be chosen by each rule.
 %   bartmachine.plot(result) draws the shares with these cutoffs.
 %
+%   The models always have uniform split probabilities, so 'Sparse' in 'Model' is ignored: the sparse prior piles the splits of every model,
+%   null ones included, onto a few features, which raises the cutoffs until hardly anything is selected.
+%
+%   How much the rules find depends on the data, and not always in the expected direction. In the package's calibration study
+%   (calibration/inference/var_selection_study.R, 50 data sets per setting) the local rule found all five useful features of Friedman's
+%   function with 250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the
+%   weakest useful feature fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful
+%   features and in classification 40-65%, where the local rule found 60-90%. The error rates kept to Alpha in every setting. This is a
+%   property of the procedures, not of their implementation (run with the models of the R package dbarts they found the same): the global
+%   rules guard against any false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
+%
 %   Options:
 %     'NumReplicates'    models whose shares are averaged (10)
 %     'NumPermutations'  100; the level Alpha needs at least 1 / Alpha - 1

@@ -204,6 +204,8 @@ class TestModel < Minitest::Test
   end
 
   def test_ctrl_c_and_signals_that_do_not_stop
+    # Windows has no SIGUSR1, and Process.kill("INT") at oneself is not a console Ctrl+C there
+    skip "no SIGUSR1 on this system" unless Signal.list.key?("USR1")
     handled = 0
     old = trap("USR1") { handled += 1 }
     killer = Thread.new { sleep 0.3; Process.kill("USR1", Process.pid); sleep 0.4; Process.kill("INT", Process.pid) }
@@ -211,7 +213,7 @@ class TestModel < Minitest::Test
     killer.join
     assert_equal 1, handled # its handler ran during the fit, which went on
   ensure
-    trap("USR1", old || "DEFAULT")
+    trap("USR1", old || "DEFAULT") if Signal.list.key?("USR1")
   end
 
   def test_several_threads_use_a_model

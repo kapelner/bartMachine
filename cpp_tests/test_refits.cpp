@@ -122,6 +122,26 @@ TEST_CASE("permuted responses and selection") {
   }
 }
 
+TEST_CASE("selection by permutation builds its models with uniform split probabilities, whatever the prior asked for") {
+  // the sparse prior raised the cutoffs until hardly anything was selected; every language reaches selection through these two functions
+  for (const bool classes : {false, true}) {
+    const bart::TrainingData d = data(120, 4, classes);
+    const bart::ModelSpec uniform = spec(d, classes, 1);
+    bart::ModelSpec sparse = uniform;
+    sparse.settings.sparse = true;
+    CHECK(bart::permuted_inclusion_proportions(sparse, d, 2, 19, 1, SILENT) == bart::permuted_inclusion_proportions(uniform, d, 2, 19, 1, SILENT));
+    bart::SelectionCvSettings with_sparse, with_uniform;
+    with_sparse.permuted = sparse;
+    with_uniform.permuted = uniform;
+    with_sparse.final = with_uniform.final = uniform;
+    with_sparse.num_for_average = with_uniform.num_for_average = 1;
+    with_sparse.num_permuted = with_uniform.num_permuted = 5;
+    with_sparse.alpha = with_uniform.alpha = 0.2;
+    const std::vector<int> fold = bart::random_folds(120, 3, 1);
+    CHECK(bart::cross_validate_selection(with_sparse, d, fold, 3, 1, SILENT) == bart::cross_validate_selection(with_uniform, d, fold, 3, 1, SILENT));
+  }
+}
+
 TEST_CASE("the rules of variable selection on a small example") {
   // 1 + 4 rows (the data and four permutations), 3 predictors; the last one is never split on
   const std::vector<double> props = {0.7, 0.4, 0.5, 0.6, 0.5, 0.3, 0.6, 0.5, 0.4, 0.5, 0, 0, 0, 0, 0};

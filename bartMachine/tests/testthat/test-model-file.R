@@ -3,7 +3,7 @@
 # of the engine's format, which bart_save() of the other languages wrote before (fixtures/engine_v1, copies of bindings/reference).
 
 reference_data <- function(kind) {
-  d <- utils::read.csv(test_path("fixtures", "engine_v1", kind, "data.csv"), stringsAsFactors = FALSE)
+  d <- exact_fixture(test_path("fixtures", "engine_v1", kind, "data.csv"), function(file) utils::read.csv(file, stringsAsFactors = FALSE))
   d$group <- factor(d$group, levels = c("blue", "green", "red"))
   d
 }
@@ -81,7 +81,7 @@ test_that("a model saved by R has the bytes of the same model saved by the other
 test_that("files of version 1 of the format load and predict as they did", {
   for (kind in c("regression", "classification")) {
     d <- reference_data(kind)
-    expected <- utils::read.csv(test_path("fixtures", "engine_v1", kind, "predictions.csv"))
+    expected <- exact_fixture(test_path("fixtures", "engine_v1", kind, "predictions.csv"), utils::read.csv)
     m <- bart_machine_load(test_path("fixtures", "engine_v1", kind, "model.bart"), y_levels = c("1", "0"))
     means <- if (kind == "classification") predict(m, d[, c("x1", "x2", "group")], type = "prob") else predict(m, d[, c("x1", "x2", "group")])
     expect_identical(unname(means), expected$mean, info = kind)

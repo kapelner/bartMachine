@@ -8,11 +8,14 @@
 reference_kinds_dir = function(group) test_path("fixtures", "reference_kinds", group)
 file_bytes = function(file) readBin(file, "raw", file.size(file))
 #the numbers of <name>_predictions.txt: one line per quantity, its name then the numbers (written so that as.numeric() reads them exactly)
+#(their .rds copy where there is one: helper-exact-fixtures.R)
 reference_numbers = function(group, name){
-  connection = gzfile(file.path(reference_kinds_dir(group), paste0(name, "_predictions.txt.gz")))
-  on.exit(close(connection))
-  l = strsplit(readLines(connection), " ")
-  setNames(lapply(l, function(v) as.numeric(v[-1])), vapply(l, `[`, "", 1))
+  exact_fixture(file.path(reference_kinds_dir(group), paste0(name, "_predictions.txt.gz")), function(file){
+    connection = gzfile(file)
+    on.exit(close(connection))
+    l = strsplit(readLines(connection), " ")
+    setNames(lapply(l, function(v) as.numeric(v[-1])), vapply(l, `[`, "", 1))
+  })
 }
 expect_same_numbers = function(a, b, label) expect_identical(as.numeric(unlist(a)), as.numeric(unlist(b)), label = label)
 #R's print() of the model is the reference text, line for line (with one core, as written; the build time depends on the machine)
@@ -49,8 +52,28 @@ test_that("the copies in fixtures/reference_kinds are those of bindings/referenc
   }
 })
 
+test_that("the exact copies of the fixtures hold the numbers of their text (where R parses decimal text exactly)", {
+  skip_if(.Machine$sizeof.longdouble <= 8, "long double is double here, so R's parse of the text may be a unit off")
+  for (group in c("wrappers", "multiclass")){
+    for (copy in list.files(reference_kinds_dir(group), "\\.rds$", full.names = TRUE)){
+      text = sub("\\.rds$", if (grepl("_predictions\\.rds$", copy)) ".txt.gz" else ".csv", copy)
+      parsed = if (grepl("\\.csv$", text)){
+        if (group == "wrappers" && basename(text) == "data.csv") utils::read.csv(text, stringsAsFactors = FALSE, colClasses = c(g = "character"))
+        else utils::read.csv(text, stringsAsFactors = FALSE)
+      } else {
+        connection = gzfile(text)
+        l = strsplit(readLines(connection), " ")
+        close(connection)
+        setNames(lapply(l, function(v) as.numeric(v[-1])), vapply(l, `[`, "", 1))
+      }
+      expect_identical(readRDS(copy), parsed, label = basename(copy))
+    }
+  }
+})
+
 ## the models built on the fits (bindings/reference/wrappers)
-wrappers_data = utils::read.csv(file.path(reference_kinds_dir("wrappers"), "data.csv"), stringsAsFactors = FALSE, colClasses = c(g = "character"))
+wrappers_data = exact_fixture(file.path(reference_kinds_dir("wrappers"), "data.csv"),
+  function(file) utils::read.csv(file, stringsAsFactors = FALSE, colClasses = c(g = "character")))
 wrappers_X = data.frame(x1 = wrappers_data$x1, x2 = wrappers_data$x2, g = factor(wrappers_data$g, levels = c("a", "b", "c")))
 wrappers_settings = list(num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7)
 summary_numbers = function(frame) c(frame$estimate, frame$sd, frame$lower, frame$upper)
@@ -99,7 +122,7 @@ for (kind in c("survival", "competing_risks")){
 }
 
 test_that("recurrent events: R saves the reference file and predicts its numbers", {
-  times = utils::read.csv(file.path(reference_kinds_dir("wrappers"), "event_times.csv"))
+  times = exact_fixture(file.path(reference_kinds_dir("wrappers"), "event_times.csv"), utils::read.csv)
   histories = lapply(seq_len(nrow(wrappers_data)), function(i) times$time[times$subject == i])
   model = do.call(bart_machine_recurrent, c(list(wrappers_X, histories, wrappers_data$end_time), wrappers_settings))
   loaded = fit_saves_the_reference("wrappers", "recurrent", model)
@@ -129,7 +152,7 @@ test_that("hurdle: R saves the reference file and predicts its numbers", {
 })
 
 ## multiclass classification (bindings/reference/multiclass)
-multiclass_data = utils::read.csv(file.path(reference_kinds_dir("multiclass"), "data.csv"), stringsAsFactors = FALSE)
+multiclass_data = exact_fixture(file.path(reference_kinds_dir("multiclass"), "data.csv"), function(file) utils::read.csv(file, stringsAsFactors = FALSE))
 multiclass_X = data.frame(x1 = multiclass_data$x1, x2 = multiclass_data$x2, g = factor(multiclass_data$g, levels = c("a", "b", "c")))
 multiclass_y = factor(multiclass_data$y, levels = c("hi", "lo", "mid"))
 

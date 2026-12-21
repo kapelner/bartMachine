@@ -41,6 +41,12 @@ Chooses the features that are split on more often than if the response had nothi
 The models are fitted with the variables and the options of the fit of {helpb bartmachine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bartmachine_use} there is no estimation sample, and all observations are used. The number of trees of these models is {opt seltrees()}, not that of the fit: few trees make the features compete.
 
 {pstd}
+The models always have uniform split probabilities, so {opt sparse} (of the fit or given here) is ignored: the sparse prior piles the splits of every model, null ones included, onto a few features, which raises the cutoffs until hardly anything is selected.
+
+{pstd}
+How much the rules find depends on the data, and not always in the expected direction. In the package's calibration study (calibration/inference/var_selection_study.R, 50 data sets per setting) the local rule found all five useful features of Friedman's function with 250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful feature fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful features and in classification 40-65%, where the local rule found 60-90%. The error rates kept to {opt selalpha()} in every setting. This is a property of the procedures, not of their implementation (run with the models of the R package dbarts they found the same): the global rules guard against any false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
+
+{pstd}
 The features are those of the model: a factor has one per level. {cmd:bartmachine_graph select} draws the last result.
 
 {pstd}

@@ -10,7 +10,9 @@
 #' Every model built to estimate the ``true'' and ``null'' variable inclusion proportions has the \code{interaction_constraints}
 #' of \code{bart_machine}. For regression these models are built many at a time, each with one Gibbs chain. For
 #' classification they are built one after another, each with one chain per core (see
-#' \code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}.
+#' \code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}. They always have uniform split probabilities
+#' (\code{sparse = FALSE}), whatever the prior of \code{bart_machine}: the sparse prior piles the splits of every model, null ones included, onto a few
+#' variables, which raises the cutoffs until hardly anything is selected (before version 2.3.0 the models inherited it).
 #'
 #' A variable is selected if its inclusion proportion on the data is above a cutoff from the \eqn{B} = \code{num_permutations} null models.
 #' The Local cutoff is the \eqn{k}-th largest null proportion of the variable itself and the Global Max cutoff the \eqn{k}-th largest of the
@@ -27,6 +29,16 @@
 #' 2.1.0, and standardize the null models by their own mean and standard deviation, as did this function before version 2.2.0. Selections can therefore be smaller than by the article's definition. With \code{num_permutations} below \code{1 / alpha - 1} (19 for
 #' \code{alpha = 0.05}) no variable can be selected; there is a warning, and the plots show the
 #' cutoffs at their upper edge.
+#'
+#' How much the procedures find depends on the data, and not always in the expected direction. In the package's calibration study
+#' (\code{calibration/inference/var_selection_study.R}, 50 data sets per setting), the Local procedure found all five useful variables of
+#' Friedman's function with 250 and with 500 records, but the Global Max procedure found 95\% of them with 250 records and 89\% with 500: with
+#' more records the weakest useful variable fell below the global cutoff more often. With small linear effects the global procedures found
+#' 30--40\% of the useful variables and in classification 40--65\%, where the Local procedure found 60--90\%. The error rates kept to
+#' \code{alpha} in every setting. This is a property of the procedures, not of their implementation (the same procedure run with the models of
+#' the package dbarts found the same): the global procedures guard against any false selection, which costs power for weak effects, so the
+#' Local procedure is the one to use when weak effects matter.
+#'
 #' Models built with \code{sparse = TRUE} (see \code{\link{bartMachine}}) offer another way: the share of the posterior samples in which some tree splits on a variable,
 #' \code{colMeans(get_var_counts_over_chain(bart_machine) > 0)}, averaged over about 10 models. In the package's simulations with a signal, the variables with a share above 0.5 were as good a selection or better, but without a
 #' signal that rule nearly always selected something, while the rules of this function keep to \code{alpha}.

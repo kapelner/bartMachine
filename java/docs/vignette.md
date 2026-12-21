@@ -6,8 +6,8 @@ This is the counterpart in Java of the vignette of the R package bartMachine, *b
 date with version 2.3.0). Please cite that article. It has the same sections, data, settings and seeds, with the code, outputs and figures of the
 package `io.github.kapelner:bartmachine`.
 
-Every block of code below is run by `docs/run_vignette.py`, and the output under a block is what it printed (with the versions in
-[TESTED.md](../TESTED.md)); the script compares every number printed by a block marked for it with the same number printed by R's vignette
+Every block of code below is run by `docs/run_vignette.py`, with the versions in [TESTED.md](../TESTED.md). The output under a block is what it
+printed, and the script compares every number of the blocks marked for it with the same number printed by R's vignette
 (`bindings/vignette/r_outputs.txt` in the repository), to the digits that R prints: the engine is the same, so the numbers are the same.
 
 Where the package has no counterpart of an R function, this page says so; where a few lines of Java make one, they are shown. Left out, as they
@@ -160,6 +160,10 @@ options decide this:
 - `RunOptions.threads(n)`, the number of threads of the engine, given to each call (by default the number of processors). It does not change any
   result: with a `seed` and `numChains`, a model is the same for every number of threads and on every machine.
 
+R's `mem_cache_for_speed` is not an option of the engine, which no longer needs it. A machine that runs several programs with bartMachine at once
+should give each of them a thread or two. The in-sample statistics that R's `bartMachine()` computes while it builds the model are computed here by
+predicting the training data, which gives the same numbers.
+
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
 `numChains(4)` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
 thread on four threads (`run`), which is the same model, as R's summary mentions the chains only when they were set.
@@ -282,9 +286,8 @@ bartMachine engine 2.3.0
 
 Every long call checks about ten times a second whether it should stop: `Thread.interrupt()` or `Future.cancel(true)` ends it with a
 `BartInterruptedException`, and a progress function can stop it too. The models live in native memory; `close()` frees it at once (a model is also
-freed when it is garbage collected), and `try`-with-resources does that for you. The in-sample statistics that R's `bartMachine()` computes while it
-builds the model are computed here by predicting the training data, which gives the same numbers. The order of the levels in `Report.confusion` is
-explained in the section on classification.
+freed when it is garbage collected), and `try`-with-resources does that for you. The class labels of a model and the order of the levels in
+`Report.confusion` are explained in the section on classification.
 
 # Features for regression
 
@@ -383,10 +386,9 @@ rmse 0.1288615
 PseudoRsq 0.9141678
 ```
 
-The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller).
-
-The out-of-fold predictions are in `tenFold.predictions()`. Folds can also be given, a fold number per row, to keep related rows together or to
-compare models on the same folds.
+The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller). The
+out-of-fold predictions are in `tenFold.predictions()`. Folds can also be given, a fold number per row, to keep related rows together or to compare
+models on the same folds.
 
 How does the number of trees $m$ change the out-of-sample error? R's vignette answers with `rmse_by_num_trees` over 12 numbers of trees from 5 to
 5,000 and 200 random splits of the data, which takes about an hour on ten cores. The package has the same function, `Bart.rmseByNumTrees`; this page
@@ -405,10 +407,10 @@ In R's figure the error falls quickly up to about $m = 50$ and only slowly after
 roughly a hundred times the computing time. That is why 50 is the default.
 
 Other hyperparameters may help too. R's `bartMachineCV` builds the model with the lowest out-of-sample RMSE of a grid, by 5-fold cross-validation: by
-default $m \in \{50, 200\}$, $k \in \{2, 3, 5\}$ and $(\nu, q) \in \{(3, 0.90), (3, 0.99), (10, 0.75)\}$. `Bart.crossValidate` takes the points of the
-grid as a `Grid`, which holds every combination of the values it is given, so the pairs of $(\nu, q)$ are three grids made one by `Grid.concat`; the
-models of the folds have one chain, the final model four. Points that differ only in $(\nu, q)$ share the models of their folds, whose draws are
-reweighted by the ratio of the priors of $\sigma^2$, as in R; which model they share depends on the settings in the grid:
+default $m \in \{50, 200\}$, $k \in \{2, 3, 5\}$ and $(\nu, q) \in \{(3, 0.90), (3, 0.99), (10, 0.75)\}$. `Bart.crossValidate` takes the points of a
+`Grid`, which holds every combination of the values it is given, so the pairs of $(\nu, q)$ are three grids made one by `Grid.concat`. The models of
+the folds have one chain, the final model four. Points that differ only in $(\nu, q)$ share the models of their folds, whose draws are reweighted by
+the ratio of the priors of $\sigma^2$, as in R; which model they share depends on the settings in the grid:
 
 <!-- R: 737 -->
 ```java
@@ -486,11 +488,10 @@ System.out.println(lowest.values().stream().map(e -> Report.signif(e, 7)).collec
 R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
 `sample_k = TRUE` draws $k$ along with the trees, so that one model averages over it. The package has the option `sampleK`, but not the searches.
 
-Nor does it have the shorter chains of R's `bartMachineCV` for the comparison (`cv_chain_share`). `sampleK(true)` gives the variance of the leaf
-values an inverse gamma prior; on real classification data this lowered the Brier score about as much as cross-validating $k$, in a few percent of the
-time, and for regression it made little difference.
+R's shorter chains for the comparison (`cv_chain_share`) are not in this package either. `sampleK(true)` gives the variance of the leaf values an
+inverse gamma prior. On real classification data this lowered the Brier score about as much as cross-validating $k$, in a few percent of the time; for
+regression it made little difference. Predictions are made with `predict`. For the first seven automobiles:
 
-Predictions are made with `predict`. For the first seven automobiles:
 
 <!-- R: 828 -->
 ```java
@@ -532,7 +533,7 @@ linear model, builds a model of its residuals and runs the test of all covariate
 linear model, which is more than a few lines of Java, so it is left out. In R, none of the 100 models built on permuted residuals predicted them as
 well as the model of the actual residuals ($p = 1/101$): a linear model misses part of the relationship.
 
-With residuals from a linear model fitted in Java, `Bart.permutationTest` with no columns runs the same test.
+With residuals of a linear model fitted in Java, `Bart.permutationTest` with no columns runs the same test.
 
 BART also needs its Gibbs sampler to converge. R's `plot_convergence_diagnostics` draws four plots; the package has each of them: the draws of
 $\sigma^2$ by iteration (the burn-in of the first chain, then the kept draws of each chain, with their average and a 95% band), the share of accepted
@@ -893,7 +894,7 @@ System.out.println(added);
 ```
 
 The first two are levels of `engine_location` and `engine_type` that occur only in the rows with missing values, the next two levels of `fuel_system`,
-and the last five indicate missing values of the predictors that have them.
+and the last five indicate missing values of the five predictors that have them.
 
 Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
 indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
@@ -931,7 +932,9 @@ Variable selection by permutation (Bleich et al. 2014) compares the inclusion pr
 100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
 exceeds the $1 - \alpha$ quantile of its own null distribution, the *global max* one if it exceeds that of the maximum over the predictors of the null
 proportions, and the *global SE* one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by all
-predictors. The local rule is the least strict and the global max rule the strictest. The models on permuted responses have one chain, as in R:
+predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
+prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
+predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, as in R:
 
 ```java
 VariableSelection vs = Bart.selectVariables(xAll, Response.numeric(yAll), BartOptions.builder().numChains(1).seed(1).useMissingData(true).build(),
@@ -944,9 +947,9 @@ System.out.println("global SE:  " + vs.globalSe().stream().sorted(byInclusion).t
 ```
 
 ```text
-local:      [body_style_convertible, engine_type_l]
-global max: []
-global SE:  []
+local:      [horsepower, curb_weight, city_mpg, wheel_base, width, body_style_convertible, engine_type_ohc, engine_type_l]
+global max: [horsepower, curb_weight]
+global SE:  [horsepower, body_style_convertible]
 ```
 
 The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:
@@ -956,6 +959,14 @@ The names are sorted by inclusion proportion, as R lists them. The figure shows 
 In the top panel, a predictor is selected by the local rule (a solid dot) if its inclusion proportion exceeds the green line, a threshold from its own
 permutation distribution, and not (an open dot) otherwise. In the bottom panel, the red line is the cutoff of the global max rule and the blue lines
 those of the global SE rule: a solid dot passes the first, an asterisk only the second, and an open dot neither.
+
+How much the rules find depends on the data, and not always in the expected direction. In the calibration study of R's package
+(`calibration/inference/var_selection_study.R`, 50 data sets per setting), the local rule found all five useful predictors of Friedman's function with
+250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful predictor
+fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful predictors and in classification
+40-65%, where the local rule found 60-90%. The error rates kept to $\alpha$ in every setting. This is a property of the rules, not of their
+implementation (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection,
+which costs power for weak effects, so the local rule is the one to use when weak effects matter.
 
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
 cross-validation, and here it chooses the local rule; the package does not have it, and it is more than a few lines, so it is left out.
@@ -1323,11 +1334,10 @@ IntStream.range(0, brier.length).boxed().sorted(Comparator.comparingDouble(g -> 
 
 With $k$ drawn in every model, the grid compares only the numbers of trees: 50 trees win on these data, by a little.
 
-In this package the threshold is the argument `probRule` of `classify` (and of the summary), not a setting of the model.
-
 The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
 predicts more "Yes". As R's vignette, we do so with a model of the default settings (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`); the
-threshold does not change the model, only its labels:
+threshold does not change the model, only its labels. The threshold (R's `prob_rule_class`) is the argument `probRule` of `classify` (and of the
+summary), not a setting of the model:
 
 <!-- R: 2609 -->
 ```java
@@ -1768,7 +1778,7 @@ for (int i = 0; i < 2; i++) {
 ```
 
 `y_hat` is the posterior mean of $E(y \mid \mathbf{x})$ with its credible interval; the prediction interval of a new response starts at zero for both
-rows. The probability of a zero falls from 0.74 to 0.18 between the two rows.
+rows. The probability of a zero falls from 0.741 to 0.183 between the two rows.
 
 ## Prior weights, constraints and missing values
 

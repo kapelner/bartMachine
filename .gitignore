@@ -181,3 +181,7 @@ metadata/maintainer_notes/
 
 # Local scratch for trying installs of the language packages (never committed) #
 foreign_language_releases/temp_install/
+
+# Agent settings of sessions started in foreign_language_releases/ (never committed) #
+foreign_language_releases/.claude/
+foreign_language_releases/.mcp.json

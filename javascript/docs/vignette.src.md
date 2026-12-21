@@ -6,19 +6,19 @@ Trees* (Kapelner and Bleich 2016, Journal of Statistical Software 70(4), [doi:10
 up to date with version 2.3.0). Please cite that article. It has the same sections, data, settings and seeds, with the code, outputs and figures of
 the package `bartmachine`.
 
-It is made from `docs/vignette.src.md` by `node scripts/build_vignette.mjs`, which runs every JavaScript block in order, in one module, and puts what
-it printed below it, so the outputs are real. The figures are the package's own, rendered by the engine into PNG files. `scripts/check_vignette.py`
-compares every number with the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository): the engine is the same, so
-the numbers are the same.
+It is made from `docs/vignette.src.md` by `node scripts/build_vignette.mjs`, which runs every JavaScript block in order, in one module. The figures
+are the package's own, rendered by the engine into PNG files. The output under a block is what it printed, and `scripts/check_vignette.py` compares
+every number with the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository), to the digits that R prints: the
+engine is the same, so the numbers are the same.
+
+The overview of BART (the model, its priors, the posterior and classification) and the appendix on the Metropolis-Hastings steps do not depend on the
+language: they are in [vignette_theory.md](vignette_theory.md), copied from R's vignette with its mathematics. Read its first part, "Overview of
+BART", before the features below; its second part, "Sampling to Modify Tree Structure", is the appendix.
 
 Where the package has no counterpart of an R function, this page says so; where a few lines of JavaScript make one, they are shown. Left out, as they
 concern R alone: the changes since the original publication, backwards compatibility with the Java versions of bartMachine, the interoperability with
 other R packages and the roadmap. The calibration study of R's vignette, which compares bartMachine with other R packages, is in the repository's
 `calibration-report.md`.
-
-The overview of BART (the model, its priors, the posterior and classification) and the appendix on the Metropolis-Hastings steps do not depend on the
-language: they are in [vignette_theory.md](vignette_theory.md), copied from R's vignette with its mathematics. Read its first part, "Overview of
-BART", before the features below; its second part, "Sampling to Modify Tree Structure", is the appendix.
 
 # Introduction
 
@@ -51,13 +51,15 @@ options decide this:
 - `numThreads`, the number of threads of the engine (by default the number of processors in Node, one thread in a browser), an option of every call
   that computes. It does not change any result: with a `seed` and `numChains`, a model is the same for every number of threads and on every machine.
 
+R's `mem_cache_for_speed` is not an option of the engine, which no longer needs it. A machine that runs several programs with bartMachine at once
+should give each of them a thread or two.
+
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
 `numChains: 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
 thread on four threads (`numThreads: 4`), which is the same model, as R's summary mentions the chains only when they were set.
 
 An `AbortSignal` (`signal`) stops any long call, and `onProgress` can report on it or stop it. Models are freed by the garbage collector, or at once
-by `free()`. R's `mem_cache_for_speed` is not an option of the engine, which no longer needs it. A machine that runs several programs with bartMachine
-at once should give each of them a thread or two.
+by `free()`.
 
 # Features for regression
 
@@ -73,8 +75,6 @@ original 25, 15 continuous and 10 nominal, the car company was dropped as it has
 price was logged to reduce its right skew). We first leave out the 41 rows with missing values, as R's `na.omit()` does, and separate the predictors
 from the response.
 
-After leaving out rows, a factor may lose levels: R drops them as well, so that the model has 41 features, as in R. (The package takes the levels of a
-column of strings from the values it has.)
 
 ```js
 import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, statSync } from "node:fs";
@@ -129,6 +129,9 @@ let y = automobile.log_price;
 let X = without(automobile, "log_price");
 console.log(bm.engineVersion(), Object.keys(X).length, "columns,", y.length, "rows");
 ```
+
+After leaving out rows, a factor may lose levels: R drops them as well, so that the model has 41 features, as in R. (The package takes the levels of a
+column of strings from the values it has.)
 
 ## Model building
 
@@ -213,11 +216,11 @@ console.log(Object.fromEntries(Object.entries(oos).map(([name, v]) => [name, rou
 ```
 
 The pseudo-R² is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller). Folds can also
-be given, as `folds` (the fold of every row).
+be given, as `folds`, a fold number per row, to keep related rows together or to compare models on the same folds.
 
 How does the number of trees m change the out-of-sample error? R's vignette answers with `rmse_by_num_trees` over 12 numbers of trees from 5 to 5,000
 and 200 random splits of the data, which takes about an hour on ten cores. The package has the same function, `bm.rmseByNumTrees`; this page runs it
-with its defaults (up to 200 trees, 4 replicates), with R's settings for these models:
+with its defaults (up to 200 trees, 4 replicates) and R's settings for these models:
 
 ```js
 mkdirSync("images", { recursive: true });
@@ -231,8 +234,8 @@ In R's figure the error falls quickly up to about m = 50 and only slowly after t
 roughly a hundred times the computing time. That is why 50 is the default.
 
 Other hyperparameters may help too. R's `bartMachineCV` builds the model with the lowest out-of-sample RMSE of a grid, by 5-fold cross-validation: by
-default m ∈ {50, 200}, k ∈ {2, 3, 5} and (ν, q) ∈ {(3, 0.90), (3, 0.99), (10, 0.75)}. `crossValidate` takes the points of the grid; the rest is a few
-lines. The grid has R's order, in which m changes fastest, as ties go to the first point; the models of the folds have one chain, the final model
+default m ∈ {50, 200}, k ∈ {2, 3, 5} and (ν, q) ∈ {(3, 0.90), (3, 0.99), (10, 0.75)}. `bm.crossValidate` takes the points of the grid; the rest is a
+few lines. The grid has R's order, in which m changes fastest, as ties go to the first point. The models of the folds have one chain, the final model
 four. Points that differ only in (ν, q) share the models of their folds, whose draws are reweighted by the ratio of the priors of σ², as in R:
 
 ```js
@@ -500,9 +503,9 @@ How does xⱼ affect the response on average, after controlling for the other pr
 
 $$f_j(x_j) = \mathbb{E}_{\mathbf{x}_{-j}}\left[f(x_j, \mathbf{x}_{-j})\right]$$
 
-is estimated by f̂ⱼ(xⱼ) = 1/n ∑ᵢ₌₁ⁿ f̂(xⱼ, x_(-j,i)), the average prediction over the training data with xⱼ set to a value. As BART has a posterior
-distribution, each draw gives such an average, and their quantiles are credible bands. R's `pd_plot` evaluates it at the 5th, 10th, 20th, ..., 90th
-and 95th percentiles of the predictor (`bm.plots.PD_QUANTILES`), which `quantile` computes as R's `quantile` does:
+is estimated by f̂ⱼ(xⱼ) = 1/n ∑ᵢ₌₁ⁿ f̂(xⱼ, x<sub>-j,i</sub>), the average prediction over the training data with xⱼ set to a value. As BART has a
+posterior distribution, each draw gives such an average, and their quantiles are credible bands. R's `pd_plot` evaluates it at the 5th, 10th, 20th,
+..., 90th and 95th percentiles of the predictor (`bm.plots.PD_QUANTILES`), which `quantile` computes as R's `quantile` does:
 
 ```js
 for (const feature of ["horsepower", "stroke"]) {
@@ -520,8 +523,10 @@ console.log(round(prices, -1));
 
 Over most of the range of `horsepower`, the price is predicted to increase by about \$2,180 (from \$9,390 to \$11,580, the exponentials of the partial
 dependence at the 5th and 95th percentiles), holding all else constant. `stroke` seemed relatively unimportant, and its partial dependence is small,
-yet nonlinear. `partialDependence` returns the average for every posterior draw (values x draws), for custom plots; R's `prop_data`, a random share of
-the rows, is a subset of the rows here.
+yet nonlinear.
+
+`partialDependence` returns the average for every posterior draw (a row per value and a column per draw), for plots of your own; R's `prop_data`, a
+random share of the rows, is a subset of the rows here.
 
 ## Incorporating missing data
 
@@ -573,7 +578,9 @@ Variable selection by permutation (Bleich et al. 2014) compares the inclusion pr
 100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
 exceeds the 1 - α quantile of its own null distribution, the *global max* one if it exceeds that of the maximum over the predictors of the null
 proportions, and the *global SE* one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by all
-predictors. The local rule is the least strict and the global max rule the strictest. The models on permuted responses have one chain, as in R:
+predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
+prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
+predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, as in R:
 
 ```js
 const vs = await bm.selectVariables(X, y, { model: { useMissingData: true, seed: 1, numChains: 1 } });
@@ -594,6 +601,14 @@ The names are sorted by inclusion proportion, as R lists them. The figure shows 
 In the top panel, a predictor is selected by the local rule (a solid dot) if its inclusion proportion exceeds the green line, a threshold from its own
 permutation distribution, and not (an open dot) otherwise. In the bottom panel, the red line is the cutoff of the global max rule and the blue lines
 those of the global SE rule: a solid dot passes the first, an asterisk only the second, and an open dot neither.
+
+How much the rules find depends on the data, and not always in the expected direction. In the calibration study of R's package
+(`calibration/inference/var_selection_study.R`, 50 data sets per setting), the local rule found all five useful predictors of Friedman's function with
+250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful predictor
+fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful predictors and in classification
+40-65%, where the local rule found 60-90%. The error rates kept to α in every setting. This is a property of the rules, not of their implementation
+(the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection, which costs power
+for weak effects, so the local rule is the one to use when weak effects matter.
 
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
 cross-validation, and here it chooses the local rule; the package does not have it, and it is more than a few lines, so it is left out.
@@ -666,7 +681,7 @@ await interactions.figure({ numPlot: 10 }).save("images/interactions.png", { wid
 ![Interactions](images/interactions.png)
 
 The interaction between x₁ and x₂ is by far the most important one: the model finds the single true interaction, sin(π x₁ x₂). `interactions.mean` and
-`interactions.sd` have the numbers. Which of these interactions are *significant* is not addressed here.
+`interactions.sd` have the numbers of the figure. Which of these interactions are *significant* is not addressed here.
 
 ## Interaction constraints
 
@@ -977,10 +992,10 @@ the averages with `excludeFlagged: true`.
 
 ## Survival times
 
-Survival times are fit in discrete time (Sparapani et al. 2016). The distinct times, or a given number of quantiles of them, form a grid t₁ < … < t_K.
-Every subject becomes a record for each grid time up to its own, with the response 1 at its time if it had the event then and 0 otherwise, and the
-grid time as one more covariate. Probit BART of these records models the discrete hazard h(tⱼ | x) = Φ(f(tⱼ, x)) without assuming proportional
-hazards, and every posterior draw of f gives one of the survival function S(tⱼ | x) = ∏_(l ≤ j) (1 - h(tₗ | x)).
+Survival times are fit in discrete time (Sparapani et al. 2016). The distinct times, or a given number of quantiles of them, form a grid t₁ < … <
+t<sub>K</sub>. Every subject becomes a record for each grid time up to its own, with the response 1 at its time if it had the event then and 0
+otherwise, and the grid time as one more covariate. Probit BART of these records models the discrete hazard h(tⱼ | x) = Φ(f(tⱼ, x)) without assuming
+proportional hazards, and every posterior draw of f gives one of the survival function S(tⱼ | x) = ∏<sub>l ≤ j</sub> (1 - h(tₗ | x)).
 
 The survival times of 227 patients with advanced lung cancer, `lung` of the R package survival, which is under the LGPL, so it is downloaded like
 `Pima.te`; as in R, the rows with a missing value in the five columns used are left out, and the event is `status == 2`. The model is a discrete-time
@@ -1104,7 +1119,7 @@ console.log(`y_hat is the posterior mean of E(y | x) with its credible interval;
 ```
 
 `y_hat` is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for both rows. The
-probability of a zero falls from 0.74 to 0.18 between the two rows.
+probability of a zero falls from 0.741 to 0.183 between the two rows.
 
 ## Prior weights, constraints and missing values
 

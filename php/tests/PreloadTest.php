@@ -18,6 +18,10 @@ final class PreloadTest extends TestCase
     /** @return array<string, mixed> what fit.php answered */
     private function serve(array $settings, string $query = ''): array
     {
+        if (PHP_OS_FAMILY === 'Windows') {
+            // opcache.preload is not supported on Windows (PHP manual, "Preloading"), so neither case can be served there
+            self::markTestSkipped('opcache.preload does not exist on Windows');
+        }
         if (!function_exists('proc_open') || !extension_loaded('Zend OPcache')) {
             self::markTestSkipped('needs proc_open() and OPcache');
         }

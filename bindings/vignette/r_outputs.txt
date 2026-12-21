@@ -519,29 +519,35 @@ round(calc_credible_intervals(bart_machine, x_star), 2)
 ----- now
      ci_lower ci_upper
 [1,]     8.61     9.31
-##### line 1665 (2.5 s)
+##### line 1665 (1.8 s)
 vs <- var_selection_by_permute(bart_machine, bottom_margin = 10)
 vs$important_vars_local_names
 ----- vignette
-[1] "body_style_convertible" "engine_type_l"         
+[1] "horsepower"             "curb_weight"           
+[3] "city_mpg"               "wheel_base"            
+[5] "width"                  "body_style_convertible"
+[7] "engine_type_ohc"        "engine_type_l"         
 ----- now
 ..................................................
 ..................................................
 ..........
-[1] "body_style_convertible" "engine_type_l"         
+[1] "horsepower"             "curb_weight"           
+[3] "city_mpg"               "wheel_base"            
+[5] "width"                  "body_style_convertible"
+[7] "engine_type_ohc"        "engine_type_l"         
 ##### line 1672 (0.0 s) same
 vs$important_vars_global_max_names
 ----- vignette
-character(0)
+[1] "horsepower"  "curb_weight"
 ----- now
-character(0)
+[1] "horsepower"  "curb_weight"
 ##### line 1678 (0.0 s) same
 vs$important_vars_global_se_names
 ----- vignette
-character(0)
+[1] "horsepower"             "body_style_convertible"
 ----- now
-character(0)
-##### line 1725 (11.6 s)
+[1] "horsepower"             "body_style_convertible"
+##### line 1725 (8.4 s)
 var_selection_by_permute_cv(bart_machine)
 ----- vignette
 cross-validation of the selection rules in 5 folds
@@ -550,7 +556,10 @@ $best_method
 [1] "important_vars_local_names"
 
 $important_vars_cv
-[1] "engine_type_ohc"  "fuel_system_mpfi"
+[1] "body_style_convertible" "curb_weight"           
+[3] "engine_type_ohc"        "fuel_system_mpfi"      
+[5] "horsepower"             "length"                
+[7] "peak_rpm"               "width"                 
 ----- now
 cross-validation of the selection rules in 5 folds
 ..................................................
@@ -572,7 +581,10 @@ $best_method
 [1] "important_vars_local_names"
 
 $important_vars_cv
-[1] "engine_type_ohc"  "fuel_system_mpfi"
+[1] "body_style_convertible" "curb_weight"           
+[3] "engine_type_ohc"        "fuel_system_mpfi"      
+[5] "horsepower"             "length"                
+[7] "peak_rpm"               "width"                 
 
 ##### line 1773 (0.0 s) same
 p <- 5

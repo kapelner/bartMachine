@@ -82,6 +82,17 @@ Finds the features that the trees use more often than in models of permuted resp
 `num_replicates` models of the data and compared with those of `num_permutations` models of permuted responses, all with `selection_num_trees` trees:
 few trees make the features compete. Nothing can be chosen if `1 / (num_permutations + 1) > selection_alpha`.
 
+The models always have uniform split probabilities, so a `sparse` among the options is ignored: the sparse prior piles the splits of every model, null
+ones included, onto a few features, which raises the cutoffs until hardly anything is selected.
+
+How much the rules find depends on the data, and not always in the expected direction. In the package's calibration study
+(calibration/inference/var_selection_study.R, 50 data sets per setting) the local rule found all five useful features of Friedman's function with 250
+and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful feature fell
+below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful features and in classification 40-65%, where
+the local rule found 60-90%. The error rates kept to `selection_alpha` in every setting. This is a property of the procedures, not of their
+implementation (run with the models of the R package dbarts they found the same): the global rules guard against any false selection, which costs
+power for weak effects, so the local rule is the one to use when weak effects matter.
+
 Returns `(; features, inclusion, local_names, global_max, global_se, chosen, local_cutoffs, global_max_cutoff, global_se_cutoffs)`: the names of the
 features, their average shares, and the names of those chosen by the local rule (the least strict), the global max rule (the strictest) and the
 global SE rule; then, for plots, the choices as a matrix with a column per rule, and what a share must exceed to be chosen by each rule.

@@ -2102,6 +2102,14 @@ Built from two pieces of work: the engine's model file with the new kinds (this 
       each: noisy). With 26 classes (letters) mbart2 is not run; there `"probit_independent"` leads bartMachine's methods and BART::mbart
       (log loss 1.07 against 1.20 and 1.24). The default `"probit_independent"` stays (decided above); the 2.4.0 item on log-linear trees
       has these numbers.
+- [x] **R's tests read exact copies of the numeric text fixtures** (2026-12-21). R parses decimal text with R_strtod, which
+      accumulates in long double: correctly rounded on x86, but on Apple's ARM processors (long double = double) 53 of the 799 decimal
+      fields of the reference data parse one unit in the last place off (a simulation of R_strtod in double), so on macOS
+      test-reference-kinds.R (70 failures) and test-model-file.R (10, a model file differing in one byte) failed in the first
+      R-CMD-check of 2.3.0, while every other language passed there. `fixtures/make_exact_copies.R` (refuses to run where long double
+      is double; `make_reference_kinds.R` calls it) writes an .rds of the doubles next to each data, event-time and prediction
+      fixture, `helper-exact-fixtures.R`'s `exact_fixture()` reads it, and a test checks the copies equal R's parse of the text
+      where that parse is exact. The three tests pass locally (210); macOS on the next push.
 
 ### Additions to the sampler
 
