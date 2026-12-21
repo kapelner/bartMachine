@@ -1,0 +1,107 @@
+# Calibration of var_selection_by_permute(): how often its local, global max and global SE rules select useless predictors
+# and find useful ones, and the same procedure run with dbarts' fits, with the runtime, CPU time and peak memory of both
+# (calibration/inference/var_selection_study.R has the scenarios). One job per scenario, then a report on the run's summary page, kept as the report-varsel artifact. It goes red
+# when, with no useful predictor, the local or global max rule selects significantly more often than its 5% promise.
+# Never a required check: monthly and by hand. No pull request.
+on:
+  schedule:
+    # 7th of each month, 03:07 UTC, after the calibration studies and the linearity study
+    - cron: '7 3 7 * *'
+  workflow_dispatch:
+    inputs:
+      reps_null:
+        description: 'Data sets per null cell (no useful predictor)'
+        default: '100'
+        type: string
+      reps_alt:
+        description: 'Data sets per cell with useful predictors'
+        default: '50'
+        type: string
+
+name: var-selection-study
+
+permissions:
+  contents: read
+
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    name: var selection (${{ matrix.scenario }})
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario:
+          - "null"
+          - linear
+          - friedman
+          - friedman-correlated
+          - friedman-highdim
+          - classification
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        id: setup-r
+        continue-on-error: true  # the runner's apt mirror sometimes fails once (exit 100): retry below
+        with:
+          use-public-rspm: true
+      - if: steps.setup-r.outcome == 'failure'
+        run: sleep 60
+      - if: steps.setup-r.outcome == 'failure'
+        uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          # dbarts: the same selection procedure with dbarts' fits, on the first data sets of each cell
+          extra-packages: local::., any::dbarts
+          dependencies: '"hard"'
+
+      - name: Run ${{ matrix.scenario }}
+        run: |
+          mkdir -p varsel-results
+          Rscript calibration/inference/var_selection_study.R run --scenario "${{ matrix.scenario }}" \
+            --reps-null "${{ inputs.reps_null || '100' }}" --reps-alt "${{ inputs.reps_alt || '50' }}" \
+            --cores "$(nproc)" --out "varsel-results/${{ matrix.scenario }}.csv"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: varsel-shard-${{ matrix.scenario }}
+          path: varsel-results/*.csv
+          if-no-files-found: warn
+
+  report:
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: varsel-shard-*
+          path: results
+
+      - name: Report and gate
+        run: |
+          set +e
+          Rscript calibration/inference/var_selection_study.R report --in results --report varsel-report.md
+          status=$?
+          cat varsel-report.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: report-varsel
+          path: |
+            varsel-report.md
+            results/**/*.csv

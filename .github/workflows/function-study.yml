@@ -1,0 +1,116 @@
+# Calibration of bartMachine's inference and interpretation functions not reached by the main study: cov_importance_test()
+# (size and power), pd_plot(), bart_machine_hazard_ratio(), bart_machine_aft_survival(), interaction_investigator(),
+# investigate_var_importance(), var_selection_by_permute_cv() and k_fold_cv(), with the same-model packages where there are
+# any (dbarts and BayesTree pdbart, BART surv.bart and abart, dbarts) and the runtime, CPU time and peak memory of every compared
+# method (calibration/inference/function_study.R). One job per component, then a report on the run's summary page, kept as the
+# report-functions artifact. It goes red when cov_importance_test() rejects covariates without effect significantly more often
+# than 5%. Never a required check: monthly and by hand. No pull request.
+on:
+  schedule:
+    # 9th of each month, 03:07 UTC, after the other studies
+    - cron: '7 3 9 * *'
+  workflow_dispatch:
+    inputs:
+      reps:
+        description: 'Replicates per cell (cov_importance_test: tests per null cell is reps_null)'
+        default: '50'
+        type: string
+      reps_null:
+        description: 'cov_importance_test: data sets per null cell'
+        default: '200'
+        type: string
+      reps_competitor:
+        description: 'Replicates on which the other packages run'
+        default: '10'
+        type: string
+
+name: function-study
+
+permissions:
+  contents: read
+
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    name: functions (${{ matrix.component }})
+    timeout-minutes: 360  # GitHub's maximum; cov-importance with 200 null data sets per cell is the longest job
+    strategy:
+      fail-fast: false
+      matrix:
+        component:
+          - cov-importance-regression
+          - cov-importance-classification
+          - partial-dependence
+          - hazard-ratio
+          - aft-survival
+          - interactions
+          - var-importance
+          - varsel-cv
+          - kfold-cv
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        id: setup-r
+        continue-on-error: true  # the runner's apt mirror sometimes fails once (exit 100): retry below
+        with:
+          use-public-rspm: true
+      - if: steps.setup-r.outcome == 'failure'
+        run: sleep 60
+      - if: steps.setup-r.outcome == 'failure'
+        uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          # the same-model packages compared (calibration/competitors.R)
+          extra-packages: local::., any::dbarts, any::BayesTree, any::BART
+          dependencies: '"hard"'
+
+      - name: Run ${{ matrix.component }}
+        run: |
+          mkdir -p function-results
+          Rscript calibration/inference/function_study.R run --component "${{ matrix.component }}" \
+            --reps "${{ inputs.reps || '50' }}" --reps-null "${{ inputs.reps_null || '200' }}" --reps-alt "${{ inputs.reps || '50' }}" \
+            --reps-competitor "${{ inputs.reps_competitor || '10' }}" --cores "$(nproc)" --out "function-results/${{ matrix.component }}.csv"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: function-shard-${{ matrix.component }}
+          path: function-results/*.csv
+          if-no-files-found: warn
+
+  report:
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: function-shard-*
+          path: results
+
+      - name: Report and gate
+        run: |
+          set +e
+          Rscript calibration/inference/function_study.R report --in results --report function-report.md
+          status=$?
+          cat function-report.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: report-functions
+          path: |
+            function-report.md
+            results/**/*.csv
