@@ -117,7 +117,9 @@ def markup(md):
 
 
 def prose(text):
-    """A paragraph of vignette.src.md in publishing markup: `code` becomes |code|, then as in inline(), outside of code and $...$"""
+    """A paragraph of vignette.src.md in publishing markup: `code` becomes |code|, then as in inline(), outside of code and $...$. Publishing
+    reads every $...$ as LaTeX and has no escape for a dollar sign, so an escaped amount (\\$2,180) is written "2,180 dollars"."""
+    text = re.sub(r"\\\$([0-9](?:[0-9,.]*[0-9])?)", r"\1 dollars", text).replace("\\$", "dollars")
     parts = re.split(r"(\$[^$]+\$|`[^`]+`)", text)
     return "".join(math(part) if part.startswith("$") else "|" + part[1:-1] + "|" if part.startswith("`") else inline_text(part, False)
                    for part in parts)

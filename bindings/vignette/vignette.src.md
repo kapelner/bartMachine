@@ -5380,17 +5380,11 @@ SavePNG("pd_stroke.png", figure, err, 800, 600)
 <!-- only go rust java csharp php erlang ruby swift -->
 
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript swift python stata -->
+<!-- only go rust java csharp php erlang ruby javascript swift python stata matlab -->
 Over most of the range of `horsepower`, the price is predicted to increase by about \$2,180 (from \$9,390 to \$11,580, the exponentials of the partial
 dependence at the 5th and 95th percentiles), holding all else constant. `stroke` seemed relatively unimportant, and its partial dependence is small,
 yet nonlinear. {{python: `partial_dependence` returns the average for every posterior draw (values $\times$ draws), for custom plots; R's `prop_data`,
-a random share of the rows, is a subset of the rows here.}}
-<!-- end only -->
-<!-- only matlab -->
-Over most of the range of `horsepower`, the price is predicted to increase by about 2,180 dollars (from 9,390 to 11,580 dollars, the exponentials of
-the partial dependence at the 5th and 95th percentiles), holding all else constant. `stroke` seemed relatively unimportant, and its partial dependence
-is small, yet nonlinear. `partialDependence` returns the average for every posterior draw (values $\times$ draws), for custom plots; R's `prop_data`,
-a random share of the rows, is a subset of the rows here.
+a random share of the rows, is a subset of the rows here.}} {{matlab: `partialDependence` returns the average for every posterior draw (values $\times$ draws), for custom plots; R's `prop_data`, a random share of the rows, is a subset of the rows here.}}
 <!-- end only -->
 
 <!-- only java csharp php swift -->
@@ -5932,9 +5926,9 @@ Variable selection by permutation (Bleich et al. 2014) compares the inclusion pr
 100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
 exceeds the $1 - \alpha$ quantile of its own null distribution, the *global max* one if it exceeds that of the maximum over the predictors of the null
 proportions, and the *global SE* one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by all
-predictors. The local rule is the least strict and the global max rule the strictest. {{go rust java csharp php erlang ruby javascript swift matlab:
-All these models have uniform split probabilities, whatever the prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the
-splits of every model, the null ones included, onto a few predictors, which raises the cutoffs until hardly anything is selected.}} {{stata:
+predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities,
+whatever the prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included,
+onto a few predictors, which raises the cutoffs until hardly anything is selected. {{stata:
 [`bartmachine_select`](help:bartmachine_select) applies them, and `bartmachine_graph select` draws the proportions and the cutoffs of the three
 rules.}} The models on permuted responses have one chain, as in R:
 

@@ -537,10 +537,10 @@ fprintf('price at the 5%% and 95%% quantiles of horsepower: %.0f and %.0f\n', ro
 check(1505, 'prices', prices);
 
 %%
-% Over most of the range of |horsepower|, the price is predicted to increase by about 2,180 dollars (from 9,390 to 11,580 dollars, the exponentials of
-% the partial dependence at the 5th and 95th percentiles), holding all else constant. |stroke| seemed relatively unimportant, and its partial dependence
-% is small, yet nonlinear. |partialDependence| returns the average for every posterior draw (values $\times$ draws), for custom plots; R's |prop_data|,
-% a random share of the rows, is a subset of the rows here.
+% Over most of the range of |horsepower|, the price is predicted to increase by about 2,180 dollars (from 9,390 dollars to 11,580 dollars, the exponentials of the partial
+% dependence at the 5th and 95th percentiles), holding all else constant. |stroke| seemed relatively unimportant, and its partial dependence is small,
+% yet nonlinear. |partialDependence| returns the average for every posterior draw (values $\times$ draws), for custom plots; R's |prop_data|, a random
+% share of the rows, is a subset of the rows here.
 
 %% Incorporating missing data
 % bartMachine handles missing values natively ("Missing Incorporated in Attributes", Twala et al. 2008; Kapelner and Bleich 2015): with

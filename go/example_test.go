@@ -263,9 +263,9 @@ func ExampleSelectVariables() {
 	fmt.Println("global SE: ", chosen.GlobalSE)
 	fmt.Println("global max:", chosen.GlobalMax)
 	// Output:
-	// local:      []
-	// global SE:  []
-	// global max: []
+	// local:      [x1 x2 x3]
+	// global SE:  [x1 x2 x3]
+	// global max: [x1 x2 x3]
 }
 
 // Cross-validation gives predictions for rows that the models have not seen, for every model of a grid. What to compute from them is up to you;

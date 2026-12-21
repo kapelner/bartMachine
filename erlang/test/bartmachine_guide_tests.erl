@@ -89,7 +89,7 @@ guide_test_() ->
         ?assertEqual(["0.991", "0.05", "0.70"], [f(3, Fit), f(2, P3), f(2, P4)]),
         {ok, #{local := Local, global_max := Max}} =
             bartmachine:select_variables(X, Y, (options())#{num_samples => 200, num_replicates => 5, num_permutations => 39}),
-        ?assertEqual({[], []}, {Local, Max}),
+        ?assertEqual({[<<"x1">>, <<"x2">>, <<"x3">>], [<<"x1">>, <<"x2">>, <<"x3">>]}, {Local, Max}),
 
         %% cross-validation
         {ok, #{predictions := Predictions, points := Points}} =

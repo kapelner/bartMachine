@@ -23,7 +23,7 @@ Encoding: UTF-8
 Depends: R (>= 4.1.0)
 Imports: Rcpp, stats, ggplot2, grid, checkmate, matrixStats, grDevices, utils
 LinkingTo: Rcpp, RcppEigen, dqrng, BH
-Suggests: testthat (>= 3.0.0), withr, posterior, coda, R.rsp, generics
+Suggests: testthat (>= 3.0.0), withr, posterior, coda, R.rsp, generics, jsonlite
 VignetteBuilder: R.rsp
 URL: https://kapelner.github.io/bartMachine/, https://kapelner.r-universe.dev/bartMachine, https://github.com/kapelner/bartMachine
 BugReports: https://github.com/kapelner/bartMachine/issues

@@ -132,8 +132,8 @@ bartmachine:permutation_test(X, Y, Small#{columns => [x4]}).   % p_value 0.70
 
 %% which features are used more often than in models of a permuted response?
 {ok, Selected} = bartmachine:select_variables(X, Y, Options#{num_samples => 200, num_replicates => 5, num_permutations => 39}).
-%% #{local => [], global_max => [], ...}: with as few as 39 permutations and the sparse prior (on by default since 2.3.0) no rule takes a
-%% feature here; use more permutations and a larger num_replicates for a real selection
+%% #{local => [<<"x1">>, <<"x2">>, <<"x3">>], global_max => [<<"x1">>, <<"x2">>, <<"x3">>], ...}: the three features that matter. The models
+%% of the selection always have uniform split probabilities, whatever sparse says (the sparse prior raised the cutoffs until nothing was taken)
 ```
 
 `replicate_inclusion/3` and `replicate_interactions/3` repeat the counts over several models, to see how stable they are.

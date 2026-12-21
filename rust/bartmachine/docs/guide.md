@@ -203,15 +203,15 @@ assert_eq!(format!("{:.3} {:.2} {:.2}", x3.fit, x3.p_value, x4.p_value), "0.991 
 // variable selection: which features are used more often than in models of a permuted response?
 let selection = Selection { num_replicates: 5, num_permutations: 39, num_trees: 20, alpha: 0.05 };
 let selected = options.clone().num_samples(200).select_variables(&table, &d.y, selection)?;
-assert!(selected.names(&selected.local).is_empty());
-assert!(selected.names(&selected.global_max).is_empty());
+assert_eq!(selected.names(&selected.local), ["x1", "x2", "x3"]);
+assert_eq!(selected.names(&selected.global_max), ["x1", "x2", "x3"]);
 # Ok::<(), bartmachine::Error>(())
 ```
 
 The three rules differ in how strict they are: `local` compares each feature with its own permuted shares, `global_max` with the largest
-permuted share of any feature, `global_se` lies between. Here, with so few permutations and models and the sparse prior (on by default since
-bartMachine 2.3.0, which already concentrates the splits on the variables that matter), neither `local` nor `global_max` takes any feature: use
-more permutations and a larger `num_replicates` for a real selection. [`Options::replicate_inclusion`](crate::Options::replicate_inclusion) and
+permuted share of any feature, `global_se` lies between. Here all three take the three features that matter, `x1`, `x2` and `x3`. The models of the
+selection always have uniform split probabilities, whatever `sparse` says: the sparse prior (on by default since bartMachine 2.3.0) piles the splits
+of every model, those of permuted responses included, onto a few features, which raised the cutoffs until nothing was taken. [`Options::replicate_inclusion`](crate::Options::replicate_inclusion) and
 [`Options::replicate_interactions`](crate::Options::replicate_interactions) repeat the counts over several models, to see how stable they are.
 
 # Cross-validation

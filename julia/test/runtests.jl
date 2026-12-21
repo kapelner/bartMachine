@@ -381,7 +381,11 @@ end
                 ok &= predict(model, X) == expected
                 # each call reads the error of its own thread
                 ok &= occursin(t % 2 == 0 ? "num_trees" : "alpha", message(() -> fit(BartModel, X, Y; SMALL..., (t % 2 == 0 ? (; num_trees = 0) : (; alpha = 2))...)))
-                GC.gc(false)
+                # Not on Windows: there Julia itself (1.13.5) crashes with a segmentation fault when tasks on several threads throw and catch
+                # exceptions while another thread collects garbage, without any call into the engine (julia/dev/threads_check.jl, part
+                # julia_errors_gc, crashed with the engines of MSVC and of MinGW's GCC alike, while engine_status_gc, the engine's error
+                # path with collections, passed; the job julia-threads of languages.yml runs it). Shared models are still tested here.
+                Sys.iswindows() || GC.gc(false)
             end
             ok
         end

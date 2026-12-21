@@ -431,7 +431,8 @@ class Interpreter:
             head, mask = self.rows(words[1:])
             names = self.varlist(head.split())
             self.say("     " + "".join(f"{n:>14s}" for n in names))
-            for i in np.flatnonzero(mask):
+            # without in or if, every observation, as Stata lists them
+            for i in (range(state().obs) if mask is None else np.flatnonzero(mask)):
                 self.say(f"{i + 1:4d}." + "".join(f"{self.shown(n, i):>14s}" for n in names))
             return
         if command == "checksum":  # only r(filelen), the size of the file in bytes
