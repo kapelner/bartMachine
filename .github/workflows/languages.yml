@@ -770,10 +770,24 @@ jobs:
         working-directory: swift
         run: |
           swift test --enable-code-coverage
-          bin=$(swift build --show-bin-path)
+          # where SwiftPM put the profile and the test binary differs between versions (.build/<triple>/debug, or .build/out/Products/...
+          # with the new build system), and so does the binary's name: the profile is beside the file --show-codecov-path names, and the
+          # binaries are the linked files of that folder that hold a coverage map (the ELF section __llvm_covmap)
+          profdata=$(dirname "$(swift test --enable-code-coverage --show-codecov-path)")/default.profdata
+          products=$(dirname "$(dirname "$profdata")")
+          objects=()
+          while IFS= read -r file; do
+            if grep -q __llvm_covmap "$file"; then objects+=(-object "$file"); fi
+          done < <(find -L "$products" -maxdepth 3 -type f \( -perm -u+x -o -name '*.so' \) ! -name '*.o' ! -name '*.a')
+          if [ ! -f "$profdata" ] || [ ${#objects[@]} -eq 0 ]; then
+            find -L "$products" -maxdepth 2 | head -100
+            echo "::error::no coverage profile ($profdata) or no binary with a coverage map in $products (its files are listed above)"
+            exit 1
+          fi
+          printf '%s\n' "${objects[@]}"
           llvm_cov=$(dirname "$(realpath "$(command -v swift)")")/llvm-cov
           [ -x "$llvm_cov" ] || llvm_cov=llvm-cov
-          "$llvm_cov" export -format=lcov "$bin/BartMachinePackageTests.xctest" -instr-profile "$bin/codecov/default.profdata" \
+          "$llvm_cov" export -format=lcov "${objects[@]}" -instr-profile "$profdata" \
             -ignore-filename-regex '(\.build|Tests|Sources/CBart[A-Za-z]*)/' > coverage-swift.lcov
       - name: Upload the coverage to Codecov (flag swift)
         if: matrix.os == 'ubuntu-latest'

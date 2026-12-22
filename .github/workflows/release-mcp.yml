@@ -1,7 +1,7 @@
 # Builds and tests the MCP servers in Python and JavaScript (mcp/python, mcp/javascript): the wheel and sdist of the PyPI package bartmachine-mcp, the
 # tarball of the npm package bartmachine-mcp, and the one-click extensions for Claude Desktop (.mcpb).
 #
-#   workflow_dispatch      build and test only
+#   workflow_dispatch, or a push to a version branch that touches the servers      build and test only
 #   tag mcp-vX.Y.Z         also publish: to PyPI and npm by trusted publishing, and the extensions as assets of a GitHub release. The tag must be the
 #                          version of mcp/python/src/bartmachine_mcp/__init__.py, which the manifests share (mcp/python/tests/test_units.py)
 #
@@ -16,6 +16,14 @@ name: release-mcp
 on:
   push:
     tags: ['mcp-v*']
+    # a rehearsal: everything but publishing. workflow_dispatch works only once this file is on master, so pushes start it on the version branches
+    branches: ['v[0-9]*', 'release-rehearsal*']
+    paths:
+      - '.github/workflows/release-mcp.yml'
+      - 'mcp/**'
+      - 'bartMachine/inst/mcp/**'
+      - 'javascript/scripts/build_wasm.sh'
+      - 'bindings/vendor.py'
   workflow_dispatch:
 
 permissions:

@@ -53,13 +53,19 @@ program define _bartmachine_run
     }
     forvalues i = 1/`bm_num_matrices' {
         plugin call _bartmachine_plugin, matrix `i'
-        if c(stata_version) < 16 & max(`bm_rows', `bm_cols') > c(matsize) {
-            capture set matsize `=max(`bm_rows', `bm_cols')'
+        * A square matrix is filled with a column too many, which is then dropped: Stata 14 before its update of March 2016 changes [j,i] too
+        * when a plugin stores [i,j] of a symmetric matrix, and the square matrix of missing values is symmetric
+        local columns = `bm_cols' + (`bm_rows' == `bm_cols')
+        if c(stata_version) < 16 & max(`bm_rows', `columns') > c(matsize) {
+            capture set matsize `=max(`bm_rows', `columns')'
         }
-        matrix `bm_name' = J(`bm_rows', `bm_cols', .)
+        matrix `bm_name' = J(`bm_rows', `columns', .)
+        plugin call _bartmachine_plugin, fill `i'
+        if `columns' > `bm_cols' {
+            matrix `bm_name' = `bm_name'[1..., 1..`bm_cols']
+        }
         matrix rownames `bm_name' = `bm_rownames'
         matrix colnames `bm_name' = `bm_colnames'
-        plugin call _bartmachine_plugin, fill `i'
     }
     if "`bm_create'" != "" {
         if `bm_num_obs' > 0 {

@@ -598,9 +598,11 @@ final class BartModelTests: XCTestCase {
     func testModelsAreFreed() throws {
         let x = (0..<200).map { Double(($0 * 7919) % 211) / 211 }
         let o = changed(Self.small) { ($0.numTrees, $0.numSamples, $0.numBurnIn) = (50, 1000, 10) }
-        let bytes = try BartModel.fit(try table([("x", x)]), .numeric(x), options: o, run: Self.one).serialized()
+        let model = try BartModel.fit(try table([("x", x)]), .numeric(x), options: o, run: Self.one)
+        let bytes = try model.serialized()
+        let copies = 5_000_000_000 / (try model.serialized(version: 1).count)  // version 1 is about as large as the model in memory; version 2 is a third
         var most = 0
-        for i in 0..<(5_000_000_000 / bytes.count) {
+        for i in 0..<copies {
             _ = try BartModel(serialized: bytes)
             if i % 50 == 0, let status = try? String(contentsOfFile: "/proc/self/status", encoding: .utf8),
                let line = status.split(separator: "\n").first(where: { $0.hasPrefix("VmRSS") }) {

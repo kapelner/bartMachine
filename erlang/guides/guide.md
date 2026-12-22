@@ -159,7 +159,8 @@ bartmachine:permutation_test(X, Y, Small#{columns => [x4]}).   % p_value 0.70
 A permutation test can stop early, as R's `stop_alpha` lets it: once so many permuted models fit at least as well as the model that its p-value must
 be above `stop_alpha`, further permutations cannot change the verdict. `bartmachine:linearity_test/3` is R's `linearity_test()`: the test of all
 columns for a model of the residuals of a linear model (`ols_residuals/2`), whose fit is better than chance if the response is not linear in the
-data:
+data. Its null draws are not permutations but sign flips of the residuals (each scaled by its leverage, then projected on the design again), so
+that it keeps its level when the noise has unequal variances:
 
 ```erlang
 bartmachine:permutation_test(X, Y, Small#{columns => [x4], stop_alpha => 0.2}).   % 6 permutations done, p_value 0.71

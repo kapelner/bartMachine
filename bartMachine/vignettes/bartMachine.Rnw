@@ -182,7 +182,7 @@ Additionally, we include a variety of expanded and new features. We implement th
 
 The original article \citep{bartMachine} has been cited by about 400 works (393 in Semantic Scholar and 412 in OpenAlex in December 2026). Those that used the package applied it, for instance, to choosing between psychotherapies for depression \citep{Cohen2020}, dosing warfarin \citep{Steiner2021}, predicting childhood asthma \citep{Ahmadiankalati2024}, gait analysis in children with cerebral palsy \citep{Schwartz2024}, forecasting peak electricity load \citep{Chen2016}, the reliability of power grids \citep{Dehghani2021}, energy savings in buildings \citep{Touzani2019}, the recovery of forests after fire \citep{Sun2021}, measuring soil carbon \citep{Goodwin2022}, non-response in surveys \citep{Kufner2022}, the success of crowdfunding campaigns \citep{Blanchard2023}, the effects of contact between ethnic groups \citep{Asimovic2024} and the arrival time of solar storms \citep{Chen2025}.
 
-Section~\ref{subsec:whats_new} summarizes what has changed since the original publication. In Section~\ref{sec:background}, we provide an overview of BART with a special emphasis on the features that have been extended. In Section~\ref{sec:package} we provide a general introduction to the package, highlighting the novel features. Section~\ref{sec:regression_features} provides step-by-step examples of the regression capabilities and Section~\ref{sec:classification_features} introduces additional step-by-step examples of features unique to classification problems. Section~\ref{sec:calibration} introduces other BART packages and summarizes a study of calibration that compares them. Section~\ref{sec:languages} shows how models move between \proglang{R} and the package's other languages, and Section~\ref{sec:interoperability} how to use \pkg{bartMachine} models with visualization packages. Section~\ref{sec:roadmap} outlines future plans. We conclude in Section~\ref{sec:discussion}. Appendix~\ref{app:implementation} discusses the details of our algorithm implementation.
+Section~\ref{subsec:whats_new} summarizes what has changed since the original publication. In Section~\ref{sec:background}, we provide an overview of BART with a special emphasis on the features that have been extended. Section~\ref{sec:package} explains how \pkg{bartMachine} works: its speed, its handling of missing data and its method of variable selection. Section~\ref{sec:regression_features} fits a regression model step by step and checks its assumptions and convergence, and Section~\ref{sec:understanding} explores what the model has learned. Section~\ref{sec:missing_and_selection} fits data with missing values and selects variables, Section~\ref{sec:priors_and_interactions} shapes the prior and finds interactions, Section~\ref{sec:extensions} extends the model, and Section~\ref{sec:saving} saves and reproduces models. Section~\ref{sec:classification_features} turns to classification, and Section~\ref{sec:wrappers} to the models built on the fits: causal effects, survival, competing risks, recurrent events and responses with many zeros. Section~\ref{sec:calibration} introduces other BART packages and summarizes a study of calibration that compares them. Section~\ref{sec:interoperability} shows how models move to the package's other languages and to other packages. We conclude, with our plans, in Section~\ref{sec:discussion}. Appendix~\ref{app:implementation} discusses the details of our algorithm implementation.
 
 
 \subsection{Changes since the Original Publication}\label{subsec:whats_new}
@@ -307,8 +307,7 @@ Z_i~|~y_i = 0  &\sim& \min{N\parens{\sum_t \treeleaft{t}\parens{\X},1}, \,0}.
 
 Upon obtaining a sufficient number of samples from the posterior, inferences can be made using the posterior distribution of conditional probabilities and classification can be undertaken by applying a threshold to the averages (or another summary) of these posterior probabilities. The relevant classification features of \pkg{bartMachine} are discussed in Section~\ref{sec:classification_features}.
 
-
-\section[The bartMachine Package]{The \pkg{bartMachine} Package}\label{sec:package}
+\section[How bartMachine Works]{How \pkg{bartMachine} Works}\label{sec:package}
 
 The package \pkg{bartMachine} provides a novel implementation of Bayesian additive regression trees in \proglang{R}. Our implementation is parallelized at the MCMC iteration level during prediction.  Additionally, the model object holds the entire posterior distribution of tree ensembles, allowing for prediction and other calls to the trees without having to re-run the Gibbs sampler. The object can be saved like any other \proglang{R} object, thereby persisting across \proglang{R} sessions as well (a feature discussed in Section~\ref{subsec:persistence}). Section~\ref{sec:calibration} reports its predictive accuracy on many datasets.
 
@@ -500,7 +499,7 @@ Implementing MIA into the BART procedure is straightforward. These new splitting
 \label{tab:mia}
 \end{table}
 
-\subsection{Variable Selection}\label{subsec:variable_selection}
+\subsection{Variable Selection by Permutation}\label{subsec:variable_selection}
 
 Our package also implements the variable selection procedures developed in \citet{Bleich2014}, which are best applied to data problems where the number of covariates influencing the response is small relative to the total number of covariates. We give a brief summary of the procedures here. 
 
@@ -525,7 +524,7 @@ The Local procedure is the least stringent in terms of selection and the Global 
 
 The Global SE procedure is a compromise, but behaves more similarly to the Global Max. \citet{Bleich2014} demonstrate that the best procedure depends on the underlying sparsity of the problem, which is often unknown. Therefore, the authors include an additional procedure that chooses the best of these thresholds via cross-validation and this method is also implemented in \pkg{bartMachine}.  As highlighted in \citet{Bleich2014}, this method performs favorably compared to variable selection using random forests' \qu{importance scores}, which rely on the reduction in out-of-bag forecasting accuracy that occurs from shuffling the values for a particular predictor and dropping the out-of-bag observations down each tree.  Examples of these procedures for variable selection are provided in Section~\ref{subsec:variable_selection_regression}.
 
-\section[bartMachine Package Features for Regression]{\pkg{bartMachine} Package Features for Regression}\label{sec:regression_features}
+\section{Fitting and Checking a Regression Model}\label{sec:regression_features}
 
 We illustrate the package features by using both real and simulated data, focusing first on regression problems.
 
@@ -876,7 +875,7 @@ out-of-sample error metrics when the test outcomes are known.
 BART assumes that the noise has mean zero, is normal, has the same variance everywhere and is independent from row to row, and its results
 need a Gibbs sampler that has converged. The package has a function for each: \code{check\_assumption\_error\_normality},
 \code{check\_assumption\_homoskedasticity}, \code{check\_assumption\_independence} and, for the sampler,
-\code{plot\_convergence\_diagnostics}. This section takes them in turn on the model of the automobile data. (Whether a linear model would
+\code{plot\_convergence\_diagnostics} (Section~\ref{subsec:chains}). This section takes them in turn on the model of the automobile data. (Whether a linear model would
 have been enough is a question about the linear model, not an assumption of BART: Section~\ref{subsubsec:linearity}.)
 
 \subsubsection{Mean-zero and normal noise}\label{subsubsec:normality}
@@ -1077,8 +1076,7 @@ R> round(c(plain = rmse(plain_s, X_students),
 \noindent For an order or coordinates, adding the time or the coordinates as predictors lets the model follow a drift or a surface;
 \pkg{bartMachine} has no model of autocorrelated noise.
 
-\subsubsection{Convergence}\label{subsubsec:convergence}
-
+\subsection{Convergence of the Sampler}\label{subsec:chains}\label{subsubsec:convergence}
 In addition to the model assumptions, BART requires convergence of its
 Gibbs sampler which can be investigated via:
 %
@@ -1094,7 +1092,7 @@ the figure caption). It appears via visual inspection that the
 \pkg{bartMachine} model has been sufficiently burned-in as each of the
 plots seems to exhibit a stationary process. Visual inspection can be
 complemented by numerical diagnostics that compare several chains;
-these are the subject of Section~\ref{subsec:chains}.
+these follow.
 
 %R> fig("convergence_diagnostics_5", invisible(plot_convergence_diagnostics(auto_cv)), width = 12, height = 8.4)
 \begin{figure}[!htb]
@@ -1121,7 +1119,8 @@ these are the subject of Section~\ref{subsec:chains}.
 \label{fig:convergence_diagnostics}
 \end{figure}
 
-\subsection{Multiple Chains and Convergence Diagnostics}\label{subsec:chains}
+\subsubsection{Multiple Chains}
+
 
 Version 1.4.5 decouples the number of MCMC chains from the number of
 cores and adds numerical convergence diagnostics. The argument
@@ -1441,6 +1440,10 @@ chains do not need several cores, although they run faster on them. With
 one chain, prediction intervals also covered somewhat too little (92\% and
 94\%, against 96\% and 97\% with four chains).
 
+\section{Understanding a Model}\label{sec:understanding}
+
+This section explores the model of the automobile data built in Section~\ref{sec:regression_features}: which predictors it uses, tests of hypotheses about them, and how its predictions depend on them.
+
 \subsection{Variable Importance}\label{subsec:variable_importance}
 
 After a \pkg{bartMachine} model is built, it is natural to ask the
@@ -1646,9 +1649,27 @@ R> cov_importance_test(bart_machine_cv)
 The package can also check an assumption of the \textit{linear} model,
 that the response is a linear function of the predictors. The function
 \code{linearity\_test} fits a linear model, builds a \pkg{bartMachine}
-model on its residuals and runs the omnibus test of
-Section~\ref{subsec:variable_effects} on that model: if the residuals
-can be predicted from the predictors, the relationship is not linear.
+model on its residuals $\bv{r} = (\bv{I} - \bv{H})\y$ and compares its fit, as
+the omnibus test of Section~\ref{subsec:variable_effects} does, with that
+of models of null draws of the residuals: if the residuals can be
+predicted from the predictors better than the null draws, the
+relationship is not linear. Since version 2.3.0 the null draws are not
+permutations but sign flips, $\bv{r}^{(b)} = (\bv{I} - \bv{H})\,\mathrm{diag}(\bv{s}^{(b)})\,\bv{D}\bv{r}$,
+with independent random signs $s^{(b)}_i = \pm 1$ and $\bv{D}$ the diagonal
+matrix of the $1 / \sqrt{1 - h_i}$, where the leverages $h_i$ are the
+diagonal of the hat matrix $\bv{H}$. Under the null, $\bv{r}$ is a
+function of the noise alone, and if the noise is independent and
+symmetric about 0 a random sign does not change its distribution, whatever
+its variance: the test is the wild bootstrap \citep{Wu1986, Liu1988, Mammen1993}
+made a sign-flip test \citep{Hemerik2020}, exact for the noise itself and
+approximately so for the residuals, the more so the smaller the leverages.
+Permuting the residuals instead moves the size of one record's noise to
+another, so with unequal variances the test rejected linear models too
+often. Dividing by $\sqrt{1 - h_i}$ gives each record the variance of its
+noise again \citep{Davidson2008}, and the second regression makes the
+null draws orthogonal to the design as the residuals are
+\citep{Freedman1983}; without it the null models also fitted the linear
+trend the draws had, and the test was conservative.
 %
 \begin{CodeChunk}
 \begin{CodeInput}
@@ -1659,9 +1680,9 @@ R> linearity_test(X = X, y = y, seed = 1)$pval
 \end{CodeOutput}
 \end{CodeChunk}
 %
-\noindent None of the 100 models built on permuted residuals predicted
+\noindent None of the 100 models built on null draws predicted
 them as well as the model built on the actual residuals, which gives the
-smallest $p$ value possible with 100 permutations, $1/101 < 0.01$. So a linear model misses part of the relationship between the
+smallest $p$ value possible with 100 draws, $1/101 < 0.01$. So a linear model misses part of the relationship between the
 automobile features and the log price. A fitted linear model can be
 passed instead of \code{X} and \code{y} (argument \code{lin\_mod}), and
 other arguments are passed to \code{bartMachine}.
@@ -1744,6 +1765,10 @@ quantiles of the predictor, the PDP, its credible bounds and the PDP of
 each posterior draw) for use in custom plots. For large data sets, the
 argument \code{prop\_data} computes the PDP from a random share of the
 observations.
+
+\section{Missing Data and Variable Selection}\label{sec:missing_and_selection}
+
+This section fits models to data with missing values (the method is in Section~\ref{subsec:missing_data}) and selects the predictors that matter (the method is in Section~\ref{subsec:variable_selection}).
 
 \subsection{Incorporating Missing Data}\label{subsec:incorporating_missing_data}
 
@@ -1853,7 +1878,7 @@ To impute missing values instead, do so before calling \code{bartMachine}.
 (The arguments that imputed them, \code{replace\_missing\_data\_with\_x\_j\_bar} and
 \code{impute\_missingness\_with\_rf\_impute}, are gone in \pkg{bartMachine} $\geq 2.0$.)
 
-\subsection{Variable Selection}\label{subsec:variable_selection_regression}
+\subsection{Selecting Variables}\label{subsec:variable_selection_regression}
 
 
 In this section we demonstrate the variable selection procedures
@@ -1953,6 +1978,10 @@ prediction error) is the ``Local'' procedure. The builds on permuted
 responses run in parallel and use the model's
 settings and its prior on $\sigsq$; with a \code{seed}, the selection
 is reproducible.
+
+\section{Priors and Interactions}\label{sec:priors_and_interactions}
+
+This section shapes the prior of the model: weights on the predictors, which of them interact and may interact, and a grid of split values.
 
 \subsection{Informed Prior Information on Covariates}\label{subsec:cov_prior}
 
@@ -2237,6 +2266,10 @@ error was 4\% \textit{higher} with the grid. For predictors without heavy
 tails we found the grid neutral or slightly worse, so it is not the
 default.
 
+\section{Extensions of the Model}\label{sec:extensions}
+
+Version 2.3.0 extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses and noise whose variance depends on the predictors; and several models can be averaged.
+
 \subsection{A Linear Part and Random Intercepts}\label{subsec:linear_part}
 
 Version 2.3.0 can add a linear part and random intercepts to the sum of
@@ -2348,55 +2381,7 @@ R> curves$median_survival
 \noindent The true median survival times are $\exp{1.2} = 3.3$, $\exp{2} = 7.4$
 and $\exp{2.8} = 16.4$.
 
-\subsection{Ordinal Responses}\label{subsec:ordinal}
-
-An ordered factor with three or more levels gives a cumulative probit
-model: level $k$ is observed when $c_{k-1} < f(\x) + \mathcal{E} \le c_k$,
-$\mathcal{E} \sim \mathcal{N}(0, 1)$, with $c_1 = 0$ (the trees carry the
-location). The latent variables are drawn between their cutpoints, and the
-cutpoints by a random-walk Metropolis step on the logarithms of their gaps
-with the latent variables integrated out \citep{Cowles1996}. The probit
-link is the default. \code{ordinal\_link = "cloglog"} gives instead the
-cumulative complementary log-log model,
-$P(y \le k) = 1 - \exp{-\exp{c_k - f(\x)}}$, as in \citet{Alam2025}:
-the sampler draws for each row a latent exponential time with rate
-$\lambda(\x) = e^{-f(\x)}$ between $e^{c_{k-1}}$ and $e^{c_k}$, and the
-trees' leaves are the logarithms of gamma-distributed factors of
-$\lambda$, so every step is a conjugate Gibbs or Metropolis step whose
-exactness is checked by enumeration (Section~\ref{sec:calibration}). The link
-matters mostly for the intervals: on data simulated with one link, the
-95\% intervals of the class probabilities of the model with the other
-link covered 0.77 in the outermost level (0.89 to 0.90 over all levels),
-against 0.96 to 0.98 over all levels with the right link, while the
-log loss differed by about 1\% and the error of the probabilities by 13 to
-16\%; on cloglog data the cloglog link also had a lower log loss than
-\pkg{stochtree}'s cumulative cloglog model (1.161 against 1.182). \code{predict} returns the class probabilities, and
-\code{get\_cutpoints} the cutpoints:
-%
-\begin{CodeChunk}
-\begin{CodeInput}
-R> set.seed(3)
-R> n <- 500
-R> X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
-R> z <- 3 * X_sim$x1 + rnorm(n)
-R> y_sim <- cut(z, c(-Inf, 0.5, 1.5, 2.5, Inf), ordered_result = TRUE,
-+    labels = c("poor", "fair", "good", "excellent"))
-R> ord <- bartMachine(X_sim, y_sim, seed = 3, num_chains = 1, verbose = FALSE)
-R> round(predict(ord, data.frame(x1 = c(0.1, 0.9), x2 = 0.5)), 3)
-\end{CodeInput}
-\begin{CodeOutput}
-     poor  fair  good excellent
-[1,] 0.44 0.364 0.166     0.030
-[2,] 0.01 0.082 0.290     0.618
-\end{CodeOutput}
-\begin{CodeInput}
-R> round(colMeans(get_cutpoints(ord)), 2)
-\end{CodeInput}
-\begin{CodeOutput}
- c_1  c_2  c_3 
-0.00 1.05 2.12 
-\end{CodeOutput}
-\end{CodeChunk}
+For survival times, Section~\ref{subsec:survival} models the hazard in discrete time instead.
 
 \subsection{Heteroskedastic BART}\label{subsec:heteroskedastic}
 
@@ -2518,7 +2503,7 @@ heteroskedastic 0.946  0.973 0.906
 \end{CodeOutput}
 \end{CodeChunk}
 
-\subsubsection{Testing for heteroskedasticity}\label{subsubsec:heteroskedasticity_test}
+\paragraph{The tests on these data.}\label{subsubsec:heteroskedasticity_test}
 
 The three tests of \code{check\_assumption\_homoskedasticity} are described, with their error rates, in Section~\ref{subsubsec:constant_variance}.
 \noindent On the data of the example, all three reject constant variance, the BART test with the smallest $p$-value that 50 permutations
@@ -2553,49 +2538,6 @@ R> check_assumption_homoskedasticity(plain_flat, seed = 6)
 \end{CodeOutput}
 \end{CodeChunk}
 
-\subsection{Bayesian Causal Forests}\label{subsec:bcf}
-
-\code{bart\_machine\_bcf} fits the Bayesian causal forest of
-\citet{Hahn2020}, $Y = \mu(\x, \hat\pi) + b(\x)Z + \mathcal{E}$ for a
-binary treatment $Z$, in one Gibbs sampler with two forests. The forest of
-the effect $b(\x)$ has 50 shallow trees ($\alpha = 0.25$, $\beta = 3$),
-and its leaf updates weight each row by $Z^2$, so only treated rows inform
-it. The propensity score $\hat\pi$, estimated by a probit bartMachine unless
-it is given, is a predictor of $\mu$. The causal-effect wrapper offers it
-as a method (\code{bart\_machine\_causal(method = "bcf")},
-Section~\ref{subsec:causal}); \code{bart\_machine\_save} and
-\code{bart\_machine\_export} write it to files, as they do the models with
-the other additions of this section. \code{bcf\_effects} gives the effects at
-new rows:
-%
-\begin{CodeChunk}
-\begin{CodeInput}
-R> set.seed(5)
-R> n <- 500
-R> X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
-R> pi_x <- pnorm(X_sim$x1 - 0.5)
-R> z <- rbinom(n, 1, pi_x)
-R> y_sim <- 3 * X_sim$x1 + (1 + 2 * X_sim$x2) * z + rnorm(n, 0, 0.5)
-R> bcf <- bart_machine_bcf(X_sim, z, y_sim, propensity = pi_x, seed = 5,
-+    num_chains = 1, verbose = FALSE)
-R> round(quantile(bcf$ate_draws, c(0.025, 0.5, 0.975)), 2)
-\end{CodeInput}
-\begin{CodeOutput}
- 2.5%   50% 97.5% 
- 1.87  1.96  2.05 
-\end{CodeOutput}
-\begin{CodeInput}
-R> round(bcf_effects(bcf, data.frame(x1 = 0.5, x2 = c(0.1, 0.9)),
-+    propensity = c(0.5, 0.5))$cate, 2)
-\end{CodeInput}
-\begin{CodeOutput}
-[1] 1.00 2.75
-\end{CodeOutput}
-\end{CodeChunk}
-%
-\noindent The true average effect over the rows is about 2, and the true
-effects at the two new rows are 1.2 and 2.8.
-
 \subsection{Averaging Several Models}\label{subsec:bart_arrays}
 
 The Gibbs sampler can spend a long time near one mode of the posterior
@@ -2610,6 +2552,7 @@ Section~\ref{subsec:interaction_constraints}:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
+R> set.seed(1)
 R> bart_machine_arr <- bartMachineArr(bart_machine, R = 10)
 R> y_hat_arr <- predict_bartMachineArr(bart_machine_arr, Xtest)
 R> sqrt(mean((y_hat_arr - ytest)^2))
@@ -2622,6 +2565,9 @@ R> sqrt(mean((y_hat_arr - ytest)^2))
 \noindent compared with an RMSE of 1.218 for the single model
 (Section~\ref{subsec:interaction_constraints}), at ten times the cost.
 
+\section{Saving and Reproducing}\label{sec:saving}
+
+This section shows how to save a model and read it back, also in another version or language, and how to get the same results again.
 
 \subsection[bartMachine Model Persistence across R
 Sessions]{\pkg{bartMachine} Model Persistence across \proglang{R}
@@ -2827,7 +2773,6 @@ Since 2.2.0 a model with a given seed is the same on every platform. From 2.0.0 
 changed, and models for data with factors that use
 \code{missing\_indicators = TRUE} or \code{interaction\_constraints}, where
 errors were corrected.
-
 
 \section[bartMachine Package Features for
 Classification]{\pkg{bartMachine} Package Features for
@@ -3218,6 +3163,56 @@ R> imp$pval
 All 20 models with \code{Petal.Width} permuted fit the training data worse
 than the model (the smallest possible p-value with 20 permutations, 1/21).
 
+\subsection{Ordinal Responses}\label{subsec:ordinal}
+
+An ordered factor with three or more levels gives a cumulative probit
+model: level $k$ is observed when $c_{k-1} < f(\x) + \mathcal{E} \le c_k$,
+$\mathcal{E} \sim \mathcal{N}(0, 1)$, with $c_1 = 0$ (the trees carry the
+location). The latent variables are drawn between their cutpoints, and the
+cutpoints by a random-walk Metropolis step on the logarithms of their gaps
+with the latent variables integrated out \citep{Cowles1996}. The probit
+link is the default. \code{ordinal\_link = "cloglog"} gives instead the
+cumulative complementary log-log model,
+$P(y \le k) = 1 - \exp{-\exp{c_k - f(\x)}}$, as in \citet{Alam2025}:
+the sampler draws for each row a latent exponential time with rate
+$\lambda(\x) = e^{-f(\x)}$ between $e^{c_{k-1}}$ and $e^{c_k}$, and the
+trees' leaves are the logarithms of gamma-distributed factors of
+$\lambda$, so every step is a conjugate Gibbs or Metropolis step whose
+exactness is checked by enumeration (Section~\ref{sec:calibration}). The link
+matters mostly for the intervals: on data simulated with one link, the
+95\% intervals of the class probabilities of the model with the other
+link covered 0.77 in the outermost level (0.89 to 0.90 over all levels),
+against 0.96 to 0.98 over all levels with the right link, while the
+log loss differed by about 1\% and the error of the probabilities by 13 to
+16\%; on cloglog data the cloglog link also had a lower log loss than
+\pkg{stochtree}'s cumulative cloglog model (1.161 against 1.182). \code{predict} returns the class probabilities, and
+\code{get\_cutpoints} the cutpoints:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(3)
+R> n <- 500
+R> X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
+R> z <- 3 * X_sim$x1 + rnorm(n)
+R> y_sim <- cut(z, c(-Inf, 0.5, 1.5, 2.5, Inf), ordered_result = TRUE,
++    labels = c("poor", "fair", "good", "excellent"))
+R> ord <- bartMachine(X_sim, y_sim, seed = 3, num_chains = 1, verbose = FALSE)
+R> round(predict(ord, data.frame(x1 = c(0.1, 0.9), x2 = 0.5)), 3)
+\end{CodeInput}
+\begin{CodeOutput}
+     poor  fair  good excellent
+[1,] 0.44 0.364 0.166     0.030
+[2,] 0.01 0.082 0.290     0.618
+\end{CodeOutput}
+\begin{CodeInput}
+R> round(colMeans(get_cutpoints(ord)), 2)
+\end{CodeInput}
+\begin{CodeOutput}
+ c_1  c_2  c_3 
+0.00 1.05 2.12 
+\end{CodeOutput}
+\end{CodeChunk}
+
 \section{Models Built on the Fits}\label{sec:wrappers}
 
 Version 2.3.0 adds five models that are built from the regression and
@@ -3320,6 +3315,49 @@ overlap rule "sd" flags 33 units
       ATC    1.261 0.11016    1.054    1.480 237
 \end{CodeOutput}
 \end{CodeChunk}
+
+\subsection{Bayesian Causal Forests}\label{subsec:bcf}
+
+\code{bart\_machine\_bcf} fits the Bayesian causal forest of
+\citet{Hahn2020}, $Y = \mu(\x, \hat\pi) + b(\x)Z + \mathcal{E}$ for a
+binary treatment $Z$, in one Gibbs sampler with two forests. The forest of
+the effect $b(\x)$ has 50 shallow trees ($\alpha = 0.25$, $\beta = 3$),
+and its leaf updates weight each row by $Z^2$, so only treated rows inform
+it. The propensity score $\hat\pi$, estimated by a probit bartMachine unless
+it is given, is a predictor of $\mu$. The causal-effect wrapper offers it
+as a method (\code{bart\_machine\_causal(method = "bcf")},
+Section~\ref{subsec:causal}); \code{bart\_machine\_save} and
+\code{bart\_machine\_export} write it to files, as they do the models with
+the other additions of this section. \code{bcf\_effects} gives the effects at
+new rows:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(5)
+R> n <- 500
+R> X_sim <- data.frame(x1 = runif(n), x2 = runif(n))
+R> pi_x <- pnorm(X_sim$x1 - 0.5)
+R> z <- rbinom(n, 1, pi_x)
+R> y_sim <- 3 * X_sim$x1 + (1 + 2 * X_sim$x2) * z + rnorm(n, 0, 0.5)
+R> bcf <- bart_machine_bcf(X_sim, z, y_sim, propensity = pi_x, seed = 5,
++    num_chains = 1, verbose = FALSE)
+R> round(quantile(bcf$ate_draws, c(0.025, 0.5, 0.975)), 2)
+\end{CodeInput}
+\begin{CodeOutput}
+ 2.5%   50% 97.5% 
+ 1.87  1.96  2.05 
+\end{CodeOutput}
+\begin{CodeInput}
+R> round(bcf_effects(bcf, data.frame(x1 = 0.5, x2 = c(0.1, 0.9)),
++    propensity = c(0.5, 0.5))$cate, 2)
+\end{CodeInput}
+\begin{CodeOutput}
+[1] 1.00 2.75
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent The true average effect over the rows is about 2, and the true
+effects at the two new rows are 1.2 and 2.8.
 
 \subsection{Survival Times}\label{subsec:survival}
 
@@ -3671,7 +3709,11 @@ replicates per setting, so differences of a few percent should not be
 over-interpreted. The full tables are in \texttt{calibration/REPORT.md} in
 the repository, and the study is rerun every month.
 
-\section{Interoperability with Other Languages}\label{sec:languages}
+\section{Interoperability}\label{sec:interoperability}
+
+This section shows how \pkg{bartMachine} models move to the package's other languages, how other \proglang{R} packages use them, and how AI assistants can use the package.
+
+\subsection{Other Languages}\label{sec:languages}
 
 The engine of \pkg{bartMachine} is written in \proglang{C++} without
 \proglang{R}, and the same engine is available as a package in thirteen other
@@ -3754,7 +3796,7 @@ like this vignette for each language are in the folders of the
 also on the package's website (\url{https://kapelner.github.io/bartMachine/},
 menu ``Other languages'', and Table~\ref{tab:languages}).
 
-\section{Interoperability with Other Packages}\label{sec:interoperability}
+\subsection{Other Packages}\label{subsec:other_packages_interop}
 
 A \pkg{bartMachine} model keeps its whole posterior: every tree of every
 kept MCMC iteration, and the $\sigsq$ draws. Besides the functions of
@@ -3805,7 +3847,7 @@ R> bm <- bartMachine(X, y, num_trees = 20, num_burn_in = 200,
 \end{CodeInput}
 \end{CodeChunk}
 
-\subsection[Visualizing the Trees with bartMan]{Visualizing the Trees with \pkg{bartMan}}\label{subsec:bartman}
+\subsubsection[Visualizing the Trees with bartMan]{Visualizing the Trees with \pkg{bartMan}}\label{subsec:bartman}
 
 \pkg{bartMan} \citep{bartMan} implements the visualizations of
 \citet{Inglis2024}: plots of the trees themselves and of variable
@@ -3941,7 +3983,7 @@ variation over the draws).
 \label{fig:bartman}
 \end{figure}
 
-\subsection[Shapley Values with bartXViz]{Shapley Values with \pkg{bartXViz}}\label{subsec:bartxviz}
+\subsubsection[Shapley Values with bartXViz]{Shapley Values with \pkg{bartXViz}}\label{subsec:bartxviz}
 
 \pkg{bartXViz} \citep{bartXViz} computes Shapley values for each
 posterior draw of a BART model, so that each predictor's contribution
@@ -4017,7 +4059,28 @@ of Section~\ref{sec:languages}. For assistants that write \proglang{R}, the
 repository has an Agent Skill (folder \code{skills/bartmachine}) with
 tested recipes for the common tasks.
 
-\section{Roadmap}\label{sec:roadmap}
+\section{Discussion}\label{sec:discussion}
+
+This article introduced \pkg{bartMachine}, a new \proglang{R} package
+which implements Bayesian additive regression trees. The goal of this
+package is to provide a fast, extensive and user-friendly
+implementation accessible to a wide range of data analysts, and
+increase the visibility of BART to a broader statistical audience. We
+hope we have provided organized, well-documented open-source code and
+we encourage the community to make innovations on this package.
+
+Since the original publication, the package has become much faster,
+gained several MCMC chains with numerical convergence diagnostics,
+interaction constraints, reproducible seeding on any number of cores and
+platforms, a \proglang{C++} engine that needs no other software, and portable model
+export, and its models can
+be explored with \pkg{bartMan} and \pkg{bartXViz}. Version 2.2.0 added a
+sparse prior on the split variables, sampling of $k$, warm starts, splits on sets
+of levels and searches for hyperparameters; version 2.3.0 makes the sparse prior and,
+for classification, the sampling of $k$ the defaults, and adds models for more than
+two classes, causal effects, survival and other responses, and a compact model file.
+
+\subsection{Future Work}\label{sec:roadmap}
 
 This section outlines what we plan to add to \pkg{bartMachine}. The
 versions and their order are a plan and may change; the file
@@ -4082,27 +4145,6 @@ Section~\ref{sec:wrappers}, the full convergence diagnostics, the node
 functions and the searches for hyperparameters. Most of these are computed by
 the engine already and need only the interface to each language. The labels
 of a binary classification model will also be stored in the model file.
-
-\section{Discussion}\label{sec:discussion}
-
-This article introduced \pkg{bartMachine}, a new \proglang{R} package
-which implements Bayesian additive regression trees. The goal of this
-package is to provide a fast, extensive and user-friendly
-implementation accessible to a wide range of data analysts, and
-increase the visibility of BART to a broader statistical audience. We
-hope we have provided organized, well-documented open-source code and
-we encourage the community to make innovations on this package.
-
-Since the original publication, the package has become much faster,
-gained several MCMC chains with numerical convergence diagnostics,
-interaction constraints, reproducible seeding on any number of cores and
-platforms, a \proglang{C++} engine that needs no other software, and portable model
-export, and its models can
-be explored with \pkg{bartMan} and \pkg{bartXViz}. Version 2.2.0 added a
-sparse prior on the split variables, sampling of $k$, warm starts, splits on sets
-of levels and searches for hyperparameters; version 2.3.0 makes the sparse prior and,
-for classification, the sampling of $k$ the defaults, and adds models for more than
-two classes, causal effects, survival and other responses, and a compact model file.
 
 \section*{Replication}
 

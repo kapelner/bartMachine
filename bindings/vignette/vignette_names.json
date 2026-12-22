@@ -36,7 +36,6 @@
   "table": "`Table`",
   "table_text": "`TableText`",
   "thin": "`Thin = 20`",
-  "tree_shapes": "`TreeShapes`",
   "wrapper_options": "`WrapperOptions`"
  },
  "rust": {
@@ -77,7 +76,6 @@
   "table": "[`Table`]",
   "table_text": "`table_text`",
   "thin": "`thin(20)`",
-  "tree_shapes": "`tree_shapes`",
   "wrapper_options": "[`WrapperOptions`]"
  },
  "java": {
@@ -123,7 +121,6 @@
   "table": "`DataTable`",
   "ten_fold_predictions": "`tenFold.predictions()`",
   "thin": "`thin(20)`",
-  "tree_shapes": "`treeNumNodes()`",
   "wrapper_options": "`WrapperOptions`"
  },
  "csharp": {
@@ -165,7 +162,6 @@
   "split_counts": "`SplitCounts()`",
   "ten_fold_predictions": "`tenFold.Predictions`",
   "thin": "`Thin = 20`",
-  "tree_shapes": "`TreeNumNodes()`",
   "wrapper_options": "`WrapperOptions`"
  },
  "php": {
@@ -211,7 +207,6 @@
   "table": "`DataTable`",
   "ten_fold_predictions": "`$tenFold->predictions`",
   "thin": "`thin: 20`",
-  "tree_shapes": "`treeNumNodes()`",
   "wrapper_options": "`WrapperOptions`"
  },
  "erlang": {
@@ -249,8 +244,7 @@
   "sparse": "`sparse => true`",
   "split_counts": "`bartmachine:split_counts/1`",
   "table_text": "`RTable`",
-  "thin": "`thin => 20`",
-  "tree_shapes": "`bartmachine:tree_shapes/1`"
+  "thin": "`thin => 20`"
  },
  "ruby": {
   "causal_effects": "`causal.predict`",
@@ -264,6 +258,7 @@
   "fit_results": "`causal.fit_results`",
   "inclusion_proportions": "`inclusion_proportions`",
   "interaction_constraints": "`interaction_constraints:`",
+  "linearity_test": "`BartMachine.linearity_test`",
   "missing_indicators": "`missing_indicators: true`",
   "num_burn_in": "`num_burn_in`",
   "num_chains": "`num_chains: 4`",
@@ -286,8 +281,7 @@
   "select_variables": "`BartMachine.select_variables`",
   "sparse_true": "`sparse: true`",
   "split_counts": "`split_counts`",
-  "thin": "`thin: 20`",
-  "tree_shapes": "`tree_num_nodes`"
+  "thin": "`thin: 20`"
  },
  "javascript": {
   "causal_effects": "`causal.predict`",
@@ -300,6 +294,7 @@
   "fit_results": "`causal.fitResults()`",
   "inclusion_proportions": "`inclusionProportions()`",
   "interaction_constraints": "`interactionConstraints`",
+  "linearity_test": "`bm.linearityTest`",
   "missing_indicators": "`missingIndicators`",
   "num_burn_in": "`numBurnIn`",
   "num_chains": "`numChains: 4`",
@@ -322,8 +317,7 @@
   "select_variables": "`selectVariables`",
   "sparse_true": "`sparse`",
   "split_counts": "`splitCounts()`",
-  "thin": "`thin: 20`",
-  "tree_shapes": "`treeNumNodes()`"
+  "thin": "`thin: 20`"
  },
  "swift": {
   "causal_effects": "`causalEffects`",
@@ -367,7 +361,6 @@
   "table": "`DataTable`",
   "ten_fold_predictions": "`tenFold.predictions`",
   "thin": "`thin = 20`",
-  "tree_shapes": "`treeNumNodes()`",
   "wrapper_options": "`WrapperOptions`"
  },
  "python": {
@@ -381,6 +374,7 @@
   "factor_orders_30": "`factor_orders=30`",
   "inclusion_proportions": "`inclusion_proportions()`",
   "interaction_constraints": "`interaction_constraints`",
+  "linearity_test": "`bm.linearity_test`",
   "missing_indicators": "`missing_indicators=True`",
   "num_burn_in": "`num_burn_in`",
   "num_chains": "`num_chains=4`",
@@ -402,8 +396,7 @@
   "select_variables": "`bm.select_variables`",
   "sparse": "`sparse=True`",
   "split_counts": "`split_counts()`",
-  "thin": "`thin=20`",
-  "tree_shapes": "`tree_num_nodes()`"
+  "thin": "`thin=20`"
  },
  "matlab": {
   "causal_fit_results": "`fitResults(causal)`",
@@ -417,6 +410,7 @@
   "factor_orders_30": "`'FactorOrders', 30`",
   "inclusion_proportions": "`inclusionProportions`",
   "interaction_constraints": "`'InteractionConstraints'`",
+  "linearity_test": "`bartmachine.linearityTest`",
   "missing_indicators": "`'MissingIndicators', true`",
   "num_burn_in": "`'NumBurnIn'`",
   "num_chains": "`'NumChains', 4`",
@@ -438,8 +432,7 @@
   "seed": "`'Seed'`",
   "select_variables": "`bartmachine.selectVariables`",
   "split_counts": "`splitCounts`",
-  "thin_20": "`'Thin', 20`",
-  "tree_shapes": "`treeNumNodes`"
+  "thin_20": "`'Thin', 20`"
  },
  "stata": {
   "convergence_diagnostics": "[`bartmachine_convergence`](help:bartmachine_convergence)",

@@ -7,12 +7,12 @@ import pytest
 import host
 from conftest import STATA
 
-VERSION = re.search(r"^Version:\s*(\S+)", (STATA.parent / "bartMachine" / "DESCRIPTION").read_text(), re.M).group(1) + "-beta"
+VERSION = re.search(r"^Version:\s*(\S+)", (STATA.parent / "bartMachine" / "DESCRIPTION").read_text(encoding="utf-8"), re.M).group(1) + "-beta"
 ADOS = sorted(p for p in STATA.glob("*.ado") if not p.name.startswith("_"))  # the commands
 HELPERS = sorted(STATA.glob("_*.ado"))  # _bartmachine_load, _bartmachine_plugin, _bartmachine_run
 HELPS = sorted(STATA.glob("*.sthlp"))
 ISSUES = "https://github.com/kapelner/bartMachine/issues"
-SOURCE = (STATA / "plugin" / "commands.cpp").read_text()
+SOURCE = (STATA / "plugin" / "commands.cpp").read_text(encoding="utf-8")
 CALLS = """    _bartmachine_load
     plugin call _bartmachine_plugin, begin {command}
     _bartmachine_run
@@ -25,7 +25,7 @@ CALLS = """    _bartmachine_load
 
 def commands_of(path):
     """The commands of the plugin that an ado file runs"""
-    return re.findall(r"plugin call _bartmachine_plugin, begin (\w+)", path.read_text())
+    return re.findall(r"plugin call _bartmachine_plugin, begin (\w+)", path.read_text(encoding="utf-8"))
 
 
 def function_of(command):
@@ -60,7 +60,7 @@ def test_there_are_ado_and_help_files():
 
 
 def test_the_package_file_lists_every_file():
-    lines = (STATA / "bartmachine.pkg").read_text().splitlines()
+    lines = (STATA / "bartmachine.pkg").read_text(encoding="utf-8").splitlines()
     listed = [line.split()[1] for line in lines if re.match(r"[fF] ", line)]
     assert len(listed) == len(set(listed))
     for name in listed:
@@ -75,23 +75,23 @@ def test_the_package_file_lists_every_file():
     assert lines[0].startswith("v 3")
     assert any(line.startswith("d ") and VERSION in line for line in lines)
     assert any("StataNow 19.5 MP" in line and "not yet tried" in line for line in lines)
-    toc = (STATA / "stata.toc").read_text()
+    toc = (STATA / "stata.toc").read_text(encoding="utf-8")
     assert toc.splitlines()[0].startswith("v 3") and re.search(r"^p bartmachine ", toc, re.M) and VERSION in toc
     assert "StataNow 19.5 MP" in toc and "not yet tried" in toc
 
 
 def test_the_version_is_the_same_everywhere():
     # the engine's version (bartMachine/DESCRIPTION, which scripts/sync_version.py writes everywhere), as a beta
-    assert host.VERSION == VERSION and f'local wanted "{VERSION}"' in (STATA / "_bartmachine_load.ado").read_text()
+    assert host.VERSION == VERSION and f'local wanted "{VERSION}"' in (STATA / "_bartmachine_load.ado").read_text(encoding="utf-8")
     for path in ADOS + HELPERS:
-        assert path.read_text().startswith(f"*! version {VERSION} "), path.name
-    assert f"## {VERSION}" in (STATA / "CHANGELOG.md").read_text()
-    assert f"stata-v{VERSION}" in (STATA / "README.md").read_text()
+        assert path.read_text(encoding="utf-8").startswith(f"*! version {VERSION} "), path.name
+    assert f"## {VERSION}" in (STATA / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert f"stata-v{VERSION}" in (STATA / "README.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("path", ADOS + HELPERS, ids=lambda p: p.name)
 def test_ado_file(path):
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
     assert re.match(r"\*! version \d+\.\d+\.\d+\S*\s+\d{2}[a-z]{3}\d{4}\s+\S", lines[0])
     assert "BETA" in lines[1] and "StataNow 19.5 MP" in lines[1] and "not yet tried" in lines[1] and ISSUES in lines[2]
@@ -128,8 +128,8 @@ def test_ado_file(path):
 
 @pytest.mark.parametrize("path", ADOS, ids=lambda p: p.name)
 def test_the_macros_of_an_ado_file_and_of_the_plugin_agree(path):
-    text = path.read_text()
-    inputs = set(re.findall(r'"(\w+)"', re.search(r"INPUTS\[\] = \{(.*?)\};", (STATA / "plugin" / "host.cpp").read_text(), re.S).group(1)))
+    text = path.read_text(encoding="utf-8")
+    inputs = set(re.findall(r'"(\w+)"', re.search(r"INPUTS\[\] = \{(.*?)\};", (STATA / "plugin" / "host.cpp").read_text(encoding="utf-8"), re.S).group(1)))
     outputs = set(re.findall(r's\.set\("(\w+)"', SOURCE)) | set(re.findall(r'session\(\)\.set\("(\w+)"', SOURCE)) | {"rc", "command"}
     for names in re.findall(r"for \(const char\* \w+ : \{([^}]*)\}\) \{\n +s\.set\(", SOURCE):
         outputs.update(re.findall(r'"(\w+)"', names))
@@ -163,7 +163,7 @@ def smcl_balanced(text):
 
 @pytest.mark.parametrize("path", HELPS, ids=lambda p: p.name)
 def test_help_file(path):
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
     assert lines[0] == "{smcl}"
     assert lines[1].startswith(f"{{* *! version {VERSION}")
@@ -189,7 +189,7 @@ def test_help_file(path):
 
 
 def test_the_main_help_file_documents_everything():
-    text = (STATA / "bartmachine.sthlp").read_text()
+    text = (STATA / "bartmachine.sthlp").read_text(encoding="utf-8")
     for name in host.ENGINE_OPTIONS:
         assert re.search(r"\{opt(?:h)? %s[}(]" % name, text) or f"{{opt {name}}}" in text, f"option {name} is not in the help file"
     for path in ADOS:
@@ -198,15 +198,15 @@ def test_the_main_help_file_documents_everything():
     for title in ("Syntax", "Description", "Options", "Postestimation", "Examples", "Stored results", "Methods", "References", "How to cite"):
         assert f"{{title:{title}" in text, title
     assert "10.18637/jss.v070.i04" in text and "Kapelner" in text and "Bleich" in text
-    for name in re.findall(r"ereturn (?:scalar|local|matrix) (\w+)", (STATA / "bartmachine.ado").read_text()):
+    for name in re.findall(r"ereturn (?:scalar|local|matrix) (\w+)", (STATA / "bartmachine.ado").read_text(encoding="utf-8")):
         assert f"e({name})" in text, f"e({name}) is not in the help file"
     assert "e(sample)" in text and "e(N)" in text
 
 
 @pytest.mark.parametrize("path", [p for p in ADOS if p.stem not in ("bartmachine", "bartmachine_p", "bartmachine_use")], ids=lambda p: p.name)
 def test_help_files_document_the_stored_results_and_options(path):
-    help_text = (STATA / f"{path.stem}.sthlp").read_text()
-    for e, name in re.findall(r"\b(e?)return (?:scalar|local|matrix) (\w+)", path.read_text()):
+    help_text = (STATA / f"{path.stem}.sthlp").read_text(encoding="utf-8")
+    for e, name in re.findall(r"\b(e?)return (?:scalar|local|matrix) (\w+)", path.read_text(encoding="utf-8")):
         which = "e" if e else "r"
         assert f"{which}({name})" in help_text, f"{which}({name}) is not in {path.stem}.sthlp"
     # the options that the command of the plugin takes
@@ -216,7 +216,7 @@ def test_help_files_document_the_stored_results_and_options(path):
 
 
 def test_the_do_file_uses_every_command():
-    text = (STATA / "bartmachine_example.do").read_text()
+    text = (STATA / "bartmachine_example.do").read_text(encoding="utf-8")
     assert "StataNow 19.5 MP" in "".join(text.split("\n")[:12]) and "not yet tried" in "".join(text.split("\n")[:12])
     for path in ADOS:
         command = "predict" if path.stem == "bartmachine_p" else path.stem
@@ -230,7 +230,7 @@ RECIPES = STATA.parent / "skills" / "bartmachine" / "references" / "recipes_stat
 
 @pytest.mark.parametrize("path", [STATA / "bartmachine_example.do", STATA / "bartmachine_vignette.do", RECIPES], ids=lambda p: p.name)
 def test_the_do_files_use_options_that_exist(path):
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     if path == RECIPES:
         text = re.sub(r"\s+//.*", "", "\n".join(re.findall(r"^```stata\n(.*?)^```", text, re.M | re.S)))
         assert text.count("bartmachine") > 20
@@ -246,7 +246,7 @@ def test_the_do_files_use_options_that_exist(path):
         assert ado.exists(), line
         allowed = set(host.ENGINE_OPTIONS) | set(host.COMMON_OPTIONS)
         if re.match(r"(?:quietly )?bartmachine\s*,", line):  # the replay of bartmachine: its own options
-            allowed |= set(re.findall(r"syntax \[, (\w+)\(", ado.read_text().lower()))
+            allowed |= set(re.findall(r"syntax \[, (\w+)\(", ado.read_text(encoding="utf-8").lower()))
         else:
             allowed |= options_of(commands_of(ado)[0])
         # a flag of the engine is turned off with no<name>
@@ -257,16 +257,16 @@ def test_the_do_files_use_options_that_exist(path):
 
 
 def test_the_documents_are_honest_about_what_was_run():
-    readme = (STATA / "README.md").read_text()
+    readme = (STATA / "README.md").read_text(encoding="utf-8")
     assert "beta" in "\n".join(readme.splitlines()[:6]).lower() and ISSUES in "\n".join(readme.splitlines()[:6])
     assert "run_in_stata.py" in readme
     assert "net install bartmachine, from(" in readme and "pip install" not in readme
     assert "bartmachine, setup" in readme
-    tested = (STATA / "TESTED.md").read_text()
+    tested = (STATA / "TESTED.md").read_text(encoding="utf-8")
     for words in ("StataNow 19.5", "run_in_stata.py", "Break", "host.py", "Stata 14"):
         assert words in tested, words
-    assert (STATA / "LICENSE").read_text() == (STATA.parent / "LICENSE").read_text()
-    assert "__pycache__" in (STATA / ".gitignore").read_text()
+    assert (STATA / "LICENSE").read_text(encoding="utf-8") == (STATA.parent / "LICENSE").read_text(encoding="utf-8")
+    assert "__pycache__" in (STATA / ".gitignore").read_text(encoding="utf-8")
 
 
 def test_the_defaults_that_the_help_files_state_are_those_of_the_plugin():
@@ -278,7 +278,7 @@ def test_the_defaults_that_the_help_files_state_are_those_of_the_plugin():
         return re.search(rf'(?:integer|number)\("{option}", ([\d.]+)\)', source).group(1)
 
     def stated(command):
-        return (STATA / f"bartmachine_{command}.sthlp").read_text()
+        return (STATA / f"bartmachine_{command}.sthlp").read_text(encoding="utf-8")
 
     assert f"{{opt replicates(#)}}}}models of the data; default {default('select', 'replicates')}{{" in stated("select")
     assert f"models of permuted data; default {default('select', 'permutations')}" in stated("select")
@@ -296,7 +296,7 @@ def test_the_defaults_that_the_help_files_state_are_those_of_the_plugin():
     for option, words in {"replicates": "models of the data; default {}", "permutations": "models of permuted data; default {}", "seltrees": "trees of these models; default {}",
                           "selalpha": "level of the selection; default {}", "finaltrees": "predict the left-out observations; default {}"}.items():
         assert words.format(default("select_cv", option)) in stated("select_cv"), option
-    main = (STATA / "bartmachine.sthlp").read_text()
+    main = (STATA / "bartmachine.sthlp").read_text(encoding="utf-8")
     assert f"With engine {bartmachine.engine_version()} these are" in main
     values = dict(re.findall(r"(\w+)\(([^()]*)\)", main.split("these are")[1].split("The list of the engine")[0]))
     engine = bartmachine.default_options()

@@ -100,6 +100,9 @@ def permutation_test(
     columns: Table, y: Floats, classification: bool, given: dict[str, Any], permuted: Sequence[int], num_permutations: int,
     num_threads: int, progress: Progress, stop_after: int, /,
 ) -> tuple[float, Floats, float]: ...
+def linearity_test(
+    columns: Table, y: Floats, given: dict[str, Any], num_permutations: int, num_threads: int, progress: Progress, stop_after: int, /,
+) -> tuple[float, Floats, float]: ...
 def select_variables(
     columns: Table, y: Floats, classification: bool, given: dict[str, Any], num_replicates: int, num_permutations: int,
     num_trees: int, alpha: float, num_threads: int, progress: Progress, /,

@@ -318,17 +318,18 @@ impl Options {
         self.run().permutation_test_with_stop(data, response, columns, num_permutations, stop_alpha)
     }
 
-    /// R's `linearity_test(X = data, y = y)`: a test of all columns of a model of the residuals of the least-squares regression of `y` on the data
-    /// ([`ols_residuals`]), whose fit is better than that of models of permuted residuals if `y` is not linear in the data. `stop_alpha`: as
-    /// [`Options::permutation_test_with_stop`], `None` for no stop.
+    /// R's `linearity_test(X = data, y = y)`: a model of the residuals of the least-squares regression of `y` on the data ([`ols_residuals`]),
+    /// whose fit is compared with that of `num_permutations` models of null draws; it is better than theirs if `y` is not linear in the data. `y`
+    /// is the response, not the residuals; no value of `data` may be missing. `stop_alpha`: as [`Options::permutation_test_with_stop`], `None`
+    /// for no stop.
     ///
-    /// Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test takes heteroskedasticity for
-    /// non-linearity. In bartMachine's calibration study (`calibration/inference/linearity_study.R`: 200 data sets per cell, 100 permutations, 50
-    /// trees), a response linear in its mean whose noise sd rises from 0.5 to 1.5 along one predictor was rejected at n = 500 in 10.5% of the data
-    /// sets at the 5% level and 17% at the 10% level, about twice the promised rate (1% and 2.5% at n = 100). A rejection therefore says that the
-    /// residuals are not exchangeable noise (non-linearity or heteroskedasticity), not necessarily that the mean is non-linear: check the
-    /// residuals' spread, e.g. plotted against the fitted values, before concluding. With homoskedastic linear data the test is conservative (at
-    /// most 4.5% rejected at the 5% level, 0 to 1.5% at n = 100), which costs it power against small departures, especially with few records.
+    /// The null draws are sign flips, not permutations: each residual keeps its record and its size, divided by sqrt(1 - h_i) (h_i its
+    /// leverage), and gets a random sign, and the residuals of the same regression are taken again. If the noise is independent and symmetric
+    /// about 0, a random sign does not change its distribution whatever its variance, so the test keeps its level under heteroskedastic noise,
+    /// which permuting did not (the wild bootstrap: Wu 1986, Liu 1988, Mammen 1993; a sign-flip test: Hemerik, Goeman & Finos 2020; leverage
+    /// scaling: Davidson & Flachaire 2008; re-projection: Freedman & Lane 1983). It is exact for the noise and approximately so for the
+    /// residuals, the more so the smaller the leverages; strongly skewed noise can still look like non-linearity. In simulations (100 data sets,
+    /// 19 draws) linear data were rejected at 5% in 5% (n = 100) and 3% (n = 500) of data sets, heteroskedastic linear data in 7% and 8%.
     pub fn linearity_test(&self, data: &Table<'_>, y: &[f64], num_permutations: usize, stop_alpha: Option<f64>) -> Result<PermutationTest> {
         self.run().linearity_test(data, y, num_permutations, stop_alpha)
     }
@@ -348,12 +349,36 @@ impl Run<'_> {
     }
 
     pub fn linearity_test(&mut self, data: &Table<'_>, y: &[f64], num_permutations: usize, stop_alpha: Option<f64>) -> Result<PermutationTest> {
-        let residuals = ols_residuals(data, y)?;
+        if y.len() != data.num_rows() {
+            return invalid(format!("y has {} rows and the data have {}", y.len(), data.num_rows()));
+        }
         let stop_after = match stop_alpha {
             Some(alpha) => permutation_stop_after(alpha, num_permutations)?,
             None => 0,
         };
-        self.permutation_test_stopping(data, &residuals, &[], num_permutations, stop_after)
+        let table = RawTable::new(data)?;
+        let o = RawOptions::new(self.options, data, false)?;
+        let mut test = PermutationTest { fit: 0.0, permuted_fits: vec![0.0; num_permutations], p_value: 0.0 };
+        let (n, stop) = (int("num_permutations", num_permutations)?, int("stop_after", stop_after)?);
+        let mut done = 0;
+        with_progress(&mut self.progress, |progress, user| unsafe {
+            ffi::bart_linearity_test(
+                table.as_ptr(),
+                y.as_ptr(),
+                &o.options,
+                n,
+                stop,
+                o.num_threads,
+                progress,
+                user,
+                &mut test.fit,
+                test.permuted_fits.as_mut_ptr(),
+                &mut done,
+                &mut test.p_value,
+            )
+        })?;
+        test.permuted_fits.truncate(done.max(0) as usize);
+        Ok(test)
     }
 
     fn permutation_test_stopping<'y>(

@@ -117,6 +117,44 @@ inline double portable_pow(double x, double y) {
   return x == 0 ? (y < 0 ? INF : 0) : portable_exp(y * portable_log(x));
 }
 
+// a * b + c rounded once, as std::fma, but without the C library. Where the compiler has no fma instruction, std::fma calls the C library's
+// fma, and MinGW-w64's (mingw-w64-crt/math/fma.c, the one R's Rtools links on 64-bit Windows) adds partial products in doubles and misses the
+// correctly rounded result by an ulp now and then: that changed the error variances of R's fits on Windows from the first draw on.
+// Dekker's exact product and Boldo and Melquiond's addition rounded to odd ("Emulation of FMA and correctly rounded sums: proved algorithms
+// using rounding to odd", IEEE Transactions on Computers 57, 2008) give the correctly rounded result wherever the product's error is a
+// normal double; outside that range (huge, tiny or non-finite numbers) it is std::fma. Needs contraction off (bart_core.h).
+inline double portable_fma(double a, double b, double c) {
+  if (a == 0 || b == 0) {
+    return a * b + c;  // the product is exact
+  }
+  const double p = a * b, fa = std::fabs(a), fb = std::fabs(b), fp = std::fabs(p);
+  if (!(fa > 0x1p-960 && fa < 0x1p995 && fb > 0x1p-960 && fb < 0x1p995 && fp > 0x1p-900 && fp < 0x1p1000 && std::fabs(c) < 0x1p1000)) {
+    return std::fma(a, b, c);
+  }
+  constexpr double SPLIT = 134217729.0;  // 2^27 + 1: Veltkamp's splitting into two halves of 26 bits
+  const double sa = SPLIT * a, a_hi = sa - (sa - a), a_lo = a - a_hi;
+  const double sb = SPLIT * b, b_hi = sb - (sb - b), b_lo = b - b_hi;
+  const double p_lo = ((a_hi * b_hi - p) + a_hi * b_lo + a_lo * b_hi) + a_lo * b_lo;  // p + p_lo = a * b exactly
+  const double t = c + p, tv = t - c, t_lo = (c - (t - tv)) + (p - tv);              // t + t_lo = c + p exactly (TwoSum)
+  double v = t_lo + p_lo;
+  const double vv = v - t_lo, v_error = (t_lo - (v - vv)) + (p_lo - vv);
+  if (v_error != 0 && (bits_of_double(v) & 1) == 0) {
+    // rounded to odd: an inexact sum whose last bit is even moves one ulp toward the exact sum
+    v = double_of_bits(bits_of_double(v) + ((v_error > 0) == (v > 0) ? 1 : -1));
+  }
+  return t + v;
+}
+
+// std::fma where the compiler makes it the instruction or the C library's is correctly rounded; portable_fma under MinGW-w64 without the
+// instruction. Elsewhere the two give the same bits, so results do not change there.
+inline double exact_fma(double a, double b, double c) {
+#if defined(__MINGW32__) && !defined(__FMA__)
+  return portable_fma(a, b, c);
+#else
+  return std::fma(a, b, c);
+#endif
+}
+
 // The coefficients of Cody's (1969) approximation of the normal distribution function (bart_math.cpp, and with vectors in bart_kernels_vector.h)
 constexpr double CODY_A[] = {2.2352520354606839287, 161.02823106855587881, 1067.6894854603709582, 18154.981253343561249,
                          0.065682337918207449113};

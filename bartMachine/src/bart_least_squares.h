@@ -23,6 +23,9 @@ class LeastSquares {
   std::vector<double> residuals(const std::vector<double>& y) const;
   // The sum of their squares
   double residual_squares(const std::vector<double>& y) const;
+  // The leverages h_i, the diagonal of the hat matrix, for every row: the sums of squares of the rows of Q's first design_rank() columns.
+  // Costs O(n p^2).
+  std::vector<double> leverages() const;
   // The same with more columns in the design: predictors of x, which has the records of the first one but perhaps other values in these columns (no
   // value may be missing there unless impute). Costs O(n p) for each of them.
   double residual_squares_with(const Columns& x, const std::vector<int>& columns, const std::vector<double>& y) const;

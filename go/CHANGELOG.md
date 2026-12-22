@@ -64,6 +64,9 @@ Added since the first draft:
   `bart_convergence_diagnostics` and `bart_convergence_text`).
 - `LinearityTest` (R's `linearity_test()`, with `stopAlpha`), `PermuteColumnsWithStop` (R's `stop_alpha` of `cov_importance_test()`), `OLSResiduals`
   and `PermutationStopAfter` (the engine's `bart_ols_residuals`, `bart_permutation_test_ex` and `bart_permutation_stop_after`).
+- `LinearityTest` calls the engine's `bart_linearity_test`, as R's `linearity_test()` now does: its null draws are sign flips of the
+  least-squares residuals, each divided by sqrt(1 - its leverage), and the residuals of the same regression taken again, not permutations of the
+  residuals, so it keeps its level under heteroskedastic noise. `y` is still the response; seeded p-values differ from before.
 - The nodes of the trees, given the training data again: `Model.NodeTable` (R's `extract_raw_node_data()`), `Model.ProjectionWeights` (R's
   `get_projection_weights()`), `Model.Leaves` and `Model.SameLeaf` (R's `node_prediction_training_data_indices()`); and `ModelMatrix` (R's
   `dummify_data()`, or with a model's options). Examples show them.

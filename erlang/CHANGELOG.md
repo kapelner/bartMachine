@@ -50,6 +50,8 @@ Added since the first draft:
 - `linearity_test/3` (R's `linearity_test()`), the option `stop_alpha` of `permutation_test/3` (R's of `cov_importance_test()`),
   `ols_residuals/2` and `permutation_stop_after/2` (the engine's `bart_ols_residuals`, `bart_permutation_test_ex` and
   `bart_permutation_stop_after`).
+- `linearity_test/3` draws its null by sign flips of the leverage-scaled residuals, re-projected on the design, as R's `linearity_test()` now
+  does (the engine's `bart_linearity_test`), not by permuting the residuals, so it keeps its level under heteroskedastic noise.
 - The nodes of the trees, given the training data again: `node_table/3` (R's `extract_raw_node_data()`, the sample from 1 as R's `g`),
   `projection_weights/3` (R's `get_projection_weights()`), `leaves/2` and `same_leaf/3` (R's `node_prediction_training_data_indices()`); and
   `model_matrix/1,2` (R's `dummify_data()`, or with a model's options). The NIF has `model_call/5` and `permutation_stop_after/2` for them.

@@ -386,8 +386,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // bart_permuted_fit_cpp
-Rcpp::NumericVector bart_permuted_fit_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, std::vector<int> columns, int num_permuted, double prob_rule, int num_cores, bool verbose, double stop_alpha, double limit);
-RcppExport SEXP _bartMachine_bart_permuted_fit_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP columnsSEXP, SEXP num_permutedSEXP, SEXP prob_ruleSEXP, SEXP num_coresSEXP, SEXP verboseSEXP, SEXP stop_alphaSEXP, SEXP limitSEXP) {
+Rcpp::NumericVector bart_permuted_fit_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, std::vector<int> columns, int num_permuted, double prob_rule, int num_cores, bool verbose, double stop_alpha, double limit, Rcpp::Nullable<Rcpp::NumericMatrix> sign_flip_design);
+RcppExport SEXP _bartMachine_bart_permuted_fit_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP columnsSEXP, SEXP num_permutedSEXP, SEXP prob_ruleSEXP, SEXP num_coresSEXP, SEXP verboseSEXP, SEXP stop_alphaSEXP, SEXP limitSEXP, SEXP sign_flip_designSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -402,7 +402,19 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
     Rcpp::traits::input_parameter< double >::type stop_alpha(stop_alphaSEXP);
     Rcpp::traits::input_parameter< double >::type limit(limitSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_permuted_fit_cpp(x, y, settings, prior, columns, num_permuted, prob_rule, num_cores, verbose, stop_alpha, limit));
+    Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::NumericMatrix> >::type sign_flip_design(sign_flip_designSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_permuted_fit_cpp(x, y, settings, prior, columns, num_permuted, prob_rule, num_cores, verbose, stop_alpha, limit, sign_flip_design));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_ols_leverages_cpp
+Rcpp::NumericVector bart_ols_leverages_cpp(Rcpp::NumericMatrix x);
+RcppExport SEXP _bartMachine_bart_ols_leverages_cpp(SEXP xSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_ols_leverages_cpp(x));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1141,7 +1153,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_replicate_interactions_cpp", (DL_FUNC) &_bartMachine_bart_replicate_interactions_cpp, 7},
     {"_bartMachine_bart_rmse_by_num_trees_cpp", (DL_FUNC) &_bartMachine_bart_rmse_by_num_trees_cpp, 10},
     {"_bartMachine_bart_permuted_inclusion_cpp", (DL_FUNC) &_bartMachine_bart_permuted_inclusion_cpp, 8},
-    {"_bartMachine_bart_permuted_fit_cpp", (DL_FUNC) &_bartMachine_bart_permuted_fit_cpp, 11},
+    {"_bartMachine_bart_permuted_fit_cpp", (DL_FUNC) &_bartMachine_bart_permuted_fit_cpp, 12},
+    {"_bartMachine_bart_ols_leverages_cpp", (DL_FUNC) &_bartMachine_bart_ols_leverages_cpp, 1},
     {"_bartMachine_bart_cross_validate_cpp", (DL_FUNC) &_bartMachine_bart_cross_validate_cpp, 10},
     {"_bartMachine_bart_search_hyperparameters_cpp", (DL_FUNC) &_bartMachine_bart_search_hyperparameters_cpp, 15},
     {"_bartMachine_bart_select_variables_cpp", (DL_FUNC) &_bartMachine_bart_select_variables_cpp, 2},

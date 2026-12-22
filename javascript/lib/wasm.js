@@ -232,6 +232,7 @@ export function createWasmApi(module, io) {
     multiclass_cv_try_messages: (...args) => unwrap(module.multiclass_cv_try_messages(...args)),
     permutations_warning: (...args) => unwrap(module.permutations_warning(...args)),
     permutation_test: (...args) => job(() => module.permutation_test(...args)),
+    linearity_test: (...args) => job(() => module.linearity_test(...args)),
     select_variables: (...args) => job(() => module.select_variables(...args)),
     replicate_inclusion: (...args) => job(() => module.replicate_inclusion(...args)),
     replicate_interactions: (...args) => job(() => module.replicate_interactions(...args)),

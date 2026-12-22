@@ -303,7 +303,7 @@ double double_double_divide(double hi, double lo, double d) {
   const double s = hi + lo;
   const double e = two_sum_error(hi, lo, s);
   const double q = s / d;
-  const double r = std::fma(-q, d, s) + e;
+  const double r = exact_fma(-q, d, s) + e;
   return q + r / d;
 }
 

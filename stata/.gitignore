@@ -2,3 +2,7 @@ __pycache__/
 .pytest_cache/
 *.pyc
 /tests/_vignette/
+# StataCorp's, downloaded by plugin/CMakeLists.txt
+/plugin/stplugin.h
+/plugin/stplugin.c
+/plugin/stplugin.*.part

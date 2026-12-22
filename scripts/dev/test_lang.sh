@@ -42,7 +42,7 @@ recipes() {
 copy() {
   local w; w="$(mktemp -d "${TMPDIR:-/tmp}/test-lang-XXXXXX")"
   (cd "$root" && git ls-files -co --exclude-standard -- "$@" bindings bartMachine/DESCRIPTION scripts/install_all_language_packages_checks \
-     skills scripts/dev/extract_recipes.py LICENSE \
+     skills scripts/vignette/vignette_source.py scripts/dev/extract_recipes.py LICENSE \
      'bartMachine/src/bart_*' | tar -cf - -T -) | tar -C "$w" -xf -
   echo "$w"
 }
@@ -63,6 +63,7 @@ stata_() {  # the plugin against a stand-in for Stata, as on CI (and in Stata wh
   uv venv -q "$env" --python /usr/bin/python3 || return 1
   python3 "$w/bindings/vendor.py" "$w/python/engine" | tail -1 || return 1
   "$slot" uv pip install -q --python "$env/bin/python" "$w/python" pytest pandas scipy || return 1
+  cp "$root"/stata/plugin/stplugin.[ch] "$w/stata/plugin/" 2> /dev/null || true   # git-ignored; CMake downloads them where they are missing
   "$slot" sh -c "cmake -S '$w/stata/plugin' -B '$w/build/stata' -DBART_ENGINE='$w/python/engine' && cmake --build '$w/build/stata' --target plugin" > "$w/plugin.log" 2>&1 ||
     { tail -30 "$w/plugin.log"; return 1; }
   (cd "$w" && "$slot" "$env/bin/python" -m pytest -q stata/tests)

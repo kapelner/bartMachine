@@ -1,7 +1,7 @@
 function [columns, count, rows, call] = diagnosticsCall(arguments, info)
 % The arguments of convergenceDiagnostics as the MEX file takes them: the training data ([]: none), how many rows, the rows given, the options
 X = [];
-if ~isempty(arguments) && ~(ischar(arguments{1}) || (exist('isstring', 'builtin') && isstring(arguments{1})))
+if ~isempty(arguments) && ~(ischar(arguments{1}) || isa(arguments{1}, 'string'))
     X = arguments{1};
     arguments = arguments(2:end);
 end

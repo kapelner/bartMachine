@@ -84,3 +84,26 @@ TEST_CASE("exp and log give the same bits on every platform") {
   }
   CHECK(hash == 11861360281285204943ULL);
 }
+
+// The engine's fma (bart_elementary.h): rounded once, as the fma instruction. MinGW-w64's std::fma is not (it changed R's fits on Windows), so the pinned
+// hash, computed on x86-64 Linux, also checks it there
+TEST_CASE("portable_fma rounds once, the same bits on every platform") {
+  std::uint64_t hash = 14695981039346656037ULL;
+  long differ = 0;
+  bart::Rng rng(11);
+  for (int i = 0; i < 1000000; i++) {
+    const double a = (rng.uniform() - 0.5) * bart::portable_pow(2, static_cast<int>(rng.uniform() * 40) - 20);
+    const double b = i % 2 ? a : (rng.uniform() - 0.5) * 8;
+    const double c = i % 3 == 0 ? -(a * b) : (rng.uniform() - 0.5) * bart::portable_pow(2, static_cast<int>(rng.uniform() * 40) - 20);
+    const double f = bart::portable_fma(a, b, c);
+#if !defined(__MINGW32__)
+    differ += bart::bits_of_double(f) != bart::bits_of_double(std::fma(a, b, c));
+#endif
+    hash = (hash ^ static_cast<std::uint64_t>(bart::bits_of_double(f))) * 1099511628211ULL;
+  }
+  CHECK(differ == 0);
+  CHECK(hash == 13296408046054337659ULL);
+  CHECK(std::signbit(bart::portable_fma(-0.0, 3.0, -0.0)));
+  CHECK(bart::portable_fma(1e300, 1e300, 1.0) == bart::INF);
+  CHECK(std::isnan(bart::portable_fma(bart::NaN, 1.0, 1.0)));
+}

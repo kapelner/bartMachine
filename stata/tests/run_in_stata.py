@@ -121,7 +121,7 @@ def vignette_driver(work_folder):
 def compare_vignette(python, dump):
     """vignette_run.py records the numbers from the dump and compares them with R's (in the Python of the package, which it needs)"""
     result = subprocess.run([python, str(HERE / "vignette_run.py"), "--compare-dump", str(dump)], capture_output=True, text=True)
-    lines = result.stdout.strip().splitlines() + (result.stderr.strip().splitlines()[-5:] if result.returncode not in (0, 1) else [])
+    lines = result.stdout.strip().splitlines() + (result.stderr.strip().splitlines()[-5:] if result.returncode else [])
     return result.returncode == 0, lines
 
 
@@ -154,7 +154,7 @@ def run_test(stata, name, work, python, threads):
         (folder / "vignette_comparison.txt").write_text("\n".join(lines) + "\n")
         print("\n".join(f"        {line}" for line in lines if not line.startswith("same")))
         if not ok:
-            error = f"the vignette's numbers differ from R's: see {folder / 'vignette_comparison.txt'}"
+            error = f"the vignette's numbers differ from R's, or were not compared: see {folder / 'vignette_comparison.txt'}"
     return ok, time.time() - started, log, error
 
 

@@ -91,6 +91,9 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
 * Correction (Windows): the package no longer crashes at its first model fitted with more than one thread. The engine's AVX2 versions of its
   inner loops were compiled with Rtools' GCC, which cannot keep the stack 32-byte aligned on 64-bit Windows (GCC bug 54412); on Windows they
   are now left out, and the other versions give the same results.
+* Correction (Windows): regression models fitted on Windows now give the same results, bit for bit, as on every other platform. Without the
+  processor's fused multiply-add, the engine's sums of squares used the C library's fma, which MinGW-w64 (R's Rtools) does not round
+  correctly, so the sigma^2 draws, and with them every seeded result, differed in the last bits. The engine now rounds it exactly itself there.
 * Correction: with `use_missing_data = TRUE`, a missing value of a factor in the new data is missing in the dummy of every level, as in
   the training data. Before, the factor kept only the levels of the rows being predicted, so the value was missing in the dummies of those
   levels and 0 in the others, and a row's prediction depended on which other rows were predicted with it (alone, its value counted as

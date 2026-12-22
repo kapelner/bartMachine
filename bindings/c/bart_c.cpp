@@ -1525,6 +1525,28 @@ bart_status bart_ols_residuals(const bart_table* data, const double* y, double* 
   });
 }
 
+bart_status bart_linearity_test(const bart_table* data, const double* y, const bart_options* o, int32_t num_permutations, int32_t stop_after,
+                                int32_t num_threads, bart_progress progress, void* user, double* fit, double* permuted_fits, int32_t* num_done,
+                                double* p_value) {
+  return guarded([&] {
+    const bart::Table& t = table(data);
+    const bart::PermutationTest test =
+        bart::linearity_test(t, y, options(o, static_cast<int>(t.columns.size())), num_permutations, num_threads, share_done(progress, user), stop_after);
+    if (fit != nullptr) {
+      *fit = test.fit;
+    }
+    if (permuted_fits != nullptr) {
+      std::copy(test.permuted_fits.begin(), test.permuted_fits.end(), permuted_fits);
+    }
+    if (num_done != nullptr) {
+      *num_done = static_cast<int32_t>(test.permuted_fits.size());
+    }
+    if (p_value != nullptr) {
+      *p_value = test.p_value;
+    }
+  });
+}
+
 bart_status bart_permutation_stop_after(double stop_alpha, int32_t num_permutations, int32_t* out) {
   return guarded([&] {
     require(out != nullptr, "there is nowhere to put the result");

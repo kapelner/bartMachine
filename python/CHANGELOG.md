@@ -16,6 +16,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `split_counts(count_trees=)` and `inclusion_proportions(count_trees=)`: the trees that use a feature instead of its splits;
   `split_probabilities()` and `split_concentrations()` of the sparse prior; `projection_weights(regression_kludge=True, y_train=)`;
   `MulticlassModel.convergence_diagnostics()`, with R's text.
+- `linearity_test`'s null draws are sign flips of the leverage-scaled residuals, re-projected (R 2.3.0's), not permutations: the test keeps its
+  level under heteroskedastic noise. The engine does it (`bart::linearity_test`); `ols_residuals` is unchanged.
 - R's `bart_machine_convergence_diagnostics()`: `BartMachine.convergence_diagnostics(X, num_rows=, rows=, rhat_threshold=, geweke_frac1=,
   geweke_frac2=, geweke_z_threshold=)`, a `ConvergenceDiagnostics` whose `print()` / `text(max_rows_shown)` is R's text and whose `results` are
   R's numbers. `linearity_test(X, y, num_permutations=, stop_alpha=)` and `ols_residuals`; `permutation_test(..., stop_alpha=)` (R's early

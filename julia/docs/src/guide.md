@@ -199,7 +199,8 @@ length(test_x4.permuted_fits), test_x4.p_value
 ```
 
 [`linearity_test`](@ref) is R's `linearity_test()`: the test of all columns for a model of the residuals of a linear model ([`ols_residuals`](@ref)),
-whose fit is better than chance if the response is not linear in the data, as here:
+whose fit is better than that of its null draws if the response is not linear in the data, as here. The null draws are sign flips of the
+residuals (each scaled by its leverage), not permutations, so heteroskedastic noise does not make a linear response look non-linear:
 
 ```@example guide
 linearity_test(X, y; num_permutations = 19, small...).p_value

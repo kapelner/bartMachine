@@ -363,7 +363,8 @@ x6,x7,x8,x9,x10    pseudo R^2 0.954  p-value 0.625
 
 With `stopAlpha` (R's `stop_alpha`) a test stops as soon as its p-value cannot fall below that level, which saves the fits of a column that
 does not matter. `linearityTest` (R's `linearity_test`) asks whether y depends on x beyond a linear model: it tests BART on the residuals of
-the least-squares fit (`olsResiduals`, on the model matrix that `modelMatrix` gives).
+the least-squares fit (`olsResiduals`, on the model matrix that `modelMatrix` gives), against models of those residuals with random
+signs (sign flips, not permutations, so heteroskedastic noise does not look like non-linearity).
 
 ```js
 const early = await bart.permutationTest(xTrain, yTrain, { ...small, numTrees: 20, columns: "x8", numPermutations: 39, stopAlpha: 0.05 });

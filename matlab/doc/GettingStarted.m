@@ -183,7 +183,8 @@ bartmachine.plot(result);
 
 %%
 % |'StopAlpha'| stops a test early once its p-value cannot fall below it (R's |stop_alpha|). |bartmachine.linearityTest| (R's
-% |linearity_test|) asks whether y depends on X beyond a linear model: BART of the residuals of least squares, tested by permutations.
+% |linearity_test|) asks whether y depends on X beyond a linear model: BART of the residuals of least squares, tested against models of
+% those residuals with random signs (sign flips, not permutations, so heteroskedastic noise does not look like non-linearity).
 % Friedman's function is not linear.
 
 linear = bartmachine.linearityTest(X(train, :), y(train), small{:}, 'NumTrees', 20, 'NumPermutations', 19, 'StopAlpha', 0.05);

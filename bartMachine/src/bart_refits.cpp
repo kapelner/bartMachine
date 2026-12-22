@@ -3,6 +3,7 @@
 
 #include "bart_diagnostics.h"
 #include "bart_elementary.h"
+#include "bart_least_squares.h"
 #include "bart_math.h"
 #include "bart_options.h"
 #include "bart_parallel.h"
@@ -319,14 +320,38 @@ int permutation_stop_after(double stop_alpha, int num_permuted) {
 }
 
 std::vector<double> permuted_fit(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& columns, int num_permuted,
-                                 double prob_rule, int num_threads, const Progress& between_slices, int stop_after, double limit) {
+                                 double prob_rule, int num_threads, const Progress& between_slices, int stop_after, double limit,
+                                 const Columns* sign_flip_design) {
   const int n = data.x->n();
   const bool classification = spec.settings.classification;
-  const double mean = std::accumulate(data.y.begin(), data.y.end(), 0.0) / n;
-  double sst = 0;
-  for (double v : data.y) {
-    sst += (v - mean) * (v - mean);
+  // linearity_test's null: the design factored once, and 1 / sqrt(1 - h_i) for every record (0 for a record the design fits exactly, whose
+  // residual is 0 anyway)
+  std::unique_ptr<const LeastSquares> design;
+  std::vector<double> scale;
+  if (sign_flip_design != nullptr) {
+    if (classification || !columns.empty() || sign_flip_design->n != n) {
+      throw std::invalid_argument("the sign-flip null is for regression, without columns, with a design of the records of the data");
+    }
+    design = std::make_unique<const LeastSquares>(*sign_flip_design, false);
+    if (static_cast<int>(design->rows().size()) != n) {
+      throw std::invalid_argument("the design of the linearity test must not miss values");
+    }
+    const std::vector<double> h = design->leverages();
+    scale.assign(n, 0.0);
+    for (int i = 0; i < n; i++) {
+      scale[i] = 1 - h[i] > 1e-10 ? 1 / std::sqrt(1 - h[i]) : 0.0;
+    }
   }
+  // the sum of squares about the mean
+  const auto total_squares = [n](const std::vector<double>& y) {
+    const double mean = std::accumulate(y.begin(), y.end(), 0.0) / n;
+    double out = 0;
+    for (double v : y) {
+      out += (v - mean) * (v - mean);
+    }
+    return out;
+  };
+  const double sst = total_squares(data.y);
   std::vector<double> fit(num_permuted, NaN);
   const auto as_good = [&](double v) { return classification ? v <= limit : v >= limit; };
   std::atomic<int> num_as_good{0};
@@ -351,7 +376,14 @@ std::vector<double> permuted_fit(const ModelSpec& spec, const TrainingData& data
           build.x = data.x;
           build.y = data.y;
           build.in_sample = true;
-          if (columns.empty()) {
+          if (design) {
+            std::vector<double> flipped(n);
+            for (int i = 0; i < n; i++) {
+              const double v = scale[i] * data.y[i];
+              flipped[i] = rng.uniform() < 0.5 ? -v : v;
+            }
+            build.y = design->residuals(flipped);
+          } else if (columns.empty()) {
             rng.shuffle(build.y);
           } else {
             std::vector<double> order(n);
@@ -365,7 +397,7 @@ std::vector<double> permuted_fit(const ModelSpec& spec, const TrainingData& data
           // the fit to the response that the model was given: for a permuted response that is the permuted one
           build.use = [&, b, y = build.y](const ModelResult& r) {
             fit[b] = classification ? num_misclassified(y, r.in_sample_mean, prob_rule) / static_cast<double>(n)
-                                    : 1 - sum_of_squared_differences(y, r.in_sample_mean) / sst;
+                                    : 1 - sum_of_squared_differences(y, r.in_sample_mean) / (design ? total_squares(y) : sst);
             if (stop_after > 0 && as_good(fit[b]) && num_as_good.fetch_add(1) + 1 >= stop_after) {
               stop.store(true);
             }

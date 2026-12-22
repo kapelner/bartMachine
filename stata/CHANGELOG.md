@@ -22,6 +22,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   `bartmachine_linearity` (R's `linearity_test()` of the fitted regression), `bartmachine_nodes, sample(#)` (R's `extract_raw_node_data()`,
   `r(nodes)`) and `bartmachine_weights` (R's `get_projection_weights()`, `r(weights)`); `bartmachine_permtest, stopalpha(#)` (R's early
   stop); the option `keepleafyavg` of `bartmachine`.
+- `bartmachine_linearity` draws its null by sign flips of the leverage-scaled OLS residuals, re-projected on the design, as R's
+  `linearity_test()` now does (`bart_linearity_test()`), not by permuting the residuals, so it keeps its level under heteroskedastic noise.
 - Option names follow R's 2.1.0 scheme where Stata has its own: `predict ..., class probrule(#)` (was `threshold(#)`, now as in `bartmachine`
   and `bartmachine_errors`), and `bartmachine_rmse, treecounts(numlist)` with `r(treecounts)` (was `sizes()`, `r(sizes)`) and `holdoutshare(#)` (was `holdout(#)`), R's `holdout_share`. The confidence
   level stays Stata's `level(#)`, in percent.

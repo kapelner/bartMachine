@@ -727,6 +727,18 @@ PYBIND11_MODULE(_core, m) {
     return py::make_tuple(t.fit, py::array_t<double>(t.permuted_fits.size(), t.permuted_fits.data()), t.p_value);
   });
 
+  // R's linearity_test(): a model of the least-squares residuals, compared with models of their sign flips (regression; no value may be missing)
+  m.def("linearity_test", [](const py::list& columns, const Numbers& y, const py::dict& given, int num_permutations, int num_threads,
+                             const py::object& progress, int stop_after) {
+    check_length(y, static_cast<int>(y.size()));
+    const Data data(columns, static_cast<int>(y.size()));
+    const bart::FitOptions o = options(given, false);
+    const double* response = y.data();
+    const bart::ShareDone report = with_lock(progress);
+    const bart::PermutationTest t = run([&] { return bart::linearity_test(data.table, response, o, num_permutations, num_threads, report, stop_after); });
+    return py::make_tuple(t.fit, py::array_t<double>(t.permuted_fits.size(), t.permuted_fits.data()), t.p_value);
+  });
+
   m.def("select_variables", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, int num_replicates,
                                int num_permutations, int num_trees, double alpha, int num_threads, const py::object& progress) {
     check_length(y, static_cast<int>(y.size()));

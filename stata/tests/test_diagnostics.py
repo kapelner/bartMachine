@@ -11,7 +11,7 @@ from conftest import REFERENCE, THREADS, reference
 
 def values_file(path):
     out = {}
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         name, *numbers = line.split(" ")
         out[name] = [float(v) for v in numbers]
     return out
@@ -34,7 +34,7 @@ def test_convergence_is_rs(stata, ref):
     folder = ref.path.parent
     fit(stata, ref)
     result = stata.ok("convergence", model="bartmachine", options=f"threads({THREADS})")
-    assert result.shown == (folder / "convergence_fit.txt").read_text()
+    assert result.shown == (folder / "convergence_fit.txt").read_text(encoding="utf-8")
     expected = values_file(folder / "convergence_fit_values.txt")
     values, rows, cols = stata.matrix("m_diagnostics")
     assert cols == ["quantity", "row", "rhat", "ess_bulk", "ess_tail", "flag", "geweke_z_max", "geweke_flag"]
@@ -45,11 +45,11 @@ def test_convergence_is_rs(stata, ref):
     if not ref.classification:
         result = stata.ok("convergence", model="bartmachine",
                           options="rows(5 1 60 22 37) rhatthreshold(1.05) gewekefrac1(0.2) gewekefrac2(0.4) gewekezthreshold(1) maxrowsshown(1) threads(1)")
-        assert result.shown == (folder / "convergence_rows.txt").read_text()
+        assert result.shown == (folder / "convergence_rows.txt").read_text(encoding="utf-8")
     # model.bart loaded: no training data, as R's num_rows = 0
     stata.ok("use", file=str(ref.path), options="name(loaded)" + (" classes(0 1)" if ref.classification else ""))
     result = stata.ok("convergence", model="loaded")
-    assert result.shown == (folder / "convergence_loaded.txt").read_text()
+    assert result.shown == (folder / "convergence_loaded.txt").read_text(encoding="utf-8")
     assert stata.call("convergence", model="loaded", options="rows(1)").rc == 198
 
 
@@ -90,7 +90,7 @@ def test_early_stop_and_linearity_are_rs(stata):
     assert float(result.macros["p"]) == expected["permutation.p_value"][0] and float(result.macros["fit"]) == expected["permutation.fit"][0]
     assert same(column_of(stata.matrix("m_permuted")[0], 0), expected["permutation.permuted_fits"])
     # linearity_test of end_time of wrappers/data.csv on x1, x2, g
-    with open(REFERENCE / "wrappers" / "data.csv", newline="") as f:
+    with open(REFERENCE / "wrappers" / "data.csv", newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     stata.set_data({"x1": [float(r["x1"]) for r in rows], "x2": [float(r["x2"]) for r in rows], "g": [r["g"] for r in rows],
                     "end_time": [float(r["end_time"]) for r in rows]})

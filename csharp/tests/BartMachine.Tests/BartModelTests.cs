@@ -456,11 +456,12 @@ public class BartModelTests(Models models) : IClassFixture<Models>
         var random = new Random(1);
         double[] x = Enumerable.Range(0, 200).Select(_ => random.NextDouble()).ToArray();
         byte[] bytes;
+        long copies, most = 0;
         using (BartModel m = BartModel.Fit(new BartData { { "x", x } }, x, Small with { NumTrees = 50, NumSamples = 1000, NumBurnIn = 10 }, 1))
         {
             bytes = m.ToBytes();
+            copies = 5_000_000_000L / m.ToBytes(1).Length; // a file of version 1 is about as large as the model in memory; version 2 is a third
         }
-        long copies = 5_000_000_000L / bytes.Length, most = 0;
         for (long i = 0; i < copies; i++)
         {
             BartModel.FromBytes(bytes);

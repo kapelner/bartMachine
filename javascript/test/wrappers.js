@@ -176,7 +176,8 @@ export function wrapperSuite(name, bart, { threaded }) {
 
     test("progress and stopping", async () => {
       const shares = [];
-      await fit("hurdle", { onProgress: (share) => { shares.push(share); } });
+      // long enough to report: on a fast machine a short fit ends before its first report
+      await fit("hurdle", { numSamples: 20000, onProgress: (share) => { shares.push(share); } });
       assert.ok(shares.length > 0);
       await assert.rejects(fit("survival", { numSamples: 200000, onProgress: () => false }), (e) => e.code === "INTERRUPTED");
       const aborted = new AbortController();

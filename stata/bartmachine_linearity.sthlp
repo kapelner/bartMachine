@@ -32,18 +32,19 @@ report what fails, and what works, at
 
 {pstd}
 R's {cmd:linearity_test(X = X, y = y)} for the response and the predictors of the regression fitted by {helpb bartmachine}: the residuals of
-the least-squares regression of the response on the predictors (factors as indicators) are modelled by BART, and the permutation test of all
-predictors of that model ({helpb bartmachine_permtest}) says whether they explain the residuals, that is whether the linear model misses
-something. The observations are those of the estimation sample or, with {it:if} or {it:in}, those.
+the least-squares regression of the response on the predictors (factors as indicators) are modelled by BART, and that model is compared with
+models of null draws of the residuals, as in the permutation test of all predictors ({helpb bartmachine_permtest}): it says whether the
+predictors explain the residuals, that is whether the linear model misses something. The observations are those of the estimation sample or,
+with {it:if} or {it:in}, those.
 
 {pstd}
-Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test takes heteroskedasticity for non-linearity. In
-bartMachine's calibration study ({cmd:calibration/inference/linearity_study.R}: 200 data sets per cell, 100 permutations, 50 trees), a response
-linear in its mean whose noise sd rises from 0.5 to 1.5 along one predictor was rejected at n = 500 in 10.5% of the data sets at the 5% level and
-17% at the 10% level, about twice the promised rate (1% and 2.5% at n = 100). A rejection therefore says that the residuals are not exchangeable
-noise (non-linearity or heteroskedasticity), not necessarily that the mean is non-linear: check the residuals' spread, e.g. plotted against the
-fitted values, before concluding. With homoskedastic linear data the test is conservative (at most 4.5% rejected at the 5% level, 0 to 1.5% at
-n = 100), which costs it power against small departures, especially with few records.
+The null draws are sign flips, not permutations: each residual keeps its record and its size, divided by sqrt(1 - h_i) (h_i its leverage), and
+gets a random sign, and the residuals of the same regression are taken again. If the noise is independent and symmetric about 0, a random sign
+does not change its distribution whatever its variance, so the test keeps its level under heteroskedastic noise, which permuting did not (the
+wild bootstrap: Wu 1986, Liu 1988, Mammen 1993; a sign-flip test: Hemerik, Goeman & Finos 2020; leverage scaling: Davidson & Flachaire 2008;
+re-projection: Freedman & Lane 1983). It is exact for the noise and approximately so for the residuals, the more so the smaller the leverages;
+strongly skewed noise can still look like non-linearity. In simulations (100 data sets, 19 draws) linear data were rejected at 5% in 5%
+(n = 100) and 3% (n = 500) of data sets, heteroskedastic linear data in 7% and 8%. {opt permutations(#)} is the number of these draws.
 
 
 {title:Examples}
@@ -60,9 +61,9 @@ n = 100), which costs it power against small departures, especially with few rec
 {p2col 5 24 28 2: Scalars}{p_end}
 {synopt:{cmd:r(p)}}p-value{p_end}
 {synopt:{cmd:r(fit)}}pseudo R-squared of the model of the residuals{p_end}
-{synopt:{cmd:r(num_permutations)}}number of permutations done{p_end}
+{synopt:{cmd:r(num_permutations)}}number of sign-flip draws done{p_end}
 {p2col 5 24 28 2: Matrices}{p_end}
-{synopt:{cmd:r(permuted)}}fits of the permuted models{p_end}
+{synopt:{cmd:r(permuted)}}fits of the models of the sign-flip draws{p_end}
 
 {title:Also see}
 

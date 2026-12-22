@@ -421,6 +421,20 @@ extern "C" {
         out: *mut *mut bart_results,
     ) -> bart_status;
     pub fn bart_convergence_text(diagnostics: *const bart_results, max_rows_shown: i32, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_linearity_test(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        num_permutations: i32,
+        stop_after: i32,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        fit: *mut c_double,
+        permuted_fits: *mut c_double,
+        num_done: *mut i32,
+        p_value: *mut c_double,
+    ) -> bart_status;
     pub fn bart_leaves(model: *const bart_model, data: *const bart_table, out: *mut i32) -> bart_status;
     pub fn bart_model_matrix(data: *const bart_table, options: *const bart_options, out: *mut c_double) -> bart_status;
     pub fn bart_multiclass_summary(model: *const bart_multiclass, buffer: *mut c_char, size: *mut usize) -> bart_status;

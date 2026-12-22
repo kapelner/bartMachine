@@ -50,24 +50,16 @@ split priors (`cov_prior_vec`).
 outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still holds.
 
 - [ ] Finish the remote checks on the release branch (the history: FINISHED.md, 2.3.0). Still open:
-      - R-CMD-check on Windows (release and devel): the crash at the first `bartMachine()` with threads is found (the "windows kernels"
-        job of run 50917586215: the AVX2 kernels crash under Rtools' GCC, GCC bug 54412) and fixed in `bart_kernels.cpp` (AVX2 left out
-        of GCC builds on Windows). On a170e8b (run 50992279737) the windows-kernels job passes without AVX2, but every job failed on one
-        WARNING: `heteroskedasticity_test.Rd` documented an old default (regenerated; pushed in 52f70d6). On 28622f6
-        (run 51060334750) every job on Linux and macOS, the windows-kernels job and the CRAN extra check pass. Only Windows (release and devel)
-        fails, no longer by a crash: 41 failed expectations in `test-fingerprints.R`, `test-model-file.R` and `test-reference-kinds.R` (seeded
-        results and saved files that differ from the stored ones; cause not looked at yet). Open until R-CMD-check passes on every platform.
-      - `cpp-checks` (sanitizers, valgrind, fuzzing): runs on pushes to the version branches that touch the engine or the
-        tests. On 52f70d6 (run 51033335531) the static checks, GCC, clang, macOS, asan-ubsan and the R package under asan and valgrind
-        pass; the jobs `engine (tsan)` and `engine (fuzz)` fail in their step Test (cause not looked at yet).
-      - `languages.yml`: on 52f70d6 (run 51033335454) every job passes but `swift (ubuntu-latest)`, which fails in the step "Tests with
-        coverage" (cause not looked at yet), and with it the summary job.
+      - A complete pass of `languages.yml`: on af0234c (run 51095567374) every job that ran passed, among them `swift (ubuntu-latest)`,
+        whose coverage step was fixed, but a newer push cancelled the others. To see in the next complete run: Rust on all three platforms
+        (`bart_linearity_test` was not declared) and Java on Windows (its garbage collector test ran into its time limit).
       - win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
         come by e-mail to the maintainer).
       Then merge the branch into `master`.
-- [ ] Rebuild the vignettes with the new sampler of `k` and the 1,500 draws of binary classification: `bindings/vignette/r_outputs.txt`, the R
-      vignette (and its copy under docs/articles) and the languages' vignettes, whose comparison with R fails on GitHub since a170e8b
-      (run 50992177046: 11 languages; Swift's job was cancelled).
+- [ ] Finish the vignettes with the new sampler of `k` and the 1,500 draws of binary classification. On af0234c (run 51095567557) the vignettes
+      of Python, JavaScript, Java, C#, PHP, Ruby, Rust, Go, Erlang and MATLAB equal R's numbers again. Open: Swift and Stata (still running
+      then), the job `source` (the generated vignettes must equal their one source), and a check that the R vignette and its copy under
+      docs/articles are rebuilt from the same outputs.
 - [ ] Rerun the selection part of `calibration/inference/null_rates.R` with the new cutoffs of `var_selection_by_permute()`, and renew its two rows
       in `calibration/inference/README.md`.
 - [ ] Update the notes to the maintainers of the seven packages that use bartMachine to the release version, and send them
@@ -90,28 +82,51 @@ splits the data into separate leaves that each hold one constant.
 
 ### Releasing the other languages: the work done once
 
-The release workflows are written, and all but MATLAB's and Julia's passed their first run on GitHub (FINISHED.md, 2.3.0); what
+The release workflows are written, and all but MATLAB's have passed on GitHub (FINISHED.md, 2.3.0); what
 each needs from the maintainer (accounts, secrets, environments, the split repositories) is in `changes/v2.3.0-lang-ci.md`,
 `v2.3.0-lang-release.md` and `v2.3.0-lang-publish.md`.
 `foreign_language_releases/` says how to release each language's package (one file per language). What it needs done once in the repository, before any first
 release, is here; accounts, tokens and the first uploads stay the maintainer's (2.5.0). Every workflow runs on pushes that touch its folder,
 `bindings/` or the engine, and the release workflows publish on their tags only (`<folder>-vX.Y.Z`). On pushes to the
-version branches they run as a rehearsal, without publishing. Passed so far: the native libraries, Python, JavaScript, Java, C#, PHP, Swift and Go.
+version branches they run as a rehearsal, without publishing. Passed so far: the native libraries, Python, JavaScript, Java, C#, PHP, Swift,
+Go and Julia's manual.
 
-- [ ] **MATLAB** (`release-matlab.yml`, `matlab/package_toolbox.m`): the first run (51035888817, 2026-12-22) built the toolbox and the Octave
-      package, but its four MEX jobs failed in MATLAB R2023b. Fixes for Linux, Windows and tables are merged (30c2815), not yet run
-      on GitHub; three printed summaries on Intel Macs are still wrong. Also decide whether the toolbox gets its own repository
-      (`kapelner/bartmachine-matlab`), since File Exchange follows every release of the repository it is linked to.
-- [ ] **Julia**: `julia-docs.yml` failed its first run (51035888980, 2026-12-22), since the manual's vignette compares its numbers with R's from
-      before the engine change of `sample_k`; the fix is merged (30c2815) and needs the new `bindings/vignette/r_outputs.txt` pushed
-      too. `julia-tagbot.yml` and the step in `pkgdown.yaml` run only from `master`, so they are not tested yet. Put the commit of the release into
-      the Yggdrasil recipe (`julia/yggdrasil/build_tarballs.jl`) before its pull request.
+- [ ] **MATLAB** (`release-matlab.yml`, `matlab/package_toolbox.m`): on 207b577 (run 51066540914, 2026-12-22) the toolbox and the Octave package
+      pass, and the four MEX jobs (R2023b) fail in one test, on Intel Macs in four. Both causes are fixed, and all 70 tests pass in R2026b on
+      Linux; open until the four jobs pass on GitHub:
+      - `tablesGiveTheSameModels`: categorical columns were refused, since `exist('iscategorical', 'file')` is false in R2023b. Now `isa`
+        (c9d286f of `release-rehearsal`). With an `exist` that answers as R2023b's, the test fails before the fix and passes after it.
+      - Three printed summaries on Intel Macs ("61.0000000000000"): the digits were counted in long double; now with printf (328fb1c). The
+        failure itself could not be reproduced on Linux.
+      Also decide whether the toolbox gets its own repository (`kapelner/bartmachine-matlab`), since File Exchange follows every release of the
+      repository it is linked to.
+- [ ] **Julia**: `julia-tagbot.yml` and the step in `pkgdown.yaml` run only from `master`, so they are not tested yet. Put the commit of the
+      release into the Yggdrasil recipe (`julia/yggdrasil/build_tarballs.jl`) before its pull request.
 
 ### The other languages: what R does that they don't yet
 
 Found by a survey of R's exports against `bindings/c/bart.h` and the packages (December 2026). Done in the languages since (FINISHED.md, 2.3.0):
 the printed summaries of every kind of model, the full convergence diagnostics, `linearity_test`, `stop_alpha`, the node functions,
 `dummify_data` and the native Stata package. Most of the rest is already in the engine and only needs the C interface and a wrapper per language.
+
+The goal is parity: every language offers every function of R's, or says why not. The list below is the known gaps; the first five items
+make the list complete and keep it so.
+
+- [ ] **The rule**, in `bindings/CONTRACT.md` and AGENTS.md: every function that R's bartMachine exports has a counterpart in every language,
+      or a row in `bindings/LANGUAGES.md`'s "What only R has" with the reason and the version that will close it. A new R export comes with
+      its counterparts or with that row, in the same change.
+- [ ] **A parity manifest**, `bindings/parity.csv`: a row per export of R's NAMESPACE, a column per language, each cell the language's name for
+      the function or `missing` (with an R-only reason in a last column). It replaces the hand-kept "What only R has" and "Where the 13 differ"
+      lists of LANGUAGES.md, which are generated from it, and the name map there.
+- [ ] **A check** in `scripts/dev/run checks`: it fails when NAMESPACE exports a function the manifest lacks, when the manifest names a function
+      a language's package does not have (each package lists its public names: `__all__`, `export`, the module's exports, ...), and when a
+      `missing` cell has no row in the list below. Parity is then done when no cell says `missing`.
+- [ ] **Gaps of 2.3.0 not yet listed here**, found when the manifest is first filled: `check_assumption_homoskedasticity` and
+      `check_assumption_independence` (their engine functions need the C interface first), quiet mode (`bartMachine.verbose`), the list that
+      `summary()` returns, `tidy()` / `glance()` of plain models, and the ordinal models' gaps in R itself (no tuning, importance, partial
+      dependence or covariate tests for them).
+- [ ] **The gap list reorganised around the manifest**: once it exists, every item below names the `missing` cells it fills, items with no
+      cell left are moved to FINISHED.md, and parity is done when no cell of `bindings/parity.csv` says `missing`.
 
 - [ ] **R's messages during a fit and its warnings**, which the other languages don't print. Examples: "Now building bartMachine for
       classification where "No" is considered the target level…" and "Missing data feature ON"; too few permutations for the chosen alpha;
@@ -148,6 +163,8 @@ can have a one-line launch with nothing to set up (`uvx ...`, `npx ...`) once th
       "Publishing"). Not tried yet: the workflow itself, and the extensions in Claude Desktop.
 
 ### Last: the R package moves to `R/`
+
+Not before the CRAN submission, which is far off (the user, 2026-12-22): the other work of 2.3.0 does not wait for it.
 
 Every other language has its package in a lowercase folder at the root of the repository (`python/`, `julia/`, ...); the R package moves from
 `bartMachine/` to `R/`, capitalized as the R community writes it (R takes the package's name from `DESCRIPTION`, so `R CMD build R` still makes

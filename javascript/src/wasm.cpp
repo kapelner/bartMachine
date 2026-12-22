@@ -880,6 +880,21 @@ val permutation_test(const val& table, const val& y, bool classification, const 
   });
 }
 
+// R's linearity_test(): a regression (classification false) without missing values
+val linearity_test(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, int num_permutations,
+                   int stop_after) {
+  return guarded([&] {
+    const Problem p(table, y, classification, given);
+    const bart::PermutationTest t =
+        bart::linearity_test(p.data.table, p.y.data(), p.options, num_permutations, threads, report_to(on_progress), stop_after);
+    val out = val::object();
+    out.set("fit", t.fit);
+    out.set("permuted_fits", array_of(t.permuted_fits));
+    out.set("p_value", t.p_value);
+    return out;
+  });
+}
+
 val select_variables(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, int average,
                      int permutations, int trees, double alpha) {
   return guarded([&] {
@@ -1173,6 +1188,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("multiclass_cv_try_messages", &multiclass_cv_try_messages);
   emscripten::function("multiclass_fit_messages", &multiclass_fit_messages);
   emscripten::function("permutation_test", &permutation_test);
+  emscripten::function("linearity_test", &linearity_test);
   emscripten::function("select_variables", &select_variables);
   emscripten::class_<Wrapper>("Wrapper")
       .smart_ptr<std::shared_ptr<Wrapper>>("WrapperPointer")

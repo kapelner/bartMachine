@@ -1165,6 +1165,26 @@ Napi::Value permutation_test(const Napi::CallbackInfo& info) {
   });
 }
 
+// R's linearity_test(): (..., number of permutations, stop_after: 0 for none), a regression (classification false) without missing values
+Napi::Value linearity_test(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const auto p = std::make_shared<Problem>(info);
+    const auto out = std::make_shared<bart::PermutationTest>();
+    return Job::start(
+        info.Env(), info[5],
+        [=, num_permutations = integer(info[6]), stop_after = integer(info[7])](const bart::ShareDone& report) {
+          *out = bart::linearity_test(p->data.table, p->y.data(), p->options, num_permutations, p->num_threads, report, stop_after);
+        },
+        [=](Napi::Env env) {
+          const auto result = Napi::Object::New(env);
+          result.Set("fit", out->fit);
+          result.Set("permuted_fits", array_of(env, out->permuted_fits));
+          result.Set("p_value", out->p_value);
+          return result;
+        });
+  });
+}
+
 // (..., models to average, number of permutations, trees, alpha)
 Napi::Value select_variables(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
@@ -1629,6 +1649,7 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   exports.Set("multiclass_cv_try_messages", Napi::Function::New(env, multiclass_cv_try_messages));
   exports.Set("multiclass_fit_messages", Napi::Function::New(env, multiclass_fit_messages));
   exports.Set("permutation_test", Napi::Function::New(env, permutation_test));
+  exports.Set("linearity_test", Napi::Function::New(env, linearity_test));
   exports.Set("select_variables", Napi::Function::New(env, select_variables));
   exports.Set("default_wrapper_options", Napi::Function::New(env, default_wrapper_options));
   exports.Set("fit_causal", Napi::Function::New(env, fit_causal));

@@ -360,27 +360,35 @@ public enum Bart {
         return Array(out.prefix(y.count))
     }
 
-    /// R's `linearity_test()`: whether BART finds anything in what a linear model leaves, by a permutation test of all columns of a model of the
-    /// residuals of ``olsResiduals(_:_:)``. A small p-value says that the response is not linear in the predictors.
+    /// R's `linearity_test()`: whether BART finds anything in what a linear model leaves. A model of the residuals of ``olsResiduals(_:_:)`` is
+    /// compared with models of null draws of them; a small p-value says that the response is not linear in the predictors.
     ///
-    /// Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test takes heteroskedasticity for
-    /// non-linearity. In bartMachine's calibration study (`calibration/inference/linearity_study.R`: 200 data sets per cell, 100 permutations, 50
-    /// trees), a response linear in its mean whose noise sd rises from 0.5 to 1.5 along one predictor was rejected at n = 500 in 10.5% of the data
-    /// sets at the 5% level and 17% at the 10% level, about twice the promised rate (1% and 2.5% at n = 100). A rejection therefore says that the
-    /// residuals are not exchangeable noise (non-linearity or heteroskedasticity), not necessarily that the mean is non-linear: check the
-    /// residuals' spread, e.g. plotted against the fitted values, before concluding. With homoskedastic linear data the test is conservative (at
-    /// most 4.5% rejected at the 5% level, 0 to 1.5% at n = 100), which costs it power against small departures, especially with few records.
+    /// The null draws are sign flips, not permutations: each residual keeps its record and its size, divided by sqrt(1 - h_i) (h_i its
+    /// leverage), and gets a random sign, and the residuals of the same regression are taken again. If the noise is independent and symmetric
+    /// about 0, a random sign does not change its distribution whatever its variance, so the test keeps its level under heteroskedastic noise,
+    /// which permuting did not (the wild bootstrap: Wu 1986, Liu 1988, Mammen 1993; a sign-flip test: Hemerik, Goeman & Finos 2020; leverage
+    /// scaling: Davidson & Flachaire 2008; re-projection: Freedman & Lane 1983). It is exact for the noise and approximately so for the
+    /// residuals, the more so the smaller the leverages; strongly skewed noise can still look like non-linearity. In simulations (100 data sets,
+    /// 19 draws) linear data were rejected at 5% in 5% (n = 100) and 3% (n = 500) of data sets, heteroskedastic linear data in 7% and 8%.
     /// - Parameters:
     ///   - data: the predictors, without missing values
     ///   - y: the response
     ///   - options: the settings of the models
-    ///   - numPermutations: the most models of permuted data
+    ///   - numPermutations: the most models of null draws
     ///   - stopAlpha: R's `stop_alpha`: stop once the p-value is above it whatever the rest gives; NaN never to stop
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func linearityTest(_ data: DataTable, _ y: [Double], options: BartOptions = BartOptions(), numPermutations: Int = 100,
                                      stopAlpha: Double = .nan, run: RunOptions = RunOptions()) throws -> PermutationTest {
-        try permutationTest(data, .numeric(try olsResiduals(data, y)), options: options, numPermutations: numPermutations, stopAlpha: stopAlpha,
-                            run: run)
+        guard y.count == data.rowCount else { throw BartError.invalidArgument("y has \(y.count) values, the data \(data.rowCount) rows") }
+        let stopAfter = try permutationStopAfter(stopAlpha, numPermutations: numPermutations)
+        var fit = 0.0, pValue = 0.0
+        var done: Int32 = 0
+        var permuted = [Double](repeating: 0, count: max(1, numPermutations))
+        try build(data, .numeric(y), options, run) { table, values, o, progress, user in
+            try check(bart_linearity_test(table, values, o, int32(numPermutations), int32(stopAfter), try run.threadCount(), progress, user, &fit,
+                                          &permuted, &done, &pValue))
+        }
+        return PermutationTest(fit: fit, permutedFits: Array(permuted.prefix(Int(done))), pValue: pValue)
     }
 
     /// The model matrix that the trees of a model of these data and settings split on (R's `dummify_data()` with the default settings): the numeric

@@ -15,6 +15,7 @@
       summary); the vignette's 72 numbers are digit for digit those of the package on Python with the same engine. Without Stata, 193 tests drive
       the compiled plugin through a stand-in for Stata's plugin interface (`stata/tests/host.py`). Not tried: Stata 14 to 18, Windows, macOS
       (`stata/TESTED.md`).
+      StataCorp's `stplugin.h` and `stplugin.c` are not in the repository: CMake downloads them from stata.com and checks their SHA-256.
 
 ## ROADMAP
 - Remove "Rewrite the Stata package as a native one".

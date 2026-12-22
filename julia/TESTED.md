@@ -46,7 +46,8 @@ New tests, `test/nodes.jl`, every number compared with `==` (`NaN` with `NaN`), 
   `same_leaf` everywhere, `node_table` of samples 1 and 40 (all 13 columns) and without the training data, a model from bytes (records, leaf values,
   no `y_avg`, the same weights), refusals; regression also `permutation_test` of x2 with `stop_alpha = 0.2` and 1 and 3 threads.
 - "stop after" (`permutation_stop_after` of `nothing`, NaN, 0, 0.05 of 99, refusing 1.5) and "linearity test" (`linearity_test` of `end_time` of
-  `wrappers/data.csv` with `stop_alpha = 0.2` against `nodes/linearity.txt`: residuals, fit, the 5 fits done, p-value, with 1 and 4 threads).
+  `wrappers/data.csv` with `stop_alpha = 0.2` against `nodes/linearity.txt`: residuals, fit, the 7 fits done, p-value, with 1 and 4 threads). The
+  test now calls the engine's `bart_linearity_test` (sign flips of the residuals, not permutations), and the reference was regenerated with it.
 - `permutation_test` now calls the engine's `bart_permutation_test_ex` (without a stop it gives what `bart_permutation_test` gives); its earlier
   tests pass unchanged.
 - The guide has the convergence diagnostics, the early stop, the linearity test and a section on the nodes; the reference lists the new functions.

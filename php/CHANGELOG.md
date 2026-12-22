@@ -33,6 +33,8 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
   stopAlpha:)` and `Bart::permutationStopAfter()` (R's `stop_alpha`), `Bart::modelMatrix()` (`dummify_data()`), and the nodes: `Model::leaves()`,
   `sameLeaf()` (`node_prediction_training_data_indices()`), `projectionWeights()` (`get_projection_weights()`) and `nodeTable()`
   (`extract_raw_node_data()`), with the option `keepLeafYAvg` for its leaf averages and posterior moments.
+- `Bart::linearityTest()` draws its null by sign flips of the leverage-scaled OLS residuals, re-projected on the design, as R's
+  `linearity_test()` now does (`bart_linearity_test()`), not by permuting the residuals, so it keeps its level under heteroskedastic noise.
 - Argument names follow R's 2.1.0 scheme: `$confLevel` (was `$coverage`) in the intervals, plots and the models built on the fits;
   `$numDrawsPerRow` (was `$drawsPerRow`); `$numReplicates` in `variableImportance()`, `interactions()` (and `Interactions::$numReplicates`)
   and `selectVariables()` (was `$numModels`, `$numForAverage`); `$treeCounts` and `$holdoutShare` in `rmseByNumTrees()` (were `$numTrees`,

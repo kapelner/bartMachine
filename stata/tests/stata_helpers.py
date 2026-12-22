@@ -11,7 +11,7 @@ REFERENCE = REPO / "bindings" / "reference"
 
 
 def read_csv(path, convert=float):
-    with open(path, newline="") as f:
+    with open(path, newline="", encoding="utf-8") as f:
         rows = list(csv.reader(f))
     return {name: [None if v == "" else convert(v) for v in values] for name, values in zip(rows[0], zip(*rows[1:]))}
 
@@ -41,7 +41,7 @@ def equal_to_file(var, path, name, first=None, touse=None):
 
 def equal_to_lines(var, path, label, first):
     """The variable equals the numbers of the line `label` of a predictions.txt file of the reference (inf: Stata's missing)"""
-    for line in (REFERENCE / path).read_text().splitlines():
+    for line in (REFERENCE / path).read_text(encoding="utf-8").splitlines():
         name, *values = line.split(" ")
         if name == label:
             want = [float(v) for v in values]
@@ -70,7 +70,7 @@ def stata_options(kind, extra_line=None, without=()):
     """options.txt of the reference as a user of Stata types them, into the local macro bm_test_options"""
     stata_name = {python: (name, how) for name, (python, how) in engine_options().items()}
     words = []
-    for line in (REFERENCE / kind / "options.txt").read_text().splitlines():
+    for line in (REFERENCE / kind / "options.txt").read_text(encoding="utf-8").splitlines():
         if "=" not in line:
             continue
         assignment, _, note = line.partition(" ")
@@ -100,7 +100,7 @@ def masked(text):
 def summary_in_log(log, reference):
     """The summary that a text log caught (from its line "bartMachine ..." up to the next command) equals a summary_*.txt of the reference, the
     time of the build masked"""
-    lines = Path(log).read_text().splitlines()
+    lines = Path(log).read_text(encoding="utf-8").splitlines()
     first = next(i for i, line in enumerate(lines) if line.startswith("bartMachine "))
     shown = []
     for line in lines[first:]:
@@ -109,13 +109,13 @@ def summary_in_log(log, reference):
         shown.append(line.rstrip())
     while shown and not shown[-1]:
         shown.pop()
-    want = [line.rstrip() for line in (REFERENCE / reference).read_text().rstrip("\n").splitlines()]
+    want = [line.rstrip() for line in (REFERENCE / reference).read_text(encoding="utf-8").rstrip("\n").splitlines()]
     check(masked("\n".join(shown)) == masked("\n".join(want)), f"the summary shown equals {reference} (build time masked)")
 
 
 def help_text_is_clean(path):
     """The text of a help file that translate rendered: not empty, and without SMCL that was not understood (a {directive...} left as it is)"""
-    text = Path(path).read_text(errors="replace")
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
     left = re.findall(r"\{(?:p|cmd|opt|opth|it|bf|synopt|synopthdr|synoptline|p2col|p2colset|p2colreset|title|pstd|phang|phang2|help|helpb|"
                       r"browse|marker|viewerjumpto|vieweralsosee|err|res|txt|hline|c|space|smcl|dlgtab|depvar|varlist|ifin|newvar)\b[^}\n]*\}", text)
     check(len(text.strip()) > 200 and not left, f"{Path(path).name}: rendered, no SMCL left over{'' if not left else ': ' + ', '.join(left[:3])}")
@@ -124,7 +124,7 @@ def help_text_is_clean(path):
 def text_in_log(log, reference, start):
     """The text that a text log caught from its line that starts with `start` up to the next command equals a file of the reference, line for
     line (trailing blanks aside)"""
-    lines = Path(log).read_text().splitlines()
+    lines = Path(log).read_text(encoding="utf-8").splitlines()
     first = next(i for i, line in enumerate(lines) if line.startswith(start))
     shown = []
     for line in lines[first:]:
@@ -133,14 +133,14 @@ def text_in_log(log, reference, start):
         shown.append(line.rstrip())
     while shown and not shown[-1]:
         shown.pop()
-    want = [line.rstrip() for line in (REFERENCE / reference).read_text().rstrip("\n").splitlines()]
+    want = [line.rstrip() for line in (REFERENCE / reference).read_text(encoding="utf-8").rstrip("\n").splitlines()]
     check(shown == want, f"the text shown equals {reference}")
 
 
 def reference_values(path):
     """A values file of the reference: name, then its numbers, a line per result"""
     out = {}
-    for line in (REFERENCE / path).read_text().splitlines():
+    for line in (REFERENCE / path).read_text(encoding="utf-8").splitlines():
         name, *numbers = line.split(" ")
         out[name] = [float(v) for v in numbers]
     return out
@@ -201,12 +201,12 @@ def same_leaf_equals(kind, sample, tree):
 def lines_in_log(log, name):
     """The text `name` of studies/messages.txt is in the log, line for line"""
     want, inside = [], False
-    for line in (REFERENCE / "studies" / "messages.txt").read_text().splitlines():
+    for line in (REFERENCE / "studies" / "messages.txt").read_text(encoding="utf-8").splitlines():
         if line.startswith("== "):
             inside = line == f"== {name}"
         elif inside:
             want.append(line.rstrip())
-    shown = [line.rstrip() for line in Path(log).read_text().splitlines()]
+    shown = [line.rstrip() for line in Path(log).read_text(encoding="utf-8").splitlines()]
     found = any(shown[i:i + len(want)] == want for i in range(len(shown)))
     check(bool(want) and found, f"{log} has the text {name} of studies/messages.txt")
 

@@ -278,6 +278,7 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_ols_residuals(TableHandle data, double* y, double* result);
     [LibraryImport(Library)] internal static partial int bart_permutation_stop_after(double stopAlpha, int numPermutations, int* result);
     [LibraryImport(Library)] internal static partial int bart_permutation_test_ex(TableHandle data, double* y, Options* options, int* columns, int numColumns, int numPermutations, int stopAfter, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* fit, double* permutedFits, int* numDone, double* pValue);
+    [LibraryImport(Library)] internal static partial int bart_linearity_test(TableHandle data, double* y, Options* options, int numPermutations, int stopAfter, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, double* fit, double* permutedFits, int* numDone, double* pValue);
     [LibraryImport(Library)] internal static partial int bart_model_matrix(TableHandle data, Options* options, double* result);
     [LibraryImport(Library)] internal static partial int bart_leaves(ModelHandle model, TableHandle data, int* result);
     [LibraryImport(Library)] internal static partial int bart_same_leaf(ModelHandle model, TableHandle training, nint newData, byte* result);

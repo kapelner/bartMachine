@@ -16,6 +16,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `splitCounts({ countTrees })` and `inclusionProportions({ countTrees })`: the trees that use a feature instead of its splits; `splitProbabilities()` and
   `splitConcentrations()` of the sparse prior; `projectionWeights(xTrain, xNew, { regressionKludge: true, yTrain })`;
   `MulticlassModel.convergenceDiagnostics()`, with R's text.
+- `linearityTest`'s null draws are sign flips of the leverage-scaled residuals, re-projected (R 2.3.0's), not permutations: the test keeps its
+  level under heteroskedastic noise. The engine does it (`bart::linearity_test`, in the addon and in WebAssembly); `olsResiduals` is unchanged.
 - Indexes are from 0 everywhere, as JavaScript's (README, "Indexing"): `convergenceDiagnostics(x, { rows })` takes rows from 0 and its results
   `row`, `rows` and `chains_f` are from 0 (they were from 1, as R's; the printed text still numbers rows from 1), and `crossValidate`'s `folds`
   are 0, ..., `numFolds` - 1 (were 1, ..., `numFolds`). `nodeTable` and `leaves` were and are from 0.

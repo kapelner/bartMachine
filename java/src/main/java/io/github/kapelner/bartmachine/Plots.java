@@ -278,9 +278,10 @@ public final class Plots {
     }
 
     /**
-     * The fits of the models of permuted data and that of the model itself (R's {@code cov_importance_test()} and {@code linearity_test()}).
+     * The fits of the models of permuted data (for the linearity test, of sign-flipped residuals) and that of the model itself (R's
+     * {@code cov_importance_test()} and {@code linearity_test()}).
      *
-     * @param test the result of {@link Bart#permutationTest}
+     * @param test the result of {@link Bart#permutationTest} or {@link Bart#linearityTest}
      * @param classification whether the models are for classification
      * @param numRows the number of rows of the data
      * @param title the title, such as "bartMachine omnibus test for covariate importance"

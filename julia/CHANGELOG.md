@@ -67,3 +67,6 @@ Added since the first draft:
 - `split_counts` and `inclusion_proportions` have `count_trees`; `split_probabilities` and `split_concentrations` of the sparse prior;
   `projection_weights` has `regression_kludge`. Changed: `inclusion_proportions` of a model without any split are `NaN`, as in R, not 0.
 - `convergence_diagnostics` also of a `BartMulticlassModel`, with the class of every quantity and R's text.
+- `linearity_test` calls the engine's `bart_linearity_test`, as R's now does: its null draws are sign flips of the least-squares residuals, each
+  divided by sqrt(1 - its leverage), and the residuals of the same regression taken again, not permutations of the residuals, so it keeps its level
+  under heteroskedastic noise. `y` is still the response; seeded p-values differ from before.

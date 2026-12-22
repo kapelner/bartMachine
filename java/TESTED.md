@@ -22,8 +22,8 @@ the Javadoc with `doclint` and warnings as errors. The vignette was not run agai
 New, `NodesTest` and `ConvergenceTest`: the reference models of `bindings/reference/{regression,classification}` fitted as R fits them (with
 `keep_leaf_y_avg`) give every number of `nodes/<kind>.txt` with `==` (OLS residuals, the model matrix, projection weights at the first 9 rows, the
 same-leaf counts and samples 1 and 2, which agree with the leaves, the node tables of samples 1 and 40, the loaded model's, and for regression
-`cov_importance_test(stop_alpha = 0.2)` with 1 and 3 threads); `nodes/linearity.txt` (the linearity test that stops after 5 permutations, 1 and 4
-threads); and `convergence_{fit,rows,uneven,loaded}` values and printed text, line for line. The wrapper and multiclass summaries are compared with
+`cov_importance_test(stop_alpha = 0.2)` with 1 and 3 threads); `nodes/linearity.txt` (the linearity test, now the engine's `bart_linearity_test`
+with sign flips of the residuals, that stops after 7 draws, 1 and 4 threads); and `convergence_{fit,rows,uneven,loaded}` values and printed text, line for line. The wrapper and multiclass summaries are compared with
 `summary_*_{fit,loaded}.txt`. The guide's 22 blocks ran (one more: the convergence diagnostics) and `--check` passed. The vignette was not changed: it
 is generated from `bindings/vignette/vignette.src.md` now; its blocks for R's 891, 972 and 1086 are left for that source.
 

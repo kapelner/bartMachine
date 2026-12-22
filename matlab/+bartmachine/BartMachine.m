@@ -220,7 +220,7 @@ classdef BartMachine < handle
             %   PROJECTIONWEIGHTS(..., 'RegressionKludge', true, 'Y', y), with the response y of the training data, multiplies the weights by the
             %   slope of the least-squares line of the predictions on the averages of y with these weights (regression; R's regression_kludge).
             other = [];
-            if ~isempty(varargin) && ~(ischar(varargin{1}) || (exist('isstring', 'builtin') && isstring(varargin{1})))
+            if ~isempty(varargin) && ~(ischar(varargin{1}) || (isa(varargin{1}, 'string')))
                 if ~isempty(varargin{1}), other = bartmachine.internal.toColumns(varargin{1}, obj.Info); end
                 varargin = varargin(2:end);
             end
@@ -243,7 +243,7 @@ classdef BartMachine < handle
             %   t = NODETABLE(model, Xtrain, ...) with the data the model was fitted to also gives the numbers of training records and the
             %   posterior moments of the leaves (the mean needs a model fitted with 'KeepLeafYAvg', true, which changes no draw).
             columns = [];
-            if ~isempty(varargin) && ~(ischar(varargin{1}) || (exist('isstring', 'builtin') && isstring(varargin{1})))
+            if ~isempty(varargin) && ~(ischar(varargin{1}) || (isa(varargin{1}, 'string')))
                 if ~isempty(varargin{1}), columns = bartmachine.internal.toColumns(varargin{1}, obj.Info); end
                 varargin = varargin(2:end);
             end

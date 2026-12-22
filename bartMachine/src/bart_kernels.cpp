@@ -52,11 +52,11 @@ double sum_of_squares(const double* x, int n) {
   double s[4] = {0, 0, 0, 0};
   const int end = n - n % 4;
   for (int i = 0; i < end; i++) {
-    s[i % 4] = std::fma(x[i], x[i], s[i % 4]);
+    s[i % 4] = exact_fma(x[i], x[i], s[i % 4]);
   }
   double total = combine(s);
   for (int i = end; i < n; i++) {
-    total = std::fma(x[i], x[i], total);
+    total = exact_fma(x[i], x[i], total);
   }
   return total;
 }

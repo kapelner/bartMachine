@@ -252,6 +252,8 @@ final class Native {
     static final MethodHandle PERMUTATION_STOP_AFTER = returnsInt("bart_permutation_stop_after", JAVA_DOUBLE, JAVA_INT, ADDRESS);
     static final MethodHandle PERMUTATION_TEST_EX = returnsInt("bart_permutation_test_ex", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT,
             JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle LINEARITY_TEST = returnsInt("bart_linearity_test", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT,
+            ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle MODEL_MATRIX = returnsInt("bart_model_matrix", ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle LEAVES = returnsInt("bart_leaves", ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle SAME_LEAF = returnsInt("bart_same_leaf", ADDRESS, ADDRESS, ADDRESS, ADDRESS);

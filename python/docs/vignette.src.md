@@ -13,9 +13,9 @@ printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository), t
 the same.
 
 Where the package has no counterpart of an R function, this page says so; where a few lines of Python make one, they are shown. Left out, as they
-concern R alone: the changes since the original publication, backwards compatibility with the Java versions of bartMachine, the interoperability with
-other R packages and the roadmap. The calibration study of R's vignette, which compares bartMachine with other R packages, is in the repository's
-`calibration-report.md`.
+concern R alone: the changes since the original publication, backwards compatibility with the Java versions of bartMachine, and the interoperability
+with other R packages and with AI assistants. The calibration study of R's vignette, which compares bartMachine with other R packages, is in the
+repository's `calibration-report.md` (see *Calibration and other packages*).
 
 # Introduction
 
@@ -141,7 +141,9 @@ Next, $\boldsymbol{Z}$ is used as the response vector instead of $\boldsymbol{y}
 Upon obtaining a sufficient number of samples from the posterior, inferences can be made using the posterior distribution of conditional probabilities and classification can be undertaken by applying a threshold to the averages (or another summary) of these posterior probabilities. The relevant classification features of **bartMachine** are discussed in Section *sec:classification_features*.
 <!-- end theory overview -->
 
-# The package: speed and threads
+# How bartMachine works
+
+## Speed improvements and parallelization
 
 The engine is parallelized with OpenMP. A model is built by independent Gibbs chains, one per thread at a time; predictions, intervals and the
 functions that build many models (cross-validation, permutation tests, variable selection, replicates) divide their work among the threads too. Two
@@ -153,6 +155,23 @@ options decide this:
 - `num_threads`, the number of threads of the engine, an argument of every call that computes (by default as many as there are processors). It does
   not change any result: with a `seed` and `num_chains`, a model is the same for every number of threads and on every machine.
 
+## Missing data in bartMachine
+
+R's vignette describes here how the engine incorporates missing values into the trees, by Missing Incorporated in Attributes (Twala, Jones and Hand
+2008): a splitting rule also sends the missing values of its predictor to the left or to the right, or splits on whether the value is missing, and
+indicators of missingness can be added as predictors. *Incorporating missing data* below shows it.
+
+## Variable selection by permutation
+
+R's vignette also describes here the selection of variables by permutation (Bleich et al. 2014), which compares the inclusion proportions of the
+predictors with their null distribution from models of permuted responses. *Selecting variables* below shows it, with its three rules.
+
+# Fitting and checking a regression model
+
+We illustrate the package with real and simulated data, first for regression.
+
+## Computing parameters
+
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
 `num_chains=4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
 thread on four threads (`num_threads=4`), which is the same model, as R's summary mentions the chains only when they were set.
@@ -163,12 +182,11 @@ garbage collector. A machine that runs several programs with bartMachine at once
 
 <!-- cell -->
 
-# Features for regression
 
-We illustrate the package with real and simulated data, first for regression. The data of R's vignette are in the repository as CSV files
-(`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that every language reads the same numbers); those that R
-simulates were drawn there with R's random numbers, which no other language has. `read` reads them with pandas: a column whose values are all numbers
-is numeric, with NaN for an empty field; the others are factors, pandas categoricals whose levels are the values they have.
+The data of R's vignette are in the repository as CSV files (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that
+every language reads the same numbers); those that R simulates were drawn there with R's random numbers, which no other language has. `read` reads
+them with pandas: a column whose values are all numbers is numeric, with NaN for an empty field; the others are factors, pandas categoricals whose
+levels are the values they have.
 
 The following sections use a dataset of $n = 201$ automobiles from the UCI Machine Learning Repository (Bache and Lichman 2013), first explored by
 Kibler, Aha and Albert (1989), which is included in the R package: the goal is to predict each automobile's log price from 24 features (of the
@@ -230,8 +248,7 @@ bart_machine = bm.fit(X, y, seed=1, num_threads=4)
 ```
 
 The model is for regression because the response is numeric. `summary()` gives R's summary of a model (what R prints for `bart_machine`), line for
-line, from the engine; `print(model)` prints it. The helpers below record the numbers that `docs/check_vignette.py` compares, and compute the
-residuals of least squares that the linearity test of the next section needs:
+line, from the engine; `print(model)` prints it. The helpers below record the numbers that `docs/check_vignette.py` compares:
 
 <!-- helper -->
 ```python
@@ -241,24 +258,6 @@ def summary(model, line, prob_rule=0.5):
     text = model.summary(prob_rule=prob_rule)   # R's print(model), by the engine
     check(line, summary=text.rstrip("\n").split("\n"))
     print(text)
-
-def design(model, X):
-    # the model's features as numbers: numeric columns, a 0/1 column per level of a factor and, for missing_indicators, per column with missing values
-    columns = {}
-    for name in X.columns:
-        if isinstance(X[name].dtype, pd.CategoricalDtype):
-            for level in X[name].cat.categories:
-                columns[f"{name}_{level}"] = np.where(X[name].isna(), np.nan, X[name] == level)
-        else:
-            columns[name] = X[name].to_numpy(dtype=float)
-        columns[f"M_{name}"] = X[name].isna().to_numpy(dtype=float)
-    return np.column_stack([columns[feature] for feature in model.features])
-
-def ols_residuals(model, X, y):
-    # of least squares, with a missing value replaced by the mean of its column, as the engine computes them for the prior of sigma^2
-    F = np.column_stack([np.ones(len(y)), design(model, X)])
-    F = np.where(np.isnan(F), np.nanmean(F, axis=0), F)
-    return y - F @ np.linalg.lstsq(F, y, rcond=None)[0]
 ```
 
 ```python
@@ -269,9 +268,9 @@ summary(bart_machine, 633)
 Line 3 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 4 records the time it took to build
 the model, the threads ("cores") and the settings. Line 6 is the mean squared error of a linear regression, on which the prior of $\sigma^2$ is based,
 line 7 the model's estimate of $\sigma^2$, the average of its draws, and line 8 the split $\hat{R}$ of those draws across the four chains: values
-above 1.01 suggest that the chains have not converged to the same distribution (see *Multiple chains and convergence diagnostics* below). Then come
-in-sample statistics and tests of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal
-residuals call for caution with what relies on the normality of the noise, such as prediction intervals.
+above 1.01 suggest that the chains have not converged to the same distribution (see *Multiple chains* below). Then come in-sample statistics and tests
+of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal residuals call for caution with what
+relies on the normality of the noise, such as prediction intervals.
 
 Out-of-sample statistics show how much a model overfits. `bm.cross_validate` gives the out-of-fold predictions of $k$-fold cross-validation; R's
 `k_fold_cv` adds the errors, which `bm.regression_errors` computes as R does. The folds are drawn from the seed, as in R. For regression, the models
@@ -364,9 +363,9 @@ bart_machine_cv.predict(X.iloc[:7]).round(6)
 
 BART assumes that the noise has mean zero, is normal, has the same variance everywhere and is independent from row to row, and its results need a
 Gibbs sampler that has converged. R has a function for each: `check_assumption_error_normality`, `check_assumption_homoskedasticity`,
-`check_assumption_independence` and, for the sampler, `plot_convergence_diagnostics`. This section takes them in turn on the model of the automobile
-data. (Whether a linear model would have been enough is a question about the linear model, not an assumption of BART: see *Is a linear model enough?*,
-below.)
+`check_assumption_independence` and, for the sampler, `plot_convergence_diagnostics` (see *Convergence of the sampler* below). This section takes them
+in turn on the model of the automobile data. (Whether a linear model would have been enough is a question about the linear model, not an assumption of
+BART: see *Is a linear model enough?*, in *Tests*.)
 
 ### Mean-zero and normal noise
 
@@ -381,8 +380,8 @@ bart_machine_cv.plot_error_assumptions(X, y);
 <!-- R: 893 -->
 
 The Shapiro-Wilk test just rejects normality at the 5% level ($p = 0.049$); the QQ-plot shows a mild departure, mostly in the lower tail. R's
-`check_assumption_error_normality` returns the Shapiro-Wilk test and the $t$-test of mean zero as a data frame. (R's `check_bart_error_assumptions`,
-which drew both plots before 2.3.0, still works, with a warning.)
+`check_assumption_error_normality` returns the Shapiro-Wilk test and the $t$-test of mean zero as a data frame. (Before 2.3.0, R's
+`check_bart_error_assumptions` drew both plots; it was removed in 2.3.0.)
 
 ### Constant variance
 
@@ -403,28 +402,7 @@ data have no order, but cars of the same body style could share something that t
 finds no evidence of it ($p = 0.39$ and $0.575$). It then simulates the scores of students of 30 schools, on which both tests reject, and a random
 intercept for each school predicts much better. The package does not have these tests yet.
 
-### Is a linear model enough?
-
-R's vignette has this test among its *Tests*, as it is not an assumption of BART; here it comes with the checks of the residuals.
-
-The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test` fits a
-linear model, builds a model of its residuals and runs the test of all covariates (see *Does a variable matter?*) on it. In Python it is two calls:
-the residuals of least squares on the model's features (`ols_residuals` above), and `bm.permutation_test` without columns, which permutes the
-response. (R computes the residuals in its engine; NumPy's least squares can differ from them in the last digits, which here changes no number that is
-shown.)
-
-```python
-residuals = ols_residuals(bart_machine, X, y)
-linearity = bm.permutation_test(X, residuals, num_permutations=100, seed=1, num_chains=4)
-check(1655, pval=linearity.p_value)
-linearity.p_value
-```
-<!-- R: 1655 -->
-
-None of the 100 models built on permuted residuals predicted them as well as the model of the actual residuals ($p = 1/101$, the smallest $p$ value
-possible with 100 permutations): a linear model misses part of the relationship.
-
-### Convergence
+## Convergence of the sampler
 
 BART also needs its Gibbs sampler to converge. `plot_convergence_diagnostics` draws the four plots of R's: the draws of $\sigma^2$ by iteration (the
 burn-in of the first chain, then the kept draws of each chain, with their average and a 95% band), the share of accepted Metropolis-Hastings proposals
@@ -433,12 +411,12 @@ in each iteration (a color per chain), and the average number of nodes and the a
 ```python
 bart_machine_cv.plot_convergence_diagnostics();
 ```
-<!-- R: 1087 -->
+<!-- R: 1085 -->
 
 The plots are in that order: top left, top right, then the bottom row. Each plot seems to show a stationary process, so the model seems to be burned
-in. Numerical diagnostics that compare the chains are the subject of the next section.
+in. Numerical diagnostics that compare several chains follow.
 
-## Multiple chains and convergence diagnostics
+### Multiple chains
 
 `num_chains` sets the number of chains. Each has its own burn-in of `num_burn_in` iterations and draws `num_samples / num_chains` (rounded up)
 samples, which are pooled. With `dispersed_starts=True`, each chain starts from trees drawn from the tree prior instead of from stumps, so that the
@@ -456,11 +434,11 @@ y_fr = friedman["y"].to_numpy()
 X_fr = friedman.drop(columns="y")
 bart_machine_fr = bm.fit(X_fr, y_fr, num_chains=4, dispersed_starts=True, seed=1)
 c = bart_machine_fr.convergence()
-check(1147, sigsq_rhat=c.rhat, sigsq_ess_bulk=c.ess_bulk, sigsq_ess_tail=c.ess_tail)
+check(1146, sigsq_rhat=c.rhat, sigsq_ess_bulk=c.ess_bulk, sigsq_ess_tail=c.ess_tail)
 print(f"{bart_machine_fr.num_chains} chains of {bart_machine_fr.num_samples // bart_machine_fr.num_chains} post burn-in draws each")
 print(f"sigsq  R-hat {c.rhat:.3f}  ESS bulk {c.ess_bulk:.0f}  ESS tail {c.ess_tail:.0f}")
 ```
-<!-- R: 1147 -->
+<!-- R: 1146 -->
 
 `convergence_diagnostics()`, R's `bart_machine_convergence_diagnostics`, computes the same for the number of leaves of the sum of trees in each
 iteration and for the posterior draws of $f(\mathbf{x})$ at 50 evenly spaced training rows (from the training data, which a model does not keep), and
@@ -470,11 +448,11 @@ mean of its last 50%, and so works even with a single chain. Its text is R's `pr
 ```python
 diagnostics_fr = bart_machine_fr.convergence_diagnostics(X_fr)
 leaves, f_x = diagnostics_fr["quantity"] == 2, diagnostics_fr["quantity"] == 3
-check(1147, num_leaves=[diagnostics_fr["rhat"][leaves], diagnostics_fr["ess_bulk"][leaves], diagnostics_fr["ess_tail"][leaves]],
+check(1146, num_leaves=[diagnostics_fr["rhat"][leaves], diagnostics_fr["ess_bulk"][leaves], diagnostics_fr["ess_tail"][leaves]],
       f_x_max_rhat=diagnostics_fr["rhat"][f_x].max())
 print(diagnostics_fr)
 ```
-<!-- R: 1147 -->
+<!-- R: 1146 -->
 
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so $\hat{R}$ is often
 above 1.01 at the default chain lengths. A longer burn-in and longer chains are the remedy. The plot of the draws of $\sigma^2$ shows their slow
@@ -491,19 +469,19 @@ and the prediction time do not change:
 ```python
 bart_machine_thin = bm.fit(X_fr, y_fr, num_chains=4, dispersed_starts=True, thin=20, seed=1)
 c = bart_machine_thin.convergence()
-check(1261, sigsq=[c.rhat, c.ess_bulk, c.ess_tail])
+check(1260, sigsq=[c.rhat, c.ess_bulk, c.ess_tail])
 pd.DataFrame({"rhat": [c.rhat], "ess_bulk": [c.ess_bulk], "ess_tail": [c.ess_tail]}, index=["sigsq"]).round(2)
 ```
-<!-- R: 1261 -->
+<!-- R: 1260 -->
 
 The first two rows of its `convergence_diagnostics()`, as R's vignette shows them:
 
 ```python
 diagnostics_thin = bart_machine_thin.convergence_diagnostics(X_fr)
-check(1261, num_leaves=[diagnostics_thin["rhat"][1], diagnostics_thin["ess_bulk"][1], diagnostics_thin["ess_tail"][1]])
+check(1260, num_leaves=[diagnostics_thin["rhat"][1], diagnostics_thin["ess_bulk"][1], diagnostics_thin["ess_tail"][1]])
 pd.DataFrame({name: diagnostics_thin[name][:2] for name in ["rhat", "ess_bulk", "ess_tail"]}, index=["sigsq", "num_leaves"]).round(2)
 ```
-<!-- R: 1261 -->
+<!-- R: 1260 -->
 
 The rows are $\sigma^2$ and the number of leaves. The $\hat{R}$ of the number of leaves fell from 1.29 to 1.05 and that of $\sigma^2$ stayed at about
 1.17 (1.18 without thinning), and the effective sample sizes rose (from 16 and 11), with the same 1,000 draws. The chains still do not agree fully, so
@@ -518,12 +496,12 @@ response is normal around its prediction with that sample's $\sigma^2$, so the p
 distributions as there are samples, and the interval has its quantiles as ends. For the 100th automobile:
 
 ```python
-check(1311, ci=bart_machine_cv.credible_intervals(X.iloc[[99]], conf_level=0.95))
-check(1319, pi=bart_machine_cv.prediction_intervals(X.iloc[[99]], conf_level=0.95))
+check(1310, ci=bart_machine_cv.credible_intervals(X.iloc[[99]], conf_level=0.95))
+check(1318, pi=bart_machine_cv.prediction_intervals(X.iloc[[99]], conf_level=0.95))
 print(bart_machine_cv.credible_intervals(X.iloc[[99]], conf_level=0.95).round(2))
 print(bart_machine_cv.prediction_intervals(X.iloc[[99]], conf_level=0.95).round(2))
 ```
-<!-- R: 1311 -->
+<!-- R: 1310 -->
 
 Both return a matrix with a row per row of the data and its lower and upper ends. The prediction interval is wider, as it has the noise too.
 `posterior` returns the draws themselves, a row per row of the data and a column per draw, from which any posterior summary can be computed.
@@ -540,10 +518,10 @@ ci = bart_machine_fr.credible_intervals(X_test)
 print(np.mean((ci[:, 0] <= f_test) & (f_test <= ci[:, 1])))
 pred = bart_machine_fr.prediction_intervals(X_test)
 print(np.mean((pred[:, 0] <= y_test) & (y_test <= pred[:, 1])))
-check(1357, coverage=np.mean((ci[:, 0] <= f_test) & (f_test <= ci[:, 1])))
-check(1364, coverage=np.mean((pred[:, 0] <= y_test) & (y_test <= pred[:, 1])))
+check(1356, coverage=np.mean((ci[:, 0] <= f_test) & (f_test <= ci[:, 1])))
+check(1363, coverage=np.mean((pred[:, 0] <= y_test) & (y_test <= pred[:, 1])))
 ```
-<!-- R: 1357 -->
+<!-- R: 1356 -->
 
 ```python
 import matplotlib.pyplot as plt
@@ -563,6 +541,11 @@ $n = 1{,}000$; with four chains and the same number of draws, 97% for both. In R
 package one per thread. Set `num_chains=4` or more whenever intervals matter; the chains do not need several threads, although they run faster on
 them.
 
+# Understanding a model
+
+This section explores the model of the automobile data built above: which predictors it uses, tests of hypotheses about them, and how its predictions
+depend on them.
+
 ## Variable importance
 
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
@@ -575,7 +558,7 @@ model_options = dict(k=2, nu=3, q=0.99, num_chains=4, seed=1)    # those of bart
 importance = bm.var_importance(X, y, num_replicates=20, **model_options)
 importance.plot(num_plot=len(importance.features)).set_size_inches(12, 5)
 ```
-<!-- R: 1458 -->
+<!-- R: 1461 -->
 
 The predictors whose inclusion proportions are zero have a single value after the rows with missing values were dropped. Counting instead, for each
 predictor, the trees that use it in at least one splitting rule (`count_trees=True`, R's `type = "trees"`), a predictor that a tree splits on many
@@ -584,18 +567,18 @@ times (to fit a nonlinear effect, say) counts once:
 ```python
 vi = bm.var_importance(X, y, count_trees=True, num_replicates=5, **model_options)
 top = pd.Series(vi.mean).sort_values(ascending=False, kind="stable").head(5)
-check(1487, props=top, names=list(top.index))
+check(1490, props=top, names=list(top.index))
 pd.Series(vi.mean).sort_values(ascending=False, kind="stable").head(5).round(3)
 ```
-<!-- R: 1487 -->
+<!-- R: 1490 -->
 
 `split_counts()` gives the number of splits on each feature in each posterior draw, and `inclusion_proportions()` their shares.
 
 ## Tests
 
 R tests hypotheses about the relationship between the predictors and the response by permutation, conditional on the BART model: whether one variable,
-a set of variables or any variable matters (`cov_importance_test`), and whether a linear model would have captured the relationship (`linearity_test`,
-which this vignette runs above, with the checks of the residuals). (The checks of BART's own assumptions are in *Assumption checking*.)
+a set of variables or any variable matters (`cov_importance_test`), and whether a linear model would have captured the relationship
+(`linearity_test`). (The checks of BART's own assumptions are in *Assumption checking*.)
 
 ### Does a variable matter?
 
@@ -613,10 +596,10 @@ tests = {"width": bm.permutation_test(X, y, "width", **cv_options),
          "body_style": bm.permutation_test(X, y, "body_style", **cv_options),
          "the 10 most split-on": bm.permutation_test(X, y, top_10, **cv_options),
          "all covariates": bm.permutation_test(X, y, **cv_options)}
-check(1597, pvals=[test.p_value for test in tests.values()])
+check(1600, pvals=[test.p_value for test in tests.values()])
 {name: round(float(test.p_value), 3) for name, test in tests.items()}
 ```
-<!-- R: 1597 -->
+<!-- R: 1600 -->
 
 ```python
 fig, axes = plt.subplots(2, 2, figsize=(12, 9))
@@ -636,6 +619,28 @@ R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test can
 1991); without an effect this saves most of the time. So can `bm.permutation_test` with `stop_alpha`. The tests above build all the null models, as
 R's vignette does.
 
+### Is a linear model enough?
+
+
+The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`,
+`bm.linearity_test` here, fits a linear model, builds a model of its residuals and compares its fit with that of models of null draws of the
+residuals, as the test of all covariates (see *Does a variable matter?*) does. The null draws are not permutations but sign flips: each residual keeps
+its record and its size, divided by $\sqrt{1 - h_i}$ with $h_i$ its leverage, and gets a random sign, and the regression on the design is taken once
+more. If the noise is independent and symmetric about 0, a random sign does not change its distribution, whatever its variance, so the test keeps its
+level when the noise has unequal variances, which permuting the residuals does not (the wild bootstrap, Wu 1986, Mammen 1993; a sign-flip test,
+Hemerik, Goeman and Finos 2020). The scaling gives each record the variance of its noise again (Davidson and Flachaire 2008), and the second
+regression makes the draws orthogonal to the design, as the residuals are (Freedman and Lane 1983); without it the null models fitted the linear trend
+that the draws had, and the test was conservative.
+
+```python
+linearity = bm.linearity_test(X, y, num_permutations=100, seed=1, num_chains=4)
+check(1676, pval=linearity.p_value)
+linearity.p_value
+```
+<!-- R: 1676 -->
+
+None of the 100 models of null draws predicted them as well as the model of the actual residuals ($p = 1/101$, the smallest $p$ value possible with
+100 draws): a linear model misses part of the relationship.
 
 
 ## Partial dependence
@@ -656,15 +661,20 @@ for ax, feature in zip(axes, ["horsepower", "stroke"]):
     bart_machine_cv.plot_partial_dependence(X, feature, values, ax=ax)
 horsepower = np.quantile(X["horsepower"], [0.05, 0.95])
 prices = np.exp(reduce(bart_machine_cv.partial_dependence(X, "horsepower", horsepower), True, True, False))   # the means over the draws, as R's
-check(1712, prices=prices)
+check(1733, prices=prices)
 prices.round(-1)
 ```
-<!-- R: 1712 -->
+<!-- R: 1733 -->
 
 Over most of the range of `horsepower`, the price is predicted to increase by about \$2,180 (from \$9,390 to \$11,580, the exponentials of the partial
 dependence at the 5th and 95th percentiles), holding all else constant. `stroke` seemed relatively unimportant, and its partial dependence is small,
 yet nonlinear. `partial_dependence` returns the average for every posterior draw (values $\times$ draws), for custom plots; R's `prop_data`, a random
 share of the rows, is a subset of the rows here.
+
+# Missing data and variable selection
+
+This section fits models to data with missing values and selects the predictors that matter (the methods are in *Missing data in bartMachine* and
+*Variable selection by permutation* above).
 
 ## Incorporating missing data
 
@@ -678,9 +688,9 @@ y = automobile_all["log_price"].to_numpy()
 X = automobile_all.drop(columns="log_price")
 bart_machine = bm.fit(X, y, use_missing_data=True, missing_indicators=True, seed=1, num_threads=4)
 print(f"Missing data feature ON: n = {len(y)}, p = {len(bart_machine.features)}")
-summary(bart_machine, 1769)
+summary(bart_machine, 1794)
 ```
-<!-- R: 1769 -->
+<!-- R: 1794 -->
 
 The model has the 41 rows with missing values, and $p$ rose from 41 to 50. (For the least-squares estimate of $\sigma^2$ in the summary, a missing
 value is replaced by the mean of its column.) The nine new predictors are a level of `engine_location`, a level of `engine_type` and two levels of
@@ -689,10 +699,10 @@ value is replaced by the mean of its column.) The nine new predictors are a leve
 ```python
 complete_features = bm.fit(complete(automobile_all).drop(columns="log_price"), complete(automobile_all)["log_price"].to_numpy(), num_samples=10, num_burn_in=10, seed=1).features
 new_features = [f for f in bart_machine.features if f not in complete_features]
-check(1800, names=new_features)
+check(1824, names=new_features)
 new_features
 ```
-<!-- R: 1800 -->
+<!-- R: 1824 -->
 
 Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
 indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
@@ -701,16 +711,16 @@ indicators, and suppose that `curb_weight` and `symboling` of the 20th automobil
 bart_machine = bm.fit(X, y, use_missing_data=True, seed=1, num_chains=4)
 x_star = X.iloc[[19]].copy()
 print(bart_machine.credible_intervals(x_star).round(2))
-check(1834, ci=bart_machine.credible_intervals(x_star))
+check(1859, ci=bart_machine.credible_intervals(x_star))
 x_star[["curb_weight", "symboling"]] = np.nan
 print(bart_machine.credible_intervals(x_star).round(2))
-check(1842, ci=bart_machine.credible_intervals(x_star))
+check(1867, ci=bart_machine.credible_intervals(x_star))
 ```
-<!-- R: 1834 -->
+<!-- R: 1859 -->
 
 To impute missing values instead, do so before fitting.
 
-## Variable selection
+## Selecting variables
 
 Variable selection by permutation (Bleich et al. 2014) compares the inclusion proportions of the predictors, averaged over 10 models, with those of
 100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
@@ -723,14 +733,14 @@ predictors, which raises the cutoffs until hardly anything is selected. The mode
 ```python
 vs = bm.select_variables(X, y, options=dict(use_missing_data=True, seed=1, num_chains=1))
 by_share = lambda names: sorted(names, key=lambda name: -vs.inclusion_proportions[name])
-check(1872, names=by_share(vs.local))
-check(1882, names=by_share(vs.global_max))
-check(1888, names=by_share(vs.global_se))
+check(1897, names=by_share(vs.local))
+check(1907, names=by_share(vs.global_max))
+check(1913, names=by_share(vs.global_se))
 print(by_share(vs.local))
 print(by_share(vs.global_max))
 print(by_share(vs.global_se))
 ```
-<!-- R: 1872 -->
+<!-- R: 1897 -->
 
 ```python
 vs.plot(num_plot=30).set_size_inches(12, 9)
@@ -743,6 +753,10 @@ global SE rule: a solid dot passes the first, an asterisk only the second, and a
 
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
 cross-validation, and here it chooses the local rule; the package does not have it, and it is more than a few lines, so it is left out.
+
+# Priors and interactions
+
+This section shapes the prior of the model: weights on the predictors, which of them interact and which may interact, and a grid of split values.
 
 ## Informed prior information on covariates
 
@@ -767,10 +781,10 @@ bart_machine = bm.fit(X, y, sparse=False, seed=1, num_chains=4)
 bart_machine_informed = bm.fit(X, y, cov_prior_vec=prior, sparse=False, seed=1, num_chains=4)
 print(rmse(bart_machine, Xtest, ytest))
 print(rmse(bart_machine_informed, Xtest, ytest))
-check(2024, rmse=rmse(bart_machine, Xtest, ytest))
-check(2033, rmse=rmse(bart_machine_informed, Xtest, ytest))
+check(2053, rmse=rmse(bart_machine, Xtest, ytest))
+check(2062, rmse=rmse(bart_machine_informed, Xtest, ytest))
 ```
-<!-- R: 2024 -->
+<!-- R: 2053 -->
 
 Both models turn off the sparse prior (`sparse=False`), which is on by default since bartMachine 2.3.0, so that the weights are the only prior
 information. A correctly informed prior improves the predictions substantially. Which predictors matter is often unknown; with `sparse=True` the
@@ -780,9 +794,9 @@ weights given as above are then their prior means:
 ```python
 bart_machine_sparse = bm.fit(X, y, sparse=True, seed=1, num_chains=4)
 print(rmse(bart_machine_sparse, Xtest, ytest))
-check(2051, rmse=rmse(bart_machine_sparse, Xtest, ytest))
+check(2080, rmse=rmse(bart_machine_sparse, Xtest, ytest))
 ```
-<!-- R: 2051 -->
+<!-- R: 2080 -->
 
 In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
 and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; the package does not return them. The inclusion proportions of
@@ -810,7 +824,7 @@ bart_machine = bm.fit(X, y, seed=1, num_chains=4)
 interactions = bm.interactions(X, y, num_replicates=25, seed=1, num_chains=4)
 interactions.plot(num_plot=10).set_size_inches(12, 5)
 ```
-<!-- R: 2110 -->
+<!-- R: 2139 -->
 
 The interaction between $x_1$ and $x_2$ is by far the most important one: the model finds the single true interaction, $\sin(\pi x_1 x_2)$. Which of
 these interactions are *significant* is not addressed here. The segments atop the bars are 95% confidence intervals; `interactions.mean` and
@@ -829,10 +843,10 @@ ytest, Xtest = test["y"].to_numpy(), test.drop(columns="y")
 bart_machine_constrained = bm.fit(X, y, interaction_constraints=[["X1", "X2"], ["X3"], ["X4"], ["X5"]], seed=1, num_chains=4)
 print(rmse(bart_machine, Xtest, ytest))
 print(rmse(bart_machine_constrained, Xtest, ytest))
-check(2173, rmse=rmse(bart_machine, Xtest, ytest))
-check(2184, rmse=rmse(bart_machine_constrained, Xtest, ytest))
+check(2202, rmse=rmse(bart_machine, Xtest, ytest))
+check(2213, rmse=rmse(bart_machine_constrained, Xtest, ytest))
 ```
-<!-- R: 2173 -->
+<!-- R: 2202 -->
 
 The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed
 prior does.
@@ -850,19 +864,19 @@ bart_machine_default = bm.fit(train.drop(columns="y"), train["y"], seed=2, num_c
 bart_machine_grid = bm.fit(train.drop(columns="y"), train["y"], num_cuts=100, seed=2, num_chains=4)
 print(rmse(bart_machine_default, test.drop(columns="y"), test["y"].to_numpy()))
 print(rmse(bart_machine_grid, test.drop(columns="y"), test["y"].to_numpy()))
-check(2210, rmse=rmse(bart_machine_default, test.drop(columns="y"), test["y"].to_numpy()))
-check(2226, rmse=rmse(bart_machine_grid, test.drop(columns="y"), test["y"].to_numpy()))
+check(2239, rmse=rmse(bart_machine_default, test.drop(columns="y"), test["y"].to_numpy()))
+check(2255, rmse=rmse(bart_machine_grid, test.drop(columns="y"), test["y"].to_numpy()))
 ```
-<!-- R: 2210 -->
+<!-- R: 2239 -->
 
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
 3% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
 
-## Additions to the sampler
+# Extensions of the model
 
-R's vignette goes on with the additions to the sampler of bartMachine 2.3.0: a linear part with random intercepts, censored responses, ordinal
-responses, heteroskedastic BART and Bayesian causal forests. The package does not wrap them yet, so they are left out here: each is a subsection of
-R's vignette ("A Linear Part and Random Intercepts", "Censored Responses", "Ordinal Responses", "Heteroskedastic BART", "Bayesian Causal Forests").
+Version 2.3.0 of R's package extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses and
+noise whose variance depends on the predictors (the subsections "A Linear Part and Random Intercepts", "Censored Responses" and "Heteroskedastic BART"
+of R's vignette). The package does not wrap them yet, so they are left out here; several models can be averaged, as R's last subsection here does.
 
 ## Averaging several models
 
@@ -877,14 +891,18 @@ train = pd.read_csv(DATA / "friedman_interactions_train.csv")
 y, X = train["y"].to_numpy(), train.drop(columns="y")
 bart_machine_arr = bm.fit_array(X, y, 10, seed=1, num_chains=4)   # R's bartMachineArr(bart_machine, R = 10)
 y_hat_arr = bm.average_prediction(bart_machine_arr, Xtest)
-check(2613, rmse=np.sqrt(np.mean((y_hat_arr - ytest) ** 2)))
+check(2555, rmse=np.sqrt(np.mean((y_hat_arr - ytest) ** 2)))
 np.sqrt(np.mean((y_hat_arr - ytest) ** 2))
 ```
-<!-- R: 2613 -->
+<!-- R: 2555 -->
 
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 
-## Saving models, and sharing them with other languages
+# Saving and reproducing
+
+This section saves a model and reads it back, also in another language, and gets the same results again.
+
+## Model persistence across sessions and languages
 
 A model is written to a file (`save`), or turned into bytes (`to_bytes`), in the engine's own format, which the packages for every language read
 alike: R reads it with `bart_machine_load()`, and a model built here predicts the same in R, Go or Julia. For the same data, options and seed every
@@ -898,12 +916,12 @@ path = Path(tempfile.mkdtemp()) / "bart_demo.bart"
 bart_machine.save(path)                             # R's bart_machine_save(bart_machine, "bart_demo.bart")
 loaded = bm.load(path)                              # R's bart_machine_load("bart_demo.bart"), in this or any other language
 size, same = path.stat().st_size / 1e6, np.array_equal(loaded.predict(X.iloc[:4]), bart_machine.predict(X.iloc[:4]))
-check(2647, y_hat=loaded.predict(X.iloc[:4]))
-check(2724, size=size, same=same)
+check(2593, y_hat=loaded.predict(X.iloc[:4]))
+check(2670, size=size, same=same)
 print(loaded.predict(X.iloc[:4]).round(6))
 print(size, same)
 ```
-<!-- R: 2647 -->
+<!-- R: 2593 -->
 
 The training data are the Friedman data above ($n = 500$, $p = 10$); the file is that of R, byte for byte, and its size is R's. A loaded model
 predicts and gives intervals, and has its draws of $\sigma^2$ and its trees; what it does not have is the record of its sampler (the burn-in and the
@@ -920,10 +938,10 @@ from the seed, so that with `num_chains` a seeded model is the same for any numb
 ```python
 bm4 = bm.fit(X, y, num_chains=4, seed=1, num_threads=4)
 bm1 = bm.fit(X, y, num_chains=4, seed=1, num_threads=1)
-check(2808, same=np.array_equal(bm4.predict(X), bm1.predict(X)))
+check(540, same=np.array_equal(bm4.predict(X), bm1.predict(X)))
 np.array_equal(bm4.predict(X), bm1.predict(X))
 ```
-<!-- R: 2808 -->
+<!-- R: 540 -->
 
 The seed also decides every random step of the functions that use it: the folds of `bm.cross_validate`, the permutations of `bm.permutation_test` and
 `bm.select_variables`, and the models of `bm.var_importance` and `bm.interactions`. Calling one of them twice gives the same result; to see how much a
@@ -974,10 +992,10 @@ def cv_model_classification(X, y, k_cvs=(2,), num_trees_cvs=(50, 200), seed=1, *
 
 ```python
 bart_machine_cv, best, cv_stats = cv_model_classification(X, y, positive_class="No")
-check(2861, k=best["k"], num_trees=best["num_trees"])
+check(2754, k=best["k"], num_trees=best["num_trees"])
 best
 ```
-<!-- R: 2861 -->
+<!-- R: 2754 -->
 
 <!-- helper -->
 ```python
@@ -994,19 +1012,19 @@ def confusion_matrix(counts, classes=("No", "Yes")):
 ```
 
 ```python
-summary(bart_machine_cv, 2872)   # R's print(bart_machine_cv): its confusion matrix in the training data
+summary(bart_machine_cv, 2817)   # R's print(bart_machine_cv): its confusion matrix in the training data
 ```
-<!-- R: 2872 -->
+<!-- R: 2817 -->
 
 R's summary of a classification model gives the split $\hat{R}$ of the number of leaves (there is no $\sigma^2$) and the confusion matrix of the
 training data, with the error rates of the rows and of the columns. `confusion_matrix` (above) makes the same table of other predictions (the
 out-of-fold ones below). The out-of-fold Brier score of each grid point, from the lowest:
 
 ```python
-check(2899, table=cv_stats[["k", "num_trees", "oos_error"]].to_numpy())
+check(2844, table=cv_stats[["k", "num_trees", "oos_error"]].to_numpy())
 cv_stats[["k", "num_trees", "oos_error"]].round(4)
 ```
-<!-- R: 2899 -->
+<!-- R: 2844 -->
 
 With $k$ drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little. A response of the numbers 0 and
 1 is a regression unless `classification=True` is given; texts, booleans and categoricals with two values are classes.
@@ -1017,9 +1035,9 @@ default settings (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`); the thr
 
 ```python
 bart_machine_07 = bm.fit(X, y, positive_class="No", seed=1, num_threads=4)
-summary(bart_machine_07, 2939, prob_rule=0.7)
+summary(bart_machine_07, 2884, prob_rule=0.7)
 ```
-<!-- R: 2939 -->
+<!-- R: 2884 -->
 
 This lowers the error for "Yes" to 11%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
 problem. Out-of-sample statistics, from 10-fold cross-validation:
@@ -1029,21 +1047,21 @@ cv = bm.cross_validate(X, y, num_folds=10, seed=1, num_chains=4, positive_class=
 p_no = cv.predictions[:, 0]
 oos = bm.classification_errors(y == "No", p_no)   # the counts, Brier score and log loss, by the engine as R's
 print(confusion_matrix(oos["counts"]))
-check(2969, table=confusion_matrix(oos["counts"]).to_numpy())
-check(2979, brier_score=oos["brier_score"], log_loss=oos["log_loss"])
+check(2914, table=confusion_matrix(oos["counts"]).to_numpy())
+check(2924, brier_score=oos["brier_score"], log_loss=oos["log_loss"])
 {"brier_score": round(oos["brier_score"], 7), "log_loss": round(oos["log_loss"], 7)}
 ```
-<!-- R: 2969 -->
+<!-- R: 2914 -->
 
 Probabilities of "No" and class labels:
 
 ```python
 print(bart_machine_cv.predict(X.iloc[:2]).round(3))
 print(bart_machine_cv.predict_class(X.iloc[:2]))
-check(3000, prob=bart_machine_cv.predict(X.iloc[:2]))
-check(3006, labels=list(bart_machine_cv.predict_class(X.iloc[:2])))
+check(2945, prob=bart_machine_cv.predict(X.iloc[:2]))
+check(2951, labels=list(bart_machine_cv.predict_class(X.iloc[:2])))
 ```
-<!-- R: 3000 -->
+<!-- R: 2945 -->
 
 In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the
 share of samples, again counting the model itself, with a *lower or equal* error. For `age`:
@@ -1051,10 +1069,10 @@ share of samples, again counting the model itself, with a *lower or equal* error
 ```python
 age_test = bm.permutation_test(X, y, "age", positive_class="No", **best, seed=1, num_chains=4)
 print(round(age_test.p_value, 3))
-check(3029, pval=age_test.p_value)
+check(2974, pval=age_test.p_value)
 age_test.plot();
 ```
-<!-- R: 3029 -->
+<!-- R: 2974 -->
 
 Its effect, controlling for the other predictors, is not significant at the 5% level ($p = 8/101 \approx 0.079$): 7 of the 100 null samples, built
 without the information in `age`, classify at least as well as the model. (R compares the errors after rounding them to three decimals, the Python
@@ -1065,22 +1083,29 @@ linearly:
 values = np.unique(np.quantile(X["glu"], bm.plots.PD_QUANTILES))
 bart_machine_cv.plot_partial_dependence(X, "glu", values);
 ```
-<!-- R: 3051 -->
+<!-- R: 2996 -->
 
 Credible intervals are on the probability scale; prediction intervals do not exist for classification, as the probit model has no noise:
 
 ```python
-check(3077, ci=bart_machine_cv.credible_intervals(X.iloc[:2]))
+check(3022, ci=bart_machine_cv.credible_intervals(X.iloc[:2]))
 bart_machine_cv.credible_intervals(X.iloc[:2]).round(3)
 ```
-<!-- R: 3077 -->
+<!-- R: 3022 -->
 
 `posterior` returns the draws of the probabilities.
+
+## More than two classes
 
 R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette (R draws its training sample
 with its random numbers, `sample(150, 100)` after `set.seed(1)`); the package has multiclass classification (`bm.fit` with a response of three or more
 classes, or `bm.fit_multiclass`, with R's methods `"sequential"`, `"probit_independent"`, the default, and `"probit"`), but this example is left out.
 The package's guide (`docs/guide.ipynb`) shows such a model.
+
+## Ordinal responses
+
+R's vignette then models an ordered response of three or more levels, by a cumulative probit model (or a complementary log-log one) whose cutpoints
+are drawn with the trees. The package does not wrap it yet, so it is left out.
 
 # Models built on the fits
 
@@ -1112,20 +1137,20 @@ s = causal.summary()
 print(f"n = {int(s['num_units'][0])} ({int(s['num_treated'][0])} treated), propensity score as covariate: estimated")
 print(f"overlap rule \"sd\" flags {int(s['num_flagged'][0])} units")
 estimates = pd.DataFrame(causal.estimates)
-check(3258, estimates=estimates[["estimate", "sd", "lower", "upper", "n"]].to_numpy(), treated=s["num_treated"], flagged=s["num_flagged"])
+check(3253, estimates=estimates[["estimate", "sd", "lower", "upper", "n"]].to_numpy(), treated=s["num_treated"], flagged=s["num_flagged"])
 estimates.round({"estimate": 3, "sd": 4, "lower": 3, "upper": 3})
 ```
-<!-- R: 3258 -->
+<!-- R: 3253 -->
 
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; in Python it
 is `pd.DataFrame(causal.estimates)`, here with broom's column names:
 
 ```python
 tidy = estimates.rename(columns={"estimand": "term", "sd": "std.error", "lower": "conf.low", "upper": "conf.high"})
-check(3291, tidy=tidy[["estimate", "std.error", "conf.low", "conf.high", "n"]].to_numpy())
+check(3286, tidy=tidy[["estimate", "std.error", "conf.low", "conf.high", "n"]].to_numpy())
 tidy
 ```
-<!-- R: 3291 -->
+<!-- R: 3286 -->
 
 `causal.predict` gives the individual effects at new rows, and `causal.fit_results()` those at the training rows (`cate_mean`, `cate_lower`, ..., and
 their draws, `cate_draws`).
@@ -1133,6 +1158,12 @@ their draws, `cate_draws`).
 Where treated and control units do not overlap, a unit's counterfactual prediction is an extrapolation and its posterior is much wider than that of
 its factual prediction. Units are flagged by the rules of Hill and Su (2013), as in bartCause (`overlap_rule="sd"` or `"chisq"`), and are left out of
 the averages with `exclude_flagged=True`.
+
+## Bayesian causal forests
+
+R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic
+part and another for the effect of the treatment, in one Gibbs sampler (R's `bart_machine_bcf`, and `bart_machine_causal(method = "bcf")`). The
+package does not wrap it yet, so it is left out.
 
 ## Survival times
 
@@ -1167,24 +1198,24 @@ surv = bm.fit_survival(X, lung["time"], (lung["status"] == 2).astype(int), num_t
 new = pd.DataFrame({"age": [62, 62], "sex": [1, 2], "ph.ecog": [1, 1]})
 curves = surv.predict(new, horizon=365)
 survival = pd.DataFrame(curves["survival_mean"][:6].T, columns=[f"{t:g}" for t in curves["times"][:6]])
-check(3339, times=curves["times"][:6], survival=curves["survival_mean"][:6].T)
+check(3377, times=curves["times"][:6], survival=curves["survival_mean"][:6].T)
 survival.round(3)
 ```
-<!-- R: 3339 -->
+<!-- R: 3377 -->
 
 ```python
 median_survival = pd.DataFrame({"estimate": curves["median_estimate"], "lower": curves["median_lower"], "upper": curves["median_upper"]})
-check(3354, median=median_survival.to_numpy())
+check(3392, median=median_survival.to_numpy())
 median_survival
 ```
-<!-- R: 3354 -->
+<!-- R: 3392 -->
 
 ```python
 rmst = pd.DataFrame({"estimate": curves["rmst_mean"], "sd": curves["rmst_sd"], "lower": curves["rmst_lower"], "upper": curves["rmst_upper"]})
-check(3362, rmst=rmst.to_numpy())
+check(3400, rmst=rmst.to_numpy())
 rmst.round(1)
 ```
-<!-- R: 3362 -->
+<!-- R: 3400 -->
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1: their survival curves, their median survival times and intervals,
 which are times of the grid, and their restricted mean survival times up to 365 days, the expected days alive in the first year. The hazard ratio of
@@ -1194,14 +1225,19 @@ grid; `surv.hazard_ratio` gives both, and below is the ratio over the whole grid
 ```python
 hr = surv.hazard_ratio(X.assign(sex=2), X.assign(sex=1))
 average = {name: hr[name][-1] for name in ("mean", "median", "lower", "upper")}
-check(3381, average=list(average.values()))
+check(3419, average=list(average.values()))
 average
 ```
-<!-- R: 3381 -->
+<!-- R: 3419 -->
 
 Women die at about two thirds of the rate of men.
 
-## Competing risks
+## Competing risks and recurrent events
+
+Two models for events beyond a single survival time: events of several types, the first of which ends the time at risk, and events that can happen
+again.
+
+### Competing risks
 
 The model of competing risks is that of Sparapani et al. (2020). Its likelihood is a product over the forests of the causes, so their posteriors are
 independent and their draws can be paired.
@@ -1219,13 +1255,13 @@ pred = risks.predict(pd.DataFrame({"x1": [0.9, 0.1], "x2": [0.1, 0.9]}))
 at = [4, 9, 14]
 incidence = {f"event_{c + 1}": pd.DataFrame(pred["incidence_mean"][at, 2 * c:2 * c + 2].T, columns=[f"{t:.7g}" for t in pred["times"][at]])
              for c in range(2)}
-check(3403, times=pred["times"][at], event_1=incidence["event_1"].to_numpy(), event_2=incidence["event_2"].to_numpy())
+check(3441, times=pred["times"][at], event_1=incidence["event_1"].to_numpy(), event_2=incidence["event_2"].to_numpy())
 for name, table in incidence.items():
     print(name); print(table.round(3)); print()
 ```
-<!-- R: 3403 -->
+<!-- R: 3441 -->
 
-## Recurrent events
+### Recurrent events
 
 Recurrent events are modeled as by Sparapani et al. (2020). Each subject has a list of event times and an end of follow-up; its records run to the end
 of follow-up and carry, besides the covariates and the grid time, the number of its earlier events and the time since the last one, so the intensity
@@ -1246,10 +1282,10 @@ expected = recurrent.predict(X, event_times, subjects["end_time"])
 table = pd.DataFrame({"x": subjects["x"], "end_time": subjects["end_time"], "observed": [len(t) for t in event_times],
                       "estimate": expected["expected_mean"], "sd": expected["expected_sd"], "lower": expected["expected_lower"],
                       "upper": expected["expected_upper"]}).head(3)
-check(3440, table=table.to_numpy())
+check(3478, table=table.to_numpy())
 table.round(3)
 ```
-<!-- R: 3440 -->
+<!-- R: 3478 -->
 
 ## Responses with many zeros
 
@@ -1268,10 +1304,10 @@ hurdle = bm.fit_hurdle(hurdle_data[["x1", "x2"]], hurdle_data["y"], seed=1, num_
 h = hurdle.predict(pd.DataFrame({"x1": [0.1, 0.9], "x2": [0.5, 0.5]}))
 summary = pd.DataFrame({"y_hat": h["mean"], "ci_lower": h["lower"], "ci_upper": h["upper"], "pi_lower": h["pi_lower"], "pi_upper": h["pi_upper"],
                         "prob_zero": h["prob_zero"], "positive_mean": h["positive_mean"]})
-check(3474, summary=summary.to_numpy())
+check(3512, summary=summary.to_numpy())
 summary.round(3)
 ```
-<!-- R: 3474 -->
+<!-- R: 3512 -->
 
 ```python
 print(f"y_hat is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for both rows, "
@@ -1297,33 +1333,42 @@ options_data = pd.read_csv(DATA / "wrapper_options.csv")
 causal = bm.fit_causal(options_data[["x1", "x2"]], options_data["z"], options_data["y"], seed=1, num_chains=4, use_missing_data=True,
                        interaction_constraints=[["x1", "x2", "propensity_score"], ["treatment"]])
 estimates = pd.DataFrame(causal.estimates)
-check(3517, estimates=estimates[["estimate", "sd", "lower", "upper", "n"]].to_numpy())
+check(3555, estimates=estimates[["estimate", "sd", "lower", "upper", "n"]].to_numpy())
 estimates
 ```
-<!-- R: 3517 -->
+<!-- R: 3555 -->
 
 ```python
 cate = causal.fit_results()["cate_mean"]
-check(3535, range=[cate.min(), cate.max()])
+check(3573, range=[cate.min(), cate.max()])
 cate.min(), cate.max()
 ```
-<!-- R: 3535 -->
+<!-- R: 3573 -->
 
-## Interoperability with other languages
 
-R's vignette goes on to move the model of *Saving models* between languages: R saves it and writes the first four rows of its data to `x_new.csv` with
-`write.csv`, which writes 15 significant digits, and every language predicts from that file the same four numbers, which differ a little from those of
-the saved model above because the rows were rounded. Here the rows are written as `write.csv` writes them, and the file saved above predicts them:
 
+# Calibration and other packages
+
+R's vignette introduces here the other BART packages of R and summarizes a study that checks the accuracy and the calibration of the intervals of
+bartMachine and of those packages. The study, which needs R and those packages, is in the repository's `calibration-report.md`.
+
+# Interoperability
+
+## Other languages
+
+R's vignette moves the model of *Model persistence across sessions and languages* between languages: R saves it and writes the first four rows of its
+data to `x_new.csv` with `write.csv`, which writes 15 significant digits, and every language predicts from that file the same four numbers, which
+differ a little from those of the saved model above because the rows were rounded. Here the rows are written as `write.csv` writes them, and the file
+saved above predicts them:
 ```python
 friedman = pd.read_csv(DATA / "friedman_interactions_train.csv").drop(columns="y")
 csv = Path(tempfile.mkdtemp()) / "x_new.csv"
 friedman.iloc[:4].to_csv(csv, index=False, float_format="%.15g")   # R's write.csv(bart_machine$X[1:4, ], "x_new.csv", row.names = FALSE)
 model = bm.load(path)                                              # the file of bart_machine_save, from R or any other language
-check(3704, y_hat=model.predict(pd.read_csv(csv)))
+check(3746, y_hat=model.predict(pd.read_csv(csv)))
 model.predict(pd.read_csv(csv)).round(6)
 ```
-<!-- R: 3704 -->
+<!-- R: 3746 -->
 
 # Discussion
 
@@ -1334,13 +1379,24 @@ choice of a variable selection rule, the posterior weights of the sparse prior, 
 version 2.3.0 (a linear part and random intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian causal forests).
 
 The numbers of this vignette, compared with those of R's by `docs/check_vignette.py`:
-
 <!-- helper -->
 ```python
 import json, os
 if "BARTMACHINE_VIGNETTE_NUMBERS" in os.environ:
     Path(os.environ["BARTMACHINE_VIGNETTE_NUMBERS"]).write_text(json.dumps(NUMBERS))
 ```
+
+## Future work
+
+R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository has
+the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. Version
+2.4.0 is to add quantile BART and errors from a Dirichlet-process mixture, then log-linear trees for counts and for many classes and, as a research
+project, soft splits. Version 2.5.0 is to predict on the GPUs of NVIDIA, AMD, Intel and Apple, and to bring to the package most of what it lacks of
+R's, listed above: the additions to the sampler, printed summaries of the models built on the fits, the full convergence diagnostics and the searches
+for hyperparameters. Most of these are computed by the engine already and need only the interface to Python. The labels of a model of two classes will
+also be stored in the model file.
+
+
 
 <!-- theory appendix -->
 # Appendix: Sampling to Modify Tree Structure

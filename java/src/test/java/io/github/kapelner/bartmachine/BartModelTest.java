@@ -518,10 +518,11 @@ class BartModelTest {
         double[] x = random.doubles(200).toArray();
         BartOptions o = SMALL.toBuilder().numTrees(50).numSamples(1000).numBurnIn(10).build();
         byte[] bytes;
+        int copies;
         try (BartModel m = BartModel.fit(DataTable.builder().numbers("x", x).build(), Response.numeric(x), o, RUN)) {
             bytes = m.toBytes();
+            copies = (int) (5_000_000_000L / m.toBytes(1).length); // a file of version 1 is about as large as the model in memory; version 2 is a third
         }
-        int copies = (int) (5_000_000_000L / bytes.length);
         long most = 0;
         for (int i = 0; i < copies; i++) {
             BartModel.fromBytes(bytes);

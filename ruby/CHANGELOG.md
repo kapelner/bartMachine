@@ -17,6 +17,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `Model#split_counts(count_trees:)` and `#inclusion_proportions(count_trees:)`: the trees that use a feature instead of its splits;
   `#split_probabilities` and `#split_concentrations` of the sparse prior; `#projection_weights(..., regression_kludge: true, y:)`;
   `MulticlassModel#convergence_diagnostics`, with R's text.
+- `BartMachine.linearity_test`'s null draws are sign flips of the leverage-scaled residuals, re-projected (R 2.3.0's), not permutations: the
+  test keeps its level under heteroskedastic noise. The engine does it (`bart::linearity_test`); `ols_residuals` is unchanged.
 - Indexes are from 0 everywhere, as Ruby's (README, "Indexing"): `convergence_diagnostics(rows:)` takes rows from 0 and its results `row`,
   `rows` and `chains_f` are from 0 (they were from 1, as R's; the printed text still numbers rows from 1), and `cross_validate(folds:)` takes
   folds 0, ..., `num_folds` - 1 (was 1, ..., `num_folds`). `node_table` and `leaves` were and are from 0.

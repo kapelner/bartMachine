@@ -306,6 +306,33 @@ TEST_CASE("the design of a regression is factored once for all responses, and ca
   CHECK(wide.residual_squares({1, 5, 2}) < 1e-20);
 }
 
+TEST_CASE("the leverages are the diagonal of the hat matrix, with columns that repeat others and more of them than one block takes") {
+  bart::Rng rng(33);
+  for (const int columns : {3, 45}) {
+    const int rows = 120;
+    std::vector<double> x(static_cast<std::size_t>(rows) * (columns + 1));
+    for (double& v : x) {
+      v = rng.uniform() < 0.1 ? 3 + rng.gaussian() : rng.gaussian();
+    }
+    // the last column is a combination of the first two, which the regression leaves out
+    for (int i = 0; i < rows; i++) {
+      x[static_cast<std::size_t>(columns) * rows + i] = x[i] - 2 * x[rows + i];
+    }
+    const bart::LeastSquares design(bart::Columns(x.data(), rows, columns + 1), false);
+    const std::vector<double> h = design.leverages();
+    REQUIRE(static_cast<int>(h.size()) == rows);
+    // the hat matrix has the rank of the design as its trace, and H_ii = 1 - (the residual of the unit vector e_i)_i
+    CHECK(std::accumulate(h.begin(), h.end(), 0.0) == Catch::Approx(design.design_rank()).epsilon(1e-12));
+    CHECK(design.design_rank() == columns + 1);
+    for (int i = 0; i < rows; i += 7) {
+      std::vector<double> unit(rows, 0.0);
+      unit[i] = 1;
+      CHECK(h[i] == Catch::Approx(1 - design.residuals(unit)[i]).margin(1e-12));
+      CHECK((h[i] > 0 && h[i] < 1));
+    }
+  }
+}
+
 TEST_CASE("keep_leaf_y_avg keeps the leaves' average responses and changes no draw") {
   bart::Rng rng(21);
   const int n = 120, p = 2;

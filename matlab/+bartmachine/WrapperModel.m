@@ -91,7 +91,7 @@ classdef WrapperModel < handle
             s = obj.summary();
             e = struct('estimand', {{'ATE'; 'ATT'; 'ATC'}}, 'estimate', s.estimates(:, 1), 'sd', s.estimates(:, 2), 'lower', s.estimates(:, 3), ...
                        'upper', s.estimates(:, 4), 'n', s.num_averaged(:));
-            if exist('struct2table', 'file') && ~exist('OCTAVE_VERSION', 'builtin'), e = struct2table(e); end
+            if ~exist('OCTAVE_VERSION', 'builtin'), e = struct2table(e); end
         end
 
         function r = predict(obj, X, varargin)

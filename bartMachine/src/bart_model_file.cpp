@@ -189,17 +189,21 @@ ForestArrays read_tree_arrays(FileReader& r) {
   return a;
 }
 
-// whether trees a and b have the same splits, bit for bit
+// whether trees a and b have the same splits, bit for bit, as version 2 stores them: a leaf is any negative split attribute (written as
+// code 0 and read back as -1), so two leaves are alike whatever negative numbers they hold. Comparing the numbers themselves made a version 1
+// file whose leaves hold -207 and -1 write a tree in full that the reader, seeing two -1 leaves, refuses as one that should have been copied.
 bool file_same_splits(const int* tree_start, const int* split_attribute, const double* value, const unsigned char* missing_right, int a, int b) {
   const int from = tree_start[a], other = tree_start[b], size = tree_start[a + 1] - from;
   if (size != tree_start[b + 1] - other) {
     return false;
   }
   for (int i = 0; i < size; i++) {
-    const int j = split_attribute[from + i];
-    if (j != split_attribute[other + i] ||
-        (j >= 0 && (std::memcmp(&value[from + i], &value[other + i], sizeof(double)) != 0 ||
-                    (missing_right[from + i] != 0) != (missing_right[other + i] != 0)))) {
+    const int j = split_attribute[from + i], k = split_attribute[other + i];
+    if ((j < 0) != (k < 0)) {
+      return false;
+    }
+    if (j >= 0 && (j != k || std::memcmp(&value[from + i], &value[other + i], sizeof(double)) != 0 ||
+                   (missing_right[from + i] != 0) != (missing_right[other + i] != 0))) {
       return false;
     }
   }

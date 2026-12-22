@@ -236,8 +236,9 @@ of every model, those of permuted responses included, onto a few features, which
 A permutation test can stop early, as R's `stop_alpha` lets it: once so many permuted models fit at least as well as the model that its p-value must
 be above `stop_alpha`, further permutations cannot change the verdict
 ([`Options::permutation_test_with_stop`](crate::Options::permutation_test_with_stop)). [`Options::linearity_test`](crate::Options::linearity_test)
-is R's `linearity_test()`: the test of all columns for a model of the residuals of a linear model, whose fit is better than chance if the response
-is not linear in the data:
+is R's `linearity_test()`: a model of the residuals of a linear model, whose fit is better than that of its null draws if the response is not
+linear in the data. The null draws are sign flips of the residuals (each scaled by its leverage), not permutations, so heteroskedastic noise does
+not make a linear response look non-linear:
 
 ```
 use bartmachine::{guide, Options, Table};
