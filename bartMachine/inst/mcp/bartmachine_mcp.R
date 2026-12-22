@@ -604,7 +604,7 @@ TOOLS <- list(
       X <- predictor_frame(df, a$predictors, a$response)
       wanted <- wants_plot(a)
       t <- drawing(wanted, quietly(linearity_test(X = X, y = y, num_permutations = as.integer(a$num_permutations %||% 100L), plot = wanted,
-                                                  verbose = wanted, seed = as.integer(a$seed %||% 1L))))
+                                                  verbose = wanted, seed = as.integer(a$seed %||% 1L), num_chains = 1L)))   # as bart_args()
       list(pval = t$pval, observed_error_estimate = t$observed_error_estimate,
            note = "a small pval means BART finds structure in the linear model's residuals, i.e. the relationship is not linear")
     }),

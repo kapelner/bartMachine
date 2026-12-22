@@ -344,14 +344,37 @@ if R_SERVER:  # a plot that cannot be written, here for want of the temporary fo
         proc.stdin.close(); proc.wait(timeout=30)
     proc = main_process
 
+# the tools that fit models, with a seed (fit_recurrent takes its settings as fit_survival does). variable_selection with its plot, which shows the proportions that its numbers leave out
+size = dict(num_trees=10, num_burn_in=50, num_samples=50)
+SEEDED = [
+    ("fit_model", dict(data=regression, response="y", **size)),
+    ("predict", dict(model_id="m1", data=regression[:5])),
+    ("variable_importance", dict(model_id="m1", num_replicates=2)),
+    ("variable_selection", dict(model_id="m1", num_permutations=5, num_replicates=2, plot=True)),
+    ("importance_test", dict(model_id="m1", num_permutations=5)),
+    ("cross_validate", dict(data=regression, response="y", k_folds=2, num_trees=10)),
+    ("cross_validate", dict(data=classification, response="label", k_folds=2, num_trees=10)),
+    ("fit_model", dict(data=regression, response="y", tune=True, k_folds=2, **size)),
+    ("fit_causal", dict(data=causal_rows, response="y", treatment="z", **size)),
+    ("fit_survival", dict(data=plain, time="time", event="event", num_time_points=5, **size)),
+    ("fit_hurdle", dict(data=hurdle_rows, response="spend", **size)),
+    ("predict", dict(model_id="m5", data=hurdle_rows[:3])),
+] + ([
+    ("linearity_test", dict(data=regression, response="y", num_permutations=5)),
+    ("check_assumption_homoskedasticity", dict(model_id="m1", num_permutations=5)),
+    ("check_assumption_independence", dict(model_id="m1", order=list(range(60)), groups=[i // 6 for i in range(60)])),
+] if R_SERVER else [])
+
 def seeded(threads):
-    """Predictions of a new server with so many threads"""
-    messages = [("fit_model", dict(data=regression, response="y", num_trees=10, num_burn_in=50, num_samples=50)), ("predict", dict(model_id="m1", data=regression[:5]))]
-    lines = "".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": n, "arguments": a}}) + "\n" for i, (n, a) in enumerate(messages))
+    """The answers of a new server with so many threads"""
+    lines = "".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": n, "arguments": a}}) + "\n" for i, (n, a) in enumerate(SEEDED))
     done = subprocess.run(command, input=lines, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
                           env={**os.environ, "BARTMACHINE_MCP_THREADS": str(threads)})
-    return json.loads(done.stdout.splitlines()[1])["result"]["content"][0]["text"]
-check(seeded(1) == seeded(3), "a seed gives the same predictions for any BARTMACHINE_MCP_THREADS")
+    return [json.loads(line)["result"] for line in done.stdout.splitlines()]
+one, three_threads = seeded(1), seeded(3)
+check(len(one) == len(three_threads) == len(SEEDED) and not any(r["isError"] for r in one), "the tools that fit models answer")
+depends = [name for (name, _), a, b in zip(SEEDED, one, three_threads) if a != b]
+check(not depends, "a seed gives the same answer for any BARTMACHINE_MCP_THREADS" + "".join(f", but not {name}" for name in depends))
 ms = tool("list_models")[1]
 check(len(ms) >= 14 and all("kind" in m for m in ms), "list_models")
 proc.stdin.close()
