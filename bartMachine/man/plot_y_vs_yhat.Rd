@@ -64,5 +64,5 @@ plot_y_vs_yhat(bart_machine, prediction_intervals = TRUE)
 \code{\link{bart_machine_get_posterior}}, \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

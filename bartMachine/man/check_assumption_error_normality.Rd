@@ -33,5 +33,5 @@ check_assumption_error_normality(bart_machine)
 \code{\link{check_assumption_homoskedasticity}}, \code{\link{check_assumption_independence}}, \code{\link{plot_convergence_diagnostics}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

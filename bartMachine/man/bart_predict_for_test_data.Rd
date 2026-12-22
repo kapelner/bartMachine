@@ -72,5 +72,5 @@ print(oos_perf$rmse)
 \code{\link{predict}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

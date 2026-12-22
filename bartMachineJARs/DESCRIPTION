@@ -8,10 +8,7 @@ Authors@R: c(person(given = "Adam",
                   family = "Kapelner",
                   role = c("aut", "cre", "cph"),
                   email = "kapelner@qc.cuny.edu",
-                  comment = "ORCID: 0000-0001-5985-6792"),
-             person(given = "Justin",
-	              family = "Bleich",
-	              role = c("aut", "cph")))
+                  comment = "ORCID: 0000-0001-5985-6792"))
 Description: These are bartMachine's Java dependency libraries. Note: this package has no functionality of its own and should not be installed as a standalone package without bartMachine.
 License: MIT + file LICENSE
 Depends: R (>= 2.14.0), rJava (>= 0.9-8)

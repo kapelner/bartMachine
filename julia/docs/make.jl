@@ -22,7 +22,7 @@ fill_theory(joinpath(@__DIR__, "src", "vignette.md"))
 makedocs(;
     sitename = "BartMachine.jl",
     modules = [BartMachine],
-    authors = "Adam Kapelner, Justin Bleich",
+    authors = "Adam Kapelner",
     pages = ["Home" => "index.md", "Guide" => "guide.md", "Plots" => "plots.md", "Vignette" => "vignette.md", "Reference" => "reference.md"],
     format = Documenter.HTML(; prettyurls = get(ENV, "CI", "false") == "true", edit_link = nothing, repolink = "https://github.com/kapelner/bartMachine"),
     remotes = nothing,

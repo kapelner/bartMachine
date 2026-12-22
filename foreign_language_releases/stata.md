@@ -215,6 +215,10 @@ predictions, R's summary), the models built on the fits, every help file through
 `bartmachine_vignette.do` with its numbers compared with R's. All six tests passed; the two bugs it found were in the vignette do-file (data
 imported as floats, and the names `import delimited` gives to `ph.ecog`), fixed. `stata/TESTED.md` has the details.
 
+On Windows the runner works with a Python for Windows (`py -3.13 stata\tests\run_in_stata.py --keep`), the plugin of `release-stata.yml` and the wheel
+of `release-python.yml`; `stata/TESTED.md` ("Running them in Stata for Windows") has the steps. That part is written from Stata's manuals and has not
+run in a Stata for Windows yet.
+
 Still to do before SSC: the same runner in the oldest Stata claimed (14.1), and on Windows and macOS (a tester from Statalist, a colleague, or a
 short-term licence), which needs a checkout; or, without one:
 

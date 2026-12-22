@@ -1,6 +1,6 @@
 name = "BartMachine"
 uuid = "05a4ff2c-a511-4810-841e-f8c40fa58250"
-authors = ["Adam Kapelner <kapelner@qc.cuny.edu>", "Justin Bleich"]
+authors = ["Adam Kapelner <kapelner@qc.cuny.edu>"]
 version = "2.3.0"
 
 [deps]

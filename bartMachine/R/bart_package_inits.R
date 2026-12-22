@@ -23,7 +23,7 @@ for (i in 1 : 500){
 #' \code{\link{bart_machine_num_cores}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @examples
 #' \dontrun{
@@ -62,7 +62,7 @@ DEFAULT_BART_NUM_CORES = 1
 #' \code{\link{set_bart_machine_num_cores}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @examples
 #' \dontrun{
@@ -93,7 +93,7 @@ bart_machine_num_cores = function(){
 #' \code{\link{get_var_props_over_chain}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @examples
 #' \dontrun{
@@ -142,7 +142,7 @@ get_var_counts_over_chain = function(bart_machine, type = "splits"){
 #' \code{\link{get_var_counts_over_chain}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @examples
 #' \dontrun{

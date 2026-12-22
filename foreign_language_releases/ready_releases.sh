@@ -14,7 +14,8 @@
 #   R           bartMachine_X.Y.Z.tar.gz (R CMD build, portable, compacted vignettes); --check: R CMD check --as-cran
 #   python      the sdist and a linux_x86_64 wheel (not manylinux: CI's cibuildwheel makes the uploadable ones)
 #   javascript  the npm tarball, with the WebAssembly build and the linux-x64 Node prebuild
-#   matlab      the .mltbx (matlab/package_toolbox.m), sources only as File Exchange requires, and bartmex-glnxa64.zip (as CI's)
+#   matlab      two toolboxes (matlab/package_toolbox.m): -sources-only.mltbx, as File Exchange requires, and -partial-glnxa64.mltbx, the full
+#               build with the Linux MEX file only (CI's -full.mltbx has all four)
 #   octave      the Octave package bartmachine-X.Y.Z.tar.gz (pkg install compiles the MEX into +bartmachine/+internal);
 #               --check installs it into a scratch prefix and runs MATLAB's test suite against it
 #   java        the jar, -sources.jar and -javadoc.jar, with the linux-x86_64 libbart only (CI adds the other four)
@@ -165,19 +166,24 @@ matlab_() {
     fresh matlab
     vendor "$REPO/matlab/engine"
     "$SLOT" matlab -batch "cd('$REPO/matlab'); make"
-    matlab -batch "cd('$REPO/matlab'); package_toolbox('$T/matlab/out')"
-    if unzip -l "$T/matlab/out"/*.mltbx | grep -E '\.mex'; then echo "the toolbox holds MEX files"; return 1; fi
-    (cd "$REPO/matlab" && zip -q "$T/matlab/out/bartmex-glnxa64.zip" +bartmachine/+internal/bartmex.mexa64)   # as release-matlab.yml names it
+    # the sources-only build, and the full build with this machine's MEX file only, named -partial-glnxa64 (release-matlab.yml's has all four)
+    matlab -batch "cd('$REPO/matlab'); package_toolbox('$T/matlab/out'); package_toolbox('$T/matlab/out', '$REPO/matlab/+bartmachine', 'partial')"
+    if unzip -Z1 "$T/matlab/out"/*-sources-only.mltbx | grep -E '\.mex'; then echo "the sources-only toolbox holds MEX files"; return 1; fi
+    unzip -Z1 "$T/matlab/out"/*-partial-glnxa64.mltbx | grep -q 'bartmex\.mexa64$' || { echo "the full toolbox lacks the MEX file"; return 1; }
     if [ "$CHECK" = 1 ]; then
         "$SLOT" matlab -batch "cd('$REPO/matlab'); addpath('tests'); exit(runTests() ~= 0)"
-        # the toolbox as users get it: unpacked (a .mltbx is a zip; its files are under fsroot/) into scratch rather than installed into this
-        # MATLAB, compiled with its own make, and tested with its own tests, the checkout's matlab/ taken off the path (startup.m may add it)
-        local w=$T/matlab/out/try
-        mkdir -p "$w" && unzip -q "$T/matlab/out"/bartmachine-*.mltbx 'fsroot/*' -d "$w"
-        BARTMACHINE_REFERENCE="$REPO/bindings/reference" "$SLOT" matlab -batch "warning('off', 'MATLAB:rmpath:DirNotFound'); \
-            rmpath('$REPO/matlab'); root = '$w/fsroot'; cd(root); addpath(root); make; addpath(fullfile(root, 'tests')); \
-            where = which('bartmachine.fit'); assert(startsWith(where, root), 'bartmachine.fit is %s, not the toolbox''s', where); \
-            exit(runTests() ~= 0)"
+        # the toolboxes as users get them: unpacked (a .mltbx is a zip; its files are under fsroot/) into scratch rather than installed into this
+        # MATLAB, and tested with their own tests, the checkout's matlab/ taken off the path (startup.m may add it). The sources-only one is
+        # compiled with its own make, the other one is not
+        local w=$T/matlab/out/try build compile
+        for build in sources-only partial-glnxa64; do
+            compile=''; if [ "$build" = sources-only ]; then compile='make;'; fi
+            rm -rf "$w"; mkdir -p "$w" && unzip -q "$T/matlab/out"/bartmachine-*-"$build".mltbx 'fsroot/*' -d "$w"
+            BARTMACHINE_REFERENCE="$REPO/bindings/reference" "$SLOT" matlab -batch "warning('off', 'MATLAB:rmpath:DirNotFound'); \
+                rmpath('$REPO/matlab'); root = '$w/fsroot'; cd(root); addpath(root); $compile addpath(fullfile(root, 'tests')); \
+                where = which('bartmachine.fit'); assert(startsWith(where, root), 'bartmachine.fit is %s, not the toolbox''s', where); \
+                exit(runTests() ~= 0)"
+        done
         rm -rf "$w"
     fi
     return 0

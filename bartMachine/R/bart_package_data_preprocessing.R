@@ -12,7 +12,7 @@
 #' Returns a data frame with factors converted to dummy indicator variables.
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' BART handles dummification internally. This function is provided as a utility function.

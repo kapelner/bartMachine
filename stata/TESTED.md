@@ -27,6 +27,40 @@ All pass in the three editions of that Stata: MP, SE and BE. The vignette runs t
 They also pass (but for `vignette`, not run so) with the ado files told that they run in Stata 14.1, in StataNow 19.5: what they do differently before
 Stata 15 (no colors with opacity) and before Stata 16 (`set matsize` is raised for large results) works there. That is not a run in Stata 14.
 
+## Running them in Stata for Windows
+
+Not done yet: the runner's part for Windows is written from Stata's manuals and tested without Stata (`tests/test_run_in_stata.py`). It runs in a
+Python for Windows, not in WSL, because the tests call Python inside Stata, which must be a Windows one with the package `bartmachine`.
+
+1. Install Stata 19 or StataNow 19 (any edition) in its default folder, start it once and enter the licence.
+2. Install Python 3.11 to 3.14, 64-bit, from python.org. Stata does not take the one from the Microsoft Store.
+3. In PowerShell, clone the repository to a drive of Windows (not a `\\wsl.localhost` folder):
+
+   ```powershell
+   git clone -b v2.3.0 https://github.com/kapelner/bartMachine "$HOME\bartMachine"
+   ```
+
+4. Get the plugin and the Python package, which GitHub Actions builds. With `gh` (in PowerShell or, with the same folders under `/mnt/c`, in WSL), from
+   that folder; `gh run list -w release-stata.yml -b v2.3.0 -s success` and the same with `release-python.yml` list the runs:
+
+   ```powershell
+   cd "$HOME\bartMachine"
+   gh run download RUN_OF_RELEASE_STATA -n stata-plugin-windows-x86_64 -D build/stata
+   gh run download RUN_OF_RELEASE_PYTHON -n cibw-wheels-windows-x86_64 -D build/wheels
+   py -3.13 -m pip install --only-binary :all: --find-links build/wheels bartmachine==2.3.0
+   ```
+
+   Without `gh`, download the two artifacts from the pages of the runs and unzip them into `build\stata` and `build\wheels`. The plugin has to be of the
+   commit that is tested. The wheel may be older: the tests take only `regression_errors()` from it.
+5. Run the tests:
+
+   ```powershell
+   py -3.13 stata\tests\run_in_stata.py --keep
+   ```
+
+   It finds Stata in `C:\Program Files\StataNow19` or `Stata19`; `--stata "D:\...\StataMP-64.exe"` names another. The last line says how many tests
+   passed, and `scratch:` where the logs are. If a test never ends, look for a dialog of Stata; a click on its icon in the taskbar offers to stop it.
+
 ## Run without Stata
 
 `python -m pytest stata/tests`: the compiled plugin against a stand-in for Stata, `tests/host.py`, which fills the table of functions that Stata gives a

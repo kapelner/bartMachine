@@ -32,9 +32,6 @@ Bayesian Additive Regression Trees (BART): one C++ engine, with packages for 15 
 Copyright (C) 2026
 Adam Kapelner
 Department of Mathematics, Queens College, City University of New York
-&
-Justin Bleich
-Department of Statistics, The Wharton School of the University of Pennsylvania
 
 bartMachine implements the algorithm of Chipman, George & McCulloch, [BART: Bayesian Additive Regression Trees. The Annals of Applied
 Statistics, 2010, 4(1): 266-298](http://projecteuclid.org/DPubS/Repository/1.0/Disseminate?view=body&id=pdfview_1&handle=euclid.aoas/1273584455 "PDF download of the BART paper"), and much more: classification with two or more classes, ordinal and censored responses, missing data,

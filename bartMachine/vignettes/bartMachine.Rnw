@@ -30,8 +30,7 @@
 \title{\pkg{bartMachine}: Machine Learning with Bayesian Additive Regression Trees}
 \author{Adam Kapelner\thanks{Department of Statistics and Data Science, The Hebrew University of Jerusalem, Jerusalem, Israel.
   E-mail: \href{mailto:adam.kapelner@mail.huji.ac.il}{adam.kapelner@mail.huji.ac.il}.
-  URL: \url{https://kapelner.com/}} \\ The Hebrew University of Jerusalem
-  \and Justin Bleich \\ The Wharton School of the University of Pennsylvania}
+  URL: \url{https://kapelner.com/}} \\ The Hebrew University of Jerusalem}
 \date{}
 
 \newcommand{\bv}[1]{\boldsymbol{#1}}

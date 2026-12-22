@@ -65,5 +65,5 @@ print(k_fold_val$rmse)
 \code{\link{bartMachine}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

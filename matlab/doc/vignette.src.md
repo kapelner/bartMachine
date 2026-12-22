@@ -18,7 +18,7 @@ concern R alone: the changes since the original publication, backwards compatibi
 with other R packages and with AI assistants. The calibration study of R's vignette, which compares bartMachine with other R packages, is in the
 repository's `calibration-report.md` (see *Calibration and other packages*).
 
-Copyright (c) 2014 Adam Kapelner and Justin Bleich, MIT license.
+Copyright (c) 2014 Adam Kapelner, MIT license.
 
 # Introduction
 

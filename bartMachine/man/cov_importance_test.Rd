@@ -107,5 +107,5 @@ Permutations Are Randomly Drawn. Statistical Applications in Genetics and Molecu
 \code{\link{bartMachine_multiclass}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

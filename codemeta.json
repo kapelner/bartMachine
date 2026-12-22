@@ -15,15 +15,13 @@
   ],
   "runtimePlatform": "R (>= 4.1.0)",
   "author": [
-    {"@type": "Person", "givenName": "Adam", "familyName": "Kapelner", "@id": "https://orcid.org/0000-0001-5985-6792"},
-    {"@type": "Person", "givenName": "Justin", "familyName": "Bleich"}
+    {"@type": "Person", "givenName": "Adam", "familyName": "Kapelner", "@id": "https://orcid.org/0000-0001-5985-6792"}
   ],
   "maintainer": [
     {"@type": "Person", "givenName": "Adam", "familyName": "Kapelner", "@id": "https://orcid.org/0000-0001-5985-6792"}
   ],
   "copyrightHolder": [
-    {"@type": "Person", "givenName": "Adam", "familyName": "Kapelner"},
-    {"@type": "Person", "givenName": "Justin", "familyName": "Bleich"}
+    {"@type": "Person", "givenName": "Adam", "familyName": "Kapelner"}
   ],
   "keywords": ["Bayesian additive regression trees", "BART", "Bayesian machine learning", "Bayesian nonparametrics",
     "machine learning", "ensemble learning", "decision trees", "regression", "classification", "posterior inference", "MCMC",

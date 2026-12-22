@@ -86,5 +86,5 @@ Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
 \code{\link{investigate_var_importance}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

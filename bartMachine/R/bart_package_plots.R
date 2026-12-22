@@ -14,7 +14,7 @@
 #'   \code{statistic}, \code{p_value} and \code{n}, with the attribute \code{"plot"}, the quantile plot (a \pkg{ggplot2} object).
 #'
 #' @seealso \code{\link{check_assumption_homoskedasticity}}, \code{\link{check_assumption_independence}}, \code{\link{plot_convergence_diagnostics}}
-#' @author Adam Kapelner and Justin Bleich
+#' @author Adam Kapelner
 #' @examples
 #' \dontrun{
 #' set.seed(11)
@@ -372,7 +372,7 @@ get_mh_acceptance_reject = function(bart_machine){
 #' \code{\link{bart_machine_get_posterior}}, \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
@@ -599,7 +599,7 @@ plot_y_vs_yhat = function(bart_machine, new_data = NULL, new_y = NULL, credible_
 #' \code{\link{get_sigsqs}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @examples
 #' \dontrun{
@@ -770,7 +770,7 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 #' \code{\link{interaction_investigator}}, \code{\link{bartMachine_multiclass}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
@@ -905,7 +905,7 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 #' None.
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' The ``sigsqs'' plot separates the burn-in \eqn{\sigma^2}'s for the first core by post burn-in \eqn{\sigma^2}'s estimates for all cores by grey vertical lines.
@@ -1048,7 +1048,7 @@ shapiro_wilk_p_val = function(vec){
 #' \code{\link{investigate_var_importance}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' In the plot, the red bars correspond to the standard error of the variable inclusion proportion estimates (since multiple replicates were used).
@@ -1217,7 +1217,7 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates = 
 #' \code{\link{bartMachine_multiclass}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
@@ -1374,7 +1374,7 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 #' Invisibly, returns the out-of-sample average RMSEs for each tree size.
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' Since using a large number of trees can substantially increase computation time, this plot can help assess whether a smaller ensemble size is sufficient to obtain desirable predictive performance.
