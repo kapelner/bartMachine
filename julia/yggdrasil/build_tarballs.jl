@@ -1,17 +1,18 @@
 # The recipe of BinaryBuilder for the engine: it becomes B/bartmachine/build_tarballs.jl in https://github.com/JuliaPackaging/Yggdrasil, whose
 # servers build the library for every platform and make the package bartmachine_jll of it.
 #
-# NOT RUN YET. Before the pull request: put the hash of the released commit in place of the zeros, and check the hash of the dqrng archive.
+# Run with BinaryBuilder 0.6.6 on 2026-12-22 for x86_64-linux-gnu-cxx11, aarch64-apple-darwin and x86_64-w64-mingw32-cxx11 (README.md). Before the
+# pull request: put the hash of the released commit in place of the one below, which is a commit of the development of 2.3.0.
 using BinaryBuilder, Pkg
 
 name = "bartmachine"
 version = v"2.3.0"
 
 sources = [
-    GitSource("https://github.com/kapelner/bartMachine.git", "0000000000000000000000000000000000000000"),
-    # only xoshiro.h is used, which its authors dedicated to the public domain; the rest of dqrng is under the AGPL and is not copied
-    ArchiveSource("https://cran.r-project.org/src/contrib/Archive/dqrng/dqrng_0.4.1.tar.gz",
-                  "0000000000000000000000000000000000000000000000000000000000000000"),
+    GitSource("https://github.com/kapelner/bartMachine.git", "a83b20b559fee5a2ea1e068f0d97de26e9fce769"),
+    # dqrng 0.4.1, from CRAN's mirror on GitHub (CRAN moves a tarball to Archive/ at the next version, so neither of its URLs lasts). Only
+    # xoshiro.h is used, which its authors dedicated to the public domain; the rest of dqrng is under the AGPL and is not copied
+    GitSource("https://github.com/cran/dqrng.git", "f0c4a6e47712250375610caa3df50d3215588884"),
 ]
 
 script = raw"""
@@ -26,6 +27,7 @@ cmake -S bartMachine/bindings/c -B build \
     -DCMAKE_BUILD_TYPE=Release \
     "-DBART_INCLUDE_DIRS=${includedir}/eigen3;${includedir};${WORKSPACE}/srcdir/xoshiro"
 cmake --build build --parallel ${nproc} --target bart
+rm -f build/libbart.dll.a   # MinGW's import library, which the glob below would install beside the DLL
 install -Dvm 755 build/libbart.${dlext}* -t ${libdir}
 install -Dvm 644 bartMachine/bindings/c/bart.h -t ${includedir}
 install_license bartMachine/LICENSE

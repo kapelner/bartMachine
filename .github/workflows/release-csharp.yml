@@ -14,6 +14,18 @@ name: release-csharp
 on:
   push:
     tags: ['csharp-v*']
+    # a rehearsal: everything but publishing. workflow_dispatch works only once this file is on master, so pushes start it on the version branches
+    branches: ['v[0-9]*', 'release-rehearsal*']
+    paths:
+      - '.github/workflows/release-csharp.yml'
+      - 'csharp/src/BartMachine/BartMachine.csproj'
+      - '.github/workflows/native-libraries.yml'
+      - 'scripts/build_native_library.sh'
+      - 'scripts/check_native_library.py'
+      - 'scripts/place_native_libraries.sh'
+      - 'bindings/vendor.py'
+      - 'bindings/c/**'
+  workflow_dispatch:   # a rehearsal too
 
 permissions:
   contents: read
@@ -29,7 +41,7 @@ jobs:
   release:
     needs: native
     runs-on: ubuntu-24.04
-    environment: nuget
+    environment: ${{ github.event_name == 'push' && github.ref_type == 'tag' && 'nuget' || '' }}
     permissions:
       contents: write   # the GitHub release
       id-token: write   # trusted publishing
@@ -47,9 +59,11 @@ jobs:
       - name: the tag is the package's version, of the engine's major.minor
         working-directory: csharp
         run: |
-          tag=${GITHUB_REF_NAME#csharp-v}
           version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/BartMachine/BartMachine.csproj)
-          echo "tag $GITHUB_REF_NAME, BartMachine.csproj $version"
+          tag=$version   # a rehearsal has no tag
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag=${GITHUB_REF_NAME#csharp-v}; fi
+          echo "$GITHUB_REF_TYPE $GITHUB_REF_NAME, BartMachine.csproj $version"
+          echo "V=$version" >> "$GITHUB_ENV"
           if [ "$tag" != "$version" ]; then echo "::error::the tag says $tag but BartMachine.csproj says $version"; exit 1; fi
           engine=$(sed -n 's/^Version: *//p' ../bartMachine/DESCRIPTION)   # the engine's major.minor (scripts/sync_version.py)
           if [ "${version%.*}" != "${engine%.*}" ]; then echo "::error::BartMachine.csproj has $version, not of the engine's major.minor: bartMachine/DESCRIPTION has $engine"; exit 1; fi
@@ -66,14 +80,14 @@ jobs:
         run: dotnet pack csharp/src/BartMachine -c Release -p:AllPlatforms=true -o csharp/artifacts
       - name: the package holds the five libraries
         run: |
-          pkg=csharp/artifacts/BartMachine.${GITHUB_REF_NAME#csharp-v}.nupkg
+          pkg=csharp/artifacts/BartMachine.$V.nupkg
           unzip -l "$pkg" | grep 'runtimes/'
           test "$(unzip -l "$pkg" | grep -cE 'runtimes/[^/]+/native/(libbart\.so|libbart\.dylib|bart\.dll)$')" = 5
       # the .nupkg to be pushed, as a user gets it (from a feed, its linux-x64 runtime), against the reference model's predictions (==); the
       # consumer asks for exactly this version, so that nuget.org cannot supply another
       - name: the package reproduces the reference model
         run: |
-          v=${GITHUB_REF_NAME#csharp-v} consumer=$RUNNER_TEMP/consumer checks=scripts/install_all_language_packages_checks
+          v=$V consumer=$RUNNER_TEMP/consumer checks=scripts/install_all_language_packages_checks
           mkdir -p "$consumer" && cp "$checks/Program.cs" "$consumer/"
           sed "s|Include=\"BartMachine\" Version=\"[^\"]*\"|Include=\"BartMachine\" Version=\"[$v]\"|" "$checks/Consumer.csproj" > "$consumer/Consumer.csproj"
           grep -F "[$v]" "$consumer/Consumer.csproj"
@@ -88,6 +102,7 @@ jobs:
           path: csharp/artifacts/
           if-no-files-found: error
       - name: the secret NUGET_USER is there
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           NUGET_USER: ${{ secrets.NUGET_USER }}
         run: |
@@ -97,15 +112,18 @@ jobs:
           fi
       - uses: NuGet/login@v1
         id: login
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
           user: ${{ secrets.NUGET_USER }}
       - name: dotnet nuget push (the .snupkg beside it goes along)
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
           dotnet nuget push "csharp/artifacts/BartMachine.${GITHUB_REF_NAME#csharp-v}.nupkg" \
             --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
       - name: GitHub release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

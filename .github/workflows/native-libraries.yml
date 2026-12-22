@@ -20,6 +20,16 @@ on:
         description: build the five libraries (false makes only the engine's sources)
         type: boolean
         default: true
+  push:
+    # a rehearsal: everything but publishing. workflow_dispatch works only once this file is on master, so pushes start it on the version branches
+    branches: ['v[0-9]*', 'release-rehearsal*']
+    paths:
+      - '.github/workflows/native-libraries.yml'
+      - 'scripts/build_native_library.sh'
+      - 'scripts/check_native_library.py'
+      - 'scripts/place_native_libraries.sh'
+      - 'bindings/vendor.py'
+      - 'bindings/c/**'
   workflow_dispatch:
     inputs:
       libraries:
@@ -50,16 +60,15 @@ jobs:
 
   library:
     needs: engine
-    if: inputs.libraries
+    if: format('{0}', inputs.libraries) != 'false'   # a push has no inputs: build them
     strategy:
       fail-fast: false
       matrix:
         include:
           - {platform: linux-x86_64, runner: ubuntu-24.04, image: quay.io/pypa/manylinux_2_28_x86_64}
           - {platform: linux-aarch64, runner: ubuntu-24.04-arm, image: quay.io/pypa/manylinux_2_28_aarch64}
-          - {platform: macos-aarch64, runner: macos-14}
-          # built on arm64 for x86_64 (Apple's clang cross-compiles; no OpenMP, so nothing else is needed) and loaded under Rosetta 2
-          - {platform: macos-x86_64, runner: macos-14}
+          - {platform: macos-aarch64, runner: macos-15}
+          - {platform: macos-x86_64, runner: macos-15-intel}
           - {platform: windows-x86_64, runner: windows-2022}
     runs-on: ${{ matrix.runner }}
     name: libbart ${{ matrix.platform }}
@@ -92,24 +101,13 @@ jobs:
 
       # loaded by a Python of the runner, not of the build environment: what the library needs must be on a plain machine
       - uses: actions/setup-python@v6
-        if: matrix.platform != 'macos-x86_64'
         with:
           python-version: '3.12'
       - name: load it and compare with the reference model
-        if: matrix.platform != 'macos-x86_64'
         shell: bash
         run: |
           file=$(ls native-build/out/${{ matrix.platform }}/)
           python scripts/check_native_library.py "native-build/out/${{ matrix.platform }}/$file"
-      - name: load it under Rosetta 2 and compare with the reference model
-        if: matrix.platform == 'macos-x86_64'
-        run: |
-          if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
-            echo "::warning title=macos-x86_64 not loaded::this runner has no Rosetta 2, so the x86_64 library was built but not loaded"
-            exit 0
-          fi
-          arch -x86_64 /usr/bin/python3 scripts/check_native_library.py native-build/out/macos-x86_64/libbart.dylib
-
       # native-build/out holds <platform>/<library> only (the build is in native-build/build-<platform>), so the artifact keeps that folder
       - uses: actions/upload-artifact@v7
         with:
