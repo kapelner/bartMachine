@@ -54,6 +54,24 @@ class Fitted:
     fit_errors: dict[str, Any] = field(default_factory=dict)  # of the training data
 
 
+@dataclass
+class Drawn:
+    """The answer of a tool with its plot, as a PNG file"""
+
+    answer: Any
+    png: bytes
+
+
+def with_plot(a: Arguments, answer: Any, figure: Callable[[], bm.Figure], width: int = 800, height: int = 600) -> Any:
+    """The answer, and the figure if the call asks for it: not by default, since an image costs the client far more than the numbers"""
+    return Drawn(answer, figure().png(width, height)) if a.get("plot") else answer
+
+
+def width_for(f: Fitted) -> int:
+    """Room for a name per predictor under the axis"""
+    return min(1600, max(800, 100 + 20 * len(f.model.features)))
+
+
 TYPES: dict[str, Callable[[Any], bool]] = {
     "string": lambda v: isinstance(v, str),
     "boolean": lambda v: isinstance(v, bool),
@@ -567,6 +585,10 @@ class Session:
 
     def summarize_model(self, a: Arguments) -> Any:
         f = self._get(a)
+        if a.get("plot"):
+            if f.kind != "regression":
+                raise ToolError(f"plot: the plot of the fitted against the actual values is for regression models; this one is {f.kind}")
+            self._get_with_data(a, "the plot of the fitted against the actual values", ("regression",))
         m, s, printed = f.model, self._summary(a["model_id"], f), self._printed(f)
         if f.kind in ("regression", "classification"):
             c = m.convergence()
@@ -583,13 +605,13 @@ class Session:
             counts = m.split_counts().sum(axis=0).tolist()
             terms = [{"term": name, "inclusion_proportion": share, "count": count} for (name, share), count in zip(m.inclusion_proportions().items(), counts)]
             s |= {"summary": {name: v for name, v in numbers.items() if v is not None}, "inclusion": sorted(terms, key=lambda t: -t["count"])[:20]}
-        return {**s, "printed_summary": printed.rstrip()}
+        return with_plot(a, {**s, "printed_summary": printed.rstrip()}, lambda: bm.plots.y_vs_yhat(m, f.X, f.y, **self.threads), 700, 700)
 
     def variable_importance(self, a: Arguments) -> Any:
         f = self._get_with_data(a, "variable_importance", ("regression", "classification"))
         imp = bm.var_importance(f.X, f.y, num_replicates=a.get("num_replicates", 5), **self._response(f), **self._without_trees(f), **self.threads)
         rows = table_rows(predictor=imp.features, inclusion_proportion=list(imp.mean.values()), sd=list(imp.sd.values()))
-        return {"importance": sorted(rows, key=lambda r: -r["inclusion_proportion"])}
+        return with_plot(a, {"importance": sorted(rows, key=lambda r: -r["inclusion_proportion"])}, imp.figure, width_for(f))
 
     def variable_selection(self, a: Arguments) -> Any:
         f = self._get_with_data(a, "variable_selection", ("regression", "classification"))
@@ -600,7 +622,8 @@ class Session:
         note = "local is the most inclusive rule, global_max the most conservative"
         if permutations < 19:
             note += "; with fewer than 19 permutations no rule keeps its level of 5%: use more"
-        return {"selected_local": found.local, "selected_global_max": found.global_max, "selected_global_se": found.global_se, "note": note}
+        answer = {"selected_local": found.local, "selected_global_max": found.global_max, "selected_global_se": found.global_se, "note": note}
+        return with_plot(a, answer, found.figure, width_for(f), 800)
 
     def importance_test(self, a: Arguments) -> Any:
         f = self._get_with_data(a, "importance_test", ("regression", "classification"))
@@ -612,10 +635,11 @@ class Session:
             raise ToolError("importance_test compares classes at a probability of 0.5: fit the model without prob_rule_class")
         t = bm.permutation_test(f.X, f.y, tested, num_permutations=a.get("num_permutations", 100), **self._response(f), **f.settings, **self.threads)
         shares = (0, 0.05, 0.5, 0.95, 1)
-        return {"pval": t.p_value, "observed_error_estimate": t.fit,
-                "permuted_error": dict(zip(("0%", "5%", "50%", "95%", "100%"), np.quantile(t.permuted_fits, shares).tolist())),
-                "tested": tested or "all predictors (omnibus)",
-                "note": "the error is the pseudo-R^2 for regression and the misclassification error for classification; a small pval means the predictors matter"}
+        answer = {"pval": t.p_value, "observed_error_estimate": t.fit,
+                  "permuted_error": dict(zip(("0%", "5%", "50%", "95%", "100%"), np.quantile(t.permuted_fits, shares).tolist())),
+                  "tested": tested or "all predictors (omnibus)",
+                  "note": "the error is the pseudo-R^2 for regression and the misclassification error for classification; a small pval means the predictors matter"}
+        return with_plot(a, answer, t.figure)
 
     def error_assumptions(self, a: Arguments) -> Any:
         f = self._get_with_data(a, "error_assumptions", ("regression",))
@@ -631,8 +655,9 @@ class Session:
                 low, high = ends[b], ends[min(b + 1, len(ends) - 1)]
                 spread.append({"fitted_decile": f"{'[' if b == 0 else '('}{low:.3g},{high:.3g}]", "mean_fitted": float(fitted[bins == b].mean()),
                                "residual_sd": float(inside.std(ddof=1)) if len(inside) > 1 else None, "n": len(inside)})
-        return {"normality_pval": printed_number(self._printed(f), "normality of residuals:"), "residual_sd": float(residuals.std(ddof=1)), "residual_sd_by_fitted": spread,
-                "note": "a small normality_pval (Shapiro-Wilk, to 5 decimals) suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity"}
+        answer = {"normality_pval": printed_number(self._printed(f), "normality of residuals:"), "residual_sd": float(residuals.std(ddof=1)), "residual_sd_by_fitted": spread,
+                  "note": "a small normality_pval (Shapiro-Wilk, to 5 decimals) suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity"}
+        return with_plot(a, answer, lambda: bm.plots.error_assumptions(f.model, f.X, f.y, **self.threads), 700, 900)
 
     def convergence_diagnostics(self, a: Arguments) -> Any:
         f = self._get(a, "convergence_diagnostics", ("regression", "classification"))
@@ -645,11 +670,12 @@ class Session:
         known = math.isfinite(c.rhat)
         good = c.rhat <= RHAT_THRESHOLD if known else None
         quantity = "sigsq" if f.kind == "regression" else "num_leaves"
-        return {"converged": good, "max_rhat": c.rhat, "rhat_threshold": RHAT_THRESHOLD, "num_chains": f.model.num_chains or chains,
-                "draws_per_chain": f.model.num_samples // (f.model.num_chains or chains),
-                "diagnostics": [{"quantity": quantity, "rhat": c.rhat, "ess_bulk": c.ess_bulk, "ess_tail": c.ess_tail, "flag": known and not good}],
-                "advice": "converged, as far as this quantity shows" if good else "not converged: refit with larger num_burn_in and num_samples",
-                "note": f"checks {quantity} only; f(x) at training rows, which can mix worse, is checked by the R server's convergence_diagnostics"}
+        answer = {"converged": good, "max_rhat": c.rhat, "rhat_threshold": RHAT_THRESHOLD, "num_chains": f.model.num_chains or chains,
+                  "draws_per_chain": f.model.num_samples // (f.model.num_chains or chains),
+                  "diagnostics": [{"quantity": quantity, "rhat": c.rhat, "ess_bulk": c.ess_bulk, "ess_tail": c.ess_tail, "flag": known and not good}],
+                  "advice": "converged, as far as this quantity shows" if good else "not converged: refit with larger num_burn_in and num_samples",
+                  "note": f"checks {quantity} only; f(x) at training rows, which can mix worse, is checked by the R server's convergence_diagnostics"}
+        return with_plot(a, answer, lambda: bm.plots.convergence_diagnostics(f.model), 1000, 750)
 
     def partial_dependence(self, a: Arguments) -> Any:
         f = self._get_with_data(a, "partial_dependence", ("regression", "classification"))
@@ -673,7 +699,7 @@ class Session:
         out = {"predictor": name, "partial_dependence": table_rows(value=values, average_prediction=draws.mean(axis=1), lower=lower, upper=upper)}
         if f.kind == "classification":
             out["note"] = f'on the probit scale of the probability of "{f.labels[0]}"'
-        return out
+        return with_plot(a, out, lambda: bm.plots.partial_dependence(f.model, f.X, name, values, conf_level=level, **self.threads))
 
     def cross_validate(self, a: Arguments) -> Any:
         table = self._frame(a)

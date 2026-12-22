@@ -35,6 +35,25 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 | `cross_validate` | k-fold out-of-sample error |
 | `save_model`, `load_model`, `list_models` | Keep models between sessions, by default in the engine's model file, which every language of bartMachine reads |
 
+### Plots
+
+With `plot: true`, a tool that has a plot also returns it as an image (a PNG file of 700 to 1600 pixels, 10 to 250 KB, as MCP image content), after the
+same numbers as without. The default is false: images cost the client many more tokens than the numbers. The plots are the package's own.
+
+| Tool | Plot |
+|---|---|
+| `summarize_model` | fitted against actual training values (regression) |
+| `variable_importance` | bars of the inclusion proportions |
+| `variable_selection` | inclusion proportions with the cutoffs of the local and the global rules |
+| `importance_test`, `linearity_test` (R) | histogram of the statistic under permutation, with the observed one |
+| `error_assumptions` | normal QQ plot of the residuals, and residuals against fitted values |
+| `check_assumption_homoskedasticity` (R) | residuals against fitted values |
+| `convergence_diagnostics` | sigma^2 (regression), acceptance rates, number of nodes and depth of the trees, by iteration |
+| `partial_dependence` | the partial dependence with its band |
+
+No server needs a display or another package for them: R draws with ggplot2 (which bartMachine imports) on the PNG device of R, the others with the
+engine. An R built without cairo and without another PNG device refuses `plot: true` and says so.
+
 Errors come back as tool errors that say what to change (an unknown column, a missing predictor, a response with the wrong
 type, a tool used on a kind of model it does not take, something that only the R server has).
 

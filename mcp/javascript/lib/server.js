@@ -3,7 +3,7 @@ import { writeSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 import { forJson, ToolError } from "./data.js";
-import { DEFINITIONS, engineVersion, NOT_HERE, Session } from "./tools.js";
+import { DEFINITIONS, Drawn, engineVersion, NOT_HERE, Session } from "./tools.js";
 import { VERSION } from "./version.js";
 
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -57,7 +57,10 @@ export class Server {
   async #call(id, { name, arguments: given }) {
     if (!DEFINITIONS.some((d) => d.name === name) && !NOT_HERE.has(name)) return failure(id, -32602, `unknown tool: ${name}`);
     try {
-      return success(id, { content: [{ type: "text", text: JSON.stringify(forJson(await this.session.call(name, given ?? {}))) }], isError: false });
+      const result = await this.session.call(name, given ?? {}), drawn = result instanceof Drawn;
+      const content = [{ type: "text", text: JSON.stringify(forJson(drawn ? result.answer : result)) }];
+      if (drawn) content.push({ type: "image", data: result.png.toString("base64"), mimeType: "image/png" });
+      return success(id, { content, isError: false });
     } catch (e) {
       // the messages of the engine (BartError) and of the system (e.g. ENOENT) say what is wrong; anything else is a defect of the server
       const known = e instanceof ToolError || typeof e?.code === "string";

@@ -38,6 +38,7 @@ Without uv: `pip install bartmachine-mcp`, then the command is `bartmachine-mcp`
 `variable_selection`, `importance_test`, `error_assumptions`, `convergence_diagnostics`, `partial_dependence`, `cross_validate`, `save_model`,
 `load_model`, `list_models`: [what each does](https://github.com/kapelner/bartMachine/tree/master/mcp#tools). Data are given inline or as the path
 of a CSV file. The server reads and writes the files that the assistant names, with your permissions.
+The tools that have a plot return it as an image too when asked to (`plot: true`).
 
 They are the tools of bartMachine's R server, on the same engine, and model files pass between the two. Only the R server
 (`Rscript -e "bartMachine::mcp_serve()"`) has `linearity_test`, `check_assumption_homoskedasticity`, `check_assumption_independence`, Bayesian causal forests, ordinal and

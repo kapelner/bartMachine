@@ -119,6 +119,50 @@ wrapper_predictors <- function(fit, df) {
 
 safe <- function(expr) tryCatch(expr, error = function(e) NULL)
 
+# ---------------------------------------------------------------- plots
+drawn_png <- NULL    # the image of the tool call being answered; handle() sends and clears it
+
+# Whether the call asks for the plot: off unless it does, since an image costs the client far more than the numbers.
+wants_plot <- function(a) {
+  if (is.null(a$plot)) return(FALSE)
+  if (!is.logical(a$plot) || length(a$plot) != 1 || is.na(a$plot)) stop("plot must be true or false")
+  a$plot
+}
+
+# Runs code that draws, on a PNG device without a display, and keeps the image for the answer; returns the code's value. The device is
+# closed and the file deleted whatever happens. Without `wanted`, only runs the code.
+drawing <- function(wanted, expr, width = 800, height = 600) {
+  if (!wanted) return(expr)
+  file <- tempfile("bartmachine_mcp_", fileext = ".png")
+  on.exit(unlink(file))
+  cairo <- isTRUE(unname(capabilities("cairo")))
+  if (!cairo && !isTRUE(unname(capabilities("png")))) {
+    stop("plot: this installation of R cannot write PNG images without a display (capabilities(\"cairo\") is FALSE); call the tool without plot")
+  }
+  open_png <- function(...) grDevices::png(file, width = width, height = height, res = 96, ...)
+  if (cairo && .Platform$OS.type == "unix") open_png(type = "cairo") else open_png()
+  device <- grDevices::dev.cur()
+  close_png <- function() if (device %in% grDevices::dev.list()) grDevices::dev.off(device)
+  on.exit(close_png(), add = TRUE, after = FALSE)
+  value <- expr
+  close_png()
+  if (!file.exists(file) || file.size(file) == 0) stop("plot: no image was drawn; call the tool without plot for the numbers")
+  drawn_png <<- readBin(file, "raw", file.size(file))
+  value
+}
+
+# Two plots of ggplot2 in one image, one above the other.
+print_stacked <- function(top, bottom) {
+  grid::grid.newpage()
+  grid::pushViewport(grid::viewport(layout = grid::grid.layout(2, 1)))
+  print(top, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
+  print(bottom, vp = grid::viewport(layout.pos.row = 2, layout.pos.col = 1))
+  grid::popViewport()
+}
+
+# Room for a name per predictor under the axis.
+width_for <- function(fit) min(1600, max(800, 100 + 20 * fit$p))
+
 # Event histories of recurrent-event data: an array of arrays (one per row), or a column of times separated by ";".
 histories_of <- function(a, df) {
   if (!is.null(a$event_times)) {
@@ -184,6 +228,7 @@ data_props <- list(
 model_id_prop <- list(model_id = list(type = "string", description = "An id returned by a fit tool or load_model."))
 predictors_prop <- list(predictors = list(type = "array", items = list(type = "string"),
                                           description = "Predictor (covariate) columns. Default: every column not otherwise used."))
+plot_prop <- function(what) list(plot = list(type = "boolean", description = paste0("Also return ", what, " as a PNG image, after the numbers (default false).")))
 conf_prop <- list(conf_level = list(type = "number", description = "Level of the credible and prediction intervals, default 0.95."))
 
 # The options of bartMachine that every fit tool takes.
@@ -476,9 +521,13 @@ TOOLS <- list(
 
   summarize_model = list(
     description = "Everything about a model in one answer: its kind, settings, training fit (or causal estimates, event counts, ...), for a plain model summary()'s numbers by name and the share of the splits on each predictor, and R's printed summary as text.",
-    inputSchema = schema("model_id", model_id_prop),
+    inputSchema = schema("model_id", model_id_prop, plot_prop("the plot of the fitted against the actual training values (regression only)")),
     run = function(a) {
       fit <- get_model(a$model_id)
+      if (wants_plot(a)) {
+        if (kind_of(fit) != "regression") stop("plot: the plot of the fitted against the actual values is for regression models; this one is ", kind_of(fit))
+        drawing(TRUE, quietly(plot_y_vs_yhat(fit)), 700, 700)
+      }
       s <- model_summary(a$model_id, fit)
       text <- utils::capture.output(numbers <- if (inherits(fit, "bartMachine")) summary(fit) else print(fit))
       if (inherits(fit, "bartMachine")) {
@@ -490,11 +539,14 @@ TOOLS <- list(
 
   variable_importance = list(
     description = "How often each predictor is used in the trees (inclusion proportions, averaged over several short refits), highest first.",
-    inputSchema = schema("model_id", model_id_prop, list(num_replicates = list(type = "integer", description = "Default 5."))),
+    inputSchema = schema("model_id", model_id_prop, list(num_replicates = list(type = "integer", description = "Default 5.")),
+                         plot_prop("a bar chart of the inclusion proportions")),
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, c("regression", "classification", "multiclass", "ordinal"), "variable_importance")
-      imp <- quietly(investigate_var_importance(fit, num_replicates = a$num_replicates %||% 5L, plot = FALSE, verbose = FALSE))
+      wanted <- wants_plot(a)                                       # these functions draw what they plot only when verbose
+      imp <- drawing(wanted, quietly(investigate_var_importance(fit, num_replicates = a$num_replicates %||% 5L, plot = wanted, verbose = wanted)),
+                     width_for(fit))
       o <- order(-imp$avg_var_props)
       out <- data.frame(predictor = names(imp$avg_var_props)[o], inclusion_proportion = unname(imp$avg_var_props[o]))
       if (!is.null(imp$sd_var_props)) out$sd <- unname(imp$sd_var_props[o])   # multiclass models have no sd over replicates
@@ -505,12 +557,14 @@ TOOLS <- list(
     description = "Select the important predictors by permutation (var_selection_by_permute): predictors used more often than under permuted responses. Slower: it refits the model many times.",
     inputSchema = schema("model_id", model_id_prop, list(
       num_permutations = list(type = "integer", description = "Default 50."),
-      num_replicates = list(type = "integer", description = "Default 5."))),
+      num_replicates = list(type = "integer", description = "Default 5.")),
+      plot_prop("the plots of the inclusion proportions with the cutoffs of the three rules")),
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, c("regression", "classification"), "variable_selection")
-      sel <- quietly(var_selection_by_permute(fit, num_permutations = a$num_permutations %||% 50L, num_replicates = a$num_replicates %||% 5L,
-                                              plot = FALSE, verbose = FALSE))
+      wanted <- wants_plot(a)
+      sel <- drawing(wanted, quietly(var_selection_by_permute(fit, num_permutations = a$num_permutations %||% 50L, num_replicates = a$num_replicates %||% 5L,
+                                                              plot = wanted, verbose = wanted)), width_for(fit), 800)
       list(selected_local = I(sel$important_vars_local_names), selected_global_max = I(sel$important_vars_global_max_names),
            selected_global_se = I(sel$important_vars_global_se_names),
            note = "local is the most inclusive rule, global_max the most conservative")
@@ -521,12 +575,15 @@ TOOLS <- list(
                         "and compares the fit. With no predictors, the omnibus test of all of them. Slower: it refits num_permutations times."),
     inputSchema = schema("model_id", model_id_prop, list(
       predictors = list(type = "array", items = list(type = "string"), description = "The predictors to test together (default: all, the omnibus test)."),
-      num_permutations = list(type = "integer", description = "Default 100."))),
+      num_permutations = list(type = "integer", description = "Default 100.")),
+      plot_prop("the histogram of the errors under permutation, with the observed error")),
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, c("regression", "classification", "multiclass"), "importance_test")
       covs <- if (length(a$predictors)) as.character(unlist(a$predictors)) else NULL
-      t <- quietly(cov_importance_test(fit, covariates = covs, num_permutations = as.integer(a$num_permutations %||% 100L), plot = FALSE, verbose = FALSE))
+      wanted <- wants_plot(a)
+      t <- drawing(wanted, quietly(cov_importance_test(fit, covariates = covs, num_permutations = as.integer(a$num_permutations %||% 100L),
+                                                       plot = wanted, verbose = wanted)))
       list(pval = t$pval, observed_error_estimate = t$observed_error_estimate,
            permuted_error = as.list(stats::quantile(t$permutation_samples_of_error, c(0, 0.05, 0.5, 0.95, 1))),
            tested = if (is.null(covs)) "all predictors (omnibus)" else I(covs),
@@ -538,25 +595,31 @@ TOOLS <- list(
     inputSchema = schema("response", data_props, predictors_prop, list(
       response = list(type = "string", description = "The numeric response column."),
       num_permutations = list(type = "integer", description = "Default 100."),
-      seed = list(type = "integer", description = "Default 1."))),
+      seed = list(type = "integer", description = "Default 1.")),
+      plot_prop("the histogram of the pseudo-R^2 under permutation, with the observed one")),
     run = function(a) {
       df <- as_frame(a$data, a$data_csv_path)
       y <- column_of(df, a$response, "response")
       if (!is.numeric(y) || anyNA(y)) stop("linearity_test needs a numeric response without missing values")
       X <- predictor_frame(df, a$predictors, a$response)
-      t <- quietly(linearity_test(X = X, y = y, num_permutations = as.integer(a$num_permutations %||% 100L), plot = FALSE, verbose = FALSE,
-                                  seed = as.integer(a$seed %||% 1L)))
+      wanted <- wants_plot(a)
+      t <- drawing(wanted, quietly(linearity_test(X = X, y = y, num_permutations = as.integer(a$num_permutations %||% 100L), plot = wanted,
+                                                  verbose = wanted, seed = as.integer(a$seed %||% 1L), num_chains = 1L)))   # as bart_args()
       list(pval = t$pval, observed_error_estimate = t$observed_error_estimate,
            note = "a small pval means BART finds structure in the linear model's residuals, i.e. the relationship is not linear")
     }),
 
   error_assumptions = list(
     description = "Check the regression model's error assumptions (check_assumption_error_normality): the Shapiro-Wilk p-value for normal residuals, and the residuals' spread by decile of the fitted values for heteroskedasticity (check_assumption_homoskedasticity tests it).",
-    inputSchema = schema("model_id", model_id_prop),
+    inputSchema = schema("model_id", model_id_prop, plot_prop("the normal QQ plot of the residuals and the residuals against the fitted values")),
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, "regression", "error_assumptions")
       normality <- quietly(check_assumption_error_normality(fit, plot = FALSE))   # refuses models without their training data
+      if (wants_plot(a)) {
+        residual_plot <- utils::getFromNamespace("residual_plot", "bartMachine")(fit, "yhats")
+        drawing(TRUE, quietly(print_stacked(attr(normality, "plot"), residual_plot)), 700, 900)
+      }
       es <- fit$residuals
       normal_p <- normality$p_value[normality$test == "shapiro_wilk"]
       bins <- cut(fit$y_hat, unique(stats::quantile(fit$y_hat, seq(0, 1, 0.1))), include.lowest = TRUE)
@@ -574,13 +637,15 @@ TOOLS <- list(
     inputSchema = schema("model_id", model_id_prop, list(
       tests = list(type = "array", items = list(type = "string", enum = list("breusch_pagan", "white", "bart")), description = "Default: all three."),
       num_permutations = list(type = "integer", description = "For the bart test. Default 50; its smallest p-value is 1 / (num_permutations + 1)."),
-      seed = list(type = "integer", description = "Default 1."))),
+      seed = list(type = "integer", description = "Default 1.")),
+      plot_prop("the plot of the residuals against the fitted values")),
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, "regression", "check_assumption_homoskedasticity")
+      wanted <- wants_plot(a)
       tests <- if (length(a$tests)) as.character(unlist(a$tests)) else c("breusch_pagan", "white", "bart")
-      t <- quietly(check_assumption_homoskedasticity(fit, tests = tests, num_permutations = as.integer(a$num_permutations %||% 50L),
-                                           seed = as.integer(a$seed %||% 1L)))
+      t <- drawing(wanted, quietly(check_assumption_homoskedasticity(fit, tests = tests, num_permutations = as.integer(a$num_permutations %||% 50L),
+                                                                     seed = as.integer(a$seed %||% 1L), plot = wanted)))
       attr(t, "residuals") <- NULL
       list(tests = t, note = "statistic: n R^2 (df degrees of freedom) for breusch_pagan and white, the pseudo-R^2 of the BART model of the squared residuals for bart")
     }),
@@ -616,11 +681,12 @@ TOOLS <- list(
 
   convergence_diagnostics = list(
     description = "Convergence of the MCMC: R-hat across chains and effective sample sizes. Needs a model fit with num_chains >= 2.",
-    inputSchema = schema("model_id", model_id_prop),
+    inputSchema = schema("model_id", model_id_prop, plot_prop("the plots of the sampler by iteration (sigma^2 for regression, acceptance rates, number of nodes and depth of the trees)")),
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, c("regression", "classification", "ordinal"), "convergence_diagnostics")
       if (is.null(fit$num_chains) || fit$num_chains < 2) stop("this model has one chain: refit with num_chains = 4 to check convergence")
+      if (wants_plot(a)) drawing(TRUE, quietly(plot_convergence_diagnostics(fit)), 1000, 750)
       d <- quietly(bart_machine_convergence_diagnostics(fit, verbose = FALSE))
       list(converged = d$converged, max_rhat = d$max_rhat, rhat_threshold = d$rhat_threshold, num_chains = d$num_chains,
            draws_per_chain = d$draws_per_chain, diagnostics = utils::head(d$diagnostics, 20),
@@ -629,12 +695,14 @@ TOOLS <- list(
 
   partial_dependence = list(
     description = "Partial dependence of the prediction on one predictor: the average prediction at quantiles of that predictor, with a credible band.",
-    inputSchema = schema(c("model_id", "predictor"), model_id_prop, list(predictor = list(type = "string")), conf_prop),
+    inputSchema = schema(c("model_id", "predictor"), model_id_prop, list(predictor = list(type = "string")), conf_prop,
+                         plot_prop("the partial dependence plot")),
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, c("regression", "classification"), "partial_dependence")
       grDevices::pdf(NULL); on.exit(grDevices::dev.off())
-      pd <- quietly(pd_plot(fit, j = a$predictor, conf_level = a$conf_level %||% 0.95, verbose = FALSE))
+      wanted <- wants_plot(a)
+      pd <- drawing(wanted, quietly(pd_plot(fit, j = a$predictor, conf_level = a$conf_level %||% 0.95, verbose = wanted)))
       list(predictor = a$predictor, partial_dependence = data.frame(value = pd$x_j_quants, average_prediction = pd$bart_avg_predictions_by_quantile,
            lower = pd$bart_avg_predictions_lower, upper = pd$bart_avg_predictions_upper))
     }),
@@ -747,10 +815,15 @@ handle <- function(msg) {
       name <- msg$params$name
       if (is.null(name) || is.null(TOOLS[[name]])) return(fail(id, -32602, paste0("unknown tool: ", name)))
       args <- msg$params$arguments; if (is.null(args)) args <- list()
+      drawn_png <<- NULL
       result <- tryCatch(list(ok = TRUE, value = TOOLS[[name]]$run(args)),
                          error = function(e) list(ok = FALSE, value = conditionMessage(e)))
       text <- if (result$ok) as.character(to_json(result$value)) else paste("Error:", result$value)
-      reply(id, list(content = list(list(type = "text", text = text)), isError = !result$ok))
+      content <- list(list(type = "text", text = text))
+      if (result$ok && !is.null(drawn_png)) {
+        content[[2]] <- list(type = "image", data = gsub("[\r\n]", "", jsonlite::base64_enc(drawn_png)), mimeType = "image/png")
+      }
+      reply(id, list(content = content, isError = !result$ok))
     },
     if (!is.null(id)) fail(id, -32601, paste0("method not found: ", method)))
 }
