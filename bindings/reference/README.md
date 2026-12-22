@@ -96,6 +96,7 @@ training data), `nodes_1.<column>` and `nodes_40.<column>` (`extract_raw_node_da
 of samples 1 and 40, a row per node in the order and with the names of `bart_node_table()`) and, for regression, `permutation.<what>` of
 `cov_importance_test(covariates = "x2", num_permutations = 19, stop_alpha = 0.2)` (x2 matters, so no stop). `nodes/linearity.txt` is
 `linearity_test()` of `end_time` of `wrappers/data.csv` on `x1`, `x2`, `g` (seed 11, 10 trees, 50 burn-in, 100 samples, 2 chains, 19
-permutations, `stop_alpha = 0.2`): `end_time` does not depend on them, so the test stops after 5 permutations. A test of a binding fits
+null draws, `stop_alpha = 0.2`; since 2.3.0 the null draws are sign flips of the residuals, `bart_linearity_test()`): `end_time` does not depend on
+them, so the test stops after 7 draws. A test of a binding fits
 these models, compares every number with `==` (`cpp_tests/test_c_nodes.c` does it in C), and gives the training table to the node
 functions, since a model does not keep it. The SHA-256 of the three files are in `SHA256SUMS`.

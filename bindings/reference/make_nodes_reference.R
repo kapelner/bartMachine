@@ -14,7 +14,8 @@
 #                             fit (the observed pseudo R^2), permuted_fits (as many as were made: all, x2 matters) and p_value
 # nodes/linearity.txt: linearity_test(X = <x1, x2, g of wrappers/data.csv>, y = end_time, seed = 11, num_trees = 10, num_burn_in = 50,
 # num_samples = 100, num_chains = 2, num_permutations = 19, stop_alpha = 0.2), where end_time does not depend on the covariates, so that the
-# test stops early: ols_residuals (80), and as above stop_after, fit, permuted_fits and p_value (permutation.<what>)
+# test stops early: ols_residuals (80), and as above stop_after, fit, permuted_fits (of the sign-flip null draws, bart_linearity_test()) and
+# p_value (permutation.<what>)
 suppressMessages(library(bartMachine))
 here = local({ a = commandArgs(FALSE); f = sub("^--file=", "", a[grep("^--file=", a)]); if (length(f)) dirname(normalizePath(f)) else "." })
 set_bart_machine_num_cores(1)

@@ -576,8 +576,8 @@ func ExampleModel_ConvergenceDiagnostics() {
 }
 
 // A permutation test can stop early, as R's stop_alpha lets it: once so many permuted models fit at least as well as the model that its p-value
-// must be above stop_alpha. LinearityTest is R's linearity_test(): the test of all columns for a model of the residuals of a linear model, whose
-// fit is better than chance if the response is not linear in the data.
+// must be above stop_alpha. LinearityTest is R's linearity_test(): a model of the residuals of a linear model, whose fit is better than that of
+// its null draws (sign flips of the residuals, not permutations) if the response is not linear in the data.
 func ExampleLinearityTest() {
 	ctx := context.Background()
 	d := exampleData()
@@ -599,7 +599,7 @@ func ExampleLinearityTest() {
 		linearity.PValue)
 	// Output:
 	// x4: 6 permutations, p = 0.71
-	// linearity: pseudo R^2 of the residuals 0.974, permuted at most 0.208, p = 0.05
+	// linearity: pseudo R^2 of the residuals 0.974, permuted at most 0.209, p = 0.05
 }
 
 // The functions of R on the nodes of the trees take the training data again, as a model does not keep them: NodeTable (R's

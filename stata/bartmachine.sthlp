@@ -210,7 +210,7 @@ of this model.
 {synopt:{helpb bartmachine_pd}}partial dependence of the prediction on a feature{p_end}
 {synopt:{helpb bartmachine_select}}variable selection by permutation (Bleich et al. 2014){p_end}
 {synopt:{helpb bartmachine_permtest}}permutation test of whether predictors matter{p_end}
-{synopt:{helpb bartmachine_linearity}}test of whether the response is linear in the predictors{p_end}
+{synopt:{helpb bartmachine_linearity}}test of whether the response is linear in the predictors, by sign flips of the residuals{p_end}
 {synopt:{helpb bartmachine_convergence}}convergence diagnostics of the sampler{p_end}
 {synopt:{helpb bartmachine_nodes}}the nodes of the trees of a posterior sample{p_end}
 {synopt:{helpb bartmachine_weights}}projection weights of the training observations{p_end}

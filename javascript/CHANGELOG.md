@@ -5,6 +5,8 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- `linearityTest`'s null draws are sign flips of the leverage-scaled residuals, re-projected (R 2.3.0's), not permutations: the test keeps its
+  level under heteroskedastic noise. The engine does it (`bart::linearity_test`, in the addon and in WebAssembly); `olsResiduals` is unchanged.
 - Indexes are from 0 everywhere, as JavaScript's (README, "Indexing"): `convergenceDiagnostics(x, { rows })` takes rows from 0 and its results
   `row`, `rows` and `chains_f` are from 0 (they were from 1, as R's; the printed text still numbers rows from 1), and `crossValidate`'s `folds`
   are 0, ..., `numFolds` - 1 (were 1, ..., `numFolds`). `nodeTable` and `leaves` were and are from 0.

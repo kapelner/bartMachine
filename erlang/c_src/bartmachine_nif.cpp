@@ -885,6 +885,23 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       });
       fits.resize(static_cast<std::size_t>(std::max(done, 0)));
       result = enif_make_tuple3(env, binary_of(env, &fit, sizeof fit), binary_of(env, fits), binary_of(env, &p_value, sizeof p_value));
+    } else if (is("linearity_test", 3)) {
+      // {linearity_test, NumPermutations, StopAfter}: the response is y itself, not its residuals; the fits of the sign-flip draws done
+      int32_t permutations, stop_after, done = 0;
+      if (!get_int(env, parts[1], &permutations) || !get_int(env, parts[2], &stop_after)) {
+        return enif_make_badarg(env);
+      }
+      if (permutations < 1 || permutations > 100000000) {
+        return invalid(env, "there must be at least one permutation");
+      }
+      double fit = 0, p_value = 0;
+      std::vector<double> fits(permutations);
+      status = on_thread(env, flags, &message, [&] {
+        return bart_linearity_test(t, y.data, o, permutations, stop_after, threads, progress.function(), &progress, &fit, fits.data(), &done,
+                                   &p_value);
+      });
+      fits.resize(static_cast<std::size_t>(std::max(done, 0)));
+      result = enif_make_tuple3(env, binary_of(env, &fit, sizeof fit), binary_of(env, fits), binary_of(env, &p_value, sizeof p_value));
     } else if (is_atom(env, argv[0], "ols_residuals")) {
       std::vector<double> out(n);
       status = bart_ols_residuals(t, y.data, out.data());

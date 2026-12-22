@@ -908,6 +908,18 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       mxSetField(out[0], 0, "PermutedFits", matrix(t.permuted_fits, t.permuted_fits.size(), 1));
       mxSetField(out[0], 0, "PValue", mxCreateDoubleScalar(t.p_value));
     });
+  } else if (command == "linearity") {  // (data, y, options, permutations, stop_after: 0 for none): R's linearity_test(), a regression
+    arguments(5);
+    const Problem p(in[1], in[2], in[3]);
+    const int permutations = integer_of(in[4], "NumPermutations"), stop_after = integer_of(in[5], "the stop");
+    watched(p.call.progress, [&](const bart::ShareDone& report) {
+      const bart::PermutationTest t = bart::linearity_test(p.data.table, p.y.data(), p.call.options, permutations, p.call.num_threads, report, stop_after);
+      const char* names[] = {"Fit", "PermutedFits", "PValue"};
+      out[0] = mxCreateStructMatrix(1, 1, 3, names);
+      mxSetField(out[0], 0, "Fit", mxCreateDoubleScalar(t.fit));
+      mxSetField(out[0], 0, "PermutedFits", matrix(t.permuted_fits, t.permuted_fits.size(), 1));
+      mxSetField(out[0], 0, "PValue", mxCreateDoubleScalar(t.p_value));
+    });
   } else if (command == "select") {  // (data, y, options, models to average, permutations, trees, alpha)
     arguments(7);
     const Problem p(in[1], in[2], in[3]);

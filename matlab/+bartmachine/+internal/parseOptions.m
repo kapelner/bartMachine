@@ -14,7 +14,7 @@ if mod(numel(arguments), 2) ~= 0, bartmachine.internal.fail('options are given a
 for i = 1:2:numel(arguments)
     name = arguments{i};
     value = arguments{i + 1};
-    if exist('isstring', 'builtin') && isstring(name) && isscalar(name), name = char(name); end
+    if isa(name, 'string') && isscalar(name), name = char(name); end
     if ~ischar(name), bartmachine.internal.fail('the name of an option must be a text'); end
     own = find(strcmp(key(name), callKeys), 1);
     if ~isempty(own)
@@ -29,7 +29,7 @@ for i = 1:2:numel(arguments)
     if isempty(value), continue, end
     switch option
         case 's_sq_y'
-            if exist('isstring', 'builtin') && isstring(value), value = char(value); end
+            if isa(value, 'string'), value = char(value); end
             if ~ischar(value), error('bartmachine:type', '%s must be a text', name); end
         case {'mh_prob_steps', 'cov_prior_vec'}
             if ~(isnumeric(value) && isreal(value)), error('bartmachine:type', '%s must be numbers', name); end

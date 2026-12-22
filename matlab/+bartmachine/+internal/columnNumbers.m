@@ -1,7 +1,7 @@
 function numbers = columnNumbers(which, names, what)
 % The numbers (from 1) of columns given by number or by name
 if nargin < 3, what = 'column'; end
-if exist('isstring', 'builtin') && isstring(which), which = cellstr(which); end
+if isa(which, 'string'), which = cellstr(which); end
 if ischar(which), which = {which}; end
 if iscellstr(which)
     [found, numbers] = ismember(which, names);

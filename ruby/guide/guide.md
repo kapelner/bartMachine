@@ -365,7 +365,8 @@ x6 x7 x8 x9 x10              pseudo R^2 0.961, p-value 0.475
 ```
 
 With `stop_alpha:` the test stops as soon as the p-value cannot fall below it (R's early stop). `linearity_test` (R's) asks whether y
-depends on x beyond a linear model: it tests all columns on the residuals of the least-squares regression.
+depends on x beyond a linear model: it tests all columns on the residuals of the least-squares regression, against models of those
+residuals with random signs (sign flips, not permutations, so heteroskedastic noise does not look like non-linearity).
 
 ```ruby
 linear = BartMachine.linearity_test(x_train, y[train], num_permutations: 39, stop_alpha: 0.05, num_trees: 20, **small)

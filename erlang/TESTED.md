@@ -23,7 +23,7 @@ New tests:
     `node_table/3` of samples 1 and 40 (all 13 columns) and without the training data, a model from bytes (records, leaf values, no `y_avg`, the same
     weights), refusals; regression also `permutation_test/3` of x2 with `stop_alpha => 0.2` and 1 and 3 threads.
   - `stop_after_test`: `permutation_stop_after/2` (undefined, 0, 0.05 of 99, refusing 1.5); `linearity_test_`: `linearity_test/3` of `end_time` of
-    `wrappers/data.csv` with `stop_alpha => 0.2` against `nodes/linearity.txt` (residuals, fit, the 5 fits done, p-value) with 1 and 4 threads.
+    `wrappers/data.csv` with `stop_alpha => 0.2` against `nodes/linearity.txt` (residuals, fit, the 7 sign-flip fits done, p-value) with 1 and 4 threads.
 - `bartmachine_guide_tests`: the guide's new code (the printed convergence diagnostics, the early stop and the linearity test, the node table,
   projection weights and model matrix) with its numbers.
 

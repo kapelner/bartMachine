@@ -24,7 +24,8 @@ New tests, `bartmachine/tests/nodes.rs` (5), every number compared with `==` (Na
   values), a model from bytes (records and leaf values, no `y_avg`, the same projection weights), refusals; regression also
   `permutation_test_with_stop(x2, 19, 0.2)` with 1 and 3 threads (`permutation.*`, no stop), whose fits begin those of `permutation_test`.
 - `permutation_stop_after` (NaN, 0, 0.05 of 99, refusing 1.5); `linearity_test` of `end_time` of `wrappers/data.csv` with `stop_alpha = 0.2` against
-  `nodes/linearity.txt` (residuals, fit, the 5 fits done, p-value) with 1 and 4 threads.
+  `nodes/linearity.txt` (residuals, fit, the 7 fits done, p-value) with 1 and 4 threads. The test now calls the engine's `bart_linearity_test`
+  (sign flips of the residuals, not permutations), and the reference was regenerated with it.
 - The guide has three new blocks: the convergence diagnostics, the early stop and the linearity test, and the nodes (records, weights, model matrix).
 
 Not run this time: `cargo test` without features, the vignette's long test, `cargo publish --dry-run`.

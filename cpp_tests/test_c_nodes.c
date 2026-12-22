@@ -328,8 +328,8 @@ static void check_kind(const char* kind, int classification) {
   free(reference);
 }
 
-/* linearity_test(X = x1, x2, g of wrappers/data.csv, y = end_time, stop_alpha = 0.2): the residuals, then a permutation test of all columns
- * (none given) of a model of them, which stops early */
+/* linearity_test(X = x1, x2, g of wrappers/data.csv, y = end_time, stop_alpha = 0.2): the residuals, then bart_linearity_test(), whose null
+ * draws are sign flips of them, which stops early */
 static void check_linearity(void) {
   enum { ROWS = 80 };
   static double wx1[ROWS], wx2[ROWS], end_time[ROWS];
@@ -372,7 +372,7 @@ static void check_linearity(void) {
   for (int32_t threads = 1; threads <= 4; threads += 3) {
     double fit = NAN, fits[19], p_value = NAN;
     int32_t num_done = -1;
-    CHECK(bart_permutation_test_ex(t, residuals, &o, NULL, 0, 19, stop_after, threads, NULL, NULL, &fit, fits, &num_done, &p_value) == BART_OK);
+    CHECK(bart_linearity_test(t, end_time, &o, 19, stop_after, threads, NULL, NULL, &fit, fits, &num_done, &p_value) == BART_OK);
     CHECK(num_done < 19);
     CHECK(same_as_reference(reference, "permutation.fit", &fit, 1));
     CHECK(same_as_reference(reference, "permutation.permuted_fits", fits, num_done));

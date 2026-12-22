@@ -253,7 +253,9 @@ figure = test_result.plot()
 
 md("""
 `linearity_test` (R's `linearity_test()`) asks whether a linear model misses something: BART is fitted to the residuals of the least-squares
-regression and the permutation test says whether the covariates explain them. `stop_alpha` ends a permutation test early once it cannot reject.
+regression, and models of null draws of them say whether the covariates explain them. The draws are sign flips, not permutations: each
+residual keeps its record and its size and gets a random sign, which holds under heteroskedastic noise too. `stop_alpha` ends the test early once
+it cannot reject.
 """)
 
 code("""

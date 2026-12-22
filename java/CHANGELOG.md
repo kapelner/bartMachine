@@ -18,6 +18,9 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
   `Bart.permutationTest(..., stopAlpha, run)` and `Bart.permutationStopAfter` (R's `stop_alpha`), `Bart.modelMatrix` (`dummify_data()`), and
   the nodes: `BartModel.leaves`, `sameLeaf` (`node_prediction_training_data_indices()`), `projectionWeights` (`get_projection_weights()`) and
   `nodeTable` (`extract_raw_node_data()`), with the option `keepLeafYAvg` for its leaf averages and posterior moments.
+- `Bart.linearityTest` calls the engine's `bart_linearity_test`, as R's `linearity_test()` now does: its null draws are sign flips of the
+  least-squares residuals, each divided by sqrt(1 - its leverage), and the residuals of the same regression taken again, not permutations of the
+  residuals, so it keeps its level under heteroskedastic noise. `y` is still the response; seeded p-values differ from before.
 - Argument names follow R's 2.1.0 scheme: `confLevel` (was `coverage`) in the intervals, plots and the models built on the fits;
   `numDrawsPerRow` (was `drawsPerRow`); `numReplicates` in `variableImportance`, `interactions` (and `Interactions.numReplicates()`) and
   `SelectionOptions` (was `numModels`, `numForAverage`); `treeCounts` and `holdoutShare` in `rmseByNumTrees` (were `numTrees`, `heldOut`);

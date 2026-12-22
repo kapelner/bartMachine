@@ -526,8 +526,9 @@ final class ModelTest extends TestCase
     {
         mt_srand(1);
         $x = array_map(static fn () => mt_rand() / mt_getrandmax(), range(1, 200));
-        $bytes = Model::fit(DataTable::fromColumns(['x' => $x]), $x, self::small()->with(numTrees: 50, numSamples: 1000, numBurnIn: 10))->toBytes();
-        $copies = intdiv(5_000_000_000, strlen($bytes));
+        $model = Model::fit(DataTable::fromColumns(['x' => $x]), $x, self::small()->with(numTrees: 50, numSamples: 1000, numBurnIn: 10));
+        $bytes = $model->toBytes();
+        $copies = intdiv(5_000_000_000, strlen($model->toBytes(1))); // version 1 is about as large as the model in memory; version 2 is a third
         $most = 0;
         for ($i = 0; $i < $copies; $i++) {
             $m = Model::fromBytes($bytes);

@@ -230,8 +230,7 @@ bart_machine = bm.fit(X, y, seed=1, num_threads=4)
 ```
 
 The model is for regression because the response is numeric. `summary()` gives R's summary of a model (what R prints for `bart_machine`), line for
-line, from the engine; `print(model)` prints it. The helpers below record the numbers that `docs/check_vignette.py` compares, and compute the
-residuals of least squares that the linearity test of the next section needs:
+line, from the engine; `print(model)` prints it. The helpers below record the numbers that `docs/check_vignette.py` compares:
 
 <!-- helper -->
 ```python
@@ -241,24 +240,6 @@ def summary(model, line, prob_rule=0.5):
     text = model.summary(prob_rule=prob_rule)   # R's print(model), by the engine
     check(line, summary=text.rstrip("\n").split("\n"))
     print(text)
-
-def design(model, X):
-    # the model's features as numbers: numeric columns, a 0/1 column per level of a factor and, for missing_indicators, per column with missing values
-    columns = {}
-    for name in X.columns:
-        if isinstance(X[name].dtype, pd.CategoricalDtype):
-            for level in X[name].cat.categories:
-                columns[f"{name}_{level}"] = np.where(X[name].isna(), np.nan, X[name] == level)
-        else:
-            columns[name] = X[name].to_numpy(dtype=float)
-        columns[f"M_{name}"] = X[name].isna().to_numpy(dtype=float)
-    return np.column_stack([columns[feature] for feature in model.features])
-
-def ols_residuals(model, X, y):
-    # of least squares, with a missing value replaced by the mean of its column, as the engine computes them for the prior of sigma^2
-    F = np.column_stack([np.ones(len(y)), design(model, X)])
-    F = np.where(np.isnan(F), np.nanmean(F, axis=0), F)
-    return y - F @ np.linalg.lstsq(F, y, rcond=None)[0]
 ```
 
 ```python
@@ -407,22 +388,25 @@ intercept for each school predicts much better. The package does not have these 
 
 R's vignette has this test among its *Tests*, as it is not an assumption of BART; here it comes with the checks of the residuals.
 
-The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test` fits a
-linear model, builds a model of its residuals and runs the test of all covariates (see *Does a variable matter?*) on it. In Python it is two calls:
-the residuals of least squares on the model's features (`ols_residuals` above), and `bm.permutation_test` without columns, which permutes the
-response. (R computes the residuals in its engine; NumPy's least squares can differ from them in the last digits, which here changes no number that is
-shown.)
+The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`,
+`bm.linearity_test` here, fits a linear model, builds a model of its residuals and compares its fit with that of models of null draws of the
+residuals, as the test of all covariates (see *Does a variable matter?*) does. The null draws are not permutations but sign flips: each residual keeps
+its record and its size, divided by $\sqrt{1 - h_i}$ with $h_i$ its leverage, and gets a random sign, and the regression on the design is taken once
+more. If the noise is independent and symmetric about 0, a random sign does not change its distribution, whatever its variance, so the test keeps its
+level when the noise has unequal variances, which permuting the residuals does not (the wild bootstrap, Wu 1986, Mammen 1993; a sign-flip test,
+Hemerik, Goeman and Finos 2020). The scaling gives each record the variance of its noise again (Davidson and Flachaire 2008), and the second
+regression makes the draws orthogonal to the design, as the residuals are (Freedman and Lane 1983); without it the null models fitted the linear trend
+that the draws had, and the test was conservative.
 
 ```python
-residuals = ols_residuals(bart_machine, X, y)
-linearity = bm.permutation_test(X, residuals, num_permutations=100, seed=1, num_chains=4)
+linearity = bm.linearity_test(X, y, num_permutations=100, seed=1, num_chains=4)
 check(1655, pval=linearity.p_value)
 linearity.p_value
 ```
 <!-- R: 1655 -->
 
-None of the 100 models built on permuted residuals predicted them as well as the model of the actual residuals ($p = 1/101$, the smallest $p$ value
-possible with 100 permutations): a linear model misses part of the relationship.
+None of the 100 models of null draws predicted them as well as the model of the actual residuals ($p = 1/101$, the smallest $p$ value possible with
+100 draws): a linear model misses part of the relationship.
 
 ### Convergence
 

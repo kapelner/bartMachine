@@ -198,6 +198,7 @@ export function createWasmApi(module, io) {
     },
     cross_validate: (...args) => job(() => module.cross_validate(...args)),
     permutation_test: (...args) => job(() => module.permutation_test(...args)),
+    linearity_test: (...args) => job(() => module.linearity_test(...args)),
     select_variables: (...args) => job(() => module.select_variables(...args)),
     replicate_inclusion: (...args) => job(() => module.replicate_inclusion(...args)),
     replicate_interactions: (...args) => job(() => module.replicate_interactions(...args)),

@@ -69,6 +69,8 @@ static int32_t (*leaves)(const bart_model*, const bart_table*, int32_t*) = bart_
 static int32_t (*model_matrix)(const bart_table*, const bart_options*, double*) = bart_model_matrix;
 static int32_t (*multiclass_summary)(const bart_multiclass*, char*, size_t*) = bart_multiclass_summary;
 static int32_t (*node_table)(const bart_model*, const bart_table*, int32_t, bart_results**) = bart_node_table;
+static int32_t (*linearity_test)(const bart_table*, const double*, const bart_options*, int32_t, int32_t, int32_t, int (*)(double, void*), void*,
+                                 double*, double*, int32_t*, double*) = bart_linearity_test;
 static int32_t (*ols_residuals)(const bart_table*, const double*, double*) = bart_ols_residuals;
 static int32_t (*stop_after)(double, int32_t, int32_t*) = bart_permutation_stop_after;
 static int32_t (*permutation_test_ex)(const bart_table*, const double*, const bart_options*, const int32_t*, int32_t, int32_t, int32_t, int32_t,

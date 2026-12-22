@@ -26,7 +26,8 @@ New tests:
     weights), refusals; regression also `PermuteColumnsWithStop(x2, 19, 0.2)` with 1 and 3 threads; `PermutationStopAfter` (NaN, 0, 0.05 of 99,
     refusing 1.5).
   - `TestLinearityTestIsThatOfR`: `LinearityTest` of `end_time` of `wrappers/data.csv` with `stopAlpha = 0.2` against `nodes/linearity.txt`
-    (residuals, fit, the 5 fits done, p-value) with 1 and 4 threads.
+    (residuals, fit, the 7 fits done, p-value) with 1 and 4 threads. The test now calls the engine's `bart_linearity_test` (sign flips of the
+    residuals, not permutations), and the reference was regenerated with it.
 - `example_test.go`: three new examples of the guide, `ExampleModel_ConvergenceDiagnostics` (R's printed diagnostics), `ExampleLinearityTest` (the
   early stop and the linearity test) and `ExampleModel_NodeTable` (node table, projection weights, model matrix).
 

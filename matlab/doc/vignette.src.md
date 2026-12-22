@@ -351,22 +351,26 @@ intercept for each school predicts much better. The toolbox does not have these 
 
 R's vignette has this test among its *Tests*, as it is not an assumption of BART; here it comes with the checks of the residuals.
 
-The toolbox can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test` fits a
-linear model, builds a model of its residuals and runs the test of all covariates (see *Does a variable matter?*) on it. Here that is two calls: the
-residuals of least squares on the model's features (`olsResiduals`), and `bartmachine.permutationTest` without `'Columns'`, which permutes the
-response. (R computes the residuals in its engine; `pinv` can differ from them in the last digits, which here changes no number that is shown.)
+The toolbox can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`,
+`bartmachine.linearityTest` here, fits a linear model, builds a model of its residuals and compares its fit with that of models of null draws of the
+residuals, as the test of all covariates (see *Does a variable matter?*) does. The null draws are not permutations but sign flips: each residual keeps
+its record and its size, divided by $\sqrt{1 - h_i}$ with $h_i$ its leverage, and gets a random sign, and the regression on the design is taken once
+more. If the noise is independent and symmetric about 0, a random sign does not change its distribution, whatever its variance, so the test keeps its
+level when the noise has unequal variances, which permuting the residuals does not (the wild bootstrap, Wu 1986, Mammen 1993; a sign-flip test,
+Hemerik, Goeman and Finos 2020). The scaling gives each record the variance of its noise again (Davidson and Flachaire 2008), and the second
+regression makes the draws orthogonal to the design, as the residuals are (Freedman and Lane 1983); without it the null models fitted the linear trend
+that the draws had, and the test was conservative.
 
 ```matlab
-residuals = olsResiduals(bart_machine, X, y);
-linearity = bartmachine.permutationTest(X, residuals, 'NumPermutations', 100, 'Seed', 1, 'NumChains', 4);
+linearity = bartmachine.linearityTest(X, y, 'NumPermutations', 100, 'Seed', 1, 'NumChains', 4);
 fprintf('p value: %.8f\n', linearity.PValue);
 check(1655, 'pval', linearity.PValue);
 ```
 
 <!-- R: 1655 -->
 
-None of the 100 models built on permuted residuals predicted them as well as the model of the actual residuals ($p = 1/101$, the smallest $p$ value
-possible with 100 permutations): a linear model misses part of the relationship.
+None of the 100 models of null draws predicted them as well as the model of the actual residuals ($p = 1/101$, the smallest $p$ value possible with
+100 draws): a linear model misses part of the relationship.
 
 ### Convergence
 

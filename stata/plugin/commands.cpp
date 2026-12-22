@@ -1503,9 +1503,10 @@ void select() {
   say("  global max rule: " + shown(by_rule[1]));
 }
 
-// The permutation test of bartmachine_permtest and bartmachine_linearity, with what they return and show
+// The permutation test of bartmachine_permtest and bartmachine_linearity, with what they return and show; with linearity, y is the response and the
+// null draws are the engine's sign flips of the residuals of its least-squares regression (bart_linearity_test), not permutations
 void test_by_permutation(Fitted& fitted, const Options& options, const Json& refit, const Predictors& x, const Numbers& y, bool classification, const Texts& columns,
-                         const std::string& title) {
+                         const std::string& title, bool linearity = false) {
   Session& s = session();
   const Table table(x, false);
   const EngineOptions engine(refit, x.names, classification);
@@ -1522,8 +1523,13 @@ void test_by_permutation(Fitted& fitted, const Options& options, const Json& ref
   double fit_of_model = NONE, p_value = NONE;
   {
     Progress progress(options.log());
-    check(bart_permutation_test_ex(table.get(), y.data(), engine.get(), numbers.empty() ? nullptr : numbers.data(), static_cast<int32_t>(numbers.size()), permutations,
-                                   stop_after, options.threads(), &Progress::report, &progress, &fit_of_model, fits.data(), &done, &p_value));
+    if (linearity) {
+      check(bart_linearity_test(table.get(), y.data(), engine.get(), permutations, stop_after, options.threads(), &Progress::report, &progress, &fit_of_model,
+                                fits.data(), &done, &p_value));
+    } else {
+      check(bart_permutation_test_ex(table.get(), y.data(), engine.get(), numbers.empty() ? nullptr : numbers.data(), static_cast<int32_t>(numbers.size()),
+                                     permutations, stop_after, options.threads(), &Progress::report, &progress, &fit_of_model, fits.data(), &done, &p_value));
+    }
   }
   fits.resize(size(done));
   const int n = x.num_rows;
@@ -1572,7 +1578,7 @@ void permtest() {
 }
 
 // bartmachine_linearity [if] [in] [, permutations(#) stopalpha(#) options]: R's linearity_test() of the response of the model on its predictors: a model of the
-// residuals of the least-squares regression, and the permutation test of all predictors of it
+// residuals of the least-squares regression, compared with models of sign flips of them (bart_linearity_test)
 void linearity() {
   Fitted& fitted = current();
   if (fitted.classification()) {
@@ -1581,13 +1587,8 @@ void linearity() {
   const Options options = read_options(with({{"permutations", "int"}, {"stopalpha", "real"}}, COMMON));
   const Json refit = refit_options(fitted, options);
   const Training data = training_data(fitted, refit);
-  Numbers residuals(data.y.size());
-  {
-    const Table table(data.x, false);
-    check(bart_ols_residuals(table.get(), data.y.data(), residuals.data()));
-  }
-  test_by_permutation(fitted, options, refit, data.x, residuals, false, {},
-                      "Linearity test: permutation test of all predictors in a model of the residuals of the linear regression");
+  test_by_permutation(fitted, options, refit, data.x, data.y, false, {},
+                      "Linearity test: sign-flip test of all predictors in a model of the residuals of the linear regression", true);
 }
 
 // ---- Convergence, nodes, weights

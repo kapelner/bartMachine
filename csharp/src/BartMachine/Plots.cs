@@ -262,8 +262,9 @@ public static unsafe class Plots
         });
     }
 
-    /// <summary>The fits of the models of permuted data and that of the model itself (R's cov_importance_test() and linearity_test()).</summary>
-    /// <param name="test">The result of <see cref="Bart.PermutationTest"/>.</param>
+    /// <summary>The fits of the models of permuted data (for the linearity test, of sign-flipped residuals) and that of the model itself (R's
+    /// cov_importance_test() and linearity_test()).</summary>
+    /// <param name="test">The result of <see cref="Bart.PermutationTest"/> or <see cref="Bart.LinearityTest"/>.</param>
     /// <param name="classification">Whether the models are for classification.</param>
     /// <param name="numRows">The number of rows of the data.</param>
     /// <param name="title">The title.</param>

@@ -122,7 +122,8 @@ export function multiclassSuite(name, bart, { threaded }) {
 
     test("progress and stopping", async () => {
       const shares = [];
-      await fit("sequential", { onProgress: (share) => { shares.push(share); } });
+      // long enough to report: on a fast machine a short fit ends before its first report
+      await fit("sequential", { numSamples: 20000, onProgress: (share) => { shares.push(share); } });
       assert.ok(shares.length > 0);
       await assert.rejects(fit("probit", { numSamples: 100000, onProgress: () => false }), (e) => e.code === "INTERRUPTED");
     });

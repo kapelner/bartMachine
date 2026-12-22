@@ -50,7 +50,8 @@ macOS it is built without OpenMP and uses one thread; the results are the same.
 cmake -S stata/plugin -B build/stata && cmake --build build/stata --target plugin --parallel 4
 ```
 
-makes `build/stata/bartmachine.plugin` (it needs the headers that [cpp_tests/README.md](../cpp_tests/README.md) names, but no Stata). Put it, as
+makes `build/stata/bartmachine.plugin` (it needs the headers that [cpp_tests/README.md](../cpp_tests/README.md) names, but no Stata; the first time
+it downloads StataCorp's `stplugin.h` and `stplugin.c`). Put it, as
 `bartmachine.plugin`, and the ado and help files of this folder where Stata finds them (`adopath`).
 
 ## The commands
@@ -108,7 +109,7 @@ lets the plugin fill them. [plugin/host.hpp](plugin/host.hpp) describes the call
 | `plugin/engine.*` | the engine's C interface with C++'s ownership |
 | `plugin/graphs.cpp` | from the engine's figures to `twoway` commands |
 | `plugin/json.*` | the file beside a saved model, and the figures |
-| `plugin/stplugin.*` | StataCorp's plugin interface 3.0, as published at https://www.stata.com/plugins/ (their copyright) |
+| `plugin/stplugin.*` | StataCorp's plugin interface 3.0 (their copyright): not in the repository, CMake downloads it from https://www.stata.com/plugins/ |
 
 - **Models** live in the plugin, by name (`name()`, default `bartmachine`); `e(model_name)` holds the name. They outlive `clear all` and
   `discard`, and are lost by `bartmachine_drop` and when Stata exits: `bartmachine_save` keeps them.

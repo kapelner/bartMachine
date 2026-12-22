@@ -340,27 +340,56 @@ func PermuteColumnsWithStop(ctx context.Context, x *Table, y Response, opts *Opt
 	return permuteStopping(ctx, x, y, opts, columns, numPermutations, stopAfter)
 }
 
-// LinearityTest is R's linearity_test(X = x, y = y): the test of all columns for a model of the residuals of the least-squares regression of y
-// on x (OLSResiduals), whose fit is better than that of models of permuted residuals if y is not linear in the data. stopAlpha: as
-// PermuteColumnsWithStop, NaN for no stop.
+// LinearityTest is R's linearity_test(X = x, y = y): a model of the residuals of the least-squares regression of y on x (OLSResiduals), whose fit
+// is compared with that of numPermutations models of null draws; it is better than theirs if y is not linear in the data. y is the response, not
+// the residuals; no value of x may be missing. stopAlpha: as PermuteColumnsWithStop, NaN for no stop.
 //
-// Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test takes heteroskedasticity for non-linearity. In
-// bartMachine's calibration study (calibration/inference/linearity_study.R: 200 data sets per cell, 100 permutations, 50 trees), a response linear
-// in its mean whose noise sd rises from 0.5 to 1.5 along one predictor was rejected at n = 500 in 10.5% of the data sets at the 5% level and 17% at
-// the 10% level, about twice the promised rate (1% and 2.5% at n = 100). A rejection therefore says that the residuals are not exchangeable noise
-// (non-linearity or heteroskedasticity), not necessarily that the mean is non-linear: check the residuals' spread, e.g. plotted against the fitted
-// values, before concluding. With homoskedastic linear data the test is conservative (at most 4.5% rejected at the 5% level, 0 to 1.5% at n = 100),
-// which costs it power against small departures, especially with few records.
+// The null draws are sign flips, not permutations: each residual keeps its record and its size, divided by sqrt(1 - h_i) (h_i its leverage), and
+// gets a random sign, and the residuals of the same regression are taken again. If the noise is independent and symmetric about 0, a random sign
+// does not change its distribution whatever its variance, so the test keeps its level under heteroskedastic noise, which permuting did not (the
+// wild bootstrap: Wu 1986, Liu 1988, Mammen 1993; a sign-flip test: Hemerik, Goeman & Finos 2020; leverage scaling: Davidson & Flachaire 2008;
+// re-projection: Freedman & Lane 1983). It is exact for the noise and approximately so for the residuals, the more so the smaller the leverages;
+// strongly skewed noise can still look like non-linearity. In simulations (100 data sets, 19 draws) linear data were rejected at 5% in 5%
+// (n = 100) and 3% (n = 500) of data sets, heteroskedastic linear data in 7% and 8%.
 func LinearityTest(ctx context.Context, x *Table, y []float64, opts *Options, numPermutations int, stopAlpha float64) (*PermutationTest, error) {
-	residuals, err := OLSResiduals(x, y)
-	if err != nil {
-		return nil, err
+	if opts == nil {
+		opts = DefaultOptions()
+	}
+	if numPermutations < 1 {
+		return nil, invalid("there must be at least one permutation")
+	}
+	if len(y) != x.numRows {
+		return nil, invalid("y has %d rows and the data have %d", len(y), x.numRows)
 	}
 	stopAfter, err := PermutationStopAfter(stopAlpha, numPermutations)
 	if err != nil {
 		return nil, err
 	}
-	return permuteStopping(ctx, x, Values(residuals), opts, nil, numPermutations, stopAfter)
+	test := new(PermutationTest)
+	err = problem(ctx, x, Values(y), opts, func(s *session, p *data) error {
+		permutations, err := int32Of("numPermutations", numPermutations)
+		if err != nil {
+			return err
+		}
+		stop, err := int32Of("stopAfter", stopAfter)
+		if err != nil {
+			return err
+		}
+		test.PermutedFits = make([]float64, numPermutations)
+		result := make([]float64, 2)
+		var done C.int32_t
+		err = s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
+			return C.bart_linearity_test(p.table, p.y, p.options, permutations, stop, p.numThreads, progress, user, s.numbers(result[:1]),
+				s.numbers(test.PermutedFits), &done, s.numbers(result[1:]))
+		})
+		test.Fit, test.PValue = result[0], result[1]
+		test.PermutedFits = test.PermutedFits[:max(0, int(done))]
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return test, nil
 }
 
 func permuteStopping(ctx context.Context, x *Table, y Response, opts *Options, columns []string, numPermutations, stopAfter int) (*PermutationTest, error) {

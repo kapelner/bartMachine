@@ -24,6 +24,10 @@ export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 # caches that a sandbox cannot write, as in test_lang.sh
 if [ -z "${UV_CACHE_DIR:-}" ] && ! { mkdir -p "$HOME/.cache/uv" && [ -w "$HOME/.cache/uv" ]; } 2>/dev/null; then export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"; fi
 if [ -z "${CARGO_HOME:-}" ] && ! [ -w "$HOME/.cargo" ]; then export CARGO_HOME="${TMPDIR:-/tmp}/cargo-home"; fi
+# Bundler's gems, likewise (where the gem directory cannot be written)
+if [ -z "${BUNDLE_PATH:-}" ] && ! [ -w "$(gem env gemdir 2>/dev/null || echo /nonexistent)" ]; then
+  export BUNDLE_PATH="${TMPDIR:-/tmp}/bundle" BUNDLE_USER_HOME="${TMPDIR:-/tmp}/bundle-home"
+fi
 # Go's caches, likewise
 if [ -z "${GOCACHE:-}" ] && ! { mkdir -p "$HOME/.cache/go-build" && [ -w "$HOME/.cache/go-build" ]; } 2>/dev/null; then export GOCACHE="${TMPDIR:-/tmp}/go-build"; fi
 if [ -z "${GOMODCACHE:-}" ] && ! { mkdir -p "$HOME/go/pkg/mod" && [ -w "$HOME/go/pkg/mod" ]; } 2>/dev/null; then export GOMODCACHE="${TMPDIR:-/tmp}/go-mod"; fi
@@ -40,7 +44,7 @@ run() { "$slot" --threads 4 "$@"; }   # a compute slot, 4 threads
 copy() {
   local w; w="$(mktemp -d "${TMPDIR:-/tmp}/vignettes-XXXXXX")"
   (cd "$root" && git ls-files -co --exclude-standard -- "$@" bindings bartMachine/DESCRIPTION LICENSE 'bartMachine/src/bart_*' \
-     scripts/vignette scripts/install_all_language_packages_checks | tar -cf - -T -) | tar -C "$w" -xf -
+     scripts/vignette scripts/install_all_language_packages_checks cmake | tar -cf - -T -) | tar -C "$w" -xf -
   # the data that the vignettes download (Pima.te, lung; bindings/vignette/README.md), once, where they look first: the working tree's copy,
   # else curl (which takes the proxy that some languages' own downloads ignore); each vignette checks their SHA-256 itself
   local d="$w/bindings/vignette/data/downloaded" f url
@@ -148,6 +152,8 @@ php_() {
 }
 stata_() {  # the do-file against the stand-in for Stata, as on CI: vignette_run.py builds the native plugin with cmake (BARTMACHINE_PLUGIN unset); needs numpy and scipy
   local w=$1; venv "$w" || return $?
+  # StataCorp's plugin files are git-ignored (downloaded at build time where missing): the checkout's copies, if it has them
+  mkdir -p "$w/stata/plugin" && cp "$root"/stata/plugin/stplugin.[ch] "$w/stata/plugin/" 2> /dev/null || true
   (cd "$w" && run "$w/venv/bin/python" stata/tests/vignette_run.py)
 }
 erlang_() {

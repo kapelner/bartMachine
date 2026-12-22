@@ -148,45 +148,10 @@ console.log(bartMachine.numTrees, "trees,", bartMachine.numSamples, "draws,", ba
 ```
 
 The model is for regression because the response is numbers. `model.summary()` gives R's summary of a model (what R prints for `bart_machine`), line
-for line. (`olsResiduals` below gives the residuals of least squares, which the linearity test needs.)
+for line.
 
 <!-- helper -->
 ```js
-// The model's features as columns of numbers: numeric columns, a 0/1 column per level of a factor, and for missingIndicators one per column with
-// missing values; a missing value is replaced by the mean of its column
-function design(model, X) {
-  const columns = {};
-  for (const [name, v] of Object.entries(X)) {
-    const levels = model.columns.find((c) => c.name === name)?.levels;
-    if (levels) for (const level of levels) columns[`${name}_${level}`] = v.map((x) => (x === null ? null : Number(x === level)));
-    else columns[name] = v;
-    columns[`M_${name}`] = v.map((x) => Number(x === null));
-  }
-  return model.features.map((feature) => {
-    const present = columns[feature].filter((x) => x !== null);
-    return columns[feature].map((x) => (x === null ? mean(present) : x));
-  });
-}
-// Least squares by modified Gram-Schmidt: the residuals of y on the intercept and the columns, leaving out the columns that the others explain
-function olsResiduals(model, X, y) {
-  const residual = Array.from(y);
-  const basis = [];
-  for (const column of [y.map(() => 1), ...design(model, X)]) {
-    const v = Array.from(column);
-    const size = Math.hypot(...v);
-    for (const q of basis) {
-      const dot = q.reduce((s, qi, i) => s + qi * v[i], 0);
-      q.forEach((qi, i) => (v[i] -= dot * qi));
-    }
-    const left = Math.hypot(...v);
-    if (left <= 1e-9 * size) continue;
-    const q = v.map((x) => x / left);
-    basis.push(q);
-    const dot = q.reduce((s, qi, i) => s + qi * residual[i], 0);
-    q.forEach((qi, i) => (residual[i] -= dot * qi));
-  }
-  return residual;
-}
 // R's print(model), by the engine
 function summary(model, line, probRule = 0.5) {
   const text = model.summary({ probRule });
@@ -346,21 +311,24 @@ intercept for each school predicts much better. The package does not have these 
 
 R's vignette has this test among its *Tests*, as it is not an assumption of BART; here it comes with the checks of the residuals.
 
-The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test` fits a
-linear model, builds a model of its residuals and runs the test of all covariates (see *Does a variable matter?*) on it. In JavaScript it is two
-calls: the residuals of least squares on the model's features (`olsResiduals` above), and `bm.permutationTest` without columns, which permutes the
-response. (R computes the residuals in its engine; the least squares here can differ from them in the last digits, which changes no number that is
-shown.)
+The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`,
+`bm.linearityTest` here, fits a linear model, builds a model of its residuals and compares its fit with that of models of null draws of the residuals,
+as the test of all covariates (see *Does a variable matter?*) does. The null draws are not permutations but sign flips: each residual keeps its record
+and its size, divided by √(1 - hᵢ) with hᵢ its leverage, and gets a random sign, and the regression on the design is taken once more. If the noise is
+independent and symmetric about 0, a random sign does not change its distribution, whatever its variance, so the test keeps its level when the noise
+has unequal variances, which permuting the residuals does not (the wild bootstrap, Wu 1986, Mammen 1993; a sign-flip test, Hemerik, Goeman and Finos
+2020). The scaling gives each record the variance of its noise again (Davidson and Flachaire 2008), and the second regression makes the draws
+orthogonal to the design, as the residuals are (Freedman and Lane 1983); without it the null models fitted the linear trend that the draws had, and
+the test was conservative.
 
 ```js
-const residuals = olsResiduals(bartMachine, X, y);
-const linearity = await bm.permutationTest(X, residuals, { numPermutations: 100, seed: 1, numChains: 4 });
+const linearity = await bm.linearityTest(X, y, { numPermutations: 100, seed: 1, numChains: 4 });
 check(1655, { pval: linearity.pValue });
 console.log(linearity.pValue);
 ```
 
-None of the 100 models built on permuted residuals predicted them as well as the model of the actual residuals (p = 1/101): a linear model misses part
-of the relationship.
+None of the 100 models of null draws predicted them as well as the model of the actual residuals (p = 1/101, the smallest p value possible with 100
+draws): a linear model misses part of the relationship.
 
 ### Convergence
 

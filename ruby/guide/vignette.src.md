@@ -148,48 +148,10 @@ bart_machine = BartMachine.fit(x, y, seed: 1, num_threads: 4)
 
 `BartMachine.default_options` lists the hyperparameters. The model is for regression because the response is numeric. `model.summary` (or
 `puts model`) gives R's summary of a model (what R prints for `bart_machine`), line for line. The block below defines `summary`, which prints it, and
-the functions that give the residuals of least squares, which the linearity test below needs, and the p value of the Shapiro-Wilk test that the figure
-of the residuals shows:
+the p value of the Shapiro-Wilk test that the figure of the residuals shows:
 
 <!-- helper -->
 ```ruby
-# The model's features as numbers: numeric columns, a 0/1 column per level of a factor, and M_<column>, whether a value is missing
-def design(model, x)
-  columns = {}
-  x.each do |name, values|
-    if values.compact.first.is_a?(String)
-      values.compact.uniq.each { |level| columns["#{name}_#{level}"] = values.map { |v| v.nil? ? nil : (v == level ? 1.0 : 0.0) } }
-    else
-      columns[name] = values
-    end
-    columns["M_#{name}"] = values.map { |v| v.nil? ? 1.0 : 0.0 }
-  end
-  model.features.map do |feature|
-    column = columns.fetch(feature)
-    present = column.compact
-    column.map { |v| v.nil? ? mean(present) : v }   # a missing value is replaced by the mean of its column
-  end
-end
-
-# The residuals of least squares with an intercept, by modified Gram-Schmidt, which skips columns that the others already span
-def ols_residuals(model, x, y)
-  r = y.map(&:to_f)
-  basis = []
-  ([Array.new(y.size, 1.0)] + design(model, x)).each do |column|
-    v = column.dup
-    norm0 = Math.sqrt(v.sum { |e| e * e })
-    2.times { basis.each { |q| d = q.zip(v).sum { |a, b| a * b }; v = v.zip(q).map { |a, b| a - d * b } } }
-    norm = Math.sqrt(v.sum { |e| e * e })
-    next if norm <= 1e-9 * [norm0, 1e-300].max
-
-    q = v.map { |e| e / norm }
-    basis << q
-    d = q.zip(r).sum { |a, b| a * b }
-    r = r.zip(q).map { |a, b| a - d * b }
-  end
-  r
-end
-
 def shapiro_from_figure(model, x, y)
   title = BartMachine::Plots.error_assumptions(model, x, y, num_threads: THREADS).description.first["panels"].first["title"]
   Float(title[/normality of residuals: ([\d.e-]+)/, 1])
@@ -364,20 +326,24 @@ intercept for each school predicts much better. The gem does not have these test
 
 R's vignette has this test among its *Tests*, as it is not an assumption of BART; here it comes with the checks of the residuals.
 
-The gem can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test` fits a
-linear model, builds a model of its residuals and runs the test of all covariates (see *Does a variable matter?*) on it. In Ruby it is two calls: the
-residuals of least squares on the model's features, and `BartMachine.permutation_test` without columns, which permutes the response. (R computes the
-residuals in its engine; the Gram-Schmidt residuals above can differ from them in the last digits, which here changes no number that is shown.)
+The gem can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`,
+`BartMachine.linearity_test` here, fits a linear model, builds a model of its residuals and compares its fit with that of models of null draws of the
+residuals, as the test of all covariates (see *Does a variable matter?*) does. The null draws are not permutations but sign flips: each residual keeps
+its record and its size, divided by √(1 - hᵢ) with hᵢ its leverage, and gets a random sign, and the regression on the design is taken once more. If
+the noise is independent and symmetric about 0, a random sign does not change its distribution, whatever its variance, so the test keeps its level
+when the noise has unequal variances, which permuting the residuals does not (the wild bootstrap, Wu 1986, Mammen 1993; a sign-flip test, Hemerik,
+Goeman and Finos 2020). The scaling gives each record the variance of its noise again (Davidson and Flachaire 2008), and the second regression makes
+the draws orthogonal to the design, as the residuals are (Freedman and Lane 1983); without it the null models fitted the linear trend that the draws
+had, and the test was conservative.
 
 ```ruby
-residuals = ols_residuals(bart_machine, x, y)
-linearity = BartMachine.permutation_test(x, residuals, num_permutations: 100, seed: 1, num_chains: 4, num_threads: THREADS)
+linearity = BartMachine.linearity_test(x, y, num_permutations: 100, seed: 1, num_chains: 4, num_threads: THREADS)
 check(1655, pval: linearity.p_value)
 p linearity.p_value
 ```
 
-None of the 100 models built on permuted residuals predicted them as well as the model of the actual residuals (p = 1/101): a linear model misses part
-of the relationship.
+None of the 100 models of null draws predicted them as well as the model of the actual residuals (p = 1/101, the smallest p value possible with 100
+draws): a linear model misses part of the relationship.
 
 ### Convergence
 

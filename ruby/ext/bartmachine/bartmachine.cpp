@@ -472,6 +472,19 @@ VALUE permutation_test(VALUE columns, VALUE y, bool classification, VALUE given,
   return packed(t.permuted_fits);
 }
 
+// R's linearity_test(): a regression without missing values; the fit, the p-value and the fits of the null draws (sign flips)
+VALUE linearity_test(VALUE columns, VALUE y, VALUE given, int num_permutations, int num_threads, VALUE progress, int stop_after) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const bart::FitOptions o = options(given, false);
+  bart::PermutationTest t;
+  run_with_progress(progress, [&](const bart::ShareDone& report) {
+    t = bart::linearity_test(data.table, response.data(), o, num_permutations, num_threads, report, stop_after);
+  });
+  t.permuted_fits.insert(t.permuted_fits.begin(), {t.fit, t.p_value});
+  return packed(t.permuted_fits);
+}
+
 VALUE select_variables(VALUE columns, VALUE y, bool classification, VALUE given, int num_replicates, int num_permutations, int num_trees,
                        double alpha, int num_threads, VALUE progress) {
   const std::vector<double> response = unpacked<double>(y);
@@ -1103,6 +1116,8 @@ void Init_bartmachine() {
                                    given("points"), Rice::Arg("num_points"), given("fold"), Rice::Arg("num_folds"), Rice::Arg("num_threads"), given("progress"));
     core.define_singleton_function("permutation_test", &permutation_test, value, given("columns"), given("y"), Rice::Arg("classification"), given("options"),
                                    given("permuted"), Rice::Arg("num_permutations"), Rice::Arg("num_threads"), given("progress"), Rice::Arg("stop_after"));
+    core.define_singleton_function("linearity_test", &linearity_test, value, given("columns"), given("y"), given("options"),
+                                   Rice::Arg("num_permutations"), Rice::Arg("num_threads"), given("progress"), Rice::Arg("stop_after"));
     core.define_singleton_function("permutation_stop_after", &bart::permutation_stop_after, Rice::Arg("stop_alpha"), Rice::Arg("num_permutations"));
     core.define_singleton_function("convergence_text", &convergence_text, value, given("entries"), Rice::Arg("max_rows_shown"));
     core.define_singleton_function("ols_residuals", &ols_residuals, value, given("columns"), given("y"));

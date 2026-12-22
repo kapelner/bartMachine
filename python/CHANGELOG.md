@@ -5,6 +5,8 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- `linearity_test`'s null draws are sign flips of the leverage-scaled residuals, re-projected (R 2.3.0's), not permutations: the test keeps its
+  level under heteroskedastic noise. The engine does it (`bart::linearity_test`); `ols_residuals` is unchanged.
 - R's `bart_machine_convergence_diagnostics()`: `BartMachine.convergence_diagnostics(X, num_rows=, rows=, rhat_threshold=, geweke_frac1=,
   geweke_frac2=, geweke_z_threshold=)`, a `ConvergenceDiagnostics` whose `print()` / `text(max_rows_shown)` is R's text and whose `results` are
   R's numbers. `linearity_test(X, y, num_permutations=, stop_alpha=)` and `ols_residuals`; `permutation_test(..., stop_alpha=)` (R's early

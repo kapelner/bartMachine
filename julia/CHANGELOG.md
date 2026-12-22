@@ -56,3 +56,6 @@ Added since the first draft:
   rows × samples × trees × training rows of `Bool`); and `model_matrix(X; options...)` (R's `dummify_data()`, or with a model's options). The
   guide shows them, and the vignette now mirrors R's `linearity_test()` and its convergence diagnostics (the printed text and the table of the
   thinned model) with the API, compared with R's outputs.
+- `linearity_test` calls the engine's `bart_linearity_test`, as R's now does: its null draws are sign flips of the least-squares residuals, each
+  divided by sqrt(1 - its leverage), and the residuals of the same regression taken again, not permutations of the residuals, so it keeps its level
+  under heteroskedastic noise. `y` is still the response; seeded p-values differ from before.

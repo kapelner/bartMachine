@@ -15,7 +15,7 @@ test_that("linearity_test() draws sign flips: the result differs from permuting 
   n <- 80
   X <- data.frame(a = runif(n), b = runif(n))
   y <- 2 * X$a - X$b + rnorm(n, sd = 0.1 + X$a)
-  args <- list(num_trees = 10, num_burn_in = 50, num_iterations_after_burn_in = 100, seed = 7)
+  args <- list(num_trees = 10, num_burn_in = 50, num_samples = 100, seed = 7)
   flips <- do.call(linearity_test, c(list(X = X, y = y, num_permutations = 8, plot = FALSE, verbose = FALSE), args))
   expect_length(flips$permutation_samples_of_error, 8)
   expect_true(all(flips$permutation_samples_of_error < 1))

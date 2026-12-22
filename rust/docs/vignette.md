@@ -309,6 +309,24 @@ fn r7(x: f64) -> f64 {
 println!("{}", bart_machine.summary()?);
 ```
 ```text
+bartMachine v2.3.0 for regression
+
+training data size: n = 160 and p = 41 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+sigsq est for y beforehand: 0.014 
+avg sigsq estimate after burn-in: 0.00756 
+split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+
+in-sample statistics:
+ L1 = 7.99 
+ L2 = 0.64 
+ rmse = 0.06 
+ Pseudo-Rsq = 0.9792
+p-val for shapiro-wilk test of normality of residuals: 0.03686 
+p-val for zero-mean noise: 0.98717 
+
+
 ```
 <!-- R: 633 -->
 
@@ -336,6 +354,10 @@ fn k_fold_cv(options: &Options, x: &Table, y: &[f64], k_folds: usize) -> bartmac
 println!("{}", k_fold_cv(&options.clone().seed(1).num_chains(1), &x, &y, 10)?);
 ```
 ```text
+L1_err 15.78809
+L2_err 2.656846
+rmse 0.1288615
+PseudoRsq 0.9141678
 ```
 <!-- R: 685 -->
 
@@ -395,6 +417,7 @@ let (k, nu, q, m) = (best.k.unwrap(), best.nu.unwrap(), best.q.unwrap(), best.nu
 println!("bartMachine CV win: k: {k} nu, q: {nu}, {q} m: {m}");
 ```
 ```text
+bartMachine CV win: k: 2 nu, q: 3, 0.99 m: 200
 ```
 <!-- R: 771 -->
 
@@ -438,6 +461,8 @@ let lowest = |alpha: f64| {
 println!("      0.5      0.95\n{}", r_vector(&[lowest(0.5), lowest(0.95)]));
 ```
 ```text
+      0.5      0.95
+0.1362750 0.1283312
 ```
 <!-- R: 810 -->
 
@@ -555,8 +580,6 @@ mean of its last 50%, and so works even with a single chain. Its text is R's `pr
 let diagnostics_fr = bart_machine_fr.convergence_diagnostics(Some(&x_fr), &bartmachine::ConvergenceOptions::new())?;
 print!("{diagnostics_fr}");
 ```
-```text
-```
 <!-- R: 1147 -->
 
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so $\hat{R}$ is often
@@ -595,6 +618,9 @@ for i in 0..2 {
 }
 ```
 ```text
+  rhat ess_bulk ess_tail
+1 1.17 16.20 68.51
+2 1.05 63.85 596.95
 ```
 <!-- R: 1261 -->
 
@@ -635,6 +661,7 @@ let row_100 = automobile.rows(&complete[99..100]).without(&["log_price"]).table(
 println!("{}", ends(&bart_machine_cv.model.credible_intervals(&row_100, 0.95)?, 2));
 ```
 ```text
+8.75 8.99
 ```
 <!-- R: 1311 -->
 
@@ -803,6 +830,7 @@ let linearity = options.clone().seed(1).num_chains(4).linearity_test(&x, &y, 100
 println!("p_val =  {}", r7(linearity.p_value));
 ```
 ```text
+p_val =  0.00990099
 ```
 <!-- R: 1655 -->
 
@@ -1003,6 +1031,8 @@ println!("{}", r7(rmse(&bart_machine.predict(&x_test)?, &y_test)));
 println!("{}", r7(rmse(&bart_machine_informed.predict(&x_test)?, &y_test)));
 ```
 ```text
+1.570589
+1.247462
 ```
 <!-- R: 2024 2033 -->
 
@@ -1224,6 +1254,7 @@ let labels = pima.labels("type");
 println!("{} rows, {} with diabetes", labels.len(), labels.iter().filter(|l| *l == "Yes").count());
 ```
 ```text
+332 rows, 109 with diabetes
 ```
 
 A model for classification has the same settings except $q$ and $\nu$, as there is no $\sigma^2$. A response of two classes makes a classification
@@ -1252,7 +1283,7 @@ let model = options.clone().k(k).num_trees(m).seed(1).num_threads(4).fit(&x, y.c
 println!("bartMachine CV win: k: {k} m: {m}");
 ```
 ```text
-bartMachine CV win: k: 2 m: 50
+bartMachine CV win: k: 2 m: 200
 ```
 <!-- R: 2861 -->
 
@@ -1265,18 +1296,18 @@ println!("{}", model.summary()?);
 ```text
 bartMachine v2.3.0 for classification
 
-k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.5 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No       212.000        11.000        0.049
-actual Yes       36.000        73.000        0.330
-use errors        0.145         0.131        0.142
+actual No       209.000        14.000        0.063
+actual Yes       38.000        71.000        0.349
+use errors        0.154         0.165        0.157
 
 
 ```
@@ -1292,8 +1323,8 @@ for g in order {
 }
 ```
 ```text
-2 50 0.1559
-2 200 0.1569
+2 200 0.1577
+2 50 0.1580
 ```
 <!-- R: 2899 -->
 
@@ -1310,18 +1341,18 @@ println!("{}", default_model.summary_with(default_model.classes(), 0.7)?);
 ```text
 bartMachine v2.3.0 for classification
 
-k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No       177.000        46.000        0.206
-actual Yes       13.000        96.000        0.119
-use errors        0.068         0.324        0.178
+actual No       176.000        47.000        0.211
+actual Yes       12.000        97.000        0.110
+use errors        0.064         0.326        0.178
 
 
 ```
@@ -1357,6 +1388,13 @@ println!("{}\n", confusion_matrix(oos, &labels, 0.5));
 println!("brier_score {}\nlog_loss {}", r7(errors.brier), r7(errors.log_loss));
 ```
 ```text
+           predicted No predicted Yes model errors
+actual No        197.000         26.000          0.117
+actual Yes        49.000         60.000          0.450
+use errors         0.199          0.302          0.226
+
+brier_score 0.148596
+log_loss 0.4595751
 ```
 <!-- R: 2969 2979 -->
 
@@ -1368,7 +1406,7 @@ let p: Vec<String> = model.predict(&first_two)?.iter().map(|p| format!("{p:.3}")
 println!("{}", p.join(" "));
 ```
 ```text
-0.410 0.892
+0.363 0.902
 ```
 <!-- R: 3000 -->
 
@@ -1389,7 +1427,7 @@ let figure = plot::permutation_test(&age, true, labels.len(), "bartMachine test 
 std::fs::write("cov_test_age.png", figure.png(800, 600, 1.0)?)?;
 ```
 ```text
-p_val =  0.00990099
+p_val =  0.07920792
 ```
 <!-- R: 3029 -->
 
@@ -1411,8 +1449,8 @@ Credible intervals are on the probability scale; prediction intervals do not exi
 println!("{}", ends(&model.credible_intervals(&first_two, 0.95)?, 3));
 ```
 ```text
-0.136 0.737
-0.712 0.990
+0.106 0.697
+0.698 0.990
 ```
 <!-- R: 3077 -->
 
@@ -1486,11 +1524,11 @@ println!(
 ```
 ```text
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 7 units
+overlap rule "sd" flags 11 units
            estimate        sd  lower_95  upper_95         n
-      ATE     1.299    0.1027     1.092     1.498       500
-      ATT     1.307    0.1097     1.089     1.517       263
-      ATC     1.290    0.1082     1.081     1.509       237
+      ATE     1.285    0.1055     1.086     1.484       500
+      ATT     1.303    0.1133     1.080     1.522       263
+      ATC     1.265    0.1114     1.050     1.477       237
 ```
 <!-- R: 3258 -->
 
@@ -1511,9 +1549,9 @@ println!(
 ```
 ```text
            estimate std.error  conf.low conf.high         n
-      ATE  1.298856 0.1027012  1.091851  1.498197       500
-      ATT  1.307159 0.1096629  1.089061  1.516982       263
-      ATC  1.289643 0.1081605  1.080963  1.509333       237
+      ATE  1.284945 0.1055155  1.085628  1.484092       500
+      ATT  1.302571 0.1133435  1.079901  1.521823       263
+      ATC  1.265386 0.1114281  1.050448  1.477195       237
 ```
 <!-- R: 3291 -->
 
@@ -1573,6 +1611,9 @@ for i in 0..2 {
 }
 ```
 ```text
+53 81 107 145 167 181
+[1,] 0.937 0.880 0.824 0.771 0.722 0.677
+[2,] 0.969 0.938 0.907 0.877 0.849 0.822
 ```
 <!-- R: 3339 -->
 
@@ -1593,7 +1634,7 @@ println!(
 ```text
            estimate     lower     upper
         1       284       210       363
-        2       457       332       624
+        2       457       301       624
 ```
 <!-- R: 3354 -->
 
@@ -1612,8 +1653,8 @@ println!(
 ```
 ```text
            estimate        sd     lower     upper
-        1     257.5      15.6     226.9     287.0
-        2     301.4      14.5     271.4     328.3
+        1     256.0      15.2     224.5     286.2
+        2     300.7      15.4     267.9     327.9
 ```
 <!-- R: 3362 -->
 
@@ -1630,7 +1671,7 @@ let last = |name: &str| r7(*hr[name].values.last().unwrap());
 println!("{} average {} {} {} {}", k + 1, last("mean"), last("median"), last("lower"), last("upper"));
 ```
 ```text
-21 average 0.6878696 0.6786875 0.5031516 0.9258533
+21 average 0.6695904 0.6610069 0.5015585 0.8777568
 ```
 <!-- R: 3381 -->
 
@@ -1668,14 +1709,14 @@ for c in 0..2 {
 , , event_1
 
 0.6254741 1.6173695 12.7674382
-[1,] 0.324 0.660 0.846
-[2,] 0.132 0.235 0.303
+[1,] 0.332 0.633 0.814
+[2,] 0.120 0.223 0.291
 
 , , event_2
 
 0.6254741 1.6173695 12.7674382
-[1,] 0.054 0.099 0.144
-[2,] 0.297 0.546 0.689
+[1,] 0.062 0.112 0.169
+[2,] 0.267 0.531 0.700
 
 ```
 <!-- R: 3403 -->
@@ -1719,9 +1760,9 @@ println!(
 ```
 ```text
                   x  end_time  observed  estimate        sd     lower     upper
-        1     0.168        23         1     0.883     0.165     0.545     1.198
-        2     0.808        29         2     3.689     0.297     3.131     4.301
-        3     0.385        42         1     2.184     0.335     1.459     2.857
+        1     0.168        23         1     0.828     0.161     0.499     1.133
+        2     0.808        29         2     3.651     0.377     2.955     4.391
+        3     0.385        42         1     2.121     0.393     1.281     2.857
 ```
 <!-- R: 3440 -->
 
@@ -1748,8 +1789,8 @@ println!("{}", table_text(&["1".into(), "2".into()], &columns));
 ```
 ```text
               y_hat  ci_lower  ci_upper  pi_lower  pi_upper prob_zero positive_mean
-        1     1.407     0.632     2.599         0     9.076     0.741     5.417
-        2     3.351     2.293     4.765         0     9.533     0.183     4.102
+        1     1.379     0.589     2.453         0     9.013     0.745     5.417
+        2     3.309     2.354     4.550         0     9.544     0.192     4.102
 ```
 <!-- R: 3474 -->
 
@@ -1797,9 +1838,9 @@ fn names_of_estimands() -> Vec<String> {
 ```
 ```text
            estimate        sd     lower     upper         n
-    1 ATE  1.463629 0.1083797  1.245276  1.684756       500
-    2 ATT  1.463629 0.1083797  1.245276  1.684756       247
-    3 ATC  1.463629 0.1083797  1.245276  1.684756       253
+    1 ATE  1.476154 0.1073488  1.269804  1.679612       500
+    2 ATT  1.476154 0.1073488  1.269804  1.679612       247
+    3 ATC  1.476154 0.1073488  1.269804  1.679612       253
 ```
 <!-- R: 3517 -->
 
@@ -1810,7 +1851,7 @@ let cate = &constrained.fit_results()?["cate_mean"].values;
 println!("{} {}", r7(cate.iter().copied().fold(f64::INFINITY, f64::min)), r7(cate.iter().copied().fold(f64::NEG_INFINITY, f64::max)));
 ```
 ```text
-1.463629 1.463629
+1.476154 1.476154
 ```
 <!-- R: 3535 -->
 

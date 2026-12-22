@@ -2157,6 +2157,11 @@ Built from two pieces of work: the engine's model file with the new kinds (this 
       `bartMachine()` (debugged and fixed by the user). Rerun on e77097c (run 50866165826, 2026-12-21): macOS, every Ubuntu job
       (release, devel, devel with development dependencies, the previous R, CRAN's incoming checks, and the job without suggested
       packages, which lacked R.rsp before) and CRAN's extra check pass; Windows still failed there.
+- [x] **`cpp-checks` passes on GitHub** (run 51073357422, commit 328fb1c, 2026-12-22; its first runs, on the version branch, from the trigger
+      added for that): static checks, gcc, clang, macOS arm64, ASan+UBSan, ThreadSanitizer, fuzzing, and the R package under ASan and
+      valgrind. Fixed on the way: ThreadSanitizer reported OpenMP's own barriers as races until the job loads LLVM's Archer
+      (`OMP_TOOL_LIBRARIES`); the three newer C tests got the TSAN_OPTIONS of the others; a version-1 model file with leaves coded other
+      than -1 failed the round trip of the fuzzer (`file_same_splits`, by the zip session).
 
 ### Additions to the sampler
 
@@ -2651,7 +2656,7 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
       version branches that touch a vignette's sources): all 12 languages and the one-source check pass on GitHub (run 50873878465,
       commit a83b20b).
 - [x] **The first runs of the release workflows on GitHub** (2026-12-22, commit af98f0e, merged from the branch `release-rehearsal`): everything
-      but publishing, on a push. MATLAB's and Julia's failed and stay in ROADMAP.md. These passed:
+      but publishing, on a push. MATLAB's failed and stays in ROADMAP.md. These passed (Julia's on its second run):
   - [x] **One reusable workflow for the five native libraries** (`native-libraries.yml`, run 51035888679): all five build and reproduce the 300
         numbers of `predictions.csv` exactly on a runner of their own platform. Linux needs glibc 2.23 at most; macOS is for 11.0 and later,
         single-threaded; `bart.dll` needs only Windows' own DLLs. `macos-14` is retired: `macos-15` and `macos-15-intel` instead.
@@ -2665,6 +2670,8 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
         the two split repositories and their deploy keys.
   - [x] **Go** (`release-go.yml`, run 51035888865): the release commit with the engine, its tests and the local tag. Not run: the push of the
         branch and the tag.
+  - [x] **Julia's manual** (`julia-docs.yml`): failed first (run 51035888980), since its vignette compared its numbers with R's from before the
+        engine change of `sample_k`; passes on 207b577 (run 51066540832).
 - [x] **The Yggdrasil recipe run once locally with BinaryBuilder** (0.6.6; Linux glibc and musl, Windows, macOS arm64): the Linux glibc library
       reproduces the reference numbers. The run found a dead dqrng URL and a misplaced MinGW import library, both
       fixed.
