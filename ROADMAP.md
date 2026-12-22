@@ -50,12 +50,16 @@ split priors (`cov_prior_vec`).
 outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still holds.
 
 - [ ] Finish the remote checks on the release branch (the history: FINISHED.md, 2.3.0). Still open:
+      - A complete pass of `languages.yml`: on af0234c (run 51095567374) every job that ran passed, among them `swift (ubuntu-latest)`,
+        whose coverage step was fixed, but a newer push cancelled the others. To see in the next complete run: Rust on all three platforms
+        (`bart_linearity_test` was not declared) and Java on Windows (its garbage collector test ran into its time limit).
       - win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
         come by e-mail to the maintainer).
       Then merge the branch into `master`.
-- [ ] Rebuild the vignettes with the new sampler of `k` and the 1,500 draws of binary classification: `bindings/vignette/r_outputs.txt`, the R
-      vignette (and its copy under docs/articles) and the languages' vignettes, whose comparison with R fails on GitHub since a170e8b
-      (run 50992177046: 11 languages; Swift's job was cancelled).
+- [ ] Finish the vignettes with the new sampler of `k` and the 1,500 draws of binary classification. On af0234c (run 51095567557) the vignettes
+      of Python, JavaScript, Java, C#, PHP, Ruby, Rust, Go, Erlang and MATLAB equal R's numbers again. Open: Swift and Stata (still running
+      then), the job `source` (the generated vignettes must equal their one source), and a check that the R vignette and its copy under
+      docs/articles are rebuilt from the same outputs.
 - [ ] Rerun the selection part of `calibration/inference/null_rates.R` with the new cutoffs of `var_selection_by_permute()`, and renew its two rows
       in `calibration/inference/README.md`.
 - [ ] Update the notes to the maintainers of the seven packages that use bartMachine to the release version, and send them
@@ -159,6 +163,8 @@ can have a one-line launch with nothing to set up (`uvx ...`, `npx ...`) once th
       "Publishing"). Not tried yet: the workflow itself, and the extensions in Claude Desktop.
 
 ### Last: the R package moves to `R/`
+
+Not before the CRAN submission, which is far off (the user, 2026-12-22): the other work of 2.3.0 does not wait for it.
 
 Every other language has its package in a lowercase folder at the root of the repository (`python/`, `julia/`, ...); the R package moves from
 `bartMachine/` to `R/`, capitalized as the R community writes it (R takes the package's name from `DESCRIPTION`, so `R CMD build R` still makes

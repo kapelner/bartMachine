@@ -3,7 +3,7 @@
 <!-- smcl version -->
 <!-- smcl: {* Made by stata/tests/vignette_run.py from stata/tests/vignette.src.md (through vignette_help.smcl) and the outputs of bartmachine_vignette.do: do not edit.}{...} -->
 <!-- smcl: {vieweralsosee "bartmachine" "help bartmachine"}{...} -->
-<!-- smcl: {viewerjumpto "Features for regression" "bartmachine_vignette##regression"}{...} -->
+<!-- smcl: {viewerjumpto "Fitting and checking a regression model" "bartmachine_vignette##regression"}{...} -->
 <!-- smcl: {viewerjumpto "Features for classification" "bartmachine_vignette##classification"}{...} -->
 <span class="err">BETA: this package and this vignette run in StataNow 19.5 MP on Linux, where the vignette's numbers equal R's;</span> <span
 class="err">not yet tried in {{lang}} 14 to 18, on Windows or on macOS.</span> The outputs below are those of the commands of
@@ -113,8 +113,8 @@ The test builds a few hundred models, so it runs only when asked for, from `erla
 <!-- only matlab stata -->
 Where the {{matlab: toolbox}} {{stata: package}} has no counterpart of an R function, this page says so; where a few {{matlab: lines of}} {{lang}}
 {{stata: commands}} make one, they are shown. Left out, as they concern R alone: the changes since the original publication, backwards compatibility
-with the Java versions of bartMachine, the interoperability with other R packages and the roadmap. The calibration study of R's vignette, which
-compares bartMachine with other R packages, is in the repository's `calibration-report.md`.
+with the Java versions of bartMachine, and the interoperability with other R packages and with AI assistants. The calibration study of R's
+vignette, which compares bartMachine with other R packages, is in the repository's `calibration-report.md` (see *Calibration and other packages*).
 <!-- end only -->
 <!-- only erlang -->
 ```sh
@@ -150,8 +150,9 @@ hand.}} {{javascript: the appendix.}}
 <!-- only go rust java csharp php erlang ruby javascript swift python -->
 Where the {{go java csharp php javascript swift python: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} has no counterpart of an R
 function, this page says so; where a few lines of {{lang}} make one, they are shown. Left out, as they concern R alone: the changes since the original
-publication, backwards compatibility with the Java versions of bartMachine, the interoperability with other R packages and the roadmap. The
-calibration study of R's vignette, which compares bartMachine with other R packages, is in the repository's `calibration-report.md`.
+publication, backwards compatibility with the Java versions of bartMachine, and the interoperability with other R packages and with AI assistants.
+The calibration study of R's vignette, which compares bartMachine with other R packages, is in the repository's `calibration-report.md` (see
+*Calibration and other packages*).
 
 <!-- end only -->
 <!-- only swift -->
@@ -367,32 +368,24 @@ The overview of BART (the model, its priors, the posterior and classification) i
 <!-- only stata -->
 
 <!-- end only -->
-<!-- only matlab -->
-# The toolbox: speed and threads
-<!-- end only -->
-<!-- only swift -->
-## The package: speed and threads
-<!-- end only -->
 <!-- only ruby -->
 See [vignette_theory.md](vignette_theory.md), sections "Overview of BART", "Priors and Likelihood", "Posterior Distribution and Prediction" and "BART
 for Classification". In short: y = T_1(x) + ... + T_m(x) + e, a sum of m regression trees plus normal noise with variance sigma^2; priors keep every
 tree small, and a Metropolis-within-Gibbs sampler draws the trees and sigma^2 from their posterior, one tree at a time on the residuals of the others.
 For a response with two classes the sum of trees is the probit of the probability of one of them.
-<!-- end only -->
-<!-- only erlang -->
-# The application: speed and threads
-<!-- end only -->
-<!-- only rust -->
-# The crate: speed and threads
-<!-- end only -->
-<!-- only go java csharp php javascript python stata -->
-# The package: speed and threads
-<!-- end only -->
-
-<!-- only ruby -->
-# The gem: speed and threads
 
 <!-- end only -->
+<!-- only swift -->
+## How bartMachine works
+
+### Speed improvements and parallelization
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+# How bartMachine works
+
+## Speed improvements and parallelization
+<!-- end only -->
+
 The engine is parallelized with OpenMP. A model is built by independent Gibbs chains, one per thread at a time; predictions, intervals and the
 functions that build many models (cross-validation, permutation tests, variable selection, replicates) divide their work among the threads too. Two
 {{go rust java erlang ruby javascript python matlab: options}} {{csharp php swift: settings}} {{stata: options of every command that computes}} decide
@@ -453,6 +446,43 @@ the same numbers.
 <!-- only go rust java csharp php erlang ruby javascript swift matlab -->
 
 <!-- end only -->
+<!-- only swift -->
+### Missing data in bartMachine
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+## Missing data in bartMachine
+<!-- end only -->
+
+R's vignette describes here how the engine incorporates missing values into the trees, by Missing Incorporated in Attributes (Twala, Jones and Hand 2008): a splitting rule also sends the missing values of its predictor to the left or to the right, or splits on whether the value is missing, and indicators of missingness can be added as predictors. *Incorporating missing data* below shows it.
+
+<!-- only swift -->
+### Variable selection by permutation
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+## Variable selection by permutation
+<!-- end only -->
+
+R's vignette also describes here the selection of variables by permutation (Bleich et al. 2014), which compares the inclusion proportions of the predictors with their null distribution from models of permuted responses. *Selecting variables* below shows it, with its three rules.
+
+<!-- only stata -->
+<!-- smcl: {marker regression}{...} -->
+<!-- end only -->
+<!-- only swift -->
+## Fitting and checking a regression model
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+# Fitting and checking a regression model
+<!-- end only -->
+
+We illustrate the {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} with real and simulated data, first for regression.
+
+<!-- only swift -->
+### Computing parameters
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+## Computing parameters
+<!-- end only -->
+
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
 {{num_chains}} where R leaves it to the number of cores, and the seeds that R {{go rust java csharp php erlang ruby javascript swift python: gives.}}
 {{matlab: gives; the models that R's functions build with one chain (the models of the folds of cross-validation for regression, and the models of
@@ -704,9 +734,6 @@ onFourThreads := func(o *bartmachine.Options) { o.NumThreads = 4 }
 <!-- end only -->
 <!-- only go rust java csharp erlang ruby javascript swift python stata -->
 
-<!-- end only -->
-<!-- only stata -->
-<!-- smcl: {marker regression}{...} -->
 <!-- end only -->
 <!-- only python -->
 <!-- cell -->
@@ -989,23 +1016,17 @@ classification.
 <!-- only csharp -->
 <!-- output -->
 <!-- end only -->
-<!-- only go rust java php erlang ruby javascript python matlab stata -->
-# Features for regression
-<!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript stata -->
-{{go java php javascript stata: We illustrate the package with real and simulated data, first for regression.}} {{rust: We illustrate the crate with
-real and simulated data, first for regression.}} {{erlang: We illustrate the application with real and simulated data, first for regression.}} {{ruby:
-We illustrate the gem with real and simulated data, first for regression.}} The data of R's vignette are in the repository as CSV files
+The data of R's vignette are in the repository as CSV files
 (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that every language reads the same numbers); those that R
 simulates were drawn there with R's random numbers, which no other language has. {{stata: `import delimited` reads them, and `set type double` keeps
 their numbers as doubles, as in R:}}
 <!-- end only -->
 <!-- only python matlab -->
-We illustrate the {{python: package}} {{matlab: toolbox}} with real and simulated data, first for regression. The data of R's vignette are in the
-repository as CSV files (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that every language reads the same
+The data of R's vignette are in the repository as CSV files (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that every language reads the same
 numbers); those that R simulates were drawn there with R's random numbers, which no other language has. {{read}} reads them {{matlab: into a struct}}
 with {{python: pandas:}} {{matlab: a field per column:}} a column whose values are all numbers is numeric, with NaN for an empty field; the others are
 {{python: factors, pandas categoricals whose levels are}} {{matlab: cellstr columns, factors for}} the {{python: values they have.}} {{matlab:
@@ -1388,12 +1409,6 @@ static class Report
 
 The class `ClassLabels` and the order of the levels in `Report.Confusion` are explained in the section on classification.
 
-<!-- end only -->
-<!-- only swift -->
-## Features for regression
-<!-- end only -->
-<!-- only csharp -->
-# Features for regression
 <!-- end only -->
 <!-- only csharp swift -->
 
@@ -1981,7 +1996,7 @@ System.out.print(bartMachine.summary());
 matrix: 41 features, as the factors become an indicator per level. Line 4 records the time it took to build the model, the threads ("cores") and the
 settings. Line 6 is the mean squared error of a linear regression, on which the prior of $\sigma^2$ is based, line 7 the model's estimate of
 $\sigma^2$, the average of its draws, and line 8 the split $\hat{R}$ of those draws across the four chains: values above 1.01 suggest that the chains
-have not converged to the same distribution (see *Multiple chains and convergence diagnostics* below). Then come in-sample statistics and tests of the
+have not converged to the same distribution (see *Multiple chains* below). Then come in-sample statistics and tests of the
 normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal residuals call for caution with what relies on
 the normality of the noise, such as prediction intervals.
 
@@ -3039,9 +3054,9 @@ New data are matched to the training columns by name, and their factors by the n
 
 BART assumes that the noise has mean zero, is normal, has the same variance everywhere and is independent from row to row, and its results need a
 Gibbs sampler that has converged. R has a function for each: `check_assumption_error_normality`, `check_assumption_homoskedasticity`,
-`check_assumption_independence` and, for the sampler, `plot_convergence_diagnostics`. This section takes them in turn on the model of the automobile
-data. (Whether a linear model would have been enough is a question about the linear model, not an assumption of BART: see *Is a linear model enough?*,
-{{go rust java csharp php erlang swift: in *Tests*.)}} {{ruby javascript python matlab stata: below.)}}
+`check_assumption_independence` and, for the sampler, `plot_convergence_diagnostics` (see *Convergence of the sampler* below). This section takes them
+in turn on the model of the automobile data. (Whether a linear model would have been enough is a question about the linear model, not an assumption of
+BART: see *Is a linear model enough?*, {{go rust java csharp php erlang ruby javascript swift python matlab: in *Tests*.)}} {{stata: below.)}}
 
 <!-- only swift -->
 #### Mean-zero and normal noise
@@ -3244,22 +3259,11 @@ finds no evidence of it ($p = 0.39$ and $0.575$). It then simulates the scores o
 intercept for each school predicts much better. The {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang:
 application}} {{ruby: gem}} {{matlab: toolbox}} does not have these tests yet.
 
-<!-- only ruby javascript python matlab stata -->
+<!-- only stata -->
 ### Is a linear model enough?
 
 R's vignette has this test among its *Tests*, as it is not an assumption of BART; here it comes with the checks of the residuals.
 
-<!-- end only -->
-<!-- only ruby javascript python matlab -->
-The {{ruby: gem}} {{javascript python: package}} {{matlab: toolbox}} can also check an assumption of the *linear* model: that the response is a linear
-function of the predictors. R's `linearity_test`, {{linearity_test}} here, fits a linear model, builds a model of its residuals and compares its fit
-with that of models of null draws of the residuals, as the test of all covariates (see *Does a variable matter?*) does. The null draws are not
-permutations but sign flips: each residual keeps its record and its size, divided by $\sqrt{1 - h_i}$ with $h_i$ its leverage, and gets a random sign,
-and the regression on the design is taken once more. If the noise is independent and symmetric about 0, a random sign does not change its
-distribution, whatever its variance, so the test keeps its level when the noise has unequal variances, which permuting the residuals does not (the
-wild bootstrap, Wu 1986, Mammen 1993; a sign-flip test, Hemerik, Goeman and Finos 2020). The scaling gives each record the variance of its noise again
-(Davidson and Flachaire 2008), and the second regression makes the draws orthogonal to the design, as the residuals are (Freedman and Lane 1983);
-without it the null models fitted the linear trend that the draws had, and the test was conservative.
 <!-- end only -->
 <!-- only stata -->
 The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`,
@@ -3271,7 +3275,7 @@ whatever its variance, so the test keeps its level when the noise has unequal va
 Wu 1986, Mammen 1993; a sign-flip test, Hemerik, Goeman and Finos 2020). The scaling gives each record the variance of its noise again (Davidson and
 Flachaire 2008), and the second regression makes the draws orthogonal to the design, as the residuals are (Freedman and Lane 1983).
 <!-- end only -->
-<!-- only ruby javascript python matlab stata -->
+<!-- only stata -->
 
 <!-- end only -->
 <!-- only stata -->
@@ -3279,49 +3283,20 @@ Flachaire 2008), and the second regression makes the draws orthogonal to the des
 bartmachine_linearity `predictors', seed(1) chains(4) threads(`threads') nolog
 ```
 <!-- end only -->
-<!-- only matlab -->
-```matlab
-linearity = bartmachine.linearityTest(X, y, 'NumPermutations', 100, 'Seed', 1, 'NumChains', 4);
-fprintf('p value: %.8f\n', linearity.PValue);
-check(1676, 'pval', linearity.PValue);
-```
-
-<!-- end only -->
-<!-- only python -->
-```python
-linearity = bm.linearity_test(X, y, num_permutations=100, seed=1, num_chains=4)
-check(1676, pval=linearity.p_value)
-linearity.p_value
-```
-<!-- end only -->
-<!-- only python matlab stata -->
+<!-- only stata -->
 <!-- R: 1676 -->
 <!-- end only -->
-<!-- only javascript -->
-```js
-const linearity = await bm.linearityTest(X, y, { numPermutations: 100, seed: 1, numChains: 4 });
-check(1676, { pval: linearity.pValue });
-console.log(linearity.pValue);
-```
-<!-- end only -->
-<!-- only ruby -->
-```ruby
-linearity = BartMachine.linearity_test(x, y, num_permutations: 100, seed: 1, num_chains: 4, num_threads: THREADS)
-check(1676, pval: linearity.p_value)
-p linearity.p_value
-```
-<!-- end only -->
-<!-- only ruby javascript python matlab stata -->
+<!-- only stata -->
 
 None of the 100 models of null draws predicted them as well as the model of the actual residuals ($p = 1/101$, the smallest $p$ value possible with
 100 draws): a linear model misses part of the relationship.
 
 <!-- end only -->
 <!-- only swift -->
-#### Convergence
+### Convergence of the sampler
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
-### Convergence
+## Convergence of the sampler
 <!-- end only -->
 
 BART also needs its Gibbs sampler to converge. {{go rust java csharp php erlang ruby javascript swift matlab stata: R's}}
@@ -3447,13 +3422,13 @@ nodes](vignette/tree_num_nodes.png) ![Average depth](vignette/tree_depths.png)
 
 <!-- end only -->
 {{python: The plots are in that order: top left, top right, then the bottom row.}} Each plot seems to show a stationary process, so the model seems to
-be burned in. Numerical diagnostics that compare the chains are the subject of the next section.
+be burned in. Numerical diagnostics that compare several chains follow.
 
 <!-- only swift -->
-### Multiple chains and convergence diagnostics
+#### Multiple chains
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
-## Multiple chains and convergence diagnostics
+### Multiple chains
 <!-- end only -->
 
 {{num_chains_2}} sets the number of chains. Each has its own burn-in of {{num_burn_in}} iterations and draws {{go csharp matlab:
@@ -4690,6 +4665,15 @@ $n = 1{,}000$; with four chains and the same number of draws, 97% for both. In R
 thread. Set {{num_chains}} or more whenever intervals matter; the chains do not need several threads, although they run faster on them.
 
 <!-- only swift -->
+## Understanding a model
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+# Understanding a model
+<!-- end only -->
+
+This section explores the model of the automobile data built above: which predictors it uses, tests of hypotheses about them, and how its predictions depend on them.
+
+<!-- only swift -->
 ### Variable importance
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
@@ -5022,7 +5006,7 @@ R's vignette averages five {{java: models,}} {{php: models for these counts,}} t
 
 R tests hypotheses about the relationship between the predictors and the response by permutation, conditional on the BART model: whether one variable,
 a set of variables or any variable matters (`cov_importance_test`), and whether a linear model would have captured the relationship {{go rust java
-csharp php erlang swift: (`linearity_test`).}} {{ruby javascript python matlab stata: (`linearity_test`, which this vignette runs above, with the
+csharp php erlang ruby javascript swift python matlab: (`linearity_test`).}} {{stata: (`linearity_test`, which this vignette runs above, with the
 checks of the residuals).}} (The checks of BART's own assumptions are in *Assumption checking*.)
 
 <!-- only swift -->
@@ -5327,7 +5311,7 @@ models, as R's vignette does.
 <!-- only swift -->
 #### Is a linear model enough?
 <!-- end only -->
-<!-- only go rust java csharp php erlang -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab -->
 ### Is a linear model enough?
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift -->
@@ -5395,6 +5379,61 @@ System.out.println("p_val = " + Report.signif(linearity.pValue(), 7));
 None of the 100 models built on permuted residuals predicted them as well as the model built on the actual residuals, which gives the smallest $p$
 value possible with 100 permutations, $1/101 < 0.01$. So a linear model misses part of the relationship between the automobile features and the log
 price.
+<!-- end only -->
+<!-- only ruby javascript python matlab -->
+
+<!-- end only -->
+<!-- only ruby javascript python matlab -->
+The {{ruby: gem}} {{javascript python: package}} {{matlab: toolbox}} can also check an assumption of the *linear* model: that the response is a linear
+function of the predictors. R's `linearity_test`, {{linearity_test}} here, fits a linear model, builds a model of its residuals and compares its fit
+with that of models of null draws of the residuals, as the test of all covariates (see *Does a variable matter?*) does. The null draws are not
+permutations but sign flips: each residual keeps its record and its size, divided by $\sqrt{1 - h_i}$ with $h_i$ its leverage, and gets a random sign,
+and the regression on the design is taken once more. If the noise is independent and symmetric about 0, a random sign does not change its
+distribution, whatever its variance, so the test keeps its level when the noise has unequal variances, which permuting the residuals does not (the
+wild bootstrap, Wu 1986, Mammen 1993; a sign-flip test, Hemerik, Goeman and Finos 2020). The scaling gives each record the variance of its noise again
+(Davidson and Flachaire 2008), and the second regression makes the draws orthogonal to the design, as the residuals are (Freedman and Lane 1983);
+without it the null models fitted the linear trend that the draws had, and the test was conservative.
+<!-- end only -->
+<!-- only ruby javascript python matlab -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+linearity = bartmachine.linearityTest(X, y, 'NumPermutations', 100, 'Seed', 1, 'NumChains', 4);
+fprintf('p value: %.8f\n', linearity.PValue);
+check(1676, 'pval', linearity.PValue);
+```
+
+<!-- end only -->
+<!-- only python -->
+```python
+linearity = bm.linearity_test(X, y, num_permutations=100, seed=1, num_chains=4)
+check(1676, pval=linearity.p_value)
+linearity.p_value
+```
+<!-- end only -->
+<!-- only python matlab -->
+<!-- R: 1676 -->
+<!-- end only -->
+<!-- only javascript -->
+```js
+const linearity = await bm.linearityTest(X, y, { numPermutations: 100, seed: 1, numChains: 4 });
+check(1676, { pval: linearity.pValue });
+console.log(linearity.pValue);
+```
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+linearity = BartMachine.linearity_test(x, y, num_permutations: 100, seed: 1, num_chains: 4, num_threads: THREADS)
+check(1676, pval: linearity.p_value)
+p linearity.p_value
+```
+<!-- end only -->
+<!-- only ruby javascript python matlab -->
+
+None of the 100 models of null draws predicted them as well as the model of the actual residuals ($p = 1/101$, the smallest $p$ value possible with
+100 draws): a linear model misses part of the relationship.
+
 <!-- end only -->
 
 <!-- only swift -->
@@ -5691,6 +5730,15 @@ random share of the rows, is a subset of the rows here.
 <!-- only java csharp php ruby javascript swift -->
 
 <!-- end only -->
+<!-- only swift -->
+## Missing data and variable selection
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+# Missing data and variable selection
+<!-- end only -->
+
+This section fits models to data with missing values and selects the predictors that matter (the methods are in *Missing data in bartMachine* and *Variable selection by permutation* above).
+
 <!-- only swift -->
 ### Incorporating missing data
 <!-- end only -->
@@ -6182,10 +6230,10 @@ System.out.println("ci_lower ci_upper\n" + Report.round(after.lower()[0], 2) + "
 To impute missing values instead, do so before fitting.
 
 <!-- only swift -->
-### Variable selection
+### Selecting variables
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
-## Variable selection
+## Selecting variables
 <!-- end only -->
 
 Variable selection by permutation (Bleich et al. 2014) compares the inclusion proportions of the predictors, averaged over 10 models, with those of
@@ -6425,6 +6473,15 @@ Which rule is best depends on how sparse the problem is, which is usually unknow
 cross-validation, and here it chooses the local rule; the {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang:
 application}} {{ruby: gem}} {{matlab: toolbox}} does not have it, {{go rust java csharp php erlang ruby javascript swift python matlab: and it is more
 than a few lines,}} so it is left out.
+
+<!-- only swift -->
+## Priors and interactions
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+# Priors and interactions
+<!-- end only -->
+
+This section shapes the prior of the model: weights on the predictors, which of them interact and which may interact, and a grid of split values.
 
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
 ## Informed prior information on covariates
@@ -7518,17 +7575,15 @@ Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is do
 3% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
 
 <!-- only swift -->
-### Additions to the sampler
+## Extensions of the model
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
-## Additions to the sampler
+# Extensions of the model
 <!-- end only -->
 
-R's vignette goes on with the additions to the sampler of bartMachine 2.3.0: a linear part with random intercepts, censored responses, ordinal
-responses, heteroskedastic BART and Bayesian causal forests. The {{go java csharp php javascript swift python stata: package}} {{rust: crate}}
-{{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} does not wrap them yet, so they are left out {{go rust java csharp php erlang ruby
-javascript swift matlab stata: here.}} {{python: here: each is a subsection of R's vignette ("A Linear Part and Random Intercepts", "Censored
-Responses", "Ordinal Responses", "Heteroskedastic BART", "Bayesian Causal Forests").}}
+Version 2.3.0 of R's package extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses and
+noise whose variance depends on the predictors (the subsections "A Linear Part and Random Intercepts", "Censored Responses" and "Heteroskedastic BART"
+of R's vignette). The {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} does not wrap them yet, so they are left out here; several models can be averaged, as R's last subsection here does.
 
 <!-- only swift -->
 ### Averaging several models
@@ -7678,10 +7733,19 @@ System.out.println(Report.signif(Report.errors(yItTest, yHatArr)[2], 7));
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 
 <!-- only swift -->
-### Saving models, and sharing them with other languages
+## Saving and reproducing
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
-## Saving models, and sharing them with other languages
+# Saving and reproducing
+<!-- end only -->
+
+This section saves a model and reads it back, also in another language, and gets the same results again.
+
+<!-- only swift -->
+### Model persistence across sessions and languages
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+## Model persistence across sessions and languages
 <!-- end only -->
 
 <!-- only go rust java csharp php erlang ruby javascript swift python -->
@@ -7934,70 +7998,15 @@ acceptance of the proposals), which {{plot_convergence_diagnostics}} needs. The 
 <!-- only java csharp php swift -->
 <!-- output -->
 <!-- end only -->
-<!-- only go rust erlang -->
-R's vignette goes on to move this model between languages: R saves it and writes the first four rows of its data to `x_new.csv` with `write.csv`,
-which writes 15 significant digits, and every language predicts from that file the same four numbers, which differ a little from those above because
-the rows were rounded. Here the rows are written as `write.csv` writes them, and read back:
-<!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab -->
 
 <!-- end only -->
 <!-- only python -->
 <!-- cell -->
 <!-- end only -->
-<!-- only erlang -->
-```erlang
-XNewRows = Rows([1, 2, 3, 4], XInt),
-XNewCsv = [lists:join(",", [[$", XNewName, $"] || {XNewName, _} <- XNewRows]), $\n
-           | [[lists:join(",", [float_to_list(float(lists:nth(XNewI, XNewValues)), [{scientific, 14}]) || {_, XNewValues} <- XNewRows]), $\n]
-              || XNewI <- [1, 2, 3, 4]]],
-XNew = filename:join(filename:dirname(Demo), "x_new.csv"),
-ok = file:write_file(XNew, XNewCsv),
-{ok, FromCsv} = bartmachine:predict(Loaded, ReadCSV(XNew)),
-io:format("~s~n", [RVector(FromCsv)]).
-```
-<!-- end only -->
 <!-- only java csharp php swift -->
 The file is the engine's model file, which R's `bart_machine_save` writes too, with the same bytes for the same model. Its size in megabytes, and
 whether the loaded model predicts the same:
-<!-- end only -->
-<!-- only rust -->
-```rust
-let rows = train.rows(&[0, 1, 2, 3]).without(&["y"]);
-let mut csv = rows.names.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(",") + "\n";
-for i in 0..4 {
-    csv += &(rows.names.iter().map(|n| format!("{:.14e}", rows.numbers(n)[i])).collect::<Vec<_>>().join(",") + "\n");
-}
-let x_new = std::env::temp_dir().join("x_new.csv");
-std::fs::write(&x_new, csv)?;
-println!("{}", r_vector(&bart_machine.predict(&read_csv(&x_new).table()?)?));
-```
-<!-- end only -->
-<!-- only go -->
-```go
-rows := train.Rows([]int{0, 1, 2, 3}).Without("y")
-var lines []string
-for i := -1; i < 4; i++ {
-	var fields []string
-	for _, c := range rows {
-		if i < 0 {
-			fields = append(fields, strconv.Quote(c.Name))
-		} else {
-			fields = append(fields, strconv.FormatFloat(c.Numbers[i], 'e', 14, 64))
-		}
-	}
-	lines = append(lines, strings.Join(fields, ","))
-}
-xNew := filepath.Join(os.TempDir(), "x_new.csv")
-if err := os.WriteFile(xNew, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
-	panic(err)
-}
-fmt.Println(RVector(Must(bartMachine.Predict(ctx, ReadCSV(xNew).Table()))))
-```
-<!-- end only -->
-<!-- only go rust erlang -->
-<!-- output -->
-<!-- R: 3746 -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python -->
 
@@ -8073,8 +8082,7 @@ need.}} {{erlang: proposals), which `plot_sigsqs/1` and `plot_acceptance/1` need
 `BartMachine::Plots.convergence_diagnostics` needs.}}
 <!-- end only -->
 <!-- only stata -->
-R's vignette goes on to move this model between languages, through a file of four rows written by R; that example is not repeated here. The commands
-that fit models again (`bartmachine_cv`, `bartmachine_permtest`, ...) take the data in memory, so they work with a model that was loaded, given the
+The commands that fit models again (`bartmachine_cv`, `bartmachine_permtest`, ...) take the data in memory, so they work with a model that was loaded, given the
 data. A loaded model predicts and gives intervals, and has its draws of $\sigma^2$ and its trees; what it does not have is the record of its sampler
 (the burn-in and the acceptance of the proposals).
 <!-- end only -->
@@ -9904,6 +9912,13 @@ for (int i = 0; i < 2; i++) {
 {{posterior}} returns the draws of the probabilities.
 
 <!-- end only -->
+<!-- only swift -->
+### More than two classes
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+## More than two classes
+<!-- end only -->
+
 <!-- only go rust java csharp php erlang ruby javascript swift stata -->
 R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette; the {{go java csharp php
 javascript swift stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} has multiclass classification {{go: (`FitMulticlass`,
@@ -9924,18 +9939,28 @@ sample}} {{matlab: rows}} with its {{matlab: own}} random {{python: numbers, `sa
 The package's guide (`docs/guide.ipynb`)}} {{matlab: `GettingStarted.m`}} shows such a model.
 <!-- end only -->
 
-<!-- only swift -->
-## Models built on the fits
-<!-- end only -->
 <!-- only java -->
 A response with three or more classes makes a `MulticlassModel`, with R's three methods (`probit_independent` by default, `sequential` and `probit`)
 and, for the same data, R's numbers; the guide shows it.
 <!-- end only -->
-<!-- only java swift stata -->
+<!-- only java -->
 
 <!-- end only -->
+<!-- only swift -->
+### Ordinal responses
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+## Ordinal responses
+<!-- end only -->
+
+R's vignette then models an ordered response of three or more levels, by a cumulative probit model (or a complementary log-log one) whose cutpoints
+are drawn with the trees. The {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} does not wrap it yet, so it is left out.
+
 <!-- only stata -->
 <!-- smcl: {marker wrappers}{...} -->
+<!-- end only -->
+<!-- only swift -->
+## Models built on the fits
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
 # Models built on the fits
@@ -10466,6 +10491,17 @@ its factual prediction. Units are flagged by the rules of Hill and Su (2013), as
 {{php: (`overlapRule`: `'sd'`}} {{erlang: (`overlap_rule`: `sd`}} {{ruby: (`overlap_rule: "sd"`}} {{javascript: (`overlapRule: "sd"`}} {{swift:
 (``WrapperOptions/overlapRule``: `.sd`}} {{python: (`overlap_rule="sd"`}} {{matlab: (`'OverlapRule'`: `'sd'`}} {{stata: (`overlaprule(sd)`}} or
 {{overlap_rule_chisq}}), and are left out of the averages with {{exclude_flagged}}.
+
+<!-- only swift -->
+### Bayesian causal forests
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+## Bayesian causal forests
+<!-- end only -->
+
+R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the
+prognostic part and another for the effect of the treatment, in one Gibbs sampler (R's `bart_machine_bcf`, and `bart_machine_causal(method =
+"bcf")`). The {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} does not wrap it yet, so it is left out.
 
 <!-- only swift -->
 ### Survival times
@@ -11315,10 +11351,19 @@ Women die at about two thirds of the rate of men.
 
 <!-- end only -->
 <!-- only swift -->
-### Competing risks
+### Competing risks and recurrent events
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
-## Competing risks
+## Competing risks and recurrent events
+<!-- end only -->
+
+Two models for events beyond a single survival time: events of several types, the first of which ends the time at risk, and events that can happen again.
+
+<!-- only swift -->
+#### Competing risks
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+### Competing risks
 <!-- end only -->
 
 The model of competing risks is that of Sparapani et al. (2020). Its likelihood is a product over the forests of the causes, so their posteriors are
@@ -11568,10 +11613,10 @@ for (int c = 0; c < 2; c++) {
 
 <!-- end only -->
 <!-- only swift -->
-### Recurrent events
+#### Recurrent events
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
-## Recurrent events
+### Recurrent events
 <!-- end only -->
 
 Recurrent events are modeled as by Sparapani et al. (2020). Each subject has a list of event times and an end of follow-up; its records run to the end
@@ -12280,9 +12325,6 @@ The individual effects are all the same.
 <!-- only java csharp php ruby javascript swift python matlab -->
 
 <!-- end only -->
-<!-- only ruby javascript python matlab -->
-## Interoperability with other languages
-<!-- end only -->
 <!-- only go rust java csharp php erlang swift stata -->
 The individual effects are all the same:
 <!-- end only -->
@@ -12292,13 +12334,6 @@ The individual effects are all the same:
 predict cate, cate
 summarize cate
 ```
-<!-- end only -->
-<!-- only ruby javascript python matlab -->
-R's vignette goes on to move {{ruby python matlab: the}} {{javascript: this}} model {{ruby: saved above}} {{python matlab: of *Saving models*}}
-between languages: R saves it and writes the first four rows of its data to `x_new.csv` with `write.csv`, which writes 15 significant digits, and
-every language predicts from that file the same four numbers, which differ a little from those {{python: of the saved model}} above because the rows
-were rounded. Here the rows are written as `write.csv` writes them, and {{ruby matlab: read back:}} {{javascript: read back, and the file saved above
-predicts them:}} {{python: the file saved above predicts them:}}
 <!-- end only -->
 <!-- only erlang -->
 ```erlang
@@ -12348,7 +12383,97 @@ double[] cate = constrained.fitResults().get("cate_mean");
 System.out.println(Report.signif(Arrays.stream(cate).min().orElseThrow(), 7) + " " + Report.signif(Arrays.stream(cate).max().orElseThrow(), 7));
 ```
 <!-- end only -->
+<!-- only java csharp php swift -->
+<!-- output -->
+<!-- end only -->
 <!-- only go rust erlang ruby javascript python matlab stata -->
+
+<!-- end only -->
+<!-- only swift -->
+## Calibration and other packages
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+# Calibration and other packages
+<!-- end only -->
+
+R's vignette introduces here the other BART packages of R and summarizes a study that checks the accuracy and the calibration of the intervals of
+bartMachine and of those packages. The study, which needs R and those packages, is in the repository's `calibration-report.md`.
+
+<!-- only swift -->
+## Interoperability
+
+### Other languages
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+# Interoperability
+
+## Other languages
+<!-- end only -->
+
+<!-- only go rust erlang ruby javascript python matlab -->
+R's vignette moves the model of *Model persistence across sessions and languages* between languages: R saves it and writes the first four rows of its
+data to `x_new.csv` with `write.csv`, which writes 15 significant digits, and every language predicts from that file the same four numbers, which
+differ a little from those of the saved model above because the rows were rounded. Here the rows are written as `write.csv` writes them, and {{go rust
+erlang ruby matlab: read back:}} {{javascript: read back, and the file saved above predicts them:}} {{python: the file saved above predicts them:}}
+<!-- end only -->
+<!-- only java csharp php swift stata -->
+R's vignette moves the model of *Model persistence across sessions and languages* between languages, through a file of four rows that R writes; that
+example is not repeated here. Its other subsections, on other R packages and on AI assistants, concern R alone.
+<!-- end only -->
+<!-- only go rust erlang -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+XNewRows = Rows([1, 2, 3, 4], XInt),
+XNewCsv = [lists:join(",", [[$", XNewName, $"] || {XNewName, _} <- XNewRows]), $\n
+           | [[lists:join(",", [float_to_list(float(lists:nth(XNewI, XNewValues)), [{scientific, 14}]) || {_, XNewValues} <- XNewRows]), $\n]
+              || XNewI <- [1, 2, 3, 4]]],
+XNew = filename:join(filename:dirname(Demo), "x_new.csv"),
+ok = file:write_file(XNew, XNewCsv),
+{ok, FromCsv} = bartmachine:predict(Loaded, ReadCSV(XNew)),
+io:format("~s~n", [RVector(FromCsv)]).
+```
+<!-- end only -->
+<!-- only rust -->
+```rust
+let rows = train.rows(&[0, 1, 2, 3]).without(&["y"]);
+let mut csv = rows.names.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(",") + "\n";
+for i in 0..4 {
+    csv += &(rows.names.iter().map(|n| format!("{:.14e}", rows.numbers(n)[i])).collect::<Vec<_>>().join(",") + "\n");
+}
+let x_new = std::env::temp_dir().join("x_new.csv");
+std::fs::write(&x_new, csv)?;
+println!("{}", r_vector(&bart_machine.predict(&read_csv(&x_new).table()?)?));
+```
+<!-- end only -->
+<!-- only go -->
+```go
+rows := train.Rows([]int{0, 1, 2, 3}).Without("y")
+var lines []string
+for i := -1; i < 4; i++ {
+	var fields []string
+	for _, c := range rows {
+		if i < 0 {
+			fields = append(fields, strconv.Quote(c.Name))
+		} else {
+			fields = append(fields, strconv.FormatFloat(c.Numbers[i], 'e', 14, 64))
+		}
+	}
+	lines = append(lines, strings.Join(fields, ","))
+}
+xNew := filepath.Join(os.TempDir(), "x_new.csv")
+if err := os.WriteFile(xNew, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+	panic(err)
+}
+fmt.Println(RVector(Must(bartMachine.Predict(ctx, ReadCSV(xNew).Table()))))
+```
+<!-- end only -->
+<!-- only go rust erlang -->
+<!-- output -->
+<!-- R: 3746 -->
+<!-- end only -->
+<!-- only go rust erlang -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -12414,9 +12539,6 @@ check(3746, y_hat: y_new)
 p y_new.map { |v| v.round(6) }
 ```
 <!-- end only -->
-<!-- only java csharp php swift -->
-<!-- output -->
-<!-- end only -->
 <!-- only java csharp php ruby javascript swift python matlab -->
 
 <!-- end only -->
@@ -12442,15 +12564,62 @@ and ordinal responses, heteroskedastic BART, Bayesian causal {{go rust java csha
 {{stata: forests), recurrent events, and some results of the models built on the fits (the hazard ratio, the cumulative incidence, the standard
 deviation of the RMST and the interval of the median).}}
 
+<!-- only swift -->
+It needs nothing but {{lang}} 5.9 or later.
+<!-- end only -->
+<!-- only swift -->
+
+<!-- end only -->
 <!-- only matlab -->
 The numbers of this vignette are written for `check_vignette.py` when the environment variable `BARTMACHINE_VIGNETTE_NUMBERS` names a file:
 <!-- end only -->
-<!-- only swift -->
-It needs nothing but {{lang}} 5.9 or later.
+<!-- only matlab -->
+<!-- helper -->
+```matlab
+target = getenv('BARTMACHINE_VIGNETTE_NUMBERS');
+if ~isempty(target)
+    fid = fopen(target, 'w'); fprintf(fid, '%s', jsonencode(VIGNETTE_NUMBERS)); fclose(fid);
+end
+```
+<!-- end only -->
+<!-- only matlab -->
+
 <!-- end only -->
 <!-- only javascript python -->
 The numbers of this {{javascript: document,}} {{python: vignette,}} compared with those of R's by {{scripts_check_vignette_py}}:
 <!-- end only -->
+<!-- only python -->
+<!-- helper -->
+```python
+import json, os
+if "BARTMACHINE_VIGNETTE_NUMBERS" in os.environ:
+    Path(os.environ["BARTMACHINE_VIGNETTE_NUMBERS"]).write_text(json.dumps(NUMBERS))
+```
+<!-- end only -->
+<!-- only javascript -->
+<!-- helper -->
+```js
+if (process.env.BARTMACHINE_VIGNETTE_NUMBERS) writeFileSync(process.env.BARTMACHINE_VIGNETTE_NUMBERS, JSON.stringify(NUMBERS));
+```
+<!-- end only -->
+<!-- only javascript python -->
+
+<!-- end only -->
+<!-- only swift -->
+### Future work
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+## Future work
+<!-- end only -->
+
+R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository
+has the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here.
+Version 2.4.0 is to add quantile BART and errors from a Dirichlet-process mixture, then log-linear trees for counts and for many classes and, as a
+research project, soft splits. Version 2.5.0 is to predict on the GPUs of NVIDIA, AMD, Intel and Apple, and to bring to the {{go java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlang: application}} {{ruby: gem}} {{matlab: toolbox}} most of what it
+lacks of R's, listed above: the additions to the sampler, printed summaries of the models built on the fits, the full convergence diagnostics and the
+searches for hyperparameters. Most of these are computed by the engine already and need only the interface to {{lang}}. The labels of a model of two
+classes will also be stored in the model file.
+
 <!-- only ruby -->
 # Sampling to Modify Tree Structure
 <!-- end only -->
@@ -12479,31 +12648,8 @@ The numbers of this {{javascript: document,}} {{python: vignette,}} compared wit
 <!-- only stata -->
 # Also see
 <!-- end only -->
-<!-- only matlab -->
-<!-- helper -->
-```matlab
-target = getenv('BARTMACHINE_VIGNETTE_NUMBERS');
-if ~isempty(target)
-    fid = fopen(target, 'w'); fprintf(fid, '%s', jsonencode(VIGNETTE_NUMBERS)); fclose(fid);
-end
-```
-<!-- end only -->
-<!-- only python -->
-<!-- helper -->
-```python
-import json, os
-if "BARTMACHINE_VIGNETTE_NUMBERS" in os.environ:
-    Path(os.environ["BARTMACHINE_VIGNETTE_NUMBERS"]).write_text(json.dumps(NUMBERS))
-```
-<!-- end only -->
 <!-- only swift -->
 ## Sampling to Modify Tree Structure
-<!-- end only -->
-<!-- only javascript -->
-<!-- helper -->
-```js
-if (process.env.BARTMACHINE_VIGNETTE_NUMBERS) writeFileSync(process.env.BARTMACHINE_VIGNETTE_NUMBERS, JSON.stringify(NUMBERS));
-```
 <!-- end only -->
 <!-- only ruby -->
 See [vignette_theory.md](vignette_theory.md), section "Sampling to Modify Tree Structure": the grow, prune and change proposals and their

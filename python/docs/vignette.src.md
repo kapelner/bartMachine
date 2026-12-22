@@ -13,9 +13,9 @@ printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository), t
 the same.
 
 Where the package has no counterpart of an R function, this page says so; where a few lines of Python make one, they are shown. Left out, as they
-concern R alone: the changes since the original publication, backwards compatibility with the Java versions of bartMachine, the interoperability with
-other R packages and the roadmap. The calibration study of R's vignette, which compares bartMachine with other R packages, is in the repository's
-`calibration-report.md`.
+concern R alone: the changes since the original publication, backwards compatibility with the Java versions of bartMachine, and the interoperability
+with other R packages and with AI assistants. The calibration study of R's vignette, which compares bartMachine with other R packages, is in the
+repository's `calibration-report.md` (see *Calibration and other packages*).
 
 # Introduction
 
@@ -141,7 +141,9 @@ Next, $\boldsymbol{Z}$ is used as the response vector instead of $\boldsymbol{y}
 Upon obtaining a sufficient number of samples from the posterior, inferences can be made using the posterior distribution of conditional probabilities and classification can be undertaken by applying a threshold to the averages (or another summary) of these posterior probabilities. The relevant classification features of **bartMachine** are discussed in Section *sec:classification_features*.
 <!-- end theory overview -->
 
-# The package: speed and threads
+# How bartMachine works
+
+## Speed improvements and parallelization
 
 The engine is parallelized with OpenMP. A model is built by independent Gibbs chains, one per thread at a time; predictions, intervals and the
 functions that build many models (cross-validation, permutation tests, variable selection, replicates) divide their work among the threads too. Two
@@ -153,6 +155,23 @@ options decide this:
 - `num_threads`, the number of threads of the engine, an argument of every call that computes (by default as many as there are processors). It does
   not change any result: with a `seed` and `num_chains`, a model is the same for every number of threads and on every machine.
 
+## Missing data in bartMachine
+
+R's vignette describes here how the engine incorporates missing values into the trees, by Missing Incorporated in Attributes (Twala, Jones and Hand
+2008): a splitting rule also sends the missing values of its predictor to the left or to the right, or splits on whether the value is missing, and
+indicators of missingness can be added as predictors. *Incorporating missing data* below shows it.
+
+## Variable selection by permutation
+
+R's vignette also describes here the selection of variables by permutation (Bleich et al. 2014), which compares the inclusion proportions of the
+predictors with their null distribution from models of permuted responses. *Selecting variables* below shows it, with its three rules.
+
+# Fitting and checking a regression model
+
+We illustrate the package with real and simulated data, first for regression.
+
+## Computing parameters
+
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
 `num_chains=4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
 thread on four threads (`num_threads=4`), which is the same model, as R's summary mentions the chains only when they were set.
@@ -163,12 +182,11 @@ garbage collector. A machine that runs several programs with bartMachine at once
 
 <!-- cell -->
 
-# Features for regression
 
-We illustrate the package with real and simulated data, first for regression. The data of R's vignette are in the repository as CSV files
-(`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that every language reads the same numbers); those that R
-simulates were drawn there with R's random numbers, which no other language has. `read` reads them with pandas: a column whose values are all numbers
-is numeric, with NaN for an empty field; the others are factors, pandas categoricals whose levels are the values they have.
+The data of R's vignette are in the repository as CSV files (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that
+every language reads the same numbers); those that R simulates were drawn there with R's random numbers, which no other language has. `read` reads
+them with pandas: a column whose values are all numbers is numeric, with NaN for an empty field; the others are factors, pandas categoricals whose
+levels are the values they have.
 
 The following sections use a dataset of $n = 201$ automobiles from the UCI Machine Learning Repository (Bache and Lichman 2013), first explored by
 Kibler, Aha and Albert (1989), which is included in the R package: the goal is to predict each automobile's log price from 24 features (of the
@@ -250,9 +268,9 @@ summary(bart_machine, 633)
 Line 3 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 4 records the time it took to build
 the model, the threads ("cores") and the settings. Line 6 is the mean squared error of a linear regression, on which the prior of $\sigma^2$ is based,
 line 7 the model's estimate of $\sigma^2$, the average of its draws, and line 8 the split $\hat{R}$ of those draws across the four chains: values
-above 1.01 suggest that the chains have not converged to the same distribution (see *Multiple chains and convergence diagnostics* below). Then come
-in-sample statistics and tests of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal
-residuals call for caution with what relies on the normality of the noise, such as prediction intervals.
+above 1.01 suggest that the chains have not converged to the same distribution (see *Multiple chains* below). Then come in-sample statistics and tests
+of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal residuals call for caution with what
+relies on the normality of the noise, such as prediction intervals.
 
 Out-of-sample statistics show how much a model overfits. `bm.cross_validate` gives the out-of-fold predictions of $k$-fold cross-validation; R's
 `k_fold_cv` adds the errors, which `bm.regression_errors` computes as R does. The folds are drawn from the seed, as in R. For regression, the models
@@ -345,9 +363,9 @@ bart_machine_cv.predict(X.iloc[:7]).round(6)
 
 BART assumes that the noise has mean zero, is normal, has the same variance everywhere and is independent from row to row, and its results need a
 Gibbs sampler that has converged. R has a function for each: `check_assumption_error_normality`, `check_assumption_homoskedasticity`,
-`check_assumption_independence` and, for the sampler, `plot_convergence_diagnostics`. This section takes them in turn on the model of the automobile
-data. (Whether a linear model would have been enough is a question about the linear model, not an assumption of BART: see *Is a linear model enough?*,
-below.)
+`check_assumption_independence` and, for the sampler, `plot_convergence_diagnostics` (see *Convergence of the sampler* below). This section takes them
+in turn on the model of the automobile data. (Whether a linear model would have been enough is a question about the linear model, not an assumption of
+BART: see *Is a linear model enough?*, in *Tests*.)
 
 ### Mean-zero and normal noise
 
@@ -384,31 +402,7 @@ data have no order, but cars of the same body style could share something that t
 finds no evidence of it ($p = 0.39$ and $0.575$). It then simulates the scores of students of 30 schools, on which both tests reject, and a random
 intercept for each school predicts much better. The package does not have these tests yet.
 
-### Is a linear model enough?
-
-R's vignette has this test among its *Tests*, as it is not an assumption of BART; here it comes with the checks of the residuals.
-
-The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`,
-`bm.linearity_test` here, fits a linear model, builds a model of its residuals and compares its fit with that of models of null draws of the
-residuals, as the test of all covariates (see *Does a variable matter?*) does. The null draws are not permutations but sign flips: each residual keeps
-its record and its size, divided by $\sqrt{1 - h_i}$ with $h_i$ its leverage, and gets a random sign, and the regression on the design is taken once
-more. If the noise is independent and symmetric about 0, a random sign does not change its distribution, whatever its variance, so the test keeps its
-level when the noise has unequal variances, which permuting the residuals does not (the wild bootstrap, Wu 1986, Mammen 1993; a sign-flip test,
-Hemerik, Goeman and Finos 2020). The scaling gives each record the variance of its noise again (Davidson and Flachaire 2008), and the second
-regression makes the draws orthogonal to the design, as the residuals are (Freedman and Lane 1983); without it the null models fitted the linear trend
-that the draws had, and the test was conservative.
-
-```python
-linearity = bm.linearity_test(X, y, num_permutations=100, seed=1, num_chains=4)
-check(1676, pval=linearity.p_value)
-linearity.p_value
-```
-<!-- R: 1676 -->
-
-None of the 100 models of null draws predicted them as well as the model of the actual residuals ($p = 1/101$, the smallest $p$ value possible with
-100 draws): a linear model misses part of the relationship.
-
-### Convergence
+## Convergence of the sampler
 
 BART also needs its Gibbs sampler to converge. `plot_convergence_diagnostics` draws the four plots of R's: the draws of $\sigma^2$ by iteration (the
 burn-in of the first chain, then the kept draws of each chain, with their average and a 95% band), the share of accepted Metropolis-Hastings proposals
@@ -420,9 +414,9 @@ bart_machine_cv.plot_convergence_diagnostics();
 <!-- R: 1085 -->
 
 The plots are in that order: top left, top right, then the bottom row. Each plot seems to show a stationary process, so the model seems to be burned
-in. Numerical diagnostics that compare the chains are the subject of the next section.
+in. Numerical diagnostics that compare several chains follow.
 
-## Multiple chains and convergence diagnostics
+### Multiple chains
 
 `num_chains` sets the number of chains. Each has its own burn-in of `num_burn_in` iterations and draws `num_samples / num_chains` (rounded up)
 samples, which are pooled. With `dispersed_starts=True`, each chain starts from trees drawn from the tree prior instead of from stumps, so that the
@@ -547,6 +541,11 @@ $n = 1{,}000$; with four chains and the same number of draws, 97% for both. In R
 package one per thread. Set `num_chains=4` or more whenever intervals matter; the chains do not need several threads, although they run faster on
 them.
 
+# Understanding a model
+
+This section explores the model of the automobile data built above: which predictors it uses, tests of hypotheses about them, and how its predictions
+depend on them.
+
 ## Variable importance
 
 Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
@@ -578,8 +577,8 @@ pd.Series(vi.mean).sort_values(ascending=False, kind="stable").head(5).round(3)
 ## Tests
 
 R tests hypotheses about the relationship between the predictors and the response by permutation, conditional on the BART model: whether one variable,
-a set of variables or any variable matters (`cov_importance_test`), and whether a linear model would have captured the relationship (`linearity_test`,
-which this vignette runs above, with the checks of the residuals). (The checks of BART's own assumptions are in *Assumption checking*.)
+a set of variables or any variable matters (`cov_importance_test`), and whether a linear model would have captured the relationship
+(`linearity_test`). (The checks of BART's own assumptions are in *Assumption checking*.)
 
 ### Does a variable matter?
 
@@ -620,6 +619,28 @@ R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test can
 1991); without an effect this saves most of the time. So can `bm.permutation_test` with `stop_alpha`. The tests above build all the null models, as
 R's vignette does.
 
+### Is a linear model enough?
+
+
+The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`,
+`bm.linearity_test` here, fits a linear model, builds a model of its residuals and compares its fit with that of models of null draws of the
+residuals, as the test of all covariates (see *Does a variable matter?*) does. The null draws are not permutations but sign flips: each residual keeps
+its record and its size, divided by $\sqrt{1 - h_i}$ with $h_i$ its leverage, and gets a random sign, and the regression on the design is taken once
+more. If the noise is independent and symmetric about 0, a random sign does not change its distribution, whatever its variance, so the test keeps its
+level when the noise has unequal variances, which permuting the residuals does not (the wild bootstrap, Wu 1986, Mammen 1993; a sign-flip test,
+Hemerik, Goeman and Finos 2020). The scaling gives each record the variance of its noise again (Davidson and Flachaire 2008), and the second
+regression makes the draws orthogonal to the design, as the residuals are (Freedman and Lane 1983); without it the null models fitted the linear trend
+that the draws had, and the test was conservative.
+
+```python
+linearity = bm.linearity_test(X, y, num_permutations=100, seed=1, num_chains=4)
+check(1676, pval=linearity.p_value)
+linearity.p_value
+```
+<!-- R: 1676 -->
+
+None of the 100 models of null draws predicted them as well as the model of the actual residuals ($p = 1/101$, the smallest $p$ value possible with
+100 draws): a linear model misses part of the relationship.
 
 
 ## Partial dependence
@@ -649,6 +670,11 @@ Over most of the range of `horsepower`, the price is predicted to increase by ab
 dependence at the 5th and 95th percentiles), holding all else constant. `stroke` seemed relatively unimportant, and its partial dependence is small,
 yet nonlinear. `partial_dependence` returns the average for every posterior draw (values $\times$ draws), for custom plots; R's `prop_data`, a random
 share of the rows, is a subset of the rows here.
+
+# Missing data and variable selection
+
+This section fits models to data with missing values and selects the predictors that matter (the methods are in *Missing data in bartMachine* and
+*Variable selection by permutation* above).
 
 ## Incorporating missing data
 
@@ -694,7 +720,7 @@ check(1867, ci=bart_machine.credible_intervals(x_star))
 
 To impute missing values instead, do so before fitting.
 
-## Variable selection
+## Selecting variables
 
 Variable selection by permutation (Bleich et al. 2014) compares the inclusion proportions of the predictors, averaged over 10 models, with those of
 100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
@@ -727,6 +753,10 @@ global SE rule: a solid dot passes the first, an asterisk only the second, and a
 
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
 cross-validation, and here it chooses the local rule; the package does not have it, and it is more than a few lines, so it is left out.
+
+# Priors and interactions
+
+This section shapes the prior of the model: weights on the predictors, which of them interact and which may interact, and a grid of split values.
 
 ## Informed prior information on covariates
 
@@ -842,11 +872,11 @@ check(2255, rmse=rmse(bart_machine_grid, test.drop(columns="y"), test["y"].to_nu
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
 3% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
 
-## Additions to the sampler
+# Extensions of the model
 
-R's vignette goes on with the additions to the sampler of bartMachine 2.3.0: a linear part with random intercepts, censored responses, ordinal
-responses, heteroskedastic BART and Bayesian causal forests. The package does not wrap them yet, so they are left out here: each is a subsection of
-R's vignette ("A Linear Part and Random Intercepts", "Censored Responses", "Ordinal Responses", "Heteroskedastic BART", "Bayesian Causal Forests").
+Version 2.3.0 of R's package extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses and
+noise whose variance depends on the predictors (the subsections "A Linear Part and Random Intercepts", "Censored Responses" and "Heteroskedastic BART"
+of R's vignette). The package does not wrap them yet, so they are left out here; several models can be averaged, as R's last subsection here does.
 
 ## Averaging several models
 
@@ -868,7 +898,11 @@ np.sqrt(np.mean((y_hat_arr - ytest) ** 2))
 
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 
-## Saving models, and sharing them with other languages
+# Saving and reproducing
+
+This section saves a model and reads it back, also in another language, and gets the same results again.
+
+## Model persistence across sessions and languages
 
 A model is written to a file (`save`), or turned into bytes (`to_bytes`), in the engine's own format, which the packages for every language read
 alike: R reads it with `bart_machine_load()`, and a model built here predicts the same in R, Go or Julia. For the same data, options and seed every
@@ -1061,10 +1095,17 @@ bart_machine_cv.credible_intervals(X.iloc[:2]).round(3)
 
 `posterior` returns the draws of the probabilities.
 
+## More than two classes
+
 R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette (R draws its training sample
 with its random numbers, `sample(150, 100)` after `set.seed(1)`); the package has multiclass classification (`bm.fit` with a response of three or more
 classes, or `bm.fit_multiclass`, with R's methods `"sequential"`, `"probit_independent"`, the default, and `"probit"`), but this example is left out.
 The package's guide (`docs/guide.ipynb`) shows such a model.
+
+## Ordinal responses
+
+R's vignette then models an ordered response of three or more levels, by a cumulative probit model (or a complementary log-log one) whose cutpoints
+are drawn with the trees. The package does not wrap it yet, so it is left out.
 
 # Models built on the fits
 
@@ -1117,6 +1158,12 @@ their draws, `cate_draws`).
 Where treated and control units do not overlap, a unit's counterfactual prediction is an extrapolation and its posterior is much wider than that of
 its factual prediction. Units are flagged by the rules of Hill and Su (2013), as in bartCause (`overlap_rule="sd"` or `"chisq"`), and are left out of
 the averages with `exclude_flagged=True`.
+
+## Bayesian causal forests
+
+R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic
+part and another for the effect of the treatment, in one Gibbs sampler (R's `bart_machine_bcf`, and `bart_machine_causal(method = "bcf")`). The
+package does not wrap it yet, so it is left out.
 
 ## Survival times
 
@@ -1185,7 +1232,12 @@ average
 
 Women die at about two thirds of the rate of men.
 
-## Competing risks
+## Competing risks and recurrent events
+
+Two models for events beyond a single survival time: events of several types, the first of which ends the time at risk, and events that can happen
+again.
+
+### Competing risks
 
 The model of competing risks is that of Sparapani et al. (2020). Its likelihood is a product over the forests of the causes, so their posteriors are
 independent and their draws can be paired.
@@ -1209,7 +1261,7 @@ for name, table in incidence.items():
 ```
 <!-- R: 3441 -->
 
-## Recurrent events
+### Recurrent events
 
 Recurrent events are modeled as by Sparapani et al. (2020). Each subject has a list of event times and an end of follow-up; its records run to the end
 of follow-up and carry, besides the covariates and the grid time, the number of its earlier events and the time since the last one, so the intensity
@@ -1293,12 +1345,21 @@ cate.min(), cate.max()
 ```
 <!-- R: 3573 -->
 
-## Interoperability with other languages
 
-R's vignette goes on to move the model of *Saving models* between languages: R saves it and writes the first four rows of its data to `x_new.csv` with
-`write.csv`, which writes 15 significant digits, and every language predicts from that file the same four numbers, which differ a little from those of
-the saved model above because the rows were rounded. Here the rows are written as `write.csv` writes them, and the file saved above predicts them:
 
+# Calibration and other packages
+
+R's vignette introduces here the other BART packages of R and summarizes a study that checks the accuracy and the calibration of the intervals of
+bartMachine and of those packages. The study, which needs R and those packages, is in the repository's `calibration-report.md`.
+
+# Interoperability
+
+## Other languages
+
+R's vignette moves the model of *Model persistence across sessions and languages* between languages: R saves it and writes the first four rows of its
+data to `x_new.csv` with `write.csv`, which writes 15 significant digits, and every language predicts from that file the same four numbers, which
+differ a little from those of the saved model above because the rows were rounded. Here the rows are written as `write.csv` writes them, and the file
+saved above predicts them:
 ```python
 friedman = pd.read_csv(DATA / "friedman_interactions_train.csv").drop(columns="y")
 csv = Path(tempfile.mkdtemp()) / "x_new.csv"
@@ -1318,13 +1379,24 @@ choice of a variable selection rule, the posterior weights of the sparse prior, 
 version 2.3.0 (a linear part and random intercepts, censored and ordinal responses, heteroskedastic BART, Bayesian causal forests).
 
 The numbers of this vignette, compared with those of R's by `docs/check_vignette.py`:
-
 <!-- helper -->
 ```python
 import json, os
 if "BARTMACHINE_VIGNETTE_NUMBERS" in os.environ:
     Path(os.environ["BARTMACHINE_VIGNETTE_NUMBERS"]).write_text(json.dumps(NUMBERS))
 ```
+
+## Future work
+
+R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository has
+the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. Version
+2.4.0 is to add quantile BART and errors from a Dirichlet-process mixture, then log-linear trees for counts and for many classes and, as a research
+project, soft splits. Version 2.5.0 is to predict on the GPUs of NVIDIA, AMD, Intel and Apple, and to bring to the package most of what it lacks of
+R's, listed above: the additions to the sampler, printed summaries of the models built on the fits, the full convergence diagnostics and the searches
+for hyperparameters. Most of these are computed by the engine already and need only the interface to Python. The labels of a model of two classes will
+also be stored in the model file.
+
+
 
 <!-- theory appendix -->
 # Appendix: Sampling to Modify Tree Structure
