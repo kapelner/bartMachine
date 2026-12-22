@@ -69,6 +69,11 @@ foreach(test math elementary rng kernels data forest chain model refits search p
   set_tests_properties(${test} PROPERTIES ENVIRONMENT "TSAN_OPTIONS=ignore_noninstrumented_modules=1")
 endforeach()
 
+# the statistics and the number formatting of the bindings' own C++ files, against numbers from R
+add_executable(test_bindings test_bindings.cpp)
+target_link_libraries(test_bindings PRIVATE bart_cpp core catch2)
+add_test(NAME bindings COMMAND test_bindings)
+
 # the C interface from C and from Python (with nothing but its standard library)
 enable_language(C)
 add_executable(test_c_interface test_c_interface.c)

@@ -26,6 +26,18 @@
 #' Choosing between \code{heteroskedastic = FALSE} and \code{TRUE} by one of these tests uses the data twice; see the vignette (section
 #' "Heteroskedastic BART") for what the choice changes.
 #'
+#' @section If the variance is not constant:
+#' Try \code{heteroskedastic = TRUE} first: it keeps the scale of \code{y} and lets the variance depend on any predictor. If \code{y} is
+#' positive and right-skewed, also try a model of \code{log(y)}. It can predict much better when effects and noise are multiplicative, and
+#' clearly worse when the mean is additive on the scale of \code{y}, even if the spread grows with the mean; these tests cannot tell the two
+#' cases apart.
+#'
+#' Compare the models out of sample, on the scale of \code{y}: errors on the scales of \code{y} and \code{log(y)} are not comparable. For a
+#' model of \code{log(y)} with constant variance, \code{exp} of a prediction estimates the conditional median of \code{y}. The conditional mean
+#' is the average over the posterior draws of \eqn{\exp(f(x) + \sigma^2 / 2)}, with the draws of \eqn{f(x)} from
+#' \code{\link{bart_machine_get_posterior}} and those of \eqn{\sigma^2} from \code{\link{get_sigsqs}}. The ends of a prediction interval are
+#' transformed with \code{exp}. Variable importance, interactions and covariate tests are then about \code{log(y)}.
+#'
 #' @param bart_machine A regression model of class ``bartMachine'' that has its training data.
 #' @param tests Which tests to run: any of \code{"breusch_pagan"}, \code{"white"} and \code{"bart"}.
 #' @param residuals \code{"in_sample"} (the default) or \code{"out_of_fold"}.

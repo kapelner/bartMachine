@@ -57,3 +57,5 @@ install(TARGETS bart LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} RUNTIME DESTINA
 install(TARGETS bart_cpp ${BART_CORE_TARGET} ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_plot.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_wrapper_models.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_option_names.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../../bartMachine/src/bart_types.h
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+# the license of the font in the library
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../plot/LICENSE_DEJAVU DESTINATION ${CMAKE_INSTALL_DOCDIR})

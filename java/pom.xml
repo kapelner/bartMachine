@@ -67,6 +67,8 @@
           <include>THIRD_PARTY</include>
         </includes>
       </resource>
+      <!-- the license of the font in the native library -->
+      <resource><directory>../bindings/plot</directory><targetPath>META-INF</targetPath><includes><include>LICENSE_DEJAVU</include></includes></resource>
     </resources>
     <plugins>
       <plugin>

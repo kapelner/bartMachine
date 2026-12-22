@@ -8,7 +8,8 @@ CMakeLists.txt (targets bart_cpp and bart), VERSION and LICENSES. --check compil
 
 Only the files that the compiler opens are copied: Eigen/Core (MPL 2.0), Boost.Random and what it includes (BSL 1.0), and
 xoshiro.h, which its authors dedicated to the public domain. The rest of the R package dqrng is under the AGPL, so nothing else of it may be
-copied: the mystdint.h that xoshiro.h includes is written here. See LICENSES."""
+copied: the mystdint.h that xoshiro.h includes is written here. The plot renderer's font (cpp/bart_font.h) is made from DejaVu Sans, whose
+license (bindings/plot/LICENSE_DEJAVU) must be in every copy: it goes into LICENSES, and nothing is vendored without it. See LICENSES."""
 import os
 import re
 import shutil
@@ -18,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "bartMachine" / "src"
+FONT_LICENSE = ROOT / "bindings" / "plot" / "LICENSE_DEJAVU"
 
 
 def include_dirs():
@@ -30,6 +32,28 @@ def include_dirs():
     if len(dirs) != 3:
         sys.exit("set BART_INCLUDE_DIRS=<dir of Eigen>;<dir of boost>;<dir of xoshiro.h>, or install the R packages RcppEigen, BH and dqrng")
     return [Path(d) for d in dirs]
+
+
+def licenses():
+    """The text of LICENSES"""
+    mit = (ROOT / "LICENSE").read_text(encoding="utf-8") if (ROOT / "LICENSE").exists() else ""
+    return LICENSES + mit + "\n" + "-" * 80 + "\nThe license of DejaVu Sans, for cpp/bart_font.h\n\n" + FONT_LICENSE.read_text(encoding="utf-8")
+
+
+def check_font_license(dest):
+    """Stops if DEST has a font whose license is not complete in its LICENSES, or in the font's own file"""
+    def words(text):
+        return " ".join(re.sub(r"^//", "", text, flags=re.M).split())
+
+    wanted = words(FONT_LICENSE.read_text(encoding="utf-8"))
+    if not all(part in wanted for part in ("Bitstream Vera Fonts Copyright", "Arev Fonts Copyright", "this permission notice shall")):
+        sys.exit(f"{FONT_LICENSE} is not the license of DejaVu")
+    for f in sorted(p for part in ("src", "cpp", "c") for p in (dest / part).glob("*") if p.is_file()):
+        text = f.read_text(encoding="utf-8")
+        if "font" in f.name.lower() or "Bitstream" in text:
+            for name, where in ((f, text), (dest / "LICENSES", (dest / "LICENSES").read_text(encoding="utf-8"))):
+                if wanted not in words(where):
+                    sys.exit(f"{f} holds a font, but {name} lacks its license ({FONT_LICENSE})")
 
 
 def main():
@@ -80,7 +104,8 @@ def main():
 
     (dest / "VERSION").write_text(version + "\n")
     (dest / "CMakeLists.txt").write_text(CMAKE.replace("@VERSION@", version))
-    (dest / "LICENSES").write_text(LICENSES + (ROOT / "LICENSE").read_text() if (ROOT / "LICENSE").exists() else LICENSES)
+    (dest / "LICENSES").write_text(licenses(), encoding="utf-8")
+    check_font_license(dest)
     n = sum(1 for f in dest.rglob("*") if f.is_file())
     size = sum(f.stat().st_size for f in dest.rglob("*") if f.is_file())
     print(f"engine {version}: {n} files, {size / 1e6:.1f} MB in {dest}")
@@ -125,6 +150,9 @@ Eigen/            Eigen, Mozilla Public License 2.0, https://www.mozilla.org/MPL
 boost/            Boost, Boost Software License 1.0, https://www.boost.org/LICENSE_1_0.txt
 xoshiro.h         by D. Blackman, S. Vigna and R. Stubner, dedicated to the public domain (CC0 1.0), as its header says
 mystdint.h        of bartMachine
+
+cpp/bart_font.h holds bitmaps of the printable ASCII glyphs of the font DejaVu Sans (Bitstream Vera license, (c) Bitstream and Tavmjong Bah),
+which every library compiled from this engine contains. Its license, at the end of this file, must accompany them.
 
 """
 

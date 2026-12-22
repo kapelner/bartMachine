@@ -30,6 +30,7 @@
     <None Include="../../README.md" Pack="true" PackagePath="/" />
     <None Include="../../LICENSE" Pack="true" PackagePath="/" />
     <None Include="../../THIRD_PARTY" Pack="true" PackagePath="/" />
+    <None Include="../../../bindings/plot/LICENSE_DEJAVU" Pack="true" PackagePath="/" />
     <!-- runtimes/<rid>/native/<library>, made by build_native.sh on each platform; see the README -->
     <None Include="../../runtimes/**" LinkBase="runtimes" Pack="true" PackagePath="runtimes" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>

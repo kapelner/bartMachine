@@ -12,7 +12,7 @@ check_assumption_error_normality(bart_machine, plot = TRUE)
 \item{plot}{If \code{TRUE}, draws the normal quantile plot (with the Shapiro-Wilk \eqn{p}-value in its title) on the active device.}
 }
 \value{
-Invisibly, a data frame with a row per test and the columns \code{test} (\code{"shapiro_wilk"}, \code{"t_test_mean_zero"}),
+A data frame with a row per test and the columns \code{test} (\code{"shapiro_wilk"}, \code{"t_test_mean_zero"}),
   \code{statistic}, \code{p_value} and \code{n}, with the attribute \code{"plot"}, the quantile plot (a \pkg{ggplot2} object).
 }
 \description{

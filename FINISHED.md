@@ -2739,6 +2739,8 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
 - [x] **R CMD check on GitHub** (run 51095877323, commit af0234c): all 11 jobs pass, on Linux, macOS and Windows, with R release, devel and oldrel.
 - [x] **The rehearsals of `release-mcp.yml` and `release-stata.yml`** (run 51095567327, commit af0234c; run 51102346019, commit f30693e): the MCP servers in
       Python and JavaScript are built and tested; Stata's plugin is built and tested on its four platforms, without Stata. Not run: publishing.
+- [x] **MATLAB: the toolbox does not get its own repository** (decided by the maintainer, 2026-12-22): it is published as a GitHub release of
+      kapelner/bartMachine (`release-matlab.yml`), and File Exchange is not linked to it, since it would follow the releases of every language.
 - [x] **The Yggdrasil recipe run once locally with BinaryBuilder** (0.6.6; Linux glibc and musl, Windows, macOS arm64): the Linux glibc library
       reproduces the reference numbers. The run found a dead dqrng URL and a misplaced MinGW import library, both
       fixed.

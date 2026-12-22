@@ -60,6 +60,10 @@ local function number_equation(m)
   return pandoc.Span({pandoc.Math("DisplayMath", text .. "\\tag{" .. numbers[label] .. "}")}, pandoc.Attr(label))
 end
 
+-- Parts of figures drawn 5.4 inches wide, as the figures of the assumption checks shown at half the text width: at that width their text has the
+-- same size. (The other parts fill the column: they are drawn 7 inches wide, with smaller text.)
+local half_width = {["fig:independence_order"] = true, ["fig:independence_groups"] = true, ["fig:independence_coordinates"] = true}
+
 local function number_figure(f)
   local number = numbers[f.identifier]
   local alt = pandoc.utils.stringify(f.caption.long)
@@ -73,6 +77,9 @@ local function number_figure(f)
     -- A width given as a share of the text width is kept; one in inches fills the column.
     local share = (i.attributes.width or ""):match("^[%d.]+%%$")
     i.attributes.width, i.attributes.height = nil, nil
+    if half_width[f.identifier] then share = "50%" end
+    -- The figure around the parts walks their images again: keep what their own figure set.
+    if not share and (i.attributes.style or ""):find("; width: 50%", 1, true) then return i end
     -- Figures narrower than the column are centered.
     i.attributes.style = "display: block; margin-left: auto; margin-right: auto; " ..
       (share and ("width: " .. share) or "max-width: 100%")

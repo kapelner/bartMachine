@@ -71,6 +71,32 @@ for target, edit, label in (("src/bart_core.h", lambda t: t.replace('#pragma GCC
         if result.returncode == 0:
             failures += 1
             print(f"check_thread_determinism.py misses {label}")
+# bindings/vendor.py: the font is not vendored without its complete license, and what ships a compiled library without LICENSES ships the license
+sys.path.insert(0, os.path.join(HERE, "..", "bindings"))
+import vendor  # noqa: E402
+font = (vendor.ROOT / "bindings" / "cpp" / "bart_font.h").read_text(encoding="utf-8")
+bare = font[font.index("#ifndef"):]
+for header, text, should_fail, label in ((font, vendor.licenses(), False, "the font with its license"), (font, vendor.LICENSES, True, "LICENSES without it"),
+                                         (font, vendor.licenses().split("Arev Fonts Copyright")[0], True, "LICENSES with a part of it"),
+                                         (bare, vendor.licenses(), True, "a header without it")):
+    with tempfile.TemporaryDirectory() as tmp:
+        dest = vendor.Path(tmp)
+        (dest / "cpp").mkdir()
+        (dest / "cpp" / "bart_font.h").write_text(header, encoding="utf-8")
+        (dest / "LICENSES").write_text(text, encoding="utf-8")
+        try:
+            vendor.check_font_license(dest)
+            failed = False
+        except SystemExit:
+            failed = True
+        if failed != should_fail:
+            failures += 1
+            print(f"vendor.py is wrong about {label}")
+for name in ("java/pom.xml", "csharp/src/BartMachine/BartMachine.csproj", "julia/yggdrasil/build_tarballs.jl", "scripts/place_stata_package.sh",
+             "bindings/c/CMakeLists.txt"):
+    if vendor.FONT_LICENSE.name not in (vendor.ROOT / name).read_text(encoding="utf-8"):
+        failures += 1
+        print(f"{name} does not ship the font's license ({vendor.FONT_LICENSE.name})")
 # check_r_reductions.py: a mean in R's result path is found, the same line with the marker is not
 r_source = os.path.join(HERE, "..", "bartMachine", "R")
 for line, should_fail in (("out$average = colMeans(draws)", True), ("out$average = colMeans(draws) #same bits: printed only", False),

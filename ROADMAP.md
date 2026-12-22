@@ -86,8 +86,6 @@ release, is here; accounts, tokens and the first uploads stay the maintainer's (
 version branches they run as a rehearsal, without publishing. Passed so far: the native libraries, Python, JavaScript, Java, C#, PHP, Swift,
 Go, MATLAB, Stata, the MCP servers and Julia's manual (which fails again since: see the CRAN section).
 
-- [ ] **MATLAB**: decide whether the toolbox gets its own repository (`kapelner/bartmachine-matlab`), since File Exchange follows every release of
-      the repository it is linked to.
 - [ ] **Julia**: `julia-tagbot.yml` and the step in `pkgdown.yaml` run only from `master`, so they are not tested yet. Put the commit of the
       release into the Yggdrasil recipe (`julia/yggdrasil/build_tarballs.jl`) before its pull request.
 
