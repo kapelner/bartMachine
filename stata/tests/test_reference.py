@@ -53,15 +53,15 @@ def test_the_summary_is_rs(stata, ref, tmp_path):
     load(stata, ref)
     fit(stata, ref, threads=1)
     shown = stata.ok("summary", model="bartmachine", probrule="0.5").shown
-    assert mask(shown.lstrip("\n")) == mask((folder / "summary_fit.txt").read_text()).rstrip("\n") + "\n"
+    assert mask(shown.lstrip("\n")) == mask((folder / "summary_fit.txt").read_text(encoding="utf-8")).rstrip("\n") + "\n"
     if ref.classification:
         shown = stata.ok("summary", model="bartmachine", probrule="0.7").shown
-        assert mask(shown.lstrip("\n")) == mask((folder / "summary_fit_prob_rule_0.7.txt").read_text()).rstrip("\n") + "\n"
+        assert mask(shown.lstrip("\n")) == mask((folder / "summary_fit_prob_rule_0.7.txt").read_text(encoding="utf-8")).rstrip("\n") + "\n"
     assert stata.call("summary", model="bartmachine", probrule="2").rc == 198
     shutil.copy(ref.path, tmp_path / "model.bart")
     stata.ok("use", file=str(tmp_path / "model.bart"), options="name(loaded)" + (" classes(0 1)" if ref.classification else ""))
     shown = stata.ok("summary", model="loaded", probrule="0.5").shown
-    assert mask(shown.lstrip("\n")) == mask((folder / "summary_loaded.txt").read_text()).rstrip("\n") + "\n"
+    assert mask(shown.lstrip("\n")) == mask((folder / "summary_loaded.txt").read_text(encoding="utf-8")).rstrip("\n") + "\n"
 
 
 def test_an_array_reproduces_r(stata, ref):
@@ -88,7 +88,7 @@ def test_fit_reproduces_the_reference(stata, ref, group, tmp_path):
     # saving gives the bytes of the reference, so that every other language reads the model
     saved = stata.ok("save", file=str(tmp_path / "model.bart"), model="bartmachine", options="")
     assert (tmp_path / "model.bart").read_bytes() == ref.bytes
-    assert hashlib.sha256((tmp_path / "model.bart").read_bytes()).hexdigest() in (ref.path.parent.parent / "SHA256SUMS").read_text()
+    assert hashlib.sha256((tmp_path / "model.bart").read_bytes()).hexdigest() in (ref.path.parent.parent / "SHA256SUMS").read_text(encoding="utf-8")
     assert saved.macros["file_out"] == str(tmp_path / "model.bart")
 
     # the draws of sigma^2 and the numbers of splits

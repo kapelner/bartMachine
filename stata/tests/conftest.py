@@ -82,7 +82,7 @@ def stata():
 
 
 def read(path, convert=float):
-    with open(path, newline="") as f:
+    with open(path, newline="", encoding="utf-8") as f:
         rows = list(csv.reader(f))
     return {name: [None if v == "" else convert(v) for v in values] for name, values in zip(rows[0], zip(*rows[1:]))}
 
@@ -90,7 +90,7 @@ def read(path, convert=float):
 def reference(kind):
     folder = REFERENCE / kind
     data = read(folder / "data.csv", str)
-    settings = dict(line.split("=") for line in (folder / "options.txt").read_text().split())
+    settings = dict(line.split("=") for line in (folder / "options.txt").read_text(encoding="utf-8").split())
     classification = settings.pop("classification", "0") == "1"
     # the options as a user of Stata types them
     stata_name = {python: (name, kind) for name, (python, kind) in host.ENGINE_OPTIONS.items()}

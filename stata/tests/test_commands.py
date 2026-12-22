@@ -21,7 +21,7 @@ def test_options_are_split_and_converted(stata, tmp_path):
             'interactionconstraints(a b, g) covpriorvec(1/3) sigsqest(1e-2) name("m1") nolog')
     stata.ok("fit", depvar="y", indepvars="a b g", factorvars="g", options=text)
     stata.ok("save", model="m1", file=str(tmp_path / "m"), options="")
-    assert json.loads((tmp_path / "m.bart.json").read_text())["options"] == {
+    assert json.loads((tmp_path / "m.bart.json").read_text(encoding="utf-8"))["options"] == {
         "num_trees": 10, "num_burn_in": 5, "num_samples": 10, "num_chains": 1, "seed": 3, "use_missing_data": True, "sparse": False,
         "mh_prob_steps": [1.0, 2.0, 3.0], "k": 2.5, "s_sq_y": "var", "interaction_constraints": [["a", "b"], ["g"]], "cov_prior_vec": [1.0, 2.0, 3.0],
         "sig_sq_est": 0.01,
@@ -68,7 +68,7 @@ def test_every_option_of_the_engine_has_a_stata_option():
             # classification only), and samplek and nosamplek set it to 1 and 0
             default = bartmachine.default_options()[python]
             if default is not False and default != -1:
-                assert default is True and f"{{opt no{name}}}" in (STATA / "bartmachine.sthlp").read_text(), name
+                assert default is True and f"{{opt no{name}}}" in (STATA / "bartmachine.sthlp").read_text(encoding="utf-8"), name
 
 
 def labels(result):
@@ -553,7 +553,7 @@ def test_save_and_use(classification, tmp_path):
     result = stata.call("save", file=str(path), model="bartmachine", options="")
     assert result.rc == 602 and "replace" in result.error
     stata.ok("save", file=str(path), model="bartmachine", options="replace")
-    beside = json.loads((tmp_path / "model.bart.json").read_text())
+    beside = json.loads((tmp_path / "model.bart.json").read_text(encoding="utf-8"))
     assert beside["classes"] == [0.0, 1.0] and beside["depvar"] == "c" and beside["indepvars"] == ["a", "b", "g"]
     assert beside["factorvars"] == ["g"] and beside["options"]["num_trees"] == 10 and beside["classification"] is True
     # the model file itself is the engine's, which every language reads
