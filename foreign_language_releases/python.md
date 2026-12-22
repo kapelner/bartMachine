@@ -106,7 +106,7 @@ pipx run cibuildwheel --platform linux --output-dir wheelhouse foreign_language_
 3. Turn on two-factor authentication. PyPI requires it for all accounts. You must generate recovery codes and confirm one of them before you can add
    a method. The methods are a security key (WebAuthn, preferred) and an authenticator app (TOTP); PyPI recommends setting up both
    ([Two-factor authentication](https://docs.pypi.org/your-account/two-factor-authentication/)).
-4. Owner settings: a new project belongs to the account that first uploads it. Add Justin Bleich or others later under the project's
+4. Owner settings: a new project belongs to the account that first uploads it. Add others later under the project's
    "Collaborators" ([Managing collaborators](https://docs.pypi.org/project-management/managing-collaborators/); the page was listed but not read:
    not checked). An organization account is optional ([Organization accounts](https://docs.pypi.org/organization-accounts/); not checked).
 5. On GitHub, the two environments `pypi` and `testpypi`, with a manual approval for `pypi`. The packaging guide recommends exactly this

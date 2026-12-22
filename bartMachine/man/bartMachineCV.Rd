@@ -231,5 +231,5 @@ International Conference on Artificial Intelligence and Statistics, PMLR 51, 240
 \code{\link{bartMachine}}, \code{\link{bartMachine_multiclass}} (cross-validation of multiclass models)
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

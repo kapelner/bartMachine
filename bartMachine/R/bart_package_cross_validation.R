@@ -41,7 +41,7 @@
 #' \code{\link{bartMachine}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.

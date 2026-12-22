@@ -131,5 +131,5 @@ Permutations Are Randomly Drawn. Statistical Applications in Genetics and Molecu
 \code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

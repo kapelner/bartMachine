@@ -2,6 +2,7 @@ function [engine, call] = parseOptions(arguments, callDefaults, columnNames)
 % Splits name-value arguments into the options of the engine (a struct with its names) and those of the calling function.
 % Names are taken without regard to case and underscores: 'NumTrees', 'numTrees' and 'num_trees' are the same.
 % callDefaults: a struct with the names and defaults of the function's own options. An empty value leaves an option at its default.
+bartmachine.internal.needMex();
 defaults = bartmachine.internal.bartmex('defaults');
 engineNames = fieldnames(defaults);
 callNames = fieldnames(callDefaults);

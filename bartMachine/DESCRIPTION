@@ -8,10 +8,7 @@ Authors@R: c(person(given = "Adam",
                   family = "Kapelner",
                   role = c("aut", "cre", "cph"),
                   email = "kapelner@qc.cuny.edu",
-                  comment = c(ORCID = "0000-0001-5985-6792")),
-             person(given = "Justin",
-                      family = "Bleich",
-                      role = c("aut", "cph")))
+                  comment = c(ORCID = "0000-0001-5985-6792")))
 Description: Fits Bayesian additive regression trees (BART), a Bayesian
     nonparametric machine-learning method, for regression and classification.
     Provides posterior inference, credible and prediction intervals, variable

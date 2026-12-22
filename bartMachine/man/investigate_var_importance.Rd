@@ -84,5 +84,5 @@ The Annals of Applied Statistics, 4(1): 266--298, 2010. \doi{10.1214/09-AOAS285}
 \code{\link{interaction_investigator}}, \code{\link{bartMachine_multiclass}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

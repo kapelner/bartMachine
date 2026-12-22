@@ -78,7 +78,7 @@ html <- without_parentheses(readLines("web.html", encoding = "UTF-8"))
 writeLines(c(
   "---",
   "title: \"bartMachine: Machine Learning with Bayesian Additive Regression Trees\"",
-  "author: \"Adam Kapelner and Justin Bleich\"",
+  "author: \"Adam Kapelner\"",
   "output: rmarkdown::html_document",
   "---",
   "",
@@ -100,7 +100,7 @@ status <- system2("pandoc", c("web.tex", "--from=latex", "--to=html5", "--output
   "--section-divs", "--shift-heading-level-by=1", shQuote(paste0("--lua-filter=", filter)), "--citeproc",
   "--bibliography=v70i04.bib", "--metadata=link-citations:true", "--standalone", "--toc",
   shQuote("--metadata=title:bartMachine: Machine Learning with Bayesian Additive Regression Trees"),
-  shQuote("--metadata=author:Adam Kapelner and Justin Bleich"), "--include-before-body=before.html",
+  shQuote("--metadata=author:Adam Kapelner"), "--include-before-body=before.html",
   "--wrap=preserve", "--fail-if-warnings"))
 if (status != 0) stop("pandoc failed")
 standalone <- without_parentheses(readLines("standalone.html", encoding = "UTF-8"))

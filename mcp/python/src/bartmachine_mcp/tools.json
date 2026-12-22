@@ -677,6 +677,10 @@
    "model_id": {
     "type": "string",
     "description": "An id returned by a fit tool or load_model."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the plot of the fitted against the actual training values (regression only) as a PNG image, after the numbers (default false)."
    }
   }
  }
@@ -697,6 +701,10 @@
    "num_replicates": {
     "type": "integer",
     "description": "Default 5."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return a bar chart of the inclusion proportions as a PNG image, after the numbers (default false)."
    }
   }
  }
@@ -721,6 +729,10 @@
    "num_replicates": {
     "type": "integer",
     "description": "Default 5."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the plots of the inclusion proportions with the cutoffs of the three rules as a PNG image, after the numbers (default false)."
    }
   }
  }
@@ -748,6 +760,10 @@
    "num_permutations": {
     "type": "integer",
     "description": "Default 100."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the histogram of the errors under permutation, with the observed error as a PNG image, after the numbers (default false)."
    }
   }
  }
@@ -764,6 +780,10 @@
    "model_id": {
     "type": "string",
     "description": "An id returned by a fit tool or load_model."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the normal QQ plot of the residuals and the residuals against the fitted values as a PNG image, after the numbers (default false)."
    }
   }
  }
@@ -780,6 +800,10 @@
    "model_id": {
     "type": "string",
     "description": "An id returned by a fit tool or load_model."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the plots of the sampler by iteration (sigma^2 for regression, acceptance rates, number of nodes and depth of the trees) as a PNG image, after the numbers (default false)."
    }
   }
  }
@@ -805,6 +829,10 @@
    "conf_level": {
     "type": "number",
     "description": "Level of the credible and prediction intervals, default 0.95."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the partial dependence plot as a PNG image, after the numbers (default false)."
    }
   }
  }

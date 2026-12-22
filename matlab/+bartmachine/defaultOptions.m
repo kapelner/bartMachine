@@ -3,6 +3,7 @@ function options = defaultOptions()
 %   options = bartmachine.defaultOptions() is a struct with a field per option; [] means that the option is not set. bartmachine.fit explains them.
 %
 %   See also bartmachine.fit.
+bartmachine.internal.needMex();
 given = bartmachine.internal.bartmex('defaults');
 names = fieldnames(given);
 shown = bartmachine.internal.pascalNames(names);

@@ -6,6 +6,7 @@ function model = fromBytes(bytes, varargin)
 %   classification, the one whose probability is predicted last: the bytes do not hold them.
 %
 %   See also bartmachine.load, bartmachine.BartMachine.
+bartmachine.internal.needMex();
 call = bartmachine.internal.ownOptions(varargin, struct('Classes', []));
 if ~isa(bytes, 'uint8'), error('bartmachine:type', 'the bytes of a model must be uint8'); end
 kind = bartmachine.internal.bartmex('kind_of', bytes(:)');

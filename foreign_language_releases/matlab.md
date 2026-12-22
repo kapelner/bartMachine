@@ -138,6 +138,74 @@ Octave Packages: the entry is the file `packages/bartmachine.yaml`, and the name
 https://gnu-octave.github.io/packages/ was read on 2026-12-18 only as far as the letter "f" and had no BART package there; check the whole list,
 and https://github.com/gnu-octave/packages/tree/main/packages for the file name, before the pull request.
 
+### The two builds of the toolbox
+
+`matlab/package_toolbox.m` makes both, from the same files and with the same toolbox identifier:
+
+| File | MEX files | For |
+|---|---|---|
+| `bartmachine-X.Y.Z-full.mltbx` | Linux, Windows, macOS on Apple silicon and Intel | the GitHub release: the main download, nothing to compile |
+| `bartmachine-X.Y.Z-sources-only.mltbx` | none | File Exchange, which refuses MEX files; users run `make` once. Also on the GitHub release |
+| `bartmachine-X.Y.Z-partial-<platforms>.mltbx` | those found | local tries only (`package_toolbox(out, mexFolder, 'partial')`), never published |
+
+The shared identifier makes them one toolbox to MATLAB, so it never has both. With two identifiers both would be installed, with two folders
+`+bartmachine` on the path of which one silently wins. Two consequences:
+
+- To change to the other build of the same version, uninstall first (`matlab.addons.uninstall('bartmachine')`). Tried in R2026b on 2026-12-22:
+  `installToolbox`, `matlab.addons.install` (also with `'overwrite'`) and `mpminstall` (also with `AllowVersionReplacement`) all leave the installed
+  build in place, mostly without a word. A version number of the full build's own, such as 2.3.0.1, is refused ("not a valid semantic version").
+- Whoever has the full build and then installs the sources-only build of a later version, for example from File Exchange inside MATLAB, has no MEX file
+  in it and is told to run `make` or to install the full build.
+
+R2026b installs a toolbox read-only; `make` therefore makes the folder of the MEX file writable first.
+
+**Where they come from.** Those published are made by `release-matlab.yml`: its job `toolbox` collects the MEX files of the four `mex` jobs, builds
+both files (it fails if a platform is missing, or if the sources-only one holds a binary file) and tests the sources-only one, installed and compiled
+with `make`, on Linux; its job `full` installs the full one on each of the four platforms and runs the tests without compiling. The artifacts are
+`matlab-toolbox-full` and `file-exchange-upload`. Only a tag `matlab-vX.Y.Z` makes a release with them; pushes and `workflow_dispatch` stop before.
+
+**Testing them by hand.** `ready_releases.sh --check matlab` leaves the sources-only build and `-partial-glnxa64` in `temp_install/matlab/out/`, unpacks
+each and runs its tests, with `make` for the first only. On another machine, in a fresh MATLAB session:
+
+```matlab
+matlab.addons.toolbox.installToolbox('bartmachine-X.Y.Z-full.mltbx')
+root = fileparts(fileparts(which('bartmachine.fit')));      % for the sources-only build now: cd(root); make
+addpath(fullfile(root, 'tests')); runTests                  % the tests with reference models need BARTMACHINE_REFERENCE, a checkout's bindings/reference
+```
+
+**What the MEX files need.** Each is built with R2023b, the oldest release supported (`MinimumMatlabRelease`).
+
+- Linux: glibc 2.35 or later (they are built on Ubuntu 22.04; RHEL 9 has 2.34, so it needs `make`) and the system's `libgomp.so.1`, which MATLAB
+  does not bring. GCC's C++ runtime is linked statically. `make.m` links with `-z noexecstack` and the workflow checks it: R2023b's `mex` otherwise
+  gave a file that asks for an executable stack, which glibc 2.41 and later refuse to load.
+- Windows: `MSVCP140.dll`, `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll` and `VCOMP140.dll` (OpenMP), of the Visual C++ redistributable. Not checked: a
+  machine where nothing installed the redistributable.
+- macOS 11 or later, only libraries of macOS and MATLAB; one thread. The Apple silicon file has the linker's ad hoc signature, the Intel one none,
+  and neither is notarized. Not checked: whether a browser's quarantine mark on the `.mltbx` reaches the MEX file that MATLAB unpacks, so that Gatekeeper
+  blocks it. If it does, `xattr -dr com.apple.quarantine <toolbox folder>` clears it; the toolbox's error message on macOS says so.
+- All use `libut`'s `utIsInterruptPending`, which MathWorks does not document. A release without it would refuse the MEX file; `make` then builds without.
+
+**Uploading to File Exchange by hand (optional).** Settle the licence first: File Exchange says that "a BSD license is the only supported license for code
+posted directly", and adds it to what is uploaded; other licences are allowed only for submissions connected to GitHub or linked to an external website
+([About File Exchange](https://www.mathworks.com/matlabcentral/content/fx/about.html), read 2026-12-22). What the toolbox holds:
+
+| Part | Licence, as its files state it |
+|---|---|
+| the toolbox and the engine (`LICENSE`) | MIT, (c) Adam Kapelner |
+| `engine/include/Eigen` | MPL 2.0; ten files (`*_BLAS.h`, `Assign_MKL.h`, `MKL_support.h`) and `misc/lapacke.h` BSD 3-clause, Intel; `Default/BFloat16.h` Apache 2.0; parts of `Default/Half.h` a BSD-style licence, Fabian Giesen |
+| `engine/include/boost` | Boost Software License 1.0 |
+| `engine/include/xoshiro.h` | public domain (CC0 1.0) |
+| `engine/cpp/bart_font.h` (glyphs of DejaVu Sans) | Bitstream Vera licence; DejaVu's changes public domain. Not listed in `engine/LICENSES` |
+
+If the terms allow it:
+
+1. Take `bartmachine-X.Y.Z-sources-only.mltbx` from the GitHub release (or the artifact `file-exchange-upload` of its run: `gh run download <run-id> -n
+   file-exchange-upload`). Not the full one: File Exchange refuses MEX files.
+2. Log in at https://www.mathworks.com/matlabcentral/fileexchange/, choose "Publish" and upload the file from your computer. Do not connect GitHub.
+3. Check the title, summary and description, which come from the file (not checked): the description says that `make` must be run and that the
+   ready-to-run build is on the GitHub releases page. Add the tags.
+4. For a later version, upload its sources-only file to the same submission (the pages of the form: not checked).
+
 ### MEX files per platform
 
 MEX files are platform-specific ([Build C MEX programs](https://www.mathworks.com/help/matlab/matlab_external/build-c-mex-programs.html)). The

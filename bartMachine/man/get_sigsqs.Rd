@@ -76,5 +76,5 @@ sigsqs = get_sigsqs(bart_machine, plot_hist = TRUE)
 \code{\link{get_sigsqs}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

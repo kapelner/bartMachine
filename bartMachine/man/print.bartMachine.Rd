@@ -41,5 +41,5 @@ bart_machine
 }
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

@@ -535,5 +535,5 @@ Power of Stan and the Flexibility of Machine Learning. Entropy, 24(12): 1782, 20
 \code{\link{bartMachineCV}}, \code{\link{plot_convergence_diagnostics}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

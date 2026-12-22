@@ -9,6 +9,10 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   test keeps its level under heteroskedastic noise. The engine does it (`bart::linearity_test`); `olsResiduals` is unchanged.
 - Every index is from 1, as MATLAB indexes (README, "Indexing"): the `record_subject` of `fitResults` and of `predict` of a recurrent model now
   counts the subjects from 1 (it counted from 0); the rest already did.
+- Two builds of the MATLAB toolbox: `bartmachine-X.Y.Z-full.mltbx` has the compiled MEX files for Windows, Linux and macOS inside, so nothing needs
+  compiling; `bartmachine-X.Y.Z-sources-only.mltbx` is compiled with `make`. They are one toolbox to MATLAB:
+  uninstall one before installing the other. If the MEX file is missing or does
+  not load, the error says so and how to compile it.
 - An Octave package: each release has `bartmachine-X.Y.Z.tar.gz`, which `pkg install` compiles and installs (the MEX file into
   `+bartmachine/+internal`), then `pkg load bartmachine`; built from the same sources (`matlab/octave/`).
 - Option names follow R's 2.1.0 scheme: `'ConfLevel'` (was `'Coverage'`) in the intervals, plots and wrapper models (and the property

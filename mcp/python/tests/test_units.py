@@ -7,6 +7,7 @@ import bartmachine
 import numpy as np
 import pytest
 from bartmachine_mcp import __version__, data, tools
+from bartmachine_mcp.server import Server
 
 MCP = Path(__file__).resolve().parents[2]
 
@@ -61,6 +62,26 @@ def test_folds_are_balanced_and_those_of_the_javascript_server():
     assert folds == json.loads((MCP / "folds_case.json").read_text())
     for c in range(3):
         assert len({f for f, k in zip(folds, classes) if k == c}) == 4
+
+
+def test_a_plot_that_fails_is_a_tool_error(monkeypatch):
+    server = Server()
+
+    def call(name, **arguments):
+        return server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}})["result"]
+
+    rows = [{"x": i / 40, "y": i % 7} for i in range(40)]
+    assert not call("fit_model", data=rows, response="y", num_trees=5, num_burn_in=10, num_samples=20)["isError"]
+    assert [c["type"] for c in call("partial_dependence", model_id="m1", predictor="x", plot=True)["content"]] == ["text", "image"]
+    for error in (RuntimeError, KeyError):  # one of the engine, and a defect
+
+        def fails(*_, error=error):
+            raise error("no picture")
+
+        monkeypatch.setattr(bartmachine.Figure, "png", fails)
+        result = call("partial_dependence", model_id="m1", predictor="x", plot=True)
+        assert result["isError"] and [c["type"] for c in result["content"]] == ["text"] and "no picture" in result["content"][0]["text"]
+        assert not call("partial_dependence", model_id="m1", predictor="x")["isError"]
 
 
 def test_the_copies_agree():

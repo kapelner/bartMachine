@@ -29,6 +29,11 @@ In Node the addon is loaded from `prebuilds/` if there is one for the platform, 
 compiler and Python (for node-gyp). In a browser, or with any bundler that honours the `exports` of package.json, `import "bartmachine"` gives the
 WebAssembly build; `import "bartmachine/browser"` asks for it by name.
 
+On Linux the addon uses OpenMP for its threads, prebuilt or compiled, so GCC's OpenMP library, `libgomp.so.1`, must be on the machine. Most systems
+have it, but slim images such as `node:22-slim` do not: there `npm install` finds that the prebuilt addon does not load and tries to compile it, and
+with install scripts off the import fails with "libgomp.so.1: cannot open shared object file". Install it first: `apt-get install libgomp1` (Debian,
+Ubuntu) or `dnf install libgomp` (Fedora, RHEL). The WebAssembly build does not need it.
+
 ```js
 import * as bart from "bartmachine";
 

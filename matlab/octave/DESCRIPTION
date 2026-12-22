@@ -1,7 +1,7 @@
 Name: bartmachine
 Version: 2.3.0
 Date: 2026-12-20
-Author: Adam Kapelner and Justin Bleich
+Author: Adam Kapelner
 Maintainer: Adam Kapelner
 Title: Bayesian additive regression trees (BART)
 Description: Bayesian additive regression trees for regression and classification, with the C++ engine of the R package bartMachine.

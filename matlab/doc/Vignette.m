@@ -16,7 +16,7 @@
 % with other R packages and with AI assistants. The calibration study of R's vignette, which compares bartMachine with other R packages, is in the
 % repository's |calibration-report.md| (see _Calibration and other packages_).
 %
-% Copyright (c) 2014 Adam Kapelner and Justin Bleich, MIT license.
+% Copyright (c) 2014 Adam Kapelner, MIT license.
 
 %% Introduction
 % Ensemble-of-trees methods have become popular choices for forecasting in both regression and classification problems. Bayesian additive regression

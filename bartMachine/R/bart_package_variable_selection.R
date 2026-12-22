@@ -83,7 +83,7 @@
 #' \code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' Although the reference only explores regression settings, this procedure is applicable to regression, classification and ordinal problems.
@@ -286,7 +286,7 @@ var_selection_by_permute = function(bart_machine, num_replicates = 10, num_permu
 #' \code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function can have substantial run-time. Both regression and classification models are supported.

@@ -135,7 +135,7 @@ go test -tags vignette -run Vignette -timeout 0 .
 
 <!-- end only -->
 <!-- only matlab -->
-Copyright (c) 2014 Adam Kapelner and Justin Bleich, MIT license.
+Copyright (c) 2014 Adam Kapelner, MIT license.
 <!-- end only -->
 <!-- only ruby javascript -->
 The overview of BART (the model, its priors, the posterior and classification) and the appendix on the Metropolis-Hastings steps do not depend on the

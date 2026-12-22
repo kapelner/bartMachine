@@ -4,8 +4,9 @@ function make(varargin)
 %   Octave uses the one it was built with. In a checkout of the repository the engine is copied first with
 %       python3 ../bindings/vendor.py engine
 %   MAKE('noopenmp') leaves OpenMP out: everything then runs on one thread, with the same results.
-%   MAKE('static') links GCC's C++ runtime statically (Linux), for a MEX file that other machines and older releases of MATLAB load: MATLAB brings
-%   its own libstdc++, which can be older than the compiler's (.github/workflows/release-matlab.yml builds so).
+%   In MATLAB on Linux, GCC's C++ runtime is linked statically: MATLAB brings its own libstdc++, which can be older than the compiler's, and then
+%   refuses the MEX file ("version `GLIBCXX_...' not found"). Where the compiler has no static libstdc++ (some distributions have it in a package
+%   of its own, such as libstdc++-static), MAKE warns and links the shared one. MAKE('shared') always links the shared one, MAKE('static') never.
 %   MAKE('nointerrupt') does without MATLAB's undocumented utIsInterruptPending, so that Ctrl+C stops a call only when it is over.
 here = fileparts(mfilename('fullpath'));
 engine = fullfile(here, 'engine');
@@ -40,6 +41,7 @@ if exist('OCTAVE_VERSION', 'builtin')
     mkoctfile('--mex', '-DBART_OCTAVE', define, includes{:}, '-o', fullfile(target, 'bartmex'), sources{:});
     if ~isempty(dir('*.o')), delete('*.o'); end   % mkoctfile may leave its objects here
 else
+    allowWriting(target);
     arguments = [{'-R2018a', define}, includes, {'-outdir', target, '-output', 'bartmex'}];
     if ispc
         % std::mutex as compiled by Visual Studio 2022 17.10 and later crashes with the older MSVCP140.dll that MATLAB up to about R2024a loads;
@@ -53,10 +55,14 @@ else
             flags = [flags ' -fopenmp'];
             link = ' -fopenmp';
         end
-        if any(strcmp(varargin, 'static')) && ~ismac
+        if ~ismac && linkStatically(varargin)
             link = [link ' -static-libgcc'];
             % before MATLAB's own LINKLIBS, whose -lstdc++ asks for the shared library whatever -static-libstdc++ says
             arguments{end + 1} = 'LINKLIBS=-Wl,--as-needed -Wl,-Bstatic -lstdc++ -Wl,-Bdynamic $LINKLIBS';
+        end
+        if ~ismac
+            % R2023b's mex gave a MEX file that asks for an executable stack, which glibc 2.41 and later refuse to load ("cannot enable executable stack")
+            link = [link ' -Wl,-z,noexecstack'];
         end
         if ~isempty(link), arguments{end + 1} = ['LDFLAGS=$LDFLAGS' link]; end
         arguments{end + 1} = ['CXXFLAGS=$CXXFLAGS ' flags];
@@ -74,4 +80,26 @@ else
     end
 end
 fprintf('built %s\n', fullfile(target, ['bartmex.' mexext]));
+end
+
+function allowWriting(target)
+% MATLAB (R2026b at least) installs the files and folders of a toolbox read-only: the folder of the MEX file and an older MEX file are made writable
+items = {target, fullfile(target, ['bartmex.' mexext])};
+for i = 1:2
+    if ~exist(items{i}, 'file'), continue, end
+    if ispc, [~, ~] = fileattrib(items{i}, '+w'); else, [~, ~] = fileattrib(items{i}, '+w', 'u'); end
+end
+end
+
+function yes = linkStatically(options)
+% Whether to link GCC's C++ runtime statically: unless 'shared' is asked for, or the compiler has no static libstdc++
+yes = ~any(strcmp(options, 'shared'));
+if yes && ~any(strcmp(options, 'static'))
+    [status, file] = system('g++ -print-file-name=libstdc++.a');   % the bare name if there is none
+    if status == 0 && strcmp(strtrim(file), 'libstdc++.a')
+        yes = false;
+        warning('bartmachine:build', ['The compiler has no static libstdc++, so the shared one is linked. If MATLAB then refuses the MEX file ' ...
+            '(GLIBCXX not found), install it (such as the package libstdc++-static) and run make again.']);
+    end
+end
 end

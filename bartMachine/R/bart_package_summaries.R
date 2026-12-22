@@ -200,7 +200,7 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 #' The model, invisibly. \code{summary} returns the printed numbers as a list.
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @examples
 #' \dontrun{

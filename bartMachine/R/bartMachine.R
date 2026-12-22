@@ -326,7 +326,7 @@
 #' \code{\link{bartMachineCV}}, \code{\link{plot_convergence_diagnostics}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function is parallelized by the number of cores set by \code{\link{set_bart_machine_num_cores}}. By default each core will create an
@@ -649,7 +649,7 @@ bartMachine = function(
 #' \code{\link{bartMachine}}, \code{\link{bartMachine_multiclass}} (cross-validation of multiclass models)
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function may require significant run-time.

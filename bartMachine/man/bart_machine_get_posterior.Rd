@@ -71,5 +71,5 @@ print(posterior$y_hat)
 \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }
