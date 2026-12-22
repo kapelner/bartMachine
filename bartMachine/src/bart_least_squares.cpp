@@ -234,6 +234,31 @@ std::vector<double> LeastSquares::residuals(const std::vector<double>& y) const 
   return out;
 }
 
+std::vector<double> LeastSquares::leverages() const {
+  const int m = static_cast<int>(rows_.size()), r = rank(blocks_);
+  std::vector<double> out(m, 0.0);
+  // Q e_k for the first r unit vectors: the reflections turned back, as residuals() does, a few columns at a time
+  for (int start = 0; start < r; start += static_cast<int>(COLUMNS_AT_ONCE)) {
+    const int num = std::min(static_cast<int>(COLUMNS_AT_ONCE), r - start);
+    std::vector<std::vector<double>> values(num, std::vector<double>(m, 0.0));
+    std::vector<double*> at(num);
+    for (int c = 0; c < num; c++) {
+      values[c][start + c] = 1;
+      at[c] = values[c].data();
+    }
+    for (auto block = blocks_.rbegin(); block != blocks_.rend(); ++block) {
+      apply(*block, at, m, true);
+    }
+    for (int c = 0; c < num; c++) {
+      for (int i = 0; i < m; i++) {
+        out[i] += values[c][i] * values[c][i];
+      }
+    }
+    check_for_interrupt();
+  }
+  return out;
+}
+
 double LeastSquares::residual_squares(const std::vector<double>& y) const { return squares_without(y, {}); }
 
 double LeastSquares::residual_squares_with(const Columns& x, const std::vector<int>& columns, const std::vector<double>& y) const {

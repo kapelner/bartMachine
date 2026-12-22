@@ -15,6 +15,8 @@
 #include <climits>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <limits>
 
 namespace bart {
@@ -219,56 +221,29 @@ std::vector<std::string> with(std::vector<std::string> features, std::initialize
 
 // ---- R's formatting of numbers, for the printed summaries (R's src/main/format.c, with scipen 0) ----
 
-// R's scientific(): the sign, the power of 10 and the significant digits (at most digits) of x, and whether rounding to them widens it
+// R's scientific(): the sign, the power of 10 and the significant digits (at most digits) of x, and whether rounding to them widens it. R counts
+// them in long double, whose results depend on the C library and on the x87 precision, which a host program may lower (in MATLAB on Intel Macs,
+// 53 bits, 95 was "95.0000000000000"); printf rounds the decimal expansion exactly.
 void text_scientific(double x, int digits, bool* neg, int* kpower, int* nsig, bool* rounding_widens) {
-  static const long double powers[] = {1e0L, 1e1L, 1e2L, 1e3L, 1e4L, 1e5L, 1e6L, 1e7L, 1e8L, 1e9L, 1e10L, 1e11L, 1e12L, 1e13L, 1e14L, 1e15L,
-                                       1e16L, 1e17L, 1e18L, 1e19L, 1e20L, 1e21L, 1e22L};
-  if (x == 0) {
-    *neg = false;
-    *kpower = 0;
-    *nsig = 1;
-    *rounding_widens = false;
-    return;
-  }
+  static const double powers[] = {1e0,  1e1,  1e2,  1e3,  1e4,  1e5,  1e6,  1e7,  1e8,  1e9,  1e10, 1e11,
+                                  1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
   *neg = x < 0;
   const double alpha = std::fabs(x);
-  int kp = static_cast<int>(std::floor(std::log10(alpha))) - digits + 1;
-  long double r_prec = alpha;
-  if (std::abs(kp) < 10) {
-    if (kp > 0) {
-      r_prec /= powers[kp];
-    } else if (kp < 0) {
-      r_prec *= powers[-kp];
-    }
-  } else if (kp <= -308 /* R_dec_min_exponent */) {
-    r_prec = (r_prec * 1e303L) / std::pow(10.0L, kp + 303);
-  } else {
-    r_prec /= std::pow(10.0L, kp);
-  }
-  if (r_prec < powers[digits - 1]) {
-    r_prec *= 10.0L;
-    kp--;
-  }
-  long double a = std::nearbyint(r_prec);
-  *nsig = digits;
-  for (int j = 1; j <= digits; j++) {
-    a /= 10.0L;
-    if (a == std::floor(a)) {
-      (*nsig)--;
-    } else {
-      break;
+  char text[64];
+  std::snprintf(text, sizeof text, "%.*e", digits - 1, alpha);  // d.ddde+xx
+  *kpower = x == 0 ? 0 : std::atoi(std::strchr(text, 'e') + 1);
+  *nsig = 1;
+  for (int j = 2; j <= digits; j++) {
+    if (text[j] != '0') {
+      *nsig = j;
     }
   }
-  if (*nsig == 0 && digits > 0) {
-    *nsig = 1;
-    kp += 1;
-  }
-  *kpower = kp + digits - 1;
   // does rounding to digits make the number need a digit more on the left (9.9999 -> 10.000)?
-  int rgt = digits - *kpower;
-  rgt = rgt < 0 ? 0 : rgt > 22 ? 22 : rgt;
-  const long double fuzz = 0.5L / powers[rgt];
-  *rounding_widens = *kpower > 0 && *kpower <= 22 && alpha < powers[*kpower] - fuzz;
+  *rounding_widens = false;
+  if (*kpower > 0 && *kpower <= 22) {
+    std::snprintf(text, sizeof text, "%.*f", std::max(0, digits - *kpower), alpha);
+    *rounding_widens = std::strtod(text, nullptr) < powers[*kpower];
+  }
 }
 
 // R's format(x, digits = digits) of a vector: a common width, fixed or scientific notation, as print() and format() write numbers (cat()

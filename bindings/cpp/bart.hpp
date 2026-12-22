@@ -203,6 +203,12 @@ int permutation_stop_after(double stop_alpha, int num_permutations);
 // What the least-squares regression of y on the model matrix of data (model_matrix_of() with the default options) leaves: R's linearity_test()
 // builds its model of these. NaN for rows with missing values, which the regression leaves out.
 std::vector<double> ols_residuals_of(const Table& data, const double* y);
+// R's linearity_test(X = data, y = y) (added in 2.3.0): a model with these options (regression) of ols_residuals_of(data, y), whose fit is compared
+// with that of models of num_permutations null draws: the residuals on the same design of the residuals with random signs, each divided by
+// sqrt(1 - its leverage) (the sign-flip null of permuted_fit in bart_refits.h, which holds for heteroskedastic noise too). stop_after as for
+// permutation_test. No value of data may be missing.
+PermutationTest linearity_test(const Table& data, const double* y, const FitOptions& options, int num_permutations, int num_threads,
+                               const ShareDone& progress = nullptr, int stop_after = 0);
 // num_rows x features_of(data, options).size(): the model matrix the trees of a model of data with these options would split on (R's
 // dummify_data() with the default options), NaN where a value is missing
 std::vector<double> model_matrix_of(const Table& data, const FitOptions& options);

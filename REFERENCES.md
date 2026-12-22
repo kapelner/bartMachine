@@ -83,6 +83,8 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   Science and Engineering*, 5(1), 46–55. https://doi.org/10.1109/99.660313 — Cited in: vignette.
 - Damien, P., Dellaportas, P., Polson, N. G. & Stephens, D. A. (Eds.) (2013). *Bayesian Theory and Applications*.
   Oxford University Press. https://doi.org/10.1093/acprof:oso/9780199695607.001.0001 — Cited in: vignette.
+- Davidson, R. & Flachaire, E. (2008). The wild bootstrap, tamed at last. *Journal of Econometrics*, 146(1), 162–169.
+  https://doi.org/10.1016/j.jeconom.2008.08.003 — Cited in: NEWS, vignette, Rd (the null of `linearity_test()`).
 - Dehghani, N. L., Zamanian, S. & Shafieezadeh, A. (2021). Adaptive network reliability analysis: methodology and
   applications to power grid. *Reliability Engineering & System Safety*, 216, 107973.
   https://doi.org/10.1016/j.ress.2021.107973 — Cited in: vignette (applications).
@@ -108,6 +110,9 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
 - Fischer, S. F., Harutyunyan, L., Feurer, M. & Bischl, B. (2023). OpenML-CTR23 – a curated tabular regression
   benchmarking suite. In *AutoML Conference 2023 (Workshop)*. https://www.openml.org/s/353 (no DOI) — Cited in:
   vignette.
+- Freedman, D. & Lane, D. (1983). A nonstochastic interpretation of reported significance levels. *Journal of Business &
+  Economic Statistics*, 1(4), 292–298. https://doi.org/10.1080/07350015.1983.10509354 — Cited in: NEWS, vignette, Rd
+  (the null of `linearity_test()`).
 - Friedman, J. H. (1991). Multivariate adaptive regression splines. *Annals of Statistics*, 19(1), 1–67.
   https://doi.org/10.1214/aos/1176347963 — Cited in: vignette.
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *Annals of Statistics*, 29(5),
@@ -149,6 +154,9 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   the 22nd International Conference on Artificial Intelligence and Statistics (AISTATS 2019)*, PMLR 89, 1130–1138.
   https://proceedings.mlr.press/v89/he19a.html (no DOI; preprint arXiv:1810.02215) — Cited in: roadmap,
   vignette.
+- Hemerik, J., Goeman, J. J. & Finos, L. (2020). Robust testing in generalized linear models by sign flipping score
+  contributions. *Journal of the Royal Statistical Society, Series B*, 82(3), 841–864. https://doi.org/10.1111/rssb.12369
+  — Cited in: NEWS, vignette, Rd (the null of `linearity_test()`).
 - Hill, J. L. (2011). Bayesian nonparametric modeling for causal inference. *Journal of Computational and Graphical
   Statistics*, 20(1), 217–240. https://doi.org/10.1198/jcgs.2010.08162 — Cited in: Rd, NEWS, roadmap, vignette.
 - Hill, J. & Su, Y.-S. (2013). Assessing lack of common support in causal inference using Bayesian nonparametrics:
@@ -212,11 +220,15 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
 - Liu, J. S. & Wu, Y. N. (1999). Parameter expansion for data augmentation. *Journal of the American Statistical
   Association*, 94(448), 1264–1274. https://doi.org/10.1080/01621459.1999.10473879 — Cited in:
   `calibration/mixing/README.md`.
+- Liu, R. Y. (1988). Bootstrap procedures under some non-i.i.d. models. *Annals of Statistics*, 16(4), 1696–1708.
+  https://doi.org/10.1214/aos/1176351062 — Cited in: NEWS, vignette, Rd (the null of `linearity_test()`).
 - Liu, Y., Ročková, V. & Wang, Y. (2021). Variable selection with ABC Bayesian forests. *Journal of the Royal
   Statistical Society, Series B*, 83(3), 453–481. https://doi.org/10.1111/rssb.12423 — Cited in: roadmap.
 - Maia, M., Murphy, K. & Parnell, A. C. (2024). GP-BART: a novel Bayesian additive regression trees approach using
   Gaussian processes. *Computational Statistics & Data Analysis*, 190, 107858.
   https://doi.org/10.1016/j.csda.2023.107858 — Cited in: roadmap.
+- Mammen, E. (1993). Bootstrap and wild bootstrap for high dimensional linear models. *Annals of Statistics*, 21(1),
+  255–285. https://doi.org/10.1214/aos/1176349025 — Cited in: NEWS, vignette, Rd (the null of `linearity_test()`).
 - Marsaglia, G. & Tsang, W. W. (2000). A simple method for generating gamma variables. *ACM Transactions on
   Mathematical Software*, 26(3), 363–372. https://doi.org/10.1145/358407.358414 — Cited in: roadmap, NEWS.
 - McCulloch, R. E., Polson, N. G. & Rossi, P. E. (2000). A Bayesian analysis of the multinomial probit model with fully
@@ -318,6 +330,9 @@ year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
   distributional prediction. arXiv:2601.04913. https://doi.org/10.48550/arXiv.2601.04913 — Cited in: roadmap.
 - Wright, M. N. & Ziegler, A. (2017). ranger: a fast implementation of random forests for high dimensional data in C++
   and R. *Journal of Statistical Software*, 77(1), 1–17. https://doi.org/10.18637/jss.v077.i01 — Cited in: vignette.
+- Wu, C. F. J. (1986). Jackknife, bootstrap and other resampling methods in regression analysis. *Annals of Statistics*,
+  14(4), 1261–1295. https://doi.org/10.1214/aos/1176350142 — Cited in: NEWS, vignette, Rd (the null of
+  `linearity_test()`).
 - Xu, Y., Hogan, J., Daniels, M., Kantor, R. & Mwangi, A. (2025). Augmentation samplers for multinomial probit
   Bayesian additive regression trees. *Journal of Computational and Graphical Statistics*, 34(2), 498–508.
   https://doi.org/10.1080/10618600.2024.2388605 (online 2024) — Cited in: roadmap, vignette, Rd.

@@ -50,13 +50,15 @@ split priors (`cov_prior_vec`).
 outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still holds.
 
 - [ ] Finish the remote checks on the release branch (the history: FINISHED.md, 2.3.0). Still open:
-      - R-CMD-check on Windows (release and devel): the crash at the first `bartMachine()` with threads is found (the "windows kernels"
-        job of run 50917586215: the AVX2 kernels crash under Rtools' GCC, GCC bug 54412) and fixed in `bart_kernels.cpp` (AVX2 left out
-        of GCC builds on Windows). On a170e8b (run 50992279737) the windows-kernels job passes without AVX2, but every job failed on one
-        WARNING: `heteroskedasticity_test.Rd` documented an old default (regenerated; pushed in 52f70d6). On 28622f6
-        (run 51060334750) every job on Linux and macOS, the windows-kernels job and the CRAN extra check pass. Only Windows (release and devel)
-        fails, no longer by a crash: 41 failed expectations in `test-fingerprints.R`, `test-model-file.R` and `test-reference-kinds.R` (seeded
-        results and saved files that differ from the stored ones; cause not looked at yet). Open until R-CMD-check passes on every platform.
+      - R-CMD-check on Windows (release and devel). The crash is fixed (AVX2 kernels left out of GCC builds on Windows, GCC bug 54412;
+        the windows-kernels job passes). On 28622f6 (run 51060334750, 2026-12-22) the tests now run on Windows, and 41 fail with
+        last-bit differences: the fingerprints (whose data is platform-independent), and the model-file bytes and predictions of
+        test-reference-kinds.R and test-model-file.R. Not the kernels (all three give the fingerprints here, 13 of 13), and not libm
+        (the engine calls none). The C interface compiled with MinGW's GCC on Windows (CMake, languages.yml) reproduces the reference
+        models byte for byte, so the difference is in how R builds the package on Windows: R's Makeconf flags, configure's unity
+        build or its other settings. Every other job of R-CMD-check passes. `.github/workflows/windows-bits.yml` (runs on the next push that adds
+        it) installs the package five ways on Windows (default, without unity, tuned, -O0, -O2 with -ffp-contract=off) and counts how
+        many fingerprint fits are identical to Linux's.
       - `cpp-checks` (sanitizers, valgrind, fuzzing): runs on pushes to the version branches that touch the engine or the
         tests. On 52f70d6 (run 51033335531) the static checks, GCC, clang, macOS, asan-ubsan and the R package under asan and valgrind
         pass; the jobs `engine (tsan)` and `engine (fuzz)` fail in their step Test (cause not looked at yet).

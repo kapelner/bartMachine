@@ -74,6 +74,20 @@ jobs:
           cmake -S cpp_tests -B build -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DBART_SANITIZE=${{ matrix.sanitize }} -DBART_FUZZ=${{ matrix.fuzz || 'OFF' }}
           cmake --build build -j 4
+      # ThreadSanitizer cannot see the barriers of the OpenMP runtime by itself, so every parallel region looks like a race (the first
+      # run on GitHub, 52f70d6: the main thread reusing its stack after parallel_blocks). LLVM's Archer tool tells it about them; the
+      # runtime loads it from OMP_TOOL_LIBRARIES. Locally libomp finds it by itself.
+      - name: Archer for ThreadSanitizer
+        if: matrix.sanitize == 'thread'
+        run: |
+          archer=$(ls /usr/lib/llvm-*/lib/libarcher.so 2>/dev/null | sort -V | tail -1)
+          if [ -z "$archer" ]; then
+            sudo apt-get install -y "libomp-$(clang++ --version | sed -n 's/.*clang version \([0-9]*\).*/\1/p')-dev" || true
+            archer=$(ls /usr/lib/llvm-*/lib/libarcher.so 2>/dev/null | sort -V | tail -1)
+          fi
+          [ -n "$archer" ] || { echo "::error::libarcher.so not found: ThreadSanitizer would report OpenMP's own barriers as races"; exit 1; }
+          echo "OMP_TOOL_LIBRARIES=$archer" >> "$GITHUB_ENV"
+          echo "Archer: $archer"
       - name: Test
         run: ctest --test-dir build --output-on-failure -j 4
       - name: Fuzz

@@ -105,8 +105,12 @@ bart_permuted_inclusion_cpp <- function(x, y, settings, prior, num_for_average, 
     .Call(`_bartMachine_bart_permuted_inclusion_cpp`, x, y, settings, prior, num_for_average, num_permuted, num_cores, verbose)
 }
 
-bart_permuted_fit_cpp <- function(x, y, settings, prior, columns, num_permuted, prob_rule, num_cores, verbose, stop_alpha, limit) {
-    .Call(`_bartMachine_bart_permuted_fit_cpp`, x, y, settings, prior, columns, num_permuted, prob_rule, num_cores, verbose, stop_alpha, limit)
+bart_permuted_fit_cpp <- function(x, y, settings, prior, columns, num_permuted, prob_rule, num_cores, verbose, stop_alpha, limit, sign_flip_design = NULL) {
+    .Call(`_bartMachine_bart_permuted_fit_cpp`, x, y, settings, prior, columns, num_permuted, prob_rule, num_cores, verbose, stop_alpha, limit, sign_flip_design)
+}
+
+bart_ols_leverages_cpp <- function(x) {
+    .Call(`_bartMachine_bart_ols_leverages_cpp`, x)
 }
 
 bart_cross_validate_cpp <- function(x, y, settings, prior, fold, num_folds, grid, share_models, num_cores, verbose) {

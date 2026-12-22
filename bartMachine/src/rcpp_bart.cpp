@@ -5,6 +5,7 @@
 #include "bart_heteroskedasticity.h"
 #include "bart_independence.h"
 #include "bart_kernels.h"
+#include "bart_least_squares.h"
 #include "bart_math.h"
 #include "bart_model.h"
 #include "bart_multiclass.h"
@@ -733,18 +734,32 @@ Rcpp::NumericMatrix bart_permuted_inclusion_cpp(Rcpp::NumericMatrix x, Rcpp::Num
                                                      num_cores, dots(verbose)), num_permuted + 1, x.ncol());
 }
 
-// columns (0-based): their rows are permuted together; without any the response is permuted
+// columns (0-based): their rows are permuted together; without any the response is permuted. sign_flip_design (linearity_test): the design whose
+// least-squares residuals y is, for the sign-flip null of permuted_fit (bart_refits.h)
 // [[Rcpp::export]]
 Rcpp::NumericVector bart_permuted_fit_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
                                           std::vector<int> columns, int num_permuted, double prob_rule, int num_cores,
-                                          bool verbose, double stop_alpha, double limit) {
+                                          bool verbose, double stop_alpha, double limit,
+                                          Rcpp::Nullable<Rcpp::NumericMatrix> sign_flip_design = R_NilValue) {
   for (int j : columns) {
     if (j < 0 || j >= x.ncol()) {
       Rcpp::stop("there is no such predictor to permute");
     }
   }
+  std::unique_ptr<Rcpp::NumericMatrix> design_matrix;
+  std::unique_ptr<bart::Columns> design;
+  if (sign_flip_design.isNotNull()) {
+    design_matrix = std::make_unique<Rcpp::NumericMatrix>(sign_flip_design.get());
+    design = std::make_unique<bart::Columns>(design_matrix->begin(), design_matrix->nrow(), design_matrix->ncol());
+  }
   return Rcpp::wrap(bart::permuted_fit(model_spec(settings), training_data(x, y, prior, num_cores), columns, num_permuted, prob_rule, num_cores,
-                                       dots(verbose), bart::permutation_stop_after(stop_alpha, num_permuted), limit));
+                                       dots(verbose), bart::permutation_stop_after(stop_alpha, num_permuted), limit, design.get()));
+}
+
+// The leverages of the least-squares regression on x and an intercept (for the tests of linearity_test's null)
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_ols_leverages_cpp(Rcpp::NumericMatrix x) {
+  return Rcpp::wrap(bart::LeastSquares({x.begin(), x.nrow(), x.ncol()}, false).leverages());
 }
 
 // grid: a matrix with the columns k, nu, the quantile of the prior of sigma^2, alpha and the number of trees

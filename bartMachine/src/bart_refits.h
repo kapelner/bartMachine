@@ -42,9 +42,16 @@ std::vector<double> permuted_inclusion_proportions(const ModelSpec& spec, const 
 // With stop_after > 0 the test ends with the permutation, in their order, that is the stop_after-th to fit at least as well as limit; the result
 // is shorter then (the sequential p-value of Besag and Clifford 1991). Whichever models are built beyond it are left out, so the result does not
 // depend on the number of threads.
+// With sign_flip_design (added in 2.3.0; regression without columns only), the response is the residuals r of the least-squares regression of
+// something on these predictors and an intercept (every record must be complete), and the null draws are not permutations but the residuals on
+// the same design of s_i r_i / sqrt(1 - h_i), with random signs s_i and the leverages h_i: linearity_test's null. The signs keep the size of each
+// residual on its record, so the null holds for independent noise symmetric about 0 of any variances (a wild bootstrap, Wu 1986, Liu 1988,
+// Mammen 1993, made exact as a sign-flip test, Hemerik, Goeman and Finos 2020); the division by sqrt(1 - h_i) gives every record the variance of
+// its noise again (Davidson and Flachaire 2008); and the regression once more makes the draws residuals, orthogonal to the design as r is
+// (Freedman and Lane 1983). Each draw's pseudo R^2 is that of its own total sum of squares.
 std::vector<double> permuted_fit(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& columns,
                                  int num_permuted, double prob_rule, int num_threads, const Progress& between_slices, int stop_after = 0,
-                                 double limit = NaN);
+                                 double limit = NaN, const Columns* sign_flip_design = nullptr);
 // stop_after for a test at the level stop_alpha (between 0 and 1) with num_permuted permutations: with that many permuted models at least as good as
 // the model, the p-value is above stop_alpha whatever the others do. floor(stop_alpha (num_permuted + 1)), at least 1 (if the level cannot be reached at
 // all, one is enough); 1e-8 is added before rounding down, for a whole number that rounding leaves just below it. 0 (no early stop) for NaN.

@@ -36,6 +36,7 @@ LONG = {
     "bart_convergence_cpp": ["effective_size"],
     "bart_prior_variance_cpp": ["LeastSquares::add"],
     "bart_ols_residuals_cpp": ["LeastSquares::add"],
+    "bart_ols_leverages_cpp": ["LeastSquares::add", "LeastSquares::leverages"],
     "bart_replicates_cpp": ["replicates"],
     "bart_replicate_inclusion_cpp": ["replicate_inclusion"],
     "bart_replicate_interactions_cpp": ["replicate_interactions"],

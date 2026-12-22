@@ -770,10 +770,15 @@ jobs:
         working-directory: swift
         run: |
           swift test --enable-code-coverage
-          bin=$(swift build --show-bin-path)
+          # where SwiftPM put the profile and the test binary differs between versions (.build/<triple>/debug, or .build/out/Products/...
+          # with the new build system): the profile is beside the file --show-codecov-path names, and the binary is found under .build
+          profdata=$(dirname "$(swift test --enable-code-coverage --show-codecov-path)")/default.profdata
+          xctest=$(find .build -name 'BartMachinePackageTests.xctest' \( -type f -o -type d \) -print -quit)
+          [ -d "$xctest" ] && xctest=$(find "$xctest" -path '*/MacOS/*' -type f -print -quit)   # a bundle on macOS: its executable
+          [ -f "$profdata" ] && [ -n "$xctest" ] || { echo "::error::no coverage profile ($profdata) or test binary ($xctest)"; exit 1; }
           llvm_cov=$(dirname "$(realpath "$(command -v swift)")")/llvm-cov
           [ -x "$llvm_cov" ] || llvm_cov=llvm-cov
-          "$llvm_cov" export -format=lcov "$bin/BartMachinePackageTests.xctest" -instr-profile "$bin/codecov/default.profdata" \
+          "$llvm_cov" export -format=lcov "$xctest" -instr-profile "$profdata" \
             -ignore-filename-regex '(\.build|Tests|Sources/CBart[A-Za-z]*)/' > coverage-swift.lcov
       - name: Upload the coverage to Codecov (flag swift)
         if: matrix.os == 'ubuntu-latest'

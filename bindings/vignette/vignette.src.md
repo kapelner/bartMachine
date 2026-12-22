@@ -1802,8 +1802,7 @@ The model is for regression because the response is numeric. `disp(model)` (or t
 `bart_machine`), line for line, from the engine, and `summary(model)` returns it as text; `showSummary` prints it:
 <!-- end only -->
 <!-- only ruby -->
-The block below defines `summary`, which prints it, and the functions that give the residuals of least squares, which the linearity test below needs,
-and the $p$ value of the Shapiro-Wilk test that the figure of the residuals shows:
+The block below defines `summary`, which prints it, and the $p$ value of the Shapiro-Wilk test that the figure of the residuals shows:
 <!-- end only -->
 <!-- only go -->
 `Round` rounds as R's `round` does, and `R7` gives the 7 significant digits that R prints; the next blocks use them:
@@ -1814,9 +1813,6 @@ and the $p$ value of the Shapiro-Wilk test that the figure of the residuals show
 <!-- only erlang -->
 `Round` rounds as R's `round` does, `R7` gives the 7 significant digits that R prints, `Show` writes a number as R does (without a trailing `.0`) and
 `Fixed` with so many decimals; the next blocks use them:
-<!-- end only -->
-<!-- only javascript -->
-(`olsResiduals` below gives the residuals of least squares, which the linearity test needs.)
 <!-- end only -->
 <!-- only java csharp php -->
 ```text
@@ -1843,41 +1839,6 @@ showSummary(bart_machine, 633);
 <!-- only javascript -->
 <!-- helper -->
 ```js
-// The model's features as columns of numbers: numeric columns, a 0/1 column per level of a factor, and for missingIndicators one per column with
-// missing values; a missing value is replaced by the mean of its column
-function design(model, X) {
-  const columns = {};
-  for (const [name, v] of Object.entries(X)) {
-    const levels = model.columns.find((c) => c.name === name)?.levels;
-    if (levels) for (const level of levels) columns[`${name}_${level}`] = v.map((x) => (x === null ? null : Number(x === level)));
-    else columns[name] = v;
-    columns[`M_${name}`] = v.map((x) => Number(x === null));
-  }
-  return model.features.map((feature) => {
-    const present = columns[feature].filter((x) => x !== null);
-    return columns[feature].map((x) => (x === null ? mean(present) : x));
-  });
-}
-// Least squares by modified Gram-Schmidt: the residuals of y on the intercept and the columns, leaving out the columns that the others explain
-function olsResiduals(model, X, y) {
-  const residual = Array.from(y);
-  const basis = [];
-  for (const column of [y.map(() => 1), ...design(model, X)]) {
-    const v = Array.from(column);
-    const size = Math.hypot(...v);
-    for (const q of basis) {
-      const dot = q.reduce((s, qi, i) => s + qi * v[i], 0);
-      q.forEach((qi, i) => (v[i] -= dot * qi));
-    }
-    const left = Math.hypot(...v);
-    if (left <= 1e-9 * size) continue;
-    const q = v.map((x) => x / left);
-    basis.push(q);
-    const dot = q.reduce((s, qi, i) => s + qi * residual[i], 0);
-    q.forEach((qi, i) => (residual[i] -= dot * qi));
-  }
-  return residual;
-}
 // R's print(model), by the engine
 function summary(model, line, probRule = 0.5) {
   const text = model.summary({ probRule });
@@ -1893,43 +1854,6 @@ summary(bartMachine, 633);
 <!-- only ruby -->
 <!-- helper -->
 ```ruby
-# The model's features as numbers: numeric columns, a 0/1 column per level of a factor, and M_<column>, whether a value is missing
-def design(model, x)
-  columns = {}
-  x.each do |name, values|
-    if values.compact.first.is_a?(String)
-      values.compact.uniq.each { |level| columns["#{name}_#{level}"] = values.map { |v| v.nil? ? nil : (v == level ? 1.0 : 0.0) } }
-    else
-      columns[name] = values
-    end
-    columns["M_#{name}"] = values.map { |v| v.nil? ? 1.0 : 0.0 }
-  end
-  model.features.map do |feature|
-    column = columns.fetch(feature)
-    present = column.compact
-    column.map { |v| v.nil? ? mean(present) : v }   # a missing value is replaced by the mean of its column
-  end
-end
-
-# The residuals of least squares with an intercept, by modified Gram-Schmidt, which skips columns that the others already span
-def ols_residuals(model, x, y)
-  r = y.map(&:to_f)
-  basis = []
-  ([Array.new(y.size, 1.0)] + design(model, x)).each do |column|
-    v = column.dup
-    norm0 = Math.sqrt(v.sum { |e| e * e })
-    2.times { basis.each { |q| d = q.zip(v).sum { |a, b| a * b }; v = v.zip(q).map { |a, b| a - d * b } } }
-    norm = Math.sqrt(v.sum { |e| e * e })
-    next if norm <= 1e-9 * [norm0, 1e-300].max
-
-    q = v.map { |e| e / norm }
-    basis << q
-    d = q.zip(r).sum { |a, b| a * b }
-    r = r.zip(q).map { |a, b| a - d * b }
-  end
-  r
-end
-
 def shapiro_from_figure(model, x, y)
   title = BartMachine::Plots.error_assumptions(model, x, y, num_threads: THREADS).description.first["panels"].first["title"]
   Float(title[/normality of residuals: ([\d.e-]+)/, 1])
@@ -1972,8 +1896,7 @@ gives the one line above:
 <!-- end only -->
 <!-- only python -->
 The model is for regression because the response is numeric. `summary()` gives R's summary of a model (what R prints for `bart_machine`), line for
-line, from the engine; `print(model)` prints it. The helpers below record the numbers that `docs/check_vignette.py` compares, and compute the
-residuals of least squares that the linearity test of the next section needs:
+line, from the engine; `print(model)` prints it. The helpers below record the numbers that `docs/check_vignette.py` compares:
 <!-- end only -->
 <!-- only rust -->
 <!-- helper -->
@@ -2023,24 +1946,6 @@ def summary(model, line, prob_rule=0.5):
     text = model.summary(prob_rule=prob_rule)   # R's print(model), by the engine
     check(line, summary=text.rstrip("\n").split("\n"))
     print(text)
-
-def design(model, X):
-    # the model's features as numbers: numeric columns, a 0/1 column per level of a factor and, for missing_indicators, per column with missing values
-    columns = {}
-    for name in X.columns:
-        if isinstance(X[name].dtype, pd.CategoricalDtype):
-            for level in X[name].cat.categories:
-                columns[f"{name}_{level}"] = np.where(X[name].isna(), np.nan, X[name] == level)
-        else:
-            columns[name] = X[name].to_numpy(dtype=float)
-        columns[f"M_{name}"] = X[name].isna().to_numpy(dtype=float)
-    return np.column_stack([columns[feature] for feature in model.features])
-
-def ols_residuals(model, X, y):
-    # of least squares, with a missing value replaced by the mean of its column, as the engine computes them for the prior of sigma^2
-    F = np.column_stack([np.ones(len(y)), design(model, X)])
-    F = np.where(np.isnan(F), np.nanmean(F, axis=0), F)
-    return y - F @ np.linalg.lstsq(F, y, rcond=None)[0]
 ```
 
 ```python
@@ -3391,37 +3296,36 @@ R's vignette has this test among its *Tests*, as it is not an assumption of BART
 <!-- end only -->
 <!-- only ruby javascript python matlab -->
 The {{ruby: gem}} {{javascript python: package}} {{matlab: toolbox}} can also check an assumption of the *linear* model: that the response is a linear
-function of the predictors. R's `linearity_test` fits a linear model, builds a model of its residuals and runs the test of all covariates (see
-*Does a variable matter?*) on it. {{ruby javascript python: In {{lang}} it}} {{matlab: Here that}} is two calls: the residuals of least squares on the
-model's {{ruby: features,}} {{javascript: features (`olsResiduals` above),}} {{python: features (`ols_residuals` above),}} {{matlab: features
-(`olsResiduals`),}} and {{permutation_test}} without {{ruby javascript python: columns,}} {{matlab: `'Columns'`,}} which permutes the response. (R
-computes the residuals in its engine; {{ruby: the Gram-Schmidt residuals above}} {{javascript: the least squares here}} {{python: NumPy's least
-squares}} {{matlab: `pinv`}} can differ from them in the last digits, which {{ruby python matlab: here}} changes no number that is shown.)
+function of the predictors. R's `linearity_test`, {{linearity_test}} here, fits a linear model, builds a model of its residuals and compares its fit
+with that of models of null draws of the residuals, as the test of all covariates (see *Does a variable matter?*) does. The null draws are not
+permutations but sign flips: each residual keeps its record and its size, divided by $\sqrt{1 - h_i}$ with $h_i$ its leverage, and gets a random
+sign, and the regression on the design is taken once more. If the noise is independent and symmetric about 0, a random sign does not change its
+distribution, whatever its variance, so the test keeps its level when the noise has unequal variances, which permuting the residuals does not (the
+wild bootstrap, Wu 1986, Mammen 1993; a sign-flip test, Hemerik, Goeman and Finos 2020). The scaling gives each record the variance of its noise
+again (Davidson and Flachaire 2008), and the second regression makes the draws orthogonal to the design, as the residuals are (Freedman and Lane
+1983); without it the null models fitted the linear trend that the draws had, and the test was conservative.
 <!-- end only -->
 <!-- only stata -->
-The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test` fits a
-linear model, builds a model of its residuals and runs the test of all covariates (see *Does a variable matter?*) on it. Here `regress` fits the linear
-model, and [`bartmachine_permtest`](help:bartmachine_permtest) without variables tests all covariates of the model of its residuals. None of the 100
-models built on permuted residuals predicted them as well as the model of the actual residuals ($p = 1/101$): a linear model misses part of the
-relationship. (R computes the residuals of least squares in its engine; `regress` can differ in the last digits, which changes no number shown.)
-[`bartmachine_linearity`](help:bartmachine_linearity) does the same in one command, R's `linearity_test`.
+The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`,
+[`bartmachine_linearity`](help:bartmachine_linearity) here, fits a linear model, builds a model of its residuals and compares its fit with that of
+models of null draws of the residuals, as the test of all covariates (see *Does a variable matter?*) does. The null draws are not permutations but
+sign flips: each residual keeps its record and its size, divided by $\sqrt{1 - h_i}$ with $h_i$ its leverage, and gets a random sign, and the
+regression on the design is taken once more. If the noise is independent and symmetric about 0, a random sign does not change its distribution,
+whatever its variance, so the test keeps its level when the noise has unequal variances, which permuting the residuals does not (the wild bootstrap,
+Wu 1986, Mammen 1993; a sign-flip test, Hemerik, Goeman and Finos 2020). The scaling gives each record the variance of its noise again (Davidson and
+Flachaire 2008), and the second regression makes the draws orthogonal to the design, as the residuals are (Freedman and Lane 1983).
 <!-- end only -->
 <!-- only ruby javascript python matlab stata -->
 
 <!-- end only -->
 <!-- only stata -->
 ```stata
-quietly regress log_price symboling normalized_losses num_doors wheel_base length width height curb_weight num_cylinders engine_size bore stroke compression_ratio horsepower peak_rpm city_mpg highway_mpg i.fuel_type_n i.aspiration_n i.body_style_n i.wheel_drive_n i.engine_location_n i.engine_type_n i.fuel_system_n
-predict ols_res, residuals
-bartmachine ols_res `predictors', seed(1) chains(4) threads(`threads') name(linearity) nolog
-bartmachine_permtest, nolog
-estimates restore cv
+bartmachine_linearity `predictors', seed(1) chains(4) threads(`threads') nolog
 ```
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
-residuals = olsResiduals(bart_machine, X, y);
-linearity = bartmachine.permutationTest(X, residuals, 'NumPermutations', 100, 'Seed', 1, 'NumChains', 4);
+linearity = bartmachine.linearityTest(X, y, 'NumPermutations', 100, 'Seed', 1, 'NumChains', 4);
 fprintf('p value: %.8f\n', linearity.PValue);
 check(1655, 'pval', linearity.PValue);
 ```
@@ -3429,8 +3333,7 @@ check(1655, 'pval', linearity.PValue);
 <!-- end only -->
 <!-- only python -->
 ```python
-residuals = ols_residuals(bart_machine, X, y)
-linearity = bm.permutation_test(X, residuals, num_permutations=100, seed=1, num_chains=4)
+linearity = bm.linearity_test(X, y, num_permutations=100, seed=1, num_chains=4)
 check(1655, pval=linearity.p_value)
 linearity.p_value
 ```
@@ -3440,24 +3343,22 @@ linearity.p_value
 <!-- end only -->
 <!-- only javascript -->
 ```js
-const residuals = olsResiduals(bartMachine, X, y);
-const linearity = await bm.permutationTest(X, residuals, { numPermutations: 100, seed: 1, numChains: 4 });
+const linearity = await bm.linearityTest(X, y, { numPermutations: 100, seed: 1, numChains: 4 });
 check(1655, { pval: linearity.pValue });
 console.log(linearity.pValue);
 ```
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
-residuals = ols_residuals(bart_machine, x, y)
-linearity = BartMachine.permutation_test(x, residuals, num_permutations: 100, seed: 1, num_chains: 4, num_threads: THREADS)
+linearity = BartMachine.linearity_test(x, y, num_permutations: 100, seed: 1, num_chains: 4, num_threads: THREADS)
 check(1655, pval: linearity.p_value)
 p linearity.p_value
 ```
 <!-- end only -->
-<!-- only ruby javascript python matlab -->
+<!-- only ruby javascript python matlab stata -->
 
-None of the 100 models built on permuted residuals predicted them as well as the model of the actual residuals ($p = {{ruby javascript: 1/101$):}}
-{{python matlab: 1/101$, the smallest $p$ value possible with 100 permutations):}} a linear model misses part of the relationship.
+None of the 100 models of null draws predicted them as well as the model of the actual residuals ($p = 1/101$, the smallest $p$ value possible with
+100 draws): a linear model misses part of the relationship.
 
 <!-- end only -->
 <!-- only swift -->

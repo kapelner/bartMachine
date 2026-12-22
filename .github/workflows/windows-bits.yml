@@ -1,0 +1,83 @@
+# Diagnoses why R's build on Windows gives other last bits than Linux (R-CMD-check of 28622f6, 2026-12-22: 41 tests, the fingerprints
+# among them, differ in the last bits), while the C interface built with MinGW's GCC through CMake reproduces the reference models byte for
+# byte on Windows (languages.yml) and every kernel version gives the fingerprints on Linux. Installs the package several ways, each into a
+# library of its own, and counts how many of the fingerprint fits (bartMachine/tests/testthat/fixtures) are identical to Linux's. The first
+# variant that matches points at the cause. Delete this file once it is found.
+name: windows-bits
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['v[0-9]*']
+    paths:
+      - .github/workflows/windows-bits.yml
+
+permissions:
+  contents: read
+
+jobs:
+  variants:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      # the package's dependencies only; the package itself is installed below, once per variant
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          dependencies: '"hard"'
+
+      - name: The comparison script and R's compiler settings
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/compare.R" <<'EOF'
+          lib = Sys.getenv("VARIANT_LIB")
+          library(bartMachine, lib.loc = lib)
+          set_bart_machine_num_cores(1, verbose = FALSE)
+          cat("variant", Sys.getenv("VARIANT"), "| kernels:", bartMachine:::bart_kernels_cpp(""), "\n")
+          b = bartMachine::bart_machine_build_info(); print(unlist(b))
+          source("bartMachine/tests/testthat/fixtures/fingerprint_fits.R")
+          expected = readRDS("bartMachine/tests/testthat/fixtures/fingerprints.rds")
+          got = fingerprint_results()
+          same = vapply(names(got), function(n) identical(got[[n]], expected[[n]]), NA)
+          cat("RESULT", Sys.getenv("VARIANT"), ": identical to Linux's fingerprints in", sum(same), "of", length(same), "\n")
+          if (!all(same)) {
+            n = names(got)[!same][1]
+            d = which(got[[n]] != expected[[n]])[1]
+            cat("  first difference:", n, "[", d, "]:", sprintf("%.17g", got[[n]][d]), "vs", sprintf("%.17g", expected[[n]][d]), "\n")
+          }
+          EOF
+          R CMD config CXX17
+          R CMD config CXX17FLAGS
+          R CMD config CXXFLAGS
+
+      - name: Install and compare each variant
+        shell: bash
+        run: |
+          run_variant() {  # run_variant NAME [VAR=VALUE ...]: the package installed with those settings, then the comparison
+            name=$1; shift
+            lib="$RUNNER_TEMP/lib_$name"; mkdir -p "$lib"
+            echo "::group::install $name"
+            env "$@" R CMD INSTALL --preclean --no-test-load --library="$lib" bartMachine > "$RUNNER_TEMP/install_$name.log" 2>&1 || {
+              tail -30 "$RUNNER_TEMP/install_$name.log"; echo "::endgroup::"; echo "RESULT $name : install failed"; return; }
+            grep -E "g\+\+|clang\+\+" "$RUNNER_TEMP/install_$name.log" | head -2
+            echo "::endgroup::"
+            VARIANT=$name VARIANT_LIB="$lib" Rscript --vanilla "$RUNNER_TEMP/compare.R" || echo "RESULT $name : crashed or failed"
+          }
+          run_variant default
+          run_variant no_unity BARTMACHINE_UNITY=0
+          run_variant tuned BARTMACHINE_PORTABLE=0
+          # -O0 through R's own Makevars.win (configure's flags come before R's, so only this file overrides them)
+          mkdir -p ~/.R && printf 'CXXFLAGS = -O0\nCXX17FLAGS = -O0\nCXX20FLAGS = -O0\n' > ~/.R/Makevars.win
+          run_variant O0
+          rm ~/.R/Makevars.win
+          printf 'CXXFLAGS = -O2 -ffp-contract=off -fno-fast-math\nCXX17FLAGS = -O2 -ffp-contract=off\nCXX20FLAGS = -O2 -ffp-contract=off\n' > ~/.R/Makevars.win
+          run_variant O2_no_contract
+          rm ~/.R/Makevars.win

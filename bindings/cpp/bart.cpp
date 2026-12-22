@@ -1231,6 +1231,28 @@ std::vector<double> ols_residuals_of(const Table& data, const double* y) {
   return ols_residuals(Columns(matrix.x.data(), table.n, static_cast<int>(matrix.names.size())), std::vector<double>(y, y + table.n), false);
 }
 
+PermutationTest linearity_test(const Table& data, const double* y, const FitOptions& options, int num_permutations, int num_threads,
+                               const ShareDone& progress, int stop_after) {
+  require(num_permutations >= 1, "there must be at least one permutation");
+  require(stop_after >= 0, "stop_after must not be negative");
+  require(!options.classification, "the linearity test is a regression");
+  require(y != nullptr, "there is no response");
+  const EngineTable table(data);
+  const ModelMatrix matrix = model_matrix(table.columns, table.n, false, nullptr, 0);
+  const Columns design(matrix.x.data(), table.n, static_cast<int>(matrix.names.size()));
+  const std::vector<double> residuals = ols_residuals(design, std::vector<double>(y, y + table.n), false);
+  require(std::none_of(residuals.begin(), residuals.end(), [](double v) { return std::isnan(v); }), "the linearity test needs data without missing values");
+  const Problem problem(data, residuals.data(), options, num_threads);
+  const ModelResult model = build_model(problem.spec, problem.data.x, problem.data.y, true, num_threads, nullptr);
+  PermutationTest out;
+  out.fit = regression_errors(residuals.data(), model.in_sample_mean.data(), data.num_rows).pseudo_rsq;
+  out.permuted_fits = permuted_fit(problem.spec, problem.data, {}, num_permutations, 0.5, num_threads, builds_done(progress, num_permutations),
+                                   stop_after, out.fit, &design);
+  const auto at_least_as_good = std::count_if(out.permuted_fits.begin(), out.permuted_fits.end(), [&](double v) { return v >= out.fit; });
+  out.p_value = static_cast<double>(at_least_as_good + 1) / (static_cast<double>(out.permuted_fits.size()) + 1);
+  return out;
+}
+
 std::vector<double> model_matrix_of(const Table& data, const FitOptions& options) {
   const EngineTable table(data);
   return model_matrix(table.columns, table.n, options.use_missing_data && options.missing_indicators, nullptr, options.factor_orders).x;

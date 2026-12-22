@@ -544,10 +544,18 @@ BART_API bart_status bart_convergence_text(const bart_results* diagnostics, int3
 
 /* ---- The linearity test, the early stop of permutation tests, the nodes and the model matrix (added in 2.3.0) ---------------------------- */
 
-/* R's linearity_test(X = data, y = y) is a permutation test of all columns (none given) of a model of these residuals of y: what the least-squares
+/* The residuals that R's linearity_test(X = data, y = y) models (see bart_linearity_test()): what the least-squares
  * regression of y on the model matrix of data (bart_model_matrix() with the default options) leaves. out: num_rows residuals, NaN for the rows
  * with missing values, which the regression leaves out. */
 BART_API bart_status bart_ols_residuals(const bart_table* data, const double* y, double* out);
+/* R's linearity_test(X = data, y = y), whole: a model with these options (regression) of bart_ols_residuals(data, y), whose fit is compared with
+ * that of num_permutations models of null draws: the residuals on the same design of the residuals with random signs, each divided by
+ * sqrt(1 - its leverage). Unlike permuting the residuals, which bart_permutation_test_ex() of them does, the signs keep each residual's size on
+ * its record, so the test keeps its level with noise of unequal variances. stop_after, num_done, the outputs and p_value as for
+ * bart_permutation_test_ex(). No value of data may be missing. */
+BART_API bart_status bart_linearity_test(const bart_table* data, const double* y, const bart_options* options, int32_t num_permutations,
+                                         int32_t stop_after, int32_t num_threads, bart_progress progress, void* user, double* fit,
+                                         double* permuted_fits, int32_t* num_done, double* p_value);
 /* out: stop_after for R's stop_alpha of cov_importance_test() and linearity_test(): max(1, floor(stop_alpha * (num_permutations + 1) + 1e-8)),
  * the number of permuted models at least as good as the model after which the p-value is above stop_alpha whatever the others do; 0 (never stop)
  * for stop_alpha NaN. stop_alpha must be between 0 and 1. */

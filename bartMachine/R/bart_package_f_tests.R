@@ -101,7 +101,12 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutations
   assert_flag(plot)
   assert_flag(verbose)
   assert_number(stop_alpha, lower = 0, upper = 1, null.ok = TRUE)
+	importance_test_of(bart_machine, covariates, num_permutations, plot, verbose, stop_alpha)
+}
 
+##private: cov_importance_test() and, with sign_flip_design, linearity_test(): the design whose least-squares residuals the response of the model
+##is, for the null draws of the sign-flip test (permuted_fit in bart_refits.h) in place of permutations
+importance_test_of = function(bart_machine, covariates, num_permutations, plot, verbose, stop_alpha, sign_flip_design = NULL){
 	check_model(bart_machine, multiclass_ok = TRUE)
 	if (identical(bart_machine$pred_type, "multiclass")){
 		return(cov_importance_test_multiclass(bart_machine, covariates, num_permutations, plot, verbose))
@@ -145,7 +150,7 @@ cov_importance_test = function(bart_machine, covariates = NULL, num_permutations
 			settings, prior_variance_settings(bart_machine),
 			as.integer(unlist(lapply(covariates, columns_of_covariate, bart_machine = bart_machine))) - 1L,
 			as.integer(num_permutations), bart_machine$prob_rule_class, as.integer(bart_machine_num_cores()), verbose,
-			if (is.null(stop_alpha)) NA_real_ else as.numeric(stop_alpha), limit)
+			if (is.null(stop_alpha)) NA_real_ else as.numeric(stop_alpha), limit, sign_flip_design)
 	if (bart_machine$pred_type == "classification"){
 		permutation_samples_of_error = round(permutation_samples_of_error, 3) #as the error of the model is
 	}
@@ -231,15 +236,45 @@ columns_of_covariate = function(bart_machine, covariate){
 #' of the regressors using the BART model (see Details).
 #'
 #' @details
-#' BART is fitted to the residuals of the linear model, and \code{\link{cov_importance_test}} of all its covariates says whether
-#' they explain the residuals. Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test
-#' takes heteroskedasticity for non-linearity. In the package's calibration study (\code{calibration/inference/linearity_study.R}:
-#' 200 data sets per cell, 100 permutations, 50 trees), a response linear in its mean whose noise sd rises from 0.5 to 1.5 along one
-#' predictor was rejected at n = 500 in 10.5\% of the data sets at the 5\% level and 17\% at the 10\% level, about twice the promised
-#' rate (1\% and 2.5\% at n = 100). A rejection therefore says that the residuals are not exchangeable noise (non-linearity or
-#' heteroskedasticity), not necessarily that the mean is non-linear: check the residuals' spread, e.g. plotted against the fitted
-#' values, before concluding. With homoskedastic linear data the test is conservative (at most 4.5\% rejected at the 5\% level, 0 to
-#' 1.5\% at n = 100), which costs it power against small departures, especially with few records.
+#' BART is fitted to the residuals \eqn{r = (I - H) y} of the linear model, and its pseudo-\eqn{R^2} is compared with that of BART models of
+#' \code{num_permutations} null draws of the residuals, as in \code{\link{cov_importance_test}}. Since version 2.3.0 the null draws are not
+#' permutations of \eqn{r} but sign flips: draw \eqn{b} is \eqn{r^{(b)} = (I - H)\,\mathrm{diag}(s^{(b)})\,D r}, with independent random signs
+#' \eqn{s_i^{(b)} = \pm 1}, \eqn{D = \mathrm{diag}(1 / \sqrt{1 - h_i})} and \eqn{h_i} the leverages (the diagonal of the hat matrix \eqn{H}).
+#' Each part has a reason:
+#' \itemize{
+#'   \item Under the null the mean of \eqn{y} is linear, so \eqn{r = (I - H)\varepsilon} depends only on the noise. If the noise is independent and
+#'   symmetric about 0, flipping the sign of \eqn{\varepsilon_i} does not change its distribution, whatever its variance: \eqn{s_i\varepsilon_i}
+#'   keeps the size of record \eqn{i}'s noise on record \eqn{i}. That is the wild bootstrap (Wu 1986; Liu 1988; Mammen 1993); with the
+#'   observed data counted as one of the draws, flipping the signs of the noise gives an exact test (Hemerik, Goeman and Finos 2020). The test
+#'   flips those of the residuals, the noise less its projection on the design, so it is exact only approximately, the closer the smaller the
+#'   leverages (about \eqn{p / n}). A permutation instead moves the size of one
+#'   record's noise to another's, so with unequal variances (heteroskedasticity) the permuted residuals no longer look like the observed ones and
+#'   the test rejected linear data too often.
+#'   \item The leverage scaling: \eqn{\mathrm{Var}(r_i) = (1 - h_i)\sigma_i^2}, smaller than that of the noise, most of all for records far
+#'   from the others; dividing by \eqn{\sqrt{1 - h_i}} gives every record about the variance of its noise again (as the HC3 correction does,
+#'   Davidson and Flachaire 2008).
+#'   \item The projection \eqn{I - H}: the observed residuals are orthogonal to every column of the design, so the linear part of any model of
+#'   them is 0. Permuted or sign-flipped residuals are not, and BART fitted part of the linear trend they then have, which made the null draws fit
+#'   better than the observed residuals and the test conservative. Taking the residuals of the regression once more gives the draws the same
+#'   orthogonality (Freedman and Lane 1983).
+#' }
+#' In simulations for version 2.3.0 (100 data sets per cell, 19 null draws, so 5\% is the smallest p-value), linear data with homoskedastic noise
+#' were rejected at the 5\% level in 5\% (n = 100) and 3\% (n = 500) of the data sets, against 0\% and 1\% with permutations, and with noise
+#' whose sd rises from 0.5 to 1.5 along one predictor in 7\% and 8\% (permutations: 2\% and 8\%; in the calibration study,
+#' \code{calibration/inference/linearity_study.R}, 10.5\% at n = 500). The power against the Friedman function at n = 100 doubled, to 41\% from
+#' 20\%. The test still assumes independent noise that is symmetric about 0: strongly skewed noise, or noise whose spread depends on the predictors
+#' in a way
+#' that its sign does not undo, can still look like non-linearity, so a rejection says that the residuals are not such noise. With \code{lin_mod},
+#' the projection uses the model matrix of \code{lin_mod} evaluated at \code{X}, so \code{lin_mod} should be the least-squares fit of
+#' \code{y} on \code{X}. Neither \code{X} nor \code{y} may have missing values.
+#'
+#' References: Freedman, D. and Lane, D. (1983), A nonstochastic interpretation of reported significance levels, \emph{Journal of Business and
+#' Economic Statistics} 1(4), 292--298. Wu, C. F. J. (1986), Jackknife, bootstrap and other resampling methods in regression analysis,
+#' \emph{The Annals of Statistics} 14(4), 1261--1295. Liu, R. Y. (1988), Bootstrap procedures under some non-i.i.d. models, \emph{The Annals of
+#' Statistics} 16(4), 1696--1708. Mammen, E. (1993), Bootstrap and wild bootstrap for high dimensional linear models, \emph{The Annals of
+#' Statistics} 21(1), 255--285. Davidson, R. and Flachaire, E. (2008), The wild bootstrap, tamed at last, \emph{Journal of Econometrics} 146(1),
+#' 162--169. Hemerik, J., Goeman, J. J. and Finos, L. (2020), Robust testing in generalized linear models by sign flipping score contributions,
+#' \emph{Journal of the Royal Statistical Society: Series B} 82(3), 841--864.
 #' @param lin_mod A linear model you can pass in if you do not want to use the default which is \code{lm(y ~ X)}. Default is \code{NULL} which should be used if you pass in \code{X} and \code{y}.
 #' @param X Data frame of predictors. Factors are automatically converted to dummies internally. Default is \code{NULL} which should be used if you pass in \code{lin_mode}.
 #' @param y Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
@@ -298,11 +333,22 @@ linearity_test = function(lin_mod = NULL, X = NULL, y = NULL, ..., num_permutati
       stop("Give lin_mod, or both X and y.", call. = FALSE)
   }
 
-	residuals = if (is.null(lin_mod)){
-		as.numeric(bart_ols_residuals_cpp(unname(pre_process_training_data(X)$data), as.numeric(y)))
+  assert_number(stop_alpha, lower = 0, upper = 1, null.ok = TRUE)
+
+	#the design of the linear model, on whose columns (and an intercept) the null draws are projected
+	if (is.null(lin_mod)){
+		design = unname(pre_process_training_data(X)$data)
+		residuals = as.numeric(bart_ols_residuals_cpp(design, as.numeric(y)))
 	} else {
-		y - predict(lin_mod, X)
+		lin_terms = delete.response(terms(lin_mod))
+		design = model.matrix(lin_terms, model.frame(lin_terms, X, xlev = lin_mod$xlevels, na.action = na.pass))
+		design = unname(design[, colnames(design) != "(Intercept)", drop = FALSE])
+		residuals = as.numeric(y - predict(lin_mod, X))
 	}
+	if (anyNA(design) || anyNA(residuals)){
+		stop("linearity_test() needs X and y without missing values.", call. = FALSE)
+	}
+	storage.mode(design) = "double"
 	bart_mod = do.call(bartMachine, c(list(X, residuals, verbose = verbose), args))
-	cov_importance_test(bart_mod, num_permutations = num_permutations, plot = plot, verbose = verbose, stop_alpha = stop_alpha)
+	importance_test_of(bart_mod, NULL, num_permutations, plot, verbose, stop_alpha, sign_flip_design = design)
 }

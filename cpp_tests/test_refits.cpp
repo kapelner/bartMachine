@@ -213,6 +213,46 @@ TEST_CASE("the null distribution of the omnibus test is that of fits to a permut
   CHECK((num_larger > 0.2 * num && num_larger < 0.8 * num));
 }
 
+TEST_CASE("the sign-flip null of linearity_test holds for heteroskedastic noise, and does not depend on the number of threads") {
+  // linear data whose noise sd rises tenfold along the first predictor: BART of the residuals of the least-squares fit must look like one of the
+  // null fits (permuting the residuals moves large ones to records of small noise, and the test rejected such data too often)
+  int num_larger = 0, num = 0;
+  for (int seed = 0; seed < 12; seed++) {
+    bart::TrainingData d = data(80, 3, false);
+    bart::Rng rng(200 + seed);
+    for (int i = 0; i < 80; i++) {
+      d.y[i] = 2 * d.x->column(0)[i] - d.x->column(1)[i] + (0.1 + 2 * d.x->column(0)[i]) * rng.gaussian();
+    }
+    const bart::Columns design(*d.x);
+    d.y = bart::ols_residuals(design, d.y, false);
+    const bart::ModelSpec s = spec(d, false, 1);
+    const std::vector<double> null = bart::permuted_fit(s, d, {}, 10, 0.5, 4, SILENT, 0, bart::NaN, &design);
+    if (seed == 0) {
+      CHECK(null == bart::permuted_fit(s, d, {}, 10, 0.5, 1, SILENT, 0, bart::NaN, &design));
+      CHECK(null != bart::permuted_fit(s, d, {}, 10, 0.5, 4, SILENT));
+      bart::ModelSpec classes = s;
+      classes.settings.classification = true;
+      CHECK_THROWS(bart::permuted_fit(classes, d, {}, 2, 0.5, 1, SILENT, 0, bart::NaN, &design));
+      CHECK_THROWS(bart::permuted_fit(s, d, {0}, 2, 0.5, 1, SILENT, 0, bart::NaN, &design));
+      const bart::Columns fewer(d.x->column(0), 40, 1);
+      CHECK_THROWS(bart::permuted_fit(s, d, {}, 2, 0.5, 1, SILENT, 0, bart::NaN, &fewer));
+    }
+    const bart::ModelResult m = bart::build_model(s, d.x, d.y, true, 1, nullptr);
+    const double mean = std::accumulate(d.y.begin(), d.y.end(), 0.0) / 80;
+    double sse = 0, sst = 0;
+    for (int i = 0; i < 80; i++) {
+      sse += (d.y[i] - m.in_sample_mean[i]) * (d.y[i] - m.in_sample_mean[i]);
+      sst += (d.y[i] - mean) * (d.y[i] - mean);
+    }
+    for (double v : null) {
+      CHECK((v < 1 && std::isfinite(v)));
+      num_larger += v > 1 - sse / sst;
+      num++;
+    }
+  }
+  CHECK((num_larger > 0.2 * num && num_larger < 0.8 * num));
+}
+
 TEST_CASE("permuted predictors") {
   for (const bool classes : {false, true}) {
     const bart::TrainingData d = data(120, 4, classes);
