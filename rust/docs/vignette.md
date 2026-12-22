@@ -587,8 +587,8 @@ The first two rows of its [`Model::convergence_diagnostics`], as R's vignette sh
 
 ```rust
 let diagnostics_thin = bart_machine_thin.convergence_diagnostics(Some(&x_fr), &bartmachine::ConvergenceOptions::new())?;
-let column = |name: &str| diagnostics_thin.results().get(name).map(|a| a.values.clone()).ok_or("no such diagnostic");
-let (rhat, ess_bulk, ess_tail) = (column("rhat")?, column("ess_bulk")?, column("ess_tail")?);
+let thin_values = |name: &str| diagnostics_thin.results().get(name).map(|a| a.values.clone()).ok_or("no such diagnostic");
+let (rhat, ess_bulk, ess_tail) = (thin_values("rhat")?, thin_values("ess_bulk")?, thin_values("ess_tail")?);
 println!("  rhat ess_bulk ess_tail");
 for i in 0..2 {
     println!("{} {:.2} {:.2} {:.2}", i + 1, rhat[i], ess_bulk[i], ess_tail[i]);

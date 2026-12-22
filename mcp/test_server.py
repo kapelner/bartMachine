@@ -182,6 +182,11 @@ err, rc = tool("fit_recurrent", data=rec_rows, end_time="end", event_times=histo
 check(not err and rc["kind"] == "recurrent", "fit_recurrent")
 err, p = tool("predict", model_id=rc["model_id"], data=rec_rows[:3], end_time="end", event_times=histories[:3])
 check(not err and len(p["predictions"]) == 3, "predict recurrent events")
+ends = {}
+for rec in p["records"]:
+    ends.setdefault(rec["subject"], []).append(rec["time"])
+check([t[-1] for _, t in sorted(ends.items())] == [r["end"] for r in rec_rows[:3]] and all(t == sorted(set(t)) for t in ends.values()),
+      "the records' times increase up to each row's end of follow-up")  # an index into the grid that is off by one fails here
 hurdle_rows = [{"x1": r["x1"], "x2": r["x2"], "spend": 0 if random.random() > r["x1"] else round(2 + 3 * r["x2"] + random.random(), 3)}
                for r in rows]
 err, hd = tool("fit_hurdle", data=hurdle_rows, response="spend", num_trees=10, num_burn_in=50, num_samples=200)
