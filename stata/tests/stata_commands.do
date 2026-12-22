@@ -6,7 +6,7 @@ sysuse auto, clear
 
 * ---- a regression, its replay with R's summary, and what it posts
 bartmachine price mpg weight length turn i.foreign, `small'
-python: import bartmachine_stata, bartmachine, numpy as np
+python: import bartmachine, numpy as np
 assert e(N) == 74 & e(num_trees) == 10 & e(num_samples) == 40 & e(num_chains) == 2 & e(classification) == 0
 assert "`e(cmd)'" == "bartmachine" & "`e(model_name)'" == "bartmachine" & e(num_features) == 6
 display "`e(features)'"

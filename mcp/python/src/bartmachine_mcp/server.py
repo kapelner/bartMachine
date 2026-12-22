@@ -17,7 +17,7 @@ PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 INSTRUCTIONS = (
     "Fit BART models (bartMachine) and predict with uncertainty. Start with fit_model (or fit_causal, fit_survival, fit_recurrent, fit_hurdle), then use its "
     "model_id with predict, summarize_model, variable_importance, partial_dependence or convergence_diagnostics. save_model writes a file every language of "
-    "bartMachine reads. Not in this server, but in R's (bartMachine::mcp_serve()): linearity_test, heteroskedasticity_test, Bayesian causal forests, ordinal and censored regression, "
+    "bartMachine reads. Not in this server, but in R's (bartMachine::mcp_serve()): linearity_test, heteroskedasticity_test, independence_test, Bayesian causal forests, ordinal and censored regression, "
     "heteroskedastic noise, random intercepts. bartMachine "
 )
 

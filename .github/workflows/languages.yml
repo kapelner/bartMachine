@@ -14,6 +14,13 @@
 #   packaging   `cargo publish --workspace --dry-run` (both crates) and `rebar3 hex build`: what users compile from crates.io and Hex.
 #   reference   the result of the comparison with the reference models, for every language and runner; fails if any failed.
 #
+# Coverage: on the Linux runner only, after the steps above, each language runs its tests once more under its coverage tool and uploads the
+# report to Codecov with a flag named for the language (python, javascript, java, csharp, julia, rust, go, ruby, php, swift, erlang; R and C++
+# are the flags r and cpp of test-coverage.yaml). Only the binding's own code is measured, never the copy of the engine; codecov.yml gives each
+# flag its paths and carries a flag's last numbers forward when a push does not test its language. An upload that fails does not fail the job.
+# MATLAB, Octave and Stata have none: MATLAB's profiler-based coverage needs its licensed test runner plugins, Octave has no coverage tool,
+# and Stata does not run on CI.
+#
 # MATLAB needs no licence on a public repository (matlab-actions/setup-matlab); on a private one its jobs fail at setup.
 name: languages
 
@@ -172,6 +179,21 @@ jobs:
         run: python "$GITHUB_WORKSPACE/$CHECKS/check.py" "$GITHUB_WORKSPACE/$REF"
       - name: Tests
         run: python -m pytest python/tests
+      - name: Tests with coverage (pytest-cov; the installed package's files are mapped back to python/src)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          python -m pip install pytest-cov
+          printf '%s\n' '[run]' 'relative_files = true' '[paths]' 'source =' '    python/src/bartmachine' '    */site-packages/bartmachine' > "$RUNNER_TEMP/coveragerc"
+          python -m pytest python/tests --cov=bartmachine --cov-config="$RUNNER_TEMP/coveragerc" --cov-report=xml:coverage-python.xml --cov-report=term
+      - name: Upload the coverage to Codecov (flag python)
+        if: matrix.os == 'ubuntu-latest'
+        uses: codecov/codecov-action@v5
+        with:
+          files: coverage-python.xml
+          flags: python
+          disable_search: true
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   javascript:
     needs: [changes, engine]
@@ -216,6 +238,19 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: javascript
         run: npm run test:types
+      - name: Tests with coverage (c8, lib/ only)
+        if: matrix.os == 'ubuntu-latest'
+        working-directory: javascript
+        run: npx --yes c8@10 --reporter=lcov --reporter=text --include='lib/**' node --test test/node.test.js
+      - name: Upload the coverage to Codecov (flag javascript)
+        if: matrix.os == 'ubuntu-latest'
+        uses: codecov/codecov-action@v5
+        with:
+          files: javascript/coverage/lcov.info
+          flags: javascript
+          disable_search: true
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   matlab:
     needs: [changes, engine]
@@ -336,6 +371,23 @@ jobs:
         run: julia --project=julia "$CHECKS/check.jl" "$REF"
       - name: Tests
         run: julia --project=julia -e 'using Pkg; Pkg.test(; julia_args = ["-t2"])'
+      - name: Tests with coverage
+        if: matrix.os == 'ubuntu-latest'
+        run: julia --project=julia -e 'using Pkg; Pkg.test(; coverage = true, julia_args = ["-t2"])'
+      - name: The coverage as lcov.info (src/ and ext/)
+        if: matrix.os == 'ubuntu-latest'
+        uses: julia-actions/julia-processcoverage@v1
+        with:
+          directories: julia/src,julia/ext
+      - name: Upload the coverage to Codecov (flag julia)
+        if: matrix.os == 'ubuntu-latest'
+        uses: codecov/codecov-action@v5
+        with:
+          files: lcov.info
+          flags: julia
+          disable_search: true
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   java:
     needs: [changes, engine]
@@ -381,6 +433,19 @@ jobs:
       - name: Tests
         working-directory: java
         run: mvn -B -ntp test
+      - name: Tests with coverage (JaCoCo, the profile coverage of pom.xml)
+        if: matrix.os == 'ubuntu-latest'
+        working-directory: java
+        run: mvn -B -ntp -Pcoverage test
+      - name: Upload the coverage to Codecov (flag java)
+        if: matrix.os == 'ubuntu-latest'
+        uses: codecov/codecov-action@v5
+        with:
+          files: java/target/site/jacoco/jacoco.xml
+          flags: java
+          disable_search: true
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   ruby:
     needs: [changes, engine]
@@ -422,6 +487,23 @@ jobs:
       - name: Tests
         working-directory: ruby
         run: bundle exec rake test
+      - name: Tests with coverage (SimpleCov, which the Gemfile adds with COVERAGE=1; settings in ruby/.simplecov)
+        if: matrix.os == 'ubuntu-latest'
+        working-directory: ruby
+        env:
+          COVERAGE: '1'
+        run: |
+          bundle install
+          bundle exec rake test
+      - name: Upload the coverage to Codecov (flag ruby)
+        if: matrix.os == 'ubuntu-latest'
+        uses: codecov/codecov-action@v5
+        with:
+          files: ruby/coverage/coverage.xml
+          flags: ruby
+          disable_search: true
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   csharp:
     needs: [changes, engine]
@@ -468,6 +550,20 @@ jobs:
           dotnet run --project "$consumer" -- "$GITHUB_WORKSPACE/$REF"
       - name: Tests
         run: dotnet test csharp/tests/BartMachine.Tests -c Release
+      - name: Tests with coverage (coverlet, which the test project adds with -p:Coverage=true)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          dotnet test csharp/tests/BartMachine.Tests -c Release -p:Coverage=true --collect:"XPlat Code Coverage" --results-directory "$RUNNER_TEMP/coverage-csharp"
+          cp "$(find "$RUNNER_TEMP/coverage-csharp" -name coverage.cobertura.xml | head -1)" coverage-csharp.xml
+      - name: Upload the coverage to Codecov (flag csharp)
+        if: matrix.os == 'ubuntu-latest'
+        uses: codecov/codecov-action@v5
+        with:
+          files: coverage-csharp.xml
+          flags: csharp
+          disable_search: true
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   rust:
     needs: [changes, engine]
@@ -501,6 +597,26 @@ jobs:
       - name: Tests
         working-directory: rust
         run: cargo test --all-features --no-fail-fast
+      - name: llvm-tools for cargo-llvm-cov
+        if: matrix.os == 'ubuntu-latest'
+        run: rustup component add llvm-tools-preview
+      - uses: taiki-e/install-action@v2
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          tool: cargo-llvm-cov
+      - name: Tests with coverage (cargo-llvm-cov; the engine, compiled by build.rs, is not instrumented)
+        if: matrix.os == 'ubuntu-latest'
+        working-directory: rust
+        run: cargo llvm-cov --all-features --workspace --no-fail-fast --lcov --output-path lcov.info
+      - name: Upload the coverage to Codecov (flag rust)
+        if: matrix.os == 'ubuntu-latest'
+        uses: codecov/codecov-action@v5
+        with:
+          files: rust/lcov.info
+          flags: rust
+          disable_search: true
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   go:
     needs: [changes, engine]
@@ -538,6 +654,19 @@ jobs:
       - name: Tests
         working-directory: go
         run: go test -count=1 .
+      - name: Tests with coverage (the package's Go code; the engine is C++)
+        if: matrix.os == 'ubuntu-latest'
+        working-directory: go
+        run: go test -count=1 -covermode=atomic -coverprofile=coverage-go.out .
+      - name: Upload the coverage to Codecov (flag go)
+        if: matrix.os == 'ubuntu-latest'
+        uses: codecov/codecov-action@v5
+        with:
+          files: go/coverage-go.out
+          flags: go
+          disable_search: true
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   php:
     needs: [changes, engine]
@@ -558,7 +687,7 @@ jobs:
           php-version: '8.4'
           extensions: ffi, gd
           tools: composer
-          coverage: none
+          coverage: ${{ matrix.os == 'ubuntu-latest' && 'pcov' || 'none' }}   # pcov for the coverage of the Linux runner only
       - uses: actions/download-artifact@v8
         with:
           name: engine-headers
@@ -584,6 +713,19 @@ jobs:
       - name: Tests
         working-directory: php
         run: php vendor/bin/phpunit
+      - name: Tests with coverage (pcov; phpunit.xml.dist measures src/)
+        if: matrix.os == 'ubuntu-latest'
+        working-directory: php
+        run: php vendor/bin/phpunit --coverage-clover coverage-php.xml
+      - name: Upload the coverage to Codecov (flag php)
+        if: matrix.os == 'ubuntu-latest'
+        uses: codecov/codecov-action@v5
+        with:
+          files: php/coverage-php.xml
+          flags: php
+          disable_search: true
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   swift:
     needs: [changes, engine]
@@ -623,6 +765,25 @@ jobs:
       - name: Tests
         working-directory: swift
         run: swift test
+      - name: Tests with coverage (llvm-cov of the Swift toolchain; the package's Swift code only, not the engine)
+        if: matrix.os == 'ubuntu-latest'
+        working-directory: swift
+        run: |
+          swift test --enable-code-coverage
+          bin=$(swift build --show-bin-path)
+          llvm_cov=$(dirname "$(realpath "$(command -v swift)")")/llvm-cov
+          [ -x "$llvm_cov" ] || llvm_cov=llvm-cov
+          "$llvm_cov" export -format=lcov "$bin/BartMachinePackageTests.xctest" -instr-profile "$bin/codecov/default.profdata" \
+            -ignore-filename-regex '(\.build|Tests|Sources/CBart[A-Za-z]*)/' > coverage-swift.lcov
+      - name: Upload the coverage to Codecov (flag swift)
+        if: matrix.os == 'ubuntu-latest'
+        uses: codecov/codecov-action@v5
+        with:
+          files: swift/coverage-swift.lcov
+          flags: swift
+          disable_search: true
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   erlang:
     needs: [changes, engine]
@@ -681,6 +842,25 @@ jobs:
       - name: Tests
         working-directory: erlang
         run: rebar3 eunit
+      - name: Tests with coverage (rebar3 eunit --cover, as Cobertura by covertool, a global plugin so rebar.config is unchanged)
+        if: matrix.os == 'ubuntu-latest'
+        working-directory: erlang
+        run: |
+          export REBAR_GLOBAL_CONFIG_DIR=$RUNNER_TEMP/rebar3-global
+          mkdir -p "$REBAR_GLOBAL_CONFIG_DIR/.config/rebar3"
+          echo '{plugins, [covertool]}.' > "$REBAR_GLOBAL_CONFIG_DIR/.config/rebar3/rebar.config"
+          rebar3 eunit --cover
+          rebar3 covertool generate
+          ls _build/test/covertool
+      - name: Upload the coverage to Codecov (flag erlang)
+        if: matrix.os == 'ubuntu-latest'
+        uses: codecov/codecov-action@v5
+        with:
+          files: erlang/_build/test/covertool/bartmachine.covertool.xml
+          flags: erlang
+          disable_search: true
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   stata:
     needs: [changes, engine]
@@ -690,7 +870,7 @@ jobs:
     steps:
       - name: Stata cannot run here
         run: |
-          echo "::notice title=Stata::Stata cannot run on CI (it needs a licence). This job runs bartmachine_stata.py against the stand-in for Stata's sfi (stata/tests), and the version check of bartmachine.ado, with the Python package built from this commit."
+          echo "::notice title=Stata::Stata cannot run on CI (it needs a licence). This job builds the plugin and runs stata/tests with it against a stand-in for Stata (stata/tests/host.py). release-stata.yml does so on every platform."
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
@@ -705,32 +885,12 @@ jobs:
           echo "BART_INCLUDE_DIRS=$h/eigen;$h/boost;$h/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the Python package
         run: python bindings/vendor.py python/engine
-      - name: Build and install the Python package that Stata uses
-        run: python -m pip install ./python pytest
-      - name: The version check of bartmachine.ado
+      - name: Build the plugin
         run: |
-          python - <<'EOF'
-          # runs the python: lines of stata/bartmachine.ado that read the two versions, against the stand-in for sfi, and the ado file's test
-          import fnmatch, sys
-          from pathlib import Path
-          stata = Path("stata").resolve()
-          sys.path[:0] = [str(stata / "tests" / "fake_sfi"), str(stata)]
-          import sfi, bartmachine_stata, bartmachine
-          lines = [l.strip()[len("python: "):] for l in (stata / "bartmachine.ado").read_text().splitlines() if l.strip().startswith("python: ")]
-          check = [l for l in lines if '"py_want"' in l or '"py_version"' in l]
-          assert len(check) == 2, check
-          env = {"sfi": sfi, "bartmachine_stata": bartmachine_stata}
-          for line in check:
-              exec(line, env)
-          want, found = sfi.Macro.getLocal("py_want"), sfi.Macro.getLocal("py_version")
-          print(f"bartmachine for Stata {bartmachine_stata.VERSION} wants {want}.x; the Python package is {found}")
-          assert found == bartmachine.__version__
-          assert want == ".".join(bartmachine_stata.VERSION.split("-")[0].split(".")[:2])
-          # strmatch("`py_version'", "`py_want'.*") of the ado file
-          assert fnmatch.fnmatchcase(found, want + ".*"), "the versions of python/ and stata/ disagree: bartmachine.ado would stop"
-          for other, ok in ((want + ".9", True), ("9.9.0", False), (want + "0.0", False)):
-              assert fnmatch.fnmatchcase(other, want + ".*") == ok, other
-          EOF
+          cmake -S stata/plugin -B build/stata -DBART_ENGINE="$PWD/python/engine"
+          cmake --build build/stata --target plugin --parallel 4
+      - name: Build and install the Python package, with which the tests compare
+        run: python -m pip install ./python pytest pandas scipy
       - name: Tests
         run: python -m pytest stata/tests
 

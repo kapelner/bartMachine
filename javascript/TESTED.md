@@ -1,6 +1,6 @@
 # What was tested
 
-Nothing here is called tested that was not run. Last run: 2026-12-18.
+Nothing here is called tested that was not run. Last run: 2026-12-22.
 
 ## Run
 
@@ -98,6 +98,28 @@ vignette), the engine re-vendored (the C struct field is now `conf_level`), the 
 - `npm test`: **135 tests, 135 passed** (the addon and WebAssembly, the reference tests included); `tsc -p test/tsconfig.json`: no errors.
 - `python3 scripts/check_vignette.py` (`BARTMACHINE_THREADS=4`): **every number equals R's**. `node scripts/build_readme.mjs`: the README ran
   from start to end.
+
+## Convergence diagnostics, the nodes, the linearity test and the early stop of permutation tests (2026-12-22)
+
+After `convergenceDiagnostics` / `ConvergenceDiagnostics`, `leaves`, `sameLeaf`, `projectionWeights`, `nodeTable`, the option `keepLeafYAvg`,
+`permutationTest`'s `stopAlpha`, `linearityTest`, `olsResiduals` and `modelMatrix` were added to the addon, to WebAssembly and to `lib/api.js`,
+the engine re-vendored (`npm run vendor`, the tree of 2026-12-22 08:37), the addon rebuilt (`node-gyp rebuild`, g++ 15.2) and WebAssembly rebuilt
+(`scripts/build_wasm.sh`, Emscripten 3.1.69), on Node 22.22.1:
+
+- `npm test`: **169 tests, 169 passed** (85 for the addon, 84 for WebAssembly). `test/diagnostics.js`, the port of Python's
+  `tests/test_diagnostics.py`, runs in both: of the two reference models, every number of `bart_machine_convergence_diagnostics()` against
+  `bindings/reference/*/convergence_*_values.txt` (with `===`, NaN equal to NaN) and its text against `convergence_*.txt`, line for line: of the
+  fit (R's defaults, 50 rows), of `model.bart` loaded (no rows), and for the regression of the rows 5, 1, 60, 22, 37 with other thresholds and
+  `maxRowsShown` 1 and of the fit with 3 chains, `thin` 2 and dispersed starts at 7 rows; `olsResiduals`, `modelMatrix` (its features too),
+  `projectionWeights` (1 and 3 threads, and of the loaded model), `sameLeaf` (the counts and the first two samples), `nodeTable` of samples 1 and 40
+  (all 13 columns, with and without the training data, and of the loaded model) against `nodes/regression.txt` and `nodes/classification.txt`;
+  that `leaves` agrees with `sameLeaf` everywhere; that `keepLeafYAvg` leaves the bytes of `model.bart`; the early stop with `stopAlpha` 0.2 (1 and
+  3 threads) and `linearityTest` of `wrappers/data.csv` (1 and 4 threads) against `nodes/regression.txt` and `nodes/linearity.txt`, bit for bit;
+  and the refusals. All equal R's. "every option is used" now lists `keepLeafYAvg` among the options that do not change the model.
+- `tsc -p test/tsconfig.json` (TypeScript 5.9.3): no errors, with the new uses and refusals in `test/types.test-d.ts`.
+- `node scripts/build_readme.mjs` (`BARTMACHINE_THREADS=4`): the README ran from start to end, with the new examples. Its other outputs that changed
+  (classification, the models built on the fits, and `numSamples: 0` among the defaults) come from the re-vendored engine, not from this change.
+- Not run again: the vignette check (`scripts/check_vignette.py`) and `typedoc`.
 
 ## Not run
 

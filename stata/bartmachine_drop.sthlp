@@ -1,7 +1,7 @@
 {smcl}
 {* *! version 2.3.0-beta  18dec2026}{...}
 {pstd}
-{err:BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 16 to 18, on Windows or on macOS.} See {help bartmachine}; please
+{err:BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS.} See {help bartmachine}; please
 report what fails, and what works, at
 {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
@@ -21,7 +21,7 @@ report what fails, and what works, at
 {title:Description}
 
 {pstd}
-Removes models from Stata's Python session and frees their memory: the models named, all of them, or without arguments the current one ({cmd:e(model_name)}). A command that needs a model that was dropped says so. A model is also replaced when another is fitted or loaded under its name.
+Removes models from memory and frees their memory: the models named, all of them, or without arguments the current one ({cmd:e(model_name)}). A command that needs a model that was dropped says so. A model is also replaced when another is fitted or loaded under its name.
 
 
 {title:Examples}

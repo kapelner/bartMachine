@@ -6,11 +6,10 @@
 <!-- smcl: {viewerjumpto "Features for regression" "bartmachine_vignette##regression"}{...} -->
 <!-- smcl: {viewerjumpto "Features for classification" "bartmachine_vignette##classification"}{...} -->
 <span class="err">BETA: this package and this vignette run in StataNow 19.5 MP on Linux, where the vignette's numbers equal R's;</span> <span
-class="err">not yet tried in Stata 16 to 18, on Windows or on macOS.</span> The outputs below are those of the commands of `bartmachine_vignette.do`
-through the Python layer that the ado files call (`bartmachine_stata.py`), run with a stand-in for Stata's module `sfi` by
-`stata/tests/vignette_run.py`. The outputs of Stata's own commands (import, generate, summarize, regress, list, count, matrix list) were computed by
-that script in Python and are shown in a plain form, not in Stata's layout. Please report what fails, and what works,
-at <https://github.com/kapelner/bartMachine/issues>.
+class="err">not yet tried in Stata 14 to 18, on Windows or on macOS.</span> The outputs below are those of the commands of `bartmachine_vignette.do`
+through the plugin that the ado files call, run with a stand-in for Stata by `stata/tests/vignette_run.py`. The outputs of Stata's own commands
+(import, generate, summarize, regress, list, count, matrix list) were computed by that script in Python and are shown in a plain form, not in Stata's
+layout. Please report what fails, and what works, at <https://github.com/kapelner/bartMachine/issues>.
 
 # Title
 
@@ -39,15 +38,13 @@ other R packages and the roadmap. The calibration study of R's vignette, which c
 Ensemble-of-trees methods have become popular choices for forecasting in both regression and classification problems. Bayesian additive regression
 trees (BART; Chipman, George and McCulloch 2010) depart from random forests (Breiman 2001) and stochastic gradient boosting (Friedman 2002) in that
 they rely on an underlying Bayesian probability model rather than a pure algorithm. bartMachine was written for R; its engine is in C++, and this
-package calls the same engine from Stata, through Stata's Python integration and the Python package bartmachine. Models are built, and everything
-computed from them, by the same code as in R: a model with a seed and a number of chains is the same, bit for bit, in every language. Beside the model
-itself bartMachine offers credible and prediction intervals, plots for checking convergence, variable importance with permutation tests and
-interaction detection, variable selection (Bleich et al. 2014), informed priors on the predictors, and missing values handled inside the trees
-(Kapelner and Bleich 2015).
+package calls the same engine from Stata, as a plugin. Models are built, and everything computed from them, by the same code as in R: a model with a
+seed and a number of chains is the same, bit for bit, in every language. Beside the model itself bartMachine offers credible and prediction intervals,
+plots for checking convergence, variable importance with permutation tests and interaction detection, variable selection (Bleich et al. 2014),
+informed priors on the predictors, and missing values handled inside the trees (Kapelner and Bleich 2015).
 
-[bartmachine](help:bartmachine) describes the commands of the Stata package; installing it needs Stata 16 or later with its Python integration and the
-Python package bartmachine. Run the do-file from the folder `stata` of a checkout of the repository, which has the data of R's vignette in
-`../bindings/vignette/data`.
+[bartmachine](help:bartmachine) describes the commands of the Stata package; it needs Stata 14.1 or later. Run the do-file from the folder `stata` of
+a checkout of the repository, which has the data of R's vignette in `../bindings/vignette/data`.
 
 
 # Overview of BART
@@ -80,8 +77,7 @@ the folds of cross-validation for a regression, the models of permuted responses
 printed instead have a chain per thread on four threads (`threads(4)`), which is the same model, as R's summary mentions the chains only when they
 were set.
 
-The Break key stops a fit if Stata passes it to Python (not checked). A machine that runs several programs with bartMachine at once should give each
-of them a thread or two.
+The Break key stops a fit. A machine that runs several programs with bartMachine at once should give each of them a thread or two.
 
 
 <!-- smcl: {marker regression}{...} -->
@@ -93,7 +89,7 @@ simulates were drawn there with R's random numbers, which no other language has.
 numbers as doubles, as in R:
 
 ```stata
-version 16
+version 14
 clear all
 set type double
 local data "../bindings/vignette/data"
@@ -755,19 +751,11 @@ Brier score (the mean squared difference between the predicted probability and t
 2.3.0 a model for classification draws k (`samplek`), so R tries only k = 2, the start of every chain; the models of the folds have four chains here:
 
 ```stata
-python:
-import hashlib, os, urllib.request
-url = "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv"
-expected = "b00bf6540cce6b6bc44ea65a149da3142b2039b37980dbcdf18d3750fc9db032"
-path = os.path.join("..", "bindings", "vignette", "data", "downloaded", "Pima.te.csv")
-if not os.path.exists(path):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    urllib.request.urlretrieve(url, path)
-with open(path, "rb") as f:
-    digest = hashlib.sha256(f.read()).hexdigest()
-if digest != expected:
-    raise RuntimeError(f"{url} has changed: SHA-256 {digest}, expected {expected}")
-end
+capture mkdir "`data'/downloaded"
+capture confirm file "`data'/downloaded/Pima.te.csv"
+if _rc copy "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv" "`data'/downloaded/Pima.te.csv"
+checksum "`data'/downloaded/Pima.te.csv"
+assert r(filelen) == 10808 & r(checksum) == 100676406
 import delimited using "`data'/downloaded/Pima.te.csv", clear
 drop rownames
 encode type, generate(diabetes)
@@ -920,19 +908,11 @@ hazard ratio of two sets of rows, the standard deviation of the RMST and the int
 bartmachine has them.
 
 ```stata
-python:
-import hashlib, os, urllib.request
-url = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv"
-expected = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6"
-path = os.path.join("..", "bindings", "vignette", "data", "downloaded", "lung.csv")
-if not os.path.exists(path):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    urllib.request.urlretrieve(url, path)
-with open(path, "rb") as f:
-    digest = hashlib.sha256(f.read()).hexdigest()
-if digest != expected:
-    raise RuntimeError(f"{url} has changed: SHA-256 {digest}, expected {expected}")
-end
+capture mkdir "`data'/downloaded"
+capture confirm file "`data'/downloaded/lung.csv"
+if _rc copy "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv" "`data'/downloaded/lung.csv"
+checksum "`data'/downloaded/lung.csv"
+assert r(filelen) == 7252 & r(checksum) == 741066387
 import delimited using "`data'/downloaded/lung.csv", clear
 drop rownames inst phkarno patkarno mealcal wtloss
 egen nmiss = rowmiss(_all)

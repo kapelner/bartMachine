@@ -1,7 +1,7 @@
 {smcl}
 {* *! version 2.3.0-beta  18dec2026}{...}
 {pstd}
-{err:BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 16 to 18, on Windows or on macOS.} See {help bartmachine}; please
+{err:BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS.} See {help bartmachine}; please
 report what fails, and what works, at
 {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
@@ -20,7 +20,7 @@ report what fails, and what works, at
 {synoptset 30}{...}
 {synopthdr}
 {synoptline}
-{synopt:{opt permutations(#)}}number of permutations; default of the Python package: 100{p_end}
+{synopt:{opt permutations(#)}}number of permutations; default 100{p_end}
 {synopt:{opt stopalpha(#)}}stop early once so many permuted models fit at least as well that the p-value cannot fall below this (R's stop_alpha; the sequential p-value of Besag and Clifford 1991); by default no early stop{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synopt:{opt nolog}}do not show the progress{p_end}

@@ -479,7 +479,7 @@ jobs:
           if-no-files-found: error
 
   # Stata cannot run on CI (it needs a licence): stata/tests/vignette_run.py plays the part of Stata for bartmachine_vignette.do, through the
-  # package's Python layer (bartmachine_stata.py) and the Python package built from this commit, writes the help file bartmachine_vignette.sthlp
+  # package's plugin, built from this commit (stata/tests/host.py builds it), writes the help file bartmachine_vignette.sthlp
   # (the vignette, in SMCL) and bartmachine_vignette_theory.md (the page of the site, which links the help file), and compares with R's numbers.
   stata:
     needs: engine
@@ -498,8 +498,8 @@ jobs:
         run: echo "BART_INCLUDE_DIRS=$RUNNER_TEMP/headers/eigen;$RUNNER_TEMP/headers/boost;$RUNNER_TEMP/headers/dqrng" >> "$GITHUB_ENV"
       - name: Copy the engine of this commit into the Python package
         run: python bindings/vendor.py python/engine
-      - name: Build and install the Python package that Stata uses, and SciPy (swilk, ttest)
-        run: python -m pip install ./python scipy
+      - name: Install NumPy and SciPy (which play the part of Stata's own commands, such as swilk and ttest)
+        run: python -m pip install numpy scipy
       - name: Run the do-file, write the help file and the theory, compare their numbers with R's
         run: python stata/tests/vignette_run.py
       - name: Collect the page source (and the help file it links)

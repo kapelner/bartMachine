@@ -53,6 +53,10 @@ work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
     predictors; White: variance that follows the mean; a BART permutation test: any dependence, also on a predictor not in the mean). If one
     rejects, or the residual plot of `check_bart_error_assumptions(fit)` fans out, refit with `heteroskedastic = TRUE` for honest
     prediction intervals.
+13. **Independent rows** (2.3.0): BART assumes independent noise. If rows have an order (time), groups (repeated measures, students of
+    a school, batches, sites) or coordinates, test it: `independence_test(fit, order = ..., groups = ..., coordinates = ...)` (a vector
+    per training row, or column names). If the group tests reject, refit with `random_intercepts = "<group column>"`; for an order or
+    coordinates, add the time or the coordinates as predictors.
 
 ## Recipes
 

@@ -11,3 +11,4 @@ Gemfile.lock
 *.bundle
 *.o
 mkmf.log
+/coverage/

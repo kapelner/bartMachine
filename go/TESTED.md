@@ -1,5 +1,37 @@
 # What was run
 
+## Convergence diagnostics, the linearity test, early stops, the nodes and the model matrix, 2026-12-22
+
+Same machine and versions (Go 1.26.8, `GOTOOLCHAIN=local`, `GOPROXY=off`, `GOFLAGS=-p=1`, cgo with g++ 15.2.0 and OpenMP), against the engine of
+this tree at commit a170e8b (branch v2.3.0), copied again by `python3 go/vendor_engine.py`, as `bart.h` grew. In a compute slot of two threads
+(`GOMAXPROCS=2`):
+
+| Command | Result |
+|---|---|
+| `go vet .` | clean |
+| `go test -count=1 .` | ok: 31 tests and 17 examples with their output (the vignette's test has its build tag and did not run) |
+
+New tests:
+
+- `nodes_test.go`, every number compared with `==` (NaN with NaN), against `bindings/reference`:
+  - `TestConvergenceDiagnosticsAreThoseOfR`: `Model.ConvergenceDiagnostics` of both reference fits with R's defaults gives every result of
+    `convergence_fit_values.txt` and its `Text` (and `String`) the text of `convergence_fit.txt`, and `Converged` false; regression also the rows 5,
+    1, 60, 22, 37 with other thresholds and `MaxRowsShown = 1`, and the fit of 3 chains, `Thin = 2`, `DispersedStarts` at 7 rows; `model.bart`
+    loaded with `NumRows = 0`; refusals (a row beyond the data, `GewekeFrac1 = 0.6`, `RhatThreshold = 0.99`, f(x) without the training data) and
+    `ErrClosed` after `Close`.
+  - `TestNodesAndModelMatrixAreThoseOfR` against `nodes/{regression,classification}.txt` (the reference fits with `KeepLeafYAvg`): `OLSResiduals`,
+    `ModelMatrix` (names and numbers; with the model's options its first column is x1), `ProjectionWeights` at the first 9 rows and those rows among
+    the training rows' weights, `SameLeaf` summed over the training rows and for samples 1 and 2, `Leaves` against `SameLeaf` everywhere,
+    `NodeTable` of samples 0 and 39 (all 13 columns) and without the training data, a model from bytes (records, leaf values, no `y_avg`, the same
+    weights), refusals; regression also `PermuteColumnsWithStop(x2, 19, 0.2)` with 1 and 3 threads; `PermutationStopAfter` (NaN, 0, 0.05 of 99,
+    refusing 1.5).
+  - `TestLinearityTestIsThatOfR`: `LinearityTest` of `end_time` of `wrappers/data.csv` with `stopAlpha = 0.2` against `nodes/linearity.txt`
+    (residuals, fit, the 5 fits done, p-value) with 1 and 4 threads.
+- `example_test.go`: three new examples of the guide, `ExampleModel_ConvergenceDiagnostics` (R's printed diagnostics), `ExampleLinearityTest` (the
+  early stop and the linearity test) and `ExampleModel_NodeTable` (node table, projection weights, model matrix).
+
+Not run this time: `go test -race`, the vendoring check with a second module, the vignette test.
+
 ## The models built on the fits, multiclass classification and the model file of 2.3.0, 2026-12-18
 
 Ubuntu 26.04 (WSL 2), x86-64, Go 1.26.8 (`GOTOOLCHAIN=local`, `GOPROXY=off`, `GOFLAGS=-p=1`, `GOMAXPROCS=1`), cgo with g++ 15.2.0 and OpenMP;

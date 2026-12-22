@@ -9,15 +9,14 @@ this script does first (in every mode but --compare-dump).
 
 There is no Stata here, so this script reads the do-file and plays the part of Stata for it:
 
-- Every command of the package (bartmachine, predict after it, bartmachine_cv, bartmachine_permtest, ...) runs through the same Python
-  function that its ado file calls, in bartmachine_stata.py, with the local macros that the ado file sets, against the stand-in for Stata's
-  module sfi (tests/fake_sfi). What the ado file itself displays and returns after the call (the header of a model, r() and e()) is done here
+- Every command of the package (bartmachine, predict after it, bartmachine_cv, bartmachine_permtest, ...) runs through the compiled plugin that
+  its ado file calls, with the local macros that the ado file sets, against the stand-in for Stata of tests/host.py. What the ado file itself displays and returns after the call (the header of a model, r() and e()) is done here
   as the ado file says.
 - Stata's own commands that the do-file uses (import delimited, egen rowmiss, generate, replace, summarize, display, regress, swilk, ttest,
   tabulate, list, ...) are computed here in Python, for the few forms that the do-file uses. Their output is shown in a plain form, not in
   Stata's layout. swilk and ttest are computed with SciPy (R's algorithms); Stata's swilk may differ from R's shapiro.test in the last digits.
 
-So the outputs in the help file are those of the package's Python layer, not of Stata. The numbers are recorded by the line of the block of R's
+So the outputs in the help file are those of the package's plugin, not of Stata. The numbers are recorded by the line of the block of R's
 vignette (the "* ==> N" lines of the do-file) and compared with bindings/vignette/r_outputs.txt, as python/docs/check_vignette.py does for the
 notebook of the Python package: the same SPEC, the same rule (a number agrees if it rounds to R's printed one, to R's digits). Exits with 1 if a
 number differs or is missing."""
@@ -36,12 +35,9 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 STATA = HERE.parent
 REPO = STATA.parent
-sys.path.insert(0, str(HERE / "fake_sfi"))
-sys.path.insert(0, str(STATA))
+sys.path.insert(0, str(HERE))
 
-import sfi  # noqa: E402  (the stand-in)
-
-import bartmachine_stata  # noqa: E402
+import host  # noqa: E402  (the stand-in for Stata)
 
 import vignette_markdown  # noqa: E402  (beside this script)
 
@@ -52,14 +48,14 @@ THEORY = STATA / "bartmachine_vignette_theory.md"
 WORK = HERE / "_vignette"
 NUMBERS = WORK / "numbers.json"
 R_OUTPUTS = REPO / "bindings" / "vignette" / "r_outputs.txt"
-MISSING = sfi.MISSING
+MISSING = host.MISSING
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------
 # The data, as the stand-in holds them
 
 def state():
-    return sfi._state
+    return host.state
 
 
 def is_missing(v):
@@ -186,18 +182,18 @@ class Interpreter:
         s.variables["__touse"] = [1.0 if v else 0.0 for v in mask]
         return mask
 
-    # ---- the package's commands, as their ado files call Python
+    # ---- the package's commands, as their ado files call the plugin
     def call(self, command, **macros):
         s = state()
         s.locals = {"bm_" + k: str(v) for k, v in macros.items()}
-        for j, name in enumerate(("m_inclusion", "m_importance", "m_mean", "m_sd", "m_select", "m_permuted", "m_cv", "m_rmse", "m_pd")):
+        for j, name in enumerate(("m_inclusion", "m_importance", "m_mean", "m_sd", "m_select", "m_permuted", "m_cv", "m_rmse", "m_pd", "m_results", "m_counts")):
             s.locals.setdefault("bm_" + name, f"__00000{j}")
         s.displayed, s.errors = [], []
-        bartmachine_stata.run(command)
+        host.run(command)
         shown = "".join(s.displayed).rstrip("\n")
         if s.locals.get("bm_rc") != "0":
             raise RuntimeError(f"{command} failed: {''.join(s.errors)}")
-        if shown and command != "graph_data":
+        if shown:
             self.say(shown)
         return {k[3:]: v for k, v in s.locals.items()}
 
@@ -435,9 +431,27 @@ class Interpreter:
             for i in (range(state().obs) if mask is None else np.flatnonzero(mask)):
                 self.say(f"{i + 1:4d}." + "".join(f"{self.shown(n, i):>14s}" for n in names))
             return
-        if command == "checksum":  # only r(filelen), the size of the file in bytes
-            path = rest.strip().strip('"')
-            self.r = {"filelen": float(os.path.getsize(path))}
+        if command == "checksum":
+            path = Path(rest.strip().strip('"'))
+            # r(checksum) is computed for no file here: that of a downloaded file is taken from the do-file, whose size is checked
+            known = dict(re.findall(r"checksum \"[^\"]*?([\w.]+)\"\nassert r\(filelen\) == \d+ & r\(checksum\) == (\d+)", DO_FILE.read_text()))
+            self.r = {"filelen": float(path.stat().st_size), "checksum": float(known.get(path.name, "nan"))}
+            return
+        if command == "capture":  # capture mkdir "folder" and capture confirm file "file"
+            what, path = re.match(r'(mkdir|confirm file) "(.*)"$', rest).groups()
+            self.rc = 0 if Path(path).exists() else 601
+            if what == "mkdir":
+                Path(path).mkdir(exist_ok=True)
+            return
+        if command == "if":  # if _rc copy "url" "file"
+            url, path = re.match(r'_rc copy "(.*)" "(.*)"$', rest).groups()
+            if self.rc:
+                import urllib.request
+
+                urllib.request.urlretrieve(url, path)
+            return
+        if command == "assert":
+            assert self.evaluate(rest, scalar=True), raw
             return
         if command == "count":
             _, mask = self.rows(words[1:])
@@ -650,20 +664,12 @@ class Interpreter:
         rest = text[len(kind):]
 
         def draw(macros):
-            s = state()
-            kept = (s.variables, s.obs, s.var_labels, s.value_labels)
-            s.variables, s.obs, s.var_labels, s.value_labels = {}, 0, {}, {}
-            try:
-                filled = self.call("graph_data")
-                count = int(macros["num_commands"])
-                commands = [filled[f"cmd{i}"] for i in range(1, count + 1)]
-            finally:
-                s.variables, s.obs, s.var_labels, s.value_labels = kept
+            _, commands = host.graph_data(int(macros["num_commands"]))
             self.graphs.append((kind, commands))
         self.model_command("graph", rest.split(), lambda head: {"kind": kind}, draw)
 
     def cmd_bartmachine_errors(self, words):
-        # as bartmachine_errors.ado: marksample of the two variables (an observation with either missing is left out by Python too)
+        # as bartmachine_errors.ado: marksample of the two variables (an observation with either missing is left out by the plugin too)
         head, _, options = " ".join(words).partition(",")
         head, mask = self.rows(head.split())
         self.touse(mask, default_esample=False)
@@ -789,8 +795,8 @@ def blocks_of(text):
         if m:
             blocks.append((name, lines))
             name, lines = m.group(1), []
-        elif line.startswith("foreach ") or line == "python:":
-            end = "}" if line.startswith("foreach ") else "end"
+        elif line.startswith("foreach "):
+            end = "}"
             body = []
             i += 1
             while source[i].rstrip() != end:
@@ -808,8 +814,6 @@ def run_block(interp, lines):
     for line, body in lines:
         if body is None:
             interp.run(line)
-        elif line == "python:":
-            exec("\n".join(body), {"__name__": "__vignette__"})  # noqa: S102  (the do-file of this package)
         else:
             m = re.match(r"foreach (\w+) of varlist (.*)\{$", interp.expand(line))
             for v in interp.varlist(m.group(2).split()):
@@ -950,8 +954,8 @@ def run_do_file():
     (root / "stata").mkdir()
     (root / "bindings").symlink_to(REPO / "bindings")
     os.chdir(root / "stata")
-    sfi._state.reset()
-    bartmachine_stata._MODELS.clear()
+    host.state.reset()
+    host._call("drop", names="_all")
     os.environ.setdefault("BARTMACHINE_THREADS", "1")
     interp = Interpreter(root / "stata")
     interp.threads = os.environ["BARTMACHINE_THREADS"]

@@ -25,10 +25,12 @@
 // The examples of this package are the guide, and tests: their output is what the code gives. They use 200 rows made without a random number
 // generator, whose response depends on x1 and x2 together, on x3 in a curve and on the region, and not on x4.
 //
-//   - A regression with intervals, and whether the sampler has converged: the package example.
+//   - A regression with intervals, and whether the sampler has converged: the package example; R's convergence diagnostics:
+//     [Model.ConvergenceDiagnostics].
 //   - Classification: [ClassesOf].
 //   - Missing values: Options (MissingValues).
-//   - Which variables matter, and tests of them: [PermuteColumns], [SelectVariables].
+//   - Which variables matter, and tests of them: [PermuteColumns], [SelectVariables]; the early stop and the linearity test: [LinearityTest].
+//   - The trees and their nodes, and the model matrix: [Model.NodeTable].
 //   - Cross-validation over a grid: [CrossValidate].
 //   - Partial dependence: [Model.PartialDependence].
 //   - Saving, and sharing models with other languages: [Model.Save].

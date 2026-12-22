@@ -1,39 +1,57 @@
 """Checks of the ado files, the help files, the do-file and the package files, read as texts. They catch
 slips (a file that is not listed, a macro that one side sets and the other does not read), not errors of Stata's syntax: see ../TESTED.md."""
-import inspect
 import re
 
 import pytest
 
-import bartmachine_stata
+import host
 from conftest import STATA
 
 VERSION = re.search(r"^Version:\s*(\S+)", (STATA.parent / "bartMachine" / "DESCRIPTION").read_text(), re.M).group(1) + "-beta"
-ADOS = sorted(STATA.glob("*.ado"))
+ADOS = sorted(p for p in STATA.glob("*.ado") if not p.name.startswith("_"))  # the commands
+HELPERS = sorted(STATA.glob("_*.ado"))  # _bartmachine_load, _bartmachine_plugin, _bartmachine_run
 HELPS = sorted(STATA.glob("*.sthlp"))
 ISSUES = "https://github.com/kapelner/bartMachine/issues"
-FUNCTIONS = {name: f for name, f in vars(bartmachine_stata).items() if inspect.isfunction(f) and f.__module__ == "bartmachine_stata"}
+SOURCE = (STATA / "plugin" / "commands.cpp").read_text()
+CALLS = """    _bartmachine_load
+    plugin call _bartmachine_plugin, begin {command}
+    _bartmachine_run
+    plugin call _bartmachine_plugin, finish
+    if "`bm_rc'" != "0" {{
+        exit `bm_rc'
+    }}
+"""
 
 
-def closure(function):
-    """The source of a function of bartmachine_stata.py and of every function of the module that it calls, directly or not."""
-    seen, todo, sources = set(), [function], []
-    while todo:
-        f = todo.pop()
-        if f.__name__ in seen:
-            continue
-        seen.add(f.__name__)
-        source = inspect.getsource(f)
-        sources.append(source)
-        for name in re.findall(r"(?<![.\w])([A-Za-z_]\w*)\(", source):
-            if name in FUNCTIONS and name not in seen:
-                todo.append(FUNCTIONS[name])
-    return "\n".join(sources)
+def commands_of(path):
+    """The commands of the plugin that an ado file runs"""
+    return re.findall(r"plugin call _bartmachine_plugin, begin (\w+)", path.read_text())
+
+
+def function_of(command):
+    """The source of the function of a command (commands.cpp)"""
+    name = {"causal": "wrapper_fit", "survival": "wrapper_fit", "competing_risks": "wrapper_fit", "hurdle": "wrapper_fit"}.get(command, command)
+    return re.search(rf"^void {name}\([^{{]*\) \{{\n(.*?)^\}}", SOURCE, re.M | re.S).group(1)
+
+
+def options_of(command):
+    """The options of its own that a command takes: those of its read_options()"""
+    source = function_of(command)
+    if command == "cv":
+        source += '{"kgrid", "reals"} {"qgrid", "reals"} {"nugrid", "reals"} {"alphagrid", "reals"} {"treesgrid", "ints"}'  # made from the names of the grid
+    kinds = {"causal": ("causal",), "hurdle": ("hurdle",), "survival": (), "competing_risks": ()}
+    if command in kinds:  # one function for the four, with the options of each in a branch
+        first, rest = source.split('if (kind == "causal") {', 1)
+        causal, rest = rest.split('} else if (kind == "hurdle") {', 1)
+        hurdle, rest = rest.split("} else {", 1)
+        source = first + (causal if command == "causal" else hurdle if command == "hurdle" else rest.split("}", 1)[0])
+    options = set(re.findall(r'\{"(\w+)", "(?:int|real|reals|ints|flag|word|words)"\}', source)) | set(re.findall(r'own\["(\w+)"\]', source))
+    return options - set(host.COMMON_OPTIONS)
 
 
 def test_there_are_ado_and_help_files():
     # besides the help file of every command, that of the vignette
-    assert len(ADOS) == 19 and {p.stem for p in ADOS} | {"bartmachine_vignette"} == {p.stem for p in HELPS}
+    assert len(ADOS) == 23 and len(HELPERS) == 3 and {p.stem for p in ADOS} | {"bartmachine_vignette"} == {p.stem for p in HELPS}
     assert (STATA / "bartmachine.ado").exists() and (STATA / "bartmachine_p.ado").exists()
 
 
@@ -43,8 +61,13 @@ def test_the_package_file_lists_every_file():
     assert len(listed) == len(set(listed))
     for name in listed:
         assert (STATA / name).is_file(), name
-    installed = {p.name for pattern in ("*.ado", "*.sthlp", "*.py", "*.do") for p in STATA.glob(pattern)}
+    installed = {p.name for pattern in ("*.ado", "*.sthlp", "*.do") for p in STATA.glob(pattern)}
     assert set(listed) == installed
+    # a plugin for every platform of Stata, under one name on the user's computer, without which nothing is installed
+    plugins = dict(re.findall(r"^g (\S+) (\S+) bartmachine\.plugin$", "\n".join(lines), re.M))
+    assert set(plugins) == {"WIN64", "WIN64A", "LINUX64", "LINUX64P", "MACARM64", "OSX.ARM64", "MACINTEL64", "OSX.X8664"}
+    assert set(plugins.values()) == {"bartmachine_win64.plugin", "bartmachine_linux64.plugin", "bartmachine_macarm64.plugin", "bartmachine_macintel64.plugin"}
+    assert "h bartmachine.plugin" in lines
     assert lines[0].startswith("v 3")
     assert any(line.startswith("d ") and VERSION in line for line in lines)
     assert any("StataNow 19.5 MP" in line and "not yet tried" in line for line in lines)
@@ -55,23 +78,27 @@ def test_the_package_file_lists_every_file():
 
 def test_the_version_is_the_same_everywhere():
     # the engine's version (bartMachine/DESCRIPTION, which scripts/sync_version.py writes everywhere), as a beta
-    assert bartmachine_stata.VERSION == VERSION
-    for path in ADOS:
+    assert host.VERSION == VERSION and f'local wanted "{VERSION}"' in (STATA / "_bartmachine_load.ado").read_text()
+    for path in ADOS + HELPERS:
         assert path.read_text().startswith(f"*! version {VERSION} "), path.name
     assert f"## {VERSION}" in (STATA / "CHANGELOG.md").read_text()
     assert f"stata-v{VERSION}" in (STATA / "README.md").read_text()
 
 
-@pytest.mark.parametrize("path", ADOS, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", ADOS + HELPERS, ids=lambda p: p.name)
 def test_ado_file(path):
     text = path.read_text()
     lines = text.splitlines()
     assert re.match(r"\*! version \d+\.\d+\.\d+\S*\s+\d{2}[a-z]{3}\d{4}\s+\S", lines[0])
     assert "BETA" in lines[1] and "StataNow 19.5 MP" in lines[1] and "not yet tried" in lines[1] and ISSUES in lines[2]
     programs = re.findall(r"^program define (\w+)", text, re.M)
+    if path.stem == "_bartmachine_plugin":  # it defines the plugin and nothing else
+        assert lines[-1] == 'program _bartmachine_plugin, plugin using("bartmachine.plugin")'
+        return
     assert programs and programs[0] == path.stem
     assert len(programs) == len(re.findall(r"^end\s*$", text, re.M))
-    assert sum(line.strip() == "version 16" for line in lines) == len(programs)
+    assert sum(line.strip() == "version 14" for line in lines) == len(programs)
+    assert not re.search(r"^\s*(python|frame|frames)\b", text, re.M), "needs a later Stata than 14"
     assert "\t" not in text and "\r" not in text
     # braces are balanced, and a line that opens a block ends with the brace
     code = [re.sub(r'`"[^\n]*?"\'|"[^"\n]*"', '""', line) for line in lines if not line.lstrip().startswith("*")]
@@ -84,49 +111,39 @@ def test_ado_file(path):
     # macro quotes are balanced on every line
     for line in lines:
         assert line.count("`") == line.count("'"), line
-    # the lines that call Python
-    commands = re.findall(r'^\s*python: bartmachine_stata\.run\("(\w+)"\)$', text, re.M)
-    assert commands, "the ado file does not call Python"
-    for command in commands:
-        assert command in bartmachine_stata.COMMANDS
-    assert text.count("quietly findfile bartmachine_stata.py") == 1
-    assert text.index("findfile bartmachine_stata.py") < text.index("python: import bartmachine_stata")
-    if "program define LoadPython" in text:  # the loading in a subprogram, called before every run (bartmachine.ado: the fit and its replay)
-        assert text.count("    LoadPython\n") == text.count("bartmachine_stata.run(")
-    else:
-        assert text.index("python: import bartmachine_stata") < text.index("bartmachine_stata.run(")
-    assert 'python: sys.path.insert(0, os.path.dirname(os.path.abspath(sfi.Macro.getLocal("bm_pyfile"))))' in text
-    assert text.count("bartmachine_stata.run(") == text.count('if "`bm_rc\'" != "0" {')
+    # the calls of the plugin
+    if path in ADOS:
+        assert commands_of(path), "the ado file does not call the plugin"
+        for command in commands_of(path):
+            assert command in host.COMMANDS
+            calls = CALLS.format(command=command)
+            if command == "setup":  # reports a failure and goes on
+                continue
+            assert calls in text or "".join(f"    {line}\n" for line in calls.splitlines()) in text, (path.name, command)
 
 
 @pytest.mark.parametrize("path", ADOS, ids=lambda p: p.name)
-def test_the_macros_of_an_ado_file_and_of_its_python_function_agree(path):
+def test_the_macros_of_an_ado_file_and_of_the_plugin_agree(path):
     text = path.read_text()
+    inputs = set(re.findall(r'"(\w+)"', re.search(r"INPUTS\[\] = \{(.*?)\};", (STATA / "plugin" / "host.cpp").read_text(), re.S).group(1)))
+    outputs = set(re.findall(r's\.set\("(\w+)"', SOURCE)) | set(re.findall(r'session\(\)\.set\("(\w+)"', SOURCE)) | {"rc", "command"}
+    for names in re.findall(r"for \(const char\* \w+ : \{([^}]*)\}\) \{\n +s\.set\(", SOURCE):
+        outputs.update(re.findall(r'"(\w+)"', names))
     sets = set()
     for words in re.findall(r"^\s*(?:local|tempname)\s+((?:bm_\w+\s*)+)", text, re.M):
-        sets.update(words.split())
-    uses = set(re.findall(r"`(bm_\w+)", text))
-    read_in_ado = set(re.findall(r'getLocal\("(bm_\w+)"\)', text))
-    reads, written = set(), set()
-    for command in re.findall(r'bartmachine_stata\.run\("(\w+)"\)', text):
-        source = closure(bartmachine_stata.COMMANDS[command]) + inspect.getsource(bartmachine_stata.run)
-        reads.update(re.findall(r'_get\("(bm_\w+)"', source))
-        written.update(re.findall(r'_set\("(bm_\w+)"', source))
-        # every macro is read and set through _get and _set with its name written out
-        assert not re.findall(r"(?<!def )\b_[gs]et\((?!\"bm_\w+\")", source), command
-        assert "Macro.getLocal" not in source.replace("sfi.Macro.getLocal(name)", "") and "Macro.setLocal" not in source.replace("sfi.Macro.setLocal(name,", "")
-    assert reads - sets == set(), f"Python reads macros that {path.name} does not set"
-    assert sets - reads - read_in_ado - {"bm_rc"} == set(), f"{path.name} sets macros that Python does not read"
-    assert written - uses == set(), f"Python sets macros that {path.name} does not use"
-    assert uses - written - sets == set(), f"{path.name} uses macros that nobody sets"
-    assert read_in_ado == {"bm_pyfile"} and "bm_rc" in sets and "bm_rc" in written
+        sets.update(word[3:] for word in words.split())
+    assert sets - inputs == set(), f"{path.name} sets macros that the plugin does not read"
+    uses = {name[3:] for name in re.findall(r"`(bm_\w+)", text)}
+    assert uses - outputs - sets == set(), f"{path.name} uses macros that nobody sets"
+    # the matrices that its commands make have a name
+    for command in commands_of(path):
+        source = function_of(command) + ("".join(function_of(f) for f in ("test_by_permutation",)) if command in ("permtest", "linearity") else "")
+        assert {m for m in re.findall(r'add_matrix\("(\w+)"', source)} <= sets, command
 
 
-def test_every_command_of_the_module_has_an_ado_file():
-    called = set()
-    for path in ADOS:
-        called.update(re.findall(r'bartmachine_stata\.run\("(\w+)"\)', path.read_text()))
-    assert called == set(bartmachine_stata.COMMANDS)
+def test_every_command_of_the_plugin_has_an_ado_file():
+    called = {command for path in ADOS for command in commands_of(path)}
+    assert called == host.COMMANDS - {"describe", "draw"}  # which are for the tests
 
 
 def smcl_balanced(text):
@@ -168,7 +185,7 @@ def test_help_file(path):
 
 def test_the_main_help_file_documents_everything():
     text = (STATA / "bartmachine.sthlp").read_text()
-    for name, (_, kind) in bartmachine_stata.ENGINE_OPTIONS.items():
+    for name in host.ENGINE_OPTIONS:
         assert re.search(r"\{opt(?:h)? %s[}(]" % name, text) or f"{{opt {name}}}" in text, f"option {name} is not in the help file"
     for path in ADOS:
         if path.stem not in ("bartmachine", "bartmachine_p"):
@@ -187,14 +204,8 @@ def test_help_files_document_the_stored_results_and_options(path):
     for e, name in re.findall(r"\b(e?)return (?:scalar|local|matrix) (\w+)", path.read_text()):
         which = "e" if e else "r"
         assert f"{which}({name})" in help_text, f"{which}({name}) is not in {path.stem}.sthlp"
-    # the options that the Python function of the command takes
-    command = re.findall(r'bartmachine_stata\.run\("(\w+)"\)', path.read_text())[0]
-    source = inspect.getsource(bartmachine_stata.COMMANDS[command])
-    own = set(re.findall(r'"(\w+)": "(?:int|real|reals|ints|flag|word|words)"', source))
-    for kind in re.findall(r'kinds = \(([^)]*)\)', source):
-        own.update(re.findall(r'"(\w+)"', kind))
-    for grid in re.findall(r'grids = \{([^}]*)\}', source):
-        own.update(re.findall(r'"(\w+grid)"', grid))
+    # the options that the command of the plugin takes
+    own = options_of(commands_of(path)[0])
     for name in own:
         assert re.search(r"\{opth? %s[}(]" % name, help_text) or f"{{opt {name}}}" in help_text, f"option {name} is not in {path.stem}.sthlp"
 
@@ -205,7 +216,7 @@ def test_the_do_file_uses_every_command():
     for path in ADOS:
         command = "predict" if path.stem == "bartmachine_p" else path.stem
         assert re.search(rf"^\s*(?:quietly )?{command}\b", text, re.M), command
-    for kind in bartmachine_stata.GRAPH_KINDS:
+    for kind in host.GRAPH_KINDS:
         assert re.search(rf"^\s*bartmachine_graph {kind}\b", text, re.M), kind
 
 
@@ -221,16 +232,15 @@ def test_the_do_files_use_options_that_exist(name):
             continue
         ado = STATA / f"{match.group(1)}.ado"
         assert ado.exists(), line
-        allowed = set(bartmachine_stata.ENGINE_OPTIONS) | set(bartmachine_stata.COMMON_OPTIONS)
+        allowed = set(host.ENGINE_OPTIONS) | set(host.COMMON_OPTIONS)
         if re.match(r"(?:quietly )?bartmachine\s*,", line):  # the replay of bartmachine: its own options
             allowed |= set(re.findall(r"syntax \[, (\w+)\(", ado.read_text().lower()))
         else:
-            command = re.findall(r'bartmachine_stata\.run\("(\w+)"\)', ado.read_text())[0]
-            allowed |= set(re.findall(r'"(\w+)"', closure(bartmachine_stata.COMMANDS[command])))
+            allowed |= options_of(commands_of(ado)[0])
         # a flag of the engine is turned off with no<name>
-        allowed |= {"no" + name for name, (_, kind) in bartmachine_stata.ENGINE_OPTIONS.items() if kind == "flag"}
+        allowed |= {"no" + name for name, (_, kind) in host.ENGINE_OPTIONS.items() if kind == "flag"}
         # an option in a macro (`best') is checked where the macro is used up
-        for option, _ in bartmachine_stata.split_options(re.sub(r"`[^`']*'", "", match.group(2))):
+        for option, _ in host.split_options(re.sub(r"`[^`']*'", "", match.group(2))):
             assert option in allowed, line
 
 
@@ -238,40 +248,44 @@ def test_the_documents_are_honest_about_what_was_run():
     readme = (STATA / "README.md").read_text()
     assert "beta" in "\n".join(readme.splitlines()[:6]).lower() and ISSUES in "\n".join(readme.splitlines()[:6])
     assert "run_in_stata.py" in readme
-    assert "net install bartmachine, from(" in readme and 'pip install "bartmachine==' in readme and "python query" in readme
+    assert "net install bartmachine, from(" in readme and "pip install" not in readme
     assert "bartmachine, setup" in readme
     tested = (STATA / "TESTED.md").read_text()
-    for words in ("StataNow 19.5", "run_in_stata.py", "Break", "fake", "Stata 16"):
+    for words in ("StataNow 19.5", "run_in_stata.py", "Break", "host.py", "Stata 14"):
         assert words in tested, words
     assert (STATA / "LICENSE").read_text() == (STATA.parent / "LICENSE").read_text()
     assert "__pycache__" in (STATA / ".gitignore").read_text()
 
 
-def test_the_defaults_that_the_help_files_state_are_those_of_the_python_package():
-    """The help files name a few defaults of functions of the Python package (not of the engine's options, which they leave to the engine)."""
+def test_the_defaults_that_the_help_files_state_are_those_of_the_plugin():
+    """The help files name a few defaults, which are the plugin's or the engine's"""
     import bartmachine
 
-    def default(function, name):
-        return inspect.signature(function).parameters[name].default
+    def default(command, option):
+        source = function_of(command) + (function_of("test_by_permutation") if command in ("permtest", "linearity") else "")
+        return re.search(rf'(?:integer|number)\("{option}", ([\d.]+)\)', source).group(1)
 
-    select = (STATA / "bartmachine_select.sthlp").read_text()
-    assert f"default of the Python package: {default(bartmachine.select_variables, 'num_replicates')}" in select
-    assert f"models of permuted data; default {default(bartmachine.select_variables, 'num_permutations')}" in select
-    assert f"trees of these models; default {default(bartmachine.select_variables, 'num_trees')}" in select
-    assert f"level of the selection; default {default(bartmachine.select_variables, 'alpha')}" in select
-    assert f"default of the Python package: {default(bartmachine.permutation_test, 'num_permutations')}" in (STATA / "bartmachine_permtest.sthlp").read_text()
-    rmse = (STATA / "bartmachine_rmse.sthlp").read_text()
-    assert "default of the Python package: " + " ".join(str(m) for m in default(bartmachine.rmse_by_num_trees, "tree_counts")) in rmse
-    assert f"fits per number of trees; default {default(bartmachine.rmse_by_num_trees, 'num_replicates')}" in rmse
-    assert f"is held out; default {default(bartmachine.rmse_by_num_trees, 'holdout_share')}" in rmse
-    assert f"at random; default {default(bartmachine.cross_validate, 'num_folds')}" in (STATA / "bartmachine_cv.sthlp").read_text()
+    def stated(command):
+        return (STATA / f"bartmachine_{command}.sthlp").read_text()
+
+    assert f"{{opt replicates(#)}}}}models of the data; default {default('select', 'replicates')}{{" in stated("select")
+    assert f"models of permuted data; default {default('select', 'permutations')}" in stated("select")
+    assert f"trees of these models; default {default('select', 'seltrees')}" in stated("select")
+    assert f"level of the selection; default {default('select', 'selalpha')}" in stated("select")
+    for command in ("permtest", "linearity"):
+        assert f"number of permutations; default {default(command, 'permutations')}" in stated(command)
+    counts = re.search(r'has\("treecounts"\) \?[^:]*: Numbers\{([^}]*)\}', SOURCE).group(1).replace(",", "")
+    assert f"the numbers of trees; default {counts}" in stated("rmse")
+    assert f"fits per number of trees; default {re.search(r'replicates_of.options, (.), 1', SOURCE).group(1)}" in stated("rmse")
+    assert f"is held out; default {default('rmse', 'holdoutshare')}" in stated("rmse")
+    assert f"at random; default {default('cv', 'folds')}" in stated("cv")
     main = (STATA / "bartmachine.sthlp").read_text()
     assert f"With engine {bartmachine.engine_version()} these are" in main
-    stated = dict(re.findall(r"(\w+)\(([^()]*)\)", main.split("these are")[1].split("The list of the engine")[0]))
+    values = dict(re.findall(r"(\w+)\(([^()]*)\)", main.split("these are")[1].split("The list of the engine")[0]))
     engine = bartmachine.default_options()
-    assert len(stated) == 15
-    for name, value in stated.items():
-        python, kind = bartmachine_stata.ENGINE_OPTIONS[name]
+    assert len(values) == 15
+    for name, value in values.items():
+        python, kind = host.ENGINE_OPTIONS[name]
         if kind == "reals":
             assert [float(v) for v in value.split()] == list(engine[python])
         elif kind == "word":

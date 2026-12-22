@@ -5,6 +5,14 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- **A native package.** The engine is in a plugin of Stata (one per platform, which `net install` chooses), so the package no longer needs Python, the
+  Python package `bartmachine` or `python set exec`, and works from Stata 14.1 on. The commands, options and results are the same. New: models
+  outlive `clear all` and `discard`; the Break key ends every call; `bartmachine_use` finds the values of a response with value labels of three or
+  more classes, which `bartmachine_save` now writes beside the model. `bartmachine, setup` returns `r(engine_version)`, and no longer `r(python)`.
+- New commands: `bartmachine_convergence` (R's `bart_machine_convergence_diagnostics()` and its print(), line for line; `r(diagnostics)`),
+  `bartmachine_linearity` (R's `linearity_test()` of the fitted regression), `bartmachine_nodes, sample(#)` (R's `extract_raw_node_data()`,
+  `r(nodes)`) and `bartmachine_weights` (R's `get_projection_weights()`, `r(weights)`); `bartmachine_permtest, stopalpha(#)` (R's early
+  stop); the option `keepleafyavg` of `bartmachine`.
 - Option names follow R's 2.1.0 scheme where Stata has its own: `predict ..., class probrule(#)` (was `threshold(#)`, now as in `bartmachine`
   and `bartmachine_errors`), and `bartmachine_rmse, treecounts(numlist)` with `r(treecounts)` (was `sizes()`, `r(sizes)`) and `holdoutshare(#)` (was `holdout(#)`), R's `holdout_share`. The confidence
   level stays Stata's `level(#)`, in percent.
@@ -33,7 +41,7 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `sparse` is on by default (engine 2.3.0; `nosparse` turns it off); `samplek` and `nosamplek` set sample_k to 1 and 0 (by default the engine
   draws it for classification only).
 
-A beta from GitHub only: **run in StataNow 19.5 MP on Linux**, where its test suite passes; not yet tried in Stata 16 to 18, on Windows or on
+A beta from GitHub only: **run in StataNow 19.5 MP on Linux**, where its test suite passes; not yet tried in Stata 14 to 18, on Windows or on
 macOS (see `TESTED.md`). Reports of what fails and what works are welcome at https://github.com/kapelner/bartMachine/issues.
 
 - `bartmachine`: regression and classification with every option of the engine, factors from `i.` terms and string variables, missing values
@@ -44,8 +52,7 @@ macOS (see `TESTED.md`). Reports of what fails and what works are welcome at htt
 - `bartmachine_graph`: the ten figures of the R package as Stata graphs.
 - `bartmachine_save` and `bartmachine_use`: model files that every language of bartMachine reads; `bartmachine_draws`; `bartmachine_drop`.
 - Help files for every command and `bartmachine_example.do`.
-- The vignette of R's package in Stata: `bartmachine_vignette.do` and `help bartmachine_vignette`, with the outputs of its commands through the
-  Python layer (not run in Stata), and the theory in `bartmachine_vignette_theory.md`. `stata/tests/vignette_run.py` runs it and compares its
+- The vignette of R's package in Stata: `bartmachine_vignette.do` and `help bartmachine_vignette`, with the outputs of its commands, and the theory in `bartmachine_vignette_theory.md`. `stata/tests/vignette_run.py` runs it and compares its
   numbers with R's.
 - `bartmachine_cv`: `nuqgrid()`, pairs of nu and q as R's `nu_q_cvs`, and `loss(brier|log|misclassification)` for classifications; the losses
   are shown with 7 significant digits.

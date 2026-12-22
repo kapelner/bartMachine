@@ -586,6 +586,35 @@ TOOLS <- list(
       list(tests = t, note = "statistic: n R^2 (df degrees of freedom) for breusch_pagan and white, the pseudo-R^2 of the BART model of the squared residuals for bart")
     }),
 
+  independence_test = list(
+    description = paste("Test whether a regression model's noise is independent across rows (independence_test), along a structure that only",
+                        "the caller knows: an order (time; Ljung-Box, Durbin-Watson), groups (rows sharing something unmeasured, such as a",
+                        "person, school, batch or site; an intraclass-correlation permutation test) or coordinates (Moran's I), each also",
+                        "with a BART permutation test. If groups reject, refit with fit_model random_intercepts; for an order or",
+                        "coordinates, add the time or the coordinates as predictors."),
+    inputSchema = schema("model_id", model_id_prop, list(
+      order = list(type = c("string", "array"), description = "A column of the training data, or a number per training row (in training order)."),
+      groups = list(type = c("string", "array"), description = "A column of the training data, or a label per training row."),
+      coordinates = list(type = "array", description = "Names of numeric columns of the training data, or a [x, y, ...] per training row."),
+      max_lag = list(type = "integer", description = "Ljung-Box: the largest lag (default min(10, n / 5))."),
+      k_neighbors = list(type = "integer", description = "Moran's I: neighbours of each row (default 8)."),
+      seed = list(type = "integer", description = "Default 1."))),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      need_kind(fit, "regression", "independence_test")
+      one <- function(v) if (is.null(v)) NULL else if (is.character(v) && length(v) == 1) v else unlist(v)
+      coords <- a$coordinates
+      if (!is.null(coords)) {
+        coords <- if (all(vapply(coords, function(c) is.character(c) && length(c) == 1, TRUE))) as.character(unlist(coords))
+                  else do.call(rbind, lapply(coords, function(r) as.numeric(unlist(r))))
+      }
+      t <- quietly(independence_test(fit, order = one(a$order), groups = one(a$groups), coordinates = coords,
+                                     max_lag = if (is.null(a$max_lag)) NULL else as.integer(a$max_lag),
+                                     k_neighbors = as.integer(a$k_neighbors %||% 8L), seed = as.integer(a$seed %||% 1L)))
+      attr(t, "residuals") <- NULL
+      list(tests = t, note = "a small p_value: the noise is not independent along that structure")
+    }),
+
   convergence_diagnostics = list(
     description = "Convergence of the MCMC: R-hat across chains and effective sample sizes. Needs a model fit with num_chains >= 2.",
     inputSchema = schema("model_id", model_id_prop),

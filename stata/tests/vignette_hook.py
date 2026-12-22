@@ -68,22 +68,22 @@ def variable(name):
 
 
 def summary_text(probrule):
-    """The summary that the output of bartmachine (a fit or its replay) ends with: what bartmachine_stata.summary shows, caught"""
-    import bartmachine_stata
+    """The summary that the output of bartmachine (a fit or its replay) ends with, from the log of a replay. r() stays as it was."""
+    import os
+    import tempfile
 
-    shown = []
-    say = bartmachine_stata._say
-    bartmachine_stata._say = lambda text="": shown.append(str(text))
-    model, rule = sfi.Macro.getLocal("bm_model"), sfi.Macro.getLocal("bm_probrule")
-    try:
-        sfi.Macro.setLocal("bm_model", sfi.SFIToolkit.macroExpand("`e(model_name)'"))
-        sfi.Macro.setLocal("bm_probrule", probrule)
-        bartmachine_stata.summary()
-    finally:
-        bartmachine_stata._say = say
-        sfi.Macro.setLocal("bm_model", model)
-        sfi.Macro.setLocal("bm_probrule", rule)
-    return "\n".join(shown).split("\n")
+    path = os.path.join(tempfile.gettempdir(), f"bartmachine_hook_{os.getpid()}.txt")
+    run = sfi.SFIToolkit.stata
+    run("_return hold bm_hook")
+    run(f'quietly log using "{path}", text replace name(bm_hook)')
+    run(f"bartmachine, probrule({probrule})")
+    run("quietly log close bm_hook")
+    run("_return restore bm_hook")
+    with open(path) as f:
+        lines = f.read().split("\n")
+    os.remove(path)
+    first = next(i for i, line in enumerate(lines) if line.startswith("bartMachine v"))
+    return [""] + [line for line in lines[first:] if not line.startswith("      name:  bm_hook")]
 
 
 LAST_R = {}  # r() as the stand-in of vignette_run keeps it: the last value each name had; a command that returns nothing (the graphs) clears none

@@ -101,6 +101,13 @@ plotYVsYhat(model, X(test, :), y(test), 'Intervals', 'prediction', 'InSample', f
 disp(convergence(model))
 
 %%
+% |convergenceDiagnostics| is R's |bart_machine_convergence_diagnostics|: R-hat, the effective sample sizes and Geweke's z of sigma^2, the
+% number of leaves and f(x) at 50 rows of the training data, which it needs as a model does not keep them. |disp| shows R's text.
+
+diagnostics = convergenceDiagnostics(model, X(train, :), 'NumThreads', 2);
+disp(diagnostics)
+
+%%
 % The four plots are those of R's |plot_convergence_diagnostics|: sigma^2 by iteration (burn-in and chains are marked), the share of the
 % proposals that were accepted, and the sizes and depths of the trees.
 
@@ -173,6 +180,14 @@ for i = 1:2
     fprintf('columns %-12s pseudo R^2 %.3f, p-value %.3f\n', mat2str(tested{i}), result.Fit, result.PValue);
 end
 bartmachine.plot(result);
+
+%%
+% |'StopAlpha'| stops a test early once its p-value cannot fall below it (R's |stop_alpha|). |bartmachine.linearityTest| (R's
+% |linearity_test|) asks whether y depends on X beyond a linear model: BART of the residuals of least squares, tested by permutations.
+% Friedman's function is not linear.
+
+linear = bartmachine.linearityTest(X(train, :), y(train), small{:}, 'NumTrees', 20, 'NumPermutations', 19, 'StopAlpha', 0.05);
+fprintf('linearity test: p-value %.3f after %d permutations\n', linear.PValue, numel(linear.PermutedFits));
 
 %%
 % Variable selection (Bleich et al. 2014) compares each feature's share of the splits with its shares when the response is permuted, by three

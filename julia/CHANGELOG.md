@@ -42,3 +42,14 @@ Added since the first draft:
 - Argument names follow R's 2.1.0 scheme: `conf_level` (was `coverage`, in every function and `default_wrapper_options()`),
   `num_draws_per_row`, `prob_rule` (`predict_classes`), `num_replicates` (`select_variables`, `replicate_inclusion`, `replicate_interactions` and
   its result), `holdout_share` (`rmse_by_num_trees`, whose result has `tree_counts`).
+- `convergence_diagnostics(model, X; num_rows, rows, rhat_threshold, geweke_frac1, geweke_frac2, geweke_z_threshold, max_rows_shown)`: R's
+  `bart_machine_convergence_diagnostics()`, numbers equal to R's, as a `ConvergenceDiagnostics` with `results` and `text` (R's `print()`, which the
+  REPL shows) (the engine's `bart_convergence_diagnostics` and `bart_convergence_text`).
+- `linearity_test(X, y; num_permutations, stop_alpha, options...)` (R's `linearity_test()`), the keyword `stop_alpha` of `permutation_test` (R's of
+  `cov_importance_test()`; `permuted_fits` then holds the permutations done), `ols_residuals` and `permutation_stop_after` (the engine's
+  `bart_ols_residuals`, `bart_permutation_test_ex` and `bart_permutation_stop_after`).
+- The nodes of the trees, given the training data again: `node_table(model, X; sample)` (R's `extract_raw_node_data()`, `sample` from 1 as R's
+  `g`), `projection_weights` (R's `get_projection_weights()`), `leaves` and `same_leaf` (R's `node_prediction_training_data_indices()`, an array
+  rows × samples × trees × training rows of `Bool`); and `model_matrix(X; options...)` (R's `dummify_data()`, or with a model's options). The
+  guide shows them, and the vignette now mirrors R's `linearity_test()` and its convergence diagnostics (the printed text and the table of the
+  thinned model) with the API, compared with R's outputs.

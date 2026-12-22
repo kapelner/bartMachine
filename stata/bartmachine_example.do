@@ -1,13 +1,13 @@
 * bartmachine_example.do: every command of bartMachine for Stata, on the automobile data that come with Stata.
 *
-* BETA: this do-file runs in StataNow 19.5 MP on Linux (stata/tests/run_in_stata.py); not yet tried in Stata 16 to 18,
+* BETA: this do-file runs in StataNow 19.5 MP on Linux (stata/tests/run_in_stata.py); not yet tried in Stata 14 to 18,
 * on Windows or on macOS. If a line fails, please report it, with the message, at
 * https://github.com/kapelner/bartMachine/issues
 *
-* Needs Stata 16 or later and the Python package: pip install bartmachine (into the Python of -python query-).
+* Needs Stata 14.1 or later.
 * The whole file fits a few hundred small models; it should take a few minutes.
 
-version 16
+version 14
 clear all
 sysuse auto
 
@@ -60,6 +60,16 @@ bartmachine_permtest weight length, permutations(50)
 display r(p)
 bartmachine_graph permtest
 bartmachine_permtest, permutations(50)
+
+* Is the price linear in the predictors? (R's linearity_test(), stopped early once it cannot reject)
+bartmachine_linearity, permutations(99) stopalpha(0.05)
+display r(p)
+
+* R's convergence diagnostics, the nodes of the trees of the first posterior sample and the projection weights at 3 cars
+bartmachine_convergence
+bartmachine_nodes, sample(1)
+display r(num_nodes)
+bartmachine_weights in 1/3
 
 * Variable selection by permutation (Bleich et al. 2014)
 bartmachine_select, replicates(5) permutations(40)

@@ -17,6 +17,8 @@ task compile: "#{ENGINE}/VERSION"
 Rake::TestTask.new(test: :compile) do |t|
   t.libs = ["lib", "test"]
   t.pattern = "test/test_*.rb"
+  # COVERAGE=1: SimpleCov (configured in .simplecov) measures lib/ while the tests run
+  t.ruby_opts << "-rsimplecov" if ENV["COVERAGE"]
 end
 
 desc "Build the gem into pkg/"

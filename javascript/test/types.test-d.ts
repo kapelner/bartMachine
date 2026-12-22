@@ -38,6 +38,23 @@ async function uses(): Promise<void> {
   void [mean, labels, draws, ends, counts, rhat, essBulk, essTail, k, test.pValue, chosen, trees, model.columns[0].levels, model.features, model.classes];
 }
 
+async function diagnostics(): Promise<void> {
+  const x = { a: [1, 2, 3], group: ["u", "v", null] };
+  const model = await fit(x, [1, 2, 3], { keepLeafYAvg: true, useMissingData: true });
+  const checked = await model.convergenceDiagnostics(x, { rows: [1, 3], rhatThreshold: 1.05, gewekeFrac1: 0.2, gewekeFrac2: 0.4, gewekeZThreshold: 1, numThreads: 1 });
+  const printed: string = checked.text(3) + String(await model.convergenceDiagnostics(null, { numRows: 0 }));
+  const rhat = checked.results.rhat;
+  const leaves: Int32Array = (await model.leaves(x)).data;
+  const same: [number, number, number, number] = (await model.sameLeaf(x, null)).dims;
+  const weights: Matrix = await model.projectionWeights(x, [{ a: 1, group: "u" }], { numThreads: 2 });
+  const values: Float64Array = (await model.nodeTable(0, x)).posterior_mean;
+  const residuals: Float64Array = bart.olsResiduals(x, [1, 2, 3]);
+  const linear = await bart.linearityTest(x, [1, 2, 3], { numPermutations: 19, stopAlpha: 0.2, seed: 1 });
+  const early = await permutationTest(x, [1, 2, 3], { columns: "a", stopAlpha: 0.05 });
+  const { matrix, features }: { matrix: Matrix; features: string[] } = bart.modelMatrix(x, { useMissingData: true });
+  void [printed, rhat, leaves, same, weights, values, residuals, linear.pValue, early.permutedFits, matrix, features, checked instanceof bart.ConvergenceDiagnostics];
+}
+
 async function wrappers(): Promise<void> {
   const x = { age: [1, 2, 3], group: ["a", "b", null] };
   const causal = await bart.fitCausal(x, [0, 1, 1], [1, 2, 3], { propensity: [0.4, 0.5, 0.6], overlapRule: "chisq", numTrees: 10, seed: 1 });
@@ -90,8 +107,12 @@ async function refused(): Promise<void> {
   await bart.fitCausal([[1]], [1], [1], { overlapRule: "max" });
   // @ts-expect-error there is no such method
   await bart.fitMulticlass([[1]], [1], { method: "softmax" });
+  // @ts-expect-error the linearity test has no columns: it tests them all
+  await bart.linearityTest([[1]], [1], { columns: "x1" });
+  // @ts-expect-error the rows to check are numbers
+  await model.convergenceDiagnostics([[1]], { rows: ["x1"] });
   // @ts-expect-error the hurdle model has no grid of times
   await bart.fitHurdle([[1]], [1], { numTimePoints: 3 });
   void mean;
 }
-void [uses, refused];
+void [uses, diagnostics, refused];

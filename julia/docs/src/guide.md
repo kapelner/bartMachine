@@ -95,6 +95,18 @@ These data have very little noise, which makes the chains of sigma^2 slow: R-hat
 250 iterations and also with 3000 and thinning, where these few seeded chains happen to agree even less. The predictions moved little, as is common: predictions settle long before sigma^2 does. Look at R-hat
 before trusting intervals; `plot_sigsqs(model)` draws the chains.
 
+[`convergence_diagnostics`](@ref) is R's `bart_machine_convergence_diagnostics()`: R-hat, the effective sample sizes and Geweke's z-scores of
+sigma^2, of the number of leaves and of f(x) at rows of the training data, numbers equal to R's. A model does not keep its training data, so they are
+given again; the REPL shows R's `print()` of the diagnostics:
+
+```@example guide
+diagnostics = convergence_diagnostics(model, X; num_rows = 20)
+```
+
+```@example guide
+diagnostics.results.rhat[1:3]    # sigma^2, the number of leaves, the first row
+```
+
 ## Classification
 
 A response that is not numbers has classes, of which there must be two. The model predicts the probability of one of them: by default of the second
@@ -177,6 +189,50 @@ permuted share of any feature, `global_se` lies between. Here all three take the
 the selection always have uniform split probabilities, whatever `sparse` says: the sparse prior (on by default since bartMachine 2.3.0) piles the
 splits of every model, those of permuted responses included, onto a few features, which raised the cutoffs until nothing was taken. `replicate_inclusion` and `replicate_interactions` repeat the counts over several models, to
 see how stable they are.
+
+A permutation test can stop early, as R's `stop_alpha` lets it: once so many permuted models fit at least as well as the model that its p-value must
+be above `stop_alpha`, further permutations cannot change the verdict. `x4` does not matter, so the test stops after a few permutations:
+
+```@example guide
+test_x4 = permutation_test(X, y; columns = ["x4"], num_permutations = 19, stop_alpha = 0.2, small...)
+length(test_x4.permuted_fits), test_x4.p_value
+```
+
+[`linearity_test`](@ref) is R's `linearity_test()`: the test of all columns for a model of the residuals of a linear model ([`ols_residuals`](@ref)),
+whose fit is better than chance if the response is not linear in the data, as here:
+
+```@example guide
+linearity_test(X, y; num_permutations = 19, small...).p_value
+```
+
+## The trees and their nodes
+
+R's functions on the nodes of the trees take the training data again, as a model does not keep them. [`node_table`](@ref) is R's
+`extract_raw_node_data()`, a row per node of every tree of a posterior sample:
+
+```@example guide
+nodes = node_table(model, X; sample = 1)
+keys(nodes)
+```
+
+```@example guide
+leaves_of_sample = nodes.is_leaf .== 1
+count(leaves_of_sample), sum(nodes.num_records[leaves_of_sample])   # each training row is in a leaf of every tree
+```
+
+[`projection_weights`](@ref) is R's `get_projection_weights()`: the weights that the training responses get in the prediction at a row, which add up
+to 1; [`leaves`](@ref) gives the leaf of every row in every tree, and [`same_leaf`](@ref) R's `node_prediction_training_data_indices()`:
+
+```@example guide
+weights = projection_weights(model, X, X_new)
+size(weights), sum(weights[1, :])
+```
+
+[`model_matrix`](@ref) is R's `dummify_data()`, the features that the trees split on:
+
+```@example guide
+model_matrix(X).names
+```
 
 ## Cross-validation
 

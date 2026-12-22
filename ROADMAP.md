@@ -52,7 +52,9 @@ outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still ho
 - [ ] Finish the remote checks on the release branch (the history: FINISHED.md, 2.3.0). Still open:
       - R-CMD-check on Windows (release and devel): the crash at the first `bartMachine()` with threads is found (the "windows kernels"
         job of run 50917586215: the AVX2 kernels crash under Rtools' GCC, GCC bug 54412) and fixed in `bart_kernels.cpp` (AVX2 left out
-        of GCC builds on Windows); open until R-CMD-check passes on Windows with it.
+        of GCC builds on Windows). On a170e8b (run 50992279737) the windows-kernels job passes without AVX2, but every job failed on one
+        WARNING: `heteroskedasticity_test.Rd` documented an old default (regenerated, codoc clean; not yet pushed). Open until
+        R-CMD-check passes on every platform.
       - `cpp-checks` (sanitizers, valgrind, fuzzing): never run on GitHub. It now also runs on pushes to the version branches that touch
         the engine or the tests, so the next such push runs it.
       - win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results

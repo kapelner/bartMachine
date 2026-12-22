@@ -7,6 +7,17 @@
 [![R-CMD-check](https://github.com/kapelner/bartMachine/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/kapelner/bartMachine/actions/workflows/R-CMD-check.yaml)
 [![C++ codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=cpp&label=C%2B%2B%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/cpp)
 [![R codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=r&label=R%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/r)
+[![Python codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=python&label=Python%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/python)
+[![JavaScript codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=javascript&label=JavaScript%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/javascript)
+[![Java codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=java&label=Java%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/java)
+[![C# codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=csharp&label=C%23%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/csharp)
+[![Julia codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=julia&label=Julia%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/julia)
+[![Rust codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=rust&label=Rust%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/rust)
+[![Go codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=go&label=Go%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/go)
+[![Ruby codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=ruby&label=Ruby%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/ruby)
+[![PHP codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=php&label=PHP%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/php)
+[![Swift codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=swift&label=Swift%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/swift)
+[![Erlang codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=erlang&label=Erlang%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/erlang)
 [![Calibration study](https://github.com/kapelner/bartMachine/actions/workflows/calibration-study.yml/badge.svg)](https://github.com/kapelner/bartMachine/actions/workflows/calibration-study.yml)
 [![Calibration study, extended](https://github.com/kapelner/bartMachine/actions/workflows/calibration-extended.yml/badge.svg)](https://github.com/kapelner/bartMachine/actions/workflows/calibration-extended.yml)\
 ![Platforms](https://img.shields.io/badge/platform-linux%20%7C%20macOS%20%7C%20windows-lightgrey)
@@ -59,7 +70,7 @@ Languages
 | PHP | `kapelner/bartmachine` ([`php/`](php/)) | [`php/README.md`](php/README.md) |
 | Swift | `BartMachine` ([`swift/`](swift/)) | [`swift/README.md`](swift/README.md) |
 | Erlang | `bartmachine` ([`erlang/`](erlang/)) | [`erlang/README.md`](erlang/README.md) |
-| Stata | `bartmachine` ([`stata/`](stata/)), through the Python package | [`stata/README.md`](stata/README.md) |
+| Stata | `bartmachine` ([`stata/`](stata/)), a native plugin | [`stata/README.md`](stata/README.md) |
 
 Every package has the version of the engine it holds: the packages of 2.3.x hold the engine of 2.3 and read and write the same model files
 (a fix to one language alone raises only that package's last number). Version 2.3.0 is in development. The R package is on CRAN and

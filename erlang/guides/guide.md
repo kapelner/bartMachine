@@ -83,6 +83,24 @@ These data have very little noise, which makes the chains of sigma^2 slow: R-hat
 250 iterations and also with 3000 and thinning, where these few seeded chains happen to agree even less. The predictions moved little, as is common. Look at R-hat before trusting intervals;
 `bartmachine:plot_sigsqs(Model)` draws the chains.
 
+`bartmachine:convergence_diagnostics/3` is R's `bart_machine_convergence_diagnostics()`: R-hat, the effective sample sizes and Geweke's z-scores
+of sigma^2, of the number of leaves and of f(x) at rows of the training data, numbers equal to R's. A model does not keep its training data, so
+they are given again:
+
+```erlang
+{ok, Diagnostics} = bartmachine:convergence_diagnostics(Model, X, #{num_rows => 20, max_rows_shown => 3}),
+bartmachine:print_convergence_diagnostics(Diagnostics).
+%% bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
+%% 4 chains of 250 post burn-in draws each, all started from stumps
+%%   sigsq        R-hat   1.080  ESS bulk      33  ESS tail     424  Geweke max|z|  9.24  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+%%   num_leaves   R-hat   1.242  ESS bulk      13  ESS tail      35  Geweke max|z|  2.27  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+%%   f(x) at 20 training rows (response scale; 4 chains of 250 draws):
+%%     R-hat: median 1.277, max 1.814;  ESS bulk: min 6;  ESS tail: min 13
+%%     20 of 20 rows with R-hat > 1.01: 64 (1.814), 11 (1.765), 43 (1.580), ...
+%%   ...
+#{results := #{rhat := RHats, converged := [Converged]}} = Diagnostics.   % 22 R-hats: sigma^2, the leaves, the 20 rows; Converged 0.0
+```
+
 ## Classification
 
 A response of binaries or atoms has classes, of which there must be two. The model predicts the probability of one: by default of the second when
@@ -137,6 +155,32 @@ bartmachine:permutation_test(X, Y, Small#{columns => [x4]}).   % p_value 0.70
 ```
 
 `replicate_inclusion/3` and `replicate_interactions/3` repeat the counts over several models, to see how stable they are.
+
+A permutation test can stop early, as R's `stop_alpha` lets it: once so many permuted models fit at least as well as the model that its p-value must
+be above `stop_alpha`, further permutations cannot change the verdict. `bartmachine:linearity_test/3` is R's `linearity_test()`: the test of all
+columns for a model of the residuals of a linear model (`ols_residuals/2`), whose fit is better than chance if the response is not linear in the
+data:
+
+```erlang
+bartmachine:permutation_test(X, Y, Small#{columns => [x4], stop_alpha => 0.2}).   % 6 permutations done, p_value 0.71
+bartmachine:linearity_test(X, Y, Small).                                          % fit 0.974, p_value 0.05: Y is not linear in X
+```
+
+## The trees and their nodes
+
+R's functions on the nodes of the trees take the training data again, as a model does not keep them: `node_table/3` is R's `extract_raw_node_data()`,
+a row per node of every tree of a posterior sample (from 1, as R's `g`); `projection_weights/3` R's `get_projection_weights()`, the weights that
+the training responses get in a prediction; `leaves/2` the leaf of every row in every tree and `same_leaf/3` R's
+`node_prediction_training_data_indices()`; `model_matrix/1,2` R's `dummify_data()`:
+
+```erlang
+{ok, Single} = bartmachine:fit(X, Y, Options#{num_trees => 20, num_samples => 200, num_chains => 1}),
+{ok, #{is_leaf := IsLeaf, num_records := Records}} = bartmachine:node_table(Single, X, 1).
+%% 92 nodes, 56 of them leaves, which hold the 200 training rows 4000 times: each row once in each of the 20 trees
+{ok, [Weights | _]} = bartmachine:projection_weights(Single, X, New).   % 200 weights, adding up to 1
+{ok, #{names := Names, matrix := Matrix}} = bartmachine:model_matrix(X).
+%% Names: x1, x2, x3, x4, region_east, region_north, region_south; Matrix: 200 rows
+```
 
 ## Cross-validation
 

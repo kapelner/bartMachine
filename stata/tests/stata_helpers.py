@@ -2,7 +2,6 @@
 called from `python:` lines. A failed check raises, which stops the do-file with an error, so the test fails."""
 import csv
 import re
-import sys
 from pathlib import Path
 
 import sfi
@@ -55,24 +54,19 @@ def same_bytes(file, reference):
     check(Path(file).read_bytes() == (REFERENCE / reference).read_bytes(), f"{file} has the bytes of {reference}")
 
 
-def package():
-    """bartmachine_stata as the ado files import it: the copy that net install put on the ado path"""
-    import os
+def engine_options():
+    """Stata's name of every option of the engine -> (the engine's name, its kind), from the plugin"""
+    import json
 
-    sfi.SFIToolkit.stata("quietly findfile bartmachine_stata.py")
-    folder = os.path.dirname(os.path.abspath(sfi.SFIToolkit.macroExpand("`r(fn)'")))
-    if folder not in sys.path:
-        sys.path.insert(0, folder)
-    import bartmachine_stata
-
-    return bartmachine_stata
+    for command in ("_bartmachine_load", "plugin call _bartmachine_plugin, begin describe", "plugin call _bartmachine_plugin, run",
+                    "plugin call _bartmachine_plugin, finish"):
+        sfi.SFIToolkit.stata(command)
+    return json.loads(sfi.Macro.getLocal("bm_description"))["engine_options"]
 
 
 def stata_options(kind, extra_line=None):
     """options.txt of the reference as a user of Stata types them, into the local macro bm_test_options"""
-    bartmachine_stata = package()
-
-    stata_name = {python: (name, how) for name, (python, how) in bartmachine_stata.ENGINE_OPTIONS.items()}
+    stata_name = {python: (name, how) for name, (python, how) in engine_options().items()}
     words = []
     for line in (REFERENCE / kind / "options.txt").read_text().splitlines():
         if "=" not in line:
@@ -121,3 +115,49 @@ def help_text_is_clean(path):
     left = re.findall(r"\{(?:p|cmd|opt|opth|it|bf|synopt|synopthdr|synoptline|p2col|p2colset|p2colreset|title|pstd|phang|phang2|help|helpb|"
                       r"browse|marker|viewerjumpto|vieweralsosee|err|res|txt|hline|c|space|smcl|dlgtab|depvar|varlist|ifin|newvar)\b[^}\n]*\}", text)
     check(len(text.strip()) > 200 and not left, f"{Path(path).name}: rendered, no SMCL left over{'' if not left else ': ' + ', '.join(left[:3])}")
+
+
+def text_in_log(log, reference, start):
+    """The text that a text log caught from its line that starts with `start` up to the next command equals a file of the reference, line for
+    line (trailing blanks aside)"""
+    lines = Path(log).read_text().splitlines()
+    first = next(i for i, line in enumerate(lines) if line.startswith(start))
+    shown = []
+    for line in lines[first:]:
+        if line.startswith(". ") or line.startswith("------") or line.startswith("      name:"):
+            break
+        shown.append(line.rstrip())
+    while shown and not shown[-1]:
+        shown.pop()
+    want = [line.rstrip() for line in (REFERENCE / reference).read_text().rstrip("\n").splitlines()]
+    check(shown == want, f"the text shown equals {reference}")
+
+
+def reference_values(path):
+    """A values file of the reference: name, then its numbers, a line per result"""
+    out = {}
+    for line in (REFERENCE / path).read_text().splitlines():
+        name, *numbers = line.split(" ")
+        out[name] = [float(v) for v in numbers]
+    return out
+
+
+def _same(got, want):
+    return len(got) == len(want) and all(a == b or (a is None and b != b) for a, b in zip(got, want))
+
+
+def matrix_equals(matrix, path, name, column=None, by_columns=False):
+    """A column of a Stata matrix (by its column name), or the whole matrix read column by column, equals a result of a values file exactly
+    (Stata's missing = NaN)"""
+    values = [[None if v >= sfi.Missing.getValue() else v for v in row] for row in sfi.Matrix.get(matrix)]
+    if column is not None:
+        j = list(sfi.Matrix.getColNames(matrix)).index(column)
+        got = [row[j] for row in values]
+    else:
+        got = [values[i][j] for j in range(len(values[0])) for i in range(len(values))] if by_columns else [v for row in values for v in row]
+    check(_same(got, reference_values(path)[name]), f"{matrix}{'' if column is None else ' ' + column} equals {path}:{name} exactly")
+
+
+def scalar_equals(scalar, path, name):
+    got, want = sfi.Scalar.getValue(scalar), reference_values(path)[name][0]
+    check(got == want, f"{scalar} equals {path}:{name} exactly ({got!r}, {want!r})")

@@ -1,6 +1,6 @@
 # What was tested
 
-Nothing here is called tested that was not run. Last run: 2026-12-18.
+Nothing here is called tested that was not run. Last run: 2026-12-22.
 
 ## Run
 
@@ -93,6 +93,22 @@ now `conf_level`) and `ruby/tmp` deleted for a clean build:
   Ruby), the reference tests included.
 - `python3 guide/check_vignette.py` (`BARTMACHINE_THREADS=4`): **every number equals R's**. `ruby -Ilib guide/build.rb`: the guide ran from start
   to end.
+
+## Convergence diagnostics, the nodes, the linearity test and the early stop (2026-12-22)
+
+With `Model#convergence_diagnostics` (and `ConvergenceDiagnostics#text` / `to_s`), `stop_alpha:` in `permutation_test`, `BartMachine.linearity_test`,
+`.ols_residuals`, `.model_matrix`, `Model#leaves`, `#same_leaf`, `#projection_weights`, `#node_table` and the option `keep_leaf_y_avg`, the engine
+re-vendored from the tree of commit a170e8b and `ruby/tmp` deleted for a clean build (Ruby 4.0.0, Rice 4.12.0, minitest 6.1.0, `BARTMACHINE_THREADS=4`):
+
+- `bundle exec rake test`: **87 runs, 1431 assertions, 0 failures, 0 errors, 1 skip** (`test_matrix`, as before), the reference tests included.
+  - `test_diagnostics.rb` (11 runs), the port of the Python package's `test_diagnostics.py`, against `bindings/reference`: the convergence
+    diagnostics of both reference fits and of both `model.bart` loaded, of chosen rows with other thresholds and of a fit of 3 chains with thinning,
+    every number with `==` (NaN equal to NaN) and R's text line for line; the OLS residuals and the model matrix; the projection weights (1 and 3
+    threads), the counts of `same_leaf` and its first two samples, `same_leaf` equal to what `leaves` implies, the node tables of samples 1 and
+    40 with and without the training data and of `model.bart` loaded; the model with `keep_leaf_y_avg` has the reference's bytes; the early stop
+    of a permutation test (1 and 3 threads) and the linearity test (1 and 4 threads) with R's fits, permuted fits and p-values; the refusals.
+  - `test_model.rb`: `keep_leaf_y_avg` added to the options that do not change the model.
+- `ruby -Ilib guide/build.rb`: the guide ran from start to end (with the new blocks of `convergence_diagnostics` and `linearity_test`).
 
 ## Not run
 

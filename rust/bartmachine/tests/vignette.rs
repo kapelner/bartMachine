@@ -213,6 +213,7 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     // BLOCKS
     use bartmachine::{plot, Folds, Grid, GridPoint, Interval, Model, Options, Response, Selection, Table};
     use std::path::Path;
+    end_block(&[]);
 
     let num_threads: usize = std::env::var("OMP_NUM_THREADS").ok().and_then(|n| n.parse().ok()).unwrap_or(4);
     let options = Options::new().num_threads(num_threads);
@@ -315,6 +316,8 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     fn r7(x: f64) -> f64 {
         format!("{x:.6e}").parse().unwrap()
     }
+    end_block(&[]);
+
     println!("{}", bart_machine.summary()?);
     end_block(&[599]);
 
@@ -323,6 +326,8 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
         let e = bartmachine::regression_errors(y, y_hat.column(0))?; // as R's k_fold_cv computes them
         Ok(format!("L1_err {}\nL2_err {}\nrmse {}\nPseudoRsq {}", r7(e.l1), r7(e.l2), r7(e.rmse), r7(e.pseudo_rsq)))
     }
+    end_block(&[]);
+
     println!("{}", k_fold_cv(&options.clone().seed(1).num_chains(1), &x, &y, 10)?);
     end_block(&[651]);
 
@@ -350,6 +355,8 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
         let model = o.alpha(best.alpha.unwrap()).num_trees(best.num_trees.unwrap()).fit(x, y)?;
         Ok(Cv { model, best, grid, oos_error })
     }
+    end_block(&[]);
+
     let bart_machine_cv = fit_cv(&options.clone().seed(1), &x, &y, &[0.95])?;
     let best = bart_machine_cv.best;
     let (k, nu, q, m) = (best.k.unwrap(), best.nu.unwrap(), best.q.unwrap(), best.num_trees.unwrap());
@@ -369,6 +376,8 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
         let d = values.iter().map(|&v| decimals(v)).max().unwrap_or(0);
         values.iter().map(|v| format!("{v:.d$}")).collect::<Vec<_>>().join(" ")
     }
+    end_block(&[]);
+
     let with_alpha = fit_cv(&options.clone().seed(1), &x, &y, &[0.5, 0.95])?;
     let lowest = |alpha: f64| {
         let errors = with_alpha.grid.iter().zip(&with_alpha.oos_error).filter(|(p, _)| p.alpha == Some(alpha)).map(|(_, e)| *e);
@@ -425,6 +434,8 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
         let upper = column(&intervals.iter().map(|i| i.upper).collect::<Vec<_>>(), digits, false);
         lower.iter().zip(&upper).map(|(l, u)| format!("{l} {u}")).collect::<Vec<_>>().join("\n")
     }
+    end_block(&[]);
+
     let row_100 = automobile.rows(&complete[99..100]).without(&["log_price"]).table()?;
     println!("{}", ends(&bart_machine_cv.model.credible_intervals(&row_100, 0.95)?, 2));
     end_block(&[1136]);
@@ -501,6 +512,8 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
         let averages = model.partial_dependence(x, feature, &values)?;
         plot::partial_dependence(&values, &averages, 0.95, feature, model.is_classification())?.png(800, 600, 1.0)
     }
+    end_block(&[]);
+
     let complete_x = automobile.rows(&complete);
     std::fs::write("pd_horsepower.png", pd_plot(&bart_machine_cv.model, &x, &complete_x.numbers("horsepower"), "horsepower")?)?;
     std::fs::write("pd_stroke.png", pd_plot(&bart_machine_cv.model, &x, &complete_x.numbers("stroke"), "stroke")?)?;
@@ -547,6 +560,8 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     fn rmse(prediction: &[f64], y: &[f64]) -> f64 {
         bartmachine::regression_errors(y, prediction).map_or(f64::NAN, |e| e.rmse)
     }
+    end_block(&[]);
+
     let prior: Vec<f64> = (0..100).map(|j| if j < 5 { 10.0 } else { 1.0 }).collect();
     let train = read_csv(&data.join("friedman_informed_train.csv"));
     let test = read_csv(&data.join("friedman_informed_test.csv"));
@@ -635,6 +650,8 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
         assert!(found == expected, "{} (from {url}) has the SHA-256 {found}, not {expected}: these are not the data of R's vignette", file.display());
         read_csv(&file).without(&["rownames"])
     }
+    end_block(&[]);
+
     let pima = pima_te(&data);
     let x = pima.without(&["type"]).table()?;
     let labels = pima.labels("type");
@@ -688,6 +705,8 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
             m[1][0] / (m[0][0] + m[1][0]), m[0][1] / (m[0][1] + m[1][1]), (m[0][1] + m[1][0]) / (m[0][0] + m[0][1] + m[1][0] + m[1][1]),
         )
     }
+    end_block(&[]);
+
     let oos = options.clone().seed(1).num_chains(4).cross_validate(&x, y.clone(), &Grid::new(), &Folds::Random(10))?;
     let oos = oos.column(0);
     let errors = bartmachine::classification_errors(&is_no, oos, 0.5)?; // as R's k_fold_cv computes them
@@ -783,6 +802,8 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
         let complete: Vec<usize> = (0..used.num_rows()).filter(|&i| !used.is_missing(i)).collect();
         used.rows(&complete)
     }
+    end_block(&[]);
+
     let lung_data = lung(&data);
     let x = lung_data.without(&["time", "status"]).table()?;
     let event: Vec<i32> = lung_data.numbers("status").iter().map(|&s| i32::from(s == 2.0)).collect();

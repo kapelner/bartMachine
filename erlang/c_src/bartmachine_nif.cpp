@@ -11,6 +11,7 @@
 
 #include "bart.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -866,10 +867,11 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
         return bart_cross_validate(t, y.data, o, &grid, fold.or_null(), num_folds, threads, progress.function(), &progress, out.data());
       });
       result = binary_of(env, out);
-    } else if (is("permutation_test", 3)) {
+    } else if (is("permutation_test", 4)) {
+      // {permutation_test, Columns, NumPermutations, StopAfter}: StopAfter 0 for no stop; the fits of the permutations done
       Array<int32_t> columns;
-      int32_t permutations;
-      if (!columns.read(env, parts[1]) || !get_int(env, parts[2], &permutations)) {
+      int32_t permutations, stop_after, done = 0;
+      if (!columns.read(env, parts[1]) || !get_int(env, parts[2], &permutations) || !get_int(env, parts[3], &stop_after)) {
         return enif_make_badarg(env);
       }
       if (permutations < 1 || permutations > 100000000) {
@@ -878,10 +880,24 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       double fit = 0, p_value = 0;
       std::vector<double> fits(permutations);
       status = on_thread(env, flags, &message, [&] {
-        return bart_permutation_test(t, y.data, o, columns.or_null(), static_cast<int32_t>(columns.size), permutations, threads, progress.function(),
-                                     &progress, &fit, fits.data(), &p_value);
+        return bart_permutation_test_ex(t, y.data, o, columns.or_null(), static_cast<int32_t>(columns.size), permutations, stop_after, threads,
+                                        progress.function(), &progress, &fit, fits.data(), &done, &p_value);
       });
+      fits.resize(static_cast<std::size_t>(std::max(done, 0)));
       result = enif_make_tuple3(env, binary_of(env, &fit, sizeof fit), binary_of(env, fits), binary_of(env, &p_value, sizeof p_value));
+    } else if (is_atom(env, argv[0], "ols_residuals")) {
+      std::vector<double> out(n);
+      status = bart_ols_residuals(t, y.data, out.data());
+      result = binary_of(env, out);
+    } else if (is("model_matrix", 2)) {
+      // {model_matrix, Defaults}: with Defaults true the matrix of R's dummify_data(), else that of the options
+      int32_t defaults;
+      if (!get_flag(env, parts[1], &defaults)) {
+        return enif_make_badarg(env);
+      }
+      std::vector<double> out(n * p);
+      status = bart_model_matrix(t, defaults ? nullptr : o, out.data());
+      result = binary_of(env, out);
     } else if (is("select_variables", 5)) {
       int32_t average, permutations, trees;
       double alpha;
@@ -1789,6 +1805,125 @@ ERL_NIF_TERM nif_errors(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   });
 }
 
+// The table {Columns, NumRows} of a term, or none for undefined. false: a wrong term.
+bool optional_table(ErlNifEnv* env, ERL_NIF_TERM term, Table* table, bool* given) {
+  *given = !is_atom(env, term, "undefined");
+  if (!*given) {
+    return true;
+  }
+  const ERL_NIF_TERM* parts;
+  int arity;
+  return enif_get_tuple(env, term, &arity, &parts) && arity == 2 && table->read(env, parts[0], parts[1]);
+}
+
+// model_call(Model, What, Threads, CallerFlag, UserFlag), the functions of 2.3.0 on a model. Tables are {Columns, NumRows}, or undefined for none.
+// What: {convergence_diagnostics, Training, NumRows, Rows, RhatThreshold, GewekeFrac1, GewekeFrac2, GewekeZThreshold, MaxRowsShown} (Rows: int32
+// binary, or undefined; -> {ok, {Items, Text}}), {leaves, Table} (-> {ok, Int32s}), {same_leaf, Training, New} (-> {ok, Bytes}),
+// {projection_weights, Training, New} (-> {ok, Doubles}), {node_table, Training, Sample} (from 0; -> {ok, Items})
+ERL_NIF_TERM nif_model_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    const bart_model* m = model_of(env, argv[0]);
+    int32_t threads;
+    Flags flags;
+    const ERL_NIF_TERM* parts;
+    int arity;
+    if (m == nullptr || !get_int(env, argv[2], &threads) || !flags.read(env, argv[3], argv[4]) || !enif_get_tuple(env, argv[1], &arity, &parts) ||
+        arity < 2) {
+      return enif_make_badarg(env);
+    }
+    const auto is = [&](const char* name, int size) { return arity == size && is_atom(env, parts[0], name); };
+    Table first, second;
+    bool has_first = false, has_second = false;
+    if (!optional_table(env, parts[1], &first, &has_first)) {
+      return enif_make_badarg(env);
+    }
+    if ((arity == 3 && !is("node_table", 3) && !optional_table(env, parts[2], &second, &has_second))) {
+      return enif_make_badarg(env);
+    }
+    for (const Table* t : {&first, &second}) {
+      if (!t->problem.empty()) {
+        return invalid(env, t->problem);
+      }
+    }
+    const bart_table* a = has_first ? first.table : nullptr;
+    const bart_table* b = has_second ? second.table : nullptr;
+    const std::size_t g = static_cast<std::size_t>(bart_num_samples(m)), trees = static_cast<std::size_t>(bart_num_trees(m));
+    std::string message;
+    bart_status status;
+    if (is("convergence_diagnostics", 9)) {
+      int32_t num_rows, shown;
+      double rhat, frac1, frac2, z;
+      Array<int32_t> rows;
+      const bool has_rows = !is_atom(env, parts[3], "undefined");
+      if (!get_int(env, parts[2], &num_rows) || (has_rows && !rows.read(env, parts[3])) || !get_number(env, parts[4], &rhat) ||
+          !get_number(env, parts[5], &frac1) || !get_number(env, parts[6], &frac2) || !get_number(env, parts[7], &z) || !get_int(env, parts[8], &shown)) {
+        return enif_make_badarg(env);
+      }
+      bart_results* out = nullptr;
+      status = on_thread(env, flags, &message, [&] {
+        return bart_convergence_diagnostics(m, a, has_rows ? static_cast<int32_t>(rows.size) : num_rows, has_rows ? rows.data : nullptr, rhat, frac1,
+                                            frac2, z, threads, &out);
+      });
+      if (status != BART_OK) {
+        return error_of(env, status, message);
+      }
+      std::size_t size = 0;
+      std::vector<char> text;
+      status = bart_convergence_text(out, shown, nullptr, &size);
+      if (status == BART_OK) {
+        text.resize(size + 1);
+        status = bart_convergence_text(out, shown, text.data(), &size);
+      }
+      if (status != BART_OK) {
+        message = bart_last_error();
+        bart_results_free(out);
+        return error_of(env, status, message);
+      }
+      const ERL_NIF_TERM items = results_term(env, out);  // {ok, Items}; frees the results
+      const ERL_NIF_TERM* item;
+      int two;
+      enif_get_tuple(env, items, &two, &item);
+      return ok(env, enif_make_tuple2(env, item[1], binary_of(env, std::string(text.data()))));
+    }
+    if (is("leaves", 2) && has_first) {
+      std::vector<int32_t> out(static_cast<std::size_t>(first.num_rows) * g * trees);
+      status = on_thread(env, flags, &message, [&] { return bart_leaves(m, a, out.data()); });
+      return status == BART_OK ? ok(env, binary_of(env, out)) : error_of(env, status, message);
+    }
+    if ((is("same_leaf", 3) || is("projection_weights", 3)) && has_first) {
+      const std::size_t n = first.num_rows, n_star = has_second ? second.num_rows : n;
+      if (is("same_leaf", 3)) {
+        std::vector<uint8_t> out(n_star * g * trees * n);
+        status = on_thread(env, flags, &message, [&] { return bart_same_leaf(m, a, b, out.data()); });
+        return status == BART_OK ? ok(env, binary_of(env, out)) : error_of(env, status, message);
+      }
+      std::vector<double> out(n_star * n);
+      status = on_thread(env, flags, &message, [&] { return bart_projection_weights(m, a, b, threads, out.data()); });
+      return status == BART_OK ? ok(env, binary_of(env, out)) : error_of(env, status, message);
+    }
+    int32_t sample;
+    if (is("node_table", 3) && get_int(env, parts[2], &sample)) {
+      bart_results* out = nullptr;
+      status = on_thread(env, flags, &message, [&] { return bart_node_table(m, a, sample, &out); });
+      return status == BART_OK ? results_term(env, out) : error_of(env, status, message);
+    }
+    return enif_make_badarg(env);
+  });
+}
+
+// permutation_stop_after(StopAlpha, NumPermutations) -> {ok, Integer}; StopAlpha undefined: 0, no stop
+ERL_NIF_TERM nif_permutation_stop_after(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    double alpha = std::numeric_limits<double>::quiet_NaN();
+    int32_t permutations, out = 0;
+    if ((!is_atom(env, argv[0], "undefined") && !get_number(env, argv[0], &alpha)) || !get_int(env, argv[1], &permutations)) {
+      return enif_make_badarg(env);
+    }
+    const bart_status status = bart_permutation_stop_after(alpha, permutations, &out);
+    return status == BART_OK ? ok(env, enif_make_int(env, out)) : error_of(env, status, bart_last_error());
+  });
+}
+
 int load(ErlNifEnv* env, void**, ERL_NIF_TERM) {
   const ErlNifResourceFlags flags = static_cast<ErlNifResourceFlags>(ERL_NIF_RT_CREATE | ERL_NIF_RT_TAKEOVER);
   ErlNifResourceTypeInit stop = {nullptr, nullptr, owner_down, 3, nullptr};
@@ -1837,6 +1972,8 @@ ErlNifFunc functions[] = {
     {"multiclass_errors", 3, nif_multiclass_errors, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"reduce", 6, nif_reduce, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"errors", 3, nif_errors, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"model_call", 5, nif_model_call, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"permutation_stop_after", 2, nif_permutation_stop_after, 0},
 };
 
 }  // namespace

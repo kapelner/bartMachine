@@ -6,8 +6,8 @@
 <!-- smcl: {viewerjumpto "Features for regression" "bartmachine_vignette##regression"}{...} -->
 <!-- smcl: {viewerjumpto "Features for classification" "bartmachine_vignette##classification"}{...} -->
 <span class="err">BETA: this package and this vignette run in StataNow 19.5 MP on Linux, where the vignette's numbers equal R's;</span> <span
-class="err">not yet tried in {{lang}} 16 to 18, on Windows or on macOS.</span> The outputs below are those of the commands of
-`bartmachine_vignette.do` through the Python layer that the ado files call (`bartmachine_stata.py`), run with a stand-in for {{lang}}'s module `sfi`
+class="err">not yet tried in {{lang}} 14 to 18, on Windows or on macOS.</span> The outputs below are those of the commands of
+`bartmachine_vignette.do` through the plugin that the ado files call, run with a stand-in for {{lang}}
 by `stata/tests/vignette_run.py`. The outputs of {{lang}}'s own commands (import, generate, summarize, regress, list, count, matrix list) were
 computed by that script in Python and are shown in a plain form, not in {{lang}}'s layout. Please report what fails, and what works,
 at <https://github.com/kapelner/bartMachine/issues>.
@@ -169,15 +169,14 @@ java csharp php javascript swift python stata: package}} {{rust: crate}} {{erlan
 engine from {{go: {{lang}} through cgo.}} {{rust javascript: {{lang}}.}} {{java: {{lang}} through the Foreign Function and Memory API.}} {{csharp:
 {{lang}} through P/Invoke.}} {{php: {{lang}} through the FFI extension.}} {{erlang: {{lang}}, as a NIF on the dirty CPU schedulers.}} {{ruby: {{lang}}
 through a C++ extension.}} {{swift: {{lang}} through its C interface.}} {{python: {{lang}} through a compiled extension module.}} {{matlab: {{lang}}
-and Octave through a MEX file.}} {{stata: {{lang}}, through {{lang}}'s Python integration and the Python package bartmachine.}} Models are built, and
+and Octave through a MEX file.}} {{stata: {{lang}}, as a plugin.}} Models are built, and
 everything computed from them, by the same code as in R: a model with a seed and a number of chains is the same, bit for bit, in every language.
 Beside the model itself bartMachine offers credible and prediction intervals, plots for checking convergence, variable importance with permutation
 tests and interaction detection, variable selection (Bleich et al. 2014), informed priors on the predictors, and missing values handled inside the
 trees (Kapelner and Bleich 2015).
 
 <!-- only stata -->
-[bartmachine](help:bartmachine) describes the commands of the {{lang}} package; installing it needs {{lang}} 16 or later with its Python integration
-and the Python package bartmachine. Run the do-file from the folder `stata` of a checkout of the repository, which has the data of R's vignette in
+[bartmachine](help:bartmachine) describes the commands of the {{lang}} package; it needs {{lang}} 14.1 or later. Run the do-file from the folder `stata` of a checkout of the repository, which has the data of R's vignette in
 `../bindings/vignette/data`.
 <!-- end only -->
 <!-- only matlab -->
@@ -466,7 +465,7 @@ printed instead have a chain per thread on four threads {{go: (`onFourThreads`),
 (`$threads`),}} {{erlang: (`num_threads => 4`),}} {{ruby: (`num_threads: 4`),}} {{javascript: (`numThreads: 4`),}} {{swift: (`perThread`),}} {{python: (`num_threads=4`),}} {{matlab: (`'NumThreads', 4`),}} {{stata: (`threads(4)`),}} which is the same model, as R's summary mentions the chains only when they were set. {{go: `options` makes the options of a model from the defaults, the number of threads that the machine allows, and the changes it is given:}} {{rust: The number of threads is otherwise whatever the machine allows:}} {{php: The first block sets the number of threads and defines two small helpers used below: `Frame`, a data frame read from the CSV files of `bindings/vignette/data`, and `Report`, which prints numbers the way R's `print()` does.}} {{erlang: `Options` makes the options of a model from the defaults, the number of threads that the machine allows, and the changes it is given:}}
 
 <!-- only stata -->
-The Break key stops a fit if {{lang}} passes it to Python (not checked). A machine that runs several programs with bartMachine at once should give
+The Break key stops a fit. A machine that runs several programs with bartMachine at once should give
 each of them a thread or two.
 <!-- end only -->
 <!-- only matlab -->
@@ -505,12 +504,11 @@ $threads = (int) (getenv('BARTMACHINE_THREADS') ?: 4);
 $data = '../../bindings/vignette/data';   // in the repository
 $figures = 'vignette-figures';
 is_dir($figures) || mkdir($figures);
-
-/** Columns read from a CSV file: a column is numeric if all its values are numbers, else a factor; an empty field is a missing value. */
 ```
 
 <!-- helper -->
 ```php
+/** Columns read from a CSV file: a column is numeric if all its values are numbers, else a factor; an empty field is a missing value. */
 final class Frame
 {
     /** @param array<string, list<?string>> $columns */
@@ -677,10 +675,13 @@ The first block sets the number of threads and defines two small helpers used be
 way R's `print()` does.
 <!-- end only -->
 <!-- only rust -->
+<!-- helper -->
 ```rust
 use bartmachine::{plot, Folds, Grid, GridPoint, Interval, Model, Options, Response, Selection, Table};
 use std::path::Path;
+```
 
+```rust
 let num_threads: usize = std::env::var("OMP_NUM_THREADS").ok().and_then(|n| n.parse().ok()).unwrap_or(4);
 let options = Options::new().num_threads(num_threads);
 ```
@@ -719,12 +720,11 @@ let run = RunOptions(threads: Int(ProcessInfo.processInfo.environment["BARTMACHI
 let data = URL(fileURLWithPath: "../bindings/vignette/data")   // in the repository, from swift/
 let figures = URL(fileURLWithPath: "Sources/BartMachine/BartMachine.docc/Resources")   // where DocC finds images
 try FileManager.default.createDirectory(at: figures, withIntermediateDirectories: true)
-
-/// Columns read from a CSV file: a column is numeric if all its values are numbers, else a factor; an empty field is a missing value.
 ```
 
 <!-- helper -->
 ```swift
+/// Columns read from a CSV file: a column is numeric if all its values are numbers, else a factor; an empty field is a missing value.
 struct Frame {
     var names: [String]
     var values: [[String?]]
@@ -832,12 +832,11 @@ print("bartMachine engine \(Bart.engineVersion)")
 RunOptions run = RunOptions.threads(Integer.parseInt(System.getenv().getOrDefault("BARTMACHINE_THREADS", "4")));
 Path data = Path.of("../../bindings/vignette/data");   // in the repository
 Path figures = Files.createDirectories(Path.of("vignette-figures"));
-
-/** Columns read from a CSV file: a column is numeric if all its values are numbers, else a factor; an empty field is a missing value. */
 ```
 
 <!-- helper -->
 ```java
+/** Columns read from a CSV file: a column is numeric if all its values are numbers, else a factor; an empty field is a missing value. */
 record Frame(List<String> names, List<String[]> values) {
     static Frame read(Path file) throws IOException {
         List<String> lines = Files.readAllLines(file);
@@ -1060,7 +1059,7 @@ values are all numbers is numeric; the others are factors, columns of strings; a
 <!-- end only -->
 <!-- only stata -->
 ```stata
-version 16
+version 14
 clear all
 set type double
 local data "../bindings/vignette/data"
@@ -1430,16 +1429,21 @@ local predictors `r(varlist)'
 <!-- R: 548 -->
 <!-- end only -->
 <!-- only matlab -->
+<!-- helper -->
 ```matlab
 DATA = fullfile('..', '..', 'bindings', 'vignette', 'data');   % from matlab/doc
 global VIGNETTE_NUMBERS
 VIGNETTE_NUMBERS = struct();   % the numbers that check_vignette.py compares with R's: check(line of R's block, name, values)
+```
+
+```matlab
 automobile = completeRows(readCsv(fullfile(DATA, 'automobile.csv')));
 [X, y] = withoutField(automobile, 'log_price');
 fprintf('toolbox %s, engine %s; %d cars, %d columns\n', bartmachine.version(), bartmachine.engineVersion(), numel(y), numel(fieldnames(X)));
 ```
 <!-- end only -->
 <!-- only python -->
+<!-- helper -->
 ```python
 from pathlib import Path
 import hashlib, urllib.request
@@ -1472,7 +1476,9 @@ def complete(d):
         if isinstance(d[column].dtype, pd.CategoricalDtype):
             d[column] = d[column].cat.remove_unused_categories()
     return d
+```
 
+```python
 automobile = complete(read("automobile.csv"))
 y = automobile["log_price"].to_numpy()
 X = automobile.drop(columns="log_price")
@@ -1489,6 +1495,7 @@ print("\(x.rowCount) rows, \(x.names.count) columns")
 ```
 <!-- end only -->
 <!-- only ruby -->
+<!-- helper -->
 ```ruby
 require "bartmachine"
 require "csv"
@@ -1532,7 +1539,9 @@ def without(data, *names) = data.reject { |name, _| names.include?(name) }
 def mean(v) = v.sum / v.size
 # the engine's sums and means, R's bit for bit (internal to the gem, as Python's bartmachine._core.reduce)
 def engine_reduce(x, **how) = BartMachine.const_get(:Data).reduce(x, **how)
+```
 
+```ruby
 automobile = complete(read("automobile.csv"))
 y = automobile["log_price"]
 x = without(automobile, "log_price")
@@ -1605,6 +1614,7 @@ fmt.Println(x.NumRows(), "rows,", x.NumColumns(), "columns")
 <!-- end only -->
 
 <!-- only javascript -->
+<!-- helper -->
 ```js
 import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -1652,7 +1662,9 @@ const check = (line, values) => {
     (NUMBERS[line] ??= {})[name] = typeof v === "number" || typeof v === "boolean" ? [Number(v)] : Array.from(v, (x) => (typeof x === "string" ? x : Number(x)));
   }
 };
+```
 
+```js
 const automobile = complete(readCsv(`${DATA}/automobile.csv`));
 let y = automobile.log_price;
 let X = without(automobile, "log_price");
@@ -1829,6 +1841,7 @@ showSummary(bart_machine, 599);
 ```
 <!-- end only -->
 <!-- only javascript -->
+<!-- helper -->
 ```js
 // The model's features as columns of numbers: numeric columns, a 0/1 column per level of a factor, and for missingIndicators one per column with
 // missing values; a missing value is replaced by the mean of its column
@@ -1871,11 +1884,14 @@ function summary(model, line, probRule = 0.5) {
   check(line, { summary: text.replace(/\n+$/, "").split("\n") });
   console.log(text);
 }
+```
 
+```js
 summary(bartMachine, 599);
 ```
 <!-- end only -->
 <!-- only ruby -->
+<!-- helper -->
 ```ruby
 # The model's features as numbers: numeric columns, a 0/1 column per level of a factor, and M_<column>, whether a value is missing
 def design(model, x)
@@ -1925,7 +1941,9 @@ def summary(model, line, prob_rule: 0.5)
   check(line, summary: text.chomp.split("\n", -1))
   puts text
 end
+```
 
+```ruby
 summary(bart_machine, 599)
 ```
 <!-- end only -->
@@ -1958,6 +1976,7 @@ line, from the engine; `print(model)` prints it. The helpers below record the nu
 residuals of least squares that the linearity test of the next section needs:
 <!-- end only -->
 <!-- only rust -->
+<!-- helper -->
 ```rust
 fn round(x: f64, digits: usize) -> f64 {
     format!("{x:.digits$}").parse().unwrap()
@@ -1965,6 +1984,9 @@ fn round(x: f64, digits: usize) -> f64 {
 fn r7(x: f64) -> f64 {
     format!("{x:.6e}").parse().unwrap()
 }
+```
+
+```rust
 println!("{}", bart_machine.summary()?);
 ```
 <!-- end only -->
@@ -1993,6 +2015,7 @@ func Must[T any](v T, err error) T {
 
 <!-- end only -->
 <!-- only python -->
+<!-- helper -->
 ```python
 from bartmachine._core import reduce   # the engine's sums and means (x, of_rows, mean, skip_nan): R's bit for bit
 
@@ -2018,7 +2041,9 @@ def ols_residuals(model, X, y):
     F = np.column_stack([np.ones(len(y)), design(model, X)])
     F = np.where(np.isnan(F), np.nanmean(F, axis=0), F)
     return y - F @ np.linalg.lstsq(F, y, rcond=None)[0]
+```
 
+```python
 summary(bart_machine, 599)
 ```
 <!-- end only -->
@@ -2125,10 +2150,13 @@ print(cv.predictions[:7, 0].round(6))
 ```
 <!-- end only -->
 <!-- only javascript -->
+<!-- helper -->
 ```js
 // L1, L2, RMSE and pseudo-R^2, by the engine as R's
 const errors = (y, yHat) => bm.regressionErrors(y, yHat);
+```
 
+```js
 let cv = await bm.crossValidate(X, y, {}, { numFolds: 10, seed: 1, numChains: 1 });
 let oos = errors(y, cv.predictions.column(0));
 check(651, { y_hat: cv.predictions.column(0), ...oos });
@@ -2137,10 +2165,13 @@ console.log(Object.fromEntries(Object.entries(oos).map(([name, v]) => [name, rou
 ```
 <!-- end only -->
 <!-- only ruby -->
+<!-- helper -->
 ```ruby
 # L1, L2, RMSE and pseudo-R^2, by the engine as R's
 def errors(y, y_hat) = BartMachine.regression_errors(y, y_hat).transform_keys(&:to_sym)
+```
 
+```ruby
 cv = BartMachine.cross_validate(x, y, num_folds: 10, seed: 1, num_chains: 1, num_threads: THREADS)
 y_hat = cv.predictions.map(&:first)
 oos = errors(y, y_hat)
@@ -2165,12 +2196,16 @@ io:format("~s", [KFoldCV(X, Y, Options(1, 1, #{folds => 10}))]).
 ```
 <!-- end only -->
 <!-- only rust -->
+<!-- helper -->
 ```rust
 fn k_fold_cv(options: &Options, x: &Table, y: &[f64], k_folds: usize) -> bartmachine::Result<String> {
     let y_hat = options.cross_validate(x, y, &Grid::new(), &Folds::Random(k_folds))?;
     let e = bartmachine::regression_errors(y, y_hat.column(0))?; // as R's k_fold_cv computes them
     Ok(format!("L1_err {}\nL2_err {}\nrmse {}\nPseudoRsq {}", r7(e.l1), r7(e.l2), r7(e.rmse), r7(e.pseudo_rsq)))
 }
+```
+
+```rust
 println!("{}", k_fold_cv(&options.clone().seed(1).num_chains(1), &x, &y, 10)?);
 ```
 <!-- end only -->
@@ -2304,12 +2339,15 @@ await rmses.figure().save("images/rmse_by_num_trees.png");
 ```
 <!-- end only -->
 <!-- only ruby -->
+<!-- helper -->
 ```ruby
 IMAGES = File.join(__dir__, "images")
 def picture(figure, name, width: 900, height: 600)
   figure.save(File.join(IMAGES, "vignette_#{name}.png"), width: width, height: height)
 end
+```
 
+```ruby
 rmses = BartMachine.rmse_by_num_trees(x, y, seed: 1, num_chains: 4, num_threads: THREADS)
 picture(rmses.figure, "rmse_by_num_trees", height: 500)
 ```
@@ -2435,6 +2473,7 @@ check(737, 'k', best.K); check(737, 'nu', best.Nu); check(737, 'q', best.Q); che
 ```
 <!-- end only -->
 <!-- only python -->
+<!-- helper -->
 ```python
 NU_Q = [(3, 0.9), (3, 0.99), (10, 0.75)]
 
@@ -2447,13 +2486,16 @@ def cv_model(X, y, k_cvs=(2, 3, 5), num_trees_cvs=(50, 200), alpha_cvs=(0.95,), 
     cv_stats = pd.DataFrame(points).assign(oos_error=rmse).sort_values("oos_error", kind="stable")
     model = bm.fit(X, y, seed=seed, num_chains=4, **points[best], **options)
     return model, points[best], cv_stats
+```
 
+```python
 bart_machine_cv, best, cv_stats = cv_model(X, y)
 check(737, k=best["k"], nu=best["nu"], q=best["q"], num_trees=best["num_trees"])
 best
 ```
 <!-- end only -->
 <!-- only javascript -->
+<!-- helper -->
 ```js
 const NU_Q = [[3, 0.9], [3, 0.99], [10, 0.75]];
 
@@ -2466,13 +2508,16 @@ async function cvModel(X, y, { kCvs = [2, 3, 5], numTreesCvs = [50, 200], alphaC
   const model = await bm.fit(X, y, { seed, numChains: 4, ...points[best], ...options });
   return { model, best: points[best], cvStats };
 }
+```
 
+```js
 let { model: bartMachineCv, best } = await cvModel(X, y);
 check(737, { k: best.k, nu: best.nu, q: best.q, num_trees: best.numTrees });
 console.log(best);
 ```
 <!-- end only -->
 <!-- only ruby -->
+<!-- helper -->
 ```ruby
 NU_Q = [[3, 0.9], [3, 0.99], [10, 0.75]].freeze
 
@@ -2485,7 +2530,9 @@ def cv_model(x, y, k_cvs: [2, 3, 5], num_trees_cvs: [50, 200], alpha_cvs: [0.95]
   model = BartMachine.fit(x, y, seed: seed, num_chains: 4, num_threads: THREADS, **points[best], **options)
   [model, points[best], cv_stats]
 end
+```
 
+```ruby
 bart_machine_cv, best, cv_stats = cv_model(x, y)
 check(737, k: best[:k], nu: best[:nu], q: best[:q], num_trees: best[:num_trees])
 p best
@@ -2508,6 +2555,7 @@ io:format("bartMachine CV win: k: ~p nu, q: ~p, ~p m: ~p~n", [maps:get(K, Best) 
 ```
 <!-- end only -->
 <!-- only rust -->
+<!-- helper -->
 ```rust
 struct Cv {
     model: Model,
@@ -2533,6 +2581,9 @@ fn fit_cv(options: &Options, x: &Table, y: &[f64], alpha_cvs: &[f64]) -> bartmac
     let model = o.alpha(best.alpha.unwrap()).num_trees(best.num_trees.unwrap()).fit(x, y)?;
     Ok(Cv { model, best, grid, oos_error })
 }
+```
+
+```rust
 let bart_machine_cv = fit_cv(&options.clone().seed(1), &x, &y, &[0.95])?;
 let best = bart_machine_cv.best;
 let (k, nu, q, m) = (best.k.unwrap(), best.nu.unwrap(), best.q.unwrap(), best.num_trees.unwrap());
@@ -2882,6 +2933,7 @@ io:format("      0.5      0.95~n~s~n", [RVector([Lowest(0.5), Lowest(0.95)])]).
 ```
 <!-- end only -->
 <!-- only rust -->
+<!-- helper -->
 ```rust
 // as R prints a vector: with the same decimals for all, as many as one of them needs for 7 significant digits
 fn r_vector(values: &[f64]) -> String {
@@ -2892,6 +2944,9 @@ fn r_vector(values: &[f64]) -> String {
     let d = values.iter().map(|&v| decimals(v)).max().unwrap_or(0);
     values.iter().map(|v| format!("{v:.d$}")).collect::<Vec<_>>().join(" ")
 }
+```
+
+```rust
 let with_alpha = fit_cv(&options.clone().seed(1), &x, &y, &[0.5, 0.95])?;
 let lowest = |alpha: f64| {
     let errors = with_alpha.grid.iter().zip(&with_alpha.oos_error).filter(|(p, _)| p.alpha == Some(alpha)).map(|(_, e)| *e);
@@ -3960,6 +4015,7 @@ io:format("~s~n", [Ends(CI100, 2)]).
 ```
 <!-- end only -->
 <!-- only rust -->
+<!-- helper -->
 ```rust
 // as R's format() prints a column: rounded to `digits` decimals or, with `significant`, to so many significant digits, and every value with the
 // decimals that the value needing most of them needs
@@ -3977,6 +4033,9 @@ fn ends(intervals: &[Interval], digits: usize) -> String {
     let upper = column(&intervals.iter().map(|i| i.upper).collect::<Vec<_>>(), digits, false);
     lower.iter().zip(&upper).map(|(l, u)| format!("{l} {u}")).collect::<Vec<_>>().join("\n")
 }
+```
+
+```rust
 let row_100 = automobile.rows(&complete[99..100]).without(&["log_price"]).table()?;
 println!("{}", ends(&bart_machine_cv.model.credible_intervals(&row_100, 0.95)?, 2));
 ```
@@ -5236,6 +5295,7 @@ console.log(round(prices, -1));
 ```
 <!-- end only -->
 <!-- only ruby -->
+<!-- helper -->
 ```ruby
 def quantile(values, p)
   sorted = values.compact.sort
@@ -5243,7 +5303,9 @@ def quantile(values, p)
   lo = h.floor
   lo + 1 < sorted.size ? sorted[lo] + (h - lo) * (sorted[lo + 1] - sorted[lo]) : sorted[lo]
 end
+```
 
+```ruby
 %w[horsepower stroke].each do |feature|
   values = BartMachine::Plots::PD_QUANTILES.map { |p| quantile(x[feature], p) }.uniq
   picture(BartMachine::Plots.partial_dependence(bart_machine_cv, x, feature, values, num_threads: THREADS), "pd_#{feature}", width: 700, height: 500)
@@ -5303,6 +5365,7 @@ foreach (string feature in new[] { "horsepower", "stroke" })
 ```
 <!-- end only -->
 <!-- only java -->
+<!-- helper -->
 ```java
 double[] levels = {0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95};
 class Quantiles {
@@ -5316,6 +5379,9 @@ class Quantiles {
         }).distinct().toArray();
     }
 }
+```
+
+```java
 for (String feature : List.of("horsepower", "stroke")) {
     double[] at = Quantiles.of(xFrame.numbers(feature), levels);
     Matrix pd = bartMachineCv.partialDependence(x, feature, at);
@@ -5327,6 +5393,7 @@ for (String feature : List.of("horsepower", "stroke")) {
 ```
 <!-- end only -->
 <!-- only rust -->
+<!-- helper -->
 ```rust
 fn quantile(values: &[f64], p: f64) -> f64 {
     let mut v: Vec<f64> = values.iter().copied().filter(|v| !v.is_nan()).collect();
@@ -5341,6 +5408,9 @@ fn pd_plot(model: &Model, x: &Table, values_of: &[f64], feature: &str) -> bartma
     let averages = model.partial_dependence(x, feature, &values)?;
     plot::partial_dependence(&values, &averages, 0.95, feature, model.is_classification())?.png(800, 600, 1.0)
 }
+```
+
+```rust
 let complete_x = automobile.rows(&complete);
 std::fs::write("pd_horsepower.png", pd_plot(&bart_machine_cv.model, &x, &complete_x.numbers("horsepower"), "horsepower")?)?;
 std::fs::write("pd_stroke.png", pd_plot(&bart_machine_cv.model, &x, &complete_x.numbers("stroke"), "stroke")?)?;
@@ -6381,11 +6451,15 @@ System.out.println(Report.signif(Report.errors(yInfTest, bartMachineDefault.pred
 ```
 <!-- end only -->
 <!-- only rust -->
+<!-- helper -->
 ```rust
 // the RMSE of predictions for a response, as R's bart_predict_for_test_data() computes it
 fn rmse(prediction: &[f64], y: &[f64]) -> f64 {
     bartmachine::regression_errors(y, prediction).map_or(f64::NAN, |e| e.rmse)
 }
+```
+
+```rust
 let prior: Vec<f64> = (0..100).map(|j| if j < 5 { 10.0 } else { 1.0 }).collect();
 let train = read_csv(&data.join("friedman_informed_train.csv"));
 let test = read_csv(&data.join("friedman_informed_test.csv"));
@@ -8059,6 +8133,7 @@ pd.Series(y).value_counts()
 ```
 <!-- end only -->
 <!-- only swift -->
+<!-- helper -->
 ```swift
 let pimaFile = data.appendingPathComponent("downloaded/Pima.te.csv")
 let url = URL(string: "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv")!
@@ -8084,6 +8159,9 @@ guard sha256 == expected else {
     fatalError("\(url) has the SHA-256 \(sha256), not \(expected): the numbers below are R's only for those data")
 }
 let pima = try Frame.read(pimaFile).without("rownames")
+```
+
+```swift
 let xPima = try pima.without("type").table()
 let diabetes = pima.texts("type")
 print("\(xPima.rowCount) rows, columns \(xPima.names), \(diabetes.filter { $0 == "Yes" }.count) with diabetes")
@@ -8148,6 +8226,7 @@ io:format("~b rows, ~b with diabetes~n", [length(Labels), length([L || <<"Yes">>
 ```
 <!-- end only -->
 <!-- only php -->
+<!-- helper -->
 ```php
 $pimaFile = "$data/downloaded/Pima.te.csv";
 $url = 'https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv';
@@ -8165,12 +8244,16 @@ if ($sha256 !== $expected) {
     throw new RuntimeException("$url has the SHA-256 $sha256, not $expected: the numbers below are R's only for those data");
 }
 $pima = Frame::read($pimaFile)->without('rownames');
+```
+
+```php
 $xPima = $pima->without('type')->table();
 $diabetes = $pima->texts('type');
 echo $xPima->rows, ' rows, columns ', implode(', ', $xPima->names()), ', ', count(array_keys($diabetes, 'Yes', true)), " with diabetes\n";
 ```
 <!-- end only -->
 <!-- only csharp -->
+<!-- helper -->
 ```csharp
 string pimaFile = Path.Combine(data, "downloaded", "Pima.te.csv");
 const string url = "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv";
@@ -8187,12 +8270,16 @@ if (sha256 != expected)
     throw new InvalidDataException($"{url} has the SHA-256 {sha256}, not {expected}: the numbers below are R's only for those data");
 }
 Frame pima = Frame.Read(pimaFile).Without("rownames");
+```
+
+```csharp
 BartData xPima = pima.Without("type").Table();
 string?[] diabetes = pima.Texts("type");
 Console.WriteLine($"{xPima}, {diabetes.Count(v => v == "Yes")} with diabetes");
 ```
 <!-- end only -->
 <!-- only java -->
+<!-- helper -->
 ```java
 Path pimaFile = data.resolve("downloaded/Pima.te.csv");
 String url = "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv";
@@ -8211,12 +8298,16 @@ if (!sha256.equals(expected)) {
     throw new IllegalStateException(url + " has the SHA-256 " + sha256 + ", not " + expected + ": the numbers below are R's only for those data");
 }
 Frame pima = Frame.read(pimaFile).without("rownames");
+```
+
+```java
 DataTable xPima = pima.without("type").table();
 String[] diabetes = pima.texts("type");
 System.out.println(xPima + ", " + Arrays.stream(diabetes).filter("Yes"::equals).count() + " with diabetes");
 ```
 <!-- end only -->
 <!-- only rust -->
+<!-- helper -->
 ```rust
 fn pima_te(data: &Path) -> Frame {
     let file = data.join("downloaded/Pima.te.csv");
@@ -8232,6 +8323,9 @@ fn pima_te(data: &Path) -> Frame {
     assert!(found == expected, "{} (from {url}) has the SHA-256 {found}, not {expected}: these are not the data of R's vignette", file.display());
     read_csv(&file).without(&["rownames"])
 }
+```
+
+```rust
 let pima = pima_te(&data);
 let x = pima.without(&["type"]).table()?;
 let labels = pima.labels("type");
@@ -8316,19 +8410,11 @@ fmt.Println(len(labels), "rows,", len(slices.DeleteFunc(slices.Clone(labels), fu
 <!-- end only -->
 <!-- only stata -->
 ```stata
-python:
-import hashlib, os, urllib.request
-url = "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv"
-expected = "b00bf6540cce6b6bc44ea65a149da3142b2039b37980dbcdf18d3750fc9db032"
-path = os.path.join("..", "bindings", "vignette", "data", "downloaded", "Pima.te.csv")
-if not os.path.exists(path):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    urllib.request.urlretrieve(url, path)
-with open(path, "rb") as f:
-    digest = hashlib.sha256(f.read()).hexdigest()
-if digest != expected:
-    raise RuntimeError(f"{url} has changed: SHA-256 {digest}, expected {expected}")
-end
+capture mkdir "`data'/downloaded"
+capture confirm file "`data'/downloaded/Pima.te.csv"
+if _rc copy "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv" "`data'/downloaded/Pima.te.csv"
+checksum "`data'/downloaded/Pima.te.csv"
+assert r(filelen) == 10808 & r(checksum) == 100676406
 import delimited using "`data'/downloaded/Pima.te.csv", clear
 drop rownames
 encode type, generate(diabetes)
@@ -8379,6 +8465,7 @@ models of the folds have four chains here:
 
 <!-- end only -->
 <!-- only python -->
+<!-- helper -->
 ```python
 def cv_model_classification(X, y, k_cvs=(2,), num_trees_cvs=(50, 200), seed=1, **options):
     points = [dict(num_trees=m, k=k) for k in k_cvs for m in num_trees_cvs]
@@ -8388,13 +8475,16 @@ def cv_model_classification(X, y, k_cvs=(2,), num_trees_cvs=(50, 200), seed=1, *
     best = int(np.argmin(brier))
     cv_stats = pd.DataFrame(points).assign(oos_error=brier).sort_values("oos_error", kind="stable")
     return bm.fit(X, y, seed=seed, num_threads=4, **points[best], **options), points[best], cv_stats
+```
 
+```python
 bart_machine_cv, best, cv_stats = cv_model_classification(X, y, positive_class="No")
 check(2533, k=best["k"], num_trees=best["num_trees"])
 best
 ```
 <!-- end only -->
 <!-- only javascript -->
+<!-- helper -->
 ```js
 async function cvModelClassification(X, y, { kCvs = [2], numTreesCvs = [50, 200], seed = 1, ...options } = {}) {
   const points = kCvs.flatMap((k) => numTreesCvs.map((numTrees) => ({ numTrees, k })));
@@ -8405,7 +8495,9 @@ async function cvModelClassification(X, y, { kCvs = [2], numTreesCvs = [50, 200]
   const cvStats = points.map((point, j) => ({ ...point, oosError: brier[j] })).sort((a, b) => a.oosError - b.oosError);
   return { model: await bm.fit(X, y, { seed, numThreads: 4, ...points[best], ...options }), best: points[best], cvStats };
 }
+```
 
+```js
 const classification = await cvModelClassification(X, y, { positiveClass: "No" });
 bartMachineCv = classification.model;
 check(2533, { k: classification.best.k, num_trees: classification.best.numTrees });
@@ -8413,6 +8505,7 @@ console.log(classification.best);
 ```
 <!-- end only -->
 <!-- only ruby -->
+<!-- helper -->
 ```ruby
 def cv_model_classification(x, y, k_cvs: [2], num_trees_cvs: [50, 200], seed: 1, **options)
   points = k_cvs.product(num_trees_cvs).map { |k, m| { num_trees: m, k: k } }
@@ -8423,7 +8516,9 @@ def cv_model_classification(x, y, k_cvs: [2], num_trees_cvs: [50, 200], seed: 1,
   cv_stats = points.each_with_index.map { |point, j| point.merge(oos_error: brier[j]) }.sort_by.with_index { |s, j| [s[:oos_error], j] }
   [BartMachine.fit(x, y, seed: seed, num_threads: 4, **points[best], **options), points[best], cv_stats]
 end
+```
 
+```ruby
 bart_machine_cv, best, cv_stats = cv_model_classification(x, y, positive_class: "No")
 check(2533, k: best[:k], num_trees: best[:num_trees])
 p best
@@ -8564,6 +8659,7 @@ System.out.printf("  bartMachine CV win: k: %s m: %d%n", Report.round(pimaOption
 With $k$ drawn in every model, the grid compares only the numbers of trees: 50 trees win on these data, by a little.
 <!-- end only -->
 <!-- only python -->
+<!-- helper -->
 ```python
 def confusion_matrix(counts, classes=("No", "Yes")):
     # R's table, from the counts of the engine (actual x predicted, the class of the probabilities first)
@@ -8575,7 +8671,9 @@ def confusion_matrix(counts, classes=("No", "Yes")):
     table[2, 2] = (counts[0, 1] + counts[1, 0]) / counts.sum()
     return pd.DataFrame(table, index=[f"actual {c}" for c in classes] + ["use errors"],
                         columns=[f"predicted {c}" for c in classes] + ["model errors"]).round(3)
+```
 
+```python
 summary(bart_machine_cv, 2544)   # R's print(bart_machine_cv): its confusion matrix in the training data
 ```
 <!-- end only -->
@@ -8600,6 +8698,7 @@ showSummary(bart_machine_cv, 2544);
 ```
 <!-- end only -->
 <!-- only javascript -->
+<!-- helper -->
 ```js
 // R's confusion matrix, from the counts of the engine (actual x predicted, "No" first): the counts, the error of each actual class (model errors)
 // and of each predicted class (use errors), computed as R does
@@ -8614,11 +8713,14 @@ function confusionMatrix(n, classes = ["No", "Yes"]) {
   const names = [...classes.map((c) => `actual ${c}`), "use errors"];
   return { table, text: [head, ...table.map((r, i) => names[i].padEnd(12) + r.map((v, j) => v.toFixed(3).padStart(j < 2 ? 15 : 14)).join(""))].join("\n") };
 }
+```
 
+```js
 summary(bartMachineCv, 2544); // R's print(bart_machine_cv): its confusion matrix in the training data
 ```
 <!-- end only -->
 <!-- only ruby -->
+<!-- helper -->
 ```ruby
 # R's confusion matrix, from the counts of the engine (actual x predicted, "No" first): the counts, the error of each actual class (model errors)
 # and of each predicted class (use errors), computed as R does
@@ -8634,8 +8736,9 @@ def show_table(table)
   puts format("%-12s %13s %13s %13s", "", "predicted No", "predicted Yes", "model errors")
   ["actual No", "actual Yes", "use errors"].zip(table).each { |name, row| puts format("%-12s %13.3f %13.3f %13.3f", name, *row) }
 end
+```
 
-
+```ruby
 summary(bart_machine_cv, 2544) # R's print(bart_machine_cv): its confusion matrix in the training data
 ```
 <!-- end only -->
@@ -9126,6 +9229,7 @@ Report.confusion(diabetes, oosProbabilities, 0.5, List.of("No", "Yes"));
 ```
 <!-- end only -->
 <!-- only rust -->
+<!-- helper -->
 ```rust
 // the counts of the engine (as R's k_fold_cv), "No" being the first class, whose probability the model predicts
 fn confusion_matrix(p: &[f64], labels: &[String], rule: f64) -> String {
@@ -9142,6 +9246,9 @@ fn confusion_matrix(p: &[f64], labels: &[String], rule: f64) -> String {
         m[1][0] / (m[0][0] + m[1][0]), m[0][1] / (m[0][1] + m[1][1]), (m[0][1] + m[1][0]) / (m[0][0] + m[0][1] + m[1][0] + m[1][1]),
     )
 }
+```
+
+```rust
 let oos = options.clone().seed(1).num_chains(4).cross_validate(&x, y.clone(), &Grid::new(), &Folds::Random(10))?;
 let oos = oos.column(0);
 let errors = bartmachine::classification_errors(&is_no, oos, 0.5)?; // as R's k_fold_cv computes them
@@ -10319,19 +10426,11 @@ bartmachine has them.
 
 <!-- only stata -->
 ```stata
-python:
-import hashlib, os, urllib.request
-url = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv"
-expected = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6"
-path = os.path.join("..", "bindings", "vignette", "data", "downloaded", "lung.csv")
-if not os.path.exists(path):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    urllib.request.urlretrieve(url, path)
-with open(path, "rb") as f:
-    digest = hashlib.sha256(f.read()).hexdigest()
-if digest != expected:
-    raise RuntimeError(f"{url} has changed: SHA-256 {digest}, expected {expected}")
-end
+capture mkdir "`data'/downloaded"
+capture confirm file "`data'/downloaded/lung.csv"
+if _rc copy "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv" "`data'/downloaded/lung.csv"
+checksum "`data'/downloaded/lung.csv"
+assert r(filelen) == 7252 & r(checksum) == 741066387
 import delimited using "`data'/downloaded/lung.csv", clear
 drop rownames inst phkarno patkarno mealcal wtloss
 egen nmiss = rowmiss(_all)
@@ -10367,6 +10466,7 @@ check(3008, 'times', curves.times(1:6)); check(3008, 'survival', reshape(curves.
 ```
 <!-- end only -->
 <!-- only python -->
+<!-- helper -->
 ```python
 LUNG_URL = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv"
 LUNG_SHA256 = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6"
@@ -10379,6 +10479,9 @@ if digest != LUNG_SHA256:
     raise RuntimeError(f"{LUNG_URL} has changed: SHA-256 {digest}, expected {LUNG_SHA256}")
 lung = pd.read_csv(lung_file).drop(columns="rownames")
 lung = lung[["time", "status", "age", "sex", "ph.ecog"]].dropna().reset_index(drop=True)
+```
+
+```python
 X = lung[["age", "sex", "ph.ecog"]]
 surv = bm.fit_survival(X, lung["time"], (lung["status"] == 2).astype(int), num_time_points=20, seed=1, num_chains=4)
 new = pd.DataFrame({"age": [62, 62], "sex": [1, 2], "ph.ecog": [1, 1]})
@@ -10389,6 +10492,7 @@ survival.round(3)
 ```
 <!-- end only -->
 <!-- only javascript -->
+<!-- helper -->
 ```js
 const LUNG_URL = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv";
 const LUNG_SHA256 = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6";
@@ -10403,6 +10507,9 @@ const lungDigest = createHash("sha256").update(readFileSync(lungFile)).digest("h
 if (lungDigest !== LUNG_SHA256) throw new Error(`${LUNG_URL} has changed: SHA-256 ${lungDigest}, expected ${LUNG_SHA256}`);
 const lungAll = readCsv(lungFile);
 const lung = complete({ time: lungAll.time, status: lungAll.status, age: lungAll.age, sex: lungAll.sex, "ph.ecog": lungAll["ph.ecog"] });
+```
+
+```js
 const lungX = { age: lung.age, sex: lung.sex, "ph.ecog": lung["ph.ecog"] };
 const surv = await bm.fitSurvival(lungX, lung.time, lung.status.map((v) => Number(v === 2)), { numTimePoints: 20, seed: 1, numChains: 4 });
 const curves = await surv.predict({ age: [62, 62], sex: [1, 2], "ph.ecog": [1, 1] }, { horizon: 365 });
@@ -10414,6 +10521,7 @@ for (const row of survivalRows) console.log(round(row, 3).join(" "));
 ```
 <!-- end only -->
 <!-- only ruby -->
+<!-- helper -->
 ```ruby
 LUNG_URL = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv"
 LUNG_SHA256 = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6"
@@ -10426,6 +10534,9 @@ digest = Digest::SHA256.file(lung_file).hexdigest
 raise "#{LUNG_URL} has changed: SHA-256 #{digest}, expected #{LUNG_SHA256}" unless digest == LUNG_SHA256
 lung = read(File.join("downloaded", "lung.csv")).slice("time", "status", "age", "sex", "ph.ecog")
 lung = rows(lung, lung["time"].each_index.select { |i| lung.values.all? { |column| !column[i].nil? } })
+```
+
+```ruby
 x = lung.slice("age", "sex", "ph.ecog")
 surv = BartMachine.fit_survival(x, lung["time"], lung["status"].map { |v| v == 2 ? 1 : 0 }, num_time_points: 20, seed: 1, num_chains: 4,
                                 num_threads: THREADS)
@@ -10468,6 +10579,7 @@ ok.
 ```
 <!-- end only -->
 <!-- only rust -->
+<!-- helper -->
 ```rust
 fn lung(data: &Path) -> Frame {
     let file = data.join("downloaded/lung.csv");
@@ -10486,6 +10598,9 @@ fn lung(data: &Path) -> Frame {
     let complete: Vec<usize> = (0..used.num_rows()).filter(|&i| !used.is_missing(i)).collect();
     used.rows(&complete)
 }
+```
+
+```rust
 let lung_data = lung(&data);
 let x = lung_data.without(&["time", "status"]).table()?;
 let event: Vec<i32> = lung_data.numbers("status").iter().map(|&s| i32::from(s == 2.0)).collect();
@@ -10564,10 +10679,79 @@ for i := range 2 {
 <!-- only go rust erlang -->
 <!-- output -->
 <!-- end only -->
-<!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 3008 -->
+<!-- only java -->
+<!-- helper -->
+```java
+Path lungFile = data.resolve("downloaded/lung.csv");
+String lungUrl = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv";
+String lungExpected = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6";
+if (!Files.exists(lungFile)) {
+    Files.createDirectories(lungFile.getParent());
+    HttpResponse<byte[]> got = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build()
+            .send(HttpRequest.newBuilder(URI.create(lungUrl)).build(), HttpResponse.BodyHandlers.ofByteArray());
+    if (got.statusCode() != 200) {
+        throw new IOException(lungUrl + ": HTTP " + got.statusCode());
+    }
+    Files.write(lungFile, got.body());
+}
+String lungSha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(lungFile)));
+if (!lungSha256.equals(lungExpected)) {
+    throw new IllegalStateException(lungUrl + " has the SHA-256 " + lungSha256 + ", not " + lungExpected + ": the numbers below are R's only for those data");
+}
+Frame lung = Frame.read(lungFile).without("rownames");
+lung = new Frame(List.of("time", "status", "age", "sex", "ph.ecog"), Stream.of("time", "status", "age", "sex", "ph.ecog")
+        .map(lung::texts).toList()).completeRows();                                     // R's na.omit() of these columns
+```
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- helper -->
+```csharp
+string lungFile = Path.Combine(data, "downloaded", "lung.csv");
+const string lungUrl = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv";
+const string lungExpected = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6";
+if (!File.Exists(lungFile))
+{
+    Directory.CreateDirectory(Path.GetDirectoryName(lungFile)!);
+    using var http = new HttpClient();
+    File.WriteAllBytes(lungFile, await http.GetByteArrayAsync(lungUrl));
+}
+string lungSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(lungFile))).ToLowerInvariant();
+if (lungSha256 != lungExpected)
+{
+    throw new InvalidDataException($"{lungUrl} has the SHA-256 {lungSha256}, not {lungExpected}: the numbers below are R's only for those data");
+}
+Frame lungAll = Frame.Read(lungFile);
+string[] lungColumns = ["time", "status", "age", "sex", "ph.ecog"];
+Frame lung = new Frame(lungColumns.ToList(), lungColumns.Select(lungAll.Texts).ToList()).CompleteRows(); // R's na.omit() of these columns
+```
+
+<!-- end only -->
+<!-- only php -->
+<!-- helper -->
+```php
+$lungFile = "$data/downloaded/lung.csv";
+$lungUrl = 'https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv';
+$lungExpected = '4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6';
+if (!file_exists($lungFile)) {
+    is_dir(dirname($lungFile)) || mkdir(dirname($lungFile), recursive: true);
+    $downloaded = file_get_contents($lungUrl);
+    if ($downloaded === false) {
+        throw new RuntimeException("$lungUrl could not be read");
+    }
+    file_put_contents($lungFile, $downloaded);
+}
+$lungSha256 = hash_file('sha256', $lungFile);
+if ($lungSha256 !== $lungExpected) {
+    throw new RuntimeException("$lungUrl has the SHA-256 $lungSha256, not $lungExpected: the numbers below are R's only for those data");
+}
+$lungAll = Frame::read($lungFile);
+$lung = (new Frame(array_intersect_key($lungAll->columns, array_flip(['time', 'status', 'age', 'sex', 'ph.ecog']))))->completeRows(); // na.omit()
+```
+
 <!-- end only -->
 <!-- only swift -->
+<!-- helper -->
 ```swift
 let lungFile = data.appendingPathComponent("downloaded/lung.csv")
 let lungUrl = URL(string: "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv")!
@@ -10594,6 +10778,14 @@ guard lungSha256 == lungExpected else {
 let lungAll = try Frame.read(lungFile)
 let lungColumns = ["time", "status", "age", "sex", "ph.ecog"]
 let lung = Frame(names: lungColumns, values: lungColumns.map { lungAll.texts($0) }).completeRows() // R's na.omit() of these columns
+```
+
+<!-- end only -->
+<!-- only go rust java csharp php erlang swift python matlab stata -->
+<!-- R: 3008 -->
+<!-- end only -->
+<!-- only swift -->
+```swift
 let lungX = try lung.without("time", "status").table()
 var survivalOptions = WrapperOptions()
 survivalOptions.numTimePoints = 20
@@ -10614,23 +10806,6 @@ for i in 0..<2 {
 <!-- end only -->
 <!-- only php -->
 ```php
-$lungFile = "$data/downloaded/lung.csv";
-$lungUrl = 'https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv';
-$lungExpected = '4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6';
-if (!file_exists($lungFile)) {
-    is_dir(dirname($lungFile)) || mkdir(dirname($lungFile), recursive: true);
-    $downloaded = file_get_contents($lungUrl);
-    if ($downloaded === false) {
-        throw new RuntimeException("$lungUrl could not be read");
-    }
-    file_put_contents($lungFile, $downloaded);
-}
-$lungSha256 = hash_file('sha256', $lungFile);
-if ($lungSha256 !== $lungExpected) {
-    throw new RuntimeException("$lungUrl has the SHA-256 $lungSha256, not $lungExpected: the numbers below are R's only for those data");
-}
-$lungAll = Frame::read($lungFile);
-$lung = (new Frame(array_intersect_key($lungAll->columns, array_flip(['time', 'status', 'age', 'sex', 'ph.ecog']))))->completeRows(); // na.omit()
 $lungX = $lung->without('time', 'status')->table();
 $died = array_map(static fn (float $s): int => $s === 2.0 ? 1 : 0, $lung->numbers('status'));
 $surv = WrapperModel::fitSurvival($lungX, $lung->numbers('time'), $died, $wrapperFits, new WrapperOptions(numTimePoints: 20), $threads);
@@ -10646,23 +10821,6 @@ for ($i = 0; $i < 2; $i++) {
 <!-- end only -->
 <!-- only csharp -->
 ```csharp
-string lungFile = Path.Combine(data, "downloaded", "lung.csv");
-const string lungUrl = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv";
-const string lungExpected = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6";
-if (!File.Exists(lungFile))
-{
-    Directory.CreateDirectory(Path.GetDirectoryName(lungFile)!);
-    using var http = new HttpClient();
-    File.WriteAllBytes(lungFile, await http.GetByteArrayAsync(lungUrl));
-}
-string lungSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(lungFile))).ToLowerInvariant();
-if (lungSha256 != lungExpected)
-{
-    throw new InvalidDataException($"{lungUrl} has the SHA-256 {lungSha256}, not {lungExpected}: the numbers below are R's only for those data");
-}
-Frame lungAll = Frame.Read(lungFile);
-string[] lungColumns = ["time", "status", "age", "sex", "ph.ecog"];
-Frame lung = new Frame(lungColumns.ToList(), lungColumns.Select(lungAll.Texts).ToList()).CompleteRows(); // R's na.omit() of these columns
 BartData lungX = lung.Without("time", "status").Table();
 int[] died = lung.Numbers("status").Select(s => s == 2 ? 1 : 0).ToArray();
 WrapperModel surv = WrapperModel.FitSurvival(lungX, lung.Numbers("time"), died, wrapperFits, new WrapperOptions { NumTimePoints = 20 }, threads);
@@ -10679,25 +10837,6 @@ for (int i = 0; i < 2; i++)
 <!-- end only -->
 <!-- only java -->
 ```java
-Path lungFile = data.resolve("downloaded/lung.csv");
-String lungUrl = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv";
-String lungExpected = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6";
-if (!Files.exists(lungFile)) {
-    Files.createDirectories(lungFile.getParent());
-    HttpResponse<byte[]> got = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build()
-            .send(HttpRequest.newBuilder(URI.create(lungUrl)).build(), HttpResponse.BodyHandlers.ofByteArray());
-    if (got.statusCode() != 200) {
-        throw new IOException(lungUrl + ": HTTP " + got.statusCode());
-    }
-    Files.write(lungFile, got.body());
-}
-String lungSha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(lungFile)));
-if (!lungSha256.equals(lungExpected)) {
-    throw new IllegalStateException(lungUrl + " has the SHA-256 " + lungSha256 + ", not " + lungExpected + ": the numbers below are R's only for those data");
-}
-Frame lung = Frame.read(lungFile).without("rownames");
-lung = new Frame(List.of("time", "status", "age", "sex", "ph.ecog"), Stream.of("time", "status", "age", "sex", "ph.ecog")
-        .map(lung::texts).toList()).completeRows();                                     // R's na.omit() of these columns
 DataTable lungX = lung.without("time", "status").table();
 int[] died = Arrays.stream(lung.numbers("status")).mapToInt(s -> s == 2 ? 1 : 0).toArray();
 WrapperModel surv = WrapperModel.fitSurvival(lungX, lung.numbers("time"), died, wrapperFits, WrapperOptions.builder().numTimePoints(20).build(), run);

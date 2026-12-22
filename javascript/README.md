@@ -107,7 +107,7 @@ console.log(bart.defaultOptions());
 {
   numTrees: 50,
   numBurnIn: 250,
-  numSamples: 1000,
+  numSamples: 0,
   alpha: 0.95,
   beta: 2,
   k: 2,
@@ -125,6 +125,7 @@ console.log(bart.defaultOptions());
   useMissingData: false,
   missingIndicators: false,
   mhProbSteps: [ 2.5, 2.5, 4 ],
+  keepLeafYAvg: false,
   sSqY: 'mse',
   sigSqEst: null,
   seed: null,
@@ -198,6 +199,31 @@ console.log(model.convergence());
 }
 ```
 
+`convergenceDiagnostics` is R's `bart_machine_convergence_diagnostics()`: R-hat, bulk and tail ESS and Geweke z-scores of sigma^2, the number of
+leaves and f(x) at rows of the training data (which a model does not keep, so they are given again; rows are numbered from 1, as R's). Its text is
+R's `print()`, and `results` has every number by R's name.
+
+```js
+const diagnostics = await model.convergenceDiagnostics(xTrain, { numRows: 10 });
+console.log(String(diagnostics));
+console.log("largest R-hat:", diagnostics.results.max_rhat[0].toFixed(3));
+```
+
+```
+bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
+4 chains of 250 post burn-in draws each, all started from stumps
+  sigsq        R-hat   1.261  ESS bulk      12  ESS tail      26  Geweke max|z|  3.89  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  num_leaves   R-hat   1.217  ESS bulk      14  ESS tail      36  Geweke max|z|  4.62  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  f(x) at 10 training rows (response scale; 4 chains of 250 draws):
+    R-hat: median 1.160, max 1.338;  ESS bulk: min 10;  ESS tail: min 39
+    10 of 10 rows with R-hat > 1.01: 23 (1.338), 134 (1.278), 200 (1.218), 156 (1.199), 1 (1.177), 112 (1.142), 67 (1.131), 45 (1.096), 89 (1.048), 178 (1.039)
+    Geweke max|z|: median 3.68, max 7.52;  7 of 10 rows with |z| > 1.96
+Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 9 of 12 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
+WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.
+
+largest R-hat: 1.338
+```
+
 ### Plots
 
 JavaScript has no graphics of its own, so the engine draws the plots of the R package itself. Every plot is a `Figure`: `pixels()` gives
@@ -252,8 +278,8 @@ console.log("accuracy:", (1 - classErrors.misclassification_error).toFixed(3), "
 ```
 
 ```
-[ 'low', 'high' ] [ '0.192', '0.757', '0.278', '0.785' ]
-accuracy: 0.810 Brier score: 0.1160 log loss: 0.3560
+[ 'low', 'high' ] [ '0.192', '0.597', '0.365', '0.742' ]
+accuracy: 0.830 Brier score: 0.1119 log loss: 0.3475
 ```
 
 ## Missing values and factors
@@ -332,6 +358,22 @@ for (const columns of ["x4", ["x6", "x7", "x8", "x9", "x10"]]) {
 ```
 x4                 pseudo R^2 0.954  p-value 0.025
 x6,x7,x8,x9,x10    pseudo R^2 0.954  p-value 0.625
+```
+
+With `stopAlpha` (R's `stop_alpha`) a test stops as soon as its p-value cannot fall below that level, which saves the fits of a column that
+does not matter. `linearityTest` (R's `linearity_test`) asks whether y depends on x beyond a linear model: it tests BART on the residuals of
+the least-squares fit (`olsResiduals`, on the model matrix that `modelMatrix` gives).
+
+```js
+const early = await bart.permutationTest(xTrain, yTrain, { ...small, numTrees: 20, columns: "x8", numPermutations: 39, stopAlpha: 0.05 });
+console.log("x8: p-value", early.pValue, "after", early.permutedFits.length, "of 39 permutations");
+const linear = await bart.linearityTest(xTrain, yTrain, { ...small, numTrees: 20, numPermutations: 19, stopAlpha: 0.05 });
+console.log("beyond a linear model: p-value", linear.pValue);
+```
+
+```
+x8: p-value 0.75 after 3 of 39 permutations
+beyond a linear model: p-value 0.05
 ```
 
 Variable selection (Bleich et al. 2014) compares each feature's share of the splits with its shares when the response is permuted, by three rules
@@ -531,17 +573,17 @@ console.log(again instanceof bart.HurdleModel, (await again.predict(head(3))).me
 ```
 
 ```
-ATE 1.598 (1.485, 1.738) n = 300
-ATT 1.698 (1.587, 1.833) n = 149
-ATC 1.499 (1.361, 1.675) n = 151
-individual effects: [ '1.85', '2.11', '1.55' ]
-survival of row 1: 0.930 0.849 0.771 0.692 0.594 0.494 0.402 0.298 0.190 0.072
-RMST: [ '1.129', '1.128', '1.105' ] median: [ '0.517', '0.517', '0.517' ]
-hazard ratio of dose 0.9 to 0.1 over the grid: 1.414
-mean           2.470 2.981 0.597
-lower          2.009 2.390 0.201
-upper          2.969 3.625 1.171
-prob_zero      0.096 0.080 0.764
+ATE 1.601 (1.458, 1.718) n = 300
+ATT 1.675 (1.548, 1.800) n = 149
+ATC 1.527 (1.369, 1.667) n = 151
+individual effects: [ '1.81', '1.81', '1.59' ]
+survival of row 1: 0.914 0.823 0.735 0.635 0.530 0.433 0.341 0.258 0.169 0.057
+RMST: [ '1.021', '0.997', '1.263' ] median: [ '0.517', '0.517', '0.655' ]
+hazard ratio of dose 0.9 to 0.1 over the grid: 1.384
+mean           2.534 2.971 0.592
+lower          2.061 2.513 0.147
+upper          2.999 3.597 1.089
+prob_zero      0.074 0.082 0.765
 positive_mean  2.735 3.241 2.521
 true true
 ```
@@ -576,7 +618,7 @@ try {
 ```
 
 ```
-0.10 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
+0.09 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
 stopped: TimeoutError
 stopped: BartError INTERRUPTED
 ```

@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-import bartmachine_stata
+import host
 from conftest import SMALL, THREADS
 
 REFIT = f"threads({THREADS}) nolog"
@@ -126,7 +126,7 @@ def test_every_layer_type():
             ]
         }
     ]
-    data, commands = bartmachine_stata.graph_commands(description, "g1")
+    data, commands = host.graph_commands(description, "g1")
     check(data, commands, 1, "g1")
     command = commands[0]
     plots, options = plots_of(command)
@@ -155,7 +155,7 @@ def test_points_by_color_and_shape_with_a_legend():
     points = layer(
         "points", x=[1, 2, 3, 4], y=[1, 2, 3, 4], colors=["#00008B", "#FF0000", "#00008B", "#FF0000"], shapes=["circle", "cross", "circle", "star"]
     )
-    data, commands = bartmachine_stata.graph_commands([{"panels": [panel([points], legend=legend, theme="minimal")]}])
+    data, commands = host.graph_commands([{"panels": [panel([points], legend=legend, theme="minimal")]}])
     check(data, commands, 1)
     plots, options = plots_of(commands[0])
     assert plots[:3] == [
@@ -176,7 +176,7 @@ def test_categories_lines_in_the_legend_and_like_lines_as_one_plot():
     lines = [layer("line", x=[1, 2], y=[j, j + 1], color="#B3B3B3", alpha=0.4) for j in range(30)]
     lines.append(layer("line", x=[1, 2], y=[5, 5], color="#0000FF", size=1))
     lines.append(layer("line", x=[1, 2], y=[6, 6], color="#B3B3B3", alpha=0.4))
-    data, commands = bartmachine_stata.graph_commands([{"panels": [panel(lines, legend=legend, categories=["a x b", 'b "x" c', "c"])]}])
+    data, commands = host.graph_commands([{"panels": [panel(lines, legend=legend, categories=["a x b", 'b "x" c', "c"])]}])
     check(data, commands, 1)
     plots, options = plots_of(commands[0])
     assert [p.split()[0] for p in plots] == ["line", "line", "line", "connected"]
@@ -189,25 +189,25 @@ def test_categories_lines_in_the_legend_and_like_lines_as_one_plot():
 def test_several_panels_and_parts_are_combined():
     one = {"panels": [panel([layer("hlines", y=[1])])]}
     two = {"panels": [panel([layer("points", x=[1], y=[1])]), panel([layer("points", x=[1, 2], y=[1, 2])])]}
-    data, commands = bartmachine_stata.graph_commands([one, one, one], "conv", columns=2)
+    data, commands = host.graph_commands([one, one, one], "conv", columns=2)
     check(data, commands, 3, "conv")
     assert commands[-1] == "graph combine conv_1 conv_2 conv_3, cols(2) graphregion(fcolor(white)) name(conv, replace)"
     assert plots_of(commands[0])[0] == ["scatter p1_none p1_none"]  # twoway needs a plot
-    data, commands = bartmachine_stata.graph_commands([two], columns=2)
+    data, commands = host.graph_commands([two], columns=2)
     check(data, commands, 2)
     assert "cols(1)" in commands[-1]  # the panels of a part are one above the other
     assert data["p1_l1_x"] == [1.0, None]
 
 
 def test_what_the_translator_refuses():
-    with pytest.raises(ValueError, match="does not know the layer"):
-        bartmachine_stata.graph_commands([{"panels": [panel([layer("violin")])]}])
-    with pytest.raises(ValueError, match="does not know the shape"):
-        bartmachine_stata.graph_commands([{"panels": [panel([layer("points", x=[1], y=[1], shape="square")])]}])
-    with pytest.raises(ValueError, match="not a color"):
-        bartmachine_stata.graph_commands([{"panels": [panel([layer("line", x=[1], y=[1], color="red")])]}])
-    with pytest.raises(bartmachine_stata.StataError, match="not a valid name"):
-        bartmachine_stata.graph_commands([{"panels": [panel([])]}], "my graph")
+    with pytest.raises(host.StataError, match="does not know the layer"):
+        host.graph_commands([{"panels": [panel([layer("violin")])]}])
+    with pytest.raises(host.StataError, match="does not know the shape"):
+        host.graph_commands([{"panels": [panel([layer("points", x=[1], y=[1], shape="square")])]}])
+    with pytest.raises(host.StataError, match="not a color"):
+        host.graph_commands([{"panels": [panel([layer("line", x=[1], y=[1], color="red")])]}])
+    with pytest.raises(host.StataError, match="not a valid name"):
+        host.graph_commands([{"panels": [panel([])]}], "my graph")
 
 
 # ---- Every graph of the package, from models

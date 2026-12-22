@@ -3,17 +3,17 @@
 * The text that goes with it is the help file: help bartmachine_vignette.
 *
 * BETA: this do-file runs in StataNow 19.5 MP on Linux, where its numbers equal R's (stata/tests/run_in_stata.py); not yet tried in
-* Stata 16 to 18, on Windows or on macOS. The outputs in help bartmachine_vignette are those of these commands through the Python layer
-* that the ado files call (bartmachine_stata.py), run with a stand-in for Stata's module sfi by stata/tests/vignette_run.py; the outputs of
+* Stata 14 to 18, on Windows or on macOS. The outputs in help bartmachine_vignette are those of these commands through the
+* plugin that the ado files call, run with a stand-in for Stata by stata/tests/vignette_run.py; the outputs of
 * Stata's own commands there (import, generate, summarize, regress, swilk, ttest, tabulate, ...) were computed by that script in Python.
 * If a line fails, please report it, with the message, at https://github.com/kapelner/bartMachine/issues
 *
-* Needs Stata 16 or later and the Python package: pip install bartmachine (into the Python of -python query-). Run it from the folder
+* Needs Stata 14.1 or later. Run it from the folder
 * stata/ of a checkout of the repository, which has the data of R's vignette in ../bindings/vignette/data. The classification part
 * downloads the data Pima.te (of the R package MASS, under the GPL) once. The whole file fits about two thousand models; on one
 * processor it takes about a quarter of an hour.
 
-version 16
+version 14
 clear all
 * numbers as doubles, as in R: import delimited and generate store floats otherwise, which would change the data and so the models
 set type double
@@ -295,19 +295,11 @@ predict p_one
 count if p_four != p_one
 
 * ==> 2533 Classification: Pima.te of the R package MASS (GPL), downloaded once from Rdatasets and checked
-python:
-import hashlib, os, urllib.request
-url = "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv"
-expected = "b00bf6540cce6b6bc44ea65a149da3142b2039b37980dbcdf18d3750fc9db032"
-path = os.path.join("..", "bindings", "vignette", "data", "downloaded", "Pima.te.csv")
-if not os.path.exists(path):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    urllib.request.urlretrieve(url, path)
-with open(path, "rb") as f:
-    digest = hashlib.sha256(f.read()).hexdigest()
-if digest != expected:
-    raise RuntimeError(f"{url} has changed: SHA-256 {digest}, expected {expected}")
-end
+capture mkdir "`data'/downloaded"
+capture confirm file "`data'/downloaded/Pima.te.csv"
+if _rc copy "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv" "`data'/downloaded/Pima.te.csv"
+checksum "`data'/downloaded/Pima.te.csv"
+assert r(filelen) == 10808 & r(checksum) == 100676406
 import delimited using "`data'/downloaded/Pima.te.csv", clear
 drop rownames
 * type is No or Yes; encode makes the numbers 1 (No) and 2 (Yes). R's target, whose probability is modelled, is No: positive(1).
@@ -371,19 +363,11 @@ display "n = " e(N) " (" e(num_treated) " treated); overlap rule sd flags " e(nu
 matrix list e(estimates), format(%10.7f)
 
 * ==> 3008 Survival: lung of the R package survival (LGPL), downloaded once from Rdatasets and checked
-python:
-import hashlib, os, urllib.request
-url = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv"
-expected = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6"
-path = os.path.join("..", "bindings", "vignette", "data", "downloaded", "lung.csv")
-if not os.path.exists(path):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    urllib.request.urlretrieve(url, path)
-with open(path, "rb") as f:
-    digest = hashlib.sha256(f.read()).hexdigest()
-if digest != expected:
-    raise RuntimeError(f"{url} has changed: SHA-256 {digest}, expected {expected}")
-end
+capture mkdir "`data'/downloaded"
+capture confirm file "`data'/downloaded/lung.csv"
+if _rc copy "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv" "`data'/downloaded/lung.csv"
+checksum "`data'/downloaded/lung.csv"
+assert r(filelen) == 7252 & r(checksum) == 741066387
 import delimited using "`data'/downloaded/lung.csv", clear
 drop rownames inst phkarno patkarno mealcal wtloss
 egen nmiss = rowmiss(_all)

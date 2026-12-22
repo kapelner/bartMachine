@@ -41,3 +41,12 @@ Added since the first draft:
   `replicate_interactions/3` and its result) and `holdout_share` (`rmse_by_num_trees/3`). `summary/1` is always a model's summary text; the
   results of a model built on the fits are `wrapper_summary/1`.
 - `summary/1` and `print/1` also take a model built on the fits (R's `print()` of it) and a multiclass model (R's `summary()`), line for line.
+- `convergence_diagnostics/2,3`: R's `bart_machine_convergence_diagnostics()`, numbers equal to R's, with R's options (`num_rows`, `rows`,
+  `rhat_threshold`, `geweke_frac1`, `geweke_frac2`, `geweke_z_threshold`) and `max_rows_shown` of its `print()`: `#{results, text}`;
+  `print_convergence_diagnostics/1` prints the text (the engine's `bart_convergence_diagnostics` and `bart_convergence_text`).
+- `linearity_test/3` (R's `linearity_test()`), the option `stop_alpha` of `permutation_test/3` (R's of `cov_importance_test()`),
+  `ols_residuals/2` and `permutation_stop_after/2` (the engine's `bart_ols_residuals`, `bart_permutation_test_ex` and
+  `bart_permutation_stop_after`).
+- The nodes of the trees, given the training data again: `node_table/3` (R's `extract_raw_node_data()`, the sample from 1 as R's `g`),
+  `projection_weights/3` (R's `get_projection_weights()`), `leaves/2` and `same_leaf/3` (R's `node_prediction_training_data_indices()`); and
+  `model_matrix/1,2` (R's `dummify_data()`, or with a model's options). The NIF has `model_call/5` and `permutation_stop_after/2` for them.

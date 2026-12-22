@@ -1,10 +1,11 @@
-"""The reference models of bindings/reference, which every language reproduces bit by bit: here through the functions that the ado files call,
-from a dataset of the fake Stata. Every comparison is ==, with no tolerance."""
+"""The reference models of bindings/reference, which every language reproduces bit by bit: here through the plugin,
+from a dataset of the stand-in for Stata. Every comparison is ==, with no tolerance."""
 import hashlib
 import shutil
 
 import pytest
 
+import host
 from conftest import THREADS, read
 
 # group as numbers with value labels, in an order that is not that of the levels: the levels are the labels, sorted by their bytes
@@ -136,23 +137,11 @@ def test_the_version_1_file_of_the_reference_loads(stata, ref, group, tmp_path):
     assert (tmp_path / "again.bart").read_bytes() == ref.bytes
 
 
-def test_a_list_per_observation_from_data_get_is_read_the_same(stata, ref, tmp_path):
-    """Nobody could check whether Stata's Data.get() of one variable gives [v, ...] or [[v], ...]: both must work."""
-    load(stata, ref)
-    stata.state.nested = True
-    fit(stata, ref)
-    check_predictions(stata, ref)
-    stata.ok("save", file=str(tmp_path / "model.bart"), model="bartmachine", options="")
-    assert (tmp_path / "model.bart").read_bytes() == ref.bytes
-
-
-def test_missing_values_without_missingval_are_caught(stata, ref, tmp_path, monkeypatch):
-    """If Stata did not honor missingval=, its missing values would arrive as huge doubles: they are missing values all the same."""
-    import sfi
-
-    real = sfi.Data.get
-    monkeypatch.setattr(sfi.Data, "get", staticmethod(lambda var=None, obs=None, selectvar=None, valuelabel=False, missingval=None: real(var, obs, selectvar, valuelabel)))
+def test_extended_missing_values_are_missing(stata, ref, tmp_path):
+    """.a to .z, which are larger than `.`, are missing values as well"""
     load(stata, ref, "labelled")
+    for values in stata.state.variables.values():
+        values[:] = [v * 1.0001 if v >= host.MISSING else v for v in values]
     fit(stata, ref)
     stata.ok("save", file=str(tmp_path / "model.bart"), model="bartmachine", options="")
     assert (tmp_path / "model.bart").read_bytes() == ref.bytes

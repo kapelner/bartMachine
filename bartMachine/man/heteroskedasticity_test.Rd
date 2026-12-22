@@ -7,7 +7,7 @@
 heteroskedasticity_test(
   bart_machine,
   tests = c("breusch_pagan", "white", "bart"),
-  residuals = "out_of_fold",
+  residuals = "in_sample",
   k_folds = 5,
   num_permutations = 50,
   num_trees = 20,
@@ -20,7 +20,7 @@ heteroskedasticity_test(
 
 \item{tests}{Which tests to run: any of \code{"breusch_pagan"}, \code{"white"} and \code{"bart"}.}
 
-\item{residuals}{\code{"out_of_fold"} (the default) or \code{"in_sample"}.}
+\item{residuals}{\code{"in_sample"} (the default) or \code{"out_of_fold"}.}
 
 \item{k_folds}{The number of folds for out-of-fold residuals.}
 
@@ -54,9 +54,11 @@ Tests whether the noise of a regression model has the same variance everywhere, 
 }
 }
 \details{
-By default the residuals are out of fold: each is that of a model fitted, with the settings of \code{bart_machine}, to the other folds of
-the training data. In-sample residuals of BART are shrunk toward zero, the more where the model fits the training data closely, which
-distorts the tests; \code{residuals = "in_sample"} uses them anyway, at no extra cost. The two score tests are computed by the engine,
+By default the tests use the model's in-sample residuals, at no extra cost. Under constant variance they reject at about their level
+(2.3.0's calibration, \code{calibration/heteroskedasticity/} in the repository: at 5\%, Breusch-Pagan 4.5-5.0\%, White 6.5-7.5\% and the BART
+test 4.3\%). \code{residuals = "out_of_fold"} uses instead those of models fitted, with the settings of \code{bart_machine}, to the
+other folds of the training data. They reject too often (8-10.5\% at 5\%): the fold models predict worse at the edges of the data, which
+makes the variance of their residuals change with the predictors even when the noise's does not. The two score tests are computed by the engine,
 their \eqn{p}-values from its own \eqn{\chi^2} distribution, so that they are the same in every language and on every platform.
 
 Choosing between \code{heteroskedastic = FALSE} and \code{TRUE} by one of these tests uses the data twice; see the vignette (section

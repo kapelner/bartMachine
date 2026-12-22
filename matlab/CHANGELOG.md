@@ -14,6 +14,16 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   line, from the engine. The vignette shows it for R's summaries.
 - `summaryText(model)` of a `WrapperModel`: R's `print()` of the models built on the fits (causal, survival, competing risks, recurrent events, hurdle), and
   `summary(model)` of a `MulticlassModel`: R's `summary()` / `print()` of a multiclass model, line for line, from the engine; `disp(model)` shows them.
+- `convergenceDiagnostics(model, X, 'NumRows', ..., 'Rows', ..., 'RhatThreshold', ..., 'GewekeFrac1', ..., 'GewekeFrac2', ...,
+  'GewekeZThreshold', ...)`: R's `bart_machine_convergence_diagnostics()` with R's defaults, a `bartmachine.ConvergenceDiagnostics` whose
+  `disp` (and `text(d, 'MaxRowsShown', n)`) is R's `print()` of it, line for line; X is the training data, as a model does not keep them.
+- `'StopAlpha'` of `bartmachine.permutationTest`: R's `stop_alpha`, the early stop of the sequential p-value of Besag and Clifford.
+  `bartmachine.linearityTest(X, y, ...)` (R's `linearity_test()`), `bartmachine.olsResiduals(X, y)` and `[M, features] =
+  bartmachine.modelMatrix(X, ...)` (R's `dummify_data()`).
+- The nodes: `leaves(model, X)`, `sameLeaf(model, Xtrain, Xnew)` (R's `node_prediction_training_data_indices()`), `projectionWeights(model,
+  Xtrain, Xnew)` (R's `get_projection_weights()`) and `nodeTable(model, Xtrain, 'Sample', g)` (R's `extract_raw_node_data()`, a struct of 13
+  columns; the numbers of trees, nodes and features count from 1). The option `'KeepLeafYAvg'` keeps the leaves' average responses for the
+  posterior means of `nodeTable`; it changes no draw and not the file.
 - `bartmachine.fitArray(X, y, numModels, ...)`: R's `bartMachineArr(bartMachine(X, y, ...), R = numModels)`, the fit and the engine's
   replicates, bit for bit; with `averagePrediction` R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
 - `bartmachine.averagePrediction(models, X)`: the average of the predictions of several models, by the engine (R's `predict()` of a

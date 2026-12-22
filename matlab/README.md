@@ -71,6 +71,20 @@ survival = bartmachine.fitSurvival(X, time, event, 'NumTimePoints', 20, 'Seed', 
 curves = predict(survival, Xnew); % curves.survival_mean (times x rows), curves.rmst_mean, ...
 ```
 
+## Diagnostics, tests and the nodes
+
+`convergenceDiagnostics(model, X)` is R's `bart_machine_convergence_diagnostics()` (`disp` shows R's text); `bartmachine.linearityTest` and
+`'StopAlpha'` of `bartmachine.permutationTest` are R's `linearity_test()` and `stop_alpha`; `leaves`, `sameLeaf`, `projectionWeights` and
+`nodeTable` give R's `node_prediction_training_data_indices()`, `get_projection_weights()` and `extract_raw_node_data()`. A model does not keep
+its training data, so these take them.
+
+```matlab
+d = convergenceDiagnostics(model, X)                        % R-hat, ESS and Geweke z of sigma^2, the leaves and f(x) at 50 rows
+t = bartmachine.linearityTest(X, y, 'StopAlpha', 0.05);      % t.PValue
+nodes = nodeTable(model, X, 'Sample', 1);                    % a struct of 13 columns, a row per node
+w = projectionWeights(model, X, X(1:5, :));                  % 5 x 200: the weight of each training row
+```
+
 ## MATLAB and Octave
 
 The same code runs in both. The MEX file uses the classic C interface of MEX (`mex.h`), which Octave has, and the helpers are in the subpackage

@@ -99,6 +99,11 @@ export interface ModelOptions {
   covPriorVec?: ArrayLike<number> | null;
   /** Groups of columns (names or numbers from 0) that may interact */
   interactionConstraints?: (string | number)[][] | null;
+  /**
+   * The kept trees also hold the average response in every leaf, for the posterior means of {@link BartMachine.nodeTable}. It changes no draw and
+   * not the model's bytes: the averages are kept in memory only.
+   */
+  keepLeafYAvg?: boolean | null;
 }
 
 export interface CallOptions {
@@ -133,6 +138,70 @@ export interface Convergence {
 }
 
 /**
+ * R's `bart_machine_convergence_diagnostics()` of a model ({@link BartMachine.convergenceDiagnostics}): rank-normalised split R-hat, bulk and tail ESS
+ * and Geweke z-scores of sigma^2 (regression), k (if sampled), the number of leaves and f(x) at rows of the training data, with the flags.
+ * `String(diagnostics)` (and `console.log` in Node) is R's `print()`.
+ */
+export class ConvergenceDiagnostics {
+  private constructor();
+  /**
+   * By R's names, a {@link Matrix} for a matrix: per quantity (sigma^2, k, number of leaves, then the rows) `quantity` (0 sigma^2, 1 k, 2 number of
+   * leaves, 3 f(x)), `row` (the row number from 1, as R's; NaN but for f(x)), `rhat`, `ess_bulk`, `ess_tail`, `flag`, `geweke_z_max`, `geweke_flag`,
+   * `geweke_z` (quantities x chains); and `max_rhat`, `converged`, `num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f`, `rows`,
+   * `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`, `dispersed_starts`, `classification`. NaN is R's NA.
+   */
+  readonly results: Readonly<Results>;
+  /** R's `print()` of the diagnostics, line for line; maxRowsShown (10): the rows of f(x) named among those flagged */
+  text(maxRowsShown?: number): string;
+  /** The text with R's defaults */
+  toString(): string;
+}
+
+/** Of {@link BartMachine.convergenceDiagnostics}, with R's defaults */
+export interface ConvergenceOptions extends CallOptions {
+  /** So many evenly spaced rows of the training data are checked: 50 with the data, 0 without */
+  numRows?: number;
+  /** The rows to check instead, numbered from 1 as R's (and as in the results and the text) */
+  rows?: ArrayLike<number>;
+  /** 1.01 */
+  rhatThreshold?: number;
+  /** The first share of a chain for the Geweke test (0.1) */
+  gewekeFrac1?: number;
+  /** The last share (0.5) */
+  gewekeFrac2?: number;
+  /** 1.96 */
+  gewekeZThreshold?: number;
+}
+
+/** The nodes of the trees of one posterior sample ({@link BartMachine.nodeTable}): a row per node, the trees in order and the nodes of a tree root first. NaN where not defined. */
+export interface NodeTable {
+  /** 0, ..., numTrees - 1 */
+  tree: Float64Array;
+  /** The position in the tree: 0 for the root (that of {@link BartMachine.leaves}) */
+  node: Float64Array;
+  depth: Float64Array;
+  /** 1 or 0 */
+  is_leaf: Float64Array;
+  /** The position of the left daughter; the right one is the next */
+  left: Float64Array;
+  /** The feature split on, a number from 0 in `features` */
+  split_feature: Float64Array;
+  /** Records with a value at most this go left */
+  split_value: Float64Array;
+  /** 1 if records missing the feature go right */
+  missing_right: Float64Array;
+  /** On the scale of the trees (the response scaled to -1/2, ..., 1/2, or the probit) */
+  leaf_value: Float64Array;
+  /** Training records in the node: needs the training data */
+  num_records: Float64Array;
+  /** Of a leaf: the average of what its tree was fitted to, with `keepLeafYAvg` */
+  y_avg: Float64Array;
+  /** Of a leaf value: need the training data and, for the mean, `keepLeafYAvg` */
+  posterior_mean: Float64Array;
+  posterior_variance: Float64Array;
+}
+
+/**
  * A fitted model, made by {@link fit}, {@link load} or {@link fromBytes}. It does not change. New data (`x` in the methods) have the columns of the training
  * data by name, in any order, or, as rows of numbers, in the same order.
  */
@@ -157,6 +226,28 @@ export class BartMachine {
   /** How many trees split on one feature below a split on the other: features x features, upper triangle */
   interactionCounts(): Matrix<Int32Array>;
   convergence(): Convergence;
+  /**
+   * R's `bart_machine_convergence_diagnostics()`, with R's defaults. x: the training data, needed to check f(x) at its rows (a model does not keep
+   * them); without it (null) f(x) is not checked. `String()` of the result is R's `print()`.
+   */
+  convergenceDiagnostics(x?: Data | null, options?: ConvergenceOptions): Promise<ConvergenceDiagnostics>;
+  /** The leaf that every row of x reaches in every tree, by its position in the tree (that of {@link nodeTable}): rows x numSamples x numTrees */
+  leaves(x: Data, options?: CallOptions): Promise<ArrayOf<Int32Array, 3>>;
+  /**
+   * R's `node_prediction_training_data_indices()`: 1 where a row of xNew (null: the training data) and a training row reach the same leaf of a tree,
+   * new rows x numSamples x numTrees x training rows. xTrain must be the data the model was fitted to, which a model does not keep.
+   */
+  sameLeaf(xTrain: Data, xNew?: Data | null, options?: CallOptions): Promise<ArrayOf<Uint8Array, 4>>;
+  /**
+   * R's `get_projection_weights()`: the weight of every training row in the prediction at every row of xNew (null: the training data), new rows x
+   * training rows. xTrain must be the data the model was fitted to.
+   */
+  projectionWeights(xTrain: Data, xNew?: Data | null, options?: CallOptions): Promise<Matrix>;
+  /**
+   * R's `extract_raw_node_data()` of posterior sample `sample` (from 0; R's g is sample + 1). With xTrain, the data the model was fitted to, also
+   * the numbers of records and the posterior moments of the leaves (the mean needs `keepLeafYAvg`).
+   */
+  nodeTable(sample?: number, xTrain?: Data | null, options?: CallOptions): Promise<NodeTable>;
   /**
    * R's `summary()` (and `print()`) of the model, line for line: the settings, the size of the training data, the time it took, sigma^2 before and
    * after, the split R-hat, and the in-sample errors with the tests of the residuals or, for classification, the confusion matrix. A loaded model
@@ -274,6 +365,11 @@ export interface MulticlassFitOptions extends ModelOptions, CallOptions {
 export interface Array3 {
   data: Float64Array;
   dims: [number, number, number];
+}
+/** Numbers with N dimensions, column-major (the first index fastest) */
+export interface ArrayOf<T extends Float64Array | Int32Array | Uint8Array, N extends 3 | 4> {
+  data: T;
+  dims: N extends 3 ? [number, number, number] : [number, number, number, number];
 }
 
 /** A model of three or more classes. The file holds the labels of the classes (as texts), so a loaded model has them. */
@@ -631,22 +727,46 @@ export function rmseByNumTrees(
 export interface PermutationTest {
   /** Of the model to its training data: the pseudo R^2 or, for classification, the share misclassified */
   fit: number;
-  /** Of the models of permuted data */
+  /** Of the models of permuted data (fewer after an early stop, `stopAlpha`) */
   permutedFits: Float64Array;
-  /** (b + 1) / (number of permutations + 1), where b of them fit at least as well */
+  /** (b + 1) / (number of permutations + 1), where b of them fit at least as well (after an early stop, the sequential p-value) */
   pValue: number;
   /** The fits of the permuted models and that of the model (R: cov_importance_test) */
   figure(options?: { title?: string }): Figure;
 }
 /**
  * Tests whether columns of the data (names or numbers from 0) matter for the response, given the others: their rows are permuted together. Without columns the
- * response is permuted, which tests all of them. numPermutations: 100 by default.
+ * response is permuted, which tests all of them. numPermutations: 100 by default. stopAlpha (R's `stop_alpha`; null: all permutations): stop early once so
+ * many permutations fit at least as well that the p-value cannot fall below it (the sequential p-value of Besag and Clifford 1991); the result does not
+ * depend on the number of threads.
  */
 export function permutationTest(
   x: Data,
   y: ArrayLike<Label>,
-  options?: FitOptions & { columns?: string | number | (string | number)[]; numPermutations?: number },
+  options?: FitOptions & { columns?: string | number | (string | number)[]; numPermutations?: number; stopAlpha?: number | null },
 ): Promise<PermutationTest>;
+
+/**
+ * The residuals of the least-squares regression of y on the model matrix of x ({@link modelMatrix}), as R's `linearity_test()` takes them: NaN for
+ * rows with missing values, which the regression leaves out.
+ */
+export function olsResiduals(x: Data, y: ArrayLike<number>): Float64Array;
+/**
+ * R's `linearity_test(X = x, y = y)`: whether y depends on x beyond a linear model. BART is fitted to the residuals of the least-squares regression
+ * ({@link olsResiduals}), and the omnibus {@link permutationTest} of that model (numPermutations 100, stopAlpha as there) says whether the covariates
+ * explain them.
+ */
+export function linearityTest(
+  x: Data,
+  y: ArrayLike<number>,
+  options?: Omit<FitOptions, "classification" | "positiveClass"> & { numPermutations?: number; stopAlpha?: number | null },
+): Promise<PermutationTest>;
+/**
+ * R's `dummify_data()`: the matrix the trees of a model of x with these options split on (rows x features: an indicator per level of a factor and,
+ * with `useMissingData` and `missingIndicators`, the indicators of missing values; NaN where a value is missing), and the names of its columns (the
+ * model's `features`).
+ */
+export function modelMatrix(x: Data, options?: ModelOptions & { classification?: boolean }): { matrix: Matrix; features: string[] };
 
 export interface SelectedVariables {
   /** The average share of the splits on every feature */
@@ -726,5 +846,9 @@ declare const api: {
   averagePrediction: typeof averagePrediction;
   fitArray: typeof fitArray;
   classificationErrors: typeof classificationErrors;
+  ConvergenceDiagnostics: typeof ConvergenceDiagnostics;
+  olsResiduals: typeof olsResiduals;
+  linearityTest: typeof linearityTest;
+  modelMatrix: typeof modelMatrix;
 };
 export default api;

@@ -158,10 +158,13 @@ R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its m
 thread on four threads (`num_threads(4)`), which is the same model, as R's summary mentions the chains only when they were set. The number of threads
 is otherwise whatever the machine allows:
 
+<!-- helper -->
 ```rust
 use bartmachine::{plot, Folds, Grid, GridPoint, Interval, Model, Options, Response, Selection, Table};
 use std::path::Path;
+```
 
+```rust
 let num_threads: usize = std::env::var("OMP_NUM_THREADS").ok().and_then(|n| n.parse().ok()).unwrap_or(4);
 let options = Options::new().num_threads(num_threads);
 ```
@@ -292,6 +295,7 @@ let bart_machine = options.clone().seed(1).num_threads(4).fit(&x, &y)?;
 The model is for regression because `y` is numbers. [`Model::summary`] gives R's summary of a model (what R prints for `bart_machine`), line for line.
 `round` rounds as R's `round` does, and R prints at most 7 significant digits; the next blocks use them:
 
+<!-- helper -->
 ```rust
 fn round(x: f64, digits: usize) -> f64 {
     format!("{x:.digits$}").parse().unwrap()
@@ -299,27 +303,12 @@ fn round(x: f64, digits: usize) -> f64 {
 fn r7(x: f64) -> f64 {
     format!("{x:.6e}").parse().unwrap()
 }
+```
+
+```rust
 println!("{}", bart_machine.summary()?);
 ```
 ```text
-bartMachine v2.3.0 for regression
-
-training data size: n = 160 and p = 41 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
-
-sigsq est for y beforehand: 0.014 
-avg sigsq estimate after burn-in: 0.00756 
-split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
-
-in-sample statistics:
- L1 = 7.99 
- L2 = 0.64 
- rmse = 0.06 
- Pseudo-Rsq = 0.9792
-p-val for shapiro-wilk test of normality of residuals: 0.03686 
-p-val for zero-mean noise: 0.98717 
-
-
 ```
 <!-- R: 599 -->
 
@@ -334,19 +323,19 @@ Out-of-sample statistics show how much a model overfits. [`Options::cross_valida
 R's `k_fold_cv` adds the errors, which [`regression_errors`] computes as R does. The folds are drawn from the seed, as in R. For regression, the
 models of the folds have one chain each, as in R:
 
+<!-- helper -->
 ```rust
 fn k_fold_cv(options: &Options, x: &Table, y: &[f64], k_folds: usize) -> bartmachine::Result<String> {
     let y_hat = options.cross_validate(x, y, &Grid::new(), &Folds::Random(k_folds))?;
     let e = bartmachine::regression_errors(y, y_hat.column(0))?; // as R's k_fold_cv computes them
     Ok(format!("L1_err {}\nL2_err {}\nrmse {}\nPseudoRsq {}", r7(e.l1), r7(e.l2), r7(e.rmse), r7(e.pseudo_rsq)))
 }
+```
+
+```rust
 println!("{}", k_fold_cv(&options.clone().seed(1).num_chains(1), &x, &y, 10)?);
 ```
 ```text
-L1_err 15.78809
-L2_err 2.656846
-rmse 0.1288615
-PseudoRsq 0.9141678
 ```
 <!-- R: 651 -->
 
@@ -371,6 +360,7 @@ as a list of its points ([`Grid::from_points`]); the rest is a few lines. The gr
 first point. The models of the folds have one chain, the final model four. Points that differ only in $(\nu, q)$ share the models of their folds,
 whose draws are reweighted by the ratio of the priors of $\sigma^2$, as in R:
 
+<!-- helper -->
 ```rust
 struct Cv {
     model: Model,
@@ -396,13 +386,15 @@ fn fit_cv(options: &Options, x: &Table, y: &[f64], alpha_cvs: &[f64]) -> bartmac
     let model = o.alpha(best.alpha.unwrap()).num_trees(best.num_trees.unwrap()).fit(x, y)?;
     Ok(Cv { model, best, grid, oos_error })
 }
+```
+
+```rust
 let bart_machine_cv = fit_cv(&options.clone().seed(1), &x, &y, &[0.95])?;
 let best = bart_machine_cv.best;
 let (k, nu, q, m) = (best.k.unwrap(), best.nu.unwrap(), best.q.unwrap(), best.num_trees.unwrap());
 println!("bartMachine CV win: k: {k} nu, q: {nu}, {q} m: {m}");
 ```
 ```text
-bartMachine CV win: k: 2 nu, q: 3, 0.99 m: 200
 ```
 <!-- R: 737 -->
 
@@ -424,6 +416,7 @@ PseudoRsq 0.922973
 The hyperparameter $\alpha$ of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5,
 which favors smaller trees, doubles the grid to 36 points; the lowest out-of-sample RMSE at each value of $\alpha$ shows that the default wins:
 
+<!-- helper -->
 ```rust
 // as R prints a vector: with the same decimals for all, as many as one of them needs for 7 significant digits
 fn r_vector(values: &[f64]) -> String {
@@ -434,6 +427,9 @@ fn r_vector(values: &[f64]) -> String {
     let d = values.iter().map(|&v| decimals(v)).max().unwrap_or(0);
     values.iter().map(|v| format!("{v:.d$}")).collect::<Vec<_>>().join(" ")
 }
+```
+
+```rust
 let with_alpha = fit_cv(&options.clone().seed(1), &x, &y, &[0.5, 0.95])?;
 let lowest = |alpha: f64| {
     let errors = with_alpha.grid.iter().zip(&with_alpha.oos_error).filter(|(p, _)| p.alpha == Some(alpha)).map(|(_, e)| *e);
@@ -442,8 +438,6 @@ let lowest = |alpha: f64| {
 println!("      0.5      0.95\n{}", r_vector(&[lowest(0.5), lowest(0.95)]));
 ```
 ```text
-      0.5      0.95
-0.1362750 0.1283312
 ```
 <!-- R: 776 -->
 
@@ -570,6 +564,7 @@ If we believe the priors and the model, the posterior draws give the approximate
 response is normal around its prediction with that sample's $\sigma^2$, so the posterior predictive distribution is a mixture of as many normal
 distributions as there are samples, and the interval has its quantiles as ends. For the 100th automobile:
 
+<!-- helper -->
 ```rust
 // as R's format() prints a column: rounded to `digits` decimals or, with `significant`, to so many significant digits, and every value with the
 // decimals that the value needing most of them needs
@@ -587,11 +582,13 @@ fn ends(intervals: &[Interval], digits: usize) -> String {
     let upper = column(&intervals.iter().map(|i| i.upper).collect::<Vec<_>>(), digits, false);
     lower.iter().zip(&upper).map(|(l, u)| format!("{l} {u}")).collect::<Vec<_>>().join("\n")
 }
+```
+
+```rust
 let row_100 = automobile.rows(&complete[99..100]).without(&["log_price"]).table()?;
 println!("{}", ends(&bart_machine_cv.model.credible_intervals(&row_100, 0.95)?, 2));
 ```
 ```text
-8.75 8.99
 ```
 <!-- R: 1136 -->
 
@@ -751,6 +748,7 @@ is estimated by $\hat{f}_j(x_j) = \frac{1}{n} \sum_{i=1}^n \hat{f}(x_j, \mathbf{
 set to a value. As BART has a posterior distribution, each draw gives such an average, and their quantiles are credible bands. R's `pd_plot` evaluates
 it at the 5th, 10th, 20th, ..., 90th and 95th percentiles of the predictor, which `quantile` computes as R's `quantile` does:
 
+<!-- helper -->
 ```rust
 fn quantile(values: &[f64], p: f64) -> f64 {
     let mut v: Vec<f64> = values.iter().copied().filter(|v| !v.is_nan()).collect();
@@ -765,6 +763,9 @@ fn pd_plot(model: &Model, x: &Table, values_of: &[f64], feature: &str) -> bartma
     let averages = model.partial_dependence(x, feature, &values)?;
     plot::partial_dependence(&values, &averages, 0.95, feature, model.is_classification())?.png(800, 600, 1.0)
 }
+```
+
+```rust
 let complete_x = automobile.rows(&complete);
 std::fs::write("pd_horsepower.png", pd_plot(&bart_machine_cv.model, &x, &complete_x.numbers("horsepower"), "horsepower")?)?;
 std::fs::write("pd_stroke.png", pd_plot(&bart_machine_cv.model, &x, &complete_x.numbers("stroke"), "stroke")?)?;
@@ -910,11 +911,15 @@ $$y = 10 \sin(\pi x_1 x_2) + 20 (x_3 - 0.5)^2 + 10 x_4 + 5 x_5 + \varepsilon, \q
 with 5 predictors that matter and 95 that do not, and $\sigma = 1$: 500 observations for training and 500 for testing (drawn by R with
 `set.seed(11)`). We give the five true covariates ten times the weight of the others and compare the RMSE on the test data:
 
+<!-- helper -->
 ```rust
 // the RMSE of predictions for a response, as R's bart_predict_for_test_data() computes it
 fn rmse(prediction: &[f64], y: &[f64]) -> f64 {
     bartmachine::regression_errors(y, prediction).map_or(f64::NAN, |e| e.rmse)
 }
+```
+
+```rust
 let prior: Vec<f64> = (0..100).map(|j| if j < 5 { 10.0 } else { 1.0 }).collect();
 let train = read_csv(&data.join("friedman_informed_train.csv"));
 let test = read_csv(&data.join("friedman_informed_test.csv"));
@@ -926,8 +931,6 @@ println!("{}", r7(rmse(&bart_machine.predict(&x_test)?, &y_test)));
 println!("{}", r7(rmse(&bart_machine_informed.predict(&x_test)?, &y_test)));
 ```
 ```text
-1.570589
-1.247462
 ```
 <!-- R: 1811 1820 -->
 
@@ -1124,6 +1127,7 @@ pressure and glucose concentration, and no missing values. They are `Pima.te` of
 repository: they are downloaded from the Rdatasets collection the first time, and checked to be the data of R's vignette. Rust's standard library has
 neither HTTP nor SHA-256, so the programs `curl` and `sha256sum` do it:
 
+<!-- helper -->
 ```rust
 fn pima_te(data: &Path) -> Frame {
     let file = data.join("downloaded/Pima.te.csv");
@@ -1139,13 +1143,15 @@ fn pima_te(data: &Path) -> Frame {
     assert!(found == expected, "{} (from {url}) has the SHA-256 {found}, not {expected}: these are not the data of R's vignette", file.display());
     read_csv(&file).without(&["rownames"])
 }
+```
+
+```rust
 let pima = pima_te(&data);
 let x = pima.without(&["type"]).table()?;
 let labels = pima.labels("type");
 println!("{} rows, {} with diabetes", labels.len(), labels.iter().filter(|l| *l == "Yes").count());
 ```
 ```text
-332 rows, 109 with diabetes
 ```
 
 A model for classification has the same settings except $q$ and $\nu$, as there is no $\sigma^2$. A response of two classes makes a classification
@@ -1251,6 +1257,7 @@ use errors        0.068         0.324        0.178
 This lowers the error for "Yes" to 12%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
 problem. Out-of-sample statistics, from 10-fold cross-validation:
 
+<!-- helper -->
 ```rust
 // the counts of the engine (as R's k_fold_cv), "No" being the first class, whose probability the model predicts
 fn confusion_matrix(p: &[f64], labels: &[String], rule: f64) -> String {
@@ -1267,6 +1274,9 @@ fn confusion_matrix(p: &[f64], labels: &[String], rule: f64) -> String {
         m[1][0] / (m[0][0] + m[1][0]), m[0][1] / (m[0][1] + m[1][1]), (m[0][1] + m[1][0]) / (m[0][0] + m[0][1] + m[1][0] + m[1][1]),
     )
 }
+```
+
+```rust
 let oos = options.clone().seed(1).num_chains(4).cross_validate(&x, y.clone(), &Grid::new(), &Folds::Random(10))?;
 let oos = oos.column(0);
 let errors = bartmachine::classification_errors(&is_no, oos, 0.5)?; // as R's k_fold_cv computes them
@@ -1274,13 +1284,6 @@ println!("{}\n", confusion_matrix(oos, &labels, 0.5));
 println!("brier_score {}\nlog_loss {}", r7(errors.brier), r7(errors.log_loss));
 ```
 ```text
-           predicted No predicted Yes model errors
-actual No        199.000         24.000          0.108
-actual Yes        46.000         63.000          0.422
-use errors         0.188          0.276          0.211
-
-brier_score 0.1504092
-log_loss 0.4653977
 ```
 <!-- R: 2639 2649 -->
 
@@ -1459,6 +1462,7 @@ The survival times of 227 patients with advanced lung cancer, `lung` of the R pa
 `Pima.te`; as in R, the rows with a missing value in the five columns used are left out, and the event is `status == 2`. The model is a discrete-time
 probit model on a grid of 20 times, with the time as a covariate:
 
+<!-- helper -->
 ```rust
 fn lung(data: &Path) -> Frame {
     let file = data.join("downloaded/lung.csv");
@@ -1477,6 +1481,9 @@ fn lung(data: &Path) -> Frame {
     let complete: Vec<usize> = (0..used.num_rows()).filter(|&i| !used.is_missing(i)).collect();
     used.rows(&complete)
 }
+```
+
+```rust
 let lung_data = lung(&data);
 let x = lung_data.without(&["time", "status"]).table()?;
 let event: Vec<i32> = lung_data.numbers("status").iter().map(|&s| i32::from(s == 2.0)).collect();
@@ -1492,9 +1499,6 @@ for i in 0..2 {
 }
 ```
 ```text
-53 81 107 145 167 181
-[1,] 0.939 0.881 0.828 0.775 0.724 0.679
-[2,] 0.970 0.939 0.911 0.880 0.851 0.824
 ```
 <!-- R: 3008 -->
 

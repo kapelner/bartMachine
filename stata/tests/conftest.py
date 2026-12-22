@@ -1,4 +1,4 @@
-"""The tests run bartmachine_stata.py against a stand-in for Stata's `sfi` (fake_sfi/sfi.py). No Stata is involved: see ../TESTED.md."""
+"""The tests run the compiled plugin against a stand-in for Stata (host.py). No Stata is involved: see ../TESTED.md."""
 import csv
 import os
 import sys
@@ -9,12 +9,9 @@ import pytest
 
 HERE = Path(__file__).resolve().parent
 STATA = HERE.parent
-sys.path.insert(0, str(HERE / "fake_sfi"))
-sys.path.insert(0, str(STATA))
+sys.path.insert(0, str(HERE))
 
-import sfi  # noqa: E402  (the fake)
-
-import bartmachine_stata  # noqa: E402
+import host  # noqa: E402
 
 # bindings/reference of the repository
 REFERENCE = Path(os.environ.get("BARTMACHINE_REFERENCE", STATA.parent / "bindings" / "reference"))
@@ -23,13 +20,14 @@ THREADS = int(os.environ.get("BARTMACHINE_THREADS", 2))
 SMALL = f"trees(10) burnin(20) samples(40) chains(2) seed(3) threads({THREADS}) nolog"
 TOUSE = "__touse"
 # The temporary names that the ado files make for matrices (tempname), by the local macro that holds them
-MATRICES = ("m_inclusion", "m_importance", "m_mean", "m_sd", "m_select", "m_permuted", "m_cv", "m_rmse", "m_pd", "m_diagnostics", "m_nodes", "m_weights")
+MATRICES = ("m_inclusion", "m_importance", "m_mean", "m_sd", "m_select", "m_permuted", "m_cv", "m_rmse", "m_pd", "m_diagnostics", "m_nodes", "m_weights", "m_results",
+            "m_counts")
 
 
 class Stata:
-    """What an ado file does around its call of Python."""
+    """What an ado file does around its calls of the plugin."""
 
-    state = sfi._state
+    state = host.state
 
     def set_data(self, columns, labels=None, touse=None):
         rows = len(next(iter(columns.values())))
@@ -44,7 +42,7 @@ class Stata:
         for j, name in enumerate(MATRICES):
             self.state.locals.setdefault("bm_" + name, f"__00000{j}")
         self.state.displayed, self.state.errors = [], []
-        bartmachine_stata.run(command)
+        host.run(command)
         return SimpleNamespace(
             rc=int(self.state.locals["bm_rc"]),
             macros={name[3:]: value for name, value in self.state.locals.items()},
@@ -60,35 +58,26 @@ class Stata:
     def matrix(self, macro):
         """A matrix by the macro of its temporary name: (values with None for missing, row names, column names)."""
         m = self.state.matrices[self.state.locals["bm_" + macro]]
-        values = [[None if v >= sfi.MISSING else v for v in row] for row in m["values"]]
+        values = [[None if v >= host.MISSING else v for v in row] for row in m["values"]]
         return values, m["rows"], m["cols"]
 
     def column(self, name):
         return self.state.column(name)
 
     def draw(self, kind, options="", model="bartmachine"):
-        """bartmachine_graph: computes the figure, empties the dataset as `preserve` and `drop _all` do, lets Python fill it, and returns the
+        """bartmachine_graph: computes the figure, empties the dataset as `preserve` and `drop _all` do, lets the plugin fill it, and returns the
         new dataset and the commands; then the dataset is put back as `restore` does."""
         result = self.call("graph", kind=kind, options=options, model=model, clevel="95")
         if result.rc:
             return result
-        count = int(result.macros["num_commands"])
-        kept = (self.state.obs, self.state.variables, self.state.var_labels, self.state.value_labels)
-        self.state.obs, self.state.variables, self.state.var_labels, self.state.value_labels = 0, {}, {}, {}
-        try:
-            filled = self.ok("graph_data")
-            result.commands = [filled.macros[f"cmd{i}"] for i in range(1, count + 1)]
-            result.data = {name: self.state.column(name) for name in self.state.variables}
-        finally:
-            self.state.obs, self.state.variables, self.state.var_labels, self.state.value_labels = kept
+        result.data, result.commands = host.graph_data(int(result.macros["num_commands"]))
         return result
 
 
 @pytest.fixture
 def stata():
-    sfi._state.reset()
-    bartmachine_stata._MODELS.clear()
-    bartmachine_stata._PENDING.clear()
+    host.state.reset()
+    host._call("drop", names="_all")
     return Stata()
 
 
@@ -104,7 +93,7 @@ def reference(kind):
     settings = dict(line.split("=") for line in (folder / "options.txt").read_text().split())
     classification = settings.pop("classification", "0") == "1"
     # the options as a user of Stata types them
-    stata_name = {python: (name, kind) for name, (python, kind) in bartmachine_stata.ENGINE_OPTIONS.items()}
+    stata_name = {python: (name, kind) for name, (python, kind) in host.ENGINE_OPTIONS.items()}
     words = ["classification"] if classification else []
     for python, value in settings.items():
         name, option_kind = stata_name[python]

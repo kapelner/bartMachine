@@ -53,6 +53,14 @@ guide_test_() ->
         ?assertEqual(["1.199", "15", "81"], [f(3, RHat2), f(0, Bulk2), f(0, Tail2)]),
         {ok, Mean2} = bartmachine:predict(Longer, new()),
         ?assertEqual(["4.64", "11.26"], fs(2, Mean2)),
+        {ok, #{text := Text, results := #{rhat := RHats, converged := [Converged]}}} =
+            bartmachine:convergence_diagnostics(Model, X, #{num_rows => 20, max_rows_shown => 3}),
+        ?assertEqual({22, +0.0}, {length(RHats), Converged}),
+        [_, _, Sigsq, Leaves, _, RowsRHat, Flagged | _] = binary:split(Text, <<"\n">>, [global]),
+        ?assertEqual({<<"  sigsq        R-hat   1.080  ESS bulk      33  ESS tail     424  Geweke max|z|  9.24  <-- R-hat > 1.01  <-- Geweke |z| > 1.96">>,
+                      <<"  num_leaves   R-hat   1.242  ESS bulk      13  ESS tail      35  Geweke max|z|  2.27  <-- R-hat > 1.01  <-- Geweke |z| > 1.96">>,
+                      <<"    R-hat: median 1.277, max 1.814;  ESS bulk: min 6;  ESS tail: min 13">>,
+                      <<"    20 of 20 rows with R-hat > 1.01: 64 (1.814), 11 (1.765), 43 (1.580), ...">>}, {Sigsq, Leaves, RowsRHat, Flagged}),
 
         %% classification
         Labels = [case V > 6 of true -> <<"high">>; false -> <<"low">> end || V <- Y],
@@ -87,6 +95,20 @@ guide_test_() ->
         {ok, #{fit := Fit, p_value := P3}} = bartmachine:permutation_test(X, Y, Small#{columns => [x3]}),
         {ok, #{p_value := P4}} = bartmachine:permutation_test(X, Y, Small#{columns => [x4]}),
         ?assertEqual(["0.991", "0.05", "0.70"], [f(3, Fit), f(2, P3), f(2, P4)]),
+        {ok, #{permuted_fits := Done, p_value := Stopped}} = bartmachine:permutation_test(X, Y, Small#{columns => [x4], stop_alpha => 0.2}),
+        ?assertEqual({6, "0.71"}, {length(Done), f(2, Stopped)}),
+        {ok, #{fit := LinearFit, p_value := Linear}} = bartmachine:linearity_test(X, Y, Small),
+        ?assertEqual(["0.974", "0.05"], [f(3, LinearFit), f(2, Linear)]),
+
+        %% the trees and their nodes
+        {ok, Single} = bartmachine:fit(X, Y, (options())#{num_trees => 20, num_samples => 200, num_chains => 1}),
+        {ok, #{is_leaf := IsLeaf, num_records := Records}} = bartmachine:node_table(Single, X, 1),
+        ?assertEqual({92, 56, 4000.0}, {length(IsLeaf), length([L || L <- IsLeaf, L == 1]), lists:sum([R || {R, L} <- lists:zip(Records, IsLeaf), L == 1])}),
+        {ok, [Weights | _]} = bartmachine:projection_weights(Single, X, new()),
+        ?assertEqual({200, "1.000000"}, {length(Weights), f(6, lists:sum(Weights))}),
+        {ok, #{names := MatrixNames, matrix := Matrix}} = bartmachine:model_matrix(X),
+        ?assertEqual({[<<"x1">>, <<"x2">>, <<"x3">>, <<"x4">>, <<"region_east">>, <<"region_north">>, <<"region_south">>], 200},
+                     {MatrixNames, length(Matrix)}),
         {ok, #{local := Local, global_max := Max}} =
             bartmachine:select_variables(X, Y, (options())#{num_samples => 200, num_replicates => 5, num_permutations => 39}),
         ?assertEqual({[<<"x1">>, <<"x2">>, <<"x3">>], [<<"x1">>, <<"x2">>, <<"x3">>]}, {Local, Max}),

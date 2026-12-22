@@ -8,7 +8,7 @@
 {viewerjumpto "Examples" "bartmachine##examples"}{...}
 {viewerjumpto "Stored results" "bartmachine##results"}{...}
 {pstd}
-{err:BETA: run in StataNow 19.5 MP on Linux, where its test suite passes; not yet tried in Stata 16 to 18, on Windows or on macOS.}
+{err:BETA: run in StataNow 19.5 MP on Linux, where its test suite passes; not yet tried in Stata 14 to 18, on Windows or on macOS.}
 Please report what fails, and what works, at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
 {title:Title}
@@ -28,7 +28,7 @@ Please report what fails, and what works, at {browse "https://github.com/kapelne
 {cmd:bartmachine} [{cmd:,} {opt prob:rule(#)}]    (replay: the results of the last model again)
 
 {p 8 20 2}
-{cmd:bartmachine, setup}    (checks that Stata, its Python and the Python package {cmd:bartmachine} work together)
+{cmd:bartmachine, setup}    (checks that the plugin with the engine is installed and works)
 
 {pstd}
 {it:predictors} is a list of variables. A variable written as {cmd:i.}{it:varname} is a factor; a string variable is always a factor.
@@ -87,32 +87,24 @@ Typed without arguments, {cmd:bartmachine} shows the last model again.
 {synopt:{opt nolog}}do not show the progress of the sampler{p_end}
 {synoptline}
 {p 4 6 2}
-Options are written in full and in lowercase: they are read by the package's Python module and cannot be abbreviated.
+Options are written in full and in lowercase: they are read by the package's plugin and cannot be abbreviated.
 An on/off option of the engine can be turned off with {cmd:no} before its name, for example {cmd:nosparse}.{p_end}
 {p 4 6 2}
 An option that is not given has the default of the engine. With engine 2.3.0 these are trees(50), burnin(250), samples(0) (which stands for 1500 draws for classification with a sampled k and 1000 otherwise), alpha(0.95), beta(2),
 k(2), q(0.9), nu(3), chains(0), thin(1), numcuts(0), warmstart(0), factororders(0), mhprobsteps(2.5 2.5 4) and ssqy(mse). The list of the engine
-that is installed is shown by {cmd:python: import bartmachine; print(bartmachine.default_options())}.{p_end}
+is that of {cmd:help bartMachine} in R.{p_end}
 
 
 {marker description}{...}
 {title:Getting started}
 
 {pstd}
-{cmd:bartmachine} needs Stata 16 or later and Python 3.11 or later with the Python package {cmd:bartmachine}, of the same major.minor as this
-package (2.3, the engine of bartMachine 2.3):{p_end}
+{cmd:bartmachine} needs Stata 14.1 or later, on Windows or Linux (64-bit x86-64) or macOS (Apple Silicon or Intel), and nothing else: the engine is in
+a plugin that is installed with the commands.{p_end}
 
-{phang2}1. {cmd:python query} shows the Python that Stata uses, {cmd:python search} the Pythons it can find, and
-{cmd:python set exec "}{it:/full/path/to/python}{cmd:", permanently} chooses one (then restart Stata). Without a Python, install one from
-python.org or with the system's package manager.{p_end}
-{phang2}2. In a terminal (not in Stata), install the package into that Python: {cmd:"}{it:/full/path/to/python}{cmd:" -m pip install "bartmachine==2.3.*"}.
-On Linux and macOS the system Python is often "externally managed" and pip refuses; then make a virtual environment
-({cmd:python3 -m venv ~/bartmachine-venv}, {cmd:~/bartmachine-venv/bin/python -m pip install "bartmachine==2.3.*"}) and give its Python to
-Stata with {cmd:python set exec}. On Windows (not tried) the Python of a virtual environment is {it:venv}{cmd:\Scripts\python.exe}.{p_end}
-{phang2}3. Install this package: {cmd:net install bartmachine, from(}{it:...}{cmd:)} (see Examples).{p_end}
-{phang2}4. {cmd:bartmachine, setup} checks each step on a line of its own (Stata's version, the Python, that it starts, that {cmd:bartmachine}
-imports with a version that goes with this package, a tiny fit), and for a failure prints the exact command that fixes it on this machine; it
-installs nothing. It stores {cmd:r(ok)} (1 or 0), {cmd:r(python)} and {cmd:r(bartmachine_version)}.{p_end}
+{phang2}1. {cmd:net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-net/") replace}{p_end}
+{phang2}2. {cmd:bartmachine, setup} checks that the plugin of this computer is there and that a tiny fit works. It stores {cmd:r(ok)} (1 or 0),
+{cmd:r(bartmachine_version)} and {cmd:r(engine_version)}.{p_end}
 
 {title:Description}
 
@@ -133,9 +125,8 @@ of interactions, gives intervals along with its predictions, and handles missing
 link is used ({opt classification}).
 
 {pstd}
-The computations are those of the R package bartMachine (Kapelner and Bleich 2016), by the same C++ engine. This Stata package is a set of thin
-commands over the Python package {cmd:bartmachine}, through Stata's Python integration; it therefore needs Stata 16 or later with a Python in which
-{cmd:bartmachine} is installed (see {help bartmachine##installation:Installation}). With the same data, options, {opt seed()} and {opt chains()}, the
+The computations are those of the R package bartMachine (Kapelner and Bleich 2016), by the same C++ engine. That engine is compiled into a
+plugin of Stata, so the package needs neither R nor Python (see {help bartmachine##installation:Installation}). With the same data, options, {opt seed()} and {opt chains()}, the
 model is the same, bit for bit, as in R, Python and the other languages of bartMachine, on every machine and for any number of threads.
 
 {pstd}
@@ -149,8 +140,8 @@ zeros, else its strings. Each level becomes a feature of the model, called {it:v
 other data, or in another language: the levels are matched by their text.
 
 {pstd}
-{bf:Where the model is.} The fitted model lives in Stata's Python session under the name of {opt name()}, and {cmd:e(model_name)} holds that name.
-It is lost by {cmd:python clear}, by {helpb bartmachine_drop} and when Stata exits; {helpb bartmachine_save} keeps it in a file.
+{bf:Where the model is.} The fitted model lives in the memory of the plugin under the name of {opt name()}, and {cmd:e(model_name)} holds that name.
+It outlives {cmd:clear all} and {cmd:discard}, and is lost by {helpb bartmachine_drop} and when Stata exits; {helpb bartmachine_save} keeps it in a file.
 {cmd:estimates store} and {cmd:estimates restore} work as long as the model of that name is still in memory. Fit two models under two names to
 keep both.
 
@@ -158,16 +149,11 @@ keep both.
 {pstd}
 {bf:Installation.} In Stata:
 
-{phang2}{cmd:. net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-v2.3.0-beta/stata/") replace}{p_end}
+{phang2}{cmd:. net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-net/") replace}{p_end}
 
 {pstd}
-Then install the Python package into the Python that Stata uses. {cmd:python query} shows which one that is, and
-{cmd:python set exec} {it:path}{cmd:, permanently} chooses another. In a terminal, with that Python:
-
-{phang2}{cmd:pip install bartmachine}{p_end}
-
-{pstd}
-{cmd:python: import bartmachine; print(bartmachine.__version__, bartmachine.engine_version())} checks that Stata finds it.
+Stata takes the plugin of its computer from there. After an update restart Stata: a plugin that is in memory stays there until Stata exits, and the
+commands say so if it is not of their version.
 
 
 {marker options}{...}
@@ -290,8 +276,8 @@ These examples were not run in Stata (see the note at the top); {cmd:bartmachine
 {title:Stored results}
 
 {pstd}
-{cmd:bartmachine, setup} stores {cmd:r(ok)} (1 if everything works, else 0), {cmd:r(python)} (the Python that Stata uses) and
-{cmd:r(bartmachine_version)} (the version of the Python package {cmd:bartmachine}, empty if it does not import).{p_end}
+{cmd:bartmachine, setup} stores {cmd:r(ok)} (1 if everything works, else 0), {cmd:r(bartmachine_version)} (that of this package) and
+{cmd:r(engine_version)} (that of its engine).{p_end}
 
 {pstd}
 {cmd:bartmachine} stores the following in {cmd:e()}:
@@ -325,7 +311,7 @@ These examples were not run in Stata (see the note at the top); {cmd:bartmachine
 {synopt:{cmd:e(factorvars)}}those of them that are factors{p_end}
 {synopt:{cmd:e(features)}}names of the features: the numeric predictors, {it:varname}{cmd:_}{it:level} for every level of a factor, and
 {cmd:M_}{it:feature} for the indicators of missing values{p_end}
-{synopt:{cmd:e(model_name)}}name of the model in Stata's Python session{p_end}
+{synopt:{cmd:e(model_name)}}name of the model in memory{p_end}
 {synopt:{cmd:e(arr)}}with {opt array()}: the names of the models of the array{p_end}
 {synopt:{cmd:e(engine_version)}}version of the C++ engine{p_end}
 {synopt:{cmd:e(has_esample)}}1 after {cmd:bartmachine}, 0 after {cmd:bartmachine_use}{p_end}

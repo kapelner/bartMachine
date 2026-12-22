@@ -49,29 +49,37 @@ function cross_validate(X, y; grid = (;), folds = 5, target = nothing, progress 
 end
 
 """
-    permutation_test(X, y; columns = [], num_permutations = 100, target, progress, stop, options...)
+    permutation_test(X, y; columns = [], num_permutations = 100, stop_alpha = nothing, target, progress, stop, options...)
 
 Tests whether `columns` of `X` help to explain the response: their rows are permuted together, and the model fitted again, `num_permutations` times.
 With no columns, the test is of all of them, by permuting the response.
 
+With `stop_alpha` (R's of `cov_importance_test()`), the test stops as soon as its p-value must be above `stop_alpha` whatever the other permutations
+give (the sequential p-value of Besag and Clifford 1991; [`permutation_stop_after`](@ref) tells after how many permuted models that fit at least as
+well), with the numbers that R gives.
+
 Returns `(; fit, permuted_fits, p_value)`: the fit of the model to its training data (the pseudo R^2, or the share of rows misclassified at the
-probability 1/2), that of the permuted models, and (b + 1) / (num_permutations + 1), where b of them fit at least as well.
+probability 1/2), that of the permuted models (those done), and (b + 1) / (permutations done + 1), where b of them fit at least as well.
 """
-function permutation_test(X, y; columns = String[], num_permutations::Integer = 100, target = nothing, progress = nothing, stop = nothing, options...)
+function permutation_test(X, y; columns = String[], num_permutations::Integer = 100, stop_alpha = nothing, target = nothing, progress = nothing,
+        stop = nothing, options...)
     o = merged(options)
     data, response = problem(X, y, target)
     num_permutations >= 1 || throw(ArgumentError("there must be at least one permutation"))
     columns = columns isa Union{AbstractString, Symbol} ? [columns] : columns
     positions = Int32[position(data, name) - 1 for name in columns]
     fit, p_value, permuted = Ref(NaN), Ref(NaN), Vector{Float64}(undef, num_permutations)
+    stop_after, done = permutation_stop_after(stop_alpha, num_permutations), Ref{Int32}(0)
     with_problem(data, response, o) do table, y, c, threads
         engine(; progress, stop) do progress, user
-            ccall(sym(:bart_permutation_test), Int32,
-                (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ptr{Int32}, Int32, Int32, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Float64}, Ptr{Float64}, Ref{Float64}),
-                table, y, c, positions, length(positions), int32(:num_permutations, num_permutations), threads, progress, user, fit, permuted, p_value)
+            ccall(sym(:bart_permutation_test_ex), Int32,
+                (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ptr{Int32}, Int32, Int32, Int32, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Float64}, Ptr{Float64},
+                 Ref{Int32}, Ref{Float64}),
+                table, y, c, positions, length(positions), int32(:num_permutations, num_permutations), stop_after, threads, progress, user, fit,
+                permuted, done, p_value)
         end
     end
-    return (; fit = fit[], permuted_fits = permuted, p_value = p_value[])
+    return (; fit = fit[], permuted_fits = permuted[1:done[]], p_value = p_value[])
 end
 
 """

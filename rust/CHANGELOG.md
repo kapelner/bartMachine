@@ -42,6 +42,16 @@ Added since the first draft:
   classes of the model in the confusion matrix by default; `Model::num_rows`. `Debug` stays short. The vignette prints the summaries with them.
 - `WrapperModel::summary_text` and `MulticlassModel::summary`: R's `print()` of the other kinds of models, line for line (the engine's
   `bart_wrapper_summary_text` and `bart_multiclass_summary`).
+- `Model::convergence_diagnostics` with `ConvergenceOptions` (R's defaults: `num_rows` 50, `rows`, `rhat_threshold`, `geweke_frac1`,
+  `geweke_frac2`, `geweke_z_threshold`): R's `bart_machine_convergence_diagnostics()`, numbers equal to R's, as `ConvergenceDiagnostics` with
+  `results()`, `converged()` and `text(max_rows_shown)` (R's `print()`, also `Display`). The engine's `bart_convergence_diagnostics` and
+  `bart_convergence_text`.
+- `Options::linearity_test` (R's `linearity_test()`, with `stop_alpha`), `Options::permutation_test_with_stop` (R's `stop_alpha` of
+  `cov_importance_test()`), `ols_residuals` and `permutation_stop_after`, also on `Run`. The engine's `bart_ols_residuals`,
+  `bart_permutation_test_ex` and `bart_permutation_stop_after`.
+- The nodes of the trees, given the training data again: `Model::node_table` (R's `extract_raw_node_data()`), `Model::projection_weights` (R's
+  `get_projection_weights()`), `Model::leaves` and `Model::same_leaf` (R's `node_prediction_training_data_indices()`); and `model_matrix` (R's
+  `dummify_data()`, or with a model's options). The guide shows them.
 - Argument names follow R's 2.1.0 scheme: `conf_level` (was `coverage`, also `WrapperOptions::conf_level`), `num_draws_per_row`,
   `prob_rule` (`predict_classes`), `num_replicates` (`Selection`, `replicate_inclusion`, `replicate_interactions` and `ReplicateInteractions`),
   `tree_counts` and `holdout_share` (`rmse_by_num_trees`, `RmseByNumTrees::tree_counts`).

@@ -10,6 +10,15 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing h
 
 ## Run, and passed
 
+**The wiring round (2026-12-22).** With an engine vendored from HEAD (a170e8b) and built with CMake: `vendor/bin/phpunit`: **86 tests, 3517
+assertions**. New, `NodesTest` and `ConvergenceTest`: the reference models of `bindings/reference/{regression,classification}` fitted as R fits them
+(with `keep_leaf_y_avg`) give every number of `nodes/<kind>.txt` with `==` (OLS residuals, the model matrix, projection weights at the first 9 rows,
+the same-leaf counts and samples 1 and 2, which agree with the leaves, the node tables of samples 1 and 40, the loaded model's, and for regression
+`cov_importance_test(stop_alpha = 0.2)` with 1 and 3 threads); `nodes/linearity.txt` (the linearity test that stops after 5 permutations, 1 and 4
+threads); and `convergence_{fit,rows,uneven,loaded}` values and printed text, line for line. The wrapper and multiclass summaries are compared with
+`summary_*_{fit,loaded}.txt`. The guide's 22 blocks ran (one more: the convergence diagnostics) and `--check` passed. The vignette was not changed: it
+is generated from `bindings/vignette/vignette.src.md` now; its blocks for R's 891, 972 and 1086 are left for that source.
+
 **The API round (2026-12-19).** After the renames to R's 2.1.0 names (conf_level, num_draws_per_row, num_replicates, tree_counts, holdout_share,
 prob_rule) and with an engine built from the tree of that day (the C struct field `conf_level`): `vendor/bin/phpunit`: **81 tests, 2829 assertions**
 (a new test builds replicates without settings); the reference tests among them; the guide's 21 blocks ran and `--check` passed; the vignette's

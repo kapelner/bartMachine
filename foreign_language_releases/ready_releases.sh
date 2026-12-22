@@ -290,25 +290,24 @@ erlang_() {
 }
 stata_() {
     fresh stata
-    cd "$REPO/stata"
-    # the net-install folder: stata.toc, the .pkg and every file it lists (f and F lines)
-    local files missing=0
-    files=$(awk '$1 == "f" || $1 == "F" { print $2 }' bartmachine.pkg)
-    for f in $files; do [ -e "$f" ] || { echo "missing: $f"; missing=1; }; done
-    [ "$missing" = 0 ]
-    mkdir -p "$T/stata/out/net"
-    cp stata.toc bartmachine.pkg $files "$T/stata/out/net/"
-    # the SSC zip: the files the .pkg lists, the .py included, without stata.toc and the .pkg (SSC makes its own; stata.md, B.2)
-    (cd "$T/stata/out/net" && zip -q "$T/stata/out/bartmachine.zip" $files)
+    # the net-install folder: stata.toc, the .pkg, every file it lists and the plugin of this computer (release-stata.yml builds all four)
+    vendor "$T/stata/engine"
+    "$SLOT" sh -c "cmake -S '$REPO/stata/plugin' -B '$T/stata/build' -DBART_ENGINE='$T/stata/engine' && cmake --build '$T/stata/build' --target plugin --parallel 4"
+    mkdir -p "$T/stata/plugins"
+    cp "$T/stata/build/bartmachine.plugin" "$T/stata/plugins/bartmachine_linux64.plugin"
+    "$REPO/scripts/place_stata_package.sh" "$T/stata/plugins" "$T/stata/out/net" --only linux64
+    # the SSC zip: the files the .pkg lists, without stata.toc and the .pkg (SSC makes its own; stata.md, B.2)
+    (cd "$T/stata/out/net" && zip -q "$T/stata/out/bartmachine.zip" ./*.ado ./*.sthlp ./*.do ./*.plugin)
     if [ "$CHECK" = 1 ]; then
-        # the package's tests (Python, with Stata's sfi faked; and in Stata when one is found, through stata/tests)
-        # they need the Python package: python's wheel from this run (or an earlier one) if there is one, else built from python/ now
+        # the package's tests (the plugin against a stand-in for Stata; and in Stata when one is found, through stata/tests)
+        # they compare with the Python package: python's wheel from this run (or an earlier one) if there is one, else built from python/ now
         local pkg
         pkg=$(ls "$T"/python/out/bartmachine-*.whl 2>/dev/null | head -1)
         [ -n "$pkg" ] || { vendor "$REPO/python/engine"; pkg=$REPO/python; }
-        UV_CACHE_DIR=$C/uv "$SLOT" uv run --no-project --with pytest --with numpy --with "$pkg" pytest -q "$REPO/stata/tests"
+        BARTMACHINE_PLUGIN=$T/stata/build/bartmachine.plugin UV_CACHE_DIR=$C/uv \
+            "$SLOT" uv run --no-project --with pytest --with numpy --with scipy --with "$pkg" pytest -q "$REPO/stata/tests"
         # the bundle itself in Stata: net install from out/net into a scratch ado folder, then the reference model's predictions
-        local stata=${STATA:-} s py=${BARTMACHINE_PYTHON:-$HOME/.venvs/bartmachine/bin/python}
+        local stata=${STATA:-} s
         for s in stata-mp stata-se stata "$HOME"/stata/stata-mp "$HOME"/stata/stata-se "$HOME"/stata/stata; do
             [ -n "$stata" ] && break; command -v "$s" > /dev/null 2>&1 && stata=$(command -v "$s")
         done
@@ -318,7 +317,7 @@ stata_() {
             local w=$T/stata/out/try
             mkdir -p "$w/plus" "$w/personal"
             printf '%s\n' "sysdir set PLUS \"$w/plus\"" "sysdir set PERSONAL \"$w/personal\"" \
-                "net install bartmachine, from(\"$T/stata/out/net\") replace" "python set exec \"$py\"" \
+                "net install bartmachine, from(\"$T/stata/out/net\") replace" \
                 "do \"$REPO/scripts/install_all_language_packages_checks/check_stata.do\" \"$REPO/bindings/reference/regression\"" > "$w/try.do"
             (cd "$w" && "$SLOT" "$stata" -b do try.do)
             grep -E '^stata equal' "$w/try.log"

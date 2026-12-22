@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-import bartmachine_stata
+import host
 from conftest import REFERENCE, read
 
 WRAPPERS = REFERENCE / "wrappers"
@@ -13,7 +13,7 @@ MULTICLASS = REFERENCE / "multiclass"
 
 def stata_options(path, extra_line=None):
     """options.txt as a user of Stata types them; the lines with a note are kept only if the note mentions extra_line"""
-    stata_name = {python: (name, kind) for name, (python, kind) in bartmachine_stata.ENGINE_OPTIONS.items()}
+    stata_name = {python: (name, kind) for name, (python, kind) in host.ENGINE_OPTIONS.items()}
     words = []
     for line in path.read_text().splitlines():
         if "=" not in line or ":" in line:
@@ -108,7 +108,7 @@ def test_the_estimates_of_a_causal_model_and_the_grid_of_a_survival_model(stata)
 def test_errors_of_the_models_built_on_the_fits(stata):
     stata.set_data(wrapper_data())
     common = dict(indepvars="x1 x2 g", factorvars="g", m_results="__res")
-    assert "fit_competing_risks" in stata.call("survival", depvar="time", secondvar="cause", options="trees(5) nolog", **common).error
+    assert "bartmachine_competing_risks" in stata.call("survival", depvar="time", secondvar="cause", options="trees(5) nolog", **common).error
     assert stata.call("causal", depvar="y", secondvar="treatment", options="propensity(x1) nopropensity nolog", **common).rc == 198
     assert stata.call("hurdle", depvar="y_hurdle", secondvar="", options="timepoints(4)", **common).rc == 198
     assert stata.call("causal", depvar="y", secondvar="treatment", options="overlaprule(max) trees(5) nolog", **common).rc == 198

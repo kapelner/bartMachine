@@ -57,12 +57,14 @@ python_() {
   (cd "$w" && "$slot" "$env/bin/python" -m pytest -q python/tests) || return 1
   recipes "$w" python py . "$env/bin/python"
 }
-stata_() {  # Stata cannot run here either: its Python layer against the stand-in for sfi, as on CI
-  have uv || { echo "no uv"; return 77; }
+stata_() {  # the plugin against a stand-in for Stata, as on CI (and in Stata where there is one); the Python package is what it is compared with
+  have uv && have cmake || { echo "no uv or cmake"; return 77; }
   local w=$1 env=$1/venv
   uv venv -q "$env" --python /usr/bin/python3 || return 1
   python3 "$w/bindings/vendor.py" "$w/python/engine" | tail -1 || return 1
-  "$slot" uv pip install -q --python "$env/bin/python" "$w/python" pytest pandas || return 1
+  "$slot" uv pip install -q --python "$env/bin/python" "$w/python" pytest pandas scipy || return 1
+  "$slot" sh -c "cmake -S '$w/stata/plugin' -B '$w/build/stata' -DBART_ENGINE='$w/python/engine' && cmake --build '$w/build/stata' --target plugin" > "$w/plugin.log" 2>&1 ||
+    { tail -30 "$w/plugin.log"; return 1; }
   (cd "$w" && "$slot" "$env/bin/python" -m pytest -q stata/tests)
 }
 julia_() {

@@ -149,6 +149,10 @@ bart_heteroskedasticity_cpp <- function(z, residuals, fitted, num_threads) {
     .Call(`_bartMachine_bart_heteroskedasticity_cpp`, z, residuals, fitted, num_threads)
 }
 
+bart_independence_cpp <- function(residuals_in_order, max_lag, residuals, group, coordinates, k, num_permutations, seed) {
+    .Call(`_bartMachine_bart_independence_cpp`, residuals_in_order, max_lag, residuals, group, coordinates, k, num_permutations, seed)
+}
+
 bart_errors_cpp <- function(y, prediction, classification, prob_rule) {
     .Call(`_bartMachine_bart_errors_cpp`, y, prediction, classification, prob_rule)
 }

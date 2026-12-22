@@ -11,7 +11,7 @@ Three kinds of copies:
 - every other language's package (ROADMAP.md, "Versions"): the packages of 2.3.x hold the engine of 2.3, give the same bits for a seed and share
   its model file, so a package's major.minor is DESCRIPTION's; its patch number is its own (a fix to one language's layer alone is released in
   that language only). --check fails only on a different major.minor. When the major.minor differs, the copy becomes X.Y.0, keeping a suffix
-  such as Stata's "-beta". Stata's commands take the version they require of the Python package from bartmachine_stata.py (VERSION).
+  such as Stata's "-beta". Stata's commands check that the plugin in memory is of their version (_bartmachine_load.ado).
 - what names the engine itself (the Julia binaries' recipe, their stand-in, MATLAB's Contents.m): the whole version; the Julia package's compat
   entry for the binaries: X.Y.
 
@@ -42,7 +42,7 @@ PACKAGES = {
     "matlab/+bartmachine/version.m": r"^(v = ')([^']*)(';)$",
     "matlab/Contents.m": r'^(% Version )(\S+)( \(engine.*)$',
     "matlab/octave/DESCRIPTION": r'^(Version: )(\S+)()$',  # the Octave package (pkg install), built from matlab/
-    "stata/bartmachine_stata.py": r'^(VERSION = ")([^"]*)(")$',
+    "stata/_bartmachine_load.ado": r'^(    local wanted ")([^"]*)(")$',  # that of the plugin, which takes it from bartmachine.ado
     "stata/bartmachine.pkg": r'^(d bartmachine )(\S+)(:.*)$',
     "stata/stata.toc": r'^(d bartMachine for Stata )(\S+)(:.*)$',
     "stata/stata.toc ": r'^(p bartmachine .*\()([^)]*)(\))$',  # a second line of the same file (the trailing space keeps the key apart)

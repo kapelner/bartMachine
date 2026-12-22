@@ -1,9 +1,9 @@
-*! version 2.3.0-beta  18dec2026  bartMachine for Stata: a two-part (hurdle) model
-*! BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 16 to 18, on Windows or on macOS. Reports are welcome.
+*! version 2.3.0-beta  22dec2026  bartMachine for Stata: a two-part (hurdle) model
+*! BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS. Reports are welcome.
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bartmachine_hurdle, eclass
-    version 16
-    * Everything after the comma is parsed in Python (bartmachine_stata.py), where the parsing is tested
+    version 14
+    * Everything after the comma is parsed in the plugin (plugin/commands.cpp), where the parsing is tested
     syntax anything(name=spec id="varlist") [if] [in] [, *]
     gettoken depvar rest : spec
     unab depvar : `depvar', max(1)
@@ -41,15 +41,11 @@ program define bartmachine_hurdle, eclass
     local bm_options `"`options'"'
     local bm_clevel = c(level)
     tempname bm_m_results
-    * The work is done by bartmachine_stata.py, which was installed beside this file: its folder is put on the Python
-    * path (sys.path), and its function sets the local macro bm_rc and the other bm_ macros used below. (Never run in Stata.)
-    local bm_rc 198
-    quietly findfile bartmachine_stata.py
-    local bm_pyfile `"`r(fn)'"'
-    python: import sys, os, sfi
-    python: sys.path.insert(0, os.path.dirname(os.path.abspath(sfi.Macro.getLocal("bm_pyfile"))))
-    python: import bartmachine_stata
-    python: bartmachine_stata.run("hurdle")
+    * The work is done by the plugin: _bartmachine_run.ado explains the four calls
+    _bartmachine_load
+    plugin call _bartmachine_plugin, begin hurdle
+    _bartmachine_run
+    plugin call _bartmachine_plugin, finish
     if "`bm_rc'" != "0" {
         exit `bm_rc'
     }
@@ -81,8 +77,11 @@ program define bartmachine_hurdle, eclass
     * what print() of R shows of the model, from the engine
     local bm_model `bm_name'
     local bm_probrule 0.5
-    local bm_rc 198
-    python: bartmachine_stata.run("summary")
+    * The work is done by the plugin: _bartmachine_run.ado explains the four calls
+    _bartmachine_load
+    plugin call _bartmachine_plugin, begin summary
+    _bartmachine_run
+    plugin call _bartmachine_plugin, finish
     if "`bm_rc'" != "0" {
         exit `bm_rc'
     }

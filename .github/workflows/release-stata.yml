@@ -1,0 +1,141 @@
+# Releases the Stata package (stata/), on a tag stata-v* only (foreign_language_releases/stata.md). By hand from the Actions tab it builds and
+# tests the same and publishes nothing.
+#
+# The plugin is built for Stata's four platforms by scripts/build_stata_plugin.sh. Stata itself cannot run here (it needs a licence), so each plugin is
+# loaded on its runner by stata/tests/host.py, a stand-in for Stata, and must pass stata/tests, the reference models included.
+#
+# What users install from is a folder with stata.toc, bartmachine.pkg, its files and the four plugins. On a tag it goes to the branch stata-net,
+# which holds the latest release and nothing else:
+#   net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-net/")
+# and, as a zip, to the GitHub release. The plugins are in no other branch.
+name: release-stata
+
+on:
+  push:
+    tags: ['stata-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-stata
+  cancel-in-progress: false
+
+jobs:
+  engine:
+    uses: ./.github/workflows/native-libraries.yml
+    with:
+      libraries: false   # only the engine's sources (the artifact bart-engine)
+
+  plugin:
+    needs: engine
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: linux-x86_64, runner: ubuntu-24.04}
+          - {platform: macos-aarch64, runner: macos-14}
+          - {platform: macos-x86_64, runner: macos-14}   # built on arm64; tested under Rosetta 2 where the runner has it
+          - {platform: windows-x86_64, runner: windows-2022}
+    runs-on: ${{ matrix.runner }}
+    name: plugin ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: bart-engine
+          path: native-build/engine
+      - name: build (manylinux_2_28 container)
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work quay.io/pypa/manylinux_2_28_x86_64 \
+            sh scripts/build_stata_plugin.sh linux-x86_64 native-build/engine native-build/out
+          sudo chown -R "$(id -u):$(id -g)" native-build
+      - name: build (Apple clang)
+        if: startsWith(matrix.platform, 'macos-')
+        run: sh scripts/build_stata_plugin.sh "${{ matrix.platform }}" native-build/engine native-build/out
+      - uses: msys2/setup-msys2@v2
+        if: matrix.platform == 'windows-x86_64'
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-binutils
+      - name: build (MinGW-w64, UCRT64)
+        if: matrix.platform == 'windows-x86_64'
+        shell: msys2 {0}
+        run: sh scripts/build_stata_plugin.sh windows-x86_64 native-build/engine native-build/out
+
+      - uses: actions/setup-python@v6
+        if: matrix.platform != 'macos-x86_64'
+        with:
+          python-version: '3.13'
+      - name: the tests, with this plugin
+        if: matrix.platform != 'macos-x86_64'
+        shell: bash
+        run: |
+          mkdir -p python/engine && cp -R native-build/engine/. python/engine/
+          python -m pip install ./python pytest pandas scipy
+          export BARTMACHINE_PLUGIN="$PWD/$(ls native-build/out/*.plugin)"
+          python -m pytest stata/tests
+      - name: the Intel plugin loads and fits (Rosetta 2)
+        if: matrix.platform == 'macos-x86_64'
+        run: |
+          if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+            echo "::warning title=macos-x86_64 not loaded::this runner has no Rosetta 2, so the Intel plugin was built but not loaded"
+            exit 0
+          fi
+          BARTMACHINE_PLUGIN="$PWD/native-build/out/bartmachine_macintel64.plugin" arch -x86_64 /usr/bin/python3 -c \
+            'import sys; sys.path.insert(0, "stata/tests"); import host; print(host._call("setup"))'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: stata-plugin-${{ matrix.platform }}
+          path: native-build/out/*.plugin
+          if-no-files-found: error
+
+  package:
+    needs: plugin
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # the branch stata-net and the GitHub release, on a tag
+    steps:
+      - uses: actions/checkout@v7
+      - name: the tag is the package's version
+        if: github.event_name == 'push'
+        run: |
+          version=$(sed -n '1s/^\*! version \([^ ]*\) .*/\1/p' stata/bartmachine.ado)
+          echo "tag $GITHUB_REF_NAME, bartmachine.ado $version"
+          [ "${GITHUB_REF_NAME#stata-v}" = "$version" ] || { echo "::error::the tag and stata/bartmachine.ado disagree"; exit 1; }
+          python3 scripts/sync_version.py --check
+          grep -qF "$version" stata/CHANGELOG.md || { echo "::error::stata/CHANGELOG.md does not mention $version"; exit 1; }
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: stata-plugin-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/plugins
+      - run: scripts/place_stata_package.sh "$RUNNER_TEMP/plugins" "$RUNNER_TEMP/net"
+      - run: cd "$RUNNER_TEMP/net" && zip -q ../bartmachine-stata.zip ./*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: stata-net
+          path: ${{ runner.temp }}/net/
+          if-no-files-found: error
+      - name: the branch stata-net
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/net"
+          git init -q -b stata-net
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add . && git commit -q -m "bartmachine for Stata, $GITHUB_REF_NAME ($GITHUB_SHA)"
+          git push --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" stata-net
+      - name: GitHub release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "Stata $GITHUB_REF_NAME" \
+            --notes "bartmachine for Stata. Install in Stata: net install bartmachine, from(\"https://raw.githubusercontent.com/$GITHUB_REPOSITORY/stata-net/\") replace. See stata/CHANGELOG.md." \
+            "$RUNNER_TEMP/bartmachine-stata.zip"

@@ -12,7 +12,7 @@ export const engineVersion = bm.engineVersion;
 
 const R_SERVER = 'the R server has it (Rscript -e "bartMachine::mcp_serve()")';
 /** Tools that only the R server has */
-export const NOT_HERE = new Set(["linearity_test", "heteroskedasticity_test"]);
+export const NOT_HERE = new Set(["linearity_test", "heteroskedasticity_test", "independence_test"]);
 const R_ARGUMENTS = {
   fit_model: {
     ordered_levels: "ordinal models", ordinal_link: "ordinal models", censored_column: "censored regression", upper_column: "censored regression",

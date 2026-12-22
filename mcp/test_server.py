@@ -97,6 +97,12 @@ if R_SERVER:
           "heteroskedasticity_test")
 else:
     only_in_r("heteroskedasticity_test", "heteroskedasticity_test", model_id=fit["model_id"])
+if R_SERVER:   # groups of 6 rows given as labels, and an order
+    err, it = tool("independence_test", model_id=fit["model_id"], groups=[i // 6 for i in range(60)], order=list(range(60)))
+    check(not err and {t["structure"] for t in it["tests"]} == {"order", "groups"} and all(0 < t["p_value"] <= 1 for t in it["tests"]),
+          "independence_test")
+else:
+    only_in_r("independence_test", "independence_test", model_id=fit["model_id"], order=list(range(60)))
 err, ea = tool("error_assumptions", model_id=fit["model_id"])
 check(not err and 0 <= ea["normality_pval"] <= 1 and len(ea["residual_sd_by_fitted"]) > 1, "error_assumptions")
 err, it = tool("importance_test", model_id=fit["model_id"], predictors=["x1"], num_permutations=5)

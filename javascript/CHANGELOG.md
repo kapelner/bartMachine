@@ -12,6 +12,14 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   it for R's summaries.
 - `summaryText()` of the models built on the fits: R's `print()` of the models built on the fits (causal, survival, competing risks, recurrent events, hurdle),
   and `MulticlassModel`'s `summary()`: R's `summary()` / `print()` of a multiclass model, line for line, from the engine.
+- `model.convergenceDiagnostics(x, { numRows, rows, rhatThreshold, gewekeFrac1, gewekeFrac2, gewekeZThreshold })`: R's
+  `bart_machine_convergence_diagnostics()` with R's defaults (rows numbered from 1, as R's), a `ConvergenceDiagnostics` whose `results` are R's
+  numbers and whose `text(maxRowsShown)` / `String()` is R's `print()`, line for line.
+- The nodes: `model.leaves(x)`, `model.sameLeaf(xTrain, xNew)` (R's `node_prediction_training_data_indices()`), `model.projectionWeights(xTrain,
+  xNew)` (R's `get_projection_weights()`) and `model.nodeTable(sample, xTrain)` (R's `extract_raw_node_data()`, `sample` from 0), with the option
+  `keepLeafYAvg` for the posterior means of the leaves (it changes neither a draw nor the model's bytes).
+- `permutationTest`'s `stopAlpha` (R's `stop_alpha`): the sequential early stop; `linearityTest(x, y, options)` (R's `linearity_test()`),
+  `olsResiduals(x, y)` and `modelMatrix(x, options)` (R's `dummify_data()`), all R's numbers bit for bit.
 - `fitArray(x, y, numModels = 10, options)`: R's `bartMachineArr(bartMachine(x, y, ...), R = numModels)`, the fit and the engine's replicates,
   bit for bit; with `averagePrediction` R's `predict_bartMachineArr`. The vignette now has R's "Averaging Several Models".
 - `averagePrediction(models, x)`: the average of the predictions of several models, by the engine (R's `predict()` of a `bartMachineArr`).

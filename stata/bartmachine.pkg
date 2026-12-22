@@ -1,11 +1,11 @@
 v 3
 d bartmachine 2.3.0-beta: Bayesian additive regression trees (BART) for regression and classification
 d
-d BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 16 to 18, on Windows or on macOS.
+d BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS.
 d Please report what fails, and what works: https://github.com/kapelner/bartMachine/issues
 d
-d Requires: Stata version 16 and the Python package bartmachine in the Python that Stata uses
-d (python query; pip install bartmachine)
+d Requires: Stata version 14.1, on Windows or Linux (64-bit x86-64) or macOS (Apple Silicon or Intel).
+d The engine is in a plugin; neither R nor Python is needed. After an update, restart Stata.
 d
 d KW: BART
 d KW: Bayesian additive regression trees
@@ -16,9 +16,12 @@ d
 d Author: Adam Kapelner and the contributors of bartMachine
 d Support: https://github.com/kapelner/bartMachine/issues
 d
-d Distribution-Date: 20261218
+d Distribution-Date: 20261222
 d
 f bartmachine.ado
+f _bartmachine_load.ado
+f _bartmachine_plugin.ado
+f _bartmachine_run.ado
 f bartmachine_causal.ado
 f bartmachine_competing_risks.ado
 f bartmachine_hurdle.ado
@@ -65,6 +68,14 @@ f bartmachine_select.sthlp
 f bartmachine.sthlp
 f bartmachine_use.sthlp
 f bartmachine_vignette.sthlp
-F bartmachine_stata.py
 f bartmachine_example.do
 f bartmachine_vignette.do
+g WIN64 bartmachine_win64.plugin bartmachine.plugin
+g WIN64A bartmachine_win64.plugin bartmachine.plugin
+g LINUX64 bartmachine_linux64.plugin bartmachine.plugin
+g LINUX64P bartmachine_linux64.plugin bartmachine.plugin
+g MACARM64 bartmachine_macarm64.plugin bartmachine.plugin
+g OSX.ARM64 bartmachine_macarm64.plugin bartmachine.plugin
+g MACINTEL64 bartmachine_macintel64.plugin bartmachine.plugin
+g OSX.X8664 bartmachine_macintel64.plugin bartmachine.plugin
+h bartmachine.plugin

@@ -1,7 +1,7 @@
 {smcl}
 {* *! version 2.3.0-beta  18dec2026}{...}
 {pstd}
-{err:BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 16 to 18, on Windows or on macOS.} See {help bartmachine}; please
+{err:BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS.} See {help bartmachine}; please
 report what fails, and what works, at
 {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
@@ -20,7 +20,7 @@ report what fails, and what works, at
 {synoptset 30}{...}
 {synopthdr}
 {synoptline}
-{synopt:{opth treecounts(numlist)}}the numbers of trees; default of the Python package: 5 10 20 30 40 50 100 150 200{p_end}
+{synopt:{opth treecounts(numlist)}}the numbers of trees; default 5 10 20 30 40 50 100 150 200{p_end}
 {synopt:{opt replicates(#)}}fits per number of trees; default 4{p_end}
 {synopt:{opt insample}}the error on the training data{p_end}
 {synopt:{opt holdoutshare(#)}}share of the observations that is held out; default 0.3{p_end}

@@ -84,7 +84,9 @@ assert(isequal(model.Features, {'x1', 'x2', 'x3', 'M_x2'}));
 levels = struct('x', X(:, 1), 'f', {arrayfun(@(i) sprintf('level %d', mod(i, 7)), (1:80)', 'UniformOutput', false)});
 model = bartmachine.fit(levels, y, options{:}, 'FactorOrders', 3);
 assert(isequal(model.Features, {'x', 'f_order_1', 'f_order_2', 'f_order_3'}));
-assert(isequal(sort([names, {'UseMissingData', 'MissingIndicators', 'FactorOrders'}]), sort(fieldnames(bartmachine.defaultOptions())')));
+model = bartmachine.fit(X, y, options{:}, 'KeepLeafYAvg', true);
+assert(isequal(model.toBytes(), base), 'KeepLeafYAvg changes no draw and is not in the file');
+assert(isequal(sort([names, {'UseMissingData', 'MissingIndicators', 'FactorOrders', 'KeepLeafYAvg'}]), sort(fieldnames(bartmachine.defaultOptions())')));
 end
 
 function missingValuesAndLevelsOfNewData()

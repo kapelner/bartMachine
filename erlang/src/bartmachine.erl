@@ -37,6 +37,8 @@ Models are freed by the garbage collector.
 -export([default_multiclass_options/0, fit_multiclass/3, multiclass_info/1, class_probabilities/3, class_credible_intervals/3, predict_multiclass/2,
          multiclass_fit_results/1, multiclass_errors/3, multiclass_covariances/1]).
 -export([cross_validate/3, permutation_test/3, select_variables/3, replicate_inclusion/3, replicate_interactions/3, rmse_by_num_trees/3]).
+-export([linearity_test/3, permutation_stop_after/2, ols_residuals/2, model_matrix/1, model_matrix/2, convergence_diagnostics/2, convergence_diagnostics/3,
+         print_convergence_diagnostics/1, leaves/2, same_leaf/3, projection_weights/3, node_table/3]).
 -export([plot_residuals_qq/1, plot_residuals/3, plot_y_vs_yhat/3, plot_sigsqs/1, plot_acceptance/1, plot_tree_num_nodes/1, plot_tree_depths/1,
          plot_sigsq_histogram/2, plot_var_importance/2, plot_interactions/2, plot_partial_dependence/4, plot_rmse_by_num_trees/1,
          plot_permutation_test/2, plot_variable_selection/2, figure_png/2, figure_rgba/2, figure_json/1, shapiro_wilk/1]).
@@ -611,19 +613,200 @@ cross_validate(X, Y, Opts) ->
 Tests whether the `columns` of `X` help to explain the response: their rows are permuted together, and the model fitted again, `num_permutations`
 (100) times. With no columns, the test is of all of them, by permuting the response.
 
+With the option `stop_alpha` (R's of `cov_importance_test()`), the test stops as soon as its p-value must be above `stop_alpha` whatever the other
+permutations give (the sequential p-value of Besag and Clifford 1991; `permutation_stop_after/2` tells after how many permuted models that fit at
+least as well), with the numbers that R gives.
+
 Returns `#{fit, permuted_fits, p_value}`: the fit of the model to its training data (the pseudo R^2, or the share of rows misclassified at the
-probability 1/2), that of the permuted models, and (b + 1) / (num_permutations + 1), where b of them fit at least as well.
+probability 1/2), that of the permuted models (those done), and (b + 1) / (permutations done + 1), where b of them fit at least as well.
 """.
 -spec permutation_test(table(), response(), options()) -> result(#{fit := float(), permuted_fits := [float()], p_value := float()}).
 permutation_test(X, Y, Opts) ->
     guarded(fun() ->
-        {{_, _, Names}, _, _} = Problem = problem(X, Y, Opts, [target, columns, num_permutations]),
+        {{_, _, Names}, _, _} = Problem = problem(X, Y, Opts, [target, columns, num_permutations, stop_alpha]),
         Columns = int32s(columns, [position(Name, Names) || Name <- maps:get(columns, Opts, [])]),
-        case study({permutation_test, Columns, int(num_permutations, maps:get(num_permutations, Opts, 100))}, Problem, Opts) of
+        permutations(Columns, Problem, Opts)
+    end).
+
+permutations(Columns, Problem, Opts) ->
+        NumPermutations = int(num_permutations, maps:get(num_permutations, Opts, 100)),
+        {ok, StopAfter} = permutation_stop_after(maps:get(stop_alpha, Opts, undefined), NumPermutations),
+        case study({permutation_test, Columns, NumPermutations, StopAfter}, Problem, Opts) of
             {ok, {Fit, Fits, P}} -> {ok, #{fit => hd(floats(Fit)), permuted_fits => floats(Fits), p_value => hd(floats(P))}};
+            Error -> Error
+        end.
+
+-doc """
+R's `linearity_test(X = X, y = Y)`: `permutation_test/3` of all columns for a model of the residuals of the least-squares regression of `Y` on `X`
+(`ols_residuals/2`), whose fit is better than that of models of permuted residuals if `Y` is not linear in the data. Options: those of
+`permutation_test/3` but `columns` and `target`.
+""".
+-spec linearity_test(table(), [number()], options()) -> result(#{fit := float(), permuted_fits := [float()], p_value := float()}).
+linearity_test(X, Y, Opts) ->
+    guarded(fun() ->
+        {ok, Residuals} = ols_residuals(X, Y),
+        is_map(Opts) andalso (maps:is_key(columns, Opts) orelse maps:is_key(target, Opts)) andalso invalid("linearity_test/3 tests all columns"),
+        Problem = problem(X, Residuals, Opts, [num_permutations, stop_alpha]),
+        permutations(<<>>, Problem, Opts)
+    end).
+
+-doc """
+The number of permuted models at least as good as the model after which a permutation test with R's `stop_alpha` stops, as its p-value is above
+`StopAlpha` whatever the others do: max(1, floor(StopAlpha (NumPermutations + 1))); 0 (never) for `undefined`. `StopAlpha` must be between 0 and 1.
+""".
+-spec permutation_stop_after(number() | undefined, pos_integer()) -> result(non_neg_integer()).
+permutation_stop_after(StopAlpha, NumPermutations) ->
+    guarded(fun() ->
+        StopAlpha =:= undefined orelse number(stop_alpha, StopAlpha),
+        bartmachine_nif:permutation_stop_after(case StopAlpha of undefined -> undefined; _ -> float(StopAlpha) end, int(num_permutations, NumPermutations))
+    end).
+
+-doc """
+The residuals of the least-squares regression of `Y` on `model_matrix/2` of `X`, which R's `linearity_test(X = X, y = Y)` models; `nan` for the rows
+with missing values, which the regression leaves out.
+""".
+-spec ols_residuals(table(), [number()]) -> result([number_or_missing()]).
+ols_residuals(X, Y) ->
+    guarded(fun() ->
+        is_list(Y) andalso lists:all(fun is_number/1, Y) orelse invalid("y must be a list of numbers"),
+        Problem = problem(X, Y, #{}, []),
+        {ok, Bin} = study(ols_residuals, Problem, #{}),
+        {ok, floats(Bin)}
+    end).
+
+-doc #{equiv => model_matrix(X, #{})}.
+-spec model_matrix(table()) -> result(#{names := [binary()], matrix := [[number_or_missing()]]}).
+model_matrix(X) -> model_matrix(X, #{}).
+
+-doc """
+The model matrix that the trees of a model of `X` would split on, as R's `dummify_data()` without options: `#{names, matrix}`, the names of its columns
+and a list of rows, with the numeric columns, an indicator per level of each factor and, with the options `use_missing_data` and
+`missing_indicators`, those of missing values. `nan` where a value is missing.
+""".
+-spec model_matrix(table(), options()) -> result(#{names := [binary()], matrix := [[number_or_missing()]]}).
+model_matrix(X, Opts) ->
+    guarded(fun() ->
+        {_, N, _} = table(X),
+        Problem = problem(X, lists:duplicate(N, 0.0), Opts, []),
+        Names = features_of(Problem, Opts),
+        {ok, Bin} = study({model_matrix, map_size(Opts) =:= 0}, Problem, Opts),
+        {ok, #{names => Names, matrix => rows(Bin, N)}}
+    end).
+
+%% ---- convergence diagnostics and the nodes of the trees (bartMachine 2.3.0) ---------------------------------------------------------------
+
+-doc #{equiv => convergence_diagnostics(Model, Training, #{})}.
+-spec convergence_diagnostics(model(), table() | undefined) -> result(#{results := results(), text := binary()}).
+convergence_diagnostics(Model, Training) -> convergence_diagnostics(Model, Training, #{}).
+
+-doc """
+R's `bart_machine_convergence_diagnostics()`: the rank-normalised split R-hat, the bulk and tail effective sample sizes and the Geweke z-score of each
+chain (Vehtari et al. 2021; Geweke 1992) of sigma^2 (regression), k (if sampled), the number of leaves of the sum of trees and f(x) at rows of the
+training data (for classification on the probit scale), numbers equal to R's. A model from a file, as in R, has the kept draws only.
+
+`Training`: the training data, as a model does not keep them; needed only to check f(x) (`undefined` with `num_rows => 0`). Options, with R's
+defaults: `num_rows` (50) evenly spaced rows at which f(x) is checked, or `rows` (from 1); `rhat_threshold` (1.01) and `geweke_z_threshold` (1.96),
+above which a quantity is flagged; `geweke_frac1` (0.1) and `geweke_frac2` (0.5), the parts of each chain whose means the z-score compares;
+`max_rows_shown` (10), the most flagged rows that the text lists; `stop`.
+
+Returns `#{results, text}`: `text` is R's `print()` of the diagnostics, line for line (`print_convergence_diagnostics/1` prints it), and `results` has
+one entry per quantity (sigma^2, k, the number of leaves, then the rows): `quantity` (0 sigma^2, 1 k, 2 number of leaves, 3 f(x)), `row`, `rhat`,
+`ess_bulk`, `ess_tail`, `flag`, `geweke_z_max`, `geweke_flag`, `geweke_z` (a row per quantity, a column per chain); and `max_rhat`, `converged`,
+`num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f`, `rows`, `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`,
+`dispersed_starts`, `classification`. `nan` is R's `NA`.
+""".
+-spec convergence_diagnostics(model(), table() | undefined, options()) -> result(#{results := results(), text := binary()}).
+convergence_diagnostics(Model, Training, Opts) ->
+    guarded(fun() ->
+        check_keys(Opts, [num_rows, rows, rhat_threshold, geweke_frac1, geweke_frac2, geweke_z_threshold, max_rows_shown, stop]),
+        Rows = case maps:get(rows, Opts, undefined) of
+                   undefined -> undefined;
+                   R -> int32s(rows, R)
+               end,
+        What = {convergence_diagnostics, optional_table(Model, Training), int(num_rows, maps:get(num_rows, Opts, 50)), Rows,
+                float(number(rhat_threshold, maps:get(rhat_threshold, Opts, 1.01))), float(number(geweke_frac1, maps:get(geweke_frac1, Opts, 0.1))),
+                float(number(geweke_frac2, maps:get(geweke_frac2, Opts, 0.5))),
+                float(number(geweke_z_threshold, maps:get(geweke_z_threshold, Opts, 1.96))), int(max_rows_shown, maps:get(max_rows_shown, Opts, 10))},
+        case model_call(Model, What, Opts) of
+            {ok, {Items, Text}} -> {ok, #{results => results_of(Items), text => Text}};
             Error -> Error
         end
     end).
+
+-doc "Prints the text of `convergence_diagnostics/2,3`, as R's `print()` of the diagnostics does.".
+-spec print_convergence_diagnostics(#{text := binary(), _ => _}) -> ok.
+print_convergence_diagnostics(#{text := Text}) -> io:put_chars(Text).
+
+-doc """
+The leaf that each row of `X` reaches in every tree of every posterior sample, by its position in the tree (the `node` of `node_table/3`): a flat list,
+element (i, g, t) (from 0) at position i + rows * (g + num_samples * t) (from 0). Two rows share a leaf where their numbers are equal, as R's
+`node_prediction_training_data_indices()` tells.
+""".
+-spec leaves(model(), table()) -> result([non_neg_integer()]).
+leaves(Model, X) ->
+    guarded(fun() ->
+        {Columns, N, _} = table_for(Model, X),
+        case model_call(Model, {leaves, {Columns, N}}, #{}) of
+            {ok, Bin} -> {ok, ints(Bin)};
+            Error -> Error
+        end
+    end).
+
+-doc """
+R's `node_prediction_training_data_indices()`: whether row s of `NewData` (`undefined`: the training data) and training row i reach the same leaf of
+tree t of sample g, as a binary of a byte, 1 or 0, per element (s, g, t, i) (from 0) at position s + new rows * (g + num_samples * (t + num_trees *
+i)). `leaves/2` tells the same in far less memory. `Training`: the data the model was fitted to, which it does not keep.
+""".
+-spec same_leaf(model(), table(), table() | undefined) -> result(binary()).
+same_leaf(Model, Training, NewData) ->
+    guarded(fun() -> model_call(Model, {same_leaf, optional_table(Model, Training), optional_table(Model, NewData)}, #{}) end).
+
+-doc """
+R's `get_projection_weights()` (without `regression_kludge`): a row per row of `NewData` (`undefined`: the training data) and a number per training
+row in it, the average over the samples of the sum over the trees of 1 / (num_trees * the training rows in the leaf) for the training rows in the leaf
+of the row. `Training`: the data the model was fitted to, which it does not keep.
+""".
+-spec projection_weights(model(), table(), table() | undefined) -> result([[float()]]).
+projection_weights(Model, Training, NewData) ->
+    guarded(fun() ->
+        {_, NStar} = case optional_table(Model, NewData) of
+                         undefined -> optional_table(Model, Training);
+                         New -> New
+                     end,
+        case model_call(Model, {projection_weights, optional_table(Model, Training), optional_table(Model, NewData)}, #{}) of
+            {ok, Bin} -> {ok, rows(Bin, NStar)};
+            Error -> Error
+        end
+    end).
+
+-doc """
+R's `extract_raw_node_data(Model, g = Sample)` as a table: a row per node of every tree of posterior sample `Sample` (from 1, as R's `g`), the trees in
+their order, each root first and the two daughters of a node next to each other. A map of columns of a number per row (`nan`: none): `tree` (from 0),
+`node` (the position in the tree, 0 for the root), `depth`, `is_leaf`, `left` (the left daughter; the right one is next), `split_feature` (from 0, as
+`feature_names/1`), `split_value`, `missing_right`, `leaf_value` (on the scale of the trees), `num_records` (the training rows in the node), `y_avg`
+(with the option `keep_leaf_y_avg`), `posterior_mean` and `posterior_variance` of a leaf value.
+
+`Training`: the data the model was fitted to, for the numbers of records and the posterior moments; with `undefined` they are `nan`.
+""".
+-spec node_table(model(), table() | undefined, pos_integer()) -> result(results()).
+node_table(Model, Training, Sample) ->
+    guarded(fun() ->
+        case model_call(Model, {node_table, optional_table(Model, Training), int(sample, Sample) - 1}, #{}) of
+            {ok, Items} -> {ok, results_of(Items)};
+            Error -> Error
+        end
+    end).
+
+optional_table(_, undefined) -> undefined;
+optional_table(Model, X) ->
+    {Columns, N, _} = table_for(Model, X),
+    {Columns, N}.
+
+model_call({bartmachine_model, Ref, _, Threads}, What, Opts) ->
+    bartmachine_nif:model_call(Ref, What, Threads, caller_flag(), user_flag(Opts));
+model_call(_, _, _) -> invalid("this is not a model").
+
+results_of(Items) -> maps:from_list([{binary_to_atom(Name, utf8), result_value(Dims, Bin)} || {Name, Dims, Bin} <- Items]).
 
 -doc """
 Finds the features that the trees use more often than in models of permuted responses (Bleich et al. 2014). The shares of the splits are averaged over

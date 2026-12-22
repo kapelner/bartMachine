@@ -29,6 +29,8 @@ export plot_tree_depths, plot_sigsq_histogram, plot_var_importance, plot_interac
 export plot_permutation_test, plot_variable_selection
 export BartWrapperModel, fit_causal, fit_survival, fit_competing_risks, fit_recurrent, fit_hurdle, default_wrapper_options, model_summary, fit_results
 export BartMulticlassModel, default_multiclass_options, multiclass_method, class_order, reference_class, class_probabilities, classification_errors, covariances
+export ConvergenceDiagnostics, convergence_diagnostics, leaves, same_leaf, projection_weights, node_table, model_matrix, ols_residuals
+export permutation_stop_after, linearity_test
 export causal_effects, event_curves, hazard_ratio, recurrent_events, hurdle_predictions, kind, kind_of, load_model, roles, use_missing_data, event_level
 
 include("library.jl")
@@ -38,5 +40,6 @@ include("model.jl")
 include("studies.jl")
 include("plots.jl")
 include("wrappers.jl")
+include("nodes.jl")
 
 end

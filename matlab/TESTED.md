@@ -1,6 +1,25 @@
 # What was tested
 
-Nothing here is called tested that was not run. Last run: 2026-12-18. Both programs ran the same files.
+Nothing here is called tested that was not run. Last run: 2026-12-22. Both programs ran the same files.
+
+## Convergence diagnostics, the linearity test, the early stop and the nodes (engine of the 2.3.0 tree)
+
+On 2026-12-22, the engine re-vendored from the current tree (`python3 bindings/vendor.py matlab/engine`; the copy made earlier that day was
+older than the commit that changed classification's sampler, and gave other classification models than `bindings/reference`):
+
+- **Octave 11.1.0**: `make`, then `runTests()`: 69 tests, of which 67 passed in the full run and the 2 convergence tests failed on a call
+  chained on a function's result (`bartmachine.load(path).convergenceDiagnostics()`, which Octave refuses) in the test itself; after that fix
+  `runTests('testDiagnostics')`: **10 tests, 0 failed**. `doc/GettingStarted.m` ran from start to end with the new paragraphs
+  (`convergenceDiagnostics` and `bartmachine.linearityTest` with `'StopAlpha'`).
+- **MATLAB R2026b Update 3** (outside the sandbox): `make`, then `runTests()`: **69 tests, 0 failed**.
+- New: `tests/testDiagnostics.m` (10 tests) against `bindings/reference` (`regression|classification/convergence_*`, `nodes/*.txt`), every
+  number with `isequaln` and every text with `strcmp`: `convergenceDiagnostics` of the fit with R's defaults, of `model.bart` loaded, of rows
+  5, 1, 60, 22, 37 with other thresholds and `'MaxRowsShown', 1`, and of the fit with 3 chains, `Thin` 2 and `DispersedStarts` at 7 rows,
+  and `disp` showing the text; `olsResiduals` and `modelMatrix`; with `'KeepLeafYAvg', true` the bytes of `model.bart`; `projectionWeights`
+  (1 and 3 threads), `sameLeaf` (its sums over the training rows and samples 1 and 2), `leaves` (agreeing with `sameLeaf`) and `nodeTable` of
+  samples 1 and 40 (with and without the training data, and of the loaded model); `'StopAlpha', 0.2` of `permutationTest` with 1 and 3
+  threads; `linearityTest` of `wrappers/data.csv` with 1 and 4 threads (stops after 5 permutations); refusals. `testModel/everyOptionIsUsed`
+  checks that `'KeepLeafYAvg'` leaves the model's bytes as they are.
 
 ## Multiclass, the models built on the fits, and version 2 of the model file (engine of the 2.3.0 tree)
 

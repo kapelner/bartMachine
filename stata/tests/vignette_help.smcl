@@ -5,11 +5,10 @@
 {viewerjumpto "Features for regression" "bartmachine_vignette##regression"}{...}
 {viewerjumpto "Features for classification" "bartmachine_vignette##classification"}{...}
 {pstd}
-{err:BETA: this package and this vignette run in StataNow 19.5 MP on Linux, where the vignette's numbers equal R's;} {err:not yet tried in Stata 16 to 18, on Windows or on macOS.} The outputs below are those of the commands of {cmd:bartmachine_vignette.do}
-through the Python layer that the ado files call ({cmd:bartmachine_stata.py}), run with a stand-in for Stata's module {cmd:sfi} by
-{cmd:stata/tests/vignette_run.py}. The outputs of Stata's own commands (import, generate, summarize, regress, list, count, matrix list) were computed by
-that script in Python and are shown in a plain form, not in Stata's layout. Please report what fails, and what works,
-at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
+{err:BETA: this package and this vignette run in StataNow 19.5 MP on Linux, where the vignette's numbers equal R's;} {err:not yet tried in Stata 14 to 18, on Windows or on macOS.} The outputs below are those of the commands of {cmd:bartmachine_vignette.do}
+through the plugin that the ado files call, run with a stand-in for Stata by {cmd:stata/tests/vignette_run.py}. The outputs of Stata's own commands
+(import, generate, summarize, regress, list, count, matrix list) were computed by that script in Python and are shown in a plain form, not in Stata's
+layout. Please report what fails, and what works, at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
 {title:Title}
 
@@ -42,16 +41,14 @@ other R packages and the roadmap. The calibration study of R's vignette, which c
 Ensemble-of-trees methods have become popular choices for forecasting in both regression and classification problems. Bayesian additive regression
 trees (BART; Chipman, George and McCulloch 2010) depart from random forests (Breiman 2001) and stochastic gradient boosting (Friedman 2002) in that
 they rely on an underlying Bayesian probability model rather than a pure algorithm. bartMachine was written for R; its engine is in C++, and this
-package calls the same engine from Stata, through Stata's Python integration and the Python package bartmachine. Models are built, and everything
-computed from them, by the same code as in R: a model with a seed and a number of chains is the same, bit for bit, in every language. Beside the model
-itself bartMachine offers credible and prediction intervals, plots for checking convergence, variable importance with permutation tests and
-interaction detection, variable selection (Bleich et al. 2014), informed priors on the predictors, and missing values handled inside the trees
-(Kapelner and Bleich 2015).{p_end}
+package calls the same engine from Stata, as a plugin. Models are built, and everything computed from them, by the same code as in R: a model with a
+seed and a number of chains is the same, bit for bit, in every language. Beside the model itself bartMachine offers credible and prediction intervals,
+plots for checking convergence, variable importance with permutation tests and interaction detection, variable selection (Bleich et al. 2014),
+informed priors on the predictors, and missing values handled inside the trees (Kapelner and Bleich 2015).{p_end}
 
 {pstd}
-{help bartmachine} describes the commands of the Stata package; installing it needs Stata 16 or later with its Python integration and the
-Python package bartmachine. Run the do-file from the folder {cmd:stata} of a checkout of the repository, which has the data of R's vignette in
-{cmd:../bindings/vignette/data}.{p_end}
+{help bartmachine} describes the commands of the Stata package; it needs Stata 14.1 or later. Run the do-file from the folder {cmd:stata} of
+a checkout of the repository, which has the data of R's vignette in {cmd:../bindings/vignette/data}.{p_end}
 
 
 {title:Overview of BART}
@@ -89,8 +86,7 @@ printed instead have a chain per thread on four threads ({cmd:threads(4)}), whic
 were set.{p_end}
 
 {pstd}
-The Break key stops a fit if Stata passes it to Python (not checked). A machine that runs several programs with bartMachine at once should give each
-of them a thread or two.{p_end}
+The Break key stops a fit. A machine that runs several programs with bartMachine at once should give each of them a thread or two.{p_end}
 
 
 {marker regression}{...}

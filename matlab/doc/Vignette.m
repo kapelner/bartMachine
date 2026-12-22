@@ -232,6 +232,9 @@
 DATA = fullfile('..', '..', 'bindings', 'vignette', 'data');   % from matlab/doc
 global VIGNETTE_NUMBERS
 VIGNETTE_NUMBERS = struct();   % the numbers that check_vignette.py compares with R's: check(line of R's block, name, values)
+
+%%
+
 automobile = completeRows(readCsv(fullfile(DATA, 'automobile.csv')));
 [X, y] = withoutField(automobile, 'log_price');
 fprintf('toolbox %s, engine %s; %d cars, %d columns\n', bartmachine.version(), bartmachine.engineVersion(), numel(y), numel(fieldnames(X)));

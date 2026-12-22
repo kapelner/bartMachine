@@ -134,6 +134,26 @@ Console.WriteLine($"R-hat {c.Rhat:F3}, effective sample size {c.EssBulk:F0} (bul
 R-hat 1.556, effective sample size 7 (bulk) and 51 (tail) of 1000 draws
 ```
 
+`ConvergenceDiagnostics(x)` gives all of R's `bart_machine_convergence_diagnostics()`, with its printed text: the same for the number of leaves and for
+the predictions at 50 training rows (a model does not keep its data, so they are given), and Geweke's z-scores of every chain:
+
+```csharp
+Console.Write(model.ConvergenceDiagnostics(x));
+```
+
+```text
+bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
+4 chains of 250 post burn-in draws each, all started from stumps
+  sigsq        R-hat   1.556  ESS bulk       7  ESS tail      51  Geweke max|z|  8.22  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  num_leaves   R-hat   1.093  ESS bulk      31  ESS tail     111  Geweke max|z|  4.16  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  f(x) at 50 training rows (response scale; 4 chains of 250 draws):
+    R-hat: median 1.157, max 1.457;  ESS bulk: min 8;  ESS tail: min 19
+    50 of 50 rows with R-hat > 1.01: 123 (1.457), 46 (1.429), 38 (1.382), 107 (1.358), 103 (1.351), 78 (1.344), 176 (1.330), 50 (1.311), 90 (1.299), 17 (1.292), ...
+    Geweke max|z|: median 4.66, max 9.35;  46 of 50 rows with |z| > 1.96
+Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 48 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
+WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.
+```
+
 These numbers are poor, and that is worth knowing: with 200 rows and the default burn-in of 250 iterations, the chains of sigma^2 have not
 settled, and the four chains disagree. BART chains mix slowly. A longer burn-in (`NumBurnIn`) and keeping only every tenth draw (`Thin`) help
 somewhat here, but R-hat is still above 1.05, and the predictions change by about as much as the noise:
@@ -174,7 +194,7 @@ Console.WriteLine($"P(high) of the first held-out row: {probability[0]:F3}; {rig
 
 ```text
 ClassLabels { Negative = low, Positive = high }
-P(high) of the first held-out row: 0.189; 96 of 100 held-out rows are classified rightly
+P(high) of the first held-out row: 0.112; 91 of 100 held-out rows are classified rightly
 ```
 
 ## Missing values
@@ -426,10 +446,10 @@ Console.WriteLine($"CATE at w1 = 0.1 and 0.9: {cate[0]:F3} {cate[1]:F3}");
 
 ```text
 WrapperModel[causal, forests outcome, propensity, 1000 draws, 2 features]
-ATE 1.523 [1.450, 1.595]
-ATT 1.585 [1.506, 1.665]
-ATC 1.465 [1.386, 1.535]
-CATE at w1 = 0.1 and 0.9: 1.070 1.969
+ATE 1.519 [1.447, 1.590]
+ATT 1.581 [1.507, 1.648]
+ATC 1.460 [1.382, 1.536]
+CATE at w1 = 0.1 and 0.9: 1.091 1.951
 ```
 
 A survival model on a grid of 10 times; `EventCurves` gives the curves, the restricted mean survival time and the median survival time
@@ -460,8 +480,8 @@ using (WrapperModel survival = WrapperModel.FitSurvival(w, time, events, small, 
 
 ```text
 24 results, such as times, survival_mean, survival_lower, survival_upper
-S(t) at the last of 10 times: 0.139 and 0.019; RMST 2.042 and 0.703
-hazard ratio of w1 = 0.9 to 0.1, over all times: 2.048
+S(t) at the last of 10 times: 0.155 and 0.022; RMST 2.064 and 0.707
+hazard ratio of w1 = 0.9 to 0.1, over all times: 2.071
 ```
 
 `FitRecurrent` takes the event times of every subject as a list of lists, `FitCompetingRisks` event codes 1, 2, ... (0 for censoring), and
@@ -489,7 +509,7 @@ using (ISavedModel saved = Bart.Load(causalFile))
 
 ```text
 causal, forests outcome, propensity, fit results after loading: 0
-CATE at w1 = 0.9 again: 1.969
+CATE at w1 = 0.9 again: 1.951
 ```
 
 ## Three or more classes

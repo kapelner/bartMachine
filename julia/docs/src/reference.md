@@ -36,6 +36,8 @@ split_counts
 inclusion_proportions
 interaction_counts
 convergence
+convergence_diagnostics
+ConvergenceDiagnostics
 tree_shapes
 num_iterations
 num_chains
@@ -84,6 +86,16 @@ classification_errors
 covariances
 ```
 
+## The nodes of the trees
+
+```@docs
+node_table
+leaves
+same_leaf
+projection_weights
+model_matrix
+```
+
 ## Sums and means as R computes them
 
 ```@docs
@@ -97,6 +109,9 @@ regression_errors
 ```@docs
 cross_validate
 permutation_test
+permutation_stop_after
+linearity_test
+ols_residuals
 select_variables
 replicate_inclusion
 replicate_interactions

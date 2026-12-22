@@ -81,6 +81,7 @@ original 25, 15 continuous and 10 nominal, the car company was dropped as it has
 price was logged to reduce its right skew). We first leave out the 41 rows with missing values, as R's `na.omit()` does, and separate the predictors
 from the response:
 
+<!-- helper -->
 ```ruby
 require "bartmachine"
 require "csv"
@@ -124,7 +125,9 @@ def without(data, *names) = data.reject { |name, _| names.include?(name) }
 def mean(v) = v.sum / v.size
 # the engine's sums and means, R's bit for bit (internal to the gem, as Python's bartmachine._core.reduce)
 def engine_reduce(x, **how) = BartMachine.const_get(:Data).reduce(x, **how)
+```
 
+```ruby
 automobile = complete(read("automobile.csv"))
 y = automobile["log_price"]
 x = without(automobile, "log_price")
@@ -148,6 +151,7 @@ bart_machine = BartMachine.fit(x, y, seed: 1, num_threads: 4)
 the functions that give the residuals of least squares, which the linearity test below needs, and the p value of the Shapiro-Wilk test that the figure
 of the residuals shows:
 
+<!-- helper -->
 ```ruby
 # The model's features as numbers: numeric columns, a 0/1 column per level of a factor, and M_<column>, whether a value is missing
 def design(model, x)
@@ -197,7 +201,9 @@ def summary(model, line, prob_rule: 0.5)
   check(line, summary: text.chomp.split("\n", -1))
   puts text
 end
+```
 
+```ruby
 summary(bart_machine, 599)
 ```
 
@@ -212,10 +218,13 @@ Out-of-sample statistics show how much a model overfits. `BartMachine.cross_vali
 R's `k_fold_cv` adds the errors, which `BartMachine.regression_errors` computes as R does. The folds are drawn from the seed, as in R. For regression,
 the models of the folds have one chain each, as in R:
 
+<!-- helper -->
 ```ruby
 # L1, L2, RMSE and pseudo-R^2, by the engine as R's
 def errors(y, y_hat) = BartMachine.regression_errors(y, y_hat).transform_keys(&:to_sym)
+```
 
+```ruby
 cv = BartMachine.cross_validate(x, y, num_folds: 10, seed: 1, num_chains: 1, num_threads: THREADS)
 y_hat = cv.predictions.map(&:first)
 oos = errors(y, y_hat)
@@ -231,12 +240,15 @@ How does the number of trees m change the out-of-sample error? R's vignette answ
 and 200 random splits of the data, which takes about an hour on ten cores. The gem has the same function, `BartMachine.rmse_by_num_trees`; this page
 runs it with its defaults (up to 200 trees, 4 replicates) and R's settings for these models:
 
+<!-- helper -->
 ```ruby
 IMAGES = File.join(__dir__, "images")
 def picture(figure, name, width: 900, height: 600)
   figure.save(File.join(IMAGES, "vignette_#{name}.png"), width: width, height: height)
 end
+```
 
+```ruby
 rmses = BartMachine.rmse_by_num_trees(x, y, seed: 1, num_chains: 4, num_threads: THREADS)
 picture(rmses.figure, "rmse_by_num_trees", height: 500)
 ```
@@ -252,6 +264,7 @@ rest is a few lines. The grid has R's order, in which m changes fastest, as ties
 final model four. Points that differ only in (ν, q) share the models of their folds, whose draws are reweighted by the ratio of the priors of σ², as
 in R:
 
+<!-- helper -->
 ```ruby
 NU_Q = [[3, 0.9], [3, 0.99], [10, 0.75]].freeze
 
@@ -264,7 +277,9 @@ def cv_model(x, y, k_cvs: [2, 3, 5], num_trees_cvs: [50, 200], alpha_cvs: [0.95]
   model = BartMachine.fit(x, y, seed: seed, num_chains: 4, num_threads: THREADS, **points[best], **options)
   [model, points[best], cv_stats]
 end
+```
 
+```ruby
 bart_machine_cv, best, cv_stats = cv_model(x, y)
 check(737, k: best[:k], nu: best[:nu], q: best[:q], num_trees: best[:num_trees])
 p best
@@ -527,6 +542,7 @@ is estimated by f̂ⱼ(xⱼ) = 1/n ∑ᵢ₌₁ⁿ f̂(xⱼ, x<sub>-j,i</sub>), 
 posterior distribution, each draw gives such an average, and their quantiles are credible bands. R's `pd_plot` evaluates it at the 5th, 10th, 20th,
 ..., 90th and 95th percentiles of the predictor, which `quantile` computes as R's `quantile` does:
 
+<!-- helper -->
 ```ruby
 def quantile(values, p)
   sorted = values.compact.sort
@@ -534,7 +550,9 @@ def quantile(values, p)
   lo = h.floor
   lo + 1 < sorted.size ? sorted[lo] + (h - lo) * (sorted[lo + 1] - sorted[lo]) : sorted[lo]
 end
+```
 
+```ruby
 %w[horsepower stroke].each do |feature|
   values = BartMachine::Plots::PD_QUANTILES.map { |p| quantile(x[feature], p) }.uniq
   picture(BartMachine::Plots.partial_dependence(bart_machine_cv, x, feature, values, num_threads: THREADS), "pd_#{feature}", width: 700, height: 500)
@@ -853,6 +871,7 @@ chooses the hyperparameters by the out-of-fold Brier score (the mean squared dif
 ∈ {50, 200}. Since bartMachine 2.3.0 a model for classification draws k (`sample_k`), so R tries only k = 2, the start of every chain; the models of
 the folds have four chains here:
 
+<!-- helper -->
 ```ruby
 def cv_model_classification(x, y, k_cvs: [2], num_trees_cvs: [50, 200], seed: 1, **options)
   points = k_cvs.product(num_trees_cvs).map { |k, m| { num_trees: m, k: k } }
@@ -863,7 +882,9 @@ def cv_model_classification(x, y, k_cvs: [2], num_trees_cvs: [50, 200], seed: 1,
   cv_stats = points.each_with_index.map { |point, j| point.merge(oos_error: brier[j]) }.sort_by.with_index { |s, j| [s[:oos_error], j] }
   [BartMachine.fit(x, y, seed: seed, num_threads: 4, **points[best], **options), points[best], cv_stats]
 end
+```
 
+```ruby
 bart_machine_cv, best, cv_stats = cv_model_classification(x, y, positive_class: "No")
 check(2533, k: best[:k], num_trees: best[:num_trees])
 p best
@@ -873,6 +894,7 @@ R's summary of a classification model gives the split R̂ of the number of leave
 the error rates of the rows and of the columns. `confusion_matrix` and `show_table` make the same table of other predictions (the out-of-fold ones
 below):
 
+<!-- helper -->
 ```ruby
 # R's confusion matrix, from the counts of the engine (actual x predicted, "No" first): the counts, the error of each actual class (model errors)
 # and of each predicted class (use errors), computed as R does
@@ -888,8 +910,9 @@ def show_table(table)
   puts format("%-12s %13s %13s %13s", "", "predicted No", "predicted Yes", "model errors")
   ["actual No", "actual Yes", "use errors"].zip(table).each { |name, row| puts format("%-12s %13.3f %13.3f %13.3f", name, *row) }
 end
+```
 
-
+```ruby
 summary(bart_machine_cv, 2544) # R's print(bart_machine_cv): its confusion matrix in the training data
 ```
 
@@ -1038,6 +1061,7 @@ The survival times of 227 patients with advanced lung cancer, `lung` of the R pa
 `Pima.te`; as in R, the rows with a missing value in the five columns used are left out, and the event is `status == 2`. The model is a discrete-time
 probit model on a grid of 20 times, with the time as a covariate:
 
+<!-- helper -->
 ```ruby
 LUNG_URL = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv"
 LUNG_SHA256 = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6"
@@ -1050,6 +1074,9 @@ digest = Digest::SHA256.file(lung_file).hexdigest
 raise "#{LUNG_URL} has changed: SHA-256 #{digest}, expected #{LUNG_SHA256}" unless digest == LUNG_SHA256
 lung = read(File.join("downloaded", "lung.csv")).slice("time", "status", "age", "sex", "ph.ecog")
 lung = rows(lung, lung["time"].each_index.select { |i| lung.values.all? { |column| !column[i].nil? } })
+```
+
+```ruby
 x = lung.slice("age", "sex", "ph.ecog")
 surv = BartMachine.fit_survival(x, lung["time"], lung["status"].map { |v| v == 2 ? 1 : 0 }, num_time_points: 20, seed: 1, num_chains: 4,
                                 num_threads: THREADS)

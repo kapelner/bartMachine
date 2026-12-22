@@ -115,6 +115,16 @@ values of `numBurnIn`, or use `numWarmStart: 10`, which starts the chains from g
 console.log(model.convergence());
 ```
 
+`convergenceDiagnostics` is R's `bart_machine_convergence_diagnostics()`: R-hat, bulk and tail ESS and Geweke z-scores of sigma^2, the number of
+leaves and f(x) at rows of the training data (which a model does not keep, so they are given again; rows are numbered from 1, as R's). Its text is
+R's `print()`, and `results` has every number by R's name.
+
+```js
+const diagnostics = await model.convergenceDiagnostics(xTrain, { numRows: 10 });
+console.log(String(diagnostics));
+console.log("largest R-hat:", diagnostics.results.max_rhat[0].toFixed(3));
+```
+
 ### Plots
 
 JavaScript has no graphics of its own, so the engine draws the plots of the R package itself. Every plot is a `Figure`: `pixels()` gives
@@ -214,6 +224,17 @@ for (const columns of ["x4", ["x6", "x7", "x8", "x9", "x10"]]) {
   const test = await bart.permutationTest(xTrain, yTrain, { ...small, numTrees: 20, columns, numPermutations: 39 });
   console.log(String(columns).padEnd(18), "pseudo R^2", test.fit.toFixed(3), " p-value", test.pValue);
 }
+```
+
+With `stopAlpha` (R's `stop_alpha`) a test stops as soon as its p-value cannot fall below that level, which saves the fits of a column that
+does not matter. `linearityTest` (R's `linearity_test`) asks whether y depends on x beyond a linear model: it tests BART on the residuals of
+the least-squares fit (`olsResiduals`, on the model matrix that `modelMatrix` gives).
+
+```js
+const early = await bart.permutationTest(xTrain, yTrain, { ...small, numTrees: 20, columns: "x8", numPermutations: 39, stopAlpha: 0.05 });
+console.log("x8: p-value", early.pValue, "after", early.permutedFits.length, "of 39 permutations");
+const linear = await bart.linearityTest(xTrain, yTrain, { ...small, numTrees: 20, numPermutations: 19, stopAlpha: 0.05 });
+console.log("beyond a linear model: p-value", linear.pValue);
 ```
 
 Variable selection (Bleich et al. 2014) compares each feature's share of the splits with its shares when the response is permuted, by three rules
@@ -368,7 +389,7 @@ console.log(again instanceof bart.HurdleModel, (await again.predict(head(3))).me
 
 `fitCompetingRisks` takes event codes 1, 2, ... (0: censored) and adds the cumulative incidence; `fitRecurrent(x, eventTimes, endTime)` takes the
 times of each subject's events and the end of its follow-up, and its `predict` new histories. `summary()` holds what the file stores besides the
-trees (for the causal model the estimates, for survival the grid and the counts), `fitResults()` what only fitting gives at the training rows. No
+trees (for the causal model the estimates, for survival the grid and the counts), `summaryText()` is R's `print()` of the model, `fitResults()` what only fitting gives at the training rows. No
 plots are offered for these models yet.
 
 ## Stopping, progress and threads

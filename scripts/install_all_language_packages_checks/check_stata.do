@@ -1,6 +1,6 @@
 * Loads the reference model with the installed bartmachine commands and compares its 60 predictions with predictions.csv exactly.
 * Run: stata-mp -b do check_stata.do <reference folder>   (the folder is the first argument)
-version 16
+version 14
 args ref
 import delimited using "`ref'/predictions.csv", clear varnames(1) asdouble
 keep mean

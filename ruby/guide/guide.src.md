@@ -440,7 +440,7 @@ puts "#{again.class}, same predictions: #{again.predict(first.call(3))["mean"] =
 
 `summary` holds what the file stores besides the trees (for the causal model the estimates, for survival the grid and the counts) and
 `fit_results` what only fitting gives at the training rows (for the causal model the individual effects, for survival the person-time
-records); a loaded model has no `fit_results`.
+records); a loaded model has no `fit_results`. `puts model` prints R's `print()` of the model (also `summary_text`).
 
 ## Speed and threads
 

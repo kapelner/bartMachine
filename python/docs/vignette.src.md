@@ -177,6 +177,7 @@ price was logged to reduce its right skew). We first leave out the 41 rows with 
 from the response. After leaving out rows, a factor may lose levels: R drops them as well, and so does `complete`, so that the model has 41 features,
 as in R.
 
+<!-- helper -->
 ```python
 from pathlib import Path
 import hashlib, urllib.request
@@ -209,7 +210,9 @@ def complete(d):
         if isinstance(d[column].dtype, pd.CategoricalDtype):
             d[column] = d[column].cat.remove_unused_categories()
     return d
+```
 
+```python
 automobile = complete(read("automobile.csv"))
 y = automobile["log_price"].to_numpy()
 X = automobile.drop(columns="log_price")
@@ -230,6 +233,7 @@ The model is for regression because the response is numeric. `summary()` gives R
 line, from the engine; `print(model)` prints it. The helpers below record the numbers that `docs/check_vignette.py` compares, and compute the
 residuals of least squares that the linearity test of the next section needs:
 
+<!-- helper -->
 ```python
 from bartmachine._core import reduce   # the engine's sums and means (x, of_rows, mean, skip_nan): R's bit for bit
 
@@ -255,7 +259,9 @@ def ols_residuals(model, X, y):
     F = np.column_stack([np.ones(len(y)), design(model, X)])
     F = np.where(np.isnan(F), np.nanmean(F, axis=0), F)
     return y - F @ np.linalg.lstsq(F, y, rcond=None)[0]
+```
 
+```python
 summary(bart_machine, 599)
 ```
 <!-- R: 599 -->
@@ -301,6 +307,7 @@ grid (a list of dicts, which pairs $\nu$ with $q$); the rest is a few lines. The
 first point; the models of the folds have one chain, the final model four. Points that differ only in $(\nu, q)$ share the models of their folds,
 whose draws are reweighted by the ratio of the priors of $\sigma^2$, as in R:
 
+<!-- helper -->
 ```python
 NU_Q = [(3, 0.9), (3, 0.99), (10, 0.75)]
 
@@ -313,7 +320,9 @@ def cv_model(X, y, k_cvs=(2, 3, 5), num_trees_cvs=(50, 200), alpha_cvs=(0.95,), 
     cv_stats = pd.DataFrame(points).assign(oos_error=rmse).sort_values("oos_error", kind="stable")
     model = bm.fit(X, y, seed=seed, num_chains=4, **points[best], **options)
     return model, points[best], cv_stats
+```
 
+```python
 bart_machine_cv, best, cv_stats = cv_model(X, y)
 check(737, k=best["k"], nu=best["nu"], q=best["q"], num_trees=best["num_trees"])
 best
@@ -888,6 +897,7 @@ chooses the hyperparameters by the out-of-fold Brier score (the mean squared dif
 $m \in \{50, 200\}$. Since bartMachine 2.3.0 a model for classification draws $k$ (`sample_k`), so R tries only $k = 2$, the start of every chain; the
 models of the folds have four chains here:
 
+<!-- helper -->
 ```python
 def cv_model_classification(X, y, k_cvs=(2,), num_trees_cvs=(50, 200), seed=1, **options):
     points = [dict(num_trees=m, k=k) for k in k_cvs for m in num_trees_cvs]
@@ -897,13 +907,16 @@ def cv_model_classification(X, y, k_cvs=(2,), num_trees_cvs=(50, 200), seed=1, *
     best = int(np.argmin(brier))
     cv_stats = pd.DataFrame(points).assign(oos_error=brier).sort_values("oos_error", kind="stable")
     return bm.fit(X, y, seed=seed, num_threads=4, **points[best], **options), points[best], cv_stats
+```
 
+```python
 bart_machine_cv, best, cv_stats = cv_model_classification(X, y, positive_class="No")
 check(2533, k=best["k"], num_trees=best["num_trees"])
 best
 ```
 <!-- R: 2533 -->
 
+<!-- helper -->
 ```python
 def confusion_matrix(counts, classes=("No", "Yes")):
     # R's table, from the counts of the engine (actual x predicted, the class of the probabilities first)
@@ -915,7 +928,9 @@ def confusion_matrix(counts, classes=("No", "Yes")):
     table[2, 2] = (counts[0, 1] + counts[1, 0]) / counts.sum()
     return pd.DataFrame(table, index=[f"actual {c}" for c in classes] + ["use errors"],
                         columns=[f"predicted {c}" for c in classes] + ["model errors"]).round(3)
+```
 
+```python
 summary(bart_machine_cv, 2544)   # R's print(bart_machine_cv): its confusion matrix in the training data
 ```
 <!-- R: 2544 -->
@@ -1067,6 +1082,7 @@ The survival times of 227 patients with advanced lung cancer, `lung` of the R pa
 `Pima.te`; as in R, the rows with a missing value in the five columns used are left out, and the event is `status == 2`. The model (`bm.fit_survival`)
 is a discrete-time probit model on a grid of 20 times, with the time as a covariate:
 
+<!-- helper -->
 ```python
 LUNG_URL = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv"
 LUNG_SHA256 = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6"
@@ -1079,6 +1095,9 @@ if digest != LUNG_SHA256:
     raise RuntimeError(f"{LUNG_URL} has changed: SHA-256 {digest}, expected {LUNG_SHA256}")
 lung = pd.read_csv(lung_file).drop(columns="rownames")
 lung = lung[["time", "status", "age", "sex", "ph.ecog"]].dropna().reset_index(drop=True)
+```
+
+```python
 X = lung[["age", "sex", "ph.ecog"]]
 surv = bm.fit_survival(X, lung["time"], (lung["status"] == 2).astype(int), num_time_points=20, seed=1, num_chains=4)
 new = pd.DataFrame({"age": [62, 62], "sex": [1, 2], "ph.ecog": [1, 1]})

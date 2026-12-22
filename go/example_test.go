@@ -538,3 +538,118 @@ func ExampleFitMulticlass() {
 	// the second row: high
 	// order: [low middle high]
 }
+
+// R's bart_machine_convergence_diagnostics(): R-hat, the effective sample sizes and Geweke's z-scores of sigma^2, of the number of leaves and of f(x)
+// at rows of the training data, numbers equal to R's. A model does not keep its training data, so they are given again. The text is R's print().
+func ExampleModel_ConvergenceDiagnostics() {
+	ctx := context.Background()
+	d := exampleData()
+	x := d.table()
+	model, err := bartmachine.Fit(ctx, x, bartmachine.Values(d.y), exampleOptions())
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer model.Close()
+	opts := bartmachine.DefaultConvergenceOptions()
+	opts.NumRows, opts.MaxRowsShown = 20, 3
+	diagnostics, err := model.ConvergenceDiagnostics(ctx, x, opts)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Print(diagnostics)
+	converged, _ := diagnostics.Converged()
+	fmt.Printf("converged: %v; largest R-hat of f(x): %.3f\n", converged, slices.Max(diagnostics.Results.Values("rhat")[2:]))
+	// Output:
+	// bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
+	// 4 chains of 250 post burn-in draws each, all started from stumps
+	//   sigsq        R-hat   1.080  ESS bulk      33  ESS tail     424  Geweke max|z|  9.24  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+	//   num_leaves   R-hat   1.242  ESS bulk      13  ESS tail      35  Geweke max|z|  2.27  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+	//   f(x) at 20 training rows (response scale; 4 chains of 250 draws):
+	//     R-hat: median 1.277, max 1.814;  ESS bulk: min 6;  ESS tail: min 13
+	//     20 of 20 rows with R-hat > 1.01: 64 (1.814), 11 (1.765), 43 (1.580), ...
+	//     Geweke max|z|: median 5.43, max 10.19;  20 of 20 rows with |z| > 1.96
+	// Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 22 of 22 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
+	// WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.
+	// converged: false; largest R-hat of f(x): 1.814
+}
+
+// A permutation test can stop early, as R's stop_alpha lets it: once so many permuted models fit at least as well as the model that its p-value
+// must be above stop_alpha. LinearityTest is R's linearity_test(): the test of all columns for a model of the residuals of a linear model, whose
+// fit is better than chance if the response is not linear in the data.
+func ExampleLinearityTest() {
+	ctx := context.Background()
+	d := exampleData()
+	x := d.table()
+	opts := exampleOptions()
+	opts.NumTrees, opts.NumSamples = 20, 200
+	x4, err := bartmachine.PermuteColumnsWithStop(ctx, x, bartmachine.Values(d.y), opts, []string{"x4"}, 19, 0.2)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Printf("x4: %d permutations, p = %.2f\n", len(x4.PermutedFits), x4.PValue)
+	linearity, err := bartmachine.LinearityTest(ctx, x, d.y, opts, 19, math.NaN())
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Printf("linearity: pseudo R^2 of the residuals %.3f, permuted at most %.3f, p = %.2f\n", linearity.Fit, slices.Max(linearity.PermutedFits),
+		linearity.PValue)
+	// Output:
+	// x4: 6 permutations, p = 0.71
+	// linearity: pseudo R^2 of the residuals 0.974, permuted at most 0.208, p = 0.05
+}
+
+// The functions of R on the nodes of the trees take the training data again, as a model does not keep them: NodeTable (R's
+// extract_raw_node_data()), ProjectionWeights (R's get_projection_weights()), Leaves and SameLeaf (R's node_prediction_training_data_indices()).
+// ModelMatrix is R's dummify_data().
+func ExampleModel_NodeTable() {
+	ctx := context.Background()
+	d := exampleData()
+	x := d.table()
+	opts := exampleOptions()
+	opts.NumTrees, opts.NumSamples, opts.NumChains = 20, 200, 1
+	model, err := bartmachine.Fit(ctx, x, bartmachine.Values(d.y), opts)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer model.Close()
+	nodes, err := model.NodeTable(x, 0)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	leaves, records := 0, 0.0
+	for i, leaf := range nodes.Values("is_leaf") {
+		if leaf == 1 {
+			leaves++
+			records += nodes.Values("num_records")[i]
+		}
+	}
+	fmt.Printf("%v\nthe first sample: %d nodes, %d leaves, which hold the 200 training rows %.0f times\n", nodes.Names(), len(nodes.Values("tree")),
+		leaves, records)
+	weights, err := model.ProjectionWeights(ctx, x, newRows())
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	sum := 0.0
+	for j := range weights.Cols {
+		sum += weights.At(0, j)
+	}
+	fmt.Printf("weights of the training rows in the prediction at row 1 of the new data: %d, adding up to %.6f\n", weights.Cols, sum)
+	names, matrix, err := bartmachine.ModelMatrix(x, nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(names, matrix.Rows)
+	// Output:
+	// [tree node depth is_leaf left split_feature split_value missing_right leaf_value num_records y_avg posterior_mean posterior_variance]
+	// the first sample: 92 nodes, 56 leaves, which hold the 200 training rows 4000 times
+	// weights of the training rows in the prediction at row 1 of the new data: 200, adding up to 1.000000
+	// [x1 x2 x3 x4 region_east region_north region_south] 200
+}

@@ -76,6 +76,7 @@ price was logged to reduce its right skew). We first leave out the 41 rows with 
 from the response.
 
 
+<!-- helper -->
 ```js
 import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -123,7 +124,9 @@ const check = (line, values) => {
     (NUMBERS[line] ??= {})[name] = typeof v === "number" || typeof v === "boolean" ? [Number(v)] : Array.from(v, (x) => (typeof x === "string" ? x : Number(x)));
   }
 };
+```
 
+```js
 const automobile = complete(readCsv(`${DATA}/automobile.csv`));
 let y = automobile.log_price;
 let X = without(automobile, "log_price");
@@ -147,6 +150,7 @@ console.log(bartMachine.numTrees, "trees,", bartMachine.numSamples, "draws,", ba
 The model is for regression because the response is numbers. `model.summary()` gives R's summary of a model (what R prints for `bart_machine`), line
 for line. (`olsResiduals` below gives the residuals of least squares, which the linearity test needs.)
 
+<!-- helper -->
 ```js
 // The model's features as columns of numbers: numeric columns, a 0/1 column per level of a factor, and for missingIndicators one per column with
 // missing values; a missing value is replaced by the mean of its column
@@ -189,7 +193,9 @@ function summary(model, line, probRule = 0.5) {
   check(line, { summary: text.replace(/\n+$/, "").split("\n") });
   console.log(text);
 }
+```
 
+```js
 summary(bartMachine, 599);
 ```
 
@@ -204,10 +210,13 @@ Out-of-sample statistics show how much a model overfits. `bm.crossValidate` give
 `k_fold_cv` adds the errors, which `bm.regressionErrors` computes as R does. The folds are drawn from the seed, as in R. For regression, the models of
 the folds have one chain each, as in R:
 
+<!-- helper -->
 ```js
 // L1, L2, RMSE and pseudo-R^2, by the engine as R's
 const errors = (y, yHat) => bm.regressionErrors(y, yHat);
+```
 
+```js
 let cv = await bm.crossValidate(X, y, {}, { numFolds: 10, seed: 1, numChains: 1 });
 let oos = errors(y, cv.predictions.column(0));
 check(651, { y_hat: cv.predictions.column(0), ...oos });
@@ -238,6 +247,7 @@ default m ∈ {50, 200}, k ∈ {2, 3, 5} and (ν, q) ∈ {(3, 0.90), (3, 0.99), 
 few lines. The grid has R's order, in which m changes fastest, as ties go to the first point. The models of the folds have one chain, the final model
 four. Points that differ only in (ν, q) share the models of their folds, whose draws are reweighted by the ratio of the priors of σ², as in R:
 
+<!-- helper -->
 ```js
 const NU_Q = [[3, 0.9], [3, 0.99], [10, 0.75]];
 
@@ -250,7 +260,9 @@ async function cvModel(X, y, { kCvs = [2, 3, 5], numTreesCvs = [50, 200], alphaC
   const model = await bm.fit(X, y, { seed, numChains: 4, ...points[best], ...options });
   return { model, best: points[best], cvStats };
 }
+```
 
+```js
 let { model: bartMachineCv, best } = await cvModel(X, y);
 check(737, { k: best.k, nu: best.nu, q: best.q, num_trees: best.numTrees });
 console.log(best);
@@ -820,6 +832,7 @@ the hyperparameters by the out-of-fold Brier score (the mean squared difference 
 200}. Since bartMachine 2.3.0 a model for classification draws k (`sampleK`), so R tries only k = 2, the start of every chain; the models of the folds
 have four chains here:
 
+<!-- helper -->
 ```js
 async function cvModelClassification(X, y, { kCvs = [2], numTreesCvs = [50, 200], seed = 1, ...options } = {}) {
   const points = kCvs.flatMap((k) => numTreesCvs.map((numTrees) => ({ numTrees, k })));
@@ -830,7 +843,9 @@ async function cvModelClassification(X, y, { kCvs = [2], numTreesCvs = [50, 200]
   const cvStats = points.map((point, j) => ({ ...point, oosError: brier[j] })).sort((a, b) => a.oosError - b.oosError);
   return { model: await bm.fit(X, y, { seed, numThreads: 4, ...points[best], ...options }), best: points[best], cvStats };
 }
+```
 
+```js
 const classification = await cvModelClassification(X, y, { positiveClass: "No" });
 bartMachineCv = classification.model;
 check(2533, { k: classification.best.k, num_trees: classification.best.numTrees });
@@ -840,6 +855,7 @@ console.log(classification.best);
 R's summary of a classification model gives the split R̂ of the number of leaves (there is no σ²) and the confusion matrix of the training data, with
 the error rates of the rows and of the columns. `confusionMatrix` makes the same table of other predictions (the out-of-fold ones below):
 
+<!-- helper -->
 ```js
 // R's confusion matrix, from the counts of the engine (actual x predicted, "No" first): the counts, the error of each actual class (model errors)
 // and of each predicted class (use errors), computed as R does
@@ -854,7 +870,9 @@ function confusionMatrix(n, classes = ["No", "Yes"]) {
   const names = [...classes.map((c) => `actual ${c}`), "use errors"];
   return { table, text: [head, ...table.map((r, i) => names[i].padEnd(12) + r.map((v, j) => v.toFixed(3).padStart(j < 2 ? 15 : 14)).join(""))].join("\n") };
 }
+```
 
+```js
 summary(bartMachineCv, 2544); // R's print(bart_machine_cv): its confusion matrix in the training data
 ```
 
@@ -1002,6 +1020,7 @@ The survival times of 227 patients with advanced lung cancer, `lung` of the R pa
 `Pima.te`; as in R, the rows with a missing value in the five columns used are left out, and the event is `status == 2`. The model is a discrete-time
 probit model on a grid of 20 times, with the time as a covariate:
 
+<!-- helper -->
 ```js
 const LUNG_URL = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv";
 const LUNG_SHA256 = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6";
@@ -1016,6 +1035,9 @@ const lungDigest = createHash("sha256").update(readFileSync(lungFile)).digest("h
 if (lungDigest !== LUNG_SHA256) throw new Error(`${LUNG_URL} has changed: SHA-256 ${lungDigest}, expected ${LUNG_SHA256}`);
 const lungAll = readCsv(lungFile);
 const lung = complete({ time: lungAll.time, status: lungAll.status, age: lungAll.age, sex: lungAll.sex, "ph.ecog": lungAll["ph.ecog"] });
+```
+
+```js
 const lungX = { age: lung.age, sex: lung.sex, "ph.ecog": lung["ph.ecog"] };
 const surv = await bm.fitSurvival(lungX, lung.time, lung.status.map((v) => Number(v === 2)), { numTimePoints: 20, seed: 1, numChains: 4 });
 const curves = await surv.predict({ age: [62, 62], sex: [1, 2], "ph.ecog": [1, 1] }, { horizon: 365 });

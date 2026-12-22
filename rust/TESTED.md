@@ -1,5 +1,34 @@
 # What was run
 
+## Convergence diagnostics, the linearity test, early stops, the nodes and the model matrix, 2026-12-22
+
+Same machine and versions (rustc and Cargo 1.93.1, g++ 15.2.0 with OpenMP), against the engine of this tree at commit a170e8b (branch v2.3.0),
+copied again by `python3 bindings/vendor.py rust/bartmachine-sys/engine`, as `bart.h` grew. In a compute slot of two threads (`-j 2`, `--release`,
+`--offline`):
+
+| Command | Result |
+|---|---|
+| `cargo test --release --all-features --no-fail-fast` | 44 tests passed (functions 14, multiclass 3, nodes 5, plots 1, reduce 4, reference 8, wrappers 6, vignette's quick test 1, layout 2; the long vignette test ignored as usual) and 31 documentation tests (the guide's 15 blocks among them) |
+
+New tests, `bartmachine/tests/nodes.rs` (5), every number compared with `==` (NaN with NaN):
+
+- convergence diagnostics against `bindings/reference/{regression,classification}`: `Model::convergence_diagnostics` of the reference fits with
+  R's defaults gives every result of `convergence_fit_values.txt` and `text(10)` (and `Display`) the text of `convergence_fit.txt`; regression also
+  the rows 5, 1, 60, 22, 37 with other thresholds and `max_rows_shown = 1` (`convergence_rows*`) and the fit of 3 chains, `thin = 2`,
+  `dispersed_starts` at 7 rows (`convergence_uneven*`); `model.bart` loaded with `num_rows = 0` (`convergence_loaded*`); refusals (a row beyond the
+  data, f(x) without the training data, `geweke_frac1 = 0.6`, `rhat_threshold = 0.99`).
+- the nodes against `bindings/reference/nodes/{regression,classification}.txt`, the reference fits with `keep_leaf_y_avg`: `ols_residuals`,
+  `model_matrix` (names and numbers; with the model's options its first column is x1), `projection_weights` at the first 9 rows and those rows among
+  the training rows' weights, `same_leaf` summed over the training rows (`same_leaf_counts`) and for samples 1 and 2, `leaves` against `same_leaf`
+  everywhere, `node_table` of samples 1 and 40 (all 13 columns) and without the training data (no records, no posterior variance, the same leaf
+  values), a model from bytes (records and leaf values, no `y_avg`, the same projection weights), refusals; regression also
+  `permutation_test_with_stop(x2, 19, 0.2)` with 1 and 3 threads (`permutation.*`, no stop), whose fits begin those of `permutation_test`.
+- `permutation_stop_after` (NaN, 0, 0.05 of 99, refusing 1.5); `linearity_test` of `end_time` of `wrappers/data.csv` with `stop_alpha = 0.2` against
+  `nodes/linearity.txt` (residuals, fit, the 5 fits done, p-value) with 1 and 4 threads.
+- The guide has three new blocks: the convergence diagnostics, the early stop and the linearity test, and the nodes (records, weights, model matrix).
+
+Not run this time: `cargo test` without features, the vignette's long test, `cargo publish --dry-run`.
+
 ## The models built on the fits, multiclass classification and the model file of 2.3.0, 2026-12-18
 
 Ubuntu 26.04 (WSL 2), x86-64, rustc and Cargo 1.93.1, g++ 15.2.0 with OpenMP; the engine of this tree (branch v2.3.0, which still reports 2.2.0)

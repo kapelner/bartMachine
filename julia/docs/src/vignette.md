@@ -362,36 +362,11 @@ plot shows little evidence of heteroskedasticity.
 
 The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`
 fits a linear model, builds a model of its residuals and runs the test of all covariates (see *Variable effects*) on it: if the residuals can be
-predicted from the predictors, the relationship is not linear. In Julia, with the model matrix from above:
+predicted from the predictors, the relationship is not linear. `linearity_test` does the same, with the residuals of least squares that R's engine
+computes ([`ols_residuals`](@ref)):
 
 ```@example vignette
-using LinearAlgebra
-function model_matrix(X; missing_indicators = false)
-    columns = Vector{Float64}[]
-    for c in X
-        if eltype(c) <: Union{Missing, AbstractString}
-            for level in sort(unique(skipmissing(c)); by = codeunits)
-                push!(columns, [v === missing ? NaN : Float64(v == level) for v in c])
-            end
-        else
-            push!(columns, Float64.(c))
-        end
-    end
-    if missing_indicators
-        for c in X
-            gone = [v === missing || (v isa Float64 && isnan(v)) for v in c]
-            any(gone) && push!(columns, Float64.(gone))
-        end
-    end
-    impute(c) = (m = sum(filter(!isnan, c)) / count(!isnan, c); [isnan(v) ? m : v for v in c])
-    return hcat(ones(length(columns[1])), impute.(columns)...)
-end
-function linearity_test(X, y; options...)
-    A = model_matrix(X)
-    residuals = y - A * (qr(A, ColumnNorm()) \ y)
-    return permutation_test(X, residuals; num_permutations = 100, num_threads, options...)
-end
-text = string(r7(linearity_test(X, y; seed = 1, num_chains = 4).p_value))
+text = string(r7(linearity_test(X, y; num_permutations = 100, seed = 1, num_chains = 4, num_threads).p_value))
 println(text)
 r_check(891, text) # hide
 ```
@@ -445,9 +420,15 @@ println(text)
 r_check(972, text) # hide
 ```
 
-R's `bart_machine_convergence_diagnostics` reports the same for the number of leaves and for the posterior draws of $f(\mathbf{x})$ at 50 training
-rows, and Geweke's $z$-scores of every chain. The package computes these diagnostics for $\sigma^2$ only (for classification, for the number of leaves),
-so the rest is left out here.
+`convergence_diagnostics` is R's `bart_machine_convergence_diagnostics`: the same for the number of leaves and for the posterior draws of
+$f(\mathbf{x})$ at 50 training rows, and Geweke's $z$-scores of every chain, with R's text. A model does not keep its training data, so they are given
+again:
+
+```@example vignette
+diagnostics = convergence_diagnostics(bart_machine_fr, X_fr)
+r_check(972, diagnostics.text) # hide
+diagnostics
+```
 
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. A longer burn-in and longer chains are the
 remedy. The plot of the draws of $\sigma^2$ shows their slow descent in the first chain:
@@ -463,6 +444,15 @@ that the same number of draws covers a longer stretch of the chain:
 bart_machine_thin = fit(BartModel, X_fr, y_fr; num_chains = 4, dispersed_starts = true, thin = 20, seed = 1, num_threads)
 c = convergence(bart_machine_thin)
 text = @sprintf("sigsq  rhat %.2f  ess_bulk %.2f  ess_tail %.2f", c.rhat, c.ess_bulk, c.ess_tail)
+println(text)
+r_check(1086, text) # hide
+```
+
+The first two rows of R's table of the diagnostics, $\sigma^2$ and the number of leaves:
+
+```@example vignette
+d = convergence_diagnostics(bart_machine_thin, X_fr).results
+text = join((@sprintf("%d %.2f %.2f %.2f", i, d.rhat[i], d.ess_bulk[i], d.ess_tail[i]) for i in 1:2), "\n")
 println(text)
 r_check(1086, text) # hide
 ```

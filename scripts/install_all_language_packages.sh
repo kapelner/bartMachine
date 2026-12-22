@@ -145,16 +145,20 @@ matlab_() {
     echo "startup.m: $up/startup.m"
     BARTMACHINE_REF=$REF matlab -batch "run('$CHECKS/check_matlab.m')"
 }
-stata_() {  # net install into your ado folder (PLUS), and Stata's Python set, permanently, to the environment of the python step
+stata_() {  # net install into your ado folder (PLUS), with the plugin built here
     local stata=${STATA:-}
     for s in stata-mp stata-se stata "$HOME"/stata/stata-mp "$HOME"/stata/stata-se "$HOME"/stata/stata; do
         [ -n "$stata" ] && break; command -v "$s" > /dev/null 2>&1 && stata=$(command -v "$s")
     done
     [ -n "$stata" ] || { echo "no Stata found (set STATA=/path/to/stata-mp)"; return 1; }
-    [ -x ~/.venvs/bartmachine/bin/python ] || { echo "run the python step first: Stata's commands run on the Python package"; return 1; }
-    local work; work=$(mktemp -d); cd "$work"
-    printf '%s\n' "net install bartmachine, from(\"$REPO/stata\") replace" \
-        "python set exec \"$HOME/.venvs/bartmachine/bin/python\", permanently" > install.do
+    local work plugin=$REPO/build/stata/bartmachine.plugin; work=$(mktemp -d)
+    if needs_build "$plugin"; then
+        timed stata compile "$SLOT" sh -c "cmake -S '$REPO/stata/plugin' -B '$REPO/build/stata' && cmake --build '$REPO/build/stata' --target plugin" || return 1
+    fi
+    mkdir "$work/plugins" && cp "$plugin" "$work/plugins/bartmachine_linux64.plugin"
+    "$REPO/scripts/place_stata_package.sh" "$work/plugins" "$work/net" --only linux64
+    cd "$work"
+    echo "net install bartmachine, from(\"$work/net\") replace" > install.do
     timed stata install "$stata" -b do install.do
     grep -q '^r([0-9]*);' install.log && { cat install.log; return 1; }
     cp "$CHECKS/check_stata.do" . && "$stata" -b do check_stata.do "$REF"

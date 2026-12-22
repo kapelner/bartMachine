@@ -8,6 +8,11 @@ version.
 
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
 
+- `BartModel.ConvergenceDiagnostics(training, options, numThreads)`: R's `bart_machine_convergence_diagnostics()` and its printed text, as a
+  `ConvergenceDiagnostics` (the values and the text; `ConvergenceOptions` holds R's defaults). `Bart.LinearityTest` (R's `linearity_test()`),
+  `Bart.OlsResiduals`, `Bart.PermutationTest(..., stopAlpha:)` and `Bart.PermutationStopAfter` (R's `stop_alpha`), `Bart.ModelMatrix`
+  (`dummify_data()`), and the nodes: `BartModel.Leaves`, `SameLeaf` (`node_prediction_training_data_indices()`), `ProjectionWeights`
+  (`get_projection_weights()`) and `NodeTable` (`extract_raw_node_data()`), with the option `KeepLeafYAvg` for its leaf averages and posterior moments.
 - Argument names follow R's 2.1.0 scheme: `confLevel` (was `coverage`) in the intervals, plots and the models built on the fits;
   `numDrawsPerRow` (was `drawsPerRow`); `numReplicates` in `VariableImportance`, `Interactions` (and `Interactions.NumReplicates`) and
   `SelectVariables` (was `numModels`, `numForAverage`); `treeCounts` and `holdoutShare` in `RmseByNumTrees` (were `numTrees`, `heldOut`);

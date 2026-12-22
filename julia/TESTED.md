@@ -1,5 +1,35 @@
 # What was run
 
+## Convergence diagnostics, the linearity test, early stops, the nodes and the model matrix, 2026-12-22
+
+Julia 1.13.5, against `libbart.so` compiled with g++ 15.2.0 and OpenMP (CMake, Release) from `bindings/vendor.py`'s copy of the engine of this tree at
+commit a170e8b (branch v2.3.0) in `dev/engine`, copied again as `bart.h` grew, and given with `BARTMACHINE_LIBRARY`. In a compute slot:
+
+| Command | Result |
+|---|---|
+| `julia --project=julia -e 'using Pkg; Pkg.test(; julia_args = ["-t2"])'` | 1117 checks in 32 test sets passed |
+| `OMP_NUM_THREADS=4 julia --project=julia/docs julia/docs/run_vignette.jl 1100` | the vignette's 23 blocks up to R's line 1100 ran, each number checked against `bindings/vignette/r_outputs.txt` (the new blocks of lines 891, 972 and 1086 among them) |
+| `makedocs` (`checkdocs = :exports`, `warnonly = false`) on a scratch copy of `docs/src` without `vignette.md` | built; every example of the guide ran (the new sections included); the only warnings were about the inventory version of the scratch copy |
+
+New tests, `test/nodes.jl`, every number compared with `==` (`NaN` with `NaN`), against `bindings/reference`:
+
+- "convergence diagnostics" (regression 103 checks, classification 55): `convergence_diagnostics` of both reference fits with R's defaults gives
+  every result of `convergence_fit_values.txt` and its `text` that of `convergence_fit.txt` (also the REPL's `show`); regression also the rows 5, 1,
+  60, 22, 37 with other thresholds and `max_rows_shown = 1`, and the fit of 3 chains, `thin = 2`, `dispersed_starts` at 7 rows; `model.bart` read
+  with `num_rows = 0`; refusals (a row beyond the data, f(x) without the training data, `geweke_frac1 = 0.6`, `rhat_threshold = 0.99`).
+- "nodes and model matrix" (29 and 24) against `nodes/<kind>.txt` (the reference fits with `keep_leaf_y_avg`): `ols_residuals`, `model_matrix`
+  (names and numbers; with the model's options its first column is x1), `projection_weights` at the first 9 rows and those rows among the
+  training rows' weights, `same_leaf` (an array 9 × 100 × 10 × 60) summed over the training rows and for samples 1 and 2, `leaves` against
+  `same_leaf` everywhere, `node_table` of samples 1 and 40 (all 13 columns) and without the training data, a model from bytes (records, leaf values,
+  no `y_avg`, the same weights), refusals; regression also `permutation_test` of x2 with `stop_alpha = 0.2` and 1 and 3 threads.
+- "stop after" (`permutation_stop_after` of `nothing`, NaN, 0, 0.05 of 99, refusing 1.5) and "linearity test" (`linearity_test` of `end_time` of
+  `wrappers/data.csv` with `stop_alpha = 0.2` against `nodes/linearity.txt`: residuals, fit, the 5 fits done, p-value, with 1 and 4 threads).
+- `permutation_test` now calls the engine's `bart_permutation_test_ex` (without a stop it gives what `bart_permutation_test` gives); its earlier
+  tests pass unchanged.
+- The guide has the convergence diagnostics, the early stop, the linearity test and a section on the nodes; the reference lists the new functions.
+- The vignette mirrors three blocks of R's with the API (R's lines 891, 972 and 1086 of `r_outputs.txt`): `linearity_test` in place of its own
+  least squares, the printed text of `convergence_diagnostics` of the Friedman model, and the first two rows of the diagnostics of the thinned one.
+
 ## The models built on the fits, multiclass classification and the model file of 2.3.0, 2026-12-18
 
 Julia 1.13.5, against `libbart.so` compiled with g++ 15.2.0 and OpenMP from `bindings/vendor.py`'s copy of the engine of this tree (branch

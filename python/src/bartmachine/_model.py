@@ -196,6 +196,11 @@ class BartMachine:
         return self._core.num_trees
 
     @property
+    def num_rows(self) -> int:
+        """The rows of the training data; 0 for a loaded model, which does not know them (as in R)."""
+        return int(self._core.num_rows)
+
+    @property
     def num_samples(self) -> int:
         """The number of posterior draws."""
         return self._core.num_samples

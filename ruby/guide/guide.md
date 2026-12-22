@@ -107,8 +107,8 @@ beta: 2.0, k: 2.0, q: 0.9, nu: 3.0
 num_chains: 0, thin: 1, num_cuts: 0, dispersed_starts: false
 change_any_node: false, sample_k: -1, sparse: true, num_warm_start: 0
 factor_orders: 0, use_missing_data: false, missing_indicators: false, mh_prob_steps: [2.5, 2.5, 4.0]
-s_sq_y: "mse", sig_sq_est: nil, seed: nil, cov_prior_vec: nil
-interaction_constraints: nil
+keep_leaf_y_avg: false, s_sq_y: "mse", sig_sq_est: nil, seed: nil
+cov_prior_vec: nil, interaction_constraints: nil
 ```
 
 | Option | Meaning |
@@ -202,6 +202,26 @@ puts format("sigma^2: mean %.2f over %d draws", model.sigsqs.sum / model.sigsqs.
 sigma^2: mean 1.00 over 1000 draws
 ```
 
+`convergence_diagnostics` is R's `bart_machine_convergence_diagnostics()`: R-hat, effective sample sizes and Geweke z-scores of sigma^2, the
+number of leaves and f(x) at rows of the training data (which a model does not keep, so they are given), and `puts` prints R's text.
+
+```ruby
+puts model.convergence_diagnostics(x_train, num_rows: 20)
+```
+
+```
+bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
+4 chains of 250 post burn-in draws each, all started from stumps
+  sigsq        R-hat   1.646  ESS bulk       7  ESS tail      17  Geweke max|z|  8.53  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  num_leaves   R-hat   1.097  ESS bulk      34  ESS tail      71  Geweke max|z|  5.12  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  f(x) at 20 training rows (response scale; 4 chains of 250 draws):
+    R-hat: median 1.186, max 1.707;  ESS bulk: min 6;  ESS tail: min 30
+    20 of 20 rows with R-hat > 1.01: 1 (1.707), 116 (1.703), 85 (1.464), 22 (1.428), 95 (1.418), 158 (1.319), 200 (1.245), 137 (1.242), 11 (1.222), 127 (1.188), ...
+    Geweke max|z|: median 3.91, max 8.58;  18 of 20 rows with |z| > 1.96
+Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 20 of 22 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
+WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.
+```
+
 ### Plots
 
 Ruby has no graphics of its own, so the engine draws the plots of the R package itself. Every plot is a `BartMachine::Figure`: `png` and `save` give a
@@ -254,9 +274,9 @@ p classifier.credible_intervals(x_test).first.map { |v| v.round(3) } # for the p
 
 ```
 ["low", "high"]
-[0.116, 0.508, 0.057, 0.198]
-accuracy: 0.910, Brier score: 0.0794, log loss: 0.2727
-[0.0, 0.608]
+[0.081, 0.549, 0.04, 0.23]
+accuracy: 0.890, Brier score: 0.0814, log loss: 0.2732
+[0.0, 0.606]
 ```
 
 ## Missing values and factors
@@ -342,6 +362,18 @@ end
 ```
 x4                           pseudo R^2 0.961, p-value 0.025
 x6 x7 x8 x9 x10              pseudo R^2 0.961, p-value 0.475
+```
+
+With `stop_alpha:` the test stops as soon as the p-value cannot fall below it (R's early stop). `linearity_test` (R's) asks whether y
+depends on x beyond a linear model: it tests all columns on the residuals of the least-squares regression.
+
+```ruby
+linear = BartMachine.linearity_test(x_train, y[train], num_permutations: 39, stop_alpha: 0.05, num_trees: 20, **small)
+puts format("linearity test: p-value %.3f after %d permutations", linear.p_value, linear.permuted_fits.size)
+```
+
+```
+linearity test: p-value 0.025 after 39 permutations
 ```
 
 Variable selection (Bleich et al. 2014) compares each feature's share of the splits with its shares when the response is permuted, by three rules
@@ -526,10 +558,10 @@ puts "individual effects: #{effects["cate_mean"].map { |v| v.round(2) }}"
 
 ```
 #<BartMachine::CausalModel causal, forests outcome, propensity, 200 draws, 4 features>
-ATE  1.582 (1.451, 1.731), n = 200
-ATT  1.644 (1.483, 1.801), n = 106
-ATC  1.512 (1.358, 1.666), n = 94
-individual effects: [1.63, 1.67, 1.76]
+ATE  1.586 (1.430, 1.733), n = 200
+ATT  1.665 (1.485, 1.834), n = 106
+ATC  1.498 (1.346, 1.655), n = 94
+individual effects: [1.41, 1.92, 1.82]
 ```
 
 Survival on a grid of times (Sparapani et al. 2016): the curves of new rows, the median survival time (`Infinity` where a curve stays above 1/2),
@@ -554,9 +586,9 @@ p risks.roles
 
 ```
 grid: [0.08, 0.15, 0.23, 0.32, 0.42, 0.54, 0.72, 1.0, 1.45, 3.2]
-survival of row 1: [0.917, 0.855, 0.795, 0.72, 0.64, 0.544, 0.446, 0.357, 0.252, 0.081]
-RMST: [1.257, 1.209, 1.149], median: [0.72, 0.72, 0.72]
-hazard ratio of dose 0.9 to 0.1 over the grid: 1.087
+survival of row 1: [0.911, 0.851, 0.796, 0.721, 0.653, 0.557, 0.46, 0.371, 0.258, 0.102]
+RMST: [1.281, 1.255, 1.081], median: [0.72, 0.72, 0.535]
+hazard ratio of dose 0.9 to 0.1 over the grid: 1.158
 ["event_1", "event_2"]
 ```
 
@@ -582,11 +614,11 @@ puts "#{again.class}, same predictions: #{again.predict(first.call(3))["mean"] =
 ```
 
 ```
-expected events by the end of follow-up: [0.73, 0.64, 0.64], observed: [0, 0, 0]
-mean           [1.055, 2.168, 1.954]
-lower          [0.599, 1.426, 1.53]
-upper          [1.632, 2.806, 2.432]
-prob_zero      [0.6, 0.239, 0.072]
+expected events by the end of follow-up: [0.71, 1.4, 0.4], observed: [0, 0, 0]
+mean           [1.0, 2.294, 1.957]
+lower          [0.461, 1.727, 1.547]
+upper          [1.642, 2.78, 2.476]
+prob_zero      [0.62, 0.194, 0.07]
 positive_mean  [2.628, 2.845, 2.105]
 BartMachine::HurdleModel, same predictions: true
 ```
@@ -616,7 +648,7 @@ end
 ```
 
 ```
-0.10 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
+0.06 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
 stopped: BartMachine::Interrupted
 ```
 

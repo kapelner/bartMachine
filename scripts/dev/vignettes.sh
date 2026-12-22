@@ -146,7 +146,7 @@ php_() {
   (cd "$w/php" && run bash bin/bartmachine-build) || return 1
   (cd "$w" && run python3 php/docs/run_vignette.py)
 }
-stata_() {  # Stata cannot run here: the do-file through its Python layer, against the stand-in for sfi, as on CI
+stata_() {  # the do-file against the stand-in for Stata, as on CI: vignette_run.py builds the native plugin with cmake (BARTMACHINE_PLUGIN unset); needs numpy and scipy
   local w=$1; venv "$w" || return $?
   (cd "$w" && run "$w/venv/bin/python" stata/tests/vignette_run.py)
 }

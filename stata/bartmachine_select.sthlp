@@ -1,7 +1,7 @@
 {smcl}
 {* *! version 2.3.0-beta  18dec2026}{...}
 {pstd}
-{err:BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 16 to 18, on Windows or on macOS.} See {help bartmachine}; please
+{err:BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS.} See {help bartmachine}; please
 report what fails, and what works, at
 {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
@@ -20,7 +20,7 @@ report what fails, and what works, at
 {synoptset 30}{...}
 {synopthdr}
 {synoptline}
-{synopt:{opt replicates(#)}}models of the data; default of the Python package: 10{p_end}
+{synopt:{opt replicates(#)}}models of the data; default 10{p_end}
 {synopt:{opt permutations(#)}}models of permuted data; default 100. A level of {opt selalpha()} needs at least 1/selalpha - 1{p_end}
 {synopt:{opt seltrees(#)}}trees of these models; default 20{p_end}
 {synopt:{opt selalpha(#)}}level of the selection; default 0.05{p_end}

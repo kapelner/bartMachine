@@ -1,2 +1,10 @@
 source "https://rubygems.org"
 gemspec
+
+# coverage, for CI only: COVERAGE=1 bundle install, then COVERAGE=1 bundle exec rake test writes coverage/coverage.xml (see .simplecov)
+if ENV["COVERAGE"]
+  group :test do
+    gem "simplecov", require: false
+    gem "simplecov-cobertura", require: false
+  end
+end

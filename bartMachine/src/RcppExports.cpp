@@ -567,6 +567,24 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_independence_cpp
+Rcpp::List bart_independence_cpp(Rcpp::NumericVector residuals_in_order, int max_lag, Rcpp::NumericVector residuals, Rcpp::IntegerVector group, Rcpp::NumericMatrix coordinates, int k, int num_permutations, int seed);
+RcppExport SEXP _bartMachine_bart_independence_cpp(SEXP residuals_in_orderSEXP, SEXP max_lagSEXP, SEXP residualsSEXP, SEXP groupSEXP, SEXP coordinatesSEXP, SEXP kSEXP, SEXP num_permutationsSEXP, SEXP seedSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type residuals_in_order(residuals_in_orderSEXP);
+    Rcpp::traits::input_parameter< int >::type max_lag(max_lagSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type residuals(residualsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type group(groupSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type coordinates(coordinatesSEXP);
+    Rcpp::traits::input_parameter< int >::type k(kSEXP);
+    Rcpp::traits::input_parameter< int >::type num_permutations(num_permutationsSEXP);
+    Rcpp::traits::input_parameter< int >::type seed(seedSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_independence_cpp(residuals_in_order, max_lag, residuals, group, coordinates, k, num_permutations, seed));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_errors_cpp
 Rcpp::List bart_errors_cpp(Rcpp::NumericVector y, Rcpp::NumericVector prediction, bool classification, double prob_rule);
 RcppExport SEXP _bartMachine_bart_errors_cpp(SEXP ySEXP, SEXP predictionSEXP, SEXP classificationSEXP, SEXP prob_ruleSEXP) {
@@ -1134,6 +1152,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_sigsq_prior_quantiles_cpp", (DL_FUNC) &_bartMachine_bart_sigsq_prior_quantiles_cpp, 2},
     {"_bartMachine_bart_convergence_cpp", (DL_FUNC) &_bartMachine_bart_convergence_cpp, 4},
     {"_bartMachine_bart_heteroskedasticity_cpp", (DL_FUNC) &_bartMachine_bart_heteroskedasticity_cpp, 4},
+    {"_bartMachine_bart_independence_cpp", (DL_FUNC) &_bartMachine_bart_independence_cpp, 8},
     {"_bartMachine_bart_errors_cpp", (DL_FUNC) &_bartMachine_bart_errors_cpp, 4},
     {"_bartMachine_bart_forest_arrays_cpp", (DL_FUNC) &_bartMachine_bart_forest_arrays_cpp, 1},
     {"_bartMachine_bart_compact_forest_cpp", (DL_FUNC) &_bartMachine_bart_compact_forest_cpp, 1},

@@ -5,11 +5,10 @@
 {viewerjumpto "Features for regression" "bartmachine_vignette##regression"}{...}
 {viewerjumpto "Features for classification" "bartmachine_vignette##classification"}{...}
 {pstd}
-{err:BETA: this package and this vignette run in StataNow 19.5 MP on Linux, where the vignette's numbers equal R's;} {err:not yet tried in Stata 16 to 18, on Windows or on macOS.} The outputs below are those of the commands of {cmd:bartmachine_vignette.do}
-through the Python layer that the ado files call ({cmd:bartmachine_stata.py}), run with a stand-in for Stata's module {cmd:sfi} by
-{cmd:stata/tests/vignette_run.py}. The outputs of Stata's own commands (import, generate, summarize, regress, list, count, matrix list) were computed by
-that script in Python and are shown in a plain form, not in Stata's layout. Please report what fails, and what works,
-at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
+{err:BETA: this package and this vignette run in StataNow 19.5 MP on Linux, where the vignette's numbers equal R's;} {err:not yet tried in Stata 14 to 18, on Windows or on macOS.} The outputs below are those of the commands of {cmd:bartmachine_vignette.do}
+through the plugin that the ado files call, run with a stand-in for Stata by {cmd:stata/tests/vignette_run.py}. The outputs of Stata's own commands
+(import, generate, summarize, regress, list, count, matrix list) were computed by that script in Python and are shown in a plain form, not in Stata's
+layout. Please report what fails, and what works, at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
 {title:Title}
 
@@ -42,16 +41,14 @@ other R packages and the roadmap. The calibration study of R's vignette, which c
 Ensemble-of-trees methods have become popular choices for forecasting in both regression and classification problems. Bayesian additive regression
 trees (BART; Chipman, George and McCulloch 2010) depart from random forests (Breiman 2001) and stochastic gradient boosting (Friedman 2002) in that
 they rely on an underlying Bayesian probability model rather than a pure algorithm. bartMachine was written for R; its engine is in C++, and this
-package calls the same engine from Stata, through Stata's Python integration and the Python package bartmachine. Models are built, and everything
-computed from them, by the same code as in R: a model with a seed and a number of chains is the same, bit for bit, in every language. Beside the model
-itself bartMachine offers credible and prediction intervals, plots for checking convergence, variable importance with permutation tests and
-interaction detection, variable selection (Bleich et al. 2014), informed priors on the predictors, and missing values handled inside the trees
-(Kapelner and Bleich 2015).{p_end}
+package calls the same engine from Stata, as a plugin. Models are built, and everything computed from them, by the same code as in R: a model with a
+seed and a number of chains is the same, bit for bit, in every language. Beside the model itself bartMachine offers credible and prediction intervals,
+plots for checking convergence, variable importance with permutation tests and interaction detection, variable selection (Bleich et al. 2014),
+informed priors on the predictors, and missing values handled inside the trees (Kapelner and Bleich 2015).{p_end}
 
 {pstd}
-{help bartmachine} describes the commands of the Stata package; installing it needs Stata 16 or later with its Python integration and the
-Python package bartmachine. Run the do-file from the folder {cmd:stata} of a checkout of the repository, which has the data of R's vignette in
-{cmd:../bindings/vignette/data}.{p_end}
+{help bartmachine} describes the commands of the Stata package; it needs Stata 14.1 or later. Run the do-file from the folder {cmd:stata} of
+a checkout of the repository, which has the data of R's vignette in {cmd:../bindings/vignette/data}.{p_end}
 
 
 {title:Overview of BART}
@@ -89,8 +86,7 @@ printed instead have a chain per thread on four threads ({cmd:threads(4)}), whic
 were set.{p_end}
 
 {pstd}
-The Break key stops a fit if Stata passes it to Python (not checked). A machine that runs several programs with bartMachine at once should give each
-of them a thread or two.{p_end}
+The Break key stops a fit. A machine that runs several programs with bartMachine at once should give each of them a thread or two.{p_end}
 
 
 {marker regression}{...}
@@ -102,7 +98,7 @@ We illustrate the package with real and simulated data, first for regression. Th
 simulates were drawn there with R's random numbers, which no other language has. {cmd:import delimited} reads them, and {cmd:set type double} keeps their
 numbers as doubles, as in R:{p_end}
 
-{p 8 12 2}{cmd:. version 16}{p_end}
+{p 8 12 2}{cmd:. version 14}{p_end}
 {p 8 12 2}{cmd:. clear all}{p_end}
 {p 8 12 2}{cmd:. set type double}{p_end}
 {p 8 12 2}{cmd:. local data "../bindings/vignette/data"}{p_end}
@@ -297,7 +293,7 @@ Points that differ only in (ν, q) share the models of their folds, whose draws 
     bartMachine v2.3.0 for regression
     
     training data size: n = 160 and p = 41 
-    built in 0.2 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
+    built in 0.2 secs on 6 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00696 
@@ -434,7 +430,7 @@ relationship.{p_end}
     bartMachine v2.3.0 for regression
     
     training data size: n = 160 and p = 41 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 6 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.01047 
@@ -493,7 +489,7 @@ gives the rank-normalized split R̂ and the bulk and tail effective sample sizes
     
     Dispersed starting trees ON
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 6 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.11491 
@@ -540,7 +536,7 @@ trees and the prediction time do not change:{p_end}
     Dispersed starting trees ON
     Thinning ON: 1 of every 20 sweeps after burn-in kept
     training data size: n = 500 and p = 10 
-    built in 0.7 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.6 secs on 6 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 0.99215 
@@ -653,7 +649,7 @@ model is fitted again on these data (the same seed gives the same model):{p_end}
     bartMachine v2.3.0 for regression
     
     training data size: n = 160 and p = 41 
-    built in 0.2 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
+    built in 0.2 secs on 6 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00696 
@@ -972,7 +968,7 @@ indicators, and suppose that {cmd:curb_weight} and {cmd:symboling} of the 20th a
     
     Missing data feature ON
     training data size: n = 201 and p = 45 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 6 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.017 
     avg sigsq estimate after burn-in: 0.00923 
@@ -1016,9 +1012,9 @@ predictors, which raises the cutoffs until hardly anything is selected. {helpb b
 {p 8 12 2}{cmd:. bartmachine_graph select}{p_end}
 
     Variables selected (features of the model: a factor has one per level)
-      local rule:      horsepower curb_weight city_mpg wheel_base width body_style_convertible engine_type_ohc engine_type_l
+      local rule:      wheel_base width curb_weight horsepower city_mpg body_style_convertible engine_type_l engine_type_ohc
       global SE rule:  horsepower body_style_convertible
-      global max rule: horsepower curb_weight
+      global max rule: curb_weight horsepower
 
 
 {pstd}
@@ -1060,7 +1056,7 @@ give the five true covariates ten times the weight of the others and compare the
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 100 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 6 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.267 
     avg sigsq estimate after burn-in: 2.12834 
@@ -1085,7 +1081,7 @@ give the five true covariates ten times the weight of the others and compare the
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 100 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 6 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.267 
     avg sigsq estimate after burn-in: 1.05519 
@@ -1110,7 +1106,7 @@ give the five true covariates ten times the weight of the others and compare the
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 100 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 6 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.267 
     avg sigsq estimate after burn-in: 1.04388 
@@ -1183,7 +1179,7 @@ below it, adding the counts of (j, k) and (k, j). Summed over the trees and the 
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 6 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -1230,7 +1226,7 @@ default model on 1,000 test observations:{p_end}
     
     number of specified covariate interactivity constraints = 4.
     training data size: n = 500 and p = 10
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 6 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.0696 
@@ -1287,7 +1283,7 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
     bartMachine v2.3.0 for regression
     
     training data size: n = 300 and p = 3 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 6 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.944 
     avg sigsq estimate after burn-in: 1.21417 
@@ -1313,7 +1309,7 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
     
     Split point grid ON: 100 evenly spaced cuts per predictor
     training data size: n = 300 and p = 3 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 6 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.944 
     avg sigsq estimate after burn-in: 1.54963 
@@ -1376,7 +1372,7 @@ constraints:{p_end}
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 6 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -1425,7 +1421,7 @@ saves it; the file written here is R's, byte for byte, so it has R's size, and t
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 6 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -1498,7 +1494,7 @@ the seed, so that with {cmd:chains()} a seeded model is the same for any number 
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
@@ -1560,19 +1556,11 @@ classification model; it predicts the probability of the target class, which is 
 Brier score (the mean squared difference between the predicted probability and the 0/1 outcome; {cmd:loss(brier)}), over m ∈ {c -(}50, 200{c )-}. Since bartMachine
 2.3.0 a model for classification draws k ({cmd:samplek}), so R tries only k = 2, the start of every chain; the models of the folds have four chains here:{p_end}
 
-{p 8 12 2}{cmd:. python:}{p_end}
-{p 8 12 2}{cmd:. import hashlib, os, urllib.request}{p_end}
-{p 8 12 2}{cmd:. url = "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv"}{p_end}
-{p 8 12 2}{cmd:. expected = "b00bf6540cce6b6bc44ea65a149da3142b2039b37980dbcdf18d3750fc9db032"}{p_end}
-{p 8 12 2}{cmd:. path = os.path.join("..", "bindings", "vignette", "data", "downloaded", "Pima.te.csv")}{p_end}
-{p 8 12 2}{cmd:. if not os.path.exists(path):}{p_end}
-{p 8 12 2}{cmd:    os.makedirs(os.path.dirname(path), exist_ok=True)}{p_end}
-{p 8 12 2}{cmd:    urllib.request.urlretrieve(url, path)}{p_end}
-{p 8 12 2}{cmd:. with open(path, "rb") as f:}{p_end}
-{p 8 12 2}{cmd:    digest = hashlib.sha256(f.read()).hexdigest()}{p_end}
-{p 8 12 2}{cmd:. if digest != expected:}{p_end}
-{p 8 12 2}{cmd:    raise RuntimeError(f"{c -(}url{c )-} has changed: SHA-256 {c -(}digest{c )-}, expected {c -(}expected{c )-}")}{p_end}
-{p 8 12 2}{cmd:. end}{p_end}
+{p 8 12 2}{cmd:. capture mkdir "`data'/downloaded"}{p_end}
+{p 8 12 2}{cmd:. capture confirm file "`data'/downloaded/Pima.te.csv"}{p_end}
+{p 8 12 2}{cmd:. if _rc copy "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv" "`data'/downloaded/Pima.te.csv"}{p_end}
+{p 8 12 2}{cmd:. checksum "`data'/downloaded/Pima.te.csv"}{p_end}
+{p 8 12 2}{cmd:. assert r(filelen) == 10808 & r(checksum) == 100676406}{p_end}
 {p 8 12 2}{cmd:. import delimited using "`data'/downloaded/Pima.te.csv", clear}{p_end}
 {p 8 12 2}{cmd:. drop rownames}{p_end}
 {p 8 12 2}{cmd:. encode type, generate(diabetes)}{p_end}
@@ -1586,52 +1574,51 @@ Brier score (the mean squared difference between the predicted probability and t
     Bayesian additive regression trees: classification        Number of obs =      332
     Probability modelled: diabetes = 1
     Predictors: npreg glu bp skin bmi ped age
-    Trees = 50   draws = 1000   chains = 4   burn-in = 250
-    Convergence (number of leaves):  R-hat =  1.090   ESS bulk =     36   ESS tail =     60
+    Trees = 50   draws = 1500   chains = 4   burn-in = 250
+    Convergence (number of leaves):  R-hat =  1.065   ESS bulk =     59   ESS tail =    142
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model bartmachine is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for classification
     
-    k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+    k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
     training data size: n = 332 and p = 7 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 6 cores, 4 chains, 50 trees, 250 burn-in and 1500 post. samples 
     
-    split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+    split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
     
     confusion matrix:
     
                predicted No predicted Yes model errors
-    actual No       212.000        11.000        0.049
-    actual Yes       36.000        73.000        0.330
-    use errors        0.145         0.131        0.142
+    actual No       213.000        10.000        0.045
+    actual Yes       39.000        70.000        0.358
+    use errors        0.155         0.125        0.148
     Cross-validation: 2 points of the grid, loss: brier
-        1  k(2) trees(50)                           0.1558922  <- smallest
-        2  k(2) trees(200)                          0.1569166
-    the winner: k(2) trees(50)
+        1  k(2) trees(50)                           0.1579962
+        2  k(2) trees(200)                          0.1577152  <- smallest
+    the winner: k(2) trees(200)
     
     Bayesian additive regression trees: classification        Number of obs =      332
     Probability modelled: diabetes = 1
     Predictors: npreg glu bp skin bmi ped age
-    Trees = 50   draws = 1000   chains = 4   burn-in = 250
-    Convergence (number of leaves):  R-hat =  1.090   ESS bulk =     36   ESS tail =     60
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    Trees = 200   draws = 1500   chains = 4   burn-in = 250
+    Convergence (number of leaves):  R-hat =  1.015   ESS bulk =    127   ESS tail =    347
     Model pima is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for classification
     
-    k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+    k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
     training data size: n = 332 and p = 7 
-    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
     
-    split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+    split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
     
     confusion matrix:
     
                predicted No predicted Yes model errors
-    actual No       212.000        11.000        0.049
-    actual Yes       36.000        73.000        0.330
-    use errors        0.145         0.131        0.142
+    actual No       209.000        14.000        0.063
+    actual Yes       38.000        71.000        0.349
+    use errors        0.154         0.165        0.157
 
 
 {pstd}
@@ -1647,25 +1634,24 @@ the error rates of the rows and of the columns. {cmd:bartmachine_errors} makes t
     Bayesian additive regression trees: classification        Number of obs =      332
     Probability modelled: diabetes = 1
     Predictors: npreg glu bp skin bmi ped age
-    Trees = 50   draws = 1000   chains = 4   burn-in = 250
-    Convergence (number of leaves):  R-hat =  1.090   ESS bulk =     36   ESS tail =     60
-    note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
+    Trees = 200   draws = 1500   chains = 4   burn-in = 250
+    Convergence (number of leaves):  R-hat =  1.015   ESS bulk =    127   ESS tail =    347
     Model pima is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for classification
     
-    k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+    k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
     training data size: n = 332 and p = 7 
-    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
     
-    split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+    split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
     
     confusion matrix:
     
                predicted No predicted Yes model errors
-    actual No       212.000        11.000        0.049
-    actual Yes       36.000        73.000        0.330
-    use errors        0.145         0.131        0.142
+    actual No       209.000        14.000        0.063
+    actual Yes       38.000        71.000        0.349
+    use errors        0.154         0.165        0.157
 
 
 {pstd}
@@ -1680,48 +1666,48 @@ threshold does not change the model, only its labels ({cmd:probrule(0.7)}):{p_en
     Bayesian additive regression trees: classification        Number of obs =      332
     Probability modelled: diabetes = 1
     Predictors: npreg glu bp skin bmi ped age
-    Trees = 50   draws = 1000   chains = 4   burn-in = 250
-    Convergence (number of leaves):  R-hat =  1.090   ESS bulk =     36   ESS tail =     60
+    Trees = 50   draws = 1500   chains = 4   burn-in = 250
+    Convergence (number of leaves):  R-hat =  1.065   ESS bulk =     59   ESS tail =    142
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model pima07 is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for classification
     
-    k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+    k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
     training data size: n = 332 and p = 7 
-    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
     
-    split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+    split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
     
     confusion matrix:
     
                predicted No predicted Yes model errors
-    actual No       212.000        11.000        0.049
-    actual Yes       36.000        73.000        0.330
-    use errors        0.145         0.131        0.142
+    actual No       213.000        10.000        0.045
+    actual Yes       39.000        70.000        0.358
+    use errors        0.155         0.125        0.148
     
     Bayesian additive regression trees: classification        Number of obs =      332
     Probability modelled: diabetes = 1
     Predictors: npreg glu bp skin bmi ped age
-    Trees = 50   draws = 1000   chains = 4   burn-in = 250
-    Convergence (number of leaves):  R-hat =  1.090   ESS bulk =     36   ESS tail =     60
+    Trees = 50   draws = 1500   chains = 4   burn-in = 250
+    Convergence (number of leaves):  R-hat =  1.065   ESS bulk =     59   ESS tail =    142
     note: R-hat is above 1.05; the chains may not agree. Consider a longer burnin() or more samples().
     Model pima07 is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
     bartMachine v2.3.0 for classification
     
-    k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+    k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
     training data size: n = 332 and p = 7 
-    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
     
-    split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+    split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
     
     confusion matrix:
     
                predicted No predicted Yes model errors
-    actual No       177.000        46.000        0.206
-    actual Yes       13.000        96.000        0.119
-    use errors        0.068         0.324        0.178
+    actual No       176.000        47.000        0.211
+    actual Yes       12.000        97.000        0.110
+    use errors        0.064         0.326        0.178
 
 
 {pstd}
@@ -1734,19 +1720,19 @@ problem. Out-of-sample statistics, from 10-fold cross-validation:{p_end}
 {p 8 12 2}{cmd:. matrix list r(counts)}{p_end}
 
     Cross-validation: 1 point of the grid, loss: brier
-        1  (the options of the model)               0.1504092
+        1  (the options of the model)               0.148596
     Errors of the probabilities oofp1 of diabetes == 1 (332 observations), as R's:
-      actual by predicted (that class first): 199 24 / 46 63
-      misclassification_error = 0.2108434   brier_score = 0.1504092   log_loss = 0.4653977
+      actual by predicted (that class first): 197 26 / 49 60
+      misclassification_error = 0.2259036   brier_score = 0.148596   log_loss = 0.4595751
                  positive       other
-    positive     199.0000     24.0000
-       other      46.0000     63.0000
+    positive     197.0000     26.0000
+       other      49.0000     60.0000
 
 {p 8 12 2}{cmd:. display "brier_score = " %9.7f r(brier_score)}{p_end}
 {p 8 12 2}{cmd:. display "log_loss = " %9.7f r(log_loss)}{p_end}
 
-    brier_score = 0.1504092
-    log_loss = 0.4653977
+    brier_score = 0.1485960
+    log_loss = 0.4595751
 
 
 {pstd}
@@ -1759,8 +1745,8 @@ Probabilities of "No" and class labels:{p_end}
 {p 8 12 2}{cmd:. list pr c in 1/2}{p_end}
 
                      pr             c
-       1.     0.4099719           Yes
-       2.     0.8924067            No
+       1.     0.3634896           Yes
+       2.     0.9020857            No
 
 
 {pstd}
@@ -1771,8 +1757,8 @@ samples, again counting the model itself, with a {it:lower or equal} error. For 
 {p 8 12 2}{cmd:. bartmachine_graph permtest}{p_end}
 
     Permutation test of age
-      share misclassified of the model: 0.1416
-      permutations: 100    p-value: 0.0099
+      share misclassified of the model: 0.1566
+      permutations: 100    p-value: 0.0792
 
 
 {pstd}
@@ -1784,17 +1770,17 @@ falls with glucose roughly linearly:{p_end}
 
     Partial dependence on glu: posterior mean and 95% credible interval
                     value        mean       lower       upper
-          v1      81.0000      1.3921      0.8942      2.0102
-          v2      85.2000      1.3012      0.8838      1.8104
-          v3      93.0000      1.2446      0.8566      1.6786
-          v4     100.0000      1.1783      0.7703      1.6554
-          v5     105.4000      0.9658      0.5116      1.5192
-          v6     112.0000      0.7898      0.3409      1.1903
-          v7     121.6000      0.7638      0.3447      1.1135
-          v8     129.0000      0.6114      0.1318      1.0439
-          v9     146.0000      0.3500     -0.1108      0.7782
-         v10     169.9000     -0.7374     -1.4019     -0.0896
-         v11     180.0000     -0.8728     -1.5588     -0.2364
+          v1      81.0000      1.3529      0.8501      1.9368
+          v2      85.2000      1.2722      0.8581      1.7276
+          v3      93.0000      1.2240      0.8313      1.6538
+          v4     100.0000      1.1563      0.7758      1.5877
+          v5     105.4000      0.9060      0.5343      1.2884
+          v6     112.0000      0.7665      0.3830      1.1602
+          v7     121.6000      0.7333      0.3635      1.1600
+          v8     129.0000      0.5423      0.1415      0.9858
+          v9     146.0000      0.2690     -0.1585      0.7365
+         v10     169.9000     -0.5974     -1.2047     -0.0071
+         v11     180.0000     -0.7580     -1.3948     -0.2114
 
 
 {pstd}
@@ -1804,8 +1790,8 @@ Credible intervals are on the probability scale; prediction intervals do not exi
 {p 8 12 2}{cmd:. list lo hi in 1/2}{p_end}
 
                      lo            hi
-       1.      0.135998     0.7369397
-       2.     0.7122881     0.9901227
+       1.     0.1062716     0.6966924
+       2.     0.6980883      0.989874
 
 
 {pstd}
@@ -1845,10 +1831,10 @@ propensity score is far from those of the other group are flagged (the rule "sd"
     BART: causal                     Number of obs =      500
     Forests: outcome propensity   trees = 50   draws = 1000
                  estimate          sd       lower       upper           n
-         ATE       1.2989      0.1027      1.0919      1.4982    500.0000
-         ATT       1.3072      0.1097      1.0891      1.5170    263.0000
-         ATC       1.2896      0.1082      1.0810      1.5093    237.0000
-    n = 500 (263 treated); overlap rule sd flags 7 units
+         ATE       1.2849      0.1055      1.0856      1.4841    500.0000
+         ATT       1.3026      0.1133      1.0799      1.5218    263.0000
+         ATC       1.2654      0.1114      1.0504      1.4772    237.0000
+    n = 500 (263 treated); overlap rule sd flags 11 units
 
 
 {pstd}
@@ -1858,9 +1844,9 @@ table:{p_end}
 {p 8 12 2}{cmd:. matrix list e(estimates), format(%10.7f)}{p_end}
 
                  estimate          sd       lower       upper           n
-         ATE    1.2988563   0.1027012   1.0918514   1.4981971 500.0000000
-         ATT    1.3071590   0.1096629   1.0890611   1.5169824 263.0000000
-         ATC    1.2896428   0.1081605   1.0809631   1.5093327 237.0000000
+         ATE    1.2849449   0.1055155   1.0856283   1.4840924 500.0000000
+         ATT    1.3025706   0.1133435   1.0799005   1.5218227 263.0000000
+         ATC    1.2653856   0.1114281   1.0504476   1.4771951 237.0000000
 
 
 {pstd}
@@ -1885,19 +1871,11 @@ probit model on a grid of 20 times ({cmd:timepoints(20)}), with the time as a co
 hazard ratio of two sets of rows, the standard deviation of the RMST and the interval of the median are not offered by {cmd:predict}; the Python package
 bartmachine has them.{p_end}
 
-{p 8 12 2}{cmd:. python:}{p_end}
-{p 8 12 2}{cmd:. import hashlib, os, urllib.request}{p_end}
-{p 8 12 2}{cmd:. url = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv"}{p_end}
-{p 8 12 2}{cmd:. expected = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6"}{p_end}
-{p 8 12 2}{cmd:. path = os.path.join("..", "bindings", "vignette", "data", "downloaded", "lung.csv")}{p_end}
-{p 8 12 2}{cmd:. if not os.path.exists(path):}{p_end}
-{p 8 12 2}{cmd:    os.makedirs(os.path.dirname(path), exist_ok=True)}{p_end}
-{p 8 12 2}{cmd:    urllib.request.urlretrieve(url, path)}{p_end}
-{p 8 12 2}{cmd:. with open(path, "rb") as f:}{p_end}
-{p 8 12 2}{cmd:    digest = hashlib.sha256(f.read()).hexdigest()}{p_end}
-{p 8 12 2}{cmd:. if digest != expected:}{p_end}
-{p 8 12 2}{cmd:    raise RuntimeError(f"{c -(}url{c )-} has changed: SHA-256 {c -(}digest{c )-}, expected {c -(}expected{c )-}")}{p_end}
-{p 8 12 2}{cmd:. end}{p_end}
+{p 8 12 2}{cmd:. capture mkdir "`data'/downloaded"}{p_end}
+{p 8 12 2}{cmd:. capture confirm file "`data'/downloaded/lung.csv"}{p_end}
+{p 8 12 2}{cmd:. if _rc copy "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv" "`data'/downloaded/lung.csv"}{p_end}
+{p 8 12 2}{cmd:. checksum "`data'/downloaded/lung.csv"}{p_end}
+{p 8 12 2}{cmd:. assert r(filelen) == 7252 & r(checksum) == 741066387}{p_end}
 {p 8 12 2}{cmd:. import delimited using "`data'/downloaded/lung.csv", clear}{p_end}
 {p 8 12 2}{cmd:. drop rownames inst phkarno patkarno mealcal wtloss}{p_end}
 {p 8 12 2}{cmd:. egen nmiss = rowmiss(_all)}{p_end}
@@ -1924,8 +1902,8 @@ bartmachine has them.{p_end}
                        t1          t2          t3          t4          t5          t6          t7          t8          t9         t10         t11         t12         t13         t14         t15         t16         t17         t18         t19         t20
         time      53.0000     81.0000    107.0000    145.0000    167.0000    181.0000    196.0000    210.0000    229.0000    259.0000    284.0000    301.0000    332.0000    363.0000    404.0000    457.0000    529.0000    624.0000    735.0000   1022.0000
                      s1            s2            s3            s4            s5            s6
-       1.     0.9389149     0.8808038     0.8283109     0.7746923     0.7242102     0.6791605
-       2.     0.9699422     0.9391431     0.9106732     0.8798003     0.8505447     0.8235254
+       1.     0.9370483     0.8798152     0.8242647     0.7711523     0.7220115     0.6769819
+       2.     0.9690623     0.9375001     0.9071408     0.8772746     0.8488223     0.8215543
 
 
 {pstd}
@@ -1947,8 +1925,8 @@ The restricted mean survival time up to 365 days, the expected days alive in the
 {p 8 12 2}{cmd:. list rmst rmst_lo rmst_hi}{p_end}
 
                    rmst       rmst_lo       rmst_hi
-       1.      257.4969      226.9284      286.9803
-       2.      301.3889      271.4412      328.2712
+       1.      256.0467      224.5189       286.168
+       2.      300.6907      267.8938      327.9083
 
 
 {pstd}
@@ -2003,8 +1981,8 @@ zero with probability 1 - p(x) and log-normal otherwise.{p_end}
     BART: hurdle                     Number of obs =      500
     Forests: zero positive   trees = 50   draws = 1000
                    yhat         ci_lo         ci_hi         pi_lo         pi_hi         pzero         pmean
-       1.      1.406714     0.6321518      2.599066             0      9.075559     0.7406484      5.416621
-       2.      3.351234       2.29276      4.765076             0      9.533337     0.1832262      4.101944
+       1.      1.378722     0.5888176      2.453099             0       9.01266     0.7445192      5.416621
+       2.      3.308871      2.353925      4.550018             0      9.544121     0.1923725      4.101944
 
 
 {pstd}
@@ -2030,9 +2008,9 @@ depend on the covariates:{p_end}
     BART: causal                     Number of obs =      500
     Forests: outcome propensity   trees = 50   draws = 1000
                  estimate          sd       lower       upper           n
-         ATE       1.4636      0.1084      1.2453      1.6848    500.0000
-         ATT       1.4636      0.1084      1.2453      1.6848    247.0000
-         ATC       1.4636      0.1084      1.2453      1.6848    253.0000
+         ATE       1.4762      0.1073      1.2698      1.6796    500.0000
+         ATT       1.4762      0.1073      1.2698      1.6796    247.0000
+         ATC       1.4762      0.1073      1.2698      1.6796    253.0000
 
 
 {pstd}
@@ -2042,7 +2020,7 @@ The individual effects are all the same:{p_end}
 {p 8 12 2}{cmd:. summarize cate}{p_end}
 
         Variable |        Obs        Mean    Std. dev.       Min        Max
-            cate |        500    1.463629 3.568752e-16   1.463629   1.463629
+            cate |        500    1.476154 3.137037e-16   1.476154   1.476154
 
 
 

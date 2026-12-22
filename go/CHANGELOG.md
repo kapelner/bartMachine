@@ -40,6 +40,15 @@ Added since the first draft:
   of the model in the confusion matrix by default; `Model.NumRows`; `Model.String`, a line. The vignette prints the summaries with them.
 - `WrapperModel.SummaryText` and `MulticlassModel.Summary`: R's `print()` of the other kinds of models, line for line (the engine's
   `bart_wrapper_summary_text` and `bart_multiclass_summary`).
+- `Model.ConvergenceDiagnostics` with `ConvergenceOptions` (`DefaultConvergenceOptions`: R's `num_rows` 50, `rhat_threshold`, `geweke_frac1`,
+  `geweke_frac2`, `geweke_z_threshold` and `max_rows_shown` of its `print()`; `Rows` for given rows): R's `bart_machine_convergence_diagnostics()`,
+  numbers equal to R's, as `ConvergenceDiagnostics` with `Results`, `Text` (R's `print()`, also `String`) and `Converged` (the engine's
+  `bart_convergence_diagnostics` and `bart_convergence_text`).
+- `LinearityTest` (R's `linearity_test()`, with `stopAlpha`), `PermuteColumnsWithStop` (R's `stop_alpha` of `cov_importance_test()`), `OLSResiduals`
+  and `PermutationStopAfter` (the engine's `bart_ols_residuals`, `bart_permutation_test_ex` and `bart_permutation_stop_after`).
+- The nodes of the trees, given the training data again: `Model.NodeTable` (R's `extract_raw_node_data()`), `Model.ProjectionWeights` (R's
+  `get_projection_weights()`), `Model.Leaves` and `Model.SameLeaf` (R's `node_prediction_training_data_indices()`); and `ModelMatrix` (R's
+  `dummify_data()`, or with a model's options). Examples show them.
 - Argument names follow R's 2.1.0 scheme: `confLevel` (was `coverage`; `WrapperOptions.ConfLevel`), `numDrawsPerRow`, `probRule`
   (`PredictClasses`), `Selection.NumReplicates` and `ReplicateInteractions.NumReplicates`, `RMSEByNumTrees.TreeCounts` with `treeCounts` and
   `holdoutShare`; `TestColumns` is now `PermuteColumns`.

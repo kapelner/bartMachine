@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-import bartmachine_stata
+import host
 from conftest import SMALL, STATA, THREADS, read, small_data
 
 REFIT = f"threads({THREADS}) nolog"
@@ -14,19 +14,23 @@ FEATURES = ["a", "b", "g_u", "g_v", "g_w"]
 # ---- Options
 
 
-def test_options_are_split_and_converted():
-    split = bartmachine_stata.split_options('trees(10) usemissing mhprobsteps(1 2 3), name("m 1") k( 2.5 )')
-    assert split == [("trees", "10"), ("usemissing", None), ("mhprobsteps", "1 2 3"), ("name", '"m 1"'), ("k", "2.5")]
-    mine, engine = bartmachine_stata.read_options(
-        "TREES(10) usemissing nosparse mhprobsteps(1 2 3) k(2.5) threads(3) ssqy(var) interactionconstraints(a b, c)", bartmachine_stata.COMMON_OPTIONS
-    )
-    assert mine == {"threads": 3}
-    assert engine == {
-        "num_trees": 10, "use_missing_data": True, "sparse": False, "mh_prob_steps": [1.0, 2.0, 3.0], "k": 2.5, "s_sq_y": "var",
-        "interaction_constraints": [["a", "b"], ["c"]],
+def test_options_are_split_and_converted(stata, tmp_path):
+    """The options reach the engine under its names: they are in the file beside the model"""
+    stata.set_data(small_data())
+    text = ("TREES(10) burnin(5) samples(10) chains(1) seed(3) usemissing nosparse mhprobsteps(1 2 3), k( 2.5 ) threads(1) ssqy(var) "
+            'interactionconstraints(a b, g) covpriorvec(1/3) sigsqest(1e-2) name("m1") nolog')
+    stata.ok("fit", depvar="y", indepvars="a b g", factorvars="g", options=text)
+    stata.ok("save", model="m1", file=str(tmp_path / "m"), options="")
+    assert json.loads((tmp_path / "m.bart.json").read_text())["options"] == {
+        "num_trees": 10, "num_burn_in": 5, "num_samples": 10, "num_chains": 1, "seed": 3, "use_missing_data": True, "sparse": False,
+        "mh_prob_steps": [1.0, 2.0, 3.0], "k": 2.5, "s_sq_y": "var", "interaction_constraints": [["a", "b"], ["g"]], "cov_prior_vec": [1.0, 2.0, 3.0],
+        "sig_sq_est": 0.01,
     }
-    assert bartmachine_stata.numlist("x", "1 2.5, 4/6 10(5)20") == [1.0, 2.5, 4.0, 5.0, 6.0, 10.0, 15.0, 20.0]
-    assert bartmachine_stata.numlist("x", "5 10(10)30", integer=True) == [5, 10, 20, 30]
+    # numlists: blanks or commas, a/b and a(d)b
+    result = stata.ok("rmse", model="m1", options="treecounts(1 2, 4/6 10(5)20) replicates(1) threads(1) nolog")
+    assert result.macros["treecounts"] == "1 2 4 5 6 10 15 20"
+    assert "takes integers" in stata.call("rmse", model="m1", options="treecounts(1.5)").error
+    assert "not an increasing range" in stata.call("rmse", model="m1", options="treecounts(5/1)").error
 
 
 @pytest.mark.parametrize(
@@ -44,21 +48,21 @@ def test_options_are_split_and_converted():
         ("mhprobsteps()", "needs a value"),
     ],
 )
-def test_bad_options_are_errors(text, message):
-    with pytest.raises(bartmachine_stata.StataError, match=message.replace("(", r"\(").replace(")", r"\)")) as error:
-        bartmachine_stata.read_options(text, bartmachine_stata.COMMON_OPTIONS)
-    assert error.value.rc == 198
+def test_bad_options_are_errors(stata, text, message):
+    stata.set_data(small_data())
+    result = stata.call("fit", depvar="y", indepvars="a b", factorvars="", options=text)
+    assert result.rc == 198 and message in result.error
 
 
 def test_every_option_of_the_engine_has_a_stata_option():
     import bartmachine
 
     engine = set(bartmachine.default_options())
-    assert {python for python, _ in bartmachine_stata.ENGINE_OPTIONS.values()} == engine
-    for name in bartmachine_stata.ENGINE_OPTIONS:
+    assert {python for python, _ in host.ENGINE_OPTIONS.values()} == engine
+    for name in host.ENGINE_OPTIONS:
         assert name == name.lower() and "_" not in name
     # a flag that is on by default would need its no<name> form in the help file
-    for name, (python, kind) in bartmachine_stata.ENGINE_OPTIONS.items():
+    for name, (python, kind) in host.ENGINE_OPTIONS.items():
         if kind == "flag":
             # on by default (sparse since engine 2.3.0): the help file must name its no<name> form; sample_k is -1 by default (for
             # classification only), and samplek and nosamplek set it to 1 and 0
@@ -74,9 +78,16 @@ def labels(result):
     return re.findall(r'"([^"]*)"', result.macros["labels"])
 
 
-def test_factor_levels_and_names():
-    assert [bartmachine_stata.number_text(v) for v in (3.0, -2.0, 2.5, 0.1)] == ["3", "-2", "2.5", "0.1"]
-    assert bartmachine_stata.stripe_names(["a", "g_2.5", "g_2 5", "1x", "x" * 40, "x" * 40]) == ["a", "g_2_5", "g_2_5_2", "_1x", "x" * 32, "x" * 30 + "_2"]
+def test_factor_levels_and_names(stata):
+    """The levels of a numeric factor are its numbers without trailing zeros; the names of matrices are letters, digits and _, at most 32 and all different"""
+    levels = [3.0, -2.0, 2.5, 0.1, 1e20, 123456789.125]
+    stata.set_data({"y": [float(i % 7) for i in range(60)], "g": [levels[i % 6] for i in range(60)]})
+    result = stata.ok("fit", depvar="y", indepvars="g", factorvars="g", options=SMALL)
+    assert set(result.macros["features"].split()) == {"g_3", "g_-2", "g_2.5", "g_0.1", "g_1e+20", "g_123456789.125"}
+    texts = ["2.5", "2 5", "x" * 40 + "a", "x" * 40 + "b", "caf\u00e9"]
+    stata.set_data({"y": [float(i % 7) for i in range(60)], "g": [texts[i % 5] for i in range(60)]})
+    stata.ok("fit", depvar="y", indepvars="g", factorvars="g", options=SMALL)
+    assert stata.matrix("m_inclusion")[2] == ["g_2_5", "g_2_5_2", "g_caf_", "g_" + "x" * 30, "g_" + "x" * 28 + "_2"]
 
 
 # ---- Fit
@@ -106,7 +117,7 @@ def test_sigsq_mean_is_the_engine_reduce_of_the_draws(regression):
     x = np.array([[1.0, np.nan], [np.nan, np.nan], [2.0, np.nan]])  # the reduction the package uses: NaN skipped, none left NaN, rows summed
     means = _core.reduce(x, False, True, True)
     assert means[0] == 1.5 and np.isnan(means[1]) and _core.reduce(x, True, False, True).tolist() == [1.0, 0.0, 2.0]
-    sigsqs = bartmachine_stata._MODELS["bartmachine"].model.sigsqs
+    sigsqs = host.model("bartmachine").sigsqs
     assert float(regression.fitted.macros["sigsq_mean"]) == _core.reduce(sigsqs, False, True, False)[0]
 
 
@@ -140,7 +151,7 @@ def test_fit_uses_only_the_observations_of_touse_and_factor_numbers(stata):
 
 def test_classification_and_the_positive_class(classification):
     macros = classification.fitted.macros
-    assert (macros["classification"], macros["class0"], macros["class1"]) == ("1", "0.0", "1.0")
+    assert (macros["classification"], macros["class0"], macros["class1"]) == ("1", "0", "1")
     classification.ok("predict", newvars="p", model="bartmachine", options=f"pr threads({THREADS})", clevel="95")
     classification.ok("predict", newvars="k", model="bartmachine", options=f"class threads({THREADS})", clevel="95")
     classification.ok("predict", newvars="k9", model="bartmachine", options=f"class probrule(0.9) threads({THREADS})", clevel="95")
@@ -149,7 +160,7 @@ def test_classification_and_the_positive_class(classification):
     assert k == [float(v > 0.5) for v in p] and k9 == [float(v > 0.9) for v in p]
     # the other class as the one whose probability is predicted: the probabilities are those of a model of 1 - c
     other = classification.ok("fit", depvar="c", indepvars="a b g", factorvars="g", options="classification positive(0) name(other) " + SMALL)
-    assert (other.macros["class0"], other.macros["class1"]) == ("1.0", "0.0")
+    assert (other.macros["class0"], other.macros["class1"]) == ("1", "0")
     result = classification.ok("predict", newvars="q", model="other", options=f"threads({THREADS})", clevel="95")
     assert labels(result) == ["Pr(c = 0)"]
     q = classification.column("q")
@@ -217,7 +228,7 @@ def test_errors_of_fit_and_predict(regression):
     result = stata.call("fit", depvar="y", indepvars="a b", factorvars="", options="classification positive(1) " + SMALL)
     assert result.rc == 198 and "two classes" in result.error  # many values and positive(): a classification of two classes is meant
     result = stata.call("fit", depvar="c", indepvars="a b", factorvars="", options="classification positive(7) " + SMALL)
-    assert result.rc == 198 and "positive_class" in result.error
+    assert result.rc == 198 and "positive()" in result.error
     result = stata.call("fit", depvar="y", indepvars="a b", factorvars="", options=SMALL + " name(1bad)")
     assert result.rc == 198
     result = stata.call("fit", depvar="y", indepvars="a b", factorvars="", options=SMALL + " interactionconstraints(a z)")
@@ -260,32 +271,28 @@ def test_models_by_name_and_drop(regression):
     assert stata.call("predict", newvars="m", model="", options="", clevel="95").rc == 301
     assert stata.call("predict", newvars="m", model="nosuch", options="", clevel="95").rc == 301
     stata.ok("fit", depvar="y", indepvars="a", factorvars="", options=SMALL + " name(two)")
-    assert set(bartmachine_stata._MODELS) == {"bartmachine", "two"}
+    assert host.model_names() == {"bartmachine", "two"}
     assert stata.call("drop", names="three", model="bartmachine").rc == 111
     assert stata.ok("drop", names="", model="two").macros["dropped"] == "two"
     # a model that was dropped cannot be used
     result = stata.call("predict", newvars="m", model="two", options="", clevel="95")
     assert result.rc == 301 and "not in memory" in result.error
     assert stata.ok("drop", names="_all", model="").macros["dropped"] == "bartmachine"
-    assert not bartmachine_stata._MODELS
+    assert not host.model_names()
     assert stata.call("importance", model="bartmachine", options="").rc == 301
 
 
-def test_stopping_a_fit(stata, monkeypatch):
-    """The Break key cannot be pressed here. If it reaches Python as KeyboardInterrupt, or the engine reports that it was stopped, the ado
-    file exits with return code 1, as Stata does after Break."""
-    import bartmachine
-
+def test_stopping_a_fit(stata):
+    """Break: the plugin looks at Stata's flag while the engine works, ends the call and gives return code 1, as Stata does after Break"""
     stata.set_data(small_data())
-    for error in (KeyboardInterrupt(), bartmachine.Interrupted("stopped")):
-
-        def stopped(*args, error=error, **kwargs):
-            raise error
-
-        monkeypatch.setattr(bartmachine, "fit", stopped)
-        result = stata.call("fit", depvar="y", indepvars="a b", factorvars="", options=SMALL)
-        assert result.rc == 1 and "Break" in result.error
-        assert not bartmachine_stata._MODELS
+    long = f"trees(200) samples(200000) chains(1) threads({THREADS}) nolog"
+    stata.state.break_at_poll = 3
+    result = stata.call("fit", depvar="y", indepvars="a b", factorvars="", options=long)
+    assert result.rc == 1 and "Break" in result.error
+    assert not host.model_names()
+    # and the next command works
+    stata.state.break_at_poll = 0
+    stata.ok("fit", depvar="y", indepvars="a b", factorvars="", options=SMALL)
 
 
 def test_progress_is_shown_and_polls(stata):
@@ -297,10 +304,15 @@ def test_progress_is_shown_and_polls(stata):
     assert result.shown == ""
 
 
-def test_run_always_sets_the_return_code(stata, monkeypatch):
-    monkeypatch.setitem(bartmachine_stata.COMMANDS, "fit", lambda: 1 / 0)
-    result = stata.call("fit")
-    assert result.rc == 198 and "division by zero" in result.error
+def test_an_unknown_command_is_an_error(stata):
+    result = stata.call("nosuch")
+    assert result.rc == 198 and "different versions" in result.error
+
+
+def test_an_update_needs_a_restart(stata):
+    """After net install the plugin in memory is that of before: the ado files notice"""
+    assert host.plugin_call({}, [], "version", "9.9.9") == 498
+    assert "restart Stata" in "".join(host.state.errors)
 
 
 # ---- Postestimation
@@ -408,7 +420,7 @@ def test_predict_average_is_the_engines(regression):
     assert regression.column("twice") == regression.column("one")
     regression.ok("fit", depvar="y", indepvars="a b g", factorvars="g", options=SMALL.replace("seed(3)", "seed(99)") + " name(other)")
     regression.ok("predict", newvars="both", model="bartmachine", options="average(bartmachine other)", clevel="95")
-    first, other = bartmachine_stata._MODELS["bartmachine"].model, bartmachine_stata._MODELS["other"].model
+    first, other = host.model("bartmachine"), host.model("other")
     data = small_data()
     X = {"a": np.array(data["a"]), "b": np.array(data["b"]), "g": data["g"]}
     assert regression.column("both") == bartmachine.average_prediction([first, other], X).tolist()
@@ -520,7 +532,7 @@ def test_partial_dependence(regression):
     values = regression.matrix("m_pd")[0]
     data = small_data()
     X = {"a": np.array(data["a"]), "b": np.array(data["b"]), "g": data["g"]}
-    draws = bartmachine_stata._MODELS["bartmachine"].model.partial_dependence(X, "a", [0.2, 0.8], num_threads=THREADS)
+    draws = host.model("bartmachine").partial_dependence(X, "a", [0.2, 0.8], num_threads=THREADS)
     assert [v[0] for v in values] == [0.2, 0.8] and result.macros["level"] == "80"
     assert np.allclose([v[1] for v in values], draws.mean(axis=1), rtol=1e-12)
     # an indicator of a factor's level
@@ -551,7 +563,7 @@ def test_save_and_use(classification, tmp_path):
 
     stata.ok("drop", names="_all", model="")
     result = stata.ok("use", file=str(path), options="name(back)")
-    assert (result.macros["name"], result.macros["class0"], result.macros["class1"], result.macros["depvar_out"]) == ("back", "0.0", "1.0", "c")
+    assert (result.macros["name"], result.macros["class0"], result.macros["class1"], result.macros["depvar_out"]) == ("back", "0", "1", "c")
     assert result.macros["n"] == "70" and "no classes" not in result.shown
     stata.ok("predict", newvars="p2", model="back", options=f"threads({THREADS})", clevel="95")
     stata.ok("predict", newvars="k2", model="back", options=f"class threads({THREADS})", clevel="95")
@@ -585,7 +597,7 @@ def test_draws(classification, tmp_path):
     result = stata.ok("draws", file=str(tmp_path / "s.csv"), model="reg", options="sigsq")
     table = read(tmp_path / "s.csv")
     assert result.macros["num_draws"] == "40" and table["draw"] == list(range(1, 41))
-    assert table["sigsq"] == bartmachine_stata._MODELS["reg"].model.sigsqs.tolist()
+    assert table["sigsq"] == host.model("reg").sigsqs.tolist()
     assert stata.call("draws", file=str(tmp_path / "s.csv"), model="reg", options="").rc == 602
     stata.ok("draws", file=str(tmp_path / "s.csv"), model="reg", options="splits replace")
     assert list(read(tmp_path / "s.csv", int)) == ["draw"] + FEATURES
@@ -597,8 +609,6 @@ def test_options_with_lists_reach_the_engine(stata):
     stata.set_data(small_data())
     result = stata.ok("fit", depvar="y", indepvars="a b g", factorvars="g", options=SMALL + " covpriorvec(5 1 1) mhprobsteps(2 2 5) ssqy(var) interactionconstraints(a g, b)")
     assert result.macros["features"].split() == FEATURES
-    fitted = bartmachine_stata._MODELS["bartmachine"]
-    assert fitted.options["cov_prior_vec"] == [5.0, 1.0, 1.0] and fitted.options["interaction_constraints"] == [["a", "g"], ["b"]]
     stata.ok("interactions", model="bartmachine", options="")
     counts = stata.matrix("m_mean")[0]
     assert counts[0][1] == 0 and counts[1][2] == 0  # a and b, and b and g, may not interact
@@ -609,30 +619,8 @@ def test_options_with_lists_reach_the_engine(stata):
 # ---- bartmachine, setup
 
 
-def test_setup_passes_with_the_package(stata):
+def test_setup(stata):
     import bartmachine
 
-    result = stata.ok("setup", python="/opt/python/bin/python3")
-    assert result.macros["setup_ok"] == "1" and result.macros["setup_version"] == bartmachine.__version__
-    assert "[ok]   a tiny fit works" in result.shown and "[fail]" not in result.shown
-
-
-def test_setup_names_the_fix_when_the_package_is_missing(stata, monkeypatch):
-    import sys
-
-    monkeypatch.setitem(sys.modules, "bartmachine", None)  # import bartmachine raises ImportError
-    want = ".".join(bartmachine_stata.VERSION.split("-")[0].split(".")[:2])
-    result = stata.ok("setup", python="/opt/python/bin/python3")
-    assert result.macros["setup_ok"] == "0" and result.macros["setup_version"] == ""
-    assert "[fail] the Python package bartmachine does not import" in result.shown
-    assert f'"/opt/python/bin/python3" -m pip install "bartmachine=={want}.*"' in result.shown
-    assert "externally managed" in result.shown and "python set exec" in result.shown and "-m venv" in result.shown
-
-
-def test_setup_names_the_fix_when_the_version_does_not_go_with_this_package(stata, monkeypatch):
-    import bartmachine
-
-    monkeypatch.setattr(bartmachine, "__version__", "9.9.0")
-    result = stata.ok("setup", python="/opt/python/bin/python3")
-    assert result.macros["setup_ok"] == "0" and result.macros["setup_version"] == "9.9.0"
-    assert "is not of the version this package needs" in result.shown and "-m pip install" in result.shown
+    result = stata.ok("setup")
+    assert result.macros["setup_version"] == host.VERSION and result.macros["setup_engine"] == bartmachine.engine_version()

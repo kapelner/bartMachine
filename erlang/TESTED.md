@@ -1,5 +1,34 @@
 # What was run
 
+## Convergence diagnostics, the linearity test, early stops, the nodes and the model matrix, 2026-12-22
+
+Same machine and versions (Erlang/OTP 27, rebar3 3.26.0, g++ 15.2.0 with OpenMP), against the engine of this tree at commit a170e8b (branch
+v2.3.0), copied again by `python3 bindings/vendor.py erlang/c_src/engine`, as `bart.h` grew. In a compute slot of two threads:
+
+| Command | Result |
+|---|---|
+| `rebar3 eunit` | all 40 tests passed (`dying_caller_test` among them); the hook built the NIF with `make -C c_src` |
+
+New tests:
+
+- `bartmachine_nodes_tests` (6), every number compared with `==` (`nan` with `nan`), against `bindings/reference`:
+  - `convergence_test_` (regression, classification): `convergence_diagnostics/2,3` of both reference fits with R's defaults gives every result of
+    `convergence_fit_values.txt` and its `text` that of `convergence_fit.txt`, `converged` 0; regression also the rows 5, 1, 60, 22, 37 with other
+    thresholds and `max_rows_shown => 1`, and the fit of 3 chains, `thin => 2`, `dispersed_starts` at 7 rows; `model.bart` loaded with
+    `num_rows => 0`; refusals (a row beyond the data, f(x) without the training data, `geweke_frac1 => 0.6`, `rhat_threshold => 0.99`, an unknown
+    option).
+  - `nodes_test_` (regression, classification) against `nodes/<kind>.txt` (the reference fits with `keep_leaf_y_avg`): `ols_residuals/2`,
+    `model_matrix/1,2` (names and numbers; with the model's options its first column is x1), `projection_weights/3` at the first 9 rows and those
+    rows among the training rows' weights, `same_leaf/3` summed over the training rows and for samples 1 and 2, `leaves/2` against `same_leaf/3`,
+    `node_table/3` of samples 1 and 40 (all 13 columns) and without the training data, a model from bytes (records, leaf values, no `y_avg`, the same
+    weights), refusals; regression also `permutation_test/3` of x2 with `stop_alpha => 0.2` and 1 and 3 threads.
+  - `stop_after_test`: `permutation_stop_after/2` (undefined, 0, 0.05 of 99, refusing 1.5); `linearity_test_`: `linearity_test/3` of `end_time` of
+    `wrappers/data.csv` with `stop_alpha => 0.2` against `nodes/linearity.txt` (residuals, fit, the 5 fits done, p-value) with 1 and 4 threads.
+- `bartmachine_guide_tests`: the guide's new code (the printed convergence diagnostics, the early stop and the linearity test, the node table,
+  projection weights and model matrix) with its numbers.
+
+Not run this time: `rebar3 ex_doc` and the hex steps (this machine's proxy does not let rebar3 fetch their plugins), the vignette's long test.
+
 ## The models built on the fits, multiclass classification and the model file of 2.3.0, 2026-12-18
 
 Erlang/OTP 27 (erts 15.2.7.4), rebar3 3.26.0, GNU Make 4.4.1, g++ 15.2.0 with OpenMP; the engine of this tree (branch v2.3.0, which still reports

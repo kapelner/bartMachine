@@ -3,6 +3,7 @@
 #include "bart_augment.h"
 #include "bart_diagnostics.h"
 #include "bart_heteroskedasticity.h"
+#include "bart_independence.h"
 #include "bart_kernels.h"
 #include "bart_math.h"
 #include "bart_model.h"
@@ -919,6 +920,42 @@ Rcpp::List bart_heteroskedasticity_cpp(Rcpp::NumericMatrix z, Rcpp::NumericVecto
       out["breusch_pagan"] = as_vector(bart::heteroskedasticity_score_test(bart::Columns(z.begin(), n, z.ncol()), e, num_threads));
     }
   } catch (const std::exception& ex) {
+    Rcpp::stop(ex.what());
+  }
+  return out;
+}
+
+// The tests of independent noise that the given structure allows, each as (statistic, df, p_value, n): Ljung-Box (max_lag > 0) and
+// Durbin-Watson on residuals_in_order (empty: no order), the group test (group: 0-based, empty: none), Moran's I (coordinates with
+// columns: n x d)
+// [[Rcpp::export]]
+Rcpp::List bart_independence_cpp(Rcpp::NumericVector residuals_in_order, int max_lag, Rcpp::NumericVector residuals,
+                                 Rcpp::IntegerVector group, Rcpp::NumericMatrix coordinates, int k, int num_permutations, int seed) {
+  auto as_vector = [](const bart::IndependenceTest& t) {
+    return Rcpp::NumericVector::create(Rcpp::Named("statistic") = t.statistic, Rcpp::Named("df") = t.df, Rcpp::Named("p_value") = t.p_value,
+                                       Rcpp::Named("n") = t.n);
+  };
+  Rcpp::List out;
+  try {
+    if (residuals_in_order.size() > 0) {
+      const std::vector<double> e(residuals_in_order.begin(), residuals_in_order.end());
+      out["ljung_box"] = as_vector(bart::ljung_box(e, max_lag));
+      out["durbin_watson"] = as_vector(bart::durbin_watson(e, num_permutations, bart::derive_seed(seed, 1)));
+    }
+    const std::vector<double> e(residuals.begin(), residuals.end());
+    if (group.size() > 0) {
+      if (group.size() != residuals.size()) {
+        Rcpp::stop("there must be one group per residual");
+      }
+      out["groups"] = as_vector(bart::group_test(e, std::vector<int>(group.begin(), group.end()), num_permutations, bart::derive_seed(seed, 2)));
+    }
+    if (coordinates.ncol() > 0) {
+      if (coordinates.nrow() != residuals.size()) {
+        Rcpp::stop("there must be one row of coordinates per residual");
+      }
+      out["morans_i"] = as_vector(bart::morans_i(e, coordinates.begin(), coordinates.ncol(), k, num_permutations, bart::derive_seed(seed, 3)));
+    }
+  } catch (const std::invalid_argument& ex) {
     Rcpp::stop(ex.what());
   }
   return out;

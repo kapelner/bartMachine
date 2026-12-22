@@ -9,6 +9,7 @@ SRC = Path(__file__).resolve().parent.parent / "bartMachine" / "src"
 LOOKS = r"check_for_interrupt|parallel_blocks|run_jobs|run_builds"
 
 LONG = {
+    "bart_independence_cpp": ["durbin_watson", "group_test", "morans_i"],
     "bart_build_cpp": ["build_model", "Predictors::Predictors"],
     "bart_build_augmented_cpp": ["build_model", "Predictors::Predictors"],
     "bart_augmented_posterior_cpp": ["predict"],

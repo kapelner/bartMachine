@@ -142,6 +142,26 @@ print("R-hat \(text(c.rhat)), effective sample size \(text(c.essBulk, 0)) (bulk)
 R-hat 1.466, effective sample size 8 (bulk) and 22 (tail) of 1000 draws
 ```
 
+`convergenceDiagnostics(training: x)` gives all of R's `bart_machine_convergence_diagnostics()`, with its printed text: the same for the number of leaves and for
+the predictions at 50 training rows (a model does not keep its data, so they are given), and Geweke's z-scores of every chain:
+
+```swift
+print(try model.convergenceDiagnostics(training: x), terminator: "")
+```
+
+```text
+bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
+4 chains of 250 post burn-in draws each, all started from stumps
+  sigsq        R-hat   1.466  ESS bulk       8  ESS tail      22  Geweke max|z|  4.64  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  num_leaves   R-hat   1.170  ESS bulk      17  ESS tail      38  Geweke max|z|  2.32  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  f(x) at 50 training rows (response scale; 4 chains of 250 draws):
+    R-hat: median 1.180, max 1.413;  ESS bulk: min 9;  ESS tail: min 19
+    50 of 50 rows with R-hat > 1.01: 66 (1.413), 13 (1.337), 54 (1.330), 82 (1.330), 94 (1.320), 1 (1.291), 172 (1.280), 98 (1.278), 168 (1.274), 143 (1.271), ...
+    Geweke max|z|: median 3.86, max 10.47;  47 of 50 rows with |z| > 1.96
+Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 49 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
+WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.
+```
+
 These numbers are poor, and that is worth knowing: with 200 rows and the default burn-in of 250 iterations, the chains of sigma^2 have not
 settled, and the four chains disagree. BART chains mix slowly. A longer burn-in (``BartOptions/numBurnIn``) and keeping only every tenth draw
 (``BartOptions/thin``) help somewhat here, but R-hat is still above 1.05, and the predictions change by about as much as the noise:
@@ -183,7 +203,7 @@ print("P(high) of the first held-out row: \(text(probability[0])); \(right) of 1
 
 ```text
 ClassLabels(negative: "low", positive: "high")
-P(high) of the first held-out row: 0.013; 90 of 100 held-out rows are classified rightly
+P(high) of the first held-out row: 0.006; 89 of 100 held-out rows are classified rightly
 ```
 
 ## Missing values
@@ -422,10 +442,10 @@ print(String(format: "CATE at w1 = 0.1 and 0.9: %.3f %.3f", cate[0], cate[1]))
 
 ```text
 WrapperModel(causal, forests outcome, propensity, 1000 draws, 2 features)
-ATE 1.476 [1.405, 1.554]
-ATT 1.540 [1.459, 1.624]
-ATC 1.418 [1.341, 1.503]
-CATE at w1 = 0.1 and 0.9: 1.103 1.795
+ATE 1.487 [1.416, 1.556]
+ATT 1.550 [1.466, 1.625]
+ATC 1.430 [1.352, 1.504]
+CATE at w1 = 0.1 and 0.9: 1.105 1.842
 ```
 
 A survival model on a grid of 10 times; `eventCurves` gives the curves, the restricted mean survival time and the median survival time
@@ -457,8 +477,8 @@ print(String(format: "hazard ratio of w1 = 0.9 to 0.1, over all times: %.3f", ra
 
 ```text
 24 results, such as times, survival_mean, survival_lower, survival_upper
-S(t) at the last of 10 times: 0.228 and 0.096; RMST 1.926 and 1.248
-hazard ratio of w1 = 0.9 to 0.1, over all times: 1.600
+S(t) at the last of 10 times: 0.226 and 0.094; RMST 1.900 and 1.226
+hazard ratio of w1 = 0.9 to 0.1, over all times: 1.604
 ```
 
 `fitRecurrent` takes the event times of every subject as an array of arrays, `fitCompetingRisks` event codes 1, 2, ... (0 for censoring), and
@@ -479,7 +499,7 @@ case .bart, .multiclass:
 
 ```text
 causal, forests outcome, propensity, fit results after loading: 0
-CATE at w1 = 0.9 again: 1.795
+CATE at w1 = 0.9 again: 1.842
 ```
 
 ## Three or more classes

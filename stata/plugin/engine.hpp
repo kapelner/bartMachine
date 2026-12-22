@@ -1,0 +1,154 @@
+// The engine's C interface (bindings/c/bart.h) with C++'s ownership and Stata's errors
+#ifndef BARTMACHINE_STATA_ENGINE_HPP
+#define BARTMACHINE_STATA_ENGINE_HPP
+
+#include "bart.h"
+#include "host.hpp"
+#include "json.hpp"
+
+#include <cmath>
+#include <functional>
+#include <memory>
+
+const double NONE = std::nan("");
+
+// Throws what a call of the engine reported
+inline void check(bart_status status) {
+  if (status == BART_OK) {
+    return;
+  }
+  if (status == BART_INTERRUPTED) {
+    throw Break();
+  }
+  throw Fail(198, std::string("bartmachine: ") + bart_last_error());
+}
+
+// A text that the engine writes into a buffer: f(buffer, &size)
+template <class F>
+std::string text_of(F f) {
+  std::size_t size = 0;
+  check(f(static_cast<char*>(nullptr), &size));
+  std::string out(size, 0);
+  check(f(&out[0], &size));
+  return out.c_str();
+}
+
+template <class T, void (*FREE)(T*)>
+struct Freed {
+  void operator()(T* p) const { FREE(p); }
+};
+using ModelPointer = std::unique_ptr<bart_model, Freed<bart_model, bart_free>>;
+using MulticlassPointer = std::unique_ptr<bart_multiclass, Freed<bart_multiclass, bart_multiclass_free>>;
+using WrapperPointer = std::unique_ptr<bart_wrapper, Freed<bart_wrapper, bart_wrapper_free>>;
+using TablePointer = std::unique_ptr<bart_table, Freed<bart_table, bart_table_free>>;
+using FigurePointer = std::unique_ptr<bart_figure, Freed<bart_figure, bart_figure_free>>;
+
+class Results {
+ public:
+  explicit Results(bart_results* r) : results_(r) {}
+  const bart_results* get() const { return results_.get(); }
+  std::vector<double> operator[](const char* name) const {
+    const int i = bart_results_index(get(), name);
+    if (i < 0) {
+      throw Fail(198, std::string("bartmachine: the engine gave no result ") + name + " (a bug: please report it)");
+    }
+    const double* const v = bart_results_values(get(), i);
+    return std::vector<double>(v, v + bart_results_length(get(), i));
+  }
+
+ private:
+  std::unique_ptr<bart_results, Freed<bart_results, bart_results_free>> results_;
+};
+
+struct Factor {
+  std::vector<std::string> levels;  // sorted by their bytes
+  std::vector<int32_t> codes;       // -1: missing
+};
+
+// The predictors, a column each
+struct Predictors {
+  std::vector<std::string> names;
+  std::vector<char> is_factor;
+  std::vector<std::vector<double>> numbers;  // empty for a factor
+  std::vector<Factor> factors;               // empty for numbers
+  int num_rows = 0;
+  std::vector<char> incomplete;  // by row: a predictor is missing
+  std::vector<std::string> where_missing;  // "<variable> (<how many>)"
+
+  bool any_incomplete() const { return !where_missing.empty(); }
+  std::vector<int> complete_rows() const;
+  Predictors at(const std::vector<int>& rows) const;
+};
+
+// As the engine takes them; the numbers stay those of the predictors, which must outlive it. for_model: new data for a model, which knows what is a factor
+class Table {
+ public:
+  Table(const Predictors& x, bool for_model);
+  const bart_table* get() const { return table_.get(); }
+
+ private:
+  TablePointer table_;
+  std::vector<std::vector<double>> all_missing_;
+};
+
+// The options of a fit by the engine's names, as they were given, for the engine. names: the columns that cov_prior_vec and the interaction constraints
+// are about.
+class EngineOptions {
+ public:
+  EngineOptions(const Json& given, const std::vector<std::string>& names, bool classification);
+  EngineOptions(const EngineOptions&) = delete;
+  const bart_options* get() const { return &options_; }
+
+ private:
+  bart_options options_;
+  std::vector<double> weights_;
+  std::vector<int32_t> group_starts_, group_columns_;
+};
+
+// Shows how far a fit is, a dot per tenth, and stops it at the Break key
+class Progress {
+ public:
+  explicit Progress(bool log) : log_(log) {}
+  ~Progress();
+  static int report(double share, void* self);
+
+ private:
+  bool log_;
+  int shown_ = 0;
+};
+
+// The last results of the commands on a model, which bartmachine_graph draws: num_plot (0: all; -1: the default) -> the figure
+using MakeFigure = std::function<bart_figure*(int num_plot)>;
+
+struct Fitted {
+  ModelPointer model;  // one of the three
+  MulticlassPointer multiclass;
+  WrapperPointer wrapper;
+
+  std::string depvar;  // "" for a model from a file without its JSON file
+  std::string second;  // the treatment of a causal model, the event of a survival model
+  std::vector<std::string> indepvars, factorvars;
+  std::vector<double> classes;       // the two values of the response, the one whose probability is predicted last; empty: not known
+  std::vector<std::string> labels;   // the value labels of the two classes (the predicted one first), if the response has them
+  std::map<std::string, double> values;  // multiclass: the values of the response by its value labels
+  Json options = Json::object();
+  int num_rows = -1;  // -1: not known
+  std::map<std::string, MakeFigure> figures;
+
+  std::string kind() const;
+  bool classification() const { return model != nullptr && bart_is_classification(model.get()) != 0; }
+  bool use_missing() const { return options["use_missing_data"].truth(); }
+  std::vector<std::string> features() const;
+};
+
+// graphs.cpp: the commands of Stata that draw a figure
+struct Drawing {
+  std::vector<std::string> names;             // of the variables
+  std::vector<std::vector<double>> columns;  // of the same length; NaN: missing
+  std::vector<std::string> commands;
+};
+Drawing draw(const std::vector<Json>& parts, const std::string& name, int columns, bool opacity);
+
+std::string number_in_graph(double value);
+
+#endif

@@ -138,6 +138,26 @@ printf("R-hat %.3f, effective sample size %.0f (bulk) and %.0f (tail) of %d draw
 R-hat 1.340, effective sample size 10 (bulk) and 31 (tail) of 1000 draws
 ```
 
+`convergenceDiagnostics($x)` gives all of R's `bart_machine_convergence_diagnostics()`, with its printed text: the same for the number of leaves and for
+the predictions at 50 training rows (a model does not keep its data, so they are given), and Geweke's z-scores of every chain:
+
+```php
+echo $model->convergenceDiagnostics($x);
+```
+
+```text
+bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
+4 chains of 250 post burn-in draws each, all started from stumps
+  sigsq        R-hat   1.340  ESS bulk      10  ESS tail      31  Geweke max|z|  5.19  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  num_leaves   R-hat   1.114  ESS bulk      29  ESS tail      45  Geweke max|z|  2.84  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  f(x) at 50 training rows (response scale; 4 chains of 250 draws):
+    R-hat: median 1.181, max 1.736;  ESS bulk: min 6;  ESS tail: min 32
+    50 of 50 rows with R-hat > 1.01: 196 (1.736), 90 (1.469), 135 (1.453), 192 (1.450), 159 (1.379), 119 (1.336), 115 (1.300), 176 (1.280), 200 (1.279), 111 (1.270), ...
+    Geweke max|z|: median 4.59, max 10.45;  48 of 50 rows with |z| > 1.96
+Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 50 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
+WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.
+```
+
 These numbers are poor, and that is worth knowing: with 200 rows and the default burn-in of 250 iterations, the chains of sigma^2 have not
 settled, and the four chains disagree. BART chains mix slowly. A longer burn-in (`numBurnIn`) and keeping only every tenth draw (`thin`) help
 somewhat here, but R-hat is still above 1.05, and the predictions change by about as much as the noise:
@@ -176,7 +196,7 @@ printf("P(high) of the first held-out row: %.3f; %d of 100 held-out rows are cla
 
 ```text
 the other class and the predicted one: low, high
-P(high) of the first held-out row: 0.990; 91 of 100 held-out rows are classified rightly
+P(high) of the first held-out row: 0.984; 90 of 100 held-out rows are classified rightly
 ```
 
 ## Missing values
@@ -407,10 +427,10 @@ printf("CATE at w1 = 0.1 and 0.9: %.3f %.3f\n", $cate[0], $cate[1]);
 
 ```text
 causal, forests outcome, propensity
-ATE 1.508 [1.445, 1.576]
-ATT 1.554 [1.486, 1.622]
-ATC 1.462 [1.390, 1.536]
-CATE at w1 = 0.1 and 0.9: 1.020 1.859
+ATE 1.504 [1.437, 1.577]
+ATT 1.551 [1.480, 1.622]
+ATC 1.457 [1.385, 1.534]
+CATE at w1 = 0.1 and 0.9: 1.011 1.887
 ```
 
 A survival model on a grid of 10 times; `eventCurves()` gives the curves, the restricted mean survival time and the median survival time
@@ -436,8 +456,8 @@ printf("hazard ratio of w1 = 0.9 to 0.1, over all times: %.3f\n", end($ratio));
 
 ```text
 24 results, such as times, survival_mean, survival_lower, survival_upper
-S(t) at the last of 10 times: 0.053 and 0.018; RMST 1.677 and 1.008
-hazard ratio of w1 = 0.9 to 0.1, over all times: 1.369
+S(t) at the last of 10 times: 0.053 and 0.018; RMST 1.645 and 0.973
+hazard ratio of w1 = 0.9 to 0.1, over all times: 1.386
 ```
 
 `fitRecurrent()` takes the event times of every subject as an array of arrays, `fitCompetingRisks()` event codes 1, 2, ... (0 for
@@ -454,7 +474,7 @@ printf("CATE at w1 = 0.9 again: %.3f\n", $loaded->causalEffects($two, numThreads
 
 ```text
 Kapelner\BartMachine\WrapperModel: causal, fit results after loading: 0
-CATE at w1 = 0.9 again: 1.859
+CATE at w1 = 0.9 again: 1.887
 ```
 
 ## Three or more classes

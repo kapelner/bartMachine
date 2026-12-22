@@ -1,13 +1,12 @@
-*! version 2.3.0-beta  18dec2026  bartMachine for Stata: Bayesian additive regression trees
-*! BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 16 to 18, on Windows or on macOS. Reports are welcome.
+*! version 2.3.0-beta  22dec2026  bartMachine for Stata: Bayesian additive regression trees
+*! BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS. Reports are welcome.
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bartmachine, eclass
-    version 16
+    version 14
     if replay() {
         syntax [, PROBrule(real 0.5) SETUP]
         if "`setup'" != "" {
-            * bartmachine, setup: checks that Stata, its Python and the Python package bartmachine work together (r(ok), r(python),
-            * r(bartmachine_version)); it installs nothing
+            * bartmachine, setup: checks that the plugin is there and that its engine works (r(ok), r(bartmachine_version), r(engine_version))
             Setup
             exit
         }
@@ -18,7 +17,7 @@ program define bartmachine, eclass
         exit
     }
 
-    * Everything after the comma is parsed in Python (bartmachine_stata.py), where the parsing is tested
+    * Everything after the comma is parsed in the plugin (plugin/commands.cpp), where the parsing is tested
     syntax anything(name=spec id="varlist") [if] [in] [, *]
 
     * The response and the predictors. A predictor is a variable or i.variable (a factor); string variables are factors.
@@ -65,22 +64,11 @@ program define bartmachine, eclass
     local bm_touse `touse'
     local bm_options `"`options'"'
     tempname bm_m_inclusion
-    * The work is done by bartmachine_stata.py, which was installed beside this file: its folder is put on the Python
-    * path (sys.path), and its function sets the local macro bm_rc and the other bm_ macros used below. (Never run in Stata.)
-    local bm_rc 198
-    LoadPython
-    * The Python package bartmachine is installed apart from these files (pip), so the two can drift apart: its major and minor version must be
-    * those of this file (2.3.0-beta goes with 2.3.x, the engine of 2.3). A missing package is reported by bartmachine_stata.run with the pip command.
-    local py_want
-    local py_version
-    python: sfi.Macro.setLocal("py_want", ".".join(bartmachine_stata.VERSION.split("-")[0].split(".")[:2]))
-    python: import importlib.util; sfi.Macro.setLocal("py_version", str(__import__("bartmachine").__version__) if importlib.util.find_spec("bartmachine") else "")
-    if "`py_version'" != "" & !strmatch("`py_version'", "`py_want'.*") {
-        display as error "the Python package bartmachine is version `py_version', but this bartmachine for Stata needs version `py_want'.x;"
-        display as error `"install it in the Python that Stata uses (see python query) with: pip install "bartmachine==`py_want'.*""'
-        exit 498
-    }
-    python: bartmachine_stata.run("fit")
+    * The work is done by the plugin: _bartmachine_run.ado explains the four calls
+    _bartmachine_load
+    plugin call _bartmachine_plugin, begin fit
+    _bartmachine_run
+    plugin call _bartmachine_plugin, finish
     if "`bm_rc'" != "0" {
         exit `bm_rc'
     }
@@ -120,7 +108,7 @@ program define bartmachine, eclass
 end
 
 program define Display
-    version 16
+    version 14
     syntax [, probrule(real 0.5)]
     display ""
     if e(num_classes) >= 3 & e(num_classes) < . {
@@ -152,69 +140,39 @@ program define Display
     * matrix (for two classes with the threshold of probrule())
     local bm_model `"`e(model_name)'"'
     local bm_probrule `probrule'
-    local bm_rc 198
-    LoadPython
-    python: bartmachine_stata.run("summary")
+    * The work is done by the plugin: _bartmachine_run.ado explains the four calls
+    _bartmachine_load
+    plugin call _bartmachine_plugin, begin summary
+    _bartmachine_run
+    plugin call _bartmachine_plugin, finish
     if "`bm_rc'" != "0" {
         exit `bm_rc'
     }
 end
 
-* bartmachine_stata.py, installed beside this file: its folder is put on the Python path (sys.path) and the module is imported
-program define LoadPython
-    version 16
-    quietly findfile bartmachine_stata.py
-    local bm_pyfile `"`r(fn)'"'
-    python: import sys, os, sfi
-    python: sys.path.insert(0, os.path.dirname(os.path.abspath(sfi.Macro.getLocal("bm_pyfile"))))
-    python: import bartmachine_stata
-end
-
-* bartmachine, setup: each check on a line, and for a failure the exact fix for this machine. It never installs anything.
+* bartmachine, setup: each check on a line. It installs nothing.
 program define Setup, rclass
-    version 16
+    version 14
+    return scalar ok = 0
     display as text _newline "bartmachine setup check"
-    if c(stata_version) < 16 {
-        display as error "  [fail] Stata `c(stata_version)': bartmachine needs Stata 16 or later"
-        return scalar ok = 0
-        return local python ""
-        return local bartmachine_version ""
-        exit
-    }
-    display as text "  [ok]   Stata `c(stata_version)' (16 or later is needed)"
-    capture quietly python query
-    local exec `"`r(execpath)'"'
-    local pyversion `"`r(version)'"'
-    if _rc | `"`exec'"' == "" {
-        display as error "  [fail] Stata has no Python. Install Python 3.11 or later (from python.org, or with the package manager of the system), then"
-        display as error "         find it with -python search- and set it with:"
-        display as error `"             python set exec "/full/path/to/python", permanently"'
-        display as error "         restart Stata, and run bartmachine, setup again."
-        return scalar ok = 0
-        return local python ""
-        return local bartmachine_version ""
-        exit
-    }
-    display as text `"  [ok]   Python configured: `exec' (version `pyversion'; -python query- shows it, -python set exec- changes it)"'
-    capture python: import sys
+    display as text "  [ok]   Stata `c(stata_version)' (14.1 or later is needed) on `c(os)', `c(machine_type)'"
+    capture noisily _bartmachine_load
     if _rc {
-        display as error `"  [fail] the Python `exec' does not start from Stata. Choose another with -python search- and"'
-        display as error `"             python set exec "/full/path/to/python", permanently"'
-        display as error "         then restart Stata (a Python cannot be changed after it started in a session)."
-        return scalar ok = 0
-        return local python `"`exec'"'
-        return local bartmachine_version ""
+        display as error "  [fail] the plugin of bartmachine does not load"
         exit
     }
-    display as text "  [ok]   that Python starts from Stata"
-    local bm_python `"`exec'"'
-    local bm_rc 198
-    LoadPython
-    python: bartmachine_stata.run("setup")
-    if "`bm_rc'" != "0" {
-        exit `bm_rc'
-    }
-    return scalar ok = `bm_setup_ok'
-    return local python `"`exec'"'
+    display as text "  [ok]   the plugin loads, and is of the version of these commands"
+    plugin call _bartmachine_plugin, begin setup
+    _bartmachine_run
+    plugin call _bartmachine_plugin, finish
     return local bartmachine_version "`bm_setup_version'"
+    return local engine_version "`bm_setup_engine'"
+    if "`bm_rc'" != "0" {
+        display as error "  [fail] a tiny fit does not work. Please report it, with the output of -about-, at"
+        display as error "         https://github.com/kapelner/bartMachine/issues"
+        exit
+    }
+    display as text "  [ok]   a tiny fit works (bartmachine `bm_setup_version', engine `bm_setup_engine')"
+    display as text "Everything is in place: bartmachine is ready."
+    return scalar ok = 1
 end

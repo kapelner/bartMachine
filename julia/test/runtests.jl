@@ -508,6 +508,7 @@ end
 include("wrappers.jl")
 include("multiclass.jl")
 include("reduce.jl")
+include("nodes.jl")
 
 @testset "Ctrl+C" begin
     script = """

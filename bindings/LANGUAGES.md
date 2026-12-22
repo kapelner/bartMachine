@@ -22,7 +22,7 @@ README and reference win. Gaps that are planned are in ROADMAP.md under "The oth
 | PHP | `kapelner/bartmachine` | `composer require kapelner/bartmachine` (FFI; preloading on web servers: `php/docs/web-servers.md`) | `php/docs/` |
 | Erlang / Elixir | `bartmachine` | from Hex: `{deps, [bartmachine]}.`, or `{:bartmachine, "~> 2.3"}` | `erlang/guides/` (ex_doc) |
 | Swift | `BartMachine` | `.package(path: "<repo>/swift")` (the split repository `kapelner/bartMachine-swift` does not exist yet); tested on Linux only | `swift/Sources/BartMachine/BartMachine.docc` |
-| Stata | `bartmachine` | `python -m pip install "bartmachine==2.3.*"`, `python set exec`, then `net install` (`stata/README.md`); runs on the Python package | `help bartmachine`, `stata/bartmachine_vignette.do` |
+| Stata | `bartmachine` | `net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-net/")` (`stata/README.md`); a plugin with the engine, Stata 14.1 or later | `help bartmachine`, `stata/bartmachine_vignette.do` |
 
 ## What every package has
 
@@ -41,7 +41,7 @@ allows). Stata has most of these through its commands: see its row below.
 - Ordinal models and the additions to the sampler: a linear part, random intercepts, censored and interval-censored regression (and the
   survival curves of an accelerated failure time model), heteroskedastic noise.
 - Bayesian causal forests (`bart_machine_bcf`, and `bart_machine_causal(method = "bcf")`).
-- `linearity_test`, `heteroskedasticity_test` (2.3.0), and the early stop of permutation tests (`stop_alpha`).
+- `linearity_test`, `heteroskedasticity_test` and `independence_test` (2.3.0), and the early stop of permutation tests (`stop_alpha`).
 - The full convergence diagnostics (`bart_machine_convergence_diagnostics`: Geweke z, the number of leaves, f(x) at chosen rows, the flags,
   and its printout). The other languages give R-hat and ESS only.
 - The printed summaries of the causal, survival, competing-risks, recurrent and hurdle models, and of multiclass models: the other languages
@@ -63,8 +63,7 @@ allows). Stata has most of these through its commands: see its row below.
 | multiclass intervals and draws | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | no |
 
 "–": returns the out-of-fold predictions of every grid point only; compute the errors with the package's error helpers. "images": the shared
-renderer draws R's plot as a PNG or pixel image. Also: PHP's functions default to one thread, not all cores; Stata catches Break only if it
-reaches Python; Swift has not been run on an Apple platform.
+renderer draws R's plot as a PNG or pixel image. Also: PHP's functions default to one thread, not all cores; Swift has not been run on an Apple platform; Stata's plugin stops at Break by polling Stata's stop flag, tested with a stand-in for Stata, not yet by pressing Break in Stata.
 
 ## Names
 
