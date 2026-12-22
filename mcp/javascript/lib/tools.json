@@ -677,6 +677,10 @@
    "model_id": {
     "type": "string",
     "description": "An id returned by a fit tool or load_model."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the plot of the fitted against the actual training values (regression only) as a PNG image, after the numbers (default false)."
    }
   }
  }
@@ -697,6 +701,10 @@
    "num_replicates": {
     "type": "integer",
     "description": "Default 5."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return a bar chart of the inclusion proportions as a PNG image, after the numbers (default false)."
    }
   }
  }
@@ -721,6 +729,10 @@
    "num_replicates": {
     "type": "integer",
     "description": "Default 5."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the plots of the inclusion proportions with the cutoffs of the three rules as a PNG image, after the numbers (default false)."
    }
   }
  }
@@ -748,6 +760,10 @@
    "num_permutations": {
     "type": "integer",
     "description": "Default 100."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the histogram of the errors under permutation, with the observed error as a PNG image, after the numbers (default false)."
    }
   }
  }
@@ -764,13 +780,17 @@
    "model_id": {
     "type": "string",
     "description": "An id returned by a fit tool or load_model."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the normal QQ plot of the residuals and the residuals against the fitted values as a PNG image, after the numbers (default false)."
    }
   }
  }
 },
 {
  "name": "convergence_diagnostics",
- "description": "Convergence of the MCMC: split R-hat across chains and effective sample sizes, of sigma^2 (regression) or of the number of leaves (classification). Needs a model fit with num_chains >= 2. The checks of f(x) at training rows and Geweke's need the R server (bartMachine::mcp_serve()).",
+ "description": "Convergence of the MCMC: split R-hat across chains, effective sample sizes and Geweke's z of sigma^2 (regression), k (if sampled), the number of leaves and f(x) at up to 50 training rows. converged and max_rhat are over all of them; diagnostics has the first 20. Needs a model fit with num_chains >= 2.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -780,6 +800,10 @@
    "model_id": {
     "type": "string",
     "description": "An id returned by a fit tool or load_model."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the plots of the sampler by iteration (sigma^2 for regression, acceptance rates, number of nodes and depth of the trees) as a PNG image, after the numbers (default false)."
    }
   }
  }
@@ -805,6 +829,10 @@
    "conf_level": {
     "type": "number",
     "description": "Level of the credible and prediction intervals, default 0.95."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the partial dependence plot as a PNG image, after the numbers (default false)."
    }
   }
  }
@@ -844,6 +872,52 @@
    "seed": {
     "type": "integer",
     "description": "Default 1."
+   }
+  }
+ }
+},
+{
+ "name": "linearity_test",
+ "description": "Permutation test of whether a linear model is enough: fits BART to the residuals of a linear regression of the response on the predictors; a small pval means there is structure the linear model misses. Slower: it refits num_permutations times.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "response"
+  ],
+  "properties": {
+   "data": {
+    "description": "The data inline: an array of row objects ([{\"x1\": 1, \"y\": 2}, ...]) or an object of columns ({\"x1\": [...], ...}). Missing values as null.",
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "data_csv_path": {
+    "type": "string",
+    "description": "Instead of data: the path of a CSV file with a header row."
+   },
+   "predictors": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "Predictor (covariate) columns. Default: every column not otherwise used."
+   },
+   "response": {
+    "type": "string",
+    "description": "The numeric response column."
+   },
+   "num_permutations": {
+    "type": "integer",
+    "description": "Default 100."
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Default 1."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the histogram of the pseudo-R^2 under permutation, with the observed one as a PNG image, after the numbers (default false)."
    }
   }
  }

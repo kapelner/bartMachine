@@ -50,5 +50,5 @@ print(head(cred_int))
 \code{\link{calc_prediction_intervals}}, \code{\link{bart_machine_get_posterior}}, \code{\link{bartMachine_multiclass}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

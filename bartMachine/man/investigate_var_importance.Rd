@@ -47,6 +47,8 @@ Explore the variable inclusion proportions for a BART model to learn about the r
 }
 \details{
 In the plot, the red bars correspond to the standard error of the variable inclusion proportion estimates.
+
+Ordinal models (an ordered factor with three or more levels) have one forest, so their proportions mean what they do for regression and binary classification.
 }
 \note{
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
@@ -82,5 +84,5 @@ The Annals of Applied Statistics, 4(1): 266--298, 2010. \doi{10.1214/09-AOAS285}
 \code{\link{interaction_investigator}}, \code{\link{bartMachine_multiclass}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

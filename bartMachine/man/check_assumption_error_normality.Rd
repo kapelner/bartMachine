@@ -12,13 +12,22 @@ check_assumption_error_normality(bart_machine, plot = TRUE)
 \item{plot}{If \code{TRUE}, draws the normal quantile plot (with the Shapiro-Wilk \eqn{p}-value in its title) on the active device.}
 }
 \value{
-Invisibly, a data frame with a row per test and the columns \code{test} (\code{"shapiro_wilk"}, \code{"t_test_mean_zero"}),
+A data frame with a row per test and the columns \code{test} (\code{"shapiro_wilk"}, \code{"t_test_mean_zero"}),
   \code{statistic}, \code{p_value} and \code{n}, with the attribute \code{"plot"}, the quantile plot (a \pkg{ggplot2} object).
 }
 \description{
 BART for regression assumes that the noise is normal with mean zero. This tests both on the residuals of a regression model and draws
 their normal quantile plot: the Shapiro-Wilk test of normality (on up to 5000 evenly spaced residuals, as \proglang{R}'s
 \code{shapiro.test} allows) and the one-sample \eqn{t}-test of mean zero that \code{\link{summary.bartMachine}} prints.
+}
+\details{
+The assumption is about the noise, not about the response: a skewed or bimodal response can have normal noise. With many rows the test also
+rejects departures too small to matter, so look at the plot too.
+
+A small \eqn{p}-value does not say which remedy helps. Two to try are \code{heteroskedastic = TRUE}, since noise whose variance changes also
+looks non-normal, and, for a positive, right-skewed response, a model of \code{log(y)}. The section "If the variance is not constant" of
+\code{\link{check_assumption_homoskedasticity}} says when each helps, how to compare them and how to return to the scale of \code{y}. A
+model that predicts better can still fail this test, so choose by out-of-sample performance and not by the \eqn{p}-value.
 }
 \examples{
 \dontrun{
@@ -33,5 +42,5 @@ check_assumption_error_normality(bart_machine)
 \code{\link{check_assumption_homoskedasticity}}, \code{\link{check_assumption_independence}}, \code{\link{plot_convergence_diagnostics}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

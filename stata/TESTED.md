@@ -25,9 +25,46 @@ these sessions only for the tests, to compare numbers.
 | `example` | `bartmachine_example.do` from start to end |
 | `vignette` | `bartmachine_vignette.do` from start to end, its numbers compared with R's by `vignette_run.py --compare-dump` |
 
-All pass, last run on 2026-12-22. The vignette runs to its end, and all 72 of its compared numbers equal R's (`bindings/vignette/r_outputs.txt`). It downloads a data
+All pass in the three editions of that Stata: MP, SE and BE. The vignette runs to its end in each, and all 72 compared numbers equal R's. It downloads a data
 set. `scripts/dev/run test-lang stata` runs all of them, on a machine with Stata. `check_assumption`, `bartmachine_summary` and `generate()` of `bart_machine_causal` are
 compared with `bindings/reference/checks` without Stata (`test_checks.py`); in Stata the first two run in `example` and `recipes`.
+
+They also pass (but for `vignette`, not run so) with the ado files told that they run in Stata 14.1, in StataNow 19.5: what they do differently before
+Stata 15 (no colors with opacity) and before Stata 16 (`set matsize` is raised for large results) works there. That is not a run in Stata 14.
+
+## Running them in Stata for Windows
+
+Not done yet: the runner's part for Windows is written from Stata's manuals and tested without Stata (`tests/test_run_in_stata.py`). It runs in a
+Python for Windows, not in WSL, because the tests call Python inside Stata, which must be a Windows one with the package `bartmachine`.
+
+1. Install Stata 19 or StataNow 19 (any edition) in its default folder, start it once and enter the licence.
+2. Install Python 3.11 to 3.14, 64-bit, from python.org. Stata does not take the one from the Microsoft Store.
+3. In PowerShell, clone the repository to a drive of Windows (not a `\\wsl.localhost` folder):
+
+   ```powershell
+   git clone -b v2.3.0 https://github.com/kapelner/bartMachine "$HOME\bartMachine"
+   ```
+
+4. Get the plugin and the Python package, which GitHub Actions builds. With `gh` (in PowerShell or, with the same folders under `/mnt/c`, in WSL), from
+   that folder; `gh run list -w release-stata.yml -b v2.3.0 -s success` and the same with `release-python.yml` list the runs:
+
+   ```powershell
+   cd "$HOME\bartMachine"
+   gh run download RUN_OF_RELEASE_STATA -n stata-plugin-windows-x86_64 -D build/stata
+   gh run download RUN_OF_RELEASE_PYTHON -n cibw-wheels-windows-x86_64 -D build/wheels
+   py -3.13 -m pip install --only-binary :all: --find-links build/wheels bartmachine==2.3.0
+   ```
+
+   Without `gh`, download the two artifacts from the pages of the runs and unzip them into `build\stata` and `build\wheels`. The plugin has to be of the
+   commit that is tested. The wheel may be older: the tests take only `regression_errors()` from it.
+5. Run the tests:
+
+   ```powershell
+   py -3.13 stata\tests\run_in_stata.py --keep
+   ```
+
+   It finds Stata in `C:\Program Files\StataNow19` or `Stata19`; `--stata "D:\...\StataMP-64.exe"` names another. The last line says how many tests
+   passed, and `scratch:` where the logs are. If a test never ends, look for a dialog of Stata; a click on its icon in the taskbar offers to stop it.
 
 ## Run without Stata
 
@@ -39,9 +76,11 @@ return code 1), and static checks of the ado files, help files and package files
 
 ## Not tested
 
-- **Other Stata versions and platforms:** Stata 14 to 18 (the oldest claimed is 14.1, the first with version 3.0 of the plugin interface), Stata/BE and
-  SE, Windows and macOS. `.github/workflows/release-stata.yml` builds the plugins for Windows and macOS and runs the tests without Stata there; it
-  has not run yet. Colors with opacity are left out before Stata 15, and `set matsize` is raised for large results before Stata 16: both are untried.
+- **Other Stata versions and platforms:** Stata 14 to 18 (the oldest claimed is 14.1, the first with version 3.0 of the plugin interface), Windows and
+  macOS. `.github/workflows/release-stata.yml` builds the plugins for Windows and macOS (Apple Silicon and Intel), and all tests without Stata pass
+  with them there.
+- **Stata 14 before its update of March 2016** changes [j,i] too when a plugin stores [i,j] of a symmetric matrix (`help whatsnew14`).
+  `_bartmachine_run.ado` avoids it: it never lets the plugin fill a square matrix. The fix was run in StataNow 19.5 only, which does not have the bug.
 - **macOS's Gatekeeper** with a plugin that `net install` wrote.
 - **The Viewer:** the help files were rendered by `translate`, not shown in the Viewer of a desktop Stata.
 - **Stata's limits:** `predict stub, draws` makes a variable per posterior draw (1,000 or 1,500 by default), which can exceed the 2,048 variables of

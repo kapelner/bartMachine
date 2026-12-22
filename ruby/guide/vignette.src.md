@@ -86,7 +86,6 @@ thread on four threads (`num_threads: 4`), which is the same model, as R's summa
 Every long call can be stopped with Ctrl+C, `Timeout` or `Thread#kill`, and a `progress:` function can report on it or stop it. Models are freed by
 the garbage collector.
 
-
 The data of R's vignette are in the repository as CSV files (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that
 every language reads the same numbers); those that R simulates were drawn there with R's random numbers, which no other language has. `read` reads
 them: a column is numeric if every value that is there reads as a number, and an empty field is missing (`nil`). Below, `THREADS` is the number of
@@ -556,7 +555,6 @@ models, as R's vignette does.
 
 ### Is a linear model enough?
 
-
 The gem can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`,
 `BartMachine.linearity_test` here, fits a linear model, builds a model of its residuals and compares its fit with that of models of null draws of the
 residuals, as the test of all covariates (see *Does a variable matter?*) does. The null draws are not permutations but sign flips: each residual keeps
@@ -575,7 +573,6 @@ p linearity.p_value
 
 None of the 100 models of null draws predicted them as well as the model of the actual residuals (p = 1/101, the smallest p value possible with 100
 draws): a linear model misses part of the relationship.
-
 
 ## Partial dependence
 
@@ -1296,8 +1293,6 @@ p cate.minmax
 ```
 
 The individual effects are all the same (the last line, their smallest and largest).
-
-
 
 # Calibration and other packages
 

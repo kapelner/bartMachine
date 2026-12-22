@@ -67,6 +67,8 @@
           <include>THIRD_PARTY</include>
         </includes>
       </resource>
+      <!-- the licenses of the code in the native library -->
+      <resource><directory>../bindings</directory><targetPath>META-INF</targetPath><includes><include>LICENSES</include></includes></resource>
     </resources>
     <plugins>
       <plugin>

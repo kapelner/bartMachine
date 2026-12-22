@@ -73,6 +73,57 @@ for target, edit, label in (("src/bart_core.h", lambda t: t.replace('#pragma GCC
         if result.returncode == 0:
             failures += 1
             print(f"check_thread_determinism.py misses {label}")
+# bindings/vendor.py: nothing is vendored whose license is not in LICENSES in full
+sys.path.insert(0, os.path.join(HERE, "..", "bindings"))
+import vendor  # noqa: E402
+licenses = vendor.LICENSES.read_text(encoding="utf-8")
+font = (vendor.ROOT / "bindings" / "cpp" / "bart_font.h").read_text(encoding="utf-8")
+bsd = licenses[licenses.index("Copyright (c) 2010, Intel Corp."):]
+bsd = "/*\n" + bsd[:bsd.index("SUCH DAMAGE.") + 12] + "\n*/\n"
+mpl = "// Copyright (C) 2030 A. Person\n// This Source Code Form is subject to the terms of the Mozilla\n// Public License v. 2.0. If a copy\n"
+boost = "// Copyright A. Person 2030. Distributed under the Boost\n// Software License, Version 1.0. (See accompanying file\n"
+for name, header, text, should_fail, label in (
+        ("cpp/bart_font.h", font, licenses, False, "the font with its license"),
+        ("cpp/bart_font.h", font, licenses.replace("Arev Fonts Copyright", ""), True, "LICENSES with a part of the font's"),
+        ("cpp/bart_font.h", font[font.index("#ifndef"):], licenses, True, "a font's header without its license"),
+        ("include/Eigen/a.h", mpl, licenses, False, "a header under the MPL"),
+        ("include/Eigen/a.h", "#pragma once\n", licenses, False, "a header of Eigen that says nothing"),
+        ("include/boost/a.hpp", boost, licenses, False, "a header under Boost's license"),
+        ("include/boost/a.hpp", boost, licenses.replace("Permission is hereby granted, free of charge, to any person or organization", ""), True,
+         "LICENSES with a part of Boost's"),
+        ("include/Eigen/a.h", mpl, licenses.replace("3.2. Distribution of Executable Form", ""), True, "LICENSES with a part of the MPL"),
+        ("include/Eigen/a.h", bsd, licenses, False, "a header with a BSD license that LICENSES has"),
+        ("include/Eigen/a.h", bsd.replace("Intel Corporation", "Somebody"), licenses, True, "a header with another BSD license"),
+        ("include/Eigen/a.h", bsd.replace("2010, Intel Corp.", "2030, Somebody"), licenses, True, "a BSD header of another owner"),
+        ("include/new/a.h", "// Copyright 2030 Somebody. All rights reserved.\n", licenses, True, "a header with an unknown license"),
+        ("include/new/a.h", "#pragma once\n", licenses, True, "a new project's header that says nothing"),
+        ("include/new/a.h", mpl + "// or the GNU Lesser General Public License\n", licenses, True, "a header that names the GPL")):
+    with tempfile.TemporaryDirectory() as tmp:
+        dest = vendor.Path(tmp)
+        (dest / name).parent.mkdir(parents=True)
+        (dest / name).write_text(header, encoding="utf-8")
+        (dest / "LICENSES").write_text(text, encoding="utf-8")
+        try:
+            vendor.check_licenses(dest)
+            failed = False
+        except SystemExit:
+            failed = True
+        if failed != should_fail:
+            failures += 1
+            print(f"vendor.py is wrong about {label}")
+vendor.check_license_file(vendor.LICENSES_WHEELS.read_text(encoding="utf-8"), wheels=True)
+# every package ships LICENSES: with the engine that vendor.py copies, or by itself beside a compiled library
+for name, wanted in (("java/pom.xml", "<directory>../bindings</directory><targetPath>META-INF</targetPath><includes><include>LICENSES<"),
+                     ("csharp/src/BartMachine/BartMachine.csproj", '"../../../bindings/LICENSES" Pack="true"'),
+                     ("julia/yggdrasil/build_tarballs.jl", "install_license bartMachine/LICENSE bartMachine/bindings/LICENSES"),
+                     ("scripts/place_stata_package.sh", "bindings/LICENSES"), ("bindings/c/CMakeLists.txt", "../LICENSES DESTINATION"),
+                     ("python/pyproject.toml", '"engine/LICENSES*"'), ("javascript/package.json", '"engine"'),
+                     ("mcp/javascript/scripts/vendor.mjs", '"engine/LICENSES"'), ("matlab/package_toolbox.m", "listed(fullfile(here, 'engine'), '*')"),
+                     ("ruby/bartmachine.gemspec", "ext/bartmachine/engine/**/*"), ("rust/bartmachine-sys/Cargo.toml", '"/engine"'),
+                     ("erlang/src/bartmachine.app.src", '"c_src/engine"')):
+    if wanted not in (vendor.ROOT / name).read_text(encoding="utf-8"):
+        failures += 1
+        print(f"{name} no longer ships LICENSES (looked for {wanted})")
 # check_r_reductions.py: a mean in R's result path is found, the same line with the marker is not
 r_source = os.path.join(HERE, "..", "bartMachine", "R")
 for line, should_fail in (("out$average = colMeans(draws)", True), ("out$average = colMeans(draws) #same bits: printed only", False),

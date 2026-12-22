@@ -191,7 +191,6 @@ let options = Options::new().num_threads(num_threads);
 A model is `Send` and `Sync`. A long call ends early when its progress function says so (`options.progress(...)`), or when another thread raises a
 `Stop`. The trees of a model are kept by the engine and freed when the model is dropped.
 
-
 The data of R's vignette are in the repository as CSV files (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that
 every language reads the same numbers); those that R simulates were drawn there with R's random numbers, which no other language has. These few lines
 read them. A column whose values are all numbers is numeric, with NaN for an empty field; the others are factors, with `None` for an empty field.

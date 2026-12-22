@@ -83,7 +83,8 @@ The `pre-push` hook runs 1 and 2 for you.
 
 ## 5. Opening the pull request
 
-- Open it against `master`. CI runs only for `master` and pull requests: `R-CMD-check` (the CRAN platforms, no-Suggests,
+- Open it against `master`. A push to a version branch (`v*`) that changes the R package runs `R-tests`, a light check on three
+  systems. The full CI runs only for `master` and pull requests: `R-CMD-check` (the CRAN platforms, no-Suggests,
   incoming), `cpp-checks` (static checks, the engine with GCC and clang, sanitizers, fuzzing, macOS arm64), `test-coverage`,
   `speed-benchmark`, `pkgdown` and `vignette-freshness`. All must be green. If you think a red job is unrelated, say so in the
   pull request, with the link to the run.

@@ -187,7 +187,6 @@ Options = fun(Seed, NumChains, More) -> maps:merge(#{seed => Seed, num_chains =>
 A long call runs on a dirty scheduler and can be stopped by a flag (`bartmachine:new_stop/0`, `bartmachine:stop/1`) or by the death of the process
 that made it. A model may be shared by the processes of its node; its trees are freed by the garbage collector.
 
-
 The data of R's vignette are in the repository as CSV files (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that
 every language reads the same numbers); those that R simulates were drawn there with R's random numbers, which no other language has. These funs read
 them into a table of the application, a list of `{Name, Values}`. A column whose values are all numbers is numeric, with `nan` for an empty field; the
@@ -1115,8 +1114,6 @@ io:format("~s~n", [RVector(FirstFour)]).
 11.793451 22.800002 17.371068 4.943553
 ```
 <!-- R: 2593 -->
-
-
 
 The functions that need the training data, such as `cross_validate/3` and `permutation_test/3`, take it as an argument, so they work with a model that
 was loaded, given the data. A loaded model predicts and gives intervals, and has its draws of $\sigma^2$ and its trees; what it does not have is the

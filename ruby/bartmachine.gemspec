@@ -6,7 +6,7 @@ Gem::Specification.new do |s|
   s.summary = "Bayesian additive regression trees (BART) for regression and classification"
   s.description = "Fits Bayesian additive regression trees, with credible and prediction intervals, missing values, variable selection, " \
                   "cross-validation and partial dependence, on the C++ engine of the R package bartMachine."
-  s.authors = ["Adam Kapelner", "Justin Bleich"]
+  s.authors = ["Adam Kapelner"]
   s.email = "kapelner@qc.cuny.edu"
   s.homepage = "https://github.com/kapelner/bartMachine"
   # the gem is MIT; its engine comes with parts of Eigen, Boost and xoshiro (ext/bartmachine/engine/LICENSES)

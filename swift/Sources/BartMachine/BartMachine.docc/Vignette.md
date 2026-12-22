@@ -203,7 +203,6 @@ bartMachine engine 2.3.0
 
 The class labels of a model (`ClassLabels`) and the order of the levels in `Report.confusion` are explained in the section on classification.
 
-
 The following sections use a dataset of n = 201 automobiles from the UCI Machine Learning Repository (Bache and Lichman 2013), first explored by
 Kibler, Aha and Albert (1989), which is included in the R package: the goal is to predict each automobile's log price from 24 features (of the
 original 25, 15 continuous and 10 nominal, the car company was dropped as it has too many categories, two nominal features were made numbers, and the
@@ -528,7 +527,6 @@ its last 50%, and so works even with a single chain. Its text is R's `print()` o
 print(try bartMachineFr.convergenceDiagnostics(training: xFr, threads: run.threads), terminator: "")
 ```
 
-
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so R̂ is often above
 1.01 at the default chain lengths. A longer burn-in and longer chains are the remedy. The plot of the draws of σ² shows their slow descent in the
 first chain:
@@ -567,7 +565,6 @@ for i in 0..<2 {
     print("\(i + 1) \(Report.round(rhat[i], 2)) \(Report.round(essBulk[i], 2)) \(Report.round(essTail[i], 2))")
 }
 ```
-
 
 The rows are σ² and the number of leaves. The R̂ of the number of leaves fell from 1.29 to 1.05 and that of σ² stayed at about 1.17 (1.18 without
 thinning), and the effective sample sizes rose (from 16 and 11), with the same 1,000 draws. The chains still do not agree fully, so thinning does not
@@ -757,7 +754,6 @@ let linearity = try Bart.linearityTest(x, y, options: options, numPermutations: 
 print("p_val = \(Report.signif(linearity.pValue, 7))")
 ```
 
-
 None of the 100 models built on permuted residuals predicted them as well as the model built on the actual residuals, which gives the smallest p value
 possible with 100 permutations, 1/101 < 0.01. So a linear model misses part of the relationship between the automobile features and the log price.
 
@@ -944,7 +940,6 @@ cross-validation, and here it chooses the local rule; the package does not have 
 ## Priors and interactions
 
 This section shapes the prior of the model: weights on the predictors, which of them interact and which may interact, and a grid of split values.
-
 
 ### Informed prior information on covariates
 
@@ -1844,6 +1839,7 @@ print(Report.signif(constrainedCate.min()!, 7), Report.signif(constrainedCate.ma
 ```text
 1.463629 1.463629
 ```
+
 ## Calibration and other packages
 
 R's vignette introduces here the other BART packages of R and summarizes a study that checks the accuracy and the calibration of the intervals of

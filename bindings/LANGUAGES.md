@@ -47,6 +47,12 @@ All that R's bartMachine exports but what the next section lists:
 - `mcp_serve`: The MCP server is a program that an assistant starts, whatever the language of its user: npx -y bartmachine-mcp and uvx bartmachine-mcp need neither R nor a clone (mcp/README.md). Planned (ROADMAP.md).
 - `bartMachine (print_tree_illustrations)`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
+- `k_fold_cv (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bartMachineCV (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
+- `cov_importance_test (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
+- `pd_plot (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
+- `investigate_var_importance (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
+- `var_selection_by_permute (ordinal)`: not yet in the other languages. Planned (ROADMAP.md).
 <!-- end of only-r -->
 
 ## Where the 13 differ

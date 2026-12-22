@@ -8,6 +8,7 @@
 #' For each fold, a new BART model is trained (using the same set of arguments) and its performance is evaluated on the holdout piece of that fold. For regression, the prior on the error variance of each fold's model is computed from the fold's training rows exactly as \code{build_bart_machine} would compute it for a model of those rows (see \code{s_sq_y}); a \code{sig_sq_est} passed in \code{...} is used as given by every fold's model. Every fold's model gets the \code{interaction_constraints} and \code{num_chains} passed in \code{...}; for regression, when \code{num_chains} is not set each fold's model has one chain.
 #' @param X Data frame of predictors. Factors are automatically converted to dummies internally.
 #' @param y Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
+#'   An ordered factor with three or more levels gives an ordinal model.
 #' @param k_folds Number of folds to cross-validate over. This argument is ignored if \code{folds_vec} is non-null.
 #'   Write its name, as that of every argument after \code{y}: \code{k} is the prior's.
 #' @param folds_vec An integer vector of indices specifying which fold each observation belongs to.
@@ -32,11 +33,15 @@
 #'     \item{log_loss}{Mean negative log-likelihood of the observed levels under the out-of-fold probabilities, with the probabilities clipped to [1e-15, 1 - 1e-15].}
 #'     \item{folds}{Vector of indices specifying which fold each observation belonged to.}
 #'
+#' For ordinal models, a list with the components of classification is returned, where \code{y_hat} is an ordered factor of the most probable levels, the
+#' probabilities (\code{phat}) are a matrix with a column per level, the Brier score and the log loss are the multiclass ones, and there is also
+#'   \item{ranked_probability_score}{The sum over the cutpoints of the Brier scores of \eqn{P(y \le k)}{P(y <= k)} (see \code{loss_function} in \code{\link{bartMachineCV}}).}
+#'
 #' @seealso
 #' \code{\link{bartMachine}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
@@ -68,7 +73,7 @@ k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE){
 	if (!inherits(X, "data.frame")){
 		stop("The training data X must be a data frame.")
 	}
-	if (!(class(y) %in% c("numeric", "integer", "factor"))){
+	if (!(class(y)[1] %in% c("numeric", "integer", "factor", "ordered"))){
 		stop("y must be numeric or a factor; this one is ", class(y)[1], ". For classification, convert it with factor(y).", call. = FALSE)
 	}	
     if (!is.null(folds_vec) & !inherits(folds_vec, "integer")){
@@ -80,6 +85,13 @@ k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE){
 		k_folds = n
 	}
 	folds_vec = check_or_draw_folds(folds_vec, k_folds, n, args$seed)
+	if (is.ordered(y) && nlevels(y) > 2){ #an ordinal model (bart_package_ordinal.R)
+		cv = cross_validate_ordinal_grid(X, y, folds_vec, NULL, args, verbose)
+		if (verbose){
+			cat("\n")
+		}
+		return(out_of_fold_results_ordinal(cv$template, y, cv$probabilities[[1]], folds_vec))
+	}
 	#one point of a grid: the hyperparameters given, or the defaults of bartMachine
 	cv = cross_validate_grid(X, y, folds_vec, NULL, args, verbose)
 	if (verbose){

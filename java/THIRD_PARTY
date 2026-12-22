@@ -3,3 +3,7 @@ The native library in this package is compiled from bartMachine's engine (MIT, s
 Eigen        Mozilla Public License 2.0, https://www.mozilla.org/MPL/2.0/ ; its source, unchanged: https://gitlab.com/libeigen/eigen
 Boost        Boost Software License 1.0, https://www.boost.org/LICENSE_1_0.txt
 xoshiro.h    by D. Blackman, S. Vigna and R. Stubner, public domain (CC0 1.0)
+DejaVu Sans  the glyphs of the plots; the license of the DejaVu fonts
+
+and, compiled for Windows, of the MinGW-w64 runtime and winpthreads. The full texts of all these licenses, and notices of parts of Eigen under other
+licenses, are in META-INF/LICENSES of the jar (bindings/LICENSES in https://github.com/kapelner/bartMachine).

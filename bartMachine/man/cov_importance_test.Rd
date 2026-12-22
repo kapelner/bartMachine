@@ -40,9 +40,10 @@ of the full test. Default is \code{NULL}, no early stopping.}
 \item{permutation_samples_of_error}{A vector which records the error metric of the BART models with the covariates permuted (see details).}
 \item{observed_error_estimate}{For regression, this is the Pseudo-Rsq on the original
 training data set. For classification, this is the observed total misclassification error
-on the original training data set.}
+on the original training data set. For ordinal models, it is the ranked probability score on the original training data set.}
 \item{pval}{The approximate p-value for this test (see details).
 }
+\item{statistic}{Only for multiclass and ordinal models: the name of the error metric.}
 }
 \description{
 This function tests the null hypothesis \eqn{H_0}: These covariates of interest
@@ -55,10 +56,11 @@ To test the importance of a covariate or a set of covariates of interest on the 
 The rows of several covariates are permuted together, as a unit, which preserves the relations between them, such as collinearity
 (before version 2.1.0 each covariate was permuted by itself).
 On each run, a measure of fit is recorded. For regression, the metric is Pseudo-Rsq; for classification, it is
-total misclassification error.\cr A
+total misclassification error; for ordinal models (an ordered factor with three or more levels), it is the ranked probability score of the
+in-sample class probabilities, the sum over the cutpoints of the Brier scores of \eqn{P(y \le k)}{P(y <= k)}, which is smaller for a better fit.\cr A
 p-value can then be generated as follows. Let \eqn{b} be the number of permutation samples that fit at least as well as the
 model: for regression, those with a Pseudo-Rsq at least as large as the observed Pseudo-Rsq; for classification, those with a
-total misclassification error at most as large as the observed one. The p-value is \code{(b + 1) / (num_permutations + 1)}: the
+total misclassification error (for ordinal models a ranked probability score) at most as large as the observed one. The p-value is \code{(b + 1) / (num_permutations + 1)}: the
 model itself counts as one of the samples (Phipson and Smyth 2010). The smallest possible p-value is therefore
 \code{1 / (num_permutations + 1)}, never 0. (Before version 2.1.0 it was \code{b / (num_permutations + 1)}.)
 
@@ -107,5 +109,5 @@ Permutations Are Randomly Drawn. Statistical Applications in Genetics and Molecu
 \code{\link{bartMachine_multiclass}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

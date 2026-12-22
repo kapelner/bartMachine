@@ -963,7 +963,7 @@ def bart_machine_cv(
     from ._multiclass import MULTICLASS_OPTIONS, MulticlassModel, _MulticlassProblem, is_multiclass
 
     if ordered_levels(y) is not None:
-        raise ValueError("an ordinal response is not tuned by cross-validation, as in R: use bart_machine, or give y without the order of its categories")
+        raise ValueError("an ordinal response is not tuned by cross-validation here (R does it): use bart_machine, or give y without the order of its categories")
     given: dict[str, Any] = dict(options)
     for name, instead in (("num_trees", "num_trees_cvs"), ("k", "k_cvs"), ("nu", "nu_q_cvs"), ("q", "nu_q_cvs")):
         if given.get(name) is not None:
@@ -1062,7 +1062,7 @@ def cov_importance_test(
     from ._multiclass import _MulticlassProblem, is_multiclass
 
     if ordered_levels(y) is not None:
-        raise ValueError("y is ordered, which makes an ordinal model, for which there is no permutation test (as in R): make it an unordered categorical")
+        raise ValueError("y is ordered, which makes an ordinal model, for which there is no permutation test here (R has one): make it an unordered categorical")
     which = [] if covariates is None else [covariates] if isinstance(covariates, (int, str, np.integer)) else list(covariates)
     if covariates is not None and not which:
         raise ValueError("covariates is empty: leave it out to test all columns")

@@ -326,7 +326,7 @@
 #' \code{\link{bartMachineCV}}, \code{\link{plot_convergence_diagnostics}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function is parallelized by the number of cores set by \code{\link{set_bart_machine_num_cores}}. By default each core will create an
@@ -544,7 +544,10 @@ bartMachine = function(
 #'   \code{"Log"} (the log loss, the mean negative log-likelihood of the observed classes) or \code{"misclassification"}
 #'   (the misclassification rate at \code{prob_rule_class}, as in versions before 1.4.5). Brier and log loss score the
 #'   predicted probabilities themselves and rarely tie, while the misclassification rate ignores how far the probabilities
-#'   are from the threshold. Regression always uses the out-of-fold RMSE.
+#'   are from the threshold. Regression always uses the out-of-fold RMSE. For ordinal models (an ordered factor with three or more levels) there
+#'   is also \code{"RPS"}, the ranked probability score (Epstein 1969), which is their default when \code{loss_function} is not given: the sum over the cutpoints of the Brier scores
+#'   of \eqn{P(y \le k)}{P(y <= k)}. It is a proper score that counts a probability more the farther its level is from the one observed, and with two
+#'   levels it is the binary Brier score. \code{"Brier"} and \code{"Log"} are then the multiclass scores, which ignore the order.
 #' @param num_chains Optional: the number of MCMC chains of every model built (see \code{\link{bartMachine}}). Default is \code{NULL},
 #'   which runs one chain per core.
 #' @param dispersed_starts If \code{TRUE}, the MCMC chains of every model built start from trees drawn from the tree prior
@@ -593,6 +596,12 @@ bartMachine = function(
 #' choice is the noise of the out-of-fold error: for regression, two splits of one data set chose the same point in 17\% of the cases.
 #' For classification, \code{k} above 2 made the credible intervals for \eqn{f(x)} too narrow; for regression see \code{k_cvs}.
 #'
+#' @section Ordinal models:
+#' An ordered factor with three or more levels is cross-validated over \code{num_trees_cvs}, \code{k_cvs}, \code{alpha_cvs} and \code{num_cuts_cvs} by the
+#' out-of-fold class probabilities, on a grid only (\code{search = "grid"}). The default of \code{k_cvs} is \code{c(0.5, 1, 2)}; with
+#' \code{ordinal_link = "cloglog"} (given in \code{\dots}), whose prior has no \code{k}, it is not cross-validated. The models of the folds are built one after another,
+#' each with \code{num_chains} chains in parallel (by default one per core). Models with \code{linear_covariates} or \code{random_intercepts} are not supported.
+#'
 #' @section Searches instead of a grid:
 #' With \code{search} other than \code{"grid"}, the smallest and the largest value of \code{k_cvs}, \code{num_trees_cvs}, \code{alpha_cvs} and of
 #' \code{nu} and of \code{q} in \code{nu_q_cvs} are the ends of ranges, and any value between them can be tried (\code{k}, \code{nu}, \code{1 - q} and the number of trees
@@ -628,6 +637,8 @@ bartMachine = function(
 #'
 #' James Bergstra, Yoshua Bengio (2012). Random Search for Hyper-Parameter Optimization. Journal of Machine Learning Research, 13, 281-305.
 #'
+#' Edward S. Epstein (1969). A Scoring System for Probability Forecasts of Ranked Categories. Journal of Applied Meteorology, 8(6), 985-987.
+#'
 #' Donald R. Jones, Matthias Schonlau, William J. Welch (1998). Efficient Global Optimization of Expensive Black-Box Functions. Journal of
 #' Global Optimization, 13(4), 455-492. \doi{10.1023/A:1008306431147}
 #'
@@ -638,7 +649,7 @@ bartMachine = function(
 #' \code{\link{bartMachine}}, \code{\link{bartMachine_multiclass}} (cross-validation of multiclass models)
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function may require significant run-time.
@@ -683,11 +694,13 @@ bartMachineCV = function(X = NULL, y = NULL, Xy = NULL,
    num_cuts_cvs = list(NULL)){
   more = accept_old_names(list(...), pass_on = TRUE)
   do.call(build_bart_machine_cv, c(list(X = X, y = y, Xy = Xy, num_trees_cvs = num_trees_cvs, k_cvs = k_cvs, nu_q_cvs = nu_q_cvs,
-	   k_folds = k_folds, folds_vec = folds_vec, use_xoshiro = use_xoshiro, verbose = verbose, loss_function = loss_function,
+	   k_folds = k_folds, folds_vec = folds_vec, use_xoshiro = use_xoshiro, verbose = verbose,
 	   num_chains = num_chains, dispersed_starts = dispersed_starts, thin = thin, search = search, search_budget = search_budget,
 	   cv_chain_share = cv_chain_share, share_models = share_models),
 	   #not given: an alpha given through ... is then used (see resolve_alpha_cvs)
 	   if (missing(alpha_cvs)) list(alpha_cvs = NULL) else list(alpha_cvs = alpha_cvs),
 	   #likewise num_cuts (see resolve_num_cuts_cvs)
-	   if (missing(num_cuts_cvs)) list(num_cuts_cvs = NULL) else list(num_cuts_cvs = num_cuts_cvs), more))
+	   if (missing(num_cuts_cvs)) list(num_cuts_cvs = NULL) else list(num_cuts_cvs = num_cuts_cvs),
+	   #not given: its default depends on the response
+	   if (missing(loss_function)) NULL else list(loss_function = loss_function), more))
 }

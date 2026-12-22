@@ -71,5 +71,5 @@ Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
 \code{\link{calc_credible_intervals}}, \code{\link{bart_machine_get_posterior}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

@@ -50,16 +50,17 @@ split priors (`cov_prior_vec`).
 outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still holds.
 
 - [ ] Finish the remote checks on the release branch (the history: FINISHED.md, 2.3.0). Still open:
-      - A complete pass of `languages.yml`: on af0234c (run 51095567374) every job that ran passed, among them `swift (ubuntu-latest)`,
-        whose coverage step was fixed, but a newer push cancelled the others. To see in the next complete run: Rust on all three platforms
-        (`bart_linearity_test` was not declared) and Java on Windows (its garbage collector test ran into its time limit).
+      - Julia on macOS, the only job that failed in the last complete run of `languages.yml` (51105156701, on e676449): its Ctrl+C test. A fix of the test
+        is in the working tree, not committed.
       - win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
         come by e-mail to the maintainer).
       Then merge the branch into `master`.
-- [ ] Finish the vignettes with the new sampler of `k` and the 1,500 draws of binary classification. On af0234c (run 51095567557) the vignettes
-      of Python, JavaScript, Java, C#, PHP, Ruby, Rust, Go, Erlang and MATLAB equal R's numbers again. Open: Swift and Stata (still running
-      then), the job `source` (the generated vignettes must equal their one source), and a check that the R vignette and its copy under
-      docs/articles are rebuilt from the same outputs.
+- [ ] Finish the vignettes with the new sampler of `k` and the 1,500 draws of binary classification. On e676449 (run 51105156611) the vignettes
+      of ten languages equal R's numbers and the job `source` passes. Open:
+      - Swift and Stata, still running then.
+      - Julia's manual (run 51105156793 fails): its checks name R's outputs by line numbers that have moved. New numbers are in the working tree, not
+        committed.
+      - A check that the R vignette and its copy under docs/articles are rebuilt from the same outputs.
 - [ ] Rerun the selection part of `calibration/inference/null_rates.R` with the new cutoffs of `var_selection_by_permute()`, and renew its two rows
       in `calibration/inference/README.md`.
 - [ ] Update the notes to the maintainers of the seven packages that use bartMachine to the release version, and send them
@@ -68,12 +69,6 @@ outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still ho
 - [ ] Fill in the TODOs of `bartMachine/cran-comments.md` (now for 2.3.0; its reverse-dependency table is still of 2.1.0) and submit to CRAN, only
       once 1.4.5 is there: users need its `bart_machine_export()` to convert their saved models, and the vignette sends them to the
       CRAN archive for it.
-- [ ] After the GitHub release of 2.3.0, publish the MCP server's container image: run the `mcp-image` workflow by hand with
-      `push = true` on the release tag (`gh workflow run mcp-image.yml --ref <tag> -f push=true`; its file must be on `master` first),
-      make `ghcr.io/kapelner/bartmachine-mcp` public in the package's settings on GitHub (new packages start private), then run
-      `mcp-publisher login github` and `mcp-publisher publish` in `mcp/` (MCP registry). Until then the workflow only builds and
-      smoke-tests the image.
-
 
 ## 2.3.0: new models that keep the core assumption
 
@@ -82,32 +77,29 @@ splits the data into separate leaves that each hold one constant.
 
 ### Releasing the other languages: the work done once
 
-The release workflows are written, and all but MATLAB's have passed on GitHub (FINISHED.md, 2.3.0); what
+The release workflows are written and have passed on GitHub, without publishing (FINISHED.md, 2.3.0); what
 each needs from the maintainer (accounts, secrets, environments, the split repositories) is in `changes/v2.3.0-lang-ci.md`,
 `v2.3.0-lang-release.md` and `v2.3.0-lang-publish.md`.
 `foreign_language_releases/` says how to release each language's package (one file per language). What it needs done once in the repository, before any first
 release, is here; accounts, tokens and the first uploads stay the maintainer's (2.5.0). Every workflow runs on pushes that touch its folder,
 `bindings/` or the engine, and the release workflows publish on their tags only (`<folder>-vX.Y.Z`). On pushes to the
 version branches they run as a rehearsal, without publishing. Passed so far: the native libraries, Python, JavaScript, Java, C#, PHP, Swift,
-Go and Julia's manual.
+Go, MATLAB, Stata, the MCP servers and Julia's manual (which fails again since: see the CRAN section).
 
-- [ ] **MATLAB** (`release-matlab.yml`, `matlab/package_toolbox.m`): on 207b577 (run 51066540914, 2026-12-22) the toolbox and the Octave package
-      pass, and the four MEX jobs (R2023b) fail in one test, on Intel Macs in four. Both causes are fixed, and all 70 tests pass in R2026b on
-      Linux; open until the four jobs pass on GitHub:
-      - `tablesGiveTheSameModels`: categorical columns were refused, since `exist('iscategorical', 'file')` is false in R2023b. Now `isa`
-        (c9d286f of `release-rehearsal`). With an `exist` that answers as R2023b's, the test fails before the fix and passes after it.
-      - Three printed summaries on Intel Macs ("61.0000000000000"): the digits were counted in long double; now with printf (328fb1c). The
-        failure itself could not be reproduced on Linux.
-      Also decide whether the toolbox gets its own repository (`kapelner/bartmachine-matlab`), since File Exchange follows every release of the
-      repository it is linked to.
 - [ ] **Julia**: `julia-tagbot.yml` and the step in `pkgdown.yaml` run only from `master`, so they are not tested yet. Put the commit of the
       release into the Yggdrasil recipe (`julia/yggdrasil/build_tarballs.jl`) before its pull request.
+
+- [ ] **`libgomp.so.1` on minimal Linux images** (`*-slim`, distroless), which the prebuilt Linux libraries need: the READMEs of Java, C# and PHP say so;
+      JavaScript's does not. Say it there, or link it statically.
 
 ### The other languages: what R does that they don't yet
 
 Found by a survey of R's exports against `bindings/c/bart.h` and the packages (December 2026). Done in the languages since (FINISHED.md, 2.3.0):
 the printed summaries of every kind of model, the full convergence diagnostics, `linearity_test`, `stop_alpha`, the node functions,
 `dummify_data` and the native Stata package. Most of the rest is already in the engine and only needs the C interface and a wrapper per language.
+
+Messages, cross-validation, the searches, tree counts, multiclass diagnostics, and the C interface of causal forests and the sampler additions are
+written on the branch `lang-parity`, which is not merged; the items below stay open until it is.
 
 The goal is parity: every language offers every function of R's, or says why not. The list below is the known gaps; the first five items
 make the list complete and keep it so.
@@ -150,17 +142,31 @@ make the list complete and keep it so.
       and random intercepts, censored and ordinal responses, heteroskedastic BART). The vignettes leave their subsections out with a
       sentence each. Stata does not offer recurrent events or the competing risks' cumulative incidence.
 
+- [ ] **The vignettes after the merge of `lang-parity`**: their text about what the packages lack goes out of date, the Pima text that calls `errors`
+      the misclassification rate needs new wording (or `loss = misclassification`), since the Brier score chooses by default, and calls without
+      `num_chains` print new numbers. One pass over `bindings/vignette/vignette.src.md` and a rerun of every language
+      (`changes/vignette-one-source.md`).
+
+### Smaller items
+
+- [ ] The power of the seven tests of `check_assumption_independence()` on weaker dependence (AR coefficient 0.2, intraclass correlation 0.05): the
+      designs of `calibration/independence/` are too strong to rank them.
+- [ ] A hook in `scripts/` that refreshes the graft index.
+
 ### The MCP server without R or a clone of the repository
 
 The MCP server is in the R package (`bartMachine::mcp_serve()`), and in Python and JavaScript (`mcp/python`, `mcp/javascript`), so MCP clients
 can have a one-line launch with nothing to set up (`uvx ...`, `npx ...`) once these are published (FINISHED.md, 2.3.0, "Agents"):
 
-- [ ] **Publish the container image** `ghcr.io/kapelner/bartmachine-mcp` (the `mcp-image` workflow and `server.json` are written): no R
-      and no clone, but Docker. Then publish to the MCP registry (`mcp-publisher publish` in `mcp/`).
-- [ ] **Publish the MCP servers in Python and JavaScript** (`mcp/python`, `mcp/javascript`; both built and tested): run the workflow
-      `release-mcp` by hand first, do the setup in its header, then push the tag `mcp-v0.2.0`. The Python one after `bartmachine` is on PyPI;
-      the JavaScript one needs nothing first. Then add the three packages to `mcp/server.json` and publish it (`mcp/README.md`,
-      "Publishing"). Not tried yet: the workflow itself, and the extensions in Claude Desktop.
+- [ ] **Publish the container image** `ghcr.io/kapelner/bartmachine-mcp` (no R and no clone, but Docker), after the GitHub release of 2.3.0: run the
+      `mcp-image` workflow by hand with `push = true` on the release tag (`gh workflow run mcp-image.yml --ref <tag> -f push=true`; its file must be
+      on `master` first), make the package public in its settings on GitHub (new packages start private), then run `mcp-publisher login github` and
+      `mcp-publisher publish` in `mcp/` (MCP registry). Until then the workflow only builds and smoke-tests the image.
+- [ ] **Publish the MCP servers in Python and JavaScript** (`mcp/python`, `mcp/javascript`; built and tested, also by `release-mcp` on GitHub): do the
+      setup in that workflow's header, then push the tag `mcp-v0.2.0`. The Python one after `bartmachine` is on PyPI; the JavaScript one needs
+      nothing first. Then add the three packages to `mcp/server.json` and publish it (`mcp/README.md`, "Publishing"). Not tried yet: publishing, and
+      the extensions in Claude Desktop.
+- [ ] **Plots returned as images** by the MCP servers' tools.
 
 ### Last: the R package moves to `R/`
 
@@ -384,20 +390,20 @@ them is in `foreign_language_releases/`. Each uses the route of this table:
 ### Applications built on BART: better served by their own packages
 
 These use BART as a component inside a method for a specific question or field. bartMachine's job is to be a good
-BART engine; if the causal and survival items land, most of them could be built on it, but there is no reason
+BART engine; with the causal and survival models of 2.3.0 most of them could be built on it, but there is no reason
 to re-implement them here.
 
 - **Causal inference beyond the causal-effect wrapper (2.3.0):** bmabart (mediation analysis), borrowr (borrowing information
   between data sources), CIMTx (multiple treatments with a binary outcome), riAFTBART (multiple treatments with
   clustered survival outcomes), SAMTx (sensitivity to unmeasured confounding), PSPI (generalising trial results to
   a target population), cjbart (heterogeneous effects in conjoint experiments), BayesPocket (periodontal studies).
-  tidytreatment provides tidy summaries for other packages' causal fits; see the `tidy()` item in 2.3.0.
+  tidytreatment provides tidy summaries for other packages' causal fits; bartMachine has its own `tidy()` since 2.3.0.
 - **Varying-coefficient models:** VCBART and sparseVCBART model y as a sum of covariates times BART-estimated
   coefficient functions, which needs several forests whose leaves are slopes rather than constants. That builds on
-  the linear-part item; revisit after it lands.
+  the linear part of 2.3.0, so it can be looked at again.
 - **Distributed-lag models** (dlmtree), **count responses via transformation** (countSTAR) and **empirical-Bayes
   co-data split priors** (EBcoBART; bartMachine's fixed `cov_prior_vec` already lets users supply split
-  probabilities, and the DART item would learn them).
+  probabilities, and `sparse = TRUE` learns them).
 
 ### Not BART features
 
@@ -426,10 +432,10 @@ to re-implement them here.
   ANOVA-BART, which splits main effects from interactions (Park, Kong & Kim 2025, arXiv:2509.03317).
   `interaction_constraints` already covers part of ANOVA-BART's use.
 - **Variable selection via spike-and-forest / ABC Bayesian forests** (Liu, Rockova & Wang 2021): the permutation
-  tests in bartMachine and the DART item cover this need.
+  tests in bartMachine and `sparse = TRUE` cover this need.
 - **Applications** that use BART inside a larger method, such as contextual bandits (BART Thompson sampling, Deng et al.
   2026, arXiv:2602.07767), instrumental variables and spatial or longitudinal models. These fall under "applications
-  built on BART" below.
+  built on BART" above.
 
 ## References
 

@@ -6,7 +6,7 @@
   python3 mcp/test_server.py COMMAND [ARGUMENT...]       the server that COMMAND starts: bartmachine-mcp, node mcp/javascript/bin/bartmachine-mcp.js
 
 What only the R server has is tested there, and elsewhere that the server says so. mcp/test_servers.sh tests all three servers."""
-import json, os, random, subprocess, sys, tempfile
+import base64, json, os, random, shutil, struct, subprocess, sys, tempfile, zlib
 
 # as an MCP client starts it: the server installed with the package (bartMachine >= 2.3.0); MCP_TEST_SCRIPT=<file> tests a script instead
 command = sys.argv[1:] or (["Rscript", os.environ["MCP_TEST_SCRIPT"]] if os.environ.get("MCP_TEST_SCRIPT") else ["Rscript", "-e", "bartMachine::mcp_serve()"])
@@ -33,6 +33,29 @@ def tool(name, **arguments):
     text = result["content"][0]["text"]
     return result["isError"], (text if result["isError"] else json.loads(text))
 
+def content_of(name, **arguments):
+    result = call("tools/call", {"name": name, "arguments": arguments})["result"]
+    return result["isError"], result["content"]
+
+def png_size(data):
+    """Width and height of a PNG file, after reading all of it: checksums, compressed pixels, and that it is no empty picture"""
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG file"
+    at, pixels, kind = 8, b"", None
+    while kind != b"IEND":
+        length, kind = struct.unpack(">I4s", data[at:at + 8])
+        body = data[at + 8:at + 8 + length]
+        assert struct.unpack(">I", data[at + 8 + length:at + 12 + length])[0] == zlib.crc32(kind + body), "a wrong checksum"
+        if kind == b"IHDR":
+            width, height, bits, color, _, _, interlaced = struct.unpack(">IIBBBBB", body)
+        if kind == b"IDAT":
+            pixels += body
+        at += 12 + length
+    assert at == len(data) and not interlaced
+    rows = zlib.decompress(pixels)
+    assert len(rows) == height * (1 + (width * bits * {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color] + 7) // 8), "pixels are missing"
+    assert len(set(rows)) > 10, "an empty picture"
+    return width, height
+
 def check(condition, what):
     if not condition:
         print("FAIL:", what); proc.kill(); sys.exit(1)
@@ -47,11 +70,13 @@ for _ in range(60):
 init = call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}})
 check(init["result"]["serverInfo"]["name"] == "bartmachine", "initialize")
 call("notifications/initialized", notify=True)
-names = {t["name"] for t in call("tools/list")["result"]["tools"]}
+tool_definitions = {t["name"]: t for t in call("tools/list")["result"]["tools"]}
+names = set(tool_definitions)
 check({"fit_model", "predict", "variable_importance", "variable_selection", "convergence_diagnostics", "partial_dependence",
        "cross_validate", "save_model", "load_model", "list_models", "fit_causal", "fit_survival", "fit_recurrent", "fit_hurdle",
-       "hazard_ratio", "summarize_model", "importance_test", "error_assumptions"} <= names, "tools/list has every tool")
-R_SERVER = "linearity_test" in names
+       "hazard_ratio", "summarize_model", "importance_test", "error_assumptions", "linearity_test"} <= names, "tools/list has every tool")
+# only R reads RDS files, whatever else the other servers get
+R_SERVER = "allow_rds" in tool_definitions["load_model"]["inputSchema"]["properties"]
 
 def only_in_r(name, what, **arguments):
     err, msg = tool(name, **arguments)
@@ -107,23 +132,71 @@ err, ea = tool("error_assumptions", model_id=fit["model_id"])
 check(not err and 0 <= ea["normality_pval"] <= 1 and len(ea["residual_sd_by_fitted"]) > 1, "error_assumptions")
 err, it = tool("importance_test", model_id=fit["model_id"], predictors=["x1"], num_permutations=5)
 check(not err and 0 < it["pval"] <= 1, "importance_test")
-if R_SERVER:
-    err, lt = tool("linearity_test", data=regression, response="y", predictors=["x1", "x2"], num_permutations=5)
-    check(not err and 0 < lt["pval"] <= 1, "linearity_test")
-else:
-    only_in_r("linearity_test", "linearity_test", data=regression, response="y")
+err, lt = tool("linearity_test", data=regression, response="y", predictors=["x1", "x2"], num_permutations=5)
+check(not err and 0 < lt["pval"] <= 1, "linearity_test")
+curved = [{"x1": r["x1"], "g": r["g"], "y": (r["x1"] - 0.5) ** 2} for r in rows]
+err, lt = tool("linearity_test", data=curved, response="y", num_permutations=19)
+check(not err and abs(lt["pval"] - 0.05) < 1e-9 and lt["observed_error_estimate"] > 0.5, "linearity_test rejects a parabola")
+err, msg = tool("linearity_test", data=regression, response="g")
+check(err and "response" in msg, "linearity_test refuses a response of texts")
+err, msg = tool("linearity_test", data=[dict(r, y=None) if i == 3 else r for i, r in enumerate(regression)], response="y")
+check(err and "missing" in msg, "linearity_test refuses missing responses")
+err, msg = tool("linearity_test", data=[dict(r, x1=None) if i == 3 else r for i, r in enumerate(regression)], response="y")
+check(err and "missing" in msg, "linearity_test refuses missing predictors")
+err, msg = tool("linearity_test", data=regression, response="y", num_permutations=0)
+check(err, "linearity_test needs a permutation")
 err, imp = tool("variable_importance", model_id=fit["model_id"], num_replicates=2)
 check(not err and imp["importance"][0]["predictor"] == "x1", "variable_importance ranks x1 first")
 err, d = tool("convergence_diagnostics", model_id=fit["model_id"])
-check(not err and "converged" in d and d["num_chains"] == 2, "convergence_diagnostics")
+check(not err and "converged" in d and d["num_chains"] == 2 and d["draws_per_chain"] == 100, "convergence_diagnostics")
+lines = d["diagnostics"]
+check([q["quantity"] for q in lines[:4]] == ["sigsq", "num_leaves", "f(x_1)", "f(x_2)"] and len(lines) == 20
+      and all(q["quantity"] == f"f(x_{q['row']})" for q in lines[2:]) and all(q["rhat"] > 0.9 and q["geweke_z_max"] >= 0 for q in lines)
+      and all(q["flag"] == (q["rhat"] > d["rhat_threshold"]) and q["geweke_flag"] == (q["geweke_z_max"] > 1.96) for q in lines)
+      and d["max_rhat"] >= max(q["rhat"] for q in lines), "convergence_diagnostics checks sigma^2, the leaves and f(x), with Geweke's z")
 err, pd = tool("partial_dependence", model_id=fit["model_id"], predictor="x1")
 pdv = [r["average_prediction"] for r in pd["partial_dependence"]]
 check(not err and pdv[-1] > pdv[0], "partial_dependence rises with x1")
 err, sel = tool("variable_selection", model_id=fit["model_id"], num_permutations=5, num_replicates=2)
 check(not err and "selected_local" in sel, "variable_selection")
+# plots as images: only for plot = true, after the same numbers as without
+PLOTS = {
+    "summarize_model": ({}, (700, 700)),
+    "variable_importance": (dict(num_replicates=2), (800, 600)),
+    "variable_selection": (dict(num_permutations=5, num_replicates=2), (800, 800)),
+    "importance_test": (dict(predictors=["x1"], num_permutations=5), (800, 600)),
+    "error_assumptions": ({}, (700, 900)),
+    "convergence_diagnostics": ({}, (1000, 750)),
+    "partial_dependence": (dict(predictor="x1"), (800, 600)),
+    "linearity_test": (dict(data=regression, response="y", predictors=["x1", "x2"], num_permutations=5), (800, 600)),
+}
+if R_SERVER:
+    PLOTS["check_assumption_homoskedasticity"] = (dict(tests=["breusch_pagan"]), (800, 600))
+check({name for name, t in tool_definitions.items() if "plot" in t["inputSchema"]["properties"]} == set(PLOTS), "the tools that draw have the argument plot")
+for name, (arguments, size) in PLOTS.items():
+    if name != "linearity_test":
+        arguments = dict(arguments, model_id=fit["model_id"])
+    err, plain = content_of(name, **arguments)
+    err2, off = content_of(name, plot=False, **arguments)
+    err3, both = content_of(name, plot=True, **arguments)
+    check(not err and not err2 and [c["type"] for c in plain] == ["text"] and off == plain, f"{name}: no image by default")
+    check(not err3 and [c["type"] for c in both] == ["text", "image"] and both[0] == plain[0], f"{name}: with plot, an image after the same numbers")
+    image = base64.b64decode(both[1]["data"], validate=True)
+    check(both[1]["mimeType"] == "image/png" and png_size(image) == size and len(image) < 300_000, f"{name}: a PNG file of {size[0]} x {size[1]} pixels")
+    if os.environ.get("MCP_TEST_IMAGES"):  # a folder to look at them
+        with open(os.path.join(os.environ["MCP_TEST_IMAGES"], f"{'r' if R_SERVER else os.path.basename(command[0])}-{name}.png"), "wb") as f:
+            f.write(image)
+err, msg = tool("summarize_model", model_id=loaded["model_id"], plot=True)
+check(err and "training data" in msg, "a plot of the training data of a loaded model is an error that says so")
+err, msg = tool("variable_importance", model_id=fit["model_id"], plot="yes")
+check(err and "plot" in msg, "plot must be true or false")
 classification = [{k: r[k] for k in ("x1", "x2", "label")} for r in rows]
 err, cfit = tool("fit_model", data=classification, response="label", num_trees=10, num_burn_in=50, num_samples=200)
 check(not err and cfit["task"] == "classification" and cfit["target_level"] == "no", "fit_model classification")
+err, c = content_of("summarize_model", model_id=cfit["model_id"], plot=True)
+check(err and len(c) == 1 and "plot" in c[0]["text"] and "regression" in c[0]["text"], "a plot that a kind of model does not have is an error that says so")
+err, c = content_of("partial_dependence", model_id=cfit["model_id"], predictor="x1", plot=True)
+check(not err and png_size(base64.b64decode(c[1]["data"])) == (800, 600), "a plot of a classification")
 err, p = tool("predict", model_id=cfit["model_id"], data=classification[:3])
 check(not err and all(0 <= q["prediction"] <= 1 for q in p["predictions"]), "predict probabilities")
 err, p = tool("predict", model_id=cfit["model_id"], data=classification[:3], type="class")
@@ -212,6 +285,10 @@ if R_SERVER:
     err2, p = tool("predict", model_id=of["model_id"], data=ordinal[:3])
     check(not err and of["task"] == "ordinal" and of["classes"] == ["C", "B", "A"] and not err2 and len(p["predictions"][0]) == 3,
           "ordinal model")
+    err, t = tool("importance_test", model_id=of["model_id"], predictors=["x1"], num_permutations=9)
+    err2, tuned = tool("fit_model", data=ordinal, response="grade", ordered_levels=["C", "B", "A"], num_trees=5, num_burn_in=20, num_samples=50,
+                       tune=True, k_folds=2)
+    check(not err and t["pval"] == 0.1 and not err2 and tuned["task"] == "ordinal", "importance test and tuning of ordinal models")
 else:
     only_in_r("fit_model", "censored regression", data=aft_rows, response="log_time", censored_column="cens")
     only_in_r("fit_model", "ordinal models", data=ordinal, response="grade", ordered_levels=["C", "B", "A"])
@@ -266,14 +343,56 @@ err2, imp = tool("variable_importance", model_id=one["model_id"])
 check(not err and (imp["importance"][0]["predictor"] == "x1" if not err2 else not R_SERVER and "multiclass" in imp),
       "variable_importance of a multiclass model with one predictor (only R has it)")
 
+if R_SERVER:  # a plot that cannot be written, here for want of the temporary folder, is a tool error; the server goes on, and leaves no files
+    main_process = proc
+    with tempfile.TemporaryDirectory() as d:
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", cwd=d,
+                                env={**os.environ, "TMPDIR": d})
+        err, f = tool("fit_model", data=regression, response="y", num_trees=5, num_burn_in=10, num_samples=20)
+        ask = dict(model_id=f["model_id"], predictor="x1")
+        err2, c = content_of("partial_dependence", plot=True, **ask)
+        err3, _ = tool("check_assumption_homoskedasticity", model_id=f["model_id"], tests=["white"])
+        left = [name for _, _, files in os.walk(d) for name in files if name.endswith((".png", ".pdf"))]
+        check(not err and not err2 and not err3 and len(c) == 2 and left == [], "plots leave no files, in the temporary folder or in the working directory")
+        for name in os.listdir(d):
+            shutil.rmtree(os.path.join(d, name))
+        err, c = content_of("partial_dependence", plot=True, **ask)
+        err2, c2 = content_of("partial_dependence", **ask)
+        check(err and len(c) == 1 and c[0]["text"].startswith("Error: ") and not err2 and len(c2) == 1, "a plot that fails is a tool error, and the tool still works without it")
+        proc.stdin.close(); proc.wait(timeout=30)
+    proc = main_process
+
+# the tools that fit models, with a seed (fit_recurrent takes its settings as fit_survival does). variable_selection with its plot, which shows the proportions that its numbers leave out
+size = dict(num_trees=10, num_burn_in=50, num_samples=50)
+SEEDED = [
+    ("fit_model", dict(data=regression, response="y", **size)),
+    ("predict", dict(model_id="m1", data=regression[:5])),
+    ("variable_importance", dict(model_id="m1", num_replicates=2)),
+    ("variable_selection", dict(model_id="m1", num_permutations=5, num_replicates=2, plot=True)),
+    ("importance_test", dict(model_id="m1", num_permutations=5)),
+    ("cross_validate", dict(data=regression, response="y", k_folds=2, num_trees=10)),
+    ("cross_validate", dict(data=classification, response="label", k_folds=2, num_trees=10)),
+    ("fit_model", dict(data=regression, response="y", tune=True, k_folds=2, **size)),
+    ("fit_causal", dict(data=causal_rows, response="y", treatment="z", **size)),
+    ("fit_survival", dict(data=plain, time="time", event="event", num_time_points=5, **size)),
+    ("fit_hurdle", dict(data=hurdle_rows, response="spend", **size)),
+    ("predict", dict(model_id="m5", data=hurdle_rows[:3])),
+    ("linearity_test", dict(data=regression, response="y", num_permutations=5)),
+] + ([
+    ("check_assumption_homoskedasticity", dict(model_id="m1", num_permutations=5)),
+    ("check_assumption_independence", dict(model_id="m1", order=list(range(60)), groups=[i // 6 for i in range(60)])),
+] if R_SERVER else [])
+
 def seeded(threads):
-    """Predictions of a new server with so many threads"""
-    messages = [("fit_model", dict(data=regression, response="y", num_trees=10, num_burn_in=50, num_samples=50)), ("predict", dict(model_id="m1", data=regression[:5]))]
-    lines = "".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": n, "arguments": a}}) + "\n" for i, (n, a) in enumerate(messages))
+    """The answers of a new server with so many threads"""
+    lines = "".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": n, "arguments": a}}) + "\n" for i, (n, a) in enumerate(SEEDED))
     done = subprocess.run(command, input=lines, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
                           env={**os.environ, "BARTMACHINE_MCP_THREADS": str(threads)})
-    return json.loads(done.stdout.splitlines()[1])["result"]["content"][0]["text"]
-check(seeded(1) == seeded(3), "a seed gives the same predictions for any BARTMACHINE_MCP_THREADS")
+    return [json.loads(line)["result"] for line in done.stdout.splitlines()]
+one, three_threads = seeded(1), seeded(3)
+check(len(one) == len(three_threads) == len(SEEDED) and not any(r["isError"] for r in one), "the tools that fit models answer")
+depends = [name for (name, _), a, b in zip(SEEDED, one, three_threads) if a != b]
+check(not depends, "a seed gives the same answer for any BARTMACHINE_MCP_THREADS" + "".join(f", but not {name}" for name in depends))
 ms = tool("list_models")[1]
 check(len(ms) >= 14 and all("kind" in m for m in ms), "list_models")
 proc.stdin.close()

@@ -2,8 +2,8 @@
 import bartmachine
 
 project = "bartmachine"
-author = "Adam Kapelner and Justin Bleich"
-copyright = "2014-2026, Adam Kapelner and Justin Bleich"
+author = "Adam Kapelner"
+copyright = "2014-2026, Adam Kapelner"
 release = version = bartmachine.__version__
 
 extensions = ["myst_nb", "sphinx.ext.autodoc", "sphinx.ext.intersphinx"]

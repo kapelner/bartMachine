@@ -74,4 +74,4 @@
 % To cite: Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. Journal of Statistical
 % Software, 70(4), 1-40. doi:10.18637/jss.v070.i04
 %
-% Copyright (c) 2014 Adam Kapelner and Justin Bleich, MIT license.
+% Copyright (c) 2014 Adam Kapelner, MIT license.

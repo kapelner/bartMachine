@@ -47,15 +47,45 @@ regressors is linear. We fit a linear model and then test if the residuals are a
 of the regressors using the BART model (see Details).
 }
 \details{
-BART is fitted to the residuals of the linear model, and \code{\link{cov_importance_test}} of all its covariates says whether
-they explain the residuals. Permuting assumes that the residuals are exchangeable, which unequal variances break, so the test
-takes heteroskedasticity for non-linearity. In the package's calibration study (\code{calibration/inference/linearity_study.R}:
-200 data sets per cell, 100 permutations, 50 trees), a response linear in its mean whose noise sd rises from 0.5 to 1.5 along one
-predictor was rejected at n = 500 in 10.5\% of the data sets at the 5\% level and 17\% at the 10\% level, about twice the promised
-rate (1\% and 2.5\% at n = 100). A rejection therefore says that the residuals are not exchangeable noise (non-linearity or
-heteroskedasticity), not necessarily that the mean is non-linear: check the residuals' spread, e.g. plotted against the fitted
-values, before concluding. With homoskedastic linear data the test is conservative (at most 4.5\% rejected at the 5\% level, 0 to
-1.5\% at n = 100), which costs it power against small departures, especially with few records.
+BART is fitted to the residuals \eqn{r = (I - H) y} of the linear model, and its pseudo-\eqn{R^2} is compared with that of BART models of
+\code{num_permutations} null draws of the residuals, as in \code{\link{cov_importance_test}}. Since version 2.3.0 the null draws are not
+permutations of \eqn{r} but sign flips: draw \eqn{b} is \eqn{r^{(b)} = (I - H)\,\mathrm{diag}(s^{(b)})\,D r}, with independent random signs
+\eqn{s_i^{(b)} = \pm 1}, \eqn{D = \mathrm{diag}(1 / \sqrt{1 - h_i})} and \eqn{h_i} the leverages (the diagonal of the hat matrix \eqn{H}).
+Each part has a reason:
+\itemize{
+  \item Under the null the mean of \eqn{y} is linear, so \eqn{r = (I - H)\varepsilon} depends only on the noise. If the noise is independent and
+  symmetric about 0, flipping the sign of \eqn{\varepsilon_i} does not change its distribution, whatever its variance: \eqn{s_i\varepsilon_i}
+  keeps the size of record \eqn{i}'s noise on record \eqn{i}. That is the wild bootstrap (Wu 1986; Liu 1988; Mammen 1993); with the
+  observed data counted as one of the draws, flipping the signs of the noise gives an exact test (Hemerik, Goeman and Finos 2020). The test
+  flips those of the residuals, the noise less its projection on the design, so it is exact only approximately, the closer the smaller the
+  leverages (about \eqn{p / n}). A permutation instead moves the size of one
+  record's noise to another's, so with unequal variances (heteroskedasticity) the permuted residuals no longer look like the observed ones and
+  the test rejected linear data too often.
+  \item The leverage scaling: \eqn{\mathrm{Var}(r_i) = (1 - h_i)\sigma_i^2}, smaller than that of the noise, most of all for records far
+  from the others; dividing by \eqn{\sqrt{1 - h_i}} gives every record about the variance of its noise again (as the HC3 correction does,
+  Davidson and Flachaire 2008).
+  \item The projection \eqn{I - H}: the observed residuals are orthogonal to every column of the design, so the linear part of any model of
+  them is 0. Permuted or sign-flipped residuals are not, and BART fitted part of the linear trend they then have, which made the null draws fit
+  better than the observed residuals and the test conservative. Taking the residuals of the regression once more gives the draws the same
+  orthogonality (Freedman and Lane 1983).
+}
+In simulations for version 2.3.0 (100 data sets per cell, 19 null draws, so 5\% is the smallest p-value), linear data with homoskedastic noise
+were rejected at the 5\% level in 5\% (n = 100) and 3\% (n = 500) of the data sets, against 0\% and 1\% with permutations, and with noise
+whose sd rises from 0.5 to 1.5 along one predictor in 7\% and 8\% (permutations: 2\% and 8\%; in the calibration study,
+\code{calibration/inference/linearity_study.R}, 10.5\% at n = 500). The power against the Friedman function at n = 100 doubled, to 41\% from
+20\%. The test still assumes independent noise that is symmetric about 0: strongly skewed noise, or noise whose spread depends on the predictors
+in a way
+that its sign does not undo, can still look like non-linearity, so a rejection says that the residuals are not such noise. With \code{lin_mod},
+the projection uses the model matrix of \code{lin_mod} evaluated at \code{X}, so \code{lin_mod} should be the least-squares fit of
+\code{y} on \code{X}. Neither \code{X} nor \code{y} may have missing values.
+
+References: Freedman, D. and Lane, D. (1983), A nonstochastic interpretation of reported significance levels, \emph{Journal of Business and
+Economic Statistics} 1(4), 292--298. Wu, C. F. J. (1986), Jackknife, bootstrap and other resampling methods in regression analysis,
+\emph{The Annals of Statistics} 14(4), 1261--1295. Liu, R. Y. (1988), Bootstrap procedures under some non-i.i.d. models, \emph{The Annals of
+Statistics} 16(4), 1696--1708. Mammen, E. (1993), Bootstrap and wild bootstrap for high dimensional linear models, \emph{The Annals of
+Statistics} 21(1), 255--285. Davidson, R. and Flachaire, E. (2008), The wild bootstrap, tamed at last, \emph{Journal of Econometrics} 146(1),
+162--169. Hemerik, J., Goeman, J. J. and Finos, L. (2020), Robust testing in generalized linear models by sign flipping score contributions,
+\emph{Journal of the Royal Statistical Society: Series B} 82(3), 841--864.
 }
 \examples{
 \dontrun{

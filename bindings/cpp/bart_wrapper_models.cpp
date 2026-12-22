@@ -334,29 +334,23 @@ double text_round(double x, int digits) {
   return std::nearbyint(x * scale) / scale;
 }
 
-// R's signif(x, digits) (fprec in src/nmath/fprec.c)
+// x rounded to digits significant decimal digits, as R's signif(): scaled to a whole number of that many digits, where a tie goes to the even
+// digit (100.35 and 100.45 both give 100.4 with 4 digits). The scaling is a double's: 100.35, stored slightly below it, counts as the tie it
+// was written as. The whole number and its power of ten are then read as a decimal text, so the result is the double nearest to it.
 double text_signif(double x, int digits) {
-  if (!std::isfinite(x) || x == 0) {
+  if (x == 0 || !std::isfinite(x)) {
     return x;
   }
-  const double sign = x < 0 ? -1.0 : 1.0;
-  x = std::fabs(x);
-  const double l10 = std::log10(x);
-  int e10 = static_cast<int>(digits - 1 - std::floor(l10));
-  if (std::fabs(l10) < 308 - 2) {
-    double p10 = 1.0;
-    if (e10 > 308) {
-      p10 = std::pow(10.0, e10 - 308);
-      e10 = 308;
-    }
-    if (e10 > 0) {
-      const double pow10 = std::pow(10.0, e10);
-      return sign * (std::nearbyint(x * pow10 * p10) / pow10) / p10;
-    }
-    const double pow10 = std::pow(10.0, -e10);
-    return sign * (std::nearbyint(x / pow10) * pow10);
+  char text[64];
+  std::snprintf(text, sizeof text, "%.16e", x);
+  const int places = std::max(digits, 1) - 1 - std::atoi(std::strchr(text, 'e') + 1);  // decimal places to keep; negative: left of the point
+  if (std::abs(places) > 300) {  // the power of ten may overflow
+    std::snprintf(text, sizeof text, "%.*e", std::min(std::max(digits, 1), 17) - 1, x);
+  } else {
+    const double scaled = places >= 0 ? x * std::pow(10.0, places) : x / std::pow(10.0, -places);
+    std::snprintf(text, sizeof text, "%.0fe%d", std::nearbyint(scaled), -places);
   }
-  return sign * x;
+  return std::strtod(text, nullptr);
 }
 
 std::string text_pad_left(const std::string& s, std::size_t width) { return std::string(width > s.size() ? width - s.size() : 0, ' ') + s; }

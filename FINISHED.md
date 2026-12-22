@@ -2399,7 +2399,7 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
       each under its language's casing (every `CHANGELOG.md` names them). In Stata `bartmachine_convergence`, `_linearity`, `_nodes`, `_weights` and
       `bartmachine_permtest, stopalpha(#)`, without the shared leaves and the model matrix. Evidence: each package's tests compare with
       `bindings/reference/*/convergence_*` and `bindings/reference/nodes/`: on GitHub (`languages.yml`,
-      run 51033335454, commit 52f70d6) every language's jobs on every platform but Swift on Linux, whose job failed (Swift on macOS passes);
+      run 51033335454, commit 52f70d6) every language's jobs on every platform but Swift on Linux, whose job failed then and passes in run 51105156701;
       locally on that commit Octave (69 tests, 10 of these functions) and Erlang.
       Still R only: the multiclass model's diagnostics and `regression_kludge` (ROADMAP).
 - [x] **The Stata package as a native one.** A Stata plugin (`stata/plugin/`, C++ on `bindings/c/bart.h`) replaces `bartmachine_stata.py`, Python, the
@@ -2408,10 +2408,11 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
       engine's figures. `bartmachine.pkg` has a plugin per platform (Windows and Linux x86-64, macOS arm64 and x86-64), built and tested by
       `.github/workflows/release-stata.yml`, which publishes them on the branch `stata-net` on a tag. The models outlive `clear all` and
       `discard`, which unload a plugin, because it pins itself in memory; after an update the commands ask for a restart.
-      Evidence: in real Stata (StataNow 19.5 MP, Linux) every do-file of `stata/tests/` passes, the reference models exactly (bytes, predictions, R's
+      Evidence: in real Stata (StataNow 19.5 MP, SE and BE, Linux) every do-file of `stata/tests/` passes, the reference models exactly (bytes, predictions, R's
       summary); the vignette's 72 numbers are digit for digit those of the package on Python with the same engine. Without Stata, 193 tests drive
       the compiled plugin through a stand-in for Stata's plugin interface (`stata/tests/host.py`). Not tried: Stata 14 to 18, Windows, macOS
       (`stata/TESTED.md`).
+      StataCorp's `stplugin.h` and `stplugin.c` are not in the repository: CMake downloads them from stata.com and checks their SHA-256.
 - [x] **Printed summaries of the other model kinds in the C interface** (engine side of the item of "The other languages: what R does that
       they don't yet"). `bart_wrapper_summary_text(model, buffer, size)` gives R's `print()` of a model built on the fits, line for line,
       for every kind of the opaque `bart_wrapper`: `print.bartMachineCausal` (also R's `summary()`), `print.bartMachineSurvival` (survival,
@@ -2584,6 +2585,47 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
       Erlang and Swift ok (MATLAB skipped); Go, Rust and Erlang only after refreshing the outputs their vignettes show, which predate the
       engine's corrected variable selection.
 
+### Checks of the model's assumptions
+
+- [x] **One function per assumption** (asked by the user): `check_assumption_error_normality()` in `R/bart_package_plots.R`, drawing with the
+      private `residual_qq_plot()` (the plot of `check_bart_error_assumptions()`, which the user had removed: a search of the sources of the
+      eight packages on CRAN that use bartMachine, on 2026-12-22, found no call of it); the residual plot (`residual_plot()`, `hetero_plot`,
+      `plot`) moved into `check_assumption_homoskedasticity()`. Every call of the old name
+      in R/, tests/, inst/, skills/, mcp/ and scripts/ uses the new names; the MCP tools are `check_assumption_homoskedasticity` and
+      `check_assumption_independence` in all three servers. Vignette: Assumption Checking without linearity; a new subsection Tests holds the
+      covariate tests (one, a set, any variable) and `linearity_test`.
+- [x] **Heteroskedasticity tests** (asked by the user, agreed with the 2.3.0 coordinator): in the engine, `src/bart_heteroskedasticity.{h,cpp}`
+      (`heteroskedasticity_score_test`, `white_special_test`: n R^2 of `LeastSquares`, the R-free QR regression, with the new
+      `chisq_upper_tail` of `bart_math.cpp`, the upper tail by the continued fraction so that tiny p-values keep their precision, and
+      `LeastSquares::design_rank()` for the degrees of freedom); `bart_heteroskedasticity_cpp` in rcpp_bart.cpp (listed in
+      check_interrupts.py as fast); `R/bart_package_heteroskedasticity.R` (out-of-fold residuals from `bart_cross_validate_cpp` with the
+      model's settings, as an option; the BART test is `cov_importance_test` without covariates on a model of the squared residuals with
+      100 burn-in iterations and 200 samples). Tests: `cpp_tests/test_heteroskedasticity.cpp` and `chisq_upper_tail` in `test_math.cpp`
+      against R's `lm` and `pchisq` (relative error 1e-12, 1e-10 for a p-value of 5e-17); `tests/testthat/test-heteroskedasticity.R`.
+      Calibration (`calibration/heteroskedasticity/level_and_power.R` and its README): the first default, out-of-fold residuals, rejected
+      constant variance too often (Breusch-Pagan 8%, White 7-9%, BART 10.5-13.5% at 5%, 200 data sets), since fold models predict worse at
+      the edges; in-sample residuals keep the level (5.0/4.5%, 6.5/7.5%, BART 4.3% with 400 data sets) and are the default. The BART test
+      on the true errors: 4.5%, and the omnibus `cov_importance_test()` under 2.3.0's `sparse = TRUE` default: 3.3-6.7%. Power (30 data sets,
+      n = 200 / 500): a fan, all three 83-100%; variance linear in x1, Breusch-Pagan 100%, White 90-100%, BART 47-63%; U-shaped in x1,
+      13/3%, 67/93%, 40/80%; U-shaped in x3, which is not in the mean, 7/7%, 0/3%, 67/87%: only the BART test sees it.
+      Also fixed on the way: `var_importance_multiclass()` failed for a model with one predictor (a vapply collapsed to a vector).
+- [x] **Independence tests** (asked by the user, agreed with the 2.3.0 coordinator): `src/bart_independence.{h,cpp}` (`ljung_box`,
+      `durbin_watson`, `group_test`, `morans_i`; the permutations with `Rng`, `check_for_interrupt()` in every loop, the k-nearest-neighbour
+      search in the engine with ties broken by row number); `bart_independence_cpp` (in check_interrupts.py's LONG list);
+      `R/bart_package_independence.R` (the BART tests are `cov_importance_test` without covariates on one-chain models of the residuals on
+      the structure). Validated against R: Ljung-Box equals `Box.test(type = "Ljung-Box")`, the intraclass correlation `anova(lm())`, Moran's I
+      a computation by hand with the same weights (`cpp_tests/test_independence.cpp`, `tests/testthat/test-independence.R`). Calibration
+      (`calibration/independence/level_and_power.R` and README): on independent noise every test rejects at 1.5-6.5% at 5% (200 data sets
+      for each n = 200, 500); AR(1) with coefficient 0.5, a group effect with intraclass correlation 0.2 and a spatial Gaussian process are
+      found in 97-100% of 30 data sets by the tests of their structure. MCP tool `check_assumption_independence` (R server; the Python and JavaScript
+      servers say it is R only), skill rule 13, `bindings/LANGUAGES.md`.
+- [x] linearity_test()'s null is a sign flip with leverage scaling and re-projection. Evidence:
+  `calibration/investigate_signflip/signflip_big.R`, with 100 replications per cell, n = 100 and 500, B = 19, and a linear,
+  heteroskedastic-linear and Friedman scenario. The size of the permutation null was 0.00 and 0.01, the sign flip's 0.05 and 0.03. Under
+  heteroskedasticity the permutation rejected 0.02 and 0.08, the sign flip 0.07 and 0.08. Friedman power at n = 100 was 0.20 with
+  permutations and 0.41 with sign flips. There are C++ tests of the leverages and of the null under heteroskedastic noise, an R test against
+  `hatvalues()`, and language tests that compare with R.
+
 ### Agents
 
 - [x] **The other languages for agents**: `bindings/LANGUAGES.md` (install, what every package has, what only R has, where the 13
@@ -2662,7 +2704,7 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
       version branches that touch a vignette's sources): all 12 languages and the one-source check pass on GitHub (run 50873878465,
       commit a83b20b).
 - [x] **The first runs of the release workflows on GitHub** (2026-12-22, commit af98f0e, merged from the branch `release-rehearsal`): everything
-      but publishing, on a push. MATLAB's failed and stays in ROADMAP.md. These passed (Julia's on its second run):
+      but publishing, on a push. All passed, Julia's on its second run and MATLAB's on its third:
   - [x] **One reusable workflow for the five native libraries** (`native-libraries.yml`, run 51035888679): all five build and reproduce the 300
         numbers of `predictions.csv` exactly on a runner of their own platform. Linux needs glibc 2.23 at most; macOS is for 11.0 and later,
         single-threaded; `bart.dll` needs only Windows' own DLLs. `macos-14` is retired: `macos-15` and `macos-15-intel` instead.
@@ -2678,6 +2720,27 @@ v2.3.0; the wrappers in the 13 languages followed (the first three items).
         branch and the tag.
   - [x] **Julia's manual** (`julia-docs.yml`): failed first (run 51035888980), since its vignette compared its numbers with R's from before the
         engine change of `sample_k`; passes on 207b577 (run 51066540832).
+  - [x] **MATLAB** (`release-matlab.yml`, run 51095567586, commit af0234c): the MEX files for Linux, Windows and both kinds of Mac, built and tested in
+        R2023b, the toolbox and the Octave package. Not run: the GitHub release. The first two runs (51035888817, 51066540914) failed; until then
+        only R2026b had been tested. Found and fixed:
+        - Tables, and columns and responses that are categorical, were refused, since `exist('istable', 'file')` and `exist('iscategorical', 'file')`
+          are false in R2023b: `isa` everywhere, with a test of string and categorical responses.
+        - Linux: the MEX file needed a newer libstdc++ than MATLAB brings: `make('static')`, which the release uses, links it statically.
+        - Windows: MATLAB crashed, since `std::mutex` compiled by Visual Studio 2022 17.10 or later does not work with the older `MSVCP140.dll`
+          that MATLAB loads: compiled with `_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR`.
+        - Intel Macs: three printed summaries had trailing zeros ("61.0000000000000"), since the digits were counted in long double, whose
+          results depend on the C library and the x87 precision: `text_scientific()` counts them with printf (328fb1c).
+- [x] **Java: `theGarbageCollectorFreesModels` ran over its 120 s on a Windows runner** (run 51066541024), and `release-java.yml` runs it: it now makes 5 GB
+      of models as measured in memory, not in the file, about a third of the copies (af0234c). A leak still shows: 1,630 copies take 6.4 GB when they
+      are kept and 0.33 GB when they are freed, against the limit of 3 GB.
+- [x] **The first complete run of `languages.yml` with the 2.3.0 functions** (run 51105156701, commit e676449, 2026-12-22): every job passes on Linux, macOS
+      and Windows but Julia on macOS (its Ctrl+C test; ROADMAP). Among them the three that were open: Rust on all three platforms, Java on Windows
+      and Swift on Linux.
+- [x] **R CMD check on GitHub** (run 51095877323, commit af0234c): all 11 jobs pass, on Linux, macOS and Windows, with R release, devel and oldrel.
+- [x] **The rehearsals of `release-mcp.yml` and `release-stata.yml`** (run 51095567327, commit af0234c; run 51102346019, commit f30693e): the MCP servers in
+      Python and JavaScript are built and tested; Stata's plugin is built and tested on its four platforms, without Stata. Not run: publishing.
+- [x] **MATLAB: the toolbox does not get its own repository** (decided by the maintainer, 2026-12-22): it is published as a GitHub release of
+      kapelner/bartMachine (`release-matlab.yml`), and File Exchange is not linked to it, since it would follow the releases of every language.
 - [x] **The Yggdrasil recipe run once locally with BinaryBuilder** (0.6.6; Linux glibc and musl, Windows, macOS arm64): the Linux glibc library
       reproduces the reference numbers. The run found a dead dqrng URL and a misplaced MinGW import library, both
       fixed.

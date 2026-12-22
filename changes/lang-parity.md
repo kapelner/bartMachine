@@ -54,11 +54,13 @@ In the section "The other languages: what R does that they don't yet": remove th
 package", which stays, and add these. Each names the cells of `bindings/parity.csv` that say `missing`; `scripts/check_parity.py` reads them here until they are merged. Do not add the items that
 `changes/heteroskedasticity-tests.md`, `changes/independence-tests.md` and `changes/agents-14-languages.md` propose for the other languages: done here.
 
-- [ ] **The ordinal models' gaps in R itself** (R only): `bartMachineCV()`, `investigate_var_importance()`, `pd_plot()` and `cov_importance_test()` do not take ordinal models. When R has
-      them, their rows (`pd_plot (ordinal)`, ...) go into `bindings/parity.csv` with the languages' counterparts or as missing; until then the languages lack nothing that R has.
-- [ ] **The tools of the MCP servers in Python and JavaScript**: the counterparts of R's `mcp_serve()` do less than it: in Python and JavaScript there is no `linearity_test`, no
+- [ ] **Ordinal models in the other languages: cross-validation, importance, partial dependence, the covariate test and variable selection**: `k_fold_cv()`, `bartMachineCV()`, `cov_importance_test()`, `pd_plot()`,
+      `investigate_var_importance()` and `var_selection_by_permute()` take (ordinal) models in R and are missing in every language. First their loops move from `R/bart_package_ordinal.R` into the engine (as
+      `multiclass_cross_validate()` and `multiclass_permuted_losses()` are), then into the C and C++ interfaces with reference numbers made by R, then into the 13 packages. The ranked probability score
+      (`loss_function = "RPS"`) is the default loss and the statistic of the test; `pd_plot()` gives every level's probability and the latent mean.
+- [ ] **The tools of the MCP servers in Python and JavaScript**: the counterparts of R's `mcp_serve()` do less than it: in Python and JavaScript there is no
       `check_assumption_homoskedasticity` or `check_assumption_independence`, no models with additions to the sampler, no `method = "bcf"`, no survival curves of censored models (`times`,
-      `log_scale`), and no convergence of f(x) at training rows nor Geweke's test. The packages have all of these functions (`mcp/python`, `mcp/javascript`, `tools.json`).
+      `log_scale`). The packages have all of these functions (`mcp/python`, `mcp/javascript`, `tools.json`).
 - [ ] **The trees drawn to files**: `bartMachine(print_tree_illustrations = TRUE)`, which draws every tree of the posterior to PNG files, is in every language missing. `extract_raw_node_data` has the numbers.
 - [ ] **The parity check on GitHub**: `scripts/check_parity.py` in `.github/workflows/cpp-checks.yaml` beside the other checks, with a trigger on the language folders and `bindings/`
       (`scripts/test_checks.py`, which that workflow runs, includes it, but the workflow does not run when only a language changes).

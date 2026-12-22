@@ -14,6 +14,9 @@ test_that("check_assumption_homoskedasticity plots residuals against the fitted 
   expect_s3_class(attr(printed, "plot"), "ggplot")
   expect_identical(printed$test, c("shapiro_wilk", "t_test_mean_zero"))
   expect_equal(printed$p_value[2], t.test(m$residuals)$p.value)
+  # a call at the prompt shows the tests, not only the plot
+  expect_visible(check_assumption_error_normality(m, plot = FALSE))
+  expect_output(print(check_assumption_error_normality(m, plot = FALSE)), "shapiro_wilk")
 })
 
 test_that("the assumption checks refuse classification and bad plot types", {

@@ -18,19 +18,28 @@ bartMachineSave(model, 'model.bart');                                  % for any
 
 ## Installing
 
-**MATLAB (R2023b or later):** the toolbox is published as a [GitHub release of bartMachine](https://github.com/kapelner/bartMachine/releases) with the tag
-`matlab-vX.Y.Z`, and nowhere else.
-
-1. Download `bartmachine-X.Y.Z.mltbx` from that release and open it, or run `matlab.addons.toolbox.installToolbox('bartmachine-X.Y.Z.mltbx')`. MATLAB
-   puts the toolbox on the path.
-2. The toolbox holds the sources, so compile its MEX file once: `make`. It needs a C++17 compiler (`mex -setup C++`).
-
-Without a compiler, instead of step 2 download the MEX file of your platform from the same release, `bartmex-win64.zip`, `bartmex-glnxa64.zip` (Linux),
-`bartmex-maca64.zip` (Apple silicon) or `bartmex-maci64.zip` (Intel Mac), and unpack it into the toolbox's folder, the one that holds `+bartmachine`:
+**MATLAB (R2023b or later), nothing to compile:** download `bartmachine-X.Y.Z-full.mltbx` from the
+[GitHub release of bartMachine](https://github.com/kapelner/bartMachine/releases) with the tag `matlab-vX.Y.Z` and open it in MATLAB, or run
 
 ```matlab
-unzip('bartmex-win64.zip', fileparts(fileparts(which('bartmachine.fit'))))
+matlab.addons.toolbox.installToolbox('bartmachine-X.Y.Z-full.mltbx')
+bartmachine.engineVersion()                                 % the toolbox is on the path and its MEX file loads
 ```
+
+The compiled MEX files are inside: Windows, Linux (x86-64, glibc 2.35 or later, as in Ubuntu 22.04, and `libgomp.so.1`), and macOS 11 or later on Apple
+silicon and Intel. On another system, or where the MEX file does not load, the toolbox says so and asks you to compile it: go to its folder and
+run `make`, as below. The macOS files are not notarized by Apple; if macOS blocks the one you downloaded, the error message has the command that
+allows it.
+
+**MATLAB, compiling it yourself:** `bartmachine-X.Y.Z-sources-only.mltbx` is the same toolbox without the MEX files. After installing it, compile once.
+That needs a C++17 compiler (`mex -setup C++`):
+
+```matlab
+cd(fileparts(fileparts(which('bartmachine.bartMachine')))); make
+```
+
+The two files are one toolbox to MATLAB, so it never has both. To change from one to the other, first uninstall the one you have
+(`matlab.addons.uninstall('bartmachine')`): MATLAB R2026b otherwise keeps it and says nothing.
 
 **Octave:** install the Octave package of a release with `pkg`, which compiles the MEX file (a C++17 compiler is needed), then load it:
 
@@ -39,8 +48,9 @@ pkg install "https://github.com/kapelner/bartMachine/releases/download/matlab-v2
 pkg load bartmachine
 ```
 
-(There is no release yet. Until the first, `foreign_language_releases/ready_releases.sh octave` builds that tarball from a checkout, and MATLAB uses a
-checkout as follows.)
+(There is no release yet. Until the first, `foreign_language_releases/ready_releases.sh matlab octave` builds these files from a checkout, the full
+toolbox with the Linux MEX file only. Or use a
+checkout, as follows.)
 
 **From a checkout, MATLAB (R2019b or later) or Octave:**
 
@@ -49,7 +59,8 @@ checkout as follows.)
    compiler it was built with. In a checkout of the repository, copy the engine first: `python3 bindings/vendor.py matlab/engine`.
 
 `make('noopenmp')` builds without OpenMP (one thread, same results), which is also what happens on macOS. In MATLAB, Ctrl+C stops a running call
-through `utIsInterruptPending`, an undocumented function of MATLAB's own library; `make('nointerrupt')` builds without it.
+through `utIsInterruptPending`, an undocumented function of MATLAB's own library; `make('nointerrupt')` builds without it. In MATLAB on Linux, GCC's
+C++ runtime is linked statically, as MATLAB's own can be older than the compiler's; `make('shared')` links the shared one.
 
 ## Documentation
 

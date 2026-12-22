@@ -6,13 +6,14 @@ import {
   byBytes, columnOf, historiesOf, isFile, isMissing, isText, newPredictors, numbersOf, numRows, predictorsOf, tableOf, text, ToolError, writeCsv,
 } from "./data.js";
 import bm from "./engine.js";
+import { pngOf } from "./png.js";
 
 export const DEFINITIONS = JSON.parse(readFileSync(new URL("./tools.json", import.meta.url), "utf8"));
 export const engineVersion = bm.engineVersion;
 
 const R_SERVER = 'the R server has it (Rscript -e "bartMachine::mcp_serve()")';
 /** Tools that only the R server has */
-export const NOT_HERE = new Set(["linearity_test", "check_assumption_homoskedasticity", "check_assumption_independence"]);
+export const NOT_HERE = new Set(["check_assumption_homoskedasticity", "check_assumption_independence"]);
 const R_ARGUMENTS = {
   fit_model: {
     ordered_levels: "ordinal models", ordinal_link: "ordinal models", censored_column: "censored regression", upper_column: "censored regression",
@@ -28,9 +29,23 @@ const BART_OPTIONS = {
   num_trees: "numTrees", num_burn_in: "numBurnIn", num_samples: "numSamples", num_chains: "numChains", seed: "seed", k: "k", alpha: "alpha", beta: "beta", q: "q",
   nu: "nu", sparse: "sparse", use_missing_data: "useMissingData", missing_indicators: "missingIndicators",
 };
-const RHAT_THRESHOLD = 1.01; // as in R
+// The quantities of the convergence diagnostics by the package's codes, under R's names; 3 is f(x) at a training row
+const QUANTITIES = ["sigsq", "k", "num_leaves"];
+const MAX_DIAGNOSTICS = 20; // lines of the table in an answer, as in R's server
 const MAGIC = "BARTMOD\n";
 const PLAIN = ["regression", "classification"];
+
+/** The answer of a tool with its plot, as a PNG file */
+export class Drawn {
+  constructor(answer, png) {
+    this.answer = answer;
+    this.png = png;
+  }
+}
+// The answer, and the figure if the call asks for it: not by default, since an image costs the client far more than the numbers
+const withPlot = async (a, answer, figure, width = 800, height = 600) => (a.plot ? new Drawn(answer, pngOf((await figure()).pixels({ width, height }))) : answer);
+// Room for a name per predictor under the axis
+const widthFor = (f) => Math.min(1600, Math.max(800, 100 + 20 * f.model.features.length));
 
 const TYPES = {
   string: (v) => typeof v === "string",
@@ -555,6 +570,10 @@ export class Session {
 
   async summarize_model(a) {
     const f = this.#get(a), m = f.model;
+    if (a.plot) {
+      if (f.kind !== "regression") throw new ToolError(`plot: the plot of the fitted against the actual values is for regression models; this one is ${f.kind}`);
+      this.#getWithData(a, "the plot of the fitted against the actual values", ["regression"]);
+    }
     const s = this.#summary(a.model_id, f), printed = this.#printed(f);
     if (PLAIN.includes(f.kind)) {
       s.summary = defined({
@@ -567,16 +586,15 @@ export class Session {
       s.inclusion = m.features.map((term, j) => ({ term, inclusion_proportion: shares[term], count: sum(Array.from(counts.column(j))) }))
         .sort((x, y) => y.count - x.count).slice(0, 20);
     }
-    return { ...s, printed_summary: printed.trimEnd() };
+    return withPlot(a, { ...s, printed_summary: printed.trimEnd() }, () => bm.plots.yVsYhat(m, f.X, f.y), 700, 700);
   }
 
   async variable_importance(a) {
     const f = this.#getWithData(a, "variable_importance", PLAIN);
     const imp = await bm.varImportance(f.X, f.y, { numReplicates: a.num_replicates ?? 5, ...this.#response(f), ...this.#withoutTrees(f) });
-    return {
-      importance: imp.features.map((name) => ({ predictor: name, inclusion_proportion: imp.mean[name], sd: imp.sd[name] }))
-        .sort((x, y) => y.inclusion_proportion - x.inclusion_proportion),
-    };
+    const importance = imp.features.map((name) => ({ predictor: name, inclusion_proportion: imp.mean[name], sd: imp.sd[name] }))
+      .sort((x, y) => y.inclusion_proportion - x.inclusion_proportion);
+    return withPlot(a, { importance }, () => imp.figure(), widthFor(f));
   }
 
   async variable_selection(a) {
@@ -584,11 +602,12 @@ export class Session {
     const numPermutations = a.num_permutations ?? 50;
     const model = { ...this.#withoutTrees(f), ...(f.kind === "regression" ? { numChains: 1 } : {}) }; // as in R
     const found = await bm.selectVariables(f.X, f.y, { numPermutations, numReplicates: a.num_replicates ?? 5, ...this.#response(f), model });
-    return {
+    const answer = {
       selected_local: found.local, selected_global_max: found.globalMax, selected_global_se: found.globalSe,
       note: "local is the most inclusive rule, global_max the most conservative" +
         (numPermutations < 19 ? "; with fewer than 19 permutations no rule keeps its level of 5%: use more" : ""),
     };
+    return withPlot(a, answer, () => found.figure(), widthFor(f), 800);
   }
 
   async importance_test(a) {
@@ -599,12 +618,13 @@ export class Session {
     if (f.probRule !== 0.5) throw new ToolError("importance_test compares classes at a probability of 0.5: fit the model without prob_rule_class");
     const t = await bm.permutationTest(f.X, f.y, { columns: tested, numPermutations: a.num_permutations ?? 100, ...this.#response(f), ...f.settings });
     const fits = ascending(t.permutedFits);
-    return {
+    const answer = {
       pval: t.pValue, observed_error_estimate: t.fit,
       permuted_error: Object.fromEntries([0, 5, 50, 95, 100].map((percent) => [`${percent}%`, quantile(fits, percent / 100)])),
       tested: tested ?? "all predictors (omnibus)",
       note: "the error is the pseudo-R^2 for regression and the misclassification error for classification; a small pval means the predictors matter",
     };
+    return withPlot(a, answer, () => t.figure());
   }
 
   async error_assumptions(a) {
@@ -625,27 +645,30 @@ export class Session {
         mean_fitted: mean(inside.map((i) => fitted[i])), residual_sd: sd(inside.map((i) => residuals[i])), n: inside.length,
       }];
     });
-    return {
+    const answer = {
       normality_pval: printedNumber(this.#printed(f), "normality of residuals:"), residual_sd: sd(residuals), residual_sd_by_fitted: spread,
       note: "a small normality_pval (Shapiro-Wilk, to 5 decimals) suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity",
     };
+    return withPlot(a, answer, () => bm.plots.errorAssumptions(f.model, f.X, f.y), 700, 900);
   }
 
   async convergence_diagnostics(a) {
     const f = this.#get(a, "convergence_diagnostics", PLAIN);
     if (!f.X) throw new ToolError("a loaded model has no record of its chains: refit it with num_chains = 4 to check convergence");
-    const chains = f.settings.numChains;
-    if (chains === 1) throw new ToolError("this model has one chain: refit with num_chains = 4 to check convergence");
-    const { rhat, essBulk, essTail } = f.model.convergence();
-    const used = f.model.samplerRecord().numChains || chains;
-    const known = Number.isFinite(rhat), good = known ? rhat <= RHAT_THRESHOLD : null;
-    const quantity = f.kind === "regression" ? "sigsq" : "num_leaves";
-    return {
-      converged: good, max_rhat: rhat, rhat_threshold: RHAT_THRESHOLD, num_chains: used, draws_per_chain: Math.floor(f.model.numSamples / used),
-      diagnostics: [{ quantity, rhat, ess_bulk: essBulk, ess_tail: essTail, flag: known && !good }],
-      advice: good ? "converged, as far as this quantity shows" : "not converged: refit with larger num_burn_in and num_samples",
-      note: `checks ${quantity} only; f(x) at training rows, which can mix worse, is checked by the R server's convergence_diagnostics`,
+    if (f.settings.numChains === 1) throw new ToolError("this model has one chain: refit with num_chains = 4 to check convergence");
+    const r = (await f.model.convergenceDiagnostics(f.X)).results;
+    const one = (name) => r[name][0], known = !Number.isNaN(one("converged")), good = known ? one("converged") === 1 : null;
+    const table = tableRows({
+      quantity: Array.from(r.quantity, (code, i) => (code === 3 ? `f(x_${r.row[i] + 1})` : QUANTITIES[code])),
+      row: r.row.map((v) => v + 1), // from 1, as in R
+      rhat: r.rhat, ess_bulk: r.ess_bulk, ess_tail: r.ess_tail, flag: Array.from(r.flag, (v) => v === 1),
+      geweke_z_max: r.geweke_z_max, geweke_flag: Array.from(r.geweke_flag, (v) => v === 1),
+    });
+    const answer = {
+      converged: good, max_rhat: one("max_rhat"), rhat_threshold: one("rhat_threshold"), num_chains: one("num_chains"), draws_per_chain: one("draws_per_chain"),
+      diagnostics: table.slice(0, MAX_DIAGNOSTICS), advice: good ? "converged" : "not converged: refit with larger num_burn_in and num_samples",
     };
+    return withPlot(a, answer, () => bm.plots.convergenceDiagnostics(f.model), 1000, 750);
   }
 
   async partial_dependence(a) {
@@ -663,7 +686,7 @@ export class Session {
     const values = [...new Set(bm.plots.PD_QUANTILES.map((share) => quantile(sorted, share)))];
     if (values.length < 2) throw new ToolError(`"${name}" has the same value at all the quantiles: there is no dependence to show`);
     const draws = await f.model.partialDependence(f.X, name, values);
-    return {
+    const answer = {
       predictor: name,
       partial_dependence: values.map((value, i) => {
         const row = ascending(draws.row(i));
@@ -671,6 +694,7 @@ export class Session {
       }),
       ...(f.kind === "classification" ? { note: `on the probit scale of the probability of "${f.labels[0]}"` } : {}),
     };
+    return withPlot(a, answer, () => bm.plots.partialDependence(f.model, f.X, name, values, { confLevel: level }));
   }
 
   async cross_validate(a) {
@@ -689,6 +713,18 @@ export class Session {
     }
     const { predictions } = await bm.crossValidate(X, f.y, {}, { numFolds, ...this.#response(f), ...settings });
     return { task: f.kind, ...this.#errors(f, predictions.column(0)) };
+  }
+
+  async linearity_test(a) {
+    const table = this.#frame(a);
+    const y = numbersOf(table, a.response, "response");
+    const X = predictorsOf(table, a.predictors, [a.response]);
+    const t = await bm.linearityTest(X, y, { numPermutations: a.num_permutations ?? 100, ...bartSettings(a) });
+    const answer = {
+      pval: t.pValue, observed_error_estimate: t.fit,
+      note: "a small pval means BART finds structure in the linear model's residuals, i.e. the relationship is not linear",
+    };
+    return withPlot(a, answer, () => t.figure());
   }
 
   // ---- Files

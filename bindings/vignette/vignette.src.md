@@ -8,7 +8,7 @@
 <span class="err">BETA: this package and this vignette run in StataNow 19.5 MP on Linux, where the vignette's numbers equal R's;</span> <span
 class="err">not yet tried in {{lang}} 14 to 18, on Windows or on macOS.</span> The outputs below are those of the commands of
 `bartmachine_vignette.do` through the plugin that the ado files call, run with a stand-in for {{lang}} by `stata/tests/vignette_run.py`. The outputs
-of {{lang}}'s own commands (import, generate, summarize, regress, list, count, matrix list) were computed by that script in Python and are shown in a
+of {{lang}}'s own commands (import, generate, summarize, list, count, matrix list) were computed by that script in Python and are shown in a
 plain form, not in {{lang}}'s layout. Please report what fails, and what works, at <https://github.com/kapelner/bartMachine/issues>.
 <!-- end only -->
 <!-- only matlab -->
@@ -135,7 +135,7 @@ go test -tags vignette -run Vignette -timeout 0 .
 
 <!-- end only -->
 <!-- only matlab -->
-Copyright (c) 2014 Adam Kapelner and Justin Bleich, MIT license.
+Copyright (c) 2014 Adam Kapelner, MIT license.
 <!-- end only -->
 <!-- only ruby javascript -->
 The overview of BART (the model, its priors, the posterior and classification) and the appendix on the Metropolis-Hastings steps do not depend on the
@@ -1016,7 +1016,7 @@ classification.
 <!-- only csharp -->
 <!-- output -->
 <!-- end only -->
-<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+<!-- only csharp -->
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript stata -->
@@ -1408,9 +1408,6 @@ static class Report
 ```
 
 The class `ClassLabels` and the order of the levels in `Report.Confusion` are explained in the section on classification.
-
-<!-- end only -->
-<!-- only csharp swift -->
 
 <!-- end only -->
 The following sections use a dataset of $n = 201$ automobiles from the UCI Machine Learning Repository (Bache and Lichman 2013), first explored by
@@ -1826,9 +1823,6 @@ The block below defines `summary`, which prints it, and the $p$ value of the Sha
 <!-- end only -->
 <!-- only stata -->
 ```stata
-foreach v of varlist fuel_type aspiration body_style wheel_drive engine_location engine_type fuel_system {
-    encode `v', generate(`v'_n)
-}
 estimates restore default
 bartmachine
 ```
@@ -3280,7 +3274,9 @@ Flachaire 2008), and the second regression makes the draws orthogonal to the des
 <!-- end only -->
 <!-- only stata -->
 ```stata
-bartmachine_linearity `predictors', seed(1) chains(4) threads(`threads') nolog
+estimates restore default
+bartmachine_linearity, threads(`threads') nolog
+estimates restore cv
 ```
 <!-- end only -->
 <!-- only stata -->
@@ -3694,7 +3690,9 @@ Console.Write(bartMachineFr.ConvergenceDiagnostics(xFr, numThreads: threads));
 System.out.print(bartMachineFr.convergenceDiagnostics(xFr, ConvergenceOptions.defaults(), run.numThreads()));
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only java csharp php swift -->
 <!-- output -->
 
@@ -4010,7 +4008,9 @@ for (int i = 0; i < 2; i++) {
 }
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only java csharp php swift -->
 <!-- output -->
 
@@ -5370,7 +5370,9 @@ PermutationTest linearity = Bart.linearityTest(x, y, BartOptions.builder().numCh
 System.out.println("p_val = " + Report.signif(linearity.pValue(), 7));
 ```
 <!-- end only -->
+<!-- only go rust erlang ruby javascript python matlab stata -->
 
+<!-- end only -->
 <!-- only java csharp php swift -->
 <!-- output -->
 
@@ -5379,9 +5381,6 @@ System.out.println("p_val = " + Report.signif(linearity.pValue(), 7));
 None of the 100 models built on permuted residuals predicted them as well as the model built on the actual residuals, which gives the smallest $p$
 value possible with 100 permutations, $1/101 < 0.01$. So a linear model misses part of the relationship between the automobile features and the log
 price.
-<!-- end only -->
-<!-- only ruby javascript python matlab -->
-
 <!-- end only -->
 <!-- only ruby javascript python matlab -->
 The {{ruby: gem}} {{javascript python: package}} {{matlab: toolbox}} can also check an assumption of the *linear* model: that the response is a linear
@@ -5433,7 +5432,6 @@ p linearity.p_value
 
 None of the 100 models of null draws predicted them as well as the model of the actual residuals ($p = 1/101$, the smallest $p$ value possible with
 100 draws): a linear model misses part of the relationship.
-
 <!-- end only -->
 
 <!-- only swift -->
@@ -6483,14 +6481,13 @@ than a few lines,}} so it is left out.
 
 This section shapes the prior of the model: weights on the predictors, which of them interact and which may interact, and a grid of split values.
 
+<!-- only swift -->
+### Informed prior information on covariates
+<!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
 ## Informed prior information on covariates
 <!-- end only -->
 
-<!-- only swift -->
-### Informed prior information on covariates
-
-<!-- end only -->
 Prior information about the predictors can be given as {{go rust java csharp php erlang ruby javascript swift: weights,}} {{python: weights
 (`cov_prior_vec`),}} {{matlab: weights (`'CovPriorVec'`),}} {{stata: weights (`covpriorvec()`),}} which the engine normalizes into probabilities:
 covariates believed to matter are then proposed more often for splitting {{go rust java csharp php erlang ruby javascript swift matlab stata: rules.}}
@@ -7998,7 +7995,7 @@ acceptance of the proposals), which {{plot_convergence_diagnostics}} needs. The 
 <!-- only java csharp php swift -->
 <!-- output -->
 <!-- end only -->
-<!-- only go rust java csharp php erlang swift python matlab -->
+<!-- only java csharp php swift python matlab -->
 
 <!-- end only -->
 <!-- only python -->
@@ -8008,7 +8005,7 @@ acceptance of the proposals), which {{plot_convergence_diagnostics}} needs. The 
 The file is the engine's model file, which R's `bart_machine_save` writes too, with the same bytes for the same model. Its size in megabytes, and
 whether the loaded model predicts the same:
 <!-- end only -->
-<!-- only go rust java csharp php erlang swift python -->
+<!-- only java csharp php swift python -->
 
 <!-- end only -->
 <!-- only java csharp php swift stata -->
@@ -12322,7 +12319,7 @@ The individual effects are all the same.
 <!-- only java csharp php swift -->
 <!-- output -->
 <!-- end only -->
-<!-- only java csharp php ruby javascript swift python matlab -->
+<!-- only java csharp php swift -->
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift stata -->
@@ -12386,7 +12383,7 @@ System.out.println(Report.signif(Arrays.stream(cate).min().orElseThrow(), 7) + "
 <!-- only java csharp php swift -->
 <!-- output -->
 <!-- end only -->
-<!-- only go rust erlang ruby javascript python matlab stata -->
+<!-- only go rust java csharp php erlang swift stata -->
 
 <!-- end only -->
 <!-- only swift -->

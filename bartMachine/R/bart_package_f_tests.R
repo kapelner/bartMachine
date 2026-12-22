@@ -12,10 +12,11 @@
 #' The rows of several covariates are permuted together, as a unit, which preserves the relations between them, such as collinearity
 #' (before version 2.1.0 each covariate was permuted by itself).
 #' On each run, a measure of fit is recorded. For regression, the metric is Pseudo-Rsq; for classification, it is
-#' total misclassification error.\cr A
+#' total misclassification error; for ordinal models (an ordered factor with three or more levels), it is the ranked probability score of the
+#' in-sample class probabilities, the sum over the cutpoints of the Brier scores of \eqn{P(y \le k)}{P(y <= k)}, which is smaller for a better fit.\cr A
 #' p-value can then be generated as follows. Let \eqn{b} be the number of permutation samples that fit at least as well as the
 #' model: for regression, those with a Pseudo-Rsq at least as large as the observed Pseudo-Rsq; for classification, those with a
-#' total misclassification error at most as large as the observed one. The p-value is \code{(b + 1) / (num_permutations + 1)}: the
+#' total misclassification error (for ordinal models a ranked probability score) at most as large as the observed one. The p-value is \code{(b + 1) / (num_permutations + 1)}: the
 #' model itself counts as one of the samples (Phipson and Smyth 2010). The smallest possible p-value is therefore
 #' \code{1 / (num_permutations + 1)}, never 0. (Before version 2.1.0 it was \code{b / (num_permutations + 1)}.)
 #'
@@ -44,9 +45,10 @@
 #' \item{permutation_samples_of_error}{A vector which records the error metric of the BART models with the covariates permuted (see details).}
 #' \item{observed_error_estimate}{For regression, this is the Pseudo-Rsq on the original
 #' training data set. For classification, this is the observed total misclassification error
-#' on the original training data set.}
+#' on the original training data set. For ordinal models, it is the ranked probability score on the original training data set.}
 #' \item{pval}{The approximate p-value for this test (see details).
 #' }
+#' \item{statistic}{Only for multiclass and ordinal models: the name of the error metric.}
 #'
 #' @references
 #' Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
@@ -63,7 +65,7 @@
 #' \code{\link{bartMachine_multiclass}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
@@ -111,7 +113,8 @@ importance_test_of = function(bart_machine, covariates, num_permutations, plot, 
 	if (identical(bart_machine$pred_type, "multiclass")){
 		return(cov_importance_test_multiclass(bart_machine, covariates, num_permutations, plot, verbose))
 	}
-	stop_if_sampler_additions(bart_machine, "cov_importance_test")
+	stop_if_sampler_additions(bart_machine, "cov_importance_test", ordinal_ok = TRUE)
+	is_ordinal = bart_machine$pred_type == "ordinal"
 	need_training_data(bart_machine, "cov_importance_test()")
 	#be able to handle regular expressions to find the covariates
 	
@@ -132,7 +135,8 @@ importance_test_of = function(bart_machine, covariates, num_permutations, plot, 
 	if (verbose){
 		cat(title)
 	}
-	observed_error_estimate = ifelse(bart_machine$pred_type == "regression", bart_machine$PseudoRsq, bart_machine$misclassification_error)
+	observed_error_estimate = if (is_ordinal) observed_loss_ordinal(bart_machine) else
+		ifelse(bart_machine$pred_type == "regression", bart_machine$PseudoRsq, bart_machine$misclassification_error)
 
 	#the rows of all the covariates are permuted together, which keeps the relations between them (Kapelner and Bleich 2016); without
 	#covariates the response is permuted
@@ -146,9 +150,10 @@ importance_test_of = function(bart_machine, covariates, num_permutations, plot, 
 		errors = (0 : bart_machine$n) / bart_machine$n
 		limit = max(errors[round(errors, 3) <= observed_error_estimate])
 	}
-	permutation_samples_of_error = bart_permuted_fit_cpp(training_predictors(bart_machine), engine_response(bart_machine),
-			settings, prior_variance_settings(bart_machine),
-			as.integer(unlist(lapply(covariates, columns_of_covariate, bart_machine = bart_machine))) - 1L,
+	columns = as.integer(unlist(lapply(covariates, columns_of_covariate, bart_machine = bart_machine)))
+	permutation_samples_of_error = if (is_ordinal) permuted_losses_ordinal(bart_machine, columns, num_permutations, stop_alpha, limit, verbose) else
+		bart_permuted_fit_cpp(training_predictors(bart_machine), engine_response(bart_machine),
+			settings, prior_variance_settings(bart_machine), columns - 1L,
 			as.integer(num_permutations), bart_machine$prob_rule_class, as.integer(bart_machine_num_cores()), verbose,
 			if (is.null(stop_alpha)) NA_real_ else as.numeric(stop_alpha), limit, sign_flip_design)
 	if (bart_machine$pred_type == "classification"){
@@ -188,7 +193,8 @@ importance_test_of = function(bart_machine, covariates, num_permutations, plot, 
 			ggplot2::geom_vline(xintercept = observed_error_estimate, color = "blue", linewidth = 1) +
 			ggplot2::coord_cartesian(xlim = x_limits) +
 			ggplot2::labs(
-				title = paste(title, "Null Samples of", ifelse(bart_machine$pred_type == "regression", "Pseudo-R^2's", "Misclassification Errors")),
+				title = paste(title, "Null Samples of", switch(bart_machine$pred_type, regression = "Pseudo-R^2's", ordinal = "Ranked Probability Scores",
+					"Misclassification Errors")),
 				x = paste("permutation samples\n pval =", round(pval, 3)),
 				y = "count"
 			) +
@@ -205,6 +211,9 @@ importance_test_of = function(bart_machine, covariates, num_permutations, plot, 
 		observed_error_estimate = observed_error_estimate,
 		pval = pval
 	)
+	if (is_ordinal){
+		result$statistic = "ranked probability score (in-sample)"
+	}
 	if (!is.null(plot_obj)){
 		attr(result, "plot") = plot_obj
 	}

@@ -25,7 +25,6 @@ Useful links:
 Authors:
 \itemize{
   \item Adam Kapelner \email{kapelner@qc.cuny.edu} (\href{https://orcid.org/0000-0001-5985-6792}{ORCID}) [copyright holder]
-  \item Justin Bleich [copyright holder]
 }
 
 }

@@ -2,7 +2,17 @@
 
 In development. New models built on the existing fits, and saved models a fraction of their former size, in a file that every
 language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TRUE` for binary classification, so **every seeded result changes**
-(see "Changes in results").
+(see "Changes in results"). `check_bart_error_assumptions()` is removed (see "Changes that break code").
+
+## Changes that break code
+
+* `check_bart_error_assumptions()` is removed and split by assumption. Call instead `check_assumption_error_normality()` (the QQ-plot, the
+  Shapiro-Wilk test and the t-test of mean zero, returned as a data frame) and `check_assumption_homoskedasticity()` (the residual plot and
+  three tests of constant variance). No package on CRAN that uses bartMachine called it. `check_assumption_independence()` checks the third
+  assumption.
+* `summary()` of a `bartMachine` model returns, invisibly, a list of the numbers it prints (`rmse`, `PseudoRsq`, `sigsq_mean`, `rhat`,
+  `confusion_matrix`, ...; see `?summary.bartMachine`) instead of the model, so code that goes on with its value as the model must use the
+  model itself. `print()` still returns the model. The printed text is unchanged.
 
 ## New functions
 
@@ -23,6 +33,27 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
 * `bart_machine_save()` and `bart_machine_load()` take the models with additions to the sampler (a linear part, random intercepts, ordinal responses, heteroskedastic BART, censored responses) and Bayesian causal forests, with the same predictions after loading; `bart_machine_export()` writes Bayesian causal forests too (version 2 of the export, with `additions`), and the reference predictor of the export format reads version 2 with `additions`.
 * `bart_machine_causal(method = "bcf")` estimates the effects with the Bayesian causal forest of `bart_machine_bcf()`, with the same outputs as the default method (ATE, ATT, ATC and individual effects with intervals, overlap flags, `predict()`, `tidy()`, `augment()`).
 * `bart_machine_aft_survival()` gives posterior survival curves, median survival times and restricted mean survival times of an accelerated failure time model (a fit with `censored` or `y_upper`).
+* `check_assumption_homoskedasticity()` tests whether a regression model's noise has constant variance, with three tests that look for different
+  kinds of non-constant variance: Koenker's studentized Breusch-Pagan test (the squared residuals on the predictors), the special form
+  of White's test (on the fitted values and their squares: variance that grows with the mean) and a BART permutation test (a BART model of
+  the squared residuals against permuted ones: variance that depends on the predictors nonlinearly, or on a predictor that is not in the
+  mean). Under constant variance they reject at about their level (`calibration/heteroskedasticity/`). A small p-value suggests
+  `heteroskedastic = TRUE`.
+* `check_assumption_independence()` tests whether a regression model's noise is independent across rows, along the structure the user gives: an
+  `order` (time: Ljung-Box and Durbin-Watson), `groups` (rows that share something unmeasured, such as repeated measures of a person or the
+  students of a school: a permutation test of the intraclass correlation of the residuals) or `coordinates` (Moran's I on nearest-neighbour
+  weights), each also with a BART permutation test of the residuals on that structure. Each structure is a vector with a value per training
+  row or names of columns of the training data. If the group tests reject, `random_intercepts` models the dependence.
+* `tidy()` and `glance()` (generics, broom) for models of `bartMachine()`: a row per predictor with its share of the splits (or trees)
+  and its count, and one row with the model's size, in-sample fit and R-hat.
+* `mcp_serve()` starts the package's MCP server (Model Context Protocol), so that AI assistants that don't write R can fit and use
+  bartMachine models: `Rscript -e "bartMachine::mcp_serve()"` in the assistant's configuration, e.g.
+  `claude mcp add bartmachine -- Rscript -e "bartMachine::mcp_serve()"`. Installing bartMachine and jsonlite (now in Suggests) is the
+  whole setup; nothing needs to be cloned or downloaded from the repository.
+* `options(bartMachine.verbose = FALSE)` silences the package's messages for the session (quiet mode): the start-up message, building
+  (`bartMachine`, `build_bart_machine`, `bartMachineCV`, `bart_machine_bcf`), predicting, `set_bart_machine_num_cores`,
+  `cov_importance_test`, `linearity_test` and variable selection. It is the default of their `verbose` argument, which still wins when
+  given; printed output that is asked for (`print`, `summary`, the diagnostics, plots) is unchanged. Results do not depend on it.
 
 ## Smaller models
 
@@ -80,6 +111,15 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
 * With `sample_k` (the default for binary classification), the prior of the leaf variance now has the mean that `k` sets, instead of stochtree's
   smaller one. Credible intervals of P(y = 1 | x) with few useful among many predictors cover 0.98 instead of 0.86 (calibration study, p = 300,
   n = 250), with the same Brier score elsewhere (0.998 of before on simulated, 0.993 on real data). Seeded classification results change again.
+* Binary classification with `sample_k = TRUE` (the default there): `k` now also moves together with all leaf values, and so does the level of the
+  fits, with the latent responses integrated out. The posterior is the same, but its draws are less autocorrelated: 4 to 12 times as many effective draws of
+  `k`, and with about 7% positives 1.6 to 2.4 times as many of f(x). Seeded results change for these models, for binary responses in
+  `bart_machine_causal()` and its propensity scores, and for the survival, competing risks, recurrent event and hurdle models.
+* `num_samples = NULL`, the new default of `bartMachine()` and `build_bart_machine()`, means 1,500 draws for binary classification with a sampled `k`
+  and 1,000, as before, for every other model. With 1,500 draws f(x) has about as many effective draws as 2.2.0's 1,000 with a fixed `k` had; a
+  longer burn-in did not have that effect. These models take about a quarter more time and half more memory; `num_samples = 1000` gives the
+  former number. The models built on several fits (causal effects, survival, competing risks, recurrent events, hurdle) keep 1,000 draws. In the
+  other languages the default of this option is 0, which means the same.
 * `predict()` of `bart_machine_survival()` / `bart_machine_competing_risks()`: `average_rmst` is averaged in the engine in a fixed order, so its
   last digits no longer depend on the platform (it was R's `colMeans()`, which sums in long double).
 
@@ -101,9 +141,26 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
 * `bart_machine_convergence_diagnostics()` takes the draws of f(x) of a classification model to the probit scale with the engine's normal
   quantile, as every other language does, instead of R's `qnorm()`: the numbers can differ in the last bits, and the tail R-hat of rows
   whose draws tie by a little more.
-* With more than 5000 residuals, `summary()` and `check_bart_error_assumptions()` give `shapiro.test()` 5000 evenly spaced residuals instead
-  of 5000 drawn at random. Printing a model no longer moves the random number stream (`.Random.seed`), the p-value is the same every time,
+* With more than 5000 residuals, `summary()` and `check_assumption_error_normality()` give `shapiro.test()` 5000 evenly spaced residuals
+  instead of 5000 drawn at random (as `check_bart_error_assumptions()` did). Printing a model no longer moves the random number stream (`.Random.seed`), the p-value is the same every time,
   and the bindings of the other languages print the same one. Only this printed p-value changes; fits and predictions do not.
+
+## Corrections
+
+* `linearity_test()` draws its null differently, which changes its p-values for a fixed seed. BART of the OLS residuals is now compared
+  with BART of sign-flipped residuals: draw b is `(I - H) diag(s_b) r / sqrt(1 - h)`, with random signs `s_b`, the leverages `h` and the hat
+  matrix `H` of the linear model. Before, the residuals were permuted. Each part fixes a flaw of the permutation null:
+  * Under heteroskedastic noise, linear data were rejected too often: 10.5% at the 5% level for n = 500 in the calibration study. The signs
+    keep each residual's size on its own record, which makes this a wild bootstrap (Wu 1986; Liu 1988; Mammen 1993) and a sign-flip test
+    (Hemerik, Goeman & Finos 2020).
+  * The test was conservative: at n = 100 it rejected 0% to 1.5% of linear data sets at the 5% level, and lost power. Permuted residuals were
+    no longer orthogonal to the design, so BART could fit their linear trend. Taking residuals on the design again (Freedman & Lane 1983)
+    and dividing by `sqrt(1 - h_i)` (Davidson & Flachaire 2008) remove both effects.
+
+  In simulations with 100 data sets and 19 null draws, linear data were rejected in 5% (n = 100) and 3% (n = 500) of data sets. With noise
+  whose sd rises threefold along a predictor, 7% and 8% were rejected. Power against the Friedman function at n = 100 doubled, from 20% to
+  41%. With `lin_mod`, the projection uses `lin_mod`'s model matrix at `X`. The C interface has a new function, `bart_linearity_test()`.
+  The C++ interface has `bart::linearity_test()`. Every language's linearity test now calls them.
 
 # bartMachine 2.2.0
 

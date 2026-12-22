@@ -2,6 +2,27 @@
 
 Nothing here is called tested that was not run. Last run: 2026-12-22. Both programs ran the same files.
 
+## The two builds of the toolbox (2026-12-22)
+
+In MATLAB R2026b Update 3 on Linux (Ubuntu, glibc 2.43), outside the sandbox, with a scratch preferences folder and add-ons folder, one session:
+
+- `package_toolbox` made the sources-only build (596 files, no binary), the full build with the four MEX files of the rehearsal run 51105156684 of
+  `release-matlab.yml`, and `-partial-glnxa64` with the MEX file built here; without `'partial'` it refused a folder that lacks a platform.
+- **The full build** (`-partial-glnxa64`), installed with `installToolbox`: `runTests()` from the installed folder, nothing compiled: **70 tests, 0 failed**.
+- **The sources-only build**, installed: the first call says that there is no MEX file and to run `make`; `make` in the installed folder, which R2026b makes
+  read-only, then worked in the same session. The tests were not run on that one.
+- A damaged MEX file: `fit`, `fromBytes`, `defaultOptions` and `engineVersion` say that it does not load, why, and to run `make`. In Octave 11 both
+  messages were seen too.
+- One build over the other: of the same version, MATLAB keeps the installed one whichever way the other is installed; after an uninstall the other is
+  installed. A later version replaces the older one.
+- Found: the Linux MEX file that CI built with R2023b asked for an executable stack, and this glibc refused to load it. `make.m` now links with
+  `-z noexecstack`; the full build of run 51168562278, made since, installs and loads here in R2026b (its tests were not run here).
+- **On GitHub, MATLAB R2023b Update 11** (`release-matlab.yml`, run 51168562278): the full build with all four MEX files, installed with nothing
+  compiled, on Linux (Ubuntu 22.04), Windows, macOS on Apple silicon and Intel: **70 tests, 0 failed** on each; the sources-only build, installed
+  and compiled with `make`, on Linux: 70 tests, 0 failed; the Octave package in Octave 11.1.0: 70 tests, 0 failed.
+- Not run: the full build in releases between R2023b and R2026b, in R2026b on Windows and macOS, and from a file downloaded by a browser (macOS's
+  quarantine mark).
+
 ## Messages, cross-validation, the searches, tree counts, split probabilities and multiclass diagnostics (engine of the 2.3.0 tree)
 
 On 2026-12-22, on Linux (WSL 2), the engine copied by `bindings/vendor.py` from this tree (branch lang-parity, on commit 207b577 with uncommitted changes

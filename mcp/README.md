@@ -26,14 +26,33 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 | `variable_importance` | Inclusion proportions per predictor |
 | `variable_selection` | Permutation-based selection, with three thresholds |
 | `importance_test` | Permutation test of whether some predictors (or all, the omnibus test) matter (`cov_importance_test`) |
-| `linearity_test` | Permutation test of whether a linear model misses structure (`linearity_test`). R only |
+| `linearity_test` | Permutation test of whether a linear model misses structure (`linearity_test`) |
 | `check_assumption_homoskedasticity` | Tests of whether the residuals' variance changes with the predictors or the fit: Breusch-Pagan (Koenker), White's special form and a permutation test with BART. R only |
 | `check_assumption_independence` | Tests of whether the noise is independent along an order (Ljung–Box, Durbin–Watson), within groups (an intraclass-correlation permutation test) or in space (Moran's I), each also with a BART permutation test. R only |
 | `error_assumptions` | Normality p-value of the residuals and their spread by decile of the fitted values (`check_assumption_error_normality`) |
-| `convergence_diagnostics` | R-hat and effective sample sizes (for models fit with `num_chains` >= 2). Python and JavaScript check sigma^2 or the number of leaves only, R also f(x) at training rows |
+| `convergence_diagnostics` | R-hat, effective sample sizes and Geweke's z of sigma^2, k, the number of leaves and f(x) at training rows (for models fit with `num_chains` >= 2) |
 | `partial_dependence` | The average prediction across quantiles of one predictor, with a band |
 | `cross_validate` | k-fold out-of-sample error |
 | `save_model`, `load_model`, `list_models` | Keep models between sessions, by default in the engine's model file, which every language of bartMachine reads |
+
+### Plots
+
+With `plot: true`, a tool that has a plot also returns it as an image (a PNG file of 700 to 1600 pixels, 10 to 250 KB, as MCP image content), after the
+same numbers as without. The default is false: images cost the client many more tokens than the numbers. The plots are the package's own.
+
+| Tool | Plot |
+|---|---|
+| `summarize_model` | fitted against actual training values (regression) |
+| `variable_importance` | bars of the inclusion proportions |
+| `variable_selection` | inclusion proportions with the cutoffs of the local and the global rules |
+| `importance_test`, `linearity_test` | histogram of the statistic under permutation, with the observed one |
+| `error_assumptions` | normal QQ plot of the residuals, and residuals against fitted values |
+| `check_assumption_homoskedasticity` (R) | residuals against fitted values |
+| `convergence_diagnostics` | sigma^2 (regression), acceptance rates, number of nodes and depth of the trees, by iteration |
+| `partial_dependence` | the partial dependence with its band |
+
+No server needs a display or another package for them: R draws with ggplot2 (which bartMachine imports) on the PNG device of R, the others with the
+engine. An R built without cairo and without another PNG device refuses `plot: true` and says so.
 
 Errors come back as tool errors that say what to change (an unknown column, a missing predictor, a response with the wrong
 type, a tool used on a kind of model it does not take, something that only the R server has).

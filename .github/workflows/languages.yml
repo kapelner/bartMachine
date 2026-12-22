@@ -436,7 +436,14 @@ jobs:
       - name: Tests with coverage (JaCoCo, the profile coverage of pom.xml)
         if: matrix.os == 'ubuntu-latest'
         working-directory: java
-        run: mvn -B -ntp -Pcoverage test
+        # the tests passed in the step before: this one only measures, and Maven Central sometimes refuses the plugin (429 Too Many Requests)
+        continue-on-error: true
+        run: |
+          for wait in 30 90 0; do
+            mvn -B -ntp -U -Pcoverage test && exit 0
+            [ "$wait" = 0 ] || { echo "trying again in $wait seconds"; sleep "$wait"; }
+          done
+          exit 1
       - name: Upload the coverage to Codecov (flag java)
         if: matrix.os == 'ubuntu-latest'
         uses: codecov/codecov-action@v5

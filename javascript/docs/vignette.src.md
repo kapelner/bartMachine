@@ -80,7 +80,6 @@ thread on four threads (`numThreads: 4`), which is the same model, as R's summar
 An `AbortSignal` (`signal`) stops any long call, and `onProgress` can report on it or stop it. Models are freed by the garbage collector, or at once
 by `free()`.
 
-
 The data of R's vignette are in the repository as CSV files (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that
 every language reads the same numbers); those that R simulates were drawn there with R's random numbers, which no other language has. JavaScript has
 no reader of CSV files of its own, so the first block has a short one, `readCsv`, with the other helpers of this document. A column whose values are
@@ -538,7 +537,6 @@ vignette does.
 
 ### Is a linear model enough?
 
-
 The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`,
 `bm.linearityTest` here, fits a linear model, builds a model of its residuals and compares its fit with that of models of null draws of the residuals,
 as the test of all covariates (see *Does a variable matter?*) does. The null draws are not permutations but sign flips: each residual keeps its record
@@ -557,7 +555,6 @@ console.log(linearity.pValue);
 
 None of the 100 models of null draws predicted them as well as the model of the actual residuals (p = 1/101, the smallest p value possible with 100
 draws): a linear model misses part of the relationship.
-
 
 ## Partial dependence
 
@@ -1252,8 +1249,6 @@ console.log(Math.min(...cateMean), Math.max(...cateMean));
 ```
 
 The individual effects are all the same.
-
-
 
 # Calibration and other packages
 

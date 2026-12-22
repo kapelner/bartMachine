@@ -7,14 +7,23 @@
 #' their normal quantile plot: the Shapiro-Wilk test of normality (on up to 5000 evenly spaced residuals, as \proglang{R}'s
 #' \code{shapiro.test} allows) and the one-sample \eqn{t}-test of mean zero that \code{\link{summary.bartMachine}} prints.
 #'
+#' @details
+#' The assumption is about the noise, not about the response: a skewed or bimodal response can have normal noise. With many rows the test also
+#' rejects departures too small to matter, so look at the plot too.
+#'
+#' A small \eqn{p}-value does not say which remedy helps. Two to try are \code{heteroskedastic = TRUE}, since noise whose variance changes also
+#' looks non-normal, and, for a positive, right-skewed response, a model of \code{log(y)}. The section "If the variance is not constant" of
+#' \code{\link{check_assumption_homoskedasticity}} says when each helps, how to compare them and how to return to the scale of \code{y}. A
+#' model that predicts better can still fail this test, so choose by out-of-sample performance and not by the \eqn{p}-value.
+#'
 #' @param bart_machine A regression model of class ``bartMachine'' that has its training data.
 #' @param plot If \code{TRUE}, draws the normal quantile plot (with the Shapiro-Wilk \eqn{p}-value in its title) on the active device.
 #'
-#' @return Invisibly, a data frame with a row per test and the columns \code{test} (\code{"shapiro_wilk"}, \code{"t_test_mean_zero"}),
+#' @return A data frame with a row per test and the columns \code{test} (\code{"shapiro_wilk"}, \code{"t_test_mean_zero"}),
 #'   \code{statistic}, \code{p_value} and \code{n}, with the attribute \code{"plot"}, the quantile plot (a \pkg{ggplot2} object).
 #'
 #' @seealso \code{\link{check_assumption_homoskedasticity}}, \code{\link{check_assumption_independence}}, \code{\link{plot_convergence_diagnostics}}
-#' @author Adam Kapelner and Justin Bleich
+#' @author Adam Kapelner
 #' @examples
 #' \dontrun{
 #' set.seed(11)
@@ -43,7 +52,7 @@ check_assumption_error_normality = function(bart_machine, plot = TRUE){
 	out = data.frame(test = c("shapiro_wilk", "t_test_mean_zero"), statistic = c(unname(shapiro$statistic), unname(centered$statistic)),
 		p_value = c(shapiro$p.value, centered$p.value), n = c(length(sample_es), length(es)), stringsAsFactors = FALSE)
 	attr(out, "plot") = qq_plot
-	invisible(out)
+	out
 }
 
 ##private: the normal quantile plot of the residuals, with the Shapiro-Wilk p-value in its title. The dashed reference line passes through
@@ -372,7 +381,7 @@ get_mh_acceptance_reject = function(bart_machine){
 #' \code{\link{bart_machine_get_posterior}}, \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
@@ -599,7 +608,7 @@ plot_y_vs_yhat = function(bart_machine, new_data = NULL, new_y = NULL, credible_
 #' \code{\link{get_sigsqs}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @examples
 #' \dontrun{
@@ -738,6 +747,8 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 #'
 #' @details
 #' In the plot, the red bars correspond to the standard error of the variable inclusion proportion estimates.
+#'
+#' Ordinal models (an ordered factor with three or more levels) have one forest, so their proportions mean what they do for regression and binary classification.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param type If ``splits'', then the proportion of times each variable is chosen for a splitting rule is computed. If ``trees'', then the proportion of times each variable appears in a tree is computed.
 #' @param plot If TRUE, a plot of the variable inclusion proportions is generated.
@@ -770,7 +781,7 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 #' \code{\link{interaction_investigator}}, \code{\link{bartMachine_multiclass}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
@@ -806,7 +817,7 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 	if (identical(bart_machine$pred_type, "multiclass")){
 		return(var_importance_multiclass(bart_machine, type, plot, num_var_plot, bottom_margin, verbose))
 	}
-	stop_if_sampler_additions(bart_machine, "investigate_var_importance")
+	stop_if_sampler_additions(bart_machine, "investigate_var_importance", ordinal_ok = TRUE)
 	need_training_data(bart_machine, "investigate_var_importance()")
 	
 	#a row of inclusion proportions per model: the model itself, if it has the right number of trees, and new ones
@@ -816,8 +827,11 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 		var_props = rbind(var_props, get_var_props_over_chain(bart_machine, type))
 	}
 	if (num_replicates > is_first){
-		var_props = rbind(var_props, bart_replicate_inclusion_cpp(training_predictors(bart_machine), engine_response(bart_machine),
-				refit_settings(bart_machine, num_trees = num_trees), prior_variance_settings(bart_machine),
+		settings = refit_settings(bart_machine, num_trees = num_trees)
+		var_props = rbind(var_props, if (bart_machine$pred_type == "ordinal") replicate_inclusion_ordinal(bart_machine, settings,
+				refit_seeds(bart_machine$seed, num_replicates - is_first), type == "trees", FALSE, verbose) else
+			bart_replicate_inclusion_cpp(training_predictors(bart_machine), engine_response(bart_machine),
+				settings, prior_variance_settings(bart_machine),
 				as.integer(num_replicates - is_first), type == "trees", as.integer(bart_machine_num_cores()), verbose))
 	}
 	if (verbose){
@@ -905,7 +919,7 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 #' None.
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' The ``sigsqs'' plot separates the burn-in \eqn{\sigma^2}'s for the first core by post burn-in \eqn{\sigma^2}'s estimates for all cores by grey vertical lines.
@@ -1048,7 +1062,7 @@ shapiro_wilk_p_val = function(vec){
 #' \code{\link{investigate_var_importance}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' In the plot, the red bars correspond to the standard error of the variable inclusion proportion estimates (since multiple replicates were used).
@@ -1181,10 +1195,15 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates = 
 #' Partial Dependence Plot
 #'
 #' @description
-#' Creates a partial dependence plot for a BART model for regression or classification.
+#' Creates a partial dependence plot for a BART model for regression, classification or an ordinal response.
 #'
 #' @details
 #' For regression models, the units on the y-axis are the same as the units of the response. For classification models, the units on the y-axis are probits.
+#'
+#' For an ordinal model (an ordered factor with three or more levels), the plot shows the probability of every level, one panel per level, as for multiclass models. The components
+#' \code{bart_avg_predictions_*} then have a column per level (and \code{bart_avg_predictions_by_quantile_by_gibbs} is an array: quantiles x draws x levels). The partial dependence of the latent
+#' mean, whose larger values mean higher levels and whose scale is that of the cutpoints (see \code{\link{get_cutpoints}}), is returned
+#' too, but not plotted.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param j The number or name of the column in the design matrix for which the partial dependence plot is to be created.
 #' @param levs Quantiles at which the partial dependence function should be evaluated. Linear extrapolation is performed between these points.
@@ -1203,6 +1222,7 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates = 
 #'   \item{bart_avg_predictions_lower}{Lower bound of the desired confidence of the credible interval of \eqn{\hat{f}(x)}}
 #'   \item{bart_avg_predictions_upper}{Upper bound of the desired confidence of the credible interval of \eqn{\hat{f}(x)}}
 #'   \item{prop_data}{The proportion of the training data to use as specified when this function was executed}
+#'   \item{bart_avg_latent_by_quantile, bart_avg_latent_lower, bart_avg_latent_upper}{Only for ordinal models: the posterior means and credible bounds of the latent mean at \code{x_j_quants}}
 #' %% ...
 #'
 #' @references
@@ -1217,7 +1237,7 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates = 
 #' \code{\link{bartMachine_multiclass}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
@@ -1271,7 +1291,7 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 	if (identical(bart_machine$pred_type, "multiclass")){
 		return(pd_plot_multiclass(bart_machine, j, levs, lower_ci, upper_ci, prop_data, verbose))
 	}
-	stop_if_sampler_additions(bart_machine, "pd_plot")
+	stop_if_sampler_additions(bart_machine, "pd_plot", ordinal_ok = TRUE)
 	need_training_data(bart_machine, "pd_plot()")
 	if (inherits(j, "integer")){
 		j = as.numeric(j)
@@ -1303,6 +1323,9 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 	#regression, with the predictor set to the quantile, for every posterior draw
 	features = bart_machine$training_data_features_with_missing_features
 	column = if (is.character(j)) match(j, features) else j
+	if (bart_machine$pred_type == "ordinal"){
+		return(pd_plot_ordinal(bart_machine, column, which(features == paste0("M_", features[column])), x_j_quants, lower_ci, upper_ci, prop_data, verbose))
+	}
 	bart_avg_predictions_by_quantile_by_gibbs = bart_partial_dependence_cpp(bart_machine$fit$forest, training_predictors(bart_machine),
 			as.integer(column - 1), as.integer(which(features == paste0("M_", features[column])) - 1), as.numeric(x_j_quants), prop_data,
 			if (prop_data < 1) seed_or_from_r(bart_machine$seed) else 0L, #only sampling rows needs random numbers
@@ -1374,7 +1397,7 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 #' Invisibly, returns the out-of-sample average RMSEs for each tree size.
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' Since using a large number of trees can substantially increase computation time, this plot can help assess whether a smaller ensemble size is sufficient to obtain desirable predictive performance.

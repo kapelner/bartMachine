@@ -8,7 +8,8 @@ on GitHub, DIR holds the vignettes that .github/workflows/language-vignettes.yml
 code; a language whose vignette did not run (no files in DIR) gets no page, never the committed one.
 
 Each language gets SITE/<language>/index.html (and theory.html where its formulas are in a page of their own), made with pandoc from the
-language's own vignette, with pandoc's default style and MathJax like R's web vignette (scripts/vignette/build_web_vignette.R). The pages
+language's own vignette, inside the frame of the site's own page of R's vignette (SITE/articles/bartMachine.html, which pkgdown must have built
+first): the same style sheets, menu, table of contents, MathJax and footer, so that every vignette looks alike. The pages
 are generated: never edit them; edit the language's vignette. Figures are copied next to the pages; links to other files of the repository
 point to GitHub. Julia's page is its Documenter manual, which julia-docs.yml deploys and pkgdown.yaml copies into SITE/julia/ on GitHub;
 locally it is left out. The "Languages" menu of the site (bartMachine/_pkgdown.yml) links these pages.
@@ -22,7 +23,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -136,9 +136,43 @@ def shrink(png):
 
 def banner(name, source, other_pages):
     links = "".join(f' · <a class="site" href="{p}">{"formulas" if p == "theory.html" else "vignette"}</a>' for p in other_pages)
-    return (f'<p style="font-size:90%">The vignette of the {name} package of bartMachine; '
-            f'<a class="site" href="../articles/bartMachine.html">R\'s vignette</a> is the original{links}. '
-            f'Generated from <a href="{GITHUB}{source}">{source}</a>: edit that file, not this page.</p>\n')
+    return (f'<p>The vignette of the {name} package of bartMachine; '
+            f'<a class="site" href="../articles/bartMachine.html">R\'s vignette</a> is the original{links}.</p>\n')
+
+
+def frame(site):
+    """The site's page of R's vignette without its content: (what comes before the content, what comes after), with __TITLE__ and __SOURCE__."""
+    article = site / "articles" / "bartMachine.html"
+    if not article.is_file():
+        sys.exit(f"{article} is missing: build the pkgdown site first (scripts/vignette/build_web_vignette.R), whose frame the pages use")
+    page = article.read_text(encoding="utf-8")
+    start, content, end = page.index("<body>"), re.search(r'<main id="main"[^>]*>', page).end(), page.index("</main>")
+    head = re.sub(r"<title>.*?</title>", "<title>__TITLE__ • bartMachine</title>", page[:start], count=1, flags=re.S)
+    head = re.sub(r'<meta (?:property="og:|name="(?:description|twitter:))[^>]*>', "", head)  # what describes R's vignette
+    # pkgdown sets window.MathJax after MathJax's script, which replaces the running MathJax by its settings: the extensions that MathJax loads when
+    # a formula needs them (\\boldsymbol, in the theory) then fail. The settings go before the script
+    head, moved = re.subn(r'(<script src="[^"]*mathjax[^>]*></script>)(<script>\s*window\.MathJax = .*?</script>)', r"\2\1", head, count=1, flags=re.S)
+    if not moved and "mathjax" in head.lower():
+        print("warning: MathJax's settings were not found in pkgdown's page: check that \\boldsymbol shows", file=sys.stderr)
+    menu = page[start:content].replace('<li class="active nav-item">', '<li class="nav-item">')
+    menu = re.sub(r'<li class="nav-item dropdown">(?=\s*<button[^>]*id="dropdown-other-languages")', '<li class="active nav-item dropdown">', menu)
+    header = ('<div class="page-header">\n      <img src="../logo.png" class="logo" alt=""><h1>__TITLE__</h1>\n'
+              '      <small class="dont-index">Source: <a href="' + GITHUB + '__SOURCE__" class="external-link"><code>__SOURCE__</code></a></small>\n    </div>\n')
+    return head + menu + header, page[end:]
+
+
+def published_by_matlab(page_html):
+    """The title and the content of a page of MATLAB's publish(), with its colours of code as pandoc's classes, which the site's style knows."""
+    body = page_html[page_html.index("<body>") + len("<body>"):page_html.index("</body>")]
+    body = re.sub(r"<!--\s*##### SOURCE BEGIN #####.*?-->", "", body, flags=re.S)
+    title = re.search(r"<h1>(.*?)</h1>", body, re.S)
+    body = body[:title.start()] + body[title.end():]
+    body = re.sub(r"<!--introduction-->|<!--/introduction-->", "", body)
+    body = re.sub(r"<h2>Contents</h2>\s*<div>\s*<ul>.*?</ul>\s*</div>", "", body, count=1, flags=re.S)  # the site has its own table of contents
+    for matlab, pandoc in (("keyword", "kw"), ("comment", "co"), ("string", "st")):
+        body = body.replace(f'<span class="{matlab}">', f'<span class="{pandoc}">')
+    body = re.sub(r'<pre class="codeinput">(.*?)</pre>', r'<pre class="sourceCode matlab"><code class="sourceCode matlab">\1</code></pre>', body, flags=re.S)
+    return re.sub(r"<[^>]+>", "", title.group(1)).strip(), body
 
 
 def level_1_headings(path):
@@ -175,35 +209,33 @@ def collapse_helpers(page_html):
 def render(source, out_page, folder, name, pages, site):
     out_dir = site / folder
     src_path = SOURCES / source
+    before = banner(name, source, [p for s, p in pages if p != out_page])
     if src_path.suffix == ".html":  # MATLAB's published vignette is already a page
-        page_html = src_path.read_text(encoding="utf-8")
+        title, content = published_by_matlab(src_path.read_text(encoding="utf-8"))
     else:
-        with tempfile.TemporaryDirectory() as work:
-            before = Path(work) / "before.html"
-            before.write_text(banner(name, source, [p for s, p in pages if p != out_page]), encoding="utf-8")
-            out = Path(work) / "page.html"
-            command = ["pandoc", str(src_path), "--from", "ipynb" if src_path.suffix == ".ipynb" else "gfm+tex_math_dollars",
-                       "--to", "html5", "--standalone", "--toc", "--toc-depth=2",
-                       # MathJax from its CDN, as R's web vignette loads it: pandoc's default differs between builds (Debian's points to
-                       # /usr/share/javascript/mathjax, which a page opened elsewhere cannot load)
-                       "--mathjax=https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js",
-                       "--include-before-body", str(before), "--output", str(out)]
-            # one level-1 heading: it becomes the page's title and the sections move up a level; several (a notebook, the Stata theory):
-            # the headings stay, and the first one (or the language's name) names the page in the browser
-            first_level_1 = level_1_headings(src_path)
-            if len(first_level_1) == 1:
-                command.append("--shift-heading-level-by=-1")
-            else:
-                command += ["--metadata", "pagetitle=" + (first_level_1[0] if first_level_1 and src_path.suffix == ".ipynb"
-                                                            else f"bartMachine in {name}: the vignette's formulas")]
-            if src_path.suffix == ".ipynb":  # the notebook's figures are inside it: write them to files next to the page
-                command += ["--extract-media", str(out_dir / "media")]
-            subprocess.run(command, check=True, cwd=src_path.parent)
-            page_html = out.read_text(encoding="utf-8")
-            if src_path.suffix == ".ipynb":  # pandoc wrote absolute paths of the extracted figures
-                page_html = page_html.replace(str(out_dir) + "/", "")
-    page_html = rewrite(page_html, source, folder, pages, out_dir)
-    page_html = collapse_helpers(page_html)
+        # R's page has its title as the only level-1 heading and its sections at level 2. A vignette with one level-1 heading is like that; with
+        # several (the first being its title, or none for the formulas) its headings move down a level
+        first_level_1 = level_1_headings(src_path)
+        has_title = len(first_level_1) == 1 or (first_level_1 and "vignette" in first_level_1[0].lower())
+        title = first_level_1[0] if has_title else f"bartMachine in {name}: the vignette's formulas"
+        command = ["pandoc", str(src_path), "--from", "ipynb" if src_path.suffix == ".ipynb" else "gfm+tex_math_dollars", "--to", "html5", "--mathjax"]
+        if len(first_level_1) > 1:
+            command.append("--shift-heading-level-by=1")
+        if src_path.suffix == ".ipynb":  # the notebook's figures are inside it: write them to files next to the page
+            command += ["--extract-media", str(out_dir / "media")]
+        content = subprocess.run(command, check=True, cwd=src_path.parent, capture_output=True, text=True, encoding="utf-8").stdout
+        content = content.replace(str(out_dir) + "/", "")  # pandoc wrote absolute paths of the extracted figures
+        if has_title:  # the title is in the frame
+            level = 2 if len(first_level_1) > 1 else 1
+            heading = re.search(rf"<h{level}[^>]*>(.*?)</h{level}>", content, re.S)
+            title, content = heading.group(1), content[:heading.start()] + content[heading.end():]
+        content = re.sub(r"<table(?![^>]*class=)", '<table class="table"', content)
+    content = collapse_helpers(rewrite(before + content, source, folder, pages, out_dir))
+    top, bottom = frame(site)
+    plain_title = re.sub(r"<[^>]+>", "", title)
+    top = top.replace("<title>__TITLE__", "<title>" + plain_title, 1).replace("__TITLE__", title)
+    top = top.replace("__SOURCE__", "matlab/doc/Vignette.m" if src_path.suffix == ".html" else source)  # (what publish() made its page from)
+    page_html = top + content + bottom
     page_html = page_html.replace("<head>", "<head>\n<!-- Generated from " + source + " by scripts/vignette/build_language_pages.py. Do not edit. -->", 1)
     (out_dir / out_page).write_text(page_html, encoding="utf-8")
 

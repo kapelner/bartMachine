@@ -40,5 +40,5 @@ print(var_counts)
 \code{\link{get_var_props_over_chain}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

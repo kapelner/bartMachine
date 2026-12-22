@@ -1,0 +1,121 @@
+// The statistics and the number formatting of the bindings' own C++ files, against numbers from R 4.7.0 (shapiro.test() and signif())
+#include "bart_core.h"
+
+#include "bart_plot.hpp"
+#include "catch_amalgamated.hpp"
+
+// for its helpers without external linkage, such as text_signif()
+#include "../bindings/cpp/bart_wrapper_models.cpp"
+
+#include <cmath>
+#include <functional>
+#include <limits>
+#include <vector>
+
+using bart::plot::shapiro_wilk;
+using bart::plot::ShapiroWilk;
+
+namespace {
+
+std::vector<double> sample(int n, const std::function<double(int)>& f) {
+  std::vector<double> x(n);
+  for (int i = 0; i < n; i++) {
+    x[i] = f(i + 1);
+  }
+  return x;
+}
+double curve(int i) { return std::pow(i, 1.5); }
+
+void same_as_r(const std::vector<double>& x, double w, double p) {
+  const ShapiroWilk test = shapiro_wilk(x);
+  CAPTURE(x.size());
+  CHECK_THAT(test.w, Catch::Matchers::WithinRel(w, 1e-10));
+  CHECK_THAT(test.p_value, Catch::Matchers::WithinRel(p, 1e-10));
+}
+
+}  // namespace
+
+TEST_CASE("the Shapiro-Wilk test gives the numbers of shapiro.test()") {
+  struct Reference {
+    int n;
+    double curve_w, curve_p, heavy_w, heavy_p;
+  };
+  // (1:n)^1.5, and with t = (1:n - 0.5) / n - 0.5 the heavy-tailed t / (0.2501 - t^2)
+  const Reference references[] = {
+      {3, 0.99452417603677923, 0.85854338276221143, 1, 0.99999999999999334},
+      {4, 0.98358312175230755, 0.92269609307282274, 0.99311560454408121, 0.9728419835467923},
+      {5, 0.97473517564911172, 0.90468181363056777, 0.98131752844791609, 0.94154364274082891},
+      {6, 0.96790223729839975, 0.8780581721410321, 0.96703748498291742, 0.87197578627994499},
+      {7, 0.9625362650134146, 0.84017712375518927, 0.95174758432014017, 0.74557738294532616},
+      {11, 0.9494908107657164, 0.63745302640260659, 0.89109390314425696, 0.14350898733738598},
+      {12, 0.94747551165704824, 0.60042103474001141, 0.8769654203304158, 0.080151748815380688},
+      {13, 0.94576124745859014, 0.53566400804561431, 0.86335587405133607, 0.042666134055331012},
+      {50, 0.93178698973870877, 0.0064610884052196133, 0.58579964674693674, 1.2055974619680019e-10},
+      {500, 0.92971317501873818, 1.4399233947093623e-14, 0.20988157921263895, 2.310354532990837e-41},
+      {5000, 0.9297628701589804, 1.8846565931214754e-43, 0.088337694111787379, 1.1272444190908374e-93},
+  };
+  for (const Reference& r : references) {
+    same_as_r(sample(r.n, curve), r.curve_w, r.curve_p);
+    const auto heavy = [&r](int i) {
+      const double t = (i - 0.5) / r.n - 0.5;
+      return t / (0.2501 - t * t);
+    };
+    same_as_r(sample(r.n, heavy), r.heavy_w, r.heavy_p);
+  }
+  same_as_r({1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 9}, 0.76007301337804867, 0.003411544151504956);
+  same_as_r({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 1e4}, 0.34588407356339856, 2.2974262958939551e-08);
+}
+
+TEST_CASE("the p-value of three numbers keeps its digits when it is small") {
+  // Exact values (60 digits, from W = 3 / (4 (1 - e + e^2)) for the numbers 0, e and 1). R's differ from them by up to 5e-15, a relative
+  // 3e-10 for the first and 3e-8 for the second.
+  CHECK_THAT(shapiro_wilk({0, 1e-5, 1}).p_value, Catch::Matchers::WithinRel(1.6539949561988073e-05, 1e-10));
+  CHECK_THAT(shapiro_wilk({0, 1e-7, 1}).p_value, Catch::Matchers::WithinAbs(1.6539867689647103e-07, 1e-15));
+}
+
+TEST_CASE("the Shapiro-Wilk test does not depend on order, sign, location and scale") {
+  const double w = 0.94576124745859014, p = 0.53566400804561431;
+  std::vector<double> x = sample(13, curve);
+  std::reverse(x.begin(), x.end());
+  std::swap(x[2], x[9]);
+  same_as_r(x, w, p);
+  same_as_r(sample(13, [](int i) { return -curve(i); }), w, p);
+  same_as_r(sample(13, [](int i) { return 1e-17 * curve(i); }), w, p);
+  same_as_r(sample(13, [](int i) { return 1e300 * curve(i); }), w, p);
+  same_as_r(sample(13, [](int i) { return 3.8e306 * (curve(i) - 23); }), w, p);  // the range overflows
+  x.push_back(std::numeric_limits<double>::quiet_NaN());  // left out
+  x.push_back(std::numeric_limits<double>::infinity());
+  same_as_r(x, w, p);
+}
+
+TEST_CASE("the Shapiro-Wilk test refuses what it cannot test") {
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  CHECK_THROWS_WITH(shapiro_wilk({1, 2}), Catch::Matchers::ContainsSubstring("3 to 5000 numbers"));
+  CHECK_THROWS_WITH(shapiro_wilk({1, 2, nan}), Catch::Matchers::ContainsSubstring("3 to 5000 numbers"));
+  CHECK_THROWS_WITH(shapiro_wilk(sample(5001, curve)), Catch::Matchers::ContainsSubstring("3 to 5000 numbers"));
+  CHECK_THROWS_WITH(shapiro_wilk({4, 4, 4, 4}), Catch::Matchers::ContainsSubstring("all the same"));
+}
+
+TEST_CASE("text_signif() rounds as signif()") {
+  using bart::text_signif;
+  CHECK(text_signif(1.23456, 4) == 1.235);
+  CHECK(text_signif(-98765.4, 4) == -98770);
+  CHECK(text_signif(3.14159, 1) == 3);
+  CHECK(text_signif(9.99999, 4) == 10);
+  CHECK(text_signif(1.23456789e-300, 4) == 1.235e-300);
+  CHECK(text_signif(-1.23456789e300, 4) == -1.235e300);
+  CHECK(text_signif(1.23456789e-307, 4) == 1.235e-307);
+  // ties go to the even digit, also those that a double does not hold exactly
+  CHECK(text_signif(12345, 4) == 12340);
+  CHECK(text_signif(12355, 4) == 12360);
+  CHECK(text_signif(1.2345, 4) == 1.234);
+  CHECK(text_signif(100.35, 4) == 100.4);
+  CHECK(text_signif(100.45, 4) == 100.4);
+  CHECK(text_signif(0.00012345, 4) == 0.0001234);
+  CHECK(text_signif(0.00012355, 4) == 0.0001236);
+  CHECK(text_signif(9.9995, 4) == 10);
+  // nothing to round
+  CHECK(text_signif(0, 4) == 0);
+  CHECK(std::isnan(text_signif(std::numeric_limits<double>::quiet_NaN(), 4)));
+  CHECK(text_signif(-std::numeric_limits<double>::infinity(), 4) == -std::numeric_limits<double>::infinity());
+}

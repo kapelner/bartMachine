@@ -4,7 +4,7 @@
 % GNU Octave.
 % The fits are small so that it takes well under a minute on one processor.
 %
-% Copyright (c) 2014 Adam Kapelner and Justin Bleich, MIT license.
+% Copyright (c) 2014 Adam Kapelner, MIT license.
 
 %% What BART is
 % Bayesian additive regression trees (BART; Chipman, George and McCulloch 2010) model a response as a sum of many small regression trees plus
@@ -19,7 +19,8 @@
 % the others.
 
 %% Installing
-% Put the folder that holds |+bartmachine| on the path, and compile the MEX file once with |make|, which needs a C++17 compiler
+% The full toolbox of a GitHub release has the MEX file of each platform inside: once it is installed there is nothing to compile. Otherwise put
+% the folder that holds |+bartmachine| on the path, and compile the MEX file once with |make|, which needs a C++17 compiler
 % (|mex -setup C++| in MATLAB; Octave uses the one it was built with):
 %
 %   addpath('/path/to/bartMachine/matlab')

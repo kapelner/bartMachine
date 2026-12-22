@@ -8,8 +8,8 @@
 <span class="err">BETA: this package and this vignette run in StataNow 19.5 MP on Linux, where the vignette's numbers equal R's;</span> <span
 class="err">not yet tried in Stata 14 to 18, on Windows or on macOS.</span> The outputs below are those of the commands of `bartmachine_vignette.do`
 through the plugin that the ado files call, run with a stand-in for Stata by `stata/tests/vignette_run.py`. The outputs of Stata's own commands
-(import, generate, summarize, regress, list, count, matrix list) were computed by that script in Python and are shown in a plain form, not in Stata's
-layout. Please report what fails, and what works, at <https://github.com/kapelner/bartMachine/issues>.
+(import, generate, summarize, list, count, matrix list) were computed by that script in Python and are shown in a plain form, not in Stata's layout.
+Please report what fails, and what works, at <https://github.com/kapelner/bartMachine/issues>.
 
 # Title
 
@@ -100,7 +100,6 @@ were set.
 The Break key stops a fit. A machine that runs several programs with bartMachine at once should give each of them a thread or two.
 
 
-
 The data of R's vignette are in the repository as CSV files (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that
 every language reads the same numbers); those that R simulates were drawn there with R's random numbers, which no other language has.
 `import delimited` reads them, and `set type double` keeps their numbers as doubles, as in R:
@@ -150,9 +149,6 @@ draws of σ²), the command prints R's summary of a model (what R prints for `ba
 varlist shows it again:
 
 ```stata
-foreach v of varlist fuel_type aspiration body_style wheel_drive engine_location engine_type fuel_system {
-    encode `v', generate(`v'_n)
-}
 estimates restore default
 bart_machine
 ```

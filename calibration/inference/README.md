@@ -10,17 +10,30 @@ permutations, short chains):
 | Test or rule, data without the effect | 2.0.0 | 2.1.0 |
 |---|---|---|
 | Omnibus `cov_importance_test()`, regression | 100% | 2.5-5.5% (all regression tests) |
-| `linearity_test()` | 100% | 3.5% |
+| `linearity_test()` | 100% | 4.6% (2.3.0, see below) |
 | `cov_importance_test()` of given covariates, classification | about 15% next to a useful predictor | 1.5-4.5% (all classification tests) |
-| `var_selection_by_permute()`, local rule, share of useless predictors selected | - | 3.5-3.9% |
-| `var_selection_by_permute()`, global rules | - | at most 2.5% |
+| `var_selection_by_permute()`, local rule, share of useless predictors selected | - | 1.6-2.3% (2.3.0, see below) |
+| `var_selection_by_permute()`, global rules, share of data sets with any selection | - | 0.5-1.0% (2.3.0, see below) |
 
 The p-value was b / (B + 1) when these were run, with b of the B permuted models at least as good as the model, and is (b + 1) / (B + 1) now. The scripts' cutoff
 moved with it, from 1/40 to 2/40, so both reject for b <= 1 and the rates in the tables stay as they are.
 
-The rates of `var_selection_by_permute()` were measured with the cutoffs before 2.1.0's correction, the 1 - alpha quantiles of the 40 null values alone, with which a
-useless predictor could be selected at up to 3/41 = 7.3%. The cutoffs now count the observed value among the null ones (at most 2/41 = 4.9% for the local and
-global max rules), so a new run should give lower rates. It has not been done yet.
+The rate of `linearity_test()` is that of 2.3.0 (commit 6717f94, 1000 data sets, run on 2026-12-22 with `null_rates.R <library> 1000 4 linearity`; standard error
+0.66%), whose null draws are sign flips of the residuals. With the permuted residuals of 2.1.0 it was 3.5%.
+
+The rates of `var_selection_by_permute()` are those of 2.3.0 (commit 6717f94, 200 data sets each for regression and classification, run on 2026-12-22 with
+`null_rates.R <library> 200 4 selection`): 100 records, 5 useless predictors, 3 replicates, 40 permutations. The cutoffs count the observed value among
+the null ones (global SE: since 2.2.0, the others since 2.1.0), so each of the three rules may select at most 2/41 = 4.9%: the local rule each useless
+predictor, the global rules anything at all. Standard errors in brackets; the local rule's allows for the dependence between the predictors of a data set:
+
+| | Local | Global max | Global SE |
+|---|---|---|---|
+| Regression | 2.3% (0.45%) | 1.0% (0.71%) | 1.0% (0.71%) |
+| Classification | 1.6% (0.38%) | 0.5% (0.50%) | 1.0% (0.71%) |
+
+All are below the level, as expected: the proportions on the data are averages over the replicates and vary less than those of one null model. The cutoffs before
+2.1.0's correction, the 1 - alpha quantiles of the null values alone, allowed up to 3/41 = 7.3%; with them the local rule selected 3.5-3.9% and the global rules at
+most 2.5%.
 
 ## Several covariates: permuted together or each by itself
 
@@ -49,12 +62,12 @@ The workflow fails when a null cell rejects significantly more often than 5% or 
 function, Friedman's function with correlated predictors and with 100 predictors, and binary classification. For each rule it reports the share of
 useless predictors selected, the share of data sets with any false selection, the share of useful predictors found and of exact recoveries. Every data
 set is also run through the same procedure with dbarts' fits (same model and rules), with runtime, CPU time and peak memory for both. The workflow fails when, with no useful predictor, the local rule
-selects a predictor or the global max rule selects anything significantly more often than 5%.
+selects a predictor or a global rule (max or SE) selects anything significantly more often than 5%.
 
 ## The other inference and interpretation functions
 
 `function_study.R` (run monthly and by hand by `.github/workflows/function-study.yml`, one job per component) covers the functions the main study
-does not reach: `cov_importance_test()` (size and power, regression and classification), `pd_plot()` (against the true partial dependence, and
+does not reach: `cov_importance_test()` (size and power, for regression, binary, multiclass and ordinal responses), `pd_plot()` (against the true partial dependence, and
 against dbarts' and BayesTree's `pdbart`), `bart_machine_hazard_ratio()` (against the true hazard ratio, and against the same ratio from
 `BART::surv.bart`), `bart_machine_aft_survival()` (against the true survival curves, and against `BART::abart`), `interaction_investigator()`
 (how highly it ranks the true interacting pairs), `investigate_var_importance()` (how highly it ranks the useful predictors, and against the same

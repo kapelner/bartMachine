@@ -96,7 +96,7 @@ bartMachine/pkgdown/assets/bartMachine.pdf
 bartMachine/docs/
 bartMachine/inst/scripts/bartmachine_ggplot_tests.pdf
 .Rlib/
-bartMachine/tests/testthat/Rplots.pdf
+Rplots.pdf
 inst/benchmarks/results/*
 bartMachine/tests/testthat/*.png
 bartMachine/tests/testthat/_problems/*

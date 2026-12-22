@@ -135,8 +135,9 @@ with tempfile.TemporaryDirectory() as folder:
         refits = {
             "regression": [("importance_test", dict(predictors=["x1", "g"], num_permutations=9)), ("variable_importance", dict(num_replicates=3)),
                            ("variable_selection", dict(num_permutations=20, num_replicates=2)), ("partial_dependence", dict(predictor="x1", conf_level=0.9)),
-                           ("partial_dependence", dict(predictor="f_TRUE")), ("error_assumptions", {}), ("summarize_model", {})],
-            "classification of texts": [("importance_test", dict(num_permutations=9)), ("partial_dependence", dict(predictor="x2")), ("summarize_model", {})],
+                           ("partial_dependence", dict(predictor="f_TRUE")), ("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
+            "classification of texts": [("importance_test", dict(num_permutations=9)), ("partial_dependence", dict(predictor="x2")), ("convergence_diagnostics", {}),
+                                        ("summarize_model", {})],
         }.get(kind, [("summarize_model", {})])
         for name, more in refits:
             compare(f"{kind}: {name}", [server.tool(name, model_id=fit["model_id"], **more) for server, fit in zip(servers, fits)])
@@ -144,13 +145,19 @@ compare("cross_validate regression", [server.tool("cross_validate", data=data("y
 for name in ("label", "b"):
     compare(f"cross_validate {name}", [server.tool("cross_validate", data=data(name), response=name, num_trees=10) for server in servers])
 compare("fit_model with tune", [server.tool("fit_model", data=data("y"), response="y", tune=True, k_folds=3, num_chains=1, num_burn_in=50, num_samples=100) for server in servers])
-if "linearity_test" not in tools[0]:  # R's server refuses three or more classes
+if "allow_rds" not in tools[0]["load_model"]:  # R's server refuses three or more classes
     for name in ("kind",):
         answers = [server.tool("cross_validate", data=data(name), response=name, num_trees=10) for server in servers]
         for answer in answers[1:]:
             found = differences(answers[0], answer)
             print("ok:" if not found else "FAIL:", f"cross_validate {name}", *found[:4])
             failed.extend(found)
+for what, arguments in {
+    "linear": dict(data=data("y"), response="y"),
+    "of two predictors, another seed": dict(data=data("y"), response="y", predictors=["x1", "g"], seed=5),
+    "not linear": dict(data=[{"x1": r["x1"], "x2": r["x2"], "y": (r["x1"] - 0.5) ** 2} for r in rows], response="y"),
+}.items():
+    compare(f"linearity_test: {what}", [server.tool("linearity_test", num_permutations=19, **arguments) for server in servers])
 for server in servers:
     server.process.stdin.close()
     server.process.wait(timeout=30)

@@ -88,3 +88,9 @@ extract_raw_node_data (more than 800 nodes),option,BartMachine.extract_raw_node_
 calc_prediction_intervals (num_draws_per_row),option,num_draws_per_row (option),num_draws_per_row (option),numDrawsPerRow (option),NumDrawsPerRow (option),numDrawsPerRow (option),numDrawsPerRow (option),num_draws_per_row (option),Model::calc_prediction_intervals,Model.CalcPredictionIntervals,numDrawsPerRow (option),num_draws_per_row (option),numDrawsPerRow (option),"predict, num_draws_per_row",
 bartMachine (print_tree_illustrations),option,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,
 bart_machine_export (keep_leaf_y_avg),option,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a,n/a,"The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it"
+k_fold_cv (ordinal),option,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,
+bartMachineCV (ordinal),option,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,
+cov_importance_test (ordinal),option,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,
+pd_plot (ordinal),option,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,
+investigate_var_importance (ordinal),option,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,
+var_selection_by_permute (ordinal),option,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,

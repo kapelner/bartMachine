@@ -59,7 +59,7 @@ See Bleich et al. (2014) for a complete description of the procedures outlined a
 
 Every model built to estimate the ``true'' and ``null'' variable inclusion proportions has the \code{interaction_constraints}
 of \code{bart_machine}. For regression these models are built many at a time, each with one Gibbs chain. For
-classification they are built one after another, each with one chain per core (see
+classification and ordinal models they are built one after another, each with one chain per core (see
 \code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}. They always have uniform split probabilities
 (\code{sparse = FALSE}), whatever the prior of \code{bart_machine}: the sparse prior piles the splits of every model, null ones included, onto a few
 variables, which raises the cutoffs until hardly anything is selected (before version 2.3.0 the models inherited it).
@@ -94,7 +94,7 @@ Models built with \code{sparse = TRUE} (see \code{\link{bartMachine}}) offer ano
 signal that rule nearly always selected something, while the rules of this function keep to \code{alpha}.
 }
 \note{
-Although the reference only explores regression settings, this procedure is applicable to both regression and classification problems.
+Although the reference only explores regression settings, this procedure is applicable to regression, classification and ordinal problems.
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
 }
 \examples{
@@ -131,5 +131,5 @@ Permutations Are Randomly Drawn. Statistical Applications in Genetics and Molecu
 \code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

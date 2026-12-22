@@ -27,12 +27,12 @@ assert "`all'" == "x g s long_s y yhat"
 
 * clear all, discard and program drop _all unload a plugin: the models are still there
 tempfile data
-save `data'
+save "`data'"
 foreach how in "clear all" "discard" "program drop _all" {
-    use `data', clear
+    use "`data'", clear
     quietly bart_machine y x i.g s long_s, use_missing_data `small' name(kept)
     `how'
-    use `data', clear
+    use "`data'", clear
     if "`e(model_name)'" == "" {
         * clear all and discard forget e(), not the model
         quietly bart_machine y x i.g s long_s, use_missing_data `small' name(other)
@@ -42,7 +42,7 @@ foreach how in "clear all" "discard" "program drop _all" {
 }
 
 * if and in; an empty selection; a variable that is gone; a name that is taken
-use `data', clear
+use "`data'", clear
 quietly bart_machine y x if g < 2 in 1/150, use_missing_data `small'
 assert e(N) == 100
 predict p1 in 1/10
@@ -61,7 +61,7 @@ capture predict p3
 assert _rc == 111
 
 * many draws and a wide matrix
-use `data', clear
+use "`data'", clear
 quietly bart_machine y x i.g, use_missing_data num_trees(5) num_burn_in(10) num_samples(1200) num_chains(2) seed(3) threads(2) nolog
 predict d, draws
 confirm variable d1 d1200

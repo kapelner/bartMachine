@@ -34,7 +34,7 @@
 #' \code{\link{bart_predict_for_test_data}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @examples
 #' #Regression example
@@ -271,7 +271,7 @@ posterior_mean = function(bart_machine, new_data){
 #' \code{\link{predict}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @examples
 #' \dontrun{
@@ -355,7 +355,7 @@ bart_predict_for_test_data = function(bart_machine, new_data, new_y, prob_rule_c
 #' \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
@@ -434,7 +434,7 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = getOptio
 #' \code{\link{calc_prediction_intervals}}, \code{\link{bart_machine_get_posterior}}, \code{\link{bartMachine_multiclass}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
@@ -510,7 +510,7 @@ calc_credible_intervals = function(bart_machine, new_data, conf_level = 0.95, ..
 #' \code{\link{calc_credible_intervals}}, \code{\link{bart_machine_get_posterior}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.

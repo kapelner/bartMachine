@@ -310,7 +310,6 @@ Every long call checks about ten times a second whether it should stop: `Thread.
 freed when it is garbage collected), and `try`-with-resources does that for you. The class labels of a model and the order of the levels in
 `Report.confusion` are explained in the section on classification.
 
-
 The data of R's vignette are in the repository as CSV files (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that
 every language reads the same numbers); those that R simulates were drawn there with R's random numbers, which no other language has. `Frame` reads
 them: a column whose values are all numbers is numeric, the others are factors, and an empty field is a missing value.
@@ -632,6 +631,18 @@ mean of its last 50%, and so works even with a single chain. Its text is R's `pr
 System.out.print(bartMachineFr.convergenceDiagnostics(xFr, ConvergenceOptions.defaults(), run.numThreads()));
 ```
 
+```text
+bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
+4 chains of 250 post burn-in draws each, started from trees drawn from the prior
+  sigsq        R-hat   1.177  ESS bulk      16  ESS tail      42  Geweke max|z| 10.60  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  num_leaves   R-hat   1.288  ESS bulk      11  ESS tail      50  Geweke max|z|  5.59  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  f(x) at 50 training rows (response scale; 4 chains of 250 draws):
+    R-hat: median 1.314, max 1.790;  ESS bulk: min 6;  ESS tail: min 14
+    50 of 50 rows with R-hat > 1.01: 480 (1.790), 21 (1.766), 235 (1.723), 327 (1.720), 32 (1.574), 469 (1.544), 276 (1.521), 72 (1.511), 11 (1.497), 82 (1.480), ...
+    Geweke max|z|: median 5.51, max 17.84;  48 of 50 rows with |z| > 1.96
+Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 50 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
+WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.
+```
 
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so $\hat{R}$ is often
 above 1.01 at the default chain lengths. A longer burn-in and longer chains are the remedy. The plot of the draws of $\sigma^2$ shows their slow
@@ -672,6 +683,11 @@ for (int i = 0; i < 2; i++) {
 }
 ```
 
+```text
+  rhat ess_bulk ess_tail
+1 1.17 16.2 68.51
+2 1.05 63.85 596.95
+```
 
 The rows are $\sigma^2$ and the number of leaves. The $\hat{R}$ of the number of leaves fell from 1.29 to 1.05 and that of $\sigma^2$ stayed at about
 1.17 (1.18 without thinning), and the effective sample sizes rose (from 16 and 11), with the same 1,000 draws. The chains still do not agree fully, so
@@ -875,6 +891,9 @@ PermutationTest linearity = Bart.linearityTest(x, y, BartOptions.builder().numCh
 System.out.println("p_val = " + Report.signif(linearity.pValue(), 7));
 ```
 
+```text
+p_val = 0.00990099
+```
 
 None of the 100 models built on permuted residuals predicted them as well as the model built on the actual residuals, which gives the smallest $p$
 value possible with 100 permutations, $1/101 < 0.01$. So a linear model misses part of the relationship between the automobile features and the log
@@ -1394,7 +1413,7 @@ System.out.printf("  bartMachine CV win: k: %s m: %d%n", Report.round(pimaOption
 ```
 
 ```text
-  bartMachine CV win: k: 2 m: 50
+  bartMachine CV win: k: 2 m: 200
 ```
 
 (`CrossValidation.errors()` is the misclassification rate for classification, R's `loss_function = "misclassification"`; the Brier score and the log
@@ -1412,18 +1431,18 @@ System.out.print(bartMachinePima.summary());
 ```text
 bartMachine v2.3.0 for classification
 
-k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No       212.000        11.000        0.049
-actual Yes       36.000        73.000        0.330
-use errors        0.145         0.131        0.142
+actual No       209.000        14.000        0.063
+actual Yes       38.000        71.000        0.349
+use errors        0.154         0.165        0.157
 
 ```
 
@@ -1439,8 +1458,8 @@ IntStream.range(0, brier.length).boxed().sorted(Comparator.comparingDouble(g -> 
 
 ```text
   k num_trees oos_error
-2 50 0.1559
-2 200 0.1569
+2 200 0.1577
+2 50 0.158
 ```
 
 With $k$ drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.
@@ -1459,18 +1478,18 @@ System.out.print(bartMachinePimaDefault.summary(null, 0.7));
 ```text
 bartMachine v2.3.0 for classification
 
-k sampled: posterior mean 1.95, 95% interval 1.34 to 2.59
+k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.090 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
 
 confusion matrix:
 
            predicted No predicted Yes model errors
-actual No       177.000        46.000        0.206
-actual Yes       13.000        96.000        0.119
-use errors        0.068         0.324        0.178
+actual No       176.000        47.000        0.211
+actual Yes       12.000        97.000        0.110
+use errors        0.064         0.326        0.178
 
 ```
 
@@ -1487,9 +1506,9 @@ Report.confusion(diabetes, oosProbabilities, 0.5, List.of("No", "Yes"));
 
 ```text
            predicted No predicted Yes model errors
-actual No       199.000        24.000        0.108
-actual Yes       46.000        63.000        0.422
-use errors        0.188         0.276        0.211
+actual No       197.000        26.000        0.117
+actual Yes       49.000        60.000        0.450
+use errors        0.199         0.302        0.226
 ```
 
 <!-- R: 2924 -->
@@ -1499,8 +1518,8 @@ System.out.println("brier_score " + Report.signif(oosErrors.brier(), 7) + "\nlog
 ```
 
 ```text
-brier_score 0.1504092
-log_loss 0.4653977
+brier_score 0.148596
+log_loss 0.4595751
 ```
 
 Probabilities of "No" and class labels:
@@ -1512,7 +1531,7 @@ System.out.println(Arrays.stream(bartMachinePima.predict(firstTwo)).mapToObj(v -
 ```
 
 ```text
-0.41 0.892
+0.363 0.902
 ```
 
 ```java
@@ -1534,7 +1553,7 @@ Plots.permutationTest(ageTest, true, xPima.rows(), "bartMachine test for importa
 ```
 
 ```text
-p = 0.00990099
+p = 0.07920792
 ```
 
 ![Test of age](vignette-figures/cov_test_age.png)
@@ -1563,8 +1582,8 @@ for (int i = 0; i < 2; i++) {
 
 ```text
 ci_lower ci_upper
-0.136 0.737
-0.712 0.99
+0.106 0.697
+0.698 0.99
 ```
 
 `posterior()` returns the draws of the probabilities.
@@ -1630,12 +1649,12 @@ for (int i = 0; i < 3; i++) {
 ```text
 causal effects of a binary treatment (continuous response)
 n = 500 (263 treated), propensity score as covariate: estimated
-overlap rule "sd" flags 7 units
+overlap rule "sd" flags 11 units
 
  estimand estimate     sd lower_95 upper_95   n
-      ATE    1.299 0.1027    1.092    1.498 500
-      ATT    1.307 0.1097    1.089    1.517 263
-      ATC     1.29 0.1082    1.081    1.509 237
+      ATE    1.285 0.1055    1.086    1.484 500
+      ATT    1.303 0.1133     1.08    1.522 263
+      ATC    1.265 0.1114     1.05    1.477 237
 ```
 
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here the
@@ -1652,9 +1671,9 @@ for (int i = 0; i < 3; i++) {
 
 ```text
 term  estimate std.error  conf.low conf.high   n
-ATE   1.298856 0.1027012  1.091851  1.498197 500
-ATT   1.307159 0.1096629  1.089061  1.516982 263
-ATC   1.289643 0.1081605  1.080963  1.509333 237
+ATE   1.284945 0.1055155  1.085628  1.484092 500
+ATT   1.302571 0.1133435  1.079901  1.521823 263
+ATC   1.265386 0.1114281  1.050448  1.477195 237
 ```
 
 `causalEffects` gives the individual effects at new rows, and `fitResults()` those at the training rows (`cate_mean`, `cate_lower`, ...).
@@ -1725,8 +1744,8 @@ for (int i = 0; i < 2; i++) {
 
 ```text
          53    81   107   145   167   181
-[1,]  0.939 0.881 0.828 0.775 0.724 0.679
-[2,]   0.97 0.939 0.911  0.88 0.851 0.824
+[1,]  0.937  0.88 0.824 0.771 0.722 0.677
+[2,]  0.969 0.938 0.907 0.877 0.849 0.822
 ```
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
@@ -1744,7 +1763,7 @@ for (int i = 0; i < 2; i++) {
 ```text
 estimate lower upper
      284   210   363
-     457   332   624
+     457   301   624
 ```
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
@@ -1760,8 +1779,8 @@ for (int i = 0; i < 2; i++) {
 
 ```text
 estimate   sd lower upper
-   257.5 15.6 226.9   287
-   301.4 14.5 271.4 328.3
+     256 15.2 224.5 286.2
+   300.7 15.4 267.9 327.9
 ```
 
 The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid
@@ -1781,7 +1800,7 @@ System.out.printf("average %s %s %s %s%n", Report.signif(hr.get("mean")[last], 7
 
 ```text
    time estimate   median     lower     upper
-average 0.6878696 0.6786875 0.5031516 0.9258533
+average 0.6695904 0.6610069 0.5015585 0.8777568
 ```
 
 Women die at about two thirds of the rate of men.
@@ -1826,14 +1845,14 @@ for (int c = 0; c < 2; c++) {
 , , event_1
 
        0.6254741  1.6173695 12.7674382
-[1,]       0.324       0.66      0.846
-[2,]       0.132      0.235      0.303
+[1,]       0.332      0.633      0.814
+[2,]        0.12      0.223      0.291
 
 , , event_2
 
        0.6254741  1.6173695 12.7674382
-[1,]       0.054      0.099      0.144
-[2,]       0.297      0.546      0.689
+[1,]       0.062      0.112      0.169
+[2,]       0.267      0.531        0.7
 
 ```
 
@@ -1874,9 +1893,9 @@ for (int i = 0; i < 3; i++) {
 
 ```text
       x end_time observed estimate    sd lower upper
-1 0.168       23        1    0.883 0.165 0.545 1.198
-2 0.808       29        2    3.689 0.297 3.131 4.301
-3 0.385       42        1    2.184 0.335 1.459 2.857
+1 0.168       23        1    0.828 0.161 0.499 1.133
+2 0.808       29        2    3.651 0.377 2.955 4.391
+3 0.385       42        1    2.121 0.393 1.281 2.857
 ```
 
 ## Responses with many zeros
@@ -1907,8 +1926,8 @@ for (int i = 0; i < 2; i++) {
 
 ```text
   y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean
-1    1.407    0.632    2.599        0    9.076    0.741    5.417
-2    3.351    2.293    4.765        0    9.533    0.183    4.102
+1    1.379    0.589    2.453        0    9.013    0.745    5.417
+2    3.309    2.354     4.55        0    9.544    0.192    4.102
 ```
 
 `y_hat` is the posterior mean of $E(y \mid \mathbf{x})$ with its credible interval; the prediction interval of a new response starts at zero for both
@@ -1948,9 +1967,9 @@ for (int i = 0; i < 3; i++) {
 
 ```text
   estimand estimate        sd    lower    upper   n
-1      ATE 1.463629 0.1083797 1.245276 1.684756 500
-2      ATT 1.463629 0.1083797 1.245276 1.684756 247
-3      ATC 1.463629 0.1083797 1.245276 1.684756 253
+1      ATE 1.476154 0.1073488 1.269804 1.679612 500
+2      ATT 1.476154 0.1073488 1.269804 1.679612 247
+3      ATC 1.476154 0.1073488 1.269804 1.679612 253
 ```
 
 The individual effects are all the same:
@@ -1962,8 +1981,9 @@ System.out.println(Report.signif(Arrays.stream(cate).min().orElseThrow(), 7) + "
 ```
 
 ```text
-1.463629 1.463629
+1.476154 1.476154
 ```
+
 # Calibration and other packages
 
 R's vignette introduces here the other BART packages of R and summarizes a study that checks the accuracy and the calibration of the intervals of

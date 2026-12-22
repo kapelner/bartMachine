@@ -85,5 +85,5 @@ y_hat_class_conservative = predict(bart_machine, X, type = "class", prob_rule_cl
 \code{\link{bart_predict_for_test_data}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

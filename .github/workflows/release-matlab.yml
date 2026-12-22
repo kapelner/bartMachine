@@ -1,7 +1,10 @@
 # Builds the MATLAB toolbox bartmachine (matlab/): the MEX file on Linux, Windows and macOS (Apple silicon and Intel) with
-# matlab-actions/setup-matlab (licensed automatically for public repositories), each tested with tests/runTests, and the source-only .mltbx
-# (matlab/package_toolbox.m; File Exchange refuses toolboxes that contain MEX files). On a tag, a GitHub release gets the .mltbx and one zip of
-# the MEX file per platform, to be unpacked into the toolbox's folder (it holds +bartmachine/+internal/bartmex.<mexext>).
+# matlab-actions/setup-matlab (licensed automatically for public repositories), each tested with tests/runTests, and from them the two builds of
+# the toolbox (matlab/package_toolbox.m):
+#   bartmachine-X.Y.Z-full.mltbx           the four MEX files inside: what users download. Installed on every platform and tested without compiling
+#   bartmachine-X.Y.Z-sources-only.mltbx   no binary file, as MATLAB File Exchange requires; for an upload there by hand. It is also the only
+#                                          file of the run's artifact "file-exchange-upload". Installed on Linux, compiled with make and tested
+# On a tag, a GitHub release gets both, and the Octave package.
 #
 #   tag matlab-vX.Y.Z    build, test, package, check the tag against +bartmachine/version.m, and create the release (not marked latest, so
 #                        that the R package's release stays the repository's latest)
@@ -12,8 +15,8 @@
 # compilers R2023b knows (GCC 11 of Ubuntu 22.04, Visual Studio 2022 of windows-2022): the -latest ones have Ubuntu 26.04 and Visual Studio
 # 2026. If a runner is retired, raise the release here and in package_toolbox.m together.
 #
-# The GitHub release is where users get the toolbox. File Exchange is not linked to this repository, since it would follow the releases of R and of
-# every other language too; the .mltbx can be uploaded there by hand (foreign_language_releases/matlab.md).
+# File Exchange is not linked to this repository, since it would follow the releases of R and of every other language too
+# (foreign_language_releases/matlab.md, "File Exchange without a link").
 name: release-matlab
 
 on:
@@ -116,30 +119,15 @@ jobs:
         with:
           command: cd matlab; make('static'); disp(mexext); addpath tests; runTests
 
-      - name: Zip the MEX file
-        shell: bash
-        run: |
-          cd matlab
-          ls -l +bartmachine/+internal/bartmex.*
-          file="+bartmachine/+internal/bartmex.${{ matrix.ext }}"
-          [ -f "$file" ] || { echo "::error::$file was not built"; exit 1; }
-          mkdir -p "$RUNNER_TEMP/zip"
-          zip="$RUNNER_TEMP/zip/bartmex-${{ matrix.name }}.zip"
-          if [ "$RUNNER_OS" = Windows ]; then
-            pwsh -NoProfile -Command "Compress-Archive -Path '$file' -DestinationPath '$(cygpath -w "$zip")'"
-          else
-            zip "$zip" "$file"
-          fi
-
       - uses: actions/upload-artifact@v7
         with:
           name: matlab-mex-${{ matrix.name }}
-          path: ${{ runner.temp }}/zip/*.zip
+          path: matlab/+bartmachine/+internal/bartmex.${{ matrix.ext }}
           if-no-files-found: error
 
   toolbox:
-    name: toolbox (.mltbx)
-    needs: engine
+    name: toolbox (.mltbx, both builds)
+    needs: [engine, mex]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
@@ -154,25 +142,117 @@ jobs:
           release: ${{ env.MATLAB_RELEASE }}
           cache: true
 
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: matlab-mex-*
+          path: mex
+          merge-multiple: true
+
+      # the full build fails if the MEX file of a platform is missing
       - uses: matlab-actions/run-command@v3
         with:
-          command: cd matlab; package_toolbox
+          command: cd matlab; package_toolbox; package_toolbox('build', fullfile(getenv('GITHUB_WORKSPACE'), 'mex'))
 
-      # a .mltbx is a zip archive (Open Packaging Conventions): the engine must be inside, and no binary
-      - name: Check the toolbox
+      # glibc 2.41 and later do not load a library that asks for an executable stack; the runner's older one would not notice
+      - name: Check that the Linux MEX file needs no executable stack
         run: |
-          mltbx=$(ls matlab/build/bartmachine-*.mltbx)
-          unzip -l "$mltbx" > "$RUNNER_TEMP/list.txt"
-          cat "$RUNNER_TEMP/list.txt"
-          grep -q 'engine/VERSION' "$RUNNER_TEMP/list.txt" || { echo "::error::engine/VERSION is not in the toolbox"; exit 1; }
-          grep -q 'make.m' "$RUNNER_TEMP/list.txt" || { echo "::error::make.m is not in the toolbox"; exit 1; }
-          if grep -E '\.(mex[a-z0-9]*|o|obj|so|dylib|dll)$' "$RUNNER_TEMP/list.txt"; then echo "::error::the toolbox holds a binary file"; exit 1; fi
+          stack=$(readelf -lW mex/bartmex.mexa64 | grep GNU_STACK)
+          echo "$stack"
+          if echo "$stack" | grep -q RWE; then echo "::error::bartmex.mexa64 asks for an executable stack"; exit 1; fi
+
+      # a .mltbx is a zip archive (Open Packaging Conventions): the engine and the licenses must be inside, and the right binaries
+      - name: Check the toolboxes
+        env:
+          VERSION: ${{ needs.engine.outputs.version }}
+        run: |
+          binaries() { unzip -Z1 "$1" | grep -E '\.(mex[a-z0-9]*|o|obj|so|dylib|dll|a|lib)$' | sed 's|.*/+internal/|+internal/|' | sort | tr '\n' ' ' || true; }
+          for build in full sources-only; do
+            f=matlab/build/bartmachine-$VERSION-$build.mltbx
+            ls -l "$f"
+            unzip -Z1 "$f" > "$RUNNER_TEMP/list.txt"
+            for file in engine/VERSION engine/LICENSES LICENSE make.m; do
+              grep -q "^fsroot/$file\$" "$RUNNER_TEMP/list.txt" || { echo "::error::$file is not in $f"; exit 1; }
+            done
+          done
+          got=$(binaries "matlab/build/bartmachine-$VERSION-sources-only.mltbx")
+          [ -z "$got" ] || { echo "::error::the sources-only toolbox holds binary files: $got"; exit 1; }
+          got=$(binaries "matlab/build/bartmachine-$VERSION-full.mltbx")
+          want='+internal/bartmex.mexa64 +internal/bartmex.mexmaca64 +internal/bartmex.mexmaci64 +internal/bartmex.mexw64 '
+          [ "$got" = "$want" ] || { echo "::error::the full toolbox holds: $got"; exit 1; }
+
+      # What a user of the sources-only build gets: the toolbox installed as File Exchange installs it, its MEX file compiled with its make, and its own tests run from the
+      # installed folder (not from this checkout, which is not on the path) against the reference models, before anything is uploaded
+      - name: Install the sources-only toolbox, compile it and test it
+        uses: matlab-actions/run-command@v3
+        env:
+          BARTMACHINE_REFERENCE: ${{ github.workspace }}/bindings/reference
+        with:
+          command: |
+            mltbx = dir(fullfile(getenv('GITHUB_WORKSPACE'), 'matlab', 'build', 'bartmachine-*-sources-only.mltbx'));
+            matlab.addons.install(fullfile(mltbx(1).folder, mltbx(1).name));
+            root = fileparts(fileparts(which('bartmachine.bartMachine')));
+            assert(~startsWith(root, getenv('GITHUB_WORKSPACE')), 'bartmachine is found in the checkout (%s), not in the installed toolbox', root);
+            disp(['installed in ' root]);
+            cd(tempdir); cd(root); make;
+            addpath(fullfile(root, 'tests'));
+            failed = runTests();
+            assert(failed == 0, '%d tests of the installed toolbox failed', failed);
 
       - uses: actions/upload-artifact@v7
         with:
-          name: matlab-toolbox
-          path: matlab/build/bartmachine-*.mltbx
+          name: matlab-toolbox-full
+          path: matlab/build/bartmachine-*-full.mltbx
           if-no-files-found: error
+
+      # the file to upload to MATLAB File Exchange by hand (foreign_language_releases/matlab.md)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: file-exchange-upload
+          path: matlab/build/bartmachine-*-sources-only.mltbx
+          if-no-files-found: error
+
+  # What a user of the full build gets: the toolbox installed on each platform and its own tests run from the installed folder, with nothing
+  # compiled: the engine is not vendored here and make is not called
+  full:
+    name: full toolbox, installed on ${{ matrix.name }}
+    needs: toolbox
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: glnxa64, os: ubuntu-22.04 }
+          - { name: win64, os: windows-2022 }
+          - { name: maca64, os: macos-15 }
+          - { name: maci64, os: macos-15-intel }
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: matlab-toolbox-full
+          path: toolbox
+
+      - uses: matlab-actions/setup-matlab@v3
+        with:
+          release: ${{ env.MATLAB_RELEASE }}
+          cache: true
+
+      - name: Install the full toolbox and test it, without compiling
+        uses: matlab-actions/run-command@v3
+        env:
+          BARTMACHINE_REFERENCE: ${{ github.workspace }}/bindings/reference
+        with:
+          command: |
+            mltbx = dir(fullfile(getenv('GITHUB_WORKSPACE'), 'toolbox', '*.mltbx'));
+            matlab.addons.install(fullfile(mltbx(1).folder, mltbx(1).name));
+            root = fileparts(fileparts(which('bartmachine.bartMachine')));
+            assert(~startsWith(root, getenv('GITHUB_WORKSPACE')), 'bartmachine is found in the checkout (%s), not in the installed toolbox', root);
+            disp(['installed in ' root]);
+            cd(tempdir);
+            addpath(fullfile(root, 'tests'));
+            failed = runTests();
+            assert(failed == 0, '%d tests of the installed toolbox failed', failed);
 
   # The Octave package (pkg install), from the same sources: matlab/octave/DESCRIPTION and Makefile, +bartmachine under inst/, the engine and
   # bartmex.cpp under src/ (pkg install compiles the MEX into +bartmachine/+internal). Built as foreign_language_releases/ready_releases.sh
@@ -214,9 +294,10 @@ jobs:
         run: |
           w=$RUNNER_TEMP/try
           mkdir -p "$w/prefix" "$w/arch"
+          cp -r matlab/tests "$w/tests"   # runTests puts the folder above it on the path: not the checkout's matlab/, which would hide the package
           printf '%s\n' "pkg prefix $w/prefix $w/arch" "pkg local_list $w/octave_packages" \
             "pkg install $GITHUB_WORKSPACE/octave-dist/bartmachine-$VERSION.tar.gz" "pkg load bartmachine" \
-            "addpath('$GITHUB_WORKSPACE/matlab/tests')" "exit(runTests() != 0)" > "$w/try.m"
+            "addpath('$w/tests')" "exit(runTests() != 0)" > "$w/try.m"
           cd "$w" && octave-cli --no-gui --quiet try.m
 
       - uses: actions/upload-artifact@v7
@@ -227,7 +308,7 @@ jobs:
 
   release:
     name: GitHub release
-    needs: [engine, mex, toolbox, octave]
+    needs: [engine, toolbox, full, octave]
     if: startsWith(github.ref, 'refs/tags/matlab-v')
     runs-on: ubuntu-latest
     permissions:
@@ -238,12 +319,11 @@ jobs:
           sparse-checkout: matlab/CHANGELOG.md
       - uses: actions/download-artifact@v8
         with:
-          pattern: matlab-mex-*
+          name: matlab-toolbox-full
           path: assets
-          merge-multiple: true
       - uses: actions/download-artifact@v8
         with:
-          name: matlab-toolbox
+          name: file-exchange-upload
           path: assets
       - uses: actions/download-artifact@v8
         with:
@@ -259,9 +339,11 @@ jobs:
           awk -v v="$VERSION" '/^## / { on = index($0, v) > 0; next } on' matlab/CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           {
             echo
-            echo "Install bartmachine-$VERSION.mltbx, then run \`make\` once (a C++17 compiler is needed; see \`mex -setup C++\`)."
-            echo "Or skip the compile: unzip the bartmex zip of your platform into the toolbox's folder."
+            echo "MATLAB R2023b or later: download bartmachine-$VERSION-full.mltbx and open it in MATLAB. The compiled MEX files for Windows, Linux and"
+            echo "macOS are inside: nothing to compile."
+            echo "bartmachine-$VERSION-sources-only.mltbx is the same toolbox without them, for MATLAB File Exchange and for those who compile it"
+            echo "themselves: run \`make\` once after installing (a C++17 compiler is needed; see \`mex -setup C++\`)."
             echo "Octave: pkg install bartmachine-$VERSION.tar.gz (it compiles the MEX file), then pkg load bartmachine."
           } >> "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" assets/*.mltbx assets/*.zip assets/*.tar.gz --verify-tag --latest=false \
+          gh release create "$GITHUB_REF_NAME" assets/*.mltbx assets/*.tar.gz --verify-tag --latest=false \
             --title "bartmachine $VERSION for MATLAB and Octave" --notes-file "$RUNNER_TEMP/notes.md"

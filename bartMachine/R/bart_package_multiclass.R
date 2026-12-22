@@ -397,12 +397,15 @@ pd_plot_multiclass = function(bart_machine, j, levs, lower_ci, upper_ci, prop_da
 	a = multiclass_engine_args(bart_machine)
 	pd = bart_multiclass_partial_dependence_cpp(bart_machine$fit, x, as.integer(column - 1L), as.numeric(x_j_quants), a$num_mc,
 		as.integer(bart_machine_num_cores()))
-	y_levels = bart_machine$y_levels
+	class_partial_dependence(pd, x_j_quants, bart_machine$y_levels, features[column], lower_ci, upper_ci, verbose)
+}
+
+##private: the plot and the result of pd_plot() from pd, the average class probabilities: values of the predictor x draws x classes
+class_partial_dependence = function(pd, x_j_quants, y_levels, var_name, lower_ci, upper_ci, verbose){
 	avg = apply(pd, c(1, 3), mean)
 	lower = apply(pd, c(1, 3), quantile, lower_ci, names = FALSE)
 	upper = apply(pd, c(1, 3), quantile, upper_ci, names = FALSE)
 	dimnames(avg) = dimnames(lower) = dimnames(upper) = list(NULL, y_levels)
-	var_name = features[column]
 	pd_df = data.frame(quantile = rep(x_j_quants, length(y_levels)), class = factor(rep(y_levels, each = length(x_j_quants)), levels = y_levels),
 		avg = as.vector(avg), lower = as.vector(lower), upper = as.vector(upper))
 	plot_obj = ggplot2::ggplot(pd_df, ggplot2::aes(x = quantile, y = avg)) +

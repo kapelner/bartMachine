@@ -16,7 +16,7 @@ on:
         default: '50'
         type: string
       reps_null:
-        description: 'cov_importance_test: data sets per null cell'
+        description: 'cov_importance_test: data sets per null cell (half as many for multiclass and ordinal responses)'
         default: '200'
         type: string
       reps_competitor:
@@ -40,6 +40,19 @@ jobs:
         component:
           - cov-importance-regression
           - cov-importance-classification
+          # a multiclass test takes minutes (its permuted models are built one after another): in parts, to stay inside the job limit
+          - cov-importance-multiclass-1of6
+          - cov-importance-multiclass-2of6
+          - cov-importance-multiclass-3of6
+          - cov-importance-multiclass-4of6
+          - cov-importance-multiclass-5of6
+          - cov-importance-multiclass-6of6
+          - cov-importance-ordinal-1of6
+          - cov-importance-ordinal-2of6
+          - cov-importance-ordinal-3of6
+          - cov-importance-ordinal-4of6
+          - cov-importance-ordinal-5of6
+          - cov-importance-ordinal-6of6
           - partial-dependence
           - hazard-ratio
           - aft-survival

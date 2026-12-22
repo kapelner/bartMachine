@@ -9,7 +9,7 @@
 #'
 #' Every model built to estimate the ``true'' and ``null'' variable inclusion proportions has the \code{interaction_constraints}
 #' of \code{bart_machine}. For regression these models are built many at a time, each with one Gibbs chain. For
-#' classification they are built one after another, each with one chain per core (see
+#' classification and ordinal models they are built one after another, each with one chain per core (see
 #' \code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}. They always have uniform split probabilities
 #' (\code{sparse = FALSE}), whatever the prior of \code{bart_machine}: the sparse prior piles the splits of every model, null ones included, onto a few
 #' variables, which raises the cutoffs until hardly anything is selected (before version 2.3.0 the models inherited it).
@@ -83,10 +83,10 @@
 #' \code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
-#' Although the reference only explores regression settings, this procedure is applicable to both regression and classification problems.
+#' Although the reference only explores regression settings, this procedure is applicable to regression, classification and ordinal problems.
 #' This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
 #'
 #' @examples
@@ -120,13 +120,14 @@ var_selection_by_permute = function(bart_machine, num_replicates = 10, num_permu
   assert_flag(verbose)
 
 	check_model(bart_machine)
-	stop_if_sampler_additions(bart_machine, "var_selection_by_permute")
+	stop_if_sampler_additions(bart_machine, "var_selection_by_permute", ordinal_ok = TRUE)
 	need_training_data(bart_machine, "var_selection_by_permute()")
 	warn_if_too_few_permutations(num_permutations, alpha)
 
 	features = bart_machine$training_data_features_with_missing_features
 	#the engine builds all num_replicates + num_permutations models
-	props = bart_permuted_inclusion_cpp(training_predictors(bart_machine), engine_response(bart_machine),
+	props = if (bart_machine$pred_type == "ordinal") permuted_inclusion_ordinal(bart_machine, permutation_settings(bart_machine, num_trees),
+			num_replicates, num_permutations, verbose) else bart_permuted_inclusion_cpp(training_predictors(bart_machine), engine_response(bart_machine),
 			permutation_settings(bart_machine, num_trees), prior_variance_settings(bart_machine),
 			as.integer(num_replicates), as.integer(num_permutations), as.integer(bart_machine_num_cores()), verbose)
 	if (verbose){
@@ -285,7 +286,7 @@ var_selection_by_permute = function(bart_machine, num_replicates = 10, num_permu
 #' \code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function can have substantial run-time. Both regression and classification models are supported.
