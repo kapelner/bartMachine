@@ -175,7 +175,7 @@ classdef BartMachine < handle
             %     'NumThreads'        by default the number of processors
             %   text(d, 'MaxRowsShown', n) is R's print(d, max_rows_shown = n).
             X = [];
-            if ~isempty(varargin) && ~(ischar(varargin{1}) || (exist('isstring', 'builtin') && isstring(varargin{1})))
+            if ~isempty(varargin) && ~(ischar(varargin{1}) || (isa(varargin{1}, 'string')))
                 X = varargin{1};
                 varargin = varargin(2:end);
             end
@@ -222,7 +222,7 @@ classdef BartMachine < handle
             %   w = PROJECTIONWEIGHTS(model, Xtrain, Xnew) is rows of Xnew x training rows; without Xnew, of the training rows. Xtrain must be
             %   the data the model was fitted to. PROJECTIONWEIGHTS(..., 'NumThreads', n) uses n threads.
             other = [];
-            if ~isempty(varargin) && ~(ischar(varargin{1}) || (exist('isstring', 'builtin') && isstring(varargin{1})))
+            if ~isempty(varargin) && ~(ischar(varargin{1}) || (isa(varargin{1}, 'string')))
                 if ~isempty(varargin{1}), other = bartmachine.internal.toColumns(varargin{1}, obj.Info); end
                 varargin = varargin(2:end);
             end
@@ -240,7 +240,7 @@ classdef BartMachine < handle
             %   t = NODETABLE(model, Xtrain, ...) with the data the model was fitted to also gives the numbers of training records and the
             %   posterior moments of the leaves (the mean needs a model fitted with 'KeepLeafYAvg', true, which changes no draw).
             columns = [];
-            if ~isempty(varargin) && ~(ischar(varargin{1}) || (exist('isstring', 'builtin') && isstring(varargin{1})))
+            if ~isempty(varargin) && ~(ischar(varargin{1}) || (isa(varargin{1}, 'string')))
                 if ~isempty(varargin{1}), columns = bartmachine.internal.toColumns(varargin{1}, obj.Info); end
                 varargin = varargin(2:end);
             end

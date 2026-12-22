@@ -1,7 +1,7 @@
 function tests = testReference()
 %TESTREFERENCE The reference models, compared exactly
 tests = {@regressionWith1Thread, @regressionWith4Threads, @classificationWith1Thread, @classificationWith4Threads, @regressionFileLoads, ...
-         @classificationFileLoads, @tablesGiveTheSameModels, @regressionVersion1Loads, @classificationVersion1Loads, @regressionArray, ...
+         @classificationFileLoads, @tablesGiveTheSameModels, @responsesOfMatlabsClasses, @regressionVersion1Loads, @classificationVersion1Loads, @regressionArray, ...
          @classificationArray, @regressionSummary, @classificationSummary};
 end
 
@@ -111,6 +111,21 @@ draws = model.posterior(ref.X, 'NumThreads', threads);
 assert(isequal(draws(1, :), ref.posteriorRow1));
 assert(isequal(model.Features, ref.features));
 assert(isequal(model.splitCounts(), ref.splitCounts));
+end
+
+function responsesOfMatlabsClasses()
+% a response as string or categorical gives the model of the cellstr, and tables come back where MATLAB has them
+if exist('OCTAVE_VERSION', 'builtin') || ~exist('table', 'class')
+    disp('      (no strings or categoricals here: not run)');
+    return
+end
+X = (1:20)' / 20;
+y = repmat({'a'; 'b'}, 10, 1);
+o = {'NumTrees', 5, 'NumBurnIn', 5, 'NumSamples', 10, 'Seed', 1, 'NumThreads', 1};
+bytes = bartmachine.fit(X, y, o{:}).toBytes();
+assert(isequal(bartmachine.fit(X, string(y), o{:}).toBytes(), bytes));
+assert(isequal(bartmachine.fit(X, categorical(y), o{:}).toBytes(), bytes));
+assert(istable(bartmachine.load(fullfile(fileparts(fileparts(reference('regression').path)), 'wrappers', 'causal.bart')).estimates()));
 end
 
 function tablesGiveTheSameModels()

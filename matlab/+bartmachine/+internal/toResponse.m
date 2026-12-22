@@ -37,9 +37,9 @@ end
 if texts
     numbers = double(strcmp(labels, sorted{2}));
     classes = sorted;
-    if exist('iscategorical', 'file') && iscategorical(y)
+    if isa(y, 'categorical')
         classes = categorical(sorted);
-    elseif exist('isstring', 'builtin') && isstring(y)
+    elseif isa(y, 'string')
         classes = string(sorted);
     end
 else
