@@ -42,7 +42,7 @@ recipes() {
 copy() {
   local w; w="$(mktemp -d "${TMPDIR:-/tmp}/test-lang-XXXXXX")"
   (cd "$root" && git ls-files -co --exclude-standard -- "$@" bindings bartMachine/DESCRIPTION scripts/install_all_language_packages_checks \
-     skills scripts/dev/extract_recipes.py LICENSE \
+     skills scripts/vignette/vignette_source.py scripts/dev/extract_recipes.py LICENSE \
      'bartMachine/src/bart_*' | tar -cf - -T -) | tar -C "$w" -xf -
   echo "$w"
 }

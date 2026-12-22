@@ -50,13 +50,6 @@ split priors (`cov_prior_vec`).
 outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still holds.
 
 - [ ] Finish the remote checks on the release branch (the history: FINISHED.md, 2.3.0). Still open:
-      - R-CMD-check on Windows (release and devel): both causes found and fixed. (1) The crash: the AVX2 kernels under Rtools' GCC (GCC bug
-        54412), left out of GCC builds on Windows. (2) The last-bit differences of 41 tests: MinGW-w64's std::fma is not correctly rounded,
-        and the scalar and vector kernels' sum of squares (every sigma^2 draw) and double_double_divide used it; found by the zip session
-        (its port of MinGW's fma.c reproduces the Windows values on Linux), fixed with portable_fma / exact_fma in bart_elementary.h
-        (correctly rounded, used only under MinGW without the instruction; test-cpp passes with its pinned hash). windows-bits.yml showed
-        the same (Windows' tuned build, with the instruction, matched Linux 13 of 13; the portable one 1 of 13). Open until R-CMD-check
-        passes on Windows; then delete windows-bits.yml.
       - win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
         come by e-mail to the maintainer).
       Then merge the branch into `master`.

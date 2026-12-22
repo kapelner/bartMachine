@@ -2162,6 +2162,12 @@ Built from two pieces of work: the engine's model file with the new kinds (this 
       valgrind. Fixed on the way: ThreadSanitizer reported OpenMP's own barriers as races until the job loads LLVM's Archer
       (`OMP_TOOL_LIBRARIES`); the three newer C tests got the TSAN_OPTIONS of the others; a version-1 model file with leaves coded other
       than -1 failed the round trip of the fuzzer (`file_same_splits`, by the zip session).
+- [x] **R-CMD-check passes on every platform** (run 51095691999, commit af0234c, 2026-12-22, the first time on 2.3.0): Ubuntu release, devel,
+      devel with development dependencies, the previous R, CRAN's incoming checks and the job without suggested packages; macOS; Windows
+      release and devel; CRAN's extra check; and the windows-kernels job. Windows took two fixes: the crash at the first fit with threads
+      (the AVX2 kernels under Rtools' GCC, GCC bug 54412, left out of GCC builds on Windows) and last-bit differences in 41 tests (MinGW-w64's
+      std::fma is not correctly rounded: `portable_fma` / `exact_fma` in `bart_elementary.h`, found by the zip session; the diagnostic
+      workflow windows-bits.yml showed Windows' build with the fma instruction matching Linux, and was deleted after).
 
 ### Additions to the sampler
 
