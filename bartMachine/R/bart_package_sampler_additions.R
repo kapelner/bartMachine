@@ -140,7 +140,7 @@ predict_ordinal = function(bart_machine, new_data, type){
 	if (type == "prob"){
 		return(probs)
 	}
-	factor(bart_machine$y_levels[max.col(probs, ties.method = "first")], levels = bart_machine$y_levels, ordered = TRUE)
+	ordinal_labels(bart_machine, probs)
 }
 
 ##private: prediction intervals of a model with additions: the engine's quantiles of the mixture over the kept samples of N(prediction, noise
@@ -150,9 +150,15 @@ additions_prediction_intervals = function(bart_machine, processed_data, conf_lev
 	bart_mixture_intervals_cpp(post$draws, post$noise_variance, as.double(conf_level), as.integer(bart_machine_num_cores()))
 }
 
-##private: functions that refit the model or read its trees alone do not know the additions
-stop_if_sampler_additions = function(bart_machine, what){
+##private: functions that refit the model or read its trees alone do not know the additions, some of them (ordinal_ok) but an ordinal response
+stop_if_sampler_additions = function(bart_machine, what, ordinal_ok = FALSE){
+	if (ordinal_ok && is_plain_ordinal(bart_machine)){
+		return(invisible(bart_machine))
+	}
 	if (!is.null(bart_machine$additions)){
+		if (ordinal_ok){
+			stop(what, " does not support models with linear_covariates, random_intercepts, censoring or heteroskedastic = TRUE.", call. = FALSE)
+		}
 		stop(what, " does not support models with linear_covariates, random_intercepts, censoring, ordinal responses or heteroskedastic = TRUE.", call. = FALSE)
 	}
 }

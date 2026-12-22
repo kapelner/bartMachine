@@ -212,6 +212,10 @@ if R_SERVER:
     err2, p = tool("predict", model_id=of["model_id"], data=ordinal[:3])
     check(not err and of["task"] == "ordinal" and of["classes"] == ["C", "B", "A"] and not err2 and len(p["predictions"][0]) == 3,
           "ordinal model")
+    err, t = tool("importance_test", model_id=of["model_id"], predictors=["x1"], num_permutations=9)
+    err2, tuned = tool("fit_model", data=ordinal, response="grade", ordered_levels=["C", "B", "A"], num_trees=5, num_burn_in=20, num_samples=50,
+                       tune=True, k_folds=2)
+    check(not err and t["pval"] == 0.1 and not err2 and tuned["task"] == "ordinal", "importance test and tuning of ordinal models")
 else:
     only_in_r("fit_model", "censored regression", data=aft_rows, response="log_time", censored_column="cens")
     only_in_r("fit_model", "ordinal models", data=ordinal, response="grade", ordered_levels=["C", "B", "A"])

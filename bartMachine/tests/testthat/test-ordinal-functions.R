@@ -1,0 +1,197 @@
+#Tuning, variable importance and selection, partial dependence and the covariate test of ordinal models (bart_package_ordinal.R)
+
+ordinal_data = function(n = 150, seed = 1){
+	set.seed(seed)
+	X = data.frame(useful = runif(n), useless = runif(n), f = factor(sample(c("u", "v", "w"), n, TRUE)))
+	y = cut(4 * X$useful + rnorm(n), c(-Inf, 1, 2, 3, Inf), labels = c("low", "mid", "high", "top"), ordered_result = TRUE)
+	list(X = X, y = y)
+}
+fit_ordinal = function(d, ..., num_trees = 10, num_burn_in = 50, num_samples = 60, num_chains = 1, seed = 5) build_bart_machine(d$X, d$y,
+	num_trees = num_trees, num_burn_in = num_burn_in, num_samples = num_samples, num_chains = num_chains, seed = seed, verbose = FALSE, ...)
+quick = list(num_burn_in = 40, num_samples = 50, num_chains = 1, seed = 3, verbose = FALSE)
+#the scores computed directly
+rps_by_hand = function(y, p){
+	total = 0
+	for (k in 1 : (nlevels(y) - 1)) total = total + mean((rowSums(p[, 1 : k, drop = FALSE]) - (as.integer(y) <= k))^2)
+	total
+}
+
+test_that("k_fold_cv gives out-of-fold class probabilities and proper scores of ordinal models", {
+	d = ordinal_data()
+	cv = do.call(k_fold_cv, c(list(d$X, d$y, k_folds = 3, num_trees = 10), quick))
+	expect_equal(dim(cv$phat), c(150L, 4L))
+	expect_equal(colnames(cv$phat), levels(d$y))
+	expect_equal(unname(rowSums(cv$phat)), rep(1, 150), tolerance = 1e-10)
+	expect_true(is.ordered(cv$y_hat))
+	expect_identical(levels(cv$y_hat), levels(d$y))
+	expect_equal(cv$ranked_probability_score, rps_by_hand(d$y, cv$phat), tolerance = 1e-12)
+	expect_equal(cv$log_loss, -mean(log(cv$phat[cbind(1 : 150, as.integer(d$y))])), tolerance = 1e-10)
+	expect_equal(cv$misclassification_error, round(mean(as.character(cv$y_hat) != as.character(d$y)), 3))
+	#better than the frequencies of the levels
+	expect_lt(cv$ranked_probability_score, rps_by_hand(d$y, matrix(table(d$y) / 150, 150, 4, byrow = TRUE)))
+	expect_identical(do.call(k_fold_cv, c(list(d$X, d$y, k_folds = 3, num_trees = 10), quick)), cv)
+	#a fold's rows do not enter the model that predicts them
+	y2 = d$y
+	y2[cv$folds == 1] = rev(y2[cv$folds == 1])
+	other = do.call(k_fold_cv, c(list(d$X, y2, folds_vec = cv$folds, num_trees = 10), quick))
+	expect_identical(other$phat[cv$folds == 1, ], cv$phat[cv$folds == 1, ])
+	expect_error(k_fold_cv(d$X, d$y, linear_covariates = "useful"), "does not support")
+	expect_error(k_fold_cv(d$X, d$y, folds_vec = 1 : 3), "folds_vec")
+	#an ordered factor with two levels is a classification response
+	two = factor(ifelse(d$X$useful > 0.5, "b", "a"), ordered = TRUE)
+	expect_length(do.call(k_fold_cv, c(list(d$X, two, k_folds = 2, num_trees = 5), quick))$phat, 150)
+})
+
+test_that("k_fold_cv works when a level is missing from a fold's training rows", {
+	d = ordinal_data(60)
+	folds = as.integer(ifelse(d$y == "high", 1, 2))
+	cv = do.call(k_fold_cv, c(list(d$X, d$y, folds_vec = folds, num_trees = 5), quick))
+	expect_false(anyNA(cv$phat))
+	expect_true(is.finite(cv$log_loss))
+})
+
+test_that("bartMachineCV tunes ordinal models by the ranked probability score", {
+	d = ordinal_data()
+	tune = function(...) do.call(bartMachineCV, c(list(d$X, d$y, num_trees_cvs = c(5, 10), k_folds = 3), quick, list(...)))
+	cv = tune(k_cvs = c(1, 3))
+	expect_equal(cv$pred_type, "ordinal")
+	expect_equal(cv$cv_loss_function, "RPS")
+	expect_equal(nrow(cv$cv_stats), 4)
+	expect_false(is.unsorted(cv$cv_stats[, "oos_error"]))
+	expect_equal(unname(cv$cv_stats[1, c("k", "num_trees")]), c(cv$k, cv$num_trees))
+	expect_identical(tune(k_cvs = c(1, 3))$cv_stats, cv$cv_stats)
+	#the error of a grid point is that of k_fold_cv
+	kf = do.call(k_fold_cv, c(list(d$X, d$y, folds_vec = cv$folds, num_trees = cv$num_trees, k = cv$k), quick))
+	expect_equal(unname(cv$cv_stats[1, "oos_error"]), kf$ranked_probability_score, tolerance = 1e-12)
+	#the final model is the one bartMachine builds
+	expect_equal(predict(cv, d$X), predict(fit_ordinal(d, num_trees = cv$num_trees, k = cv$k, num_burn_in = 40, num_samples = 50, seed = 3), d$X))
+	for (loss in c("Brier", "Log", "misclassification")){
+		m = tune(k_cvs = 2, loss_function = loss)
+		expect_equal(m$cv_loss_function, loss)
+	}
+	kf = do.call(k_fold_cv, c(list(d$X, d$y, folds_vec = m$folds, num_trees = m$num_trees, k = 2), quick))
+	expect_equal(unname(m$cv_stats[1, "oos_error"]), kf$misclassification_error, tolerance = 1e-3)
+	expect_equal(sort(unique(tune()$cv_stats[, "k"])), c(0.5, 1, 2))
+	cuts = tune(k_cvs = 2, num_cuts_cvs = list(NULL, 10), alpha_cvs = c(0.5, 0.95), cv_chain_share = 0.5)
+	expect_equal(nrow(cuts$cv_stats), 8)
+	expect_true("num_cuts" %in% colnames(cuts$cv_stats))
+})
+
+test_that("bartMachineCV refuses what ordinal models do not have, and RPS elsewhere", {
+	d = ordinal_data(60)
+	expect_error(bartMachineCV(d$X, d$y, search = "random"), "grid")
+	expect_error(bartMachineCV(d$X, d$y, nu_q_cvs = list(c(3, 0.9))), "nu_q_cvs")
+	expect_error(bartMachineCV(d$X, d$y, linear_covariates = "useful"), "does not support")
+	expect_error(bartMachineCV(d$X, d$y, ordinal_link = "cloglog", k_cvs = c(1, 2)), "k has no effect")
+	expect_error(bartMachineCV(d$X, as.numeric(d$y), loss_function = "RPS"), "ordered factors")
+	expect_error(bartMachineCV(d$X, factor(d$X$useful > 0.5), loss_function = "RPS"), "ordered factors")
+	expect_error(bartMachineCV(d$X, factor(d$y, ordered = FALSE), loss_function = "RPS"), "ordered factors")
+	cv = do.call(bartMachineCV, c(list(d$X, d$y, num_trees_cvs = c(5, 10), k_folds = 2, ordinal_link = "cloglog"), quick))
+	expect_equal(nrow(cv$cv_stats), 2)
+	expect_equal(cv$additions$ordinal_link, "cloglog")
+})
+
+test_that("variable importance and selection tell a useful predictor of an ordinal response from a useless one", {
+	d = ordinal_data()
+	bm = fit_ordinal(d)
+	imp = investigate_var_importance(bm, num_replicates = 3, plot = FALSE, verbose = FALSE)
+	expect_equal(names(imp$avg_var_props)[1], "useful")
+	expect_equal(sum(imp$avg_var_props), 1)
+	expect_true(all(imp$sd_var_props >= 0))
+	expect_named(imp$split_probs, names(imp$avg_var_props))
+	expect_identical(investigate_var_importance(bm, num_replicates = 3, plot = FALSE, verbose = FALSE), imp)
+	#with the model's own number of trees the model itself is the first replicate
+	own = investigate_var_importance(bm, type = "trees", num_replicates = 1, num_trees = 10, verbose = FALSE)
+	expect_equal(own$avg_var_props, sort(get_var_props_over_chain(bm, "trees"), decreasing = TRUE))
+	expect_s3_class(own$plot, "ggplot")
+
+	select = function() var_selection_by_permute(bm, num_replicates = 3, num_permutations = 19, num_trees = 5, plot = FALSE, verbose = FALSE)
+	old = bart_machine_num_cores()
+	sel = select()
+	expect_equal(dim(sel$permute_mat), c(19L, 5L))
+	expect_true("useful" %in% sel$important_vars_local_names)
+	expect_false("useless" %in% sel$important_vars_global_max_names)
+	expect_identical(select(), sel)
+	expect_equal(bart_machine_num_cores(), old)
+	expect_error(var_selection_by_permute_cv(bm, verbose = FALSE), "does not support")
+	expect_error(interaction_investigator(bm, verbose = FALSE), "does not support")
+})
+
+test_that("the covariate test of ordinal models rejects for a useful predictor only", {
+	d = ordinal_data()
+	bm = fit_ordinal(d)
+	test = function(...) cov_importance_test(bm, num_permutations = 19, plot = FALSE, verbose = FALSE, ...)
+	useful = test("useful")
+	expect_equal(useful$observed_error_estimate, rps_by_hand(d$y, bm$p_hat_train), tolerance = 1e-12)
+	expect_equal(useful$pval, 1 / 20)
+	expect_match(useful$statistic, "ranked probability score")
+	expect_identical(test("useful"), useful)
+	expect_equal(test()$pval, 1 / 20)
+	useless = test("useless")
+	expect_gt(useless$pval, 0.05)
+	expect_length(useless$permutation_samples_of_error, 19)
+	expect_length(test("f")$permutation_samples_of_error, 19) #a factor: its dummies together
+	#early stopping keeps the first permutations and the decision
+	short = test("useless", stop_alpha = 0.05)
+	m = length(short$permutation_samples_of_error)
+	expect_identical(short$permutation_samples_of_error, useless$permutation_samples_of_error[seq_len(m)])
+	expect_equal(which(useless$permutation_samples_of_error <= useless$observed_error_estimate)[1], m)
+	expect_s3_class(attr(cov_importance_test(bm, "useless", num_permutations = 3, verbose = FALSE), "plot"), "ggplot")
+	expect_error(test("nope"), "not found")
+	#without in-sample statistics the model is evaluated first
+	expect_equal(cov_importance_test(fit_ordinal(d, run_in_sample = FALSE), "useful", num_permutations = 1, plot = FALSE,
+		verbose = FALSE)$observed_error_estimate, useful$observed_error_estimate, tolerance = 1e-12)
+})
+
+test_that("pd_plot of ordinal models shows the class probabilities and returns the latent mean", {
+	d = ordinal_data()
+	for (link in c("probit", "cloglog")){
+		bm = fit_ordinal(d, ordinal_link = link)
+		pd = pd_plot(bm, "useful", verbose = FALSE)
+		p = pd$bart_avg_predictions_by_quantile
+		V = length(pd$x_j_quants)
+		expect_equal(dim(p), c(V, 4L))
+		expect_equal(colnames(p), levels(d$y))
+		expect_equal(unname(rowSums(p)), rep(1, V), tolerance = 1e-10)
+		expect_equal(dim(pd$bart_avg_predictions_by_quantile_by_gibbs), c(V, 60L, 4L))
+		expect_true(all(pd$bart_avg_predictions_lower <= pd$bart_avg_predictions_upper))
+		#the average prediction with the predictor set to a value
+		X_set = d$X
+		X_set$useful = unname(pd$x_j_quants[2])
+		expect_equal(p[2, ], colMeans(predict(bm, X_set)), tolerance = 1e-10)
+		expect_equal(pd$bart_avg_latent_by_quantile[2], mean(bart_machine_get_posterior(bm, X_set)$y_hat), tolerance = 1e-10)
+		expect_gt(p[V, "top"], p[1, "top"] + 0.2)
+		expect_lt(p[V, "low"], p[1, "low"] - 0.2)
+		expect_gt(pd$bart_avg_latent_by_quantile[V], pd$bart_avg_latent_by_quantile[1])
+		flat = pd_plot(bm, "useless", verbose = FALSE)$bart_avg_predictions_by_quantile
+		expect_lt(max(abs(flat[nrow(flat), ] - flat[1, ])), 0.2)
+		expect_s3_class(pd$plot, "ggplot")
+	}
+	part = pd_plot(bm, 1, prop_data = 0.4, verbose = FALSE)
+	expect_identical(pd_plot(bm, 1, prop_data = 0.4, verbose = FALSE), part)
+	expect_false(identical(part$bart_avg_predictions_by_quantile, p))
+	expect_error(pd_plot(bm, "nope", verbose = FALSE), "training features")
+	expect_error(pd_plot(fit_ordinal(d, linear_covariates = "useless"), "useful", verbose = FALSE), "does not support")
+})
+
+test_that("the results of ordinal models do not depend on the number of cores", {
+	d = ordinal_data(80)
+	old = bart_machine_num_cores()
+	on.exit(set_bart_machine_num_cores(old, verbose = FALSE))
+	run = function(cores){
+		set_bart_machine_num_cores(cores, verbose = FALSE)
+		bm = fit_ordinal(d, num_chains = 2)
+		list(cov_importance_test(bm, "useful", num_permutations = 2, plot = FALSE, verbose = FALSE),
+			pd_plot(bm, "useful", levs = c(0.2, 0.8), verbose = FALSE)[1 : 4], investigate_var_importance(bm, num_replicates = 2, plot = FALSE, verbose = FALSE))
+	}
+	expect_identical(run(1), run(2))
+})
+
+test_that("missing predictor values go through the functions of ordinal models", {
+	d = ordinal_data(100)
+	d$X$useful[1 : 15] = NA
+	bm = fit_ordinal(d, use_missing_data = TRUE, missing_indicators = TRUE)
+	pd = pd_plot(bm, "useful", verbose = FALSE)
+	expect_false(anyNA(pd$bart_avg_predictions_by_quantile))
+	expect_true(is.finite(cov_importance_test(bm, "useful", num_permutations = 2, plot = FALSE, verbose = FALSE)$pval))
+})

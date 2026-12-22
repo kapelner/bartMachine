@@ -518,7 +518,7 @@ build_bart_machine_without_gibbs_sampling = function(...){
 	assign("SKIP_GIBBS_SAMPLING", TRUE, bartMachine_globals)
 	on.exit(assign("SKIP_GIBBS_SAMPLING", FALSE, bartMachine_globals))
 	template = build_bart_machine(...)
-	stop_if_sampler_additions(template, "Cross-validation")
+	stop_if_sampler_additions(template, "Cross-validation", ordinal_ok = TRUE)
 	template
 }
 
@@ -614,7 +614,8 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
   assert_integerish(folds_vec, null.ok = TRUE)
   assert_flag(use_xoshiro)
   assert_flag(verbose)
-  assert_choice(loss_function, c("Brier", "Log", "misclassification"))
+  loss_given = !missing(loss_function)
+  assert_choice(loss_function, c("Brier", "Log", "misclassification", "RPS"))
   assert_int(num_chains, lower = 1, null.ok = TRUE)
   assert_flag(dispersed_starts)
   assert_count(thin, positive = TRUE)
@@ -655,6 +656,13 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		stop("folds_vec must give the fold of each row: a vector of integers, one per row of X.", call. = FALSE)  
 	}
 	
+	is_ordinal = is.ordered(y) && nlevels(y) > 2
+	if (is_ordinal && !loss_given){ #the Brier score of binary classification, for ordered levels
+		loss_function = "RPS"
+	}
+	if (loss_function == "RPS" && !is_ordinal){
+		stop("loss_function = \"RPS\" (the ranked probability score) is for ordered factors with three or more levels.", call. = FALSE)
+	}
 	#an unordered factor with more than two levels: a multiclass model, cross-validated in the engine (bart_package_multiclass.R)
 	if (is.factor(y) && !is.ordered(y) && nlevels(y) > 2){
 		return(build_bart_machine_cv_multiclass(X, y, dots, num_trees_cvs, k_cvs, nu_q_cvs, k_folds, folds_vec, verbose, loss_function,
@@ -663,17 +671,28 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 	y_levels = levels(y)
 	if (inherits(y, "numeric") || inherits(y, "integer")){ #if y is numeric, then it's a regression problem
 		pred_type = "regression"
+	} else if (is_ordinal){
+		pred_type = "ordinal"
+		if (search != "grid"){
+			stop("Ordinal models are cross-validated on a grid only (search = \"grid\").", call. = FALSE)
+		}
+		if (identical(dots$ordinal_link, "cloglog")){ #its leaves have a gamma prior, which has no k
+			if (length(k_cvs) > 1){
+				stop("k has no effect with ordinal_link = \"cloglog\": leave k_cvs out.", call. = FALSE)
+			}
+			k_cvs = if (is.null(k_cvs)) 2 else k_cvs
+		}
 	} else if (inherits(y, "factor") & length(y_levels) == 2){ #if y is a factor and and binary, then it's a classification problem
 		pred_type = "classification"
 	} else { #otherwise throw an error
-		stop("bartMachineCV needs a numeric response or a factor: ordinal responses (ordered factors with more than two levels) are not tuned by cross-validation; build them with bartMachine().\n")
+		stop("bartMachineCV needs a numeric response or a factor with at least two levels.\n")
 	}
 	
 	#every model finds its own k: sample_k = TRUE, or by default (NULL) for classification
 	if (is.null(k_cvs) && (isTRUE(dots$sample_k) || (is.null(dots$sample_k) && pred_type == "classification"))){
 		k_cvs = 2
 	}
-	if (pred_type == "classification"){
+	if (pred_type != "regression"){
 		if (!is.null(nu_q_cvs)){
 			stop("For classification, \"nu_q_cvs\" must be set to NULL (the default).")
 		}
@@ -738,6 +757,12 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		}
 		#out-of-fold error: RMSE for regression, the chosen loss_function for classification
 		oos_errors = unlist(lapply(num_cuts_cvs, function(cuts){
+			if (pred_type == "ordinal"){
+				cv = cross_validate_ordinal_grid(X, y, folds_vec, base_grid, cut_args(cuts), verbose, cv_chain_share)
+				loss = switch(loss_function, RPS = "ranked_probability_score", Brier = "brier_score", Log = "log_loss",
+					misclassification = "misclassification_error")
+				return(vapply(cv$probabilities, function(p_hat) ordinal_errors(y, y_levels, p_hat)[[loss]], 0))
+			}
 			cv = cross_validate_grid(X, y, folds_vec, base_grid, cut_args(cuts), verbose, cv_chain_share, share_models)
 			vapply(seq_len(nrow(base_grid)), function(g){
 				results = out_of_fold_results(cv$template, y, cv$y_hat[, g], folds_vec)

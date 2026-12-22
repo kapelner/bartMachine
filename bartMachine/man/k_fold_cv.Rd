@@ -9,7 +9,8 @@ k_fold_cv(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE)
 \arguments{
 \item{X}{Data frame of predictors. Factors are automatically converted to dummies internally.}
 
-\item{y}{Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.}
+\item{y}{Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
+An ordered factor with three or more levels gives an ordinal model.}
 
 \item{\dots}{Additional arguments to be passed to \code{build_bart_machine}.}
 
@@ -37,6 +38,10 @@ For classification models, a list with the following components is returned:
     \item{brier_score}{Mean squared difference between the out-of-fold probability and the indicator of the level it is the probability of (the Brier score). That level is the first level of \code{y}, or \code{"1"} when the levels of \code{y} are 0 and 1, as in \code{\link{predict.bartMachine}}.}
     \item{log_loss}{Mean negative log-likelihood of the observed levels under the out-of-fold probabilities, with the probabilities clipped to [1e-15, 1 - 1e-15].}
     \item{folds}{Vector of indices specifying which fold each observation belonged to.}
+
+For ordinal models, a list with the components of classification is returned, where \code{y_hat} is an ordered factor of the most probable levels, the
+probabilities (\code{phat}) are a matrix with a column per level, the Brier score and the log loss are the multiclass ones, and there is also
+  \item{ranked_probability_score}{The sum over the cutpoints of the Brier scores of \eqn{P(y \le k)}{P(y <= k)} (see \code{loss_function} in \code{\link{bartMachineCV}}).}
 }
 \description{
 Builds a BART model using a specified set of arguments to \code{build_bart_machine} and estimates the out-of-sample performance by using k-fold cross validation.

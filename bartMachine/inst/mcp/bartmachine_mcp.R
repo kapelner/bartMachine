@@ -268,7 +268,6 @@ TOOLS <- list(
       if (!is.null(a$class_order)) args$class_order <- as.character(unlist(a$class_order))
       if (!is.null(a$linear_covariates)) args$linear_covariates <- as.character(unlist(a$linear_covariates))
       if (isTRUE(a$tune)) {
-        if (is.ordered(y) && nlevels(y) > 2) stop("tune is not available for ordinal models: fit without tune")
         if (!is.null(args$num_trees)) { args$num_trees_cvs <- args$num_trees; args$num_trees <- NULL }
         args$k <- NULL
         if (!is.null(a$k_folds)) args$k_folds <- as.integer(a$k_folds)
@@ -508,7 +507,7 @@ TOOLS <- list(
       num_replicates = list(type = "integer", description = "Default 5."))),
     run = function(a) {
       fit <- get_model(a$model_id)
-      need_kind(fit, c("regression", "classification"), "variable_selection")
+      need_kind(fit, c("regression", "classification", "ordinal"), "variable_selection")
       sel <- quietly(var_selection_by_permute(fit, num_permutations = a$num_permutations %||% 50L, num_replicates = a$num_replicates %||% 5L,
                                               plot = FALSE, verbose = FALSE))
       list(selected_local = I(sel$important_vars_local_names), selected_global_max = I(sel$important_vars_global_max_names),
@@ -524,13 +523,14 @@ TOOLS <- list(
       num_permutations = list(type = "integer", description = "Default 100."))),
     run = function(a) {
       fit <- get_model(a$model_id)
-      need_kind(fit, c("regression", "classification", "multiclass"), "importance_test")
+      need_kind(fit, c("regression", "classification", "multiclass", "ordinal"), "importance_test")
       covs <- if (length(a$predictors)) as.character(unlist(a$predictors)) else NULL
       t <- quietly(cov_importance_test(fit, covariates = covs, num_permutations = as.integer(a$num_permutations %||% 100L), plot = FALSE, verbose = FALSE))
       list(pval = t$pval, observed_error_estimate = t$observed_error_estimate,
            permuted_error = as.list(stats::quantile(t$permutation_samples_of_error, c(0, 0.05, 0.5, 0.95, 1))),
            tested = if (is.null(covs)) "all predictors (omnibus)" else I(covs),
-           note = "the error is the pseudo-R^2 for regression and the misclassification error for classification; a small pval means the predictors matter")
+           note = if (kind_of(fit) == "ordinal") "the error is the ranked probability score; a small pval means the predictors matter" else
+             "the error is the pseudo-R^2 for regression and the misclassification error for classification; a small pval means the predictors matter")
     }),
 
   linearity_test = list(

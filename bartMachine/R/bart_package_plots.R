@@ -738,6 +738,8 @@ plot_sigsqs_convergence_diagnostics = function(bart_machine){
 #'
 #' @details
 #' In the plot, the red bars correspond to the standard error of the variable inclusion proportion estimates.
+#'
+#' Ordinal models (an ordered factor with three or more levels) have one forest, so their proportions mean what they do for regression and binary classification.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param type If ``splits'', then the proportion of times each variable is chosen for a splitting rule is computed. If ``trees'', then the proportion of times each variable appears in a tree is computed.
 #' @param plot If TRUE, a plot of the variable inclusion proportions is generated.
@@ -806,7 +808,7 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 	if (identical(bart_machine$pred_type, "multiclass")){
 		return(var_importance_multiclass(bart_machine, type, plot, num_var_plot, bottom_margin, verbose))
 	}
-	stop_if_sampler_additions(bart_machine, "investigate_var_importance")
+	stop_if_sampler_additions(bart_machine, "investigate_var_importance", ordinal_ok = TRUE)
 	need_training_data(bart_machine, "investigate_var_importance()")
 	
 	#a row of inclusion proportions per model: the model itself, if it has the right number of trees, and new ones
@@ -816,8 +818,11 @@ investigate_var_importance = function(bart_machine, type = "splits", plot = TRUE
 		var_props = rbind(var_props, get_var_props_over_chain(bart_machine, type))
 	}
 	if (num_replicates > is_first){
-		var_props = rbind(var_props, bart_replicate_inclusion_cpp(training_predictors(bart_machine), engine_response(bart_machine),
-				refit_settings(bart_machine, num_trees = num_trees), prior_variance_settings(bart_machine),
+		settings = refit_settings(bart_machine, num_trees = num_trees)
+		var_props = rbind(var_props, if (bart_machine$pred_type == "ordinal") replicate_inclusion_ordinal(bart_machine, settings,
+				refit_seeds(bart_machine$seed, num_replicates - is_first), type == "trees", FALSE, verbose) else
+			bart_replicate_inclusion_cpp(training_predictors(bart_machine), engine_response(bart_machine),
+				settings, prior_variance_settings(bart_machine),
 				as.integer(num_replicates - is_first), type == "trees", as.integer(bart_machine_num_cores()), verbose))
 	}
 	if (verbose){
@@ -1181,10 +1186,15 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates = 
 #' Partial Dependence Plot
 #'
 #' @description
-#' Creates a partial dependence plot for a BART model for regression or classification.
+#' Creates a partial dependence plot for a BART model for regression, classification or an ordinal response.
 #'
 #' @details
 #' For regression models, the units on the y-axis are the same as the units of the response. For classification models, the units on the y-axis are probits.
+#'
+#' For an ordinal model (an ordered factor with three or more levels), the plot shows the probability of every level, one panel per level, as for multiclass models. The components
+#' \code{bart_avg_predictions_*} then have a column per level (and \code{bart_avg_predictions_by_quantile_by_gibbs} is an array: quantiles x draws x levels). The partial dependence of the latent
+#' mean, whose larger values mean higher levels and whose scale is that of the cutpoints (see \code{\link{get_cutpoints}}), is returned
+#' too, but not plotted.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param j The number or name of the column in the design matrix for which the partial dependence plot is to be created.
 #' @param levs Quantiles at which the partial dependence function should be evaluated. Linear extrapolation is performed between these points.
@@ -1203,6 +1213,7 @@ interaction_investigator = function(bart_machine, plot = TRUE, num_replicates = 
 #'   \item{bart_avg_predictions_lower}{Lower bound of the desired confidence of the credible interval of \eqn{\hat{f}(x)}}
 #'   \item{bart_avg_predictions_upper}{Upper bound of the desired confidence of the credible interval of \eqn{\hat{f}(x)}}
 #'   \item{prop_data}{The proportion of the training data to use as specified when this function was executed}
+#'   \item{bart_avg_latent_by_quantile, bart_avg_latent_lower, bart_avg_latent_upper}{Only for ordinal models: the posterior means and credible bounds of the latent mean at \code{x_j_quants}}
 #' %% ...
 #'
 #' @references
@@ -1271,7 +1282,7 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 	if (identical(bart_machine$pred_type, "multiclass")){
 		return(pd_plot_multiclass(bart_machine, j, levs, lower_ci, upper_ci, prop_data, verbose))
 	}
-	stop_if_sampler_additions(bart_machine, "pd_plot")
+	stop_if_sampler_additions(bart_machine, "pd_plot", ordinal_ok = TRUE)
 	need_training_data(bart_machine, "pd_plot()")
 	if (inherits(j, "integer")){
 		j = as.numeric(j)
@@ -1303,6 +1314,9 @@ pd_plot = function(bart_machine, j, levs = c(0.05, seq(from = 0.10, to = 0.90, b
 	#regression, with the predictor set to the quantile, for every posterior draw
 	features = bart_machine$training_data_features_with_missing_features
 	column = if (is.character(j)) match(j, features) else j
+	if (bart_machine$pred_type == "ordinal"){
+		return(pd_plot_ordinal(bart_machine, column, which(features == paste0("M_", features[column])), x_j_quants, lower_ci, upper_ci, prop_data, verbose))
+	}
 	bart_avg_predictions_by_quantile_by_gibbs = bart_partial_dependence_cpp(bart_machine$fit$forest, training_predictors(bart_machine),
 			as.integer(column - 1), as.integer(which(features == paste0("M_", features[column])) - 1), as.numeric(x_j_quants), prop_data,
 			if (prop_data < 1) seed_or_from_r(bart_machine$seed) else 0L, #only sampling rows needs random numbers
