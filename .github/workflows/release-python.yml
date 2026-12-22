@@ -20,6 +20,13 @@ name: release-python
 on:
   push:
     tags: ['python-v*']
+    # a rehearsal: everything but publishing. workflow_dispatch works only once this file is on master, so pushes start it on the version branches
+    branches: ['v[0-9]*', 'release-rehearsal*']
+    paths:
+      - '.github/workflows/release-python.yml'
+      - 'python/pyproject.toml'
+      - 'python/CMakeLists.txt'
+      - 'bindings/vendor.py'
   workflow_dispatch:
     inputs:
       testpypi:
@@ -166,7 +173,7 @@ jobs:
   testpypi:
     name: publish to TestPyPI
     needs: [sdist, wheels]
-    if: github.event_name == 'push' || inputs.testpypi
+    if: startsWith(github.ref, 'refs/tags/python-v') || inputs.testpypi
     runs-on: ubuntu-latest
     environment:
       name: testpypi

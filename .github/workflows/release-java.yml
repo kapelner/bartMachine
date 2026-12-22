@@ -15,6 +15,18 @@ name: release-java
 on:
   push:
     tags: ['java-v*']
+    # a rehearsal: everything but publishing. workflow_dispatch works only once this file is on master, so pushes start it on the version branches
+    branches: ['v[0-9]*', 'release-rehearsal*']
+    paths:
+      - '.github/workflows/release-java.yml'
+      - 'java/pom.xml'
+      - '.github/workflows/native-libraries.yml'
+      - 'scripts/build_native_library.sh'
+      - 'scripts/check_native_library.py'
+      - 'scripts/place_native_libraries.sh'
+      - 'bindings/vendor.py'
+      - 'bindings/c/**'
+  workflow_dispatch:   # a rehearsal too
 
 permissions:
   contents: read
@@ -30,7 +42,7 @@ jobs:
   release:
     needs: native
     runs-on: ubuntu-24.04
-    environment: maven-central
+    environment: ${{ github.event_name == 'push' && github.ref_type == 'tag' && 'maven-central' || '' }}
     permissions:
       contents: write   # the GitHub release
     env:
@@ -39,6 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: the secrets are there
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
@@ -66,9 +79,11 @@ jobs:
       - name: the tag is the POM's version, of the engine's major.minor
         working-directory: java
         run: |
-          tag=${GITHUB_REF_NAME#java-v}
           pom=$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)
-          echo "tag $GITHUB_REF_NAME, pom.xml $pom"
+          tag=$pom   # a rehearsal has no tag
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag=${GITHUB_REF_NAME#java-v}; fi
+          echo "$GITHUB_REF_TYPE $GITHUB_REF_NAME, pom.xml $pom"
+          echo "V=$pom" >> "$GITHUB_ENV"
           if [ "$tag" != "$pom" ]; then echo "::error::the tag says $tag but java/pom.xml says $pom"; exit 1; fi
           engine=$(sed -n 's/^Version: *//p' ../bartMachine/DESCRIPTION)   # the engine's major.minor (scripts/sync_version.py)
           if [ "${pom%.*}" != "${engine%.*}" ]; then echo "::error::java/pom.xml has $pom, not of the engine's major.minor: bartMachine/DESCRIPTION has $engine"; exit 1; fi
@@ -79,7 +94,12 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/native
       - run: scripts/place_native_libraries.sh "$RUNNER_TEMP/native" java java/native
+      - name: mvn -Prelease verify (a rehearsal, neither signed nor uploaded)
+        if: ${{ !(github.event_name == 'push' && github.ref_type == 'tag') }}
+        working-directory: java
+        run: mvn -B -Prelease -Dgpg.skip verify
       - name: mvn -Prelease deploy (signed; waits on the portal for Publish)
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         working-directory: java
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
@@ -91,14 +111,14 @@ jobs:
       - name: the jar holds the five libraries
         working-directory: java
         run: |
-          jar=target/bartmachine-${GITHUB_REF_NAME#java-v}.jar
+          jar=target/bartmachine-$V.jar
           unzip -l "$jar" | grep 'bartmachine/native/'
           test "$(unzip -l "$jar" | grep -cE 'bartmachine/native/[^/]+/(libbart\.so|libbart\.dylib|bart\.dll)$')" = 5
       # the jar just deployed, as a user gets it (its own Linux x86-64 library, no Maven), against the reference model's predictions (==).
       # The deployment is not public until Publish on the portal: if this fails, press Drop there instead.
       - name: the deployed jar reproduces the reference model
         run: |
-          java --enable-native-access=ALL-UNNAMED -cp "java/target/bartmachine-${GITHUB_REF_NAME#java-v}.jar" \
+          java --enable-native-access=ALL-UNNAMED -cp "java/target/bartmachine-$V.jar" \
             scripts/install_all_language_packages_checks/Consumer.java bindings/reference/regression
       - uses: actions/upload-artifact@v7
         with:
@@ -108,6 +128,7 @@ jobs:
             java/target/*.asc
           if-no-files-found: error
       - name: GitHub release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

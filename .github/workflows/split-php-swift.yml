@@ -22,7 +22,8 @@ name: split-php-swift
 
 on:
   push:
-    branches: [master]
+    # on a version branch, a rehearsal: the release commit is made and tested, and nothing is pushed
+    branches: [master, 'v[0-9]*', 'release-rehearsal*']
     paths: ['php/**', 'swift/**', '.github/workflows/split-php-swift.yml']
     tags: ['php-v*', 'swift-v*']
   workflow_dispatch:
@@ -36,10 +37,10 @@ concurrency:
 
 jobs:
   native:
-    if: startsWith(github.ref, 'refs/tags/php-v') || startsWith(github.ref, 'refs/tags/swift-v')
+    if: github.ref_type == 'tag' || (github.event_name == 'push' && github.ref != 'refs/heads/master')
     uses: ./.github/workflows/native-libraries.yml
     with:
-      libraries: ${{ startsWith(github.ref, 'refs/tags/php-v') }}
+      libraries: ${{ !startsWith(github.ref, 'refs/tags/swift-v') }}
 
   split:
     needs: native
@@ -63,13 +64,14 @@ jobs:
           case $GITHUB_REF in
             "refs/tags/$FOLDER-v"*) mode=release; v=${GITHUB_REF_NAME#"$FOLDER"-v} ;;
             refs/tags/*) mode=skip; echo "the tag $GITHUB_REF_NAME is not $FOLDER's: nothing to do" ;;
-            *) mode=update ;;
+            refs/heads/master) mode=update ;;
+            *) if [ "$GITHUB_EVENT_NAME" = push ]; then mode=rehearse; else mode=update; fi ;;
           esac
-          if [ "$mode" != skip ] && [ -z "$DEPLOY_KEY" ]; then
+          if { [ "$mode" = update ] || [ "$mode" = release ]; } && [ -z "$DEPLOY_KEY" ]; then
             mode=skip
             echo "::warning title=$FOLDER split skipped::the secret ${{ matrix.secret }} is not set, so ${{ matrix.repository }} was not updated (see the top of .github/workflows/split-php-swift.yml)"
           fi
-          if [ "$mode" != skip ]; then
+          if [ "$mode" = update ] || [ "$mode" = release ]; then
             mkdir -p ~/.ssh && printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/split_key && chmod 600 ~/.ssh/split_key
             echo "GIT_SSH_COMMAND=ssh -i $HOME/.ssh/split_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" >> "$GITHUB_ENV"
           fi
@@ -91,8 +93,9 @@ jobs:
         run: git push "$TARGET" split:refs/heads/main
 
       - name: the release commit's base
-        if: env.MODE == 'release'
+        if: (env.MODE == 'release' || env.MODE == 'rehearse')
         run: |
+          if [ "$MODE" = rehearse ]; then V=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION); echo "V=$V" >> "$GITHUB_ENV"; fi
           echo "$V" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "::error::$V is not a version X.Y.Z"; exit 1; }
           # the packages carry the engine's major.minor (ROADMAP.md, "Versions"): bartMachine/DESCRIPTION's; the patch is the package's own
           engine=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
@@ -101,7 +104,7 @@ jobs:
             exit 1
           }
           grep -qF "$V" "$FOLDER/CHANGELOG.md" || { echo "::error::$FOLDER/CHANGELOG.md does not mention $V"; exit 1; }
-          if git ls-remote --exit-code "$TARGET" "refs/tags/$V" >/dev/null; then
+          if [ "$MODE" = release ] && git ls-remote --exit-code "$TARGET" "refs/tags/$V" >/dev/null; then
             echo "::error::$V is tagged in ${{ matrix.repository }} already: a tag there is never moved"; exit 1
           fi
           git config --global user.name "github-actions[bot]"
@@ -109,19 +112,19 @@ jobs:
           echo "RELEASE=$RUNNER_TEMP/release" >> "$GITHUB_ENV"
           git worktree add --detach "$RUNNER_TEMP/release" split
       - uses: actions/download-artifact@v8
-        if: env.MODE == 'release'
+        if: (env.MODE == 'release' || env.MODE == 'rehearse')
         with:
           name: bart-engine
           path: ${{ runner.temp }}/engine
       - uses: actions/download-artifact@v8
-        if: env.MODE == 'release' && matrix.folder == 'php'
+        if: (env.MODE == 'release' || env.MODE == 'rehearse') && matrix.folder == 'php'
         with:
           pattern: libbart-*
           merge-multiple: true
           path: ${{ runner.temp }}/native
 
       - name: PHP - lib/ and engine/
-        if: env.MODE == 'release' && matrix.folder == 'php'
+        if: (env.MODE == 'release' || env.MODE == 'rehearse') && matrix.folder == 'php'
         run: |
           scripts/place_native_libraries.sh "$RUNNER_TEMP/native" php "$RELEASE/lib"
           cp -R "$RUNNER_TEMP/engine" "$RELEASE/engine"
@@ -139,7 +142,7 @@ jobs:
           rm -rf vendor composer.lock
           git add -f .gitignore lib engine
       - name: Swift - Sources/CBartEngine
-        if: env.MODE == 'release' && matrix.folder == 'swift'
+        if: (env.MODE == 'release' || env.MODE == 'rehearse') && matrix.folder == 'swift'
         run: |
           cp -R "$RUNNER_TEMP/engine" "$RELEASE/Sources/CBartEngine"
           cd "$RELEASE"
@@ -150,8 +153,8 @@ jobs:
           BARTMACHINE_REFERENCE="$GITHUB_WORKSPACE/bindings/reference" swift test
           rm -rf .build
           git add -f .gitignore Sources/CBartEngine
-      - name: commit, tag ${{ env.V }} and push the tag
-        if: env.MODE == 'release'
+      - name: commit and tag ${{ env.V }}
+        if: (env.MODE == 'release' || env.MODE == 'rehearse')
         working-directory: ${{ runner.temp }}/release
         run: |
           # nothing may be left out by a pattern of .gitignore
@@ -164,7 +167,9 @@ jobs:
           git commit -q -m "$FOLDER $V: the files that the main repository does not hold" \
             -m "Made by .github/workflows/split-php-swift.yml of kapelner/bartMachine at $GITHUB_SHA ($GITHUB_REF_NAME)."
           git tag -a "$V" -m "$FOLDER $V (kapelner/bartMachine $GITHUB_REF_NAME)"
-          git push "$TARGET" "refs/tags/$V"
+      - name: push the tag
+        if: env.MODE == 'release'
+        run: git push "$TARGET" "refs/tags/$V"
       - name: main follows, if it can fast-forward
         if: env.MODE == 'release'
         run: |

@@ -23,6 +23,14 @@ name: release-js
 on:
   push:
     tags: ['javascript-v*']
+    # a rehearsal: everything but publishing. workflow_dispatch works only once this file is on master, so pushes start it on the version branches
+    branches: ['v[0-9]*', 'release-rehearsal*']
+    paths:
+      - '.github/workflows/release-js.yml'
+      - 'javascript/package.json'
+      - 'javascript/binding.gyp'
+      - 'javascript/scripts/**'
+      - 'bindings/vendor.py'
   workflow_dispatch:
 
 permissions:

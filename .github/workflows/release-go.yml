@@ -13,6 +13,13 @@ name: release-go
 on:
   push:
     tags: ['go-v*']
+    # a rehearsal: everything but publishing. workflow_dispatch works only once this file is on master, so pushes start it on the version branches
+    branches: ['v[0-9]*', 'release-rehearsal*']
+    paths:
+      - '.github/workflows/release-go.yml'
+      - 'go/go.mod'
+      - 'go/vendor_engine.py'
+      - 'bindings/vendor.py'
   workflow_dispatch:
     inputs:
       version:
@@ -40,7 +47,9 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then v=$INPUT_VERSION; else v=${GITHUB_REF_NAME#go-v}; fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then v=$INPUT_VERSION
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then v=${GITHUB_REF_NAME#go-v}
+          else v=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION); fi   # a rehearsal: nothing is pushed
           echo "$v" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "::error::$v is not a version X.Y.Z"; exit 1; }
           d=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
           if [ "$(echo "$v" | cut -d. -f1,2)" != "$(echo "$d" | cut -d. -f1,2)" ]; then
@@ -81,14 +90,17 @@ jobs:
         run: |
           go vet .
           go test .
-      - name: commit, tag go/v${{ env.V }}, push
+      - name: commit, tag go/v${{ env.V }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -q -m "go: the engine's sources for go/v$V" -m "Made by .github/workflows/release-go.yml from $(git rev-parse --short HEAD~0) ($GITHUB_REF_NAME)."
           git tag -a "go/v$V" -m "Go module $MODULE v$V"
-          git push origin "go-release-v$V" "refs/tags/go/v$V"
+      - name: push the branch and the tag
+        if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+        run: git push origin "go-release-v$V" "refs/tags/go/v$V"
       - name: the Go module proxy knows it
+        if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
         working-directory: ${{ runner.temp }}
         run: |
           for _ in 1 2 3 4 5 6; do

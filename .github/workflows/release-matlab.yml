@@ -8,9 +8,9 @@
 #   workflow_dispatch    build, test and package only; the MATLAB release to build with can be chosen
 #
 # The MEX files are built with the oldest release that runs on every runner here (R2023b: the first native on Apple silicon), so that they
-# load in that release and every later one; package_toolbox.m sets MinimumMatlabRelease to the same. Whether R2023b's mex accepts the
-# runners' compilers (GCC 13, Visual Studio 2022, Xcode 16) was not checked before the first run: if it does not, raise the release here and
-# in package_toolbox.m together.
+# load in that release and every later one; package_toolbox.m sets MinimumMatlabRelease to the same. The runners are pinned to systems whose
+# compilers R2023b knows (GCC 11 of Ubuntu 22.04, Visual Studio 2022 of windows-2022): the -latest ones have Ubuntu 26.04 and Visual Studio
+# 2026. If a runner is retired, raise the release here and in package_toolbox.m together.
 #
 # OPEN DECISION (changes/v2.3.0-lang-publish.md): File Exchange, linked to a repository, follows every release of that repository. If it is
 # linked to kapelner/bartMachine it would also see the releases of R and of every other language; a repository of the toolbox's own
@@ -20,6 +20,14 @@ name: release-matlab
 on:
   push:
     tags: ['matlab-v*']
+    # a rehearsal: everything but publishing. workflow_dispatch works only once this file is on master, so pushes start it on the version branches
+    branches: ['v[0-9]*', 'release-rehearsal*']
+    paths:
+      - '.github/workflows/release-matlab.yml'
+      - 'matlab/make.m'
+      - 'matlab/package_toolbox.m'
+      - 'matlab/octave/**'
+      - 'bindings/vendor.py'
   workflow_dispatch:
     inputs:
       matlab-release:
@@ -87,8 +95,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: glnxa64, os: ubuntu-latest, ext: mexa64 }
-          - { name: win64, os: windows-latest, ext: mexw64 }
+          - { name: glnxa64, os: ubuntu-22.04, ext: mexa64 }
+          - { name: win64, os: windows-2022, ext: mexw64 }
           - { name: maca64, os: macos-15, ext: mexmaca64 }
           - { name: maci64, os: macos-15-intel, ext: mexmaci64 }
     steps:
@@ -133,7 +141,7 @@ jobs:
   toolbox:
     name: toolbox (.mltbx)
     needs: engine
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
 

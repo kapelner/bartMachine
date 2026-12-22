@@ -13,8 +13,8 @@
 #
 # How each platform is built (decided once for Java, C# and PHP; see changes/v2.3.0-lang-release.md):
 #   Linux    in a manylinux_2_28 container (glibc 2.28), with OpenMP: libgomp.so.1 and libstdc++.so.6 of the user's system.
-#   macOS    with Apple's clang, without OpenMP (one thread, the same results), for macOS 11 and later; arm64 and x86_64 are both built on
-#            an arm64 runner. The library needs nothing but the system's libc++.
+#   macOS    with Apple's clang, without OpenMP (one thread, the same results), for macOS 11 and later, each architecture on a
+#            runner of its own. The library needs nothing but the system's libc++.
 #   Windows  with MinGW-w64 GCC (MSYS2's UCRT64, the compiler family of Rtools), with OpenMP, and every GCC runtime (libgomp, libstdc++,
 #            libgcc, winpthread) linked in statically: bart.dll needs only DLLs that Windows has.
 # At the end the script lists what the library needs, and fails if it needs anything else.

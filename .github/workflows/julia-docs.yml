@@ -15,7 +15,8 @@ name: julia-docs
 
 on:
   push:
-    branches: [master]
+    # on a version branch the manual is built and not deployed (deploydocs deploys master and the tags only)
+    branches: [master, 'v[0-9]*', 'release-rehearsal*']
     tags: ['BartMachine-v*']
     paths:
       - 'julia/**'
@@ -74,7 +75,7 @@ jobs:
           DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}
 
       - name: Rebuild the site, so that it takes the new manual
-        if: github.event_name == 'push' && github.repository == 'kapelner/bartMachine'
+        if: github.event_name == 'push' && github.repository == 'kapelner/bartMachine' && (github.ref == 'refs/heads/master' || github.ref_type == 'tag')
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pkgdown.yaml --ref master

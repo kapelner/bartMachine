@@ -1,7 +1,15 @@
 # The binaries
 
-`build_tarballs.jl` is the recipe from which Yggdrasil builds the engine for every platform and makes the package `bartmachine_jll`. It has not been
-run: BinaryBuilder downloads its compilers, which was not possible where it was written. What to do with it is in the release notes.
+`build_tarballs.jl` is the recipe from which Yggdrasil builds the engine for every platform and makes the package `bartmachine_jll`. It was run on
+2026-12-22 with BinaryBuilder 0.6.6 and Julia 1.13.5 for `x86_64-linux-gnu-cxx11`, `x86_64-linux-musl-cxx11`, `x86_64-w64-mingw32-cxx11` and
+`aarch64-apple-darwin`: all four build, and the first library reproduces the 300 numbers of `bindings/reference/regression/predictions.csv` exactly
+(`scripts/check_native_library.py`); the other platforms of `supported_platforms()` are left to Yggdrasil's servers. To run it again:
+
+```sh
+export JULIA_DEPOT_PATH=~/.cache/bartmachine-yggdrasil/depot BINARYBUILDER_AUTOMATIC_APPLE=true   # the latter accepts the terms of Apple's SDK
+mkdir -p env && julia --project=env -e 'using Pkg; Pkg.add("BinaryBuilder")'
+julia --project=env build_tarballs.jl --verbose x86_64-linux-gnu-cxx11
+```
 
 Until `bartmachine_jll` is registered, `../dev/bartmachine_jll` stands in for it: a package of that name and UUID that points to a library compiled on
 this machine by `julia dev/build.jl` (or to `BARTMACHINE_LIBRARY`). `[sources]` in `../Project.toml` names it.
