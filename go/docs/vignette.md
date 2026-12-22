@@ -198,7 +198,6 @@ onFourThreads := func(o *bartmachine.Options) { o.NumThreads = 4 }
 Every long call takes a `context.Context`: cancelling it, or a `Progress` function that returns an error, ends the call within about 0.1 seconds. A
 `Model` may be used by several goroutines at once; its trees are kept by the engine and freed by `Close` or the garbage collector.
 
-
 The data of R's vignette are in the repository as CSV files (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that
 every language reads the same numbers); those that R simulates were drawn there with R's random numbers, which no other language has. These functions
 read them. A column whose values are all numbers is numeric, with NaN for an empty field; the others are factors, with "" for an empty field, which
@@ -1381,8 +1380,6 @@ fmt.Println(RVector(Must(bartMachine.Predict(ctx, firstFour))))
 11.793451 22.800002 17.371068 4.943553
 ```
 <!-- R: 2593 -->
-
-
 
 The functions that need the training data, such as `CrossValidate` and `PermuteColumns`, take it as an argument, so they work with a model that was
 loaded, given the data. A loaded model predicts and gives intervals, and has its draws of $\sigma^2$ and its trees; what it does not have is the

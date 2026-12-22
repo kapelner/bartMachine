@@ -505,7 +505,7 @@ end
         Dict("a" => Any[1.0, -2500.0, nothing, true, false, "x\né\""], "b" => Dict{String, Any}(), "c" => Any[])
 end
 
-# Ctrl+C: a separate process, which sends itself the signal while the engine runs
+# Ctrl+C (the last test set): a separate process, to which this one sends the signal while the engine runs
 include("wrappers.jl")
 include("multiclass.jl")
 include("reduce.jl")
@@ -516,9 +516,9 @@ include("nodes.jl")
         using BartMachine
         Base.exit_on_sigint(false)
         x = collect(range(0, 1; length = 200))
-        @async (sleep(0.5); ccall(:kill, Cint, (Cint, Cint), getpid(), 2))
+        running = Ref(false)
         try
-            fit(BartModel, (; x), x; num_samples = 1_000_000, num_threads = 1, progress = _ -> yield())
+            fit(BartModel, (; x), x; num_samples = 1_000_000, num_threads = 1, progress = _ -> running[] || (running[] = true; println("running"); flush(stdout)))
             println("not interrupted")
         catch e
             println(e isa InterruptException ? "interrupted" : e)
@@ -526,12 +526,18 @@ include("nodes.jl")
         # the engine works afterwards
         println(length(predict(fit(BartModel, (; x), x; num_trees = 2, num_samples = 10, num_burn_in = 5, num_threads = 1), (; x))))
         """
-    # Not on Windows: a process cannot send itself SIGINT there (C's kill is POSIX; Ctrl+C is a console event, not a signal), so the fit runs to
-    # its end. Stopping a long call there is tested by the test set "stopping" (a StopFlag); Ruby's and PHP's tests also skip this on Windows.
+    # The signal comes from outside: a task of the process itself that sends it may be the one that gets the exception, while it ends, which is
+    # fatal to Julia (seen on macOS).
+    # Not on Windows: there is no SIGINT to send there (Ctrl+C is a console event, not a signal), so the fit would run to its end. Stopping a
+    # long call there is tested by the test set "stopping" (a StopFlag); Ruby's and PHP's tests also skip this on Windows.
     if Sys.iswindows()
         @test_skip false
     else
-        lines = readlines(`$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $script`)
-        @test lines == ["interrupted", "200"]
+        process = open(`$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $script`)
+        @test readline(process) == "running"
+        sleep(0.5)  # past the printing, so that the signal finds the engine at work
+        kill(process, Base.SIGINT)
+        @test readlines(process) == ["interrupted", "200"]
+        @test success(process)
     end
 end

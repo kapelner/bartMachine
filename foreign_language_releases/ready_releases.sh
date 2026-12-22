@@ -168,7 +168,18 @@ matlab_() {
     matlab -batch "cd('$REPO/matlab'); package_toolbox('$T/matlab/out')"
     if unzip -l "$T/matlab/out"/*.mltbx | grep -E '\.mex'; then echo "the toolbox holds MEX files"; return 1; fi
     (cd "$REPO/matlab" && zip -q "$T/matlab/out/bartmex-glnxa64.zip" +bartmachine/+internal/bartmex.mexa64)   # as release-matlab.yml names it
-    [ "$CHECK" = 1 ] && "$SLOT" matlab -batch "cd('$REPO/matlab'); addpath('tests'); runTests"
+    if [ "$CHECK" = 1 ]; then
+        "$SLOT" matlab -batch "cd('$REPO/matlab'); addpath('tests'); exit(runTests() ~= 0)"
+        # the toolbox as users get it: unpacked (a .mltbx is a zip; its files are under fsroot/) into scratch rather than installed into this
+        # MATLAB, compiled with its own make, and tested with its own tests, the checkout's matlab/ taken off the path (startup.m may add it)
+        local w=$T/matlab/out/try
+        mkdir -p "$w" && unzip -q "$T/matlab/out"/bartmachine-*.mltbx 'fsroot/*' -d "$w"
+        BARTMACHINE_REFERENCE="$REPO/bindings/reference" "$SLOT" matlab -batch "warning('off', 'MATLAB:rmpath:DirNotFound'); \
+            rmpath('$REPO/matlab'); root = '$w/fsroot'; cd(root); addpath(root); make; addpath(fullfile(root, 'tests')); \
+            where = which('bartmachine.fit'); assert(startsWith(where, root), 'bartmachine.fit is %s, not the toolbox''s', where); \
+            exit(runTests() ~= 0)"
+        rm -rf "$w"
+    fi
     return 0
 }
 octave_() {  # the Octave package (pkg install) from the MATLAB sources: matlab/octave/DESCRIPTION and Makefile, the engine in src/

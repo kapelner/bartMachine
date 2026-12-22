@@ -186,7 +186,6 @@ only when they were set.
 Ctrl+C stops every long call, and a `'Progress'` function can report on it, or stop it by returning false. A model is a handle object; its trees are
 kept by the engine and freed by `delete(model)` or when the model is cleared.
 
-
 The data of R's vignette are in the repository as CSV files (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that
 every language reads the same numbers); those that R simulates were drawn there with R's random numbers, which no other language has. `readCsv` reads
 them into a struct with a field per column: a column whose values are all numbers is numeric, with NaN for an empty field; the others are cellstr
@@ -597,7 +596,6 @@ models, as R's vignette does.
 
 ### Is a linear model enough?
 
-
 The toolbox can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`,
 `bartmachine.linearityTest` here, fits a linear model, builds a model of its residuals and compares its fit with that of models of null draws of the
 residuals, as the test of all covariates (see *Does a variable matter?*) does. The null draws are not permutations but sign flips: each residual keeps
@@ -618,7 +616,6 @@ check(1676, 'pval', linearity.PValue);
 
 None of the 100 models of null draws predicted them as well as the model of the actual residuals ($p = 1/101$, the smallest $p$ value possible with
 100 draws): a linear model misses part of the relationship.
-
 
 ## Partial dependence
 
@@ -1306,8 +1303,6 @@ check(3573, 'range', [min(f.cate_mean), max(f.cate_mean)]);
 ```
 
 <!-- R: 3555 3573 -->
-
-
 
 # Calibration and other packages
 

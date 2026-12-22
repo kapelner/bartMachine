@@ -182,7 +182,6 @@ garbage collector. A machine that runs several programs with bartMachine at once
 
 <!-- cell -->
 
-
 The data of R's vignette are in the repository as CSV files (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that
 every language reads the same numbers); those that R simulates were drawn there with R's random numbers, which no other language has. `read` reads
 them with pandas: a column whose values are all numbers is numeric, with NaN for an empty field; the others are factors, pandas categoricals whose
@@ -621,7 +620,6 @@ R's vignette does.
 
 ### Is a linear model enough?
 
-
 The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. R's `linearity_test`,
 `bm.linearity_test` here, fits a linear model, builds a model of its residuals and compares its fit with that of models of null draws of the
 residuals, as the test of all covariates (see *Does a variable matter?*) does. The null draws are not permutations but sign flips: each residual keeps
@@ -641,7 +639,6 @@ linearity.p_value
 
 None of the 100 models of null draws predicted them as well as the model of the actual residuals ($p = 1/101$, the smallest $p$ value possible with
 100 draws): a linear model misses part of the relationship.
-
 
 ## Partial dependence
 
@@ -1344,8 +1341,6 @@ check(3573, range=[cate.min(), cate.max()])
 cate.min(), cate.max()
 ```
 <!-- R: 3573 -->
-
-
 
 # Calibration and other packages
 

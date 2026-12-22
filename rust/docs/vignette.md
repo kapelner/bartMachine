@@ -191,7 +191,6 @@ let options = Options::new().num_threads(num_threads);
 A model is `Send` and `Sync`. A long call ends early when its progress function says so (`options.progress(...)`), or when another thread raises a
 `Stop`. The trees of a model are kept by the engine and freed when the model is dropped.
 
-
 The data of R's vignette are in the repository as CSV files (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that
 every language reads the same numbers); those that R simulates were drawn there with R's random numbers, which no other language has. These few lines
 read them. A column whose values are all numbers is numeric, with NaN for an empty field; the others are factors, with `None` for an empty field.
@@ -1215,8 +1214,6 @@ println!("{}", r_vector(&bart_machine.predict(&first_four)?));
 11.793451 22.800002 17.371068 4.943553
 ```
 <!-- R: 2593 -->
-
-
 
 The functions that need the training data, such as `cross_validate` and `permutation_test`, take it as an argument, so they work with a model that was
 loaded, given the data. A loaded model predicts and gives intervals, and has its draws of $\sigma^2$ and its trees; what it does not have is the

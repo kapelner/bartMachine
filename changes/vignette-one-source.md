@@ -1,6 +1,11 @@
 # One source for the vignettes of the other languages
 
 ## ROADMAP (2.3.0, "Releasing the other languages: the work done once")
+- [ ] **After the merge of lang-parity**: the vignettes' text about what the packages lack goes out of date (variable selection by
+      cross-validation, the sampler additions and Bayesian causal forests, hyperparameter searches; `fit_cv` and R's errors and best point from
+      `cross_validate`); Java, C#, PHP, Swift and Stata choose by the Brier score by default, as R does, so the Pima text that calls `errors` the
+      misclassification rate needs `loss = misclassification` or new wording; a fold's regression model has one chain unless `num_chains` is set,
+      so calls without it print new numbers. One pass over bindings/vignette/vignette.src.md and a rerun of every language.
 
 ## FINISHED
 - [x] **One source for the vignettes of all twelve languages** (Go, Rust, Java, C#, PHP, Erlang, Ruby, JavaScript, Swift, Python, MATLAB,

@@ -35,10 +35,6 @@ local features_complete `e(features)'
 estimates store default
 
 * ==> 633 R's print(bart_machine): the summary of the model, line for line, from the engine; bartmachine without a varlist shows it again
-* (the factors as numbers, for the least squares of the linearity test below)
-foreach v of varlist fuel_type aspiration body_style wheel_drive engine_location engine_type fuel_system {
-    encode `v', generate(`v'_n)
-}
 estimates restore default
 bartmachine
 
@@ -81,11 +77,9 @@ list yhat_cv in 1/7
 * ==> 893 The QQ plot of the residuals (with the p-value of the Shapiro-Wilk test) and the residuals against the fitted values
 bartmachine_graph errors
 
-* ==> 1676 R's linearity_test: a model of the residuals of least squares, and the permutation test of all its predictors
-quietly regress log_price symboling normalized_losses num_doors wheel_base length width height curb_weight num_cylinders engine_size bore stroke compression_ratio horsepower peak_rpm city_mpg highway_mpg i.fuel_type_n i.aspiration_n i.body_style_n i.wheel_drive_n i.engine_location_n i.engine_type_n i.fuel_system_n
-predict ols_res, residuals
-bartmachine ols_res `predictors', seed(1) chains(4) threads(`threads') name(linearity) nolog
-bartmachine_permtest, nolog
+* ==> 1676 R's linearity_test(X, y, seed = 1): a model of the default settings of the residuals of least squares, against sign-flip null draws
+estimates restore default
+bartmachine_linearity, threads(`threads') nolog
 estimates restore cv
 
 * ==> 1085 The plots of convergence

@@ -11,7 +11,7 @@
       engine's figures. `bartmachine.pkg` has a plugin per platform (Windows and Linux x86-64, macOS arm64 and x86-64), built and tested by
       `.github/workflows/release-stata.yml`, which publishes them on the branch `stata-net` on a tag. The models outlive `clear all` and
       `discard`, which unload a plugin, because it pins itself in memory; after an update the commands ask for a restart.
-      Evidence: in real Stata (StataNow 19.5 MP, Linux) every do-file of `stata/tests/` passes, the reference models exactly (bytes, predictions, R's
+      Evidence: in real Stata (StataNow 19.5 MP, SE and BE, Linux) every do-file of `stata/tests/` passes, the reference models exactly (bytes, predictions, R's
       summary); the vignette's 72 numbers are digit for digit those of the package on Python with the same engine. Without Stata, 193 tests drive
       the compiled plugin through a stand-in for Stata's plugin interface (`stata/tests/host.py`). Not tried: Stata 14 to 18, Windows, macOS
       (`stata/TESTED.md`).

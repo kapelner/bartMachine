@@ -169,6 +169,24 @@ jobs:
           grep -q 'make.m' "$RUNNER_TEMP/list.txt" || { echo "::error::make.m is not in the toolbox"; exit 1; }
           if grep -E '\.(mex[a-z0-9]*|o|obj|so|dylib|dll)$' "$RUNNER_TEMP/list.txt"; then echo "::error::the toolbox holds a binary file"; exit 1; fi
 
+      # What a user gets: the toolbox installed as File Exchange installs it, its MEX file compiled with its make, and its own tests run from the
+      # installed folder (not from this checkout, which is not on the path) against the reference models, before anything is uploaded
+      - name: Install the toolbox and test it
+        uses: matlab-actions/run-command@v3
+        env:
+          BARTMACHINE_REFERENCE: ${{ github.workspace }}/bindings/reference
+        with:
+          command: |
+            mltbx = dir(fullfile(getenv('GITHUB_WORKSPACE'), 'matlab', 'build', 'bartmachine-*.mltbx'));
+            matlab.addons.install(fullfile(mltbx(1).folder, mltbx(1).name));
+            root = fileparts(fileparts(which('bartmachine.fit')));
+            assert(~startsWith(root, getenv('GITHUB_WORKSPACE')), 'bartmachine is found in the checkout (%s), not in the installed toolbox', root);
+            disp(['installed in ' root]);
+            cd(tempdir); cd(root); make;
+            addpath(fullfile(root, 'tests'));
+            failed = runTests();
+            assert(failed == 0, '%d tests of the installed toolbox failed', failed);
+
       - uses: actions/upload-artifact@v7
         with:
           name: matlab-toolbox

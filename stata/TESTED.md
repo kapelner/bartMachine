@@ -22,9 +22,10 @@ these sessions only for the tests, to compare numbers.
 | `example` | `bartmachine_example.do` from start to end |
 | `vignette` | `bartmachine_vignette.do` from start to end, its numbers compared with R's by `vignette_run.py --compare-dump` |
 
-All pass but the comparison of `vignette`: it runs to its end, and 54 of its 72 compared numbers equal R's. The other 18, all of classifications and of the
-models built on the fits, differ because `bindings/vignette/r_outputs.txt` was made before the engine's sampler of `k` changed; it is to be made again with
-R's vignette. All 72 are, digit for digit, those of the package before it was native, with the same engine.
+All pass in the three editions of that Stata: MP, SE and BE. The vignette runs to its end in each, and all 72 compared numbers equal R's.
+
+They also pass (but for `vignette`, not run so) with the ado files told that they run in Stata 14.1, in StataNow 19.5: what they do differently before
+Stata 15 (no colors with opacity) and before Stata 16 (`set matsize` is raised for large results) works there. That is not a run in Stata 14.
 
 ## Run without Stata
 
@@ -36,9 +37,11 @@ return code 1), and static checks of the ado files, help files and package files
 
 ## Not tested
 
-- **Other Stata versions and platforms:** Stata 14 to 18 (the oldest claimed is 14.1, the first with version 3.0 of the plugin interface), Stata/BE and
-  SE, Windows and macOS. `.github/workflows/release-stata.yml` builds the plugins for Windows and macOS and runs the tests without Stata there; it
-  has not run yet. Colors with opacity are left out before Stata 15, and `set matsize` is raised for large results before Stata 16: both are untried.
+- **Other Stata versions and platforms:** Stata 14 to 18 (the oldest claimed is 14.1, the first with version 3.0 of the plugin interface), Windows and
+  macOS. `.github/workflows/release-stata.yml` builds the plugins for Windows and macOS (Apple Silicon and Intel), and all tests without Stata pass
+  with them there.
+- **Stata 14 before its update of March 2016** changes [j,i] too when a plugin stores [i,j] of a symmetric matrix (`help whatsnew14`).
+  `_bartmachine_run.ado` avoids it: it never lets the plugin fill a square matrix. The fix was run in StataNow 19.5 only, which does not have the bug.
 - **macOS's Gatekeeper** with a plugin that `net install` wrote.
 - **The Viewer:** the help files were rendered by `translate`, not shown in the Viewer of a desktop Stata.
 - **Stata's limits:** `predict stub, draws` makes a variable per posterior draw (1,000 or 1,500 by default), which can exceed the 2,048 variables of
