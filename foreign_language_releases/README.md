@@ -35,7 +35,7 @@ Steps that could not be checked are marked where they appear. Nothing has been p
 | Go | `go-vX.Y.Z` | `release-go.yml` | the tag `go/vX.Y.Z` on a release branch, the Go module proxy |
 | PHP, Swift | `php-vX.Y.Z`, `swift-vX.Y.Z` | `split-php-swift.yml` | the tag `X.Y.Z` in the split repository (Packagist, Swift Package Index) |
 | Erlang | `erlang-vX.Y.Z` | `release-erlang.yml` | Hex (API key `HEX_API_KEY`) |
-| Stata | `stata-vX.Y.Z-beta` | none | GitHub `net install` from the tagged commit; SSC by e-mail |
+| Stata | `stata-vX.Y.Z-beta` | `release-stata.yml` | GitHub: the branch `stata-net`, which `net install` reads, and a release; SSC by e-mail |
 | Julia | `BartMachine-vX.Y.Z` (TagBot) | `julia-tagbot.yml` | the General registry (Registrator) |
 | R | `vX.Y.Z` | none | CRAN (web form) |
 
@@ -83,8 +83,8 @@ tagged with `matlab`). Each language's file starts from what `ready_releases.sh`
      a different engine, not a rounding detail: stop and find out why. The release workflow runs the reference tests again, on the artifact it
      is about to publish.
 - **Prebuilt binaries.** Where a registry takes binaries (PyPI wheels, npm prebuilds, gems for platforms, NuGet runtimes, Maven classifiers,
-  Yggdrasil for Julia), they are built in CI on Linux, macOS and Windows, never on a developer's machine. Where it does not (crates.io, Go modules,
-  Hex, Composer, the Swift Package Index, MATLAB File Exchange, Stata), the package compiles the engine on the user's machine, which needs a C++17
+  Yggdrasil for Julia, plugins for Stata), they are built in CI on Linux, macOS and Windows, never on a developer's machine. Where it does not (crates.io, Go modules,
+  Hex, Composer, the Swift Package Index, MATLAB File Exchange), the package compiles the engine on the user's machine, which needs a C++17
   compiler; its README says so.
 - **CI and the work done once.** The workflows that every release below needs are written in `.github/workflows/` but have not run on GitHub
   yet: `languages.yml` (tests of every language, the comparison with the reference models, the Rust and Erlang dry runs),
@@ -98,8 +98,8 @@ tagged with `matlab`). Each language's file starts from what `ready_releases.sh`
   a package that exists.
 - **Names.** `bartmachine` (and `BartMachine` where a community capitalizes) was free on every registry checked on 2026-12-18; check again on the
   day, since nothing reserves a name before the first publish.
-- **Order.** Python first (the largest audience, and Stata needs it), then JavaScript, Julia and the rest as demand shows. Stata goes out as a beta
-  from GitHub only (no one here has a Stata licence) and to SSC after a first run in Stata.
+- **Order.** Python first (the largest audience), then JavaScript, Julia and the rest as demand shows. Stata goes out as a beta
+  from GitHub first (it runs in StataNow 19.5 on Linux) and to SSC after a run in Stata on Windows; Stata 14 to 18 and macOS stay untested.
 
 ## At a glance
 
@@ -115,7 +115,7 @@ tagged with `matlab`). Each language's file starts from what `ready_releases.sh`
 | [Rust](rust.md) | `rust/` | crates.io | `bartmachine-sys`, `bartmachine` | `rust-vX.Y.Z` | none: compiled by `cc` | by hand (`cargo publish`); `release-rust.yml` with trusted publishing afterwards | `bartmachine-sys-X.Y.Z.crate` |
 | [Go](go.md) | `go/` | the Go module proxy, pkg.go.dev | `github.com/kapelner/bartMachine/go/v2` | `go/vX.Y.Z`, on a release branch that holds the engine's sources | none: cgo compiles it | tag and push | `go/`, the release branch's content |
 | [PHP](php.md) | `php/` | Packagist | `kapelner/bartmachine`, from a split repository (`kapelner/bartmachine-php`) | `php-vX.Y.Z` here, `X.Y.Z` in the split repository | the five native libraries committed to the split repository (Composer runs no build scripts), or sources and `vendor/bin/bartmachine-build` | push the split, submit the repository on Packagist | `split/`, the split repository's content with the Linux library |
-| [Stata](stata.md) | `stata/` | GitHub (`net install`), SSC later | `bartmachine` | `stata-vX.Y.Z-beta` | none: runs on the Python package | beta from GitHub | `net/` (net-install folder), `bartmachine.zip` (for SSC) |
+| [Stata](stata.md) | `stata/` | GitHub (`net install`), SSC later | `bartmachine` | `stata-vX.Y.Z-beta` | the engine as a plugin for four platforms, built in CI | beta from GitHub | `net/` (net-install folder), `bartmachine.zip` (for SSC) |
 | [Erlang](erlang.md) | `erlang/` | Hex | `bartmachine` | `erlang-vX.Y.Z` | none: compiled on install | from CI (`release-erlang.yml`, API key) | `bartmachine-X.Y.Z.tar` (Hex) |
 | [Swift](swift.md) | `swift/` | Swift Package Index | `BartMachine`, from a split repository (`kapelner/bartMachine-swift`) | `swift-vX.Y.Z` here, `X.Y.Z` in the split repository | none: SwiftPM compiles the engine (one thread), or links a system `libbart` | push the split, add it to the Swift Package Index | `split/`, the split repository's content with `Sources/CBartEngine` |
 

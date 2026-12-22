@@ -15,12 +15,11 @@ In MATLAB R2026b Update 3 on Linux (Ubuntu, glibc 2.43), outside the sandbox, wi
   messages were seen too.
 - One build over the other: of the same version, MATLAB keeps the installed one whichever way the other is installed; after an uninstall the other is
   installed. A later version replaces the older one.
-- Found: the Linux MEX file built by CI with R2023b asks for an executable stack, and this glibc refuses to load it. `make.m` now links with
-  `-z noexecstack`; CI has not rebuilt it yet. With that
-  one flag cleared by hand in CI's file, the full build with the four MEX files installed, loaded and fitted a small model here.
-- **On GitHub, MATLAB R2023b Update 11** (`release-matlab.yml`, run 51159480750, before the change of `-z noexecstack`): the full build with all four MEX
-  files, installed with nothing compiled, on Linux (Ubuntu 22.04), Windows, macOS on Apple silicon and Intel: **70 tests, 0 failed** on each; the
-  sources-only build, installed and compiled with `make`, on Linux: 70 tests, 0 failed.
+- Found: the Linux MEX file that CI built with R2023b asked for an executable stack, and this glibc refused to load it. `make.m` now links with
+  `-z noexecstack`; the full build of run 51168562278, made since, installs and loads here in R2026b (its tests were not run here).
+- **On GitHub, MATLAB R2023b Update 11** (`release-matlab.yml`, run 51168562278): the full build with all four MEX files, installed with nothing
+  compiled, on Linux (Ubuntu 22.04), Windows, macOS on Apple silicon and Intel: **70 tests, 0 failed** on each; the sources-only build, installed
+  and compiled with `make`, on Linux: 70 tests, 0 failed; the Octave package in Octave 11.1.0: 70 tests, 0 failed.
 - Not run: the full build in releases between R2023b and R2026b, in R2026b on Windows and macOS, and from a file downloaded by a browser (macOS's
   quarantine mark).
 
