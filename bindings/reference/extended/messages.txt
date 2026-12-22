@@ -1,0 +1,184 @@
+== mixed.fit
+bartMachine v2.3.0 for regression
+
+training data size: n = 80 and p = 1 
+built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
+
+sigsq est for y beforehand: 1.07 
+avg sigsq estimate after burn-in: 0.65024 
+split R-hat for sigsq: 1.034 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+
+in-sample statistics:
+ L1 = 52.35 
+ L2 = 44.34 
+ rmse = 0.74 
+ Pseudo-Rsq = 0.5007
+p-val for shapiro-wilk test of normality of residuals: 0.00312 
+p-val for zero-mean noise: 0.99111 
+
+== mixed.loaded
+bartMachine v2.3.0 for regression
+
+training data size: n = unknown (loaded from a model file) and p = 1 
+built on 2 chains, 10 trees, 100 post. samples 
+avg sigsq estimate after burn-in: 0.65024 
+split R-hat for sigsq: 1.034 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+
+no in-sample information available (a model file does not keep it)
+
+== mixed_class.fit
+bartMachine v2.3.0 for classification
+
+k sampled: posterior mean 2.93, 95% interval 2.05 to 4.23
+training data size: n = 80 and p = 2 
+built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
+
+split R-hat for num leaves: 1.340 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+
+confusion matrix:
+
+           predicted 1 predicted 0 model errors
+actual 1        61.000           0        0.000
+actual 0        19.000           0        1.000
+use errors       0.238         NaN        0.238
+
+== mixed_class.loaded
+bartMachine v2.3.0 for classification
+
+training data size: n = unknown (loaded from a model file) and p = 2 
+built on 2 chains, 10 trees, 100 post. samples 
+
+split R-hat for num leaves: 1.340 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+
+no in-sample information available (a model file does not keep it)
+
+== censored.fit
+bartMachine v2.3.0 for regression
+
+training data size: n = 80 and p = 5 
+built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
+
+sigsq est for y beforehand: 1.226 
+avg sigsq estimate after burn-in: 1.51474 
+split R-hat for sigsq: 1.104 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+
+in-sample statistics:
+ L1 = 66.36 
+ L2 = 92.38 
+ rmse = 1.07 
+ Pseudo-Rsq = 0.1306
+p-val for shapiro-wilk test of normality of residuals: 0.0156 
+p-val for zero-mean noise: 0.04938 
+
+== censored.loaded
+bartMachine v2.3.0 for regression
+
+training data size: n = unknown (loaded from a model file) and p = 5 
+built on 2 chains, 10 trees, 100 post. samples 
+avg sigsq estimate after burn-in: 1.51474 
+split R-hat for sigsq: 1.104 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+
+no in-sample information available (a model file does not keep it)
+
+== interval.fit
+bartMachine v2.3.0 for regression
+
+training data size: n = 80 and p = 4 
+built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
+
+sigsq est for y beforehand: 1.005 
+avg sigsq estimate after burn-in: 0.67722 
+split R-hat for sigsq: 1.043 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+
+in-sample statistics:
+ L1 = 53.84 
+ L2 = 45.03 
+ rmse = 0.75 
+ Pseudo-Rsq = 0.4929
+p-val for shapiro-wilk test of normality of residuals: 0.00152 
+p-val for zero-mean noise: 0.29414 
+
+== interval.loaded
+bartMachine v2.3.0 for regression
+
+training data size: n = unknown (loaded from a model file) and p = 4 
+built on 2 chains, 10 trees, 100 post. samples 
+avg sigsq estimate after burn-in: 0.67722 
+split R-hat for sigsq: 1.043 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+
+no in-sample information available (a model file does not keep it)
+
+== ordinal.fit
+bartMachine v2.3.0 for ordinal
+
+training data size: n = 80 and p = 4 
+built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
+
+in-sample misclassification error (most probable level): 0.3875 
+
+== ordinal.loaded
+bartMachine v2.3.0 for ordinal
+
+training data size: n = unknown (loaded from a model file) and p = 4 
+built on 2 chains, 10 trees, 100 post. samples 
+
+== ordinal_cloglog.fit
+bartMachine v2.3.0 for ordinal
+
+training data size: n = 80 and p = 5 
+built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
+
+in-sample misclassification error (most probable level): 0.375 
+
+== ordinal_cloglog.loaded
+bartMachine v2.3.0 for ordinal
+
+training data size: n = unknown (loaded from a model file) and p = 5 
+built on 2 chains, 10 trees, 100 post. samples 
+
+== heteroskedastic.fit
+bartMachine v2.3.0 for regression
+
+training data size: n = 80 and p = 5 
+built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
+
+sigsq est for y beforehand: 0.664 
+avg sigsq estimate after burn-in: 16.45519 
+split R-hat for sigsq: NA (too few draws per chain) 
+
+in-sample statistics:
+ L1 = 49.43 
+ L2 = 40.17 
+ rmse = 0.71 
+ Pseudo-Rsq = 0.5476
+p-val for shapiro-wilk test of normality of residuals: 0.00153 
+p-val for zero-mean noise: 0.85042 
+
+== heteroskedastic.loaded
+bartMachine v2.3.0 for regression
+
+training data size: n = unknown (loaded from a model file) and p = 5 
+built on 2 chains, 10 trees, 100 post. samples 
+avg sigsq estimate after burn-in: 16.45519 
+split R-hat for sigsq: NA (too few draws per chain) 
+
+no in-sample information available (a model file does not keep it)
+
+== bcf.fit
+Bayesian causal forest (bartMachine) with 10 trees for mu(x) and 5 for the effect b(x)
+training rows: 80  treated: 34 
+ATE (mean of b(x) over the training rows): 1.587, 95% interval [1.406, 1.742]
+== bcf.loaded
+Bayesian causal forest (bartMachine) with 10 trees for mu(x) and 5 for the effect b(x)
+training rows: 80  treated: 34 
+ATE (mean of b(x) over the training rows): 1.587, 95% interval [1.406, 1.742]
+== bcf.md5
+0724e8d7caba86f3faaca3f2d5976059
+== bcf_given.fit
+Bayesian causal forest (bartMachine) with 10 trees for mu(x) and 5 for the effect b(x)
+training rows: 80  treated: 34 
+ATE (mean of b(x) over the training rows): 1.561, 95% interval [1.402, 1.71]
+== bcf_given.loaded
+Bayesian causal forest (bartMachine) with 10 trees for mu(x) and 5 for the effect b(x)
+training rows: 80  treated: 34 
+ATE (mean of b(x) over the training rows): 1.561, 95% interval [1.402, 1.71]

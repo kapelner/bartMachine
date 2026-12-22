@@ -108,3 +108,10 @@ hold numbers, `messages.txt` the texts that R prints, each after a line `== <nam
 compared with `==`, but `scaled_weights` to 1e-10 (R's slope is from `lm()`). `cpp_tests/test_studies.py` does it through the C interface and shows the
 arguments of every case. The multiclass cross-validation is with `sample_k = FALSE`: R's default draws k in the models of the folds and not in the model that
 it then builds, and the engine's interface has the folds' models like the final one.
+
+## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise and causal forests (`extended/`)
+
+Written by `make_extended_reference.R`, whose header lists the models and results: the model file of each (`<name>.bart`; of `bcf` only its MD5 sum, in
+`messages.txt`), what R predicts with it at 10 rows (`<name>.txt`, in the format of `nodes/`; 9 rows for the causal forests), and in `messages.txt` what R prints of it fitted
+and loaded (with 2 threads; the build time masked). A binding that fits the same model saves the same bytes and gives the same numbers, with `==`.
+`cpp_tests/test_extended.py` does it through the C interface and shows the arguments of every model.

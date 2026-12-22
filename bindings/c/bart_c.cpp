@@ -1,6 +1,7 @@
 #include "bart.h"
 
 #include "bart.hpp"
+#include "bart_extended_models.hpp"
 #include "bart_plot.hpp"
 #include "bart_wrapper_models.hpp"
 
@@ -29,6 +30,14 @@ struct bart_wrapper {
 
 struct bart_multiclass {
   bart::Multiclass model;
+};
+
+struct bart_extended {
+  bart::ExtendedModel model;
+};
+
+struct bart_bcf {
+  bart::BcfModel model;
 };
 
 struct bart_results {
@@ -367,6 +376,67 @@ bart::ConvergenceOptions convergence_given(int32_t num_rows, const int32_t* rows
   o.geweke_frac2 = geweke_frac2;
   o.geweke_z_threshold = geweke_z_threshold;
   return o;
+}
+
+const bart::ExtendedModel& checked_extended(const bart_extended* model, const void* out) {
+  require(model != nullptr && out != nullptr, "there is no model or nowhere to put the result");
+  return model->model;
+}
+const bart::BcfModel& checked_bcf(const bart_bcf* model, const void* out) {
+  require(model != nullptr && out != nullptr, "there is no model or nowhere to put the result");
+  return model->model;
+}
+
+// The bytes of a model into the caller's buffer (NULL: only the size)
+void put_bytes(const std::vector<unsigned char>& bytes, unsigned char* buffer, size_t* size) {
+  require(buffer == nullptr || *size >= bytes.size(), "the buffer is too small");
+  if (buffer != nullptr) {
+    std::copy(bytes.begin(), bytes.end(), buffer);
+  }
+  *size = bytes.size();
+}
+void write_whole_file(const std::vector<unsigned char>& bytes, const char* path) {
+  require(path != nullptr, "there is no path");
+  File file(std::fopen(path, "wb"), std::fclose);
+  if (!file || std::fwrite(bytes.data(), 1, bytes.size(), file.get()) != bytes.size() || std::fclose(file.release()) != 0) {
+    throw std::runtime_error(std::string("cannot write the file ") + path);
+  }
+}
+
+// As of version 2.3.0
+constexpr std::size_t FIRST_SIZE_OF_EXTENDED_OPTIONS = offsetof(bart_extended_options, prob_rule) + sizeof(double);
+constexpr std::size_t FIRST_SIZE_OF_BCF_OPTIONS = offsetof(bart_bcf_options, conf_level) + sizeof(double);
+
+bart::ExtendedFitOptions extended_given(const bart_options* o, const bart_extended_options* eo, const char* const* labels, int32_t num_labels, const bart::Table& t) {
+  bart::ExtendedFitOptions out;
+  static_cast<bart::FitOptions&>(out) = options(o, static_cast<int>(t.columns.size()));
+  bart_extended_options e;
+  bart_extended_options_default(&e, sizeof e);
+  if (eo != nullptr) {
+    require(eo->size >= FIRST_SIZE_OF_EXTENDED_OPTIONS && eo->size <= 100000, "the extended options were not made by bart_extended_options_default()");
+    std::memcpy(&e, eo, std::min(eo->size, sizeof e));
+  }
+  require(e.num_linear_covariates >= 0 && (e.num_linear_covariates == 0 || e.linear_covariates != nullptr), "linear_covariates is missing");
+  for (int j = 0; j < e.num_linear_covariates; j++) {
+    require(e.linear_covariates[j] != nullptr, "the name of a linear covariate is missing");
+    out.linear_covariates.emplace_back(e.linear_covariates[j]);
+  }
+  out.random_intercepts = e.random_intercepts == nullptr ? "" : e.random_intercepts;
+  if (e.y_upper != nullptr) {
+    out.y_upper.assign(e.y_upper, e.y_upper + std::max(0, t.num_rows));
+  }
+  out.heteroskedastic = e.heteroskedastic != 0;
+  out.num_variance_trees = e.num_variance_trees;
+  out.ordinal_link = e.ordinal_link;
+  out.prob_rule = e.prob_rule;
+  if (labels != nullptr) {
+    out.labels = labels_of(labels, num_labels);
+  }
+  return out;
+}
+
+const char* name_at(const std::vector<std::string>& names, int32_t i) {
+  return i >= 0 && static_cast<std::size_t>(i) < names.size() ? names[static_cast<std::size_t>(i)].c_str() : nullptr;
 }
 
 void give_text(const std::string& text, char* buffer, size_t* size) {
@@ -1801,6 +1871,262 @@ bart_status bart_multiclass_convergence_text(const bart_multiclass* model, const
     require(diagnostics != nullptr, "there are no diagnostics");
     give_text(checked_multiclass(model, size).convergence_text(diagnostics->results, max_rows_shown), buffer, size);
   });
+}
+
+void bart_extended_options_default(bart_extended_options* o, size_t size) {
+  if (o != nullptr) {
+    const bart::ExtendedFitOptions d;
+    bart_extended_options all = bart_extended_options();
+    all.size = std::min(size, sizeof all);
+    all.num_variance_trees = d.num_variance_trees;
+    all.prob_rule = d.prob_rule;
+    std::memset(o, 0, size);
+    std::memcpy(o, &all, all.size);
+  }
+}
+
+bart_status bart_fit_extended(const bart_table* data, const double* y, const char* const* labels, const bart_options* o, const bart_extended_options* eo,
+                              int32_t num_threads, bart_progress progress, void* user, bart_extended** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the model");
+    *out = nullptr;
+    const bart::Table& t = table(data);
+    *out = new bart_extended{bart::ExtendedModel::fit(t, y, extended_given(o, eo, labels, 2, t), num_threads, share_done(progress, user))};
+  });
+}
+
+bart_status bart_fit_ordinal(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels, const bart_options* o,
+                             const bart_extended_options* eo, int32_t num_threads, bart_progress progress, void* user, bart_extended** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the model");
+    *out = nullptr;
+    require(labels != nullptr, "the labels are missing");
+    const bart::Table& t = table(data);
+    *out = new bart_extended{bart::ExtendedModel::fit_ordinal(t, level, extended_given(o, eo, labels, num_labels, t), num_threads, share_done(progress, user))};
+  });
+}
+
+void bart_extended_free(bart_extended* model) { delete model; }
+
+bart_status bart_extended_save(const bart_extended* model, const char* path) {
+  return guarded([&] { write_whole_file(checked_extended(model, path).serialize(), path); });
+}
+
+bart_status bart_extended_load(const char* path, bart_extended** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the model");
+    *out = nullptr;
+    const std::vector<unsigned char> bytes = read_whole_file(path);
+    *out = new bart_extended{bart::ExtendedModel::deserialize(bytes.data(), bytes.size())};
+  });
+}
+
+bart_status bart_extended_serialize(const bart_extended* model, unsigned char* buffer, size_t* size) {
+  return guarded([&] { put_bytes(checked_extended(model, size).serialize(), buffer, size); });
+}
+
+bart_status bart_extended_deserialize(const unsigned char* buffer, size_t size, bart_extended** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the model");
+    *out = nullptr;
+    *out = new bart_extended{bart::ExtendedModel::deserialize(buffer, size)};
+  });
+}
+
+int32_t bart_extended_kind(const bart_extended* m) { return m == nullptr ? 0 : m->model.kind(); }
+int32_t bart_extended_is_classification(const bart_extended* m) { return m != nullptr && m->model.classification(); }
+int32_t bart_extended_is_censored(const bart_extended* m) { return m != nullptr && m->model.censored(); }
+int32_t bart_extended_is_heteroskedastic(const bart_extended* m) { return m != nullptr && m->model.heteroskedastic(); }
+int32_t bart_extended_num_samples(const bart_extended* m) { return m == nullptr ? 0 : m->model.num_samples(); }
+int32_t bart_extended_num_labels(const bart_extended* m) { return m == nullptr ? 0 : static_cast<int32_t>(m->model.labels().size()); }
+const char* bart_extended_label(const bart_extended* m, int32_t i) { return m == nullptr ? nullptr : name_at(m->model.labels(), i); }
+int32_t bart_extended_num_linear_covariates(const bart_extended* m) { return m == nullptr ? 0 : static_cast<int32_t>(m->model.linear_covariates().size()); }
+const char* bart_extended_linear_covariate(const bart_extended* m, int32_t i) { return m == nullptr ? nullptr : name_at(m->model.linear_covariates(), i); }
+const char* bart_extended_random_intercepts(const bart_extended* m) {
+  return m == nullptr || m->model.random_intercepts().empty() ? nullptr : m->model.random_intercepts().c_str();
+}
+int32_t bart_extended_num_groups(const bart_extended* m) { return m == nullptr ? 0 : static_cast<int32_t>(m->model.groups().size()); }
+const char* bart_extended_group(const bart_extended* m, int32_t i) { return m == nullptr ? nullptr : name_at(m->model.groups(), i); }
+
+bart_status bart_extended_trees(const bart_extended* model, bart_model** out) {
+  return guarded([&] {
+    const bart::ExtendedModel& m = checked_extended(model, out);
+    *out = nullptr;
+    *out = new bart_model{m.trees()};
+  });
+}
+
+bart_status bart_extended_predict(const bart_extended* model, const bart_table* data, double conf_level, int32_t keep_draws, int32_t num_threads,
+                                  bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    put_results(checked_extended(model, out).predict(table(data), conf_level, keep_draws != 0, num_threads), out);
+  });
+}
+
+bart_status bart_extended_linear_part(const bart_extended* model, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    put_results(checked_extended(model, out).linear_part(), out);
+  });
+}
+
+bart_status bart_extended_cutpoints(const bart_extended* model, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    put_results(checked_extended(model, out).cutpoints(), out);
+  });
+}
+
+bart_status bart_extended_aft_survival(const bart_extended* model, const bart_table* data, const double* times, int32_t num_times, int32_t log_scale,
+                                       double horizon, double conf_level, int32_t keep_draws, int32_t num_threads, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(times != nullptr && num_times >= 1, "there must be times");
+    put_results(checked_extended(model, out).aft_survival(table(data), std::vector<double>(times, times + num_times), log_scale != 0, horizon, conf_level,
+                                                          keep_draws != 0, num_threads), out);
+  });
+}
+
+bart_status bart_extended_fit_results(const bart_extended* model, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    put_results(checked_extended(model, out).fit_results(), out);
+  });
+}
+
+bart_status bart_extended_summary(const bart_extended* model, char* buffer, size_t* size) {
+  return guarded([&] { give_text(checked_extended(model, size).summary(BART_VERSION), buffer, size); });
+}
+
+bart_status bart_extended_new_data_warning(const bart_extended* model, const bart_table* data, char* buffer, size_t* size) {
+  return guarded([&] { give_text(checked_extended(model, size).new_data_warning(table(data)), buffer, size); });
+}
+
+void bart_bcf_options_default(bart_options* o, size_t options_size, bart_bcf_options* bo, size_t bcf_options_size) {
+  const bart::BcfFitOptions d;
+  if (o != nullptr) {
+    bart_options all = defaults();
+    all.size = std::min(options_size, sizeof all);
+    all.num_trees = d.num_trees;
+    all.num_burn_in = d.num_burn_in;
+    all.num_samples = d.num_samples;
+    std::memset(o, 0, options_size);
+    std::memcpy(o, &all, all.size);
+  }
+  if (bo != nullptr) {
+    bart_bcf_options all = bart_bcf_options();
+    all.size = std::min(bcf_options_size, sizeof all);
+    all.num_effect_trees = d.num_effect_trees;
+    all.effect_alpha = d.effect_alpha;
+    all.effect_beta = d.effect_beta;
+    all.effect_k = d.effect_k;
+    all.overlap_cut = d.overlap_cut;
+    all.conf_level = d.conf_level;
+    std::memset(bo, 0, bcf_options_size);
+    std::memcpy(bo, &all, all.size);
+  }
+}
+
+bart_status bart_fit_bcf(const bart_table* covariates, const double* treatment, const double* y, const bart_options* o, const bart_bcf_options* bo,
+                         int32_t num_threads, bart_progress progress, void* user, bart_bcf** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the model");
+    *out = nullptr;
+    const bart::Table& t = table(covariates);
+    bart_bcf_options b;
+    bart_bcf_options_default(nullptr, 0, &b, sizeof b);
+    if (bo != nullptr) {
+      require(bo->size >= FIRST_SIZE_OF_BCF_OPTIONS && bo->size <= 100000, "the options of the causal forest were not made by bart_bcf_options_default()");
+      std::memcpy(&b, bo, std::min(bo->size, sizeof b));
+    }
+    bart::BcfFitOptions f;
+    static_cast<bart::FitOptions&>(f) = options(o, static_cast<int>(t.columns.size()));
+    f.num_effect_trees = b.num_effect_trees;
+    f.effect_alpha = b.effect_alpha;
+    f.effect_beta = b.effect_beta;
+    f.effect_k = b.effect_k;
+    if (b.propensity_scores != nullptr) {
+      f.propensity_scores.assign(b.propensity_scores, b.propensity_scores + std::max(0, t.num_rows));
+    }
+    f.overlap_chisq = b.overlap_chisq != 0;
+    f.overlap_cut = b.overlap_cut;
+    f.exclude_flagged = b.exclude_flagged != 0;
+    f.conf_level = b.conf_level;
+    *out = new bart_bcf{bart::BcfModel::fit(t, treatment, y, f, num_threads, share_done(progress, user))};
+  });
+}
+
+void bart_bcf_free(bart_bcf* model) { delete model; }
+
+bart_status bart_bcf_save(const bart_bcf* model, const char* path) {
+  return guarded([&] { write_whole_file(checked_bcf(model, path).serialize(), path); });
+}
+
+bart_status bart_bcf_load(const char* path, bart_bcf** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the model");
+    *out = nullptr;
+    const std::vector<unsigned char> bytes = read_whole_file(path);
+    *out = new bart_bcf{bart::BcfModel::deserialize(bytes.data(), bytes.size())};
+  });
+}
+
+bart_status bart_bcf_serialize(const bart_bcf* model, unsigned char* buffer, size_t* size) {
+  return guarded([&] { put_bytes(checked_bcf(model, size).serialize(), buffer, size); });
+}
+
+bart_status bart_bcf_deserialize(const unsigned char* buffer, size_t size, bart_bcf** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the model");
+    *out = nullptr;
+    *out = new bart_bcf{bart::BcfModel::deserialize(buffer, size)};
+  });
+}
+
+int32_t bart_bcf_num_samples(const bart_bcf* m) { return m == nullptr ? 0 : m->model.num_samples(); }
+int32_t bart_bcf_num_trees(const bart_bcf* m) { return m == nullptr ? 0 : m->model.num_trees(); }
+int32_t bart_bcf_num_effect_trees(const bart_bcf* m) { return m == nullptr ? 0 : m->model.num_effect_trees(); }
+int32_t bart_bcf_estimated_propensity(const bart_bcf* m) { return m != nullptr && m->model.estimated_propensity(); }
+int32_t bart_bcf_num_columns(const bart_bcf* m) { return m == nullptr ? 0 : static_cast<int32_t>(m->model.columns().size()); }
+const char* bart_bcf_column_name(const bart_bcf* m, int32_t column) {
+  return column < 0 || column >= bart_bcf_num_columns(m) ? nullptr : m->model.columns()[static_cast<std::size_t>(column)].name.c_str();
+}
+int32_t bart_bcf_column_num_levels(const bart_bcf* m, int32_t column) {
+  return column < 0 || column >= bart_bcf_num_columns(m) ? 0 : static_cast<int32_t>(m->model.columns()[static_cast<std::size_t>(column)].levels.size());
+}
+const char* bart_bcf_column_level(const bart_bcf* m, int32_t column, int32_t level) {
+  return column < 0 || column >= bart_bcf_num_columns(m) ? nullptr : name_at(m->model.columns()[static_cast<std::size_t>(column)].levels, level);
+}
+
+bart_status bart_bcf_results(const bart_bcf* model, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    put_results(checked_bcf(model, out).summary(), out);
+  });
+}
+
+bart_status bart_bcf_fit_results(const bart_bcf* model, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    put_results(checked_bcf(model, out).fit_results(), out);
+  });
+}
+
+bart_status bart_bcf_effects(const bart_bcf* model, const bart_table* covariates, const double* propensity_scores, double conf_level, int32_t num_threads,
+                             bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    put_results(checked_bcf(model, out).effects(table(covariates), propensity_scores, conf_level, num_threads), out);
+  });
+}
+
+bart_status bart_bcf_summary_text(const bart_bcf* model, char* buffer, size_t* size) {
+  return guarded([&] { give_text(checked_bcf(model, size).summary_text(), buffer, size); });
+}
+
+bart_status bart_bcf_new_data_warning(const bart_bcf* model, const bart_table* covariates, char* buffer, size_t* size) {
+  return guarded([&] { give_text(checked_bcf(model, size).new_data_warning(table(covariates)), buffer, size); });
 }
 
 }  // extern "C"

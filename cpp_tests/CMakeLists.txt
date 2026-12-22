@@ -123,6 +123,9 @@ if(Python3_FOUND AND NOT BART_SANITIZE)  # a sanitized library cannot be loaded 
   # messages, cross-validation, the search for hyperparameters, tree counts and multiclass diagnostics against bindings/reference/studies
   add_test(NAME studies COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_studies.py $<TARGET_FILE:bart>
     ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+  # linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise and Bayesian causal forests, against bindings/reference/extended
+  add_test(NAME extended COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_extended.py $<TARGET_FILE:bart>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
 endif()
 
 # the C++ interface from Python, through pybind11 if it is there

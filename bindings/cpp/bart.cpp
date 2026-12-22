@@ -1,9 +1,11 @@
 #include "bart_core.h"
 
 #include "bart.hpp"
+#include "bart_extended_models.hpp"
 #include "bart_internal.hpp"
 #include "bart_plot.hpp"
 
+#include "bart_augment.h"
 #include "bart_diagnostics.h"
 #include "bart_model.h"
 #include "bart_model_file.h"
@@ -13,6 +15,7 @@
 #include "bart_refits.h"
 #include "bart_rng.h"
 #include "bart_summaries.h"
+#include "bart_wrappers.h"
 
 #include <algorithm>
 #include <chrono>
@@ -156,6 +159,7 @@ struct BartModel::Data {
   }
   // the model matrix of new data
   std::vector<double> encode(const Table& data) const;
+  std::string summary_of_build(const std::string& version, const std::string& response) const;
   // that of the training data, which a model does not keep
   std::vector<double> encode_training(const Table& training) const {
     require(num_rows_ == 0 || training.num_rows == num_rows_, "the training data must have the rows the model was fitted to");
@@ -202,6 +206,51 @@ struct ModelAssembly {
     }
     return BartModel(shared);
   }
+
+  // The model of one forest of a model file of version 3
+  static BartModel of_stored(const StoredForest& f, const std::vector<StoredColumn>& columns, bool use_missing_data, bool missing_indicators) {
+    const auto shared = std::make_shared<BartModel::Data>();
+    BartModel::Data& m = *shared;
+    m.spec_.settings.classification = f.classification;
+    m.spec_.settings.num_trees = f.num_trees;
+    m.spec_.num_samples = f.num_samples;
+    m.spec_.num_chains = f.num_chains;
+    m.spec_.has_seed = f.has_seed;
+    m.spec_.seed = f.seed;
+    m.use_missing_data_ = use_missing_data;
+    m.missing_indicators_ = missing_indicators;
+    m.features_ = f.features;
+    m.forest_ = f.forest;
+    m.scale_ = f.scale();
+    m.kept_sigsqs_ = f.kept_sigsqs;
+    for (const StoredColumn& c : columns) {
+      m.columns_.push_back({c.name, c.is_factor, c.levels});
+    }
+    return BartModel(shared);
+  }
+  static StoredForest stored(const BartModel& model) {
+    const BartModel::Data& m = *model.data_;
+    StoredForest f;
+    f.classification = m.scale_.classification;
+    f.num_trees = m.spec_.settings.num_trees;
+    f.num_samples = m.spec_.num_samples;
+    f.num_chains = m.spec_.num_chains;
+    f.has_seed = m.spec_.has_seed;
+    f.seed = m.spec_.seed;
+    f.y_min = m.scale_.y_min;
+    f.y_max = m.scale_.y_max;
+    f.features = m.features_;
+    f.forest = m.forest_;
+    f.forest.leaf_y_avg.clear();
+    f.kept_sigsqs = m.kept_sigsqs_;
+    return f;
+  }
+  static std::string summary_of_build(const BartModel& model, const std::string& version, const std::string& response) {
+    return model.data_->summary_of_build(version, response);
+  }
+  static const std::vector<double>& in_sample(const BartModel& model) { return model.data_->in_sample_; }
+  static ForestView view(const BartModel& model) { return model.data_->view(); }
+  static std::vector<double> encode(const BartModel& model, const Table& data) { return model.data_->encode(data); }
 };
 
 BartModel BartModel::fit(const Table& data, const double* y, const FitOptions& options, int num_threads, const ShareDone& progress) {
@@ -682,14 +731,12 @@ std::string confusion_text(const std::vector<std::string>& rows, const std::vect
 
 int BartModel::num_rows() const { return data_->num_rows_; }
 
-std::string BartModel::summary(const std::string& version, const std::vector<std::string>& labels, double prob_rule) const {
-  const Data& m = *data_;
+// What R's summary() prints of every kind of response: the version, the settings, the size of the data and the build
+std::string BartModel::Data::summary_of_build(const std::string& version, const std::string& response) const {
+  const Data& m = *this;
   const Settings& s = m.spec_.settings;
-  const bool classification = m.scale_.classification;
-  require(labels.empty() || labels.size() == 2, "a classification model has two labels, of the levels coded 1 and 0");
-  require(std::isfinite(prob_rule) && prob_rule > 0 && prob_rule < 1, "prob_rule must be between 0 and 1");
   const bool built_here = m.num_iterations_ > 0;
-  std::string out = "bartMachine v" + version + " for " + (classification ? "classification" : "regression") + "\n\n";
+  std::string out = "bartMachine v" + version + " for " + response + "\n\n";
   if (m.use_missing_data_) {
     out += "Missing data feature ON\n";
   }
@@ -756,6 +803,16 @@ std::string BartModel::summary(const std::string& version, const std::vector<std
   } else {
     out += "built in " + r_text(r_round(m.build_seconds_, 1)) + " secs on " + sample_text + " \n";
   }
+  return out;
+}
+
+std::string BartModel::summary(const std::string& version, const std::vector<std::string>& labels, double prob_rule) const {
+  const Data& m = *data_;
+  const bool classification = m.scale_.classification;
+  require(labels.empty() || labels.size() == 2, "a classification model has two labels, of the levels coded 1 and 0");
+  require(std::isfinite(prob_rule) && prob_rule > 0 && prob_rule < 1, "prob_rule must be between 0 and 1");
+  const bool built_here = m.num_iterations_ > 0;
+  std::string out = m.summary_of_build(version, classification ? "classification" : "regression");
   // the convergence line, as R's convergence_summary_line(): none if it cannot be computed
   std::string convergence_line;
   try {
@@ -1929,6 +1986,694 @@ Results select_variables_cv(const Table& data, const double* y, const FitOptions
           cv_vector("important_vars_cv", cv_doubles(important)),
           cv_vector("inclusion", inclusion),
           {"chosen", chosen, {p, 3}}};
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The models whose sampler does more than the trees (bart_extended_models.hpp)
+
+struct ExtendedModel::Data {
+  StoredModel stored;  // the forest "model" is left empty: it is in trees
+  BartModel trees;
+  AugmentedFit fit;
+  std::vector<std::string> labels, linear_names, groups;
+  std::string group_name;
+  bool censored = false, ordinal = false;
+  double prob_rule = 0.5;
+  Results fit_results;
+
+  explicit Data(BartModel t) : trees(std::move(t)) {}
+};
+
+namespace {
+
+// The column of a table of that name
+const Column& column_named(const Table& data, const std::string& name) {
+  for (const Column& c : data.columns) {
+    if (c.name == name) {
+      return c;
+    }
+  }
+  throw std::invalid_argument("the data have no column \"" + name + "\"");
+}
+
+std::vector<double> linear_columns(const Table& data, const std::vector<std::string>& names) {
+  std::vector<double> out;
+  for (const std::string& name : names) {
+    const Column& c = column_named(data, name);
+    require(c.numbers != nullptr, "the linear covariate \"" + name + "\" must be a column of numbers");
+    for (int i = 0; i < data.num_rows; i++) {
+      require(std::isfinite(c.numbers[i]), "the linear covariate \"" + name + "\" must not have missing or infinite values");
+      out.push_back(c.numbers[i]);
+    }
+  }
+  return out;
+}
+
+// The groups of the rows, -1 for one that is missing or that the training data did not have
+std::vector<int> group_codes(const Table& data, const std::string& name, const std::vector<std::string>& groups) {
+  const Column& c = column_named(data, name);
+  require(c.codes != nullptr, "the column \"" + name + "\" of the random intercepts must be a factor");
+  std::vector<int> of_level;
+  for (const std::string& level : c.levels) {
+    const auto found = std::find(groups.begin(), groups.end(), level);
+    of_level.push_back(found == groups.end() ? -1 : static_cast<int>(found - groups.begin()));
+  }
+  std::vector<int> out;
+  for (int i = 0; i < data.num_rows; i++) {
+    require(c.codes[i] < static_cast<int>(c.levels.size()), "the factor \"" + name + "\" has a code beyond its levels");
+    out.push_back(c.codes[i] < 0 ? -1 : of_level[static_cast<std::size_t>(c.codes[i])]);
+  }
+  return out;
+}
+
+// The columns that the trees split on: all but those named, and the options for them (weights and constraints are given for all columns)
+Table without_columns(const Table& data, const std::vector<std::string>& names, FitOptions* options) {
+  Table out;
+  out.num_rows = data.num_rows;
+  std::vector<int> new_number;
+  std::vector<double> weights;
+  require(options == nullptr || options->column_weights.empty() || options->column_weights.size() == data.columns.size(),
+          "there must be one prior weight per column of the data");
+  for (std::size_t j = 0; j < data.columns.size(); j++) {
+    const bool left_out = std::find(names.begin(), names.end(), data.columns[j].name) != names.end();
+    new_number.push_back(left_out ? -1 : static_cast<int>(out.columns.size()));
+    if (!left_out) {
+      out.columns.push_back(data.columns[j]);
+      if (options != nullptr && !options->column_weights.empty()) {
+        weights.push_back(options->column_weights[j]);
+      }
+    }
+  }
+  require(!out.columns.empty(), "there must be at least one predictor for the trees");
+  if (options != nullptr) {
+    options->column_weights = weights;
+    for (std::vector<int>& group : options->interaction_constraints) {
+      for (int& j : group) {
+        require(j >= 0 && j < static_cast<int>(new_number.size()) && new_number[j] >= 0, "interaction_constraints names a column that the trees do not split on");
+        j = new_number[j];
+      }
+    }
+  }
+  return out;
+}
+
+StoredForest second_forest(const StoredForest& first, ForestArrays arrays, int num_trees) {
+  StoredForest f;
+  f.num_trees = num_trees;
+  f.num_samples = first.num_samples;
+  f.num_chains = first.num_chains;
+  f.has_seed = first.has_seed;
+  f.seed = first.seed;
+  f.y_min = -0.5;
+  f.y_max = 0.5;
+  f.features = first.features;
+  f.forest = std::move(arrays);
+  f.forest.leaf_y_avg.clear();
+  return f;
+}
+
+NamedArray cv_matrix(const std::string& name, std::vector<double> v, int rows) {
+  const int columns = rows > 0 ? static_cast<int>(v.size() / static_cast<std::size_t>(rows)) : 0;
+  return {name, std::move(v), {rows, columns}};
+}
+
+void push_summary(Results& r, const std::string& name, const DrawSummary& s) {
+  r.push_back(cv_vector(name + "_mean", s.mean));
+  r.push_back(cv_vector(name + "_sd", s.sd));
+  r.push_back(cv_vector(name + "_lower", s.lower));
+  r.push_back(cv_vector(name + "_upper", s.upper));
+}
+
+std::vector<StoredColumn> columns_to_store(const std::vector<TrainingColumn>& columns) {
+  std::vector<StoredColumn> out;
+  for (const TrainingColumn& c : columns) {
+    out.push_back({c.name, c.is_factor, c.levels});
+  }
+  return out;
+}
+
+double number_of(const StoredModel& m, const char* name, double otherwise) {
+  const auto found = m.numbers.find(name);
+  return found == m.numbers.end() || found->second.size() != 1 ? otherwise : found->second[0];
+}
+std::vector<std::string> texts_of(const StoredModel& m, const char* name) {
+  const auto found = m.texts.find(name);
+  return found == m.texts.end() ? std::vector<std::string>() : found->second;
+}
+
+std::vector<double> most_probable(const std::vector<double>& probs, int n, int K) {
+  std::vector<double> out;
+  for (int i = 0; i < n; i++) {
+    int best = 0;
+    for (int k = 1; k < K; k++) {
+      best = probs[i + static_cast<std::size_t>(n) * k] > probs[i + static_cast<std::size_t>(n) * best] ? k : best;
+    }
+    out.push_back(best);
+  }
+  return out;
+}
+
+}  // namespace
+
+static AugmentedPosterior extended_posterior(const ExtendedModel::Data& d, const Table& data, bool class_draws, int num_threads);
+
+static ExtendedModel::Data fit_extended(const Table& data, const double* y, const std::int32_t* level, const ExtendedFitOptions& given, int num_threads,
+                                        const ShareDone& progress) {
+  const auto start = std::chrono::steady_clock::now();
+  const bool ordinal = level != nullptr;
+  const int n = data.num_rows;
+  require(n > 0, "the data are empty");
+  ExtendedFitOptions o = given;
+  o.classification = o.classification || ordinal;
+  require(given.linear_covariates.size() + (given.random_intercepts.empty() ? 0 : 1) + given.y_upper.size() > 0 || given.heteroskedastic || ordinal,
+          "none of the parts of an extended model is used: fit a plain model");
+  require(given.num_variance_trees >= 1, "num_variance_trees must be at least 1");
+  require(ordinal || given.ordinal_link == 0, "ordinal_link is for ordinal responses");
+  require(given.ordinal_link == 0 || given.ordinal_link == 1, "ordinal_link must be 0 (probit) or 1 (cloglog)");
+  require_prob_rule(given.prob_rule);
+  Augmentation a;
+  std::vector<std::string> not_of_trees = given.linear_covariates;
+  a.linear_x = linear_columns(data, given.linear_covariates);
+  a.num_linear = static_cast<int>(given.linear_covariates.size());
+  for (std::size_t j = 0; j < not_of_trees.size(); j++) {
+    require(std::count(not_of_trees.begin(), not_of_trees.end(), not_of_trees[j]) == 1, "linear_covariates names a column twice");
+  }
+  std::vector<std::string> groups;
+  if (!given.random_intercepts.empty()) {
+    require(std::find(not_of_trees.begin(), not_of_trees.end(), given.random_intercepts) == not_of_trees.end(),
+            "The column of the random intercepts cannot be a linear covariate too.");
+    const Column& c = column_named(data, given.random_intercepts);
+    require(c.codes != nullptr, "the column \"" + given.random_intercepts + "\" of the random intercepts must be a factor");
+    std::vector<char> used(c.levels.size(), 0);
+    for (int i = 0; i < n; i++) {
+      require(c.codes[i] >= 0, "The groups of the random intercepts have missing values.");
+      require(c.codes[i] < static_cast<int>(c.levels.size()), "the factor \"" + c.name + "\" has a code beyond its levels");
+      used[static_cast<std::size_t>(c.codes[i])] = 1;
+    }
+    for (std::size_t l = 0; l < c.levels.size(); l++) {  // a level that no row has is no group
+      if (used[l]) {
+        groups.push_back(c.levels[l]);
+      }
+    }
+    a.group = group_codes(data, given.random_intercepts, groups);
+    a.num_groups = static_cast<int>(groups.size());
+    not_of_trees.push_back(given.random_intercepts);
+  }
+  std::vector<double> response;
+  if (ordinal) {
+    const int K = static_cast<int>(given.labels.size());
+    require(K >= 3, "an ordinal response needs the labels of at least 3 levels");
+    require(given.y_upper.empty() && !given.heteroskedastic, "an ordinal model has neither censoring nor heteroskedastic noise");
+    std::vector<char> seen(static_cast<std::size_t>(K), 0);
+    for (int i = 0; i < n; i++) {
+      require(level[i] >= 0 && level[i] < K, "the levels of the response must be 0, ..., the number of labels - 1");
+      seen[static_cast<std::size_t>(level[i])] = 1;
+      response.push_back(level[i] > 0 ? 1 : 0);
+    }
+    require(std::count(seen.begin(), seen.end(), 1) == K, "every level of an ordinal response must have a row");
+    a.num_levels = K;
+    a.level.assign(level, level + n);
+    a.ordinal_link = given.ordinal_link;
+    if (o.sample_k < 0) {  // as R: drawing k was studied for binary classification only
+      o.sample_k = 0;
+    }
+  } else {
+    require(y != nullptr, "there is no response");
+    response.assign(y, y + n);
+    require(!o.classification || (given.y_upper.empty() && !given.heteroskedastic), "censoring and heteroskedastic noise are for regression");
+    require(given.labels.empty() || (o.classification && given.labels.size() == 2), "labels are for an ordinal response, or the two classes of a classification");
+  }
+  if (!given.y_upper.empty()) {
+    require(static_cast<int>(given.y_upper.size()) == n, "y_upper needs one value for every row");
+    for (int i = 0; i < n; i++) {
+      require(given.y_upper[i] >= response[i], "y_upper must not be below y");
+    }
+    a.upper = given.y_upper;
+  }
+  a.variance_trees = given.heteroskedastic ? given.num_variance_trees : 0;
+
+  const Table of_trees = without_columns(data, not_of_trees, &o);
+  const Problem problem(of_trees, response.data(), o, num_threads);
+  const double total = static_cast<double>(problem.spec.num_iterations()) * problem.spec.num_chains;
+  AugmentedModel m = build_augmented_model(problem.spec, a, problem.data.x, problem.data.y, problem.matrix.x.data(), num_threads, [&](const std::vector<int>& iterations) {
+    double done = 0;
+    for (int i : iterations) {
+      done += std::max(i, 0);
+    }
+    report(progress, done / total);
+  });
+  const std::vector<double> in_sample = m.result.in_sample_mean;
+  if (ordinal) {
+    m.result.in_sample_mean.clear();  // a latent mean, which is not a prediction of the 0 / 1 response
+  }
+  ForestArrays variance = std::move(m.result.second_forest);
+  const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+  ExtendedModel::Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads, seconds));
+  d.fit = std::move(m.fit);
+  d.censored = !a.upper.empty();
+  d.ordinal = ordinal;
+  d.labels = o.classification && given.labels.empty() ? std::vector<std::string>{"1", "0"} : given.labels;
+  d.linear_names = given.linear_covariates;
+  d.group_name = given.random_intercepts;
+  d.groups = groups;
+  d.prob_rule = given.prob_rule;
+  StoredModel& s = d.stored;
+  s.kind = augmented_kind(d.fit);
+  s.use_missing_data = o.use_missing_data;
+  s.missing_indicators = o.missing_indicators && o.use_missing_data;
+  s.columns = columns_to_store(d.trees.columns());
+  const StoredForest mean = ModelAssembly::stored(d.trees);
+  s.forests.emplace_back("model", StoredForest());
+  if (given.heteroskedastic) {
+    s.forests.emplace_back("variance", second_forest(mean, std::move(variance), given.num_variance_trees));
+  }
+  store_augmented_fit(d.fit, s);
+  s.numbers["num_variance_trees"] = {static_cast<double>(given.num_variance_trees)};
+  s.numbers["prob_rule_class"] = {given.prob_rule};
+  s.numbers["censored"] = {d.censored ? 1.0 : 0.0};
+  s.texts["pred_type"] = {ordinal ? "ordinal" : o.classification ? "classification" : "regression"};
+  if (o.classification) {
+    s.texts["y_levels"] = d.labels;
+  }
+  if (!d.linear_names.empty()) {
+    s.texts["linear_names"] = d.linear_names;
+  }
+  if (!d.group_name.empty()) {
+    s.texts["group_name"] = {d.group_name};
+    s.texts["group_levels"] = d.groups;
+  }
+  d.fit_results.push_back(cv_vector("in_sample_mean", in_sample));
+  if (ordinal) {
+    const int K = a.num_levels;
+    const std::vector<double> probs = extended_posterior(d, data, false, num_threads).class_probs;
+    const std::vector<double> best = most_probable(probs, n, K);
+    double wrong = 0;
+    for (int i = 0; i < n; i++) {
+      wrong += best[i] != level[i];
+    }
+    d.fit_results.push_back(cv_matrix("class_probs", probs, n));
+    d.fit_results.push_back(cv_vector("class", best));
+    d.fit_results.push_back(cv_vector("misclassification_error", {wrong / n}));
+  }
+  return d;
+}
+
+ExtendedModel ExtendedModel::fit(const Table& data, const double* y, const ExtendedFitOptions& options, int num_threads, const ShareDone& progress) {
+  return ExtendedModel(std::make_shared<const Data>(fit_extended(data, y, nullptr, options, num_threads, progress)));
+}
+
+ExtendedModel ExtendedModel::fit_ordinal(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, int num_threads,
+                                         const ShareDone& progress) {
+  require(level != nullptr, "there is no response");
+  return ExtendedModel(std::make_shared<const Data>(fit_extended(data, nullptr, level, options, num_threads, progress)));
+}
+
+std::vector<unsigned char> ExtendedModel::serialize() const {
+  StoredModel s = data_->stored;
+  s.forests.at(0).second = ModelAssembly::stored(data_->trees);
+  return serialize_model(s);
+}
+
+ExtendedModel ExtendedModel::deserialize(const unsigned char* bytes, std::size_t size) {
+  require(bytes != nullptr, "this is not a file of a bartMachine model");
+  StoredModel s = deserialize_model(bytes, size);
+  const int kind = static_cast<int>(s.kind);
+  require(kind == KIND_CENSORED || (kind >= KIND_LINEAR_PART && kind <= KIND_HETEROSKEDASTIC), "the file holds another kind of model, not an extended one");
+  Data d(ModelAssembly::of_stored(s.forest("model"), s.columns, s.use_missing_data, s.missing_indicators));
+  d.fit = augmented_fit_of(s, "model");
+  d.ordinal = d.fit.num_levels > 0;
+  d.censored = number_of(s, "censored", 0) == 1;
+  d.prob_rule = number_of(s, "prob_rule_class", 0.5);
+  d.labels = texts_of(s, "y_levels");
+  d.linear_names = texts_of(s, "linear_names");
+  d.groups = texts_of(s, "group_levels");
+  const std::vector<std::string> name = texts_of(s, "group_name");
+  d.group_name = name.empty() ? "" : name[0];
+  // what the predictions index with must fit the names
+  require(static_cast<int>(d.linear_names.size()) == d.fit.num_linear && static_cast<int>(d.groups.size()) == d.fit.num_groups &&
+              (d.fit.num_groups == 0) == d.group_name.empty() && (!d.ordinal || static_cast<int>(d.labels.size()) == d.fit.num_levels) &&
+              (!d.fit.heteroskedastic || s.has_forest("variance")),
+          "the parts of the model in the file do not fit each other");
+  s.forests.at(0).second = StoredForest();
+  require(s.forests.at(0).first == "model", "the first forest of the file is not that of the model");
+  d.stored = std::move(s);
+  return ExtendedModel(std::make_shared<const Data>(std::move(d)));
+}
+
+int ExtendedModel::kind() const { return static_cast<int>(data_->stored.kind); }
+bool ExtendedModel::classification() const { return data_->fit.scale.classification && !data_->ordinal; }
+bool ExtendedModel::ordinal() const { return data_->ordinal; }
+bool ExtendedModel::censored() const { return data_->censored; }
+bool ExtendedModel::heteroskedastic() const { return data_->fit.heteroskedastic; }
+int ExtendedModel::num_samples() const { return data_->fit.num_samples; }
+const std::vector<std::string>& ExtendedModel::labels() const { return data_->labels; }
+const std::vector<std::string>& ExtendedModel::linear_covariates() const { return data_->linear_names; }
+const std::string& ExtendedModel::random_intercepts() const { return data_->group_name; }
+const std::vector<std::string>& ExtendedModel::groups() const { return data_->groups; }
+const BartModel& ExtendedModel::trees() const { return data_->trees; }
+const Results& ExtendedModel::fit_results() const { return data_->fit_results; }
+
+static std::vector<std::string> not_of_the_trees(const ExtendedModel::Data& d) {
+  std::vector<std::string> out = d.linear_names;
+  if (!d.group_name.empty()) {
+    out.push_back(d.group_name);
+  }
+  return out;
+}
+
+static AugmentedPosterior extended_posterior(const ExtendedModel::Data& d, const Table& data, bool class_draws, int num_threads) {
+  require(data.num_rows > 0, "the data are empty");
+  const std::vector<double> linear = linear_columns(data, d.linear_names);
+  const std::vector<int> group = d.group_name.empty() ? std::vector<int>() : group_codes(data, d.group_name, d.groups);
+  const std::vector<double> x = ModelAssembly::encode(d.trees, without_columns(data, not_of_the_trees(d), nullptr));
+  const bool with_variance = d.fit.heteroskedastic;
+  const ForestView variance = with_variance ? d.stored.forest("variance").view() : ForestView{};
+  return augmented_posterior(ModelAssembly::view(d.trees), with_variance ? &variance : nullptr, d.fit, x.data(), data.num_rows, linear.data(),
+                             group.empty() ? nullptr : group.data(), class_draws, num_threads);
+}
+
+Results ExtendedModel::predict(const Table& data, double conf_level, bool keep_draws, int num_threads) const {
+  const Data& d = *data_;
+  require(conf_level >= 0 && conf_level <= 1, "conf_level must be between 0 and 1");
+  AugmentedPosterior p = extended_posterior(d, data, keep_draws && d.ordinal, num_threads);
+  const int n = p.n, S = p.num_samples;
+  std::vector<double> ends(static_cast<std::size_t>(n) * 2);
+  bart::credible_intervals(draws_in_matrix(p.draws.data(), n, S), n, S, conf_level, num_threads, ends.data());
+  Results r = {cv_vector("mean", p.mean), cv_vector("lower", std::vector<double>(ends.begin(), ends.begin() + n)),
+               cv_vector("upper", std::vector<double>(ends.begin() + n, ends.end()))};
+  if (!p.noise_variance.empty()) {
+    const std::vector<double> of_response = mixture_intervals(p.draws, p.noise_variance, n, S, conf_level, num_threads);
+    r.push_back(cv_vector("prediction_lower", std::vector<double>(of_response.begin(), of_response.begin() + n)));
+    r.push_back(cv_vector("prediction_upper", std::vector<double>(of_response.begin() + n, of_response.end())));
+    r.push_back(cv_vector("sd_mean", p.noise_sd_mean));
+  }
+  if (d.ordinal) {
+    r.push_back(cv_matrix("class_probs", p.class_probs, n));
+    r.push_back(cv_vector("class", most_probable(p.class_probs, n, d.fit.num_levels)));
+  }
+  if (keep_draws) {
+    r.push_back(cv_matrix("draws", std::move(p.draws), n));
+    if (!p.noise_variance.empty()) {
+      for (double& v : p.noise_variance) {
+        v = std::sqrt(v);
+      }
+      r.push_back(cv_matrix("sd_draws", std::move(p.noise_variance), n));
+    }
+    if (d.ordinal) {
+      r.push_back(cv_matrix("class_draws", std::move(p.class_draws), n));
+    }
+  }
+  return r;
+}
+
+Results ExtendedModel::linear_part() const {
+  const Data& d = *data_;
+  require(d.fit.num_linear > 0 || d.fit.num_groups > 0, "This model has neither a linear part nor random intercepts.");
+  LinearPartDraws draws = linear_part_draws(d.fit);
+  Results r;
+  if (d.fit.num_linear > 0) {
+    r.push_back(cv_matrix("beta", std::move(draws.beta), d.fit.num_samples));
+  }
+  if (d.fit.num_groups > 0) {
+    r.push_back(cv_matrix("random_intercepts", std::move(draws.intercepts), d.fit.num_samples));
+    r.push_back(cv_vector("tau_sq", std::move(draws.tau_sq)));
+  }
+  return r;
+}
+
+Results ExtendedModel::cutpoints() const {
+  require(data_->ordinal, "This model is not an ordinal model.");
+  return {cv_matrix("cutpoints", cutpoint_draws(data_->fit), data_->fit.num_samples)};
+}
+
+Results ExtendedModel::aft_survival(const Table& data, const std::vector<double>& times, bool log_scale, double horizon, double conf_level, bool keep_draws,
+                                    int num_threads) const {
+  const Data& d = *data_;
+  require(d.censored, "survival curves of this kind need a regression model fitted with censoring (y_upper)");
+  require(conf_level >= 0 && conf_level <= 1, "conf_level must be between 0 and 1");
+  require(!times.empty() && std::isfinite(times[0]) && (!log_scale || times[0] > 0), "there must be times, positive with log_scale");
+  for (std::size_t k = 1; k < times.size(); k++) {
+    require(std::isfinite(times[k]) && times[k] > times[k - 1], "the times must increase");
+  }
+  require(std::isnan(horizon) || horizon > 0, "the horizon must be positive");
+  const AugmentedPosterior p = extended_posterior(d, data, false, num_threads);
+  const int K = static_cast<int>(times.size()), G = p.num_samples;
+  EventCurves c = aft_curves(p.draws, p.noise_variance, p.n, G, times, log_scale, horizon, conf_level);
+  Results r = {cv_vector("times", times), cv_matrix("survival_mean", c.survival_mean, K), cv_matrix("survival_lower", c.survival_lower, K),
+               cv_matrix("survival_upper", c.survival_upper, K), cv_vector("median_estimate", c.median_estimate), cv_vector("median_lower", c.median_lower),
+               cv_vector("median_upper", c.median_upper)};
+  push_summary(r, "rmst", summarize_rows(c.rmst, p.n, G, conf_level));
+  push_summary(r, "average_rmst", summarize_rows(c.average_rmst, 1, G, conf_level));
+  r.push_back(cv_vector("rmst_horizon", {std::isnan(horizon) ? times.back() : horizon}));
+  const DrawSummary average = summarize_rows(c.average_survival, K, G, conf_level);
+  r.push_back(cv_vector("average_survival_mean", average.mean));
+  r.push_back(cv_vector("average_survival_lower", average.lower));
+  r.push_back(cv_vector("average_survival_upper", average.upper));
+  if (keep_draws) {
+    r.push_back(cv_matrix("median", std::move(c.median), p.n));
+    r.push_back(cv_matrix("rmst", std::move(c.rmst), p.n));
+  }
+  return r;
+}
+
+std::string ExtendedModel::summary(const std::string& version) const {
+  const Data& d = *data_;
+  if (!d.ordinal) {
+    return d.trees.summary(version, classification() ? d.labels : std::vector<std::string>(), d.prob_rule);
+  }
+  std::string out = ModelAssembly::summary_of_build(d.trees, version, "ordinal");
+  if (!d.fit_results.empty()) {
+    out += "\nin-sample misclassification error (most probable level): " + r_cat(r_round(find(d.fit_results, "misclassification_error").values[0], 4)) + " \n";
+  }
+  return out + "\n";
+}
+
+std::string ExtendedModel::new_data_warning(const Table& data) const {
+  return data_->trees.new_data_warning(without_columns(data, not_of_the_trees(*data_), nullptr));
+}
+
+struct BcfModel::Data {
+  StoredModel stored;
+  std::vector<TrainingColumn> columns;  // of the covariates
+  BartModel mu;                         // the last of its columns is the propensity
+  std::unique_ptr<BartModel> propensity;
+  Results summary, fit_results;
+
+  explicit Data(BartModel m) : mu(std::move(m)) {}
+  ForestView effect_view() const { return stored.forest("effect").view(); }
+};
+
+namespace {
+
+const char* const PROPENSITY = "propensity";
+
+// The covariates and the column "propensity" after them
+Table with_propensity(const Table& covariates, const std::vector<double>& scores) {
+  Table out = covariates;
+  Column c;
+  c.name = PROPENSITY;
+  c.numbers = scores.data();
+  out.columns.push_back(c);
+  return out;
+}
+
+void push_effects(Results& r, CausalEffects e, int n) {
+  r.push_back(cv_matrix("cate_draws", std::move(e.cate_draws), n));
+  push_summary(r, "cate", e.cate);
+  r.push_back(cv_vector("mu_0", e.mu_0));
+  r.push_back(cv_vector("mu_1", e.mu_1));
+  r.push_back(cv_vector("sd_0", e.sd_0));
+  r.push_back(cv_vector("sd_1", e.sd_1));
+}
+
+void check_scores(const double* scores, int n) {
+  for (int i = 0; i < n; i++) {
+    require(scores[i] >= 0 && scores[i] <= 1, "the propensity scores must be between 0 and 1");
+  }
+}
+
+}  // namespace
+
+BcfModel BcfModel::fit(const Table& covariates, const double* treatment, const double* y, const BcfFitOptions& options, int num_threads,
+                       const ShareDone& progress) {
+  const int n = covariates.num_rows;
+  require(n > 0 && !covariates.columns.empty(), "the data are empty");
+  require(treatment != nullptr && y != nullptr, "there is no treatment or no response");
+  require(!options.classification, "a Bayesian causal forest is a regression: classification must be false");
+  require(!options.use_missing_data, "bart_machine_bcf does not take missing values in X.");
+  require(options.conf_level > 0 && options.conf_level < 1, "conf_level must be between 0 and 1");
+  for (const Column& c : covariates.columns) {
+    require(c.name != PROPENSITY, "a covariate cannot be named \"propensity\": the model adds a column of that name");
+  }
+  double num_treated = 0;
+  for (int i = 0; i < n; i++) {
+    require(treatment[i] == 0 || treatment[i] == 1, "treatment must be 0 or 1, with both values present.");
+    num_treated += treatment[i];
+  }
+  require(num_treated > 0 && num_treated < n, "treatment must be 0 or 1, with both values present.");
+
+  const bool estimate = options.propensity_scores.empty();
+  std::unique_ptr<BartModel> propensity_model;
+  std::vector<double> scores = options.propensity_scores;
+  const double share_before = estimate ? 0.2 : 0;
+  if (estimate) {  // a probit model with the defaults
+    FitOptions p;
+    p.classification = true;
+    p.has_seed = options.has_seed;
+    p.seed = options.seed;
+    p.num_chains = options.num_chains;
+    p.keep_leaf_y_avg = options.keep_leaf_y_avg;
+    propensity_model = std::make_unique<BartModel>(
+        BartModel::fit(covariates, treatment, p, num_threads, progress ? ShareDone([&](double share) { return progress(share * share_before); }) : nullptr));
+    scores = ModelAssembly::in_sample(*propensity_model);
+  }
+  require(static_cast<int>(scores.size()) == n, "there must be one propensity score per row");
+  check_scores(scores.data(), n);
+
+  const Table table = with_propensity(covariates, scores);
+  FitOptions o = options;
+  if (!o.column_weights.empty() && o.column_weights.size() == covariates.columns.size()) {
+    o.column_weights.push_back(1);  // of the propensity
+  }
+  Problem problem(table, y, o, num_threads);
+  // the prior of sigma^2 also takes the treatment into account
+  const int p = static_cast<int>(problem.matrix.names.size());
+  std::vector<double> design = problem.matrix.x;
+  design.insert(design.end(), treatment, treatment + n);
+  problem.spec.settings.sample_var_y = problem.data.prior_variance.estimate(Columns(design.data(), n, p + 1), problem.data.y, num_threads);
+  Augmentation a;
+  a.treatment.assign(treatment, treatment + n);
+  a.effect_trees = options.num_effect_trees;
+  a.effect_alpha = options.effect_alpha;
+  a.effect_beta = options.effect_beta;
+  a.effect_k = options.effect_k;
+  const double total = static_cast<double>(problem.spec.num_iterations()) * problem.spec.num_chains;
+  AugmentedModel m = build_augmented_model(problem.spec, a, problem.data.x, problem.data.y, nullptr, num_threads, [&](const std::vector<int>& iterations) {
+    double done = 0;
+    for (int i : iterations) {
+      done += std::max(i, 0);
+    }
+    report(progress, share_before + (1 - share_before) * std::min(1.0, done / total));
+  });
+  ForestArrays effect = std::move(m.result.second_forest);
+  Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads));
+  d.columns = d.mu.columns();
+  d.columns.pop_back();
+  StoredModel& s = d.stored;
+  s.kind = ModelKind::bcf;
+  s.columns = columns_to_store(d.columns);
+  s.forests.emplace_back("mu", ModelAssembly::stored(d.mu));
+  s.forests.emplace_back("effect", second_forest(s.forests[0].second, std::move(effect), options.num_effect_trees));
+  if (propensity_model) {
+    s.forests.emplace_back("propensity", ModelAssembly::stored(*propensity_model));
+  }
+  d.propensity = std::move(propensity_model);
+  store_augmented_fit(m.fit, s);
+  s.texts["features"] = d.mu.features();
+
+  CausalOptions c;
+  c.overlap_rule = options.overlap_chisq ? OverlapRule::chisq : OverlapRule::sd;
+  c.overlap_cut = options.overlap_cut;
+  c.exclude_flagged = options.exclude_flagged;
+  c.coverage = options.conf_level;
+  CausalFit f = causal_from_bcf(view_of(s.forests[0].second), d.effect_view(), problem.matrix.x.data(), n, treatment, c, num_threads);
+  // the draws of the average effect are those of all units, as bart_machine_bcf() gives them
+  const std::vector<double> ate = treatment_effects(d.effect_view(), s.forests[0].second.scale(), problem.matrix.x.data(), n, 0.95, num_threads).ate;
+  s.numbers["num_units"] = {static_cast<double>(n)};
+  s.numbers["num_treated"] = {num_treated};
+  s.numbers["ate_draws"] = ate;
+  s.numbers["num_effect_trees"] = {static_cast<double>(options.num_effect_trees)};
+  d.summary = {cv_vector("num_units", {static_cast<double>(n)}), cv_vector("num_treated", {num_treated}), cv_vector("ate_draws", ate),
+               cv_vector("att_draws", f.att_draws), cv_vector("atc_draws", f.atc_draws), {"estimates", f.estimates, {3, 4}},
+               cv_vector("num_averaged", cv_doubles(f.num_averaged)), cv_vector("num_flagged", {static_cast<double>(f.num_flagged)})};
+  push_effects(d.fit_results, std::move(f.effects), n);
+  d.fit_results.push_back(cv_vector("sd_factual", f.sd_factual));
+  d.fit_results.push_back(cv_vector("sd_counterfactual", f.sd_counterfactual));
+  d.fit_results.push_back(cv_vector("flagged", cv_doubles(f.flagged)));
+  d.fit_results.push_back(cv_vector("propensity", scores));
+  return BcfModel(std::make_shared<const Data>(std::move(d)));
+}
+
+std::vector<unsigned char> BcfModel::serialize() const { return serialize_model(data_->stored); }
+
+BcfModel BcfModel::deserialize(const unsigned char* bytes, std::size_t size) {
+  require(bytes != nullptr, "this is not a file of a bartMachine model");
+  StoredModel s = deserialize_model(bytes, size);
+  require(static_cast<int>(s.kind) == KIND_BCF, "the file holds another kind of model, not a Bayesian causal forest");
+  std::vector<StoredColumn> columns = s.columns;
+  columns.push_back({PROPENSITY, false, {}});
+  Data d(ModelAssembly::of_stored(s.forest("mu"), columns, false, false));
+  const StoredForest &mu = s.forest("mu"), &effect = s.forest("effect");
+  require(effect.num_samples == mu.num_samples && effect.features.size() == mu.features.size(), "the forests of the model in the file do not fit each other");
+  for (const StoredColumn& c : s.columns) {
+    d.columns.push_back({c.name, c.is_factor, c.levels});
+  }
+  if (s.has_forest("propensity")) {
+    d.propensity = std::make_unique<BartModel>(ModelAssembly::of_stored(s.forest("propensity"), s.columns, false, false));
+  }
+  for (const char* name : {"num_units", "num_treated", "ate_draws"}) {
+    const auto found = s.numbers.find(name);
+    require(found != s.numbers.end() && !found->second.empty(), std::string("the model has no \"") + name + "\"");
+    d.summary.push_back(cv_vector(name, found->second));
+  }
+  d.stored = std::move(s);
+  return BcfModel(std::make_shared<const Data>(std::move(d)));
+}
+
+int BcfModel::num_samples() const { return data_->mu.num_samples(); }
+int BcfModel::num_trees() const { return data_->mu.num_trees(); }
+int BcfModel::num_effect_trees() const { return data_->stored.forest("effect").num_trees; }
+bool BcfModel::estimated_propensity() const { return data_->propensity != nullptr; }
+const std::vector<TrainingColumn>& BcfModel::columns() const { return data_->columns; }
+const Results& BcfModel::summary() const { return data_->summary; }
+const Results& BcfModel::fit_results() const { return data_->fit_results; }
+
+Results BcfModel::effects(const Table& covariates, const double* propensity_scores, double conf_level, int num_threads) const {
+  const Data& d = *data_;
+  const int n = covariates.num_rows;
+  require(n > 0, "the data are empty");
+  require(conf_level >= 0 && conf_level <= 1, "conf_level must be between 0 and 1");
+  std::vector<double> scores(static_cast<std::size_t>(n));
+  if (propensity_scores != nullptr) {
+    scores.assign(propensity_scores, propensity_scores + n);
+  } else {
+    require(d.propensity != nullptr, "This model was given its propensity scores: give those of new_data too.");
+    d.propensity->predict(covariates, num_threads, scores.data());
+  }
+  check_scores(scores.data(), n);
+  Table table = without_columns(covariates, {PROPENSITY}, nullptr);
+  table = with_propensity(table, scores);
+  const std::vector<double> x = ModelAssembly::encode(d.mu, table);
+  const StoredForest& mu = d.stored.forest("mu");
+  Results r;
+  // the effects from the effect forest alone, as R's bcf_effects(); as f(x, 1) - f(x, 0), what bart_machine_causal() gives, their last bits differ
+  CausalEffects e = bcf_causal_effects(view_of(mu), d.effect_view(), x.data(), n, conf_level, num_threads);
+  EffectPosterior b = treatment_effects(d.effect_view(), mu.scale(), x.data(), n, conf_level, num_threads);
+  e.cate.sd = summarize_rows(b.draws, n, mu.num_samples, conf_level).sd;
+  e.cate.mean = std::move(b.mean);
+  e.cate.lower.assign(b.intervals.begin(), b.intervals.begin() + n);
+  e.cate.upper.assign(b.intervals.begin() + n, b.intervals.end());
+  e.cate_draws = std::move(b.draws);
+  push_effects(r, std::move(e), n);
+  r.push_back(cv_vector("ate_draws", std::move(b.ate)));
+  return r;
+}
+
+std::string BcfModel::summary_text() const {
+  const Data& d = *data_;
+  const std::vector<double>& ate = find(d.summary, "ate_draws").values;
+  const double mean = reduce_matrix(ate.data(), static_cast<int>(ate.size()), 1, false, true, false)[0];
+  char line[256];
+  std::snprintf(line, sizeof line, "ATE (mean of b(x) over the training rows): %.4g, 95%% interval [%.4g, %.4g]\n", mean, quantile7(ate, 0.025), quantile7(ate, 0.975));
+  return "Bayesian causal forest (bartMachine) with " + std::to_string(num_trees()) + " trees for mu(x) and " + std::to_string(num_effect_trees()) +
+         " for the effect b(x)\ntraining rows: " + r_cat(find(d.summary, "num_units").values[0]) + "  treated: " + r_cat(find(d.summary, "num_treated").values[0]) +
+         " \n" + line;
+}
+
+std::string BcfModel::new_data_warning(const Table& covariates) const {
+  std::vector<std::string> features = data_->mu.features();
+  features.erase(std::remove(features.begin(), features.end(), PROPENSITY), features.end());  // not last: the indicators of factors follow the numbers
+  return internal::ignored_features_warning(covariates, data_->columns, features, false);
 }
 
 }  // namespace bart

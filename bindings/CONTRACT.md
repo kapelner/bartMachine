@@ -58,6 +58,8 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     `bart_cv_messages()`, `bart_multiclass_cv_messages()` (messages, to standard output or what the language prints to), `bart_permutations_warning()` and
     `bart_*new_data_warning()` (warnings, by the language's own warnings where it has them, else to standard error; an empty text is no warning). For
     classification the target level is the label whose probability is predicted. Missing values that a model does not take stay an error (R drops the rows).
+    `fit_cv` prints the settings before they are tried, then the chosen one, then the fit messages of the model that is built with it (R's order). The models built on the
+    fits (item 9) print nothing when they are fitted, as in R, and take the option for the warnings about new data.
 
 12. Cross-validation as in R, by `bart_k_fold_cv()` and `bart_fit_cv()`, not by `bart_cross_validate()`:
     - `cross_validate` (the name each package has) gives for every point of the grid the out-of-fold predictions and R's `k_fold_cv()` errors under R's names in the
@@ -75,6 +77,18 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     (`bart_split_probabilities()`, `bart_split_concentrations()`; an error if the model has none), the projection weights with `regression_kludge` (it needs the
     response of the training data; `bart_scaled_projection_weights()`), and the convergence diagnostics of multiclass models with their printed text.
 
+14. The models whose sampler does more than the trees (`bart_fit_extended()`, `bart_fit_ordinal()`, `bart_extended_*()` in `c/bart.h`; `bart::ExtendedModel` in
+    `cpp/bart_extended_models.hpp`): options `linear_covariates` (names), `random_intercepts` (a name), `censored` (a flag per row: right censored) or `y_upper`,
+    `heteroskedastic`, `num_variance_trees`, and an ordinal response with `ordinal_link` (probit, cloglog) on the function that fits, or on one of its own
+    (`fit_extended`, `fit_ordinal`) where the language's types ask for it. An ordinal response is the language's ordered factor where it has one, else the labels in
+    order are given. The model gives predictions, credible and (regression) prediction intervals, the posterior of the noise's standard deviation, the class
+    probabilities and classes (ordinal), all with their draws on request; `linear_part`, `cutpoints`, `aft_survival` (R's `bart_machine_aft_survival()`);
+    its trees as a plain model; save and load (one `load` for every kind of file, by `bart_kind_of()`); R's `summary()` text; the warning of item 11.
+
+15. Bayesian causal forests (`bart_fit_bcf()`, `bart_bcf_*()`; `bart::BcfModel`), named `bcf` as in R's `bart_machine_bcf()`: the options of mu with the defaults of
+    `bart_bcf_options_default()`, those of the effect forest, given or estimated propensity scores, the overlap options; the draws of the average effect, the
+    estimates of ATE, ATT and ATC, the effects at the training rows and at new rows, save and load, R's `print()` text.
+
 Look out for: the numbers of a table are not copied by the C interface, so they must be pinned or kept alive until the table is freed; `bart_last_error()`
 belongs to the thread; no exception may leave a callback into C; matrices are column-major.
 
@@ -84,7 +98,7 @@ The package's own test tool runs them. They include: both reference models (`ref
 and so does `model_v1.bart` (the version 1 file of 2.2); that saving gives the same bytes (`model.bart`, version 2); the five models of
 `reference/wrappers/` and the three of `reference/multiclass/` (fitted: the same bytes; loaded: every number of the predictions file, exactly; both: the
 printed summary of `summary_*.txt`, the build time masked); the results of `reference/studies/` for items 11 to 13
-(exactly, the scaled weights to 1e-10); 1 and 4 threads give the same; every function of the list at least once; errors (a bad option, the wrong columns, a missing value without
+(exactly, the scaled weights to 1e-10), and those of `reference/extended/` for items 14 and 15 (exactly, the files' bytes included); 1 and 4 threads give the same (but variable selection by cross-validation for classification, where, as in R, the selecting models have one chain per thread); every function of the list at least once; errors (a bad option, the wrong columns, a missing value without
 `use_missing_data`); stopping a fit; using a model after it is closed, where the language can close one (in Rust the compiler forbids it: a `compile_fail` doc test; Swift's ownership makes it impossible; Erlang has no close).
 
 ## The guide

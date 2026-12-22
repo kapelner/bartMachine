@@ -1,5 +1,6 @@
 #include "bart_core.h"
 
+#include "bart_extended_models.hpp"
 #include "bart_internal.hpp"
 #include "bart_wrapper_models.hpp"
 
@@ -611,6 +612,8 @@ WrapperModel WrapperModel::deserialize(const unsigned char* bytes, std::size_t s
   d.stored = deserialize_model(bytes, size);
   wrapper_require(d.kind() != KIND_REGRESSION && d.kind() != KIND_CLASSIFICATION,
                   "the file holds a " + kind_name(d.kind()) + " model: load it as a BartModel");
+  wrapper_require(d.kind() < KIND_LINEAR_PART, "the file holds a " + kind_name(d.kind()) + " model: load it as an " +
+                                                   (d.kind() == KIND_BCF ? "BcfModel" : "ExtendedModel"));
   wrapper_require(!is_multiclass_kind(d.stored.kind), "the file holds a " + kind_name(d.kind()) + " model: load it as a Multiclass model");
   for (const StoredColumn& c : d.stored.columns) {
     d.columns.push_back({c.name, c.is_factor, c.levels});
@@ -897,6 +900,12 @@ std::string kind_name(int kind) {
     case KIND_MULTICLASS_SEQUENTIAL: return "multiclass_sequential";
     case KIND_MULTICLASS_PROBIT_INDEPENDENT: return "multiclass_probit_independent";
     case KIND_MULTICLASS_PROBIT: return "multiclass_probit";
+    case KIND_LINEAR_PART: return "linear_part";
+    case KIND_RANDOM_INTERCEPTS: return "random_intercepts";
+    case KIND_ORDINAL: return "ordinal";
+    case KIND_HETEROSKEDASTIC: return "heteroskedastic";
+    case KIND_BCF: return "bcf";
+    case KIND_CENSORED: return "censored";
     default: return "unknown";
   }
 }
