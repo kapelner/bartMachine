@@ -154,6 +154,13 @@ jobs:
         with:
           command: cd matlab; package_toolbox; package_toolbox('build', fullfile(getenv('GITHUB_WORKSPACE'), 'mex'))
 
+      # glibc 2.41 and later do not load a library that asks for an executable stack; the runner's older one would not notice
+      - name: Check that the Linux MEX file needs no executable stack
+        run: |
+          stack=$(readelf -lW mex/bartmex.mexa64 | grep GNU_STACK)
+          echo "$stack"
+          if echo "$stack" | grep -q RWE; then echo "::error::bartmex.mexa64 asks for an executable stack"; exit 1; fi
+
       # a .mltbx is a zip archive (Open Packaging Conventions): the engine and the licenses must be inside, and the right binaries
       - name: Check the toolboxes
         env:
@@ -288,9 +295,10 @@ jobs:
         run: |
           w=$RUNNER_TEMP/try
           mkdir -p "$w/prefix" "$w/arch"
+          cp -r matlab/tests "$w/tests"   # runTests puts the folder above it on the path: not the checkout's matlab/, which would hide the package
           printf '%s\n' "pkg prefix $w/prefix $w/arch" "pkg local_list $w/octave_packages" \
             "pkg install $GITHUB_WORKSPACE/octave-dist/bartmachine-$VERSION.tar.gz" "pkg load bartmachine" \
-            "addpath('$GITHUB_WORKSPACE/matlab/tests')" "exit(runTests() != 0)" > "$w/try.m"
+            "addpath('$w/tests')" "exit(runTests() != 0)" > "$w/try.m"
           cd "$w" && octave-cli --no-gui --quiet try.m
 
       - uses: actions/upload-artifact@v7

@@ -65,7 +65,7 @@ Python for Windows, not in WSL, because the tests call Python inside Stata, whic
 
 `python -m pytest stata/tests`: the compiled plugin against a stand-in for Stata, `tests/host.py`, which fills the table of functions that Stata gives a
 plugin (`ST_plugin` of `stplugin.h`) and plays the part of `_bartmachine_run.ado`. So the plugin that is shipped is tested, but not Stata's side:
-that is what the runs above are for. 193 tests: the options and their errors, every command, the reference models exactly (every kind, with factors as
+that is what the runs above are for. 206 tests: the options and their errors, every command, the reference models exactly (every kind, with factors as
 strings and as value labels, with 1 and 4 threads), the graph commands of every figure, the Break key (the flag that Stata raises ends a long fit with
 return code 1), and static checks of the ado files, help files and package files.
 

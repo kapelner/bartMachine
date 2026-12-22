@@ -4,7 +4,8 @@ function failed = runTests(varargin)
 %   without an output argument a failure is an error, so that "matlab -batch" and "octave --eval" end with a status that says so.
 %   RUNTESTS('testReference') runs one file. The MEX file must have been built (make.m).
 here = fileparts(mfilename('fullpath'));
-addpath(here, fileparts(here));
+addpath(here);
+addpath(fileparts(here), '-end');   % last, so that an installed toolbox or package that is already on the path is the one tested
 files = varargin;
 if isempty(files)
     found = dir(fullfile(here, 'test*.m'));

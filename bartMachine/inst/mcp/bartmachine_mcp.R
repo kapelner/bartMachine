@@ -674,8 +674,8 @@ TOOLS <- list(
       }
       t <- quietly(check_assumption_independence(fit, order = one(a$order), groups = one(a$groups), coordinates = coords,
                                      max_lag = if (is.null(a$max_lag)) NULL else as.integer(a$max_lag),
-                                     k_neighbors = as.integer(a$k_neighbors %||% 8L), seed = as.integer(a$seed %||% 1L)))
-      attr(t, "residuals") <- NULL
+                                     k_neighbors = as.integer(a$k_neighbors %||% 8L), seed = as.integer(a$seed %||% 1L), plot = FALSE))
+      attr(t, "residuals") <- attr(t, "plot") <- NULL
       list(tests = t, note = "a small p_value: the noise is not independent along that structure")
     }),
 

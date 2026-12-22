@@ -60,6 +60,10 @@ else
             % before MATLAB's own LINKLIBS, whose -lstdc++ asks for the shared library whatever -static-libstdc++ says
             arguments{end + 1} = 'LINKLIBS=-Wl,--as-needed -Wl,-Bstatic -lstdc++ -Wl,-Bdynamic $LINKLIBS';
         end
+        if ~ismac
+            % R2023b's mex gave a MEX file that asks for an executable stack, which glibc 2.41 and later refuse to load ("cannot enable executable stack")
+            link = [link ' -Wl,-z,noexecstack'];
+        end
         if ~isempty(link), arguments{end + 1} = ['LDFLAGS=$LDFLAGS' link]; end
         arguments{end + 1} = ['CXXFLAGS=$CXXFLAGS ' flags];
         arguments{end + 1} = 'CXXOPTIMFLAGS=-O3 -DNDEBUG -DEIGEN_NO_DEBUG';

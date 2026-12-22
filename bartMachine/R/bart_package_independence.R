@@ -28,6 +28,14 @@
 #' model's in-sample residuals, as \code{\link{check_assumption_homoskedasticity}} does (out-of-fold residuals make such tests reject too often).
 #' The calibration of the tests is in \code{calibration/independence/} in the repository.
 #'
+#' The plots show what the tests measure, one for each structure whose tests are run. For an \code{order}, the autocorrelations of the
+#' residuals at lags 1 to \code{max_lag}, with a dashed band at \eqn{\pm 1.96/\sqrt{n}}: dependence shows as bars outside the band, often
+#' decaying from the first lag. For \code{groups}, the mean residual of each group, sorted, with a 95\% interval from the pooled
+#' within-group variance: dependence shows as many intervals that miss zero. For \code{coordinates}, the Moran scatterplot: each residual
+#' (centred) against those of its neighbours, summed and divided by the average number of neighbours of a row (the weights are symmetric, so
+#' that number differs between rows), which makes Moran's I the slope of the least-squares line: dependence shows as an upward slope. Under
+#' independence about 1 in 20 bars, or intervals, still lies outside. The band and the intervals are guides, and the tests decide.
+#'
 #' What to do if a test rejects: for groups, refit with \code{random_intercepts} (\code{\link{bartMachine}}); for an order or coordinates,
 #' add the time or the coordinates as predictors, so that the model can follow the drift or the surface. bartMachine has no model of
 #' autocorrelated noise.
@@ -45,10 +53,11 @@
 #' @param bart_permutations The permuted fits of each BART test.
 #' @param num_trees The trees of the BART models of the residuals.
 #' @param seed The seed of the permutations and of the BART tests; \code{NULL} draws one from \proglang{R}'s random number generator.
+#' @param plot If \code{TRUE}, draws the plot of each structure whose tests are run on the active device, one after the other (see Details).
 #'
 #' @return A data frame with a row per test and the columns \code{test}, \code{structure} (\code{"order"}, \code{"groups"} or
-#'   \code{"coordinates"}), \code{statistic}, \code{df} (\code{NA} but for Ljung-Box), \code{p_value} and \code{n}, with the attribute
-#'   \code{"residuals"}. A small \code{p_value} is evidence that the noise is not independent along that structure.
+#'   \code{"coordinates"}), \code{statistic}, \code{df} (\code{NA} but for Ljung-Box), \code{p_value} and \code{n}, with the attributes
+#'   \code{"residuals"}, the residuals tested, and \code{"plot"}, a list of \pkg{ggplot2} objects named by structure. A small \code{p_value} is evidence that the noise is not independent along that structure.
 #'
 #' @references
 #' Ljung GM, Box GEP (1978). On a Measure of Lack of Fit in Time Series Models. \emph{Biometrika}, 65(2), 297--303.
@@ -73,7 +82,7 @@
 #' }
 #' @export
 check_assumption_independence = function(bart_machine, order = NULL, groups = NULL, coordinates = NULL, tests = NULL, max_lag = NULL, k_neighbors = 8,
-		num_permutations = 199, bart_permutations = 39, num_trees = 20, seed = NULL){
+		num_permutations = 199, bart_permutations = 39, num_trees = 20, seed = NULL, plot = TRUE){
 	assert_class(bart_machine, "bartMachine")
 	all_tests = c("ljung_box", "durbin_watson", "bart_order", "groups", "bart_groups", "morans_i", "bart_coordinates")
 	assert_subset(tests, all_tests)
@@ -83,6 +92,7 @@ check_assumption_independence = function(bart_machine, order = NULL, groups = NU
 	assert_int(bart_permutations, lower = 1)
 	assert_int(num_trees, lower = 1)
 	assert_int(seed, null.ok = TRUE)
+	assert_flag(plot)
 	check_model(bart_machine)
 	if (bart_machine$pred_type != "regression"){
 		stop("check_assumption_independence() is for regression models.", call. = FALSE)
@@ -180,5 +190,112 @@ check_assumption_independence = function(bart_machine, order = NULL, groups = NU
 	out = do.call(rbind, unname(rows[intersect(all_tests, tests)]))
 	rownames(out) = NULL
 	attr(out, "residuals") = e
+	p_value_of = function(test) out$p_value[match(test, out$test)]
+	plots = list()
+	if ("order" %in% out$structure){
+		plots$order = autocorrelation_plot(e[base::order(order, seq_len(n))], min(max_lag, n - 1), p_value_of("ljung_box"), p_value_of("durbin_watson"))
+	}
+	if ("groups" %in% out$structure){
+		plots$groups = group_means_plot(e, groups, p_value_of("groups"))
+	}
+	if ("coordinates" %in% out$structure){
+		plots$coordinates = moran_plot(e, coordinates, k_neighbors, p_value_of("morans_i"))
+	}
+	attr(out, "plot") = plots
+	if (plot){
+		for (structure_plot in plots){
+			print(structure_plot)
+		}
+	}
 	out
+}
+
+##private: the title of an independence plot, with the p-values of the tests that were run (NA for the others)
+independence_title = function(title, p_values){
+	p_values = p_values[!is.na(p_values)]
+	if (length(p_values) == 0){
+		return(title)
+	}
+	paste0(title, "\n", paste0("p-val for ", names(p_values), ": ", round(p_values, 3), collapse = ", "))
+}
+
+##private: the autocorrelations r_k of the residuals in order, as the engine's ljung_box() computes them
+autocorrelation_plot = function(residuals_in_order, max_lag, ljung_box_p_val, durbin_watson_p_val){
+	n = length(residuals_in_order)
+	z = residuals_in_order - mean(residuals_in_order)
+	acf_df = data.frame(
+		lag = seq_len(max_lag),
+		autocorrelation = vapply(seq_len(max_lag), function(k) sum(z[(k + 1) : n] * z[1 : (n - k)]) / sum(z^2), numeric(1))
+	)
+	ggplot2::ggplot(acf_df, ggplot2::aes(x = lag, y = autocorrelation)) +
+		ggplot2::geom_col(fill = "blue", width = 0.3) +
+		ggplot2::geom_hline(yintercept = 0, color = "black") +
+		ggplot2::geom_hline(yintercept = c(-1, 1) * qnorm(0.975) / sqrt(n), linetype = "dashed") +
+		ggplot2::scale_x_continuous(breaks = function(limits) unique(round(pretty(limits)))) +
+		ggplot2::labs(
+			title = independence_title("Assessment of Independence along the Order", c("ljung-box test" = ljung_box_p_val, "durbin-watson test" = durbin_watson_p_val)),
+			x = "Lag",
+			y = "Autocorrelation of the Residuals"
+		)
+}
+
+##private: the mean residual of each group, sorted, with 95% intervals from the pooled within-group variance (so groups of one row have one too)
+group_means_plot = function(residuals, groups, p_val){
+	size = as.vector(table(groups))
+	means = as.vector(tapply(residuals, groups, mean))
+	df_within = length(residuals) - nlevels(groups)
+	#without two rows in any group there is no within-group variance, and no intervals
+	half_width = if (df_within > 0){
+		qt(0.975, df_within) * sqrt(sum((residuals - means[as.integer(groups)])^2) / df_within / size)
+	} else {
+		rep(0, length(size))
+	}
+	ranks = base::order(means)
+	group_df = data.frame(group = factor(levels(groups)[ranks], levels = levels(groups)[ranks]), avg = means[ranks],
+		lower = (means - half_width)[ranks], upper = (means + half_width)[ranks])
+	group_plot = ggplot2::ggplot(group_df, ggplot2::aes(x = avg, y = group)) +
+		ggplot2::geom_vline(xintercept = 0, color = "black") +
+		ggplot2::geom_segment(ggplot2::aes(x = lower, xend = upper, yend = group), color = "blue") +
+		ggplot2::geom_point(color = "blue") +
+		ggplot2::labs(
+			title = independence_title("Assessment of Independence within Groups", c("test of the intraclass correlation" = p_val)),
+			x = if (df_within > 0) "Mean Residual and 95% Interval" else "Mean Residual",
+			y = "Group"
+		)
+	if (nlevels(groups) > 50){ #the names would overlap
+		group_plot = group_plot + ggplot2::theme(axis.text.y = ggplot2::element_blank(), axis.ticks.y = ggplot2::element_blank())
+	}
+	group_plot
+}
+
+##private: the Moran scatterplot on the weights of the engine's morans_i(): w_ij = 1 if either row is among the k nearest of the other, ties
+##broken by row number. The spatial lag is the sum over a row's neighbours divided by the average number of neighbours, not by its own: only
+##so is the least-squares slope Moran's I, (n / W) sum_ij w_ij z_i z_j / sum_i z_i^2.
+moran_plot = function(residuals, coordinates, k, p_val){
+	n = length(residuals)
+	neighbors = vapply(seq_len(n), function(i){
+		distance = numeric(n)
+		for (j in seq_len(ncol(coordinates))){
+			distance = distance + (coordinates[, j] - coordinates[i, j])^2
+		}
+		distance[i] = Inf
+		near = which(distance <= sort(distance, partial = k)[k])
+		near[base::order(distance[near], near)][seq_len(k)]
+	}, integer(k))
+	edges = cbind(rep(seq_len(n), each = k), as.vector(neighbors))
+	edges = unique(rbind(edges, edges[, 2 : 1]))
+	z = residuals - mean(residuals)
+	neighbor_sums = as.vector(rowsum(z[edges[, 2]], factor(edges[, 1], levels = seq_len(n))))
+	moran_df = data.frame(residual = z, spatial_lag = neighbor_sums * n / nrow(edges))
+	slope = sum(moran_df$residual * moran_df$spatial_lag) / sum(z^2)
+	ggplot2::ggplot(moran_df, ggplot2::aes(x = residual, y = spatial_lag)) +
+		ggplot2::geom_hline(yintercept = 0, color = "gray") +
+		ggplot2::geom_vline(xintercept = 0, color = "gray") +
+		ggplot2::geom_point(color = "blue") +
+		ggplot2::geom_abline(slope = slope, intercept = mean(moran_df$spatial_lag), linetype = "dashed") +
+		ggplot2::labs(
+			title = independence_title(paste("Assessment of Independence in Space\nMoran's I (the slope of the line):", round(slope, 3)), c("moran's I test" = p_val)),
+			x = "Residual (centered)",
+			y = "Average Residual of its Neighbors"
+		)
 }

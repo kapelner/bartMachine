@@ -10,13 +10,16 @@ permutations, short chains):
 | Test or rule, data without the effect | 2.0.0 | 2.1.0 |
 |---|---|---|
 | Omnibus `cov_importance_test()`, regression | 100% | 2.5-5.5% (all regression tests) |
-| `linearity_test()` | 100% | 3.5% |
+| `linearity_test()` | 100% | 4.6% (2.3.0, see below) |
 | `cov_importance_test()` of given covariates, classification | about 15% next to a useful predictor | 1.5-4.5% (all classification tests) |
 | `var_selection_by_permute()`, local rule, share of useless predictors selected | - | 1.6-2.3% (2.3.0, see below) |
 | `var_selection_by_permute()`, global rules, share of data sets with any selection | - | 0.5-1.0% (2.3.0, see below) |
 
 The p-value was b / (B + 1) when these were run, with b of the B permuted models at least as good as the model, and is (b + 1) / (B + 1) now. The scripts' cutoff
 moved with it, from 1/40 to 2/40, so both reject for b <= 1 and the rates in the tables stay as they are.
+
+The rate of `linearity_test()` is that of 2.3.0 (commit 6717f94, 1000 data sets, run on 2026-12-22 with `null_rates.R <library> 1000 4 linearity`; standard error
+0.66%), whose null draws are sign flips of the residuals. With the permuted residuals of 2.1.0 it was 3.5%.
 
 The rates of `var_selection_by_permute()` are those of 2.3.0 (commit 6717f94, 200 data sets each for regression and classification, run on 2026-12-22 with
 `null_rates.R <library> 200 4 selection`): 100 records, 5 useless predictors, 3 replicates, 40 permutations. The cutoffs count the observed value among

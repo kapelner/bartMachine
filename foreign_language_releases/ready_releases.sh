@@ -206,9 +206,10 @@ octave_() {  # the Octave package (pkg install) from the MATLAB sources: matlab/
         # pkg install into a scratch prefix (not the user's), pkg load, then MATLAB's test suite against the installed package
         local w=$T/octave/out/try
         mkdir -p "$w/prefix" "$w/arch"
+        cp -r "$REPO/matlab/tests" "$w/tests"   # runTests puts the folder above it on the path: not matlab/, which would hide the package
         printf '%s\n' "pkg prefix $w/prefix $w/arch" "pkg local_list $w/octave_packages" \
             "pkg install $T/octave/out/bartmachine-$version.tar.gz" "pkg load bartmachine" \
-            "addpath('$REPO/matlab/tests')" "exit(runTests() != 0)" > "$w/try.m"
+            "addpath('$w/tests')" "exit(runTests() != 0)" > "$w/try.m"
         (cd "$w" && BARTMACHINE_REFERENCE="$REPO/bindings/reference" MKL_THREADING_LAYER=${MKL_THREADING_LAYER:-GNU} \
             "$SLOT" octave-cli --no-gui --quiet try.m)
         rm -rf "$w"

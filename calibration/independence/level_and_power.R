@@ -32,6 +32,9 @@ noise <- list(
 structure_of_design <- c(ar1 = "order", grouped = "groups", spatial = "coordinates", ar1_weak = "order", grouped_weak = "groups",
                          spatial_weak_0.2 = "coordinates", spatial_weak_0.125 = "coordinates")
 rows <- list()
+# without its plot, in versions that draw one by default
+independence_tests <- function(...) do.call(check_assumption_independence,
+  c(list(...), if ("plot" %in% names(formals(check_assumption_independence))) list(plot = FALSE)))
 for (n in c(200, 500)) for (design in names(noise)) {
   weak <- grepl("_weak", design)
   reps <- if (design == "independent") null_reps else if (weak) weak_reps else power_reps
@@ -42,7 +45,7 @@ for (n in c(200, 500)) for (design in names(noise)) {
     y <- 5 * X$x1 + 3 * X$x2 + noise[[design]](n, time, group, coords)
     fit <- bartMachine(X, y, seed = r, num_chains = 1)
     given <- if (design == "independent") c("order", "groups", "coordinates") else structure_of_design[[design]]
-    t <- check_assumption_independence(fit, order = if ("order" %in% given) time, groups = if ("groups" %in% given) group,
+    t <- independence_tests(fit, order = if ("order" %in% given) time, groups = if ("groups" %in% given) group,
                            coordinates = if ("coordinates" %in% given) coords, num_permutations = 199, bart_permutations = 39, seed = r)
     rows[[length(rows) + 1]] <- data.frame(n = n, design = design, data_set = r, test = t$test, p_value = t$p_value)
   }

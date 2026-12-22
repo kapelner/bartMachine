@@ -176,7 +176,8 @@ addpath(fullfile(root, 'tests')); runTests                  % the tests with ref
 **What the MEX files need.** Each is built with R2023b, the oldest release supported (`MinimumMatlabRelease`).
 
 - Linux: glibc 2.35 or later (they are built on Ubuntu 22.04; RHEL 9 has 2.34, so it needs `make`) and the system's `libgomp.so.1`, which MATLAB
-  does not bring. GCC's C++ runtime is linked statically.
+  does not bring. GCC's C++ runtime is linked statically. `make.m` links with `-z noexecstack` and the workflow checks it: R2023b's `mex` otherwise
+  gave a file that asks for an executable stack, which glibc 2.41 and later refuse to load.
 - Windows: `MSVCP140.dll`, `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll` and `VCOMP140.dll` (OpenMP), of the Visual C++ redistributable. Not checked: a
   machine where nothing installed the redistributable.
 - macOS 11 or later, only libraries of macOS and MATLAB; one thread. The Apple silicon file has the linker's ad hoc signature, the Intel one none,
