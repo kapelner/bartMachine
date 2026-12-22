@@ -153,8 +153,8 @@ assert(max(sqrt(mean(errors .^ 2, 1))) < std(y));
 one = bartmachine.crossValidate(X, y, [], options{:}, 'NumFolds', 4, 'Folds', folds, 'NumThreads', 1);
 assert(isequal(one.Predictions, cv.Predictions(:, 4)));  % K = 2 and 10 trees are the options
 expectError(@() bartmachine.crossValidate(X, y, struct('Thin', 1)), 'cannot be in the grid');
-expectError(@() bartmachine.crossValidate(X, y, [], options{:}, 'NumFolds', 3, 'Folds', folds), 'fold must be');
-expectError(@() bartmachine.crossValidate(X, y, [], options{:}, 'NumFolds', 4, 'Folds', folds - 1), 'fold must be');  % fold labels are from 1
+expectError(@() bartmachine.crossValidate(X, y, [], options{:}, 'NumFolds', 3, 'Folds', folds), 'folds must be');
+expectError(@() bartmachine.crossValidate(X, y, [], options{:}, 'NumFolds', 4, 'Folds', folds - 1), 'folds must be');  % fold labels are from 1
 % a struct array is a list of points: the same points as the grid give the same predictions, and points need not be a grid
 points = struct('K', {3, 1}, 'NumTrees', {10, 5});
 listed = bartmachine.crossValidate(X, y, points, options{:}, 'NumFolds', 4, 'Folds', folds);

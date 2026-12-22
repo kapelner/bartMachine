@@ -135,6 +135,21 @@ The engine re-vendored with the functions added to the C++ interface, the packag
 - `docs/guide.ipynb` made again and run in place, with the new cells (the diagnostics' text, the node table and projection weights, the
   linearity test with an early stop).
 
+## Messages, cross-validation, the searches, tree counts and split probabilities (2026-12-22)
+
+CPython 3.14.4, NumPy 2.5.5, g++ 15.2.0, on Linux x86-64 (WSL2), by `scripts/dev/run test-lang python`:
+
+- `pytest python/tests`: **353 passed, 5 skipped** (the 5 above). The new `test_studies.py` compares every result of `bindings/reference/studies` with
+  `==`, but the scaled projection weights to a relative 1e-10, and the texts line for line: `cross_validate` (1 and 3 threads, and without `num_chains`), `fit_cv` over
+  the grid, with more settings, and by the random, halving and Bayesian search, `select_variables_cv`, `split_counts` and `inclusion_proportions` by trees,
+  `split_probabilities`, `split_concentrations`, `projection_weights(regression_kludge=True)`, the diagnostics of the three multiclass methods, and `fit_cv` of
+  three classes. Also: `verbose` on and off, that a warning points to the caller, refusals, and stopping `fit_cv` and `select_variables_cv` by the progress function.
+- The recipes of the Agent Skill (`skills/bartmachine/references/recipes_python.md`), as one program.
+- `mypy` 2.5.0 in strict mode on `src/bartmachine`: no issues.
+- `sphinx-build` of a copy of `docs` (without running the notebooks): the new functions are in the reference; the only warnings are that
+  `vignette.src.md` is in no table of contents and that the inventories of other projects could not be fetched in the sandbox.
+- Not run again: `docs/guide.ipynb` and the vignette.
+
 ## Not run
 
 - macOS and Windows; CPython 3.11 to 3.13; free-threaded builds; clang and MSVC; a build without OpenMP.

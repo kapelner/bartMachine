@@ -84,6 +84,7 @@ def preamble(work, python, threads):
         f'net install bartmachine, from("{work / "net"}") replace',
         f'global BM_REPO "{REPO}"',
         f'global BM_WORK "{work}"',
+        f'global BM_PYTHON "{python}"',
         f'global BM_THREADS {threads}',
         "",
     ])

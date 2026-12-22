@@ -461,6 +461,45 @@ bart::MulticlassFitOptions multiclass_options_of(const bart::FitOptions& base, c
   return o;
 }
 
+// The options of bart::CvOptions from a struct with their names; fields that are not there keep R's defaults
+bart::CvOptions cv_options_of(const mxArray* given) {
+  require(given != nullptr && mxIsStruct(given), "the options of the cross-validation must be a struct");
+  bart::CvOptions o;
+  if (const mxArray* v = field(given, "num_trees_cvs")) o.num_trees_cvs = integers_of(v, "NumTreesCvs");
+  if (const mxArray* v = field(given, "k_cvs")) o.k_cvs = numbers_of(v);
+  if (const mxArray* v = field(given, "nu_cvs")) o.nu_cvs = numbers_of(v);
+  if (const mxArray* v = field(given, "q_cvs")) o.q_cvs = numbers_of(v);
+  if (const mxArray* v = field(given, "alpha_cvs")) o.alpha_cvs = numbers_of(v);
+  if (const mxArray* v = field(given, "num_cuts_cvs")) o.num_cuts_cvs = integers_of(v, "NumCutsCvs");
+  if (const mxArray* v = field(given, "folds")) o.folds = integers_of(v, "Folds");
+  if (const mxArray* v = field(given, "num_folds")) o.num_folds = integer_of(v, "NumFolds");
+  if (const mxArray* v = field(given, "search")) o.search = static_cast<bart::CvSearch>(integer_of(v, "Search"));
+  if (const mxArray* v = field(given, "search_budget")) o.search_budget = integer_of(v, "SearchBudget");
+  if (const mxArray* v = field(given, "loss")) o.loss = static_cast<bart::CvLoss>(integer_of(v, "Loss"));
+  if (const mxArray* v = field(given, "prob_rule")) o.prob_rule = scalar_of(v);
+  if (const mxArray* v = field(given, "cv_chain_share")) o.cv_chain_share = scalar_of(v);
+  if (const mxArray* v = field(given, "share_models")) o.share_models = scalar_of(v) != 0;
+  return o;
+}
+
+// The classes of the rows, their labels, and the options of a multiclass model
+struct MulticlassProblem {
+  Data data;
+  std::vector<std::int32_t> codes;
+  std::vector<std::string> labels;
+  Call call;
+  bart::MulticlassFitOptions options;
+  MulticlassProblem(const mxArray* columns, const mxArray* classes, const mxArray* names, const mxArray* given, const mxArray* own)
+      : data(columns), labels(texts_of(names)), call(call_of(given)), options(multiclass_options_of(call.options, own)) {
+    for (const int v : integers_of(classes, "the classes")) {
+      codes.push_back(v);
+    }
+    if (codes.size() != static_cast<std::size_t>(data.table.num_rows)) {
+      throw std::invalid_argument("y must have an element per row of the data");
+    }
+  }
+};
+
 // Event histories: offsets (n + 1, from 0), event times, end times
 struct Histories {
   std::vector<std::int32_t> offsets;
@@ -609,6 +648,30 @@ bart::Results results_from(const mxArray* s) {
   return r;
 }
 
+// The arguments 3 to 8 of the commands for convergence diagnostics
+bart::ConvergenceOptions convergence_options_of(const mxArray* in[]) {
+  bart::ConvergenceOptions o;
+  o.num_rows = integer_of(in[3], "NumRows");
+  o.rows = integers_of(in[4], "Rows");
+  o.rhat_threshold = scalar_of(in[5]);
+  o.geweke_frac1 = scalar_of(in[6]);
+  o.geweke_frac2 = scalar_of(in[7]);
+  o.geweke_z_threshold = scalar_of(in[8]);
+  return o;
+}
+
+// R's warning about features of new data that the training data did not have, for a model of any class
+std::string new_data_warning(const mxArray* number, const bart::Table& data) {
+  const double id = scalar_of(number);
+  if (const auto w = wrappers().find(id); w != wrappers().end()) {
+    return w->second.new_data_warning(data);
+  }
+  if (const auto m = multiclasses().find(id); m != multiclasses().end()) {
+    return m->second.new_data_warning(data);
+  }
+  return model_of(number).new_data_warning(data);
+}
+
 // Numbers from 0 (NaN: none) counted from 1, as MATLAB counts
 std::vector<double> from_one(std::vector<double> v) {
   for (double& x : v) {
@@ -712,17 +775,34 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     const std::vector<double> r = bart::reduce_matrix(mxGetPr(in[1]), static_cast<int>(n), static_cast<int>(m), of_rows, scalar_of(in[3]) != 0,
                                                       scalar_of(in[4]) != 0);
     out[0] = of_rows ? matrix(r, r.size(), 1) : matrix(r, 1, r.size());
-  } else if (command == "split_counts" || command == "interaction_counts") {
+  } else if (command == "split_counts") {  // (model, whether trees are counted and not splits): samples x features
+    arguments(2);
+    const bart::BartModel& m = model_of(in[1]);
+    std::vector<int> counts(static_cast<std::size_t>(m.num_samples()) * m.features().size());
+    m.inclusion_counts(scalar_of(in[2]) != 0, counts.data());
+    out[0] = matrix(counts, m.num_samples(), m.features().size());
+  } else if (command == "inclusion_shares") {  // (model, whether trees are counted): a row
+    arguments(2);
+    const std::vector<double> shares = model_of(in[1]).inclusion_shares(scalar_of(in[2]) != 0);
+    out[0] = matrix(shares, 1, shares.size());
+  } else if (command == "split_prior") {  // (model): the split probabilities (a row) and the draws of their concentration, (iterations + 1) x chains
     arguments(1);
     const bart::BartModel& m = model_of(in[1]);
-    const std::size_t p = m.features().size(), rows = command == "split_counts" ? m.num_samples() : p;
-    std::vector<int> counts(rows * p);
-    if (command == "split_counts") {
-      m.split_counts(counts.data());
-    } else {
-      m.interaction_counts(counts.data());
+    const std::vector<double>&probabilities = m.split_probabilities(), &concentrations = m.split_concentrations();
+    if (probabilities.empty() || concentrations.empty()) {
+      throw std::invalid_argument("the model has no split probabilities: it was built with 'Sparse', false, or loaded from a file, which does not keep them");
     }
-    out[0] = matrix(counts, rows, p);
+    out[0] = matrix(probabilities, 1, probabilities.size());
+    if (nlhs > 1) {
+      out[1] = matrix(concentrations, m.num_iterations() + 1, m.num_chains());
+    }
+  } else if (command == "interaction_counts") {
+    arguments(1);
+    const bart::BartModel& m = model_of(in[1]);
+    const std::size_t p = m.features().size();
+    std::vector<int> counts(p * p);
+    m.interaction_counts(counts.data());
+    out[0] = matrix(counts, p, p);
   } else if (command == "summary") {  // (model, labels, prob rule): R's summary() text; labels: {} or the names of the levels coded 1 and 0
     arguments(3);
     out[0] = text(model_of(in[1]).summary(BART_VERSION, texts_of(in[2]), scalar_of(in[3])));
@@ -739,18 +819,22 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     arguments(9);
     const bart::BartModel m = model_of(in[1]);  // a copy, which shares the trees
     const std::optional<Data> training = optional_data(in[2]);
-    bart::ConvergenceOptions o;
-    o.num_rows = integer_of(in[3], "NumRows");
-    o.rows = integers_of(in[4], "Rows");
-    o.rhat_threshold = scalar_of(in[5]);
-    o.geweke_frac1 = scalar_of(in[6]);
-    o.geweke_frac2 = scalar_of(in[7]);
-    o.geweke_z_threshold = scalar_of(in[8]);
+    const bart::ConvergenceOptions o = convergence_options_of(in);
     const int threads = integer_of(in[9], "NumThreads");
     watched(nullptr, [&](const bart::ShareDone&) { out[0] = results_of(m.convergence_diagnostics(training ? &training->table : nullptr, o, threads)); });
   } else if (command == "convergence_text") {  // (results, max rows shown): R's print() of convergence diagnostics
     arguments(2);
     out[0] = text(bart::BartModel::convergence_text(results_from(in[1]), integer_of(in[2], "MaxRowsShown")));
+  } else if (command == "mconvergence_diagnostics") {  // the same of a multiclass model
+    arguments(9);
+    const bart::Multiclass m = found_in(multiclasses(), in[1]);
+    const Data training(in[2]);
+    const bart::ConvergenceOptions o = convergence_options_of(in);
+    const int threads = integer_of(in[9], "NumThreads");
+    watched(nullptr, [&](const bart::ShareDone&) { out[0] = results_of(m.convergence_diagnostics(&training.table, o, threads)); });
+  } else if (command == "mconvergence_text") {  // (model, results, max rows shown)
+    arguments(3);
+    out[0] = text(found_in(multiclasses(), in[1]).convergence_text(results_from(in[2]), integer_of(in[3], "MaxRowsShown")));
   } else if (command == "leaves") {  // (model, data): int32 rows x samples x trees, the leaf of every row by its position in the tree from 1
     arguments(2);
     const bart::BartModel m = model_of(in[1]);
@@ -773,15 +857,27 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     static_assert(sizeof(mxLogical) == 1, "mxLogical must be a byte");
     unsigned char* to = reinterpret_cast<unsigned char*>(mxGetLogicals(out[0]));
     watched(nullptr, [&](const bart::ShareDone&) { m.same_leaf(training.table, other ? &other->table : nullptr, to); });
-  } else if (command == "projection_weights") {  // (model, training data, new data or [], threads): new rows x training rows
-    arguments(4);
+  } else if (command == "projection_weights") {
+    // (model, training data, new data or [], threads, [] or the response of the training data for R's regression_kludge): new rows x training rows
+    arguments(5);
     const bart::BartModel m = model_of(in[1]);
     const Data training(in[2]);
     const std::optional<Data> other = optional_data(in[3]);
     const int threads = integer_of(in[4], "NumThreads");
     out[0] = mxCreateDoubleMatrix(other ? other->table.num_rows : training.table.num_rows, training.table.num_rows, mxREAL);
     double* to = mxGetPr(out[0]);
-    watched(nullptr, [&](const bart::ShareDone&) { m.projection_weights(training.table, other ? &other->table : nullptr, threads, to); });
+    const std::vector<double> y = mxIsEmpty(in[5]) ? std::vector<double>() : numbers_of(in[5]);
+    if (!y.empty() && y.size() != static_cast<std::size_t>(training.table.num_rows)) {
+      throw std::invalid_argument("Y has " + std::to_string(y.size()) + " values and the training data " + std::to_string(training.table.num_rows) + " rows");
+    }
+    watched(nullptr, [&](const bart::ShareDone&) {
+      const bart::Table* rows = other ? &other->table : nullptr;
+      if (y.empty()) {
+        m.projection_weights(training.table, rows, threads, to);
+      } else {
+        m.scaled_projection_weights(training.table, y.data(), rows, threads, to);
+      }
+    });
   } else if (command == "node_table") {  // (model, training data or [], sample from 1): R's extract_raw_node_data(), a column per field
     arguments(3);
     const bart::BartModel& m = model_of(in[1]);
@@ -869,8 +965,50 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       out[0] = mxCreateDoubleMatrix(data.table.num_rows, 1, mxREAL);
       bart::BartModel::average_prediction(pointers, data.table, threads, mxGetPr(out[0]));
     });
-  } else if (command == "cv") {  // (data, y, options, grid, folds, number of folds)
-    arguments(6);
+  } else if (command == "fit_messages") {  // (data, y, options, target level, whether y is of an integer type): what R prints before it fits
+    arguments(5);
+    const Problem p(in[1], in[2], in[3]);
+    out[0] = text(bart::fit_messages(p.data.table, p.call.options, text_of(in[4]), scalar_of(in[5]) != 0));
+  } else if (command == "new_data_warning") {  // (model of any class, new data): R's warning, or an empty text
+    arguments(2);
+    const Data data(in[2]);
+    out[0] = text(new_data_warning(in[1], data.table));
+  } else if (command == "permutations_warning") {  // (permutations, alpha): R's warning, or an empty text
+    arguments(2);
+    out[0] = text(bart::permutations_warning(integer_of(in[1], "NumPermutations"), scalar_of(in[2])));
+  } else if (command == "fit_cv") {  // (data, y, options, options of the cross-validation): the model and the results
+    arguments(4);
+    const Problem p(in[1], in[2], in[3]);
+    const bart::CvOptions cv = cv_options_of(in[4]);
+    watched(p.call.progress, [&](const bart::ShareDone& report) {
+      bart::CvModel m = bart::fit_cv(p.data.table, p.y.data(), p.call.options, cv, p.call.num_threads, report);
+      out[0] = keep(std::move(m.model));
+      out[1] = results_of(m.stats);
+    });
+  } else if (command == "cv_messages") {  // (options, options of the cross-validation, [] or its results): what R prints of the settings
+    arguments(3);
+    const Call c = call_of(in[1]);
+    const bart::CvOptions cv = cv_options_of(in[2]);
+    out[0] = text(mxIsStruct(in[3]) ? bart::cv_win_message(c.options, cv, results_from(in[3])) : bart::cv_try_messages(c.options, cv));
+  } else if (command == "select_cv") {  // (data, y, options, struct): R's var_selection_by_permute_cv(), and the names of the features
+    arguments(4);
+    const Problem p(in[1], in[2], in[3]);
+    const Fields a{in[4]};
+    bart::SelectionCvOptions o;
+    o.folds = a.integers("folds");
+    o.num_folds = a.whole("num_folds");
+    o.num_replicates = a.whole("num_replicates");
+    o.num_permutations = a.whole("num_permutations");
+    o.num_trees = a.whole("num_trees");
+    o.num_trees_final = a.whole("num_trees_final");
+    o.alpha = a.real("alpha");
+    o.prob_rule = a.real("prob_rule");
+    watched(p.call.progress, [&](const bart::ShareDone& report) {
+      out[0] = results_of(bart::select_variables_cv(p.data.table, p.y.data(), p.call.options, o, p.call.num_threads, report));
+      out[1] = features_of(p);
+    });
+  } else if (command == "cv") {  // (data, y, options, grid, folds, number of folds, loss, prob rule): R's k_fold_cv() at every point of the grid
+    arguments(8);
     const Problem p(in[1], in[2], in[3]);
     require(mxIsStruct(in[4]), "the grid must be a struct");
     bart::Grid grid;
@@ -890,9 +1028,10 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     }
     const std::vector<int> fold = integers_of(in[5], "Folds");
     const int num_folds = integer_of(in[6], "NumFolds");
+    const auto loss = static_cast<bart::CvLoss>(integer_of(in[7], "Loss"));
+    const double prob_rule = scalar_of(in[8]);
     watched(p.call.progress, [&](const bart::ShareDone& report) {
-      const std::vector<double> predictions = bart::cross_validate(p.data.table, p.y.data(), p.call.options, grid, fold, num_folds, p.call.num_threads, report);
-      out[0] = matrix(predictions, p.y.size(), grid.num_points);
+      out[0] = results_of(bart::k_fold_cv(p.data.table, p.y.data(), p.call.options, grid, fold, num_folds, loss, prob_rule, p.call.num_threads, report));
     });
   } else if (command == "permutation") {  // (data, y, options, columns, permutations, stop_after: 0 for none)
     arguments(6);
@@ -1136,20 +1275,29 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     });
   } else if (command == "mfit") {  // (data, class codes from 0, labels, options, multiclass options)
     arguments(5);
-    const Data data(in[1]);
-    std::vector<std::int32_t> codes;
-    for (const int v : integers_of(in[2], "the classes")) {
-      codes.push_back(v);
-    }
-    if (codes.size() != static_cast<std::size_t>(data.table.num_rows)) {
-      throw std::invalid_argument("y must have an element per row of the data");
-    }
-    const std::vector<std::string> labels = texts_of(in[3]);
-    const Call c = call_of(in[4]);
-    const auto o = multiclass_options_of(c.options, in[5]);
-    watched(c.progress, [&](const bart::ShareDone& report) {
-      out[0] = keep_multiclass(bart::Multiclass::fit(data.table, codes.data(), labels, o, c.num_threads, report));
+    const MulticlassProblem p(in[1], in[2], in[3], in[4], in[5]);
+    watched(p.call.progress, [&](const bart::ShareDone& report) {
+      out[0] = keep_multiclass(bart::Multiclass::fit(p.data.table, p.codes.data(), p.labels, p.options, p.call.num_threads, report));
     });
+  } else if (command == "mfit_messages") {  // (number of classes, multiclass options): what R prints before it builds one
+    arguments(2);
+    out[0] = text(bart::multiclass_fit_messages(integer_of(in[1], "the number of classes"), multiclass_options_of(bart::FitOptions(), in[2])));
+  } else if (command == "mfit_cv") {  // (as mfit, options of the cross-validation): the model and the results
+    arguments(6);
+    const MulticlassProblem p(in[1], in[2], in[3], in[4], in[5]);
+    const bart::CvOptions cv = cv_options_of(in[6]);
+    watched(p.call.progress, [&](const bart::ShareDone& report) {
+      bart::MulticlassCvModel m = bart::fit_multiclass_cv(p.data.table, p.codes.data(), p.labels, p.options, cv, p.call.num_threads, report);
+      out[0] = keep_multiclass(std::move(m.model));
+      out[1] = results_of(m.stats);
+    });
+  } else if (command == "mcv_messages") {  // (options, multiclass options, options of the cross-validation, [] or its results)
+    arguments(4);
+    const bart::MulticlassFitOptions o = multiclass_options_of(call_of(in[1]).options, in[2]);
+    const bart::CvOptions cv = cv_options_of(in[3]);
+    const bool done = mxIsStruct(in[4]);
+    const bart::Results stats = done ? results_from(in[4]) : bart::Results();
+    out[0] = text(bart::multiclass_cv_message(o, cv, done ? &stats : nullptr));
   } else if (command == "mdeserialize") {
     arguments(1);
     require(mxIsUint8(in[1]), "the bytes of a model must be uint8");

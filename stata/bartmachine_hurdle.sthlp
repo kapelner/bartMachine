@@ -25,6 +25,7 @@ report what fails, and what works, at
 {synopt:{opt name(name)}}the name under which the model is kept; default {cmd:bartmachine}{p_end}
 {synopt:{opt threads(#)}}threads; default all processors{p_end}
 {synopt:{opt nolog}}no dots while the model is fitted{p_end}
+{synopt:{opt verbose}}taken as by {helpb bartmachine}, but R prints nothing when it builds this model, and neither does this command{p_end}
 {synopt:{it:engine options}}those of {helpb bartmachine} ({opt trees(#)}, {opt samples(#)}, {opt seed(#)}, {opt usemissing}, ...), for every forest; not {opt factororders()}{p_end}
 {synoptline}
 {p 4 6 2}

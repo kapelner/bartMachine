@@ -13,7 +13,7 @@ from numpy.typing import NDArray
 
 from . import _core
 from ._data import _missing, new_table, training_table
-from ._model import Options, Progress, _options, _threads
+from ._model import ConvergenceDiagnostics, Options, Progress, _diagnose, _options, _say, _threads, _warn_of_new_data
 
 Floats = NDArray[np.float64]
 Results = dict[str, Floats]
@@ -160,30 +160,53 @@ class MulticlassModel:
         of :attr:`class_order`; empty for the others."""
         return self._core.covariances()
 
+    def convergence_diagnostics(
+        self,
+        X: Any = None,
+        *,
+        num_rows: int | None = None,
+        rows: Sequence[int] | None = None,
+        rhat_threshold: float = 1.01,
+        geweke_frac1: float = 0.1,
+        geweke_frac2: float = 0.5,
+        geweke_z_threshold: float = 1.96,
+        num_threads: int | None = None,
+    ) -> ConvergenceDiagnostics:
+        """R's ``bart_machine_convergence_diagnostics()`` of the number of leaves of every forest and of the probability of every class at rows of the
+        training data; ``print()`` of the result is R's text. The arguments are those of :meth:`bartmachine.BartMachine.convergence_diagnostics`. A
+        loaded model has no record of its chains, which is an error."""
+        return ConvergenceDiagnostics(_diagnose(self._core, self._table, X, num_rows, rows, rhat_threshold, geweke_frac1, geweke_frac2, geweke_z_threshold,
+                                                num_threads), self)
+
     # ---- Predictions
 
-    def _table(self, X: Any) -> tuple[Any, int]:
-        return new_table(X, self._core.columns)
+    def _table(self, X: Any, verbose: bool = False) -> tuple[Any, int]:
+        table = new_table(X, self._core.columns)
+        if verbose:
+            _warn_of_new_data(self._core, X)
+        return table
 
-    def predict(self, X: Any, *, num_threads: int | None = None) -> Floats:
-        """The posterior mean of the probability of each class: rows x classes (columns in the order of :attr:`classes`)."""
-        mean, _ = self._core.probabilities(*self._table(X), _threads(num_threads), False)
+    def predict(self, X: Any, *, num_threads: int | None = None, verbose: bool = False) -> Floats:
+        """The posterior mean of the probability of each class: rows x classes (columns in the order of :attr:`classes`). ``verbose``, here and in the
+        other predictions, is as in :meth:`bartmachine.BartMachine.predict`."""
+        mean, _ = self._core.probabilities(*self._table(X, verbose), _threads(num_threads), False)
         return mean
 
-    def predict_class(self, X: Any, *, num_threads: int | None = None) -> NDArray[Any]:
+    def predict_class(self, X: Any, *, num_threads: int | None = None, verbose: bool = False) -> NDArray[Any]:
         """The most probable class of each row."""
-        labels: NDArray[Any] = np.array(self._labels, dtype=object)[np.argmax(self.predict(X, num_threads=num_threads), axis=1)]
+        mean, _ = self._core.probabilities(*self._table(X, verbose), _threads(num_threads), False)
+        labels: NDArray[Any] = np.array(self._labels, dtype=object)[np.argmax(mean, axis=1)]
         return labels
 
-    def posterior(self, X: Any, *, num_threads: int | None = None) -> Floats:
+    def posterior(self, X: Any, *, num_threads: int | None = None, verbose: bool = False) -> Floats:
         """Every posterior draw of the probabilities: rows x ``num_samples`` x classes."""
-        _, draws = self._core.probabilities(*self._table(X), _threads(num_threads), True)
+        _, draws = self._core.probabilities(*self._table(X, verbose), _threads(num_threads), True)
         assert draws is not None
         return draws
 
-    def credible_intervals(self, X: Any, *, conf_level: float = 0.95, num_threads: int | None = None) -> Floats:
+    def credible_intervals(self, X: Any, *, conf_level: float = 0.95, num_threads: int | None = None, verbose: bool = False) -> Floats:
         """The ends of central intervals for each class probability: rows x 2 x classes."""
-        return self._core.credible_intervals(*self._table(X), float(conf_level), _threads(num_threads))
+        return self._core.credible_intervals(*self._table(X, verbose), float(conf_level), _threads(num_threads))
 
     def errors(self, y: Any, probabilities: Floats) -> Results:
         """The errors of probabilities (rows x classes) for the classes y (labels of :attr:`classes`): ``counts`` (actual by predicted),
@@ -214,6 +237,47 @@ def is_multiclass_kind(data: bytes) -> bool:
     return bool(_core.kind_of(data) in (20, 21, 22))
 
 
+class _MulticlassProblem:
+    """Training data and settings of a multiclass model as the engine takes them"""
+
+    def __init__(self, X: Any, y: Any, *, method: str | None = None, class_order: Sequence[Any] | None = None, reference_class: Any = None,
+                 gamma_variance: float | None = None, phi_df: float | None = None, phi_scale: float | None = None, num_mc: int | None = None,
+                 **options: Any) -> None:
+        found = _labels_of(y)
+        assert found is not None
+        values, self.labels = found
+        if len(self.labels) < 3:
+            raise ValueError(f"a multiclass model needs at least 3 classes, and y has {len(self.labels)}: use fit for 2")
+        number = {label: k for k, label in enumerate(self.labels)}
+        self.codes = np.fromiter((number[v] for v in values.tolist()), dtype=np.int32, count=len(values))
+        self.table, rows = training_table(X)
+        if rows != len(self.codes):
+            raise ValueError(f"the data have {rows} rows and the response {len(self.codes)} values")
+        self.options = _options(options, [c[0] for c in self.table])
+        self.multiclass: dict[str, Any] = {}
+        if method is not None:
+            if method not in METHODS:
+                raise ValueError(f"method must be one of {', '.join(METHODS)}")
+            self.multiclass["method"] = METHODS.index(method)
+
+        def code_of(label: Any, what: str) -> int:
+            if label in number:
+                return number[label]
+            raise ValueError(f"{what} {label!r} is not a class of y")
+
+        if class_order is not None:
+            self.multiclass["class_order"] = [code_of(c, "the class") for c in class_order]
+        if reference_class is not None:
+            self.multiclass["reference_class"] = code_of(reference_class, "reference_class")
+        for name, value in (("gamma_variance", gamma_variance), ("phi_df", phi_df), ("phi_scale", phi_scale), ("num_mc", num_mc)):
+            if value is not None:
+                self.multiclass[name] = value
+
+    @property
+    def args(self) -> tuple[Any, NDArray[np.int32], list[str], dict[str, Any], dict[str, Any]]:
+        return self.table, self.codes, [_text(label) for label in self.labels], self.options, self.multiclass
+
+
 def fit_multiclass(
     X: Any,
     y: Any,
@@ -227,6 +291,7 @@ def fit_multiclass(
     num_mc: int | None = None,
     num_threads: int | None = None,
     progress: Progress | None = None,
+    verbose: bool = False,
     **options: Unpack[Options],
 ) -> MulticlassModel:
     """A model of three or more classes (R: ``bartMachine()`` with a factor of more than two levels). :func:`bartmachine.fit` calls it when y has
@@ -242,35 +307,10 @@ def fit_multiclass(
     :param phi_df: see ``gamma_variance``.
     :param phi_scale: see ``gamma_variance``.
     :param num_mc: the probit method: the normal vectors that simulate the probabilities of a prediction.
+    :param verbose: print what R's ``bartMachine(verbose = TRUE)`` prints when it starts to build the model.
     :param options: those of :func:`bartmachine.fit` (:class:`bartmachine.Options`), for every forest."""
-    found = _labels_of(y)
-    assert found is not None
-    values, labels = found
-    if len(labels) < 3:
-        raise ValueError(f"a multiclass model needs at least 3 classes, and y has {len(labels)}: use fit for 2")
-    number = {label: k for k, label in enumerate(labels)}
-    codes = np.fromiter((number[v] for v in values.tolist()), dtype=np.int32, count=len(values))
-    table, rows = training_table(X)
-    if rows != len(codes):
-        raise ValueError(f"the data have {rows} rows and the response {len(codes)} values")
-    given = _options(options, [c[0] for c in table])
-    multiclass: dict[str, Any] = {}
-    if method is not None:
-        if method not in METHODS:
-            raise ValueError(f"method must be one of {', '.join(METHODS)}")
-        multiclass["method"] = METHODS.index(method)
-
-    def code_of(label: Any, what: str) -> int:
-        if label in number:
-            return number[label]
-        raise ValueError(f"{what} {label!r} is not a class of y")
-
-    if class_order is not None:
-        multiclass["class_order"] = [code_of(c, "the class") for c in class_order]
-    if reference_class is not None:
-        multiclass["reference_class"] = code_of(reference_class, "reference_class")
-    for name, value in (("gamma_variance", gamma_variance), ("phi_df", phi_df), ("phi_scale", phi_scale), ("num_mc", num_mc)):
-        if value is not None:
-            multiclass[name] = value
-    core = _core.Multiclass.fit(table, codes, [_text(label) for label in labels], given, multiclass, _threads(num_threads), progress)
-    return MulticlassModel(core, labels)
+    problem = _MulticlassProblem(X, y, method=method, class_order=class_order, reference_class=reference_class, gamma_variance=gamma_variance,
+                                 phi_df=phi_df, phi_scale=phi_scale, num_mc=num_mc, **options)
+    if verbose:
+        _say(_core.multiclass_fit_messages(len(problem.labels), problem.options, problem.multiclass))
+    return MulticlassModel(_core.Multiclass.fit(*problem.args, _threads(num_threads), progress), problem.labels)

@@ -15,7 +15,7 @@ report what fails, and what works, at
 {title:Syntax}
 
 {p 8 20 2}
-{cmd:bartmachine_select} {ifin} [{cmd:,} {opt replicates(#)} {opt permutations(#)} {opt seltrees(#)} {opt selalpha(#)} {it:options}]
+{cmd:bartmachine_select} {ifin} [{cmd:,} {opt replicates(#)} {opt permutations(#)} {opt seltrees(#)} {opt selalpha(#)} {opt verbose} {it:options}]
 
 {synoptset 30}{...}
 {synopthdr}
@@ -24,6 +24,7 @@ report what fails, and what works, at
 {synopt:{opt permutations(#)}}models of permuted data; default 100. A level of {opt selalpha()} needs at least 1/selalpha - 1{p_end}
 {synopt:{opt seltrees(#)}}trees of these models; default 20{p_end}
 {synopt:{opt selalpha(#)}}level of the selection; default 0.05{p_end}
+{synopt:{opt verbose}}show R's warning if there are too few permutations for any variable to be selected{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synopt:{opt nolog}}do not show the progress{p_end}
 {synopt:{it:options of the models}}any option of {helpb bartmachine} for the sampler, the prior and the splits, to change those of the fit{p_end}
@@ -45,6 +46,9 @@ The models always have uniform split probabilities, so {opt sparse} (of the fit 
 
 {pstd}
 How much the rules find depends on the data, and not always in the expected direction. In the package's calibration study (calibration/inference/var_selection_study.R, 50 data sets per setting) the local rule found all five useful features of Friedman's function with 250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful feature fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful features and in classification 40-65%, where the local rule found 60-90%. The error rates kept to {opt selalpha()} in every setting. This is a property of the procedures, not of their implementation (run with the models of the R package dbarts they found the same): the global rules guard against any false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
+
+{pstd}
+{helpb bartmachine_select_cv} chooses among the three rules by cross-validation.
 
 {pstd}
 The features are those of the model: a factor has one per level. {cmd:bartmachine_graph select} draws the last result.

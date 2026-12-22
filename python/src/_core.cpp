@@ -256,6 +256,86 @@ struct Histories {
   }
 };
 
+// The results that Python has as (name, array) pairs, for the engine
+bart::Results results_of(const py::list& given) {
+  bart::Results r;
+  for (const py::handle item : given) {
+    const auto entry = py::cast<py::tuple>(item);
+    const auto values = py::cast<py::array_t<double, py::array::f_style | py::array::forcecast>>(entry[1]);
+    bart::NamedArray a;
+    a.name = py::cast<std::string>(entry[0]);
+    a.values.assign(values.data(), values.data() + values.size());
+    for (py::ssize_t d = 0; d < values.ndim(); d++) {
+      a.dim.push_back(static_cast<int>(values.shape(d)));
+    }
+    r.push_back(std::move(a));
+  }
+  return r;
+}
+
+bart::ConvergenceOptions convergence_options(int num_rows, const std::vector<int>& rows, double rhat_threshold, double geweke_frac1, double geweke_frac2,
+                                             double geweke_z_threshold) {
+  bart::ConvergenceOptions o;
+  o.num_rows = num_rows;
+  o.rows = rows;
+  o.rhat_threshold = rhat_threshold;
+  o.geweke_frac1 = geweke_frac1;
+  o.geweke_frac2 = geweke_frac2;
+  o.geweke_z_threshold = geweke_z_threshold;
+  return o;
+}
+
+bart::CvLoss loss_of(int code) {
+  if (code < 0 || code > 2) {
+    throw std::invalid_argument("there is no such loss");
+  }
+  return static_cast<bart::CvLoss>(code);
+}
+
+// The arguments of R's bartMachineCV() besides those of the model; what is not given keeps the engine's default
+bart::CvOptions cv_options(const py::dict& given) {
+  bart::CvOptions o;
+  const auto set = [&](const char* name, auto& to) {
+    if (!given.contains(name)) {
+      return;
+    }
+    try {
+      to = py::cast<std::decay_t<decltype(to)>>(given[name]);
+    } catch (const py::cast_error&) {
+      throw py::type_error(std::string(name) + " has a value of the wrong type or beyond its range");
+    }
+  };
+  set("num_trees_cvs", o.num_trees_cvs);
+  set("k_cvs", o.k_cvs);
+  set("nu_cvs", o.nu_cvs);
+  set("q_cvs", o.q_cvs);
+  set("alpha_cvs", o.alpha_cvs);
+  set("num_cuts_cvs", o.num_cuts_cvs);
+  set("folds", o.folds);
+  set("num_folds", o.num_folds);
+  int search = static_cast<int>(o.search), loss = static_cast<int>(o.loss);
+  set("search", search);
+  set("loss", loss);
+  if (search < 0 || search > 3) {
+    throw std::invalid_argument("there is no such search");
+  }
+  o.search = static_cast<bart::CvSearch>(search);
+  o.loss = loss_of(loss);
+  set("search_budget", o.search_budget);
+  set("prob_rule", o.prob_rule);
+  set("cv_chain_share", o.cv_chain_share);
+  set("share_models", o.share_models);
+  return o;
+}
+
+// The draws of the sparse prior, which only the program that built the model has
+const std::vector<double>& of_sparse_prior(const std::vector<double>& values) {
+  if (values.empty()) {
+    throw std::invalid_argument("the model has no split probabilities: it was built with sparse=False, or loaded from a file, which does not keep them");
+  }
+  return values;
+}
+
 py::bytes as_bytes(const std::vector<unsigned char>& bytes) { return py::bytes(reinterpret_cast<const char*>(bytes.data()), bytes.size()); }
 
 bart::MulticlassFitOptions multiclass_options(const py::dict& given, const py::dict& multiclass) {
@@ -396,12 +476,29 @@ PYBIND11_MODULE(_core, m) {
              run([&] { model.partial_dependence(data.table, feature, values, num_threads, to); });
              return out;
            })
-      .def("split_counts",
-           [](const bart::BartModel& model) {
+      // the splits on each feature by sample or, with count_trees, the trees that split on it; and their shares over all samples
+      .def("inclusion_counts",
+           [](const bart::BartModel& model, bool count_trees) {
              py::array_t<int, py::array::f_style> out(std::vector<py::ssize_t>{model.num_samples(), static_cast<py::ssize_t>(model.features().size())});
-             model.split_counts(out.mutable_data());
+             model.inclusion_counts(count_trees, out.mutable_data());
              return out;
            })
+      .def("inclusion_shares", &bart::BartModel::inclusion_shares)
+      .def("split_probabilities",
+           [](const bart::BartModel& model) {
+             const std::vector<double>& p = of_sparse_prior(model.split_probabilities());
+             return py::array_t<double>(p.size(), p.data());
+           })
+      .def("split_concentrations",
+           [](const bart::BartModel& model) {
+             const std::vector<double>& c = of_sparse_prior(model.split_concentrations());
+             Matrix out = matrix(model.num_iterations() + 1, model.num_chains());
+             std::copy(c.begin(), c.end(), out.mutable_data());
+             return out;
+           })
+      // R's warning about features of new data that the training data did not have; "": none
+      .def("new_data_warning",
+           [](const bart::BartModel& model, const py::list& columns, int num_rows) { return model.new_data_warning(Data(columns, num_rows).table); })
       .def("interaction_counts",
            [](const bart::BartModel& model) {
              const auto p = static_cast<py::ssize_t>(model.features().size());
@@ -448,13 +545,7 @@ PYBIND11_MODULE(_core, m) {
              if (!columns.is_none()) {
                data.emplace(py::cast<py::list>(columns), table_rows);
              }
-             bart::ConvergenceOptions o;
-             o.num_rows = num_rows;
-             o.rows = rows;
-             o.rhat_threshold = rhat_threshold;
-             o.geweke_frac1 = geweke_frac1;
-             o.geweke_frac2 = geweke_frac2;
-             o.geweke_z_threshold = geweke_z_threshold;
+             const bart::ConvergenceOptions o = convergence_options(num_rows, rows, rhat_threshold, geweke_frac1, geweke_frac2, geweke_z_threshold);
              const bart::Table* training = data ? &data->table : nullptr;
              return results(run([&] { return model.convergence_diagnostics(training, o, num_threads); }));
            })
@@ -482,9 +573,10 @@ PYBIND11_MODULE(_core, m) {
              run([&] { model.same_leaf(train.table, given, to); });
              return out;
            })
-      // R's get_projection_weights(): new rows x training rows
+      // R's get_projection_weights(): new rows x training rows; with the training response, those of regression_kludge = TRUE
       .def("projection_weights",
-           [](const bart::BartModel& model, const py::list& training, int training_rows, const py::object& new_columns, int new_rows, int num_threads) {
+           [](const bart::BartModel& model, const py::list& training, int training_rows, const py::object& new_columns, int new_rows, int num_threads,
+              const std::optional<Numbers>& y) {
              const Data train(training, training_rows);
              std::optional<Data> other;
              if (!new_columns.is_none()) {
@@ -493,7 +585,17 @@ PYBIND11_MODULE(_core, m) {
              Matrix out = matrix(other ? new_rows : training_rows, training_rows);
              double* to = out.mutable_data();
              const bart::Table* given = other ? &other->table : nullptr;
-             run([&] { model.projection_weights(train.table, given, num_threads, to); });
+             if (y) {
+               check_length(*y, training_rows);
+             }
+             const double* response = y ? y->data() : nullptr;
+             run([&] {
+               if (response == nullptr) {
+                 model.projection_weights(train.table, given, num_threads, to);
+               } else {
+                 model.scaled_projection_weights(train.table, response, given, num_threads, to);
+               }
+             });
              return out;
            })
       // R's extract_raw_node_data() of a sample (0-based): the columns of bart::NodeTable, by name
@@ -522,21 +624,7 @@ PYBIND11_MODULE(_core, m) {
       });
 
   // R's print() of convergence diagnostics, of the results of convergence_diagnostics
-  m.def("convergence_text", [](const py::list& given, int max_rows_shown) {
-    bart::Results r;
-    for (const py::handle item : given) {
-      const auto entry = py::cast<py::tuple>(item);
-      const auto values = py::cast<py::array_t<double, py::array::f_style | py::array::forcecast>>(entry[1]);
-      bart::NamedArray a;
-      a.name = py::cast<std::string>(entry[0]);
-      a.values.assign(values.data(), values.data() + values.size());
-      for (py::ssize_t d = 0; d < values.ndim(); d++) {
-        a.dim.push_back(static_cast<int>(values.shape(d)));
-      }
-      r.push_back(std::move(a));
-    }
-    return bart::BartModel::convergence_text(r, max_rows_shown);
-  });
+  m.def("convergence_text", [](const py::list& given, int max_rows_shown) { return bart::BartModel::convergence_text(results_of(given), max_rows_shown); });
   // the residuals of the least-squares regression of y on the model matrix of the data (R's linearity_test), NaN where a value is missing
   m.def("ols_residuals", [](const py::list& columns, const Numbers& y) {
     check_length(y, static_cast<int>(y.size()));
@@ -556,8 +644,18 @@ PYBIND11_MODULE(_core, m) {
   });
   m.def("permutation_stop_after", &bart::permutation_stop_after);
 
-  m.def("cross_validate", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, const py::dict& grid, int num_points,
-                             const std::vector<int>& fold, int num_folds, int num_threads, const py::object& progress) {
+  // ---- R's messages and warnings, and cross-validation as in R
+
+  m.def("fit_messages", [](const py::list& columns, int num_rows, bool classification, const py::dict& given, const std::string& target_level,
+                           bool integer_response) {
+    const Data data(columns, num_rows);
+    return bart::fit_messages(data.table, options(given, classification), target_level, integer_response);
+  });
+  m.def("permutations_warning", &bart::permutations_warning);
+
+  // R's k_fold_cv() at every point of a grid
+  m.def("k_fold_cv", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, const py::dict& grid, int num_points,
+                        const std::vector<int>& fold, int num_folds, int loss, double prob_rule, int num_threads, const py::object& progress) {
     check_length(y, static_cast<int>(y.size()));
     const Data data(columns, static_cast<int>(y.size()));
     const bart::FitOptions o = options(given, classification);
@@ -574,11 +672,48 @@ PYBIND11_MODULE(_core, m) {
     set("alpha", g.alpha);
     set("num_trees", g.num_trees);
     const double* response = y.data();
+    const bart::CvLoss by = loss_of(loss);
     const bart::ShareDone report = with_lock(progress);
-    const std::vector<double> result = run([&] { return bart::cross_validate(data.table, response, o, g, fold, num_folds, num_threads, report); });
-    Matrix out = matrix(y.size(), num_points);
-    std::copy(result.begin(), result.end(), out.mutable_data());
-    return out;
+    return results(run([&] { return bart::k_fold_cv(data.table, response, o, g, fold, num_folds, by, prob_rule, num_threads, report); }));
+  });
+
+  // R's bartMachineCV(): the model, its statistics, and the messages of the choice and of the fit (R's verbose = TRUE)
+  m.def("fit_cv", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, const py::dict& cv_given, int num_threads,
+                     const py::object& progress, const std::string& target_level, bool integer_response) {
+    check_length(y, static_cast<int>(y.size()));
+    const Data data(columns, static_cast<int>(y.size()));
+    const bart::FitOptions o = options(given, classification);
+    const bart::CvOptions cv = cv_options(cv_given);
+    const double* response = y.data();
+    const bart::ShareDone report = with_lock(progress);
+    bart::CvModel r = run([&] { return bart::fit_cv(data.table, response, o, cv, num_threads, report); });
+    const std::string said = bart::cv_win_message(o, cv, r.stats) + bart::fit_messages(data.table, r.options, target_level, integer_response);
+    return py::make_tuple(std::move(r.model), results(r.stats), said);
+  });
+  m.def("cv_try_messages", [](bool classification, const py::dict& given, const py::dict& cv_given) {
+    return bart::cv_try_messages(options(given, classification), cv_options(cv_given));
+  });
+
+  // R's var_selection_by_permute_cv(), with the names of the features
+  m.def("select_variables_cv", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, const std::vector<int>& folds,
+                                  int num_folds, int num_replicates, int num_permutations, int num_trees, double alpha, int num_trees_final,
+                                  double prob_rule, int num_threads, const py::object& progress) {
+    check_length(y, static_cast<int>(y.size()));
+    const Data data(columns, static_cast<int>(y.size()));
+    const bart::FitOptions o = options(given, classification);
+    bart::SelectionCvOptions s;
+    s.folds = folds;
+    s.num_folds = num_folds;
+    s.num_replicates = num_replicates;
+    s.num_permutations = num_permutations;
+    s.num_trees = num_trees;
+    s.alpha = alpha;
+    s.num_trees_final = num_trees_final;
+    s.prob_rule = prob_rule;
+    const double* response = y.data();
+    const bart::ShareDone report = with_lock(progress);
+    const bart::Results r = run([&] { return bart::select_variables_cv(data.table, response, o, s, num_threads, report); });
+    return py::make_tuple(bart::features_of(data.table, o), results(r));
   });
 
   m.def("permutation_test", [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, const std::vector<int>& permuted,
@@ -724,6 +859,8 @@ PYBIND11_MODULE(_core, m) {
       .def_property_readonly("roles", &bart::WrapperModel::roles)
       .def_property_readonly("num_samples", &bart::WrapperModel::num_samples)
       .def("num_trees", &bart::WrapperModel::num_trees)
+      .def("new_data_warning",
+           [](const bart::WrapperModel& model, const py::list& columns, int num_rows) { return model.new_data_warning(Data(columns, num_rows).table); })
       .def("summary", [](const bart::WrapperModel& model) { return results(model.summary()); })
       .def("summary_text", &bart::WrapperModel::summary_text)
       .def("fit_results", [](const bart::WrapperModel& model) { return results(model.fit_results()); })
@@ -824,6 +961,22 @@ PYBIND11_MODULE(_core, m) {
              run([&] { model.credible_intervals(data.table, conf_level, num_threads, to); });
              return out;
            })
+      .def("new_data_warning",
+           [](const bart::Multiclass& model, const py::list& columns, int num_rows) { return model.new_data_warning(Data(columns, num_rows).table); })
+      // as those of BartModel, with the class of every quantity
+      .def("convergence_diagnostics",
+           [](const bart::Multiclass& model, const py::object& columns, int table_rows, int num_rows, const std::vector<int>& rows, double rhat_threshold,
+              double geweke_frac1, double geweke_frac2, double geweke_z_threshold, int num_threads) {
+             std::optional<Data> data;
+             if (!columns.is_none()) {
+               data.emplace(py::cast<py::list>(columns), table_rows);
+             }
+             const bart::ConvergenceOptions o = convergence_options(num_rows, rows, rhat_threshold, geweke_frac1, geweke_frac2, geweke_z_threshold);
+             const bart::Table* training = data ? &data->table : nullptr;
+             return results(run([&] { return model.convergence_diagnostics(training, o, num_threads); }));
+           })
+      .def("convergence_text",
+           [](const bart::Multiclass& model, const py::list& given, int max_rows_shown) { return model.convergence_text(results_of(given), max_rows_shown); })
       .def("summary", [](const bart::Multiclass& model) { return model.summary(BART_VERSION); })
       .def("fit_results", [](const bart::Multiclass& model) { return results(model.fit_results()); })
       .def("covariances",
@@ -840,6 +993,25 @@ PYBIND11_MODULE(_core, m) {
         }
         return results(bart::Multiclass::errors(y.data(), prob.data(), static_cast<int>(y.size()), num_classes));
       });
+
+  m.def("multiclass_fit_messages", [](int num_classes, const py::dict& given, const py::dict& multiclass) {
+    return bart::multiclass_fit_messages(num_classes, multiclass_options(given, multiclass));
+  });
+  // R's bartMachineCV() with several classes, as fit_cv
+  m.def("fit_multiclass_cv", [](const py::list& columns, const Codes& y, const std::vector<std::string>& labels, const py::dict& given,
+                                const py::dict& multiclass, const py::dict& cv_given, int num_threads, const py::object& progress) {
+    const Data data(columns, static_cast<int>(y.size()));
+    const bart::MulticlassFitOptions o = multiclass_options(given, multiclass);
+    const bart::CvOptions cv = cv_options(cv_given);
+    const bart::ShareDone report = with_lock(progress);
+    const std::int32_t* codes = y.data();
+    bart::MulticlassCvModel r = run([&] { return bart::fit_multiclass_cv(data.table, codes, labels, o, cv, num_threads, report); });
+    const std::string said = bart::multiclass_cv_message(o, cv, &r.stats) + bart::multiclass_fit_messages(static_cast<int>(labels.size()), r.options);
+    return py::make_tuple(std::move(r.model), results(r.stats), said);
+  });
+  m.def("multiclass_cv_try_messages", [](const py::dict& given, const py::dict& multiclass, const py::dict& cv_given) {
+    return bart::multiclass_cv_message(multiclass_options(given, multiclass), cv_options(cv_given), nullptr);
+  });
 
   // ---- Figures: a description of each plot of the R package, which Python draws with matplotlib, and its pixels without
 

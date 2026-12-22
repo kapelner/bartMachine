@@ -15,7 +15,14 @@ report what fails, and what works, at
 {title:Syntax}
 
 {p 8 20 2}
-{cmd:bartmachine_weights} {ifin} [{cmd:,} {opt threads(#)}]
+{cmd:bartmachine_weights} {ifin} [{cmd:,} {opt regressionkludge} {opt threads(#)}]
+
+{synoptset 30}{...}
+{synopthdr}
+{synoptline}
+{synopt:{opt regressionkludge}}R's regression_kludge: see below{p_end}
+{synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
+{synoptline}
 
 
 {title:Description}
@@ -24,6 +31,10 @@ report what fails, and what works, at
 R's {cmd:get_projection_weights()}: the weight of every training observation (the estimation sample of a fit in this session) in the
 prediction at each observation of {it:if} and {it:in} (by default the estimation sample), in {cmd:r(weights)}, a row per observation and a column
 per training observation. Each row sums to 1.
+
+{pstd}
+{opt regressionkludge} multiplies the weights by the slope of the least-squares line of the predictions at these observations on the averages of the
+training responses with the weights, as R's {cmd:regression_kludge = TRUE} (regression only). The rows then sum to that slope.
 
 
 {title:Examples}

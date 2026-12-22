@@ -51,10 +51,19 @@ assert np.allclose(fit3.predict(X.iloc[test]).sum(axis=1), 1)
 
 ```python
 cv = bartmachine.cross_validate(X.iloc[train], y[train], {"num_trees": [20, 50], "k": [2, 3]}, num_folds=5, seed=1)
-rmse = np.sqrt(((cv.predictions - y[train][:, None]) ** 2).mean(axis=0))   # one per grid point: out-of-fold predictions only
-best = cv.points[int(np.argmin(rmse))]
-print("best", best)
+best = cv.points[cv.best]                                                # the smallest RMSE of the out-of-fold predictions
+print(cv.errors["rmse"], "best", best)
 fit_best = bartmachine.fit(X.iloc[train], y[train], seed=1, **{k: (int(v) if k == "num_trees" else v) for k, v in best.items()})
+```
+
+R's `bartMachineCV()` does both steps, and can search between the values instead of trying them all:
+
+```python
+tuned = bartmachine.fit_cv(X.iloc[train], y[train], num_trees_cvs=[20, 50], k_cvs=[2, 3], nu_q_cvs=[(3, 0.9)], num_folds=3, seed=1)
+print(pd.DataFrame(tuned.cv_stats))                                      # the settings tried, best first
+assert tuned.model.num_trees == tuned.cv_stats["num_trees"][0]           # tuned.model is a model of all rows, like any other
+searched = bartmachine.fit_cv(X.iloc[train], y[train], num_trees_cvs=[20, 50], k_cvs=[2, 5], num_folds=3, search="random", search_budget=4, seed=1)
+print(pd.DataFrame(searched.cv_trials))                                  # also search="halving" or "bayesopt"
 ```
 
 ## 4. Which predictors matter
@@ -68,6 +77,15 @@ test_x3 = bartmachine.permutation_test(X.iloc[train], y[train], ["x3"], num_perm
 print("p-value for x3:", test_x3.p_value)
 ```
 
+Which of the three rules to trust, by cross-validation; the share of trees (not splits) that use a feature; the sparse prior's split probabilities:
+
+```python
+sel_cv = bartmachine.select_variables_cv(X.iloc[train], y[train], num_folds=3, num_replicates=2, num_permutations=20, options={"seed": 1})
+print(sel_cv.best_method, sel_cv.important_vars_cv)                      # R's var_selection_by_permute_cv
+print(fit.inclusion_proportions(count_trees=True))
+print(fit.split_probabilities())
+```
+
 ## 5. Convergence
 
 ```python
@@ -76,6 +94,7 @@ c = fit_chains.convergence()          # R-hat and effective sample sizes (R's ba
 print(c)
 if c.rhat > 1.05:
     print("not converged: raise num_burn_in and num_samples")
+print(fit_chains.convergence_diagnostics(X.iloc[train]))     # R's text; a model of three or more classes has it too
 ```
 
 ## 6. Partial dependence
@@ -88,7 +107,18 @@ pd_band = np.quantile(pd_draws, [0.025, 0.975], axis=1)
 assert pd_draws.shape[0] == len(values)
 ```
 
-## 7. Saving and loading (the file R and every other language reads)
+## 7. R's messages and warnings
+
+```python
+import warnings
+bartmachine.fit(X.iloc[train], y[train], seed=1, num_trees=10, verbose=True)          # prints what R prints before the sampler starts
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    fit.predict(X.iloc[test].assign(g="d"), verbose=True)                             # a level that the training data did not have
+assert "g_d" in str(caught[0].message)
+```
+
+## 8. Saving and loading (the file R and every other language reads)
 
 ```python
 import os, tempfile
@@ -98,7 +128,7 @@ loaded = bartmachine.load(path)
 assert np.array_equal(loaded.predict(X.iloc[test]), yhat)
 ```
 
-## 8. Causal effects of a binary treatment
+## 9. Causal effects of a binary treatment
 
 ```python
 z = rng.binomial(1, 1 / (1 + np.exp(-(X.x1 - 0.5) * 3)))       # treatment, more likely when x1 is large
@@ -109,7 +139,7 @@ cate = causal.predict(X.iloc[test])["cate_mean"]               # effects at new 
 assert len(cate) == len(test)
 ```
 
-## 9. Survival, competing risks and recurrent events
+## 10. Survival, competing risks and recurrent events
 
 ```python
 time = np.ceil(rng.exponential(scale=1 / np.exp(-2 + X.x1)) * 10)
@@ -127,7 +157,7 @@ rec = bartmachine.fit_recurrent(X, event_times, end_time, seed=1, num_trees=50)
 rp = rec.predict(X.iloc[test], [event_times[i] for i in test], end_time[test])   # new rows need their histories
 ```
 
-## 10. Zeros and positive values: hurdle models
+## 11. Zeros and positive values: hurdle models
 
 ```python
 amount = np.where(rng.uniform(size=n) < 1 / (1 + np.exp(-(2 * X.x1 - 1) * 2)), np.exp(1 + X.x2 + rng.normal(scale=0.5, size=n)), 0)

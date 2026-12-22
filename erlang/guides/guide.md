@@ -185,13 +185,25 @@ the training responses get in a prediction; `leaves/2` the leaf of every row in 
 ## Cross-validation
 
 ```erlang
-{ok, #{predictions := Predictions, points := Points}} =
+{ok, #{predictions := Predictions, points := Points, rmse := Rmse, best := Best}} =
     bartmachine:cross_validate(X, Y, Options#{num_samples => 200, grid => #{k => [2, 3], num_trees => [20, 50]}, folds => 5}).
 %% Points: [#{k => 2, num_trees => 20}, #{k => 2, num_trees => 50}, #{k => 3, num_trees => 20}, #{k => 3, num_trees => 50}]
-%% Predictions: for each point the out-of-fold predictions at the 200 rows. Their RMSE against Y: 0.504, 0.486, 0.526, 0.455
+%% Predictions: for each point the out-of-fold predictions at the 200 rows. Rmse, that of each: 0.504, 0.486, 0.526, 0.455. Best: 4, the last
 ```
 
 Out of sample the error is about 0.5, against 0.16 on the training data: always judge a model by rows it has not seen.
+
+`fit_cv/3` is R's `bartMachineCV()`: it tries settings in the same way and builds the model of all rows with the best one, a model like any other. With
+`verbose => true` it prints R's lines about them:
+
+```erlang
+{ok, #{model := Tuned, cv_stats := #{num_trees := [Trees | _], k := [K | _], oos_error := Errors}}} =
+    bartmachine:fit_cv(X, Y, Options#{num_samples => 200, num_trees_cvs => [20, 50], k_cvs => [2, 3], nu_q_cvs => [{3, 0.9}], verbose => true}).
+%% cv_stats: the settings in the order of their errors, the chosen one first
+```
+
+A grid grows quickly; `search => random`, `halving` or `bayesopt` searches between the smallest and the largest values instead, with the work of
+`search_budget` settings, and `cv_trials` lists its trials. `select_variables_cv/3` chooses in this way among the rules of `select_variables/3`.
 
 ## Partial dependence
 

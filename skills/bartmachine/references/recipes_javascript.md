@@ -51,9 +51,17 @@ assert((await multi.predict(xTest)).toArrays().every((row) => Math.abs(row.reduc
 
 ```javascript
 const cv = await bart.crossValidate(xTrain, yTrain, { numTrees: [20, 50], k: [2, 3] }, { numFolds: 5, seed: 1 });
-const errors = cv.points.map((point, g) => bart.regressionErrors(yTrain, cv.predictions.column(g)).rmse);   // out-of-fold predictions only
-const best = cv.points[errors.indexOf(Math.min(...errors))];
-console.log("best", best);
+console.log(cv.errors.rmse, "best", cv.points[cv.best]);              // R's errors of the out-of-fold predictions; best: the point, from 0
+```
+
+R's `bartMachineCV()` also builds the model with the best setting, and can search between the values instead of trying them all:
+
+```javascript
+const tuned = await bart.fitCv(xTrain, yTrain, { numTreesCvs: [20, 50], kCvs: [2, 3], nuQCvs: [[3, 0.9]], numFolds: 3, seed: 1 });
+console.log(tuned.cvStats);                                             // the settings tried, best first
+assert.equal(tuned.model.numTrees, tuned.cvStats.num_trees[0]);         // tuned.model is a model of all rows, like any other
+const searched = await bart.fitCv(xTrain, yTrain, { numTreesCvs: [20, 50], kCvs: [2, 5], numFolds: 3, search: "random", searchBudget: 4, seed: 1 });
+console.log(searched.cvTrials);                                         // also search: "halving" or "bayesopt"
 ```
 
 ## 4. Which predictors matter
@@ -67,6 +75,14 @@ const testX3 = await bart.permutationTest(xTrain, yTrain, { columns: "x3", numPe
 console.log("p-value for x3:", testX3.pValue);
 ```
 
+Which of the three rules to trust, by cross-validation; the share of trees (not splits) that use a feature; the sparse prior's split probabilities:
+
+```javascript
+const chosenCv = await bart.selectVariablesCv(xTrain, yTrain, { numFolds: 3, numReplicates: 2, numPermutations: 20, model: { seed: 1 } });
+console.log(chosenCv.bestMethod, chosenCv.importantVarsCv);             // R's var_selection_by_permute_cv
+console.log(model.inclusionProportions({ countTrees: true }), model.splitProbabilities());
+```
+
 ## 5. Convergence
 
 ```javascript
@@ -74,6 +90,7 @@ const chains = await bart.fit(xTrain, yTrain, { seed: 1, numChains: 4 });
 const c = chains.convergence();          // R-hat and effective sample sizes
 console.log(c);
 if (c.rhat > 1.05) console.log("not converged: raise numBurnIn and numSamples");
+console.log(String(await chains.convergenceDiagnostics(xTrain)));   // R's text; a model of three or more classes has it too
 ```
 
 ## 6. Partial dependence
@@ -86,7 +103,14 @@ assert.equal(pd.rows, values.length);
 console.log(values.map((v, i) => (pd.row(i).reduce((a, b) => a + b) / pd.columns).toFixed(2)));
 ```
 
-## 7. Saving and loading (the file R and every other language reads)
+## 7. R's messages and warnings
+
+```javascript
+await bart.fit(xTrain, yTrain, { seed: 1, numTrees: 10, verbose: true });                // prints what R prints before the sampler starts
+await model.predict(xTest.map((r) => ({ ...r, g: "d" })), { verbose: true });            // console.warn: a level that the training data did not have
+```
+
+## 8. Saving and loading (the file R and every other language reads)
 
 ```javascript
 const path = join(tmpdir(), `recipes-${process.pid}.bart`);
@@ -95,7 +119,7 @@ const loaded = await bart.load(path);
 assert((await loaded.predict(xTest)).every((v, i) => v === yHat[i]));
 ```
 
-## 8. Causal effects of a binary treatment
+## 9. Causal effects of a binary treatment
 
 ```javascript
 const z = X.map((r) => (uniform() < 1 / (1 + Math.exp(-3 * (r.x1 - 0.5))) ? 1 : 0));   // more likely when x1 is large
@@ -106,7 +130,7 @@ const cate = (await causal.predict(xTest)).cate_mean;
 assert.equal(cate.length, xTest.length);
 ```
 
-## 9. Survival, competing risks and recurrent events
+## 10. Survival, competing risks and recurrent events
 
 ```javascript
 const time = X.map((r) => Math.ceil((-Math.log(1 - uniform()) / Math.exp(-2 + r.x1)) * 10));
@@ -123,7 +147,7 @@ const eventTimes = endTime.map((e, i) => Array.from({ length: e }, (_, t) => t +
 const recurrent = await bart.fitRecurrent(X, eventTimes, endTime, { seed: 1, numTrees: 50 });
 ```
 
-## 10. Zeros and positive values: hurdle models
+## 11. Zeros and positive values: hurdle models
 
 ```javascript
 const amount = X.map((r) => (uniform() < 1 / (1 + Math.exp(-2 * (2 * r.x1 - 1))) ? Math.exp(1 + r.x2 + 0.5 * normal()) : 0));

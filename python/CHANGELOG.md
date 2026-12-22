@@ -5,6 +5,17 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- R's messages and warnings: `verbose=True` (off by default) of `fit`, `fit_multiclass`, `fit_array` and `fit_cv` prints R's lines before a model is
+  built; of the predictions of every kind of model it warns (`warnings.warn`) of columns and levels that the training data did not have; of
+  `select_variables` and `select_variables_cv` of too few permutations. `fit_causal` and the other models built on the fits take it and print nothing, as R.
+- `fit_cv` (R's `bartMachineCV()`): the model with the setting that cross-validates best, with `cv_stats`, the folds and, for `search="random"`,
+  `"halving"` or `"bayesopt"`, `cv_trials`; for three or more classes too. `select_variables_cv` (R's `var_selection_by_permute_cv()`).
+- `cross_validate` is R's `k_fold_cv()` now: its result also has the `folds`, R's `errors`, `oos_error` by the chosen `loss` (new, `"brier"` by default,
+  with `prob_rule`), the `best` point, and the confusion matrices of a classification. **Changed:** without `num_chains`, the folds' models of a
+  regression have one chain, as in R (they had one per thread), so the predictions of such a call differ from before.
+- `split_counts(count_trees=)` and `inclusion_proportions(count_trees=)`: the trees that use a feature instead of its splits;
+  `split_probabilities()` and `split_concentrations()` of the sparse prior; `projection_weights(regression_kludge=True, y_train=)`;
+  `MulticlassModel.convergence_diagnostics()`, with R's text.
 - R's `bart_machine_convergence_diagnostics()`: `BartMachine.convergence_diagnostics(X, num_rows=, rows=, rhat_threshold=, geweke_frac1=,
   geweke_frac2=, geweke_z_threshold=)`, a `ConvergenceDiagnostics` whose `print()` / `text(max_rows_shown)` is R's text and whose `results` are
   R's numbers. `linearity_test(X, y, num_permutations=, stop_alpha=)` and `ols_residuals`; `permutation_test(..., stop_alpha=)` (R's early

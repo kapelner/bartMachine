@@ -53,9 +53,12 @@ pip install ./python
 |---|---|
 | `fit`, `load`, `from_bytes` | models, of class `BartMachine` (`load` returns the class of a file's kind) |
 | `predict`, `predict_class`, `posterior`, `credible_intervals`, `prediction_intervals`, `partial_dependence` | predictions |
-| `sigsqs`, `split_counts`, `inclusion_proportions`, `interaction_counts`, `convergence`, `tree_depths`, `sigsq_record` | what is in a model |
+| `sigsqs`, `split_counts`, `inclusion_proportions` (both also by trees, `count_trees=True`), `interaction_counts`, `convergence`, `tree_depths`, `sigsq_record` | what is in a model |
+| `split_probabilities`, `split_concentrations` | the split probabilities of the sparse prior and the draws of their concentration |
 | `summary()`, `print(model)` | R's `summary()` / `print()` of a model, line for line (`repr` stays one line) |
 | `regression_errors`, `classification_errors`, `average_prediction`, `fit_array` | R's errors, the average of several models, R's `bartMachineArr` |
+| `fit_cv` | R's `bartMachineCV()`: the model with the best hyperparameters, over a grid or by a random, halving or Bayesian search |
+| `select_variables_cv` | R's `var_selection_by_permute_cv()` |
 | `cross_validate`, `permutation_test` (with `stop_alpha`), `linearity_test`, `select_variables`, `var_importance`, `interactions`, `rmse_by_num_trees` | many models |
 | `convergence_diagnostics` | R's `bart_machine_convergence_diagnostics()`, printed as R prints it |
 | `leaves`, `same_leaf`, `projection_weights`, `node_table`, `model_matrix`, `ols_residuals` | the nodes of the trees and the data the trees see (R's `extract_raw_node_data()`, `get_projection_weights()`, `dummify_data()`, ...) |
@@ -68,6 +71,24 @@ The options of a model have the engine's defaults (`bartmachine.default_options(
 Ctrl+C stops every long call, models can be pickled, and the package has type hints.
 
 `save(path, version=1)` writes the layout of bartMachine 2.2 instead of version 2 (compact trees, the default); `load` reads both.
+
+### Choosing hyperparameters
+
+`fit_cv` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one. `cross_validate` is R's
+`k_fold_cv()` at every point of a grid: the out-of-fold predictions, their errors under R's names, the folds and the best point.
+
+```python
+cv = bartmachine.fit_cv(X, y, k_cvs=[2, 3, 5], num_trees_cvs=[50, 200], seed=1, num_chains=4)   # also nu_q_cvs, alpha_cvs, num_cuts_cvs
+cv.model.predict(X_new)                                                    # a model like any other
+pd.DataFrame(cv.cv_stats)                                                  # the settings tried, best first
+bartmachine.fit_cv(X, y, search="halving", search_budget=8, seed=1).cv_trials   # or "random", "bayesopt": a search between the values
+```
+
+### Messages
+
+`verbose=True` prints what R's `verbose = TRUE` prints before a model is built (`fit`, `fit_multiclass`, `fit_array`, `fit_cv`), and gives R's warnings
+as Python's: of columns and levels in new data that the training data did not have (all predictions), and of too few permutations
+(`select_variables`, `select_variables_cv`). It is off by default. The models of the next sections print nothing when they are fitted, as in R.
 
 ### More than two classes
 
@@ -106,7 +127,7 @@ plots are offered for these models yet.
 ## Indexing
 
 Indexes are from 0, as Python's: every index the package takes or returns (posterior samples, trees, nodes, leaves, features and columns by
-number, rows, chains, the folds of `cross_validate`). In `node_table` the first tree is 0, the root is node 0 and `split_feature` counts the
+number, rows, chains, folds, the `best` point of `cross_validate`). In `node_table` the first tree is 0, the root is node 0 and `split_feature` counts the
 columns of `features` from 0; `leaves` gives the same node numbers. `convergence_diagnostics` takes and returns rows (and `chains_f`) from 0,
 while its printed text numbers rows from 1, as R's does. `depth` is not an index: it counts from 0 at the root. Event codes (1, 2, ... for the
 types of event) are labels, not indexes. `record_time` of the person-time records is from 0 too: the position in the grid `times`, so

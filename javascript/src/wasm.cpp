@@ -151,6 +151,19 @@ bart::ShareDone report_to(const val& on_progress) {
 }
 
 val results_of(const bart::Results& r);
+bart::Results results_from(const val& given);
+
+bart::ConvergenceOptions convergence_options_of(int num_rows, const val& chosen, double rhat_threshold, double geweke_frac1, double geweke_frac2,
+                                                double geweke_z_threshold) {
+  bart::ConvergenceOptions o;
+  o.num_rows = num_rows;
+  o.rows = numbers_of<int>(chosen);
+  o.rhat_threshold = rhat_threshold;
+  o.geweke_frac1 = geweke_frac1;
+  o.geweke_frac2 = geweke_frac2;
+  o.geweke_z_threshold = geweke_z_threshold;
+  return o;
+}
 
 // A table or null (columns, rows): what the engine takes as a pointer
 std::unique_ptr<Data> optional_data(const val& columns, int rows) {
@@ -201,10 +214,19 @@ class Model {
     return guarded([&] { return copy_of(m_.serialize(version), "Uint8Array"); });
   }
   val sigsqs() const { return array_of(m_.sigsqs()); }
-  val split_counts() const {
+  // the splits on each feature by sample or, with count_trees, the trees that split on it; and their shares over all samples
+  val inclusion_counts(bool count_trees) const {
     std::vector<int> out(m_.features().size() * m_.num_samples());
-    m_.split_counts(out.data());
+    m_.inclusion_counts(count_trees, out.data());
     return array_of(out);
+  }
+  val inclusion_shares(bool count_trees) const { return array_of(m_.inclusion_shares(count_trees)); }
+  // the sparse prior's; empty if the model has none
+  val split_probabilities() const { return array_of(m_.split_probabilities()); }
+  val split_concentrations() const { return array_of(m_.split_concentrations()); }
+  // R's warning about features that the training data did not have; "": none
+  val new_data_warning(const val& table, int rows) const {
+    return guarded([&] { return val(m_.new_data_warning(Data(table, rows).table)); });
   }
   val interaction_counts() const {
     std::vector<int> out(m_.features().size() * m_.features().size());
@@ -270,13 +292,7 @@ class Model {
                               double geweke_z_threshold, int threads) const {
     return guarded([&] {
       const auto data = optional_data(table, rows);
-      bart::ConvergenceOptions o;
-      o.num_rows = num_rows;
-      o.rows = numbers_of<int>(chosen);
-      o.rhat_threshold = rhat_threshold;
-      o.geweke_frac1 = geweke_frac1;
-      o.geweke_frac2 = geweke_frac2;
-      o.geweke_z_threshold = geweke_z_threshold;
+      const auto o = convergence_options_of(num_rows, chosen, rhat_threshold, geweke_frac1, geweke_frac2, geweke_z_threshold);
       return results_of(m_.convergence_diagnostics(data ? &data->table : nullptr, o, threads));
     });
   }
@@ -299,13 +315,22 @@ class Model {
       return copy_of(out, "Uint8Array");
     });
   }
-  // R's get_projection_weights(): new rows x training rows
-  val projection_weights(const val& training, int training_rows, const val& table, int rows, int threads) const {
+  // R's get_projection_weights(): new rows x training rows; with the training response (else null), those of regression_kludge = TRUE
+  val projection_weights(const val& training, int training_rows, const val& table, int rows, int threads, const val& response) const {
     return guarded([&] {
       const Data train(training, training_rows);
       const auto other = optional_data(table, rows);
       std::vector<double> out(static_cast<std::size_t>(other ? rows : training_rows) * training_rows);
-      m_.projection_weights(train.table, other ? &other->table : nullptr, threads, out.data());
+      const bart::Table* at = other ? &other->table : nullptr;
+      if (response.isNull() || response.isUndefined()) {
+        m_.projection_weights(train.table, at, threads, out.data());
+        return array_of(out);
+      }
+      const std::vector<double> y = numbers_of<double>(response);
+      if (y.size() != static_cast<std::size_t>(training_rows)) {
+        throw std::invalid_argument("the response must have an element per row of the training data");
+      }
+      m_.scaled_projection_weights(train.table, y.data(), at, threads, out.data());
       return array_of(out);
     });
   }
@@ -489,6 +514,9 @@ class Wrapper {
     return guarded([&] { return val(m_.summary_text()); });
   }
   val fit_results() const { return results_of(m_.fit_results()); }
+  val new_data_warning(const val& table, int rows) const {
+    return guarded([&] { return val(m_.new_data_warning(Data(table, rows).table)); });
+  }
   val causal_effects(const val& table, int rows, int threads, const val& scores, double conf_level) const {
     return guarded([&] {
       const Data data(table, rows);
@@ -651,6 +679,21 @@ class MulticlassModel {
   val summary() const {
     return guarded([&] { return val(m_.summary(BART_VERSION)); });
   }
+  val new_data_warning(const val& table, int rows) const {
+    return guarded([&] { return val(m_.new_data_warning(Data(table, rows).table)); });
+  }
+  // As the Model's, with the class of every quantity; and R's print() of them
+  val convergence_diagnostics(const val& table, int rows, int num_rows, const val& chosen, double rhat_threshold, double geweke_frac1, double geweke_frac2,
+                              double geweke_z_threshold, int threads) const {
+    return guarded([&] {
+      const auto data = optional_data(table, rows);
+      const auto o = convergence_options_of(num_rows, chosen, rhat_threshold, geweke_frac1, geweke_frac2, geweke_z_threshold);
+      return results_of(m_.convergence_diagnostics(data ? &data->table : nullptr, o, threads));
+    });
+  }
+  val convergence_text(const val& results, int max_rows_shown) const {
+    return guarded([&] { return val(m_.convergence_text(results_from(results), max_rows_shown)); });
+  }
   val probabilities(const val& table, int rows, int threads, bool with_draws) const {
     return guarded([&] {
       const Data data(table, rows);
@@ -707,8 +750,9 @@ val multiclass_errors(const val& y, const val& prob, int num_classes) {
   });
 }
 
-val cross_validate(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, const val& points,
-                   int num_points, const val& fold, int num_folds) {
+// R's k_fold_cv() at every point, as results
+val k_fold_cv(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, const val& points, int num_points,
+              const val& fold, int num_folds, int loss, double prob_rule) {
   return guarded([&] {
     const Problem p(table, y, classification, given);
     bart::Grid grid;
@@ -719,7 +763,106 @@ val cross_validate(const val& table, const val& y, bool classification, const va
     if (has("nu")) grid.nu = numbers_of<double>(points["nu"]);
     if (has("alpha")) grid.alpha = numbers_of<double>(points["alpha"]);
     if (has("num_trees")) grid.num_trees = numbers_of<int>(points["num_trees"]);
-    return array_of(bart::cross_validate(p.data.table, p.y.data(), p.options, grid, numbers_of<int>(fold), num_folds, threads, report_to(on_progress)));
+    return results_of(bart::k_fold_cv(p.data.table, p.y.data(), p.options, grid, numbers_of<int>(fold), num_folds, static_cast<bart::CvLoss>(loss), prob_rule,
+                                      threads, report_to(on_progress)));
+  });
+}
+
+// The arguments of R's bartMachineCV() besides those of the model; those that are not there keep their defaults. lib/api.js has checked the names.
+bart::CvOptions cv_options_of(const val& given) {
+  bart::CvOptions o;
+  const auto has = [&](const char* name) { return given.hasOwnProperty(name); };
+  if (has("num_trees_cvs")) o.num_trees_cvs = numbers_of<int>(given["num_trees_cvs"]);
+  if (has("k_cvs")) o.k_cvs = numbers_of<double>(given["k_cvs"]);
+  if (has("nu_cvs")) o.nu_cvs = numbers_of<double>(given["nu_cvs"]);
+  if (has("q_cvs")) o.q_cvs = numbers_of<double>(given["q_cvs"]);
+  if (has("alpha_cvs")) o.alpha_cvs = numbers_of<double>(given["alpha_cvs"]);
+  if (has("num_cuts_cvs")) o.num_cuts_cvs = numbers_of<int>(given["num_cuts_cvs"]);
+  if (has("folds")) o.folds = numbers_of<int>(given["folds"]);
+  if (has("search")) o.search = static_cast<bart::CvSearch>(given["search"].as<int>());
+  if (has("loss")) o.loss = static_cast<bart::CvLoss>(given["loss"].as<int>());
+  if (has("num_folds")) set("num_folds", o.num_folds, given["num_folds"]);
+  if (has("search_budget")) set("search_budget", o.search_budget, given["search_budget"]);
+  if (has("prob_rule")) set("prob_rule", o.prob_rule, given["prob_rule"]);
+  if (has("cv_chain_share")) set("cv_chain_share", o.cv_chain_share, given["cv_chain_share"]);
+  if (has("share_models")) set("share_models", o.share_models, given["share_models"]);
+  return o;
+}
+
+// What the fits by cross-validation give: [model, results, what R prints of the choice and of the final fit]
+val chosen_model(const val& model, const bart::Results& stats, const std::string& said) {
+  val out = val::array();
+  out.call<void>("push", model);
+  out.call<void>("push", results_of(stats));
+  out.call<void>("push", said);
+  return out;
+}
+
+// R's bartMachineCV(); target: the name of the class whose probability is predicted; whole: whether the response is of integers
+val fit_cv(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, const val& cv_given,
+           const std::string& target, bool whole) {
+  return guarded([&] {
+    const Problem p(table, y, classification, given);
+    const bart::CvOptions cv = cv_options_of(cv_given);
+    bart::CvModel r = bart::fit_cv(p.data.table, p.y.data(), p.options, cv, threads, report_to(on_progress));
+    const std::string said = bart::cv_win_message(p.options, cv, r.stats) + bart::fit_messages(p.data.table, r.options, target, whole);
+    return chosen_model(val(std::make_shared<Model>(std::move(r.model))), r.stats, said);
+  });
+}
+
+val fit_multiclass_cv(const val& table, int rows, const val& y, const val& labels, const val& given, const val& multiclass, int threads,
+                      const val& on_progress, const val& cv_given) {
+  return guarded([&] {
+    const Data data(table, rows);
+    const std::vector<std::int32_t> codes = numbers_of<std::int32_t>(y);
+    if (codes.size() != static_cast<std::size_t>(rows)) {
+      throw std::invalid_argument("y must have an element per row of the data");
+    }
+    const std::vector<std::string> names = emscripten::vecFromJSArray<std::string>(labels);
+    const auto o = multiclass_options_of(given, multiclass);
+    const bart::CvOptions cv = cv_options_of(cv_given);
+    bart::MulticlassCvModel r = bart::fit_multiclass_cv(data.table, codes.data(), names, o, cv, threads, report_to(on_progress));
+    const std::string said = bart::multiclass_cv_message(o, cv, &r.stats) + bart::multiclass_fit_messages(static_cast<int>(names.size()), r.options);
+    return chosen_model(val(std::make_shared<MulticlassModel>(std::move(r.model))), r.stats, said);
+  });
+}
+
+// What R prints before the settings are tried, and before the sampler starts; and its warning when nothing can be selected ("": none)
+val cv_try_messages(bool classification, const val& given, const val& cv) {
+  return guarded([&] { return val(bart::cv_try_messages(options_of(given, classification), cv_options_of(cv))); });
+}
+val fit_messages(const val& table, int rows, bool classification, const val& given, const std::string& target, bool whole) {
+  return guarded([&] { return val(bart::fit_messages(Data(table, rows).table, options_of(given, classification), target, whole)); });
+}
+val multiclass_cv_try_messages(const val& given, const val& multiclass, const val& cv) {
+  return guarded([&] { return val(bart::multiclass_cv_message(multiclass_options_of(given, multiclass), cv_options_of(cv), nullptr)); });
+}
+val multiclass_fit_messages(int num_classes, const val& given, const val& multiclass) {
+  return guarded([&] { return val(bart::multiclass_fit_messages(num_classes, multiclass_options_of(given, multiclass))); });
+}
+val permutations_warning(int num_permutations, double alpha) {
+  return guarded([&] { return val(bart::permutations_warning(num_permutations, alpha)); });
+}
+
+// R's var_selection_by_permute_cv() as { features, results }; selection: { folds, num_folds, num_replicates, num_permutations, num_trees, alpha,
+// num_trees_final, prob_rule }
+val select_variables_cv(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, const val& selection) {
+  return guarded([&] {
+    const Problem p(table, y, classification, given);
+    bart::SelectionCvOptions o;
+    o.folds = numbers_of<int>(selection["folds"]);
+    set("num_folds", o.num_folds, selection["num_folds"]);
+    set("num_replicates", o.num_replicates, selection["num_replicates"]);
+    set("num_permutations", o.num_permutations, selection["num_permutations"]);
+    set("num_trees", o.num_trees, selection["num_trees"]);
+    set("alpha", o.alpha, selection["alpha"]);
+    set("num_trees_final", o.num_trees_final, selection["num_trees_final"]);
+    set("prob_rule", o.prob_rule, selection["prob_rule"]);
+    const bart::Results r = bart::select_variables_cv(p.data.table, p.y.data(), p.options, o, threads, report_to(on_progress));
+    val out = val::object();
+    out.set("features", array_of(bart::features_of(p.data.table, p.options)));
+    out.set("results", results_of(r));
+    return out;
   });
 }
 
@@ -915,22 +1058,25 @@ val classification_errors(const val& y_given, const val& prob_given, double prob
   });
 }
 
-// convergence_text(results, max_rows_shown): R's print() of convergence diagnostics, of results as results_of() gives them
+// Results as results_of() gives them
+bart::Results results_from(const val& given) {
+  bart::Results r;
+  const int n = given["length"].as<int>();
+  for (int i = 0; i < n; i++) {
+    const val entry = given[i];
+    bart::NamedArray a;
+    a.name = entry[0].as<std::string>();
+    const std::vector<int> dim = numbers_of<int>(entry[1]);
+    a.dim.assign(dim.begin(), dim.end());
+    a.values = numbers_of<double>(entry[2]);
+    r.push_back(std::move(a));
+  }
+  return r;
+}
+
+// convergence_text(results, max_rows_shown): R's print() of convergence diagnostics
 val convergence_text(const val& given, int max_rows_shown) {
-  return guarded([&] {
-    bart::Results r;
-    const int n = given["length"].as<int>();
-    for (int i = 0; i < n; i++) {
-      const val entry = given[i];
-      bart::NamedArray a;
-      a.name = entry[0].as<std::string>();
-      const std::vector<int> dim = numbers_of<int>(entry[1]);
-      a.dim.assign(dim.begin(), dim.end());
-      a.values = numbers_of<double>(entry[2]);
-      r.push_back(std::move(a));
-    }
-    return val(bart::BartModel::convergence_text(r, max_rows_shown));
-  });
+  return guarded([&] { return val(bart::BartModel::convergence_text(results_from(given), max_rows_shown)); });
 }
 
 // the residuals of the least-squares regression of y on the model matrix (R's linearity_test()), NaN where a value is missing
@@ -977,7 +1123,11 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("info", &Model::info)
       .function("serialize", &Model::serialize)
       .function("sigsqs", &Model::sigsqs)
-      .function("split_counts", &Model::split_counts)
+      .function("inclusion_counts", &Model::inclusion_counts)
+      .function("inclusion_shares", &Model::inclusion_shares)
+      .function("split_probabilities", &Model::split_probabilities)
+      .function("split_concentrations", &Model::split_concentrations)
+      .function("new_data_warning", &Model::new_data_warning)
       .function("interaction_counts", &Model::interaction_counts)
       .function("convergence", &Model::convergence)
       .function("predict", &Model::predict)
@@ -1013,7 +1163,15 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("fit", &fit);
   emscripten::function("deserialize", &deserialize);
   emscripten::function("replicates", &replicates);
-  emscripten::function("cross_validate", &cross_validate);
+  emscripten::function("k_fold_cv", &k_fold_cv);
+  emscripten::function("fit_cv", &fit_cv);
+  emscripten::function("cv_try_messages", &cv_try_messages);
+  emscripten::function("fit_messages", &fit_messages);
+  emscripten::function("permutations_warning", &permutations_warning);
+  emscripten::function("select_variables_cv", &select_variables_cv);
+  emscripten::function("fit_multiclass_cv", &fit_multiclass_cv);
+  emscripten::function("multiclass_cv_try_messages", &multiclass_cv_try_messages);
+  emscripten::function("multiclass_fit_messages", &multiclass_fit_messages);
   emscripten::function("permutation_test", &permutation_test);
   emscripten::function("select_variables", &select_variables);
   emscripten::class_<Wrapper>("Wrapper")
@@ -1023,6 +1181,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("summary", &Wrapper::summary)
       .function("summary_text", &Wrapper::summary_text)
       .function("fit_results", &Wrapper::fit_results)
+      .function("new_data_warning", &Wrapper::new_data_warning)
       .function("causal_effects", &Wrapper::causal_effects)
       .function("event_curves", &Wrapper::event_curves)
       .function("hazard_ratio", &Wrapper::hazard_ratio)
@@ -1042,6 +1201,9 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("summary", &MulticlassModel::summary)
       .function("fit_results", &MulticlassModel::fit_results)
       .function("covariances", &MulticlassModel::covariances)
+      .function("new_data_warning", &MulticlassModel::new_data_warning)
+      .function("convergence_diagnostics", &MulticlassModel::convergence_diagnostics)
+      .function("convergence_text", &MulticlassModel::convergence_text)
       .function("probabilities", &MulticlassModel::probabilities)
       .function("credible_intervals", &MulticlassModel::credible_intervals);
   emscripten::function("fit_multiclass", &fit_multiclass);

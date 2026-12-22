@@ -95,7 +95,8 @@ classdef WrapperModel < handle
         end
 
         function r = predict(obj, X, varargin)
-            %PREDICT The results of the model's kind at the rows of X. 'ConfLevel': of the intervals (by default the model's); 'NumThreads'.
+            %PREDICT The results of the model's kind at the rows of X. 'ConfLevel': of the intervals (by default the model's); 'NumThreads';
+            %   'Verbose', true warns of columns and levels that the training data did not have, which are ignored, as R does.
             %   causal:   r = predict(model, X, 'Propensity', scores) with the scores of the rows if the model was given scores: cate_draws (rows x
             %             draws), cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1
             %   survival, competing_risks: r = predict(model, X, 'Horizon', tau): times; survival_mean, survival_lower, survival_upper (times x rows);
@@ -109,24 +110,27 @@ classdef WrapperModel < handle
             %             expected_mean, _sd, _lower, _upper
             %   hurdle:   r = predict(model, X, 'Seed', s, 'KeepDraws', true): mean, sd, lower, upper of E(y | x); pi_lower, pi_upper; prob_zero;
             %             positive_mean; with KeepDraws mean_draws, predictive_draws
-            data = bartmachine.internal.toColumns(X, obj.Info);
             switch obj.Kind
                 case 'causal'
-                    call = bartmachine.internal.ownOptions(varargin, struct('Propensity', [], 'ConfLevel', [], 'NumThreads', []));
+                    call = bartmachine.internal.ownOptions(varargin, struct('Propensity', [], 'ConfLevel', [], 'NumThreads', [], 'Verbose', false));
+                    data = bartmachine.internal.newData(obj.Id, X, obj.Info, call.Verbose);
                     r = bartmachine.internal.bartmex('wcausal', obj.Id, data, call.NumThreads, double(call.Propensity(:)), obj.confLevel(call));
                 case {'survival', 'competing_risks'}
-                    call = bartmachine.internal.ownOptions(varargin, struct('Horizon', [], 'ConfLevel', [], 'NumThreads', []));
+                    call = bartmachine.internal.ownOptions(varargin, struct('Horizon', [], 'ConfLevel', [], 'NumThreads', [], 'Verbose', false));
+                    data = bartmachine.internal.newData(obj.Id, X, obj.Info, call.Verbose);
                     horizon = NaN;
                     if ~isempty(call.Horizon), horizon = double(call.Horizon); end
                     r = bartmachine.internal.bartmex('wcurves', obj.Id, data, call.NumThreads, horizon, obj.confLevel(call));
                 case 'recurrent'
                     if numel(varargin) < 2, bartmachine.internal.fail('a recurrent model predicts with the event times and the ends of follow-up of the rows'); end
-                    call = bartmachine.internal.ownOptions(varargin(3:end), struct('ConfLevel', [], 'NumThreads', []));
+                    call = bartmachine.internal.ownOptions(varargin(3:end), struct('ConfLevel', [], 'NumThreads', [], 'Verbose', false));
+                    data = bartmachine.internal.newData(obj.Id, X, obj.Info, call.Verbose);
                     [offsets, times, ends] = bartmachine.internal.histories(varargin{1}, varargin{2}, numel(data{1}{2}));
                     r = bartmachine.WrapperModel.subjectsFromOne(bartmachine.internal.bartmex('wrecurrent', obj.Id, data, call.NumThreads, offsets, ...
                                                                                             times, ends, obj.confLevel(call)));
                 otherwise
-                    call = bartmachine.internal.ownOptions(varargin, struct('Seed', [], 'KeepDraws', false, 'ConfLevel', [], 'NumThreads', []));
+                    call = bartmachine.internal.ownOptions(varargin, struct('Seed', [], 'KeepDraws', false, 'ConfLevel', [], 'NumThreads', [], 'Verbose', false));
+                    data = bartmachine.internal.newData(obj.Id, X, obj.Info, call.Verbose);
                     r = bartmachine.internal.bartmex('whurdle', obj.Id, data, call.NumThreads, obj.confLevel(call), double(call.Seed), double(call.KeepDraws));
             end
         end
@@ -135,9 +139,9 @@ classdef WrapperModel < handle
             %HAZARDRATIO Survival and competing risks: the ratio of the average hazard of the type of event 'Event' (1 by default) over the rows of
             %   X1 to that over X0, at each time of the grid and, last, over the grid (R: bart_machine_hazard_ratio): mean, median, lower, upper.
             obj.need({'survival', 'competing_risks'}, 'hazardRatio');
-            call = bartmachine.internal.ownOptions(varargin, struct('Event', 1, 'ConfLevel', [], 'NumThreads', []));
-            r = bartmachine.internal.bartmex('whazard', obj.Id, bartmachine.internal.toColumns(X1, obj.Info), call.NumThreads, ...
-                                             bartmachine.internal.toColumns(X0, obj.Info), double(call.Event), obj.confLevel(call));
+            call = bartmachine.internal.ownOptions(varargin, struct('Event', 1, 'ConfLevel', [], 'NumThreads', [], 'Verbose', false));
+            r = bartmachine.internal.bartmex('whazard', obj.Id, bartmachine.internal.newData(obj.Id, X1, obj.Info, call.Verbose), call.NumThreads, ...
+                                             bartmachine.internal.newData(obj.Id, X0, obj.Info, call.Verbose), double(call.Event), obj.confLevel(call));
         end
 
         function bytes = toBytes(obj)

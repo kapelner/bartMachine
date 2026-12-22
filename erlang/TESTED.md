@@ -1,5 +1,27 @@
 # What was run
 
+## Messages, cross-validation, the searches, tree counts, split probabilities and multiclass diagnostics, 2026-12-22
+
+Erlang/OTP 27, rebar3, g++ 15.2.0 with OpenMP, on Linux (WSL 2), against the engine of this tree (branch lang-parity, on commit 207b577 with uncommitted
+changes in `bindings/`), copied by `bindings/vendor.py`:
+
+| Command | Result |
+|---|---|
+| `scripts/dev/run test-lang erlang` (`rebar3 compile`, `rebar3 eunit`, then the recipes of `skills/bartmachine/references/recipes_erlang.md` with `file:eval/1`) | all 55 tests passed; the 14 blocks of the recipes ran |
+
+New tests, `bartmachine_studies_tests`, against `bindings/reference/studies` (what R gives), every number compared with `==` (`nan` with `nan`; the scaled weights to 1e-10) and every text exactly:
+
+- `cross_validate/3` (R's errors, folds, `best`; 1 and 3 threads; without `num_chains`), `fit_cv/3` with a grid, with more settings and shorter chains, and
+  with the three searches and their trials, the prediction of the chosen model, folds given, refusals, a raised flag, and a fit that the receiver of
+  its progress messages stops; `select_variables_cv/3`.
+- What `fit/3` and `fit_cv/3` print, for regression, two classes and more, and that they print nothing without `verbose`; the warnings of `logger` about new
+  data in every function that predicts, also of the models built on the fits, and about too few permutations.
+- `split_counts/2` and `inclusion_proportions/2` by trees, `split_probabilities/1`, `split_concentrations/1`, `projection_weights/4` with `regression_kludge`,
+  `convergence_diagnostics/3` of the three kinds of multiclass model, refusals of loaded models.
+- `bartmachine_guide_tests` runs the guide's new code.
+
+Not run: `rebar3 ex_doc` and the hex steps, the Elixir calls of the recipes' introduction, other platforms and versions of OTP.
+
 ## Convergence diagnostics, the linearity test, early stops, the nodes and the model matrix, 2026-12-22
 
 Same machine and versions (Erlang/OTP 27, rebar3 3.26.0, g++ 15.2.0 with OpenMP), against the engine of this tree at commit a170e8b (branch

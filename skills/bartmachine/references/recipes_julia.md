@@ -47,9 +47,17 @@ multi = fit(BartModel, Xtr, level[train]; seed = 1, num_trees = 20)
 
 ```julia
 cv = cross_validate(Xtr, y[train]; grid = (num_trees = [20, 50], k = [2, 3]), folds = 5, seed = 1)
-errors = [regression_errors(y[train], cv.predictions[:, j]).rmse for j in eachindex(cv.points)]   # out-of-fold predictions only
-best = cv.points[argmin(errors)]
-println("best ", best)
+println("RMSE ", cv.rmse, ", best ", cv.points[cv.best])       # R's k_fold_cv errors of the out-of-fold predictions, one per grid point
+```
+
+R's `bartMachineCV()` also builds the model with the best setting, and can search between the values instead of trying them all:
+
+```julia
+tuned = fit_cv(Xtr, y[train]; num_trees_cvs = [20, 50], k_cvs = [2, 3], nu_q_cvs = [(3, 0.9)], num_folds = 3, seed = 1)
+println(tuned.cv_stats)                                          # a table of the settings tried, best first
+@assert num_trees(tuned.model) == tuned.cv_stats.num_trees[1]    # tuned.model is a model of all rows, like any other
+searched = fit_cv(Xtr, y[train]; num_trees_cvs = [20, 50], k_cvs = [2, 5], num_folds = 3, search = :random, search_budget = 4, seed = 1)
+println(searched.cv_trials.oos_error)                            # also search = :halving or :bayesopt
 ```
 
 ## 4. Which predictors matter
@@ -63,6 +71,15 @@ test_x3 = permutation_test(Xtr, y[train]; columns = ["x3"], num_permutations = 2
 println("p-value for x3: ", test_x3.p_value)
 ```
 
+Which of the three rules to trust, by cross-validation; the share of trees (not splits) that use a feature; the sparse prior's split probabilities:
+
+```julia
+sel_cv = select_variables_cv(Xtr, y[train]; num_folds = 3, num_replicates = 2, num_permutations = 20, seed = 1)   # R's var_selection_by_permute_cv
+println(sel_cv.best_method, ": ", sel_cv.important_vars_cv)
+println(inclusion_proportions(model; count_trees = true))
+println(split_probabilities(model))
+```
+
 ## 5. Convergence
 
 ```julia
@@ -70,6 +87,7 @@ chains = fit(BartModel, Xtr, y[train]; seed = 1, num_chains = 4)
 c = convergence(chains)                # R-hat and effective sample sizes
 println(c)
 c.rhat > 1.05 && println("not converged: raise num_burn_in and num_samples")
+println(convergence_diagnostics(chains, Xtr).text)    # R's text; a model of three or more classes has it too
 ```
 
 ## 6. Partial dependence
@@ -81,7 +99,16 @@ band = [quantile(dependence[i, :], [0.025, 0.975]) for i in eachindex(values)]
 @assert size(dependence, 1) == length(values)
 ```
 
-## 7. Saving and loading (the file R and every other language reads)
+## 7. R's messages and warnings
+
+```julia
+using Test: @test_logs
+fit(BartModel, Xtr, y[train]; seed = 1, num_trees = 10, verbose = true)      # prints what R prints before the sampler starts
+unseen = merge(Xte, (; g = fill("d", length(test))))                         # a level that the training data did not have
+@test_logs (:warn, r"g_d") predict(model, unseen; verbose = true)            # a warning of Julia's, as every function that predicts gives
+```
+
+## 8. Saving and loading (the file R and every other language reads)
 
 ```julia
 path = joinpath(mktempdir(), "model.bart")
@@ -90,7 +117,7 @@ loaded = load_model(path)
 @assert predict(loaded, Xte) == yhat
 ```
 
-## 8. Causal effects of a binary treatment
+## 9. Causal effects of a binary treatment
 
 ```julia
 z = rand(rng, n) .< 1 ./ (1 .+ exp.(-3 .* (X.x1 .- 0.5)))     # treatment, more likely when x1 is large
@@ -101,7 +128,7 @@ effects = causal_effects(causal, Xte)
 @assert length(effects.cate_mean) == length(test)
 ```
 
-## 9. Survival, competing risks and recurrent events
+## 10. Survival, competing risks and recurrent events
 
 ```julia
 time = ceil.(-log.(rand(rng, n)) ./ exp.(-2 .+ X.x1) .* 10)
@@ -117,7 +144,7 @@ event_times = [[t for t in 1:e if rand(rng) < 0.05 + 0.2 * X.x1[i]] for (i, e) i
 recurrent = fit_recurrent(X, event_times, end_time; seed = 1, num_trees = 50)
 ```
 
-## 10. Zeros and positive values: hurdle models
+## 11. Zeros and positive values: hurdle models
 
 ```julia
 amount = [rand(rng) < 1 / (1 + exp(-2 * (2x - 1))) ? exp(1 + x2 + 0.5 * randn(rng)) : 0.0 for (x, x2) in zip(X.x1, X.x2)]

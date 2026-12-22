@@ -5,6 +5,17 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- R's messages and warnings: `verbose: true` (off by default) of `fit`, `fitMulticlass`, `fitArray` and `fitCv` prints R's lines before a model is built; of
+  the predictions of every kind of model it warns (`console.warn`) of columns and levels that the training data did not have; of `selectVariables` and
+  `selectVariablesCv` of too few permutations. `fitCausal` and the other models built on the fits take it and print nothing, as R.
+- `fitCv` (R's `bartMachineCV()`): the model with the setting that cross-validates best, with `cvStats`, the folds and, for `search: "random"`,
+  `"halving"` or `"bayesopt"`, `cvTrials`; for three or more classes too. `selectVariablesCv` (R's `var_selection_by_permute_cv()`).
+- `crossValidate` is R's `k_fold_cv()` now: its result also has the `folds`, R's `errors`, `oosError` by the chosen `loss` (new, `"brier"` by default, with
+  `probRule`), the `best` point, and the confusion matrices of a classification. **Changed:** without `numChains`, the folds' models of a regression
+  have one chain, as in R (they had one per thread), so the predictions of such a call differ from before.
+- `splitCounts({ countTrees })` and `inclusionProportions({ countTrees })`: the trees that use a feature instead of its splits; `splitProbabilities()` and
+  `splitConcentrations()` of the sparse prior; `projectionWeights(xTrain, xNew, { regressionKludge: true, yTrain })`;
+  `MulticlassModel.convergenceDiagnostics()`, with R's text.
 - Indexes are from 0 everywhere, as JavaScript's (README, "Indexing"): `convergenceDiagnostics(x, { rows })` takes rows from 0 and its results
   `row`, `rows` and `chains_f` are from 0 (they were from 1, as R's; the printed text still numbers rows from 1), and `crossValidate`'s `folds`
   are 0, ..., `numFolds` - 1 (were 1, ..., `numFolds`). `nodeTable` and `leaves` were and are from 0.

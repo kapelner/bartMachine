@@ -9,7 +9,7 @@ import { describe, test } from "node:test";
 import { FOLDER, THREADS, reference } from "./helper.js";
 
 // name, then its numbers (nan: NA), a line per result
-function valuesFile(path) {
+export function valuesFile(path) {
   return Object.fromEntries(
     readFileSync(path, "utf8").trimEnd().split("\n").map((line) => {
       const [name, ...numbers] = line.split(" ");
@@ -19,7 +19,7 @@ function valuesFile(path) {
 }
 
 // the numbers of a Float64Array, Matrix or array (column-major) equal the expected ones, NaN equal to NaN
-function same(actual, expected, what) {
+export function same(actual, expected, what) {
   const values = Array.from(actual?.data ?? actual);
   const equal = values.length === expected.length && values.every((a, i) => a === expected[i] || (Number.isNaN(a) && Number.isNaN(expected[i])));
   assert.ok(equal, `${what}: ${values.slice(0, 5)}... is not ${expected.slice(0, 5)}... (${values.length} and ${expected.length} numbers)`);
@@ -34,7 +34,7 @@ function sameResults(diagnostics, expected) {
   }
 }
 
-const first = (x, k) => Object.fromEntries(Object.entries(x).map(([name, values]) => [name, values.slice(0, k)]));
+export const first = (x, k) => Object.fromEntries(Object.entries(x).map(([name, values]) => [name, values.slice(0, k)]));
 
 const rejects = (promise, pattern) =>
   assert.rejects(promise, (e) => {

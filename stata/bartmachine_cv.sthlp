@@ -15,7 +15,7 @@ report what fails, and what works, at
 {title:Syntax}
 
 {p 8 20 2}
-{cmd:bartmachine_cv} {ifin} [{cmd:,} {opth kgrid(numlist)} {opth qgrid(numlist)} {opth nugrid(numlist)} {opth nuqgrid(numlist)} {opth alphagrid(numlist)} {opth treesgrid(numlist)} {opt folds(#)} {opth foldvar(varname)} {opt loss(name)} {opt generate(stub)} {it:options}]
+{cmd:bartmachine_cv} {ifin} [{cmd:,} {opth kgrid(numlist)} {opth qgrid(numlist)} {opth nugrid(numlist)} {opth nuqgrid(numlist)} {opth alphagrid(numlist)} {opth treesgrid(numlist)} {opt folds(#)} {opth foldvar(varname)} {opth genfolds(newvar)} {opt loss(name)} {opt probrule(#)} {opt generate(stub)} {it:options}]
 
 {synoptset 30}{...}
 {synopthdr}
@@ -28,7 +28,9 @@ report what fails, and what works, at
 {synopt:{opth treesgrid(numlist)}}values of {opt trees()}{p_end}
 {synopt:{opt folds(#)}}number of folds, at random; default 5{p_end}
 {synopt:{opth foldvar(varname)}}a variable with the fold, 1, 2, ..., of every observation{p_end}
-{synopt:{opt loss(name)}}for a classification: {cmd:misclassification} (the default), {cmd:brier} (the Brier score, R's default) or {cmd:log} (the log loss); a regression has {cmd:rmse}{p_end}
+{synopt:{opth genfolds(newvar)}}keep the fold of every observation in this new variable{p_end}
+{synopt:{opt loss(name)}}for a classification: {cmd:brier} (the Brier score; the default, as R's), {cmd:log} (the log loss) or {cmd:misclassification}; a regression has {cmd:rmse}{p_end}
+{synopt:{opt probrule(#)}}for a classification: the probability above which the class is predicted, for the misclassification error and {cmd:r(confusion)}; default 0.5{p_end}
 {synopt:{opt generate(stub)}}keep the out-of-fold predictions of point j of the grid in the new variable {it:stub}j{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synopt:{opt nolog}}do not show the progress{p_end}
@@ -41,7 +43,7 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 {title:Description}
 
 {pstd}
-Fits the model for every combination of the values in the grids, in every fold, and shows the loss of the out-of-fold predictions of each combination: the root mean squared error or, for a classification, the share misclassified at a probability of 0.5, the Brier score or the log loss ({opt loss()}). This summary is the only statistic that the Stata package computes itself; {opt generate()} keeps the predictions for any other loss.
+Fits the model for every combination of the values in the grids, in every fold, and shows the loss of the out-of-fold predictions of each combination: the root mean squared error or, for a classification, the Brier score, the log loss or the share misclassified, rounded to 3 decimals as in R ({opt loss()}). It is R's {cmd:k_fold_cv()} at every point; {cmd:r(errors)} has all of R's errors, and {opt generate()} keeps the predictions for any other loss.
 
 {pstd}
 Without a grid the model's own options are cross-validated. The models are fitted with the variables and the options of the fit of {helpb bartmachine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bartmachine_use} there is no estimation sample, and all observations are used.
@@ -53,7 +55,7 @@ last varying fastest, the order of R's {cmd:bartMachineCV}, whose default grid f
 whose draws are reweighted, as in R; {help bartmachine_vignette} reproduces R's cross-validation so.
 
 {pstd}
-Choose the model by fitting {helpb bartmachine} again with {cmd:r(best_options)}.
+Choose the model by fitting {helpb bartmachine} again with {cmd:r(best_options)}; {helpb bartmachine_fit_cv} (R's {cmd:bartMachineCV()}) does both.
 
 
 {title:Examples}
@@ -83,6 +85,8 @@ Not run in Stata (see the note at the top).{p_end}
 {synopt:{cmd:r(best_options)}}the options of the best point, as bartmachine takes them{p_end}
 {p2col 5 24 28 2: Matrices}{p_end}
 {synopt:{cmd:r(cv)}}points by the hyperparameters and the loss{p_end}
+{synopt:{cmd:r(errors)}}points by R's errors: L1_err, L2_err, rmse and PseudoRsq or, for a classification, misclassification_error (rounded to 3 decimals, as in R), brier_score and log_loss{p_end}
+{synopt:{cmd:r(confusion)}}for a classification, three rows per point: the actual classes by the predicted, the class of the probability first, with the shares of errors in the margins, as R prints it (not stored if there are more than 800 rows){p_end}
 
 
 {title:Also see}

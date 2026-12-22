@@ -42,6 +42,10 @@ leaves and f(x) at observations of the training data (for a classification on th
 The training data are the estimation sample or, if {it:if} or {it:in} is given, those observations, which must be as many as those of the fit.
 After {helpb bartmachine_use} there are no training data and f(x) is not checked; as in R, a loaded model has only its kept draws.
 
+{pstd}
+Of a model of three or more classes, the quantities are the number of leaves of every forest and the probability of every class at the observations. Such a model that was
+loaded has no record of its chains, which is an error.
+
 
 {title:Examples}
 
@@ -63,7 +67,7 @@ After {helpb bartmachine_use} there are no training data and f(x) is not checked
 {p2col 5 24 28 2: Macros}{p_end}
 {synopt:{cmd:r(rows)}}the observations whose f(x) was checked{p_end}
 {p2col 5 24 28 2: Matrices}{p_end}
-{synopt:{cmd:r(diagnostics)}}a row per quantity: quantity (0 sigma^2, 1 k, 2 number of leaves, 3 f(x)), row, rhat, ess_bulk, ess_tail, flag, geweke_z_max, geweke_flag (not stored if there are more than 800 rows){p_end}
+{synopt:{cmd:r(diagnostics)}}a row per quantity: quantity (0 sigma^2, 1 k, 2 number of leaves, 3 f(x), 4 the probability of a class), row, rhat, ess_bulk, ess_tail, flag, geweke_z_max, geweke_flag and, of three or more classes, class (its number, from 1, in {cmd:e(classes)}) (not stored if there are more than 800 rows){p_end}
 
 {title:Also see}
 

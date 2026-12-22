@@ -15,13 +15,14 @@ report what fails, and what works, at
 {title:Syntax}
 
 {p 8 20 2}
-{cmd:bartmachine_importance} {ifin} [{cmd:,} {opt replicates(#)} {opt counttrees} {it:options}]
+{cmd:bartmachine_importance} {ifin} [{cmd:,} {opt replicates(#)} {opt counttrees} {opt splitprobs} {it:options}]
 
 {synoptset 30}{...}
 {synopthdr}
 {synoptline}
 {synopt:{opt replicates(#)}}fit so many models again{p_end}
 {synopt:{opt counttrees}}count the trees that use a feature and not its splits{p_end}
+{synopt:{opt splitprobs}}of the fitted model: also the posterior means of the split probabilities of the sparse prior; not with {opt replicates()}{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synopt:{opt nolog}}do not show the progress{p_end}
 {synopt:{it:options of the models}}any option of {helpb bartmachine} for the sampler, the prior and the splits, to change those of the fit{p_end}
@@ -33,7 +34,7 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 {title:Description}
 
 {pstd}
-Without {opt replicates()}, shows the share of all splits of the fitted model that are on each feature (also in {cmd:e(inclusion)}). No model is fitted.
+Without {opt replicates()}, shows the share of all splits of the fitted model that are on each feature (also in {cmd:e(inclusion)}) or, with {opt counttrees}, in the counts of the trees that use the features, as R's get_var_props_over_chain(). No model is fitted. {opt splitprobs} adds the column split_prob, R's fit$split_probs: an error for a model fitted with {opt nosparse} and for one loaded with {helpb bartmachine_use}, which does not keep them. {helpb bartmachine_draws} has the counts of each draw.
 
 {pstd}
 With {opt replicates(#)}, fits so many models (at least 2) and gives the mean and the standard deviation of the shares over them, as R's investigate_var_importance(). Few trees, such as {cmd:trees(20)}, make the features compete for the splits. The models are fitted with the variables and the options of the fit of {helpb bartmachine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bartmachine_use} there is no estimation sample, and all observations are used.
@@ -63,7 +64,7 @@ Not run in Stata (see the note at the top).{p_end}
 {p2col 5 24 28 2: Macros}{p_end}
 {synopt:{cmd:r(features)}}names of the features{p_end}
 {p2col 5 24 28 2: Matrices}{p_end}
-{synopt:{cmd:r(importance)}}features by {cmd:proportion}, or by {cmd:mean} and {cmd:sd}{p_end}
+{synopt:{cmd:r(importance)}}features by {cmd:proportion} (and {cmd:split_prob}), or by {cmd:mean} and {cmd:sd}{p_end}
 
 
 {title:Also see}

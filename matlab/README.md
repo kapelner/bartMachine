@@ -85,12 +85,25 @@ nodes = nodeTable(model, X, 'Sample', 1);                    % a struct of 13 co
 w = projectionWeights(model, X, X(1:5, :));                  % 5 x 200: the weight of each training row
 ```
 
+## Tuning, selection and messages, as in R
+
+| R | Here |
+|---|---|
+| `k_fold_cv()` | `bartmachine.crossValidate(X, y, grid, 'NumFolds', 5, 'Loss', 'brier')`: out-of-fold predictions, R's errors, `Folds` and `Best` |
+| `bartMachineCV()` | `[model, cv] = bartmachine.fitCv(X, y, 'NumTreesCvs', ..., 'Search', 'bayesopt', 'SearchBudget', 10)`: `cv.CvStats`, `cv.Folds`, `cv.CvTrials` |
+| `var_selection_by_permute_cv()` | `bartmachine.selectVariablesCv(X, y, 'NumFolds', 5)`: `BestMethod`, `ImportantVars`, `ErrorByMethod`, `Folds` |
+| `get_var_counts_over_chain(type = "trees")` | `splitCounts(model, 'CountTrees', true)`, `inclusionProportions(model, 'CountTrees', true)` |
+| `fit$split_probs`, `fit$split_concentrations` | `splitProbabilities(model)`, `splitConcentrations(model)` |
+| `get_projection_weights(regression_kludge = TRUE)` | `projectionWeights(model, X, Xnew, 'RegressionKludge', true, 'Y', y)` |
+| `verbose = TRUE` | `'Verbose', true` prints R's messages; R's warnings, such as unknown features of new data, are `warning`s. Off by default |
+
 ## Indexing
 
 Every index the toolbox takes or returns is from 1, as MATLAB indexes: posterior samples (`'Sample'`), the trees, nodes, daughters and split
 features of `nodeTable` (the root of the first tree is tree 1, node 1), the leaf numbers of `leaves`, features and columns given by number
 (`partialDependence`, `'Columns'` of `bartmachine.permutationTest`), the rows of `convergenceDiagnostics` (`'Rows'`, and `row`, `rows`, `chains_f` of
-its results), the fold labels of `bartmachine.crossValidate` (1, ..., `NumFolds`), the subjects of the person-time records (`record_subject`) and
+its results), the fold labels of `bartmachine.crossValidate` (1, ..., `NumFolds`) and its `Best` (a point of the grid), the
+`class` of the diagnostics of a `MulticlassModel`, the subjects of the person-time records (`record_subject`) and
 the positions in the grid of times (`record_time`). `NaN` marks none (the `left` and `split_feature` of a leaf). The depth of a node is a count,
 not an index: 0 at the root.
 

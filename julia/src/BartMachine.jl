@@ -20,9 +20,9 @@ import bartmachine_jll
 
 export engine_sum, engine_mean, regression_errors, classification_errors
 export BartModel, StopFlag, fit, predict, summary_text, num_rows, average_prediction, replicates, fit_array, predict_classes, posterior, credible_intervals, prediction_intervals, partial_dependence
-export sigsqs, split_counts, inclusion_proportions, interaction_counts, convergence
+export sigsqs, split_counts, inclusion_proportions, split_probabilities, split_concentrations, interaction_counts, convergence
 export feature_names, training_columns, num_trees, num_samples, num_features, is_classification, class_names, set_classes!, engine_version
-export default_options, cross_validate, permutation_test, select_variables, bytes, request!, reset!
+export default_options, cross_validate, fit_cv, permutation_test, select_variables, select_variables_cv, bytes, request!, reset!
 export replicate_inclusion, replicate_interactions, rmse_by_num_trees, tree_shapes, num_iterations, num_chains, num_burn_in, sigsq_record, acceptance_record
 export Figure, png_bytes, pixels, description, shapiro_wilk, plot_residuals_qq, plot_residuals, plot_y_vs_yhat, plot_sigsqs, plot_acceptance, plot_tree_num_nodes
 export plot_tree_depths, plot_sigsq_histogram, plot_var_importance, plot_interactions, plot_partial_dependence, plot_rmse_by_num_trees
@@ -40,6 +40,7 @@ include("model.jl")
 include("studies.jl")
 include("plots.jl")
 include("wrappers.jl")
+include("tuning.jl")
 include("nodes.jl")
 
 end

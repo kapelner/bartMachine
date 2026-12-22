@@ -8,15 +8,16 @@ import { describe, test } from "node:test";
 import { FOLDER as REFERENCE, typed } from "./helper.js";
 
 const FOLDER = join(REFERENCE, "multiclass");
-const METHODS = ["sequential", "probit_independent", "probit"];
+export const METHODS = ["sequential", "probit_independent", "probit"];
 const camel = (name) => name.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
 
 const [header, ...lines] = readFileSync(join(FOLDER, "data.csv"), "utf8").trimEnd().split("\n").map((line) => line.split(","));
 const DATA = Object.fromEntries(header.map((name, j) => [name, lines.map((row) => row[j])]));
-const X = { x1: DATA.x1.map(Number), x2: DATA.x2.map(Number), g: DATA.g };
-const Y = DATA.y;
+export const X = { x1: DATA.x1.map(Number), x2: DATA.x2.map(Number), g: DATA.g };
+export const Y = DATA.y;
 // options.txt: name=value lines; lines with a colon are notes (the classes, and the settings of a method, e.g. "sequential: class_order lo, mid, hi")
-const COMMON = {}, NOTES = {};
+export const COMMON = {};
+const NOTES = {};
 for (const line of readFileSync(join(FOLDER, "options.txt"), "utf8").trim().split("\n")) {
   if (line.includes(":")) {
     const [key, value] = line.split(":");
@@ -27,7 +28,7 @@ for (const line of readFileSync(join(FOLDER, "options.txt"), "utf8").trim().spli
   }
 }
 Object.assign(COMMON, typed(COMMON));
-function methodOptions(method) {
+export function methodOptions(method) {
   if (!(method in NOTES)) return {};
   const [name, ...rest] = NOTES[method].split(" ");
   const labels = rest.join(" ").split(",").map((v) => v.trim());

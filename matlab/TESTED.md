@@ -2,6 +2,25 @@
 
 Nothing here is called tested that was not run. Last run: 2026-12-22. Both programs ran the same files.
 
+## Messages, cross-validation, the searches, tree counts, split probabilities and multiclass diagnostics (engine of the 2.3.0 tree)
+
+On 2026-12-22, on Linux (WSL 2), the engine copied by `bindings/vendor.py` from this tree (branch lang-parity, on commit 207b577 with uncommitted changes
+in `bindings/`):
+
+- **Octave 11.1.0**: `scripts/dev/run test-lang matlab`: `make`, `runTests()`: **88 tests, 0 failed**, and the 14 blocks of the recipes of
+  `skills/bartmachine/references/recipes_matlab.md` as one script.
+- **MATLAB R2026b Update 3** (outside the sandbox, which MATLAB needs): `make`, `runTests()`: **88 tests, 0 failed**; then the recipes as a script, all 14
+  blocks, and the summary of a classification of a categorical response, which names its classes.
+- New: `tests/testStudies.m` (19 tests) against `bindings/reference/studies` (what R gives), every number with `isequaln` (the scaled weights to 1e-10)
+  and every text with `strcmp`; the last test checks that no line and no text of the reference was left out. `crossValidate` (R's errors, folds, `Best`; 1
+  and 3 threads; without `'NumChains'`); `fitCv` with a grid, with more settings and shorter chains, and with the three searches and their trials, the
+  prediction of the chosen model, folds given, refusals, a progress function that stops it or fails; `selectVariablesCv`; what `fit` and `fitCv` print, and
+  that they print nothing without `'Verbose'`; the warnings about new data in every method that predicts, also of the models built on the fits, and about
+  too few permutations; `'CountTrees'`, `splitProbabilities`, `splitConcentrations`, `'RegressionKludge'`; `convergenceDiagnostics` of the three kinds of
+  multiclass model.
+- `doc/GettingStarted.m` ran from start to end in Octave with its new code (`crossValidate` with R's errors, `fitCv` with `'Search', 'bayesopt'`); not in MATLAB.
+  `doc/Vignette.m` was not run: its private functions still choose the best setting themselves.
+
 ## Convergence diagnostics, the linearity test, the early stop and the nodes (engine of the 2.3.0 tree)
 
 On 2026-12-22, the engine re-vendored from the current tree (`python3 bindings/vendor.py matlab/engine`; the copy made earlier that day was

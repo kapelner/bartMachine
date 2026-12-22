@@ -33,8 +33,20 @@ class CoreModel {
   sigsqs() {
     return this.#model.sigsqs();
   }
-  split_counts() {
-    return this.#model.split_counts();
+  inclusion_counts(countTrees) {
+    return this.#model.inclusion_counts(countTrees);
+  }
+  inclusion_shares(countTrees) {
+    return this.#model.inclusion_shares(countTrees);
+  }
+  split_probabilities() {
+    return this.#model.split_probabilities();
+  }
+  split_concentrations() {
+    return this.#model.split_concentrations();
+  }
+  new_data_warning(table, rows) {
+    return unwrap(this.#model.new_data_warning(table, rows));
   }
   interaction_counts() {
     return this.#model.interaction_counts();
@@ -113,6 +125,9 @@ class CoreWrapper {
   fit_results() {
     return this.#model.fit_results();
   }
+  new_data_warning(table, rows) {
+    return unwrap(this.#model.new_data_warning(table, rows));
+  }
   causal_effects(...args) {
     return job(() => this.#model.causal_effects(...args));
   }
@@ -148,11 +163,20 @@ class CoreMulticlass {
   fit_results() {
     return this.#model.fit_results();
   }
+  new_data_warning(table, rows) {
+    return unwrap(this.#model.new_data_warning(table, rows));
+  }
   summary() {
     return unwrap(this.#model.summary());
   }
   covariances() {
     return this.#model.covariances();
+  }
+  convergence_diagnostics(...args) {
+    return job(() => this.#model.convergence_diagnostics(...args));
+  }
+  convergence_text(results, maxRowsShown) {
+    return unwrap(this.#model.convergence_text(results, maxRowsShown));
   }
   probabilities(...args) {
     return job(() => this.#model.probabilities(...args));
@@ -162,6 +186,8 @@ class CoreMulticlass {
   }
 }
 
+// [model, results, text] of a fit by cross-validation, with the model in its class here
+const chosen = (done, Model) => ({ promise: done.promise.then(([model, ...more]) => [new Model(model), ...more]), stop() {} });
 const fitted = (done) => ({ promise: done.promise.then((model) => new CoreWrapper(model)), stop() {} });
 
 // A figure of the module, whose methods give { value } or { error }
@@ -196,7 +222,15 @@ export function createWasmApi(module, io) {
       const done = job(() => module.replicates(...args));
       return { promise: done.promise.then((models) => Array.from(models, (model) => new CoreModel(model))), stop() {} };
     },
-    cross_validate: (...args) => job(() => module.cross_validate(...args)),
+    k_fold_cv: (...args) => job(() => module.k_fold_cv(...args)),
+    fit_cv: (...args) => chosen(job(() => module.fit_cv(...args)), CoreModel),
+    fit_multiclass_cv: (...args) => chosen(job(() => module.fit_multiclass_cv(...args)), CoreMulticlass),
+    select_variables_cv: (...args) => job(() => module.select_variables_cv(...args)),
+    fit_messages: (...args) => unwrap(module.fit_messages(...args)),
+    cv_try_messages: (...args) => unwrap(module.cv_try_messages(...args)),
+    multiclass_fit_messages: (...args) => unwrap(module.multiclass_fit_messages(...args)),
+    multiclass_cv_try_messages: (...args) => unwrap(module.multiclass_cv_try_messages(...args)),
+    permutations_warning: (...args) => unwrap(module.permutations_warning(...args)),
     permutation_test: (...args) => job(() => module.permutation_test(...args)),
     select_variables: (...args) => job(() => module.select_variables(...args)),
     replicate_inclusion: (...args) => job(() => module.replicate_inclusion(...args)),

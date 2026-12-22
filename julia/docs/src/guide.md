@@ -236,14 +236,42 @@ model_matrix(X).names
 
 ## Cross-validation
 
-`cross_validate` gives predictions for rows that the models have not seen, for every model of a grid. What to compute from them is up to you.
+[`cross_validate`](@ref) predicts rows that the models have not seen, for every model of a grid, with the errors of R's `k_fold_cv()`:
 
 ```@example guide
 cv = cross_validate(X, y; grid = (k = [2, 3], num_trees = [20, 50]), folds = 5, options..., num_samples = 200)
-[(point..., rmse = rmse(cv.predictions[:, j], y)) for (j, point) in enumerate(cv.points)]
+[(point..., rmse = cv.rmse[j]) for (j, point) in enumerate(cv.points)]
+```
+
+```@example guide
+cv.points[cv.best]
 ```
 
 Out of sample the error is about 0.5, against 0.19 on the training data: always judge a model by rows it has not seen.
+
+[`fit_cv`](@ref) is R's `bartMachineCV()`: it tries settings in the same way and builds the model of all rows with the best one, a model like any
+other. With `verbose = true` it prints R's lines:
+
+```@example guide
+tuned = fit_cv(X, y; num_trees_cvs = [20, 50], k_cvs = [2, 3], nu_q_cvs = [(3, 0.9)], num_folds = 5, verbose = true, options..., num_samples = 200)
+nothing # hide
+```
+
+`cv_stats` is a table (a named tuple of columns) of the settings by their errors, the chosen one first:
+
+```@example guide
+tuned.cv_stats
+```
+
+A grid grows quickly; `search = :random`, `:halving` or `:bayesopt` searches between the smallest and the largest values instead, with the work of
+`search_budget` settings, and `cv_trials` lists its trials:
+
+```@example guide
+searched = fit_cv(X, y; num_trees_cvs = [20, 50], k_cvs = [1, 5], search = :bayesopt, search_budget = 6, options..., num_samples = 200)
+(k = searched.cv_trials.k, num_trees = searched.cv_trials.num_trees, oos_error = searched.cv_trials.oos_error)
+```
+
+[`select_variables_cv`](@ref) chooses in this way among the three rules of [`select_variables`](@ref) (R's `var_selection_by_permute_cv()`).
 
 ## Partial dependence
 

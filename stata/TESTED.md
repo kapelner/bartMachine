@@ -16,22 +16,25 @@ these sessions only for the tests, to compare numbers.
 | `reference` | `bindings/reference/{regression,classification}`: the fit saves the bytes of `model.bart` and prints R's summary; `bartmachine_use` of `model.bart` and of the version 1 file predicts `predictions.csv` exactly; saving the loaded model gives its bytes again |
 | `wrappers` | causal, survival, competing risks and hurdle models of `bindings/reference/wrappers`: the bytes of each `.bart`, and `predict` equal to its `_predictions.txt`; saved and used again |
 | `diagnostics` | convergence diagnostics, the early stop of the permutation test, the linearity test, the nodes and the projection weights, equal to `bindings/reference/nodes` and R's `print()` |
+| `studies` | `bartmachine_fit_cv` over the grid and by each search, `bartmachine_cv`, `bartmachine_select_cv`, the shares of trees and the split probabilities, the scaled projection weights (to 1e-10), `bartmachine_leaves`, `bartmachine_dummify`, and the diagnostics and cross-validation of three classes, equal to `bindings/reference/studies` and `nodes`; the texts of `verbose` |
+| `recipes` | the recipes of the Agent Skill (`skills/bartmachine/references/recipes_stata.md`) from start to end |
 | `native` | what a plugin has to show: models outlive `clear all`, `discard` and `program drop _all`; value labels, strings, strLs and `.a` to `.z`; `if` and `in`; no variable is left behind; 1,200 new variables and a 200 x 200 matrix; the return codes of errors |
 | `setup`, `setup_missing` | `bartmachine, setup` with the plugin, and what the commands say without it (r(601)) |
 | `help` | every `.sthlp` translated to text with `translate`, with no SMCL left that Stata did not understand |
 | `example` | `bartmachine_example.do` from start to end |
 | `vignette` | `bartmachine_vignette.do` from start to end, its numbers compared with R's by `vignette_run.py --compare-dump` |
 
-All pass but the comparison of `vignette`: it runs to its end, and 54 of its 72 compared numbers equal R's. The other 18, all of classifications and of the
-models built on the fits, differ because `bindings/vignette/r_outputs.txt` was made before the engine's sampler of `k` changed; it is to be made again with
-R's vignette. All 72 are, digit for digit, those of the package before it was native, with the same engine.
+All pass, last run on 2026-12-22. The vignette runs to its end, and all 72 of its compared numbers equal R's (`bindings/vignette/r_outputs.txt`). It downloads a data
+set. `scripts/dev/run test-lang stata` runs it from a copy of the checkout without `scripts/vignette`, which its comparison imports, so there the comparison
+fails: it was made in the checkout, from the numbers that Stata wrote in that run, and the last run of `test-lang` left the vignette out
+(`BARTMACHINE_STATA_SKIP=vignette`).
 
 ## Run without Stata
 
 `python -m pytest stata/tests`: the compiled plugin against a stand-in for Stata, `tests/host.py`, which fills the table of functions that Stata gives a
 plugin (`ST_plugin` of `stplugin.h`) and plays the part of `_bartmachine_run.ado`. So the plugin that is shipped is tested, but not Stata's side:
-that is what the runs above are for. 193 tests: the options and their errors, every command, the reference models exactly (every kind, with factors as
-strings and as value labels, with 1 and 4 threads), the graph commands of every figure, the Break key (the flag that Stata raises ends a long fit with
+that is what the runs above are for. 255 tests, with those of the do-files above: the options and their errors, every command, the reference models exactly (every kind, with factors as
+strings and as value labels, with 1 and 4 threads), every result of `bindings/reference/studies` (`test_studies.py`), the graph commands of every figure, the Break key (the flag that Stata raises ends a long fit with
 return code 1), and static checks of the ado files, help files and package files.
 
 ## Not tested

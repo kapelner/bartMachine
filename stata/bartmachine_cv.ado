@@ -12,7 +12,7 @@ program define bartmachine_cv, rclass
     local bm_touse `touse'
     local bm_model `"`e(model_name)'"'
     local bm_options `"`options'"'
-    tempname bm_m_cv
+    tempname bm_m_cv bm_m_errors bm_m_confusion
     * The work is done by the plugin: _bartmachine_run.ado explains the four calls
     _bartmachine_load
     plugin call _bartmachine_plugin, begin cv
@@ -27,5 +27,9 @@ program define bartmachine_cv, rclass
     return scalar num_folds = `bm_num_folds'
     return local loss "`bm_loss'"
     return local best_options "`bm_best_options'"
+    if "`bm_has_confusion'" == "1" {
+        return matrix confusion = `bm_m_confusion'
+    }
+    return matrix errors = `bm_m_errors'
     return matrix cv = `bm_m_cv'
 end

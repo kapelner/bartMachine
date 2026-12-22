@@ -69,12 +69,18 @@ The models built on the fits (R's `bart_machine_causal()`, `bart_machine_surviva
 .. autofunction:: bartmachine.cross_validate
 .. autoclass:: bartmachine.CrossValidation
    :members:
+.. autofunction:: bartmachine.fit_cv
+.. autoclass:: bartmachine.CvFit
+   :members:
 .. autofunction:: bartmachine.permutation_test
 .. autofunction:: bartmachine.linearity_test
 .. autoclass:: bartmachine.PermutationTest
    :members:
 .. autofunction:: bartmachine.select_variables
 .. autoclass:: bartmachine.SelectedVariables
+   :members:
+.. autofunction:: bartmachine.select_variables_cv
+.. autoclass:: bartmachine.SelectedVariablesCV
    :members:
 .. autofunction:: bartmachine.var_importance
 .. autoclass:: bartmachine.VarImportance

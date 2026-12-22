@@ -4,7 +4,7 @@ function model = fitMulticlass(X, y, varargin)
 %   ones, sorted: texts by their bytes, numbers by value) and returns a bartmachine.MulticlassModel. bartmachine.fit calls it when y has more than
 %   two classes.
 %
-%   Options: those of bartmachine.fit (for every forest), 'NumThreads', 'Progress', and
+%   Options: those of bartmachine.fit (for every forest), 'NumThreads', 'Progress', 'Verbose' (prints what R prints when it starts), and
 %     'Method'          'probit_independent' (the default, as R's): a probit BART model per class, normalized; 'sequential': binary models of one
 %                       class against the rest, one after the other; 'probit': the multinomial probit with correlated utilities
 %     'ClassOrder'      sequential: the classes in the order of the binary models (all, or all but the last)
@@ -13,40 +13,7 @@ function model = fitMulticlass(X, y, varargin)
 %     'NumMc'           probit: the normal vectors that simulate the probabilities of a prediction
 %
 %   See also bartmachine.MulticlassModel, bartmachine.fit.
-own = struct('Method', [], 'ClassOrder', [], 'ReferenceClass', [], 'GammaVariance', [], 'PhiDf', [], 'PhiScale', [], 'NumMc', [], 'Classification', []);
-[columns, engine, call] = bartmachine.internal.wrapperProblem(X, varargin, own);
-[codes, labels] = bartmachine.internal.classCodes(y);
-if numel(labels) < 3
-    bartmachine.internal.fail('a multiclass model needs at least 3 classes, and y has %d: use bartmachine.fit for 2', numel(labels));
-end
-methods = {'sequential', 'probit_independent', 'probit'};
-m = struct();
-if ~isempty(call.Method)
-    which = find(strcmp(char(call.Method), methods), 1);
-    if isempty(which), bartmachine.internal.fail('Method must be ''sequential'', ''probit_independent'' or ''probit'''); end
-    m.method = which - 1;
-end
-if ~isempty(call.ClassOrder), m.class_order = classCode(call.ClassOrder, labels) - 1; end
-if ~isempty(call.ReferenceClass), m.reference_class = classCode(call.ReferenceClass, labels) - 1; end
-names = struct('GammaVariance', 'gamma_variance', 'PhiDf', 'phi_df', 'PhiScale', 'phi_scale', 'NumMc', 'num_mc');
-keys = fieldnames(names);
-for i = 1:numel(keys)
-    if ~isempty(call.(keys{i})), m.(names.(keys{i})) = double(call.(keys{i})); end
-end
-texts = labels;
-if ~iscell(texts), texts = arrayfun(@(v) sprintf('%.17g', v), labels, 'UniformOutput', false); end
-model = bartmachine.MulticlassModel(bartmachine.internal.bartmex('mfit', columns, codes - 1, texts, engine, m), labels);
-end
-
-function codes = classCode(given, labels)
-% The numbers (from 1) of classes given as labels
-if iscell(labels)
-    if ischar(given), given = {given}; end
-    given = cellstr(given);
-    [found, codes] = ismember(given, labels);
-else
-    [found, codes] = ismember(double(given), labels);
-end
-if ~all(found), bartmachine.internal.fail('a class that was given is not a class of y'); end
-codes = double(codes(:))';
+[columns, codes, texts, labels, engine, m, call] = bartmachine.internal.multiclassProblem(X, y, varargin, struct());
+if call.Verbose, bartmachine.internal.printText(bartmachine.internal.bartmex('mfit_messages', numel(labels), m)); end
+model = bartmachine.MulticlassModel(bartmachine.internal.bartmex('mfit', columns, codes, texts, engine, m), labels);
 end

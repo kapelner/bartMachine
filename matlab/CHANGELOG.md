@@ -5,6 +5,17 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- `bartmachine.crossValidate` is now R's `k_fold_cv()`: besides `Points` and `Predictions` the result has `Folds`, R's errors by point (`L1_err`, `L2_err`,
+  `rmse`, `PseudoRsq`; or `Classes`, `confusion_matrix`, `misclassification_error`, `brier_score`, `log_loss`), `oos_error` and `Best`, with the
+  options `'Loss'` (`'brier'` by default) and `'ProbRule'`. Changed: without `'NumChains'` a fold's model of a regression has one chain, as in R, instead
+  of one per thread, so such predictions differ from before; with `'NumChains'` they are the same.
+- `bartmachine.fitCv`: R's `bartMachineCV()`, with a grid or a search (`'Search'`: `'random'`, `'halving'`, `'bayesopt'`), for regression, two classes and
+  more. `bartmachine.selectVariablesCv`: R's `var_selection_by_permute_cv()`.
+- `'Verbose'`, true (off by default) prints R's messages (`fit`, `fitArray`, `fitMulticlass`, `fitCv`) and gives R's warnings: features of new data that the
+  training data did not have (every method that predicts at new data) and too few permutations (`selectVariables`, `selectVariablesCv`).
+- `splitCounts` and `inclusionProportions` have `'CountTrees'`; `splitProbabilities` and `splitConcentrations` of the sparse prior; `projectionWeights` has
+  `'RegressionKludge'`. `convergenceDiagnostics` also of a `MulticlassModel`, with the class of every quantity and R's text.
+- Fixed: the summary of a classification of a categorical response names its classes and not their numbers.
 - Every index is from 1, as MATLAB indexes (README, "Indexing"): the `record_subject` of `fitResults` and of `predict` of a recurrent model now
   counts the subjects from 1 (it counted from 0); the rest already did.
 - An Octave package: each release has `bartmachine-X.Y.Z.tar.gz`, which `pkg install` compiles and installs (the MEX file into

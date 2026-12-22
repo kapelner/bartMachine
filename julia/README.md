@@ -37,12 +37,24 @@ class_probabilities(multi, X_new)
 Also `fit_competing_risks`, `fit_recurrent`, `fit_hurdle` and `fit(BartMulticlassModel, X, y; method = :sequential, ...)`. `bytes(model; version = 1)`
 gives a plain model as bartMachine 2.2 wrote it.
 
+## Tuning, selection and messages, as in R
+
+| R | Here |
+|---|---|
+| `k_fold_cv()` | `cross_validate(X, y; grid, folds, loss, prob_rule)`: out-of-fold predictions, R's errors, the folds and `best` |
+| `bartMachineCV()` | `fit_cv(X, y; num_trees_cvs, k_cvs, nu_q_cvs, ..., search = :bayesopt, search_budget)`: `model`, `cv_stats`, `folds`, `cv_trials` |
+| `var_selection_by_permute_cv()` | `select_variables_cv(X, y; num_folds)`: `best_method`, `important_vars_cv`, `error_by_method`, `folds` |
+| `get_var_counts_over_chain(type = "trees")` | `split_counts(model; count_trees = true)`, `inclusion_proportions(model; count_trees = true)` |
+| `fit$split_probs`, `fit$split_concentrations` | `split_probabilities(model)`, `split_concentrations(model)` |
+| `get_projection_weights(regression_kludge = TRUE)` | `projection_weights(model, X, X_new; regression_kludge = true, y)` |
+| `verbose = TRUE` | `verbose = true` prints R's messages; R's warnings, such as unknown features of new data, are Julia's (`@warn`). Off by default |
+
 ## Indexing
 
 Every index the package takes or returns is from 1, as Julia indexes: posterior samples (`node_table(model; sample = 1)`), the trees, nodes,
 daughters and split features of `node_table` (the root of the first tree is tree 1, node 1), the leaf numbers of `leaves`, the rows of
 `convergence_diagnostics` (`rows`, `row`, `chains_f`), the fold labels of `cross_validate` (1, ..., k), the subjects of the person-time records
-(`record_subject`) and the positions in the grid of times (`record_time`). `NaN` marks none (the `left` and `split_feature` of a leaf). The depth of
+(`record_subject`), `best` of `cross_validate` (a point of the grid), `class` of the diagnostics of a multiclass model and the positions in the grid of times (`record_time`). `NaN` marks none (the `left` and `split_feature` of a leaf). The depth of
 a node is a count, not an index: 0 at the root. The model files and the other languages' packages are unaffected.
 
 ## For AI coding agents

@@ -1,0 +1,105 @@
+*! version 2.3.0-beta  22dec2026  bartMachine for Stata: a model whose settings cross-validation chooses
+*! BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS. Reports are welcome.
+*! Please report what fails: https://github.com/kapelner/bartMachine/issues
+program define bartmachine_fit_cv, eclass
+    version 14
+    * Everything after the comma is parsed in the plugin (plugin/commands.cpp), where the parsing is tested
+    syntax anything(name=spec id="varlist") [if] [in] [, *]
+
+    * The response and the predictors. A predictor is a variable or i.variable (a factor); string variables are factors.
+    * Other factor-variable and time-series operators are not understood.
+    gettoken depvar rest : spec
+    unab depvar : `depvar', max(1)
+    capture confirm numeric variable `depvar'
+    if _rc {
+        display as error "the response `depvar' must be a numeric variable"
+        exit 109
+    }
+    local indepvars
+    local factorvars
+    while `"`rest'"' != "" {
+        gettoken term rest : rest
+        local isfactor 0
+        if substr(`"`term'"', 1, 2) == "i." {
+            local term = substr(`"`term'"', 3, .)
+            local isfactor 1
+        }
+        if strpos(`"`term'"', ".") | strpos(`"`term'"', "#") | strpos(`"`term'"', "(") {
+            display as error `"`term': a predictor is written as varname or i.varname; other operators are not allowed"'
+            exit 198
+        }
+        unab vars : `term'
+        foreach v of local vars {
+            capture confirm string variable `v'
+            if `isfactor' | !_rc {
+                local factorvars `factorvars' `v'
+            }
+            local indepvars `indepvars' `v'
+        }
+    }
+    local indepvars : list uniq indepvars
+    local factorvars : list uniq factorvars
+
+    * The observations: those of if and in with a response. Missing predictors are an error unless the option usemissing is given.
+    marksample touse, novarlist
+    markout `touse' `depvar'
+
+    * whether the response has a storage type of integers, for the messages of verbose
+    local bm_integer = inlist("`: type `depvar''", "byte", "int", "long")
+    local bm_depvar `depvar'
+    local bm_indepvars `indepvars'
+    local bm_factorvars `factorvars'
+    local bm_touse `touse'
+    local bm_options `"`options'"'
+    tempname bm_m_inclusion bm_m_cv_stats bm_m_cv_trials
+    * The work is done by the plugin: _bartmachine_run.ado explains the four calls
+    _bartmachine_load
+    plugin call _bartmachine_plugin, begin fit_cv
+    _bartmachine_run
+    plugin call _bartmachine_plugin, finish
+    if "`bm_rc'" != "0" {
+        exit `bm_rc'
+    }
+
+    ereturn post, esample(`touse') obs(`bm_n')
+    ereturn scalar classification = `bm_classification'
+    ereturn scalar class0 = `bm_class0'
+    ereturn scalar class1 = `bm_class1'
+    ereturn scalar num_trees = `bm_num_trees'
+    ereturn scalar num_samples = `bm_num_samples'
+    ereturn scalar num_chains = `bm_num_chains'
+    ereturn scalar num_burn_in = `bm_num_burn_in'
+    ereturn scalar thin = `bm_thin'
+    ereturn scalar num_features = `bm_num_features'
+    ereturn scalar rhat = `bm_rhat'
+    ereturn scalar sigsq_mean = `bm_sigsq_mean'
+    ereturn scalar ess_bulk = `bm_ess_bulk'
+    ereturn scalar ess_tail = `bm_ess_tail'
+    ereturn scalar usemissing = `bm_usemissing'
+    ereturn scalar num_classes = `bm_num_classes'
+    ereturn local classes "`bm_classes'"
+    ereturn local method "`bm_method'"
+    ereturn local engine_version "`bm_engine'"
+    ereturn local features `"`bm_features'"'
+    ereturn local factorvars "`bm_factorvars_out'"
+    ereturn local indepvars "`bm_indepvars_out'"
+    ereturn local depvar "`bm_depvar_out'"
+    ereturn local model_name "`bm_name'"
+    ereturn local title "Bayesian additive regression trees"
+    ereturn local predict "bartmachine_p"
+    ereturn matrix inclusion = `bm_m_inclusion'
+    ereturn scalar best_loss = `bm_best_loss'
+    ereturn scalar num_settings = `bm_num_settings'
+    ereturn local best_options "`bm_best_options'"
+    if "`bm_has_cv_stats'" == "1" {
+        ereturn matrix cv_stats = `bm_m_cv_stats'
+    }
+    if "`bm_has_cv_trials'" == "1" {
+        ereturn matrix cv_trials = `bm_m_cv_trials'
+    }
+    ereturn local has_esample "1"
+    ereturn local cmdline `"bartmachine_fit_cv `0'"'
+    * a model like any other: what follows bartmachine follows this
+    ereturn local cmd "bartmachine"
+    bartmachine
+end

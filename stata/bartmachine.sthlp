@@ -85,6 +85,7 @@ Typed without arguments, {cmd:bartmachine} shows the last model again.
 {synopt:{opt name(name)}}the name under which the model is kept in memory; default {cmd:bartmachine}{p_end}
 {synopt:{opt array(#)}}R's {cmd:bartMachineArr(fit, R = #)}: the model and #-1 more of the same data and options with other trees, bit for bit as R's, kept as {it:name}, {it:name}{cmd:_2}, ...; {cmd:predict} {it:newvar}{cmd:, average(`e(arr)')} averages their predictions{p_end}
 {synopt:{opt nolog}}do not show the progress of the sampler{p_end}
+{synopt:{opt verbose}}show what R's {cmd:bartMachine(verbose = TRUE)} prints before the sampler starts: the settings, and warnings about the data; also an option of {cmd:predict} and of the commands that select variables{p_end}
 {synoptline}
 {p 4 6 2}
 Options are written in full and in lowercase: they are read by the package's plugin and cannot be abbreviated.
@@ -209,16 +210,20 @@ of this model.
 {synopt:{helpb bartmachine_interactions}}how often pairs of features are split on in the same tree{p_end}
 {synopt:{helpb bartmachine_pd}}partial dependence of the prediction on a feature{p_end}
 {synopt:{helpb bartmachine_select}}variable selection by permutation (Bleich et al. 2014){p_end}
+{synopt:{helpb bartmachine_select_cv}}the same, with the rule chosen by cross-validation{p_end}
 {synopt:{helpb bartmachine_permtest}}permutation test of whether predictors matter{p_end}
 {synopt:{helpb bartmachine_linearity}}test of whether the response is linear in the predictors{p_end}
 {synopt:{helpb bartmachine_convergence}}convergence diagnostics of the sampler{p_end}
 {synopt:{helpb bartmachine_nodes}}the nodes of the trees of a posterior sample{p_end}
+{synopt:{helpb bartmachine_leaves}}the leaves that observations reach, and share with the training observations{p_end}
 {synopt:{helpb bartmachine_weights}}projection weights of the training observations{p_end}
 {synopt:{helpb bartmachine_cv}}cross-validation over a grid of hyperparameters{p_end}
+{synopt:{helpb bartmachine_fit_cv}}a new model whose hyperparameters cross-validation chooses, over a grid or by a search{p_end}
+{synopt:{helpb bartmachine_dummify}}the model matrix of predictors (needs no model){p_end}
 {synopt:{helpb bartmachine_rmse}}out-of-sample RMSE by number of trees{p_end}
 {synopt:{helpb bartmachine_errors}}the errors of predictions or probabilities, as R computes them (L1, L2, RMSE, pseudo R-squared; misclassification, Brier score, log loss){p_end}
 {synopt:{helpb bartmachine_graph}}the graphs: convergence, errors, fitted against actual, and those of the commands above{p_end}
-{synopt:{helpb bartmachine_draws}}the posterior draws of sigma^2 or of the numbers of splits, as a CSV file{p_end}
+{synopt:{helpb bartmachine_draws}}the posterior draws of sigma^2, of the numbers of splits or of the concentration of the sparse prior, as a CSV file{p_end}
 {synopt:{helpb bartmachine_save}}save the model in a file that every language of bartMachine reads{p_end}
 {synopt:{helpb bartmachine_use}}load a model from such a file{p_end}
 {synopt:{helpb bartmachine_drop}}free models{p_end}
@@ -233,7 +238,7 @@ one observation per subject without a reshaping that this package does not do; t
 
 {pstd}
 The commands that fit models again ({cmd:bartmachine_importance} with {opt replicates()}, {cmd:bartmachine_interactions} with {opt replicates()},
-{cmd:bartmachine_select}, {cmd:bartmachine_permtest}, {cmd:bartmachine_cv}, {cmd:bartmachine_rmse}) use the variables and the options of the
+{cmd:bartmachine_select}, {cmd:bartmachine_select_cv}, {cmd:bartmachine_permtest}, {cmd:bartmachine_cv}, {cmd:bartmachine_rmse}) use the variables and the options of the
 fit, changed by the options given to them, and the observations of the estimation sample unless {it:if} or {it:in} is given.
 
 
@@ -264,6 +269,7 @@ These examples were not run in Stata (see the note at the top); {cmd:bartmachine
 {phang2}{cmd:. bartmachine_importance, replicates(5) trees(20)}{p_end}
 {phang2}{cmd:. bartmachine_select}{p_end}
 {phang2}{cmd:. bartmachine_cv, kgrid(2 3 5) treesgrid(50 200)}{p_end}
+{phang2}{cmd:. bartmachine_fit_cv price mpg weight i.foreign, seed(1) chains(4)}{p_end}
 {phang2}{cmd:. bartmachine_pd weight}{p_end}
 {phang2}{cmd:. bartmachine_graph pd}{p_end}
 
@@ -337,8 +343,7 @@ the references there. Predictions are means over the posterior draws; credible i
 and prediction intervals are the exact quantiles of the posterior predictive distribution. For a classification the draws are probabilities.
 
 {pstd}
-This package computes no statistics itself, with one exception: {helpb bartmachine_cv} summarizes the out-of-fold predictions of the engine by
-their root mean squared error or, for a classification, the share misclassified at a probability of 0.5.
+This package computes no statistics itself: the errors of {helpb bartmachine_cv} and the choice of the best point are the engine's too, as R's.
 
 
 {marker references}{...}

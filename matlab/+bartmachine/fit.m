@@ -14,6 +14,7 @@ function model = fit(X, y, varargin)
 %     'PositiveClass'   the class whose probability is predicted
 %     'NumThreads'      by default the number of processors
 %     'Progress'        a function handle that is called now and then with the share of the work that is done; if it returns false, the fit stops
+%     'Verbose'         true prints what R's bartMachine(verbose = TRUE) prints before the sampler starts
 %   and the options of the model, whose defaults bartmachine.defaultOptions gives:
 %     'NumTrees'            trees in the sum
 %     'NumBurnIn'           first iterations of every chain, which are dropped
@@ -50,31 +51,16 @@ function model = fit(X, y, varargin)
 %       model = bartmachine.fit(X, y, 'Seed', 1, 'NumChains', 4);
 %       yhat = predict(model, X);
 %
-%   See also bartmachine.BartMachine, bartmachine.defaultOptions, bartmachine.crossValidate, bartmachine.load.
-if isMulticlass(y, varargin)
+%   See also bartmachine.BartMachine, bartmachine.defaultOptions, bartmachine.fitCv, bartmachine.load.
+if bartmachine.internal.isMulticlass(y, varargin)
     model = bartmachine.fitMulticlass(X, y, varargin{:});
     return
 end
-[columns, numbers, engine, ~, classes] = bartmachine.internal.problem(X, y, varargin, struct());
+[columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, struct());
+if call.Verbose
+    target = '1';
+    if ~isempty(classes), target = bartmachine.internal.labelText(classes(2)); end
+    bartmachine.internal.printText(bartmachine.internal.bartmex('fit_messages', columns, numbers, engine, target, isinteger(y)));
+end
 model = bartmachine.BartMachine(bartmachine.internal.bartmex('fit', columns, numbers, engine), classes);
-end
-
-function yes = isMulticlass(y, arguments)
-% Whether y has more than two classes and is taken as classes (texts, or 'Classification', true)
-classification = [];
-for i = 1:2:numel(arguments) - 1
-    if ischar(arguments{i}) && strcmpi(strrep(arguments{i}, '_', ''), 'classification'), classification = arguments{i + 1}; end
-    if ischar(arguments{i}) && strcmpi(strrep(arguments{i}, '_', ''), 'positiveclass') && ~isempty(arguments{i + 1}), yes = false; return, end
-end
-[texts, ~] = bartmachine.internal.textColumn(y);
-if isequal(classification, false) || (~iscell(texts) && ~isequal(classification, true))
-    yes = false;
-    return
-end
-if iscell(texts)
-    given = texts(~cellfun(@isempty, texts));
-    yes = numel(unique(given)) > 2;
-else
-    yes = numel(unique(double(y(~isnan(double(y)))))) > 2;
-end
 end

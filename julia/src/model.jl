@@ -31,7 +31,7 @@ function handle(model::BartModel)
 end
 
 """
-    fit(BartModel, X, y; target = nothing, progress = nothing, stop = nothing, options...)
+    fit(BartModel, X, y; target = nothing, progress = nothing, stop = nothing, verbose = false, options...)
 
 Builds a model of `y` at the rows of `X`.
 
@@ -43,6 +43,7 @@ Builds a model of `y` at the rows of `X`.
 - `progress`: a function that is called now and then with the share of the work that is done. If it returns `false`, the call stops with an
   `InterruptException`.
 - `stop`: a [`StopFlag`](@ref), with which another task stops the call. Ctrl+C stops it too.
+- `verbose`: print what R's `bartMachine(verbose = TRUE)` prints before the sampler starts.
 - `options`: see [`default_options`](@ref), for example `num_trees = 100, seed = 1`.
 
 ```jldoctest
@@ -62,21 +63,31 @@ julia> round.(predict(model, (x = [0.5], group = ["a"])), digits = 1)
  4.5
 ```
 """
-function StatsAPI.fit(::Type{BartModel}, X, y; target = nothing, progress = nothing, stop = nothing, options...)
-    # more than two classes: a multiclass model, as R's bartMachine() makes one
-    if target === nothing && !(nonmissingtype(eltype(y)) <: Real && nonmissingtype(eltype(y)) !== Bool) && length(unique(skipmissing(y))) > 2
-        return fit(BartMulticlassModel, X, y; progress, stop, options...)
-    end
+function StatsAPI.fit(::Type{BartModel}, X, y; target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, options...)
+    is_multiclass(y, target) && return fit(BartMulticlassModel, X, y; progress, stop, verbose, options...)
     o = merged(options)
     data, response = problem(X, y, target)
     out = Ref{Ptr{Cvoid}}(C_NULL)
+    whole_numbers = nonmissingtype(eltype(y)) <: Integer
     with_problem(data, response, o) do table, y, c, threads
+        verbose && show_message(fit_messages(table, c, response.classes, whole_numbers))
         engine(; progress, stop) do progress, user
             ccall(sym(:bart_fit), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
                 table, y, c, threads, progress, user, out)
         end
     end
     return BartModel(out[], response.classes, o.num_threads)
+end
+
+# Whether a model of y is a multiclass model: more than two classes, as for R's bartMachine()
+is_multiclass(y, target) =
+    target === nothing && !(nonmissingtype(eltype(y)) <: Real && nonmissingtype(eltype(y)) !== Bool) && length(unique(skipmissing(y))) > 2
+
+# What R prints before it builds a model. The target level is the class whose probability is predicted.
+function fit_messages(table, c, classes, whole_numbers::Bool)
+    target = classes === nothing ? "1" : string(classes[2])
+    return engine_text((buffer, size) -> ccall(sym(:bart_fit_messages), Int32, (Ptr{Cvoid}, Ref{COptions}, Cstring, Int32, Ptr{UInt8}, Ref{Csize_t}),
+        table, c, target, classes === nothing && whole_numbers, buffer, size))
 end
 
 """
@@ -105,11 +116,11 @@ end
     fit_array(X, y, num_models = 10; options...)
 
 R's `bartMachineArr(model, R = num_models)`: the model of [`fit`](@ref) and `num_models - 1` [`replicates`](@ref), whose predictions
-[`average_prediction`](@ref) averages as R's `predict()` does. The keywords are those of [`replicates`](@ref).
+[`average_prediction`](@ref) averages as R's `predict()` does. The keywords are those of [`replicates`](@ref), and `verbose` as for [`fit`](@ref).
 """
-function fit_array(X, y, num_models::Integer = 10; target = nothing, progress = nothing, stop = nothing, options...)
+function fit_array(X, y, num_models::Integer = 10; target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, options...)
     num_models >= 1 || throw(ArgumentError("there must be at least one model"))
-    first_model = fit(BartModel, X, y; target, progress, stop, options...)
+    first_model = fit(BartModel, X, y; target, progress, stop, verbose, options...)
     first_model isa BartModel || throw(ArgumentError("an array is of models for regression or two classes"))
     num_models == 1 && return [first_model]
     return [first_model; replicates(X, y, num_models - 1; target, progress, stop, options...)]
@@ -291,11 +302,16 @@ function Data(X, model::BartModel)
     return Data(data.num_rows, columns)
 end
 
+# R's warning about features of new data that the training data did not have (verbose = true); name: the C function for this kind of model
+warn_new_data(name::Symbol, model::Ptr{Cvoid}, table) = show_warning(engine_text((buffer, size) ->
+    ccall(sym(name), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), model, table, buffer, size)))
+
 # Calls f(model, table, num_threads, out) for new data, with room for per_row numbers per row
-function at_rows(f, model::BartModel, X, per_row::Integer, stop)
+function at_rows(f, model::BartModel, X, per_row::Integer, stop, verbose::Bool)
     data = Data(X, model)
     out = Matrix{Float64}(undef, data.num_rows, per_row)
     GC.@preserve model with_table(data) do table
+        verbose && warn_new_data(:bart_new_data_warning, handle(model), table)
         engine(; stop) do _, _
             f(handle(model), table, int32(:num_threads, model.num_threads), out)
         end
@@ -304,32 +320,36 @@ function at_rows(f, model::BartModel, X, per_row::Integer, stop)
 end
 
 """
-    predict(model, X; stop = nothing)
+    predict(model, X; stop = nothing, verbose = false)
 
 The posterior mean at every row of `X`: of the response or, for classification, of the probability of the target class. `X` needs the columns of the
 training data, by name and in any order; others are ignored. For a model of a matrix, a matrix.
+
+With `verbose = true`, here and in every other function that predicts at new data, a warning names the columns and the levels of factors that the
+training data did not have, which predictions ignore, as R's `predict()` does.
 """
-function StatsAPI.predict(model::BartModel, X; stop = nothing)
-    out = at_rows(model, X, 1, stop) do m, table, threads, out
+function StatsAPI.predict(model::BartModel, X; stop = nothing, verbose::Bool = false)
+    out = at_rows(model, X, 1, stop, verbose) do m, table, threads, out
         ccall(sym(:bart_predict), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Int32, Ptr{Float64}), m, table, threads, out)
     end
     return vec(out)
 end
 
 """
-    average_prediction(models, X; stop = nothing)
+    average_prediction(models, X; stop = nothing, verbose = false)
 
 The average of the predictions of several models at every row of `X`, as R's `predict()` of a `bartMachineArr` (bit for bit): models of the same
 data with different seeds, which must have the same columns and be all for regression or all for classification. It uses the threads of the first
 model.
 """
-function average_prediction(models::AbstractVector{BartModel}, X; stop = nothing)
+function average_prediction(models::AbstractVector{BartModel}, X; stop = nothing, verbose::Bool = false)
     isempty(models) && throw(ArgumentError("there are no models to average"))
     first_model = first(models)
     data = Data(X, first_model)
     out = Vector{Float64}(undef, data.num_rows)
     GC.@preserve models with_table(data) do table
         handles = Ptr{Cvoid}[handle(m) for m in models]
+        verbose && warn_new_data(:bart_new_data_warning, handles[1], table)
         engine(; stop) do _, _
             ccall(sym(:bart_average_prediction), Int32, (Ptr{Ptr{Cvoid}}, Int32, Ptr{Cvoid}, Int32, Ptr{Float64}),
                 handles, int32(:num_models, length(models)), table, int32(:num_threads, first_model.num_threads), out)
@@ -343,11 +363,11 @@ end
 
 The class at every row of `X`: the target class where its probability is more than `prob_rule` (R's `prob_rule_class`).
 """
-function predict_classes(model::BartModel, X; prob_rule::Real = 0.5, stop = nothing)
+function predict_classes(model::BartModel, X; prob_rule::Real = 0.5, stop = nothing, verbose::Bool = false)
     is_classification(model) || throw(ArgumentError("a regression model has no classes"))
     model.classes === nothing && throw(ArgumentError("the classes of a model from a file have no names: give them with set_classes!()"))
     other, target = model.classes
-    return [p > prob_rule ? target : other for p in predict(model, X; stop)]
+    return [p > prob_rule ? target : other for p in predict(model, X; stop, verbose)]
 end
 
 """
@@ -355,8 +375,8 @@ end
 
 All posterior draws of the mean response or the probability: a row per row of `X` and a column per draw.
 """
-function posterior(model::BartModel, X; stop = nothing)
-    return at_rows(model, X, num_samples(model), stop) do m, table, threads, out
+function posterior(model::BartModel, X; stop = nothing, verbose::Bool = false)
+    return at_rows(model, X, num_samples(model), stop, verbose) do m, table, threads, out
         ccall(sym(:bart_posterior), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Int32, Ptr{Float64}), m, table, threads, out)
     end
 end
@@ -366,8 +386,8 @@ end
 
 Intervals that hold the mean response, or the probability, with the posterior probability `conf_level`: a row per row of `X`, with the lower and the upper end.
 """
-function credible_intervals(model::BartModel, X; conf_level::Real = 0.95, stop = nothing)
-    return at_rows(model, X, 2, stop) do m, table, threads, out
+function credible_intervals(model::BartModel, X; conf_level::Real = 0.95, stop = nothing, verbose::Bool = false)
+    return at_rows(model, X, 2, stop, verbose) do m, table, threads, out
         ccall(sym(:bart_credible_intervals), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Float64, Int32, Ptr{Float64}), m, table, conf_level, threads, out)
     end
 end
@@ -378,8 +398,9 @@ end
 Intervals that hold a new response with probability `conf_level` (regression): a row per row of `X`, with the lower and the upper end. They are the exact
 quantiles of the posterior predictive distribution or, with `num_draws_per_row`, those of so many simulated responses per row.
 """
-function prediction_intervals(model::BartModel, X; conf_level::Real = 0.95, num_draws_per_row::Integer = 0, stop = nothing)
-    return at_rows(model, X, 2, stop) do m, table, threads, out
+function prediction_intervals(model::BartModel, X; conf_level::Real = 0.95, num_draws_per_row::Integer = 0, stop = nothing,
+        verbose::Bool = false)
+    return at_rows(model, X, 2, stop, verbose) do m, table, threads, out
         ccall(sym(:bart_prediction_intervals), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Float64, Int32, Int32, Ptr{Float64}),
             m, table, conf_level, int32(:num_draws_per_row, num_draws_per_row), threads, out)
     end
@@ -448,18 +469,47 @@ sigsq_record(model::BartModel) = filled(model, :bart_sigsq_record, Matrix{Float6
 "The share of the trees whose proposal was accepted in every iteration: a column per chain; row 1 is 0."
 acceptance_record(model::BartModel) = filled(model, :bart_acceptance_record, Matrix{Float64}(undef, num_iterations(model) + 1, num_chains(model)))
 
-"How often the trees split on each feature: a row per draw and a column per feature."
-split_counts(model::BartModel) = filled(model, :bart_split_counts, Matrix{Int32}(undef, num_samples(model), num_features(model)))
-
-"""
-    inclusion_proportions(model)
-
-The share of every feature among the splits of all draws, as pairs of a name and a share. The shares are 0 if no tree has a split.
-"""
-function inclusion_proportions(model::BartModel)
-    sums = vec(sum(split_counts(model); dims = 1))
-    return feature_names(model) .=> sums ./ max(sum(sums), 1)
+# The same for the functions with count_trees
+function counted(model::BartModel, name::Symbol, count_trees::Bool, out::Array)
+    GC.@preserve model engine((_, _) -> ccall(sym(name), Int32, (Ptr{Cvoid}, Int32, Ptr{Cvoid}), handle(model), count_trees, out))
+    return out
 end
+
+"""
+    split_counts(model; count_trees = false)
+
+How often the trees split on each feature, or with `count_trees` how many trees do (R's `get_var_counts_over_chain(type = "trees")`): a row per draw
+and a column per feature.
+"""
+split_counts(model::BartModel; count_trees::Bool = false) =
+    counted(model, :bart_inclusion_counts, count_trees, Matrix{Int32}(undef, num_samples(model), num_features(model)))
+
+"""
+    inclusion_proportions(model; count_trees = false)
+
+The share of every feature among the splits of all draws, or with `count_trees` among the uses by trees (R's `get_var_props_over_chain()`), as pairs
+of a name and a share. The shares are `NaN`, as in R, if no tree has a split.
+"""
+inclusion_proportions(model::BartModel; count_trees::Bool = false) =
+    feature_names(model) .=> counted(model, :bart_inclusion_shares, count_trees, Vector{Float64}(undef, num_features(model)))
+
+"""
+    split_probabilities(model)
+
+The posterior means of the probabilities with which the sparse prior (the option `sparse`) proposes each feature for a split (R's
+`fit\$split_probs`), as pairs of a name and a probability. An `ArgumentError` for a model without that prior and for one from a file, which does not
+hold them.
+"""
+split_probabilities(model::BartModel) = feature_names(model) .=> filled(model, :bart_split_probabilities, Vector{Float64}(undef, num_features(model)))
+
+"""
+    split_concentrations(model)
+
+The draws of the concentration of the Dirichlet distribution of the [`split_probabilities`](@ref) (R's `fit\$split_concentrations`) after every
+iteration, the burn-in included: a column per chain; row 1 is the start. It fails for the same models.
+"""
+split_concentrations(model::BartModel) =
+    filled(model, :bart_split_concentrations, Matrix{Float64}(undef, num_iterations(model) + 1, num_chains(model)))
 
 "How many trees split on one feature below a split on another. Only elements (i, j) with i <= j are counted; the others are 0."
 interaction_counts(model::BartModel) = filled(model, :bart_interaction_counts, Matrix{Int32}(undef, num_features(model), num_features(model)))

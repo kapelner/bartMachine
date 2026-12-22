@@ -113,6 +113,19 @@ function engine(f; progress = nothing, stop::Union{Nothing, StopFlag} = nothing)
     return nothing
 end
 
+"The text that the call `f(buffer, size)` of a C function writes: first its size (`buffer` is then NULL), then the text"
+function engine_text(f)
+    size = Ref{Csize_t}(0)
+    engine((_, _) -> f(C_NULL, size))
+    text = Vector{UInt8}(undef, size[])
+    engine((_, _) -> f(text, size))
+    return String(text[1:end-1])  # without the null at the end
+end
+
+# With verbose = true: R's messages go to the standard output, R's warnings are Julia's
+show_message(text) = isempty(text) ? nothing : print(text)
+show_warning(text) = isempty(text) ? nothing : @warn rstrip(text, '\n')
+
 """
     engine_sum(x; dims = 1, skipnan = false)
     engine_mean(x; dims = 1, skipnan = false)

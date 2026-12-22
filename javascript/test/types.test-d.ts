@@ -85,6 +85,31 @@ async function multiclass(): Promise<void> {
   void [text, p, draws, any, model.classes, model.referenceClass];
 }
 
+async function studies(): Promise<void> {
+  const x = { a: [1, 2, 3] };
+  const cv = await crossValidate(x, [1, 2, 3], { k: [1, 2] }, { loss: "log", probRule: 0.4, numFolds: 3 });
+  const best: number | null = cv.best;
+  const wrong: number | undefined = cv.confusionMatrices?.[0].get(0, 1);
+  const chosen = await bart.fitCv(x, [1, 2, 3], {
+    numTreesCvs: [5, 10], kCvs: [2, 3], nuQCvs: [[3, 0.9]], numCutsCvs: [null, 20], search: "halving", searchBudget: 4, verbose: true, seed: 1,
+  });
+  const sigsqs: Float64Array = chosen.model.sigsqs();
+  const trials: Float64Array | undefined = chosen.cvTrials?.round;
+  const several = await bart.fitCv(x, ["x", "y", "z"], { method: "sequential", kCvs: [1, 2] });
+  if (several.model instanceof bart.MulticlassModel) await several.model.convergenceDiagnostics(x, { numRows: 2 });
+  const selected = await bart.selectVariablesCv(x, [1, 2, 3], { numFolds: 3, numTreesFinal: 10, model: { seed: 1 }, verbose: true });
+  const names: string[] = selected.selected[selected.bestMethod];
+  const model = await fit(x, [1, 2, 3], { verbose: true });
+  await model.predict(x, { verbose: true });
+  await model.projectionWeights(x, null, { regressionKludge: true, yTrain: [1, 2, 3] });
+  const share: number = model.inclusionProportions({ countTrees: true }).a + model.splitProbabilities().a + model.splitConcentrations().get(0, 0);
+  // @ts-expect-error the number of trees is chosen by the cross-validation
+  await bart.fitCv(x, [1, 2, 3], { numTrees: 5 });
+  // @ts-expect-error there is no such search
+  await bart.fitCv(x, [1, 2, 3], { search: "genetic" });
+  void [best, wrong, sigsqs, trials, names, share, model.splitCounts({ countTrees: true })];
+}
+
 async function refused(): Promise<void> {
   // @ts-expect-error there is no such option
   await fit([[1]], [1], { trees: 5 });
@@ -115,4 +140,4 @@ async function refused(): Promise<void> {
   await bart.fitHurdle([[1]], [1], { numTimePoints: 3 });
   void mean;
 }
-void [uses, diagnostics, refused];
+void [uses, diagnostics, studies, refused];

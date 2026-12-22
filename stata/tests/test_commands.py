@@ -323,7 +323,10 @@ def test_importance(regression):
     values, rows, cols = regression.matrix("m_importance")
     assert rows == FEATURES and cols == ["proportion"] and result.macros["replicated"] == "0"
     assert [v[0] for v in values] == regression.matrix("m_inclusion")[0][0]
-    assert regression.call("importance", model="bartmachine", options="counttrees").rc == 198
+    regression.ok("importance", model="bartmachine", options="counttrees")
+    assert [v[0] for v in regression.matrix("m_importance")[0]] != [v[0] for v in values]
+    assert regression.call("importance", model="bartmachine", options="trees(5)").rc == 198
+    assert regression.call("importance", model="bartmachine", options=f"replicates(2) splitprobs {REFIT}").rc == 198
     result = regression.ok("importance", model="bartmachine", options=f"replicates(3) trees(5) counttrees {REFIT}")
     values, rows, cols = regression.matrix("m_importance")
     assert rows == FEATURES and cols == ["mean", "sd"] and result.macros["replicated"] == "1"
@@ -398,16 +401,23 @@ def test_cross_validation(regression):
 
 
 def test_cross_validation_of_a_classification(classification):
-    result = classification.ok("cv", model="bartmachine", options=f"kgrid(2) folds(2) generate(p) {REFIT}")
+    result = classification.ok("cv", model="bartmachine", options=f"kgrid(2) folds(2) loss(misclassification) generate(p) {REFIT}")
     values, _, cols = classification.matrix("m_cv")
     assert cols == ["k", "misclassification"] and result.macros["loss"] == "misclassification"
     import bartmachine
     import numpy as np
 
     p, c = classification.column("p1"), classification.column("c")
-    assert values[0][1] == sum((a > 0.5) != (b == 1.0) for a, b in zip(p, c)) / 70
-    assert values[0][1] == bartmachine.classification_errors(np.array(c) == 1.0, p)["misclassification_error"]
+    share = bartmachine.classification_errors(np.array(c) == 1.0, p)["misclassification_error"]
+    assert share == sum((a > 0.5) != (b == 1.0) for a, b in zip(p, c)) / 70 and values[0][1] == round(share, 3)  # rounded as R's k_fold_cv()
     assert values[0][1] < 0.4
+    # R's errors and the counts of its confusion matrix, with another threshold; the default loss is R's, the Brier score
+    result = classification.ok("cv", model="bartmachine", options=f"kgrid(2) folds(2) probrule(0.3) {REFIT}")
+    expected = bartmachine.classification_errors(np.array(c) == 1.0, p, 0.3)
+    errors, _, names = classification.matrix("m_errors")
+    assert names == ["misclassification_error", "brier_score", "log_loss"] and errors[0][1:] == [expected["brier_score"], expected["log_loss"]]
+    assert errors[0][0] == round(expected["misclassification_error"], 3) and result.macros["loss"] == "brier"
+    assert [row[:2] for row in classification.matrix("m_confusion")[0][:2]] == expected["counts"].tolist()
 
 
 def test_predict_average_is_the_engines(regression):

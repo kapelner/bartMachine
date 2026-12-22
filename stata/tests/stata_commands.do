@@ -53,6 +53,7 @@ matrix list r(rmse)
 bartmachine_draws using draws_sigsq, sigsq replace
 assert r(num_draws) == 40
 bartmachine_draws using draws_splits, splits replace
+bartmachine_draws using draws_trees, splits counttrees replace
 
 * ---- the graphs, each exported to a file
 foreach kind in convergence errors yvsyhat sigsq pd importance interactions rmse permtest select {
@@ -93,8 +94,9 @@ log using cls_replay.txt, text replace name(replay)
 bartmachine, probrule(0.7)
 log close replay
 python: text = open("cls_replay.txt").read(); h.check("bartMachine v2.3.0 for classification" in text and "confusion matrix:" in text and "predicted Foreign" in text, "the classification summary names the classes by their value labels")
-bartmachine_cv, kgrid(1 2) folds(2) loss(brier)
+bartmachine_cv, kgrid(1 2) folds(2)
 assert "`r(loss)'" == "brier"
+matrix list r(confusion)
 
 * ---- three classes
 generate quality = cond(rep78 <= 2, 1, cond(rep78 == 3, 2, 3)) if rep78 < .

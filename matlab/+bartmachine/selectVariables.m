@@ -24,15 +24,19 @@ function result = selectVariables(X, y, varargin)
 %     'Alpha'            the level (0.05)
 %     'Model'            a cell of names and values with the options of the models, e.g. {'NumBurnIn', 500, 'Seed', 1}
 %     'Classification', 'PositiveClass', 'NumThreads', 'Progress'  as in bartmachine.fit
+%     'Verbose'          true warns, as R does, when so few permutations cannot select anything at the level Alpha
 %
-%   See also bartmachine.fit, bartmachine.permutationTest.
+%   See also bartmachine.selectVariablesCv, bartmachine.fit, bartmachine.permutationTest.
 own = struct('NumReplicates', 10, 'NumPermutations', 100, 'NumTrees', 20, 'Alpha', 0.05, 'Model', {{}}, 'Classification', [], 'PositiveClass', [], ...
-             'NumThreads', [], 'Progress', []);
+             'NumThreads', [], 'Progress', [], 'Verbose', false);
 [engine, call] = bartmachine.internal.parseOptions(varargin, own, {});
 if ~isempty(fieldnames(engine)), bartmachine.internal.fail('the options of the models are given in ''Model'''); end
 if ~iscell(call.Model), error('bartmachine:type', 'Model must be a cell of names and values'); end
 shared = {'Classification', call.Classification, 'PositiveClass', call.PositiveClass, 'NumThreads', call.NumThreads, 'Progress', call.Progress};
 [columns, numbers, engine] = bartmachine.internal.problem(X, y, [call.Model(:)', shared], struct());
+if call.Verbose
+    bartmachine.internal.warnText('bartmachine:permutations', bartmachine.internal.bartmex('permutations_warning', call.NumPermutations, call.Alpha));
+end
 r = bartmachine.internal.bartmex('select', columns, numbers, engine, call.NumReplicates, call.NumPermutations, call.NumTrees, call.Alpha);
 features = bartmachine.internal.utf8text(r.features);
 r.features = features;

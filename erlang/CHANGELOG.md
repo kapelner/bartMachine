@@ -53,3 +53,15 @@ Added since the first draft:
 - The nodes of the trees, given the training data again: `node_table/3` (R's `extract_raw_node_data()`, the sample from 1 as R's `g`),
   `projection_weights/3` (R's `get_projection_weights()`), `leaves/2` and `same_leaf/3` (R's `node_prediction_training_data_indices()`); and
   `model_matrix/1,2` (R's `dummify_data()`, or with a model's options). The NIF has `model_call/5` and `permutation_stop_after/2` for them.
+- `cross_validate/3` is now R's `k_fold_cv()` (the engine's `bart_k_fold_cv`): besides `predictions` and `points` its map has the folds, R's errors by
+  point (`l1`, `l2`, `rmse`, `pseudo_rsq`; or `classes`, `confusion_matrix`, `misclassification_error`, `brier_score`, `log_loss`), `oos_error` and
+  `best`, with the options `loss` (`brier` by default) and `prob_rule`. Changed: without `num_chains` a fold's model of a regression has one chain, as
+  in R, instead of one per thread, so such predictions differ from before; with `num_chains` they are the same.
+- `fit_cv/3`: R's `bartMachineCV()`, with a grid or a search (`search => random`, `halving` or `bayesopt`), for regression, two classes and more:
+  `#{model, cv_stats, folds, cv_trials}`. `select_variables_cv/3`: R's `var_selection_by_permute_cv()`.
+- The option `verbose` (`false` by default) prints R's messages (`fit/3`, `fit_array/3,4`, `fit_multiclass/3`, `fit_cv/3`) and gives R's warnings
+  through `logger`: features of new data that the training data did not have (every function that predicts at new data) and too few permutations
+  (`select_variables/3`, `select_variables_cv/3`). `predict_multiclass/3` takes options.
+- `split_counts/2` and `inclusion_proportions/2` with `count_trees`; `split_probabilities/1` and `split_concentrations/1` of the sparse prior;
+  `projection_weights/4` with `regression_kludge`. Changed: `inclusion_proportions/1` of a model without any split gives `nan`, as in R, not 0.
+- `convergence_diagnostics/2,3` also of a multiclass model, with the class of every quantity and R's text.

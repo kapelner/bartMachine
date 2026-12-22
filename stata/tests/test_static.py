@@ -30,7 +30,7 @@ def commands_of(path):
 
 def function_of(command):
     """The source of the function of a command (commands.cpp)"""
-    name = {"causal": "wrapper_fit", "survival": "wrapper_fit", "competing_risks": "wrapper_fit", "hurdle": "wrapper_fit"}.get(command, command)
+    name = {"fit": "fit_model", "fit_cv": "fit_model", "causal": "wrapper_fit", "survival": "wrapper_fit", "competing_risks": "wrapper_fit", "hurdle": "wrapper_fit"}.get(command, command)
     return re.search(rf"^void {name}\([^{{]*\) \{{\n(.*?)^\}}", SOURCE, re.M | re.S).group(1)
 
 
@@ -39,6 +39,10 @@ def options_of(command):
     source = function_of(command)
     if command == "cv":
         source += '{"kgrid", "reals"} {"qgrid", "reals"} {"nugrid", "reals"} {"alphagrid", "reals"} {"treesgrid", "ints"}'  # made from the names of the grid
+    if command in ("fit", "fit_cv"):  # one function for the two, with the options of each in a branch
+        first, rest = source.split("if (by_cv) {", 1)
+        chosen, rest = rest.split("} else {", 1)
+        source = first + (chosen if command == "fit_cv" else rest.split("}", 1)[0])
     kinds = {"causal": ("causal",), "hurdle": ("hurdle",), "survival": (), "competing_risks": ()}
     if command in kinds:  # one function for the four, with the options of each in a branch
         first, rest = source.split('if (kind == "causal") {', 1)
@@ -51,7 +55,7 @@ def options_of(command):
 
 def test_there_are_ado_and_help_files():
     # besides the help file of every command, that of the vignette
-    assert len(ADOS) == 23 and len(HELPERS) == 3 and {p.stem for p in ADOS} | {"bartmachine_vignette"} == {p.stem for p in HELPS}
+    assert len(ADOS) == 27 and len(HELPERS) == 3 and {p.stem for p in ADOS} | {"bartmachine_vignette"} == {p.stem for p in HELPS}
     assert (STATA / "bartmachine.ado").exists() and (STATA / "bartmachine_p.ado").exists()
 
 
@@ -137,7 +141,8 @@ def test_the_macros_of_an_ado_file_and_of_the_plugin_agree(path):
     assert uses - outputs - sets == set(), f"{path.name} uses macros that nobody sets"
     # the matrices that its commands make have a name
     for command in commands_of(path):
-        source = function_of(command) + ("".join(function_of(f) for f in ("test_by_permutation",)) if command in ("permtest", "linearity") else "")
+        shared = {"permtest": ("test_by_permutation",), "linearity": ("test_by_permutation",), "fit_cv": ("cv_results",)}
+        source = function_of(command) + "".join(function_of(f) for f in shared.get(command, ()))
         assert {m for m in re.findall(r'add_matrix\("(\w+)"', source)} <= sets, command
 
 
@@ -220,10 +225,17 @@ def test_the_do_file_uses_every_command():
         assert re.search(rf"^\s*bartmachine_graph {kind}\b", text, re.M), kind
 
 
-@pytest.mark.parametrize("name", ["bartmachine_example.do", "bartmachine_vignette.do"])
-def test_the_do_files_use_options_that_exist(name):
-    text = (STATA / name).read_text()
-    assert "StataNow 19.5 MP" in "".join(text.split("\n")[:12])
+RECIPES = STATA.parent / "skills" / "bartmachine" / "references" / "recipes_stata.md"  # run by stata_recipes.do in real Stata
+
+
+@pytest.mark.parametrize("path", [STATA / "bartmachine_example.do", STATA / "bartmachine_vignette.do", RECIPES], ids=lambda p: p.name)
+def test_the_do_files_use_options_that_exist(path):
+    text = path.read_text()
+    if path == RECIPES:
+        text = re.sub(r"\s+//.*", "", "\n".join(re.findall(r"^```stata\n(.*?)^```", text, re.M | re.S)))
+        assert text.count("bartmachine") > 20
+    else:
+        assert "StataNow 19.5 MP" in "".join(text.split("\n")[:12])
     # only options that exist
     for line in text.splitlines():
         line = line.strip()
@@ -278,7 +290,12 @@ def test_the_defaults_that_the_help_files_state_are_those_of_the_plugin():
     assert f"the numbers of trees; default {counts}" in stated("rmse")
     assert f"fits per number of trees; default {re.search(r'replicates_of.options, (.), 1', SOURCE).group(1)}" in stated("rmse")
     assert f"is held out; default {default('rmse', 'holdoutshare')}" in stated("rmse")
-    assert f"at random; default {default('cv', 'folds')}" in stated("cv")
+    folds = re.search(r"^struct Folds \{.*?int count = (\d+);", SOURCE, re.M | re.S).group(1)
+    for command in ("cv", "fit_cv", "select_cv"):
+        assert f"at random; default {folds}" in stated(command)
+    for option, words in {"replicates": "models of the data; default {}", "permutations": "models of permuted data; default {}", "seltrees": "trees of these models; default {}",
+                          "selalpha": "level of the selection; default {}", "finaltrees": "predict the left-out observations; default {}"}.items():
+        assert words.format(default("select_cv", option)) in stated("select_cv"), option
     main = (STATA / "bartmachine.sthlp").read_text()
     assert f"With engine {bartmachine.engine_version()} these are" in main
     values = dict(re.findall(r"(\w+)\(([^()]*)\)", main.split("these are")[1].split("The list of the engine")[0]))

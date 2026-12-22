@@ -41,9 +41,11 @@ bartmachine_graph yvsyhat, intervals(prediction) name(fit)
 bartmachine_graph sigsq
 bartmachine_draws using bm_sigsq, sigsq replace
 bartmachine_draws using bm_splits, splits replace
+bartmachine_draws using bm_trees, splits counttrees replace
+bartmachine_draws using bm_concentrations, concentrations replace
 
 * ---- Which predictors matter
-bartmachine_importance
+bartmachine_importance, counttrees splitprobs
 bartmachine_importance, replicates(5) trees(20)
 bartmachine_graph importance
 bartmachine_interactions
@@ -70,18 +72,38 @@ bartmachine_convergence
 bartmachine_nodes, sample(1)
 display r(num_nodes)
 bartmachine_weights in 1/3
+bartmachine_weights in 1/3, regressionkludge
+* The leaves of these cars in the trees of the first posterior sample, and the training cars in the same leaf of its first tree
+bartmachine_leaves in 1/3, same tree(1)
+matrix list r(leaves)
 
 * Variable selection by permutation (Bleich et al. 2014)
 bartmachine_select, replicates(5) permutations(40)
 display "`r(local)'"
 bartmachine_graph select
+* Which of its three rules predicts best
+bartmachine_select_cv, folds(3) replicates(2) permutations(20)
+display "`r(best_method)': `r(important_vars)'"
 
 * ---- How well does it predict? Cross-validation over a grid, and the error by number of trees
 bartmachine_cv, kgrid(2 3 5) treesgrid(20 50) folds(5)
 matrix list r(cv)
 display "`r(best_options)'"
+matrix list r(errors)
 bartmachine_rmse, treecounts(10 50 100) replicates(3)
 bartmachine_graph rmse
+* The same choice and the model with the best setting in one command, as R's bartMachineCV(); and a search between the values
+bartmachine_fit_cv price mpg weight length turn i.foreign, kgrid(2 3) treesgrid(20 50) nuqgrid(3 0.9) folds(3) seed(1) chains(2) name(best)
+matrix list e(cv_stats)
+predict yhat_best
+bartmachine_fit_cv price mpg weight, kgrid(1 5) treesgrid(10 50) search(random) searchbudget(4) folds(3) seed(1) chains(2) name(searched)
+matrix list e(cv_trials)
+* The matrix that the trees split on
+bartmachine_dummify mpg i.foreign i.rep78, generate(feature)
+describe feature*
+drop feature* yhat_best
+* back to the first model
+quietly bartmachine price mpg weight length turn i.foreign, seed(1) chains(4) nolog
 
 * ---- Saving the model, and using it again (also from R, Python and the other languages of bartMachine)
 bartmachine_save using bm_auto, replace
@@ -91,19 +113,20 @@ predict yhat2
 assert yhat2 == yhat
 
 * ---- Missing values: rep78 is missing in five cars. With usemissing the trees split on missingness.
-bartmachine price mpg weight i.rep78, usemissing missingindicators seed(1) chains(4) name(withmissing)
+bartmachine price mpg weight i.rep78, verbose usemissing missingindicators seed(1) chains(4) name(withmissing)
 predict yhat_missing
 
 * ---- Classification: the probability that a car is foreign
 bartmachine foreign mpg weight price, classification seed(1) chains(4) name(cls)
 predict pr, pr
-predict class, class
+predict class, class verbose
 tabulate foreign class
 bartmachine_cv, kgrid(1 2 3)
 
 * ---- Three classes: rep78 grouped into poor (1, 2), fair (3) and good (4, 5); a probability per class
 generate quality = cond(rep78 <= 2, 1, cond(rep78 == 3, 2, 3)) if rep78 < .
 bartmachine quality mpg weight price, classification seed(1) chains(4) name(three)
+bartmachine_convergence, numrows(5)
 predict p1 p2 p3, pr
 predict quality_hat, class
 bartmachine quality mpg weight price, classification method(sequential) classorder(3 2 1) seed(1) chains(4) name(sequential)

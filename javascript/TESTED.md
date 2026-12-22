@@ -121,6 +121,21 @@ the engine re-vendored (`npm run vendor`, the tree of 2026-12-22 08:37), the add
   (classification, the models built on the fits, and `numSamples: 0` among the defaults) come from the re-vendored engine, not from this change.
 - Not run again: the vignette check (`scripts/check_vignette.py`) and `typedoc`.
 
+## Messages, cross-validation, the searches, tree counts and split probabilities (2026-12-22)
+
+Node 22.22.1, g++ 15.2.0, Emscripten 3.1.69, on Linux x86-64 (WSL2):
+
+- `scripts/dev/run test-lang javascript` (the addon): **117 tests, 117 passed**, and the recipes of the Agent Skill
+  (`skills/bartmachine/references/recipes_javascript.md`) as one module.
+- `scripts/build_wasm.sh`, then `node --test test/wasm.test.js`: **116 tests, 116 passed**.
+- The new `test/studies.js` runs in both and compares every result of `bindings/reference/studies` with `===`, but the scaled projection weights to a
+  relative 1e-10, and the texts line for line: `crossValidate`, `fitCv` over the grid, with more settings, and by the random, halving and Bayesian search,
+  `selectVariablesCv`, `splitCounts` and `inclusionProportions` by trees, `splitProbabilities`, `splitConcentrations`, `projectionWeights` with
+  `regressionKludge`, the diagnostics of the three multiclass methods, and `fitCv` of three classes. Also: `verbose` on and off, refusals, and stopping
+  `fitCv` and `selectVariablesCv` with `onProgress`.
+- `tsc -p test/tsconfig.json` (TypeScript 5.9.3): no errors, with the new uses and refusals in `test/types.test-d.ts`.
+- Not run again: `scripts/build_readme.mjs` (the README's new sections have no code blocks), the vignette and `typedoc`.
+
 ## Not run
 
 - **The browser example in a browser.** Headless Chrome 159 returned an empty document on this machine in three attempts, so the page, its Web Worker and

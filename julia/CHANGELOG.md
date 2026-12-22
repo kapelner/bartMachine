@@ -56,3 +56,14 @@ Added since the first draft:
   rows × samples × trees × training rows of `Bool`); and `model_matrix(X; options...)` (R's `dummify_data()`, or with a model's options). The
   guide shows them, and the vignette now mirrors R's `linearity_test()` and its convergence diagnostics (the printed text and the table of the
   thinned model) with the API, compared with R's outputs.
+- `cross_validate` is now R's `k_fold_cv()` (the engine's `bart_k_fold_cv`): besides `predictions` and `points` it returns the folds, R's errors by
+  point (`L1`, `L2`, `rmse`, `pseudo_rsq`; or `classes`, `confusion_matrix`, `misclassification_error`, `brier_score`, `log_loss`), `oos_error` and
+  `best`, with the keywords `loss` (`:brier` by default) and `prob_rule`. Changed: without `num_chains` a fold's model of a regression has one chain,
+  as in R, instead of one per thread, so such predictions differ from before; with `num_chains` they are the same.
+- `fit_cv(X, y; ...)`: R's `bartMachineCV()`, with a grid or a search (`search = :random`, `:halving`, `:bayesopt`), for regression, two classes and
+  more; returns `model`, `cv_stats`, `folds` and `cv_trials`. `select_variables_cv(X, y; ...)`: R's `var_selection_by_permute_cv()`.
+- `verbose = true` (off by default) prints R's messages (`fit`, `fit_array`, `fit_cv`) and gives R's warnings: features of new data that the training
+  data did not have (every function that predicts at new data) and too few permutations (`select_variables`, `select_variables_cv`).
+- `split_counts` and `inclusion_proportions` have `count_trees`; `split_probabilities` and `split_concentrations` of the sparse prior;
+  `projection_weights` has `regression_kludge`. Changed: `inclusion_proportions` of a model without any split are `NaN`, as in R, not 0.
+- `convergence_diagnostics` also of a `BartMulticlassModel`, with the class of every quantity and R's text.

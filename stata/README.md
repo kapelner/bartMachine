@@ -62,16 +62,18 @@ makes `build/stata/bartmachine.plugin` (it needs the headers that [cpp_tests/REA
 | `predict` | posterior means or probabilities, classes, credible and prediction intervals, posterior draws |
 | `bartmachine_importance`, `bartmachine_interactions` | inclusion proportions and interaction counts, of the model or over several models |
 | `bartmachine_pd` | partial dependence on a feature |
-| `bartmachine_select` | variable selection by permutation |
+| `bartmachine_select`, `bartmachine_select_cv` | variable selection by permutation; with the rule chosen by cross-validation (R's `var_selection_by_permute_cv()`) |
 | `bartmachine_permtest` | permutation test of predictors (`stopalpha()`: R's early stop) |
 | `bartmachine_linearity` | whether the response is linear in the predictors (R's `linearity_test()`) |
 | `bartmachine_convergence` | R's `bart_machine_convergence_diagnostics()`, printed as R prints it |
-| `bartmachine_nodes`, `bartmachine_weights` | the nodes of the trees of a posterior sample, the projection weights of the training observations |
-| `bartmachine_cv` | cross-validation over a grid of hyperparameters |
+| `bartmachine_nodes`, `bartmachine_leaves`, `bartmachine_weights` | the nodes of the trees of a posterior sample, the leaves that observations reach and share, the projection weights of the training observations |
+| `bartmachine_dummify predictors, generate(stub)` | the model matrix that the trees split on (R's `dummify_data()`) |
+| `bartmachine_cv` | cross-validation over a grid of hyperparameters (R's `k_fold_cv()` at every point) |
+| `bartmachine_fit_cv depvar predictors` | the model with the best hyperparameters, over a grid or by a search (R's `bartMachineCV()`): `e(cv_stats)`, `e(cv_trials)` |
 | `bartmachine_rmse` | RMSE by number of trees |
 | `bartmachine_errors` | the errors of predictions as R computes them (L1, L2, RMSE, pseudo R²; misclassification, Brier score, log loss) |
 | `bartmachine_graph kind` | the graphs of the R package: `convergence`, `errors`, `yvsyhat`, `sigsq`, `pd`, `importance`, `interactions`, `rmse`, `permtest`, `select` |
-| `bartmachine_draws` | the posterior draws of sigma^2 or of the split counts, as a CSV file |
+| `bartmachine_draws` | the posterior draws of sigma^2, of the counts of splits or of trees, or of the concentration of the sparse prior, as a CSV file |
 | `bartmachine_save`, `bartmachine_use` | models in files that every language of bartMachine reads |
 | `bartmachine_drop` | frees models |
 | `bartmachine depvar predictors, classification` with three or more values | a model of three or more classes (`method()`, `classorder()`, `referenceclass()`); `predict p1 p2 p3, pr` and `predict c, class` |
@@ -121,8 +123,9 @@ lets the plugin fill them. [plugin/host.hpp](plugin/host.hpp) describes the call
   `bartmachine_use` reads a model of another language with `classes()` and `depvar()`.
 - **Graphs** are translated from the engine's description of each figure (`bindings/plot/README.md`) into `twoway` commands, so they are Stata
   graphs that can be edited and exported.
-- **Statistics**: the package computes none itself, except the loss that `bartmachine_cv` shows (RMSE, or the share misclassified, of the engine's
-  out-of-fold predictions).
+- **Statistics**: the package computes none itself.
+- **Messages**: `verbose` shows what R's `verbose = TRUE` prints (`bartmachine`, `bartmachine_fit_cv`) and R's warnings (`predict`: levels that the
+  training data did not have; `bartmachine_select`, `bartmachine_select_cv`: too few permutations). It is off by default.
 - **Threads**: `threads(#)`, else the environment variable `BARTMACHINE_THREADS`, else all processors. Results do not depend on the number.
 
 ## For AI coding agents

@@ -454,21 +454,37 @@ Numbers average_columns(const Numbers& x, int n, int m) {
   return out;
 }
 
-Numbers inclusion_proportions(const bart_model* model) {
-  const int draws = bart_num_samples(model), p = bart_num_features(model);
-  std::vector<int32_t> counts(size(draws, p));
-  check(bart_split_counts(model, counts.data()));
-  Numbers out(size(p), 0.0);
-  double total = 0;
-  for (int j = 0; j < p; j++) {
-    for (int g = 0; g < draws; g++) {
-      out[size(j)] += counts[size(g) + size(draws, j)];
-    }
-    total += out[size(j)];
+void say_lines(const std::string& text) {
+  std::istringstream lines(text.substr(0, text.find_last_not_of('\n') + 1));  // no blank lines at the end
+  for (std::string line; std::getline(lines, line);) {
+    say(line);
   }
-  for (double& v : out) {
-    v = total > 0 ? v / total : NONE;
+}
+
+// What the option verbose shows: a message or warning of R, from the engine (f(buffer, &size)); an empty text is none
+template <class F>
+void say_text(F f) {
+  say_lines(text_of(f));
+}
+
+// R's messages before the sampler starts. The level whose probability is predicted is named by its value label, if it has one.
+void say_fit_messages(const Table& table, const EngineOptions& engine, const std::string& target) {
+  const int32_t whole = session().get("integer") == "1" ? 1 : 0;  // the storage type of the response
+  say_text([&](char* buffer, std::size_t* bytes) {
+    return bart_fit_messages(table.get(), engine.get(), target.empty() ? nullptr : target.c_str(), whole, buffer, bytes);
+  });
+}
+
+// R's warning when no variable can be selected
+void say_permutations(const Options& options, int permutations, double alpha) {
+  if (options.has("verbose")) {
+    say_text([&](char* buffer, std::size_t* bytes) { return bart_permutations_warning(permutations, alpha, buffer, bytes); });
   }
+}
+
+Numbers inclusion_proportions(const bart_model* model, bool count_trees = false) {
+  Numbers out(size(bart_num_features(model)));
+  check(bart_inclusion_shares(model, count_trees ? 1 : 0, out.data()));
   return out;
 }
 
@@ -583,7 +599,181 @@ void refuse_missing(const Predictors& x, const Json& engine_options, const std::
   }
 }
 
-void fit_multiclass(const Options& options, const std::string& name, const Predictors& x, const Numbers& y, const std::vector<int>& rows) {
+void check_new_names(const Texts& names) {
+  for (const std::string& name : names) {
+    if (!is_name(name)) {
+      throw Fail(198, name + " invalid name");
+    }
+  }
+  session().announced = names;
+}
+
+// The folds of foldvar(), 1, 2, ..., or none; num_folds: folds(), else as many as foldvar() has, else 5
+struct Folds {
+  std::vector<int32_t> of_rows;
+  int count = 5;
+  const int32_t* data() const { return of_rows.empty() ? nullptr : of_rows.data(); }
+};
+
+Folds folds_of(const Options& options, const std::vector<int>& rows) {
+  Folds out;
+  const std::string foldvar = options.word("foldvar", "");
+  if (!foldvar.empty()) {
+    for (const double v : numeric(foldvar, rows)) {
+      if (!(v >= 1 && v <= 1e6) || v != std::floor(v)) {
+        throw Fail(198, "foldvar(): " + foldvar + " must hold the fold of every observation, 1, 2, ...");
+      }
+      out.of_rows.push_back(static_cast<int32_t>(v));
+    }
+    out.count = out.of_rows.empty() ? 0 : *std::max_element(out.of_rows.begin(), out.of_rows.end());
+  }
+  out.count = options.integer("folds", out.count);
+  return out;
+}
+
+// loss(): what the choice among classifications minimizes; a regression has the RMSE
+int32_t loss_of(const Options& options, bool classification) {
+  const std::string loss = options.word("loss", classification ? "brier" : "rmse");
+  const Texts known = classification ? Texts{"brier", "log", "misclassification"} : Texts{"rmse"};  // in the order of the engine's numbers
+  if (!contains(known, loss)) {
+    throw Fail(198, "loss() must be brier, log or misclassification for a classification, and rmse for a regression");
+  }
+  return static_cast<int32_t>(std::find(known.begin(), known.end(), loss) - known.begin());
+}
+
+// The options of R's bartMachineCV() besides those of the model; what is not given has the engine's default
+class CvOptions {
+ public:
+  CvOptions(const Options& options, Folds folds, bool classification) : folds_(std::move(folds)) {
+    bart_cv_options_default(&o_, sizeof o_);
+    const auto whole = [&](const char* name) {
+      const Numbers given = options.mine[name].numbers();
+      return std::vector<int32_t>(given.begin(), given.end());
+    };
+    trees_ = whole("treesgrid");
+    cuts_ = whole("numcutsgrid");
+    k_ = options.mine["kgrid"].numbers();
+    alpha_ = options.mine["alphagrid"].numbers();
+    const Numbers pairs = options.mine["nuqgrid"].numbers();
+    if (pairs.size() % 2 != 0) {
+      throw Fail(198, "nuqgrid() takes pairs of nu and q");
+    }
+    for (std::size_t j = 0; j < pairs.size(); j += 2) {
+      nu_.push_back(pairs[j]);
+      q_.push_back(pairs[j + 1]);
+    }
+    const auto take = [](const auto& values, auto& to, int32_t& count) {
+      if (!values.empty()) {
+        to = values.data();
+        count = static_cast<int32_t>(values.size());
+      }
+    };
+    take(trees_, o_.num_trees_cvs, o_.num_num_trees_cvs);
+    take(cuts_, o_.num_cuts_cvs, o_.num_num_cuts_cvs);
+    take(k_, o_.k_cvs, o_.num_k_cvs);
+    take(alpha_, o_.alpha_cvs, o_.num_alpha_cvs);
+    take(nu_, o_.nu_cvs, o_.num_nu_q_cvs);
+    take(q_, o_.q_cvs, o_.num_nu_q_cvs);
+    o_.folds = folds_.data();
+    o_.num_folds = folds_.count;
+    const Texts searches = {"grid", "random", "halving", "bayesopt"};
+    const std::string search = options.word("search", "grid");
+    if (!contains(searches, search)) {
+      throw Fail(198, "search() must be one of " + join(searches, ", "));
+    }
+    o_.search = static_cast<int32_t>(std::find(searches.begin(), searches.end(), search) - searches.begin());
+    o_.search_budget = options.integer("searchbudget", o_.search_budget);
+    o_.loss = loss_of(options, classification);
+    o_.prob_rule = options.number("probrule", o_.prob_rule);
+    o_.cv_chain_share = options.number("chainshare", o_.cv_chain_share);
+    o_.share_models = options.has("noshare") ? 0 : o_.share_models;
+  }
+  CvOptions(const CvOptions&) = delete;
+  const bart_cv_options* get() const { return &o_; }
+
+ private:
+  bart_cv_options o_;
+  Folds folds_;
+  std::vector<int32_t> trees_, cuts_;
+  Numbers k_, alpha_, nu_, q_;
+};
+
+// Matrices of results that have a vector per column
+Rows across(const Rows& columns) {
+  Rows out(columns.empty() ? 0 : columns[0].size());
+  for (std::size_t i = 0; i < out.size(); i++) {
+    for (const Numbers& c : columns) {
+      out[i].push_back(c.at(i));
+    }
+  }
+  return out;
+}
+
+Texts numbered(const std::string& stub, std::size_t count) {
+  Texts out;
+  for (std::size_t j = 1; j <= count; j++) {
+    out.push_back(stub + std::to_string(j));
+  }
+  return out;
+}
+
+// The variable of genfolds(): the fold of every observation
+void folds_variable(const Options& options, const Results& r, const std::vector<int>& rows) {
+  if (options.has("genfolds")) {
+    NewVariables& v = session().variables;
+    v.names = {options.word("genfolds", "")};
+    v.columns = {r["folds"]};
+    v.rows = rows;
+  }
+}
+
+// What a fit by cross-validation posts: the settings tried (R's cv_stats), the trials of a search (R's cv_trials), and the chosen setting, which is put into
+// the options of the model, with which later commands fit it again
+void cv_results(const Options& options, const Results& stats, Json& of_model, const std::vector<int>& rows) {
+  Session& s = session();
+  const std::string prefix = "trial_";
+  Texts names, trial_names;
+  Rows columns, trials;
+  for (int j = 0; j < bart_results_count(stats.get()); j++) {
+    const std::string name = bart_results_name(stats.get(), j);
+    if (name.compare(0, prefix.size(), prefix) == 0) {
+      trial_names.push_back(name.substr(prefix.size()));
+      trials.push_back(stats[name.c_str()]);
+    } else if (name != "folds") {
+      names.push_back(name);
+      columns.push_back(stats[name.c_str()]);
+    }
+  }
+  s.set("has_cv_stats", 0.0);
+  s.set("has_cv_trials", 0.0);
+  const std::size_t tried = columns.at(0).size();
+  if (tried <= MATRIX_ROWS) {
+    s.add_matrix("m_cv_stats", across(columns), numbered("setting", tried), names);
+    s.set("has_cv_stats", 1.0);
+  }
+  if (!trials.empty() && trials[0].size() <= MATRIX_ROWS) {
+    s.add_matrix("m_cv_trials", across(trials), numbered("trial", trials[0].size()), trial_names);
+    s.set("has_cv_trials", 1.0);
+  }
+  Texts chosen;
+  for (const auto& option : ENGINE_OPTIONS) {
+    const auto found = std::find(names.begin(), names.end(), option.second.name);
+    if (found != names.end()) {
+      const double v = columns[static_cast<std::size_t>(found - names.begin())][0];
+      const double value = std::isnan(v) ? 0 : v;  // of num_cuts: the values of the data
+      of_model.set(option.second.name, std::strcmp(option.second.kind, "int") == 0 ? Json(static_cast<int>(value)) : Json(value));
+      chosen.push_back(option.first + "(" + shortest(value) + ")");
+    }
+  }
+  s.set("best_options", join(chosen));
+  s.set("best_loss", stats["oos_error"].at(0));
+  s.set("num_settings", static_cast<double>(tried));
+  folds_variable(options, stats, rows);
+  say(format("Cross-validation: %d setting%s tried; the best, with an out-of-fold error of %.7g: %s", static_cast<int>(tried), tried != 1 ? "s" : "",
+             stats["oos_error"].at(0), join(chosen).c_str()));
+}
+
+void fit_multiclass(const Options& options, bool by_cv, const std::string& name, const Predictors& x, const Numbers& y, const std::vector<int>& rows) {
   Session& s = session();
   const std::string depvar = s.get("depvar");
   auto fitted = std::make_shared<Fitted>();
@@ -644,33 +834,79 @@ void fit_multiclass(const Options& options, const std::string& name, const Predi
   }
   const Table table(x, false);
   const EngineOptions engine(options.engine, x.names, false);
+  const auto num_classes = static_cast<int32_t>(labels.size());
+  const bool verbose = options.has("verbose");
+  const auto say_start = [&] {
+    if (verbose) {
+      say_text([&](char* buffer, std::size_t* bytes) { return bart_multiclass_fit_messages(num_classes, &m, buffer, bytes); });
+    }
+  };
+  fitted->options = options.engine;
   bart_multiclass* out = nullptr;
-  {
+  if (by_cv) {
+    const CvOptions cv(options, folds_of(options, rows), true);
+    const auto say_cv = [&](const bart_results* stats) {
+      if (verbose) {
+        say_text([&](char* buffer, std::size_t* bytes) { return bart_multiclass_cv_messages(engine.get(), &m, cv.get(), stats, buffer, bytes); });
+      }
+    };
+    say_cv(nullptr);
+    bart_results* tried = nullptr;
+    {
+      Progress progress(options.log());
+      check(bart_fit_multiclass_cv(table.get(), codes.data(), label_pointers.data(), num_classes, engine.get(), &m, cv.get(), options.threads(),
+                                   &Progress::report, &progress, &out, &tried));
+    }
+    fitted->multiclass.reset(out);
+    const Results stats(tried);
+    say_cv(stats.get());
+    say_start();
+    cv_results(options, stats, fitted->options, rows);
+  } else {
+    say_start();
     Progress progress(options.log());
-    check(bart_fit_multiclass(table.get(), codes.data(), label_pointers.data(), static_cast<int32_t>(labels.size()), engine.get(), &m, options.threads(),
-                              &Progress::report, &progress, &out));
+    check(bart_fit_multiclass(table.get(), codes.data(), label_pointers.data(), num_classes, engine.get(), &m, options.threads(), &Progress::report, &progress,
+                              &out));
+    fitted->multiclass.reset(out);
   }
-  fitted->multiclass.reset(out);
   fitted->depvar = depvar;
   fitted->indepvars = s.words("indepvars");
   fitted->factorvars = s.words("factorvars");
-  fitted->options = options.engine;
   fitted->num_rows = x.num_rows;
   models()[name] = fitted;
   model_results(name, *fitted);
 }
 
-// bartmachine depvar indepvars [if] [in] [, options]
-void fit() {
+// bartmachine depvar indepvars [if] [in] [, options] and, by_cv, bartmachine_fit_cv, R's bartMachineCV(), which chooses settings by cross-validation
+void fit_model(bool by_cv) {
   Session& s = session();
   const std::string depvar = s.get("depvar");
   const Texts indepvars = s.words("indepvars"), factorvars = s.words("factorvars");
-  const Options options = read_options(with({{"classification", "flag"}, {"positive", "real"}, {"name", "word"}, {"method", "word"}, {"classorder", "reals"},
-                                             {"referenceclass", "real"}, {"array", "int"}}, COMMON));
+  Kinds own = with({{"classification", "flag"}, {"positive", "real"}, {"name", "word"}, {"method", "word"}, {"classorder", "reals"},
+                    {"referenceclass", "real"}, {"verbose", "flag"}}, COMMON);
+  if (by_cv) {
+    own = with(own, {{"treesgrid", "ints"}, {"kgrid", "reals"}, {"nuqgrid", "reals"}, {"alphagrid", "reals"}, {"numcutsgrid", "ints"}, {"folds", "int"},
+                     {"foldvar", "word"}, {"genfolds", "word"}, {"loss", "word"}, {"probrule", "real"}, {"search", "word"}, {"searchbudget", "int"},
+                     {"chainshare", "real"}, {"noshare", "flag"}});
+  } else {
+    own["array"] = "int";
+  }
+  const Options options = read_options(own);
   const std::string name = new_model_name(options);
   s.set("arr", "");
   if (options.integer("array", 1) < 1) {
     throw Fail(198, "array() must be at least 1");
+  }
+  if (by_cv) {
+    for (const auto& chosen : Kinds{{"num_trees", "trees() is chosen by the cross-validation: give its values in treesgrid()"},
+                                    {"k", "k() is chosen by the cross-validation: give its values in kgrid()"},
+                                    {"nu", "nu() is chosen by the cross-validation: give its values in nuqgrid()"},
+                                    {"q", "q() is chosen by the cross-validation: give its values in nuqgrid()"}}) {
+      if (options.engine.has(chosen.first)) {
+        throw Fail(198, "option " + chosen.second);
+      }
+    }
+    check_new_names(options.has("genfolds") ? Texts{options.word("genfolds", "")} : Texts());
   }
   if (indepvars.empty()) {
     throw Fail(102, "too few variables specified: bartmachine needs a response and at least one predictor");
@@ -694,7 +930,7 @@ void fit() {
   if (classification) {
     labelled.push_back(depvar);
   }
-  need_all(indepvars, {depvar}, labelled);
+  need_all(indepvars, {depvar, options.word("foldvar", "")}, labelled);
   const std::vector<int> rows = estimation_rows();
   const Predictors x = predictors(indepvars, factorvars, rows);
   const Numbers y = response(depvar, rows);
@@ -707,7 +943,7 @@ void fit() {
     if (options.has("array")) {
       throw Fail(198, "option array() is for regressions and classifications of two classes");
     }
-    fit_multiclass(options, name, x, y, rows);
+    fit_multiclass(options, by_cv, name, x, y, rows);
     return;
   }
   for (const char* only : {"method", "classorder", "referenceclass"}) {
@@ -721,8 +957,35 @@ void fit() {
   const Table table(x, false);
   const EngineOptions engine(options.engine, x.names, classification);
   const int num_models = options.integer("array", 1);
+  const std::map<double, std::string> texts = classification ? value_texts(depvar, rows, y) : std::map<double, std::string>();
+  const std::string target = !classification ? "" : texts.empty() ? shortest(classes[1]) : texts.at(classes[1]);
+  Json used = options.engine;  // the options of the model
   std::vector<ModelPointer> fits;
-  {
+  if (by_cv) {
+    const CvOptions cv(options, folds_of(options, rows), classification);
+    const auto say_cv = [&](const bart_results* stats) {
+      if (options.has("verbose")) {
+        say_text([&](char* buffer, std::size_t* bytes) { return bart_cv_messages(engine.get(), cv.get(), stats, buffer, bytes); });
+      }
+    };
+    say_cv(nullptr);
+    bart_model* best = nullptr;
+    bart_results* tried = nullptr;
+    {
+      Progress progress(options.log());
+      check(bart_fit_cv(table.get(), engine_y.data(), engine.get(), cv.get(), threads, &Progress::report, &progress, &best, &tried));
+    }
+    fits.emplace_back(best);
+    const Results stats(tried);
+    say_cv(stats.get());
+    cv_results(options, stats, used, rows);
+    if (options.has("verbose")) {
+      say_fit_messages(table, EngineOptions(used, x.names, classification), target);
+    }
+  } else {
+    if (options.has("verbose")) {
+      say_fit_messages(table, engine, target);
+    }
     Progress progress(options.log());
     bart_model* first = nullptr;
     check(bart_fit(table.get(), engine_y.data(), engine.get(), threads, &Progress::report, &progress, &first));
@@ -735,7 +998,6 @@ void fit() {
       }
     }
   }
-  const std::map<double, std::string> texts = classification ? value_texts(depvar, rows, y) : std::map<double, std::string>();
   Texts names;
   for (int j = 1; j <= num_models; j++) {
     auto fitted = std::make_shared<Fitted>();
@@ -744,7 +1006,7 @@ void fit() {
     fitted->indepvars = indepvars;
     fitted->factorvars = factorvars;
     fitted->classes = classes;
-    fitted->options = options.engine;
+    fitted->options = used;
     fitted->num_rows = x.num_rows;
     if (!texts.empty()) {
       fitted->labels = {texts.at(classes[1]), texts.at(classes[0])};
@@ -758,6 +1020,9 @@ void fit() {
     say("(an array of " + std::to_string(num_models) + " models, as R's bartMachineArr: " + join(names) + "; predict newvar, average(`e(arr)') averages them)");
   }
 }
+
+void fit() { fit_model(false); }
+void fit_cv() { fit_model(true); }
 
 // The data of the commands that fit models again
 struct Training {
@@ -813,15 +1078,6 @@ void new_variables(const Texts& names, Rows columns, const std::vector<int>& kee
   for (const int i : keep) {
     v.rows.push_back(rows[size(i)]);
   }
-}
-
-void check_new_names(const Texts& names) {
-  for (const std::string& name : names) {
-    if (!is_name(name)) {
-      throw Fail(198, name + " invalid name");
-    }
-  }
-  session().announced = names;
 }
 
 // The labels of new variables as one macro of quoted words, which the ado file takes apart with `: word # of`
@@ -891,10 +1147,13 @@ struct Prediction {
   Texts labels;
 };
 
-Prediction predict_classes(const Fitted& fitted, const std::string& what, const Table& at, int n, int threads) {
+Prediction predict_classes(const Fitted& fitted, const std::string& what, const Table& at, int n, int threads, bool verbose) {
   const bart_multiclass* const m = fitted.multiclass.get();
   const Texts classes = class_labels(m);
   const int num_classes = static_cast<int>(classes.size());
+  if (verbose) {
+    say_text([&](char* buffer, std::size_t* bytes) { return bart_multiclass_new_data_warning(m, at.get(), buffer, bytes); });
+  }
   Numbers p(size(n, num_classes));
   check(bart_multiclass_probabilities(m, at.get(), threads, p.data(), nullptr));
   Prediction out;
@@ -926,6 +1185,9 @@ Prediction predict_classes(const Fitted& fitted, const std::string& what, const 
 Prediction predict_wrapper(const Fitted& fitted, const std::string& kind, const std::string& what, const Table& at, int n, const Options& options, int threads) {
   const bart_wrapper* const w = fitted.wrapper.get();
   const double conf_level = options.conf_level();
+  if (options.has("verbose")) {
+    say_text([&](char* buffer, std::size_t* bytes) { return bart_wrapper_new_data_warning(w, at.get(), buffer, bytes); });
+  }
   bart_results* results = nullptr;
   if (kind == "causal") {
     check(bart_wrapper_causal_effects(w, at.get(), nullptr, conf_level, threads, &results));
@@ -983,7 +1245,7 @@ void predict_other(const Fitted& fitted) {
   if (kinds.count(kind) == 0) {
     throw Fail(198, "predict does not take a " + kind + " model");
   }
-  Kinds own = {{"threads", "int"}};
+  Kinds own = {{"threads", "int"}, {"verbose", "flag"}};
   for (const std::string& k : kinds.at(kind)) {
     own[k] = "flag";
   }
@@ -1006,14 +1268,15 @@ void predict_other(const Fitted& fitted) {
   Prediction out;
   if (!data.keep.empty()) {
     const Table at(data.x, true);
-    out = kind == "multiclass" ? predict_classes(fitted, what, at, data.x.num_rows, threads) : predict_wrapper(fitted, kind, what, at, data.x.num_rows, options, threads);
+    out = kind == "multiclass" ? predict_classes(fitted, what, at, data.x.num_rows, threads, options.has("verbose"))
+                               : predict_wrapper(fitted, kind, what, at, data.x.num_rows, options, threads);
   }
   new_variables(newvars, out.columns, data.keep, data.rows);
   set_labels(out.labels);
   say_skipped(data.skipped);
 }
 
-// predict newvar(s) [if] [in] [, mean | pr | class | credible | prediction | draws  level(#) probrule(#) average(names) threads(#)]
+// predict newvar(s) [if] [in] [, mean | pr | class | credible | prediction | draws  level(#) probrule(#) average(names) threads(#) verbose]
 void predict() {
   Session& s = session();
   const Fitted& fitted = current(true);
@@ -1028,7 +1291,7 @@ void predict() {
     throw Fail(103, "too many variables specified");
   }
   const Texts kinds = {"mean", "pr", "class", "credible", "prediction", "draws"};
-  Kinds own = {{"level", "real"}, {"probrule", "real"}, {"average", "words"}, {"threads", "int"}};
+  Kinds own = {{"level", "real"}, {"probrule", "real"}, {"average", "words"}, {"threads", "int"}, {"verbose", "flag"}};
   for (const std::string& kind : kinds) {
     own[kind] = "flag";
   }
@@ -1082,6 +1345,9 @@ void predict() {
   if (!data.keep.empty()) {
     const Table at(data.x, true);
     const int n = data.x.num_rows;
+    if (options.has("verbose")) {  // of the levels of factors only: predict takes no other variables than the model's
+      say_text([&](char* buffer, std::size_t* bytes) { return bart_new_data_warning(model, at.get(), buffer, bytes); });
+    }
     if (kind == "mean" || kind == "class") {
       Numbers mean(size(n));
       if (averaged.empty()) {
@@ -1206,7 +1472,7 @@ void wrapper_fit(const std::string& kind) {
   Session& s = session();
   const std::string depvar = s.get("depvar"), second = s.get("secondvar");
   const Texts indepvars = s.words("indepvars"), factorvars = s.words("factorvars");
-  Kinds own = with({{"name", "word"}, {"level", "real"}}, COMMON);
+  Kinds own = with({{"name", "word"}, {"level", "real"}, {"verbose", "flag"}}, COMMON);  // verbose: R prints nothing when it builds these models
   if (kind == "causal") {
     own = with(own, {{"propensity", "word"}, {"nopropensity", "flag"}, {"binary", "flag"}, {"overlaprule", "word"}, {"overlapcut", "real"}, {"excludeflagged", "flag"}});
   } else if (kind == "hurdle") {
@@ -1356,23 +1622,29 @@ int replicates_of(const Options& options, int otherwise, int least) {
   return out;
 }
 
-// bartmachine_importance [if] [in] [, replicates(#) counttrees options]
+// bartmachine_importance [if] [in] [, replicates(#) counttrees splitprobs options]
 void importance() {
   Session& s = session();
   Fitted& fitted = current();
-  const Options options = read_options(with({{"replicates", "int"}, {"counttrees", "flag"}}, COMMON));
+  const Options options = read_options(with({{"replicates", "int"}, {"counttrees", "flag"}, {"splitprobs", "flag"}}, COMMON));
   if (!options.has("replicates")) {
-    if (!options.engine.members().empty() || options.has("counttrees")) {
-      throw Fail(198, "options of the models and counttrees need replicates(#), with which models are fitted again");
+    if (!options.engine.members().empty()) {
+      throw Fail(198, "options of the models need replicates(#), with which models are fitted again");
     }
-    Rows rows;
-    for (const double v : inclusion_proportions(fitted.model.get())) {
-      rows.push_back({v});
+    Rows columns = {inclusion_proportions(fitted.model.get(), options.has("counttrees"))};
+    Texts names = {"proportion"};
+    if (options.has("splitprobs")) {  // the posterior means of the split probabilities of the sparse prior
+      columns.emplace_back(columns[0].size());
+      check(bart_split_probabilities(fitted.model.get(), columns[1].data()));
+      names.push_back("split_prob");
     }
-    s.add_matrix("m_importance", rows, fitted.features(), {"proportion"});
+    s.add_matrix("m_importance", across(columns), fitted.features(), names);
     s.set("replicated", 0.0);
     s.set("features", join(fitted.features()));
     return;
+  }
+  if (options.has("splitprobs")) {
+    throw Fail(198, "splitprobs is of the fitted model: not with replicates()");
   }
   const int replicates = replicates_of(options, 5, 2);
   const Json refit = few_trees(refit_options(fitted, options));
@@ -1454,7 +1726,8 @@ void interactions() {
 void select() {
   Session& s = session();
   Fitted& fitted = current();
-  const Options options = read_options(with({{"replicates", "int"}, {"permutations", "int"}, {"seltrees", "int"}, {"selalpha", "real"}}, COMMON));
+  const Options options = read_options(with({{"replicates", "int"}, {"permutations", "int"}, {"seltrees", "int"}, {"selalpha", "real"},
+                                            {"verbose", "flag"}}, COMMON));
   Json refit = refit_options(fitted, options);
   refit.erase("num_trees");  // the number of trees of the selection is its own (seltrees()), not that of the model
   const Training data = training_data(fitted, refit);
@@ -1465,6 +1738,7 @@ void select() {
   Numbers inclusion(size(p)), local(size(p)), global_se(size(p));
   double global_max = NONE;
   std::vector<int32_t> chosen(size(p, 3));
+  say_permutations(options, options.integer("permutations", 100), options.number("selalpha", 0.05));
   {
     Progress progress(options.log());
     check(bart_select_variables_with_cutoffs(table.get(), data.y.data(), engine.get(), options.integer("replicates", 10), options.integer("permutations", 100),
@@ -1501,6 +1775,55 @@ void select() {
   say("  local rule:      " + shown(by_rule[0]));
   say("  global SE rule:  " + shown(by_rule[2]));
   say("  global max rule: " + shown(by_rule[1]));
+}
+
+// bartmachine_select_cv [if] [in] [, folds(#) foldvar(varname) genfolds(newvar) replicates(#) permutations(#) seltrees(#) selalpha(#) finaltrees(#)
+// probrule(#) options]: R's var_selection_by_permute_cv(): the rule of bartmachine_select whose features predict best out of fold
+void select_cv() {
+  Session& s = session();
+  const Fitted& fitted = current();
+  const Options options = read_options(with({{"folds", "int"}, {"foldvar", "word"}, {"genfolds", "word"}, {"replicates", "int"}, {"permutations", "int"},
+                                             {"seltrees", "int"}, {"selalpha", "real"}, {"finaltrees", "int"}, {"probrule", "real"}, {"verbose", "flag"}}, COMMON));
+  check_new_names(options.has("genfolds") ? Texts{options.word("genfolds", "")} : Texts());
+  Json refit = refit_options(fitted, options);
+  refit.erase("num_trees");
+  const Training data = training_data(fitted, refit, {options.word("foldvar", "")});
+  const std::vector<int> rows = estimation_rows();
+  const Folds folds = folds_of(options, rows);
+  const Table table(data.x, false);
+  const EngineOptions engine(refit, data.x.names, data.classification);
+  const Texts features = features_of(table, engine);
+  const int p = static_cast<int>(features.size()), permutations = options.integer("permutations", 100);
+  const double alpha = options.number("selalpha", 0.05);
+  say_permutations(options, permutations, alpha);
+  bart_results* out = nullptr;
+  {
+    Progress progress(options.log());
+    check(bart_select_variables_cv(table.get(), data.y.data(), engine.get(), folds.data(), folds.count, options.integer("replicates", 5), permutations,
+                                   options.integer("seltrees", 20), alpha, options.integer("finaltrees", 50), options.number("probrule", 0.5), options.threads(),
+                                   &Progress::report, &progress, &out));
+  }
+  const Results r(out);
+  const Texts rules = {"local", "global_max", "global_se"};
+  const Numbers errors = r["error_by_method"], inclusion = r["inclusion"], chosen = r["chosen"];
+  Rows selection;
+  for (int j = 0; j < p; j++) {
+    selection.push_back({inclusion[size(j)], chosen[size(j)], chosen[size(j) + size(p)], chosen[size(j) + size(p, 2)]});
+  }
+  Texts important;
+  for (const double j : r["important_vars_cv"]) {
+    important.push_back(features.at(static_cast<std::size_t>(j)));
+  }
+  s.add_matrix("m_select", selection, features, {"proportion", "local", "global_max", "global_se"});
+  s.add_matrix("m_errors", rows_of(errors, folds.count, 3), numbered("fold", size(folds.count)), rules);
+  const std::string best = rules.at(static_cast<std::size_t>(r["best_method"].at(0)));
+  s.set("best_method", best);
+  s.set("important_vars", join(important));
+  s.set("features", join(features));
+  s.set("num_folds", static_cast<double>(folds.count));
+  folds_variable(options, r, rows);
+  say("Variable selection by cross-validation: the " + best + " rule predicts best out of fold");
+  say("  variables selected: " + (important.empty() ? std::string("(none)") : join(important)));
 }
 
 // The permutation test of bartmachine_permtest and bartmachine_linearity, with what they return and show
@@ -1592,32 +1915,19 @@ void linearity() {
 
 // ---- Convergence, nodes, weights
 
-void say_lines(const std::string& text) {
-  std::istringstream lines(text.substr(0, text.find_last_not_of('\n') + 1));  // no blank lines at the end
-  for (std::string line; std::getline(lines, line);) {
-    say(line);
-  }
-}
-
-// Matrices of results that have a vector per column
-Rows across(const Rows& columns) {
-  Rows out(columns.empty() ? 0 : columns[0].size());
-  for (std::size_t i = 0; i < out.size(); i++) {
-    for (const Numbers& c : columns) {
-      out[i].push_back(c.at(i));
-    }
-  }
-  return out;
-}
-
 // bartmachine_convergence [if] [in] [, numrows(#) rows(numlist) rhatthreshold(#) gewekefrac1(#) gewekefrac2(#) gewekezthreshold(#) maxrowsshown(#) threads(#)]:
 // R's bart_machine_convergence_diagnostics() and its print()
 void convergence() {
   Session& s = session();
-  const Fitted& fitted = current();
+  const Fitted& fitted = current(true);
+  if (fitted.wrapper != nullptr) {
+    throw Fail(198, "the model is a " + fitted.kind() + " model: the diagnostics are for the models of bartmachine");
+  }
+  const bart_multiclass* const classes = fitted.multiclass.get();  // null: a regression or classification
   const Options options = read_options({{"numrows", "int"}, {"rows", "ints"}, {"rhatthreshold", "real"}, {"gewekefrac1", "real"}, {"gewekefrac2", "real"},
                                         {"gewekezthreshold", "real"}, {"maxrowsshown", "int"}, {"threads", "int"}}, false);
-  const int num_fitted = bart_num_rows(fitted.model.get());  // 0 for a loaded model
+  // 0 for a loaded model; the engine refuses a loaded multiclass model, which has no record of its chains
+  const int num_fitted = classes != nullptr ? std::max(fitted.num_rows, 0) : bart_num_rows(fitted.model.get());
   Predictors x;
   std::unique_ptr<Table> training;
   if (num_fitted > 0 && options.integer("numrows", 50) != 0) {
@@ -1640,22 +1950,38 @@ void convergence() {
     throw Fail(198, "numrows() needs the training data, which a model loaded from a file does not have");
   }
   bart_results* out = nullptr;
-  check(bart_convergence_diagnostics(fitted.model.get(), training == nullptr ? nullptr : training->get(), count, chosen.empty() ? nullptr : chosen.data(),
-                                     options.number("rhatthreshold", 1.01), options.number("gewekefrac1", 0.1), options.number("gewekefrac2", 0.5),
-                                     options.number("gewekezthreshold", 1.96), options.threads(), &out));
+  const auto diagnose = [&](auto f, const auto* model) {
+    check(f(model, training == nullptr ? nullptr : training->get(), count, chosen.empty() ? nullptr : chosen.data(), options.number("rhatthreshold", 1.01),
+            options.number("gewekefrac1", 0.1), options.number("gewekefrac2", 0.5), options.number("gewekezthreshold", 1.96), options.threads(), &out));
+  };
+  if (classes != nullptr) {
+    diagnose(bart_multiclass_convergence_diagnostics, classes);
+  } else {
+    diagnose(bart_convergence_diagnostics, fitted.model.get());
+  }
   const Results r(out);
-  const Texts names = {"quantity", "row", "rhat", "ess_bulk", "ess_tail", "flag", "geweke_z_max", "geweke_flag"};
+  Texts names = {"quantity", "row", "rhat", "ess_bulk", "ess_tail", "flag", "geweke_z_max", "geweke_flag"};
   Rows columns;
   for (const std::string& name : names) {
     columns.push_back(r[name.c_str()]);
+  }
+  Texts of_class(columns[0].size());  // of a multiclass model, "_<class>"
+  if (classes != nullptr) {
+    names.push_back("class");
+    columns.push_back(r["class"]);
+    const Texts labels = class_labels(classes);
+    for (std::size_t i = 0; i < of_class.size(); i++) {
+      of_class[i] = "_" + class_text(labels.at(static_cast<std::size_t>(columns.back()[i])));
+      columns.back()[i] += 1;  // numbered from 1 here
+    }
   }
   s.set("has_matrix", 0.0);
   if (columns[0].size() <= MATRIX_ROWS) {
     Texts stripe;
     const char* const labels[] = {"sigsq", "k", "num_leaves"};
     for (std::size_t i = 0; i < columns[0].size(); i++) {
-      const int quantity = static_cast<int>(columns[0][i]);
-      stripe.push_back(quantity == 3 ? "row" + shortest(columns[1][i]) : labels[quantity]);
+      const int quantity = static_cast<int>(columns[0][i]);  // 3 and, of a multiclass model, 4: at a row
+      stripe.push_back((quantity >= 3 ? "row" + shortest(columns[1][i]) : labels[quantity]) + of_class[i]);
     }
     s.add_matrix("m_diagnostics", across(columns), stripe, names);
     s.set("has_matrix", 1.0);
@@ -1669,7 +1995,10 @@ void convergence() {
   }
   s.set("rows", join(rows_checked));
   const int max_rows_shown = options.integer("maxrowsshown", 10);
-  say_lines(text_of([&](char* buffer, std::size_t* bytes) { return bart_convergence_text(r.get(), max_rows_shown, buffer, bytes); }));
+  say_text([&](char* buffer, std::size_t* bytes) {
+    return classes != nullptr ? bart_multiclass_convergence_text(classes, r.get(), max_rows_shown, buffer, bytes)
+                              : bart_convergence_text(r.get(), max_rows_shown, buffer, bytes);
+  });
 }
 
 // bartmachine_nodes [if] [in] [, sample(#)]: R's extract_raw_node_data(g = #), a row per node of the trees of posterior sample #; with the training data (the
@@ -1718,16 +2047,17 @@ void nodes() {
       (training != nullptr ? "" : "; without the training data, no numbers of records or posterior moments"));
 }
 
-// bartmachine_weights [if] [in]: R's get_projection_weights(): the weight of every training observation (the estimation sample) in the prediction at each
-// observation of if and in
+// bartmachine_weights [if] [in] [, regressionkludge threads(#)]: R's get_projection_weights(): the weight of every training observation (the estimation sample)
+// in the prediction at each observation of if and in; regressionkludge: R's regression_kludge
 void weights() {
   Session& s = session();
   const Fitted& fitted = current();
   if (fitted.num_rows <= 0 || s.get("esample").empty()) {
     throw Fail(198, "the projection weights need the training data: the estimation sample of a fit in this session");
   }
-  const Options options = read_options({{"threads", "int"}}, false);
-  need_all(fitted.indepvars, {s.get("esample")}, fitted.factorvars);
+  const Options options = read_options({{"regressionkludge", "flag"}, {"threads", "int"}}, false);
+  const bool scaled = options.has("regressionkludge");
+  need_all(fitted.indepvars, {s.get("esample"), scaled ? fitted.depvar : ""}, fitted.factorvars);
   const Predictors x = predictors_of(fitted, s.selected(s.get("esample"))), x_new = predictors_of(fitted, estimation_rows());
   if (x.num_rows != fitted.num_rows) {
     throw Fail(198, "the estimation sample changed since the fit");
@@ -1741,17 +2071,135 @@ void weights() {
   }
   const Table training(x, true), at(x_new, true);
   Numbers w(size(rows, n));
-  check(bart_projection_weights(fitted.model.get(), training.get(), at.get(), options.threads(), w.data()));
-  Texts row_names, column_names;
-  for (int i = 1; i <= rows; i++) {
-    row_names.push_back("r" + std::to_string(i));
+  if (scaled) {
+    const Numbers y = response(fitted.depvar, s.selected(s.get("esample")));
+    check(bart_scaled_projection_weights(fitted.model.get(), training.get(), y.data(), at.get(), options.threads(), w.data()));
+  } else {
+    check(bart_projection_weights(fitted.model.get(), training.get(), at.get(), options.threads(), w.data()));
   }
-  for (int j = 1; j <= n; j++) {
-    column_names.push_back("t" + std::to_string(j));
-  }
-  s.add_matrix("m_weights", rows_of(w, rows, n), row_names, column_names);
+  s.add_matrix("m_weights", rows_of(w, rows, n), numbered("r", size(rows)), numbered("t", size(n)));
   s.set("num_rows", static_cast<double>(rows));
   say(format("Projection weights of %d training observations at %d observations in r(weights)", n, rows));
+}
+
+// bartmachine_leaves [if] [in] [, sample(#) same tree(#) generate(stub)]: the leaf that each observation of if and in reaches in every tree of a posterior sample
+// and, with same, which training observations (the estimation sample) are in the same leaf, R's node_prediction_training_data_indices(). That comes from the
+// leaves and not from bart_same_leaf(), which gives all samples at once: hundreds of times the memory.
+void leaves() {
+  Session& s = session();
+  const Fitted& fitted = current();
+  const Options options = read_options({{"sample", "int"}, {"same", "flag"}, {"tree", "int"}, {"generate", "word"}}, false);
+  const bart_model* const model = fitted.model.get();
+  const int sample = options.integer("sample", 1), draws = bart_num_samples(model), trees = bart_num_trees(model), tree = options.integer("tree", 0);
+  if (sample < 1 || sample > draws) {
+    throw Fail(198, "sample() must be between 1 and " + std::to_string(draws));
+  }
+  const bool same = options.has("same");
+  if (options.has("tree") && (!same || tree < 1 || tree > trees)) {
+    throw Fail(198, "tree() goes with same, and must be between 1 and " + std::to_string(trees));
+  }
+  const std::string stub = options.word("generate", "");
+  const Texts new_names = stub.empty() ? Texts() : numbered(stub, size(trees));
+  check_new_names(new_names);
+  if (same && (fitted.num_rows <= 0 || s.get("esample").empty())) {
+    throw Fail(198, "the option same needs the training data: the estimation sample of a fit in this session");
+  }
+  need_all(fitted.indepvars, {same ? s.get("esample") : ""}, fitted.factorvars);
+  const NewData data = new_data(fitted);
+  if (data.keep.empty()) {
+    throw Fail(2000, "no observations");
+  }
+  const auto leaves_of = [&](const Predictors& x) {  // of this sample: x.num_rows x trees
+    const Table at(x, true);
+    std::vector<int32_t> all(size(x.num_rows, draws) * size(trees));
+    check(bart_leaves(model, at.get(), all.data()));
+    Rows out;
+    for (int m = 0; m < trees; m++) {
+      const auto from = all.begin() + static_cast<std::ptrdiff_t>(size(x.num_rows) * (size(sample - 1) + size(draws, m)));
+      out.emplace_back(from, from + x.num_rows);
+    }
+    return out;
+  };
+  const Rows of_new = leaves_of(data.x);
+  const std::size_t n = size(data.x.num_rows);
+  s.set("has_matrix", 0.0);
+  if (n <= MATRIX_ROWS && size(trees) <= MATRIX_ROWS) {
+    s.add_matrix("m_leaves", across(of_new), numbered("r", n), numbered("tree", size(trees)));
+    s.set("has_matrix", 1.0);
+  }
+  s.set("has_same", 0.0);
+  if (same) {
+    const Predictors x = predictors_of(fitted, s.selected(s.get("esample")));
+    if (x.num_rows != fitted.num_rows) {
+      throw Fail(198, "the estimation sample changed since the fit");
+    }
+    const std::size_t training = size(x.num_rows);
+    if (n > MATRIX_ROWS || training > MATRIX_ROWS) {
+      throw Fail(198, format("r(same_leaf) would have more than %d rows or columns: select fewer observations with if or in", static_cast<int>(MATRIX_ROWS)));
+    }
+    const Rows of_training = leaves_of(x);
+    Rows shared(n, Numbers(training, 0.0));
+    for (int m = 0; m < trees; m++) {
+      if (tree != 0 && m != tree - 1) {
+        continue;
+      }
+      for (std::size_t i = 0; i < n; i++) {
+        for (std::size_t j = 0; j < training; j++) {
+          shared[i][j] += of_new[size(m)][i] == of_training[size(m)][j] ? 1 : 0;
+        }
+      }
+    }
+    s.add_matrix("m_same", shared, numbered("r", n), numbered("t", training));
+    s.set("has_same", 1.0);
+  }
+  s.set("sample", static_cast<double>(sample));
+  s.set("num_rows", static_cast<double>(n));
+  s.set("num_trees", static_cast<double>(trees));
+  if (!stub.empty()) {
+    new_variables(new_names, of_new, data.keep, data.rows);
+  }
+  say(format("The leaves of %d observations in the %d trees of posterior sample %d", static_cast<int>(n), trees, sample));
+  say_skipped(data.skipped);
+}
+
+// bartmachine_dummify varlist [if] [in], generate(stub) [usemissing missingindicators factororders(#)]: R's dummify_data(): the model matrix that the trees of a
+// model of these predictors split on, a new variable per feature, labelled with its name
+void dummify() {
+  Session& s = session();
+  const Texts indepvars = s.words("indepvars"), factorvars = s.words("factorvars");
+  const Options options = read_options({{"generate", "word"}, {"usemissing", "flag"}, {"missingindicators", "flag"}, {"factororders", "int"}}, false);
+  const std::string stub = options.word("generate", "");
+  if (stub.empty()) {
+    throw Fail(198, "option generate(stub) is required: the new variables are stub1, stub2, ...");
+  }
+  need_all(indepvars, {}, factorvars);
+  const std::vector<int> rows = estimation_rows();
+  const Predictors x = predictors(indepvars, factorvars, rows);
+  if (x.num_rows == 0) {
+    throw Fail(2000, "no observations");
+  }
+  Json given = Json::object();
+  for (const Json::Member& m : options.mine.members()) {
+    if (m.first != "generate") {
+      given.set(ENGINE_OPTIONS.at(m.first).name, m.second);
+    }
+  }
+  const Table table(x, false);
+  const EngineOptions engine(given, x.names, false);
+  const Texts features = features_of(table, engine);
+  const int p = static_cast<int>(features.size());
+  Numbers matrix(size(x.num_rows, p));
+  check(bart_model_matrix(table.get(), engine.get(), matrix.data()));
+  const Texts names = numbered(stub, features.size());
+  check_new_names(names);
+  std::vector<int> keep(rows.size());
+  std::iota(keep.begin(), keep.end(), 0);
+  new_variables(names, columns_of(matrix, x.num_rows, p), keep, rows);
+  set_labels(features);
+  s.set("created", join(names));
+  s.set("features", join(features));
+  s.set("num_features", static_cast<double>(p));
+  say(format("%d features in %s to %s: %s", p, names.front().c_str(), names.back().c_str(), join(features).c_str()));
 }
 
 // ---- Cross-validation, the number of trees, partial dependence
@@ -1802,12 +2250,14 @@ struct Grid {
   }
 };
 
-// bartmachine_cv [if] [in] [, kgrid() qgrid() nugrid() nuqgrid() alphagrid() treesgrid() folds(#) foldvar(varname) loss() generate(stub) options]
+// bartmachine_cv [if] [in] [, kgrid() qgrid() nugrid() nuqgrid() alphagrid() treesgrid() folds(#) foldvar(varname) genfolds(newvar) loss() probrule(#)
+// generate(stub) options]: R's k_fold_cv() at every point
 void cv() {
   Session& s = session();
   const Fitted& fitted = current();
   const std::vector<std::pair<std::string, std::string>> in_grid = {{"k", "k"}, {"q", "q"}, {"nu", "nu"}, {"alpha", "alpha"}, {"trees", "num_trees"}};  // Stata's, the engine's
-  Kinds own = with({{"nuqgrid", "reals"}, {"folds", "int"}, {"foldvar", "word"}, {"generate", "word"}, {"loss", "word"}}, COMMON);
+  Kinds own = with({{"nuqgrid", "reals"}, {"folds", "int"}, {"foldvar", "word"}, {"genfolds", "word"}, {"generate", "word"}, {"loss", "word"},
+                    {"probrule", "real"}}, COMMON);
   for (const auto& g : in_grid) {
     own[g.first + "grid"] = g.first == "trees" ? "ints" : "reals";
   }
@@ -1845,71 +2295,75 @@ void cv() {
   const bart_grid engine_grid = {num_points, pointer(k), pointer(q), pointer(nu), pointer(alpha), pointer(trees)};
 
   const bool classification = fitted.classification();
-  const std::string loss = options.word("loss", classification ? "misclassification" : "rmse");
-  if (!contains(classification ? Texts{"misclassification", "brier", "log"} : Texts{"rmse"}, loss)) {
-    throw Fail(198, "loss() must be misclassification, brier or log for a classification, and rmse for a regression");
-  }
+  const int32_t loss_code = loss_of(options, classification);
+  const std::string loss = options.word("loss", classification ? "brier" : "rmse");
   const std::string foldvar = options.word("foldvar", ""), stub = options.word("generate", "");
-  Texts new_names;
-  for (int j = 1; j <= num_points && !stub.empty(); j++) {
-    new_names.push_back(stub + std::to_string(j));
+  Texts new_names = stub.empty() ? Texts() : numbered(stub, size(num_points));
+  if (options.has("genfolds")) {
+    new_names.push_back(options.word("genfolds", ""));
   }
   check_new_names(new_names);
   const Training data = training_data(fitted, refit, {foldvar});
   const std::vector<int> rows = estimation_rows();
-  int num_folds = options.integer("folds", 5);
-  std::vector<int32_t> folds;
-  if (!foldvar.empty()) {
-    for (const double v : numeric(foldvar, rows)) {
-      if (!(v >= 1 && v <= 1e6) || v != std::floor(v)) {
-        throw Fail(198, "foldvar(): " + foldvar + " must hold the fold of every observation, 1, 2, ...");
-      }
-      folds.push_back(static_cast<int32_t>(v));
-    }
-    num_folds = options.has("folds") ? num_folds : *std::max_element(folds.begin(), folds.end());
-  }
+  const Folds folds = folds_of(options, rows);
   const Table table(data.x, false);
   const EngineOptions engine(refit, data.x.names, classification);
   const int n = data.x.num_rows;
-  Numbers predictions(size(n, num_points));
+  bart_results* out = nullptr;
   {
     Progress progress(options.log());
-    check(bart_cross_validate(table.get(), data.y.data(), engine.get(), &engine_grid, pointer(folds), num_folds, options.threads(), &Progress::report, &progress,
-                              predictions.data()));
+    check(bart_k_fold_cv(table.get(), data.y.data(), engine.get(), &engine_grid, folds.data(), folds.count, loss_code, options.number("probrule", 0.5),
+                         options.threads(), &Progress::report, &progress, &out));
   }
-  // the loss of the out-of-fold predictions of every point of the grid, by the engine (R's bits)
-  Numbers losses;
+  const Results r(out);
+  const Numbers losses = r["oos_error"];
+  const double chosen = r["best"].at(0);  // from 0, NaN if the loss is defined for no point
+  const std::size_t best = std::isnan(chosen) ? losses.size() : static_cast<std::size_t>(chosen);
   Rows matrix;
-  Texts row_names;
-  for (int j = 0; j < num_points; j++) {
-    const double* const its = predictions.data() + size(n, j);
-    double errors[4];
-    if (classification) {
-      int32_t counts[4];
-      check(bart_classification_errors(data.y.data(), its, n, 0.5, counts, errors));
-      losses.push_back(errors[loss == "misclassification" ? 0 : loss == "brier" ? 1 : 2]);
-    } else {
-      check(bart_regression_errors(data.y.data(), its, n, errors));
-      losses.push_back(errors[2]);
-    }
-    matrix.push_back(grid.points[size(j)]);
-    matrix.back().push_back(losses.back());
-    row_names.push_back("point" + std::to_string(j + 1));
+  for (std::size_t j = 0; j < losses.size(); j++) {
+    matrix.push_back(grid.points[j]);
+    matrix.back().push_back(losses[j]);
   }
-  const auto best = static_cast<std::size_t>(std::min_element(losses.begin(), losses.end()) - losses.begin());
+  const Texts row_names = numbered("point", losses.size());
+  // R's errors of every point and, for a classification, the matrices that R prints: actual by predicted, with the shares of errors in the margins
+  const Texts errors = classification ? Texts{"misclassification_error", "brier_score", "log_loss"} : Texts{"L1_err", "L2_err", "rmse", "PseudoRsq"};
+  Rows by_error;
+  for (const std::string& name : errors) {
+    by_error.push_back(r[name.c_str()]);
+  }
+  s.add_matrix("m_errors", across(by_error), row_names, errors);
+  s.set("has_confusion", 0.0);
+  if (classification && losses.size() * 3 <= MATRIX_ROWS) {
+    const Texts shown = {fitted.labels.empty() ? shortest(fitted.classes[1]) : fitted.labels[0], fitted.labels.empty() ? shortest(fitted.classes[0]) : fitted.labels[1]};
+    const Numbers all = r["confusion_matrix"];  // 3 x 3 num_points
+    Rows confusion;
+    Texts names;
+    for (std::size_t j = 0; j < losses.size(); j++) {
+      for (std::size_t row = 0; row < 3; row++) {
+        confusion.push_back({all[row + 9 * j], all[row + 3 + 9 * j], all[row + 6 + 9 * j]});
+        names.push_back("p" + std::to_string(j + 1) + "_" + (row < 2 ? "actual_" + shown[row] : "error"));
+      }
+    }
+    s.add_matrix("m_confusion", confusion, names, {"predicted_" + shown[0], "predicted_" + shown[1], "error"});
+    s.set("has_confusion", 1.0);
+  }
   Texts column_names = grid.names;
   column_names.push_back(loss);
   s.add_matrix("m_cv", matrix, row_names, column_names);
   s.set("loss", loss);
-  s.set("best", static_cast<double>(best + 1));
-  s.set("best_loss", losses[best]);
+  s.set("best", chosen + 1);
+  s.set("best_loss", best < losses.size() ? losses[best] : NONE);
   s.set("num_points", static_cast<double>(num_points));
-  s.set("num_folds", static_cast<double>(num_folds));
-  s.set("best_options", grid.settings(best));
-  if (!stub.empty()) {
+  s.set("num_folds", static_cast<double>(folds.count));
+  s.set("best_options", best < losses.size() ? grid.settings(best) : "");
+  if (!new_names.empty()) {
+    Rows columns = stub.empty() ? Rows() : columns_of(r["y_hat"], n, num_points);
+    if (options.has("genfolds")) {
+      columns.push_back(r["folds"]);
+    }
     std::vector<int> keep(rows.size());
     std::iota(keep.begin(), keep.end(), 0);
-    new_variables(new_names, columns_of(predictions, n, num_points), keep, rows);
+    new_variables(new_names, columns, keep, rows);
   }
   say(format("Cross-validation: %d point%s of the grid, loss: %s", num_points, num_points != 1 ? "s" : "", loss.c_str()));
   for (std::size_t j = 0; j < grid.points.size(); j++) {
@@ -2233,25 +2687,32 @@ void use() {
   }
 }
 
-// bartmachine_draws using filename [, sigsq | splits  replace]: the posterior draws as a CSV file
+// bartmachine_draws using filename [, sigsq | splits | concentrations  counttrees replace]: the posterior draws as a CSV file
 void draws() {
   Session& s = session();
   const Fitted& fitted = current();
   const bart_model* const model = fitted.model.get();
-  const Options options = read_options({{"sigsq", "flag"}, {"splits", "flag"}, {"replace", "flag"}}, false);
-  if (options.has("sigsq") && options.has("splits")) {
-    throw Fail(198, "only one of sigsq and splits is allowed");
+  const Options options = read_options({{"sigsq", "flag"}, {"splits", "flag"}, {"concentrations", "flag"}, {"counttrees", "flag"}, {"replace", "flag"}}, false);
+  const std::string what = chosen_kind(options, {"sigsq", "splits", "concentrations"});
+  if (options.has("counttrees") && what != "splits") {
+    throw Fail(198, "option counttrees needs option splits");
   }
   const std::string path = with_extension(s.get("file"), ".csv");
   refuse_to_replace(path, options);
   const int n = bart_num_samples(model), p = bart_num_features(model);
   Texts header = {"sigsq"};
   Rows rows;
-  if (options.has("splits")) {
+  if (what == "splits") {
     header = stripe_names(fitted.features());
     std::vector<int32_t> counts(size(n, p));
-    check(bart_split_counts(model, counts.data()));
+    check(bart_inclusion_counts(model, options.has("counttrees") ? 1 : 0, counts.data()));
     rows = rows_of(counts, n, p);
+  } else if (what == "concentrations") {  // of every iteration, the burn-in included: a column per chain
+    const int iterations = bart_num_iterations(model) + 1, chains = bart_num_chains(model);
+    Numbers all(size(iterations, chains));
+    check(bart_split_concentrations(model, all.data()));
+    header = numbered("chain", size(chains));
+    rows = rows_of(all, iterations, chains);
   } else {
     if (fitted.classification()) {
       throw Fail(198, "a classification has no sigma^2: give the option splits for the numbers of splits");
@@ -2260,9 +2721,11 @@ void draws() {
     check(bart_sigsqs(model, sigsqs.data()));
     rows = rows_of(sigsqs, n, 1);
   }
-  std::string text = "draw," + join(header, ",") + "\n";
+  // the first row of the concentrations is the start, iteration 0
+  const bool by_iteration = what == "concentrations";
+  std::string text = std::string(by_iteration ? "iteration," : "draw,") + join(header, ",") + "\n";
   for (std::size_t g = 0; g < rows.size(); g++) {
-    text += std::to_string(g + 1);
+    text += std::to_string(by_iteration ? g : g + 1);
     for (const double v : rows[g]) {
       text += "," + (std::isnan(v) ? std::string() : shortest(v));
     }
@@ -2270,8 +2733,8 @@ void draws() {
   }
   write_file(path, text);
   s.set("file_out", path);
-  s.set("num_draws", static_cast<double>(n));
-  say(std::to_string(n) + " draws written to " + path + ": read them with import delimited");
+  s.set("num_draws", static_cast<double>(rows.size()));
+  say(std::to_string(rows.size()) + " draws written to " + path + ": read them with import delimited");
 }
 
 // bartmachine_drop [name ... | _all]: frees models
@@ -2623,7 +3086,7 @@ void draw_figure() {
 
 const std::map<std::string, std::function<void()>> COMMANDS = {
     {"fit", fit}, {"predict", predict}, {"importance", importance}, {"interactions", interactions}, {"select", select}, {"permtest", permtest}, {"cv", cv},
-    {"rmse", rmse}, {"pd", pd}, {"save", save}, {"use", use}, {"draws", draws}, {"drop", drop}, {"graph", graph}, {"graph_data", graph_data},
+    {"fit_cv", fit_cv}, {"select_cv", select_cv}, {"leaves", leaves}, {"dummify", dummify}, {"rmse", rmse}, {"pd", pd}, {"save", save}, {"use", use}, {"draws", draws}, {"drop", drop}, {"graph", graph}, {"graph_data", graph_data},
     {"causal", [] { wrapper_fit("causal"); }}, {"survival", [] { wrapper_fit("survival"); }}, {"competing_risks", [] { wrapper_fit("competing_risks"); }},
     {"hurdle", [] { wrapper_fit("hurdle"); }}, {"errors", errors}, {"summary", summary}, {"setup", setup}, {"linearity", linearity}, {"convergence", convergence},
     {"nodes", nodes}, {"weights", weights}, {"describe", describe}, {"draw", draw_figure}};

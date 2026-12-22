@@ -58,6 +58,8 @@ program define bartmachine, eclass
     marksample touse, novarlist
     markout `touse' `depvar'
 
+    * whether the response has a storage type of integers, for the messages of verbose
+    local bm_integer = inlist("`: type `depvar''", "byte", "int", "long")
     local bm_depvar `depvar'
     local bm_indepvars `indepvars'
     local bm_factorvars `factorvars'

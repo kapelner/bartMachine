@@ -33,6 +33,7 @@ report what fails, and what works, at
 {synopt:{opt probrule(#)}}with {opt class}: the probability above which the class is {cmd:e(class1)}; default 0.5{p_end}
 {synopt:{opt average(names)}}with {opt mean} or {opt pr}: the average of the posterior means (or probabilities) of these models, which have the predictors of the current one (name it to include it), by the engine, as R's {cmd:predict()} of a {cmd:bartMachineArr}{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
+{synopt:{opt verbose}}show R's warning about levels of factors that the training data did not have, which predictions ignore; after every kind of model{p_end}
 {synoptline}
 {p 4 6 2}
 Options are written in full and in lowercase; they cannot be abbreviated.{p_end}

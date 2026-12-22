@@ -1,11 +1,19 @@
 function result = crossValidate(X, y, grid, varargin)
-%bartmachine.crossValidate Out-of-fold predictions over a grid of hyperparameters.
+%bartmachine.crossValidate Cross-validation over a grid of hyperparameters, with R's errors (R: k_fold_cv).
 %   result = bartmachine.crossValidate(X, y, grid) builds models for every combination of the values in grid, a struct with any of the fields K, Q,
-%   Nu, Alpha and NumTrees, on all folds but one, and predicts the rows of that fold. result.Points is a struct array with the combinations, and
-%   result.Predictions is rows x points, for a comparison by any loss:
+%   Nu, Alpha and NumTrees, on all folds but one, and predicts the rows of that fold:
 %       cv = bartmachine.crossValidate(X, y, struct('K', [1 2 3 5]), 'Seed', 1);
-%       for j = 1:numel(cv.Points), e(j) = bartmachine.regressionErrors(y, cv.Predictions(:, j)); end
-%       rmse = [e.rmse];   % R's errors, by the engine
+%       cv.rmse, cv.Points(cv.Best)
+%   The result has
+%     Points       a struct array with the combinations
+%     Predictions  the out-of-fold predictions, rows x points (for classification, probabilities)
+%     Folds        the fold of every row
+%     and the errors, one per point, under R's names. Regression: L1_err, L2_err, rmse, PseudoRsq. Classification: confusion_matrix (3 x 3 x
+%     points: actual classes in rows, predicted ones in columns, in the order of Classes, the one whose probability is predicted first, and the
+%     shares of errors in the margins), misclassification_error (rounded to 3 decimals as in R), brier_score, log_loss
+%     oos_error    the one to compare: rmse or, for classification, the one of 'Loss'
+%     Best         the number of the point with the smallest oos_error ([] if none is defined)
+%   As in R, a fold's model of a regression has one chain unless 'NumChains' is given. bartmachine.fitCv also builds the model with the best setting.
 %
 %   A struct array of more than one element is a list of points instead, each with the same fields, e.g. to pair Nu and Q as R's nu_q_cvs:
 %       grid = struct('Nu', {3, 3, 10}, 'Q', {0.9, 0.99, 0.75});
@@ -13,11 +21,14 @@ function result = crossValidate(X, y, grid, varargin)
 %   Options, besides those of bartmachine.fit:
 %     'NumFolds'  5 by default
 %     'Folds'     the fold, 1, ..., NumFolds, of every row; by default at random
+%     'Loss'      for classification: 'brier' (the default), 'log' or 'misclassification'
+%     'ProbRule'  the probability above which the class is predicted (0.5)
 %
-%   See also bartmachine.fit.
+%   See also bartmachine.fitCv, bartmachine.fit.
 if nargin < 3 || isempty(grid), grid = struct(); end
 if ~isstruct(grid) || isempty(grid), error('bartmachine:type', 'the grid must be a struct'); end
-[columns, numbers, engine, call] = bartmachine.internal.problem(X, y, varargin, struct('NumFolds', 5, 'Folds', []));
+own = struct('NumFolds', 5, 'Folds', [], 'Loss', 'brier', 'ProbRule', 0.5);
+[columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, own);
 allowed = {'K', 'Q', 'Nu', 'Alpha', 'NumTrees'};
 names = fieldnames(grid);
 points = struct();
@@ -57,6 +68,17 @@ names = fieldnames(points);
 for i = 1:numel(names)
     given.(engineNames.(names{i})) = [points.(names{i})];
 end
-predictions = bartmachine.internal.bartmex('cv', columns, numbers, engine, given, double(call.Folds(:)'), call.NumFolds);
-result = struct('Points', {points}, 'Predictions', predictions);
+r = bartmachine.internal.bartmex('cv', columns, numbers, engine, given, double(call.Folds(:)'), call.NumFolds, ...
+                                 bartmachine.internal.choice(call.Loss, {'brier', 'log', 'misclassification'}, 'Loss'), double(call.ProbRule));
+result = struct('Points', {points}, 'Predictions', r.y_hat, 'Folds', r.folds);
+errors = {'L1_err', 'L2_err', 'rmse', 'PseudoRsq'};
+if ~isempty(classes)
+    errors = {'misclassification_error', 'brier_score', 'log_loss'};
+    result.Classes = classes([2 1]);
+    result.confusion_matrix = reshape(r.confusion_matrix, 3, 3, []);
+end
+for i = 1:numel(errors), result.(errors{i}) = r.(errors{i})'; end
+result.oos_error = r.oos_error';
+result.Best = r.best + 1;  % the engine counts the points from 0
+if isnan(r.best), result.Best = []; end
 end

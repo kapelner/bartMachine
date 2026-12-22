@@ -9,6 +9,15 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   Python package `bartmachine` or `python set exec`, and works from Stata 14.1 on. The commands, options and results are the same. New: models
   outlive `clear all` and `discard`; the Break key ends every call; `bartmachine_use` finds the values of a response with value labels of three or
   more classes, which `bartmachine_save` now writes beside the model. `bartmachine, setup` returns `r(engine_version)`, and no longer `r(python)`.
+- `bartmachine_fit_cv` (R's `bartMachineCV()`): the model whose hyperparameters cross-validate best, over a grid or with `search(random|halving|bayesopt)`,
+  with `e(cv_stats)` and `e(cv_trials)`; for three or more classes too. `bartmachine_select_cv` (R's `var_selection_by_permute_cv()`).
+- `bartmachine_cv` is R's `k_fold_cv()` at every point: also `r(errors)`, `r(confusion)`, `probrule()` and `genfolds()`. **Changed:** the default loss of a
+  classification is `brier`, as R's (was `misclassification`), so `r(best_loss)` and possibly `r(best)` differ, and
+  `loss(misclassification)` is rounded to 3 decimals, as R's; the predictions do not change.
+- `verbose` (off by default): R's messages before a fit, and its warnings about new levels in `predict` and about too few permutations.
+- `bartmachine_leaves` (R's `node_prediction_training_data_indices()`) and `bartmachine_dummify` (R's `dummify_data()`).
+- `bartmachine_importance, counttrees splitprobs` of the fitted model; `bartmachine_draws, splits counttrees` and `concentrations`;
+  `bartmachine_weights, regressionkludge`; `bartmachine_convergence` after a model of three or more classes.
 - New commands: `bartmachine_convergence` (R's `bart_machine_convergence_diagnostics()` and its print(), line for line; `r(diagnostics)`),
   `bartmachine_linearity` (R's `linearity_test()` of the fitted regression), `bartmachine_nodes, sample(#)` (R's `extract_raw_node_data()`,
   `r(nodes)`) and `bartmachine_weights` (R's `get_projection_weights()`, `r(weights)`); `bartmachine_permtest, stopalpha(#)` (R's early

@@ -118,6 +118,57 @@ function newTable(x, expected) {
   return checked(expected.map(({ name, levels }, j) => column(name, values[j] ?? [], levels !== null)));
 }
 
+// All columns of new data, also those the model does not have; null for rows of numbers, which can have no others. An extra column that is neither
+// numbers nor strings is passed on by its name only.
+function givenTable(x, expected) {
+  const columns = x instanceof Matrix ? null : named(x);
+  if (!columns) return null;
+  const levels = new Map(expected.map((c) => [c.name, c.levels]));
+  const known = [...columns].filter(([name]) => levels.has(name)).map(([name, values]) => column(name, values, levels.get(name) !== null));
+  const rows = known.length === 0 ? 0 : known[0][1].length;
+  const extra = [...columns].filter(([name]) => !levels.has(name)).map(([name, values]) => {
+    try {
+      const given = column(name, values);
+      if (given[1].length === rows) return given;
+    } catch {
+      // below
+    }
+    return [name, new Float64Array(rows)];
+  });
+  return [[...known, ...extra], rows];
+}
+
+// What `verbose` shows: R's messages on the console, its warnings as warnings of the console (standard error in Node)
+const say = (text) => {
+  if (text !== "") console.log(text.replace(/\n$/, ""));
+};
+const warn = (text) => {
+  if (text !== "") console.warn(text);
+};
+
+// What the choice among classification models minimizes, the searches and the rules of the selection, by the engine's numbers
+const LOSSES = ["brier", "log", "misclassification"];
+const SEARCHES = ["grid", "random", "halving", "bayesopt"];
+const RULES = ["local", "globalMax", "globalSe"];
+
+function oneOf(value, known, name) {
+  if (!known.includes(value)) throw invalid(`${name} must be one of ${known.join(", ")}`);
+  return known.indexOf(value);
+}
+
+// The folds, given from 0, as the core numbers them, from 1; none: at random
+function foldsOf(folds, numFolds) {
+  if (folds === undefined || folds === null) return new Int32Array(0);
+  if (folds.length === 0) throw invalid("folds is empty");
+  return Int32Array.from(folds, (f) => {
+    if (!Number.isInteger(f) || f < 0 || f >= numFolds) throw invalid("fold must be 0, ..., numFolds - 1");
+    return f + 1;
+  });
+}
+
+// An integer type of JavaScript: a typed array of integers (R warns that a regression of integers is a regression)
+const isWhole = (y) => ArrayBuffer.isView(y) && !(y instanceof Float64Array || y instanceof Float32Array) && y.constructor.name !== "Float16Array";
+
 // The response as numbers and the two classes (null: regression), the second being the one whose probability is predicted
 function response(y, classification, positiveClass) {
   const values = ArrayBuffer.isView(y) ? Array.from(y) : y;
@@ -146,7 +197,7 @@ function indexOf(which, names, what = "column") {
   return number;
 }
 
-const CALL_OPTIONS = ["classification", "positiveClass", "numThreads", "signal", "onProgress"];
+const CALL_OPTIONS = ["classification", "positiveClass", "numThreads", "signal", "onProgress", "verbose"];
 
 const CORE = Symbol("core");
 
@@ -348,7 +399,20 @@ export function createApi(core, io) {
     const [numbers, classes] = response(y, options.classification, options.positiveClass);
     if (numbers.length !== rows) throw invalid(`the data have ${rows} rows and the response ${numbers.length} values`);
     const names = table.map((c) => c[0]);
-    return { args: [table, numbers, classes !== null, engineOptions(options, names, also), threads(options)], classes, names, rows };
+    const engine = engineOptions(options, names, also);
+    // what the messages say of the response: the class whose probability is predicted, and whether a regression has whole numbers
+    const target = classes === null ? "1" : String(classes[1]), whole = classes === null && isWhole(y);
+    return { args: [table, numbers, classes !== null, engine, threads(options)], classes, names, rows, engine, target, whole };
+  }
+
+  // The table of new data for a model; with verbose, R's warning about features that the training data did not have, which are ignored
+  function newData(coreModel, x, columns, options) {
+    const table = newTable(x, columns);
+    if (options.verbose) {
+      const given = givenTable(x, columns);
+      if (given !== null) warn(guardedCore(() => coreModel.new_data_warning(...given)));
+    }
+    return table;
   }
 
   // R's bart_machine_convergence_diagnostics() of a model ({@link BartMachine.convergenceDiagnostics}); its text is R's print()
@@ -357,15 +421,18 @@ export function createApi(core, io) {
 
   class ConvergenceDiagnostics {
     #entries;
-    constructor(entries) {
+    #textOf;
+    // textOf: for a multiclass model, its own function for the text
+    constructor(entries, textOf = core.convergence_text) {
       this.#entries = entries; // as the core gave them, for the text
+      this.#textOf = textOf;
       const shifted = entries.map(([name, dim, values]) => [name, dim, CONVERGENCE_INDEXES.includes(name) ? values.map((v) => v - 1) : values]);
       this.results = Object.freeze(results(shifted));
     }
     // R's print() of the diagnostics, line for line (its row numbers are from 1, as R's); maxRowsShown: rows of f(x) named among those flagged
     text(maxRowsShown = 10) {
       if (!Number.isInteger(maxRowsShown) || maxRowsShown < 0) throw invalid("maxRowsShown must be a whole number, at least 0");
-      return guardedCore(() => core.convergence_text(this.#entries, maxRowsShown));
+      return guardedCore(() => this.#textOf(this.#entries, maxRowsShown));
     }
     toString() {
       return this.text();
@@ -384,6 +451,26 @@ export function createApi(core, io) {
       if (!Number.isInteger(v)) throw invalid(`${name} must be whole numbers`);
       return v;
     });
+
+  // The diagnostics of a model of either kind, as the core gives them
+  async function diagnose(coreModel, columns, x, options) {
+    const given = x !== null && x !== undefined;
+    const { numRows, rows, rhatThreshold = 1.01, gewekeFrac1 = 0.1, gewekeFrac2 = 0.5, gewekeZThreshold = 1.96 } = options;
+    let chosen = new Int32Array(0), count;
+    if (rows !== undefined && rows !== null) {
+      chosen = wholeNumbers(rows, "rows");
+      count = chosen.length;
+    } else {
+      count = numRows ?? (given ? 50 : 0);
+      if (!Number.isInteger(count) || count < 0) throw invalid("numRows must be a whole number, at least 0");
+    }
+    if (count > 0 && !given) throw invalid("checking f(x) needs the training data x (or numRows: 0)");
+    const [table, n] = given ? newTable(x, columns) : [null, 0];
+    if (chosen.some((r) => r < 0 || r >= n)) throw invalid(`the rows must be between 0 and ${n - 1}, the last row of the training data`);
+    chosen = chosen.map((r) => r + 1); // the core numbers the rows from 1
+    const thresholds = [rhatThreshold, gewekeFrac1, gewekeFrac2, gewekeZThreshold].map(Number);
+    return run(options, () => coreModel.convergence_diagnostics(table, n, count, chosen, ...thresholds, threads(options)));
+  }
 
   class BartMachine {
     #core;
@@ -416,14 +503,29 @@ export function createApi(core, io) {
     sigsqs() {
       return this.#alive().sigsqs();
     }
-    splitCounts() {
-      return new Matrix(this.#alive().split_counts(), this.numSamples, this.features.length);
+    splitCounts({ countTrees = false } = {}) {
+      return new Matrix(this.#alive().inclusion_counts(countTrees), this.numSamples, this.features.length);
     }
-    inclusionProportions() {
-      const counts = this.splitCounts();
-      const sums = this.features.map((_, j) => counts.column(j).reduce((a, b) => a + b, 0));
-      const total = sums.reduce((a, b) => a + b, 0);
-      return Object.fromEntries(this.features.map((name, j) => [name, sums[j] / total]));
+    #byFeature(values) {
+      return Object.fromEntries(this.features.map((name, j) => [name, values[j]]));
+    }
+    inclusionProportions({ countTrees = false } = {}) {
+      return this.#byFeature(this.#alive().inclusion_shares(countTrees));
+    }
+    // the draws of the sparse prior, which only the program that built the model has
+    #ofSparsePrior(values) {
+      if (values.length === 0) {
+        throw invalid("the model has no split probabilities: it was built with sparse: false, or loaded from a file, which does not keep them");
+      }
+      return values;
+    }
+    splitProbabilities() {
+      return this.#byFeature(this.#ofSparsePrior(this.#alive().split_probabilities()));
+    }
+    splitConcentrations() {
+      const draws = this.#ofSparsePrior(this.#alive().split_concentrations());
+      const chains = this.#alive().record().num_chains;
+      return new Matrix(draws, draws.length / chains, chains);
     }
     interactionCounts() {
       return new Matrix(this.#alive().interaction_counts(), this.features.length, this.features.length);
@@ -435,7 +537,7 @@ export function createApi(core, io) {
     // The promise of what a method of the core gives at the rows of x, and their number
     #predictions(method, x, options, ...more) {
       const coreModel = this.#alive();
-      const [table, rows] = newTable(x, this.columns);
+      const [table, rows] = newData(coreModel, x, this.columns, options);
       return [run(options, () => coreModel[method](table, rows, threads(options), ...more)), rows];
     }
     async predict(x, options = {}) {
@@ -485,24 +587,7 @@ export function createApi(core, io) {
     // R's bart_machine_convergence_diagnostics(), with R's defaults. x: the training data, needed to check f(x) at its rows (a model does not keep
     // them); numRows evenly spaced rows of them (50; 0 without x) or the rows numbered from 0 (as in the results; the text numbers them from 1, as R's)
     async convergenceDiagnostics(x = null, options = {}) {
-      const coreModel = this.#alive();
-      const given = x !== null && x !== undefined;
-      const { numRows, rows, rhatThreshold = 1.01, gewekeFrac1 = 0.1, gewekeFrac2 = 0.5, gewekeZThreshold = 1.96 } = options;
-      let chosen = new Int32Array(0), count;
-      if (rows !== undefined && rows !== null) {
-        chosen = wholeNumbers(rows, "rows");
-        count = chosen.length;
-      } else {
-        count = numRows ?? (given ? 50 : 0);
-        if (!Number.isInteger(count) || count < 0) throw invalid("numRows must be a whole number, at least 0");
-      }
-      if (count > 0 && !given) throw invalid("checking f(x) needs the training data x (or numRows: 0)");
-      const [table, n] = given ? newTable(x, this.columns) : [null, 0];
-      if (chosen.some((r) => r < 0 || r >= n)) throw invalid(`the rows must be between 0 and ${n - 1}, the last row of the training data`);
-      chosen = chosen.map((r) => r + 1); // the core numbers the rows from 1
-      const thresholds = [rhatThreshold, gewekeFrac1, gewekeFrac2, gewekeZThreshold].map(Number);
-      const entries = await run(options, () => coreModel.convergence_diagnostics(table, n, count, chosen, ...thresholds, threads(options)));
-      return new ConvergenceDiagnostics(entries);
+      return new ConvergenceDiagnostics(await diagnose(this.#alive(), this.columns, x, options));
     }
     // The leaf of every row of x in every tree, by its position in the tree (the node of nodeTable, from 0 at the root): rows x numSamples x numTrees
     async leaves(x, options = {}) {
@@ -526,11 +611,17 @@ export function createApi(core, io) {
       return { data, dims: [m, this.numSamples, this.numTrees, n] };
     }
     // R's get_projection_weights(): the weight of every training row in the prediction at every row of xNew (by default the training data), new rows x
-    // training rows. xTrain must be the data the model was fitted to.
+    // training rows. xTrain must be the data the model was fitted to. regressionKludge (with yTrain, their response): R's regression_kludge, times the
+    // slope of the least-squares line of the predictions at xNew on the averages of yTrain with these weights.
     async projectionWeights(xTrain, xNew = null, options = {}) {
       const coreModel = this.#alive();
       const [training, n, other, m] = this.#trainingAndNew(xTrain, xNew);
-      const data = await run(options, () => coreModel.projection_weights(training, n, other, other === null ? 0 : m, threads(options)));
+      let y = null;
+      if (options.regressionKludge) {
+        if (options.yTrain === undefined || options.yTrain === null) throw invalid("regressionKludge needs yTrain, the response the model was fitted to");
+        y = vector("yTrain", options.yTrain, n);
+      }
+      const data = await run(options, () => coreModel.projection_weights(training, n, other, other === null ? 0 : m, threads(options), y));
       return new Matrix(data, m, n);
     }
     // R's extract_raw_node_data() of posterior sample `sample` (from 0): a column per name, a row per node. With xTrain, the data the model was fitted
@@ -715,8 +806,8 @@ export function createApi(core, io) {
       return results(await run(options, () => coreModel[method](...tables.flat(), threads(options), ...more)));
     }
     // (internal)
-    _table(x) {
-      return newTable(x, this.columns);
+    _table(x, options) {
+      return newData(this.#alive(), x, this.columns, options);
     }
     _confLevel(options) {
       return options.confLevel ?? this.confLevel;
@@ -732,7 +823,7 @@ export function createApi(core, io) {
       return { estimand: ["ATE", "ATT", "ATC"], estimate: e.column(0), sd: e.column(1), lower: e.column(2), upper: e.column(3), n: s.num_averaged };
     }
     async predict(x, options = {}) {
-      const [table, rows] = this._table(x);
+      const [table, rows] = this._table(x, options);
       const scores = options.propensity === undefined || options.propensity === null ? null : vector("propensity", options.propensity, rows);
       return this._results("causal_effects", options, [[table, rows]], scores, this._confLevel(options));
     }
@@ -747,11 +838,11 @@ export function createApi(core, io) {
       return this.roles.length;
     }
     async predict(x, options = {}) {
-      const [table, rows] = this._table(x);
+      const [table, rows] = this._table(x, options);
       return this._results("event_curves", options, [[table, rows]], options.horizon ?? NaN, this._confLevel(options));
     }
     async hazardRatio(x1, x0, options = {}) {
-      const one = this._table(x1), zero = this._table(x0);
+      const one = this._table(x1, options), zero = this._table(x0, options);
       const event = options.event ?? 1;
       if (!Number.isInteger(event)) throw invalid("event must be an integer");
       return this._results("hazard_ratio", options, [one, zero], event, this._confLevel(options));
@@ -764,7 +855,7 @@ export function createApi(core, io) {
       return this.summary().times;
     }
     async predict(x, eventTimes, endTime, options = {}) {
-      const [table, rows] = this._table(x);
+      const [table, rows] = this._table(x, options);
       return this._results("recurrent", options, [[table, rows]], ...histories(eventTimes, endTime, rows), this._confLevel(options));
     }
   }
@@ -772,7 +863,7 @@ export function createApi(core, io) {
   class HurdleModel extends WrapperModel {
     static kinds = ["hurdle"];
     async predict(x, options = {}) {
-      const [table, rows] = this._table(x);
+      const [table, rows] = this._table(x, options);
       const seed = options.seed ?? null;
       if (seed !== null && !Number.isInteger(seed)) throw invalid("seed must be an integer");
       return this._results("hurdle", options, [[table, rows]], this._confLevel(options), seed, options.keepDraws ?? false);
@@ -894,9 +985,14 @@ export function createApi(core, io) {
     covariances() {
       return this.#alive().covariances();
     }
+    // The diagnostics of the number of leaves of every forest and of the probability of every class at rows of the training data, as BartMachine's
+    async convergenceDiagnostics(x = null, options = {}) {
+      const entries = await diagnose(this.#alive(), this.columns, x, options);
+      return new ConvergenceDiagnostics(entries, (given, maxRowsShown) => this.#alive().convergence_text(given, maxRowsShown));
+    }
     async #probabilities(x, options, withDraws) {
       const coreModel = this.#alive();
-      const [table, rows] = newTable(x, this.columns);
+      const [table, rows] = newData(coreModel, x, this.columns, options);
       return [await run(options, () => coreModel.probabilities(table, rows, threads(options), withDraws)), rows];
     }
     async predict(x, options = {}) {
@@ -917,7 +1013,7 @@ export function createApi(core, io) {
     }
     async credibleIntervals(x, options = {}) {
       const coreModel = this.#alive();
-      const [table, rows] = newTable(x, this.columns);
+      const [table, rows] = newData(coreModel, x, this.columns, options);
       const data = await run(options, () => coreModel.credible_intervals(table, rows, threads(options), options.confLevel ?? 0.95));
       return { data, dims: [rows, 2, this.numClasses] };
     }
@@ -948,7 +1044,8 @@ export function createApi(core, io) {
     }
   }
 
-  async function fitMulticlass(x, y, options = {}) {
+  // The data and options of a multiclass model as the core takes them; `also`: other names that the function takes
+  function multiclassProblem(x, y, options, also = []) {
     const values = ArrayBuffer.isView(y) ? Array.from(y) : y;
     if (!Array.isArray(values)) throw new TypeError("y must be an array");
     if (values.some(isMissing)) throw invalid("the response has missing values");
@@ -958,7 +1055,7 @@ export function createApi(core, io) {
     const code = new Map(labels.map((label, k) => [label, k]));
     const [table, rows] = trainingTable(x);
     if (rows !== values.length) throw invalid(`the data have ${rows} rows and the response ${values.length} values`);
-    const engine = engineOptions(options, table.map((c) => c[0]), Object.keys(MULTICLASS_OPTIONS));
+    const engine = engineOptions(options, table.map((c) => c[0]), [...Object.keys(MULTICLASS_OPTIONS), ...also]);
     const multiclass = {};
     const classCode = (label, what) => {
       if (!code.has(label)) throw invalid(`${what} ${String(label)} is not a class of y`);
@@ -978,9 +1075,13 @@ export function createApi(core, io) {
       }
     }
     const codes = Int32Array.from(values, (v) => code.get(v));
-    const coreModel = await run(options, (report) =>
-      core.fit_multiclass(table, rows, codes, labels.map(String), engine, multiclass, threads(options), report));
-    return new MulticlassModel(coreModel, labels);
+    return { args: [table, rows, codes, labels.map(String), engine, multiclass, threads(options)], labels, engine, multiclass };
+  }
+
+  async function fitMulticlass(x, y, options = {}) {
+    const p = multiclassProblem(x, y, options);
+    if (options.verbose) say(guardedCore(() => core.multiclass_fit_messages(p.labels.length, p.engine, p.multiclass)));
+    return new MulticlassModel(await run(options, (report) => core.fit_multiclass(...p.args, report)), p.labels);
   }
 
   function fromBytes(bytes, options = {}) {
@@ -1006,15 +1107,20 @@ export function createApi(core, io) {
     return fromBytes(await io.read(path), options);
   }
 
+  function refuseMulticlassOptions(options) {
+    for (const name of Object.keys(MULTICLASS_OPTIONS)) {
+      if (options[name] !== undefined && options[name] !== null) throw new TypeError(`${name} is an option of models of three or more classes, and y has fewer`);
+    }
+  }
+
   async function fit(x, y, options = {}) {
     if (multiclassLabels(y, options.classification, options.positiveClass)) {
       const { classification, ...rest } = options;
       return fitMulticlass(x, y, rest);
     }
-    for (const name of Object.keys(MULTICLASS_OPTIONS)) {
-      if (options[name] !== undefined && options[name] !== null) throw new TypeError(`${name} is an option of models of three or more classes, and y has fewer`);
-    }
+    refuseMulticlassOptions(options);
     const p = problem(x, y, options);
+    if (options.verbose) say(guardedCore(() => core.fit_messages(p.args[0], p.rows, p.args[2], p.engine, p.target, p.whole)));
     return new BartMachine(await run(options, (report) => core.fit(...p.args, report)), p.classes);
   }
 
@@ -1031,8 +1137,14 @@ export function createApi(core, io) {
     return [first, ...Array.from(more, (m) => new BartMachine(m, p.classes))];
   }
 
+  // Results of the core as an object, without the folds, which are given from 0
+  const withoutFolds = (entries) => {
+    const { folds, ...rest } = results(entries);
+    return [Int32Array.from(folds, (f) => f - 1), rest];
+  };
+
   async function crossValidate(x, y, grid = {}, options = {}) {
-    const p = problem(x, y, options, ["numFolds", "folds"]);
+    const p = problem(x, y, options, ["numFolds", "folds", "loss", "probRule"]);
     let names, points;
     if (Array.isArray(grid)) {
       // a list of points, e.g. to pair nu and q as R's nu_q_cvs
@@ -1051,14 +1163,85 @@ export function createApi(core, io) {
       if (!["k", "q", "nu", "alpha", "numTrees"].includes(name)) throw invalid(`${name} cannot be in the grid: it can have k, q, nu, alpha and numTrees`);
     }
     const columns = Object.fromEntries(names.map((name) => [snake(name), (name === "numTrees" ? Int32Array : Float64Array).from(points, (point) => point[name])]));
-    if (options.folds && options.folds.length === 0) throw invalid("folds is empty");
     const numFolds = options.numFolds ?? 5;
-    const folds = Int32Array.from(options.folds ?? [], (f) => {
-      if (!Number.isInteger(f) || f < 0 || f >= numFolds) throw invalid("fold must be 0, ..., numFolds - 1");
-      return f + 1; // the core numbers the folds from 1
-    });
-    const predictions = await run(options, (report) => core.cross_validate(...p.args, report, columns, points.length, folds, numFolds));
-    return { points, predictions: new Matrix(predictions, p.rows, points.length) };
+    const given = [foldsOf(options.folds, numFolds), numFolds, oneOf(options.loss ?? "brier", LOSSES, "loss"), Number(options.probRule ?? 0.5)];
+    const [folds, r] = withoutFolds(await run(options, (report) => core.k_fold_cv(...p.args, report, columns, points.length, ...given)));
+    const kinds = p.classes === null ? ["L1_err", "L2_err", "rmse", "PseudoRsq"] : ["misclassification_error", "brier_score", "log_loss"];
+    return {
+      points,
+      predictions: r.y_hat,
+      folds,
+      errors: Object.fromEntries(kinds.map((kind) => [kind, r[kind]])),
+      oosError: r.oos_error,
+      best: Number.isNaN(r.best[0]) ? null : r.best[0],
+      confusionMatrices: p.classes === null ? null : points.map((_, i) => new Matrix(r.confusion_matrix.data.slice(9 * i, 9 * (i + 1)), 3, 3)),
+      confusionLabels: p.classes === null ? null : [p.classes[1], p.classes[0]],
+    };
+  }
+
+  const CV_OPTIONS = ["numTreesCvs", "kCvs", "nuQCvs", "alphaCvs", "numCutsCvs", "numFolds", "folds", "loss", "probRule", "search", "searchBudget",
+    "cvChainShare", "shareModels"];
+
+  // The options of R's bartMachineCV() besides those of the model as the core takes them; one that is not given has the engine's default
+  function cvOptions(options) {
+    const cv = {};
+    const given = (name) => options[name] !== undefined && options[name] !== null;
+    const list = (name, key, values, whole) => {
+      if (values.length === 0) throw invalid(`${name} is empty`); // which the engine would take for its default
+      if (!values.every((v) => typeof v === "number" && (!whole || Number.isInteger(v)))) throw invalid(`${name} must be ${whole ? "whole " : ""}numbers`);
+      cv[key] = (whole ? Int32Array : Float64Array).from(values);
+    };
+    if (given("numTreesCvs")) list("numTreesCvs", "num_trees_cvs", Array.from(options.numTreesCvs), true);
+    if (given("kCvs")) list("kCvs", "k_cvs", Array.from(options.kCvs), false);
+    if (given("alphaCvs")) list("alphaCvs", "alpha_cvs", Array.from(options.alphaCvs), false);
+    if (given("numCutsCvs")) list("numCutsCvs", "num_cuts_cvs", Array.from(options.numCutsCvs, (v) => v ?? 0), true);
+    if (given("nuQCvs")) {
+      list("nuQCvs", "nu_cvs", Array.from(options.nuQCvs, (pair) => pair[0]), false);
+      list("nuQCvs", "q_cvs", Array.from(options.nuQCvs, (pair) => pair[1]), false);
+    }
+    if (given("folds")) cv.folds = foldsOf(options.folds, options.numFolds ?? 5);
+    if (given("loss")) cv.loss = oneOf(options.loss, LOSSES, "loss");
+    if (given("search")) cv.search = oneOf(options.search, SEARCHES, "search");
+    for (const name of ["numFolds", "searchBudget", "probRule", "cvChainShare", "shareModels"]) {
+      if (!given(name)) continue;
+      const type = name === "shareModels" ? "boolean" : "number";
+      if (typeof options[name] !== type) throw new TypeError(`${name} must be a ${type}`);
+      cv[snake(name)] = options[name];
+    }
+    return cv;
+  }
+
+  // R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one
+  async function fitCv(x, y, options = {}) {
+    for (const [name, instead] of [["numTrees", "numTreesCvs"], ["k", "kCvs"], ["nu", "nuQCvs"], ["q", "nuQCvs"]]) {
+      if (options[name] !== undefined && options[name] !== null) throw new TypeError(`${name} is chosen by the cross-validation: give its values as ${instead}`);
+    }
+    const cv = cvOptions(options);
+    let tried, fitted, make;
+    if (multiclassLabels(y, options.classification, options.positiveClass)) {
+      const p = multiclassProblem(x, y, options, CV_OPTIONS);
+      tried = () => core.multiclass_cv_try_messages(p.engine, p.multiclass, cv);
+      fitted = (report) => core.fit_multiclass_cv(...p.args, report, cv);
+      make = (model) => new MulticlassModel(model, p.labels);
+    } else {
+      refuseMulticlassOptions(options);
+      const p = problem(x, y, options, [...CV_OPTIONS, ...Object.keys(MULTICLASS_OPTIONS)]);
+      tried = () => core.cv_try_messages(p.args[2], p.engine, cv);
+      fitted = (report) => core.fit_cv(...p.args, report, cv, p.target, p.whole);
+      make = (model) => new BartMachine(model, p.classes);
+    }
+    if (options.verbose) say(guardedCore(tried));
+    const [model, entries, said] = await run(options, fitted);
+    if (options.verbose) say(said);
+    const [folds, all] = withoutFolds(entries);
+    const isTrial = ([name]) => name.startsWith("trial_");
+    const trials = Object.entries(all).filter(isTrial).map(([name, values]) => [name.slice("trial_".length), values]);
+    return {
+      model: make(model),
+      cvStats: Object.fromEntries(Object.entries(all).filter((entry) => !isTrial(entry))),
+      folds,
+      cvTrials: trials.length === 0 ? null : Object.fromEntries(trials),
+    };
   }
 
   async function permutationTest(x, y, options = {}) {
@@ -1120,7 +1303,7 @@ export function createApi(core, io) {
       throw invalid("give one or more models (BartMachine)");
     }
     const cores = models.map((m) => m[CORE]());
-    const [table, rows] = newTable(x, models[0].columns);
+    const [table, rows] = newData(cores[0], x, models[0].columns, options);
     return run(options, () => core.average_prediction(cores, table, rows, threads(options)));
   }
 
@@ -1213,6 +1396,7 @@ export function createApi(core, io) {
       if (!CALL_OPTIONS.includes(name)) throw new TypeError(`there is no option ${name} here: the options of the models go into "model"`);
     }
     const p = problem(x, y, { ...model, ...call });
+    if (options.verbose) warn(guardedCore(() => core.permutations_warning(numPermutations, alpha)));
     const result = await run(options, (report) => core.select_variables(...p.args, report, numReplicates, numPermutations, numTrees, alpha));
     const chosen = result.chosen.map((rule) => Array.from(rule, (j) => result.features[j]));
     const byName = (values) => Object.fromEntries(result.features.map((name, j) => [name, values[j]]));
@@ -1232,8 +1416,36 @@ export function createApi(core, io) {
     };
   }
 
+  // R's var_selection_by_permute_cv(): which rule of selectVariables() selects the features that predict best out of fold, and what it selects from all rows
+  async function selectVariablesCv(x, y, options = {}) {
+    const {
+      numFolds = 5, folds = null, numReplicates = 5, numPermutations = 100, numTrees = 20, alpha = 0.05, numTreesFinal = 50, probRule = 0.5, model = {}, ...call
+    } = options;
+    for (const name of Object.keys(call)) {
+      if (!CALL_OPTIONS.includes(name)) throw new TypeError(`there is no option ${name} here: the options of the models go into "model"`);
+    }
+    const p = problem(x, y, { ...model, ...call });
+    if (options.verbose) warn(guardedCore(() => core.permutations_warning(numPermutations, alpha)));
+    const selection = {
+      folds: foldsOf(folds, numFolds), num_folds: numFolds, num_replicates: numReplicates, num_permutations: numPermutations, num_trees: numTrees, alpha,
+      num_trees_final: numTreesFinal, prob_rule: probRule,
+    };
+    const { features, results: entries } = await run(options, (report) => core.select_variables_cv(...p.args, report, selection));
+    const [given, r] = withoutFolds(entries);
+    const byRule = (f) => Object.fromEntries(RULES.map((rule, m) => [rule, f(m)]));
+    return {
+      bestMethod: RULES[r.best_method[0]],
+      importantVarsCv: Array.from(r.important_vars_cv, (j) => features[j]),
+      errorByMethod: byRule((m) => r.error_by_method.column(m)),
+      folds: given,
+      inclusionProportions: Object.fromEntries(features.map((name, j) => [name, r.inclusion[j]])),
+      selected: byRule((m) => features.filter((_, j) => r.chosen.get(j, m) === 1)),
+    };
+  }
+
   return {
     BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion: () => core.engine_version, fit, load, fromBytes, crossValidate,
+    fitCv, selectVariablesCv,
     permutationTest, selectVariables, varImportance, interactions, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel,
     fitCausal, fitSurvival, fitCompetingRisks, fitRecurrent, fitHurdle, MulticlassModel, fitMulticlass,
     regressionErrors, classificationErrors, averagePrediction, fitArray, ConvergenceDiagnostics, olsResiduals, linearityTest, modelMatrix,

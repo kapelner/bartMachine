@@ -221,19 +221,22 @@ disp(round(10 * [values, mean(pd, 2)]') / 10)
 plotPartialDependence(model, X(train, :), 'x3', values);
 
 %% Cross-validation
-% |bartmachine.crossValidate| gives out-of-fold predictions for every combination of hyperparameters of a grid (K, Q, Nu, Alpha and NumTrees);
-% any loss can then compare them.
+% |bartmachine.crossValidate| gives out-of-fold predictions for every combination of hyperparameters of a grid (K, Q, Nu, Alpha and NumTrees),
+% with the errors of R's |k_fold_cv|:
 
 cv = bartmachine.crossValidate(X(train, :), y(train), struct('K', [1 2 3 5], 'NumTrees', [20 50]), small{:}, 'NumFolds', 5);
-errors = zeros(1, numel(cv.Points));
-for g = 1:numel(cv.Points)
-    e = bartmachine.regressionErrors(y(train), cv.Predictions(:, g));   % by the engine, as R's
-    errors(g) = e.rmse;
-end
-[~, order] = sort(errors);
+[~, order] = sort(cv.rmse);
 for g = order(1:4)
-    fprintf('K = %g, NumTrees = %3d: RMSE %.3f\n', cv.Points(g).K, cv.Points(g).NumTrees, errors(g));
+    fprintf('K = %g, NumTrees = %3d: RMSE %.3f\n', cv.Points(g).K, cv.Points(g).NumTrees, cv.rmse(g));
 end
+
+%%
+% |bartmachine.fitCv| (R: |bartMachineCV|) also builds the model of all rows with the best setting. |'Search'| looks between the smallest and
+% the largest of the values instead of trying every combination, here with the work of 6 settings, and |'Verbose'| prints R's lines:
+
+[tuned, search] = bartmachine.fitCv(X(train, :), y(train), 'NumTreesCvs', [20 50], 'KCvs', [1 5], 'NuQCvs', [3 0.9], 'Search', 'bayesopt', ...
+                                    'SearchBudget', 6, small{:}, 'Verbose', true);
+disp(search.CvStats)
 
 %%
 % |bartmachine.rmseByNumTrees| compares numbers of trees on rows that are held out at random (R: |rmse_by_num_trees|):

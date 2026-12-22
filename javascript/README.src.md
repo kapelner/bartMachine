@@ -290,6 +290,12 @@ const errors = cv.points.map((point, g) => [point, rmse(cv.predictions.column(g)
 for (const [point, error] of errors.slice(0, 4)) console.log(JSON.stringify(point).padEnd(24), "RMSE", error.toFixed(3));
 ```
 
+`crossValidate` is R's `k_fold_cv()` at every point: beside the predictions it gives the `folds`, the `errors` under R's names, the `oosError` by the
+chosen `loss`, the `best` point (from 0) and, for classes, the confusion matrices. `fitCv` is R's `bartMachineCV()`: it tries settings (`kCvs`, `numTreesCvs`,
+`nuQCvs`, `alphaCvs`, `numCutsCvs`) and builds the model of all rows with the best one. `const { model, cvStats } = await bart.fitCv(x, y, { kCvs: [2, 3, 5],
+numTreesCvs: [50, 200], seed: 1 })` gives that model and the settings tried, best first; with `search: "random"`, `"halving"` or `"bayesopt"` it searches
+between the values with a `searchBudget`, and `cvTrials` has the trials. `selectVariablesCv` is R's `var_selection_by_permute_cv()`.
+
 `rmseByNumTrees` compares numbers of trees on rows that are held out at random (R: `rmse_by_num_trees`):
 
 ```js
@@ -434,6 +440,12 @@ The WebAssembly build has the same functions and gives the same numbers, with th
 `examples/browser` shows all of this: `npm run build:wasm`, then `npm run example` and open the address it prints. The numbers of the WebAssembly
 build are those of the addon, bit for bit: the tests run both against the same reference models.
 
+## Messages
+
+`verbose: true` prints (`console.log`) what R's `verbose = TRUE` prints before a model is built (`fit`, `fitMulticlass`, `fitArray`, `fitCv`), and gives R's
+warnings with `console.warn`: of columns and levels in new data that the training data did not have (all predictions), and of too few permutations
+(`selectVariables`, `selectVariablesCv`). It is off by default. The causal, survival, recurrent and hurdle models print nothing when they are fitted, as in R.
+
 ## Errors
 
 A wrong argument rejects (or, for the few functions that are not asynchronous, throws) with a `BartError` whose `code` is `"INVALID"` and whose
@@ -453,7 +465,7 @@ Statistics*, 4(1), 266-298.
 ## Indexing
 
 Indexes are from 0, as JavaScript's: every index the package takes or returns (posterior samples, trees, nodes, leaves, features and columns by
-number, rows, chains, the folds of `crossValidate`). In `nodeTable` the first tree is 0, the root is node 0 and `split_feature` counts the
+number, rows, chains, folds, the `best` point of `crossValidate`). In `nodeTable` the first tree is 0, the root is node 0 and `split_feature` counts the
 columns of `features` from 0; `leaves` gives the same node numbers. `convergenceDiagnostics` takes and returns rows (and `chains_f`) from 0,
 while its printed text numbers rows from 1, as R's does. `depth` is not an index: it counts from 0 at the root. Event codes (1, 2, ... for the
 types of event) are labels, not indexes. `record_time` of the person-time records is from 0 too: the position in the grid `times`, so

@@ -17,6 +17,7 @@ classdef MulticlassModel < handle
     %     predictClass       - the most probable class of each row
     %     posterior          - every draw of the probabilities: rows x draws x classes
     %     credibleIntervals  - rows x 2 x classes
+    %     convergenceDiagnostics - R-hat, ESS and Geweke z of the leaves and of the class probabilities
     %     errors             - counts, misclassified, brier and log_loss of probabilities for classes
     %     summary            - R's summary() text of the model (disp shows it)
     %     fitResults         - what only fitting gives (empty after loading)
@@ -73,9 +74,10 @@ classdef MulticlassModel < handle
         end
 
         function p = predict(obj, X, varargin)
-            %PREDICT The posterior mean probability of each class: rows x classes. 'NumThreads'.
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', []));
-            p = bartmachine.internal.bartmex('mprobabilities', obj.Id, bartmachine.internal.toColumns(X, obj.Info), call.NumThreads);
+            %PREDICT The posterior mean probability of each class: rows x classes. 'NumThreads'; 'Verbose', true, here and
+            %   in the other methods for new data, warns of columns and levels that the training data did not have, as R does.
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Verbose', false));
+            p = bartmachine.internal.bartmex('mprobabilities', obj.Id, bartmachine.internal.newData(obj.Id, X, obj.Info, call.Verbose), call.NumThreads);
         end
 
         function labels = predictClass(obj, X, varargin)
@@ -86,14 +88,14 @@ classdef MulticlassModel < handle
 
         function draws = posterior(obj, X, varargin)
             %POSTERIOR Every posterior draw of the probabilities: rows x NumSamples x classes.
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', []));
-            [~, draws] = bartmachine.internal.bartmex('mprobabilities', obj.Id, bartmachine.internal.toColumns(X, obj.Info), call.NumThreads);
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Verbose', false));
+            [~, draws] = bartmachine.internal.bartmex('mprobabilities', obj.Id, bartmachine.internal.newData(obj.Id, X, obj.Info, call.Verbose), call.NumThreads);
         end
 
         function ends = credibleIntervals(obj, X, varargin)
             %CREDIBLEINTERVALS The ends of central intervals for each class probability: rows x 2 x classes. 'ConfLevel' (0.95), 'NumThreads'.
-            call = bartmachine.internal.ownOptions(varargin, struct('ConfLevel', 0.95, 'NumThreads', []));
-            ends = bartmachine.internal.bartmex('mintervals', obj.Id, bartmachine.internal.toColumns(X, obj.Info), call.NumThreads, call.ConfLevel);
+            call = bartmachine.internal.ownOptions(varargin, struct('ConfLevel', 0.95, 'NumThreads', [], 'Verbose', false));
+            ends = bartmachine.internal.bartmex('mintervals', obj.Id, bartmachine.internal.newData(obj.Id, X, obj.Info, call.Verbose), call.NumThreads, call.ConfLevel);
         end
 
         function e = errors(obj, y, probabilities)
@@ -105,6 +107,18 @@ classdef MulticlassModel < handle
             end
             if ~all(found(:)), bartmachine.internal.fail('a value of y is not a class of the model'); end
             e = bartmachine.internal.bartmex('merrors', double(codes(:)) - 1, double(probabilities));
+        end
+
+        function d = convergenceDiagnostics(obj, X, varargin)
+            %CONVERGENCEDIAGNOSTICS R's bart_machine_convergence_diagnostics() of the model: a bartmachine.ConvergenceDiagnostics.
+            %   d = CONVERGENCEDIAGNOSTICS(model, X) checks the number of leaves of every forest (quantity 2) and the probability of every class at
+            %   50 evenly spaced rows of X, the training data (quantity 4, all rows of the first class first). Results.class is the class of each
+            %   quantity by its number in Classes, from 1 (for the leaves, that of the forest). The options are those of
+            %   bartmachine.BartMachine/convergenceDiagnostics. A loaded model has no record of its chains: an error.
+            [columns, count, rows, call] = bartmachine.internal.diagnosticsCall([{X}, varargin], obj.Info);
+            results = bartmachine.internal.bartmex('mconvergence_diagnostics', obj.Id, columns, count, rows, double(call.RhatThreshold), ...
+                                                   double(call.GewekeFrac1), double(call.GewekeFrac2), double(call.GewekeZThreshold), call.NumThreads);
+            d = bartmachine.ConvergenceDiagnostics(results, obj);
         end
 
         function text = summary(obj)

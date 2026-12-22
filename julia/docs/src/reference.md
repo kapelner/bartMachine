@@ -34,6 +34,8 @@ training_columns
 sigsqs
 split_counts
 inclusion_proportions
+split_probabilities
+split_concentrations
 interaction_counts
 convergence
 convergence_diagnostics
@@ -108,11 +110,13 @@ regression_errors
 
 ```@docs
 cross_validate
+fit_cv
 permutation_test
 permutation_stop_after
 linearity_test
 ols_residuals
 select_variables
+select_variables_cv
 replicate_inclusion
 replicate_interactions
 rmse_by_num_trees

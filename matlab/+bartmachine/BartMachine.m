@@ -22,8 +22,9 @@ classdef BartMachine < handle
     %     predictionIntervals  - intervals for a new response (regression)
     %     partialDependence    - the average prediction as a feature varies
     %     sigsqs               - the draws of sigma^2
-    %     splitCounts          - the number of splits on each feature in each draw
-    %     inclusionProportions - the share of the splits on each feature
+    %     splitCounts          - the number of splits on each feature in each draw, or of the trees that use it
+    %     inclusionProportions - the share of the splits, or of the uses by trees, on each feature
+    %     splitProbabilities, splitConcentrations - what the sparse prior learned
     %     interactionCounts    - how often two features are split on in one tree
     %     convergence          - R-hat and effective sample sizes
     %     convergenceDiagnostics - R's bart_machine_convergence_diagnostics(): R-hat, ESS and Geweke z of the sampler's quantities and of f(x)
@@ -86,39 +87,40 @@ classdef BartMachine < handle
 
         function mean = predict(obj, X, varargin)
             %PREDICT The posterior mean at each row of X: of the response or, for classification, of the probability of Classes(2).
-            %   mean = PREDICT(model, X) is a column. PREDICT(..., 'NumThreads', n) uses n threads.
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', []));
-            mean = bartmachine.internal.bartmex('predict', obj.number(), bartmachine.internal.toColumns(X, obj.Info), call.NumThreads);
+            %   mean = PREDICT(model, X) is a column. PREDICT(..., 'NumThreads', n) uses n threads. PREDICT(..., 'Verbose', true), as every method
+            %   that predicts at new data, warns of columns and levels of factors that the training data did not have, which it ignores, as R does.
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Verbose', false));
+            mean = bartmachine.internal.bartmex('predict', obj.number(), bartmachine.internal.newData(obj.number(), X, obj.Info, call.Verbose), call.NumThreads);
         end
 
         function labels = predictClass(obj, X, varargin)
             %PREDICTCLASS The label of each row of X: Classes(2) where its probability is above 'ProbRule' (R's prob_rule_class; 0.5 by default).
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ProbRule', 0.5));
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ProbRule', 0.5, 'Verbose', false));
             if ~obj.Classification, bartmachine.internal.fail('the model is a regression'); end
             if isempty(obj.Classes), bartmachine.internal.fail('the model was loaded without the labels of its classes: give them as ''Classes'' to load or fromBytes'); end
-            p = obj.predict(X, 'NumThreads', call.NumThreads);
+            p = obj.predict(X, 'NumThreads', call.NumThreads, 'Verbose', call.Verbose);
             labels = reshape(obj.Classes(1 + (p > call.ProbRule)), [], 1);
         end
 
         function draws = posterior(obj, X, varargin)
             %POSTERIOR Every posterior draw of f, or of the probability, at each row of X: rows x NumSamples.
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', []));
-            draws = bartmachine.internal.bartmex('posterior', obj.number(), bartmachine.internal.toColumns(X, obj.Info), call.NumThreads);
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Verbose', false));
+            draws = bartmachine.internal.bartmex('posterior', obj.number(), bartmachine.internal.newData(obj.number(), X, obj.Info, call.Verbose), call.NumThreads);
         end
 
         function ends = credibleIntervals(obj, X, varargin)
             %CREDIBLEINTERVALS The ends of central intervals for f, or for the probability, at each row of X: rows x 2.
             %   'ConfLevel' is 0.95 by default.
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ConfLevel', 0.95));
-            ends = bartmachine.internal.bartmex('credible', obj.number(), bartmachine.internal.toColumns(X, obj.Info), call.NumThreads, call.ConfLevel);
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ConfLevel', 0.95, 'Verbose', false));
+            ends = bartmachine.internal.bartmex('credible', obj.number(), bartmachine.internal.newData(obj.number(), X, obj.Info, call.Verbose), call.NumThreads, call.ConfLevel);
         end
 
         function ends = predictionIntervals(obj, X, varargin)
             %PREDICTIONINTERVALS The ends of central intervals for a new response at each row of X: rows x 2 (regression).
             %   They are the exact quantiles of the posterior predictive distribution or, with 'NumDrawsPerRow', n, those of n simulated responses per row.
             %   'ConfLevel' is 0.95 by default.
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ConfLevel', 0.95, 'NumDrawsPerRow', 0));
-            ends = bartmachine.internal.bartmex('prediction', obj.number(), bartmachine.internal.toColumns(X, obj.Info), call.NumThreads, call.ConfLevel, call.NumDrawsPerRow);
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'ConfLevel', 0.95, 'NumDrawsPerRow', 0, 'Verbose', false));
+            ends = bartmachine.internal.bartmex('prediction', obj.number(), bartmachine.internal.newData(obj.number(), X, obj.Info, call.Verbose), call.NumThreads, call.ConfLevel, call.NumDrawsPerRow);
         end
 
         function draws = partialDependence(obj, X, feature, values, varargin)
@@ -137,15 +139,31 @@ classdef BartMachine < handle
             draws = bartmachine.internal.bartmex('sigsqs', obj.number());
         end
 
-        function counts = splitCounts(obj)
+        function counts = splitCounts(obj, varargin)
             %SPLITCOUNTS The number of splits on each feature in each draw: NumSamples x features.
-            counts = bartmachine.internal.bartmex('split_counts', obj.number());
+            %   SPLITCOUNTS(model, 'CountTrees', true) counts the trees that split on it (R's get_var_counts_over_chain(type = "trees")).
+            call = bartmachine.internal.ownOptions(varargin, struct('CountTrees', false));
+            counts = bartmachine.internal.bartmex('split_counts', obj.number(), logical(call.CountTrees));
         end
 
-        function shares = inclusionProportions(obj)
+        function shares = inclusionProportions(obj, varargin)
             %INCLUSIONPROPORTIONS The share of all splits that are on each feature, a measure of its importance: a row, in the order of Features.
-            counts = sum(obj.splitCounts(), 1);
-            shares = counts / sum(counts);
+            %   INCLUSIONPROPORTIONS(model, 'CountTrees', true) takes the shares of the uses by trees (R's get_var_props_over_chain).
+            call = bartmachine.internal.ownOptions(varargin, struct('CountTrees', false));
+            shares = bartmachine.internal.bartmex('inclusion_shares', obj.number(), logical(call.CountTrees));
+        end
+
+        function p = splitProbabilities(obj)
+            %SPLITPROBABILITIES The posterior means of the probabilities with which the sparse prior ('Sparse') proposes each feature for a split
+            %   (R's fit$split_probs): a row, in the order of Features. An error for a model without that prior, and for a loaded one, as the file
+            %   does not hold them.
+            p = bartmachine.internal.bartmex('split_prior', obj.number());
+        end
+
+        function c = splitConcentrations(obj)
+            %SPLITCONCENTRATIONS The draws of the concentration of the Dirichlet distribution of splitProbabilities (R's fit$split_concentrations)
+            %   after every iteration, the burn-in included: (NumIterations + 1) x NumChains, the first row being the start.
+            [~, c] = bartmachine.internal.bartmex('split_prior', obj.number());
         end
 
         function counts = interactionCounts(obj)
@@ -174,29 +192,7 @@ classdef BartMachine < handle
             %     'GewekeZThreshold'  |z| above it is flagged (1.96)
             %     'NumThreads'        by default the number of processors
             %   text(d, 'MaxRowsShown', n) is R's print(d, max_rows_shown = n).
-            X = [];
-            if ~isempty(varargin) && ~(ischar(varargin{1}) || (exist('isstring', 'builtin') && isstring(varargin{1})))
-                X = varargin{1};
-                varargin = varargin(2:end);
-            end
-            call = bartmachine.internal.ownOptions(varargin, struct('NumRows', [], 'Rows', [], 'RhatThreshold', 1.01, 'GewekeFrac1', 0.1, ...
-                                                                    'GewekeFrac2', 0.5, 'GewekeZThreshold', 1.96, 'NumThreads', []));
-            rows = zeros(1, 0);
-            if ~isempty(call.Rows)
-                if ~(isnumeric(call.Rows) && isreal(call.Rows)), error('bartmachine:type', 'Rows must be row numbers'); end
-                rows = double(call.Rows(:))';
-                count = numel(rows);
-            elseif isempty(call.NumRows)
-                count = 50 * ~isempty(X);
-            else
-                count = double(call.NumRows);
-            end
-            columns = [];
-            if ~isempty(X)
-                columns = bartmachine.internal.toColumns(X, obj.Info);
-            elseif count > 0
-                error('bartmachine:invalid', 'checking f(x) needs the training data X (or ''NumRows'', 0)');
-            end
+            [columns, count, rows, call] = bartmachine.internal.diagnosticsCall(varargin, obj.Info);
             results = bartmachine.internal.bartmex('convergence_diagnostics', obj.number(), columns, count, rows, double(call.RhatThreshold), ...
                                                    double(call.GewekeFrac1), double(call.GewekeFrac2), double(call.GewekeZThreshold), call.NumThreads);
             d = bartmachine.ConvergenceDiagnostics(results);
@@ -221,13 +217,20 @@ classdef BartMachine < handle
             %PROJECTIONWEIGHTS R's get_projection_weights(): the weight of every training row in the prediction at every row of Xnew.
             %   w = PROJECTIONWEIGHTS(model, Xtrain, Xnew) is rows of Xnew x training rows; without Xnew, of the training rows. Xtrain must be
             %   the data the model was fitted to. PROJECTIONWEIGHTS(..., 'NumThreads', n) uses n threads.
+            %   PROJECTIONWEIGHTS(..., 'RegressionKludge', true, 'Y', y), with the response y of the training data, multiplies the weights by the
+            %   slope of the least-squares line of the predictions on the averages of y with these weights (regression; R's regression_kludge).
             other = [];
             if ~isempty(varargin) && ~(ischar(varargin{1}) || (exist('isstring', 'builtin') && isstring(varargin{1})))
                 if ~isempty(varargin{1}), other = bartmachine.internal.toColumns(varargin{1}, obj.Info); end
                 varargin = varargin(2:end);
             end
-            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', []));
-            w = bartmachine.internal.bartmex('projection_weights', obj.number(), bartmachine.internal.toColumns(Xtrain, obj.Info), other, call.NumThreads);
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'RegressionKludge', false, 'Y', []));
+            y = [];
+            if call.RegressionKludge
+                y = double(call.Y(:));
+                if isempty(y), bartmachine.internal.fail('RegressionKludge needs Y, the response of the training data'); end
+            end
+            w = bartmachine.internal.bartmex('projection_weights', obj.number(), bartmachine.internal.toColumns(Xtrain, obj.Info), other, call.NumThreads, y);
         end
 
         function t = nodeTable(obj, varargin)

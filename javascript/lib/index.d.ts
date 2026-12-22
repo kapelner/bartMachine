@@ -113,7 +113,26 @@ export interface CallOptions {
   signal?: AbortSignal;
 }
 
-export interface WorkOptions extends CallOptions {
+/** Of the predictions at new data */
+export interface PredictOptions extends CallOptions {
+  /**
+   * Warn (`console.warn`), as R does, of columns, and levels of factors, that the training data did not have. Predictions ignore them in any case. The
+   * default is false.
+   */
+  verbose?: boolean;
+}
+
+/** Of everything that fits models */
+export interface VerboseOptions {
+  /**
+   * Print (`console.log`) what R prints with `verbose = TRUE` before it builds a model (the settings, and warnings about the data), and of a
+   * cross-validation the settings it tries and chooses; a variable selection warns (`console.warn`) if there are too few permutations for any variable to be
+   * selected. The default is false. The other functions, and the fits of causal, survival, recurrent and hurdle models, take it but print nothing, as R.
+   */
+  verbose?: boolean;
+}
+
+export interface WorkOptions extends CallOptions, VerboseOptions {
   /** Whether numbers in y are classes. By default the type of y decides: strings and booleans are classes. */
   classification?: boolean;
   /** The class whose probability is predicted. By default the second of the two in sorted order. */
@@ -150,6 +169,9 @@ export class ConvergenceDiagnostics {
    * `geweke_z` (quantities x chains); and `max_rhat`, `converged`, `num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f` (the
    * chains used for f(x), from 0), `rows` (from 0), `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`, `dispersed_starts`, `classification`.
    * NaN is R's NA. The printed text numbers the rows from 1, as R's does.
+   *
+   * Of a {@link MulticlassModel}, the quantities are the number of leaves of every forest (2) and the probability of every class at the rows (4; all
+   * rows of the first class first), and there is one more result: `class`, the number (from 0, in `classes`) of the class of each quantity.
    */
   readonly results: Readonly<Results>;
   /** R's `print()` of the diagnostics, line for line (its row numbers are from 1, as R's); maxRowsShown (10): the rows of f(x) named among those flagged */
@@ -221,10 +243,26 @@ export class BartMachine {
   readonly features: readonly string[];
   /** The draws of sigma^2, the variance of the errors (regression; empty for classification) */
   sigsqs(): Float64Array;
-  /** The number of splits on each feature in each draw: draws x features */
-  splitCounts(): Matrix<Int32Array>;
-  /** The share of all splits that are on each feature, a measure of its importance */
-  inclusionProportions(): Record<string, number>;
+  /**
+   * The number of splits on each feature in each draw: draws x features. countTrees: the number of trees that split on it instead (R's
+   * `get_var_counts_over_chain(type = "trees")`).
+   */
+  splitCounts(options?: { countTrees?: boolean }): Matrix<Int32Array>;
+  /**
+   * The share of all splits that are on each feature, a measure of its importance (R's `get_var_props_over_chain()`). countTrees: the share in the
+   * counts of the trees that use the features instead.
+   */
+  inclusionProportions(options?: { countTrees?: boolean }): Record<string, number>;
+  /**
+   * The posterior means of the probabilities with which the sparse prior proposes each feature for a split (R's `fit$split_probs`). An error for a model
+   * without that prior (`sparse: false`), and for one that was loaded, which does not keep them.
+   */
+  splitProbabilities(): Record<string, number>;
+  /**
+   * The draws of the concentration of the Dirichlet distribution of {@link splitProbabilities} after every iteration of every chain, the burn-in included:
+   * (iterations + 1) x chains, the first row being the start (R's `fit$split_concentrations`). Errors as there.
+   */
+  splitConcentrations(): Matrix;
   /** How many trees split on one feature below a split on the other: features x features, upper triangle */
   interactionCounts(): Matrix<Int32Array>;
   convergence(): Convergence;
@@ -242,9 +280,14 @@ export class BartMachine {
   sameLeaf(xTrain: Data, xNew?: Data | null, options?: CallOptions): Promise<ArrayOf<Uint8Array, 4>>;
   /**
    * R's `get_projection_weights()`: the weight of every training row in the prediction at every row of xNew (null: the training data), new rows x
-   * training rows. xTrain must be the data the model was fitted to.
+   * training rows. xTrain must be the data the model was fitted to. regressionKludge: as R's `regression_kludge`, times the slope of the least-squares
+   * line of the predictions at xNew on the averages of yTrain (the response the model was fitted to, needed for it) with these weights; regression only.
    */
-  projectionWeights(xTrain: Data, xNew?: Data | null, options?: CallOptions): Promise<Matrix>;
+  projectionWeights(
+    xTrain: Data,
+    xNew?: Data | null,
+    options?: CallOptions & { regressionKludge?: boolean; yTrain?: ArrayLike<number> },
+  ): Promise<Matrix>;
   /**
    * R's `extract_raw_node_data()` of posterior sample `sample` (from 0; R's g is sample + 1). With xTrain, the data the model was fitted to, also
    * the numbers of records and the posterior moments of the leaves (the mean needs `keepLeafYAvg`).
@@ -260,23 +303,23 @@ export class BartMachine {
   /** The number of rows of the training data; 0 for a loaded model */
   readonly numRows: number;
   /** The posterior mean at each row: of the response or, for classification, of the probability of `classes[1]` */
-  predict(x: Data, options?: CallOptions): Promise<Float64Array>;
+  predict(x: Data, options?: PredictOptions): Promise<Float64Array>;
   /** The label of each row: `classes[1]` where its probability is above `probRule` (R's prob_rule_class; 0.5) */
-  predictClass(x: Data, options?: CallOptions & { probRule?: number }): Promise<Label[]>;
+  predictClass(x: Data, options?: PredictOptions & { probRule?: number }): Promise<Label[]>;
   /** Every posterior draw of f, or of the probability: rows x draws */
-  posterior(x: Data, options?: CallOptions): Promise<Matrix>;
+  posterior(x: Data, options?: PredictOptions): Promise<Matrix>;
   /** The ends of central intervals (confLevel 0.95) for f, or for the probability: rows x 2 */
-  credibleIntervals(x: Data, options?: CallOptions & { confLevel?: number }): Promise<Matrix>;
+  credibleIntervals(x: Data, options?: PredictOptions & { confLevel?: number }): Promise<Matrix>;
   /**
    * The ends of central intervals for a new response at each row: rows x 2 (regression). They are the exact quantiles of the posterior predictive distribution
    * or, with `numDrawsPerRow`, those of so many simulated responses.
    */
-  predictionIntervals(x: Data, options?: CallOptions & { confLevel?: number; numDrawsPerRow?: number }): Promise<Matrix>;
+  predictionIntervals(x: Data, options?: PredictOptions & { confLevel?: number; numDrawsPerRow?: number }): Promise<Matrix>;
   /**
    * The average prediction over the rows of x if a feature (a name or number of `features`) had each of the values in all of them: values x draws. For
    * classification on the probit scale.
    */
-  partialDependence(x: Data, feature: string | number, values: ArrayLike<number>, options?: CallOptions): Promise<Matrix>;
+  partialDependence(x: Data, feature: string | number, values: ArrayLike<number>, options?: PredictOptions): Promise<Matrix>;
   /** The depth of the deepest leaf of every tree: draws x trees */
   treeDepths(): Matrix<Int32Array>;
   /** The number of nodes of every tree: draws x trees */
@@ -311,7 +354,7 @@ export function fitArray(x: Data, y: ArrayLike<Label>, numModels?: number, optio
 /** The average of the predictions of several models at the rows of x, by the engine (R's `predict()` of a `bartMachineArr`): of the response
  * or, for classification, of the probability of `classes[1]`. The models must have the same columns (as models of the same data do) and be all
  * regressions or all classifications. */
-export function averagePrediction(models: BartMachine[], x: Data, options?: CallOptions): Promise<Float64Array>;
+export function averagePrediction(models: BartMachine[], x: Data, options?: PredictOptions): Promise<Float64Array>;
 /** The errors of predictions of y, by the engine, with the bits of R's (the in-sample errors of a model, `k_fold_cv`): the sum of the absolute
  * errors, the sum of their squares, the RMSE and the pseudo R^2 (1 - L2 / the sum of squares of y around its mean). */
 export function regressionErrors(y: ArrayLike<number>, prediction: ArrayLike<number>): { L1_err: number; L2_err: number; rmse: number; PseudoRsq: number };
@@ -346,7 +389,7 @@ export function fromBytes(bytes: Uint8Array, options?: { classes?: [Label, Label
 // ---- Classification with three or more classes (bartMachine 2.3.0; R's bartMachine() with a factor of more than two levels)
 
 /** Of {@link fitMulticlass}; every option the engine's default when it is left out. */
-export interface MulticlassFitOptions extends ModelOptions, CallOptions {
+export interface MulticlassFitOptions extends ModelOptions, CallOptions, VerboseOptions {
   classification?: boolean;
   onProgress?: (share: number) => boolean | void;
   /** "probit_independent" (the default, as R's): a probit BART model per class, normalized; "sequential": binary models one after the other; "probit": the multinomial probit */
@@ -402,16 +445,21 @@ export class MulticlassModel {
    * information, as in R.
    */
   summary(): string;
+  /**
+   * R's `bart_machine_convergence_diagnostics()` of the number of leaves of every forest and of the probability of every class at rows of the training
+   * data, with the options of {@link BartMachine.convergenceDiagnostics}. A loaded model has no record of its chains, which is an error.
+   */
+  convergenceDiagnostics(x?: Data | null, options?: ConvergenceOptions): Promise<ConvergenceDiagnostics>;
   /** probit: the covariance of the utilities of every kept draw ((K - 1) x (K - 1) x numSamples); else empty */
   covariances(): Float64Array;
   /** The posterior mean probability of each class: rows x classes */
-  predict(x: Data, options?: CallOptions): Promise<Matrix>;
+  predict(x: Data, options?: PredictOptions): Promise<Matrix>;
   /** The most probable class of each row */
-  predictClass(x: Data, options?: CallOptions): Promise<Label[]>;
+  predictClass(x: Data, options?: PredictOptions): Promise<Label[]>;
   /** Every draw of the probabilities: rows x numSamples x classes */
-  posterior(x: Data, options?: CallOptions): Promise<Array3>;
+  posterior(x: Data, options?: PredictOptions): Promise<Array3>;
   /** The ends of central intervals for each class probability: rows x 2 x classes */
-  credibleIntervals(x: Data, options?: CallOptions & { confLevel?: number }): Promise<Array3>;
+  credibleIntervals(x: Data, options?: PredictOptions & { confLevel?: number }): Promise<Array3>;
   /** The errors of probabilities (rows x classes) for the classes y: counts (actual by predicted), misclassified, brier, log_loss */
   errors(y: ArrayLike<Label>, probabilities: Matrix | ArrayLike<number>): Results;
   /** The model as a file of the engine's format (version 3), which R and every language's package read */
@@ -433,7 +481,7 @@ export function fitMulticlass(x: Data, y: ArrayLike<Label>, options?: Multiclass
 export type Results = Record<string, Float64Array | Matrix>;
 
 /** What the fits of these models take besides {@link FitOptions}; `factorOrders` and `classification` are not taken. */
-export interface WrapperFitOptions extends ModelOptions, CallOptions {
+export interface WrapperFitOptions extends ModelOptions, CallOptions, VerboseOptions {
   /** Called as for {@link fit}; returning false stops the fit. */
   onProgress?: (share: number) => boolean | void;
   /** Of the intervals at fitting time (R's conf_level); 0.95 by default. */
@@ -474,7 +522,7 @@ export interface HurdleFitOptions extends WrapperFitOptions {
 }
 
 /** Of the predictions of these models */
-export interface WrapperCallOptions extends CallOptions {
+export interface WrapperCallOptions extends PredictOptions {
   /** Of the intervals; by default that of the model. */
   confLevel?: number;
 }
@@ -600,17 +648,100 @@ export interface CrossValidation {
   points: { [K in keyof Grid]?: number }[];
   /** rows x points: the predictions of models that did not see the row */
   predictions: Matrix;
+  /** The fold of every row, from 0 */
+  folds: Int32Array;
+  /**
+   * Per point, by R's names: `L1_err`, `L2_err`, `rmse`, `PseudoRsq` or, for classification, `misclassification_error` (rounded to 3 decimals, as in R),
+   * `brier_score`, `log_loss`
+   */
+  errors: Record<string, Float64Array>;
+  /** Per point, the error that `best` minimizes: the RMSE or, for classification, that of `loss` */
+  oosError: Float64Array;
+  /** The point (from 0) with the smallest `oosError`, the first of ties; null if it is defined for none */
+  best: number | null;
+  /**
+   * Classification: per point the 3 x 3 matrix that R prints: the actual classes in rows and the predicted in columns, in the order of
+   * `confusionLabels`, and the shares of errors in the margins. null for a regression.
+   */
+  confusionMatrices: Matrix[] | null;
+  /** The class whose probability is predicted, then the other; null for a regression */
+  confusionLabels: [Label, Label] | null;
 }
+/** What the choice among classification models minimizes (R's loss_function); for regression it is always the RMSE */
+export type Loss = "brier" | "log" | "misclassification";
 /**
- * Out-of-fold predictions for every combination of the values in the grid (the first name varying slowest), or for every point of a list of points
- * (e.g. to pair nu and q, as R's nu_q_cvs), for a comparison by any loss. folds: the fold, 0, ..., numFolds - 1 (numFolds: 5), of every row; by default at random.
+ * Out-of-fold predictions and their errors (R's `k_fold_cv()`) for every combination of the values in the grid (the first name varying slowest), or for
+ * every point of a list of points (e.g. to pair nu and q, as R's nu_q_cvs). folds: the fold, 0, ..., numFolds - 1 (numFolds: 5), of every row; by
+ * default at random. loss ("brier"): what decides the best point of a classification; probRule (0.5): the class is predicted where its probability is above
+ * it. As in R, the models of the folds of a regression have one chain unless numChains is given. {@link fitCv} also builds the model with the best setting.
  */
 export function crossValidate(
   x: Data,
   y: ArrayLike<Label>,
   grid?: Grid | { [K in keyof Grid]?: number }[],
-  options?: FitOptions & { numFolds?: number; folds?: ArrayLike<number> },
+  options?: FitOptions & { numFolds?: number; folds?: ArrayLike<number>; loss?: Loss; probRule?: number },
 ): Promise<CrossValidation>;
+
+/** Of {@link fitCv}: R's arguments of `bartMachineCV()`; what is left out has the engine's default, which is R's. */
+export interface CvOptions {
+  /** Numbers of trees (50 and 200) */
+  numTreesCvs?: ArrayLike<number>;
+  /** Values of k (2, 3, 5; for classification 0.5, 1, 2, or only 2 if k is drawn) */
+  kCvs?: ArrayLike<number>;
+  /** Pairs of nu and q, for regression only ([3, 0.9], [3, 0.99], [10, 0.75]) */
+  nuQCvs?: ArrayLike<readonly [number, number]>;
+  /** Values of alpha (that of the options) */
+  alphaCvs?: ArrayLike<number>;
+  /** Values of numCuts, null or 0 for the values of the data (that of the options) */
+  numCutsCvs?: ArrayLike<number | null>;
+  /** 5 */
+  numFolds?: number;
+  /** The fold, 0, ..., numFolds - 1, of every row; by default at random, from the seed */
+  folds?: ArrayLike<number>;
+  /** What classification minimizes ("brier") */
+  loss?: Loss;
+  /** The probability above which the class is predicted, for the misclassification loss (0.5) */
+  probRule?: number;
+  /** "grid" (the default) tries every combination; the others search between the smallest and the largest of the values */
+  search?: "grid" | "random" | "halving" | "bayesopt";
+  /** The work of a search, in settings (the size of the grid) */
+  searchBudget?: number;
+  /** The share of the burn-in and the samples that the models of the folds have (1) */
+  cvChainShare?: number;
+  /** Settings that differ in (nu, q) only share their models where that is accurate (true) */
+  shareModels?: boolean;
+}
+/** What {@link fitCv} gives: the model, and how its setting was chosen */
+export interface CvFit<M = BartMachine | MulticlassModel> {
+  /** Of all rows with the best setting: a model like any other */
+  model: M;
+  /**
+   * The settings tried, in the order of their errors, the chosen one first (R's `cv_stats`), as columns: `k`, `nu`, `q`, `num_trees`, `oos_error`,
+   * `percent_diff` (from the lowest), `alpha`, `num_cuts` (NaN: the values of the data), `share` (of the length of the chains that the error is from; only
+   * settings with 1 are chosen). Of several classes: `k`, `num_trees`, `alpha`, `brier_score`, `log_loss`, `misclassification_error`, `oos_error`, `percent_diff`.
+   */
+  cvStats: Record<string, Float64Array>;
+  /** The fold of every row, from 0 */
+  folds: Int32Array;
+  /**
+   * Of a search, its trials in their order (R's `cv_trials`), as columns: `k`, `nu`, `q`, `alpha`, `num_trees`, `share`, `oos_error`, `round`, `num_cuts`;
+   * null for a grid
+   */
+  cvTrials: Record<string, Float64Array> | null;
+}
+/**
+ * R's `bartMachineCV()`: tries settings of the hyperparameters by cross-validation and builds the model of all rows with the best one. The other options are
+ * those of {@link fit}, but for numTrees, k, nu and q, which are chosen here. A y of three or more classes gives a multiclass model (whose options it then
+ * takes too), with a grid of numTreesCvs, kCvs and alphaCvs only.
+ */
+export function fitCv(x: Data, y: ArrayLike<number>, options?: CvFitOptions & CvOptions): Promise<CvFit<BartMachine>>;
+export function fitCv(
+  x: Data,
+  y: ArrayLike<Label>,
+  options?: (CvFitOptions | Omit<MulticlassFitOptions, "numTrees" | "k" | "nu" | "q">) & CvOptions,
+): Promise<CvFit>;
+/** The options of {@link fit} that {@link fitCv} does not choose */
+export type CvFitOptions = Omit<FitOptions, "numTrees" | "k" | "nu" | "q">;
 
 /** Pixels as a canvas takes them: `new ImageData(image.data, image.width, image.height)` */
 export interface Image {
@@ -824,6 +955,40 @@ export interface SelectionOptions extends WorkOptions {
  */
 export function selectVariables(x: Data, y: ArrayLike<Label>, options?: SelectionOptions): Promise<SelectedVariables>;
 
+/** The rules of {@link selectVariables} */
+export type SelectionRule = "local" | "globalMax" | "globalSe";
+export interface SelectedVariablesCv {
+  /** The rule whose features predict best out of fold */
+  bestMethod: SelectionRule;
+  /** The features that this rule selects from all rows, in the order of their names (possibly none) */
+  importantVarsCv: string[];
+  /** Per rule and fold: the squared errors or, for classification, the number of rows misclassified */
+  errorByMethod: Record<SelectionRule, Float64Array>;
+  /** The fold of every row, from 0 */
+  folds: Int32Array;
+  /** The average share of the splits on every feature, of all rows */
+  inclusionProportions: Record<string, number>;
+  /** Per rule, the features it selects from all rows */
+  selected: Record<SelectionRule, string[]>;
+}
+/** Of {@link selectVariablesCv}: numReplicates is 5 here */
+export interface SelectionCvOptions extends SelectionOptions {
+  /** 5 */
+  numFolds?: number;
+  /** The fold, 0, ..., numFolds - 1, of every row; by default at random, from the seed */
+  folds?: ArrayLike<number>;
+  /** The trees of the models that predict the left-out rows from the selected features (50) */
+  numTreesFinal?: number;
+  /** The probability above which a class is predicted (0.5) */
+  probRule?: number;
+}
+/**
+ * R's `var_selection_by_permute_cv()`: which of the three rules of {@link selectVariables} selects the features that predict best out of fold, and what that
+ * rule selects from all rows. As in R, the models that select have one chain for a regression and one per thread for a classification, whose result
+ * therefore depends on `numThreads`.
+ */
+export function selectVariablesCv(x: Data, y: ArrayLike<Label>, options?: SelectionCvOptions): Promise<SelectedVariablesCv>;
+
 declare const api: {
   BartError: typeof BartError;
   Matrix: typeof Matrix;
@@ -834,8 +999,10 @@ declare const api: {
   load: typeof load;
   fromBytes: typeof fromBytes;
   crossValidate: typeof crossValidate;
+  fitCv: typeof fitCv;
   permutationTest: typeof permutationTest;
   selectVariables: typeof selectVariables;
+  selectVariablesCv: typeof selectVariablesCv;
   Figure: typeof Figure;
   plots: typeof plots;
   varImportance: typeof varImportance;

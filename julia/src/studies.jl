@@ -1,16 +1,27 @@
 # Functions that build many models
 
 """
-    cross_validate(X, y; grid = (;), folds = 5, target, progress, stop, options...)
+    cross_validate(X, y; grid = (;), folds = 5, loss = :brier, prob_rule = 0.5, target, progress, stop, options...)
 
-Out-of-fold predictions of the models of a grid. `grid` has values to try for some of `k`, `q`, `nu`, `alpha` and `num_trees`, for example
+Cross-validation as R's `k_fold_cv()`, at every point of a grid. `grid` has values to try for some of `k`, `q`, `nu`, `alpha` and `num_trees`, for example
 `(k = [2, 3, 5], num_trees = [50, 200])`; every combination is a model. A vector of named tuples is a list of the points themselves, such as
 `[(nu = 3, q = 0.9), (nu = 10, q = 0.75)]`, for settings that go together. `folds` is a number of folds of random rows (the same for the same `seed`), or
-the fold of every row, 1, 2, ....
+the fold of every row, 1, 2, .... As in R, a fold's model of a regression has one chain unless `num_chains` is given.
 
-Returns `(; predictions, points)`: a row per row of `X` and a column per point of the grid, and the points as named tuples.
+Returns `(; predictions, points, folds, ..., oos_error, best)`: the out-of-fold predictions (a row per row of `X` and a column per point of the grid;
+for classification, probabilities of the target), the points as named tuples, the fold of every row, and the errors, one per point:
+
+- regression: `L1`, `L2`, `rmse` and `pseudo_rsq`;
+- classification: `confusion_matrix` (3 × 3 × points: the actual classes in rows, the predicted ones in columns, in the order of `classes`, the target
+  first, and the shares of errors in the margins), `misclassification_error` (rounded to 3 decimals as in R), `brier_score` and `log_loss`; a row is
+  predicted to be of the target class when its probability is above `prob_rule`;
+- `oos_error`, the one to compare: the RMSE or, for classification, what `loss` names (`:brier`, `:log` or `:misclassification`), and `best`, the
+  position of the point with the smallest (`nothing` if no error is defined).
+
+[`fit_cv`](@ref) also builds the model with the best setting.
 """
-function cross_validate(X, y; grid = (;), folds = 5, target = nothing, progress = nothing, stop = nothing, options...)
+function cross_validate(X, y; grid = (;), folds = 5, loss::Symbol = :brier, prob_rule::Real = 0.5, target = nothing, progress = nothing, stop = nothing,
+        options...)
     o = merged(options)
     data, response = problem(X, y, target)
     if grid isa AbstractVector  # the points themselves
@@ -29,23 +40,42 @@ function cross_validate(X, y; grid = (;), folds = 5, target = nothing, progress 
     doubles(name) = name in names ? Float64[p[name] for p in points] : Float64[]
     k, q, nu, alpha = doubles(:k), doubles(:q), doubles(:nu), doubles(:alpha)
     trees = :num_trees in names ? Int32[int32(:num_trees, p.num_trees) for p in points] : Int32[]
-    address(x) = isempty(x) ? C_NULL : pointer(x)
-    fold = folds isa Integer ? Int32[] : Int32[int32(:folds, f) for f in folds]
-    folds isa Integer || length(fold) == data.num_rows || throw(ArgumentError("there must be one fold per row"))
-    num_folds = folds isa Integer ? folds : maximum(fold; init = 0)
-    out = Matrix{Float64}(undef, data.num_rows, length(points))
+    fold, num_folds = folds isa Integer ? folds_of(nothing, folds, data.num_rows) : folds_of(folds, nothing, data.num_rows)
+    chosen_loss = code_of(:loss, LOSSES, loss)
+    out = Ref{Ptr{Cvoid}}(C_NULL)
     GC.@preserve k q nu alpha trees fold begin
         # bart_grid
         c_grid = Ref((Int32(length(points)), address(k), address(q), address(nu), address(alpha), address(trees)))
         with_problem(data, response, o) do table, y, c, threads
             engine(; progress, stop) do progress, user
-                ccall(sym(:bart_cross_validate), Int32,
-                    (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ptr{Cvoid}, Ptr{Int32}, Int32, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}),
-                    table, y, c, c_grid, address(fold), int32(:folds, num_folds), threads, progress, user, out)
+                ccall(sym(:bart_k_fold_cv), Int32,
+                    (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ptr{Cvoid}, Ptr{Int32}, Int32, Int32, Float64, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
+                    table, y, c, c_grid, address(fold), num_folds, chosen_loss, prob_rule, threads, progress, user, out)
             end
         end
     end
-    return (; predictions = out, points)
+    r = take_results(out[])
+    found = (; predictions = reshape(r.y_hat, data.num_rows, length(points)), points, folds = Int.(r.folds))
+    errors = response.classes === nothing ? (; L1 = r.L1_err, L2 = r.L2_err, r.rmse, pseudo_rsq = r.PseudoRsq) :
+        (; classes = reverse(response.classes), confusion_matrix = reshape(r.confusion_matrix, 3, 3, :), r.misclassification_error, r.brier_score, r.log_loss)
+    # the engine numbers the points from 0
+    return merge(found, errors, (; r.oos_error, best = isnan(r.best[1]) ? nothing : Int(r.best[1]) + 1))
+end
+
+const LOSSES = (brier = 0, log = 1, misclassification = 2)  # BART_LOSS_...
+
+code_of(what, codes::NamedTuple, name::Symbol) =
+    haskey(codes, name) ? Int32(codes[name]) : throw(ArgumentError("$what must be one of $(join(repr.(keys(codes)), ", "))"))
+
+# An array for C, NULL for an empty one. The caller must keep it alive.
+address(x) = isempty(x) ? C_NULL : pointer(x)
+
+# The folds in C's form: the fold of every row (empty: at random) and their number
+function folds_of(folds, num_folds, num_rows::Integer)
+    folds === nothing && return Int32[], int32(:num_folds, num_folds)
+    length(folds) == num_rows || throw(ArgumentError("there must be one fold per row"))
+    fold = Int32[int32(:folds, f) for f in folds]
+    return fold, maximum(fold; init = Int32(0))
 end
 
 """
@@ -84,11 +114,12 @@ end
 
 """
     select_variables(X, y; num_replicates = 10, num_permutations = 100, selection_num_trees = 20, selection_alpha = 0.05,
-                     target, progress, stop, options...)
+                     target, progress, stop, verbose = false, options...)
 
 Finds the features that the trees use more often than in models of permuted responses (Bleich et al. 2014). The shares of the splits are averaged over
 `num_replicates` models of the data and compared with those of `num_permutations` models of permuted responses, all with `selection_num_trees` trees:
-few trees make the features compete. Nothing can be chosen if `1 / (num_permutations + 1) > selection_alpha`.
+few trees make the features compete. Nothing can be chosen if `1 / (num_permutations + 1) > selection_alpha`;
+with `verbose` a warning says so, as in R.
 
 The models always have uniform split probabilities, so a `sparse` among the options is ignored: the sparse prior piles the splits of every model, null
 ones included, onto a few features, which raises the cutoffs until hardly anything is selected.
@@ -106,8 +137,9 @@ features, their average shares, and the names of those chosen by the local rule 
 global SE rule; then, for plots, the choices as a matrix with a column per rule, and what a share must exceed to be chosen by each rule.
 """
 function select_variables(X, y; num_replicates::Integer = 10, num_permutations::Integer = 100, selection_num_trees::Integer = 20,
-        selection_alpha::Real = 0.05, target = nothing, progress = nothing, stop = nothing, options...)
+        selection_alpha::Real = 0.05, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, options...)
     o = merged(options)
+    verbose && warn_permutations(num_permutations, selection_alpha)
     data, response = problem(X, y, target)
     features, inclusion, chosen = String[], Float64[], zeros(Int32, 0, 3)
     local_cutoffs, global_se_cutoffs, global_max_cutoff = Float64[], Float64[], Ref(Inf)
@@ -133,6 +165,10 @@ function select_variables(X, y; num_replicates::Integer = 10, num_permutations::
     return (; features, inclusion, local_names = rule(1), global_max = rule(2), global_se = rule(3), chosen,
         local_cutoffs, global_max_cutoff = global_max_cutoff[], global_se_cutoffs)
 end
+
+# R's warning when no variable can be selected with so few permutations
+warn_permutations(num_permutations, alpha) = show_warning(engine_text((buffer, size) -> ccall(sym(:bart_permutations_warning), Int32,
+    (Int32, Float64, Ptr{UInt8}, Ref{Csize_t}), int32(:num_permutations, num_permutations), alpha, buffer, size)))
 
 # The names of the features that a model of the data would have
 function names_of_features(table, c::Ref{COptions})

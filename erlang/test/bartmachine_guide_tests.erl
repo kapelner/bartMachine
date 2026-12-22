@@ -114,10 +114,14 @@ guide_test_() ->
         ?assertEqual({[<<"x1">>, <<"x2">>, <<"x3">>], [<<"x1">>, <<"x2">>, <<"x3">>]}, {Local, Max}),
 
         %% cross-validation
-        {ok, #{predictions := Predictions, points := Points}} =
+        {ok, #{predictions := Predictions, points := Points, rmse := Rmse, best := 4}} =
             bartmachine:cross_validate(X, Y, (options())#{num_samples => 200, grid => #{k => [2, 3], num_trees => [20, 50]}, folds => 5}),
         ?assertEqual([#{k => 2, num_trees => 20}, #{k => 2, num_trees => 50}, #{k => 3, num_trees => 20}, #{k => 3, num_trees => 50}], Points),
-        ?assertEqual(["0.504", "0.486", "0.526", "0.455"], [f(3, rmse(Column, Y)) || Column <- Predictions]),
+        ?assertEqual({4, ["0.504", "0.486", "0.526", "0.455"]}, {length(Predictions), [f(3, V) || V <- Rmse]}),
+        {ok, #{model := Tuned, cv_stats := #{num_trees := [Trees | _], oos_error := Errors}}} =
+            bartmachine:fit_cv(X, Y, (options())#{num_samples => 200, num_trees_cvs => [20, 50], k_cvs => [2, 3], nu_q_cvs => [{3, 0.9}], verbose => true}),
+        ?assertEqual(Rmse, [E || E <- Rmse, lists:member(E, Errors)]),  % the same folds and settings: the same errors
+        ?assertMatch({ok, #{num_trees := T}} when T == Trees, bartmachine:info(Tuned)),
 
         %% partial dependence
         {ok, Dependence} = bartmachine:partial_dependence(Model, X, x3, [0.1, 0.3, 0.5, 0.7, 0.9]),
