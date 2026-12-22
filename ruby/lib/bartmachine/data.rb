@@ -78,6 +78,24 @@ module BartMachine
       end
     end
 
+    # R's warning about features of new data that the training data of a model (its core) did not have, if there are any
+    def warn_ignored(core, x)
+      expected = core.columns.to_h
+      columns = named(x)
+      table = if columns
+                rows = columns[expected.keys.first].size
+                columns.map do |name, values|
+                  column(name, values, is_factor: !expected[name].nil?)
+                rescue TypeError
+                  [name.encode("UTF-8"), nil, ([Float::NAN] * rows).pack("d*")] # a column that is ignored may hold anything
+                end
+              else
+                new_data(x, core.columns)
+              end
+      text = core.new_data_warning(table, size(table))
+      warn(text) unless text.empty?
+    end
+
     # The response as numbers and the two classes (nil: regression), the second being the one whose probability is predicted
     def response(y, classification, positive_class)
       y = y.to_a

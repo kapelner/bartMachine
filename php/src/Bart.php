@@ -7,7 +7,7 @@ namespace Kapelner\BartMachine;
 use FFI;
 use FFI\CData;
 
-/** What builds many models: cross-validation, the permutation test and variable selection. */
+/** What builds many models: cross-validation, the choice of the settings by it, the permutation test and variable selection. */
 final class Bart
 {
     private function __construct()
@@ -166,6 +166,7 @@ final class Bart
      *
      * @param Response|array<int|float> $response as for Model::fit()
      * @param ?callable(float): mixed $progress as for Model::fit()
+     * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
      */
     public static function fit(
         DataTable $data,
@@ -174,11 +175,38 @@ final class Bart
         int $numThreads = 1,
         ?callable $progress = null,
         ?float $timeLimit = null,
+        bool $verbose = false,
     ): Model|MulticlassModel {
         $response = self::response($response);
         return $response->isMulticlass()
-            ? MulticlassModel::fit($data, $response, $options, null, $numThreads, $progress, $timeLimit)
-            : Model::fit($data, $response, $options, $numThreads, $progress, $timeLimit);
+            ? MulticlassModel::fit($data, $response, $options, null, $numThreads, $progress, $timeLimit, $verbose)
+            : Model::fit($data, $response, $options, $numThreads, $progress, $timeLimit, $verbose);
+    }
+
+    /**
+     * R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one: a Model for numbers or two classes, a
+     * MulticlassModel (with the default method) for more classes. Model::fitCv() and MulticlassModel::fitCv() do the same for one kind.
+     *
+     * @param Response|array<int|float> $response as for Model::fit()
+     * @param ?Options $options the settings that the cross-validation does not choose; null: the defaults
+     * @param ?CvOptions $cvOptions the settings to try, the folds, the loss and the search; null: the defaults
+     * @param ?callable(float): mixed $progress as for Model::fit()
+     * @param bool $verbose whether to print what R prints of the settings with verbose = TRUE, line for line
+     */
+    public static function fitCv(
+        DataTable $data,
+        Response|array $response,
+        ?Options $options = null,
+        ?CvOptions $cvOptions = null,
+        int $numThreads = 1,
+        ?callable $progress = null,
+        ?float $timeLimit = null,
+        bool $verbose = false,
+    ): CvFit {
+        $response = self::response($response);
+        return $response->isMulticlass()
+            ? MulticlassModel::fitCv($data, $response, $options, null, $cvOptions, $numThreads, $progress, $timeLimit, $verbose)
+            : Model::fitCv($data, $response, $options, $cvOptions, $numThreads, $progress, $timeLimit, $verbose);
     }
 
     /** Reads a model of any kind from the content of its file. */
@@ -205,7 +233,8 @@ final class Bart
     }
 
     /**
-     * Predicts every row by models that did not see it, at every combination of the values of a grid.
+     * R's k_fold_cv() at every combination of the values of a grid: predicts every row by models that did not see it. As in R, a fold's model of a
+     * regression has one chain unless numChains is set.
      *
      * @param Response|array<int|float> $response
      * @param Options $options the settings that the grid does not change
@@ -215,6 +244,8 @@ final class Bart
      *     bartMachineCV), so R's default grid for regression, with the pairs (3, 0.9), (3, 0.99) and (10, 0.75) of nu and q, is a list of three.
      * @param int|list<int> $folds the number of random folds (with a seed, always the same ones), or the fold of every row, from 0 to the number of
      *     folds - 1
+     * @param string $loss for classification, the error that $oosError has and $best minimizes: "brier", "log" or "misclassification"
+     * @param float $probRule the probability above which the positive class is predicted
      */
     public static function crossValidate(
         DataTable $data,
@@ -225,6 +256,8 @@ final class Bart
         int $numThreads = 1,
         ?callable $progress = null,
         ?float $timeLimit = null,
+        string $loss = 'brier',
+        float $probRule = 0.5,
     ): CrossValidation {
         $response = self::response($response);
         $parts = $grid !== [] && array_is_list($grid) ? $grid : [$grid];
@@ -247,32 +280,14 @@ final class Bart
                 $g->$member = $ffi->cast($setting === 'numTrees' ? 'const int32_t*' : 'const double*', FFI::addr($array));
             }
         }
-        if (is_array($folds)) {
-            if (count($folds) !== $data->rows) {
-                throw new \InvalidArgumentException('there must be one fold per row');
-            }
-            if ($folds !== [] && min($folds) < 0) {
-                throw new \InvalidArgumentException('the folds are numbered from 0');
-            }
-            $fromOne = array_map(static fn (int $f): int => $f + 1, array_values($folds)); // folds from 0 here, from 1 in the engine (as R's)
-            $fold = Native::ints($fromOne);
-            $numFolds = $fromOne === [] ? 0 : max($fromOne);
-        } else {
-            $fold = null;
-            $numFolds = $folds;
-        }
-        $size = Native::size($data->rows, count($points));
-        $out = $ffi->new("double[$size]");
+        [$fold, $numFolds] = is_array($folds) ? Native::folds($folds, $data->rows) : [null, $folds];
+        $lossCode = CvOptions::lossCode($loss);
+        $out = $ffi->new('bart_results*');
         self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->bart_cross_validate($table, $y, FFI::addr($o), FFI::addr($g), $fold, $numFolds, Native::threads($numThreads), $callback, null, $out));
-        $predictions = new Matrix($data->rows, count($points), FFI::string($out, 8 * $size));
-        $errors = [];
-        foreach ($points as $at => $_) { // by the engine, as R's k_fold_cv()
-            $errors[] = $response->isClassification() ? self::classificationErrors($response->values, $predictions->column($at), 0.5)->misclassified
-                : self::regressionErrors($response->values, $predictions->column($at))->rmse;
-        }
-        return new CrossValidation($predictions, $errors, array_search(min($errors), $errors, true),
-            array_map(static fn (array $point): Options => $options->with(...$point), $points));
+            $ffi->bart_k_fold_cv($table, $y, FFI::addr($o), FFI::addr($g), $fold, $numFolds, $lossCode, $probRule, Native::threads($numThreads), $callback,
+                null, FFI::addr($out)));
+        unset($keep);
+        return CrossValidation::of(new Results($out), $response->labels, array_map(static fn (array $point): Options => $options->with(...$point), $points));
     }
 
     /**
@@ -443,6 +458,7 @@ final class Bart
      * @param int $numPermutations the number of models of a permuted response; nothing can be chosen if 1 / ($numPermutations + 1) > $alpha
      * @param int $numTrees the number of trees of every model: few, so that the features compete
      * @param float $alpha the level of the rules
+     * @param bool $verbose whether to raise R's warning (E_USER_WARNING) about too few permutations to select anything
      */
     public static function selectVariables(
         DataTable $data,
@@ -455,9 +471,12 @@ final class Bart
         int $numThreads = 1,
         ?callable $progress = null,
         ?float $timeLimit = null,
+        bool $verbose = false,
     ): VariableSelection {
         $ffi = Library::ffi();
         $response = self::response($response);
+        Native::warning($verbose, static fn (?CData $buffer, CData $size): int =>
+            $ffi->bart_permutations_warning($numPermutations, $alpha, $buffer, $size));
         $features = self::featureNames($data, $options, $response->isClassification());
         $p = count($features);
         $inclusion = $ffi->new("double[$p]");
@@ -473,6 +492,60 @@ final class Bart
         $rule = static fn (int $r): array => array_values(array_filter($features, static fn (int $j): bool => $flags[$r * $p + $j] !== 0, ARRAY_FILTER_USE_KEY));
         return new VariableSelection($features, Native::readDoubles($inclusion, $p), $rule(0), $rule(2), $rule(1), Native::readDoubles($local, $p),
             Native::readDoubles($globalSe, $p), $globalMax->cdata);
+    }
+
+    /**
+     * R's var_selection_by_permute_cv(): which of the three rules of selectVariables() selects the features that predict best out of fold, and what this
+     * rule selects from all rows. The models that select have R's settings: one chain for regression, at most 250 iterations of burn-in, at least 100
+     * samples, no sparse prior. For classification they have a chain per thread, as in R, so the result can depend on the number of threads.
+     *
+     * @param Response|array<int|float> $response
+     * @param ?Options $options the settings of the models, except for the numbers of trees; null: the defaults
+     * @param int|list<int> $folds the number of random folds (with a seed, always the same ones), or the fold of every row, from 0
+     * @param int $numReplicates the number of models whose shares of splits are averaged
+     * @param int $numPermutations the number of models of a permuted response
+     * @param int $numTrees the number of trees of the models that select
+     * @param float $alpha the level of the rules
+     * @param int $numTreesFinal the number of trees of the models that predict
+     * @param float $probRule classification: the probability above which the positive class is predicted
+     * @param bool $verbose as for selectVariables()
+     */
+    public static function selectVariablesCv(
+        DataTable $data,
+        Response|array $response,
+        ?Options $options = null,
+        int|array $folds = 5,
+        int $numReplicates = 5,
+        int $numPermutations = 100,
+        int $numTrees = 20,
+        float $alpha = 0.05,
+        int $numTreesFinal = 50,
+        float $probRule = 0.5,
+        int $numThreads = 1,
+        ?callable $progress = null,
+        ?float $timeLimit = null,
+        bool $verbose = false,
+    ): VariableSelectionCv {
+        $ffi = Library::ffi();
+        $response = self::response($response);
+        Native::warning($verbose, static fn (?CData $buffer, CData $size): int =>
+            $ffi->bart_permutations_warning($numPermutations, $alpha, $buffer, $size));
+        [$fold, $numFolds] = is_array($folds) ? Native::folds($folds, $data->rows) : [null, $folds];
+        $out = $ffi->new('bart_results*');
+        self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
+            $ffi->bart_select_variables_cv($table, $y, FFI::addr($o), $fold, $numFolds, $numReplicates, $numPermutations, $numTrees, $alpha, $numTreesFinal,
+                $probRule, Native::threads($numThreads), $callback, null, FFI::addr($out)));
+        $r = (new Results($out))->shifted(-1, 'folds');
+        $features = self::featureNames($data, $options, $response->isClassification());
+        $flags = $r->matrix('chosen');
+        $chosen = [];
+        foreach (VariableSelectionCv::METHODS as $rule => $name) {
+            $of = $flags->column($rule);
+            $chosen[$name] = array_values(array_filter($features, static fn (int $j): bool => $of[$j] !== 0.0, ARRAY_FILTER_USE_KEY));
+        }
+        return new VariableSelectionCv(VariableSelectionCv::METHODS[(int) $r->scalar('best_method')],
+            array_map(static fn (int $j): string => $features[$j], $r->integers('important_vars_cv')), $r->matrix('error_by_method'), $r->integers('folds'),
+            $features, $r->values('inclusion'), $chosen);
     }
 
     /**
@@ -604,17 +677,27 @@ final class Bart
      * A call of a function that builds models.
      *
      * @param callable(FFI, CData, CData, CData, ?CData): int $call gets the library, the table, the response, the options and the progress function
+     * @param ?callable(CData, CData): void $before what to do first with the table and the options
      * @internal
      */
-    public static function build(DataTable $data, Response $response, ?Options $options, ?callable $progress, ?float $timeLimit, callable $call): void
+    public static function build(DataTable $data, Response $response, ?Options $options, ?callable $progress, ?float $timeLimit, callable $call,
+        ?callable $before = null): void
     {
+        if ($response->isMulticlass()) {
+            throw new \InvalidArgumentException('this is for regression and two classes, not for a response of ' . count($response->classes) . ' classes');
+        }
         if (count($response->values) !== $data->rows) {
             throw new \InvalidArgumentException('the response has ' . count($response->values) . " values, the data {$data->rows} rows");
         }
         $ffi = Library::ffi();
         $y = Native::doubles($response->values);
         [$o, $keep] = ($options ?? new Options())->forCall($data, $response->isClassification());
-        $data->use(static fn (CData $table) => Native::run(static fn (?CData $callback): int => $call($ffi, $table, $y, $o, $callback), $progress, $timeLimit));
+        $data->use(static function (CData $table) use ($ffi, $y, $o, $call, $before, $progress, $timeLimit): void {
+            if ($before !== null) {
+                $before($table, $o);
+            }
+            Native::run(static fn (?CData $callback): int => $call($ffi, $table, $y, $o, $callback), $progress, $timeLimit);
+        });
         unset($keep);
     }
 }

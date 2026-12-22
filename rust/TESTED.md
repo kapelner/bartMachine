@@ -1,5 +1,17 @@
 # What was run
 
+## Messages, cross-validation as in R, the searches, and what else came with them, 2026-12-22
+
+`scripts/dev/run test-lang rust` (a copy of the tree, cargo 1.93.1, g++ 15 with OpenMP, `--all-features`): **ok**, the documentation tests and the layout
+test of `bartmachine-sys` included, and then the program of `skills/bartmachine/references/recipes_rust.md`, which ran to its end.
+
+- `bartmachine/tests/studies.rs` compares every line of `bindings/reference/studies` with `==` (the scaled weights to 1e-10, the texts exactly): the
+  errors of `cross_validate`, `fit_cv` on a grid and by the three searches, `fit_multiclass_cv`, `select_variables_cv` (with 2 threads for the
+  classification, as its result depends on the number of threads, in R too), the counts and shares by trees, the split probabilities and
+  concentrations, the convergence of the three multiclass methods; what `verbose` prints and warns (by running the test program again and reading its
+  output), and that nothing is printed without it; refusals; stopping by the progress function.
+- `tests/vignette.rs` compiled and its long test was not run (it is ignored by default). Of the models built on the fits, only the warning of a causal model.
+
 ## Convergence diagnostics, the linearity test, early stops, the nodes and the model matrix, 2026-12-22
 
 Same machine and versions (rustc and Cargo 1.93.1, g++ 15.2.0 with OpenMP), against the engine of this tree at commit a170e8b (branch v2.3.0),

@@ -144,6 +144,43 @@ pub struct bart_wrapper_options {
     pub log_transform: i32,
 }
 
+/// for the losses of cross-validation: `bart_k_fold_cv` and `bart_cv_options::loss`
+pub const BART_LOSS_BRIER: i32 = 0;
+pub const BART_LOSS_LOG: i32 = 1;
+pub const BART_LOSS_MISCLASSIFICATION: i32 = 2;
+
+/// for `bart_cv_options::search`
+pub const BART_SEARCH_GRID: i32 = 0;
+pub const BART_SEARCH_RANDOM: i32 = 1;
+pub const BART_SEARCH_HALVING: i32 = 2;
+pub const BART_SEARCH_BAYESOPT: i32 = 3;
+
+/// The arguments of R's `bartMachineCV()` besides those of the model. Always start from [`bart_cv_options_default`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct bart_cv_options {
+    pub size: usize,
+    pub num_trees_cvs: *const i32,
+    pub num_num_trees_cvs: i32,
+    pub k_cvs: *const c_double,
+    pub num_k_cvs: i32,
+    pub nu_cvs: *const c_double,
+    pub q_cvs: *const c_double,
+    pub num_nu_q_cvs: i32,
+    pub alpha_cvs: *const c_double,
+    pub num_alpha_cvs: i32,
+    pub num_cuts_cvs: *const i32,
+    pub num_num_cuts_cvs: i32,
+    pub folds: *const i32,
+    pub num_folds: i32,
+    pub search: i32,
+    pub search_budget: i32,
+    pub loss: i32,
+    pub prob_rule: c_double,
+    pub cv_chain_share: c_double,
+    pub share_models: i32,
+}
+
 /// Return 0 to go on. It must not unwind.
 pub type bart_progress = Option<unsafe extern "C" fn(share_done: c_double, user: *mut c_void) -> c_int>;
 /// Return 0 to go on. It must not unwind.
@@ -665,4 +702,136 @@ extern "C" {
     pub fn bart_multiclass_fit_results(model: *const bart_multiclass, out: *mut *mut bart_results) -> bart_status;
     pub fn bart_multiclass_errors(y: *const i32, prob: *const c_double, num_rows: i32, num_classes: i32, out: *mut *mut bart_results) -> bart_status;
     pub fn bart_multiclass_covariances(model: *const bart_multiclass, out: *mut c_double) -> bart_status;
+
+    pub fn bart_fit_messages(
+        data: *const bart_table,
+        options: *const bart_options,
+        target_level: *const c_char,
+        integer_response: i32,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+    pub fn bart_permutations_warning(num_permutations: i32, alpha: c_double, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_new_data_warning(model: *const bart_model, data: *const bart_table, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_wrapper_new_data_warning(
+        model: *const bart_wrapper,
+        covariates: *const bart_table,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+    pub fn bart_multiclass_new_data_warning(
+        model: *const bart_multiclass,
+        data: *const bart_table,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+    pub fn bart_multiclass_fit_messages(
+        num_classes: i32,
+        multiclass_options: *const bart_multiclass_options,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+    pub fn bart_k_fold_cv(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        grid: *const bart_grid,
+        fold: *const i32,
+        num_folds: i32,
+        loss: i32,
+        prob_rule: c_double,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_cv_options_default(options: *mut bart_cv_options, size: usize);
+    pub fn bart_fit_cv(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        cv_options: *const bart_cv_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_model,
+        stats: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_cv_messages(
+        options: *const bart_options,
+        cv_options: *const bart_cv_options,
+        stats: *const bart_results,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+    pub fn bart_fit_multiclass_cv(
+        data: *const bart_table,
+        y: *const i32,
+        class_labels: *const *const c_char,
+        num_classes: i32,
+        options: *const bart_options,
+        multiclass_options: *const bart_multiclass_options,
+        cv_options: *const bart_cv_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_multiclass,
+        stats: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_multiclass_cv_messages(
+        options: *const bart_options,
+        multiclass_options: *const bart_multiclass_options,
+        cv_options: *const bart_cv_options,
+        stats: *const bart_results,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
+    pub fn bart_select_variables_cv(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        fold: *const i32,
+        num_folds: i32,
+        num_replicates: i32,
+        num_permutations: i32,
+        num_trees: i32,
+        alpha: c_double,
+        num_trees_final: i32,
+        prob_rule: c_double,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_inclusion_counts(model: *const bart_model, count_trees: i32, out: *mut i32) -> bart_status;
+    pub fn bart_inclusion_shares(model: *const bart_model, count_trees: i32, out: *mut c_double) -> bart_status;
+    pub fn bart_split_probabilities(model: *const bart_model, out: *mut c_double) -> bart_status;
+    pub fn bart_split_concentrations(model: *const bart_model, out: *mut c_double) -> bart_status;
+    pub fn bart_scaled_projection_weights(
+        model: *const bart_model,
+        training: *const bart_table,
+        y: *const c_double,
+        new_data: *const bart_table,
+        num_threads: i32,
+        out: *mut c_double,
+    ) -> bart_status;
+    pub fn bart_multiclass_convergence_diagnostics(
+        model: *const bart_multiclass,
+        training: *const bart_table,
+        num_rows: i32,
+        rows: *const i32,
+        rhat_threshold: c_double,
+        geweke_frac1: c_double,
+        geweke_frac2: c_double,
+        geweke_z_threshold: c_double,
+        num_threads: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_multiclass_convergence_text(
+        model: *const bart_multiclass,
+        diagnostics: *const bart_results,
+        max_rows_shown: i32,
+        buffer: *mut c_char,
+        size: *mut usize,
+    ) -> bart_status;
 }

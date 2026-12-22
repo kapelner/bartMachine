@@ -44,10 +44,25 @@ holds its class labels.
 - The API documentation is the Javadoc: `mvn verify` makes `target/bartmachine-2.3.0-javadoc.jar` (and its pages under `target/`).
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
 
+## Cross-validation as in R, and R's messages
+
+`Bart.fitCv` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.
+
+```java
+CvOptions tries = CvOptions.builder().numTreesCvs(50, 200).kCvs(2, 3, 5).numFolds(5).build();   // or .search(CvOptions.Search.BAYESOPT)
+try (CvFit<BartModel> tuned = BartModel.fitCv(x, Response.numeric(y), options, tries, RunOptions.defaults().withVerbose(true))) {
+    double[] errors = tuned.cvStats().get("oos_error");           // of the settings tried, best first
+    double[] mean = tuned.model().predict(newData);
+}
+```
+
+`Bart.crossValidate` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.selectVariablesCv` is
+`var_selection_by_permute_cv()`. `RunOptions.withVerbose(true)` prints R's messages and warnings; without it nothing is printed.
+
 ## Indexing
 
 Every index this package takes or returns counts from 0, as Java's arrays do: rows (the rows checked by `convergenceDiagnostics`, its `row`,
-`rows` and `chains_f`), folds (the folds given to `Bart.crossValidate` are 0 to k - 1), posterior draws, trees, nodes, daughters, features
+`rows` and `chains_f`), folds (0 to k - 1), posterior draws, trees, nodes, daughters, features
 (`nodeTable`'s `tree`, `node`, `left`, `split_feature`; the leaves of `leaves`) and points of a grid. The depth of a node is a count, 0 at
 the root. `record_time` of the person-time records (`WrapperModel.fitResults()`, `WrapperModel.recurrent`) is the position in the grid of
 times from 0, as every other index. R's printed texts (`ConvergenceDiagnostics.text()`) keep R's row numbers, from 1. Event types are codes

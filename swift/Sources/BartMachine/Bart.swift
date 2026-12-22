@@ -27,19 +27,6 @@ public struct ClassificationErrors: Sendable, Equatable {
     public let logLoss: Double
 }
 
-/// The result of ``Bart/crossValidate(_:_:options:grid:folds:run:)``.
-public struct CrossValidation: Sendable {
-    /// The out-of-fold prediction for every row of the data (rows) at every point of the grid (columns).
-    public let predictions: Matrix
-    /// The error of these predictions at every point: the root mean squared error or, for classification, the share of rows on the wrong side of
-    /// the probability 1/2.
-    public let errors: [Double]
-    /// The point with the smallest error, from 0.
-    public let best: Int
-    /// The options at every point.
-    public let points: [BartOptions]
-}
-
 /// Settings to compare by cross-validation: every combination of the values given. A setting without values keeps its value in the options. In
 /// the order k, q, nu, alpha, numTrees, the last setting changes fastest.
 public struct Grid: Sendable {
@@ -105,7 +92,7 @@ public enum Folds: Sendable {
     case given([Int])
 }
 
-/// The result of ``Bart/permutationTest(_:_:options:columns:numPermutations:run:)``.
+/// The result of ``Bart/permutationTest(_:_:options:columns:numPermutations:stopAlpha:run:)``.
 public struct PermutationTest: Sendable {
     /// How well the model fits its training data: the pseudo R^2 or, for classification, the share of records misclassified.
     public let fit: Double
@@ -185,7 +172,7 @@ public struct Interactions: Sendable {
     }
 }
 
-/// What builds many models: cross-validation, the permutation test, variable selection and importance.
+/// What builds many models: cross-validation, the choice of the settings by it, the permutation test, variable selection and importance.
 public enum Bart {
     /// The version of the engine, which is not that of this package.
     public static var engineVersion: String { String(cString: bart_version()) }
@@ -318,6 +305,9 @@ public enum Bart {
         guard response.count == data.rowCount else {
             throw BartError.invalidArgument("the response has \(response.count) values, the data \(data.rowCount) rows")
         }
+        if let classes = response.allClasses {
+            throw BartError.invalidArgument("this is for regression and two classes, not for a response of \(classes.count) classes")
+        }
         try data.withTable { table in
             try options.withCOptions(for: data, classification: response.classLabels != nil) { o in
                 try response.values.withUnsafeBufferPointer { y in
@@ -329,63 +319,6 @@ public enum Bart {
 
     private static func int32(_ value: Int) -> Int32 { Int32(clamping: value) }
 
-    /// Predicts every row by models that did not see it, at every point of a grid.
-    /// - Parameters:
-    ///   - data: the predictors
-    ///   - response: what to predict
-    ///   - options: the settings that the grid does not change
-    ///   - grid: the settings to compare
-    ///   - folds: random folds or given ones
-    ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func crossValidate(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), grid: Grid, folds: Folds = .random(5),
-                                     run: RunOptions = RunOptions()) throws -> CrossValidation {
-        let points = grid.points(from: options)
-        guard !points.isEmpty else { throw BartError.invalidArgument("the grid has no points") }
-        var given: [Int32]? = nil
-        var numFolds: Int32
-        switch folds {
-        case .random(let n): numFolds = int32(n)
-        case .given(let fold):
-            guard fold.count == data.rowCount else { throw BartError.invalidArgument("there must be one fold per row") }
-            guard fold.allSatisfy({ $0 >= 0 && $0 < Int(Int32.max) }) else {
-                throw BartError.invalidArgument("a fold must be from 0 to the number of folds - 1")
-            }
-            given = fold.map { int32($0 + 1) }  // C numbers the folds from 1
-            numFolds = int32((fold.max() ?? -1) + 1)
-        }
-        let (k, q, nu, alpha) = (points.map(\.k), points.map(\.q), points.map(\.nu), points.map(\.alpha))
-        let trees = points.map { int32($0.numTrees) }
-        var out = [Double](repeating: 0, count: data.rowCount * points.count)
-        try build(data, response, options, run) { table, y, o, progress, user in
-            let threads = try run.threadCount()
-            try k.withUnsafeBufferPointer { k in
-                try q.withUnsafeBufferPointer { q in
-                    try nu.withUnsafeBufferPointer { nu in
-                        try alpha.withUnsafeBufferPointer { alpha in
-                            try trees.withUnsafeBufferPointer { trees in
-                                var g = bart_grid(num_points: Int32(points.count), k: k.baseAddress, q: q.baseAddress, nu: nu.baseAddress,
-                                                  alpha: alpha.baseAddress, num_trees: trees.baseAddress)
-                                if let given {
-                                    try given.withUnsafeBufferPointer {
-                                        try check(bart_cross_validate(table, y, o, &g, $0.baseAddress, numFolds, threads, progress, user, &out))
-                                    }
-                                } else {
-                                    try check(bart_cross_validate(table, y, o, &g, nil, numFolds, threads, progress, user, &out))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let predictions = Matrix(rowCount: data.rowCount, columnCount: points.count, values: out)
-        let errors: [Double] = try points.indices.map { g in // by the engine, as R's k_fold_cv()
-            response.classLabels == nil ? try regressionErrors(response.values, predictions.column(g)).rmse
-                : try classificationErrors(response.values, predictions.column(g)).misclassified
-        }
-        return CrossValidation(predictions: predictions, errors: errors, best: errors.firstIndex(of: errors.min()!)!, points: points)
-    }
-
     /// Tests whether some columns help to predict the response: the model is compared with models of data whose rows of these columns are permuted
     /// together.
     /// - Parameters:
@@ -394,6 +327,7 @@ public enum Bart {
     ///   - options: the settings of the models
     ///   - columns: the names of the columns to test; none for all of them, by permuting the response
     ///   - numPermutations: the number of models of permuted data; the p-value is at least 1 / (numPermutations + 1)
+    ///   - stopAlpha: R's `stop_alpha`: stop once the p-value is above it whatever the rest gives; NaN never to stop
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func permutationTest(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), columns: [String] = [],
                                        numPermutations: Int, stopAlpha: Double = .nan, run: RunOptions = RunOptions()) throws -> PermutationTest {
@@ -485,6 +419,7 @@ public enum Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func selectVariables(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), numReplicates: Int,
                                        numPermutations: Int, numTrees: Int, alpha: Double = 0.05, run: RunOptions = RunOptions()) throws -> VariableSelection {
+        try warnOfPermutations(numPermutations, alpha, run)
         let features = try featureNames(data, options: options, classification: response.classLabels != nil)
         let p = features.count
         var inclusion = [Double](repeating: 0, count: p), local = inclusion, globalSe = inclusion

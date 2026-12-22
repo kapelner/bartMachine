@@ -44,10 +44,24 @@ holds its class labels.
 - The API documentation is the XML documentation of the assembly; `docfx docs/docfx.json` makes a site of it and the guide.
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
 
+## Cross-validation as in R, and R's messages
+
+`Bart.FitCv` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.
+
+```csharp
+var tries = new CvOptions { NumTreesCvs = [50, 200], KCvs = [2, 3, 5], NumFolds = 5 };           // or Search = CvSearch.Bayesopt
+using CvFit<BartModel> tuned = BartModel.FitCv(x, y, options, tries, verbose: true);
+double[] errors = tuned.CvStats.Vector("oos_error");               // of the settings tried, best first
+double[] mean = tuned.Model.Predict(newData);
+```
+
+`Bart.CrossValidate` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.SelectVariablesCv` is
+`var_selection_by_permute_cv()`. `verbose: true` prints R's messages and warnings; without it nothing is printed.
+
 ## Indexing
 
 Every index this package takes or returns counts from 0, as C#'s arrays do: rows (the `Rows` of `ConvergenceOptions`, and the `row`,
-`rows` and `chains_f` of `ConvergenceDiagnostics`), folds (the folds given to `Bart.CrossValidate` are 0 to k - 1), posterior draws, trees,
+`rows` and `chains_f` of `ConvergenceDiagnostics`), folds (0 to k - 1), posterior draws, trees,
 nodes, daughters, features (`NodeTable`'s `tree`, `node`, `left`, `split_feature`; the leaves of `Leaves`) and points of a grid. The depth
 of a node is a count, 0 at the root. `record_time` of the person-time records (`WrapperModel.FitResults()`, `WrapperModel.Recurrent`) is the
 position in the grid of times from 0, as every other index. R's printed texts (`ConvergenceDiagnostics.Text`) keep R's row numbers, from 1.

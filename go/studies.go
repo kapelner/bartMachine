@@ -56,66 +56,6 @@ type Folds struct {
 	Of []int32
 }
 
-// CrossValidate returns out-of-fold predictions: a row per row of x and a column per point of the grid. An empty grid is the model of opts only.
-func CrossValidate(ctx context.Context, x *Table, y Response, opts *Options, grid []GridPoint, folds Folds) (*Matrix[float64], error) {
-	if opts == nil {
-		opts = DefaultOptions()
-	}
-	if len(grid) == 0 {
-		grid = []GridPoint{{}}
-	}
-	if folds.Of != nil && len(folds.Of) != x.numRows {
-		return nil, invalid("there must be one fold per row")
-	}
-	var fold []int32 // C numbers the folds from 1
-	if folds.Of != nil {
-		fold = make([]int32, len(folds.Of))
-		for i, f := range folds.Of {
-			if f < 0 || f == math.MaxInt32 {
-				return nil, invalid("a fold must be from 0 to the number of folds - 1")
-			}
-			fold[i] = f + 1
-			folds.Num = max(folds.Num, int(fold[i]))
-		}
-	}
-	var out *Matrix[float64]
-	err := problem(ctx, x, y, opts, func(s *session, p *data) error {
-		numFolds, err := int32Of("the number of folds", folds.Num)
-		if err != nil {
-			return err
-		}
-		or := func(value, otherwise float64) float64 {
-			if value == 0 {
-				return otherwise
-			}
-			return value
-		}
-		n := len(grid)
-		k, q, nu, alpha, numTrees := make([]float64, n), make([]float64, n), make([]float64, n), make([]float64, n), make([]int32, n)
-		for i, g := range grid {
-			k[i], q[i], nu[i], alpha[i] = or(g.K, opts.K), or(g.Q, opts.Q), or(g.Nu, opts.Nu), or(g.Alpha, opts.Alpha)
-			trees := g.NumTrees
-			if trees == 0 {
-				trees = opts.NumTrees
-			}
-			t, err := int32Of("NumTrees", trees)
-			if err != nil {
-				return err
-			}
-			numTrees[i] = int32(t)
-		}
-		c := &C.bart_grid{num_points: C.int32_t(n), k: s.numbers(k), q: s.numbers(q), nu: s.numbers(nu), alpha: s.numbers(alpha), num_trees: s.integers(numTrees)}
-		out = newMatrix[float64](x.numRows, n)
-		return s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
-			return C.bart_cross_validate(p.table, p.y, p.options, c, s.integers(fold), numFolds, p.numThreads, progress, user, s.numbers(out.Data))
-		})
-	})
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 // A PermutationTest is the result of PermuteColumns.
 type PermutationTest struct {
 	// Fit of the model to its training data: the pseudo R^2, or the share of rows misclassified at the probability 1/2
@@ -224,6 +164,11 @@ func SelectVariables(ctx context.Context, x *Table, y Response, opts *Options, s
 		var sizes [3]C.int32_t
 		for i, size := range []int{selection.NumReplicates, selection.NumPermutations, selection.NumTrees} {
 			if sizes[i], err = int32Of("a number of the Selection", size); err != nil {
+				return err
+			}
+		}
+		if opts.Verbose {
+			if err := s.warn(permutationsWarning(sizes[1], selection.Alpha)); err != nil {
 				return err
 			}
 		}

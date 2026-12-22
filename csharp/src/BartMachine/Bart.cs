@@ -1,6 +1,6 @@
 namespace BartMachine;
 
-/// <summary>What builds many models: cross-validation, the permutation test and variable selection.</summary>
+/// <summary>What builds many models: cross-validation, the choice of the settings by it, the permutation test and variable selection.</summary>
 public static unsafe class Bart
 {
     /// <summary>The version of the engine, which is not that of this package.</summary>
@@ -206,11 +206,12 @@ public static unsafe class Bart
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
     /// <returns>The model.</returns>
     public static ISavedModel Fit(BartData data, Response response, BartOptions? options = null, int numThreads = 0, IProgress<double>? progress = null,
-        CancellationToken cancellationToken = default) =>
-        response?.ManyClasses != null ? MulticlassModel.Fit(data, response, options, null, numThreads, progress, cancellationToken)
-            : BartModel.Fit(data, response!, options, numThreads, progress, cancellationToken);
+        CancellationToken cancellationToken = default, bool verbose = false) =>
+        response?.ManyClasses != null ? MulticlassModel.Fit(data, response, options, null, numThreads, progress, cancellationToken, verbose)
+            : BartModel.Fit(data, response!, options, numThreads, progress, cancellationToken, verbose);
 
     /// <summary>Reads a model of any kind from the content of its file.</summary>
     /// <param name="bytes">The content of a model file.</param>
@@ -223,7 +224,8 @@ public static unsafe class Bart
         ModelKind other => throw new ArgumentException($"the model is of kind {(int)other} ({KindName(other)}), which this version of the package does not know"),
     };
 
-    /// <summary>Predicts every row by models that did not see it, at every point of a grid, with random folds. With a seed, the folds are always the same.</summary>
+    /// <summary>R's k_fold_cv() at every point of a grid: predicts every row by models that did not see it, with random folds. With a seed, the folds are always
+    /// the same. As in R, a fold's model of a regression has one chain unless <see cref="BartOptions.NumChains"/> is set.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
     /// <param name="options">The settings that the grid does not change.</param>
@@ -232,12 +234,14 @@ public static unsafe class Bart
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="loss">For classification, the error that <see cref="CrossValidation.OosError"/> has and <see cref="CrossValidation.Best"/> minimizes.</param>
+    /// <param name="probRule">The probability above which the positive class is predicted.</param>
     /// <returns>The predictions and their errors.</returns>
     public static CrossValidation CrossValidate(BartData data, Response response, BartOptions options, Grid grid, int numFolds, int numThreads = 0,
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
-        CrossValidate(data, response, options, grid, null, numFolds, numThreads, progress, cancellationToken);
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, CvLoss loss = CvLoss.Brier, double probRule = 0.5) =>
+        CrossValidate(data, response, options, grid, null, numFolds, numThreads, progress, cancellationToken, loss, probRule);
 
-    /// <summary>Predicts every row by models that did not see it, at every point of a grid, with given folds.</summary>
+    /// <summary>R's k_fold_cv() at every point of a grid, with given folds.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict.</param>
     /// <param name="options">The settings that the grid does not change.</param>
@@ -246,11 +250,21 @@ public static unsafe class Bart
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="loss">For classification, the error that <see cref="CrossValidation.OosError"/> has and <see cref="CrossValidation.Best"/> minimizes.</param>
+    /// <param name="probRule">The probability above which the positive class is predicted.</param>
     /// <returns>The predictions and their errors.</returns>
     public static CrossValidation CrossValidate(BartData data, Response response, BartOptions options, Grid grid, int[] folds, int numThreads = 0,
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, CvLoss loss = CvLoss.Brier, double probRule = 0.5)
     {
-        if (folds.Length != data.Rows)
+        int[] fromOne = FoldsFromOne(folds, data.Rows);
+        return CrossValidate(data, response, options, grid, fromOne, fromOne.Max(), numThreads, progress, cancellationToken, loss, probRule);
+    }
+
+    /// <summary>Folds are numbered from 0 here and from 1 in the engine (as R's).</summary>
+    internal static int[] FoldsFromOne(IReadOnlyList<int> folds, int rows)
+    {
+        ArgumentNullException.ThrowIfNull(folds);
+        if (folds.Count != rows)
         {
             throw new ArgumentException("there must be one fold per row", nameof(folds));
         }
@@ -258,12 +272,11 @@ public static unsafe class Bart
         {
             throw new ArgumentException("the folds are numbered from 0", nameof(folds));
         }
-        int[] fromOne = folds.Select(f => f + 1).ToArray(); // folds from 0 here, from 1 in the engine (as R's)
-        return CrossValidate(data, response, options, grid, fromOne, fromOne.Length == 0 ? 0 : fromOne.Max(), numThreads, progress, cancellationToken);
+        return folds.Select(f => f + 1).ToArray();
     }
 
     private static CrossValidation CrossValidate(BartData data, Response response, BartOptions options, Grid grid, int[]? folds, int numFolds, int numThreads,
-        IProgress<double>? progress, CancellationToken cancellationToken)
+        IProgress<double>? progress, CancellationToken cancellationToken, CvLoss loss, double probRule)
     {
         List<BartOptions> points = grid.Points(options);
         if (points.Count == 0)
@@ -273,24 +286,40 @@ public static unsafe class Bart
         double[] k = points.Select(o => o.K).ToArray(), q = points.Select(o => o.Q).ToArray(), nu = points.Select(o => o.Nu).ToArray(),
             alpha = points.Select(o => o.Alpha).ToArray();
         int[] numTrees = points.Select(o => o.NumTrees).ToArray();
-        double[] results = new double[CheckedSize((long)data.Rows * points.Count)];
+        nint results = 0;
         Call(data, response, options, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
         {
-            fixed (double* ks = k, qs = q, nus = nu, alphas = alpha, to = results)
+            nint r = 0;
+            fixed (double* ks = k, qs = q, nus = nu, alphas = alpha)
             fixed (int* trees = numTrees, fold = folds)
             {
                 var g = new Native.NativeGrid { NumPoints = points.Count, K = ks, Q = qs, Nu = nus, Alpha = alphas, NumTrees = trees };
-                return Native.bart_cross_validate(table, y, o, &g, fold, numFolds, Threads(numThreads), run.Progress, user, to);
+                int status = Native.bart_k_fold_cv(table, y, o, &g, fold, numFolds, (int)loss, probRule, Threads(numThreads), run.Progress, user, &r);
+                results = r;
+                return status;
             }
         }));
-        double[,] predictions = Matrix(data.Rows, points.Count, results);
-        double[] errors = new double[points.Count];
-        for (int g = 0; g < errors.Length; g++) // by the engine, as R's k_fold_cv()
-        {
-            double[] column = Enumerable.Range(0, data.Rows).Select(i => predictions[i, g]).ToArray();
-            errors[g] = response.Labels == null ? RegressionErrors(response.Values, column).Rmse : ClassificationErrors(response.Values, column, 0.5).Misclassified;
-        }
-        return new CrossValidation(predictions, errors, Array.IndexOf(errors, errors.Min()));
+        return new CrossValidation(new NamedArrays(results), response.Labels);
+    }
+
+    /// <summary>R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one: a <see cref="BartModel"/> for
+    /// numbers or two classes, a <see cref="MulticlassModel"/> (with the default method) for three or more classes. <see cref="BartModel.FitCv"/> and
+    /// <see cref="MulticlassModel.FitCv"/> do the same for one kind.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response">What to predict, one value per row.</param>
+    /// <param name="options">The settings that the cross-validation does not choose; null for the defaults.</param>
+    /// <param name="cvOptions">The settings to try, the folds, the loss and the search; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <returns>The model and what the cross-validation found; dispose of it, or of its model.</returns>
+    public static CvFit<ISavedModel> FitCv(BartData data, Response response, BartOptions? options = null, CvOptions? cvOptions = null, int numThreads = 0,
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+    {
+        static CvFit<ISavedModel> Any<TModel>(CvFit<TModel> f) where TModel : ISavedModel => new(f.Model, f.CvStats, f.Folds, f.CvTrials);
+        return response?.ManyClasses != null ? Any(MulticlassModel.FitCv(data, response, options, null, cvOptions, numThreads, progress, cancellationToken, verbose))
+            : Any(BartModel.FitCv(data, response!, options, cvOptions, numThreads, progress, cancellationToken, verbose));
     }
 
     /// <summary>
@@ -438,10 +467,12 @@ public static unsafe class Bart
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about too few permutations to select anything.</param>
     /// <returns>The features chosen by each of three rules.</returns>
     public static VariableSelection SelectVariables(BartData data, Response response, BartOptions options, int numReplicates, int numPermutations, int numTrees,
-        double alpha, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+        double alpha, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
     {
+        Native.Warning(verbose, (buffer, size) => Native.bart_permutations_warning(numPermutations, alpha, buffer, size));
         IReadOnlyList<string> features = FeatureNames(data, options, response.Labels != null);
         int p = features.Count;
         double[] inclusion = new double[p], local = new double[p], globalSe = new double[p];
@@ -462,6 +493,54 @@ public static unsafe class Bart
         }));
         string[] Rule(int rule) => features.Where((_, j) => chosen[rule * p + j] != 0).ToArray();
         return new VariableSelection(features, inclusion, Rule(0), Rule(2), Rule(1), local, globalSe, globalMax); // the engine's order: local, max, SE
+    }
+
+    /// <summary>R's var_selection_by_permute_cv(): which of the three rules of <see cref="SelectVariables"/> selects the features that predict best out of fold,
+    /// and what this rule selects from all rows. The models that select have R's settings: one chain for regression, at most 250 iterations of burn-in, at
+    /// least 100 samples, no sparse prior. For classification they have a chain per thread, as in R, so the result can depend on the number of
+    /// threads.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response">What to predict.</param>
+    /// <param name="options">The settings of the models, except for the numbers of trees; null for the defaults.</param>
+    /// <param name="numFolds">The number of random folds, which follow from the seed; ignored with <paramref name="folds"/>.</param>
+    /// <param name="folds">The fold of every row, from 0 to the number of folds - 1; null for random ones.</param>
+    /// <param name="numReplicates">The number of models whose shares of splits are averaged.</param>
+    /// <param name="numPermutations">The number of models of a permuted response.</param>
+    /// <param name="numTrees">The number of trees of the models that select.</param>
+    /// <param name="alpha">The level of the rules.</param>
+    /// <param name="numTreesFinal">The number of trees of the models that predict.</param>
+    /// <param name="probRule">Classification: the probability above which the positive class is predicted.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about too few permutations to select anything.</param>
+    /// <returns>The best rule, its features and the errors of the rules.</returns>
+    public static VariableSelectionCv SelectVariablesCv(BartData data, Response response, BartOptions? options = null, int numFolds = 5,
+        IReadOnlyList<int>? folds = null, int numReplicates = 5, int numPermutations = 100, int numTrees = 20, double alpha = 0.05, int numTreesFinal = 50,
+        double probRule = 0.5, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(response);
+        Native.Warning(verbose, (buffer, size) => Native.bart_permutations_warning(numPermutations, alpha, buffer, size));
+        int[]? fromOne = folds == null ? null : FoldsFromOne(folds, data.Rows);
+        nint results = 0;
+        Call(data, response, options, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
+        {
+            nint r = 0;
+            fixed (int* fold = fromOne)
+            {
+                int status = Native.bart_select_variables_cv(table, y, o, fold, fromOne?.Max() ?? numFolds, numReplicates, numPermutations, numTrees, alpha,
+                    numTreesFinal, probRule, Threads(numThreads), run.Progress, user, &r);
+                results = r;
+                return status;
+            }
+        }));
+        NamedArrays found = new NamedArrays(results).Shifted(-1, "folds");
+        IReadOnlyList<string> features = FeatureNames(data, options, response.Labels != null);
+        double[,] chosen = found.Matrix("chosen");
+        return new VariableSelectionCv((SelectionRule)(int)found.Scalar("best_method"), found.Integers("important_vars_cv").Select(j => features[j]).ToArray(),
+            found.Matrix("error_by_method"), found.Integers("folds"), features, found.Vector("inclusion"),
+            Enum.GetValues<SelectionRule>().ToDictionary(rule => rule, rule => (IReadOnlyList<string>)features.Where((_, j) => chosen[j, (int)rule] != 0).ToArray()));
     }
 
     /// <summary>The features that a model of these data would have.</summary>
@@ -585,6 +664,10 @@ public static unsafe class Bart
         if (response.Count != data.Rows)
         {
             throw new ArgumentException($"the response has {response.Count} values, the data {data.Rows} rows");
+        }
+        if (response.ManyClasses != null)
+        {
+            throw new ArgumentException($"this is for regression and two classes, not for a response of {response.ManyClasses.Length} classes");
         }
         data.Use(table => (options ?? new BartOptions()).ForCall(data, response.Labels != null, o =>
         {

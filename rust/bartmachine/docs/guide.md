@@ -289,8 +289,8 @@ assert_eq!(matrix.num_rows(), 200);
 
 # Cross-validation
 
-[`Options::cross_validate`](crate::Options::cross_validate) gives predictions for rows that the models have not seen, for every model of a grid. What
-to compute from them is up to you; here it is the root mean squared error.
+[`Options::cross_validate`](crate::Options::cross_validate) gives predictions for rows that the models have not seen, for every model of a grid, with
+their errors as R's `k_fold_cv()` gives them and the best point.
 
 ```
 use bartmachine::{guide, Folds, Grid, Options, Table};
@@ -305,15 +305,19 @@ let rmse: Vec<String> = grid
     .iter()
     .enumerate()
     .map(|(j, point)| {
-        let rmse = bartmachine::regression_errors(&d.y, out.column(j)).map_or(f64::NAN, |e| e.rmse); // as R computes it
+        let rmse = out.regression_errors[j].rmse; // of out.column(j), the predictions of this point
         format!("k {} trees {}: {:.3}", point.k.unwrap(), point.num_trees.unwrap(), rmse)
     })
     .collect();
 assert_eq!(rmse, ["k 2 trees 20: 0.504", "k 2 trees 50: 0.486", "k 3 trees 20: 0.526", "k 3 trees 50: 0.455"]);
+assert_eq!(out.best, Some(3));
 # Ok::<(), bartmachine::Error>(())
 ```
 
 Out of sample the error is about 0.5, against 0.19 on the training data: always judge a model by rows it has not seen.
+
+[`Options::fit_cv`](crate::Options::fit_cv) also builds the model of all rows with the best setting, as R's `bartMachineCV()`; besides trying a grid it
+can [`Search`](crate::Search) between the values.
 
 # Partial dependence
 

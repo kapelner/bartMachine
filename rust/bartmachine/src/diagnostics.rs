@@ -3,12 +3,13 @@
 use crate::engine::{check, int, with_progress, RawTable};
 use crate::error::{invalid, Error, Result};
 use crate::model::text_of;
+use crate::multiclass::RawMulticlass;
 use crate::options::RawOptions;
 use crate::run::{checked, names_of_features};
-use crate::wrappers::results;
-use crate::{Matrix, Model, Options, PermutationTest, Response, Results, Run, Table};
+use crate::wrappers::{results, RawResults};
+use crate::{Matrix, Model, MulticlassModel, Options, PermutationTest, Response, Results, Run, Table};
 use bartmachine_sys as ffi;
-use std::ptr::NonNull;
+use std::sync::Arc;
 
 /// The settings of [`Model::convergence_diagnostics`], with R's defaults
 #[derive(Debug, Clone, PartialEq)]
@@ -54,22 +55,18 @@ impl ConvergenceOptions {
     }
 }
 
-/// What [`Model::convergence_diagnostics`] gives: R's `bart_machine_convergence_diagnostics()`, whose numbers are in
+/// What [`Model::convergence_diagnostics`] and [`MulticlassModel::convergence_diagnostics`] give: R's `bart_machine_convergence_diagnostics()`, whose numbers are in
 /// [`results`](ConvergenceDiagnostics::results) and whose `print()` is [`text`](ConvergenceDiagnostics::text) (and `Display`).
 pub struct ConvergenceDiagnostics {
-    pointer: NonNull<ffi::bart_results>,
+    raw: RawResults,
     results: Results,
+    /// that of a multiclass model needs it for the text
+    multiclass: Option<Arc<RawMulticlass>>,
 }
 
 // SAFETY: the engine's results are read only after they are made, and only Drop frees them
 unsafe impl Send for ConvergenceDiagnostics {}
 unsafe impl Sync for ConvergenceDiagnostics {}
-
-impl Drop for ConvergenceDiagnostics {
-    fn drop(&mut self) {
-        unsafe { ffi::bart_results_free(self.pointer.as_ptr()) }
-    }
-}
 
 impl ConvergenceDiagnostics {
     /// The numbers by R's names, one entry per quantity checked (sigma^2, k, the number of leaves, then f(x) at each row): `quantity` (0
@@ -77,6 +74,10 @@ impl ConvergenceDiagnostics {
     /// (quantities x chains), and `max_rhat`, `converged`, `num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f`, `rows`,
     /// `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`, `dispersed_starts`, `classification`. NaN is R's `NA`. `row`, `rows` (the training
     /// rows checked) and `chains_f` (the chains used for f(x)) count from 0, as Rust indexes; `row` is NaN but for f(x).
+    ///
+    /// Of a multiclass model the quantities are the number of leaves of every forest (2) and the probability of every class at the rows (4, all rows of
+    /// the first class first), and `class` is the class of each: its number in [`MulticlassModel::class_labels`], from 0 (for the leaves, that of
+    /// the forest).
     pub fn results(&self) -> &Results {
         &self.results
     }
@@ -84,7 +85,10 @@ impl ConvergenceDiagnostics {
     /// rows from 1
     pub fn text(&self, max_rows_shown: usize) -> Result<String> {
         let shown = int("max_rows_shown", max_rows_shown)?;
-        text_of(|buffer, size| unsafe { ffi::bart_convergence_text(self.pointer.as_ptr(), shown, buffer, size) })
+        text_of(|buffer, size| match &self.multiclass {
+            Some(model) => unsafe { ffi::bart_multiclass_convergence_text(model.as_ptr(), self.raw.as_ptr(), shown, buffer, size) },
+            None => unsafe { ffi::bart_convergence_text(self.raw.as_ptr(), shown, buffer, size) },
+        })
     }
     /// Whether every R-hat is at most the threshold; `None` if no R-hat could be computed
     pub fn converged(&self) -> Option<bool> {
@@ -117,6 +121,58 @@ fn pointer_of(table: &Option<RawTable<'_>>) -> *const ffi::bart_table {
     table.as_ref().map_or(std::ptr::null(), |t| t.as_ptr())
 }
 
+/// The check of convergence of a model of any kind: `call` gets the rows (as C counts them) and the threads
+fn diagnose(
+    options: &ConvergenceOptions,
+    num_threads: usize,
+    multiclass: Option<Arc<RawMulticlass>>,
+    call: impl FnOnce(i32, *const i32, i32, *mut *mut ffi::bart_results) -> ffi::bart_status,
+) -> Result<ConvergenceDiagnostics> {
+    let rows = match &options.rows {
+        // C counts the rows from 1
+        Some(rows) => Some(rows.iter().map(|&r| int("a row", r.saturating_add(1))).collect::<Result<Vec<i32>>>()?),
+        None => None,
+    };
+    let (num_rows, rows_pointer) = match &rows {
+        Some(rows) => (int("the number of rows", rows.len())?, rows.as_ptr()),
+        None => (int("num_rows", options.num_rows)?, std::ptr::null()),
+    };
+    let mut raw = RawResults::none();
+    check(call(num_rows, rows_pointer, int("num_threads", num_threads)?, raw.place()))?;
+    // a copy of the numbers; the engine's results stay for the text
+    let mut results = raw.copy();
+    // C counts the rows and chains from 1, Rust from 0 (NaN, the row of a quantity that is not of a row, stays NaN)
+    for name in ["row", "rows", "chains_f"] {
+        if let Some(array) = results.get_mut(name) {
+            array.values.iter_mut().for_each(|v| *v -= 1.0);
+        }
+    }
+    Ok(ConvergenceDiagnostics { raw, results, multiclass })
+}
+
+impl MulticlassModel {
+    /// [`Model::convergence_diagnostics`] of a multiclass model: the number of leaves of every forest and the probability of every class at rows of the
+    /// training data. An error for a loaded model, which has no record of its chains.
+    pub fn convergence_diagnostics(&self, training: Option<&Table<'_>>, options: &ConvergenceOptions) -> Result<ConvergenceDiagnostics> {
+        let table = optional_table(training)?;
+        let o = options;
+        diagnose(o, self.num_threads(), Some(self.shared()), |num_rows, rows, threads, out| unsafe {
+            ffi::bart_multiclass_convergence_diagnostics(
+                self.raw(),
+                pointer_of(&table),
+                num_rows,
+                rows,
+                o.rhat_threshold,
+                o.geweke_frac1,
+                o.geweke_frac2,
+                o.geweke_z_threshold,
+                threads,
+                out,
+            )
+        })
+    }
+}
+
 impl Model {
     /// R's `bart_machine_convergence_diagnostics()`: the rank-normalised split R-hat, the bulk and tail effective sample sizes and the Geweke
     /// z-score of each chain (Vehtari et al. 2021; Geweke 1992) of sigma^2 (regression), k (if sampled), the number of leaves of the sum of trees and
@@ -126,41 +182,21 @@ impl Model {
     /// `training`: the training data, as the model does not keep them; needed only to check f(x) (`None` with `num_rows` 0).
     pub fn convergence_diagnostics(&self, training: Option<&Table<'_>>, options: &ConvergenceOptions) -> Result<ConvergenceDiagnostics> {
         let table = optional_table(training)?;
-        let rows = match &options.rows {
-            // C counts the rows from 1
-            Some(rows) => Some(rows.iter().map(|&r| int("a row", r.saturating_add(1))).collect::<Result<Vec<i32>>>()?),
-            None => None,
-        };
-        let (num_rows, rows_pointer) = match &rows {
-            Some(rows) => (int("the number of rows", rows.len())?, rows.as_ptr()),
-            None => (int("num_rows", options.num_rows)?, std::ptr::null()),
-        };
-        let threads = int("num_threads", self.num_threads())?;
-        let mut out = std::ptr::null_mut();
-        check(unsafe {
+        let o = options;
+        diagnose(o, self.num_threads(), None, |num_rows, rows, threads, out| unsafe {
             ffi::bart_convergence_diagnostics(
                 self.raw(),
                 pointer_of(&table),
                 num_rows,
-                rows_pointer,
-                options.rhat_threshold,
-                options.geweke_frac1,
-                options.geweke_frac2,
-                options.geweke_z_threshold,
+                rows,
+                o.rhat_threshold,
+                o.geweke_frac1,
+                o.geweke_frac2,
+                o.geweke_z_threshold,
                 threads,
-                &mut out,
+                out,
             )
-        })?;
-        let pointer = NonNull::new(out).ok_or_else(|| Error::Failed("the engine gave no diagnostics".into()))?;
-        // a copy of the numbers; the engine's results stay for the text
-        let mut results = unsafe { Results::copy_raw(pointer.as_ptr()) };
-        // C counts the rows and chains from 1, Rust from 0 (NaN, the row of a quantity other than f(x), stays NaN)
-        for name in ["row", "rows", "chains_f"] {
-            if let Some(array) = results.get_mut(name) {
-                array.values.iter_mut().for_each(|v| *v -= 1.0);
-            }
-        }
-        Ok(ConvergenceDiagnostics { pointer, results })
+        })
     }
 
     /// The leaf that each row of `data` reaches in every tree of every posterior sample, by its position in the tree from 0 (0 is the root; the `node` of
@@ -185,7 +221,7 @@ impl Model {
         Ok(out.into_iter().map(|v| v != 0).collect())
     }
 
-    /// R's `get_projection_weights()` (without `regression_kludge`): a row per row of `new_data` (`None`: the training data) and a column per
+    /// R's `get_projection_weights()` (without `regression_kludge`; with it, [`Model::scaled_projection_weights`]): a row per row of `new_data` (`None`: the training data) and a column per
     /// training row, the average over the samples of the sum over the trees of 1 / (num_trees * the training rows in the leaf) for the training rows
     /// in the leaf of the row. `training`: the data the model was fitted to.
     pub fn projection_weights(&self, training: &Table<'_>, new_data: Option<&Table<'_>>) -> Result<Matrix<f64>> {
@@ -194,6 +230,20 @@ impl Model {
         let mut out = vec![0.0; n.checked_mul(n_star).ok_or_else(|| Error::Invalid("the result is too large".into()))?];
         let threads = int("num_threads", self.num_threads())?;
         check(unsafe { ffi::bart_projection_weights(self.raw(), t.as_ptr(), pointer_of(&new), threads, out.as_mut_ptr()) })?;
+        Ok(Matrix::from_columns(n_star, n, out))
+    }
+
+    /// [`projection_weights`](Model::projection_weights) with R's `regression_kludge = TRUE`: times the slope of the least-squares line of the
+    /// predictions at `new_data` on the averages of `y`, the response of the training data, with these weights (regression only)
+    pub fn scaled_projection_weights(&self, training: &Table<'_>, y: &[f64], new_data: Option<&Table<'_>>) -> Result<Matrix<f64>> {
+        if y.len() != training.num_rows() {
+            return invalid(format!("y has {} rows and the training data have {}", y.len(), training.num_rows()));
+        }
+        let (t, new) = (RawTable::new(training)?, optional_table(new_data)?);
+        let (n, n_star) = (training.num_rows(), new_data.map_or(training.num_rows(), |d| d.num_rows()));
+        let mut out = vec![0.0; n.checked_mul(n_star).ok_or_else(|| Error::Invalid("the result is too large".into()))?];
+        let threads = int("num_threads", self.num_threads())?;
+        check(unsafe { ffi::bart_scaled_projection_weights(self.raw(), t.as_ptr(), y.as_ptr(), pointer_of(&new), threads, out.as_mut_ptr()) })?;
         Ok(Matrix::from_columns(n_star, n, out))
     }
 

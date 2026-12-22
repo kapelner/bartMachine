@@ -1,6 +1,7 @@
-use crate::engine::{check, int, with_progress, ProgressFunction, RawTable};
+use crate::engine::{check, int, say, with_progress, ProgressFunction, RawTable};
 use crate::error::{invalid, Error, Result};
 use crate::options::RawOptions;
+use crate::tuning::warn_of_permutations;
 use crate::{Matrix, Model, Options, Response, Table};
 use bartmachine_sys as ffi;
 use std::ops::ControlFlow;
@@ -227,11 +228,6 @@ impl Options {
         self.run().fit_array(data, response, num_models)
     }
 
-    /// Out-of-fold predictions of the models of a grid: a row per row of the data and a column for each of [`Grid::points`]
-    pub fn cross_validate<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, grid: &Grid, folds: &Folds) -> Result<Matrix<f64>> {
-        self.run().cross_validate(data, response, grid, folds)
-    }
-
     /// Tests whether `columns` help to explain the response: their rows are permuted together, and the model fitted again, `num_permutations`
     /// times. With no columns, the test is of all of them, by permuting the response.
     pub fn permutation_test<'y>(
@@ -272,13 +268,18 @@ pub(crate) fn checked<'y>(data: &Table<'_>, response: impl Into<Response<'y>>) -
 impl Run<'_> {
     pub fn fit<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>) -> Result<Model> {
         let response = checked(data, response)?;
+        if self.options.verbose {
+            say(&self.options.fit_messages(data, response.clone())?);
+        }
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, response.classes.is_some())?;
         let mut model = std::ptr::null_mut();
         with_progress(&mut self.progress, |progress, user| unsafe {
             ffi::bart_fit(table.as_ptr(), response.y.as_ptr(), &o.options, o.num_threads, progress, user, &mut model)
         })?;
-        Model::from_raw(model, response.classes, self.options.num_threads)
+        let mut model = Model::from_raw(model, response.classes, self.options.num_threads)?;
+        model.set_verbose(self.options.verbose);
+        Ok(model)
     }
 
     pub fn replicates<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
@@ -294,7 +295,12 @@ impl Run<'_> {
         with_progress(&mut self.progress, |progress, user| unsafe {
             ffi::bart_replicates(table.as_ptr(), response.y.as_ptr(), &o.options, count, o.num_threads, progress, user, out.as_mut_ptr())
         })?;
-        out.into_iter().map(|pointer| Model::from_raw(pointer, response.classes.clone(), self.options.num_threads)).collect()
+        let mut models = out
+            .into_iter()
+            .map(|pointer| Model::from_raw(pointer, response.classes.clone(), self.options.num_threads))
+            .collect::<Result<Vec<Model>>>()?;
+        models.iter_mut().for_each(|m| m.set_verbose(self.options.verbose));
+        Ok(models)
     }
 
     pub fn fit_array<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, num_models: usize) -> Result<Vec<Model>> {
@@ -307,60 +313,6 @@ impl Run<'_> {
             models.extend(self.replicates(data, response, num_models - 1)?);
         }
         Ok(models)
-    }
-
-    pub fn cross_validate<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, grid: &Grid, folds: &Folds) -> Result<Matrix<f64>> {
-        let response = checked(data, response)?;
-        let table = RawTable::new(data)?;
-        let o = RawOptions::new(self.options, data, response.classes.is_some())?;
-        let points = grid.points();
-        let sets = |p: &GridPoint| (p.k.is_some(), p.q.is_some(), p.nu.is_some(), p.alpha.is_some(), p.num_trees.is_some());
-        if points.iter().any(|p| sets(p) != sets(&points[0])) {
-            return invalid("every point of a grid must set the same settings");
-        }
-        let column = |value: fn(&GridPoint) -> Option<f64>| points.iter().map(value).collect::<Option<Vec<f64>>>();
-        let (k, q, nu, alpha) = (column(|p| p.k), column(|p| p.q), column(|p| p.nu), column(|p| p.alpha));
-        let num_trees = points.iter().filter_map(|p| p.num_trees).map(|t| int("num_trees", t)).collect::<Result<Vec<i32>>>()?;
-        let pointer = |values: &Option<Vec<f64>>| values.as_ref().map_or(std::ptr::null(), |v| v.as_ptr());
-        let raw = ffi::bart_grid {
-            num_points: int("the number of points of the grid", points.len())?,
-            k: pointer(&k),
-            q: pointer(&q),
-            nu: pointer(&nu),
-            alpha: pointer(&alpha),
-            num_trees: if num_trees.is_empty() { std::ptr::null() } else { num_trees.as_ptr() },
-        };
-        // C numbers the folds from 1
-        let given = match folds {
-            Folds::Random(_) => Vec::new(),
-            Folds::Given(fold) if fold.len() == data.num_rows() => {
-                if fold.iter().any(|&f| f < 0 || f == i32::MAX) {
-                    return invalid("a fold must be from 0 to the number of folds - 1");
-                }
-                fold.iter().map(|&f| f + 1).collect()
-            }
-            Folds::Given(_) => return invalid("there must be one fold per row"),
-        };
-        let (fold, num_folds) = match folds {
-            Folds::Random(n) => (std::ptr::null(), int("the number of folds", *n)?),
-            Folds::Given(_) => (given.as_ptr(), given.iter().copied().max().unwrap_or(0)),
-        };
-        let mut out = vec![0.0; data.num_rows() * points.len()];
-        with_progress(&mut self.progress, |progress, user| unsafe {
-            ffi::bart_cross_validate(
-                table.as_ptr(),
-                response.y.as_ptr(),
-                &o.options,
-                &raw,
-                fold,
-                num_folds,
-                o.num_threads,
-                progress,
-                user,
-                out.as_mut_ptr(),
-            )
-        })?;
-        Ok(Matrix::from_columns(data.num_rows(), points.len(), out))
     }
 
     pub fn permutation_test<'y>(
@@ -402,6 +354,7 @@ impl Run<'_> {
         selection: Selection,
     ) -> Result<SelectedVariables> {
         let response = checked(data, response)?;
+        warn_of_permutations(self.options, selection.num_permutations, selection.alpha)?;
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, response.classes.is_some())?;
         let mut p = 0;

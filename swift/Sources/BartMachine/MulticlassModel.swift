@@ -137,27 +137,66 @@ public final class MulticlassModel: @unchecked Sendable {
 
     static func fit(_ data: DataTable, _ response: Response, options: BartOptions, multiclassOptions: MulticlassOptions, run: RunOptions,
                     methodCode: Int32?) throws -> MulticlassModel {
+        var model: OpaquePointer?
+        try build(data, response, options, multiclassOptions, run, methodCode: methodCode) { table, y, labels, numClasses, o, m, progress, user in
+            try printMessages(run.verbose) { bart_multiclass_fit_messages(numClasses, m, $0, $1) }
+            try check(bart_fit_multiclass(table, y, labels, numClasses, o, m, try run.threadCount(), progress, user, &model))
+        }
+        return try MulticlassModel(model!)
+    }
+
+    /// R's `bartMachineCV()` for three or more classes: tries every combination of numbers of trees, k and alpha by cross-validation and builds the model of
+    /// all rows with the best one. The other values of ``CvOptions`` and the searches are for regression and two classes. The models of the folds have
+    /// the settings of the model that is then built, so k is fixed unless ``BartOptions/sampleK`` is `true`.
+    /// - Parameters:
+    ///   - data: the predictors
+    ///   - response: ``Response/classes(_:positive:)`` of three or more classes
+    ///   - options: the settings that the cross-validation does not choose
+    ///   - multiclassOptions: the method and its settings
+    ///   - cvOptions: the settings to try, the folds and the loss
+    ///   - run: the number of threads, the progress function and the flag that stops the call
+    public static func fitCv(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(),
+                             multiclassOptions: MulticlassOptions = MulticlassOptions(), cvOptions: CvOptions = CvOptions(),
+                             run: RunOptions = RunOptions()) throws -> CvFit<MulticlassModel> {
+        try cvOptions.withCOptions(rows: data.rowCount) { cv in
+            var fit: CvFit<MulticlassModel>?
+            try build(data, response, options, multiclassOptions, run) { table, y, labels, numClasses, o, m, progress, user in
+                try printMessages(run.verbose) { bart_multiclass_cv_messages(o, m, cv, nil, $0, $1) }
+                var handle: OpaquePointer?, stats: OpaquePointer?
+                try check(bart_fit_multiclass_cv(table, y, labels, numClasses, o, m, cv, try run.threadCount(), progress, user, &handle, &stats))
+                let found = stats!
+                let built = Result {
+                    let model = try MulticlassModel(handle!)
+                    try printMessages(run.verbose) { bart_multiclass_cv_messages(o, m, cv, found, $0, $1) }
+                    return model
+                }
+                let results = Results(taking: found)  // frees them, also when the message failed
+                fit = try CvFit(try built.get(), results)
+            }
+            return fit!
+        }
+    }
+
+    private static func build(_ data: DataTable, _ response: Response, _ options: BartOptions, _ multiclassOptions: MulticlassOptions, _ run: RunOptions,
+                              methodCode: Int32? = nil,
+                              _ body: (OpaquePointer, [Int32], UnsafePointer<UnsafePointer<CChar>?>, Int32, UnsafePointer<bart_options>,
+                                       UnsafePointer<bart_multiclass_options>, bart_progress?, UnsafeMutableRawPointer?) throws -> Void) throws {
         guard let classes = response.allClasses else {
-            throw BartError.invalidArgument("a multiclass model needs three or more classes; use BartModel.fit() for two")
+            throw BartError.invalidArgument("a multiclass model needs three or more classes; use BartModel for two")
         }
         guard response.count == data.rowCount else {
             throw BartError.invalidArgument("the response has \(response.count) values, the data \(data.rowCount) rows")
         }
         let y = response.values.map { Int32($0) }
-        let threads = try run.threadCount()
-        var model: OpaquePointer?
         try data.withTable { table in
             try options.withCOptions(for: data, classification: false) { o in
                 try multiclassOptions.withCOptions(classes: classes, methodCode: methodCode) { m in
                     try withCStrings(classes) { labels in
-                        try run.run { progress, user in
-                            try check(bart_fit_multiclass(table, y, labels, Int32(classes.count), o, m, threads, progress, user, &model))
-                        }
+                        try run.run { progress, user in try body(table, y, labels, Int32(classes.count), o, m, progress, user) }
                     }
                 }
             }
         }
-        return try MulticlassModel(model!)
     }
 
     /// Reads a multiclass model that this or any other package of bartMachine's engine, or R's `bart_machine_save()`, saved.
@@ -200,8 +239,15 @@ public final class MulticlassModel: @unchecked Sendable {
         return Array(out.prefix(count))
     }
 
-    /// The posterior mean probability of every class at every row: a row per row of the data and a column per class (``classLabels``).
-    public func probabilities(_ data: DataTable, threads: Int? = nil, stop: StopFlag? = nil) throws -> Matrix {
+    private func warnOfNewData(_ data: DataTable, _ verbose: Bool) throws {
+        guard verbose else { return }
+        try data.withTable { table in try printWarning(true) { bart_multiclass_new_data_warning(model, table, $0, $1) } }
+    }
+
+    /// The posterior mean probability of every class at every row: a row per row of the data and a column per class (``classLabels``). With `verbose`,
+    /// this and the functions below print to the standard error R's warning about columns and levels that the training data did not have.
+    public func probabilities(_ data: DataTable, threads: Int? = nil, stop: StopFlag? = nil, verbose: Bool = false) throws -> Matrix {
+        try warnOfNewData(data, verbose)
         let n = try RunOptions(threads: threads).threadCount()
         let values = try results(data, count: data.rowCount * classLabels.count, stop: stop) {
             bart_multiclass_probabilities(self.model, $0, n, $1, nil)
@@ -210,7 +256,8 @@ public final class MulticlassModel: @unchecked Sendable {
     }
 
     /// Every posterior draw of the probability of every class: by class, a row per row of the data and a column per draw.
-    public func probabilityDraws(_ data: DataTable, threads: Int? = nil, stop: StopFlag? = nil) throws -> [String: Matrix] {
+    public func probabilityDraws(_ data: DataTable, threads: Int? = nil, stop: StopFlag? = nil, verbose: Bool = false) throws -> [String: Matrix] {
+        try warnOfNewData(data, verbose)
         let n = try RunOptions(threads: threads).threadCount()
         let block = data.rowCount * numDraws
         let values = try results(data, count: block * classLabels.count, stop: stop) {
@@ -222,7 +269,9 @@ public final class MulticlassModel: @unchecked Sendable {
     }
 
     /// Central intervals of the probability of every class: by class, an interval per row.
-    public func credibleIntervals(_ data: DataTable, confLevel: Double = 0.95, threads: Int? = nil, stop: StopFlag? = nil) throws -> [String: Intervals] {
+    public func credibleIntervals(_ data: DataTable, confLevel: Double = 0.95, threads: Int? = nil, stop: StopFlag? = nil,
+                                  verbose: Bool = false) throws -> [String: Intervals] {
+        try warnOfNewData(data, verbose)
         let n = try RunOptions(threads: threads).threadCount()
         let rows = data.rowCount
         let ends = try results(data, count: 2 * rows * classLabels.count, stop: stop) {
@@ -234,8 +283,8 @@ public final class MulticlassModel: @unchecked Sendable {
     }
 
     /// The most probable class of every row.
-    public func classify(_ data: DataTable, threads: Int? = nil) throws -> [String] {
-        let p = try probabilities(data, threads: threads)
+    public func classify(_ data: DataTable, threads: Int? = nil, verbose: Bool = false) throws -> [String] {
+        let p = try probabilities(data, threads: threads, verbose: verbose)
         return (0..<p.rowCount).map { i in classLabels[p.row(i).indices.max { p[i, $0] < p[i, $1] }!] }
     }
 
@@ -244,6 +293,28 @@ public final class MulticlassModel: @unchecked Sendable {
     /// matrix. A model that was loaded does not keep its training data, so its text says so, as in R. ``description`` stays one line.
     public func summary() throws -> String {
         try textOf { bart_multiclass_summary(model, $0, $1) }
+    }
+
+    /// R's `bart_machine_convergence_diagnostics()` of a multiclass model and its `print()`: the number of leaves of every forest and the probability of
+    /// every class at the rows. The results are those of a ``BartModel`` and `class`, the place of the class of each quantity in ``classLabels``, from 0
+    /// (for the leaves, that of the forest). Only for a model that this program built: a file has no record of the chains.
+    /// - Parameters:
+    ///   - training: the data the model was fitted to, to check the probabilities at training rows; `nil` not to
+    ///   - numRows: the number of evenly spaced training rows checked (R's `num_rows`)
+    ///   - rows: the training rows to check instead, counted from 0
+    ///   - rhatThreshold: R-hat above which a quantity is flagged
+    ///   - gewekeFrac1: the share of the first draws of a chain in Geweke's test
+    ///   - gewekeFrac2: the share of the last draws
+    ///   - gewekeZThreshold: |z| above which a quantity is flagged
+    ///   - maxRowsShown: the most flagged rows that the text lists
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    public func convergenceDiagnostics(training: DataTable? = nil, numRows: Int = 50, rows: [Int]? = nil, rhatThreshold: Double = 1.01,
+                                       gewekeFrac1: Double = 0.1, gewekeFrac2: Double = 0.5, gewekeZThreshold: Double = 1.96, maxRowsShown: Int = 10,
+                                       threads: Int? = nil) throws -> ConvergenceDiagnostics {
+        let n = try RunOptions(threads: threads).threadCount()
+        return try ConvergenceDiagnostics.of(training, numRows, rows, {
+            bart_multiclass_convergence_diagnostics(model, $0, $1, $2, rhatThreshold, gewekeFrac1, gewekeFrac2, gewekeZThreshold, n, &$3)
+        }, { bart_multiclass_convergence_text(model, $0, Int32(clamping: maxRowsShown), $1, $2) })
     }
 
     /// What fitting gives (none after loading): `p_hat_train` (n x K), `counts` (K x K, actual by predicted), `misclassified`, `brier`,
@@ -270,7 +341,7 @@ public final class MulticlassModel: @unchecked Sendable {
     /// The errors of probabilities for the classes: `counts` (K x K, actual by predicted), `misclassified`, `brier`, `log_loss`.
     /// - Parameters:
     ///   - y: the class of every row
-    ///   - probabilities: a row per row and a column per class, as ``probabilities(_:threads:stop:)`` gives
+    ///   - probabilities: a row per row and a column per class, as ``probabilities(_:threads:stop:verbose:)`` gives
     ///   - classLabels: the classes of the columns
     public static func errors(_ y: [String], probabilities: Matrix, classLabels: [String]) throws -> Results {
         guard y.count == probabilities.rowCount, classLabels.count == probabilities.columnCount else {

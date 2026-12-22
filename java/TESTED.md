@@ -10,6 +10,14 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing h
 
 ## Run, and passed
 
+**The parity round (2026-12-22).** With the engine and the C interface of the working tree of that day (branch `lang-parity`),
+`scripts/dev/run test-lang java`: `mvn test` with OpenJDK 25: **92 tests, 0 failures**. New, `StudiesTest`: every number of
+`bindings/reference/studies` with `==` (`scaled_weights` to 1e-10) and every text of its `messages.txt`: `k_fold_cv()`, `bartMachineCV()` with a grid and
+the three searches, `var_selection_by_permute_cv()`, the counts and shares of trees, the split probabilities and concentrations, the multiclass
+cross-validation and convergence diagnostics; verbose on and off; refusals; stopping a `fitCv` through the progress function. The 14 blocks of
+`skills/bartmachine/references/recipes_java.md` ran. The guide's 23 blocks ran (one more: `fitCv`), and its outputs are what they printed; `mvn verify -DskipTests` made the jars,
+the Javadoc with `doclint` and warnings as errors. The vignette was not run again.
+
 **The wiring round (2026-12-22).** With an engine vendored from HEAD (a170e8b) and built with CMake: `mvn clean verify`: **85 tests, 0 failures**.
 New, `NodesTest` and `ConvergenceTest`: the reference models of `bindings/reference/{regression,classification}` fitted as R fits them (with
 `keep_leaf_y_avg`) give every number of `nodes/<kind>.txt` with `==` (OLS residuals, the model matrix, projection weights at the first 9 rows, the

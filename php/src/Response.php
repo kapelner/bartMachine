@@ -11,9 +11,14 @@ final class Response
      * @param list<float> $values
      * @param ?array{string, string} $labels the other class and the one whose probability is predicted
      * @param ?list<string> $classes of three or more classes, all of them in sorted order; the values are their codes from 0
+     * @param bool $integers whether the numbers of regression were all given as int, of which R warns
      */
-    private function __construct(public readonly array $values, public readonly ?array $labels, public readonly ?array $classes = null)
-    {
+    private function __construct(
+        public readonly array $values,
+        public readonly ?array $labels,
+        public readonly ?array $classes = null,
+        public readonly bool $integers = false,
+    ) {
     }
 
     /**
@@ -24,13 +29,15 @@ final class Response
     public static function numeric(array $values): self
     {
         $out = [];
+        $integers = $values !== [];
         foreach ($values as $v) {
+            $integers = $integers && is_int($v);
             if (!is_int($v) && !is_float($v)) {
                 throw new \InvalidArgumentException('the response must be numbers, got ' . get_debug_type($v));
             }
             $out[] = (float) $v;
         }
-        return new self($out, null);
+        return new self($out, null, null, $integers);
     }
 
     /**

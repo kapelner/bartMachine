@@ -42,6 +42,7 @@ class ErrorsTest {
         Reference c = new Reference("classification");
         CrossValidation ccv = Bart.crossValidate(c.data, c.response, c.options.toBuilder().numChains(1).build(), Grid.builder().numTrees(10).build(), 3,
                 RunOptions.threads(1));
-        assertEquals(Bart.classificationErrors(c.response.values(), ccv.predictions().column(0), 0.5).misclassified(), ccv.errors()[0]);
+        assertEquals(Bart.classificationErrors(c.response.values(), ccv.predictions().column(0), 0.5).brier(), ccv.oosError()[0]);
+        assertEquals(Bart.classificationErrors(c.response.values(), ccv.predictions().column(0), 0.5).logLoss(), ccv.logLoss()[0]);
     }
 }

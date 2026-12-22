@@ -309,6 +309,7 @@ func fitWrapper(ctx context.Context, x *Table, kind Kind, opts *Options, w *Wrap
 		})
 		if err == nil {
 			m = newWrapperModel(model, opts.NumThreads)
+			m.verbose = opts.Verbose
 		}
 		return err
 	})
@@ -425,6 +426,7 @@ type WrapperModel struct {
 	model      *C.bart_wrapper
 	cleanup    runtime.Cleanup
 	numThreads int
+	verbose    bool
 }
 
 func newWrapperModel(model *C.bart_wrapper, numThreads int) *WrapperModel {
@@ -604,6 +606,43 @@ func (m *WrapperModel) SetNumThreads(n int) {
 	m.numThreads = n
 }
 
+// SetVerbose sets whether predictions warn on the standard error, as R does, of features of new data that the training data did not have, which are
+// ignored (NewDataWarning): at first as Options.Verbose, false for a model from a file.
+func (m *WrapperModel) SetVerbose(verbose bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.verbose = verbose
+}
+
+func (m *WrapperModel) newDataWarning(table *C.bart_table) func(buffer *C.char, size *C.size_t) C.bart_status {
+	return func(buffer *C.char, size *C.size_t) C.bart_status {
+		return C.bart_wrapper_new_data_warning(m.model, table, buffer, size)
+	}
+}
+
+// NewDataWarning returns R's warning about features of new data that the training data did not have (columns, or levels of a factor), which
+// predictions ignore; "" if there are none.
+func (m *WrapperModel) NewDataWarning(x *Table) (text string, err error) {
+	err = m.use(context.Background(), func(s *session) error {
+		table, err := s.table(x)
+		if err != nil {
+			return err
+		}
+		text, err = s.text(m.newDataWarning(table))
+		return err
+	})
+	return text, err
+}
+
+// newTable is the table of new data to predict at, with the warning if the model is verbose.
+func (m *WrapperModel) newTable(s *session, x *Table) (*C.bart_table, error) {
+	table, err := s.table(x)
+	if err == nil && m.verbose {
+		err = s.warn(m.newDataWarning(table))
+	}
+	return table, err
+}
+
 func (m *WrapperModel) results(ctx context.Context, f func(s *session, threads C.int32_t, out **C.bart_results) (C.bart_status, error)) (Results, error) {
 	var r Results
 	err := m.use(ctx, func(s *session) error {
@@ -676,7 +715,7 @@ func (m *WrapperModel) CausalEffects(ctx context.Context, x *Table, propensitySc
 		}
 	}
 	return m.results(ctx, func(s *session, threads C.int32_t, out **C.bart_results) (C.bart_status, error) {
-		table, err := s.table(x)
+		table, err := m.newTable(s, x)
 		if err != nil {
 			return 0, err
 		}
@@ -689,7 +728,7 @@ func (m *WrapperModel) CausalEffects(ctx context.Context, x *Table, propensitySc
 // predict().
 func (m *WrapperModel) EventCurves(ctx context.Context, x *Table, horizon, confLevel float64) (Results, error) {
 	return m.results(ctx, func(s *session, threads C.int32_t, out **C.bart_results) (C.bart_status, error) {
-		table, err := s.table(x)
+		table, err := m.newTable(s, x)
 		if err != nil {
 			return 0, err
 		}
@@ -705,11 +744,11 @@ func (m *WrapperModel) HazardRatio(ctx context.Context, rows1, rows0 *Table, eve
 		return nil, err
 	}
 	return m.results(ctx, func(s *session, threads C.int32_t, out **C.bart_results) (C.bart_status, error) {
-		t1, err := s.table(rows1)
+		t1, err := m.newTable(s, rows1)
 		if err != nil {
 			return 0, err
 		}
-		t0, err := s.table(rows0)
+		t0, err := m.newTable(s, rows0)
 		if err != nil {
 			return 0, err
 		}
@@ -729,7 +768,7 @@ func (m *WrapperModel) Recurrent(ctx context.Context, x *Table, eventTimes [][]f
 		return nil, err
 	}
 	return m.results(ctx, func(s *session, threads C.int32_t, out **C.bart_results) (C.bart_status, error) {
-		table, err := s.table(x)
+		table, err := m.newTable(s, x)
 		if err != nil {
 			return 0, err
 		}
@@ -741,7 +780,7 @@ func (m *WrapperModel) Recurrent(ctx context.Context, x *Table, eventTimes [][]f
 // with keepDraws, mean_draws and predictive_draws. seed of the predictive draws: nil for the model's (a fresh one if it has none).
 func (m *WrapperModel) Hurdle(ctx context.Context, x *Table, confLevel float64, seed *int32, keepDraws bool) (Results, error) {
 	return m.results(ctx, func(s *session, threads C.int32_t, out **C.bart_results) (C.bart_status, error) {
-		table, err := s.table(x)
+		table, err := m.newTable(s, x)
 		if err != nil {
 			return 0, err
 		}

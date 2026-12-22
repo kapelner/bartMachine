@@ -142,6 +142,14 @@ class BartModel {
   void acceptance_record(double* shares) const;
 
   void split_counts(int* counts) const;        // num_samples x num_features
+  // The same or, with count_trees, the number of trees that split on each feature: R's get_var_counts_over_chain(type = "trees")
+  void inclusion_counts(bool count_trees, int* counts) const;
+  // R's get_var_props_over_chain(): the share of every feature among the splits (count_trees: among the uses by trees) of all samples; num_features
+  std::vector<double> inclusion_shares(bool count_trees) const;
+  // With the sparse prior, in the program that built the model (else empty): the posterior means of the split probabilities (num_features; R's
+  // fit$split_probs), and the draws of the concentration of their Dirichlet distribution, (num_iterations + 1) x num_chains (R's fit$split_concentrations)
+  const std::vector<double>& split_probabilities() const;
+  const std::vector<double>& split_concentrations() const;
   void interaction_counts(int* counts) const;  // num_features x num_features, upper triangle
   // of sigma^2 or, for classification, of the number of leaves
   Convergence convergence() const;
@@ -167,8 +175,14 @@ class BartModel {
   void same_leaf(const Table& training, const Table* new_data, unsigned char* same) const;
   // R's get_projection_weights() (without regression_kludge): new_data num_rows x training num_rows
   void projection_weights(const Table& training, const Table* new_data, int num_threads, double* weights) const;
+  // The same with regression_kludge = TRUE: times the slope of the least-squares line of the predictions at new_data on the weights' averages of y,
+  // the response of the training data (regression only; NaN if these averages do not vary)
+  void scaled_projection_weights(const Table& training, const double* y, const Table* new_data, int num_threads, double* weights) const;
   // R's extract_raw_node_data(g = sample + 1) as a table (NodeTable); training may be null (no numbers of records, no posterior moments)
   NodeTable node_table(const Table* training, int sample) const;
+
+  // R's warning when new data have features that the training data did not (extra columns, or levels of a factor), which predictions ignore; "": none
+  std::string new_data_warning(const Table& data) const;
 
  private:
   friend struct ModelAssembly;  // in bart.cpp: makes a model of what the engine built
@@ -248,6 +262,73 @@ struct SelectedVariables {
 };
 SelectedVariables select_variables(const Table& data, const double* y, const FitOptions& options, int num_replicates, int num_permutations,
                                    int num_trees, double alpha, int num_threads, const ShareDone& progress = nullptr);
+
+// ---- Added in 2.3.0: R's messages and warnings, cross-validation as in R, the search for hyperparameters ----
+
+// What bartMachine(verbose = TRUE) prints before the sampler starts, line for line. target_level: of classification, the name of the level coded 1;
+// integer_response: the response was given as whole numbers of the language's integer type.
+std::string fit_messages(const Table& data, const FitOptions& options, const std::string& target_level = "1", bool integer_response = false);
+// R's warning when no variable can be selected with so few permutations at this alpha; "": there are enough
+std::string permutations_warning(int num_permutations, double alpha);
+
+// What cross-validation of a classification model minimizes (R's loss_function); regression always takes the RMSE
+enum class CvLoss { brier = 0, log = 1, misclassification = 2 };
+
+// R's k_fold_cv() at every point of a grid (P in all): the out-of-fold predictions and their errors. As there, a fold's model of a regression has one
+// chain unless options.num_chains says otherwise, and the folds follow from the seed. The results: folds (n; from 1), y_hat (n x P; for
+// classification, probabilities), the hyperparameters k, nu, q, alpha, num_trees (P each), and by point
+//   regression      L1_err, L2_err, rmse, PseudoRsq
+//   classification  confusion_matrix (3 x 3P, the points' matrices side by side: actual classes in rows, predicted in columns, the class coded 1 first,
+//                   and the shares of errors in the margins, rounded to 3 decimals as in R), misclassification_error (rounded likewise), brier_score, log_loss
+// and oos_error (P), the error that loss names, and best, the point (from 0) with the smallest (the first of ties; NaN if none is defined).
+Results k_fold_cv(const Table& data, const double* y, const FitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
+                  CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress = nullptr);
+
+enum class CvSearch { grid = 0, random = 1, halving = 2, bayesopt = 3 };
+
+// The arguments of R's bartMachineCV() besides those of the model. An empty vector is R's default: num_trees 50 and 200; k 2, 3, 5 for regression and
+// 0.5, 1, 2 for classification, or only 2 if k is drawn; (nu, q) (3, 0.9), (3, 0.99), (10, 0.75) for regression; alpha and num_cuts those of the options.
+struct CvOptions {
+  std::vector<int> num_trees_cvs;
+  std::vector<double> k_cvs, nu_cvs, q_cvs, alpha_cvs;  // nu_cvs and q_cvs are pairs (nu_q_cvs), for regression only
+  std::vector<int> num_cuts_cvs;                        // 0: the values of the data
+  std::vector<int> folds;                               // 1, ..., num_folds for every row; empty: at random
+  int num_folds = 5;                                    // k_folds
+  CvSearch search = CvSearch::grid;                     // but for the grid, the values above are the ends of the ranges
+  int search_budget = 0;                                // the work, in settings; 0: the size of the grid
+  CvLoss loss = CvLoss::brier;
+  double prob_rule = 0.5;                               // for the misclassification loss
+  double cv_chain_share = 1;
+  bool share_models = true;
+};
+
+// The settings tried, in the order of their errors, the chosen one first (R's cv_stats): k, nu, q, num_trees, oos_error, percent_diff ("% diff with
+// lowest"), alpha, num_cuts (NaN: the values of the data), share (of the length of the chains the error is from; 1 for a grid). folds (n). With a search
+// also its trials in their order (R's cv_trials): trial_k, trial_nu, trial_q, trial_alpha, trial_num_trees, trial_share, trial_oos_error, trial_round,
+// trial_num_cuts.
+struct CvModel;
+CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress = nullptr);
+struct CvModel {
+  BartModel model;   // of all rows with the chosen setting: R's bartMachineCV()
+  FitOptions options;  // the ones it was built with
+  Results stats;
+};
+// What bartMachineCV(verbose = TRUE) prints of the settings: before it tries them, and of the chosen one
+std::string cv_try_messages(const FitOptions& options, const CvOptions& cv);
+std::string cv_win_message(const FitOptions& options, const CvOptions& cv, const Results& stats);
+
+// R's var_selection_by_permute_cv(): the rule of select_variables whose selected features predict best out of fold, and what it selects from all rows.
+// Results: folds (n), error_by_method (num_folds x 3: the squared errors or numbers misclassified of the local, global max and global SE rule),
+// best_method (0, 1 or 2), important_vars_cv (the features it selects, numbers from 0, in the order of their names; may be empty), and of the selection
+// on all rows inclusion (num_features) and chosen (num_features x 3, 1 or 0). The selecting models have the settings of R's: one chain for regression,
+// at most 250 iterations of burn-in, at least 100 samples, no sparse prior.
+struct SelectionCvOptions {
+  std::vector<int> folds;
+  int num_folds = 5, num_replicates = 5, num_permutations = 100, num_trees = 20, num_trees_final = 50;
+  double alpha = 0.05, prob_rule = 0.5;
+};
+Results select_variables_cv(const Table& data, const double* y, const FitOptions& options, const SelectionCvOptions& selection, int num_threads,
+                            const ShareDone& progress = nullptr);
 
 }  // namespace bart
 

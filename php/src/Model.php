@@ -80,6 +80,7 @@ final class Model
      * @param ?callable(float): mixed $progress is told the share of the work that is done; returning false stops the call. See
      *     docs/stopping.md before using it on a web server.
      * @param ?float $timeLimit seconds after which the call is stopped with an InterruptedException
+     * @param bool $verbose whether to print what R prints with verbose = TRUE, line for line
      */
     public static function fit(
         DataTable $data,
@@ -88,6 +89,7 @@ final class Model
         int $numThreads = 1,
         ?callable $progress = null,
         ?float $timeLimit = null,
+        bool $verbose = false,
     ): self {
         $response = Bart::response($response);
         if ($response->isMulticlass()) {
@@ -95,8 +97,53 @@ final class Model
         }
         $out = Library::ffi()->new('bart_model*');
         Bart::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->bart_fit($table, $y, FFI::addr($o), Native::threads($numThreads), $callback, null, FFI::addr($out)));
+            $ffi->bart_fit($table, $y, FFI::addr($o), Native::threads($numThreads), $callback, null, FFI::addr($out)),
+            static fn (CData $table, CData $o) => Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
+                Library::ffi()->bart_fit_messages($table, FFI::addr($o), $response->labels[1] ?? null, (int) $response->integers, $buffer, $size)));
         return new self($out, $response->labels);
+    }
+
+    /**
+     * R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one.
+     *
+     * @param Response|array<int|float> $response numbers or two classes, as for fit()
+     * @param ?Options $options the settings that the cross-validation does not choose; null: the defaults
+     * @param ?CvOptions $cvOptions the settings to try, the folds, the loss and the search; null: the defaults
+     * @param ?callable(float): mixed $progress as for fit()
+     * @param bool $verbose whether to print what R prints of the settings with verbose = TRUE, line for line
+     */
+    public static function fitCv(
+        DataTable $data,
+        Response|array $response,
+        ?Options $options = null,
+        ?CvOptions $cvOptions = null,
+        int $numThreads = 1,
+        ?callable $progress = null,
+        ?float $timeLimit = null,
+        bool $verbose = false,
+    ): CvFit {
+        $response = Bart::response($response);
+        if ($response->isMulticlass()) {
+            throw new \InvalidArgumentException('the response has ' . count($response->classes) . ' classes: use MulticlassModel::fitCv() or Bart::fitCv()');
+        }
+        $ffi = Library::ffi();
+        [$cv, $keep] = ($cvOptions ?? new CvOptions())->forCall($data->rows);
+        $out = $ffi->new('bart_model*');
+        $stats = $ffi->new('bart_results*');
+        $say = static fn (CData $o, ?CData $found) => Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
+            $ffi->bart_cv_messages(FFI::addr($o), FFI::addr($cv), $found, $buffer, $size));
+        Bart::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
+            $ffi->bart_fit_cv($table, $y, FFI::addr($o), FFI::addr($cv), Native::threads($numThreads), $callback, null, FFI::addr($out), FFI::addr($stats)),
+            static fn (CData $table, CData $o) => $say($o, null));
+        try {
+            $model = new self($out, $response->labels);
+            [$o, $keepToo] = ($options ?? new Options())->forCall($data, $response->isClassification());
+            $say($o, $stats);
+        } finally {
+            $results = new Results($stats);
+        }
+        unset($keep, $keepToo);
+        return CvFit::of($model, $results);
     }
 
     /**
@@ -192,10 +239,12 @@ final class Model
     /**
      * The posterior mean at every row.
      *
+     * @param bool $verbose whether to raise R's warning (E_USER_WARNING) about columns and levels that the training data did not have
      * @return list<float>
      */
-    public function predict(DataTable $data, int $numThreads = 1, ?float $timeLimit = null): array
+    public function predict(DataTable $data, int $numThreads = 1, ?float $timeLimit = null, bool $verbose = false): array
     {
+        $this->warn($data, $verbose);
         return Native::unpackDoubles($this->results($data, $data->rows, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
             $this->ffi->bart_predict($model, $table, Native::threads($numThreads), $out)));
     }
@@ -203,9 +252,11 @@ final class Model
     /**
      * The class of every row: the positive one if its probability is above $probRule (R's prob_rule_class).
      *
+     * @param bool $verbose as for predict()
      * @return list<string>
      */
-    public function classify(DataTable $data, float $probRule = 0.5, int $numThreads = 1, ?float $timeLimit = null): array
+    public function classify(DataTable $data, float $probRule = 0.5, int $numThreads = 1, ?float $timeLimit = null,
+        bool $verbose = false): array
     {
         if (!$this->isClassification) {
             throw new \LogicException('a regression model has no classes');
@@ -214,20 +265,31 @@ final class Model
             throw new \LogicException('the file of a model does not hold the names of its classes: give them to load()');
         }
         [$negative, $positive] = $this->classLabels;
-        return array_map(static fn (float $p): string => $p > $probRule ? $positive : $negative, $this->predict($data, $numThreads, $timeLimit));
+        return array_map(static fn (float $p): string => $p > $probRule ? $positive : $negative, $this->predict($data, $numThreads, $timeLimit, $verbose));
     }
 
-    /** Every posterior draw at every row: a row per row of the data and a column per draw. */
-    public function posterior(DataTable $data, int $numThreads = 1, ?float $timeLimit = null): Matrix
+    /**
+     * Every posterior draw at every row: a row per row of the data and a column per draw.
+     *
+     * @param bool $verbose as for predict()
+     */
+    public function posterior(DataTable $data, int $numThreads = 1, ?float $timeLimit = null, bool $verbose = false): Matrix
     {
+        $this->warn($data, $verbose);
         $bytes = $this->results($data, Native::size($data->rows, $this->numDraws), $timeLimit, fn (CData $model, CData $table, CData $out): int =>
             $this->ffi->bart_posterior($model, $table, Native::threads($numThreads), $out));
         return new Matrix($data->rows, $this->numDraws, $bytes);
     }
 
-    /** Central intervals for the expected response (or the probability), which say how well the model knows it. */
-    public function credibleIntervals(DataTable $data, float $confLevel = 0.95, int $numThreads = 1, ?float $timeLimit = null): Intervals
+    /**
+     * Central intervals for the expected response (or the probability), which say how well the model knows it.
+     *
+     * @param bool $verbose as for predict()
+     */
+    public function credibleIntervals(DataTable $data, float $confLevel = 0.95, int $numThreads = 1, ?float $timeLimit = null,
+        bool $verbose = false): Intervals
     {
+        $this->warn($data, $verbose);
         return $this->intervals($data, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
             $this->ffi->bart_credible_intervals($model, $table, $confLevel, Native::threads($numThreads), $out));
     }
@@ -237,6 +299,7 @@ final class Model
      *
      * @param int $numDrawsPerRow 0 for the exact quantiles of the posterior predictive distribution, else the number of simulated responses per row
      *     whose quantiles are taken
+     * @param bool $verbose as for predict()
      */
     public function predictionIntervals(
         DataTable $data,
@@ -244,7 +307,9 @@ final class Model
         int $numDrawsPerRow = 0,
         int $numThreads = 1,
         ?float $timeLimit = null,
+        bool $verbose = false,
     ): Intervals {
+        $this->warn($data, $verbose);
         return $this->intervals($data, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
             $this->ffi->bart_prediction_intervals($model, $table, $confLevel, $numDrawsPerRow, Native::threads($numThreads), $out));
     }
@@ -283,33 +348,57 @@ final class Model
     }
 
     /**
-     * The number of splits on every feature in every draw.
+     * The number of splits on every feature in every draw, or the number of trees that split on it (R's get_var_counts_over_chain()).
      *
+     * @param bool $countTrees whether to count the trees instead of the splits (R's type = "trees")
      * @return list<list<int>> an array per draw, with a count per feature
      */
-    public function splitCounts(): array
+    public function splitCounts(bool $countTrees = false): array
     {
         $p = count($this->featureNames);
         $out = $this->ffi->new('int32_t[' . Native::size($this->numDraws, $p) . ']');
-        Native::check($this->ffi->bart_split_counts($this->handle(), $out));
+        Native::check($this->ffi->bart_inclusion_counts($this->handle(), (int) $countTrees, $out));
         return self::rows(Native::readInts($out, $this->numDraws * $p), $this->numDraws, $p);
     }
 
     /**
-     * The share of every feature among all splits: a measure of how much the model uses it.
+     * The share of every feature among all splits: a measure of how much the model uses it (R's get_var_props_over_chain()).
+     *
+     * @param bool $countTrees whether to count the trees that split on a feature instead of the splits
+     * @return array<string, float> by the names of the features
+     */
+    public function inclusionProportions(bool $countTrees = false): array
+    {
+        return $this->byFeature(fn (CData $model, CData $out): int => $this->ffi->bart_inclusion_shares($model, (int) $countTrees, $out));
+    }
+
+    /**
+     * The posterior means of the split probabilities of the sparse prior (R's split_probs). An InvalidArgumentException if the model has none: it was
+     * built with sparse: false, or loaded from a file, which does not keep them.
      *
      * @return array<string, float> by the names of the features
      */
-    public function inclusionProportions(): array
+    public function splitProbabilities(): array
     {
-        $sums = array_fill(0, count($this->featureNames), 0);
-        foreach ($this->splitCounts() as $draw) {
-            foreach ($draw as $j => $count) {
-                $sums[$j] += $count;
-            }
-        }
-        $total = array_sum($sums);
-        return array_combine($this->featureNames, array_map(static fn (int $s): float => $total > 0 ? $s / $total : NAN, $sums));
+        return $this->byFeature(fn (CData $model, CData $out): int => $this->ffi->bart_split_probabilities($model, $out));
+    }
+
+    /**
+     * The concentration of the Dirichlet distribution of the split probabilities after every iteration of every chain, the burn-in included (R's
+     * split_concentrations): a row per iteration, from the start (row 0), and a column per chain. An error as for splitProbabilities().
+     */
+    public function splitConcentrations(): Matrix
+    {
+        return $this->record(fn (CData $model, CData $out): int => $this->ffi->bart_split_concentrations($model, $out));
+    }
+
+    /** @return array<string, float> */
+    private function byFeature(callable $call): array
+    {
+        $p = count($this->featureNames);
+        $out = $this->ffi->new('double[' . max(1, $p) . ']');
+        Native::check($call($this->handle(), $out));
+        return array_combine($this->featureNames, Native::readDoubles($out, $p));
     }
 
     /**
@@ -349,11 +438,7 @@ final class Model
         $one = $names === null ? null : (string) $names[1];
         $zero = $names === null ? null : (string) $names[0];
         $model = $this->handle();
-        $size = $this->ffi->new('size_t');
-        Native::check($this->ffi->bart_summary($model, $one, $zero, $probRule, null, FFI::addr($size)));
-        $buffer = $this->ffi->new('char[' . max(1, $size->cdata) . ']');
-        Native::check($this->ffi->bart_summary($model, $one, $zero, $probRule, $buffer, FFI::addr($size)));
-        return FFI::string($buffer, $size->cdata - 1);
+        return Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_summary($model, $one, $zero, $probRule, $buffer, $size));
     }
 
     /** The number of rows of the training data of a model of fit(); 0 for a model that was loaded. */
@@ -391,27 +476,10 @@ final class Model
     ): ConvergenceDiagnostics {
         $model = $this->handle();
         $ffi = $this->ffi;
-        // rows from 0 here, from 1 in the engine (as R's)
-        $at = $rows === null ? null : Native::ints(array_map(static fn (int $i): int => $i + 1, array_values($rows)));
-        $count = $training === null ? 0 : ($rows === null ? $numRows : count($rows));
-        $out = $ffi->new('bart_results*');
-        $run = static function (?CData $table) use ($ffi, $model, $count, $at, $rhatThreshold, $gewekeFrac1, $gewekeFrac2, $gewekeZThreshold, $numThreads,
-            $out): void {
-            Native::check($ffi->bart_convergence_diagnostics($model, $table, $count, $at, $rhatThreshold, $gewekeFrac1, $gewekeFrac2, $gewekeZThreshold,
-                Native::threads($numThreads), FFI::addr($out)));
-        };
-        $training === null ? $run(null) : $training->use($run);
-        try {
-            $size = $ffi->new('size_t');
-            Native::check($ffi->bart_convergence_text($out, $maxRowsShown, null, FFI::addr($size)));
-            $buffer = $ffi->new('char[' . max(1, $size->cdata) . ']');
-            Native::check($ffi->bart_convergence_text($out, $maxRowsShown, $buffer, FFI::addr($size)));
-            $text = FFI::string($buffer, $size->cdata - 1);
-        } catch (\Throwable $e) {
-            new Results($out);
-            throw $e;
-        }
-        return new ConvergenceDiagnostics((new Results($out))->shifted(-1, 'row', 'rows', 'chains_f'), $text);
+        return ConvergenceDiagnostics::of($training, $numRows, $rows, static fn (?CData $table, int $count, ?CData $at, CData $out): int =>
+            $ffi->bart_convergence_diagnostics($model, $table, $count, $at, $rhatThreshold, $gewekeFrac1, $gewekeFrac2, $gewekeZThreshold,
+                Native::threads($numThreads), $out),
+            static fn (CData $results, ?CData $buffer, CData $size): int => $ffi->bart_convergence_text($results, $maxRowsShown, $buffer, $size));
     }
 
     /**
@@ -460,15 +528,41 @@ final class Model
      */
     public function projectionWeights(DataTable $training, ?DataTable $newData = null, int $numThreads = 1): Matrix
     {
+        $threads = Native::threads($numThreads);
+        return $this->weights($training, $newData, fn (CData $model, CData $table, ?CData $other, CData $out): int =>
+            $this->ffi->bart_projection_weights($model, $table, $other, $threads, $out));
+    }
+
+    /**
+     * R's get_projection_weights(regression_kludge = TRUE): projectionWeights() times the slope of the least-squares line of the predictions at the new
+     * data on the averages of the response with these weights. Regression only.
+     *
+     * @param DataTable $training the data the model was fitted to
+     * @param list<int|float> $y their response
+     * @param ?DataTable $newData other rows with the model's columns, or null for the training rows
+     * @return Matrix a row per row of the new data and a column per training row
+     */
+    public function scaledProjectionWeights(DataTable $training, array $y, ?DataTable $newData = null, int $numThreads = 1): Matrix
+    {
+        if (count($y) !== $training->rows) {
+            throw new \InvalidArgumentException('y has ' . count($y) . " values, the training data {$training->rows} rows");
+        }
+        $response = Native::doubles(array_values($y));
+        $threads = Native::threads($numThreads);
+        return $this->weights($training, $newData, fn (CData $model, CData $table, ?CData $other, CData $out): int =>
+            $this->ffi->bart_scaled_projection_weights($model, $table, $response, $other, $threads, $out));
+    }
+
+    /** @param callable(CData, CData, ?CData, CData): int $call gets the model, the training table, that of the new data and where the result goes */
+    private function weights(DataTable $training, ?DataTable $newData, callable $call): Matrix
+    {
         $model = $this->handle();
-        $ffi = $this->ffi;
         $nStar = ($newData ?? $training)->rows;
         $n = $nStar * $training->rows;
-        $out = $ffi->new('double[' . Native::size(max(1, $n)) . ']');
-        $threads = Native::threads($numThreads);
-        $training->use(static function (CData $table) use ($ffi, $model, $newData, $out, $threads): void {
-            $newData === null ? Native::check($ffi->bart_projection_weights($model, $table, null, $threads, $out))
-                : $newData->use(static fn (CData $other) => Native::check($ffi->bart_projection_weights($model, $table, $other, $threads, $out)));
+        $out = $this->ffi->new('double[' . Native::size(max(1, $n)) . ']');
+        $training->use(static function (CData $table) use ($model, $newData, $out, $call): void {
+            $newData === null ? Native::check($call($model, $table, null, $out))
+                : $newData->use(static fn (CData $other) => Native::check($call($model, $table, $other, $out)));
         });
         return new Matrix($nStar, $training->rows, FFI::string($out, 8 * $n));
     }
@@ -547,7 +641,7 @@ final class Model
      */
     public function sigsqRecord(): Matrix
     {
-        return $this->record(true);
+        return $this->record(fn (CData $model, CData $out): int => $this->ffi->bart_sigsq_record($model, $out));
     }
 
     /**
@@ -556,16 +650,17 @@ final class Model
      */
     public function acceptanceRecord(): Matrix
     {
-        return $this->record(false);
+        return $this->record(fn (CData $model, CData $out): int => $this->ffi->bart_acceptance_record($model, $out));
     }
 
-    private function record(bool $sigsq): Matrix
+    /** @param callable(CData, CData): int $call gets the model and where the result goes */
+    private function record(callable $call): Matrix
     {
         $rows = $this->numIterations() + 1;
         $columns = $this->numChains();
         $size = Native::size($rows, $columns);
         $out = $this->ffi->new('double[' . max(1, $size) . ']');
-        Native::check($sigsq ? $this->ffi->bart_sigsq_record($this->handle(), $out) : $this->ffi->bart_acceptance_record($this->handle(), $out));
+        Native::check($call($this->handle(), $out));
         return new Matrix($rows, $columns, FFI::string($out, 8 * $size));
     }
 
@@ -605,6 +700,15 @@ final class Model
         $out = $this->ffi->new('double[' . max(1, $size) . ']');
         $data->use(static fn (CData $table) => Native::run(static fn (): int => $call($model, $table, $out), null, $timeLimit, false));
         return $size === 0 ? '' : FFI::string($out, 8 * $size);
+    }
+
+    private function warn(DataTable $data, bool $verbose): void
+    {
+        $model = $this->handle();
+        if ($verbose) {
+            $data->use(fn (CData $table) => Native::warning(true, fn (?CData $buffer, CData $size): int =>
+                $this->ffi->bart_new_data_warning($model, $table, $buffer, $size)));
+        }
     }
 
     private function intervals(DataTable $data, ?float $timeLimit, callable $call): Intervals

@@ -24,6 +24,21 @@ let intervals = model.prediction_intervals(&new_homes, 0.95)?;
 model.save("homes.bart")?;      // read by R, Python, Julia, ... too
 ```
 
+## Tuning, and R's messages
+
+```rust
+use bartmachine::{CvOptions, Folds, Grid, Options, Search};
+
+let options = Options::new().seed(1).verbose(true);          // prints what R prints, and its warnings to the standard error
+let tuned = options.fit_cv(&table, &price, &CvOptions::new().num_trees_cvs([50, 200]).k_cvs([2.0, 3.0, 5.0]))?;    // R's bartMachineCV()
+let mean = tuned.model.predict(&new_homes)?;                 // a model of all rows, like any other
+println!("{:?}", tuned.cv_stats);                            // the settings tried, best first
+let searched = options.fit_cv(&table, &price, &CvOptions::new().search(Search::Halving))?;    // or Random, Bayesopt; see searched.cv_trials
+
+let cv = options.cross_validate(&table, &price, &Grid::new().k([2.0, 3.0, 5.0]), &Folds::Random(5))?;
+println!("{:?} {:?}", cv.oos_error, cv.best);                // R's k_fold_cv() of every point: predictions, errors, the best
+```
+
 ## Causal effects, survival, competing risks, recurrent events, hurdles
 
 The models of bartMachine 2.3.0 that are built on the same forests, as R's `bart_machine_causal()`, `bart_machine_survival()`, ...:

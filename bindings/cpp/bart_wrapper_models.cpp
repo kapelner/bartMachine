@@ -1,5 +1,6 @@
 #include "bart_core.h"
 
+#include "bart_internal.hpp"
 #include "bart_wrapper_models.hpp"
 
 #include "bart_model_file.h"
@@ -944,6 +945,9 @@ struct Multiclass::Data {
   Results fit_results;
   // what R's summary() prints about the training data and the build, only in the program that built the model
   int num_rows = 0, num_burn_in = -1;
+  // and the diagnostics of its chains
+  int num_iterations = 0, thin = 1;
+  bool dispersed_starts = false;
   double build_seconds = NaN;
 
   std::vector<double> encode(const Table& data) const {
@@ -953,15 +957,30 @@ struct Multiclass::Data {
   }
 };
 
-Multiclass Multiclass::fit(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels, const MulticlassFitOptions& options,
-                           int num_threads, const ShareDone& progress) {
-  const auto start = std::chrono::steady_clock::now();
-  const WrapperTable t(data);
+namespace {
+
+// What the engine takes to build a multiclass model
+struct MulticlassProblem {
+  WrapperTable table;
+  int K = 0;
+  std::vector<int> classes;
+  bool indicators = false;
+  ModelMatrix matrix;
+  Options o;
+  MulticlassSpec spec;
+
+  MulticlassProblem(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels, const MulticlassFitOptions& options,
+                    int num_threads);
+};
+
+MulticlassProblem::MulticlassProblem(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels,
+                                     const MulticlassFitOptions& options, int num_threads)
+    : table(data) {
   wrapper_require(!options.classification, "a multiclass model sets classification itself: it must be false");
-  const int K = static_cast<int>(class_labels.size());
+  K = static_cast<int>(class_labels.size());
   wrapper_require(K >= 3, "a multiclass model needs at least 3 classes (use classification for 2)");
   wrapper_require(y != nullptr, "there is no response");
-  std::vector<int> classes(y, y + t.n);
+  classes.assign(y, y + table.n);
   std::vector<int> counts(K, 0);
   for (int v : classes) {
     wrapper_require(v >= 0 && v < K, "the response must be a class code from 0 to the number of classes - 1");
@@ -970,19 +989,18 @@ Multiclass Multiclass::fit(const Table& data, const std::int32_t* y, const std::
   for (int k = 0; k < K; k++) {
     wrapper_require(counts[k] > 0, "the class \"" + class_labels[k] + "\" has no rows");
   }
-  const bool indicators = options.use_missing_data && options.missing_indicators;
-  const ModelMatrix matrix = model_matrix(t.columns, t.n, indicators, nullptr, options.factor_orders);
+  indicators = options.use_missing_data && options.missing_indicators;
+  matrix = model_matrix(table.columns, table.n, indicators, nullptr, options.factor_orders);
   wrapper_require(options.use_missing_data || std::none_of(matrix.x.begin(), matrix.x.end(), [](double v) { return std::isnan(v); }),
                   "the data have missing values: set use_missing_data");
-  Options o = options;
+  o = options;
   if (!options.column_weights.empty()) {
-    wrapper_require(options.column_weights.size() == t.columns.size(), "there must be one prior weight per column of the data");
+    wrapper_require(options.column_weights.size() == table.columns.size(), "there must be one prior weight per column of the data");
     o.predictor_weights.clear();
     for (std::size_t j = 0; j < matrix.names.size(); j++) {
       o.predictor_weights.push_back(options.column_weights[matrix.data_column[j]] / std::max(1, matrix.num_levels[j]));
     }
   }
-  MulticlassSpec spec;
   spec.model = model_spec(multiclass_options(o), matrix, true, num_threads);  // keeps k fixed unless sample_k is 1
   spec.num_classes = K;
   spec.method = static_cast<MulticlassMethod>(static_cast<int>(options.method));
@@ -1010,6 +1028,21 @@ Multiclass Multiclass::fit(const Table& data, const std::int32_t* y, const std::
   spec.phi_df = options.phi_df;
   spec.phi_scale = options.phi_scale;
   wrapper_require(options.num_mc >= 1, "num_mc must be at least 1");
+}
+
+}  // namespace
+
+Multiclass Multiclass::fit(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels, const MulticlassFitOptions& options,
+                           int num_threads, const ShareDone& progress) {
+  const auto start = std::chrono::steady_clock::now();
+  const MulticlassProblem problem(data, y, class_labels, options, num_threads);
+  const WrapperTable& t = problem.table;
+  const int K = problem.K;
+  const std::vector<int>& classes = problem.classes;
+  const bool indicators = problem.indicators;
+  const ModelMatrix& matrix = problem.matrix;
+  const Options& o = problem.o;
+  const MulticlassSpec& spec = problem.spec;
   const int num_models = options.method == MulticlassType::sequential ? K - 1 : 1;
   const auto shared = std::make_shared<Data>();
   Data& d = *shared;
@@ -1045,6 +1078,9 @@ Multiclass Multiclass::fit(const Table& data, const std::int32_t* y, const std::
   }
   d.num_rows = t.n;
   d.num_burn_in = spec.model.settings.num_burn_in;
+  d.num_iterations = spec.model.num_iterations();
+  d.thin = spec.model.settings.thin;
+  d.dispersed_starts = spec.model.settings.dispersed_starts;
   d.build_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
   return Multiclass(shared);
 }
@@ -1185,6 +1221,149 @@ std::string Multiclass::summary(const std::string& version) const {
     out += "confusion matrix:\n\n" + text_table(rows, names, columns);
   }
   return out;
+}
+
+std::string WrapperModel::new_data_warning(const Table& covariates) const {
+  return internal::ignored_features_warning(covariates, data_->columns, data_->features, data_->stored.missing_indicators);
+}
+
+std::string Multiclass::new_data_warning(const Table& data) const {
+  return internal::ignored_features_warning(data, data_->columns, data_->info.features, data_->info.missing_indicators);
+}
+
+Results Multiclass::convergence_diagnostics(const Table* training, const ConvergenceOptions& o, int num_threads) const {
+  const Data& d = *data_;
+  internal::check_convergence_options(o);
+  wrapper_require(d.num_burn_in >= 0 && !d.model.num_leaves.empty(),
+                  "This multiclass model has no record of its chains (it was loaded from a file): refit it to check convergence.");
+  const std::vector<int> rows = internal::convergence_rows(o, training, d.num_rows);
+  const int S = num_samples(), K = num_classes(), num_chains = d.info.num_chains;
+  const internal::KeptLayout layout = internal::kept_layout(S, num_chains);
+  const int per_chain = (S - 1) / num_chains + 1;
+  std::vector<int> all_chains(static_cast<std::size_t>(num_chains));
+  for (int c = 0; c < num_chains; c++) {
+    all_chains[c] = c;
+  }
+  std::vector<internal::Quantity> quantities;
+  std::vector<double> of_class;
+  for (std::size_t f = 0; f < d.model.num_leaves.size(); f++) {
+    quantities.push_back({2, NaN, internal::kept_of_record(d.model.num_leaves[f], d.num_iterations, num_chains, d.num_burn_in, d.thin, per_chain), per_chain,
+                          all_chains});
+    of_class.push_back(d.model.forest_class[f]);
+  }
+  if (!rows.empty()) {
+    const internal::RowsOfTable subset(*training, rows);
+    const std::size_t nr = rows.size();
+    std::vector<double> draws(nr * static_cast<std::size_t>(S) * static_cast<std::size_t>(K));
+    probabilities(subset.table(), num_threads, nullptr, draws.data());
+    for (int k = 0; k < K; k++) {
+      for (std::size_t i = 0; i < nr; i++) {
+        std::vector<double> pooled(static_cast<std::size_t>(S));
+        for (int g = 0; g < S; g++) {
+          pooled[g] = draws[i + nr * (static_cast<std::size_t>(g) + static_cast<std::size_t>(S) * static_cast<std::size_t>(k))];
+        }
+        quantities.push_back({4, static_cast<double>(rows[i]), internal::to_chains(pooled, layout), layout.length, layout.chains});
+        of_class.push_back(k);
+      }
+    }
+  }
+  internal::ConvergenceSetup setup;
+  setup.num_chains = num_chains;
+  setup.draws_per_chain = per_chain;
+  setup.thin = d.thin;
+  setup.dispersed_starts = d.dispersed_starts;
+  setup.classification = true;
+  Results out = internal::diagnose(quantities, layout, rows, setup, o);
+  out.push_back(vec("class", of_class));
+  return out;
+}
+
+std::string Multiclass::convergence_text(const Results& diagnostics, int max_rows_shown) const {
+  const std::vector<double>& of_class = find(diagnostics, "class").values;
+  const std::vector<std::string>& labels = class_labels();
+  return internal::diagnostics_text(diagnostics, max_rows_shown, [&](std::size_t i) {
+    wrapper_require(i < of_class.size() && of_class[i] >= 0 && of_class[i] < static_cast<double>(labels.size()), "the diagnostics are not of this model");
+    return "num_leaves[" + labels[static_cast<std::size_t>(of_class[i])] + (method() == MulticlassType::sequential ? " vs later" : "") + "]";
+  }, true);
+}
+
+std::string multiclass_fit_messages(int num_classes, const MulticlassFitOptions& options) {
+  static const char* const names[] = {"sequential", "probit_independent", "probit"};
+  return "bartMachine building a multiclass model of " + std::to_string(num_classes) + " classes with method \"" + names[static_cast<int>(options.method)] + "\"...\n";
+}
+
+MulticlassCvModel fit_multiclass_cv(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels,
+                                    const MulticlassFitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress) {
+  wrapper_require(cv.search == CvSearch::grid && cv.search_budget == 0, "Multiclass models are cross-validated on a grid only (search = \"grid\").");
+  wrapper_require(cv.cv_chain_share == 1, "cv_chain_share is not available for multiclass models");
+  const internal::CvGrid grid = internal::cv_grid(cv, options, true, options.sample_k == 1, true);
+  const std::vector<int> folds = internal::cv_folds(cv, data.num_rows, options);
+  std::vector<ModelSpec> settings;
+  for (std::size_t g = 0; g < grid.size(); g++) {
+    MulticlassFitOptions at = options;
+    at.num_trees = grid.num_trees[g];
+    at.k = grid.k[g];
+    at.alpha = grid.alpha[g];
+    settings.push_back(MulticlassProblem(data, y, class_labels, at, num_threads).spec.model);
+  }
+  const MulticlassProblem problem(data, y, class_labels, options, num_threads);
+  const int num_fits = static_cast<int>(grid.size()) * cv.num_folds;
+  const double share_of_cv = static_cast<double>(num_fits) / (num_fits + 1);
+  // the iterations of all chains of the folds' models
+  double per_model = 0;
+  for (const ModelSpec& s : settings) {
+    per_model = std::max(per_model, static_cast<double>(s.num_iterations()));
+  }
+  double reported = 0;
+  const std::vector<MulticlassErrors> errors = multiclass_cross_validate(
+      problem.spec, settings, problem.matrix.x.data(), problem.table.n, static_cast<int>(problem.matrix.names.size()), problem.classes, folds, options.num_mc,
+      num_threads, [&](const std::vector<int>& iterations) {
+        double done = 0;
+        for (int i : iterations) {
+          done += std::max(i, 0);
+        }
+        reported = std::max(reported, std::min(1.0, done / (per_model * std::max<std::size_t>(1, iterations.size()))) * share_of_cv);
+        if (progress && !progress(reported)) {
+          throw Interrupted();
+        }
+      });
+  std::vector<double> error;
+  for (const MulticlassErrors& e : errors) {
+    error.push_back(cv.loss == CvLoss::brier ? e.brier : cv.loss == CvLoss::log ? e.log_loss : e.misclassified);
+  }
+  const std::vector<std::size_t> order = internal::increasing(error);
+  wrapper_require(!std::isnan(error[order[0]]), "The out-of-fold error is not defined for any of the hyperparameters tried.");
+  MulticlassFitOptions chosen = options;
+  chosen.num_trees = grid.num_trees[order[0]];
+  chosen.k = grid.k[order[0]];
+  chosen.alpha = grid.alpha[order[0]];
+  std::vector<double> k, num_trees, alpha, brier, log_loss, misclassified, oos, diff;
+  for (std::size_t g : order) {
+    k.push_back(grid.k[g]);
+    num_trees.push_back(grid.num_trees[g]);
+    alpha.push_back(grid.alpha[g]);
+    brier.push_back(errors[g].brier);
+    log_loss.push_back(errors[g].log_loss);
+    misclassified.push_back(errors[g].misclassified);
+    oos.push_back(error[g]);
+    diff.push_back((error[g] - error[order[0]]) / error[order[0]] * 100);
+  }
+  Multiclass model = Multiclass::fit(data, y, class_labels, chosen, num_threads,
+                                     progress ? ShareDone([&](double share) { return progress(share_of_cv + share * (1 - share_of_cv)); }) : nullptr);
+  return {std::move(model), std::move(chosen),
+          {vec("k", k), vec("num_trees", num_trees), vec("alpha", alpha), vec("brier_score", brier), vec("log_loss", log_loss),
+           vec("misclassification_error", misclassified), vec("oos_error", oos), vec("percent_diff", diff), vec_of("folds", folds)}};
+}
+
+std::string multiclass_cv_message(const MulticlassFitOptions& options, const CvOptions& cv, const Results* stats) {
+  const internal::CvGrid grid = internal::cv_grid(cv, options, true, options.sample_k == 1, true);
+  static const char* const names[] = {"sequential", "probit_independent", "probit"};
+  if (stats == nullptr) {
+    return "  bartMachine CV (multiclass, " + std::string(names[static_cast<int>(options.method)]) + "): " + std::to_string(grid.size()) + " settings x " +
+           std::to_string(cv.num_folds) + " folds\n";
+  }
+  const auto first = [&](const char* name) { return internal::r_number(find(*stats, name).values.at(0)); };
+  return "  bartMachine CV win: k: " + first("k") + " m: " + first("num_trees") + (grid.show_alpha ? " alpha: " + first("alpha") : "") + "\n";
 }
 
 }  // namespace bart

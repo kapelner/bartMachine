@@ -264,7 +264,7 @@ public enum Plots {
 
     /// The fits of the models of permuted data and that of the model itself (R's `cov_importance_test()` and `linearity_test()`).
     /// - Parameters:
-    ///   - test: the result of ``Bart/permutationTest(_:_:options:columns:numPermutations:run:)``
+    ///   - test: the result of ``Bart/permutationTest(_:_:options:columns:numPermutations:stopAlpha:run:)``
     ///   - classification: whether the models are for classification
     ///   - rowCount: the number of rows of the data
     ///   - title: the title

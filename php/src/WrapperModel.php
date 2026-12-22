@@ -303,11 +303,7 @@ final class WrapperModel
     public function summaryText(): string
     {
         $model = $this->handle();
-        $size = $this->ffi->new('size_t');
-        Native::check($this->ffi->bart_wrapper_summary_text($model, null, FFI::addr($size)));
-        $buffer = $this->ffi->new('char[' . max(1, $size->cdata) . ']');
-        Native::check($this->ffi->bart_wrapper_summary_text($model, $buffer, FFI::addr($size)));
-        return FFI::string($buffer, $size->cdata - 1);
+        return Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_wrapper_summary_text($model, $buffer, $size));
     }
 
     /**
@@ -324,10 +320,12 @@ final class WrapperModel
      * Causal effects at new rows: "cate_draws" (rows x draws), "cate_mean", "cate_sd", "cate_lower", "cate_upper", "mu_0", "mu_1", "sd_0", "sd_1".
      *
      * @param ?array<int|float> $propensityScores the rows' propensity scores if the model was given scores, else null
+     * @param bool $verbose whether to raise R's warning (E_USER_WARNING) about columns and levels that the training data did not have
      */
     public function causalEffects(DataTable $covariates, ?array $propensityScores = null, ?float $confLevel = null, int $numThreads = 1,
-        ?float $timeLimit = null): Results
+        ?float $timeLimit = null, bool $verbose = false): Results
     {
+        $this->warn($covariates, $verbose);
         $scores = $propensityScores === null ? null : Native::doubles(array_values($propensityScores));
         $confLevel ??= $this->confLevel;
         return $this->takeAt($covariates, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
@@ -340,10 +338,12 @@ final class WrapperModel
      * ..., "rmst_mean", ... (names in bart.h).
      *
      * @param ?float $horizon the end of the RMST; null for the last time of the grid
+     * @param bool $verbose as for causalEffects()
      */
     public function eventCurves(DataTable $covariates, ?float $horizon = null, ?float $confLevel = null, int $numThreads = 1,
-        ?float $timeLimit = null): Results
+        ?float $timeLimit = null, bool $verbose = false): Results
     {
+        $this->warn($covariates, $verbose);
         $confLevel ??= $this->confLevel;
         return $this->takeAt($covariates, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
             $this->ffi->bart_wrapper_event_curves($model, $table, $horizon ?? NAN, $confLevel, Native::threads($numThreads), $out));
@@ -354,10 +354,13 @@ final class WrapperModel
      * (last): "mean", "median", "lower", "upper" (R's bart_machine_hazard_ratio()).
      *
      * @param int $event the type of event, from 1
+     * @param bool $verbose as for causalEffects()
      */
     public function hazardRatio(DataTable $rows1, DataTable $rows0, int $event = 1, ?float $confLevel = null, int $numThreads = 1,
-        ?float $timeLimit = null): Results
+        ?float $timeLimit = null, bool $verbose = false): Results
     {
+        $this->warn($rows1, $verbose);
+        $this->warn($rows0, $verbose);
         $confLevel ??= $this->confLevel;
         return $this->takeAt($rows1, $timeLimit, function (CData $model, CData $first, CData $out) use ($rows0, $event, $confLevel, $numThreads): int {
             $status = 0;
@@ -375,10 +378,12 @@ final class WrapperModel
      *
      * @param array<array<int|float>> $eventTimes the times of the events of every subject, as for fitting
      * @param array<int|float> $endTime the end of the observation of every subject
+     * @param bool $verbose as for causalEffects()
      */
     public function recurrent(DataTable $covariates, array $eventTimes, array $endTime, ?float $confLevel = null, int $numThreads = 1,
-        ?float $timeLimit = null): Results
+        ?float $timeLimit = null, bool $verbose = false): Results
     {
+        $this->warn($covariates, $verbose);
         if (count($eventTimes) !== $covariates->rows || count($endTime) !== $covariates->rows) {
             throw new \InvalidArgumentException('there must be a history and an end time per row of the covariates');
         }
@@ -394,14 +399,25 @@ final class WrapperModel
      * "positive_mean", and with $keepDraws "mean_draws" and "predictive_draws" (rows x draws).
      *
      * @param ?int $seed the seed of the predictive draws; null for the model's (a fresh one if it has none)
+     * @param bool $verbose as for causalEffects()
      */
     public function hurdle(DataTable $covariates, ?float $confLevel = null, ?int $seed = null, bool $keepDraws = false, int $numThreads = 1,
-        ?float $timeLimit = null): Results
+        ?float $timeLimit = null, bool $verbose = false): Results
     {
+        $this->warn($covariates, $verbose);
         $given = $seed === null ? null : Native::ints([$seed]);
         $confLevel ??= $this->confLevel;
         return $this->takeAt($covariates, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
             $this->ffi->bart_wrapper_hurdle($model, $table, $confLevel, $given, (int) $keepDraws, Native::threads($numThreads), $out));
+    }
+
+    private function warn(DataTable $covariates, bool $verbose): void
+    {
+        $model = $this->handle();
+        if ($verbose) {
+            $covariates->use(fn (CData $table) => Native::warning(true, fn (?CData $buffer, CData $size): int =>
+                $this->ffi->bart_wrapper_new_data_warning($model, $table, $buffer, $size)));
+        }
     }
 
     /** Frees the model's memory now. Afterwards its methods throw a ClosedModelException. */

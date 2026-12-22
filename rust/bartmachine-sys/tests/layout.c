@@ -154,12 +154,40 @@ static int32_t (*multiclass_fit_results)(const bart_multiclass*, bart_results**)
 static int32_t (*multiclass_errors)(const int32_t*, const double*, int32_t, int32_t, bart_results**) = bart_multiclass_errors;
 static int32_t (*multiclass_covariances)(const bart_multiclass*, double*) = bart_multiclass_covariances;
 static int32_t (*hurdle)(const bart_wrapper*, const bart_table*, double, const int32_t*, int32_t, int32_t, bart_results**) = bart_wrapper_hurdle;
+static int32_t (*fit_messages)(const bart_table*, const bart_options*, const char*, int32_t, char*, size_t*) = bart_fit_messages;
+static int32_t (*permutations_warning)(int32_t, double, char*, size_t*) = bart_permutations_warning;
+static int32_t (*new_data_warning)(const bart_model*, const bart_table*, char*, size_t*) = bart_new_data_warning;
+static int32_t (*wrapper_new_data_warning)(const bart_wrapper*, const bart_table*, char*, size_t*) = bart_wrapper_new_data_warning;
+static int32_t (*multiclass_new_data_warning)(const bart_multiclass*, const bart_table*, char*, size_t*) = bart_multiclass_new_data_warning;
+static int32_t (*multiclass_fit_messages)(int32_t, const bart_multiclass_options*, char*, size_t*) = bart_multiclass_fit_messages;
+static int32_t (*k_fold_cv)(const bart_table*, const double*, const bart_options*, const bart_grid*, const int32_t*, int32_t, int32_t, double,
+                            int32_t, int (*)(double, void*), void*, bart_results**) = bart_k_fold_cv;
+static void (*cv_options_default)(bart_cv_options*, size_t) = bart_cv_options_default;
+static int32_t (*fit_cv)(const bart_table*, const double*, const bart_options*, const bart_cv_options*, int32_t, int (*)(double, void*), void*,
+                         bart_model**, bart_results**) = bart_fit_cv;
+static int32_t (*cv_messages)(const bart_options*, const bart_cv_options*, const bart_results*, char*, size_t*) = bart_cv_messages;
+static int32_t (*fit_multiclass_cv)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*,
+                                    const bart_multiclass_options*, const bart_cv_options*, int32_t, int (*)(double, void*), void*,
+                                    bart_multiclass**, bart_results**) = bart_fit_multiclass_cv;
+static int32_t (*multiclass_cv_messages)(const bart_options*, const bart_multiclass_options*, const bart_cv_options*, const bart_results*,
+                                         char*, size_t*) = bart_multiclass_cv_messages;
+static int32_t (*select_variables_cv)(const bart_table*, const double*, const bart_options*, const int32_t*, int32_t, int32_t, int32_t, int32_t,
+                                      double, int32_t, double, int32_t, int (*)(double, void*), void*, bart_results**) = bart_select_variables_cv;
+static int32_t (*inclusion_counts)(const bart_model*, int32_t, int32_t*) = bart_inclusion_counts;
+static int32_t (*inclusion_shares)(const bart_model*, int32_t, double*) = bart_inclusion_shares;
+static int32_t (*split_probabilities)(const bart_model*, double*) = bart_split_probabilities;
+static int32_t (*split_concentrations)(const bart_model*, double*) = bart_split_concentrations;
+static int32_t (*scaled_projection_weights)(const bart_model*, const bart_table*, const double*, const bart_table*, int32_t, double*) = bart_scaled_projection_weights;
+static int32_t (*multiclass_convergence_diagnostics)(const bart_multiclass*, const bart_table*, int32_t, const int32_t*, double, double, double,
+                                                     double, int32_t, bart_results**) = bart_multiclass_convergence_diagnostics;
+static int32_t (*multiclass_convergence_text)(const bart_multiclass*, const bart_results*, int32_t, char*, size_t*) = bart_multiclass_convergence_text;
 
 #define FIELD(type, name) printf("%s.%s %zu %zu\n", #type, #name, offsetof(type, name), sizeof(((type*)0)->name))
 #define OPTION(name) FIELD(bart_options, name)
 #define GRID(name) FIELD(bart_grid, name)
 #define WOPTION(name) FIELD(bart_wrapper_options, name)
 #define MOPTION(name) FIELD(bart_multiclass_options, name)
+#define CVOPTION(name) FIELD(bart_cv_options, name)
 
 int main(void) {
   printf("bart_options %zu\nbart_grid %zu\n", sizeof(bart_options), sizeof(bart_grid));
@@ -224,6 +252,29 @@ int main(void) {
   MOPTION(phi_df);
   MOPTION(phi_scale);
   MOPTION(num_mc);
+  printf("bart_cv_options %zu\n", sizeof(bart_cv_options));
+  CVOPTION(size);
+  CVOPTION(num_trees_cvs);
+  CVOPTION(num_num_trees_cvs);
+  CVOPTION(k_cvs);
+  CVOPTION(num_k_cvs);
+  CVOPTION(nu_cvs);
+  CVOPTION(q_cvs);
+  CVOPTION(num_nu_q_cvs);
+  CVOPTION(alpha_cvs);
+  CVOPTION(num_alpha_cvs);
+  CVOPTION(num_cuts_cvs);
+  CVOPTION(num_num_cuts_cvs);
+  CVOPTION(folds);
+  CVOPTION(num_folds);
+  CVOPTION(search);
+  CVOPTION(search_budget);
+  CVOPTION(loss);
+  CVOPTION(prob_rule);
+  CVOPTION(cv_chain_share);
+  CVOPTION(share_models);
+  printf("cv %d %d %d %d %d %d %d\n", BART_LOSS_BRIER, BART_LOSS_LOG, BART_LOSS_MISCLASSIFICATION, BART_SEARCH_GRID, BART_SEARCH_RANDOM,
+         BART_SEARCH_HALVING, BART_SEARCH_BAYESOPT);
   printf("multiclass %d %d %d %d %d %d\n", BART_KIND_MULTICLASS_SEQUENTIAL, BART_KIND_MULTICLASS_PROBIT_INDEPENDENT, BART_KIND_MULTICLASS_PROBIT,
          BART_MULTICLASS_SEQUENTIAL, BART_MULTICLASS_PROBIT_INDEPENDENT, BART_MULTICLASS_PROBIT);
   printf("kinds %d %d %d %d %d %d %d %d %d %d\n", BART_KIND_REGRESSION, BART_KIND_CLASSIFICATION, BART_KIND_CAUSAL, BART_KIND_SURVIVAL,

@@ -68,6 +68,18 @@ final class Native {
             JAVA_INT.withName("num_class_order"), JAVA_INT.withName("reference_class"), JAVA_DOUBLE.withName("gamma_variance"),
             JAVA_DOUBLE.withName("phi_df"), JAVA_DOUBLE.withName("phi_scale"), JAVA_INT.withName("num_mc"), MemoryLayout.paddingLayout(4));
 
+    /** bart_cv_options */
+    static final MemoryLayout CV_OPTIONS = MemoryLayout.structLayout(
+            JAVA_LONG.withName("size"),
+            ADDRESS.withName("num_trees_cvs"), JAVA_INT.withName("num_num_trees_cvs"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("k_cvs"), JAVA_INT.withName("num_k_cvs"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("nu_cvs"), ADDRESS.withName("q_cvs"), JAVA_INT.withName("num_nu_q_cvs"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("alpha_cvs"), JAVA_INT.withName("num_alpha_cvs"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("num_cuts_cvs"), JAVA_INT.withName("num_num_cuts_cvs"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("folds"), JAVA_INT.withName("num_folds"), JAVA_INT.withName("search"), JAVA_INT.withName("search_budget"),
+            JAVA_INT.withName("loss"), JAVA_DOUBLE.withName("prob_rule"), JAVA_DOUBLE.withName("cv_chain_share"),
+            JAVA_INT.withName("share_models"), MemoryLayout.paddingLayout(4));
+
     private static final Linker LINKER = Linker.nativeLinker();
     private static final SymbolLookup LIBRARY = findLibrary();
 
@@ -112,8 +124,6 @@ final class Native {
     static final MethodHandle CONVERGENCE = returnsInt("bart_convergence", ADDRESS, ADDRESS);
     static final MethodHandle SUMMARY = returnsInt("bart_summary", ADDRESS, ADDRESS, ADDRESS, JAVA_DOUBLE, ADDRESS, ADDRESS);
     static final MethodHandle NUM_ROWS = returnsInt("bart_num_rows", ADDRESS);
-    static final MethodHandle CROSS_VALIDATE =
-            returnsInt("bart_cross_validate", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle PERMUTATION_TEST = returnsInt("bart_permutation_test", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT,
             JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle SELECT_VARIABLES = returnsInt("bart_select_variables", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_INT,
@@ -251,6 +261,33 @@ final class Native {
     static final MethodHandle MULTICLASS_ERRORS = returnsInt("bart_multiclass_errors", ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS);
     static final MethodHandle MULTICLASS_COVARIANCES = returnsInt("bart_multiclass_covariances", ADDRESS, ADDRESS);
 
+    static final MethodHandle FIT_MESSAGES = returnsInt("bart_fit_messages", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
+    static final MethodHandle PERMUTATIONS_WARNING = returnsInt("bart_permutations_warning", JAVA_INT, JAVA_DOUBLE, ADDRESS, ADDRESS);
+    static final MethodHandle NEW_DATA_WARNING = returnsInt("bart_new_data_warning", ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle WRAPPER_NEW_DATA_WARNING = returnsInt("bart_wrapper_new_data_warning", ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle MULTICLASS_NEW_DATA_WARNING = returnsInt("bart_multiclass_new_data_warning", ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle MULTICLASS_FIT_MESSAGES = returnsInt("bart_multiclass_fit_messages", JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle K_FOLD_CV = returnsInt("bart_k_fold_cv", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_DOUBLE,
+            JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle CV_OPTIONS_DEFAULT = function("bart_cv_options_default", FunctionDescriptor.ofVoid(ADDRESS, JAVA_LONG));
+    static final MethodHandle FIT_CV = returnsInt("bart_fit_cv", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle CV_MESSAGES = returnsInt("bart_cv_messages", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle FIT_MULTICLASS_CV = returnsInt("bart_fit_multiclass_cv", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS,
+            JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle MULTICLASS_CV_MESSAGES = returnsInt("bart_multiclass_cv_messages", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle SELECT_VARIABLES_CV = returnsInt("bart_select_variables_cv", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT,
+            JAVA_INT, JAVA_INT, JAVA_DOUBLE, JAVA_INT, JAVA_DOUBLE, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle INCLUSION_COUNTS = returnsInt("bart_inclusion_counts", ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle INCLUSION_SHARES = returnsInt("bart_inclusion_shares", ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle SPLIT_PROBABILITIES = returnsInt("bart_split_probabilities", ADDRESS, ADDRESS);
+    static final MethodHandle SPLIT_CONCENTRATIONS = returnsInt("bart_split_concentrations", ADDRESS, ADDRESS);
+    static final MethodHandle SCALED_PROJECTION_WEIGHTS =
+            returnsInt("bart_scaled_projection_weights", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle MULTICLASS_CONVERGENCE_DIAGNOSTICS = returnsInt("bart_multiclass_convergence_diagnostics", ADDRESS, ADDRESS, JAVA_INT,
+            ADDRESS, JAVA_DOUBLE, JAVA_DOUBLE, JAVA_DOUBLE, JAVA_DOUBLE, JAVA_INT, ADDRESS);
+    static final MethodHandle MULTICLASS_CONVERGENCE_TEXT =
+            returnsInt("bart_multiclass_convergence_text", ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
+
     private static final FunctionDescriptor PROGRESS = FunctionDescriptor.of(JAVA_INT, JAVA_DOUBLE, ADDRESS);
     /** Lives as long as the program, so it can stay set for every thread that ever called the engine. */
     private static final MemorySegment ASK_INTERRUPTED = interruptStub();
@@ -299,6 +336,20 @@ final class Native {
             MemorySegment buffer = arena.allocate(BartModel.checkedSize(size.get(JAVA_LONG, 0), 1));
             call(() -> call.run(buffer, size));
             return new String(buffer.asSlice(0, size.get(JAVA_LONG, 0) - 1).toArray(JAVA_BYTE), StandardCharsets.UTF_8);
+        }
+    }
+
+    /** Prints R's messages. The last line may lack its end, as R goes on with it. */
+    static void message(TextCall call) {
+        String text = text(call);
+        System.out.print(text.isEmpty() || text.endsWith("\n") ? text : text + "\n");
+    }
+
+    /** Prints R's warning, if there is one. */
+    static void warning(TextCall call) {
+        String text = text(call);
+        if (!text.isEmpty()) {
+            System.err.println("Warning: " + text.stripTrailing());
         }
     }
 

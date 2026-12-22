@@ -42,7 +42,8 @@ parallel (`brew install libomp` on macOS; without it everything runs on one thre
 | `Model#sigsqs`, `#split_counts`, `#inclusion_proportions`, `#interaction_counts`, `#convergence`, `#tree_depths`, `#sigsq_record` | what is in a model |
 | `Model#summary`, `#to_s` (`puts model`) | R's `summary()` / `print()` of a model, line for line (`inspect` stays one line) |
 | `BartMachine.regression_errors`, `.classification_errors`, `.average_prediction`, `.fit_array` | R's errors, the average of several models, R's `bartMachineArr` |
-| `BartMachine.cross_validate`, `.permutation_test`, `.select_variables`, `.var_importance`, `.interactions`, `.rmse_by_num_trees` | many models |
+| `BartMachine.fit_cv` | R's `bartMachineCV()`: the model with the setting that cross-validates best, on a grid or by a search |
+| `BartMachine.cross_validate`, `.select_variables_cv`, `.permutation_test`, `.select_variables`, `.var_importance`, `.interactions`, `.rmse_by_num_trees` | many models |
 | `Model#convergence_diagnostics`, `BartMachine.linearity_test`, `.ols_residuals`, `.model_matrix` | R's convergence diagnostics (`puts` prints R's text), linearity test and model matrix |
 | `Model#leaves`, `#same_leaf`, `#projection_weights`, `#node_table` | the nodes of the trees and the training rows they hold |
 | `BartMachine::Plots`, and `figure` of the results | the plots of the R package, as PNG files or pixels |
@@ -53,6 +54,20 @@ Ctrl+C, `Timeout` and `Thread#raise` stop every long call, and other Ruby thread
 its message; a `progress` function that returns `false` raises `BartMachine::Interrupted`.
 
 `save(path, version: 1)` writes the layout of bartMachine 2.2 instead of version 2 (compact trees, the default); `load` reads both.
+
+### Tuning, and R's messages
+
+```ruby
+tuned = BartMachine.fit_cv(x, y, num_trees_cvs: [50, 200], k_cvs: [2, 3, 5], seed: 1, verbose: true)   # also search: "random", "halving", "bayesopt"
+tuned.model.predict(x_new)                                    # a model of all rows, like any other
+tuned.cv_stats                                                # the settings tried, best first, with their errors
+
+cv = BartMachine.cross_validate(x, y, { k: [2, 3, 5] }, seed: 1)
+cv.errors["rmse"]                                             # R's errors of the out-of-fold predictions; cv.best is the best point's number
+```
+
+`verbose: true` (off by default) prints what R prints before a model is built, or of the settings that `fit_cv` tries, to `$stdout`; the predictions and
+the variable selection then give R's warnings with `warn`: of columns and levels that the training data did not have, and of too few permutations.
 
 ### More than two classes
 

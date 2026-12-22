@@ -1,23 +1,51 @@
 package io.github.kapelner.bartmachine;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
 /**
- * The result of {@link Bart#crossValidate}.
+ * The result of {@link Bart#crossValidate}: the out-of-fold predictions and the errors of R's {@code k_fold_cv()} at every point of the grid, computed
+ * by the engine. The errors of regression are null for classification, and those of classification for regression.
  *
- * @param predictions the out-of-fold prediction for every row of the data (rows) at every point of the grid (columns)
- * @param errors the error of these predictions at every point: the root mean squared error or, for classification, the share of rows on the wrong side of
- *     the probability 1/2
- * @param best the point with the smallest error, from 0; see {@link Grid#at}
+ * @param predictions the out-of-fold prediction for every row of the data (rows) at every point of the grid (columns); for classification, probabilities
+ * @param folds the fold of every row, from 0
+ * @param l1Err regression: the sums of the absolute errors (R's {@code L1_err})
+ * @param l2Err regression: the sums of the squared errors ({@code L2_err})
+ * @param rmse regression: the root mean squared errors
+ * @param pseudoRsq regression: the pseudo R^2 ({@code PseudoRsq})
+ * @param confusionMatrix classification: a confusion matrix per point
+ * @param misclassificationError classification: the shares of rows whose class is predicted wrongly, rounded to 3 decimals as in R
+ * @param brierScore classification: the Brier scores
+ * @param logLoss classification: the mean negative log likelihoods
+ * @param oosError the error that decides at every point: the RMSE or, for classification, what the {@link CvOptions.Loss} names (the Brier score by default)
+ * @param best the point with the smallest {@code oosError}, from 0; see {@link Grid#at}. -1 if none is defined
  */
-public record CrossValidation(Matrix predictions, double[] errors, int best) {
-    static CrossValidation of(Matrix predictions, Response response) {
-        double[] y = response.values();
-        double[] errors = new double[predictions.columns()];
-        int best = 0;
-        for (int g = 0; g < errors.length; g++) { // by the engine, as R's k_fold_cv()
-            errors[g] = response.isClassification() ? Bart.classificationErrors(y, predictions.column(g), 0.5).misclassified()
-                    : Bart.regressionErrors(y, predictions.column(g)).rmse();
-            best = errors[g] < errors[best] ? g : best;
+public record CrossValidation(Matrix predictions, int[] folds, double[] l1Err, double[] l2Err, double[] rmse, double[] pseudoRsq,
+        List<ConfusionMatrix> confusionMatrix, double[] misclassificationError, double[] brierScore, double[] logLoss, double[] oosError, int best) {
+    static CrossValidation of(Results r, Response response) {
+        List<ConfusionMatrix> matrices = null;
+        if (response.isClassification()) {
+            matrices = new ArrayList<>();
+            double[] all = r.get("confusion_matrix");
+            for (int at = 0; at < all.length; at += 9) {
+                matrices.add(new ConfusionMatrix(List.of(response.classLabels().positive(), response.classLabels().negative()),
+                        new Matrix(3, 3, Arrays.copyOfRange(all, at, at + 9))));
+            }
+            matrices = List.copyOf(matrices);
         }
-        return new CrossValidation(predictions, errors, best);
+        double best = r.scalar("best");
+        return new CrossValidation(r.matrix("y_hat"), r.shifted(-1, "folds").integers("folds"), r.getOrNull("L1_err"), r.getOrNull("L2_err"),
+                r.getOrNull("rmse"), r.getOrNull("PseudoRsq"), matrices, r.getOrNull("misclassification_error"), r.getOrNull("brier_score"),
+                r.getOrNull("log_loss"), r.get("oos_error"), Double.isNaN(best) ? -1 : (int) best);
+    }
+
+    /**
+     * The error that decides at every point: {@link #oosError}.
+     *
+     * @return an error per point of the grid
+     */
+    public double[] errors() {
+        return oosError;
     }
 }

@@ -8,6 +8,21 @@ version.
 
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
 
+- **`Bart.crossValidate` is R's `k_fold_cv()` now, and its default loss for classification is the Brier score**, as in R: `CrossValidation.best` and
+  `errors` were by the misclassification error, which `loss: .misclassification` still gives. The engine computes the errors and the best point: `l1Err`,
+  `l2Err`, `rmse`, `pseudoRsq`, or `confusionMatrix` (`ConfusionMatrix`), `misclassificationError`, `brierScore`, `logLoss`; `oosError` (`errors` is the
+  same), `folds`. A fold's model of a regression has one chain unless `numChains` is set, as in R (it had one per thread). A response of three or more
+  classes is refused; its codes were taken for numbers before, and also by the permutation test, variable selection and the other functions of `Bart` for
+  regression and two classes.
+- `Bart.fitCv`, `BartModel.fitCv` and `MulticlassModel.fitCv`, R's `bartMachineCV()`: the model of all rows with the best setting, the table of the
+  settings tried, the folds and the trials of a search (`CvFit`). `CvOptions`: the values to try, the folds, the loss, and the search (all combinations,
+  random, successive halving, Bayesian optimization). `Bart.selectVariablesCv`, R's `var_selection_by_permute_cv()` (`VariableSelectionCv`,
+  `SelectionRule`).
+- `RunOptions(verbose: true)` prints R's messages (`fit`, `fitCv`) to the standard output and its warning about too few permutations (variable
+  selection) to the standard error; `verbose: true` of the functions that predict prints R's warning about new columns and levels. Off by default.
+- `splitCounts(countTrees: true)` and `inclusionProportions(countTrees: true)` count the trees that use a feature instead of the splits;
+  `splitProbabilities()` and `splitConcentrations()` of the sparse prior; `scaledProjectionWeights` (`get_projection_weights(regression_kludge = TRUE)`);
+  `MulticlassModel.convergenceDiagnostics` with R's text.
 - Every index counts from 0, as Swift does (README, "Indexing"): `Folds.given` takes the folds 0, ..., k - 1 (were 1, ..., k), and the
   `rows:` of `convergenceDiagnostics` and the `row`, `rows` and `chains_f` of its values count from 0 (were from 1, as R). `nodeTable` and
   `leaves` were already from 0; their documentation now says so.

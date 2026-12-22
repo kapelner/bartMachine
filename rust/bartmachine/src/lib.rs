@@ -30,8 +30,11 @@
 //! | models built on the fits | [`Options::fit_causal`], [`Options::fit_survival`], [`Options::fit_competing_risks`], [`Options::fit_recurrent`], [`Options::fit_hurdle`], [`WrapperModel`], [`Results`] |
 //! | three or more classes | [`Options::fit_multiclass`], [`Options::fit_classes`], [`MulticlassModel`] |
 //! | any model file | [`load`], [`from_bytes`], [`Kind`] |
-//! | tuning and tests | [`Options::cross_validate`], [`Options::permutation_test`], [`Options::permutation_test_with_stop`], [`Options::linearity_test`], [`Options::select_variables`] |
-//! | convergence | [`Model::convergence_diagnostics`], [`ConvergenceDiagnostics`], [`Model::convergence`] |
+//! | tuning | [`Options::cross_validate`], [`Options::fit_cv`], [`Options::fit_multiclass_cv`], [`CvOptions`], [`Search`] |
+//! | tests and selection | [`Options::permutation_test`], [`Options::permutation_test_with_stop`], [`Options::linearity_test`], [`Options::select_variables`], [`Options::select_variables_cv`] |
+//! | R's messages and warnings | [`Options::verbose`], [`Options::fit_messages`], [`Model::new_data_warning`] |
+//! | what the trees use | [`Model::inclusion_proportions`], [`Model::tree_counts`], [`Model::split_probabilities`] |
+//! | convergence | [`Model::convergence_diagnostics`], [`MulticlassModel::convergence_diagnostics`], [`ConvergenceDiagnostics`], [`Model::convergence`] |
 //! | the trees' nodes | [`Model::node_table`], [`Model::leaves`], [`Model::same_leaf`], [`Model::projection_weights`], [`model_matrix`], [`ols_residuals`] |
 //! | plots | [`plot`], [`Figure`] |
 //! | long calls | [`Options::progress`], [`Stop`] |
@@ -39,7 +42,7 @@
 //! # Indexing
 //!
 //! Every index the crate takes or returns counts from 0, as Rust does: samples, trees, nodes (0 is the root), features, leaves, the folds of
-//! [`Folds::Given`] and the rows and chains of [`Model::convergence_diagnostics`]. The depth of a node is a count, 0 at the root. R's printed text
+//! [`Folds::Given`] and of the results of cross-validation, and the rows and chains of [`Model::convergence_diagnostics`]. The depth of a node is a count, 0 at the root. R's printed text
 //! of the convergence diagnostics numbers rows from 1, as R does.
 //!
 //! # Features
@@ -60,6 +63,7 @@ mod options;
 pub mod plot;
 mod run;
 mod table;
+mod tuning;
 mod wrappers;
 
 pub use diagnostics::{model_matrix, ols_residuals, permutation_stop_after, ConvergenceDiagnostics, ConvergenceOptions};
@@ -73,6 +77,10 @@ pub use options::{Options, VarianceEstimate};
 pub use plot::Figure;
 pub use run::{Folds, Grid, GridPoint, PermutationTest, ReplicateInclusion, ReplicateInteractions, RmseByNumTrees, Run, SelectedVariables, Selection};
 pub use table::{IntoNumbers, Response, Table};
+pub use tuning::{
+    permutations_warning, ConfusionMatrix, CrossValidation, CvClassificationErrors, CvFit, CvOptions, Loss, Search, SelectedVariablesCv, SelectionCv,
+    SelectionRule,
+};
 pub use wrappers::{from_bytes, load, AnyModel, Kind, NamedArray, OverlapRule, Propensity, Results, Role, WrapperModel, WrapperOptions};
 
 /// The counterpart of R's vignette, *bartMachine: Machine Learning with Bayesian Additive Regression Trees*: its sections, data, settings and seeds

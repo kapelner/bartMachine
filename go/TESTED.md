@@ -1,5 +1,17 @@
 # What was run
 
+## Messages, cross-validation as in R, the searches, and what else came with them, 2026-12-22
+
+`scripts/dev/run test-lang go` (a copy of the tree, Go 1.26.8, g++ 15 with OpenMP): **ok**, the examples included, and then the program of
+`skills/bartmachine/references/recipes_go.md`, which ran to its end. `go vet -tags vignette .`: clean, so the vignette's test compiles; it was not run.
+
+- `tuning_test.go` compares every line of `bindings/reference/studies` with `==` (the scaled weights to 1e-10, the texts exactly): the errors of
+  `CrossValidate`, `FitCV` on a grid and by the three searches, `FitMulticlassCV`, `SelectVariablesCV` (with 2 threads for the classification, as its
+  result depends on the number of threads, in R too), the counts and shares by trees, the split probabilities and concentrations, the convergence of
+  the three multiclass methods; what `Options.Verbose` prints and warns, and that nothing is printed without it; refusals; stopping by the progress
+  function.
+- Not run: the build tag `bart_system`; of the models built on the fits, only the warning of a causal model.
+
 ## Convergence diagnostics, the linearity test, early stops, the nodes and the model matrix, 2026-12-22
 
 Same machine and versions (Go 1.26.8, `GOTOOLCHAIN=local`, `GOPROXY=off`, `GOFLAGS=-p=1`, cgo with g++ 15.2.0 and OpenMP), against the engine of

@@ -15,6 +15,19 @@ engine is compiled a file per source (`vendor_engine.py`), as two of its sources
 
 Added since the first draft:
 
+- R's messages and warnings, with `Options.Verbose` (off by default): fitting and `FitCV` print R's lines to the standard output, and the variable
+  selection and the predictions of the models write R's warnings (too few permutations; columns and levels that the training data did not have) to
+  the standard error. The texts themselves: `FitMessages`, `PermutationsWarning` and `NewDataWarning` of every kind of model; `SetVerbose` of a
+  model. The models built on the fits print nothing when they are fitted, as R.
+- `FitCV`, `FitMulticlassCV` and `FitClassesCV` with `CVOptions` (`DefaultCVOptions`; R's `bartMachineCV()`): the model with the setting that
+  cross-validates best, with `CVStats`, the folds and, for `RandomSearch`, `HalvingSearch` or `BayesoptSearch`, `CVTrials`. `SelectVariablesCV` with
+  `SelectionCV` (R's `var_selection_by_permute_cv()`).
+- `CrossValidate` is R's `k_fold_cv()` now and returns a `*CrossValidation`: the matrix of the predictions (embedded; it was the result before), the
+  points, the folds, R's errors, `OOSError` and `Best`; `CrossValidateWith` takes the `Loss` (Brier by default) and the `probRule`. **Changed:** without
+  `NumChains`, the folds' models of a regression have one chain, as in R (they had one per thread), so the predictions of such a call differ.
+- `Model.TreeCounts` and `TreeInclusionProportions` (the trees that use a feature instead of its splits), `SplitProbabilities` and
+  `SplitConcentrations` of the sparse prior, `ScaledProjectionWeights` (R's `regression_kludge`), and `MulticlassModel.ConvergenceDiagnostics` with
+  R's text. **Changed:** `InclusionProportions` is the engine's, so the shares of a model without a split are NaN (were 0).
 - Every index counts from 0, as Go does (README, "Indexing"): `Folds.Of` takes the folds 0, ..., k - 1 (were 1, ..., k), and
   `ConvergenceOptions.Rows` and the `row`, `rows` and `chains_f` of `ConvergenceDiagnostics.Results` count from 0 (were from 1, as R). The
   node table and `Leaves` were already from 0; their documentation now says so.

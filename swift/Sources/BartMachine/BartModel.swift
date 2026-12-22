@@ -80,9 +80,38 @@ public final class BartModel: @unchecked Sendable {
         }
         var model: OpaquePointer?
         try Bart.build(data, response, options, run) { table, y, o, progress, user in
+            try printMessages(run.verbose) { bart_fit_messages(table, o, response.classLabels?.positive, 0, $0, $1) }
             try check(bart_fit(table, y, o, try run.threadCount(), progress, user, &model))
         }
         return BartModel(model!, classLabels: response.classLabels)
+    }
+
+    /// R's `bartMachineCV()`: tries settings by cross-validation and builds the model of all rows with the best one.
+    /// - Parameters:
+    ///   - data: the predictors
+    ///   - response: numbers or two classes, one value per row
+    ///   - options: the settings that the cross-validation does not choose
+    ///   - cvOptions: the settings to try, the folds, the loss and the search
+    ///   - run: the number of threads, the progress function and the flag that stops the call
+    public static func fitCv(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), cvOptions: CvOptions = CvOptions(),
+                             run: RunOptions = RunOptions()) throws -> CvFit<BartModel> {
+        if let classes = response.allClasses {
+            throw BartError.invalidArgument("the response has \(classes.count) classes: use MulticlassModel.fitCv() or Bart.fitCv()")
+        }
+        return try cvOptions.withCOptions(rows: data.rowCount) { cv in
+            var fit: CvFit<BartModel>?
+            try Bart.build(data, response, options, run) { table, y, o, progress, user in
+                try printMessages(run.verbose) { bart_cv_messages(o, cv, nil, $0, $1) }
+                var handle: OpaquePointer?, stats: OpaquePointer?
+                try check(bart_fit_cv(table, y, o, cv, try run.threadCount(), progress, user, &handle, &stats))
+                let model = BartModel(handle!, classLabels: response.classLabels), found = stats!
+                let printed = Result { try printMessages(run.verbose) { bart_cv_messages(o, cv, found, $0, $1) } }
+                let results = Results(taking: found)  // frees them, also when the message failed
+                try printed.get()
+                fit = try CvFit(model, results)
+            }
+            return fit!
+        }
     }
 
     /// Builds a model on a thread of its own. Cancelling the task stops it within about 0.1 seconds, with a `CancellationError`.
@@ -92,14 +121,16 @@ public final class BartModel: @unchecked Sendable {
     ///   - options: the settings
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - progress: is told the share of the work that is done, on the thread of the fit
+    ///   - verbose: whether to print what R prints with `verbose = TRUE`, as ``RunOptions/verbose``
     public static func fitAsync(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), threads: Int? = nil,
-                                progress: (@Sendable (Double) -> Void)? = nil) async throws -> BartModel {
+                                progress: (@Sendable (Double) -> Void)? = nil, verbose: Bool = false) async throws -> BartModel {
         let stop = StopFlag()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<BartModel, Error>) in
                 let thread = Thread {
                     do {
-                        let run = RunOptions(threads: threads, progress: progress.map { report in { report($0); return true } }, stop: stop)
+                        let run = RunOptions(threads: threads, progress: progress.map { report in { report($0); return true } }, stop: stop,
+                                             verbose: verbose)
                         continuation.resume(returning: try fit(data, response, options: options, run: run))
                     } catch BartError.interrupted where stop.isRequested {
                         continuation.resume(throwing: CancellationError())
@@ -180,6 +211,11 @@ public final class BartModel: @unchecked Sendable {
         return Array(out.prefix(count))
     }
 
+    private func warnOfNewData(_ data: DataTable, _ verbose: Bool) throws {
+        guard verbose else { return }
+        try data.withTable { table in try printWarning(true) { bart_new_data_warning(model, table, $0, $1) } }
+    }
+
     private static func threadCount(_ threads: Int?) throws -> Int32 {
         try RunOptions(threads: threads).threadCount()
     }
@@ -189,29 +225,35 @@ public final class BartModel: @unchecked Sendable {
     ///   - data: new data
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
-    public func predict(_ data: DataTable, threads: Int? = nil, stop: StopFlag? = nil) throws -> [Double] {
+    ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
+    public func predict(_ data: DataTable, threads: Int? = nil, stop: StopFlag? = nil, verbose: Bool = false) throws -> [Double] {
+        try warnOfNewData(data, verbose)
         let n = try Self.threadCount(threads)
         return try results(data, count: data.rowCount, stop: stop) { bart_predict(self.model, $0, n, $1) }
     }
 
-    /// The class of every row: the positive one if its probability is above `probRule` (R's `prob_rule_class`).
-    public func classify(_ data: DataTable, probRule: Double = 0.5, threads: Int? = nil) throws -> [String] {
+    /// The class of every row: the positive one if its probability is above `probRule` (R's `prob_rule_class`). `verbose` is as for ``predict(_:threads:stop:verbose:)``.
+    public func classify(_ data: DataTable, probRule: Double = 0.5, threads: Int? = nil, verbose: Bool = false) throws -> [String] {
         guard isClassification else { throw BartError.invalidArgument("a regression model has no classes") }
         guard let labels = classLabels else {
             throw BartError.invalidArgument("the file of a model does not hold the names of its classes: give them when loading it")
         }
-        return try predict(data, threads: threads).map { $0 > probRule ? labels.positive : labels.negative }
+        return try predict(data, threads: threads, verbose: verbose).map { $0 > probRule ? labels.positive : labels.negative }
     }
 
-    /// Every posterior draw at every row: a row per row of the data and a column per draw.
-    public func posterior(_ data: DataTable, threads: Int? = nil, stop: StopFlag? = nil) throws -> Matrix {
+    /// Every posterior draw at every row: a row per row of the data and a column per draw. `verbose` is as for ``predict(_:threads:stop:verbose:)``.
+    public func posterior(_ data: DataTable, threads: Int? = nil, stop: StopFlag? = nil, verbose: Bool = false) throws -> Matrix {
+        try warnOfNewData(data, verbose)
         let n = try Self.threadCount(threads)
         let values = try results(data, count: data.rowCount * numDraws, stop: stop) { bart_posterior(self.model, $0, n, $1) }
         return Matrix(rowCount: data.rowCount, columnCount: numDraws, values: values)
     }
 
-    /// Central intervals for the expected response (or the probability), which say how well the model knows it.
-    public func credibleIntervals(_ data: DataTable, confLevel: Double = 0.95, threads: Int? = nil, stop: StopFlag? = nil) throws -> Intervals {
+    /// Central intervals for the expected response (or the probability), which say how well the model knows it. `verbose` is as
+    /// for ``predict(_:threads:stop:verbose:)``.
+    public func credibleIntervals(_ data: DataTable, confLevel: Double = 0.95, threads: Int? = nil, stop: StopFlag? = nil,
+                                  verbose: Bool = false) throws -> Intervals {
+        try warnOfNewData(data, verbose)
         let n = try Self.threadCount(threads)
         let ends = try results(data, count: 2 * data.rowCount, stop: stop) { bart_credible_intervals(self.model, $0, confLevel, n, $1) }
         return Intervals(lower: Array(ends.prefix(data.rowCount)), upper: Array(ends.suffix(data.rowCount)))
@@ -225,8 +267,10 @@ public final class BartModel: @unchecked Sendable {
     ///     quantiles are taken
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
+    ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
     public func predictionIntervals(_ data: DataTable, confLevel: Double = 0.95, numDrawsPerRow: Int = 0, threads: Int? = nil,
-                                    stop: StopFlag? = nil) throws -> Intervals {
+                                    stop: StopFlag? = nil, verbose: Bool = false) throws -> Intervals {
+        try warnOfNewData(data, verbose)
         let n = try Self.threadCount(threads)
         let ends = try results(data, count: 2 * data.rowCount, stop: stop) {
             bart_prediction_intervals(self.model, $0, confLevel, Int32(clamping: numDrawsPerRow), n, $1)
@@ -270,17 +314,34 @@ public final class BartModel: @unchecked Sendable {
         return (0..<rows).map { i in (0..<columns).map { j in Int(out[i + rows * j]) } }
     }
 
-    /// The number of splits on every feature in every draw: `counts[draw][feature]`.
-    public func splitCounts() throws -> [[Int]] {
-        try counts(numDraws, featureNames.count) { bart_split_counts(self.model, $0) }
+    /// The number of splits on every feature in every draw, or with `countTrees` the number of trees that split on it (R's
+    /// `get_var_counts_over_chain(type = "trees")`): `counts[draw][feature]`.
+    public func splitCounts(countTrees: Bool = false) throws -> [[Int]] {
+        try counts(numDraws, featureNames.count) { bart_inclusion_counts(self.model, countTrees ? 1 : 0, $0) }
     }
 
-    /// The share of every feature among all splits: a measure of how much the model uses it.
-    public func inclusionProportions() throws -> [Double] {
-        let all = try splitCounts()
-        let sums = featureNames.indices.map { j in all.reduce(0) { $0 + $1[j] } }
-        let total = Double(sums.reduce(0, +))
-        return sums.map { Double($0) / total }
+    private func numbers(_ count: Int, _ call: (UnsafeMutablePointer<Double>) -> bart_status) throws -> [Double] {
+        var out = [Double](repeating: 0, count: max(1, count))
+        try check(call(&out))
+        return Array(out.prefix(count))
+    }
+
+    /// The share of every feature among all splits, or with `countTrees` in the sum of the numbers of trees that split on it: a measure of how much
+    /// the model uses it (R's `get_var_props_over_chain()`).
+    public func inclusionProportions(countTrees: Bool = false) throws -> [Double] {
+        try numbers(featureNames.count) { bart_inclusion_shares(self.model, countTrees ? 1 : 0, $0) }
+    }
+
+    /// The posterior means of the split probabilities of the sparse prior (R's `split_probs`), one per feature. A model without the sparse prior has
+    /// none and throws, and so does one that was loaded from a file, which does not keep them.
+    public func splitProbabilities() throws -> [Double] {
+        try numbers(featureNames.count) { bart_split_probabilities(self.model, $0) }
+    }
+
+    /// The concentration of the Dirichlet distribution of the split probabilities after every iteration of every chain, the burn-in included (R's
+    /// `split_concentrations`): a row per iteration, from the start (row 0), and a column per chain. Throws as ``splitProbabilities()``.
+    public func splitConcentrations() throws -> Matrix {
+        try record { bart_split_concentrations(self.model, $0) }
     }
 
     /// How many trees split on one feature below a split on another, over all draws: `counts[i][j]` for features i <= j; 0 below the diagonal.
@@ -336,24 +397,9 @@ public final class BartModel: @unchecked Sendable {
                                        gewekeFrac1: Double = 0.1, gewekeFrac2: Double = 0.5, gewekeZThreshold: Double = 1.96, maxRowsShown: Int = 10,
                                        threads: Int? = nil) throws -> ConvergenceDiagnostics {
         let n = try Self.threadCount(threads)
-        let at = (rows ?? []).map { Int32(clamping: $0) &+ 1 } + [0]  // C counts the rows from 1 (Int32.max wraps below 1: refused)
-        let count = training == nil ? 0 : Int32(clamping: rows?.count ?? numRows)
-        var out: OpaquePointer?
-        func run(_ table: OpaquePointer?) throws {
-            try check(bart_convergence_diagnostics(model, table, count, rows == nil ? nil : at, rhatThreshold, gewekeFrac1, gewekeFrac2, gewekeZThreshold,
-                                                   n, &out))
-        }
-        if let training { try training.withTable { try run($0) } } else { try run(nil) }
-        let results = out!
-        let text: String
-        do {
-            text = try textOf { bart_convergence_text(results, Int32(clamping: maxRowsShown), $0, $1) }
-        } catch {
-            bart_results_free(results)
-            throw error
-        }
-        // C counts the rows and chains from 1, Swift from 0 (NaN, the row of a quantity other than f(x), stays NaN)
-        return ConvergenceDiagnostics(values: Results(taking: results).shifting(["row", "rows", "chains_f"], by: -1), text: text)
+        return try ConvergenceDiagnostics.of(training, numRows, rows, {
+            bart_convergence_diagnostics(model, $0, $1, $2, rhatThreshold, gewekeFrac1, gewekeFrac2, gewekeZThreshold, n, &$3)
+        }, { bart_convergence_text($0, Int32(clamping: maxRowsShown), $1, $2) })
     }
 
     /// The leaf that every row reaches in every tree of every posterior draw, by its position in the tree from 0 (0 is the root; the `node` column of
@@ -390,13 +436,34 @@ public final class BartModel: @unchecked Sendable {
     ///   - newData: other rows with the model's columns, or `nil` for the training rows
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     public func projectionWeights(training: DataTable, newData: DataTable? = nil, threads: Int? = nil) throws -> Matrix {
-        let n = try Self.threadCount(threads), nStar = (newData ?? training).rowCount
+        let n = try Self.threadCount(threads)
+        return try weights(training, newData) { bart_projection_weights(self.model, $0, $1, n, $2) }
+    }
+
+    /// R's `get_projection_weights(regression_kludge = TRUE)`: ``projectionWeights(training:newData:threads:)`` times the slope of the least-squares
+    /// line of the predictions at the new data on the averages of the response with these weights. Regression only.
+    /// - Parameters:
+    ///   - training: the data the model was fitted to
+    ///   - y: their response
+    ///   - newData: other rows with the model's columns, or `nil` for the training rows
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    public func scaledProjectionWeights(training: DataTable, y: [Double], newData: DataTable? = nil, threads: Int? = nil) throws -> Matrix {
+        guard y.count == training.rowCount else {
+            throw BartError.invalidArgument("y has \(y.count) values, the training data \(training.rowCount) rows")
+        }
+        let n = try Self.threadCount(threads)
+        return try weights(training, newData) { bart_scaled_projection_weights(self.model, $0, y, $1, n, $2) }
+    }
+
+    private func weights(_ training: DataTable, _ newData: DataTable?,
+                         _ call: (OpaquePointer, OpaquePointer?, UnsafeMutablePointer<Double>) -> bart_status) throws -> Matrix {
+        let nStar = (newData ?? training).rowCount
         var out = [Double](repeating: 0, count: max(1, nStar * training.rowCount))
         try training.withTable { table in
             if let newData {
-                try newData.withTable { other in try check(bart_projection_weights(model, table, other, n, &out)) }
+                try newData.withTable { other in try check(call(table, other, &out)) }
             } else {
-                try check(bart_projection_weights(model, table, nil, n, &out))
+                try check(call(table, nil, &out))
             }
         }
         return Matrix(rowCount: nStar, columnCount: training.rowCount, values: Array(out.prefix(nStar * training.rowCount)))
@@ -443,9 +510,7 @@ public final class BartModel: @unchecked Sendable {
 
     private func record(_ call: (UnsafeMutablePointer<Double>) -> bart_status) throws -> Matrix {
         let rows = numIterations + 1
-        var out = [Double](repeating: 0, count: max(1, rows * numChains))
-        try check(call(&out))
-        return Matrix(rowCount: rows, columnCount: numChains, values: Array(out.prefix(rows * numChains)))
+        return Matrix(rowCount: rows, columnCount: numChains, values: try numbers(rows * numChains, call))
     }
 
     /// sigma^2 after every iteration of every chain, the burn-in included: a row per iteration, from the start (row 0), and a column per chain.

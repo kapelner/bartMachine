@@ -15,6 +15,20 @@ Also: `Grid::from_points`, a grid of its points, for settings that go together, 
 
 Added since the first draft:
 
+- R's messages and warnings, with the option `verbose` (off by default): fitting and `Options::fit_cv` print R's lines to the standard output, and
+  the variable selection and the predictions of the models write R's warnings (too few permutations; columns and levels that the training data did not
+  have) to the standard error. The texts themselves: `Options::fit_messages`, `permutations_warning` and `new_data_warning` of every kind of
+  model; `set_verbose` of a model. The models built on the fits print nothing when they are fitted, as R.
+- `Options::fit_cv`, `fit_multiclass_cv` and `fit_classes_cv` with `CvOptions` (R's `bartMachineCV()`): a `CvFit`, the model with the setting that
+  cross-validates best, with `cv_stats`, the folds and, for `Search::Random`, `Halving` or `Bayesopt`, `cv_trials`. `Options::select_variables_cv`
+  with `SelectionCv` (R's `var_selection_by_permute_cv()`).
+- `Options::cross_validate` is R's `k_fold_cv()` now and gives a `CrossValidation`: the points, the predictions (it dereferences to their matrix, which
+  it was before), the folds, R's errors, `oos_error` and `best`; `cross_validate_with` takes the `Loss` (Brier by default) and `prob_rule`.
+  **Changed:** without `num_chains`, the folds' models of a regression have one chain, as in R (they had one per thread), so the predictions of
+  such a call differ.
+- `Model::tree_counts` and `tree_inclusion_proportions` (the trees that use a feature instead of its splits), `split_probabilities` and
+  `split_concentrations` of the sparse prior, `scaled_projection_weights` (R's `regression_kludge`), and `MulticlassModel::convergence_diagnostics` with
+  R's text. **Changed:** `inclusion_proportions` is the engine's, so the shares of a model without a split are NaN (were 0).
 - Every index counts from 0, as Rust does (README, "Indexing"): `Folds::Given` takes the folds 0, ..., k - 1 (were 1, ..., k), and
   `ConvergenceOptions::rows` and the `row`, `rows` and `chains_f` of the convergence diagnostics' results count from 0 (were from 1, as R). The
   node table and `Model::leaves` were already from 0; their documentation now says so.

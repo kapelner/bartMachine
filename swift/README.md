@@ -46,6 +46,21 @@ if case .wrapper(let loaded) = try Bart.load(contentsOf: URL(fileURLWithPath: "c
 - The API documentation: `docc convert Sources/BartMachine/BartMachine.docc ...` (see TESTED.md for the command that was run).
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
 
+## Cross-validation as in R, and R's messages
+
+`Bart.fitCv` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.
+
+```swift
+var tries = CvOptions()
+(tries.numTreesCvs, tries.kCvs, tries.folds) = ([50, 200], [2, 3, 5], .random(5))                // or tries.search = .bayesopt
+let tuned = try BartModel.fitCv(x, .numeric(y), options: options, cvOptions: tries, run: RunOptions(verbose: true))
+let errors = try tuned.cvStats.vector("oos_error")                 // of the settings tried, best first
+let mean = try tuned.model.predict(newData)
+```
+
+`Bart.crossValidate` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.selectVariablesCv` is
+`var_selection_by_permute_cv()`. `verbose` prints R's messages and warnings; without it nothing is printed.
+
 ## Adding it to a package
 
 ```swift

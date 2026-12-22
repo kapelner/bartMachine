@@ -473,6 +473,20 @@ public final class WrapperModel implements SavedModel {
     }
 
     /**
+     * {@link #causalEffects(DataTable, double[], double, int)}, with R's warning if asked for.
+     *
+     * @param covariates new rows
+     * @param propensityScores their propensity scores if the model was given scores, else null
+     * @param confLevel the probability of the intervals, such as 0.95
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return the results
+     */
+    public Results causalEffects(DataTable covariates, double[] propensityScores, double confLevel, RunOptions run) {
+        warnOfNewData(covariates, run);
+        return causalEffects(covariates, propensityScores, confLevel, run.numThreads());
+    }
+
+    /**
      * Survival and competing risks: the curves at new rows on the grid of times, the restricted mean survival time (RMST) and the median survival
      * time (infinite where the curve does not reach 1/2), and their averages over the rows, as R's {@code predict()}: {@code times},
      * {@code survival_mean} (times x rows), ..., {@code rmst_mean}, ... (names in {@code bart.h}).
@@ -486,6 +500,20 @@ public final class WrapperModel implements SavedModel {
     public Results eventCurves(DataTable covariates, double horizon, double confLevel, int numThreads) {
         return results(covariates, (model, table, out, arena) ->
                 (int) Native.WRAPPER_EVENT_CURVES.invokeExact(model, table, horizon, confLevel, threads(numThreads), out));
+    }
+
+    /**
+     * {@link #eventCurves(DataTable, double, double, int)}, with R's warning if asked for.
+     *
+     * @param covariates new rows
+     * @param horizon the end of the RMST, or NaN for the last time of the grid
+     * @param confLevel the probability of the intervals, such as 0.95
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return the results
+     */
+    public Results eventCurves(DataTable covariates, double horizon, double confLevel, RunOptions run) {
+        warnOfNewData(covariates, run);
+        return eventCurves(covariates, horizon, confLevel, run.numThreads());
     }
 
     /**
@@ -512,6 +540,22 @@ public final class WrapperModel implements SavedModel {
     }
 
     /**
+     * {@link #hazardRatio(DataTable, DataTable, int, double, int)}, with R's warning if asked for.
+     *
+     * @param rows1 the rows of the numerator
+     * @param rows0 the rows of the denominator
+     * @param event the type of event, from 1
+     * @param confLevel the probability of the intervals, such as 0.95
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return the results
+     */
+    public Results hazardRatio(DataTable rows1, DataTable rows0, int event, double confLevel, RunOptions run) {
+        warnOfNewData(rows1, run);
+        warnOfNewData(rows0, run);
+        return hazardRatio(rows1, rows0, event, confLevel, run.numThreads());
+    }
+
+    /**
      * Recurrent events: the intensity and the expected number of events of new subjects with their histories: the records ({@code record_*};
      * {@code record_subject} and {@code record_time}, the position in the grid of times, from 0),
      * {@code intensity_mean}, ..., {@code cumulative_mean}, ... per record, {@code expected_draws} (subjects x draws), {@code expected_mean}, ...
@@ -533,6 +577,21 @@ public final class WrapperModel implements SavedModel {
     }
 
     /**
+     * {@link #recurrent(DataTable, double[][], double[], double, int)}, with R's warning if asked for.
+     *
+     * @param covariates new rows
+     * @param eventTimes the times of the events of every subject, as for fitting
+     * @param endTime the end of the observation of every subject
+     * @param confLevel the probability of the intervals, such as 0.95
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return the results
+     */
+    public Results recurrent(DataTable covariates, double[][] eventTimes, double[] endTime, double confLevel, RunOptions run) {
+        warnOfNewData(covariates, run);
+        return recurrent(covariates, eventTimes, endTime, confLevel, run.numThreads());
+    }
+
+    /**
      * Hurdle: the expected response at new rows ({@code mean}, {@code sd}, {@code lower}, {@code upper}), the predictive interval ({@code pi_lower},
      * {@code pi_upper}), {@code prob_zero}, {@code positive_mean}, and with {@code keepDraws} {@code mean_draws} and {@code predictive_draws} (rows x
      * draws).
@@ -551,6 +610,21 @@ public final class WrapperModel implements SavedModel {
             MemorySegment given = seed == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, seed);
             return (int) Native.WRAPPER_HURDLE.invokeExact(model, table, confLevel, given, keep, threads, out);
         });
+    }
+
+    /**
+     * {@link #hurdle(DataTable, double, Integer, boolean, int)}, with R's warning if asked for.
+     *
+     * @param covariates new rows
+     * @param confLevel the probability of the intervals, such as 0.95
+     * @param seed the seed of the predictive draws, or null for the model's
+     * @param keepDraws whether to return the draws
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return the results
+     */
+    public Results hurdle(DataTable covariates, double confLevel, Integer seed, boolean keepDraws, RunOptions run) {
+        warnOfNewData(covariates, run);
+        return hurdle(covariates, confLevel, seed, keepDraws, run.numThreads());
     }
 
     /** Frees the model's memory, after the calls that still use it. Closing it again does nothing. */
@@ -604,6 +678,16 @@ public final class WrapperModel implements SavedModel {
             });
             return result[0];
         });
+    }
+
+    private void warnOfNewData(DataTable covariates, RunOptions run) {
+        if (run.verbose()) {
+            use(model -> {
+                covariates.use((table, arena) ->
+                        Native.warning((buffer, size) -> (int) Native.WRAPPER_NEW_DATA_WARNING.invokeExact(model, table, buffer, size)));
+                return null;
+            });
+        }
     }
 
     private static int threads(int numThreads) {

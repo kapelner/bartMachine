@@ -20,6 +20,7 @@ type Model struct {
 	model         *C.bart_model
 	cleanup       runtime.Cleanup
 	numThreads    int
+	verbose       bool
 	other, target string
 	hasClasses    bool
 }
@@ -39,12 +40,17 @@ func Fit(ctx context.Context, x *Table, y Response, opts *Options) (*Model, erro
 	var m *Model
 	err := problem(ctx, x, y, opts, func(s *session, p *data) error {
 		var model *C.bart_model
+		if opts.Verbose {
+			if err := s.say(s.fitMessages(p, y)); err != nil {
+				return err
+			}
+		}
 		err := s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
 			return C.bart_fit(p.table, p.y, p.options, p.numThreads, progress, user, &model)
 		})
 		if err == nil {
 			m = newModel(model, opts.NumThreads)
-			m.hasClasses, m.other, m.target = y.classification, y.other, y.target
+			m.verbose, m.hasClasses, m.other, m.target = opts.Verbose, y.classification, y.other, y.target
 		}
 		return err
 	})
@@ -80,7 +86,7 @@ func Replicates(ctx context.Context, x *Table, y Response, opts *Options, numMod
 		}
 		for _, model := range list {
 			m := newModel(model, opts.NumThreads)
-			m.hasClasses, m.other, m.target = y.classification, y.other, y.target
+			m.verbose, m.hasClasses, m.other, m.target = opts.Verbose, y.classification, y.other, y.target
 			models = append(models, m)
 		}
 		return nil
@@ -319,11 +325,48 @@ func (m *Model) SetNumThreads(n int) {
 	m.numThreads = n
 }
 
+// SetVerbose sets whether predictions warn on the standard error, as R does, of features of new data that the training data did not have, which are
+// ignored (NewDataWarning): at first as Options.Verbose, false for a model from a file.
+func (m *Model) SetVerbose(verbose bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.verbose = verbose
+}
+
+func (m *Model) newDataWarning(table *C.bart_table) func(buffer *C.char, size *C.size_t) C.bart_status {
+	return func(buffer *C.char, size *C.size_t) C.bart_status {
+		return C.bart_new_data_warning(m.model, table, buffer, size)
+	}
+}
+
+// NewDataWarning returns R's warning about features of new data that the training data did not have (columns, or levels of a factor), which
+// predictions ignore; "" if there are none.
+func (m *Model) NewDataWarning(x *Table) (text string, err error) {
+	err = m.use(context.Background(), func(s *session) error {
+		table, err := s.table(x)
+		if err != nil {
+			return err
+		}
+		text, err = s.text(m.newDataWarning(table))
+		return err
+	})
+	return text, err
+}
+
+// newTable is the table of new data to predict at, with the warning if the model is verbose.
+func (m *Model) newTable(s *session, x *Table) (*C.bart_table, error) {
+	table, err := s.table(x)
+	if err == nil && m.verbose {
+		err = s.warn(m.newDataWarning(table))
+	}
+	return table, err
+}
+
 // at calls f with new data, the number of threads and room for perRow numbers per row.
 func (m *Model) at(ctx context.Context, x *Table, perRow func() int, f func(x *C.bart_table, threads C.int32_t, out *C.double) C.bart_status) (*Matrix[float64], error) {
 	var out *Matrix[float64]
 	err := m.use(ctx, func(s *session) error {
-		table, err := s.table(x)
+		table, err := m.newTable(s, x)
 		if err != nil {
 			return err
 		}
@@ -521,33 +564,56 @@ func (m *Model) AcceptanceRecord() (*Matrix[float64], error) {
 }
 
 // SplitCounts returns how often the trees split on each feature: a row per draw and a column per feature.
-func (m *Model) SplitCounts() (*Matrix[int32], error) {
+func (m *Model) SplitCounts() (*Matrix[int32], error) { return m.inclusionCounts(false) }
+
+// TreeCounts returns the number of trees that split on each feature (R's get_var_counts_over_chain(type = "trees")): as SplitCounts, but a tree
+// counts once however often it splits on the feature.
+func (m *Model) TreeCounts() (*Matrix[int32], error) { return m.inclusionCounts(true) }
+
+func (m *Model) inclusionCounts(countTrees bool) (*Matrix[int32], error) {
 	var out *Matrix[int32]
 	err := m.use(context.Background(), func(s *session) error {
 		out = newMatrix[int32](m.draws(), int(C.bart_num_features(m.model)))
-		return s.check(C.bart_split_counts(m.model, s.integers(out.Data)))
+		return s.check(C.bart_inclusion_counts(m.model, flag(countTrees), s.integers(out.Data)))
 	})
 	return out, err
 }
 
-// InclusionProportions returns the share of every feature, in the order of FeatureNames, among the splits of all draws. The shares are 0 if no
-// tree has a split.
-func (m *Model) InclusionProportions() ([]float64, error) {
-	counts, err := m.SplitCounts()
-	if err != nil {
-		return nil, err
-	}
-	shares, total := make([]float64, counts.Cols), 0.0
-	for j := range shares {
-		for _, c := range counts.Col(j) {
-			shares[j] += float64(c)
+// perFeature returns a number per feature, in the order of FeatureNames.
+func (m *Model) perFeature(fill func(out *C.double) C.bart_status) ([]float64, error) {
+	var out []float64
+	err := m.use(context.Background(), func(s *session) error {
+		numbers := make([]float64, int(C.bart_num_features(m.model)))
+		if err := s.check(fill(s.numbers(numbers))); err != nil {
+			return err
 		}
-		total += shares[j]
-	}
-	for j := range shares {
-		shares[j] /= max(total, 1)
-	}
-	return shares, nil
+		out = numbers
+		return nil
+	})
+	return out, err
+}
+
+// InclusionProportions returns the share of every feature, in the order of FeatureNames, among the splits of all draws (R's
+// get_var_props_over_chain()). The shares are NaN if no tree has a split.
+func (m *Model) InclusionProportions() ([]float64, error) {
+	return m.perFeature(func(out *C.double) C.bart_status { return C.bart_inclusion_shares(m.model, 0, out) })
+}
+
+// TreeInclusionProportions is InclusionProportions of the TreeCounts (R's type = "trees").
+func (m *Model) TreeInclusionProportions() ([]float64, error) {
+	return m.perFeature(func(out *C.double) C.bart_status { return C.bart_inclusion_shares(m.model, 1, out) })
+}
+
+// SplitProbabilities returns the posterior means of the split probabilities of the sparse prior, in the order of FeatureNames (R's fit$split_probs).
+// It is an error for a model without Options.Sparse, and for one from a file, which does not keep them.
+func (m *Model) SplitProbabilities() ([]float64, error) {
+	return m.perFeature(func(out *C.double) C.bart_status { return C.bart_split_probabilities(m.model, out) })
+}
+
+// SplitConcentrations returns the draws of the concentration of the Dirichlet distribution of the split probabilities after every iteration, the
+// burn-in included (R's fit$split_concentrations): a column per chain; row 0 is the start. Errors are those of SplitProbabilities.
+func (m *Model) SplitConcentrations() (*Matrix[float64], error) {
+	return m.record(func(out *C.double) C.bart_status { return C.bart_split_concentrations(m.model, out) })
 }
 
 // InteractionCounts returns how many trees split on one feature below a split on another. Only elements (i, j) with i <= j are counted; the others are 0.
@@ -603,7 +669,7 @@ func AveragePrediction(ctx context.Context, models []*Model, x *Table) ([]float6
 	}
 	var out []float64
 	err = run(ctx, func(s *session) error {
-		table, err := s.table(x)
+		table, err := models[0].newTable(s, x)
 		if err != nil {
 			return err
 		}

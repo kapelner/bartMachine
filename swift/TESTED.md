@@ -10,6 +10,16 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. **Nothing
 
 ## Run, and passed
 
+**The parity round (2026-12-22).** With the engine and the C interface of the working tree of that day (branch `lang-parity`),
+`scripts/dev/run test-lang swift`: `swift test`, with the engine compiled by the package (one thread): **55 tests, 0 failures**. New, `StudiesTests`: every number of
+`bindings/reference/studies` with `==` (`scaled_weights` to 1e-10) and every text of its `messages.txt`: `k_fold_cv()`, `bartMachineCV()` with a grid and
+the three searches, `var_selection_by_permute_cv()`, the counts and shares of trees, the split probabilities and concentrations, the multiclass
+cross-validation and convergence diagnostics; verbose on and off; refusals; stopping a `fitCv` through the progress function. The 14 blocks of
+`skills/bartmachine/references/recipes_swift.md` ran. The guide's 23 blocks ran with the
+machine's library (one more: `fitCv`), and its outputs are what they printed. `docc convert --warnings-as-errors` found no problem in what is new; it named
+two stale links to `permutationTest`, a parameter without documentation (all three corrected, docc not run again since) and a link in the summary of the
+vignette, which is left. The vignette was not run again.
+
 **The wiring round (2026-12-22).** With an engine vendored from HEAD (a170e8b) and built with CMake: `swift test`: **50 tests, 0 failures**. New,
 `NodesTests` and `ConvergenceTests`: the reference models of `bindings/reference/{regression,classification}` fitted as R fits them (with
 `keep_leaf_y_avg`) give every number of `nodes/<kind>.txt` with `==` (OLS residuals, the model matrix, projection weights at the first 9 rows, the

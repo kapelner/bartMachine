@@ -49,6 +49,7 @@ convergence diagnostics numbers rows from 1, as R does.
 - ``Matrix``
 - ``Intervals``
 - ``Convergence``
+- ``ConvergenceDiagnostics``
 - ``TrainingColumn``
 - ``BartError``
 
@@ -69,8 +70,13 @@ convergence diagnostics numbers rows from 1, as R does.
 - ``Grid``
 - ``Folds``
 - ``CrossValidation``
+- ``ConfusionMatrix``
+- ``CvOptions``
+- ``CvFit``
 - ``PermutationTest``
 - ``VariableSelection``
+- ``VariableSelectionCv``
+- ``SelectionRule``
 - ``VariableImportance``
 - ``Interactions``
 

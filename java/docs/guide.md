@@ -340,6 +340,28 @@ k = 5, 50 trees: RMSE 1.440
 BartModel[regression, 50 trees, 1000 draws, 10 features]
 ```
 
+`Bart.fitCv`, R's `bartMachineCV()`, does both: it tries the settings and builds the model of all rows with the best one. Its `CvOptions` can also
+search between the values given instead of trying them all (`search`), and `RunOptions.withVerbose` prints what R prints:
+
+```java
+CvOptions tries = CvOptions.builder().numTreesCvs(20, 50).kCvs(2, 3).nuQCvs(new double[] {3, 0.9}).numFolds(3).build();
+try (CvFit<BartModel> tuned = BartModel.fitCv(x, Response.numeric(yTrain), options, tries, run.withVerbose(true))) {
+    System.out.printf("RMSE %.3f with %d trees%n", tuned.cvStats().get("oos_error")[0], tuned.model().numTrees());
+}
+```
+
+```text
+  bartMachine CV try: k: 2 nu, q: 3, 0.9 m: 20 
+  bartMachine CV try: k: 2 nu, q: 3, 0.9 m: 50 
+  bartMachine CV try: k: 3 nu, q: 3, 0.9 m: 20 
+  bartMachine CV try: k: 3 nu, q: 3, 0.9 m: 50 
+  bartMachine CV win: k: 2 nu, q: 3, 0.9 m: 50 
+RMSE 1.528 with 50 trees
+```
+
+For classification the Brier score chooses, as in R, unless `loss` names another error. `Bart.selectVariablesCv` chooses among the three rules
+of variable selection by cross-validation.
+
 ## Partial dependence
 
 How does the prediction depend on one predictor, averaged over the others? `partialDependence` sets the feature to each of some values in

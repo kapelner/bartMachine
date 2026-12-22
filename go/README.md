@@ -24,6 +24,21 @@ intervals, err := model.PredictionIntervals(ctx, newHomes, 0.95)
 err = model.Save("homes.bart")          // read by R, Python, Julia, ... too
 ```
 
+## Tuning, and R's messages
+
+```go
+opts.Verbose = true                                                           // prints what R prints, and its warnings to the standard error
+cv := bartmachine.DefaultCVOptions()
+cv.NumTreesCVs, cv.KCVs = []int{50, 200}, []float64{2, 3, 5}                  // cv.Search: also RandomSearch, HalvingSearch, BayesoptSearch
+tuned, err := bartmachine.FitCV(ctx, x, bartmachine.Values(price), opts, cv)  // R's bartMachineCV()
+mean, err := tuned.Model.Predict(ctx, newHomes)                               // a model of all rows, like any other
+fmt.Println(tuned.CVStats)                                                    // the settings tried, best first
+
+grid := []bartmachine.GridPoint{{K: 2}, {K: 3}, {K: 5}}
+out, err := bartmachine.CrossValidate(ctx, x, bartmachine.Values(price), opts, grid, bartmachine.Folds{Num: 5})
+fmt.Println(out.OOSError, out.Best)                                           // R's k_fold_cv() of every point: predictions, errors, the best
+```
+
 ## Causal effects, survival, competing risks, recurrent events, hurdles
 
 The models of bartMachine 2.3.0 that are built on the same forests, as R's `bart_machine_causal()`, `bart_machine_survival()`, ...:

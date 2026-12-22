@@ -149,8 +149,8 @@ public struct NamedArray: Sendable, Equatable {
     }
 }
 
-/// Named arrays of numbers, the results of a ``WrapperModel``, of ``BartModel/nodeTable(training:draw:)`` and of convergence diagnostics, copied from
-/// the engine once, in its order. The names are R's where R has them; every name and its meaning is listed in `bindings/c/bart.h` at
+/// Named arrays of numbers, the results of a ``WrapperModel``, of ``BartModel/nodeTable(training:draw:)``, of convergence diagnostics and of a
+/// ``CvFit``, copied from the engine once, in its order. The names are R's where R has them; every name and its meaning is listed in `bindings/c/bart.h` at
 /// `bart_wrapper_summary()` and the functions after it.
 public struct Results: Sendable, RandomAccessCollection {
     /// The arrays, in the engine's order.
@@ -193,6 +193,9 @@ public struct Results: Sendable, RandomAccessCollection {
 
     /// The numbers of an array, column by column for a matrix.
     public func vector(_ name: String) throws -> [Double] { try array(name).values }
+
+    /// The numbers of an array of whole numbers.
+    func integers(_ name: String) throws -> [Int] { try vector(name).map { Int($0) } }
 
     /// An array of two dimensions as a matrix.
     public func matrix(_ name: String) throws -> Matrix {
@@ -475,6 +478,11 @@ public final class WrapperModel: @unchecked Sendable {
         return Results(taking: results!).shifting(["record_time"], by: -1)
     }
 
+    private func warnOfNewData(_ covariates: DataTable, _ verbose: Bool) throws {
+        guard verbose else { return }
+        try covariates.withTable { table in try printWarning(true) { bart_wrapper_new_data_warning(model, table, $0, $1) } }
+    }
+
     private static func threadCount(_ threads: Int?) throws -> Int32 {
         try RunOptions(threads: threads).threadCount()
     }
@@ -507,8 +515,10 @@ public final class WrapperModel: @unchecked Sendable {
     ///   - confLevel: the probability of the intervals; `nil` for the model's ``confLevel``
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
+    ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
     public func causalEffects(_ covariates: DataTable, propensityScores: [Double]? = nil, confLevel: Double? = nil, threads: Int? = nil,
-                              stop: StopFlag? = nil) throws -> Results {
+                              stop: StopFlag? = nil, verbose: Bool = false) throws -> Results {
+        try warnOfNewData(covariates, verbose)
         let n = try Self.threadCount(threads), level = confLevel ?? self.confLevel
         let scores = (propensityScores ?? []) + [0], given = propensityScores != nil
         return try scores.withUnsafeBufferPointer { s in
@@ -525,8 +535,10 @@ public final class WrapperModel: @unchecked Sendable {
     ///   - confLevel: the probability of the intervals; `nil` for the model's ``confLevel``
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
+    ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
     public func eventCurves(_ covariates: DataTable, horizon: Double? = nil, confLevel: Double? = nil, threads: Int? = nil,
-                            stop: StopFlag? = nil) throws -> Results {
+                            stop: StopFlag? = nil, verbose: Bool = false) throws -> Results {
+        try warnOfNewData(covariates, verbose)
         let n = try Self.threadCount(threads), level = confLevel ?? self.confLevel
         return try take(covariates, stop: stop) { bart_wrapper_event_curves(model, $0, horizon ?? .nan, level, n, &$1) }
     }
@@ -540,8 +552,11 @@ public final class WrapperModel: @unchecked Sendable {
     ///   - confLevel: the probability of the intervals; `nil` for the model's ``confLevel``
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
+    ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
     public func hazardRatio(_ rows1: DataTable, _ rows0: DataTable, event: Int = 1, confLevel: Double? = nil, threads: Int? = nil,
-                            stop: StopFlag? = nil) throws -> Results {
+                            stop: StopFlag? = nil, verbose: Bool = false) throws -> Results {
+        try warnOfNewData(rows1, verbose)
+        try warnOfNewData(rows0, verbose)
         let n = try Self.threadCount(threads), level = confLevel ?? self.confLevel, code = Int32(clamping: event)
         return try rows0.withTable { second in
             try take(rows1, stop: stop) { bart_wrapper_hazard_ratio(model, $0, second, code, level, n, &$1) }
@@ -558,8 +573,10 @@ public final class WrapperModel: @unchecked Sendable {
     ///   - confLevel: the probability of the intervals; `nil` for the model's ``confLevel``
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
+    ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
     public func recurrent(_ covariates: DataTable, eventTimes: [[Double]], endTime: [Double], confLevel: Double? = nil, threads: Int? = nil,
-                          stop: StopFlag? = nil) throws -> Results {
+                          stop: StopFlag? = nil, verbose: Bool = false) throws -> Results {
+        try warnOfNewData(covariates, verbose)
         guard eventTimes.count == covariates.rowCount, endTime.count == covariates.rowCount else {
             throw BartError.invalidArgument("there must be a history and an end time per row of the covariates")
         }
@@ -577,8 +594,10 @@ public final class WrapperModel: @unchecked Sendable {
     ///   - keepDraws: whether to return the draws
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - stop: stops the call from elsewhere
+    ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
     public func hurdle(_ covariates: DataTable, confLevel: Double? = nil, seed: Int32? = nil, keepDraws: Bool = false, threads: Int? = nil,
-                       stop: StopFlag? = nil) throws -> Results {
+                       stop: StopFlag? = nil, verbose: Bool = false) throws -> Results {
+        try warnOfNewData(covariates, verbose)
         let n = try Self.threadCount(threads), level = confLevel ?? self.confLevel
         var given = seed ?? 0
         let hasSeed = seed != nil

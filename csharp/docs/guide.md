@@ -26,8 +26,6 @@ Console.WriteLine($"engine {Bart.EngineVersion}");
 ```
 
 ```text
-/home/kapelner/workspace/bartMachine/csharp/src/BartMachine/BartMachine.csproj : warning NU1900: Error occurred while getting package vulnerability data: Unable to load the service index for source https://api.nuget.org/v3/index.json. [/home/kapelner/workspace/bartMachine/csharp/docs/GuideRunner/GuideRunner.csproj]
-/home/kapelner/workspace/bartMachine/csharp/src/BartMachine/BartMachine.csproj : warning NU1900: Error occurred while getting package vulnerability data: Unable to load the service index for source https://api.nuget.org/v3/index.json.
 engine 2.3.0
 ```
 
@@ -323,6 +321,29 @@ k = 5, 20 trees: RMSE 1.855
 k = 5, 50 trees: RMSE 1.644
 BartModel[regression, 50 trees, 1000 draws, 10 features]
 ```
+
+`Bart.FitCv`, R's `bartMachineCV()`, does both: it tries the settings and builds the model of all rows with the best one. Its `CvOptions` can also
+search between the values given instead of trying them all (`Search`), and `verbose` prints what R prints:
+
+```csharp
+var tries = new CvOptions { NumTreesCvs = [20, 50], KCvs = [2, 3], NuQCvs = [(3, 0.9)], NumFolds = 3 };
+using (CvFit<BartModel> tuned = BartModel.FitCv(x, yTrain, options, tries, verbose: true))
+{
+    Console.WriteLine($"RMSE {tuned.CvStats.Vector("oos_error")[0]:F3} with {tuned.Model.NumTrees} trees");
+}
+```
+
+```text
+  bartMachine CV try: k: 2 nu, q: 3, 0.9 m: 20 
+  bartMachine CV try: k: 2 nu, q: 3, 0.9 m: 50 
+  bartMachine CV try: k: 3 nu, q: 3, 0.9 m: 20 
+  bartMachine CV try: k: 3 nu, q: 3, 0.9 m: 50 
+  bartMachine CV win: k: 2 nu, q: 3, 0.9 m: 50 
+RMSE 1.622 with 50 trees
+```
+
+For classification the Brier score chooses, as in R, unless `Loss` names another error. `Bart.SelectVariablesCv` chooses among the three rules
+of variable selection by cross-validation.
 
 ## Partial dependence
 

@@ -4,7 +4,7 @@ Every block of PHP in this guide is run by `docs/run_guide.py`, and the block of
 x86-64; see [TESTED.md](../TESTED.md)). The blocks are parts of one script, in this order, which starts with
 
     require 'vendor/autoload.php';
-    use Kapelner\BartMachine\{Bart, DataTable, Model, Options, Plots, Response};
+    use Kapelner\BartMachine\{Bart, CvOptions, DataTable, Model, Options, Plots, Response};
 
 ## What BART is
 
@@ -316,6 +316,27 @@ k = 5, 20 trees: RMSE 1.671
 k = 5, 50 trees: RMSE 1.622
 50 trees in the final model
 ```
+
+`Bart::fitCv()`, R's `bartMachineCV()`, does both: it tries the settings and builds the model of all rows with the best one. Its `CvOptions` can
+also search between the values given instead of trying them all (`search`), and `verbose` prints what R prints:
+
+```php
+$tries = new CvOptions(numTreesCvs: [20, 50], kCvs: [2, 3], nuQCvs: [[3, 0.9]], numFolds: 3);
+$tuned = Bart::fitCv($x, $yTrain, $options, $tries, verbose: true);
+printf("RMSE %.3f with %d trees\n", $tuned->cvStats['oos_error'][0], $tuned->model->numTrees);
+```
+
+```text
+  bartMachine CV try: k: 2 nu, q: 3, 0.9 m: 20 
+  bartMachine CV try: k: 2 nu, q: 3, 0.9 m: 50 
+  bartMachine CV try: k: 3 nu, q: 3, 0.9 m: 20 
+  bartMachine CV try: k: 3 nu, q: 3, 0.9 m: 50 
+  bartMachine CV win: k: 3 nu, q: 3, 0.9 m: 50 
+RMSE 1.573 with 50 trees
+```
+
+For classification the Brier score chooses, as in R, unless `loss` names another error. `Bart::selectVariablesCv()` chooses among the three rules
+of variable selection by cross-validation.
 
 ## Partial dependence
 

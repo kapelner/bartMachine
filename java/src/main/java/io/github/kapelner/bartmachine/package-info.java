@@ -14,7 +14,9 @@
  * }
  * }
  *
- * <p>{@link io.github.kapelner.bartmachine.Bart} has what builds many models: cross-validation, the permutation test and variable selection.
+ * <p>{@link io.github.kapelner.bartmachine.Bart} has what builds many models: cross-validation, the choice of the settings by it (R's
+ * {@code bartMachineCV()}), the permutation test and variable selection. {@link io.github.kapelner.bartmachine.RunOptions#withVerbose} prints R's
+ * messages and warnings.
  *
  * <p>{@link io.github.kapelner.bartmachine.WrapperModel} has the models built on BART fits: causal effects, survival, competing risks,
  * recurrent events and hurdle models; {@link io.github.kapelner.bartmachine.MulticlassModel} models three or more classes. {@link io.github.kapelner.bartmachine.Bart#load(java.nio.file.Path)} reads a model file of any kind.

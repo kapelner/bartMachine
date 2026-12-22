@@ -40,6 +40,7 @@ public class ErrorsTests
         var c = new Reference("classification");
         CrossValidation ccv = Bart.CrossValidate(c.Data, c.Response, c.Options with { NumChains = 1 }, new Grid { NumTrees = [10] }, 3, 1);
         double[] probabilities = Enumerable.Range(0, c.Data.Rows).Select(i => ccv.Predictions[i, 0]).ToArray();
-        Assert.Equal(Bart.ClassificationErrors(c.Response.Values, probabilities).Misclassified, ccv.Errors[0]);
+        Assert.Equal(Bart.ClassificationErrors(c.Response.Values, probabilities).Brier, ccv.OosError[0]);
+        Assert.Equal(Bart.ClassificationErrors(c.Response.Values, probabilities).LogLoss, ccv.LogLoss![0]);
     }
 }

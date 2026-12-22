@@ -8,6 +8,21 @@ version.
 
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
 
+- **`Bart.crossValidate` is R's `k_fold_cv()` now, and its default loss for classification is the Brier score**, as in R: `CrossValidation.best()`
+  and `errors()` were by the misclassification error, which `crossValidate(..., CvOptions.Loss.MISCLASSIFICATION, 0.5, run)` still gives. The
+  engine computes the errors and the best point: `l1Err`, `l2Err`, `rmse`, `pseudoRsq`, or `confusionMatrix` (`ConfusionMatrix`),
+  `misclassificationError`, `brierScore`, `logLoss`; `oosError` (`errors()` is the same), `folds`. A fold's model of a regression has one chain unless
+  `numChains` is set, as in R (it had one per thread). A response of three or more classes is refused; its codes were taken for numbers before, and also
+  by the permutation test, variable selection and the other functions of `Bart` for regression and two classes.
+- `Bart.fitCv`, `BartModel.fitCv` and `MulticlassModel.fitCv`, R's `bartMachineCV()`: the model of all rows with the best setting, the table of the
+  settings tried, the folds and the trials of a search (`CvFit`). `CvOptions`: the values to try, the folds, the loss, and the search (all combinations,
+  random, successive halving, Bayesian optimization). `Bart.selectVariablesCv`, R's `var_selection_by_permute_cv()` (`SelectionCvOptions`,
+  `VariableSelectionCv`, `SelectionRule`).
+- `RunOptions.withVerbose(true)` prints R's messages (`Bart.fit`, `Bart.fitCv`) and warnings (variable selection with too few permutations; new data with
+  columns or levels that the training data did not have). It is off by default. The functions that predict take a `RunOptions` for it.
+- `splitCounts(true)` and `inclusionProportions(true)` count the trees that use a feature instead of the splits; `splitProbabilities()` and
+  `splitConcentrations()` of the sparse prior; `scaledProjectionWeights` (`get_projection_weights(regression_kludge = TRUE)`);
+  `MulticlassModel.convergenceDiagnostics` with R's text.
 - Every index counts from 0, as Java's do (README, Indexing): the rows of `ConvergenceOptions.withRows` and the `row`, `rows` and
   `chains_f` of `convergenceDiagnostics` (they counted from 1, as R's), and the folds given to `Bart.crossValidate`, now 0 to k - 1 (they
   were 1 to k). The node table and the leaves already counted trees, nodes and features from 0.

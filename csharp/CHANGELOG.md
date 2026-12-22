@@ -8,6 +8,21 @@ version.
 
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
 
+- **`Bart.CrossValidate` is R's `k_fold_cv()` now, and its default loss for classification is the Brier score**, as in R: `CrossValidation.Best` and
+  `Errors` were by the misclassification error, which `loss: CvLoss.Misclassification` still gives. The engine computes the errors and the best point:
+  `L1Err`, `L2Err`, `Rmse`, `PseudoRsq`, or `ConfusionMatrix`, `MisclassificationError`, `BrierScore`, `LogLoss`; `OosError` (`Errors` is the same),
+  `Folds`. A fold's model of a regression has one chain unless `NumChains` is set, as in R (it had one per thread). A response of three or more classes is
+  refused; its codes were taken for numbers before, and also by the permutation test, variable selection and the other functions of `Bart` for regression
+  and two classes. `CrossValidation` has no public constructor any more.
+- `Bart.FitCv`, `BartModel.FitCv` and `MulticlassModel.FitCv`, R's `bartMachineCV()`: the model of all rows with the best setting, the table of the
+  settings tried, the folds and the trials of a search (`CvFit<TModel>`). `CvOptions`: the values to try, the folds, the loss (`CvLoss`), and the search
+  (`CvSearch`: all combinations, random, successive halving, Bayesian optimization). `Bart.SelectVariablesCv`, R's `var_selection_by_permute_cv()`
+  (`VariableSelectionCv`, `SelectionRule`).
+- `verbose: true` prints R's messages (`Fit`, `FitAsync`, `FitCv`) to the standard output and its warnings (variable selection with too few permutations;
+  predictions for new data with columns or levels that the training data did not have) to the standard error. It is off by default.
+- `SplitCounts(countTrees: true)` and `InclusionProportions(countTrees: true)` count the trees that use a feature instead of the splits;
+  `SplitProbabilities()` and `SplitConcentrations()` of the sparse prior; `ScaledProjectionWeights` (`get_projection_weights(regression_kludge = TRUE)`);
+  `MulticlassModel.ConvergenceDiagnostics` with R's text.
 - Every index counts from 0, as C#'s do (README, Indexing): `ConvergenceOptions.Rows` and the `row`, `rows` and `chains_f` of
   `ConvergenceDiagnostics` (they counted from 1, as R's), and the folds given to `Bart.CrossValidate`, now 0 to k - 1 (they were 1 to k).
   The node table and the leaves already counted trees, nodes and features from 0.

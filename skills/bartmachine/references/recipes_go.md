@@ -1,0 +1,244 @@
+# bartMachine recipes in Go (the module `github.com/kapelner/bartMachine/go/v2`, 2.3.0)
+
+The module runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model files are
+those of R's `bart_machine_save()`. Names follow `bindings/LANGUAGES.md`: R's statistical names as fields of `Options`, and `NumThreads` there
+instead of `set_bart_machine_num_cores()`. Every index is from 0. Functions that take long take a `context.Context`, which can stop them. Every block
+below is run, in order, by `scripts/dev/run test-lang go`, as one program: the first block stands before `func main()`, and the others are in it.
+
+## 0. Setup and example data
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"math"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/kapelner/bartMachine/go/v2"
+)
+
+// must ends the program at an error, to keep the recipes short.
+func must[T any](value T, err error) T {
+	if err != nil {
+		log.Fatal(err)
+	}
+	return value
+}
+
+func check(ok bool) {
+	if !ok {
+		log.Fatal("a recipe is wrong")
+	}
+}
+```
+
+```go
+ctx, rng, n := context.Background(), rand.New(rand.NewPCG(1, 1)), 200
+x1, x2, x3, g, y := make([]float64, n), make([]float64, n), make([]float64, n), make([]string, n), make([]float64, n)
+for i := range n {
+	x1[i], x2[i], x3[i], g[i] = rng.Float64(), rng.Float64(), rng.Float64(), []string{"a", "b", "c"}[rng.IntN(3)]
+	y[i] = 10*math.Sin(math.Pi*x1[i]*x2[i]) + 20*(x3[i]-0.5)*(x3[i]-0.5) + rng.NormFloat64()
+}
+table := func(from, to int) *bartmachine.Table {
+	return bartmachine.NewTable().Numbers("x1", x1[from:to]).Numbers("x2", x2[from:to]).Numbers("x3", x3[from:to]).Factor("g", g[from:to])
+}
+all, train, test, yTrain, yTest := table(0, n), table(0, 150), table(150, n), bartmachine.Values(y[:150]), y[150:]
+```
+
+## 1. Regression: fit, predict, intervals
+
+```go
+opts := bartmachine.DefaultOptions() // 50 trees, 250 burn-in, 1000 samples
+opts.Seed, opts.NumChains = bartmachine.Seed(1), 2
+fit := must(bartmachine.Fit(ctx, train, yTrain, opts))
+fmt.Println(must(fit.Summary())) // R's print(), line for line
+yHat := must(fit.Predict(ctx, test))
+ci := must(fit.CredibleIntervals(ctx, test, 0.95))   // the interval of f(x) per row
+pi := must(fit.PredictionIntervals(ctx, test, 0.95)) // the interval of a new y
+for i := range ci {
+	check(pi[i].Lower <= ci[i].Lower && ci[i].Upper <= pi[i].Upper)
+}
+fmt.Println("test RMSE", must(bartmachine.ErrorsOfRegression(yTest, yHat)).RMSE)
+```
+
+## 2. Classification
+
+```go
+label, level := make([]string, n), make([]string, n)
+for i := range n {
+	label[i] = "low"
+	if x1[i]+0.2*rng.NormFloat64() > 0.5 {
+		label[i] = "high"
+	}
+	level[i] = []string{"low", "mid", "high"}[int(3*x1[i])]
+}
+classifier := must(bartmachine.Fit(ctx, train, bartmachine.ClassesOf(label[:150], "high"), opts)) // predicts the probability of "high"
+for _, p := range must(classifier.Predict(ctx, test)) {
+	check(0 <= p && p <= 1)
+}
+fmt.Println(must(classifier.PredictClasses(ctx, test, 0.5)))
+// more than two classes: a multiclass model, rows x classes of probabilities
+multi := must(bartmachine.FitMulticlass(ctx, train, level[:150], opts, nil))
+fmt.Println(multi.ClassLabels(), must(multi.Probabilities(ctx, test)).Row(0))
+```
+
+## 3. Tuning by cross-validation
+
+```go
+grid := []bartmachine.GridPoint{{NumTrees: 20, K: 2}, {NumTrees: 20, K: 3}, {NumTrees: 50, K: 2}, {NumTrees: 50, K: 3}}
+cv := must(bartmachine.CrossValidate(ctx, train, yTrain, opts, grid, bartmachine.Folds{Num: 5}))
+best := cv.Points[cv.Best] // the smallest RMSE of the out-of-fold predictions
+fmt.Println(cv.OOSError, "best", best)
+bestOpts := *opts
+bestOpts.NumTrees, bestOpts.K = best.NumTrees, best.K
+fmt.Println(must(bartmachine.Fit(ctx, train, yTrain, &bestOpts)))
+```
+
+R's `bartMachineCV()` does both steps, and can search between the values instead of trying them all:
+
+```go
+settings := bartmachine.DefaultCVOptions()
+settings.NumTreesCVs, settings.KCVs, settings.NuQCVs, settings.Folds.Num = []int{20, 50}, []float64{2, 3}, [][2]float64{{3, 0.9}}, 3
+tuned := must(bartmachine.FitCV(ctx, train, yTrain, opts, settings))
+fmt.Println(tuned.CVStats) // the settings tried, best first
+check(float64(tuned.Model.NumTrees()) == tuned.CVStats.Values("num_trees")[0]) // tuned.Model is a model of all rows, like any other
+settings.Search, settings.SearchBudget = bartmachine.RandomSearch, 4            // also HalvingSearch and BayesoptSearch
+fmt.Println(must(bartmachine.FitCV(ctx, train, yTrain, opts, settings)).CVTrials)
+```
+
+## 4. Which predictors matter
+
+```go
+few := *opts
+few.NumTrees = 20
+importance := must(bartmachine.InclusionOfReplicates(ctx, train, yTrain, &few, 5, false)) // R's investigate_var_importance
+mean, _ := importance.MeanSD()
+fmt.Println(importance.Features, mean)
+selection := bartmachine.DefaultSelection()
+selection.NumPermutations, selection.NumReplicates = 20, 5
+fmt.Println("selected (local rule):", must(bartmachine.SelectVariables(ctx, train, yTrain, opts, selection)).Local)
+fmt.Println("p-value for x3:", must(bartmachine.PermuteColumns(ctx, train, yTrain, opts, []string{"x3"}, 20)).PValue) // R's cov_importance_test
+```
+
+Which of the three rules to trust, by cross-validation; the share of trees (not splits) that use a feature; the sparse prior's split probabilities:
+
+```go
+selectionCV := bartmachine.DefaultSelectionCV()
+selectionCV.Folds.Num, selectionCV.NumReplicates, selectionCV.NumPermutations = 3, 2, 20
+chosen := must(bartmachine.SelectVariablesCV(ctx, train, yTrain, opts, selectionCV))
+fmt.Println(chosen.BestMethod, chosen.ImportantVarsCV) // R's var_selection_by_permute_cv
+fmt.Println(fit.FeatureNames(), must(fit.TreeInclusionProportions()), must(fit.SplitProbabilities()))
+```
+
+## 5. Convergence
+
+```go
+chains := *opts
+chains.NumChains = 4
+fitChains := must(bartmachine.Fit(ctx, train, yTrain, &chains))
+if c := must(fitChains.Convergence()); c.RHat > 1.05 {
+	fmt.Println("not converged: raise NumBurnIn and NumSamples")
+}
+fmt.Println(must(fitChains.ConvergenceDiagnostics(ctx, train, nil))) // R's text; a model of three or more classes has it too
+```
+
+## 6. Partial dependence
+
+```go
+values := []float64{0.1, 0.3, 0.5, 0.7, 0.9}
+draws := must(fit.PartialDependence(ctx, train, "x1", values)) // values x NumSamples
+means := must(bartmachine.Reduce(draws, true, true, false))    // the mean of every row
+check(len(means) == len(values))
+```
+
+## 7. R's messages and warnings
+
+```go
+few.Verbose = true
+talking := must(bartmachine.Fit(ctx, train, yTrain, &few)) // prints what R prints before the sampler starts
+extra := table(150, n).Numbers("extra", make([]float64, 50))
+must(talking.Predict(ctx, extra)) // warns: "extra" was not in the training data and is ignored
+talking.SetVerbose(false)
+check(must(talking.NewDataWarning(extra)) != "") // the warning as a text
+```
+
+## 8. Saving and loading (the file R and every other language reads)
+
+```go
+path := filepath.Join(os.TempDir(), fmt.Sprintf("recipes_%d.bart", os.Getpid()))
+defer os.Remove(path)
+if err := fit.Save(path); err != nil { // in R: bart_machine_load(path)
+	log.Fatal(err)
+}
+check(slices.Equal(must(must(bartmachine.Load(path)).Predict(ctx, test)), yHat))
+fit.Close() // frees the memory now; else the garbage collector does
+```
+
+## 9. Causal effects of a binary treatment
+
+```go
+z, yObs := make([]float64, n), slices.Clone(y)
+for i := range n {
+	if rng.Float64() < 1/(1+math.Exp(-3*(x1[i]-0.5))) { // treatment, more likely when x1 is large
+		z[i] = 1
+		yObs[i] += 1 + 2*x2[i] // the effect, on average 2
+	}
+}
+causal := must(bartmachine.FitCausal(ctx, all, z, yObs, opts, nil))
+fmt.Println(must(causal.Summary()).Get("estimates").Matrix()) // ATE, ATT, ATC by mean, sd, lower, upper
+check(len(must(causal.CausalEffects(ctx, test, nil, 0.95)).Values("cate_mean")) == 50)
+```
+
+## 10. Survival, competing risks and recurrent events
+
+```go
+obsTime, event, cause := make([]float64, n), make([]int32, n), make([]int32, n)
+endTime, eventTimes := make([]float64, n), make([][]float64, n)
+for i := range n {
+	time, censor := max(1, math.Ceil(rng.ExpFloat64()/math.Exp(x1[i]-2)*10)), float64(5+rng.IntN(55))
+	obsTime[i] = min(time, censor)
+	if time <= censor {
+		event[i], cause[i] = 1, 1
+		if x2[i] <= 0.5 {
+			cause[i] = 2
+		}
+	}
+	endTime[i] = float64(10 + rng.IntN(20))
+	for t := 1.0; t <= endTime[i]; t++ {
+		if rng.Float64() < 0.05+0.2*x1[i] {
+			eventTimes[i] = append(eventTimes[i], t)
+		}
+	}
+}
+times := bartmachine.DefaultWrapperOptions()
+times.NumTimePoints = 15
+survival := must(bartmachine.FitSurvival(ctx, all, obsTime, event, opts, times))
+fmt.Println(must(survival.EventCurves(ctx, test, math.NaN(), 0.95)).Names()) // survival_mean (times x rows), rmst_mean, median_estimate, ...
+ratio := must(survival.HazardRatio(ctx, table(150, 175), table(175, 200), 1, 0.95)).Values("mean")
+fmt.Println("hazard ratio of two groups of rows:", ratio[len(ratio)-1])
+risks := must(bartmachine.FitCompetingRisks(ctx, all, obsTime, cause, opts, times))
+check(risks.Kind() == bartmachine.KindCompetingRisks)
+recurrent := must(bartmachine.FitRecurrent(ctx, all, eventTimes, endTime, opts, nil))
+expected := must(recurrent.Recurrent(ctx, test, eventTimes[150:], endTime[150:], 0.95)) // new rows need their histories
+check(len(expected.Values("expected_mean")) == 50)
+```
+
+## 11. Zeros and positive values: hurdle models
+
+```go
+amount := make([]float64, n)
+for i := range n {
+	if rng.Float64() < 1/(1+math.Exp(2-4*x1[i])) {
+		amount[i] = math.Exp(1 + x2[i] + 0.5*rng.NormFloat64())
+	}
+}
+hurdle := must(bartmachine.FitHurdle(ctx, train, amount[:150], opts, nil))
+prediction := must(hurdle.Hurdle(ctx, test, 0.95, nil, false)) // E(y | x) with intervals, prob_zero, the positive mean
+check(len(prediction.Values("prob_zero")) == 50)
+```

@@ -3,6 +3,8 @@ module BartMachine
   # {BartMachine.fit} (with more than two classes in y), {BartMachine.load} or {BartMachine.from_bytes}. The file holds the labels of the classes (as
   # Strings), so a loaded model has them. New data (`x`) are as for {Model}. Models do not change, and can be given to Marshal.
   class MulticlassModel
+    include Diagnosable
+
     # The methods, by their codes
     METHODS = %w[sequential probit_independent probit].freeze
 
@@ -73,26 +75,29 @@ module BartMachine
     #   empty for the others
     def covariances = @core.covariances.unpack("d*")
 
+    # @param verbose [Boolean] warn as R does (`warn`) of features of x that the training data did not have, which are ignored
     # @return [Array<Array<Float>>] the posterior mean probability of each class: a row per row of x, a column per class
-    def predict(x, num_threads: nil)
-      data, rows = table(x)
+    def predict(x, num_threads: nil, verbose: false)
+      data, rows = table(x, verbose)
       mean, = @core.probabilities(data, rows, BartMachine.threads(num_threads), false)
       Data.matrix(mean, rows)
     end
 
     # @return [Array] the most probable class of each row
-    def predict_class(x, num_threads: nil) = predict(x, num_threads: num_threads).map { |p| classes[p.each_with_index.max_by(&:first)[1]] }
+    def predict_class(x, num_threads: nil, verbose: false)
+      predict(x, num_threads: num_threads, verbose: verbose).map { |p| classes[p.each_with_index.max_by(&:first)[1]] }
+    end
 
     # @return [Array<Array<Array<Float>>>] every draw of the probabilities: [row][draw][class]
-    def posterior(x, num_threads: nil)
-      data, rows = table(x)
+    def posterior(x, num_threads: nil, verbose: false)
+      data, rows = table(x, verbose)
       _, draws = @core.probabilities(data, rows, BartMachine.threads(num_threads), true)
       MulticlassModel.cube(draws.unpack("d*"), rows, num_samples, num_classes)
     end
 
     # @return [Array<Array<Array<Float>>>] the ends of central intervals for each class probability: [row][end][class]
-    def credible_intervals(x, conf_level: 0.95, num_threads: nil)
-      data, rows = table(x)
+    def credible_intervals(x, conf_level: 0.95, num_threads: nil, verbose: false)
+      data, rows = table(x, verbose)
       MulticlassModel.cube(@core.credible_intervals(data, rows, Float(conf_level), BartMachine.threads(num_threads)).unpack("d*"), rows, 2, num_classes)
     end
 
@@ -128,8 +133,9 @@ module BartMachine
 
     private
 
-    def table(x)
+    def table(x, verbose = false)
       data = Data.new_data(x, @core.columns)
+      Data.warn_ignored(@core, x) if verbose
       [data, Data.size(data)]
     end
   end
@@ -147,36 +153,16 @@ module BartMachine
     # @param reference_class the probit method: the class whose utility is 0 (by default the last)
     # @param gamma_variance [Float, nil] the probit method: the prior of the covariance of the utilities, with phi_df and phi_scale
     # @param num_mc [Integer, nil] the probit method: the normal vectors that simulate the probabilities of a prediction
+    # @param verbose [Boolean] print what R's bartMachine(verbose = TRUE) prints when it starts to build the model
     # @param options those of {fit}, for every forest
     # @return [MulticlassModel]
     def fit_multiclass(x, y, method: nil, class_order: nil, reference_class: nil, gamma_variance: nil, phi_df: nil, phi_scale: nil, num_mc: nil,
-                       num_threads: nil, progress: nil, **options)
-      values = y.to_a
-      raise ArgumentError, "the response has missing values" if values.any? { |v| Data.missing?(v) }
-
-      labels = multiclass_labels(values)
-      raise ArgumentError, "a multiclass model needs at least 3 classes, and y has #{labels.size}: use fit for 2" if labels.size < 3
-
-      code = labels.each_with_index.to_h
-      table = Data.training(x)
-      rows = Data.size(table)
-      raise ArgumentError, "the data have #{rows} rows and the response #{values.size} values" if rows != values.size
-
-      class_code = ->(label, what) { code.fetch(label) { raise ArgumentError, "#{what} #{label.inspect} is not a class of y" } }
-      multiclass = {}
-      unless method.nil?
-        raise ArgumentError, "method must be one of #{MulticlassModel::METHODS.join(", ")}" unless MulticlassModel::METHODS.include?(method.to_s)
-
-        multiclass["method"] = MulticlassModel::METHODS.index(method.to_s)
-      end
-      multiclass["class_order"] = class_order.map { |c| class_code.call(c, "the class") }.pack("l*") unless class_order.nil?
-      multiclass["reference_class"] = class_code.call(reference_class, "reference_class") unless reference_class.nil?
-      { "gamma_variance" => gamma_variance, "phi_df" => phi_df, "phi_scale" => phi_scale, "num_mc" => num_mc }.each do |name, value|
-        multiclass[name] = value unless value.nil?
-      end
-      core = Core::Multiclass.fit(table, values.map { |v| code[v] }.pack("l*"), labels.map { |l| l.to_s.encode("UTF-8") },
-                                  Data.options(options, table.map(&:first)), multiclass, threads(num_threads), progress)
-      MulticlassModel.new(core, labels)
+                       num_threads: nil, progress: nil, verbose: false, **options)
+      multiclass = { method: method, class_order: class_order, reference_class: reference_class, gamma_variance: gamma_variance, phi_df: phi_df,
+                     phi_scale: phi_scale, num_mc: num_mc }
+      table, codes, labels, given, multiclass = multiclass_problem(x, y, multiclass, options)
+      say(Core.multiclass_fit_messages(labels.size, given, multiclass)) if verbose
+      MulticlassModel.new(Core::Multiclass.fit(table, codes, class_texts(labels), given, multiclass, threads(num_threads), progress), labels)
     end
 
     # @private whether y makes a model of three or more classes
@@ -193,6 +179,36 @@ module BartMachine
     end
 
     private
+
+    def class_texts(labels) = labels.map { |l| l.to_s.encode("UTF-8") }
+
+    # [the table, the packed codes of the classes, their labels, the options, those of MULTICLASS_OPTIONS] as the compiled part takes them; multiclass: a
+    # Hash of MULTICLASS_OPTIONS, nil or left out where not given
+    def multiclass_problem(x, y, multiclass, options)
+      values = y.to_a
+      raise ArgumentError, "the response has missing values" if values.any? { |v| Data.missing?(v) }
+
+      labels = multiclass_labels(values)
+      raise ArgumentError, "a multiclass model needs at least 3 classes, and y has #{labels.size}: use fit for 2" if labels.size < 3
+
+      code = labels.each_with_index.to_h
+      table = Data.training(x)
+      rows = Data.size(table)
+      raise ArgumentError, "the data have #{rows} rows and the response #{values.size} values" if rows != values.size
+
+      class_code = ->(label, what) { code.fetch(label) { raise ArgumentError, "#{what} #{label.inspect} is not a class of y" } }
+      method, class_order, reference_class = multiclass.values_at(:method, :class_order, :reference_class)
+      out = {}
+      unless method.nil?
+        raise ArgumentError, "method must be one of #{MulticlassModel::METHODS.join(", ")}" unless MulticlassModel::METHODS.include?(method.to_s)
+
+        out["method"] = MulticlassModel::METHODS.index(method.to_s)
+      end
+      out["class_order"] = class_order.map { |c| class_code.call(c, "the class") }.pack("l*") unless class_order.nil?
+      out["reference_class"] = class_code.call(reference_class, "reference_class") unless reference_class.nil?
+      %i[gamma_variance phi_df phi_scale num_mc].each { |name| out[name.to_s] = multiclass[name] unless multiclass[name].nil? }
+      [table, values.map { |v| code[v] }.pack("l*"), labels, Data.options(options, table.map(&:first)), out]
+    end
 
     def multiclass_labels(values)
       distinct = values.uniq

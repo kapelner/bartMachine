@@ -1,10 +1,6 @@
 require "etc"
 
 module BartMachine
-  # `points`: the combinations of hyperparameters, as Hashes; `predictions`: a row per row of the data with the prediction at every point, of models that did
-  # not see the row
-  CrossValidation = Struct.new(:points, :predictions)
-
   # `fit`: of the model to its training data, the pseudo R^2 or, for classification, the share misclassified; `permuted_fits`: of the models of permuted data;
   # `p_value`: (b + 1) / (number of permutations + 1), where b of them fit at least as well
   PermutationTest = Struct.new(:fit, :permuted_fits, :p_value, :classification, :num_rows, :columns) do
@@ -77,11 +73,11 @@ module BartMachine
     # all regressions or all classifications.
     # @param models [Array<Model>]
     # @return [Array<Float>]
-    def average_prediction(models, x, num_threads: nil)
+    def average_prediction(models, x, num_threads: nil, verbose: false)
       models = models.to_a
       raise ArgumentError, "give one or more models (BartMachine::Model)" if models.empty? || !models.all?(Model)
 
-      data, rows = models.first.send(:table, x)
+      data, rows = models.first.send(:table, x, verbose)
       Core.average_prediction(models.map(&:core), data, rows, threads(num_threads)).unpack("d*")
     end
 
@@ -122,16 +118,20 @@ module BartMachine
     # @param positive_class the class whose probability is predicted. By default the second of the two in sorted order.
     # @param num_threads [Integer, nil] by default as many as there are processors
     # @param progress [#call, nil] called now and then with the share of the work that is done. If it returns `false`, {Interrupted} is raised.
+    # @param verbose [Boolean] print what R's bartMachine(verbose = TRUE) prints before the sampler starts, to $stdout
     # @param options see {default_options}. With `seed` and `num_chains` the model is the same on every machine and for any number of threads.
     # @return [Model, MulticlassModel] a {MulticlassModel} if y has more than two classes (as {fit_multiclass}, whose options it then takes)
-    def fit(x, y, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
-      return fit_multiclass(x, y, num_threads: num_threads, progress: progress, **options) if multiclass?(y, classification, positive_class)
+    def fit(x, y, classification: nil, positive_class: nil, num_threads: nil, progress: nil, verbose: false, **options)
+      if multiclass?(y, classification, positive_class)
+        return fit_multiclass(x, y, num_threads: num_threads, progress: progress, verbose: verbose, **options)
+      end
 
-      given = MULTICLASS_OPTIONS.select { |name| options.key?(name) && !options[name].nil? }
-      raise ArgumentError, "#{given.first} is an option of models of three or more classes, and y has fewer" unless given.empty?
-
-      options = options.except(*MULTICLASS_OPTIONS)
-      arguments, classes = problem(x, y, classification, positive_class, options)
+      arguments, classes = problem(x, y, classification, positive_class, without_multiclass(options))
+      if verbose
+        table, _, classified, given = arguments
+        target = classes ? Model.label(classes.last).encode("UTF-8") : "1"
+        say(Core.fit_messages(table, Data.size(table), classified, given, target, y.to_a.all?(Integer)))
+      end
       Model.new(Core::Model.fit(*arguments, threads(num_threads), progress), classes)
     end
 
@@ -139,11 +139,13 @@ module BartMachine
     # other trees (the engine's replicates, whose seeds follow from seed:), bit for bit. {average_prediction} averages their predictions as R's
     # predict() of a bartMachineArr. progress is called for the first model, then for the others.
     # @return [Array<Model>]
-    def fit_array(x, y, num_models = 10, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
+    def fit_array(x, y, num_models = 10, classification: nil, positive_class: nil, num_threads: nil, progress: nil,
+                  verbose: false, **options)
       raise ArgumentError, "num_models must be at least 1" if num_models < 1
       raise ArgumentError, "an array of models is for regressions and classifications of two classes" if multiclass?(y, classification, positive_class)
 
-      first = fit(x, y, classification: classification, positive_class: positive_class, num_threads: num_threads, progress: progress, **options)
+      first = fit(x, y, classification: classification, positive_class: positive_class, num_threads: num_threads, progress: progress,
+                        verbose: verbose, **options)
       return [first] if num_models == 1
 
       arguments, classes = problem(x, y, classification, positive_class, options.except(*MULTICLASS_OPTIONS))
@@ -172,40 +174,6 @@ module BartMachine
         return wrapper_from_bytes(bytes)
       end
       Model.new(Core::Model.deserialize(bytes), classes)
-    end
-
-    # Out-of-fold predictions for every combination of values of hyperparameters, for a comparison by any loss.
-    #
-    # @param grid [Hash, Array<Hash>] Arrays of values for any of `k`, `q`, `nu`, `alpha` and `num_trees`, whose every combination is a point (the
-    #   first name varying slowest), or an Array of points, each a Hash of such values (e.g. to pair `nu` and `q`, as R's `nu_q_cvs`); the others are as
-    #   in the options
-    # @param folds [Array<Integer>, nil] the fold, 0, ..., num_folds - 1, of every row; by default at random
-    # @return [CrossValidation]
-    def cross_validate(x, y, grid = {}, num_folds: 5, folds: nil, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
-      arguments, = problem(x, y, classification, positive_class, options)
-      if grid.is_a?(Array)
-        raise ArgumentError, "the grid has no points" if grid.empty?
-
-        points = grid.map { |point| point.transform_keys(&:to_sym) }
-        names = points.first.keys
-        raise ArgumentError, "every point of the grid must have the same names" unless points.all? { |point| point.keys.sort == names.sort }
-      else
-        grid = grid.transform_keys(&:to_sym)
-        names = grid.keys
-        first, *others = grid.values.map(&:to_a)
-        points = first ? first.product(*others).map { |values| names.zip(values).to_h } : [{}]
-        raise ArgumentError, "a part of the grid is empty" if points.empty?
-      end
-      unknown = names - %i[k q nu alpha num_trees]
-      raise ArgumentError, "#{unknown.first} cannot be in the grid: it can have k, q, nu, alpha and num_trees" unless unknown.empty?
-      raise ArgumentError, "folds is empty" if folds && folds.empty?
-
-      folds = folds&.map { |f| Integer(f) }
-      raise ArgumentError, "fold must be 0, ..., num_folds - 1" if folds&.any? { |f| !f.between?(0, num_folds - 1) }
-
-      columns = names.to_h { |name| [name.to_s, points.map { |p| p[name] }.pack(name == :num_trees ? "l*" : "d*")] }
-      result = Core.cross_validate(*arguments, columns, points.size, (folds || []).map { |f| f + 1 }.pack("l*"), num_folds, threads(num_threads), progress)
-      CrossValidation.new(points, Data.matrix(result, y.to_a.size))
     end
 
     # Tests whether columns of the data matter for the response, given the others: their rows are permuted together. Without columns the response is
@@ -282,11 +250,13 @@ module BartMachine
     # @param num_replicates [Integer] models whose shares of the splits are averaged
     # @param num_trees [Integer] few trees make the features compete
     # @param alpha [Float] the level, which needs at least 1 / alpha - 1 permutations
+    # @param verbose [Boolean] warn as R does (`warn`) when no feature can be selected with so few permutations at this alpha
     # @param options [Hash] the options of the models; num_trees and alpha belong to the selection here
     # @return [SelectedVariables]
     def select_variables(x, y, num_replicates: 10, num_permutations: 100, num_trees: 20, alpha: 0.05, classification: nil, positive_class: nil, num_threads: nil,
-                         progress: nil, options: {})
+                         progress: nil, verbose: false, options: {})
       arguments, = problem(x, y, classification, positive_class, options)
+      warn_permutations(num_permutations, alpha) if verbose
       features, inclusion, local, global_max, global_se, local_cutoff, global_max_cutoff, global_se_cutoff =
         Core.select_variables(*arguments, num_replicates, num_permutations, num_trees, alpha, threads(num_threads), progress)
       rules = [local, global_max, global_se].map { |rule| rule.unpack("l*").map { |j| features[j] } }
@@ -334,6 +304,22 @@ module BartMachine
     def threads(number) = number || Etc.nprocessors
 
     private
+
+    # Prints a text of the engine, of whole lines
+    def say(text) = $stdout.print(text.end_with?("\n") ? text : "#{text}\n")
+
+    def warn_permutations(num_permutations, alpha)
+      text = Core.permutations_warning(Integer(num_permutations), Float(alpha))
+      warn(text) unless text.empty?
+    end
+
+    # The options of a model that is not multiclass
+    def without_multiclass(options)
+      given = MULTICLASS_OPTIONS.select { |name| !options[name].nil? }
+      raise ArgumentError, "#{given.first} is an option of models of three or more classes, and y has fewer" unless given.empty?
+
+      options.except(*MULTICLASS_OPTIONS)
+    end
 
     def numbers(x, name)
       x.to_a.map { |v| v.nil? ? Float::NAN : Float(v) }

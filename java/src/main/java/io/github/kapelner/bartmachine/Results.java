@@ -7,10 +7,11 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 
 /**
- * Named arrays of numbers, the results of a {@link WrapperModel}, of {@link BartModel#nodeTable} and of {@link BartModel#convergenceDiagnostics()},
- * copied from the engine once. The names are R's where R has them, and every name and
+ * Named arrays of numbers, the results of a {@link WrapperModel}, of {@link BartModel#nodeTable}, of {@link BartModel#convergenceDiagnostics()} and of
+ * {@link Bart#fitCv}, copied from the engine once. The names are R's where R has them, and every name and
  * its meaning is listed in {@code bindings/c/bart.h} at {@code bart_wrapper_summary()} and the functions after it. A vector has one dimension, a matrix
  * two (rows, then columns); a matrix is stored column by column, as {@link Matrix} is.
  */
@@ -81,6 +82,28 @@ public final class Results {
             }
         }
         return new Results(copy);
+    }
+
+    /** The arrays under other names, without those for which {@code name} gives null. */
+    Results renamed(UnaryOperator<String> name) {
+        Map<String, Array> out = new LinkedHashMap<>();
+        for (Array a : arrays.values()) {
+            String to = name.apply(a.name());
+            if (to != null) {
+                out.put(to, new Array(to, a.dims(), a.values()));
+            }
+        }
+        return new Results(out);
+    }
+
+    /** The numbers of an array of whole numbers. */
+    int[] integers(String name) {
+        return Arrays.stream(array(name).values()).mapToInt(v -> (int) v).toArray();
+    }
+
+    /** The numbers of an array, or null if there is none of this name. */
+    double[] getOrNull(String name) {
+        return has(name) ? get(name) : null;
     }
 
     /**

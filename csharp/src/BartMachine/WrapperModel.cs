@@ -378,10 +378,19 @@ public sealed unsafe class WrapperModel : ISavedModel
 
     private delegate int TableCall(Native.TableHandle table, nint* result);
 
-    private NamedArrays Take(BartData covariates, CancellationToken cancellationToken, TableCall call)
+    private void Warn(BartData covariates, bool verbose)
     {
         ArgumentNullException.ThrowIfNull(covariates);
         ObjectDisposedException.ThrowIf(model.IsClosed, this);
+        if (verbose)
+        {
+            covariates.Use(table => Native.Warning(true, (buffer, size) => Native.bart_wrapper_new_data_warning(model, table, buffer, size)));
+        }
+    }
+
+    private NamedArrays Take(BartData covariates, bool verbose, CancellationToken cancellationToken, TableCall call)
+    {
+        Warn(covariates, verbose);
         nint result = 0;
         covariates.Use(table => new Native.Run(null, cancellationToken).Make(_ =>
         {
@@ -406,14 +415,7 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <returns>The text, ending in a newline.</returns>
     public string SummaryText()
     {
-        nuint size = 0;
-        Native.Check(Native.bart_wrapper_summary_text(model, null, &size));
-        byte[] text = new byte[size];
-        fixed (byte* to = &MemoryMarshal.GetArrayDataReference(text))
-        {
-            Native.Check(Native.bart_wrapper_summary_text(model, to, &size));
-        }
-        return System.Text.Encoding.UTF8.GetString(text, 0, text.Length - 1);
+        return Native.TextOf((buffer, size) => Native.bart_wrapper_summary_text(model, buffer, size));
     }
 
     /// <summary>
@@ -430,12 +432,13 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <param name="confLevel">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>The results.</returns>
     public NamedArrays CausalEffects(BartData covariates, IReadOnlyList<double>? propensityScores = null, double? confLevel = null, int numThreads = 0,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool verbose = false)
     {
         double[]? scores = propensityScores?.ToArray();
-        return Take(covariates, cancellationToken, (table, result) =>
+        return Take(covariates, verbose, cancellationToken, (table, result) =>
         {
             fixed (double* s = scores)
             {
@@ -454,10 +457,11 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <param name="confLevel">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>The results.</returns>
     public NamedArrays EventCurves(BartData covariates, double? horizon = null, double? confLevel = null, int numThreads = 0,
-        CancellationToken cancellationToken = default) =>
-        Take(covariates, cancellationToken, (table, result) =>
+        CancellationToken cancellationToken = default, bool verbose = false) =>
+        Take(covariates, verbose, cancellationToken, (table, result) =>
             Native.bart_wrapper_event_curves(model, table, horizon ?? double.NaN, confLevel ?? ConfLevel, Bart.Threads(numThreads), result));
 
     /// <summary>
@@ -470,12 +474,13 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <param name="confLevel">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>The results.</returns>
     public NamedArrays HazardRatio(BartData rows1, BartData rows0, int eventType = 1, double? confLevel = null, int numThreads = 0,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool verbose = false)
     {
-        ArgumentNullException.ThrowIfNull(rows0);
-        return Take(rows1, cancellationToken, (first, result) =>
+        Warn(rows0, verbose);
+        return Take(rows1, verbose, cancellationToken, (first, result) =>
         {
             int status = 0;
             rows0.Use(second => status = Native.bart_wrapper_hazard_ratio(model, first, second, eventType, confLevel ?? ConfLevel, Bart.Threads(numThreads), result));
@@ -494,9 +499,10 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <param name="confLevel">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>The results.</returns>
     public NamedArrays Recurrent(BartData covariates, IReadOnlyList<IReadOnlyList<double>> eventTimes, IReadOnlyList<double> endTime, double? confLevel = null,
-        int numThreads = 0, CancellationToken cancellationToken = default)
+        int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false)
     {
         ArgumentNullException.ThrowIfNull(covariates);
         (int[] offsets, double[] flat) = Histories(eventTimes);
@@ -505,7 +511,7 @@ public sealed unsafe class WrapperModel : ISavedModel
         {
             throw new ArgumentException("there must be a history and an end time per row of the covariates");
         }
-        return Take(covariates, cancellationToken, (table, result) =>
+        return Take(covariates, verbose, cancellationToken, (table, result) =>
         {
             fixed (int* first = offsets)
             fixed (double* times = flat, ends = end)
@@ -525,10 +531,11 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <param name="keepDraws">Whether to return the draws.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>The results.</returns>
     public NamedArrays Hurdle(BartData covariates, double? confLevel = null, int? seed = null, bool keepDraws = false, int numThreads = 0,
-        CancellationToken cancellationToken = default) =>
-        Take(covariates, cancellationToken, (table, result) =>
+        CancellationToken cancellationToken = default, bool verbose = false) =>
+        Take(covariates, verbose, cancellationToken, (table, result) =>
         {
             int given = seed ?? 0;
             return Native.bart_wrapper_hurdle(model, table, confLevel ?? ConfLevel, seed == null ? null : &given, keepDraws ? 1 : 0, Bart.Threads(numThreads),

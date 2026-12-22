@@ -326,6 +326,28 @@ k = 5, 50 trees: RMSE 1.554
 BartModel(regression, 50 trees, 1000 draws, 10 features)
 ```
 
+`Bart.fitCv`, R's `bartMachineCV()`, does both: it tries the settings and builds the model of all rows with the best one. Its ``CvOptions`` can
+also search between the values given instead of trying them all (`search`), and `verbose` prints what R prints:
+
+```swift
+var tries = CvOptions()
+(tries.numTreesCvs, tries.kCvs, tries.nuQCvs, tries.folds) = ([20, 50], [2, 3], [(nu: 3, q: 0.9)], .random(3))
+let tuned = try BartModel.fitCv(x, .numeric(yTrain), options: options, cvOptions: tries, run: RunOptions(verbose: true))
+print("RMSE \(text(try tuned.cvStats.vector("oos_error")[0])) with \(tuned.model.numTrees) trees")
+```
+
+```text
+  bartMachine CV try: k: 2 nu, q: 3, 0.9 m: 20 
+  bartMachine CV try: k: 2 nu, q: 3, 0.9 m: 50 
+  bartMachine CV try: k: 3 nu, q: 3, 0.9 m: 20 
+  bartMachine CV try: k: 3 nu, q: 3, 0.9 m: 50 
+  bartMachine CV win: k: 3 nu, q: 3, 0.9 m: 50 
+RMSE 1.704 with 50 trees
+```
+
+For classification the Brier score chooses, as in R, unless `loss` names another error. `Bart.selectVariablesCv` chooses among the three rules of
+variable selection by cross-validation.
+
 ## Partial dependence
 
 How does the prediction depend on one predictor, averaged over the others? `partialDependence` sets the feature to each of some values in

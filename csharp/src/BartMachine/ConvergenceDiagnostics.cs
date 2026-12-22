@@ -32,8 +32,40 @@ public sealed record ConvergenceOptions
 /// "rhat", "ess_bulk", "ess_tail", "flag", "geweke_z_max", "geweke_flag", "geweke_z") and the summaries "max_rhat", "converged", "num_chains", ....
 /// As every index of this package, "row", "rows" and "chains_f" count from 0 ("row" is NaN for a quantity that is not f(x)).</param>
 /// <param name="Text">R's printed text, line for line, which numbers rows from 1 as R does.</param>
-public sealed record ConvergenceDiagnostics(NamedArrays Values, string Text)
+public sealed unsafe record ConvergenceDiagnostics(NamedArrays Values, string Text)
 {
+    internal delegate int Diagnose(ConvergenceOptions options, nint table, int numRows, int* rows, nint* results);
+
+    internal delegate int Print(ConvergenceOptions options, nint results, byte* buffer, nuint* size);
+
+    internal static ConvergenceDiagnostics Of(BartData? training, ConvergenceOptions o, Diagnose diagnose, Print print)
+    {
+        int[]? rows = o.Rows?.Select(i => i + 1).ToArray(); // rows from 0 here, from 1 in the engine (as R's)
+        int numRows = training == null ? 0 : rows?.Length ?? o.NumRows;
+        ConvergenceDiagnostics? result = null;
+        void Run(nint table)
+        {
+            nint results = 0;
+            fixed (int* r = rows)
+            {
+                Native.Check(diagnose(o, table, numRows, training == null ? null : r, &results));
+            }
+            string text = "";
+            nint found = results; // a lambda cannot use a local whose address was taken
+            NamedArrays values = NamedArrays.After(found, () => text = Native.TextOf((buffer, size) => print(o, found, buffer, size)));
+            result = new ConvergenceDiagnostics(values.Shifted(-1, "row", "rows", "chains_f"), text);
+        }
+        if (training == null)
+        {
+            Run(0);
+        }
+        else
+        {
+            training.Use(table => Run(table.DangerousGetHandle()));
+        }
+        return result!;
+    }
+
     /// <summary>Whether every R-hat is at most the threshold (R's <c>converged</c>); false when no R-hat could be computed.</summary>
     public bool Converged => Values.Scalar("converged") == 1;
 

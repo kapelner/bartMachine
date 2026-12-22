@@ -55,6 +55,65 @@ final class Native
         }
     }
 
+    /**
+     * The text of a call that writes it into a buffer or, without one, its size with the null at its end.
+     *
+     * @param callable(?CData, CData): int $call gets the buffer and the address of the size
+     */
+    public static function textOf(callable $call): string
+    {
+        $ffi = Library::ffi();
+        $size = $ffi->new('size_t');
+        self::check($call(null, FFI::addr($size)));
+        $buffer = $ffi->new('char[' . max(1, $size->cdata) . ']');
+        self::check($call($buffer, FFI::addr($size)));
+        return FFI::string($buffer, $size->cdata - 1);
+    }
+
+    /**
+     * Prints R's messages, if asked for. The last line may lack its end, as R goes on with it.
+     *
+     * @param callable(?CData, CData): int $call as for textOf()
+     */
+    public static function message(bool $verbose, callable $call): void
+    {
+        if ($verbose) {
+            $text = self::textOf($call);
+            echo $text === '' || str_ends_with($text, "\n") ? $text : "$text\n";
+        }
+    }
+
+    /**
+     * Raises R's warning as an E_USER_WARNING, if it is asked for and there is one.
+     *
+     * @param callable(?CData, CData): int $call as for textOf()
+     */
+    public static function warning(bool $verbose, callable $call): void
+    {
+        $text = $verbose ? rtrim(self::textOf($call)) : '';
+        if ($text !== '') {
+            trigger_error($text, E_USER_WARNING);
+        }
+    }
+
+    /**
+     * Folds are numbered from 0 here and from 1 in the engine (as R's).
+     *
+     * @param array<int> $folds
+     * @return array{CData, int} the folds for C and their number
+     */
+    public static function folds(array $folds, int $rows): array
+    {
+        if (count($folds) !== $rows) {
+            throw new \InvalidArgumentException('there must be one fold per row');
+        }
+        if ($folds !== [] && min($folds) < 0) {
+            throw new \InvalidArgumentException('the folds are numbered from 0');
+        }
+        $fromOne = array_map(static fn (int $f): int => $f + 1, array_values($folds));
+        return [self::ints($fromOne), $fromOne === [] ? 0 : max($fromOne)];
+    }
+
     private static function fail(int $status, string $message): never
     {
         throw match ($status) {

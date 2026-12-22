@@ -1,0 +1,185 @@
+# bartMachine recipes in C# (the `BartMachine` package, 2.3.0)
+
+The .NET package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model
+files are those of R's `bart_machine_save()`. Names follow `bindings/LANGUAGES.md`: R's statistical names, `probRule` for `prob_rule_class`,
+and `numThreads` on each call instead of `set_bart_machine_num_cores()`. Rows, folds and features count from 0. Every block below is run, in
+order, as one program, by `scripts/dev/run test-lang csharp`.
+
+## 0. Setup and example data
+
+```csharp
+using BartMachine;
+
+var rng = new Random(1);
+double Normal() => Math.Sqrt(-2 * Math.Log(1 - rng.NextDouble())) * Math.Cos(2 * Math.PI * rng.NextDouble());
+void Check(bool holds) { if (!holds) { throw new InvalidOperationException("a recipe does not hold"); } }
+int n = 200;
+double[] Uniform() => Enumerable.Range(0, n).Select(_ => rng.NextDouble()).ToArray();
+double[] x1 = Uniform(), x2 = Uniform(), x3 = Uniform();
+string[] g = Enumerable.Range(0, n).Select(_ => new[] { "a", "b", "c" }[rng.Next(3)]).ToArray();
+double[] y = Enumerable.Range(0, n).Select(i => 10 * Math.Sin(Math.PI * x1[i] * x2[i]) + 20 * Math.Pow(x3[i] - 0.5, 2) + Normal()).ToArray();
+BartData Rows(Range r) => new() { { "x1", x1[r] }, { "x2", x2[r] }, { "x3", x3[r] }, { "g", g[r] } };   // texts are a factor, as in R
+BartData x = Rows(..), train = Rows(..150), test = Rows(150..);
+double[] yTrain = y[..150], yTest = y[150..];
+```
+
+## 1. Regression: fit, predict, intervals
+
+```csharp
+var options = new BartOptions { Seed = 1, NumChains = 2 };              // defaults: 50 trees, 250 burn-in, 1000 samples
+using BartModel model = BartModel.Fit(train, yTrain, options, numThreads: 2);
+Console.Write(model.Summary());                                         // R's print(), line for line
+double[] yHat = model.Predict(test);
+Intervals ci = model.CredibleIntervals(test, 0.95);                     // of f(x)
+Intervals pi = model.PredictionIntervals(test, 0.95);                   // of a new y
+Check(Enumerable.Range(0, test.Rows).All(i => pi.Lower[i] <= ci.Lower[i] && ci.Upper[i] <= pi.Upper[i]));
+Console.WriteLine($"test RMSE {Bart.RegressionErrors(yTest, yHat).Rmse:F3}");
+```
+
+A model's memory is outside the managed heap: dispose of models with `using`. `BartModel.FitAsync` builds one on a thread of its own.
+
+## 2. Classification
+
+```csharp
+string[] label = x1.Select(v => v + 0.2 * Normal() > 0.5 ? "high" : "low").ToArray();
+Response classes = Response.Classes(label[..150], positive: "high");    // the class whose probability Predict gives
+using BartModel classifier = BartModel.Fit(train, classes, options, numThreads: 2);
+double[] pHigh = classifier.Predict(test);
+string[] predicted = classifier.Classify(test, probRule: 0.5);
+Check(pHigh.All(p => p is >= 0 and <= 1) && predicted.All(c => c is "high" or "low"));
+// three or more classes: a multiclass model, a column of probabilities per class
+Response levels = Response.Classes(x1[..150].Select(v => v < 1.0 / 3 ? "low" : v < 2.0 / 3 ? "mid" : "high"));
+using MulticlassModel multi = MulticlassModel.Fit(train, levels, options with { NumTrees = 20 }, numThreads: 2);
+double[,] p3 = multi.Probabilities(test);
+Check(Math.Abs(p3[0, 0] + p3[0, 1] + p3[0, 2] - 1) < 1e-9);
+```
+
+## 3. Tuning by cross-validation
+
+```csharp
+var grid = new Grid { K = [2, 3], NumTrees = [20, 50] };
+CrossValidation cv = Bart.CrossValidate(train, yTrain, options, grid, numFolds: 5, numThreads: 2);   // R's k_fold_cv() at every point
+Console.WriteLine($"RMSE {string.Join(", ", cv.Rmse!)}; best k {grid.At(cv.Best, options).K}");
+```
+
+For two classes it gives the confusion matrices, the misclassification error, the Brier score and the log loss, and the Brier score decides
+unless another `CvLoss` is given. R's `bartMachineCV()` also builds the model with the best setting, and can search between the values instead
+of trying them all:
+
+```csharp
+var tries = new CvOptions { NumTreesCvs = [20, 50], KCvs = [2, 3], NuQCvs = [(3, 0.9)], NumFolds = 3 };
+using (CvFit<BartModel> tuned = BartModel.FitCv(train, yTrain, options, tries, numThreads: 2))
+{
+    Console.WriteLine("errors, best first: " + string.Join(", ", tuned.CvStats.Vector("oos_error")));
+    Check(tuned.Model.NumTrees == (int)tuned.CvStats.Vector("num_trees")[0]);   // tuned.Model is a model of all rows, like any other
+}
+var search = new CvOptions { NumTreesCvs = [20, 50], KCvs = [2, 5], NumFolds = 3, Search = CvSearch.Random, SearchBudget = 4 };
+using (CvFit<BartModel> searched = BartModel.FitCv(train, yTrain, options, search, numThreads: 2))
+{
+    Console.WriteLine("tried k: " + string.Join(", ", searched.CvTrials!.Vector("k")));   // also CvSearch.Halving and CvSearch.Bayesopt
+}
+```
+
+## 4. Which predictors matter
+
+```csharp
+VariableImportance importance = Bart.VariableImportance(train, yTrain, options, numReplicates: 5, numThreads: 2);   // investigate_var_importance
+Console.WriteLine(string.Join(", ", importance.FeatureNames.Zip(importance.Mean(), (f, m) => $"{f} {m:F3}")));
+VariableSelection selection = Bart.SelectVariables(train, yTrain, options, numReplicates: 5, numPermutations: 20, numTrees: 20, alpha: 0.05,
+    numThreads: 2);
+Console.WriteLine("selected (local rule): " + string.Join(", ", selection.Local));
+PermutationTestResult x3Test = Bart.PermutationTest(train, yTrain, options, ["x3"], numPermutations: 20, numThreads: 2);   // cov_importance_test
+Console.WriteLine($"p-value for x3: {x3Test.PValue:F3}");
+```
+
+Which of the three rules to trust, by cross-validation; the share of the trees (not splits) that use a feature; the sparse prior's split
+probabilities:
+
+```csharp
+VariableSelectionCv byCv = Bart.SelectVariablesCv(train, yTrain, options, numFolds: 3, numReplicates: 2, numPermutations: 20, numThreads: 2);
+Console.WriteLine($"{byCv.BestMethod}: {string.Join(", ", byCv.ImportantVars)}");       // R's var_selection_by_permute_cv
+Console.WriteLine(string.Join(", ", model.InclusionProportions(countTrees: true)));
+Console.WriteLine(string.Join(", ", model.SplitProbabilities()));
+```
+
+## 5. Convergence
+
+```csharp
+using BartModel chains = BartModel.Fit(train, yTrain, options with { NumChains = 4 }, numThreads: 2);
+Convergence c = chains.Convergence();                                   // R-hat and effective sample sizes
+if (c.Rhat > 1.05)
+{
+    Console.WriteLine("not converged: raise NumBurnIn and NumSamples");
+}
+Console.Write(chains.ConvergenceDiagnostics(train).Text);               // R's text; a MulticlassModel has it too
+```
+
+## 6. Partial dependence
+
+```csharp
+double[] values = [0.1, 0.3, 0.5, 0.7, 0.9];
+double[,] dependence = model.PartialDependence(train, "x1", values);    // an element per value and draw
+double[] curve = Bart.RowMeans(dependence);
+Check(curve.Length == values.Length);
+```
+
+## 7. R's messages and warnings
+
+```csharp
+BartModel.Fit(train, yTrain, options, numThreads: 2, verbose: true).Dispose();   // prints what R prints before the sampler starts
+var unseen = new BartData { { "x1", new[] { 0.5 } }, { "x2", new[] { 0.5 } }, { "x3", new[] { 0.5 } }, { "g", new[] { "d" } } };
+model.Predict(unseen, verbose: true);                                   // R's warning about the new level "d", on the standard error
+```
+
+## 8. Saving and loading (the file R and every other language reads)
+
+```csharp
+string path = Path.Combine(Directory.CreateTempSubdirectory().FullName, "model.bart");
+model.Save(path);                                                       // in R: bart_machine_load(path)
+using (var loaded = (BartModel)Bart.Load(path))
+{
+    Check(loaded.Predict(test).SequenceEqual(yHat));
+}
+```
+
+## 9. Causal effects of a binary treatment
+
+```csharp
+double[] z = x1.Select(v => rng.NextDouble() < 1 / (1 + Math.Exp(-3 * (v - 0.5))) ? 1.0 : 0.0).ToArray();   // more likely when x1 is large
+double[] yObserved = y.Select((v, i) => v + z[i] * (1 + 2 * x2[i])).ToArray();                              // average effect 2
+using WrapperModel causal = WrapperModel.FitCausal(x, z, yObserved, options, numThreads: 2);
+Console.Write(causal.SummaryText());                                    // R's print(): ATE, ATT, ATC with intervals
+double[] cate = causal.CausalEffects(test).Vector("cate_mean");         // effects at new rows
+Check(cate.Length == test.Rows);
+```
+
+## 10. Survival, competing risks and recurrent events
+
+```csharp
+double[] failure = x1.Select(v => Math.Ceiling(-Math.Log(1 - rng.NextDouble()) / Math.Exp(-2 + v) * 10)).ToArray();
+double[] censored = x1.Select(_ => 5.0 + rng.Next(55)).ToArray();
+double[] time = failure.Zip(censored, Math.Min).ToArray();
+int[] events = failure.Zip(censored, (t, limit) => t <= limit ? 1 : 0).ToArray();
+int[] cause = events.Select((e, i) => e == 0 ? 0 : x2[i] > 0.5 ? 1 : 2).ToArray();
+var points = new WrapperOptions { NumTimePoints = 15 };
+using WrapperModel survival = WrapperModel.FitSurvival(x, time, events, options, points, numThreads: 2);
+Console.WriteLine(string.Join(", ", survival.EventCurves(test).Keys));  // survival_mean (times x rows), rmst_mean, ...
+using WrapperModel risks = WrapperModel.FitCompetingRisks(x, time, cause, options, points, numThreads: 2);
+double[] endTime = x1.Select(_ => 10.0 + rng.Next(20)).ToArray();
+double[][] eventTimes = endTime.Select((end, i) =>
+    Enumerable.Range(1, (int)end).Where(_ => rng.NextDouble() < 0.05 + 0.2 * x1[i]).Select(t => (double)t).ToArray()).ToArray();
+var everyTime = new WrapperOptions { NumTimePoints = 0 };                // a coarser grid needs at most one event per interval
+using WrapperModel recurrent = WrapperModel.FitRecurrent(x, eventTimes, endTime, options, everyTime, numThreads: 2);
+NamedArrays expected = recurrent.Recurrent(test, eventTimes[150..], endTime[150..]);    // new rows need their histories
+Check(expected.Vector("expected_mean").Length == test.Rows);
+```
+
+## 11. Zeros and positive values: hurdle models
+
+```csharp
+double[] amount = Enumerable.Range(0, 150).Select(i =>
+    rng.NextDouble() < 1 / (1 + Math.Exp(-2 * (2 * x1[i] - 1))) ? Math.Exp(1 + x2[i] + 0.5 * Normal()) : 0).ToArray();
+using WrapperModel hurdle = WrapperModel.FitHurdle(train, amount, options, numThreads: 2);
+NamedArrays h = hurdle.Hurdle(test);                                    // mean = E(y | x) with intervals, prob_zero, positive_mean
+Check(h.Vector("prob_zero").All(p => p is >= 0 and <= 1));
+```

@@ -77,6 +77,11 @@ type Options struct {
 	// KeepLeafYAvg: the kept trees also hold the average response of the training rows in every leaf (R's keep_leaf_y_avg); it changes no draw,
 	// and the model file never holds them.
 	KeepLeafYAvg bool
+	// Verbose prints what R prints with verbose = TRUE: the messages of Fit and FitMulticlass (FitMessages) and of FitCV to the standard output, and
+	// R's warnings to the standard error: when variables cannot be selected with so few permutations, and, by predictions of the models made with it,
+	// of features of new data that the training data did not have, which are ignored. Off by default. Progress reports what R prints of the
+	// iterations. The models built on the fits (FitCausal, ...) print nothing when they are fitted, as R.
+	Verbose bool
 	// Progress, if not nil, is called now and then with the share of the work that is done. An error stops the call, which returns that error.
 	// It runs on the goroutine of the call, and must not end it with runtime.Goexit, as testing.T.FailNow does.
 	Progress func(share float64) error

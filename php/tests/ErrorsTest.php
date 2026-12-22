@@ -43,6 +43,7 @@ final class ErrorsTest extends TestCase
         }
         $c = new Reference('classification');
         $ccv = Bart::crossValidate($c->data, $c->response, $c->options->with(numChains: 1), ['numTrees' => [10]], 3, 1);
-        self::assertSame(Bart::classificationErrors($c->response->values, $ccv->predictions->column(0))->misclassified, $ccv->errors[0]);
+        $e = Bart::classificationErrors($c->response->values, $ccv->predictions->column(0));
+        self::assertSame([$e->brier, $e->logLoss], [$ccv->oosError[0], $ccv->logLoss[0]]);
     }
 }

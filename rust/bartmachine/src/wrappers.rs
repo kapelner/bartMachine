@@ -2,9 +2,9 @@
 //! R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
 //! `bart_machine_hurdle()`
 
-use crate::engine::{all_threads, check, int, text, with_progress, RawTable};
+use crate::engine::{all_threads, check, int, text, warn, with_progress, RawTable};
 use crate::error::{invalid, Error, Result};
-use crate::model::{bytes_of, text_of};
+use crate::model::{bytes_of, some_text, text_of};
 use crate::options::RawOptions;
 use crate::{Matrix, Model, Options, Run, Table, TrainingColumn};
 use bartmachine_sys as ffi;
@@ -264,20 +264,13 @@ impl NamedArray {
 /// `results["cate_mean"]` is the [`NamedArray`] of that name (it panics if there is none; [`get`](Results::get) does not).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Results {
-    arrays: Vec<NamedArray>,
+    pub(crate) arrays: Vec<NamedArray>,
 }
 
 impl Results {
     /// Copies and frees results of the engine
     pub(crate) fn take_raw(pointer: *mut ffi::bart_results) -> Results {
-        struct Free(*mut ffi::bart_results);
-        impl Drop for Free {
-            fn drop(&mut self) {
-                unsafe { ffi::bart_results_free(self.0) }
-            }
-        }
-        let r = Free(pointer);
-        unsafe { Results::copy_raw(r.0) }
+        RawResults(pointer).copy()
     }
     /// Copies results of the engine, which stay
     ///
@@ -314,6 +307,36 @@ impl Results {
     }
     pub fn is_empty(&self) -> bool {
         self.arrays.is_empty()
+    }
+}
+
+/// Results of the engine, freed when it is dropped
+pub(crate) struct RawResults(*mut ffi::bart_results);
+
+impl RawResults {
+    /// None yet: [`place`](RawResults::place) says where C puts them
+    pub fn none() -> Self {
+        RawResults(std::ptr::null_mut())
+    }
+    pub fn place(&mut self) -> *mut *mut ffi::bart_results {
+        &mut self.0
+    }
+    pub fn as_ptr(&self) -> *const ffi::bart_results {
+        self.0
+    }
+    pub fn copy(&self) -> Results {
+        if self.0.is_null() {
+            return Results::default();
+        }
+        unsafe { Results::copy_raw(self.0) }
+    }
+}
+
+impl Drop for RawResults {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { ffi::bart_results_free(self.0) }
+        }
     }
 }
 
@@ -425,7 +448,9 @@ impl Run<'_> {
         let w = RawWrapperOptions::new(wrapper)?;
         let mut model = std::ptr::null_mut();
         with_progress(&mut self.progress, |progress, user| call(table.as_ptr(), &o.options, &w.options, o.num_threads, progress, user, &mut model))?;
-        WrapperModel::from_raw(model, self.options.num_threads)
+        let mut model = WrapperModel::from_raw(model, self.options.num_threads)?;
+        model.verbose = self.options.verbose;
+        Ok(model)
     }
 
     pub fn fit_causal(&mut self, covariates: &Table<'_>, treatment: &[f64], y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
@@ -489,6 +514,7 @@ impl Run<'_> {
 pub struct WrapperModel {
     pointer: NonNull<ffi::bart_wrapper>,
     num_threads: usize,
+    verbose: bool,
 }
 
 // SAFETY: as for Model: the engine's wrapper models are read-only after fitting, and only Drop frees one
@@ -518,7 +544,7 @@ pub struct Role {
 impl WrapperModel {
     fn from_raw(pointer: *mut ffi::bart_wrapper, num_threads: usize) -> Result<Self> {
         match NonNull::new(pointer) {
-            Some(pointer) => Ok(WrapperModel { pointer, num_threads }),
+            Some(pointer) => Ok(WrapperModel { pointer, num_threads, verbose: false }),
             None => Err(Error::Failed("the engine gave no model".into())),
         }
     }
@@ -597,6 +623,26 @@ impl WrapperModel {
     pub fn set_num_threads(&mut self, num_threads: usize) {
         self.num_threads = num_threads;
     }
+    /// Whether predictions warn on the standard error, as R does, of features of new data that the training data did not have, which are ignored
+    /// ([`new_data_warning`](WrapperModel::new_data_warning)): first as in the options, off for a loaded model
+    pub fn verbose(&self) -> bool {
+        self.verbose
+    }
+    pub fn set_verbose(&mut self, verbose: bool) {
+        self.verbose = verbose;
+    }
+    /// R's warning about features of new data that the training data did not have (columns, or levels of a factor), which predictions ignore; `None`:
+    /// there are none
+    pub fn new_data_warning(&self, covariates: &Table<'_>) -> Result<Option<String>> {
+        let table = RawTable::new(covariates)?;
+        some_text(|buffer, size| unsafe { ffi::bart_wrapper_new_data_warning(self.raw(), table.as_ptr(), buffer, size) })
+    }
+    fn warn_of(&self, covariates: &Table<'_>) -> Result<()> {
+        if self.verbose {
+            warn(self.new_data_warning(covariates)?);
+        }
+        Ok(())
+    }
 
     /// What R's `print()` and `$estimates` show, which the file holds besides the forests: for causal effects `estimates` (3 x 4: ATE, ATT,
     /// ATC by mean, sd, lower, upper), `ate_draws`, ...; for the others the grid `times` and counts. The names are in `bart.h`.
@@ -622,6 +668,7 @@ impl WrapperModel {
         if let Some(scores) = propensity_scores {
             rows("the propensity scores", scores.len(), covariates)?;
         }
+        self.warn_of(covariates)?;
         let t = RawTable::new(covariates)?;
         let scores = propensity_scores.map_or(std::ptr::null(), <[f64]>::as_ptr);
         let threads = self.threads()?;
@@ -631,6 +678,7 @@ impl WrapperModel {
     /// Survival and competing risks: the curves at new rows on the grid of times, the restricted mean survival time up to `horizon` (`None`:
     /// the last time of the grid), median survival times (infinite where the curve never reaches 1/2) and their summaries as R's `predict()`
     pub fn event_curves(&self, covariates: &Table<'_>, horizon: Option<f64>, conf_level: f64) -> Result<Results> {
+        self.warn_of(covariates)?;
         let t = RawTable::new(covariates)?;
         let threads = self.threads()?;
         results(|out| unsafe { ffi::bart_wrapper_event_curves(self.raw(), t.as_ptr(), horizon.unwrap_or(f64::NAN), conf_level, threads, out) })
@@ -639,6 +687,8 @@ impl WrapperModel {
     /// Survival and competing risks: the ratio of the average hazards of `event` (from 1) over `rows_1` and over `rows_0` at each time of the
     /// grid and of their sums (last): `mean`, `median`, `lower`, `upper`
     pub fn hazard_ratio(&self, rows_1: &Table<'_>, rows_0: &Table<'_>, event: usize, conf_level: f64) -> Result<Results> {
+        self.warn_of(rows_1)?;
+        self.warn_of(rows_0)?;
         let (t1, t0) = (RawTable::new(rows_1)?, RawTable::new(rows_0)?);
         let (event, threads) = (int("event", event)?, self.threads()?);
         results(|out| unsafe { ffi::bart_wrapper_hazard_ratio(self.raw(), t1.as_ptr(), t0.as_ptr(), event, conf_level, threads, out) })
@@ -648,6 +698,7 @@ impl WrapperModel {
     /// position in the grid of times, from 0), the intensity and its cumulative sum per record, and the expected number of events per subject
     pub fn recurrent<H: AsRef<[f64]>>(&self, covariates: &Table<'_>, event_times: &[H], end_time: &[f64], conf_level: f64) -> Result<Results> {
         let h = Histories::new(event_times, end_time, covariates.num_rows())?;
+        self.warn_of(covariates)?;
         let t = RawTable::new(covariates)?;
         let threads = self.threads()?;
         results(|out| unsafe {
@@ -660,6 +711,7 @@ impl WrapperModel {
     /// with `keep_draws`, `mean_draws` and `predictive_draws`. `seed` of the predictive draws: `None` for the model's (a fresh one if it has
     /// none).
     pub fn hurdle(&self, covariates: &Table<'_>, conf_level: f64, seed: Option<i32>, keep_draws: bool) -> Result<Results> {
+        self.warn_of(covariates)?;
         let t = RawTable::new(covariates)?;
         let threads = self.threads()?;
         let seed_pointer = seed.as_ref().map_or(std::ptr::null(), |s| s as *const i32);

@@ -44,10 +44,25 @@ file holds its class labels.
 - The classes have PHPDoc; `phpdoc -d src -t docs/api` (phpDocumentor) makes pages of it.
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
 
+## Cross-validation as in R, and R's messages
+
+`Bart::fitCv()` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.
+
+```php
+$tries = new CvOptions(numTreesCvs: [50, 200], kCvs: [2, 3, 5], numFolds: 5);                      // or search: 'bayesopt'
+$tuned = Bart::fitCv($x, $y, new Options(seed: 1), $tries, numThreads: 4, verbose: true);
+$errors = $tuned->cvStats['oos_error'];                            // of the settings tried, best first
+$mean = $tuned->model->predict($newData);
+```
+
+`Bart::crossValidate()` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and
+`Bart::selectVariablesCv()` is `var_selection_by_permute_cv()`. `verbose: true` prints R's messages and raises its warnings as `E_USER_WARNING`;
+without it nothing is printed.
+
 ## Indexing
 
 Every index this package takes or returns counts from 0, as PHP's lists do: rows (the `rows` of `Model::convergenceDiagnostics()` and the
-`row`, `rows` and `chains_f` of its results), folds (the folds given to `Bart::crossValidate()` are 0 to k - 1), posterior draws, trees,
+`row`, `rows` and `chains_f` of its results), folds (0 to k - 1), posterior draws, trees,
 nodes, daughters, features (`nodeTable()`'s `tree`, `node`, `left`, `split_feature`; the leaves of `leaves()`) and points of a grid. The
 depth of a node is a count, 0 at the root. `record_time` of the person-time records (`WrapperModel::fitResults()`,
 `WrapperModel::recurrent()`) is the position in the grid of times from 0, as every other index. R's printed texts

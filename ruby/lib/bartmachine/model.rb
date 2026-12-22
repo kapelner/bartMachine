@@ -15,14 +15,18 @@ module BartMachine
   # "draws_per_chain", "thin", "draws_per_chain_f", "chains_f" (the chains used for f(x), from 0), "rows" (from 0), "rhat_threshold",
   # "geweke_frac", "geweke_z_threshold", "dispersed_starts", "classification". NaN is R's NA. The printed text numbers the rows from 1, as
   # R's does.
+  #
+  # Of a {MulticlassModel} the quantities are the number of leaves of every forest (2) and the probability of every class at the rows (4, all rows of
+  # the first class first), and "class" has the number of the class of each, from 0, in {MulticlassModel#classes} (for the leaves, that of the forest).
   class ConvergenceDiagnostics
     # The results that are indexes: from 1 in the engine (as R's), from 0 here
     INDEXES = %w[row rows chains_f].freeze
     private_constant :INDEXES
 
     # @private
-    def initialize(entries)
+    def initialize(entries, multiclass = nil)
       @entries = entries.freeze # as the engine gave them, for the text
+      @multiclass = multiclass # the core of a multiclass model, which writes its text
       @results = WrapperModel.results(entries).to_h { |name, values| [name, INDEXES.include?(name) ? values.map { |v| v - 1 } : values] }.freeze
     end
 
@@ -35,7 +39,7 @@ module BartMachine
     # R's print() of the diagnostics, line for line (its row numbers are from 1, as R's).
     # @param max_rows_shown [Integer] rows of f(x) named among those flagged
     # @return [String]
-    def text(max_rows_shown: 10) = Core.convergence_text(@entries, Integer(max_rows_shown))
+    def text(max_rows_shown: 10) = (@multiclass || Core).convergence_text(@entries, Integer(max_rows_shown))
 
     # @return [String] {#text}, so that puts prints it as R's print()
     def to_s = text
@@ -44,11 +48,43 @@ module BartMachine
     def inspect = "#<BartMachine::ConvergenceDiagnostics #{@results["quantity"]&.size} quantities, converged: #{@results["converged"]&.first == 1}>"
   end
 
+  # The check of the sampler's convergence, of {Model} and {MulticlassModel}
+  module Diagnosable
+    # R's `bart_machine_convergence_diagnostics()`, with R's defaults; `puts` of the result prints R's text.
+    # @param x the training data, needed to check f(x), or the probabilities of the classes, at its rows (a model does not
+    #   keep them); without them that is not checked
+    # @param num_rows [Integer, nil] so many evenly spaced rows of x to check (R's default 50, and 0 without x)
+    # @param rows [Array<Integer>, nil] the row numbers to check instead, from 0 (as in the results; the printed text numbers them from 1, as R's)
+    # @return [ConvergenceDiagnostics]
+    def convergence_diagnostics(x = nil, num_rows: nil, rows: nil, rhat_threshold: 1.01, geweke_frac1: 0.1, geweke_frac2: 0.5, geweke_z_threshold: 1.96,
+                                num_threads: nil)
+      data, n = x.nil? ? [nil, 0] : table(x)
+      chosen = rows.nil? ? [] : rows.to_a.map { |r| Integer(r) }
+      if !x.nil? && chosen.any? { |r| !r.between?(0, n - 1) }
+        raise ArgumentError, "the rows must be between 0 and #{n - 1}, the last row of the training data"
+      end
+      count = if rows.nil?
+                num_rows.nil? ? (x.nil? ? 0 : 50) : Integer(num_rows)
+              else
+                chosen.size
+              end
+      raise ArgumentError, "checking f(x) needs the training data x (or num_rows: 0)" if (count.positive? || !chosen.empty?) && x.nil?
+
+      # the engine numbers the rows from 1
+      entries = @core.convergence_diagnostics(data, n, count, chosen.map { |r| r + 1 }.pack("l*"), Float(rhat_threshold), Float(geweke_frac1), Float(geweke_frac2),
+                                              Float(geweke_z_threshold), BartMachine.threads(num_threads))
+      ConvergenceDiagnostics.new(entries, is_a?(MulticlassModel) ? @core : nil)
+    end
+  end
+
   # A fitted model, made by {BartMachine.fit}, {BartMachine.load} or {BartMachine.from_bytes}.
   #
   # It does not change and several threads can use it at once. New data (`x` in the methods) have the columns of the training data by name, in any order, or, as rows
-  # of numbers, in the same order. `num_threads` is the number of processors by default. Models can be given to Marshal.
+  # of numbers, in the same order. `num_threads` is the number of processors by default. Models can be given to Marshal. With `verbose: true` the
+  # predictions warn as R does (`warn`) of features of the new data that the training data did not have, which are ignored.
   class Model
+    include Diagnosable
+
     # @private
     def initialize(core, classes = nil)
       unless classes.nil?
@@ -84,46 +120,29 @@ module BartMachine
     # @return [Array<Float>] the draws of sigma^2, the variance of the errors (regression; empty for classification)
     def sigsqs = @core.sigsqs.unpack("d*")
 
+    # @param count_trees [Boolean] count the trees that split on a feature and not its splits (R's type = "trees")
     # @return [Array<Array<Integer>>] the number of splits on each feature, a row per draw
-    def split_counts = Data.matrix(@core.split_counts, num_samples, "l*")
+    def split_counts(count_trees: false) = Data.matrix(@core.inclusion_counts(count_trees), num_samples, "l*")
 
-    # @return [Hash{String => Float}] the share of all splits that are on each feature, a measure of its importance
-    def inclusion_proportions
-      counts = @core.split_counts.unpack("l*").each_slice(num_samples).map(&:sum)
-      total = counts.sum.to_f
-      features.zip(counts.map { |c| c / total }).to_h
-    end
+    # @param count_trees [Boolean] as in {#split_counts}
+    # @return [Hash{String => Float}] the share of all splits that are on each feature, a measure of its importance (R: get_var_props_over_chain())
+    def inclusion_proportions(count_trees: false) = features.zip(@core.inclusion_shares(count_trees).unpack("d*")).to_h
+
+    # The posterior means of the split probabilities of the sparse prior (R's fit$split_probs). ArgumentError for a model with `sparse: false`, and for a
+    # loaded one, whose file does not keep them.
+    # @return [Hash{String => Float}] by feature
+    def split_probabilities = features.zip(@core.split_probabilities.unpack("d*")).to_h
+
+    # The draws of the concentration of the Dirichlet distribution of the split probabilities (R's fit$split_concentrations); errors as those of
+    # {#split_probabilities}.
+    # @return [Array<Array<Float>>] a row per iteration, the burn-in included (the first is the start), with a value per chain
+    def split_concentrations = Data.matrix(@core.split_concentrations, num_iterations + 1)
 
     # @return [Array<Array<Integer>>] how many trees split on one feature below a split on the other: the upper triangle of a matrix
     def interaction_counts = Data.matrix(@core.interaction_counts, features.size, "l*")
 
     # @return [Convergence] whether the chains agree and how many independent draws they are worth
     def convergence = Convergence.new(*@core.convergence.unpack("d*"))
-
-    # R's `bart_machine_convergence_diagnostics()`, with R's defaults; `puts` of the result prints R's text.
-    # @param x the training data, needed to check f(x) at its rows (a model does not keep them); without them f(x) is not checked
-    # @param num_rows [Integer, nil] so many evenly spaced rows of x to check (R's default 50, and 0 without x)
-    # @param rows [Array<Integer>, nil] the row numbers to check instead, from 0 (as in the results; the printed text numbers them from 1, as R's)
-    # @return [ConvergenceDiagnostics]
-    def convergence_diagnostics(x = nil, num_rows: nil, rows: nil, rhat_threshold: 1.01, geweke_frac1: 0.1, geweke_frac2: 0.5, geweke_z_threshold: 1.96,
-                                num_threads: nil)
-      data, n = x.nil? ? [nil, 0] : table(x)
-      chosen = rows.nil? ? [] : rows.to_a.map { |r| Integer(r) }
-      if !x.nil? && chosen.any? { |r| !r.between?(0, n - 1) }
-        raise ArgumentError, "the rows must be between 0 and #{n - 1}, the last row of the training data"
-      end
-      count = if rows.nil?
-                num_rows.nil? ? (x.nil? ? 0 : 50) : Integer(num_rows)
-              else
-                chosen.size
-              end
-      raise ArgumentError, "checking f(x) needs the training data x (or num_rows: 0)" if (count.positive? || !chosen.empty?) && x.nil?
-
-      # the engine numbers the rows from 1
-      entries = @core.convergence_diagnostics(data, n, count, chosen.map { |r| r + 1 }.pack("l*"), Float(rhat_threshold), Float(geweke_frac1), Float(geweke_frac2),
-                                              Float(geweke_z_threshold), BartMachine.threads(num_threads))
-      ConvergenceDiagnostics.new(entries)
-    end
 
     # The leaf that every row of x reaches in every tree, by its position in the tree (the "node" of {#node_table}, from 0 at the root).
     # @return [Array<Array<Array<Integer>>>] [row][sample][tree]
@@ -144,10 +163,19 @@ module BartMachine
 
     # R's `get_projection_weights()`: the weight of every training row in the prediction at every row of x_new (by default the training data).
     # x_train must be the data the model was fitted to.
+    # @param regression_kludge [Boolean] R's option of that name: scale the weights by the slope of the least-squares line of the predictions at x_new on
+    #   the averages of y with these weights (regression only)
+    # @param y [Array<Numeric>, nil] the response of the training data, which regression_kludge needs
     # @return [Array<Array<Float>>] a row per row of x_new with a weight per training row
-    def projection_weights(x_train, x_new = nil, num_threads: nil)
+    def projection_weights(x_train, x_new = nil, regression_kludge: false, y: nil, num_threads: nil)
       training, n = table(x_train)
       other, m = x_new.nil? ? [nil, 0] : table(x_new)
+      if regression_kludge
+        raise ArgumentError, "regression_kludge needs y, the response of the training data" if y.nil?
+
+        response = WrapperModel.vector("y", y, n)
+        return Data.matrix(@core.scaled_projection_weights(training, response, other, m, BartMachine.threads(num_threads)), x_new.nil? ? n : m)
+      end
       Data.matrix(@core.projection_weights(training, n, other, m, BartMachine.threads(num_threads)), x_new.nil? ? n : m)
     end
 
@@ -190,33 +218,34 @@ module BartMachine
     # @private
     attr_reader :core
 
+    # @param verbose [Boolean] warn as R does (`warn`) of features of x that the training data did not have, which are ignored
     # @return [Array<Float>] the posterior mean at each row: of the response or, for classification, of the probability of the last of {#classes}
-    def predict(x, num_threads: nil) = @core.predict(*table(x), BartMachine.threads(num_threads)).unpack("d*")
+    def predict(x, num_threads: nil, verbose: false) = @core.predict(*table(x, verbose), BartMachine.threads(num_threads)).unpack("d*")
 
     # @return [Array] the label of each row: the last of {#classes} where its probability is above prob_rule (R's prob_rule_class)
-    def predict_class(x, prob_rule: 0.5, num_threads: nil)
+    def predict_class(x, prob_rule: 0.5, num_threads: nil, verbose: false)
       raise ArgumentError, "the model is a regression" unless classification?
       raise ArgumentError, "the model was loaded without the labels of its classes: give them to load or from_bytes" if classes.nil?
 
-      predict(x, num_threads: num_threads).map { |p| classes[p > prob_rule ? 1 : 0] }
+      predict(x, num_threads: num_threads, verbose: verbose).map { |p| classes[p > prob_rule ? 1 : 0] }
     end
 
     # @return [Array<Array<Float>>] every posterior draw of f, or of the probability: a row of `num_samples` draws per row of x
-    def posterior(x, num_threads: nil)
-      data, rows = table(x)
+    def posterior(x, num_threads: nil, verbose: false)
+      data, rows = table(x, verbose)
       Data.matrix(@core.posterior(data, rows, BartMachine.threads(num_threads)), rows)
     end
 
     # @return [Array<Array(Float, Float)>] the ends of a central interval for f, or for the probability, per row
-    def credible_intervals(x, conf_level: 0.95, num_threads: nil)
-      data, rows = table(x)
+    def credible_intervals(x, conf_level: 0.95, num_threads: nil, verbose: false)
+      data, rows = table(x, verbose)
       Data.matrix(@core.credible_intervals(data, rows, conf_level, BartMachine.threads(num_threads)), rows)
     end
 
     # @param num_draws_per_row [Integer] 0 for the exact quantiles of the posterior predictive distribution, else those of so many simulated responses
     # @return [Array<Array(Float, Float)>] the ends of a central interval for a new response per row (regression)
-    def prediction_intervals(x, conf_level: 0.95, num_draws_per_row: 0, num_threads: nil)
-      data, rows = table(x)
+    def prediction_intervals(x, conf_level: 0.95, num_draws_per_row: 0, num_threads: nil, verbose: false)
+      data, rows = table(x, verbose)
       Data.matrix(@core.prediction_intervals(data, rows, conf_level, num_draws_per_row, BartMachine.threads(num_threads)), rows)
     end
 
@@ -286,8 +315,9 @@ module BartMachine
 
     private
 
-    def table(x)
+    def table(x, verbose = false)
       data = Data.new_data(x, @core.columns)
+      Data.warn_ignored(@core, x) if verbose
       [data, Data.size(data)]
     end
   end

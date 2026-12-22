@@ -223,15 +223,22 @@ public struct RunOptions {
     public var progress: ((Double) -> Bool)?
     /// Stops the call from elsewhere.
     public var stop: StopFlag?
+    /// Whether what R prints with `verbose = TRUE` is printed, line for line: the messages of ``Bart/fit(_:_:options:run:)`` and
+    /// ``Bart/fitCv(_:_:options:cvOptions:run:)`` to the standard output, and to the standard error the warning of
+    /// ``Bart/selectVariables(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)`` and its cross-validated relative when the
+    /// permutations are too few to select anything. Other calls print nothing, and neither does the building of a ``WrapperModel``.
+    public var verbose: Bool
 
     /// - Parameters:
     ///   - threads: the most threads the engine uses; `nil`: one per processor
     ///   - progress: is told the share of the work that is done and returns whether to go on
     ///   - stop: stops the call from elsewhere
-    public init(threads: Int? = nil, progress: ((Double) -> Bool)? = nil, stop: StopFlag? = nil) {
+    ///   - verbose: whether to print what R prints with `verbose = TRUE`
+    public init(threads: Int? = nil, progress: ((Double) -> Bool)? = nil, stop: StopFlag? = nil, verbose: Bool = false) {
         self.threads = threads ?? ProcessInfo.processInfo.activeProcessorCount
         self.progress = progress
         self.stop = stop
+        self.verbose = verbose
     }
 
     private final class Box {

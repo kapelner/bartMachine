@@ -158,19 +158,80 @@ public sealed unsafe class MulticlassModel : ISavedModel
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
     /// <returns>The model.</returns>
     public static MulticlassModel Fit(BartData data, Response response, BartOptions? options = null, MulticlassOptions? multiclassOptions = null,
-        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+    {
+        nint handle = 0;
+        Build(data, response, options, multiclassOptions, progress, cancellationToken, (table, y, labels, numClasses, o, m, run) =>
+        {
+            Native.Message(verbose, (buffer, size) => Native.bart_multiclass_fit_messages(numClasses, m, buffer, size));
+            run.Make(user =>
+            {
+                nint result;
+                int status = Native.bart_fit_multiclass(table, y, labels, numClasses, o, m, Bart.Threads(numThreads), run.Progress, user, &result);
+                handle = result;
+                return status;
+            });
+        });
+        return new MulticlassModel(handle);
+    }
+
+    /// <summary>R's bartMachineCV() for three or more classes: tries every combination of numbers of trees, k and alpha by cross-validation and builds the model of
+    /// all rows with the best one. The other values of <see cref="CvOptions"/> and the searches are for regression and two classes. The models of the folds have
+    /// the settings of the model that is then built, so k is fixed unless <see cref="BartOptions.SampleK"/> is true.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response"><see cref="Response.Classes(IEnumerable{string}, string?)"/> of three or more classes.</param>
+    /// <param name="options">The settings that the cross-validation does not choose; null for the defaults.</param>
+    /// <param name="multiclassOptions">The method and its settings; null for the defaults.</param>
+    /// <param name="cvOptions">The settings to try, the folds and the loss; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard output what R prints with <c>verbose = TRUE</c>, line for line.</param>
+    /// <returns>The model and what the cross-validation found; dispose of it, or of its model.</returns>
+    public static CvFit<MulticlassModel> FitCv(BartData data, Response response, BartOptions? options = null, MulticlassOptions? multiclassOptions = null,
+        CvOptions? cvOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false)
+    {
+        nint handle = 0, stats = 0;
+        CvFit<MulticlassModel>? result = null;
+        Build(data, response, options, multiclassOptions, progress, cancellationToken, (table, y, labels, numClasses, o, m, run) =>
+            (cvOptions ?? new CvOptions()).ForCall(data.Rows, cv =>
+            {
+                Native.Message(verbose, (buffer, size) => Native.bart_multiclass_cv_messages(o, m, cv, 0, buffer, size));
+                run.Make(user =>
+                {
+                    nint built = 0, s = 0;
+                    int status = Native.bart_fit_multiclass_cv(table, y, labels, numClasses, o, m, cv, Bart.Threads(numThreads), run.Progress, user, &built, &s);
+                    (handle, stats) = (built, s);
+                    return status;
+                });
+                MulticlassModel? model = null;
+                NamedArrays found = NamedArrays.After(stats, () =>
+                {
+                    model = new MulticlassModel(handle);
+                    Native.Message(verbose, (buffer, size) => Native.bart_multiclass_cv_messages(o, m, cv, stats, buffer, size));
+                });
+                result = CvFit<MulticlassModel>.Of(model!, found);
+            }));
+        return result!;
+    }
+
+    private delegate void Builder(Native.TableHandle table, int* y, byte** labels, int numClasses, Native.Options* options, Native.MulticlassOptions* multiclassOptions,
+        Native.Run run);
+
+    private static void Build(BartData data, Response response, BartOptions? options, MulticlassOptions? multiclassOptions, IProgress<double>? progress,
+        CancellationToken cancellationToken, Builder build)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(response);
-        string[] classes = response.ManyClasses ?? throw new ArgumentException("a multiclass model needs three or more classes; use BartModel.Fit() for two");
+        string[] classes = response.ManyClasses ?? throw new ArgumentException("a multiclass model needs three or more classes; use BartModel for two");
         if (response.Count != data.Rows)
         {
             throw new ArgumentException($"the response has {response.Count} values, the data {data.Rows} rows");
         }
         int[] y = Array.ConvertAll(response.Values, v => (int)v);
-        nint handle = 0;
         nint[] texts = new nint[classes.Length];
         try
         {
@@ -180,26 +241,17 @@ public sealed unsafe class MulticlassModel : ISavedModel
             }
             data.Use(table => (options ?? new BartOptions()).ForCall(data, false, o => (multiclassOptions ?? new MulticlassOptions()).ForCall(classes, m =>
             {
-                var run = new Native.Run(progress, cancellationToken);
-                run.Make(user =>
+                fixed (int* codes = y)
+                fixed (nint* names = texts)
                 {
-                    nint result;
-                    fixed (int* codes = y)
-                    fixed (nint* names = texts)
-                    {
-                        int status = Native.bart_fit_multiclass(table, codes, (byte**)names, classes.Length, o, m, Bart.Threads(numThreads), run.Progress, user,
-                            &result);
-                        handle = result;
-                        return status;
-                    }
-                });
+                    build(table, codes, (byte**)names, classes.Length, o, m, new Native.Run(progress, cancellationToken));
+                }
             })));
         }
         finally
         {
             Array.ForEach(texts, Marshal.FreeCoTaskMem);
         }
-        return new MulticlassModel(handle);
     }
 
     /// <summary>Reads a multiclass model that this or any other package of bartMachine's engine, or R's bart_machine_save(), saved.</summary>
@@ -241,10 +293,14 @@ public sealed unsafe class MulticlassModel : ISavedModel
 
     private delegate int Call(Native.TableHandle table, double* result);
 
-    private double[] Results(BartData data, long size, CancellationToken cancellationToken, Call call)
+    private double[] Results(BartData data, long size, bool verbose, CancellationToken cancellationToken, Call call)
     {
         ArgumentNullException.ThrowIfNull(data);
         ObjectDisposedException.ThrowIf(model.IsClosed, this);
+        if (verbose)
+        {
+            data.Use(table => Native.Warning(true, (buffer, bytes) => Native.bart_multiclass_new_data_warning(model, table, buffer, bytes)));
+        }
         double[] results = new double[Bart.CheckedSize(size)];
         data.Use(table => new Native.Run(null, cancellationToken).Make(_ =>
         {
@@ -260,11 +316,12 @@ public sealed unsafe class MulticlassModel : ISavedModel
     /// <param name="data">New data.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>An element per row (first index) and class (second index, as <see cref="ClassLabels"/>).</returns>
-    public double[,] Probabilities(BartData data, int numThreads = 0, CancellationToken cancellationToken = default)
+    public double[,] Probabilities(BartData data, int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false)
     {
         ArgumentNullException.ThrowIfNull(data);
-        double[] mean = Results(data, (long)data.Rows * labels.Length, cancellationToken,
+        double[] mean = Results(data, (long)data.Rows * labels.Length, verbose, cancellationToken,
             (table, to) => Native.bart_multiclass_probabilities(model, table, Bart.Threads(numThreads), to, null));
         return Bart.Matrix(data.Rows, labels.Length, mean);
     }
@@ -273,12 +330,13 @@ public sealed unsafe class MulticlassModel : ISavedModel
     /// <param name="data">New data.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>An element per row (first index), draw (second index) and class (third index).</returns>
-    public double[,,] ProbabilityDraws(BartData data, int numThreads = 0, CancellationToken cancellationToken = default)
+    public double[,,] ProbabilityDraws(BartData data, int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false)
     {
         ArgumentNullException.ThrowIfNull(data);
         int n = data.Rows, s = NumDraws, k = labels.Length;
-        double[] draws = Results(data, (long)n * s * k, cancellationToken,
+        double[] draws = Results(data, (long)n * s * k, verbose, cancellationToken,
             (table, to) => Native.bart_multiclass_probabilities(model, table, Bart.Threads(numThreads), null, to));
         double[,,] out3 = new double[n, s, k];
         for (int c = 0; c < k; c++)
@@ -299,13 +357,14 @@ public sealed unsafe class MulticlassModel : ISavedModel
     /// <param name="confLevel">The probability of each interval.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>By class, an interval per row.</returns>
     public IReadOnlyDictionary<string, Intervals> CredibleIntervals(BartData data, double confLevel = 0.95, int numThreads = 0,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool verbose = false)
     {
         ArgumentNullException.ThrowIfNull(data);
         int n = data.Rows;
-        double[] ends = Results(data, 2L * n * labels.Length, cancellationToken,
+        double[] ends = Results(data, 2L * n * labels.Length, verbose, cancellationToken,
             (table, to) => Native.bart_multiclass_credible_intervals(model, table, confLevel, Bart.Threads(numThreads), to));
         return labels.Select((label, k) => (label, new Intervals(ends[(2 * n * k)..(2 * n * k + n)], ends[(2 * n * k + n)..(2 * n * (k + 1))])))
             .ToDictionary(p => p.label, p => p.Item2);
@@ -315,10 +374,11 @@ public sealed unsafe class MulticlassModel : ISavedModel
     /// <param name="data">New data.</param>
     /// <param name="numThreads">The most threads the engine uses.</param>
     /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
     /// <returns>A class per row.</returns>
-    public string[] Classify(BartData data, int numThreads = 0, CancellationToken cancellationToken = default)
+    public string[] Classify(BartData data, int numThreads = 0, CancellationToken cancellationToken = default, bool verbose = false)
     {
-        double[,] p = Probabilities(data, numThreads, cancellationToken);
+        double[,] p = Probabilities(data, numThreads, cancellationToken, verbose);
         return Enumerable.Range(0, p.GetLength(0))
             .Select(i => labels[Enumerable.Range(0, labels.Length).Aggregate((best, k) => p[i, k] > p[i, best] ? k : best)]).ToArray();
     }
@@ -329,14 +389,25 @@ public sealed unsafe class MulticlassModel : ISavedModel
     /// <returns>The text, ending in a newline.</returns>
     public string Summary()
     {
-        nuint size = 0;
-        Native.Check(Native.bart_multiclass_summary(model, null, &size));
-        byte[] text = new byte[size];
-        fixed (byte* to = &MemoryMarshal.GetArrayDataReference(text))
-        {
-            Native.Check(Native.bart_multiclass_summary(model, to, &size));
-        }
-        return System.Text.Encoding.UTF8.GetString(text, 0, text.Length - 1);
+        return Native.TextOf((buffer, size) => Native.bart_multiclass_summary(model, buffer, size));
+    }
+
+    /// <summary>R's <c>bart_machine_convergence_diagnostics()</c> of a multiclass model and its <c>print()</c>: the number of leaves of every forest and the
+    /// probability of every class at the rows. The results are those of a <see cref="BartModel"/> and "class", the place of the class of each quantity in
+    /// <see cref="ClassLabels"/>, from 0 (for the leaves, that of the forest). Only for a model that this program built: a file has no record of the
+    /// chains.</summary>
+    /// <param name="training">The data the model was fitted to (a model does not keep them), to check the probabilities at training rows; null not to.</param>
+    /// <param name="options">The rows, thresholds and Geweke fractions; null for R's defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <returns>The diagnostics and R's text.</returns>
+    public ConvergenceDiagnostics ConvergenceDiagnostics(BartData? training = null, ConvergenceOptions? options = null, int numThreads = 0)
+    {
+        ObjectDisposedException.ThrowIf(model.IsClosed, this);
+        int threads = Bart.Threads(numThreads);
+        return BartMachine.ConvergenceDiagnostics.Of(training, options ?? new ConvergenceOptions(), (o, table, numRows, rows, results) =>
+            Native.bart_multiclass_convergence_diagnostics(model, table, numRows, rows, o.RhatThreshold, o.GewekeFrac1, o.GewekeFrac2, o.GewekeZThreshold,
+                threads, results),
+            (o, results, buffer, size) => Native.bart_multiclass_convergence_text(model, results, o.MaxRowsShown, buffer, size));
     }
 
     /// <summary>What fitting gives (none after loading): "p_hat_train" (n x K), "counts" (K x K, actual by predicted), "misclassified", "brier",

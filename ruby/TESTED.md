@@ -110,6 +110,18 @@ re-vendored from the tree of commit a170e8b and `ruby/tmp` deleted for a clean b
   - `test_model.rb`: `keep_leaf_y_avg` added to the options that do not change the model.
 - `ruby -Ilib guide/build.rb`: the guide ran from start to end (with the new blocks of `convergence_diagnostics` and `linearity_test`).
 
+## Messages, cross-validation as in R, the searches, and what else came with them (2026-12-22)
+
+`scripts/dev/run test-lang ruby` (a copy of the tree, Ruby 4.0.0, minitest 6.1.0, g++ 15 with OpenMP): **ok, 117 runs, 0 failures, 0 errors, 1 skip**
+(the gem matrix is not installed there), and then the program of `skills/bartmachine/references/recipes_ruby.md`, which ran to its end.
+
+- `test/test_studies.rb` compares every line of `bindings/reference/studies` with `==` (the scaled weights to 1e-10, the texts exactly): the errors
+  of `cross_validate`, `fit_cv` on a grid and by the three searches, for three classes too, `select_variables_cv` (with 2 threads for the
+  classification, as its result depends on the number of threads, in R too), the counts and shares by trees, the split probabilities and
+  concentrations, the convergence of the three multiclass methods; what `verbose:` prints and warns, and that nothing is printed without it;
+  refusals; stopping by the progress function.
+- Not run: `rake guide`, `rake vignette`, `yard`; of the models built on the fits, only the warning of a causal model.
+
 ## Not run
 
 - In the vignette: R's `rmse_by_num_trees` with 200 replicates and up to 5,000 trees (the vignette runs the gem's defaults and compares no number),

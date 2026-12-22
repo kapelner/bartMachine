@@ -69,6 +69,13 @@ fn structs_and_functions_are_those_of_the_header() {
         exclude_flagged event_level num_time_points log_transform);
     of_rust.push(format!("bart_multiclass_options {}", size_of::<bart_multiclass_options>()));
     fields!(of_rust, bart_multiclass_options: size method class_order num_class_order reference_class gamma_variance phi_df phi_scale num_mc);
+    of_rust.push(format!("bart_cv_options {}", size_of::<bart_cv_options>()));
+    fields!(of_rust, bart_cv_options: size num_trees_cvs num_num_trees_cvs k_cvs num_k_cvs nu_cvs q_cvs num_nu_q_cvs alpha_cvs num_alpha_cvs num_cuts_cvs
+        num_num_cuts_cvs folds num_folds search search_budget loss prob_rule cv_chain_share share_models);
+    of_rust.push(format!(
+        "cv {BART_LOSS_BRIER} {BART_LOSS_LOG} {BART_LOSS_MISCLASSIFICATION} {BART_SEARCH_GRID} {BART_SEARCH_RANDOM} {BART_SEARCH_HALVING} \
+         {BART_SEARCH_BAYESOPT}"
+    ));
     of_rust.push(format!(
         "multiclass {BART_KIND_MULTICLASS_SEQUENTIAL} {BART_KIND_MULTICLASS_PROBIT_INDEPENDENT} {BART_KIND_MULTICLASS_PROBIT} {BART_MULTICLASS_SEQUENTIAL} \
          {BART_MULTICLASS_PROBIT_INDEPENDENT} {BART_MULTICLASS_PROBIT}"

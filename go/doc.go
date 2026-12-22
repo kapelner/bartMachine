@@ -31,7 +31,8 @@
 //   - Missing values: Options (MissingValues).
 //   - Which variables matter, and tests of them: [PermuteColumns], [SelectVariables]; the early stop and the linearity test: [LinearityTest].
 //   - The trees and their nodes, and the model matrix: [Model.NodeTable].
-//   - Cross-validation over a grid: [CrossValidate].
+//   - Cross-validation over a grid: [CrossValidate]; tuning by it, on a grid or by a search: [FitCV], [FitMulticlassCV].
+//   - R's messages and warnings: Options (Verbose), [FitMessages].
 //   - Partial dependence: [Model.PartialDependence].
 //   - Saving, and sharing models with other languages: [Model.Save].
 //   - Stopping and progress: Fit (Context), Options (Progress).

@@ -30,5 +30,9 @@ final class ErrorsTests: XCTestCase {
         for g in 0..<2 {
             XCTAssertEqual(cv.errors[g], try Bart.regressionErrors(y, cv.predictions.column(g)).rmse)
         }
+        let c = try Reference("classification")
+        let ccv = try Bart.crossValidate(c.data, c.response, options: c.options, grid: Grid(numTrees: [10]), folds: .random(3), run: RunOptions(threads: 1))
+        let e = try Bart.classificationErrors(try c.column("data.csv", "y"), ccv.predictions.column(0))
+        XCTAssertEqual([ccv.oosError[0], ccv.logLoss![0]], [e.brier, e.logLoss])
     }
 }

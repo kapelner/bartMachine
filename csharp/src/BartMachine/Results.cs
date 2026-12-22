@@ -36,13 +36,6 @@ public sealed record TrainingColumn(string Name, IReadOnlyList<string> Levels)
     public bool IsFactor => Levels.Count > 0;
 }
 
-/// <summary>The result of <see cref="Bart.CrossValidate(BartData, Response, BartOptions, Grid, int, int, IProgress{double}, CancellationToken)"/>.</summary>
-/// <param name="Predictions">The out-of-fold prediction for every row of the data (first index) at every point of the grid (second index).</param>
-/// <param name="Errors">The error of these predictions at every point: the root mean squared error or, for classification, the share of rows on the wrong side
-/// of the probability 1/2.</param>
-/// <param name="Best">The point with the smallest error, from 0; see <see cref="Grid.At"/>.</param>
-public sealed record CrossValidation(double[,] Predictions, double[] Errors, int Best);
-
 /// <summary>The result of <see cref="Bart.PermutationTest"/>.</summary>
 /// <param name="Fit">How well the model fits its training data: the pseudo R^2 or, for classification, the share of records misclassified.</param>
 /// <param name="PermutedFits">The same of models of permuted data.</param>

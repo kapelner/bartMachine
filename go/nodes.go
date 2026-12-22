@@ -39,7 +39,9 @@ type ConvergenceDiagnostics struct {
 	// leaves, 3 f(x)), row, rhat, ess_bulk, ess_tail, flag, geweke_z_max, geweke_flag, geweke_z (quantities x chains); and max_rhat, converged,
 	// num_chains, draws_per_chain, thin, draws_per_chain_f, chains_f, rows, rhat_threshold, geweke_frac, geweke_z_threshold, dispersed_starts,
 	// classification. NaN is R's NA. row, rows (the training rows checked) and chains_f (the chains used for f(x)) count from 0, as Go indexes;
-	// row is NaN but for f(x).
+	// row is NaN but for f(x). Of a multiclass model the quantities are the number of leaves of every forest (2) and the probability of every class at
+	// the rows (4, all rows of the first class first), and class is the class of each: its number in ClassLabels, from 0 (for the leaves, that of
+	// the forest).
 	Results Results
 	// Text is R's print() of the diagnostics, line for line; like R, it numbers the rows from 1.
 	Text string
@@ -65,64 +67,99 @@ func (s *session) optionalTable(t *Table) (*C.bart_table, error) {
 	return s.table(t)
 }
 
+// diagnose checks the convergence of a model of either kind: call gets the rows (as C counts them), and text its results.
+func (s *session) diagnose(training *Table, opts *ConvergenceOptions, numThreads int,
+	call func(table *C.bart_table, numRows C.int32_t, rows *C.int32_t, threads C.int32_t, out **C.bart_results) C.bart_status,
+	text func(r *C.bart_results, shown C.int32_t, buffer *C.char, size *C.size_t) C.bart_status) (*ConvergenceDiagnostics, error) {
+	table, err := s.optionalTable(training)
+	if err != nil {
+		return nil, err
+	}
+	numRows, err := int32Of("NumRows", opts.NumRows)
+	if err != nil {
+		return nil, err
+	}
+	var rows []int32
+	if opts.Rows != nil {
+		if numRows, err = int32Of("the number of rows", len(opts.Rows)); err != nil {
+			return nil, err
+		}
+		for _, r := range opts.Rows {
+			row, err := int32Of("a row", r+1) // C counts the rows from 1
+			if err != nil {
+				return nil, err
+			}
+			rows = append(rows, int32(row))
+		}
+	}
+	shown, err := int32Of("MaxRowsShown", opts.MaxRowsShown)
+	if err != nil {
+		return nil, err
+	}
+	threads, err := int32Of("the number of threads", numThreads)
+	if err != nil {
+		return nil, err
+	}
+	var r *C.bart_results
+	if err := s.check(call(table, numRows, s.integers(rows), threads, &r)); err != nil {
+		return nil, err
+	}
+	d := new(ConvergenceDiagnostics)
+	// the text first: takeResults frees the engine's results
+	d.Text, err = s.text(func(buffer *C.char, size *C.size_t) C.bart_status { return text(r, shown, buffer, size) })
+	d.Results = takeResults(r)
+	// C counts the rows and chains from 1, Go from 0 (NaN, the row of a quantity that is not of a row, stays NaN)
+	for _, name := range []string{"row", "rows", "chains_f"} {
+		if a := d.Results.Get(name); a != nil {
+			for i := range a.Values {
+				a.Values[i]--
+			}
+		}
+	}
+	return d, err
+}
+
 // ConvergenceDiagnostics returns R's bart_machine_convergence_diagnostics(): the rank-normalised split R-hat, the bulk and tail effective sample
 // sizes and the Geweke z-score of each chain (Vehtari et al. 2021; Geweke 1992) of sigma^2 (regression), k (if sampled), the number of leaves of the
 // sum of trees and f(x) at rows of the training data (for classification on the probit scale), numbers equal to R's. A loaded model, as in R, has
 // the kept draws only. training: the training data, as a model does not keep them; needed only to check f(x) (nil with NumRows 0). opts nil: R's
 // defaults.
-func (m *Model) ConvergenceDiagnostics(ctx context.Context, training *Table, opts *ConvergenceOptions) (*ConvergenceDiagnostics, error) {
+func (m *Model) ConvergenceDiagnostics(ctx context.Context, training *Table, opts *ConvergenceOptions) (d *ConvergenceDiagnostics, err error) {
 	if opts == nil {
 		opts = DefaultConvergenceOptions()
 	}
-	d := new(ConvergenceDiagnostics)
-	err := m.use(ctx, func(s *session) error {
-		table, err := s.optionalTable(training)
-		if err != nil {
-			return err
-		}
-		numRows, err := int32Of("NumRows", opts.NumRows)
-		if err != nil {
-			return err
-		}
-		var rows []int32
-		if opts.Rows != nil {
-			if numRows, err = int32Of("the number of rows", len(opts.Rows)); err != nil {
-				return err
-			}
-			for _, r := range opts.Rows {
-				row, err := int32Of("a row", r+1) // C counts the rows from 1
-				if err != nil {
-					return err
-				}
-				rows = append(rows, int32(row))
-			}
-		}
-		shown, err := int32Of("MaxRowsShown", opts.MaxRowsShown)
-		if err != nil {
-			return err
-		}
-		threads, err := int32Of("the number of threads", m.numThreads)
-		if err != nil {
-			return err
-		}
-		var r *C.bart_results
-		if err := s.check(C.bart_convergence_diagnostics(m.model, table, numRows, s.integers(rows), C.double(opts.RhatThreshold),
-			C.double(opts.GewekeFrac1), C.double(opts.GewekeFrac2), C.double(opts.GewekeZThreshold), threads, &r)); err != nil {
-			return err
-		}
-		// the text first: takeResults frees the engine's results
-		d.Text, err = s.text(func(buffer *C.char, size *C.size_t) C.bart_status {
-			return C.bart_convergence_text(r, shown, buffer, size)
-		})
-		d.Results = takeResults(r)
-		// C counts the rows and chains from 1, Go from 0 (NaN, the row of a quantity other than f(x), stays NaN)
-		for _, name := range []string{"row", "rows", "chains_f"} {
-			if a := d.Results.Get(name); a != nil {
-				for i := range a.Values {
-					a.Values[i]--
-				}
-			}
-		}
+	err = m.use(ctx, func(s *session) error {
+		d, err = s.diagnose(training, opts, m.numThreads,
+			func(table *C.bart_table, numRows C.int32_t, rows *C.int32_t, threads C.int32_t, out **C.bart_results) C.bart_status {
+				return C.bart_convergence_diagnostics(m.model, table, numRows, rows, C.double(opts.RhatThreshold), C.double(opts.GewekeFrac1),
+					C.double(opts.GewekeFrac2), C.double(opts.GewekeZThreshold), threads, out)
+			},
+			func(r *C.bart_results, shown C.int32_t, buffer *C.char, size *C.size_t) C.bart_status {
+				return C.bart_convergence_text(r, shown, buffer, size)
+			})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// ConvergenceDiagnostics is Model.ConvergenceDiagnostics of a multiclass model: of the number of leaves of every forest and the probability of every
+// class at rows of the training data. It is an error for a model from a file, which has no record of its chains.
+func (m *MulticlassModel) ConvergenceDiagnostics(ctx context.Context, training *Table, opts *ConvergenceOptions) (d *ConvergenceDiagnostics, err error) {
+	if opts == nil {
+		opts = DefaultConvergenceOptions()
+	}
+	err = m.use(ctx, func(s *session) error {
+		d, err = s.diagnose(training, opts, m.numThreads,
+			func(table *C.bart_table, numRows C.int32_t, rows *C.int32_t, threads C.int32_t, out **C.bart_results) C.bart_status {
+				return C.bart_multiclass_convergence_diagnostics(m.model, table, numRows, rows, C.double(opts.RhatThreshold), C.double(opts.GewekeFrac1),
+					C.double(opts.GewekeFrac2), C.double(opts.GewekeZThreshold), threads, out)
+			},
+			func(r *C.bart_results, shown C.int32_t, buffer *C.char, size *C.size_t) C.bart_status {
+				return C.bart_multiclass_convergence_text(m.model, r, shown, buffer, size)
+			})
 		return err
 	})
 	if err != nil {
@@ -205,10 +242,28 @@ func (m *Model) SameLeaf(ctx context.Context, training, newData *Table) ([]bool,
 	return out, nil
 }
 
-// ProjectionWeights returns R's get_projection_weights() (without regression_kludge): a row per row of newData (nil: the training data) and a
-// column per training row, the average over the samples of the sum over the trees of 1 / (NumTrees * the training rows in the leaf) for the
-// training rows in the leaf of the row. training: the data the model was fitted to.
+// ProjectionWeights returns R's get_projection_weights() (without regression_kludge; with it, ScaledProjectionWeights): a row per row of newData
+// (nil: the training data) and a column per training row, the average over the samples of the sum over the trees of 1 / (NumTrees * the training rows
+// in the leaf) for the training rows in the leaf of the row. training: the data the model was fitted to.
 func (m *Model) ProjectionWeights(ctx context.Context, training, newData *Table) (*Matrix[float64], error) {
+	return m.weights(ctx, training, newData, func(_ *session, t, newTable *C.bart_table, threads C.int32_t, out *C.double) (C.bart_status, error) {
+		return C.bart_projection_weights(m.model, t, newTable, threads, out), nil
+	})
+}
+
+// ScaledProjectionWeights is ProjectionWeights with R's regression_kludge = TRUE: times the slope of the least-squares line of the predictions at
+// newData on the averages of y, the response of the training data, with these weights (regression only).
+func (m *Model) ScaledProjectionWeights(ctx context.Context, training *Table, y []float64, newData *Table) (*Matrix[float64], error) {
+	return m.weights(ctx, training, newData, func(s *session, t, newTable *C.bart_table, threads C.int32_t, out *C.double) (C.bart_status, error) {
+		if err := sameRows("y", len(y), training); err != nil {
+			return 0, err
+		}
+		return C.bart_scaled_projection_weights(m.model, t, s.numbers(y), newTable, threads, out), nil
+	})
+}
+
+func (m *Model) weights(ctx context.Context, training, newData *Table,
+	fill func(s *session, t, newTable *C.bart_table, threads C.int32_t, out *C.double) (C.bart_status, error)) (*Matrix[float64], error) {
 	var out *Matrix[float64]
 	err := m.use(ctx, func(s *session) error {
 		t, err := s.table(training)
@@ -228,7 +283,11 @@ func (m *Model) ProjectionWeights(ctx context.Context, training, newData *Table)
 			return err
 		}
 		out = newMatrix[float64](nStar, training.numRows)
-		return s.check(C.bart_projection_weights(m.model, t, newTable, threads, s.numbers(out.Data)))
+		status, err := fill(s, t, newTable, threads, s.numbers(out.Data))
+		if err != nil {
+			return err
+		}
+		return s.check(status)
 	})
 	if err != nil {
 		return nil, err

@@ -13,9 +13,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
-/** What builds many models: cross-validation, the permutation test and variable selection. */
+/** What builds many models: cross-validation, the choice of the settings by it, the permutation test and variable selection. */
 public final class Bart {
     private Bart() {}
 
@@ -236,7 +239,9 @@ public final class Bart {
     }
 
     /**
-     * Predicts every row by models that did not see it, at every point of a grid, with random folds. With a seed, the folds are always the same.
+     * R's {@code k_fold_cv()} at every point of a grid: predicts every row by models that did not see it, with random folds. With a seed, the folds are
+     * always the same. As in R, a fold's model of a regression has one chain unless {@link BartOptions.Builder#numChains(int)} is set. The error
+     * that decides is the RMSE or, for classification, the Brier score.
      *
      * @param data the predictors
      * @param response what to predict
@@ -247,7 +252,7 @@ public final class Bart {
      * @return the predictions and their errors
      */
     public static CrossValidation crossValidate(DataTable data, Response response, BartOptions options, Grid grid, int numFolds, RunOptions run) {
-        return crossValidate(data, response, options, grid, null, numFolds, run);
+        return crossValidate(data, response, options, grid, numFolds, CvOptions.Loss.BRIER, 0.5, run);
     }
 
     /**
@@ -262,34 +267,94 @@ public final class Bart {
      * @return the predictions and their errors
      */
     public static CrossValidation crossValidate(DataTable data, Response response, BartOptions options, Grid grid, int[] folds, RunOptions run) {
-        if (folds.length != data.rows()) {
+        return crossValidate(data, response, options, grid, folds, CvOptions.Loss.BRIER, 0.5, run);
+    }
+
+    /**
+     * The same with random folds and, for classification, another error that decides.
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings that the grid does not change
+     * @param grid the settings to compare
+     * @param numFolds the number of folds, such as 5
+     * @param loss the error that {@link CrossValidation#oosError} has and {@link CrossValidation#best} minimizes; ignored for regression
+     * @param probRule the probability above which the positive class is predicted, such as 0.5
+     * @param run the number of threads and the progress function
+     * @return the predictions and their errors
+     */
+    public static CrossValidation crossValidate(DataTable data, Response response, BartOptions options, Grid grid, int numFolds, CvOptions.Loss loss,
+            double probRule, RunOptions run) {
+        return kFoldCv(data, response, options, grid, null, numFolds, loss, probRule, run);
+    }
+
+    /**
+     * The same with given folds and, for classification, another error that decides.
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings that the grid does not change
+     * @param grid the settings to compare
+     * @param folds the fold of every row, from 0 to the number of folds - 1
+     * @param loss the error that {@link CrossValidation#oosError} has and {@link CrossValidation#best} minimizes; ignored for regression
+     * @param probRule the probability above which the positive class is predicted, such as 0.5
+     * @param run the number of threads and the progress function
+     * @return the predictions and their errors
+     */
+    public static CrossValidation crossValidate(DataTable data, Response response, BartOptions options, Grid grid, int[] folds, CvOptions.Loss loss,
+            double probRule, RunOptions run) {
+        int[] fromOne = foldsFromOne(folds, data.rows());
+        return kFoldCv(data, response, options, grid, fromOne, numFolds(fromOne), loss, probRule, run);
+    }
+
+    private static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, Grid grid, int[] folds, int numFolds,
+            CvOptions.Loss loss, double probRule, RunOptions run) {
+        CrossValidation[] result = new CrossValidation[1];
+        call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            MemorySegment g = grid.forCall(arena);
+            MemorySegment fold = folds == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, folds);
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.call(() -> (int) Native.K_FOLD_CV.invokeExact(table, y, o, g, fold, numFolds, loss.ordinal(), probRule, run.numThreads(), stub,
+                    MemorySegment.NULL, out), progress);
+            result[0] = CrossValidation.of(Results.take(out.get(ADDRESS, 0)), response);
+        });
+        return result[0];
+    }
+
+    /** Folds are numbered from 0 here and from 1 in the engine (as R's). */
+    static int[] foldsFromOne(int[] folds, int rows) {
+        if (folds.length != rows) {
             throw new IllegalArgumentException("there must be one fold per row");
         }
-        int numFolds = 0;
-        int[] fromOne = new int[folds.length]; // folds from 0 here, from 1 in the engine (as R's)
+        int[] fromOne = new int[folds.length];
         for (int i = 0; i < folds.length; i++) {
             if (folds[i] < 0) {
                 throw new IllegalArgumentException("the folds are numbered from 0; row " + i + " has fold " + folds[i]);
             }
             fromOne[i] = folds[i] + 1;
-            numFolds = Math.max(numFolds, fromOne[i]);
         }
-        return crossValidate(data, response, options, grid, fromOne, numFolds, run);
+        return fromOne;
     }
 
-    private static CrossValidation crossValidate(DataTable data, Response response, BartOptions options, Grid grid, int[] folds, int numFolds,
-            RunOptions run) {
-        int size = BartModel.checkedSize(data.rows(), grid.size());
-        double[][] predictions = new double[1][];
-        call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
-            MemorySegment g = grid.forCall(arena);
-            MemorySegment fold = folds == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, folds);
-            MemorySegment out = arena.allocate(JAVA_DOUBLE, size);
-            Native.call(() -> (int) Native.CROSS_VALIDATE.invokeExact(table, y, o, g, fold, numFolds, run.numThreads(), stub, MemorySegment.NULL, out),
-                    progress);
-            predictions[0] = out.toArray(JAVA_DOUBLE);
-        });
-        return CrossValidation.of(new Matrix(data.rows(), grid.size(), predictions[0]), response);
+    static int numFolds(int[] fromOne) {
+        return Arrays.stream(fromOne).max().orElse(0);
+    }
+
+    /**
+     * R's {@code bartMachineCV()}: tries settings by cross-validation and builds the model of all rows with the best one: a {@link BartModel} for
+     * numbers or two classes, a {@link MulticlassModel} (with the default method) for three or more classes. {@link BartModel#fitCv} and
+     * {@link MulticlassModel#fitCv} do the same for one kind.
+     *
+     * @param data the predictors
+     * @param response what to predict, one value per row
+     * @param options the settings that the cross-validation does not choose
+     * @param cvOptions the settings to try, the folds, the loss and the search
+     * @param run the number of threads and the progress function
+     * @return the model and what the cross-validation found; close it, or its model
+     */
+    public static CvFit<? extends SavedModel> fitCv(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
+        return response.isMulticlass() ? MulticlassModel.fitCv(data, response, options, MulticlassOptions.defaults(), cvOptions, run)
+                : BartModel.fitCv(data, response, options, cvOptions, run);
     }
 
     /**
@@ -471,6 +536,7 @@ public final class Bart {
         int num = features.size();
         VariableSelection[] result = new VariableSelection[1];
         call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            warnOfPermutations(settings.numPermutations(), settings.alpha(), run);
             MemorySegment inclusion = arena.allocate(JAVA_DOUBLE, num);
             MemorySegment chosen = arena.allocate(JAVA_INT, 3L * num);
             MemorySegment local = arena.allocate(JAVA_DOUBLE, num);
@@ -480,19 +546,69 @@ public final class Bart {
                     settings.numTrees(), settings.alpha(), run.numThreads(), stub, MemorySegment.NULL, inclusion, chosen, local, globalMax, globalSe),
                     progress);
             List<List<String>> rules = new ArrayList<>(); // local, global max, global SE
+            double[] all = Arrays.stream(chosen.toArray(JAVA_INT)).asDoubleStream().toArray();
             for (int rule = 0; rule < 3; rule++) {
-                List<String> names = new ArrayList<>();
-                for (int j = 0; j < num; j++) {
-                    if (chosen.getAtIndex(JAVA_INT, j + (long) num * rule) != 0) {
-                        names.add(features.get(j));
-                    }
-                }
-                rules.add(List.copyOf(names));
+                rules.add(chosenBy(rule, all, features));
             }
             result[0] = new VariableSelection(features, inclusion.toArray(JAVA_DOUBLE), rules.get(0), rules.get(2), rules.get(1),
                     local.toArray(JAVA_DOUBLE), globalSe.toArray(JAVA_DOUBLE), globalMax.get(JAVA_DOUBLE, 0));
         });
         return result[0];
+    }
+
+    /**
+     * R's {@code var_selection_by_permute_cv()}: which of the three rules of {@link #selectVariables} selects the features that predict best out of
+     * fold, and what this rule selects from all rows. The models that select have R's settings: one chain for regression, at most 250 iterations of
+     * burn-in, at least 100 samples, no sparse prior. For classification they have a chain per thread, as in R, so the result can depend on the number
+     * of threads.
+     *
+     * @param data the predictors
+     * @param response what to predict
+     * @param options the settings of the models, except for the numbers of trees
+     * @param settings the settings of the procedure
+     * @param run the number of threads and the progress function
+     * @return the best rule, its features and the errors of the rules
+     */
+    public static VariableSelectionCv selectVariablesCv(DataTable data, Response response, BartOptions options, SelectionCvOptions settings,
+            RunOptions run) {
+        int[] folds = settings.folds() == null ? null : foldsFromOne(settings.folds(), data.rows());
+        int numFolds = folds == null ? settings.numFolds() : numFolds(folds);
+        VariableSelectionCv[] result = new VariableSelectionCv[1];
+        call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            warnOfPermutations(settings.numPermutations(), settings.alpha(), run);
+            MemorySegment fold = folds == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, folds);
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.call(() -> (int) Native.SELECT_VARIABLES_CV.invokeExact(table, y, o, fold, numFolds, settings.numReplicates(),
+                    settings.numPermutations(), settings.numTrees(), settings.alpha(), settings.numTreesFinal(), settings.probRule(), run.numThreads(),
+                    stub, MemorySegment.NULL, out), progress);
+            Results r = Results.take(out.get(ADDRESS, 0)).shifted(-1, "folds");
+            List<String> features = featureNames(data, options, response.isClassification());
+            Map<SelectionRule, List<String>> chosen = new EnumMap<>(SelectionRule.class);
+            for (SelectionRule rule : SelectionRule.values()) {
+                chosen.put(rule, chosenBy(rule.ordinal(), r.get("chosen"), features));
+            }
+            result[0] = new VariableSelectionCv(SelectionRule.values()[(int) r.scalar("best_method")],
+                    Arrays.stream(r.integers("important_vars_cv")).mapToObj(features::get).toList(), r.matrix("error_by_method"), r.integers("folds"),
+                    features, r.get("inclusion"), chosen);
+        });
+        return result[0];
+    }
+
+    private static void warnOfPermutations(int numPermutations, double alpha, RunOptions run) {
+        if (run.verbose()) {
+            Native.warning((buffer, size) -> (int) Native.PERMUTATIONS_WARNING.invokeExact(numPermutations, alpha, buffer, size));
+        }
+    }
+
+    /** The features of a rule: the column of the engine's features x 3 matrix of 1 and 0. */
+    private static List<String> chosenBy(int rule, double[] chosen, List<String> features) {
+        List<String> names = new ArrayList<>();
+        for (int j = 0; j < features.size(); j++) {
+            if (chosen[j + features.size() * rule] != 0) {
+                names.add(features.get(j));
+            }
+        }
+        return List.copyOf(names);
     }
 
     /**
@@ -625,6 +741,9 @@ public final class Bart {
     static void call(DataTable data, Response response, BartOptions options, RunOptions run, Build build) {
         if (response.size() != data.rows()) {
             throw new IllegalArgumentException("the response has " + response.size() + " values, the data " + data.rows() + " rows");
+        }
+        if (response.isMulticlass()) {
+            throw new IllegalArgumentException("this is for regression and two classes, not for a response of " + response.classes().size() + " classes");
         }
         data.use((table, arena) -> {
             MemorySegment y = arena.allocateFrom(JAVA_DOUBLE, response.values());

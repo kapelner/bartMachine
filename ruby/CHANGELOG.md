@@ -5,6 +5,18 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- R's messages and warnings: `verbose: true` (off by default) of `fit`, `fit_multiclass`, `fit_array` and `fit_cv` prints R's lines before a model is
+  built to `$stdout`; of the predictions of every kind of model it warns (`warn`) of columns and levels that the training data did not have; of
+  `select_variables` and `select_variables_cv` of too few permutations. The models built on the fits take it and print nothing when they are fitted, as R.
+- `BartMachine.fit_cv` (R's `bartMachineCV()`): the model with the setting that cross-validates best, with `cv_stats`, the folds and, for
+  `search: "random"`, `"halving"` or `"bayesopt"`, `cv_trials`; for three or more classes too. `BartMachine.select_variables_cv` (R's
+  `var_selection_by_permute_cv()`).
+- `BartMachine.cross_validate` is R's `k_fold_cv()` now: its result also has the `folds`, R's `errors` (with a `ConfusionMatrix` for a classification),
+  `oos_error` by the chosen `loss:` (new, `"brier"` by default, with `prob_rule:`) and `best`, the number of the best point. **Changed:** without
+  `num_chains:`, the folds' models of a regression have one chain, as in R (they had one per thread), so the predictions of such a call differ.
+- `Model#split_counts(count_trees:)` and `#inclusion_proportions(count_trees:)`: the trees that use a feature instead of its splits;
+  `#split_probabilities` and `#split_concentrations` of the sparse prior; `#projection_weights(..., regression_kludge: true, y:)`;
+  `MulticlassModel#convergence_diagnostics`, with R's text.
 - Indexes are from 0 everywhere, as Ruby's (README, "Indexing"): `convergence_diagnostics(rows:)` takes rows from 0 and its results `row`,
   `rows` and `chains_f` are from 0 (they were from 1, as R's; the printed text still numbers rows from 1), and `cross_validate(folds:)` takes
   folds 0, ..., `num_folds` - 1 (was 1, ..., `num_folds`). `node_table` and `leaves` were and are from 0.

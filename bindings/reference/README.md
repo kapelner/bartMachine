@@ -99,3 +99,11 @@ of samples 1 and 40, a row per node in the order and with the names of `bart_nod
 permutations, `stop_alpha = 0.2`): `end_time` does not depend on them, so the test stops after 5 permutations. A test of a binding fits
 these models, compares every number with `==` (`cpp_tests/test_c_nodes.c` does it in C), and gives the training table to the node
 functions, since a model does not keep it. The SHA-256 of the three files are in `SHA256SUMS`.
+
+## Messages, cross-validation, the search for hyperparameters and what else came with them (`studies/`)
+
+Written by `make_studies_reference.R` (its header lists every result) in the format of `nodes/`: `regression.txt`, `classification.txt` and `multiclass.txt`
+hold numbers, `messages.txt` the texts that R prints, each after a line `== <name>`. The models are those of `options.txt` of the three folders. Every number is
+compared with `==`, but `scaled_weights` to 1e-10 (R's slope is from `lm()`). `cpp_tests/test_studies.py` does it through the C interface and shows the
+arguments of every case. The multiclass cross-validation is with `sample_k = FALSE`: R's default draws k in the models of the folds and not in the model that
+it then builds, and the engine's interface has the folds' models like the final one.

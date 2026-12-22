@@ -53,6 +53,28 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     probabilities (means and draws), their credible intervals, the predicted class, the in-sample errors, and the text of R's `summary()` (`bart_multiclass_summary()`). The file stores the class
     labels.
 
+11. R's messages and warnings, behind an option `verbose` that is off by default, on fitting (every kind of model), `fit_cv`, `predict` and its relatives
+    for new data, and variable selection. The texts come from the engine and are not written again: `bart_fit_messages()`, `bart_multiclass_fit_messages()`,
+    `bart_cv_messages()`, `bart_multiclass_cv_messages()` (messages, to standard output or what the language prints to), `bart_permutations_warning()` and
+    `bart_*new_data_warning()` (warnings, by the language's own warnings where it has them, else to standard error; an empty text is no warning). For
+    classification the target level is the label whose probability is predicted. Missing values that a model does not take stay an error (R drops the rows).
+
+12. Cross-validation as in R, by `bart_k_fold_cv()` and `bart_fit_cv()`, not by `bart_cross_validate()`:
+    - `cross_validate` (the name each package has) gives for every point of the grid the out-of-fold predictions and R's `k_fold_cv()` errors under R's names in the
+      language's casing (L1, L2, rmse, pseudo R^2; or the confusion matrix with the language's labels, the misclassification error, Brier score and log
+      loss), the folds, `oos_error` by the chosen `loss`, and `best`, the point with the smallest (from 0 or 1 as the language counts).
+    - `fit_cv` is R's `bartMachineCV()`: it returns the model of all rows with the best setting, a model like any other, together with the table of the settings
+      tried (`cv_stats`, best first), the folds and, of a search, its trials (`cv_trials`). Arguments as R's: `num_trees_cvs`, `k_cvs`, `nu_q_cvs`, `alpha_cvs`,
+      `num_cuts_cvs`, `num_folds`, `folds`, `loss` (brier, log, misclassification), `prob_rule`, `search` (grid, random, halving, bayesopt), `search_budget`,
+      `cv_chain_share`, `share_models`; what is not given has the engine's default. A response of more than two classes goes to `bart_fit_multiclass_cv()`.
+    - `select_variables_cv` is R's `var_selection_by_permute_cv()` (`bart_select_variables_cv()`): the best rule by name (local, global_max, global_se), the names of
+      the features it selects, the errors by fold and rule, the folds.
+
+13. The number of trees that use a feature beside the number of splits (`count_trees` of the split counts and inclusion proportions:
+    `bart_inclusion_counts()`, `bart_inclusion_shares()`), the split probabilities of the sparse prior and the draws of their concentration
+    (`bart_split_probabilities()`, `bart_split_concentrations()`; an error if the model has none), the projection weights with `regression_kludge` (it needs the
+    response of the training data; `bart_scaled_projection_weights()`), and the convergence diagnostics of multiclass models with their printed text.
+
 Look out for: the numbers of a table are not copied by the C interface, so they must be pinned or kept alive until the table is freed; `bart_last_error()`
 belongs to the thread; no exception may leave a callback into C; matrices are column-major.
 
@@ -61,7 +83,8 @@ belongs to the thread; no exception may leave a callback into C; matrices are co
 The package's own test tool runs them. They include: both reference models (`reference/README.md`), bit for bit, with no tolerance; that `model.bart` loads and predicts the same,
 and so does `model_v1.bart` (the version 1 file of 2.2); that saving gives the same bytes (`model.bart`, version 2); the five models of
 `reference/wrappers/` and the three of `reference/multiclass/` (fitted: the same bytes; loaded: every number of the predictions file, exactly; both: the
-printed summary of `summary_*.txt`, the build time masked); 1 and 4 threads give the same; every function of the list at least once; errors (a bad option, the wrong columns, a missing value without
+printed summary of `summary_*.txt`, the build time masked); the results of `reference/studies/` for items 11 to 13
+(exactly, the scaled weights to 1e-10); 1 and 4 threads give the same; every function of the list at least once; errors (a bad option, the wrong columns, a missing value without
 `use_missing_data`); stopping a fit; using a model after it is closed, where the language can close one (in Rust the compiler forbids it: a `compile_fail` doc test; Swift's ownership makes it impossible; Erlang has no close).
 
 ## The guide

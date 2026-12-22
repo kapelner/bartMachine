@@ -76,30 +76,35 @@ func codeOf(classes []string, label string) (int32, error) {
 	return int32(k), nil
 }
 
-// FitMulticlass builds a model of labels, three or more classes, at the rows of x. Contexts and Options.Progress work as for Fit.
-func FitMulticlass(ctx context.Context, x *Table, labels []string, opts *Options, m *MulticlassOptions) (*MulticlassModel, error) {
-	if opts == nil {
-		opts = DefaultOptions()
-	}
+// multiclassData are the arguments that functions which build multiclass models share, in their form for C.
+type multiclassData struct {
+	table      *C.bart_table
+	codes      *C.int32_t
+	names      **C.char
+	numClasses C.int32_t
+	options    *C.bart_options
+	multiclass *C.bart_multiclass_options
+	numThreads C.int32_t
+}
+
+func multiclassProblem(ctx context.Context, x *Table, labels []string, opts *Options, m *MulticlassOptions, f func(s *session, p *multiclassData) error) error {
 	if m == nil {
 		m = DefaultMulticlassOptions()
 	}
 	if err := sameRows("the response", len(labels), x); err != nil {
-		return nil, err
+		return err
 	}
 	classes, codes := classesOf(labels)
-	var model *MulticlassModel
-	err := run(ctx, func(s *session) error {
-		table, err := s.table(x)
-		if err != nil {
+	return run(ctx, func(s *session) error {
+		p := &multiclassData{codes: s.integers(codes), numClasses: C.int32_t(len(classes))}
+		var err error
+		if p.table, err = s.table(x); err != nil {
 			return err
 		}
-		o, err := s.options(opts, x, false)
-		if err != nil {
+		if p.options, err = s.options(opts, x, false); err != nil {
 			return err
 		}
-		threads, err := int32Of("NumThreads", opts.NumThreads)
-		if err != nil {
+		if p.numThreads, err = int32Of("NumThreads", opts.NumThreads); err != nil {
 			return err
 		}
 		c := new(C.bart_multiclass_options)
@@ -126,18 +131,34 @@ func FitMulticlass(ctx context.Context, x *Table, labels []string, opts *Options
 		if c.num_mc, err = int32Of("NumMC", m.NumMC); err != nil {
 			return err
 		}
-		names := make([]*C.char, len(classes))
-		for k, class := range classes {
-			names[k] = C.CString(class)
-			defer C.free(unsafe.Pointer(names[k]))
+		p.multiclass = c
+		p.names = s.names(classes)
+		return f(s, p)
+	})
+}
+
+// FitMulticlass builds a model of labels, three or more classes, at the rows of x. Contexts and Options.Progress work as for Fit.
+func FitMulticlass(ctx context.Context, x *Table, labels []string, opts *Options, m *MulticlassOptions) (*MulticlassModel, error) {
+	if opts == nil {
+		opts = DefaultOptions()
+	}
+	var model *MulticlassModel
+	err := multiclassProblem(ctx, x, labels, opts, m, func(s *session, p *multiclassData) error {
+		if opts.Verbose {
+			err := s.say(func(buffer *C.char, size *C.size_t) C.bart_status {
+				return C.bart_multiclass_fit_messages(p.numClasses, p.multiclass, buffer, size)
+			})
+			if err != nil {
+				return err
+			}
 		}
-		s.pins.Pin(&names[0])
 		var out *C.bart_multiclass
-		err = s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
-			return C.bart_fit_multiclass(table, s.integers(codes), &names[0], C.int32_t(len(classes)), o, c, threads, progress, user, &out)
+		err := s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
+			return C.bart_fit_multiclass(p.table, p.codes, p.names, p.numClasses, p.options, p.multiclass, p.numThreads, progress, user, &out)
 		})
 		if err == nil {
 			model = newMulticlassModel(out, opts.NumThreads)
+			model.verbose = opts.Verbose
 		}
 		return err
 	})
@@ -161,6 +182,7 @@ type MulticlassModel struct {
 	model      *C.bart_multiclass
 	cleanup    runtime.Cleanup
 	numThreads int
+	verbose    bool
 }
 
 func newMulticlassModel(model *C.bart_multiclass, numThreads int) *MulticlassModel {
@@ -349,12 +371,49 @@ func (m *MulticlassModel) SetNumThreads(n int) {
 	m.numThreads = n
 }
 
+// SetVerbose sets whether predictions warn on the standard error, as R does, of features of new data that the training data did not have, which are
+// ignored (NewDataWarning): at first as Options.Verbose, false for a model from a file.
+func (m *MulticlassModel) SetVerbose(verbose bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.verbose = verbose
+}
+
+func (m *MulticlassModel) newDataWarning(table *C.bart_table) func(buffer *C.char, size *C.size_t) C.bart_status {
+	return func(buffer *C.char, size *C.size_t) C.bart_status {
+		return C.bart_multiclass_new_data_warning(m.model, table, buffer, size)
+	}
+}
+
+// NewDataWarning returns R's warning about features of new data that the training data did not have (columns, or levels of a factor), which
+// predictions ignore; "" if there are none.
+func (m *MulticlassModel) NewDataWarning(x *Table) (text string, err error) {
+	err = m.use(context.Background(), func(s *session) error {
+		table, err := s.table(x)
+		if err != nil {
+			return err
+		}
+		text, err = s.text(m.newDataWarning(table))
+		return err
+	})
+	return text, err
+}
+
+// newTable is the table of new data to predict at, with the warning if the model is verbose.
+func (m *MulticlassModel) newTable(s *session, x *Table) (*C.bart_table, error) {
+	table, err := s.table(x)
+	if err == nil && m.verbose {
+		err = s.warn(m.newDataWarning(table))
+	}
+	return table, err
+}
+
 func (m *MulticlassModel) at(ctx context.Context, x *Table, size func(n, s, k int) int,
 	f func(t *C.bart_table, threads C.int32_t, out *C.double) C.bart_status) ([]float64, int, error) {
 	var out []float64
 	var n int
 	err := m.use(ctx, func(s *session) error {
-		table, err := s.table(x)
+		table, err := m.newTable(s, x)
 		if err != nil {
 			return err
 		}

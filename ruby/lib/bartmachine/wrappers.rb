@@ -5,7 +5,7 @@ module BartMachine
   #
   # The engine computes everything; files are version 3 of the model file, which R's `bart_machine_save()` writes and `bart_machine_load()` reads.
   # Results are Hashes by the engine's names (R's where R has them): a vector is an Array of Floats, a matrix an Array of rows. New data (`x`) are as
-  # for {Model}. Models do not change, and can be given to Marshal.
+  # for {Model}, with `verbose:`. Models do not change, and can be given to Marshal.
   class WrapperModel
     # The kinds of model of this class
     KINDS = [].freeze
@@ -122,8 +122,9 @@ module BartMachine
 
     private
 
-    def table(x)
+    def table(x, verbose = false)
       data = Data.new_data(x, @core.columns)
+      Data.warn_ignored(@core, x) if verbose
       [data, Data.size(data)]
     end
 
@@ -148,8 +149,8 @@ module BartMachine
     # @param propensity [Array<Float>, nil] the propensity scores of the rows, if the model was given scores when it was fitted (and only then)
     # @param conf_level [Float, nil] of the intervals; by default that of the model
     # @return [Hash{String => Array}] cate_draws (a row of draws per row), cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1
-    def predict(x, propensity: nil, conf_level: nil, num_threads: nil)
-      data, rows = table(x)
+    def predict(x, propensity: nil, conf_level: nil, num_threads: nil, verbose: false)
+      data, rows = table(x, verbose)
       scores = propensity.nil? ? nil : WrapperModel.vector("propensity", propensity, rows)
       WrapperModel.results(@core.causal_effects(data, rows, scores, conf_level_or_default(conf_level), BartMachine.threads(num_threads)))
     end
@@ -174,8 +175,8 @@ module BartMachine
     #   median_estimate, median_lower, median_upper (Infinity where the curve stays above 1/2); average_survival, average_incidence,
     #   average_hazard (K rows of draws); rmst_mean, rmst_sd, rmst_lower, rmst_upper, average_rmst_mean, _sd, _lower, _upper, rmst_horizon,
     #   average_survival_mean, _lower, _upper and, for competing risks, average_incidence_mean, _lower, _upper (K rows, a column per event)
-    def predict(x, horizon: nil, conf_level: nil, num_threads: nil)
-      data, rows = table(x)
+    def predict(x, horizon: nil, conf_level: nil, num_threads: nil, verbose: false)
+      data, rows = table(x, verbose)
       end_at = horizon.nil? ? Float::NAN : Float(horizon)
       WrapperModel.results(@core.event_curves(data, rows, end_at, conf_level_or_default(conf_level), BartMachine.threads(num_threads)))
     end
@@ -183,9 +184,9 @@ module BartMachine
     # The ratio of the average hazard of the type of event (from 1) over the rows of x1 to that over the rows of x0, at each time of the grid and,
     # last, of their sums over the grid (R: bart_machine_hazard_ratio()).
     # @return [Hash{String => Array<Float>}] mean, median, lower, upper
-    def hazard_ratio(x1, x0, event: 1, conf_level: nil, num_threads: nil)
-      one, rows_1 = table(x1)
-      zero, rows_0 = table(x0)
+    def hazard_ratio(x1, x0, event: 1, conf_level: nil, num_threads: nil, verbose: false)
+      one, rows_1 = table(x1, verbose)
+      zero, rows_0 = table(x0, verbose)
       WrapperModel.results(@core.hazard_ratio(one, rows_1, zero, rows_0, Integer(event), conf_level_or_default(conf_level), BartMachine.threads(num_threads)))
     end
   end
@@ -203,8 +204,8 @@ module BartMachine
     #   record_y, record_num_previous, record_time_since, intensity_mean, intensity_sd, intensity_lower, intensity_upper, cumulative_mean,
     #   cumulative_lower, cumulative_upper; per subject: expected_draws (a row of draws per subject), expected_mean, expected_sd,
     #   expected_lower, expected_upper, the expected number of events up to the end of its follow-up
-    def predict(x, event_times, end_time, conf_level: nil, num_threads: nil)
-      data, rows = table(x)
+    def predict(x, event_times, end_time, conf_level: nil, num_threads: nil, verbose: false)
+      data, rows = table(x, verbose)
       histories = WrapperModel.histories(event_times, end_time, rows)
       WrapperModel.results(@core.recurrent(data, rows, *histories, conf_level_or_default(conf_level), BartMachine.threads(num_threads)))
     end
@@ -218,8 +219,8 @@ module BartMachine
     # @param seed [Integer, nil] of the predictive draws; by default the model's seed (or a fresh one if it had none)
     # @return [Hash{String => Array}] mean, sd, lower, upper of E(y | x); pi_lower, pi_upper, the prediction interval of a new response; prob_zero;
     #   positive_mean; with keep_draws also mean_draws and predictive_draws (a row of draws per row)
-    def predict(x, conf_level: nil, seed: nil, keep_draws: false, num_threads: nil)
-      data, rows = table(x)
+    def predict(x, conf_level: nil, seed: nil, keep_draws: false, num_threads: nil, verbose: false)
+      data, rows = table(x, verbose)
       WrapperModel.results(@core.hurdle(data, rows, conf_level_or_default(conf_level), seed, keep_draws ? true : false, BartMachine.threads(num_threads)))
     end
   end
@@ -245,7 +246,8 @@ module BartMachine
     # @param conf_level [Float, nil] of the intervals at fitting time (R's conf_level; 0.95 by default)
     # @param added_weights [Array<Float>, nil] with cov_prior_vec, the weights of the columns the model adds: treatment and, with a propensity score,
     #   propensity_score
-    # @param options those of {fit} ({default_options}), for every forest; factor_orders is not taken. The groups of interaction_constraints may
+    # @param options those of {fit} ({default_options}), for every forest; factor_orders is not taken, and `verbose:` prints nothing, as R does not for
+    #   these models. The groups of interaction_constraints may
     #   name the columns the model adds ("treatment", "propensity_score"; "time"; "time", "num_previous", "time_since"), or number them after the
     #   covariates; an added column that no group names interacts with every column.
     # @return [CausalModel]
@@ -331,7 +333,7 @@ module BartMachine
       clash = names & added
       raise ArgumentError, "a covariate is called \"#{clash.first}\", as a column that the model adds: rename it" unless clash.empty?
 
-      [table, Data.size(table), Data.options(options, names + added)]
+      [table, Data.size(table), Data.options(options.except(:verbose), names + added)]
     end
 
     def wrapper_options(**given)

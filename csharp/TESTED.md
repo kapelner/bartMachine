@@ -10,6 +10,14 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x64. Nothing here
 
 ## Run, and passed
 
+**The parity round (2026-12-22).** With the engine and the C interface of the working tree of that day (branch `lang-parity`),
+`scripts/dev/run test-lang csharp`: `dotnet test` on .NET 10: **92 passed**. New, `StudiesTests`: every number of
+`bindings/reference/studies` with `==` (`scaled_weights` to 1e-10) and every text of its `messages.txt`: `k_fold_cv()`, `bartMachineCV()` with a grid and
+the three searches, `var_selection_by_permute_cv()`, the counts and shares of trees, the split probabilities and concentrations, the multiclass
+cross-validation and convergence diagnostics; verbose on and off; refusals; stopping a `fitCv` through the progress function. The 14 blocks of
+`skills/bartmachine/references/recipes_csharp.md` ran. The guide's 23 blocks ran (one more: `FitCv`), and its outputs are what they printed. The vignette was not run again. No
+DocFX site was made.
+
 **The wiring round (2026-12-22).** With an engine vendored from HEAD (a170e8b) and built with CMake: `dotnet test`: **85 passed**. New, `NodesTests`
 and `ConvergenceTests`: the reference models of `bindings/reference/{regression,classification}` fitted as R fits them (with `keep_leaf_y_avg`) give
 every number of `nodes/<kind>.txt` with `==` (OLS residuals, the model matrix, projection weights at the first 9 rows, the same-leaf counts and

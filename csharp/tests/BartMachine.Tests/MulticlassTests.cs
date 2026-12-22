@@ -6,10 +6,10 @@ namespace BartMachine.Tests;
 public class MulticlassTests
 {
     private static readonly string Folder = Path.Combine(Reference.Root(), "multiclass");
-    private static readonly Dictionary<string, string[]> Data = Csv();
+    internal static readonly Dictionary<string, string[]> Data = Csv();
     private static readonly string[] Levels = Data["g"].Distinct().Order(StringComparer.Ordinal).ToArray();
-    private static readonly BartOptions Options = ReadOptions();
-    private static int Rows => Data["y"].Length;
+    internal static readonly BartOptions Options = ReadOptions();
+    internal static int Rows => Data["y"].Length;
 
     private static Dictionary<string, string[]> Csv()
     {
@@ -44,14 +44,14 @@ public class MulticlassTests
     private static double[] Numbers(string name, int from, int to) =>
         Data[name][from..to].Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
 
-    private static BartData Table(int from, int to)
+    internal static BartData Table(int from, int to)
     {
         var data = new BartData { { "x1", Numbers("x1", from, to) }, { "x2", Numbers("x2", from, to) } };
         data.Add("g", Data["g"][from..to], Levels);
         return data;
     }
 
-    private static MulticlassOptions OptionsOf(string method) => method switch
+    internal static MulticlassOptions OptionsOf(string method) => method switch
     {
         "sequential" => new MulticlassOptions { Method = MulticlassMethod.Sequential, ClassOrder = ["lo", "mid", "hi"] },
         "probit" => new MulticlassOptions { Method = MulticlassMethod.Probit, ReferenceClass = "lo" },

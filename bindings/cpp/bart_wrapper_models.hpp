@@ -106,6 +106,8 @@ class WrapperModel {
   // R's print() of the model, line for line: print.bartMachineCausal, print.bartMachineSurvival (survival, competing risks, recurrent
   // events) or print.bartMachineHurdle
   std::string summary_text() const;
+  // R's warning when new covariates have features that the training data did not, which predictions ignore; "": none (see BartModel)
+  std::string new_data_warning(const Table& covariates) const;
 
   // Causal: the individual effects at new rows. propensity_scores: with Propensity::given, the scores of the rows; else null.
   // cate_draws (n x G), cate_mean, cate_sd, cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1
@@ -188,6 +190,14 @@ class Multiclass {
   // R's summary() (and print()) of the model, line for line (summary_multiclass), for the engine version given. A model of fit() keeps
   // its training rows, burn-in, build time and in-sample confusion matrix; a loaded one, as in R, does not.
   std::string summary(const std::string& version) const;
+  std::string new_data_warning(const Table& data) const;  // as BartModel's
+
+  // R's bart_machine_convergence_diagnostics() of a multiclass model: the results of BartModel::convergence_diagnostics() for the number of leaves of
+  // every forest (quantity 2) and the probability of every class at the rows (quantity 4, all rows of the first class first), and by quantity also
+  // class (its code; for the leaves, that of the forest). Only in the program that built the model.
+  Results convergence_diagnostics(const Table* training, const ConvergenceOptions& options, int num_threads) const;
+  // R's print() of them
+  std::string convergence_text(const Results& diagnostics, int max_rows_shown = 10) const;
 
   struct Data;
 
@@ -195,6 +205,20 @@ class Multiclass {
   explicit Multiclass(std::shared_ptr<const Data> data) : data_(std::move(data)) {}
   std::shared_ptr<const Data> data_;
 };
+
+// R's bartMachineCV() for a response of several classes (a grid only; no nu_cvs, q_cvs or num_cuts_cvs): the settings are scored by the errors of their
+// out-of-fold class probabilities. The folds' models have the options of the model that is then built, so k is fixed unless options.sample_k is 1.
+struct MulticlassCvModel {
+  Multiclass model;
+  MulticlassFitOptions options;
+  Results stats;  // in the order of the errors: k, num_trees, alpha, brier_score, log_loss, misclassification_error, oos_error, percent_diff; and folds
+};
+MulticlassCvModel fit_multiclass_cv(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels,
+                                    const MulticlassFitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress = nullptr);
+// What R prints of it (verbose = TRUE): before the settings are tried (stats null), and of the chosen one
+std::string multiclass_cv_message(const MulticlassFitOptions& options, const CvOptions& cv, const Results* stats);
+// What R prints when it starts to build a multiclass model
+std::string multiclass_fit_messages(int num_classes, const MulticlassFitOptions& options);
 
 }  // namespace bart
 

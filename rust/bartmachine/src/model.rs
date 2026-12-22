@@ -1,4 +1,4 @@
-use crate::engine::{all_threads, c_text, check, int, text, RawTable};
+use crate::engine::{all_threads, c_text, check, int, text, warn, RawTable};
 use crate::error::{invalid, Error, Result};
 use crate::{Matrix, Table};
 use bartmachine_sys as ffi;
@@ -47,6 +47,7 @@ pub struct Model {
     pointer: NonNull<ffi::bart_model>,
     classes: Option<[String; 2]>,
     num_threads: usize,
+    verbose: bool,
 }
 
 // SAFETY: bart.h: "A model may be used by several threads at once as long as none frees it", and only Drop, which owns the model, frees it.
@@ -62,7 +63,7 @@ impl Drop for Model {
 impl Model {
     pub(crate) fn from_raw(pointer: *mut ffi::bart_model, classes: Option<[String; 2]>, num_threads: usize) -> Result<Self> {
         match NonNull::new(pointer) {
-            Some(pointer) => Ok(Model { pointer, classes, num_threads }),
+            Some(pointer) => Ok(Model { pointer, classes, num_threads, verbose: false }),
             None => Err(Error::Failed("the engine gave no model".into())),
         }
     }
@@ -156,6 +157,26 @@ impl Model {
     pub fn set_num_threads(&mut self, num_threads: usize) {
         self.num_threads = num_threads;
     }
+    /// Whether predictions warn on the standard error, as R does, of features of new data that the training data did not have, which are ignored
+    /// ([`new_data_warning`](Model::new_data_warning)): first as in the options, off for a loaded model
+    pub fn verbose(&self) -> bool {
+        self.verbose
+    }
+    pub fn set_verbose(&mut self, verbose: bool) {
+        self.verbose = verbose;
+    }
+    /// R's warning about features of new data that the training data did not have (columns, or levels of a factor), which predictions ignore; `None`:
+    /// there are none
+    pub fn new_data_warning(&self, data: &Table<'_>) -> Result<Option<String>> {
+        let table = RawTable::new(data)?;
+        some_text(|buffer, size| unsafe { ffi::bart_new_data_warning(self.raw(), table.as_ptr(), buffer, size) })
+    }
+    fn warn_of(&self, data: &Table<'_>) -> Result<()> {
+        if self.verbose {
+            warn(self.new_data_warning(data)?);
+        }
+        Ok(())
+    }
     pub fn num_trees(&self) -> usize {
         unsafe { ffi::bart_num_trees(self.raw()) as usize }
     }
@@ -187,6 +208,7 @@ impl Model {
     // ---- predictions. The rows of data need the columns of the training data, in any order; others are ignored.
 
     fn at_rows(&self, data: &Table<'_>, per_row: usize, call: impl FnOnce(*const ffi::bart_table, i32, *mut f64) -> ffi::bart_status) -> Result<Vec<f64>> {
+        self.warn_of(data)?;
         let table = RawTable::new(data)?;
         let Some(size) = data.num_rows().checked_mul(per_row) else {
             return invalid("the result would be too large");
@@ -299,17 +321,44 @@ impl Model {
     }
     /// How often the trees split on each feature: a row per draw and a column per feature
     pub fn split_counts(&self) -> Result<Matrix<i32>> {
+        self.inclusion_counts(false)
+    }
+    /// The trees that split on each feature (R's `get_var_counts_over_chain(type = "trees")`): as [`split_counts`](Model::split_counts), but a tree
+    /// counts once however often it splits on the feature
+    pub fn tree_counts(&self) -> Result<Matrix<i32>> {
+        self.inclusion_counts(true)
+    }
+    fn inclusion_counts(&self, count_trees: bool) -> Result<Matrix<i32>> {
         let (rows, columns) = (self.num_samples(), self.num_features());
         let mut out = vec![0; rows * columns];
-        check(unsafe { ffi::bart_split_counts(self.raw(), out.as_mut_ptr()) })?;
+        check(unsafe { ffi::bart_inclusion_counts(self.raw(), count_trees.into(), out.as_mut_ptr()) })?;
         Ok(Matrix::from_columns(rows, columns, out))
     }
-    /// The share of every feature among the splits of all draws. The shares are 0 if no tree has a split.
+    /// The share of every feature among the splits of all draws (R's `get_var_props_over_chain()`). The shares are NaN if no tree has a split.
     pub fn inclusion_proportions(&self) -> Result<Vec<(String, f64)>> {
-        let counts = self.split_counts()?;
-        let sums: Vec<f64> = (0..counts.num_columns()).map(|j| counts.column(j).iter().map(|&c| f64::from(c)).sum()).collect();
-        let total = sums.iter().sum::<f64>().max(1.0);
-        Ok(self.feature_names().into_iter().zip(sums).map(|(name, sum)| (name, sum / total)).collect())
+        self.inclusion_shares(false)
+    }
+    /// The same of the [`tree_counts`](Model::tree_counts) (R's `type = "trees"`)
+    pub fn tree_inclusion_proportions(&self) -> Result<Vec<(String, f64)>> {
+        self.inclusion_shares(true)
+    }
+    fn inclusion_shares(&self, count_trees: bool) -> Result<Vec<(String, f64)>> {
+        self.per_feature(|out| unsafe { ffi::bart_inclusion_shares(self.raw(), count_trees.into(), out) })
+    }
+    fn per_feature(&self, fill: impl FnOnce(*mut f64) -> ffi::bart_status) -> Result<Vec<(String, f64)>> {
+        let mut out = vec![0.0; self.num_features()];
+        check(fill(out.as_mut_ptr()))?;
+        Ok(self.feature_names().into_iter().zip(out).collect())
+    }
+    /// The posterior means of the split probabilities of the sparse prior, by feature (R's `fit$split_probs`). An error for a model without the
+    /// [`sparse`](crate::Options#structfield.sparse) prior, and for a loaded one, whose file does not keep them.
+    pub fn split_probabilities(&self) -> Result<Vec<(String, f64)>> {
+        self.per_feature(|out| unsafe { ffi::bart_split_probabilities(self.raw(), out) })
+    }
+    /// The draws of the concentration of the Dirichlet distribution of the split probabilities after every iteration, the burn-in included (R's
+    /// `fit$split_concentrations`): a column per chain; row 0 is the start. Errors as [`split_probabilities`](Model::split_probabilities).
+    pub fn split_concentrations(&self) -> Result<Matrix<f64>> {
+        self.record(ffi::bart_split_concentrations)
     }
     /// How many trees split on one feature below a split on another. Only elements (i, j) with i <= j are counted; the others are 0.
     pub fn interaction_counts(&self) -> Result<Matrix<i32>> {
@@ -342,7 +391,12 @@ pub(crate) fn text_of(mut write: impl FnMut(*mut std::ffi::c_char, &mut usize) -
     while bytes.last() == Some(&0) {
         bytes.pop();
     }
-    String::from_utf8(bytes).map_err(|_| Error::Failed("the summary is not UTF-8".into()))
+    String::from_utf8(bytes).map_err(|_| Error::Failed("a text of the engine is not UTF-8".into()))
+}
+
+/// A text of [`text_of`] that is empty when there is nothing to say
+pub(crate) fn some_text(write: impl FnMut(*mut std::ffi::c_char, &mut usize) -> ffi::bart_status) -> Result<Option<String>> {
+    text_of(write).map(|text| Some(text).filter(|t| !t.is_empty()))
 }
 
 /// The average of the predictions of several models at the rows of `data`, as R's `predict()` of a `bartMachineArr` (bit for bit): models of the
@@ -363,6 +417,7 @@ pub fn average_prediction(models: &[&Model], data: &Table<'_>) -> Result<Vec<f64
     let Some(first) = models.first() else {
         return invalid("there are no models to average");
     };
+    first.warn_of(data)?;
     let pointers: Vec<*const ffi::bart_model> = models.iter().map(|m| m.raw()).collect();
     let table = RawTable::new(data)?;
     let mut out = vec![0.0; data.num_rows()];

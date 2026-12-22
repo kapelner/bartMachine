@@ -139,32 +139,85 @@ public final class MulticlassModel implements SavedModel {
      * @return the model
      */
     public static MulticlassModel fit(DataTable data, Response response, BartOptions options, MulticlassOptions multiclassOptions, RunOptions run) {
+        MulticlassModel[] result = new MulticlassModel[1];
+        build(data, response, options, multiclassOptions, run, (table, codes, labels, k, o, m, progress, stub, arena) -> {
+            if (run.verbose()) {
+                Native.message((buffer, size) -> (int) Native.MULTICLASS_FIT_MESSAGES.invokeExact(k, m, buffer, size));
+            }
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.call(() -> (int) Native.FIT_MULTICLASS.invokeExact(table, codes, labels, k, o, m, run.numThreads(), stub, MemorySegment.NULL, out),
+                    progress);
+            result[0] = new MulticlassModel(out.get(ADDRESS, 0));
+        });
+        return result[0];
+    }
+
+    /**
+     * R's {@code bartMachineCV()} for three or more classes: tries every combination of numbers of trees, k and alpha by cross-validation and builds
+     * the model of all rows with the best one. The other values of {@link CvOptions} and the searches are for regression and two classes. The models of
+     * the folds have the settings of the model that is then built, so k is fixed unless {@link BartOptions.Builder#sampleK(Boolean)} is true.
+     *
+     * @param data the predictors
+     * @param response {@link Response#classes(String[])} of three or more classes
+     * @param options the settings that the cross-validation does not choose
+     * @param multiclassOptions the method and its settings
+     * @param cvOptions the settings to try, the folds and the loss
+     * @param run the number of threads and the progress function
+     * @return the model and what the cross-validation found; close it, or its model
+     */
+    public static CvFit<MulticlassModel> fitCv(DataTable data, Response response, BartOptions options, MulticlassOptions multiclassOptions,
+            CvOptions cvOptions, RunOptions run) {
+        List<CvFit<MulticlassModel>> result = new ArrayList<>();
+        build(data, response, options, multiclassOptions, run, (table, codes, labels, k, o, m, progress, stub, arena) -> {
+            MemorySegment cv = cvOptions.forCall(data.rows(), arena);
+            if (run.verbose()) {
+                Native.message((buffer, size) -> (int) Native.MULTICLASS_CV_MESSAGES.invokeExact(o, m, cv, MemorySegment.NULL, buffer, size));
+            }
+            MemorySegment out = arena.allocate(ADDRESS);
+            MemorySegment stats = arena.allocate(ADDRESS);
+            Native.call(() -> (int) Native.FIT_MULTICLASS_CV.invokeExact(table, codes, labels, k, o, m, cv, run.numThreads(), stub, MemorySegment.NULL,
+                    out, stats), progress);
+            MemorySegment found = stats.get(ADDRESS, 0);
+            MulticlassModel model;
+            Results copied;
+            try {
+                model = new MulticlassModel(out.get(ADDRESS, 0));
+                if (run.verbose()) {
+                    Native.message((buffer, size) -> (int) Native.MULTICLASS_CV_MESSAGES.invokeExact(o, m, cv, found, buffer, size));
+                }
+            } finally {
+                copied = Results.take(found);
+            }
+            result.add(CvFit.of(model, copied));
+        });
+        return result.get(0);
+    }
+
+    /** A call of a function that builds multiclass models. */
+    @FunctionalInterface
+    private interface Build {
+        void run(MemorySegment table, MemorySegment codes, MemorySegment labels, int numClasses, MemorySegment options, MemorySegment multiclassOptions,
+                Native.ProgressCall progress, MemorySegment progressStub, Arena arena);
+    }
+
+    private static void build(DataTable data, Response response, BartOptions options, MulticlassOptions multiclassOptions, RunOptions run, Build build) {
         if (!response.isMulticlass()) {
-            throw new IllegalArgumentException("a multiclass model needs three or more classes; use BartModel.fit() for two");
+            throw new IllegalArgumentException("a multiclass model needs three or more classes; use BartModel for two");
         }
         if (response.size() != data.rows()) {
             throw new IllegalArgumentException("the response has " + response.size() + " values, the data " + data.rows() + " rows");
         }
         List<String> classes = response.classes();
         int[] y = Arrays.stream(response.values()).mapToInt(v -> (int) v).toArray();
-        MemorySegment[] model = new MemorySegment[1];
         data.use((table, arena) -> {
-            MemorySegment o = options.forCall(data, false, arena);
-            MemorySegment m = multiclassOptions.forCall(classes, arena);
             MemorySegment labels = arena.allocate(ADDRESS, classes.size());
             for (int c = 0; c < classes.size(); c++) {
                 labels.setAtIndex(ADDRESS, c, arena.allocateFrom(classes.get(c)));
             }
-            MemorySegment codes = arena.allocateFrom(JAVA_INT, y);
             Native.ProgressCall progress = Native.ProgressCall.of(run);
-            MemorySegment stub = Native.ProgressCall.stub(progress, arena);
-            MemorySegment out = arena.allocate(ADDRESS);
-            int k = classes.size();
-            Native.call(() -> (int) Native.FIT_MULTICLASS.invokeExact(table, codes, labels, k, o, m, run.numThreads(), stub, MemorySegment.NULL, out),
-                    progress);
-            model[0] = out.get(ADDRESS, 0);
+            build.run(table, arena.allocateFrom(JAVA_INT, y), labels, classes.size(), options.forCall(data, false, arena),
+                    multiclassOptions.forCall(classes, arena), progress, Native.ProgressCall.stub(progress, arena), arena);
         });
-        return new MulticlassModel(model[0]);
     }
 
     /**
@@ -322,6 +375,28 @@ public final class MulticlassModel implements SavedModel {
     }
 
     /**
+     * The posterior mean probability of every class at every row.
+     *
+     * @param data new data
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return a row per row of the data and a column per class ({@link #classLabels()})
+     */
+    public Matrix probabilities(DataTable data, RunOptions run) {
+        warnOfNewData(data, run);
+        return probabilities(data, run.numThreads());
+    }
+
+    private void warnOfNewData(DataTable data, RunOptions run) {
+        if (run.verbose()) {
+            use(model -> {
+                data.use((table, arena) ->
+                        Native.warning((buffer, size) -> (int) Native.MULTICLASS_NEW_DATA_WARNING.invokeExact(model, table, buffer, size)));
+                return null;
+            });
+        }
+    }
+
+    /**
      * Every posterior draw of the probability of every class.
      *
      * @param data new data
@@ -337,6 +412,18 @@ public final class MulticlassModel implements SavedModel {
             draws.put(classLabels.get(k), new Matrix(data.rows(), numDraws, Arrays.copyOfRange(out, block * k, block * (k + 1))));
         }
         return draws;
+    }
+
+    /**
+     * Every posterior draw of the probability of every class.
+     *
+     * @param data new data
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return by class, a matrix with a row per row of the data and a column per draw
+     */
+    public Map<String, Matrix> probabilityDraws(DataTable data, RunOptions run) {
+        warnOfNewData(data, run);
+        return probabilityDraws(data, run.numThreads());
     }
 
     /**
@@ -360,6 +447,19 @@ public final class MulticlassModel implements SavedModel {
     }
 
     /**
+     * Central intervals of the probability of every class.
+     *
+     * @param data new data
+     * @param confLevel the probability of each interval, such as 0.95
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return by class, an interval per row
+     */
+    public Map<String, Intervals> credibleIntervals(DataTable data, double confLevel, RunOptions run) {
+        warnOfNewData(data, run);
+        return credibleIntervals(data, confLevel, run.numThreads());
+    }
+
+    /**
      * The most probable class of every row.
      *
      * @param data new data
@@ -379,6 +479,47 @@ public final class MulticlassModel implements SavedModel {
             out[i] = classLabels.get(best);
         }
         return out;
+    }
+
+    /**
+     * The most probable class of every row.
+     *
+     * @param data new data
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return a class per row
+     */
+    public String[] classify(DataTable data, RunOptions run) {
+        warnOfNewData(data, run);
+        return classify(data, run.numThreads());
+    }
+
+    /**
+     * R's {@code bart_machine_convergence_diagnostics()} of a multiclass model and its {@code print()}: the number of leaves of every forest and the
+     * probability of every class at the rows. The results are those of a {@link BartModel} and {@code class}, the place of the class of each quantity in
+     * {@link #classLabels()}, from 0 (for the leaves, that of the forest). Only for a model that this program built: a file has no record of the
+     * chains.
+     *
+     * @param training the data the model was fitted to, or null when the probabilities are not checked ({@code numRows} 0)
+     * @param options the rows, thresholds and Geweke fractions
+     * @param numThreads the most threads the engine uses
+     * @return the diagnostics and R's text
+     */
+    public ConvergenceDiagnostics convergenceDiagnostics(DataTable training, ConvergenceOptions options, int numThreads) {
+        int threads = threads(numThreads);
+        return use(model -> ConvergenceDiagnostics.of(training, options, (table, numRows, rows, out) ->
+                (int) Native.MULTICLASS_CONVERGENCE_DIAGNOSTICS.invokeExact(model, table, numRows, rows, options.rhatThreshold(), options.gewekeFrac1(),
+                        options.gewekeFrac2(), options.gewekeZThreshold(), threads, out), (results, buffer, size) ->
+                (int) Native.MULTICLASS_CONVERGENCE_TEXT.invokeExact(model, results, options.maxRowsShown(), buffer, size)));
+    }
+
+    /**
+     * {@link #convergenceDiagnostics(DataTable, ConvergenceOptions, int)} with R's defaults.
+     *
+     * @param training the data the model was fitted to (a model does not keep them)
+     * @return the diagnostics and R's text
+     */
+    public ConvergenceDiagnostics convergenceDiagnostics(DataTable training) {
+        return convergenceDiagnostics(training, ConvergenceOptions.defaults(), RunOptions.defaults().numThreads());
     }
 
     /**
