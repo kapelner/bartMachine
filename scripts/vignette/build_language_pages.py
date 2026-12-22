@@ -149,6 +149,11 @@ def frame(site):
     start, content, end = page.index("<body>"), re.search(r'<main id="main"[^>]*>', page).end(), page.index("</main>")
     head = re.sub(r"<title>.*?</title>", "<title>__TITLE__ • bartMachine</title>", page[:start], count=1, flags=re.S)
     head = re.sub(r'<meta (?:property="og:|name="(?:description|twitter:))[^>]*>', "", head)  # what describes R's vignette
+    # pkgdown sets window.MathJax after MathJax's script, which replaces the running MathJax by its settings: the extensions that MathJax loads when
+    # a formula needs them (\\boldsymbol, in the theory) then fail. The settings go before the script
+    head, moved = re.subn(r'(<script src="[^"]*mathjax[^>]*></script>)(<script>\s*window\.MathJax = .*?</script>)', r"\2\1", head, count=1, flags=re.S)
+    if not moved and "mathjax" in head.lower():
+        print("warning: MathJax's settings were not found in pkgdown's page: check that \\boldsymbol shows", file=sys.stderr)
     menu = page[start:content].replace('<li class="active nav-item">', '<li class="nav-item">')
     menu = re.sub(r'<li class="nav-item dropdown">(?=\s*<button[^>]*id="dropdown-other-languages")', '<li class="active nav-item dropdown">', menu)
     header = ('<div class="page-header">\n      <img src="../logo.png" class="logo" alt=""><h1>__TITLE__</h1>\n'

@@ -40,11 +40,11 @@ commit, with a clean `git status`.
 6. Announce the beta on Statalist and in the repository's README, with the install commands of "The commands users get" (see "Announcing the
    beta").
 
-### SSC (later, after a run in Stata)
+### SSC (later, after the run on Windows)
 
-7. Run `python stata/tests/run_in_stata.py` in every Stata at hand and fix what it shows, as further betas (see "A. Runs in Stata": done in
-   StataNow 19.5 MP on Linux on 2026-12-19, all tests passed; Stata 14 to 18 and Windows or macOS are still open). Then drop "beta": version `2.3.0`,
-   written into the files as in step 1, committed, and the script run again.
+7. Run `stata/tests/run_in_stata.py` in Stata 19.5 on Linux and on Windows and fix what it shows, as further betas (see "A. Runs in Stata": it
+   passes on Linux; Windows is still open). Then drop "beta": version `2.3.0`, written into the files as in step 1, committed, and the script run
+   again. Stata 14 to 18 and macOS are not required: the package says that they are untested.
 8. Tag `stata-v2.3.0` and check the raw URLs as in steps 3 and 4.
 9. E-mail `temp_install/stata/out/bartmachine.zip` to SSC's maintainer, marked as **new** (later **revised**), with the package name, title
    line and description, and ask for one plugin per platform (see "B. The e-mail to SSC's maintainer").
@@ -66,12 +66,13 @@ commit, with a clean `git status`.
 Notes for the maintainer. Package: `stata/` in kapelner/bartMachine: `bartmachine.ado` and postestimation commands, `.sthlp` help files,
 `stata.toc` and `bartmachine.pkg`. The engine is in a plugin, `stata/plugin/` (Stata 14.1 or later).
 
-There is no Stata licence on the project's side, so nobody has run these commands in Stata. The release therefore has two parts:
+The project has one Stata, StataNow 19.5 on Linux, where all tests pass. The release has two parts:
 
-- **Part 1, now:** a beta, version `2.3.0-beta`, installed with `net install` from GitHub, announced on Statalist as run in one Stata only (19.5 MP on Linux), with a call for
-  testers.
-- **Part 2, later:** after one run of the example do-file in Stata and the fixes that follow, the submission to SSC, and then a Stata Journal
-  article.
+- **Part 1, now:** a beta, version `2.3.0-beta`, installed with `net install` from GitHub, announced on Statalist as run in one Stata only (19.5 MP on
+  Linux).
+- **Part 2, later:** after a run in Stata 19.5 on Windows and the fixes that follow, the submission to SSC, and then a Stata Journal article.
+
+Stata 14 to 18 and macOS stay untested (decided by the maintainer on 2026-12-22); the package's files and the announcements say so.
 
 Everything below was checked against the linked pages on 2026-12-18 unless a sentence is marked "(not checked)" or
 "(could not verify: ...)". No Stata command below was run.
@@ -102,7 +103,7 @@ curl -s -o /dev/null -w "%{http_code}\n" http://fmwww.bc.edu/repec/bocode/p/psma
 ```
 
 Repeat the `curl` lines for every file you ship (`bartmachine_p.ado` and so on, under the folder of its first letter): each file name must be
-free, not only the package name. The check in Stata that the SSC page prescribes is in Part 2; ask the first tester to run it.
+free, not only the package name. The check in Stata that the SSC page prescribes is in Part 2.
 
 #### Prebuilt binaries
 
@@ -129,14 +130,14 @@ ancillary and are fetched with `net get`. The files in `stata/` follow this; a m
 ```text
 v 3
 d bartMachine: Bayesian additive regression trees for Stata (2.3.0-beta)
-d Beta. Not yet run in Stata by its authors. Reports: https://github.com/kapelner/bartMachine/issues
+d BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, Windows or macOS. Reports: https://github.com/kapelner/bartMachine/issues
 p bartmachine Bayesian additive regression trees (BART), with the engine of bartMachine. Version 2.3.0-beta
 ```
 
 ```text
 v 3
 d bartmachine. Bayesian additive regression trees (BART). Version 2.3.0-beta
-d Beta: not yet run in Stata by its authors. Reports: https://github.com/kapelner/bartMachine/issues
+d BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS. Reports: https://github.com/kapelner/bartMachine/issues
 d Requires Stata 14.1 or later
 d Distribution-Date: 20261218
 f bartmachine.ado
@@ -173,21 +174,19 @@ Step 2: the workflow by hand, and its artifact installed from a local folder; `f
 
 #### Review
 
-Nobody reviews a `net install` from GitHub, and in this beta not even the authors have run it. That is the reason for the wording in the
+Nobody reviews a `net install` from GitHub, and the authors have run this beta in one Stata only. That is the reason for the wording in the
 `.toc` and `.pkg` files and in the announcement. The reviews that exist are in Part 2.
 
 #### Announcing the beta
 
-1. **Statalist**, forum "General": one post, as a beta run in one Stata only, asking for testers. It should contain:
+1. **Statalist**, forum "General": one post, as a beta run in one Stata only. It should contain:
    - what the commands do, in two sentences, and that they need Stata 14.1 or later and nothing else;
    - the statement "this beta runs in StataNow 19.5 MP on Linux, where its test suite passes; it has not yet been tried in Stata 14 to 18, on
      Windows or on macOS";
    - the install steps, in CODE delimiters: the lines of "The commands users get";
-   - what a tester is asked to do: install, run `bartmachine, setup` and `bartmachine_example.do`, and report the log, the Stata version and
-     edition and the operating system;
-   - where reports go: https://github.com/kapelner/bartMachine/issues.
+   - where to report problems: https://github.com/kapelner/bartMachine/issues.
 
-   Statalist's FAQ could not be read (HTTP 403, see "Accounts"), so whether it has a rule on announcing untested software: could not verify.
+   Statalist's FAQ could not be read (HTTP 403, see "Accounts"), so whether it has a rule on announcing beta software: could not verify.
    A search result quotes the FAQ (revised 11 April 2025) as asking posters to say where community-contributed commands come from; the post
    does that by giving the GitHub URL.
 2. The repository's README: the same commands and the same statement.
@@ -219,8 +218,7 @@ On Windows the runner works with a Python for Windows (`py -3.13 stata\tests\run
 of `release-python.yml`; `stata/TESTED.md` ("Running them in Stata for Windows") has the steps. That part is written from Stata's manuals and has not
 run in a Stata for Windows yet.
 
-Still to do before SSC: the same runner in the oldest Stata claimed (14.1), and on Windows and macOS (a tester from Statalist, a colleague, or a
-short-term licence), which needs a checkout; or, without one:
+Still to do before SSC: the same runner in Stata 19.5 on Windows; the package as a user installs it, without a checkout:
 
 ```stata
 net install bartmachine, from("/full/path/to/net") replace
@@ -240,8 +238,9 @@ which bartmachine.class
 ssc type bartmachine.ado
 ```
 
-Fix what the runs show, release the fixes as further betas (Part 1), and repeat until the tests pass on Windows, macOS and Linux. Then drop
-"beta": version `2.3.0`.
+Fix what the runs show, release the fixes as further betas (Part 1), and repeat until the tests pass on Windows and Linux. Then drop "beta":
+version `2.3.0`, and update the sentence on what was tried in `stata.toc`, `bartmachine.pkg`, `bartmachine_example.do` and `stata/TESTED.md`; it keeps
+saying that Stata 14 to 18 and macOS are untested.
 
 #### B. The e-mail to SSC's maintainer
 

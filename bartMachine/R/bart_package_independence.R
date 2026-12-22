@@ -222,10 +222,10 @@ independence_title = function(title, p_values){
 ##private: the autocorrelations r_k of the residuals in order, as the engine's ljung_box() computes them
 autocorrelation_plot = function(residuals_in_order, max_lag, ljung_box_p_val, durbin_watson_p_val){
 	n = length(residuals_in_order)
-	z = residuals_in_order - mean(residuals_in_order)
+	z = residuals_in_order - mean(residuals_in_order) #same bits: drawing only (the bars of the plot; the tests are the engine's)
 	acf_df = data.frame(
 		lag = seq_len(max_lag),
-		autocorrelation = vapply(seq_len(max_lag), function(k) sum(z[(k + 1) : n] * z[1 : (n - k)]) / sum(z^2), numeric(1))
+		autocorrelation = vapply(seq_len(max_lag), function(k) sum(z[(k + 1) : n] * z[1 : (n - k)]) / sum(z^2), numeric(1)) #same bits: drawing only (the heights of the bars; the Ljung-Box statistic is the engine's)
 	)
 	ggplot2::ggplot(acf_df, ggplot2::aes(x = lag, y = autocorrelation)) +
 		ggplot2::geom_col(fill = "blue", width = 0.3) +
@@ -246,7 +246,7 @@ group_means_plot = function(residuals, groups, p_val){
 	df_within = length(residuals) - nlevels(groups)
 	#without two rows in any group there is no within-group variance, and no intervals
 	half_width = if (df_within > 0){
-		qt(0.975, df_within) * sqrt(sum((residuals - means[as.integer(groups)])^2) / df_within / size)
+		qt(0.975, df_within) * sqrt(sum((residuals - means[as.integer(groups)])^2) / df_within / size) #same bits: drawing only (the intervals of the plot; the test of the groups is the engine's)
 	} else {
 		rep(0, length(size))
 	}
@@ -284,15 +284,15 @@ moran_plot = function(residuals, coordinates, k, p_val){
 	}, integer(k))
 	edges = cbind(rep(seq_len(n), each = k), as.vector(neighbors))
 	edges = unique(rbind(edges, edges[, 2 : 1]))
-	z = residuals - mean(residuals)
+	z = residuals - mean(residuals) #same bits: drawing only (the points of the plot; Moran's I in the results is the engine's)
 	neighbor_sums = as.vector(rowsum(z[edges[, 2]], factor(edges[, 1], levels = seq_len(n))))
 	moran_df = data.frame(residual = z, spatial_lag = neighbor_sums * n / nrow(edges))
-	slope = sum(moran_df$residual * moran_df$spatial_lag) / sum(z^2)
+	slope = sum(moran_df$residual * moran_df$spatial_lag) / sum(z^2) #same bits: drawing only (the line, and 3 digits in the title; Moran's I in the results is the engine's)
 	ggplot2::ggplot(moran_df, ggplot2::aes(x = residual, y = spatial_lag)) +
 		ggplot2::geom_hline(yintercept = 0, color = "gray") +
 		ggplot2::geom_vline(xintercept = 0, color = "gray") +
 		ggplot2::geom_point(color = "blue") +
-		ggplot2::geom_abline(slope = slope, intercept = mean(moran_df$spatial_lag), linetype = "dashed") +
+		ggplot2::geom_abline(slope = slope, intercept = mean(moran_df$spatial_lag), linetype = "dashed") + #same bits: drawing only (the height of the line)
 		ggplot2::labs(
 			title = independence_title(paste("Assessment of Independence in Space\nMoran's I (the slope of the line):", round(slope, 3)), c("moran's I test" = p_val)),
 			x = "Residual (centered)",

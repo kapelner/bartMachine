@@ -15,7 +15,8 @@ check_assumption_independence(
   num_permutations = 199,
   bart_permutations = 39,
   num_trees = 20,
-  seed = NULL
+  seed = NULL,
+  plot = TRUE
 )
 }
 \arguments{
@@ -42,11 +43,13 @@ the training data.}
 \item{num_trees}{The trees of the BART models of the residuals.}
 
 \item{seed}{The seed of the permutations and of the BART tests; \code{NULL} draws one from \proglang{R}'s random number generator.}
+
+\item{plot}{If \code{TRUE}, draws the plot of each structure whose tests are run on the active device, one after the other (see Details).}
 }
 \value{
 A data frame with a row per test and the columns \code{test}, \code{structure} (\code{"order"}, \code{"groups"} or
-  \code{"coordinates"}), \code{statistic}, \code{df} (\code{NA} but for Ljung-Box), \code{p_value} and \code{n}, with the attribute
-  \code{"residuals"}. A small \code{p_value} is evidence that the noise is not independent along that structure.
+  \code{"coordinates"}), \code{statistic}, \code{df} (\code{NA} but for Ljung-Box), \code{p_value} and \code{n}, with the attributes
+  \code{"residuals"}, the residuals tested, and \code{"plot"}, a list of \pkg{ggplot2} objects named by structure. A small \code{p_value} is evidence that the noise is not independent along that structure.
 }
 \description{
 BART, like most regression models, assumes that the noise of different rows is independent. Whether it is cannot be tested without a
@@ -75,6 +78,14 @@ residuals of a regression model:
 The permutation tests are exact under independence, since the residuals are then exchangeable along any structure. The tests use the
 model's in-sample residuals, as \code{\link{check_assumption_homoskedasticity}} does (out-of-fold residuals make such tests reject too often).
 The calibration of the tests is in \code{calibration/independence/} in the repository.
+
+The plots show what the tests measure, one for each structure whose tests are run. For an \code{order}, the autocorrelations of the
+residuals at lags 1 to \code{max_lag}, with a dashed band at \eqn{\pm 1.96/\sqrt{n}}: dependence shows as bars outside the band, often
+decaying from the first lag. For \code{groups}, the mean residual of each group, sorted, with a 95\% interval from the pooled
+within-group variance: dependence shows as many intervals that miss zero. For \code{coordinates}, the Moran scatterplot: each residual
+(centred) against those of its neighbours, summed and divided by the average number of neighbours of a row (the weights are symmetric, so
+that number differs between rows), which makes Moran's I the slope of the least-squares line: dependence shows as an upward slope. Under
+independence about 1 in 20 bars, or intervals, still lies outside. The band and the intervals are guides, and the tests decide.
 
 What to do if a test rejects: for groups, refit with \code{random_intercepts} (\code{\link{bartMachine}}); for an order or coordinates,
 add the time or the coordinates as predictors, so that the model can follow the drift or the surface. bartMachine has no model of

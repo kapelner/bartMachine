@@ -1010,7 +1010,9 @@ different groups;
 %
 \noindent For each structure it also fits a BART model of the residuals on it (the time, the group, the coordinates) and compares it with
 the same model fitted to permuted residuals, which finds dependence of any shape: a drift in time, groups that differ, a smooth surface in
-space. The tests other than Ljung-Box are permutation tests, exact under independence since the residuals are then exchangeable along any
+space. A plot for each structure shows what the first test of it measures: the autocorrelations by lag, the mean residual of each group with a 95\%
+interval, or each residual against those of its neighbours, where the slope of the line is Moran's I (Figure~\ref{fig:independence}).
+The tests other than Ljung-Box are permutation tests, exact under independence since the residuals are then exchangeable along any
 structure; on independent noise all seven rejected at 1.5 to 6.5\% at the 5\% level, and they found an autocorrelation of 0.5, an
 intraclass correlation of 0.2 and a spatial Gaussian process in 97 to 100\% of data sets (\code{calibration/independence/} in the
 repository).
@@ -1072,7 +1074,87 @@ R> round(c(plain = rmse(plain_s, X_students),
 \end{CodeOutput}
 \end{CodeChunk}
 %
-\noindent For an order or coordinates, adding the time or the coordinates as predictors lets the model follow a drift or a surface;
+\noindent The other two structures are given in the same way. Here the noise of 200 daily readings is autocorrelated, and the yields of 200
+plots of land share a smooth surface that the predictors do not know:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> set.seed(8)
+R> X_days <- data.frame(temperature = runif(200), wind = runif(200))
+R> ozone <- 10 * X_days$temperature + 5 * X_days$wind +
++    as.numeric(arima.sim(list(ar = 0.6), 200))
+R> days <- bartMachine(X_days, ozone, seed = 8, num_chains = 1,
++    verbose = FALSE)
+R> check_assumption_independence(days, order = 1 : 200, seed = 8)
+\end{CodeInput}
+\begin{CodeOutput}
+           test structure   statistic df      p_value   n
+1     ljung_box     order 101.7917255 10 2.385169e-17 200
+2 durbin_watson     order   1.0913357 NA 5.000000e-03 200
+3    bart_order     order   0.4101098 NA 2.500000e-02 200
+\end{CodeOutput}
+\begin{CodeInput}
+R> place <- data.frame(east = runif(200), north = runif(200))
+R> X_land <- data.frame(rain = runif(200), slope = runif(200))
+R> yield <- 10 * X_land$rain + 5 * X_land$slope +
++    2 * sin(2 * pi * place$east) * cos(2 * pi * place$north) + rnorm(200)
+R> land <- bartMachine(X_land, yield, seed = 8, num_chains = 1,
++    verbose = FALSE)
+R> check_assumption_independence(land, coordinates = place, seed = 8)
+\end{CodeInput}
+\begin{CodeOutput}
+              test   structure statistic df p_value   n
+1         morans_i coordinates 0.3904200 NA   0.005 200
+2 bart_coordinates coordinates 0.5680455 NA   0.025 200
+\end{CodeOutput}
+\end{CodeChunk}
+
+%R> set.seed(7)
+%R> school <- rep(1 : 30, each = 10)
+%R> X_students <- data.frame(hours = runif(300), prior = runif(300))
+%R> score <- 10 * X_students$hours + 5 * X_students$prior + rnorm(30, 0, 2)[school] + rnorm(300)
+%R> students <- bartMachine(X_students, score, seed = 7, num_chains = 1, verbose = FALSE)
+%R> set.seed(8)
+%R> X_days <- data.frame(temperature = runif(200), wind = runif(200))
+%R> ozone <- 10 * X_days$temperature + 5 * X_days$wind + as.numeric(arima.sim(list(ar = 0.6), 200))
+%R> days <- bartMachine(X_days, ozone, seed = 8, num_chains = 1, verbose = FALSE)
+%R> place <- data.frame(east = runif(200), north = runif(200))
+%R> X_land <- data.frame(rain = runif(200), slope = runif(200))
+%R> yield <- 10 * X_land$rain + 5 * X_land$slope + 2 * sin(2 * pi * place$east) * cos(2 * pi * place$north) + rnorm(200)
+%R> land <- bartMachine(X_land, yield, seed = 8, num_chains = 1, verbose = FALSE)
+%
+%R> fig("independence_order_5", print(attr(check_assumption_independence(days, order = 1 : 200, tests = c("ljung_box", "durbin_watson"),
+%R>   seed = 8, plot = FALSE), "plot")$order), width = 5.4, height = 4)
+%R> fig("independence_groups_5", print(attr(check_assumption_independence(students, groups = school, tests = "groups", seed = 7, plot = FALSE),
+%R>   "plot")$groups), width = 5.4, height = 4)
+%R> fig("independence_coordinates_5", print(attr(check_assumption_independence(land, coordinates = place, tests = "morans_i", seed = 8,
+%R>   plot = FALSE), "plot")$coordinates), width = 5.4, height = 4)
+\begin{figure}[!htb]
+\centering
+\begin{subfigure}[b]{0.49\textwidth}
+\includegraphics[width=\textwidth]{independence_order_5.png}
+\caption{The daily readings, in order.}
+\label{fig:independence_order}
+\end{subfigure}
+\begin{subfigure}[b]{0.49\textwidth}
+\includegraphics[width=\textwidth]{independence_groups_5.png}
+\caption{The students, by school.}
+\label{fig:independence_groups}
+\end{subfigure}
+\begin{subfigure}[b]{0.49\textwidth}
+\includegraphics[width=\textwidth]{independence_coordinates_5.png}
+\caption{The plots of land, by place.}
+\label{fig:independence_coordinates}
+\end{subfigure}
+\caption{The plots of \code{check\_assumption\_independence} for noise that is dependent along each structure: (a) autocorrelations outside the
+dashed 95\% band, (b) group means whose 95\% intervals miss zero, and (c) residuals that rise with those of their neighbours.}
+\label{fig:independence}
+\end{figure}
+
+\noindent Every test rejects, and each plot of Figure~\ref{fig:independence} shows why: the autocorrelations leave the band at the first lags and fade, most
+schools' intervals miss zero, and the residuals rise with those of their neighbours. About 1 in 20 bars or intervals would lie outside also without
+dependence, so the tests decide and the plots explain.
+ For an order or coordinates, adding the time or the coordinates as predictors lets the model follow a drift or a surface;
 \pkg{bartMachine} has no model of autocorrelated noise.
 
 \subsection{Convergence of the Sampler}\label{subsec:chains}\label{subsubsec:convergence}
